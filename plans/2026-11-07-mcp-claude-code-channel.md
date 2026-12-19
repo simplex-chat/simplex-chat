@@ -532,7 +532,7 @@ commands           /join, /sessions            /approve, /reject, /receive, /for
 name               the plugin's main_group     N · session title or project folder
 ```
 
-Direct messages in the Main group are on for the owner role, because the core sends an invitation through a member connection only where direct messages are allowed (`docs/rfcs/2026-10-10-invite-member-via-group.md`). Joining needs a SimpleX app with chat version 22: v7.1.0 or later.
+Direct messages in the Main group are on for the owner role, because the core sends an invitation through a member connection only where direct messages are allowed (`docs/rfcs/done/2026-10-10-invite-member-via-group.md`). Joining needs a SimpleX app with chat version 22: v7.1.0 or later.
 
 Session group custom data:
 ```

@@ -155,6 +155,7 @@ CREATE TABLE sx_badge_service_subscription_charges(
   amount INTEGER,
   currency TEXT,
   created_at TEXT NOT NULL,
+  revoked_at TEXT,
   UNIQUE(payment_id, provider_charge_ref)
 ) STRICT;
 CREATE TABLE sx_badge_service_name_prepaid_codes(
@@ -302,6 +303,13 @@ CREATE TABLE sx_badge_service_name_terms(
   terms_text BLOB NOT NULL
 ) STRICT;
 CREATE TABLE sx_badge_service_name_sale(sale_on INTEGER NOT NULL) STRICT;
+CREATE TABLE sx_badge_service_name_refunds(
+  name_refund_id INTEGER PRIMARY KEY AUTOINCREMENT,
+  registration_id TEXT NOT NULL REFERENCES sx_badge_service_name_registrations(registration_id) ON DELETE CASCADE,
+  source TEXT NOT NULL,
+  cents INTEGER NOT NULL CHECK(cents > 0),
+  created_at TEXT NOT NULL
+) STRICT;
 CREATE INDEX sx_badge_service_idx_payments_invoice ON sx_badge_service_payments(
   invoice_id
 );
@@ -438,3 +446,6 @@ CREATE UNIQUE INDEX sx_badge_service_idx_name_registrations_held_label ON sx_bad
 CREATE INDEX sx_badge_service_idx_invoices_screening ON sx_badge_service_invoices(
   screening_since
 ) WHERE screening_since IS NOT NULL AND screened_at IS NULL;
+CREATE INDEX sx_badge_service_idx_name_refunds_registration ON sx_badge_service_name_refunds(
+  registration_id
+);

@@ -631,6 +631,11 @@ container runs as: `install -d webapps`.
 service account key when `[apple]` and `[google]` are configured. The folder must exist before
 `docker compose up`: compose refuses to start rather than create it empty.
 
+`compose.yml` also mounts the folder `scripts/store-service/data/store-service/`, writable, at
+`/var/lib/simplex-store-service`, for `[sanctions] payments_block_file` (see
+[Sanctioned addresses](#sanctioned-addresses)). It must exist before `docker compose up`, owned by
+`USER_UID`: `install -d data/store-service`.
+
 On PostgreSQL the service holds an advisory lock on its database for as long as it runs, so a second
 process on the same database, `--run-cli` included, stops at start with `another store service holds
 this database`: two would send with the gas key's nonces and run the chat agent's queues together. Stop
@@ -819,7 +824,7 @@ git clone https://github.com/simplex-chat/simplex-chat && cd simplex-chat
 git submodule update --init apps/simplex-domains
 cd scripts/store-service
 printf '%s\n' COMPOSE_FILE=compose.yml:compose.dev.yml BADGE_DB_CONN=postgresql://simplex@127.0.0.1:5433/store_service > .env
-install -d webapps
+install -d webapps data/store-service
 docker compose up -d --build
 ```
 
@@ -1019,11 +1024,12 @@ absent and must differ from `badges_port` and `names_port`. The service answers 
 metrics_port = 9300
 ```
 
-Each scrape counts invoices, badges and, with `[names]`, name orders, transactions, balances and
-record edits in the database. With `[names]`, the registrar key's ETH balance, its credits on the
-sponsor, or its allowance on a sponsor not yet upgraded to credits, on mainnet the ETH price, the
-node's latest block and the terms links are read from the node at start and then every minute, and a
-scrape answers the last read, so a slow or failing node never delays a scrape.
+At each scrape, the service counts invoices, badges, sales and, with `[names]`, name orders,
+transactions, balances and record edits in the database. With `[names]`, the registrar key's ETH
+balance, its credits on the sponsor, or its allowance on a sponsor not yet upgraded to credits, on
+mainnet the ETH price, the node's latest block and the terms links are read from the node at start
+and then every minute, and a scrape answers the last read, so a slow or failing node never delays a
+scrape.
 A part that fails keeps its last value, sets `simplex_store_names_chain_read_ok` to 0 and logs a
 warning. When the metrics port cannot be listened on, the failure is logged as an error and, with
 `[group]`, posted in the managed group, and the rest of the service runs on without metrics.
@@ -1037,6 +1043,14 @@ warning. When the metrics port cannot be listened on, the failure is logged as a
 | `simplex_store_badges_purchases{status}` | badge purchases by status: `acquiring`, `issued`, `superseded` or `failed`, each 0 when it has none |
 | `simplex_store_badges_subscriptions{state}` | App Store and Google Play subscriptions paying for badges, by state: `renewing`, `cancelled`, `billingRetry` or `ended`, each 0 when it has none |
 | `simplex_store_badges_codes_open` | badge codes paid or free, not revoked or expired, with redemptions left |
+| `simplex_store_sales_daily{day, product, provider, kind}` | sales on each UTC day of the last 30, today included. `product`: `badge` or `name`. `provider`: `crypto`, `stripe`, `apple` or `google`. `kind`: `new` or `renewal`. A `new` sale is a settled payment: a paid invoice, dated by its settlement, or an App Store or Google Play purchase, dated by its credit. A paid invoice is counted also when its money is credited to a name balance or held for screening. A `renewal` is a subscription charge after the first, dated by its period's start, also one the service did not grant, as the store took its money. The service records a charge at its next check of the subscription, so a renewal can be shown days after its date. A refunded sale stays counted on its own day, and its refund is counted in `simplex_store_refunds_daily`. A day without sales is 0 for a series with sales on another of these 30 days. |
+| `simplex_store_sales_daily_amount{day, product, provider, kind, currency}` | their amounts in the currency's minor units, as paid: cents for `usd`. Google Play reports no price, and its sales are left out of the amounts. |
+| `simplex_store_sales_monthly{month, product, provider, kind}` | sales in each UTC calendar month, from the month of the first sale. `month`: as `2026-12`. |
+| `simplex_store_sales_monthly_amount{month, product, provider, kind, currency}` | their amounts |
+| `simplex_store_refunds_daily{day, product, provider, kind}` | refunds on each UTC day of the last 30, by the day of the refund. `kind`: `refund` or `dispute`. An App Store refund is dated by Apple's revocation date and counted once a check of the subscription sees it. A name order's card refund or dispute is dated by Stripe's notice, and a won dispute stays counted. A name order's crypto refund is dated by support's record of it. A card order's balance refund is counted by Stripe's notice of it. Google Play refunds, refunds before migration `20261215_refunds`, badge card refunds and crypto refunds of badges are not counted. Net sales are sales less refunds. |
+| `simplex_store_refunds_daily_amount{day, product, provider, kind, currency}` | their amounts in the currency's minor units |
+| `simplex_store_refunds_monthly{month, product, provider, kind}` | refunds in each UTC calendar month, from the month of the first refund |
+| `simplex_store_refunds_monthly_amount{month, product, provider, kind, currency}` | their amounts |
 | `simplex_store_names_orders{phase,reason}` | name orders in the phase: `unpaid`, `closed`, `queued`, `committing`, `committed`, `registering`, `registered`, `taken`, `ended`, `screening`, `held` or `failed`; the queue is `queued` to `registering`, while `closed` counts unpaid orders closed with their invoice, kept for 30 days, and `failed` every failed order not tried again, by `reason`: `registry_refused`, `signature_refused`, `month_ended` or `unread`, each 0 when it has none |
 | `simplex_store_names_queue_oldest_change_timestamp_seconds` | the last change, in Unix seconds, of the order unchanged longest among those the service moves on: `queued`, `committing`, `registering`, and `committed` with the page's reveal stored; absent when there is none |
 | `simplex_store_names_unregistered_oldest_selected_timestamp_seconds` | the oldest selection of a name among the live orders `queued`, `committing`, `committed`, `registering` or `failed`: a payment's settlement, a code order's placement, or a selection after a reset; a month-ended order not counted; absent when there is none |
@@ -1424,6 +1438,22 @@ registration view shows a held order, and a taken one whose invoice is not relea
 received. Each screened
 invoice records `screened_at` and the list's read time, `sanctions_read_at`. Payers that cannot be
 read are retried each pass, and each invoice's reason is told to the group once while it lasts.
+
+With `[names]` and `addresses_file`, and with `payments_from_block` and `payments_block_file`, set
+together, the service screens the payers of the ether paid for names to `[chain] controller`; it
+refuses to start with the two set but without `[names]` or `addresses_file`. Every 10 minutes, once
+a list has been read from `addresses_file`, it reads the controller's `NameRegistered` and
+`NameRenewed` logs, 100 blocks a query, up to the block at the confirmation depth: from the block
+after the one in `payments_block_file`, or, without the file, from `payments_from_block`, the
+controller's creation block (26456860 on mainnet, 0 on a dev chain). The payers of a registration whose base cost plus premium is above 0 are its
+transaction's sender and the name's owner, and of a renewal whose cost is above 0 its sender;
+registrations and renewals through `[chain] sponsor`, as the service's are, cost 0 there. A payment
+with a listed payer is logged and told to the group with the name, the transaction, the payment's
+date and the listed addresses with their entries; then the query's last block is written to the
+file. A failed read is logged, and its blocks are read again at the next pass. Each payment is
+screened once, against the list read at that time. The file's folder must be writable by the service
+and kept across restarts, as `/var/lib/simplex-store-service` of [Deployment](#deployment) is: without
+the file, every payment is screened and told again.
 
 A file that is missing, unreadable, not UTF-8, without a source line or with a malformed line leaves
 the last list read in use. Such a file, a source read more than 2 days ago, one of ofac, seco and uk

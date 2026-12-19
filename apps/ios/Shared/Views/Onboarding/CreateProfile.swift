@@ -467,7 +467,7 @@ func validDisplayName(_ name: String) -> Bool {
     mkValidName(name.trimmingCharacters(in: .whitespaces)) == name
 }
 
-func mkValidName(_ s: String) -> String {
+var mkValidName: (String) -> String = { s in
     var c = s.cString(using: .utf8)!
     return fromCString(chat_valid_name(&c)!)
 }

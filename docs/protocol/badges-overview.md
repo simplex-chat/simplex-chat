@@ -161,11 +161,16 @@ The renewal runs in the background and does not require any action from the user
 
 A BBS proof is generated over a string, called the presentation header, and is verified only against the same string. The string binds the proof to the context in which it is presented. Without it, a proof received in one conversation could be copied and presented in another. Between apps the string is sent with the proof, and the recipient checks that it is the string it expects; servers know the string already, so it is not sent to them.
 
-The context of a conversation is the same string over which message signatures are computed:
+The context of a conversation is a string that identifies the conversation and, in groups and channels, the member:
 
 - In a direct chat it is a hash derived from the state of the end-to-end encryption, which only the two sides hold.
-- In a group it is the member's identifier together with the member's signing key.
-- In a channel it is the channel's identifier together with the member's identifier, or the channel's identifier alone when a message is sent in the name of the channel.
+- In a group it is the member's identifier together with the member's signing key,
+  the same string over which the member's message signatures are computed.
+- In a channel it is the channel's identifier together with the member's identifier,
+  the same string over which the member's message signatures are computed,
+  also for messages sent in the name of the channel.
+  The proof in the profile of a channel member is bound also to the member's signing key,
+  and the proof of a file sent in the name of the channel is bound to the channel's identifier alone.
 
 A session with a server is identified by the TLS session identifier, which both sides derive from the TLS handshake and which differs on every connection.
 

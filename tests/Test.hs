@@ -18,6 +18,7 @@ import Bots.StoreService.NamesChainTests
 import Bots.StoreService.NamesCodesTests
 import Bots.StoreService.NamesCommunityTests
 import Bots.StoreService.NamesContractsTests
+import Bots.StoreService.NamesEthPaymentsTests
 import Bots.StoreService.NamesLabelTests
 import Bots.StoreService.NamesLinksTests
 import Bots.StoreService.NamesOrdersTests
@@ -145,6 +146,7 @@ main = do
       namesCodesTests
       namesCommunityTests
       namesContractsTests
+      namesEthPaymentsTests
       namesLabelTests
       namesLinksTests
       namesOrdersTests
@@ -202,8 +204,8 @@ main = do
 #if defined(dbPostgres)
     withTestDB =
       bracket_
-        (dropDatabaseAndUser testDBConnectInfo >> createDBAndUserIfNotExists testDBConnectInfo)
-        (dropDatabaseAndUser testDBConnectInfo)
+        (dropTestTemplate >> dropDatabaseAndUser testDBConnectInfo >> createDBAndUserIfNotExists testDBConnectInfo >> createTestTemplate)
+        (dropTestTemplate >> dropDatabaseAndUser testDBConnectInfo)
     testBracket portBases test =
       withPortBase portBases $ \portBase -> tmpBracket $ \tmpPath -> do
         let ps = TestParams {tmpPath, portBase, printOutput = False}

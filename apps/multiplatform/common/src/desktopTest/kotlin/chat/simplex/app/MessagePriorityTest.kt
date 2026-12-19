@@ -116,6 +116,7 @@ class MessagePriorityTest {
     listChat(almost)
     receive(almost)
     assertEventually(Counts(1, 0, 0, 0, 1)) { counts() }
+    assertNotified("almost there")
     receive(almostRaised)
     assertEquals(Counts(1, 1, 0, 1, 1), counts())
     assertNotified("almost there", "almost there")
@@ -146,6 +147,7 @@ class MessagePriorityTest {
     ChatModel.currentUser.value = User.sampleData.copy(userId = 2)
     receive(almost)
     assertEventually(1) { ChatModel.users[0].unreadCount }
+    assertNotified("almost there")
     receive(almostRaised)
     receive(compiling)
     receive(compiled)
