@@ -1099,8 +1099,16 @@ eventText = \case
   where
     textOf c ps setContent = (\t -> (t, mfilter ((<= maxMoreParts) . length) ps, \t' -> setContent (c {text = t'} :: MsgContent))) <$> splittableText c
 
+hasMoreParts :: ChatMsgEvent e -> Bool
+hasMoreParts = \case
+  XMsgNew MsgContainer {moreParts = Just _} -> True
+  XMsgUpdate {moreParts = Just _} -> True
+  _ -> False
+
 eventMoreParts :: ChatMsgEvent e -> Maybe (L.NonEmpty MsgPart)
-eventMoreParts ev = eventText ev >>= \(_, parts, _) -> parts
+eventMoreParts ev
+  | hasMoreParts ev = eventText ev >>= \(_, parts, _) -> parts
+  | otherwise = Nothing
 
 partsAfter :: Text -> L.NonEmpty MsgPart -> Text -> [Text]
 partsAfter start parts t = maybe [] (matching $ L.toList parts) $ T.stripPrefix start t
@@ -1121,9 +1129,11 @@ updateChanged parts mc oldMC = case (parts, splittableText mc, splittableText ol
   _ -> mc /= oldMC
 
 headStart :: ChatMsgEvent e -> ChatMsgEvent e
-headStart ev = fromMaybe ev $ do
-  (t, parts@(Just _), setText) <- eventText ev
-  (`setText` parts) <$> T.stripSuffix olderAppsLine t
+headStart ev
+  | hasMoreParts ev = fromMaybe ev $ do
+      (t, parts@(Just _), setText) <- eventText ev
+      (`setText` parts) <$> T.stripSuffix olderAppsLine t
+  | otherwise = ev
 
 splitLongMsg :: VersionRangeChat -> ChatMsgEvent 'Json -> Maybe (ChatMsgEvent 'Json, L.NonEmpty Text)
 splitLongMsg vr evt = do
