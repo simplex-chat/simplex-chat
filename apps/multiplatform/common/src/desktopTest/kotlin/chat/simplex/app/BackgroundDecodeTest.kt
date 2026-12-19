@@ -465,6 +465,24 @@ class BackgroundDecodeTest {
   }
 
   @Test
+  fun aStoredWallpaperPathResolvesInsideTheWallpaperDirectory() {
+    val name = "test-wallpaper-${UUID.randomUUID()}.png"
+    val outside = File(wallpapersDir.parentFile, name).apply { parentFile.mkdirs(); writeBytes(png(java.awt.Color.RED)) }
+    val inside = File(wallpapersDir, name).absolutePath
+    val pictures = FakePictures()
+    try {
+      assertEquals(inside, File(getWallpaperFilePath("../$name")).absolutePath)
+      assertEquals(inside, File(getWallpaperFilePath("a/b/$name")).absolutePath)
+      assertNull(WallpaperType.Image("../$name", null, null).image)
+      assertEquals(listOf(inside), pictures.opened.toList())
+    } finally {
+      pictures.close()
+      WallpaperType.cachedImages.remove("../$name")
+      outside.delete()
+    }
+  }
+
+  @Test
   fun previewsAreDecodedFirstARequestedDecodeIsSharedAndOneLeftUnstartedIsDropped() = runBlocking {
     awaitDecodes()
     val id = UUID.randomUUID()
