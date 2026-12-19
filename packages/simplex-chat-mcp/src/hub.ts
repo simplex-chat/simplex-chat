@@ -752,6 +752,24 @@ export class Session {
       .catch(error => logError(`agents of session ${this.number}`, error))
   }
 
+  // spec: spec/architecture.md#hub-session-readagents
+  private moveCards(): void {
+    const now = Date.now()
+    for (const card of this.agents.live()) {
+      const state = cardState(card, now)
+      if (state === "idle") continue
+      const text = cardText(card, now)
+      card.sent = text
+      card.sentState = state
+      card.edits = card.edits
+        .then(async () => {
+          const itemId = await card.item
+          if (itemId !== undefined) await this.updateItem(itemId, text, true, -1, true)
+        })
+        .catch(error => logError(`agents of session ${this.number}`, error))
+    }
+  }
+
   // spec: spec/architecture.md#hub-session-readrecord
   private get attached(): boolean {
     return this.onLine !== undefined && !this.hub.stopped
@@ -1468,11 +1486,12 @@ export class Session {
 
   // spec: spec/architecture.md#hub-session-deliver
   private async answer(text: string, quoted: T.ChatItem | undefined, at: number, streamed: boolean, end: string): Promise<void> {
-    if (text.trim() === "") {
-      const opening = this.takeOpening(at)
-      if (opening !== undefined) await this.finalize(opening.item, end, textLines, 1)
-    } else if (!streamed) await this.postAnswer(text, quoted, at, end)
+    const blank = text.trim() === ""
+    const opening = blank ? this.takeOpening(at) : undefined
+    if (opening !== undefined) await this.finalize(opening.item, end, textLines, 1)
+    else if (!blank && !streamed) await this.postAnswer(text, quoted, at, end)
     this.closeOpenings(({at: start, until}) => (until ?? start) <= at)
+    if (!blank || opening !== undefined) this.moveCards()
   }
 
   // spec: spec/architecture.md#hub-session-deliver
