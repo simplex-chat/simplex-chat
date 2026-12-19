@@ -475,6 +475,10 @@ class BackgroundDecodeTest {
       assertEquals(inside, File(getWallpaperFilePath("a/b/$name")).absolutePath)
       assertNull(WallpaperType.Image("../$name", null, null).image)
       assertEquals(listOf(inside), pictures.opened.toList())
+      val noFile = listOf("", ".", "..", "/", "a/..", "../..")
+      assertEquals(List(noFile.size) { null }, noFile.map(::wallpaperFileName))
+      assertTrue(noFile.all { WallpaperType.Image(it, null, null).image == null })
+      assertEquals(listOf(inside), pictures.opened.toList(), "a name of no file opened")
     } finally {
       pictures.close()
       WallpaperType.cachedImages.remove("../$name")

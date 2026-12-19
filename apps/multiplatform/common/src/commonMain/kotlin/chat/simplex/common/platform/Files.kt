@@ -103,6 +103,8 @@ fun getWallpaperFilePath(fileName: String): String {
   return path
 }
 
+fun wallpaperFileName(storedName: String): String? = File(storedName).name.takeUnless { it in listOf("", ".", "..") }
+
 fun getPreferenceFilePath(fileName: String = "themes.yaml"): String = preferencesDir.absolutePath + File.separator + fileName
 
 fun getLoadedFilePath(file: CIFile?): String? {

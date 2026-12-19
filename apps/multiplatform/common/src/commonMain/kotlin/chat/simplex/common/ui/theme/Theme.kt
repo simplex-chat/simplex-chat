@@ -21,7 +21,6 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import chat.simplex.res.*
 import kotlinx.serialization.Transient
-import java.io.File
 import java.util.UUID
 
 // Spec: spec/services/theme.md#DefaultTheme
@@ -223,8 +222,6 @@ data class ThemeColors(
 
 // Spec: spec/services/theme.md#ThemeWallpaper
 @Serializable
-private fun wallpaperFileName(path: String): String? = File(path).name.takeUnless { it in listOf("", ".", "..") }
-
 data class ThemeWallpaper (
   val preset: String? = null,
   val scale: Float? = null,

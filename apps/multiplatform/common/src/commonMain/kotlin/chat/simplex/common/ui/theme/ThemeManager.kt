@@ -190,8 +190,9 @@ object ThemeManager {
     val nonSystemThemeName = theme.base.themeName
     val overrides = pref.get()
     val prevValue = overrides.getTheme(null, wallpaper?.toAppWallpaper()?.type, theme.base) ?: ThemeOverrides(base = theme.base)
-    if (prevValue.wallpaper?.imageFile != null) {
-      File(getWallpaperFilePath(prevValue.wallpaper.imageFile)).delete()
+    val prevImageFile = prevValue.wallpaper?.imageFile?.let(::wallpaperFileName)
+    if (prevImageFile != null) {
+      File(getWallpaperFilePath(prevImageFile)).delete()
     }
     pref.set(overrides.replace(prevValue.copy(base = theme.base, colors = theme.colors, wallpaper = wallpaper)))
     appPrefs.currentTheme.set(nonSystemThemeName)

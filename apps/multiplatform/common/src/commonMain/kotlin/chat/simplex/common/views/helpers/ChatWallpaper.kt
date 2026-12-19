@@ -279,7 +279,7 @@ sealed class WallpaperType {
       is Image -> filename
       else -> return@lazy null
     }
-    if (filename == "") return@lazy null
+    if (filename == "" || this is Image && wallpaperFileName(filename) == null) return@lazy null
     if (cachedImages[filename] != null) {
       cachedImages[filename]
     } else {
