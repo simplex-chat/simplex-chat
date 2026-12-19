@@ -25,6 +25,8 @@ expect val deviceName: String
 
 expect fun isAppVisibleAndFocused(): Boolean
 
+expect fun isAppVisible(): Boolean
+
 expect fun appLinkSchemeRegistered(): Boolean
 
 val appVersionInfo: Pair<String, Int?> = if (appPlatform == AppPlatform.ANDROID)

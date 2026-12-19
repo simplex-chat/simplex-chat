@@ -71,7 +71,8 @@ Path prefix: `common/src/commonMain/kotlin/chat/simplex/common/`
 | `platform/VideoPlayer.kt` | PC10, PC17 | Low | Video playback abstractions |
 | `platform/Cryptor.kt` | PC23 | Medium | Keystore encryption expect declarations |
 | `platform/Share.kt` | PC10, PC12 | Low | Share sheet abstractions |
-| `platform/Images.kt` | PC10, PC19 | Low | Image processing utilities |
+| `platform/Images.kt` | PC10, PC19 | Low | Image processing utilities, pictures opened and prepared in the core's sandbox |
+| `platform/AnimatedImage.kt` | PC10 | Low | Animations played from the core's frames, at most five at once |
 | `platform/Platform.kt` | PC1 through PC32 | Low | Platform detection and capability flags |
 | `platform/PlatformTextField.kt` | PC4 | Low | Native text input expect declarations |
 | `platform/Back.kt` | PC1 | Low | Back navigation handling |
@@ -438,7 +439,6 @@ Path prefix: `common/src/desktopMain/kotlin/chat/simplex/common/`
 | `platform/Videos.desktop.kt` | PC10 | Low | Desktop video utilities |
 | `platform/Notifications.desktop.kt` | PC18 | Low | Desktop notification setup |
 | `platform/Images.desktop.kt` | PC10 | Low | Desktop image processing |
-| `platform/AnimatedImage.desktop.kt` | PC10 | Low | Desktop animated image frame decoding (bounded) |
 | `platform/PlatformTextField.desktop.kt` | PC4 | Low | Desktop text field actual implementation |
 | `platform/Share.desktop.kt` | PC10 | Low | Desktop clipboard/share |
 | `platform/Back.desktop.kt` | PC1 | Low | Desktop back navigation |

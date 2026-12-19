@@ -24,7 +24,7 @@ struct ShareView: View {
                         let isSelected = model.selected == chat
                         HStack {
                             profileImage(
-                                chatInfoId: chat.chatInfo.id,
+                                image: chat.chatInfo.image,
                                 icon: chatIcon(chat.chatInfo),
                                 size: 30
                             )
@@ -75,6 +75,12 @@ struct ShareView: View {
                     password = String()
                 }
                 Button("Cancel", role: .cancel) { model.completion() }
+            } else if let file = model.tooLargePicture {
+                Button("Send as file") { model.sendAsFile(file) }
+                Button("Cancel", role: .cancel) {
+                    removeFile(file.filePath)
+                    model.completion()
+                }
             } else {
                 Button("Ok") { model.completion() }
             }
@@ -148,11 +154,15 @@ struct ShareView: View {
     }
 
     @ViewBuilder private func imagePreview(_ imgStr: String) -> some View {
-        if let img = imageFromBase64(imgStr) {
+        if previewSize(imgStr) != nil {
             previewArea {
-                Image(uiImage: img)
-                    .resizable()
-                    .scaledToFit()
+                PictureView(previewRequest(imgStr)) { picture in
+                    Image(uiImage: picture.image)
+                        .resizable()
+                        .scaledToFit()
+                } placeholder: {
+                    ProgressView()
+                }
                     .frame(minHeight: 40, maxHeight: 60)
             }
         } else {
@@ -163,10 +173,14 @@ struct ShareView: View {
     private func linkPreview(_ linkPreview: LinkPreview) -> some View {
         previewArea {
             HStack(alignment: .center, spacing: 8) {
-                if let uiImage = imageFromBase64(linkPreview.image) {
-                    Image(uiImage: uiImage)
-                        .resizable()
-                        .aspectRatio(contentMode: .fit)
+                if previewSize(linkPreview.image) != nil {
+                    PictureView(previewRequest(linkPreview.image)) { picture in
+                        Image(uiImage: picture.image)
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                    } placeholder: {
+                        Color.clear
+                    }
                         .frame(maxWidth: 80, maxHeight: 60)
                 }
                 VStack(alignment: .center, spacing: 4) {
@@ -209,10 +223,10 @@ struct ShareView: View {
         .background(Material.ultraThin)
     }
 
-    @ViewBuilder private func profileImage(chatInfoId: ChatInfo.ID, icon: Image, size: Double) -> some View {
-        if let uiImage = model.profileImages[chatInfoId] {
-            clipProfileImage(Image(uiImage: uiImage), size: size, radius: radius)
-        } else {
+    @ViewBuilder private func profileImage(image: String?, icon: Image, size: Double) -> some View {
+        PictureView(previewRequest(image)) { picture in
+            clipProfileImage(Image(uiImage: picture.image), size: size, radius: radius)
+        } placeholder: {
             icon
                 .resizable()
                 .foregroundColor(Color(uiColor: .tertiaryLabel))

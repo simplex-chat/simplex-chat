@@ -53,6 +53,10 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Checkout submodules
+        if: inputs.core || inputs.claude || inputs.backend
+        run: scripts/ci/submodules.sh --depth 1
+
       - name: Show runner
         run: |
           sw_vers
@@ -90,6 +94,11 @@ jobs:
         if: inputs.stubs
         shell: bash
         run: python3 "apps/ios/SimpleX Snapshots/check-previews.py"
+
+      - name: Check the sites where the platform decodes pictures
+        if: inputs.stubs
+        shell: bash
+        run: python3 "apps/ios/SimpleX Snapshots/check-picture-decoders.py"
 
       - name: Build iOS app and tests
         id: ios-build
@@ -168,8 +177,8 @@ jobs:
         id: names
         if: ${{ !cancelled() && (inputs.core || inputs.claude) }}
         run: |
-          echo "core=ios-sim-core-${{ hashFiles('src/**', 'cabal.project', 'simplex-chat.cabal', 'scripts/ci/ios-sim/build-core.sh') }}" >> "$GITHUB_OUTPUT"
-          echo "backend=ios-sim-backend-${{ hashFiles('src/**', 'apps/simplex-chat/**', 'apps/simplex-directory-service/Main.hs', 'apps/simplex-directory-service/src/**', 'cabal.project', 'simplex-chat.cabal', 'scripts/ci/ios-sim/build-backend.sh') }}" >> "$GITHUB_OUTPUT"
+          echo "core=ios-sim-core-${{ hashFiles('src/**', 'cbits/**', '.gitmodules', 'cabal.project', 'simplex-chat.cabal', 'scripts/ci/ios-sim/build-core.sh') }}" >> "$GITHUB_OUTPUT"
+          echo "backend=ios-sim-backend-${{ hashFiles('src/**', 'cbits/**', '.gitmodules', 'apps/simplex-chat/**', 'apps/simplex-directory-service/Main.hs', 'apps/simplex-directory-service/src/**', 'cabal.project', 'simplex-chat.cabal', 'scripts/ci/ios-sim/build-backend.sh') }}" >> "$GITHUB_OUTPUT"
 
       - name: Find core library
         id: core

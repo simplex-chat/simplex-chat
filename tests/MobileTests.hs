@@ -12,11 +12,11 @@ module MobileTests (mobileTests) where
 import ChatClient
 import ChatTests.DBUtils
 import ChatTests.Utils
-import Codec.Picture (PixelRGB8 (..), generateImage)
+import Codec.Picture (Image, Pixel8, PixelRGB8 (..), PixelRGBA8 (..), encodeBitmap, encodeGifImage, encodePng, generateImage)
 import Codec.Picture.JPEGTurbo (encodeRGB)
 import Control.Concurrent (forkIO)
 import Control.Concurrent.STM
-import Control.Monad (when)
+import Control.Monad (forM_, when)
 import Control.Monad.Except
 import Control.Monad.Reader (runReaderT)
 import Data.Aeson (FromJSON)
@@ -29,13 +29,17 @@ import qualified Data.ByteString.Base64 as B64
 import qualified Data.ByteString.Char8 as BS
 import Data.ByteString.Internal (create)
 import qualified Data.ByteString.Lazy.Char8 as LB
+import Data.List (isPrefixOf)
 import qualified Data.List.NonEmpty as L
+import qualified Data.Text as T
+import Data.Text.Encoding (decodeLatin1)
 import Data.Time.Clock (getCurrentTime)
 import Data.Word (Word8, Word32)
 import Database.SQLite.Simple (Only (..))
 import qualified Database.SQLite.Simple as SQL
 import Foreign.C
-import Foreign.Marshal.Alloc (alloca, mallocBytes)
+import Foreign.Marshal.Alloc (alloca, allocaBytes, mallocBytes)
+import Foreign.Marshal.Array (allocaArray, peekArray)
 import Foreign.Marshal.Utils (copyBytes)
 import Foreign.Ptr
 import Foreign.StablePtr
@@ -43,13 +47,14 @@ import Foreign.Storable (peek)
 import GHC.IO.Encoding (setLocaleEncoding, setFileSystemEncoding, setForeignEncoding)
 import qualified GHC.IO.FD as FD
 import GHC.IO.Handle.FD (fdToHandle)
-import ImageTests (pngShortImageData, pngSideAbove16384)
+import ImageTests (blankPng, pngShortImageData, pngSideAbove16384, pngWithSides)
 import JSONFixtures
+import MediaSandboxTests (bytesReader, jpegOfSize, jpegWithExif, jpegWithIcc, readerInput, tiffWith, webpWithCanvas)
 import Simplex.Chat
 import Simplex.Chat.Badges (BadgeInfo (..), BadgeRequest (..), BadgeType (..), generateMasterKey, verifyCredential)
 import Simplex.Chat.Controller (ChatCommand (APIAcceptConditions, APIGetServerOperators, APIGetUserServers), ChatConfig (..), ChatController (..), ChatDatabase (..), ChatResponse (CRServerOperatorConditions, CRUserServers), PresetServers (..))
-import Simplex.Chat.Image (maxDecodeMemoryMB)
 import Simplex.Chat.Library.Commands (execChatCommand')
+import Simplex.Chat.Picture (Input (..), PrepareOutput (..), framesSize, maxDecodeMemoryMB, open, othersLimits, pickedLimits, prepareOne)
 import Simplex.Chat.Mobile hiding (error)
 import Simplex.Chat.Mobile.Badges hiding (error)
 import Simplex.Chat.Mobile.File
@@ -125,6 +130,15 @@ mobileTests = do
       it "should resize image from a file path via C API" testResizeImageFileCApi
       it "should resize image from a file descriptor via C API" testResizeImageFdCApi
       it "should refuse malformed PNG via C API" testResizeMalformedPngCApi
+      it "should prepare a picture and its preview in one call via C API" testPrepareImageCApi
+      it "should prepare only a preview, cropped to a square, via C API" testPreparePreviewCApi
+      it "should prepare animations and refuse unsupported and too large pictures via C API" testPrepareImageStatusesCApi
+      it "should refuse pictures from others above their pixel limit in every format via C API" testOthersPixelLimitCApi
+      it "should open pictures and write their frames via C API" testImageOpenCApi
+      it "should open animations by their bounds and limits via C API" testImageOpenAnimationsCApi
+      it "should return -2 for a frame whose input read failed via C API" testImageTransientFrameCApi
+      it "should read only the header of a picture opened in a box of 0 x 0 via C API" testImageHeaderCApi
+      it "should prepare a DIB as its BMP file via C API" testPrepareDibCApi
 
 noActiveUser :: LB.ByteString
 noActiveUser =
@@ -382,6 +396,9 @@ instance FromJSON WriteFileResult where
 instance FromJSON ReadFileResult where
   parseJSON = $(JQ.mkParseJSON (sumTypeJSON $ dropPrefix "RF") ''ReadFileResult)
 
+instance FromJSON PreparedPicture where
+  parseJSON = $(JQ.mkParseJSON (sumTypeJSON $ dropPrefix "PP") ''PreparedPicture)
+
 testFileCApi :: FilePath -> TestParams -> IO ()
 testFileCApi fileName ps = do
   let tmp = tmpPath ps
@@ -597,6 +614,224 @@ testResizeMalformedPngCApi _ = do
       (ptr, len) <- cBuffer png
       (peekCAString =<< cChatResizeImageUri ptr len 14000) `shouldReturn` ""
       (peekCAString =<< cChatResizeImage ptr len 261120 (-1)) `shouldReturn` ""
+
+testPrepareImageCApi :: TestParams -> IO ()
+testPrepareImageCApi _ = do
+  picture <- peekCAString =<< withCString "./tests/fixtures/test.jpg" (\path -> cChatResizeImageFile path 261120 (-1))
+  preview <- peekCAString =<< withCString "./tests/fixtures/test.jpg" (`cChatResizeImageFileUri` 14000)
+  let prepared = PPPrepared {picture = Just $ T.pack picture, preview = T.pack preview}
+  prepareImageC (Just "./tests/fixtures/test.jpg") True Nothing `shouldReturn` prepared
+  jpeg <- FD.fdFD . fst <$> FD.openFile "./tests/fixtures/test.jpg" ReadMode False
+  json <- peekCAString =<< withCString (prepareOptions True False (Just 261120) 14000 Nothing) (cChatPrepareImage nullPtr jpeg)
+  J.eitherDecode (LB.pack json) `shouldBe` Right prepared
+  PPRefused refusal <- preparedC (Just "./tests/fixtures/test.jpg") "{\"picked\":true}"
+  refusal `shouldSatisfy` ("invalid options: " `isPrefixOf`)
+
+testPreparePreviewCApi :: TestParams -> IO ()
+testPreparePreviewCApi _ = do
+  jpeg <- B.readFile "./tests/fixtures/test.jpg"
+  forM_ [(False, 14000), (True, 12500)] $ \(square, previewMaxSize) -> do
+    Right preview <- prepareOne pickedLimits (InputBytes jpeg) square (PrepareDataUri previewMaxSize)
+    preparedC (Just "./tests/fixtures/test.jpg") (prepareOptions True square Nothing previewMaxSize Nothing) `shouldReturn` PPPrepared {picture = Nothing, preview = decodeLatin1 preview}
+
+testPrepareImageStatusesCApi :: TestParams -> IO ()
+testPrepareImageStatusesCApi ps = do
+  PPAnimation preview <- prepareImageC (Just "./tests/fixtures/gif/animated.gif") True Nothing
+  preview `shouldSatisfy` ("data:image/" `T.isPrefixOf`)
+  PPAnimation _ <- prepareImageC (Just "./tests/fixtures/gif/animated-1921x1920.gif") False Nothing
+  PPAnimationBeyondOthers _ <- prepareImageC (Just "./tests/fixtures/gif/animated-4320x4321.gif") True Nothing
+  prepareImageC (Just "./tests/fixtures/gif/animated-4320x4321.gif") False Nothing `shouldReturn` PPTooLarge
+  wide <- writeTmp ps "wide.webp" . webpWithCanvas (4320, 4320) =<< B.readFile "./tests/fixtures/webp/animated.webp"
+  PPAnimationBeyondOthers _ <- prepareImageC (Just wide) True Nothing
+  forM_ unsupported $ \(name, bytes) -> do
+    path <- writeTmp ps name bytes
+    r <- prepareImageC (Just path) True Nothing
+    (name, r) `shouldBe` (name, PPUnsupported)
+  broken <- writeTmp ps "broken.jpg" "\xFF\xD8\xFF\xD9"
+  PPRefused _ <- prepareImageC (Just broken) True Nothing
+  PPTransient _ <- prepareImageC (Just "./tests/fixtures/missing.jpg") True Nothing
+  prepareImageC (Just "./tests/fixtures/test.jpg") True (Just 17) `shouldReturn` PPTooLarge
+  PPPrepared _ _ <- prepareImageC (Just "./tests/fixtures/test.jpg") True (Just 512)
+  PPPrepared _ _ <- prepareImageC (Just "./tests/fixtures/test.jpg") True (Just 100000)
+  pure ()
+  where
+    unsupported =
+      [ ("photo.heic", "\0\0\0\x18" <> "ftypheic" <> B.replicate 12 0),
+        ("photo.dng", tiffWith [(256, 3, 16), (50706, 1, 0x00040101)]),
+        ("photo.nef", tiffWith [(254, 4, 1), (256, 3, 16), (330, 4, 64)]),
+        ("big.tif", "II+\0\8\0\0\0" <> B.replicate 16 0),
+        ("test.pdf", "%PDF-1.4" <> B.replicate 16 0)
+      ]
+
+testOthersPixelLimitCApi :: TestParams -> IO ()
+testOthersPixelLimitCApi ps = do
+  jpeg <- encodeRGB 90 Nothing $ generateImage (\_ _ -> PixelRGB8 128 128 128) 16 16
+  webp <- B.readFile "./tests/fixtures/webp/lossless-alpha-9000x9000.webp"
+  let gif = LB.toStrict $ encodeGifImage (generateImage (\_ _ -> 0) 2 2 :: Image Pixel8)
+      bmp = LB.toStrict $ encodeBitmap $ generateImage (\_ _ -> PixelRGB8 0 0 0) 2 2
+      large =
+        [ ("large.jpg", jpegOfSize (4321, 4320) jpeg),
+          ("large.png", pngWithSides 4321 4320 $ blankPng 2 2),
+          ("large.gif", B.take 6 gif <> le16 4321 <> le16 4320 <> B.drop 10 gif),
+          ("large.bmp", B.take 18 bmp <> le32 4321 <> le32 4320 <> B.drop 26 bmp),
+          ("large.tif", tiffWith [(256, 3, 4321), (257, 3, 4320), (258, 3, 8), (259, 3, 1), (262, 3, 1), (273, 4, 8), (277, 3, 1), (278, 3, 4320), (279, 4, 4321 * 4320)]),
+          ("large.webp", webp)
+        ]
+  forM_ large $ \(name, bytes) -> do
+    path <- writeTmp ps name bytes
+    r <- prepareImageC (Just path) False Nothing
+    (name, r) `shouldBe` (name, PPTooLarge)
+  PPPrepared _ _ <- prepareImageC (Just $ tmpPath ps </> "large.webp") True Nothing
+  pure ()
+  where
+    le16 v = B.pack [fromIntegral v, fromIntegral (v `div` 256 :: Int)]
+    le32 v = le16 v <> le16 (v `div` 65536)
+
+testImageOpenCApi :: TestParams -> IO ()
+testImageOpenCApi ps = do
+  uri <- peekCAString =<< withCString "./tests/fixtures/test.jpg" (`cChatResizeImageFileUri` 14000)
+  ([0, w, h, 1, 1, 0, 0], image) <- imageOpen uri Nothing 0 (4320, 4320)
+  (duration, pixels) <- nextImageFrame image (w, h) 0
+  cChatImageClose image
+  duration `shouldBe` 0
+  [B.index pixels i | i <- [3, 7 .. B.length pixels - 1]] `shouldSatisfy` all (== 255)
+  red <- writeTmp ps "red.png" $ LB.toStrict $ encodePng $ generateImage (\_ _ -> PixelRGB8 255 0 0) 2 2
+  ([0, 2, 2, 1, 1, 0, 0], redImage) <- imageOpen red Nothing 0 (4320, 4320)
+  nextImageFrame redImage (2, 2) 0 `shouldReturn` (0, B.concat $ replicate 4 "\255\0\0\255")
+  fst <$> nextImageFrame redImage (2, 2) 0 `shouldReturn` (-1)
+  cChatImageClose redImage
+  ([0, 2, 2, 1, 1, 0, 0], bgraImage) <- imageOpen red Nothing 0 (4320, 4320)
+  nextImageFrame bgraImage (2, 2) 1 `shouldReturn` (0, B.concat $ replicate 4 "\0\0\255\255")
+  cChatImageClose bgraImage
+  args <- atomically . CF.randomArgs =<< C.newRandom
+  let encrypted = tmpPath ps </> "encrypted.jpg"
+  Right () <- runExceptT . CF.writeFile (CryptoFile encrypted $ Just args) . LB.fromStrict =<< B.readFile "./tests/fixtures/test.jpg"
+  (info, plainImage) <- imageOpen "./tests/fixtures/test.jpg" Nothing 0 (100, 100)
+  info `shouldBe` [0, 100, 56, 1, 1, 0, 0]
+  cChatImageClose plainImage
+  let CFArgs key nonce = args
+  (encryptedInfo, encryptedImage) <- imageOpen encrypted (Just (BS.unpack $ strEncode key, BS.unpack $ strEncode nonce)) 0 (100, 100)
+  encryptedInfo `shouldBe` info
+  cChatImageClose encryptedImage
+  (wrongKeyInfo, wrongKeyImage) <- imageOpen encrypted (Just (BS.unpack $ strEncode key, "")) 0 (100, 100)
+  (take 1 wrongKeyInfo, wrongKeyImage == nullPtr) `shouldBe` ([2], True)
+  quadrants <- encodeRGB 100 Nothing $ generateImage (\x y -> PixelRGB8 (fromIntegral x) (fromIntegral y) 0) 64 32
+  rotated <- writeTmp ps "rotated.jpg" $ jpegWithExif 6 quadrants
+  ([0, 32, 64, 1, 1, 0, 0], rotatedImage) <- imageOpen rotated Nothing 1 (4320, 4320)
+  cChatImageClose rotatedImage
+  displayP3 <- B.readFile "src/Simplex/Chat/Image/DisplayP3-v4.icc"
+  p3 <- writeTmp ps "p3.jpg" $ jpegWithIcc displayP3 quadrants
+  ([0, 64, 32, 1, 1, 0, 1], p3Image) <- imageOpen p3 Nothing 1 (4320, 4320)
+  cChatImageClose p3Image
+  heic <- writeTmp ps "photo.heic" $ "\0\0\0\x18" <> "ftypheic" <> B.replicate 12 0
+  broken <- writeTmp ps "broken.jpg" "\xFF\xD8\xFF\xD9"
+  forM_ [(heic, (4320, 4320), 1), (broken, (4320, 4320), 2), ("./tests/fixtures/missing.jpg", (4320, 4320), 5), ("./tests/fixtures/test.jpg", (0, 4320), 2), ("./tests/fixtures/test.jpg", (4320, 0), 2), ("data:image/jpg;base64,!", (4320, 4320), 2)] $ \(source, box, status) -> do
+    (info', image') <- imageOpen source Nothing 1 box
+    (source, take 1 info', image' == nullPtr) `shouldBe` (source, [status :: Int], True)
+
+testImageHeaderCApi :: TestParams -> IO ()
+testImageHeaderCApi ps = do
+  uri <- peekCAString =<< withCString "./tests/fixtures/test.jpg" (`cChatResizeImageFileUri` 14000)
+  ([0, w, h, 1, 1, 0, 0], image) <- imageOpen uri Nothing 0 (4320, 4320)
+  cChatImageClose image
+  imageOpen uri Nothing 0 (0, 0) `shouldReturn` ([0, w, h, 1, 1, 0, 0], nullPtr)
+  imageOpen "./tests/fixtures/test.jpg" Nothing 0 (0, 0) `shouldReturn` ([0, 1280, 720, 1, 1, 0, 0], nullPtr)
+  args <- atomically . CF.randomArgs =<< C.newRandom
+  let encrypted = tmpPath ps </> "encrypted.jpg"
+      CFArgs key nonce = args
+  Right () <- runExceptT . CF.writeFile (CryptoFile encrypted $ Just args) . LB.fromStrict =<< B.readFile "./tests/fixtures/test.jpg"
+  imageOpen encrypted (Just (BS.unpack $ strEncode key, BS.unpack $ strEncode nonce)) 0 (0, 0) `shouldReturn` ([0, 1280, 720, 1, 1, 0, 0], nullPtr)
+  quadrants <- encodeRGB 100 Nothing $ generateImage (\x y -> PixelRGB8 (fromIntegral x) (fromIntegral y) 0) 64 32
+  rotated <- writeTmp ps "rotated.jpg" $ jpegWithExif 6 quadrants
+  imageOpen rotated Nothing 1 (0, 0) `shouldReturn` ([0, 32, 64, 1, 1, 0, 0], nullPtr)
+  imageOpen "./tests/fixtures/gif/animated.gif" Nothing 0 (0, 0) `shouldReturn` ([4, 160, 128, 2, 0, 0, 0], nullPtr)
+  (3 : _, beyondOthers) <- imageOpen "./tests/fixtures/gif/animated-4320x4321.gif" Nothing 1 (0, 0)
+  beyondOthers `shouldBe` nullPtr
+  heic <- writeTmp ps "photo.heic" $ "\0\0\0\x18" <> "ftypheic" <> B.replicate 12 0
+  broken <- writeTmp ps "broken.jpg" "\xFF\xD8\xFF\xD9"
+  forM_ [(heic, 1), (broken, 2), ("./tests/fixtures/missing.jpg", 5), ("data:image/jpg;base64,!", 2)] $ \(source, status) ->
+    imageOpen source Nothing 1 (0, 0) `shouldReturn` ([status, 0, 0, 0, 0, 0, 0], nullPtr)
+
+testImageOpenAnimationsCApi :: TestParams -> IO ()
+testImageOpenAnimationsCApi ps = do
+  ([4, 160, 128, 2, 0, 1, 0], gif) <- imageOpen "./tests/fixtures/gif/animated.gif" Nothing 0 (4320, 4320)
+  durations <- mapM (const $ fst <$> nextImageFrame gif (160, 128) 0) [1 .. 3 :: Int]
+  cChatImageClose gif
+  durations `shouldBe` [500, 500, 500]
+  ([4, 160, 128, 2, 0, 1, 0], webp) <- imageOpen "./tests/fixtures/webp/animated.webp" Nothing 0 (4320, 4320)
+  webpDurations <- mapM (const $ fst <$> nextImageFrame webp (160, 128) 0) [1 .. 2 :: Int]
+  cChatImageClose webp
+  webpDurations `shouldBe` [100, 100]
+  (3 : _, outsideBounds) <- imageOpen "./tests/fixtures/gif/animated-1921x1920.gif" Nothing 0 (100, 100)
+  cChatImageClose outsideBounds
+  ([3, w, h, 2, _, _, _], beyondOthers) <- imageOpen "./tests/fixtures/gif/animated-4320x4321.gif" Nothing 1 (100, 100)
+  (duration, _) <- nextImageFrame beyondOthers (w, h) 0
+  cChatImageClose beyondOthers
+  duration `shouldBe` 0
+  (2 : _, refused) <- imageOpen "./tests/fixtures/gif/animated-4320x4321.gif" Nothing 0 (100, 100)
+  refused `shouldBe` nullPtr
+  wide <- writeTmp ps "wide.webp" . webpWithCanvas (4320, 4320) =<< B.readFile "./tests/fixtures/webp/animated.webp"
+  ([3, 100, 100, 2, 0, 1, 0], beyondOthersMemory) <- imageOpen wide Nothing 1 (100, 100)
+  cChatImageClose beyondOthersMemory
+
+testImageTransientFrameCApi :: TestParams -> IO ()
+testImageTransientFrameCApi _ = do
+  jpeg <- B.readFile "./tests/fixtures/test.jpg"
+  let cut = B.length jpeg `div` 2
+      failing = readerInput jpeg $ \offset p n -> if toInteger offset + toInteger n > toInteger cut then pure False else bytesReader jpeg offset p n
+  Right (_, frames) <- open othersLimits failing (4320, 4320)
+  image <- castStablePtrToPtr <$> newStablePtr frames
+  (duration, _) <- nextImageFrame image (framesSize frames) 0
+  cChatImageClose image
+  duration `shouldBe` (-2)
+
+testPrepareDibCApi :: TestParams -> IO ()
+testPrepareDibCApi ps =
+  forM_ (zip [1 :: Int ..] bitmaps) $ \(i, bmp) -> do
+    bmpPath <- writeTmp ps ("picture-" <> show i <> ".bmp") bmp
+    dibPath <- writeTmp ps ("picture-" <> show i <> ".dib") $ B.drop 14 bmp
+    fromBmp@PPPrepared {} <- prepareImageC (Just bmpPath) True Nothing
+    preparedC (Just dibPath) (dibOptions $ prepareOptions True False (Just 261120) 14000 Nothing) `shouldReturn` fromBmp
+    prepareImageC (Just dibPath) True Nothing `shouldReturn` PPUnsupported
+  where
+    dibOptions options = init options <> ",\"dib\":true}"
+    bitmaps =
+      [ LB.toStrict $ encodeBitmap $ generateImage (\x y -> PixelRGB8 (fromIntegral x) (fromIntegral y) 0) 64 32,
+        LB.toStrict $ encodeBitmap $ generateImage (\x y -> PixelRGBA8 (fromIntegral x) (fromIntegral y) 128 (fromIntegral $ x + y)) 37 23,
+        LB.toStrict $ encodeBitmap (generateImage (\x y -> fromIntegral $ x * 5 + y * 3) 37 23 :: Image Pixel8)
+      ]
+
+writeTmp :: TestParams -> FilePath -> ByteString -> IO FilePath
+writeTmp ps name bytes = path <$ B.writeFile path bytes
+  where
+    path = tmpPath ps </> name
+
+prepareImageC :: Maybe FilePath -> Bool -> Maybe Int -> IO PreparedPicture
+prepareImageC path picked = preparedC path . prepareOptions picked False (Just 261120) 14000
+
+prepareOptions :: Bool -> Bool -> Maybe Int -> Int -> Maybe Int -> String
+prepareOptions picked square maxSize previewMaxSize shareMemoryMB =
+  LB.unpack . J.encode . J.object $
+    ["picked" J..= picked, "square" J..= square, "previewMaxSize" J..= previewMaxSize]
+      <> maybe [] (\size -> ["picture" J..= J.object ["maxSize" J..= size, "format" J..= ("auto" :: String)]]) maxSize
+      <> maybe [] (\mb -> ["shareMemoryMB" J..= mb]) shareMemoryMB
+
+preparedC :: Maybe FilePath -> String -> IO PreparedPicture
+preparedC path options = do
+  json <- peekCAString =<< maybe ($ nullPtr) withCString path (\cPath -> withCString options $ cChatPrepareImage cPath (-1))
+  either fail pure $ J.eitherDecode $ LB.pack json
+
+imageOpen :: String -> Maybe (String, String) -> CInt -> (CInt, CInt) -> IO ([Int], Ptr ())
+imageOpen source keyNonce picked (maxWidth, maxHeight) =
+  withCString source $ \cSource -> maybe ($ nullPtr) withCString (fst <$> keyNonce) $ \cKey -> maybe ($ nullPtr) withCString (snd <$> keyNonce) $ \cNonce -> allocaArray 7 $ \info -> do
+    image <- cChatImageOpen cSource cKey cNonce picked maxWidth maxHeight info
+    values <- map fromIntegral <$> peekArray 7 info
+    pure (values, image)
+
+nextImageFrame :: Ptr () -> (Int, Int) -> CInt -> IO (Int, ByteString)
+nextImageFrame image (w, h) bgra = allocaBytes (w * h * 4) $ \pixels -> do
+  duration <- cChatImageNextFrame image pixels (fromIntegral $ w * 4) (fromIntegral h) bgra
+  (\frame -> (fromIntegral duration, frame)) <$> B.packCStringLen (castPtr pixels, w * h * 4)
 
 cBuffer :: ByteString -> IO (Ptr Word8, CInt)
 cBuffer s = do

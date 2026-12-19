@@ -33,6 +33,7 @@ struct SimpleXApp: App {
         setDbContainer()
         BGManager.shared.register()
         NtfManager.shared.registerCategories()
+        WallpaperType.imageLoaded = { AppTheme.shared.objectWillChange.send() }
     }
 
     var body: some Scene {
@@ -85,6 +86,7 @@ struct SimpleXApp: App {
                         }
                         NtfManager.shared.setNtfBadgeCount(chatModel.totalUnreadCountForAllUsers())
                     case .active:
+                        clearRefusedPictures()
                         CallController.shared.shouldSuspendChat = false
                         let appState = AppChatState.shared.value
 

@@ -58,6 +58,7 @@ git submodule update --init --recursive
   - `src/desktopMain/` - Desktop-specific implementations
 - **`android/`** - Android app container
 - **`desktop/`** - Desktop JVM app container
+- **`test-jni/`** - JNI library of the instrumented tests, in the test APK only
 
 ### Key Components (`common/src/commonMain/kotlin/chat/simplex/common/`)
 

@@ -1,0 +1,255 @@
+From 9ac7e5462188b7a43eea1f906974846d7b17bf71 Mon Sep 17 00:00:00 2001
+From: "Evgeny @ SimpleX Chat"
+ <259188159+evgeny-simplex@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 00:08:09 +0000
+Subject: [PATCH] jcphuff.c: count or emit a row of AC first blocks with the
+ bit buffer in locals
+
+encode_blocks_AC_first() encoded each block with the code of encode_mcu_AC_first(), which checks gather_statistics for each symbol and value and keeps the bit buffer and the output pointer in the entropy encoder, so that each emitted bit field loaded and stored them.  A gather pass now only counts the symbols, and an output pass keeps the bit buffer and the output pointer in local variables, which are stored in the entropy encoder around emit_eobrun() and dump_buffer().  encode_mcu_AC_first() is restored.  The output is identical.
+---
+ jcphuff.c | 193 +++++++++++++++++++++++++++++++++++++++++++++++-------
+ 1 file changed, 170 insertions(+), 23 deletions(-)
+
+diff --git a/jcphuff.c b/jcphuff.c
+index e56c6a3..8ed32a7 100644
+--- a/jcphuff.c
++++ b/jcphuff.c
+@@ -653,11 +653,10 @@ label \
+   } \
+ }
+ 
+-INLINE
+-LOCAL(void)
+-encode_AC_first(j_compress_ptr cinfo, phuff_entropy_ptr entropy,
+-                const JCOEF *block)
++METHODDEF(boolean)
++encode_mcu_AC_first(j_compress_ptr cinfo, JBLOCKROW *MCU_data)
+ {
++  phuff_entropy_ptr entropy = (phuff_entropy_ptr)cinfo->entropy;
+   register int temp, temp2;
+   register int nbits, r;
+   int Sl = cinfo->Se - cinfo->Ss + 1;
+@@ -674,6 +673,14 @@ encode_AC_first(j_compress_ptr cinfo, phuff_entropy_ptr entropy,
+   memset(bits, 0, sizeof(bits));
+ #endif
+ 
++  entropy->next_output_byte = cinfo->dest->next_output_byte;
++  entropy->free_in_buffer = cinfo->dest->free_in_buffer;
++
++  /* Emit restart marker if needed */
++  if (cinfo->restart_interval)
++    if (entropy->restarts_to_go == 0)
++      emit_restart(entropy, entropy->next_restart_num);
++
+ #ifdef WITH_SIMD
+   cvalue = values = (UJCOEF *)PAD((JUINTPTR)values_unaligned, 16);
+ #else
+@@ -682,7 +689,8 @@ encode_AC_first(j_compress_ptr cinfo, phuff_entropy_ptr entropy,
+ #endif
+ 
+   /* Prepare data */
+-  entropy->AC_first_prepare(block, cinfo->master->block_order + cinfo->Ss,
++  entropy->AC_first_prepare(MCU_data[0][0],
++                            cinfo->master->block_order + cinfo->Ss,
+                             Sl, Al, values, bits);
+ 
+   zerobits = bits[0];
+@@ -720,22 +728,6 @@ encode_AC_first(j_compress_ptr cinfo, phuff_entropy_ptr entropy,
+     if (entropy->EOBRUN == 0x7FFF)
+       emit_eobrun(entropy);     /* force it out to avoid overflow */
+   }
+-}
+-
+-METHODDEF(boolean)
+-encode_mcu_AC_first(j_compress_ptr cinfo, JBLOCKROW *MCU_data)
+-{
+-  phuff_entropy_ptr entropy = (phuff_entropy_ptr)cinfo->entropy;
+-
+-  entropy->next_output_byte = cinfo->dest->next_output_byte;
+-  entropy->free_in_buffer = cinfo->dest->free_in_buffer;
+-
+-  /* Emit restart marker if needed */
+-  if (cinfo->restart_interval)
+-    if (entropy->restarts_to_go == 0)
+-      emit_restart(entropy, entropy->next_restart_num);
+-
+-  encode_AC_first(cinfo, entropy, MCU_data[0][0]);
+ 
+   cinfo->dest->next_output_byte = entropy->next_output_byte;
+   cinfo->dest->free_in_buffer = entropy->free_in_buffer;
+@@ -753,18 +745,173 @@ encode_mcu_AC_first(j_compress_ptr cinfo, JBLOCKROW *MCU_data)
+   return TRUE;
+ }
+ 
++#define EMIT_BYTE_LOCAL(val) { \
++  *next_output_byte++ = (JOCTET)(val); \
++  if (--free_in_buffer == 0) { \
++    entropy->next_output_byte = next_output_byte; \
++    entropy->free_in_buffer = free_in_buffer; \
++    dump_buffer(entropy); \
++    next_output_byte = entropy->next_output_byte; \
++    free_in_buffer = entropy->free_in_buffer; \
++  } \
++}
++
++#define EMIT_BITS_LOCAL(code, size) { \
++  size_t new_bits = (size_t)(code); \
++  int new_size = (size); \
++  if (new_size == 0) \
++    ERREXIT(cinfo, JERR_HUFF_MISSING_CODE); \
++  new_bits &= (((size_t)1) << new_size) - 1; \
++  put_bits += new_size; \
++  put_buffer |= new_bits << (24 - put_bits); \
++  while (put_bits >= 8) { \
++    int c = (int)((put_buffer >> 16) & 0xFF); \
++    EMIT_BYTE_LOCAL(c); \
++    if (c == 0xFF) \
++      EMIT_BYTE_LOCAL(0); \
++    put_buffer <<= 8; \
++    put_bits -= 8; \
++  } \
++}
++
++#define STORE_LOCAL_STATE { \
++  entropy->next_output_byte = next_output_byte; \
++  entropy->free_in_buffer = free_in_buffer; \
++  entropy->put_buffer = put_buffer; \
++  entropy->put_bits = put_bits; \
++}
++
++#define LOAD_LOCAL_STATE { \
++  next_output_byte = entropy->next_output_byte; \
++  free_in_buffer = entropy->free_in_buffer; \
++  put_buffer = entropy->put_buffer; \
++  put_bits = entropy->put_bits; \
++}
++
+ METHODDEF(void)
+ encode_blocks_AC_first(j_compress_ptr cinfo, JBLOCKROW blocks,
+                        JDIMENSION num_blocks)
+ {
+   phuff_entropy_ptr entropy = (phuff_entropy_ptr)cinfo->entropy;
++  int Sl = cinfo->Se - cinfo->Ss + 1;
++  int Al = cinfo->Al;
++  const int *order = cinfo->master->block_order + cinfo->Ss;
++  int max_coef_bits = cinfo->data_precision + 2;
++  int temp2, nbits, r, k, next, word;
++  UJCOEF values_unaligned[2 * DCTSIZE2 + 15];
++  UJCOEF *values;
++  size_t zerobits;
++  size_t bits[8 / SIZEOF_SIZE_T];
++  JOCTET *next_output_byte;
++  size_t free_in_buffer;
++  size_t put_buffer;
++  int put_bits;
+   JDIMENSION i;
+ 
++#ifdef ZERO_BUFFERS
++  memset(values_unaligned, 0, sizeof(values_unaligned));
++  memset(bits, 0, sizeof(bits));
++#endif
++
++#ifdef WITH_SIMD
++  values = (UJCOEF *)PAD((JUINTPTR)values_unaligned, 16);
++#else
++  values = values_unaligned;
++#endif
++
+   entropy->next_output_byte = cinfo->dest->next_output_byte;
+   entropy->free_in_buffer = cinfo->dest->free_in_buffer;
+ 
+-  for (i = 0; i < num_blocks; i++)
+-    encode_AC_first(cinfo, entropy, blocks[i]);
++  if (entropy->gather_statistics) {
++    long *counts = entropy->count_ptrs[entropy->ac_tbl_no];
++
++    for (i = 0; i < num_blocks; i++) {
++      entropy->AC_first_prepare(blocks[i], order, Sl, Al, values, bits);
++
++      zerobits = bits[0];
++#if SIZEOF_SIZE_T == 4
++      zerobits |= bits[1];
++#endif
++      if (zerobits && (entropy->EOBRUN > 0))
++        emit_eobrun(entropy);
++
++      next = 0;
++      for (word = 0; word < 8 / SIZEOF_SIZE_T; word++) {
++        zerobits = bits[word];
++        k = word * 8 * SIZEOF_SIZE_T;
++        while (zerobits) {
++          k += count_zeroes(&zerobits);
++          r = k - next;
++          while (r > 15) {
++            counts[0xF0]++;
++            r -= 16;
++          }
++          nbits = JPEG_NBITS_NONZERO(values[k]);
++          if (nbits > max_coef_bits)
++            ERREXIT(cinfo, JERR_BAD_DCT_COEF);
++          counts[(r << 4) + nbits]++;
++          next = ++k;
++          zerobits >>= 1;
++        }
++      }
++
++      if (next < Sl) {
++        entropy->EOBRUN++;
++        if (entropy->EOBRUN == 0x7FFF)
++          emit_eobrun(entropy);
++      }
++    }
++  } else {
++    c_derived_tbl *tbl = entropy->derived_tbls[entropy->ac_tbl_no];
++
++    LOAD_LOCAL_STATE
++    for (i = 0; i < num_blocks; i++) {
++      entropy->AC_first_prepare(blocks[i], order, Sl, Al, values, bits);
++
++      zerobits = bits[0];
++#if SIZEOF_SIZE_T == 4
++      zerobits |= bits[1];
++#endif
++      if (zerobits && (entropy->EOBRUN > 0)) {
++        STORE_LOCAL_STATE
++        emit_eobrun(entropy);
++        LOAD_LOCAL_STATE
++      }
++
++      next = 0;
++      for (word = 0; word < 8 / SIZEOF_SIZE_T; word++) {
++        zerobits = bits[word];
++        k = word * 8 * SIZEOF_SIZE_T;
++        while (zerobits) {
++          k += count_zeroes(&zerobits);
++          r = k - next;
++          temp2 = values[k + DCTSIZE2];
++          while (r > 15) {
++            EMIT_BITS_LOCAL(tbl->ehufco[0xF0], tbl->ehufsi[0xF0])
++            r -= 16;
++          }
++          nbits = JPEG_NBITS_NONZERO(values[k]);
++          if (nbits > max_coef_bits)
++            ERREXIT(cinfo, JERR_BAD_DCT_COEF);
++          EMIT_BITS_LOCAL(tbl->ehufco[(r << 4) + nbits],
++                          tbl->ehufsi[(r << 4) + nbits])
++          EMIT_BITS_LOCAL((unsigned int)temp2, nbits)
++          next = ++k;
++          zerobits >>= 1;
++        }
++      }
++
++      if (next < Sl) {
++        entropy->EOBRUN++;
++        if (entropy->EOBRUN == 0x7FFF) {
++          STORE_LOCAL_STATE
++          emit_eobrun(entropy);
++          LOAD_LOCAL_STATE
++        }
++      }
++    }
++    STORE_LOCAL_STATE
++  }
+ 
+   cinfo->dest->next_output_byte = entropy->next_output_byte;
+   cinfo->dest->free_in_buffer = entropy->free_in_buffer;

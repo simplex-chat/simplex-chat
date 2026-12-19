@@ -102,15 +102,15 @@ class ThemeManager {
     }
 
     // Spec: spec/services/theme.md#currentThemeOverridesForExport
-    static func currentThemeOverridesForExport(_ themeOverridesForType: WallpaperType?, _ perChatTheme: ThemeModeOverride?, _ perUserTheme: ThemeModeOverrides?) -> ThemeOverrides {
+    @MainActor static func currentThemeOverridesForExport(_ themeOverridesForType: WallpaperType?, _ perChatTheme: ThemeModeOverride?, _ perUserTheme: ThemeModeOverrides?) async -> ThemeOverrides {
         let current = currentColors(themeOverridesForType, perChatTheme, perUserTheme, themeOverridesDefault.get())
         let wType = current.wallpaper.type
         let wBackground = current.wallpaper.background
         let wTint = current.wallpaper.tint
-        let w: ThemeWallpaper? = if case WallpaperType.empty = wType {
-            nil
-        } else {
-            ThemeWallpaper.from(wType, wBackground?.toReadableHex(), wTint?.toReadableHex()).withFilledWallpaperBase64()
+        let w: ThemeWallpaper?
+        switch wType {
+        case .empty: w = nil
+        default: w = await ThemeWallpaper.from(wType, wBackground?.toReadableHex(), wTint?.toReadableHex()).withFilledWallpaperBase64()
         }
         return ThemeOverrides(
             themeId: "",
@@ -118,6 +118,11 @@ class ThemeManager {
             colors: ThemeColors.from(current.colors, current.appColors),
             wallpaper: w
         )
+    }
+
+    static func currentThemeColorsForExport(_ themeOverridesForType: WallpaperType?, _ perChatTheme: ThemeModeOverride?, _ perUserTheme: ThemeModeOverrides?) -> ThemeColors {
+        let current = currentColors(themeOverridesForType, perChatTheme, perUserTheme, themeOverridesDefault.get())
+        return ThemeColors.from(current.colors, current.appColors)
     }
 
     // Spec: spec/services/theme.md#applyTheme
@@ -264,8 +269,7 @@ class ThemeManager {
     }
 
     // Spec: spec/services/theme.md#saveAndApplyThemeOverrides
-    static func saveAndApplyThemeOverrides(_ theme: ThemeOverrides, _ pref: CodableDefault<[ThemeOverrides]>? = nil) {
-        let wallpaper = theme.wallpaper?.importFromString()
+    static func saveAndApplyThemeOverrides(_ theme: ThemeOverrides, _ wallpaper: ThemeWallpaper?, _ pref: CodableDefault<[ThemeOverrides]>? = nil) {
         let nonSystemThemeName = theme.base.themeName
         let pref: CodableDefault<[ThemeOverrides]> = pref ?? themeOverridesDefault
         let overrides = pref.get()

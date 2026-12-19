@@ -20,7 +20,6 @@ import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
@@ -141,17 +140,19 @@ fun ManagedActivityResultLauncher<Void?, Uri?>.launchWithFallback() {
 @Composable
 actual fun GetImageBottomSheet(
   imageBitmap: MutableState<URI?>,
-  onImageChange: (ImageBitmap) -> Unit,
+  onImageChange: (String) -> Unit,
   hideBottomSheet: () -> Unit
 ) {
   val context = LocalContext.current
   val processPickedImage = { uri: Uri? ->
     if (uri != null) {
       val uri = uri.toURI()
-      val bitmap = getBitmapFromUri(uri)
-      if (bitmap != null) {
-        imageBitmap.value = uri
-        onImageChange(bitmap)
+      withLongRunningApi {
+        val image = profileImageFromUri(uri)
+        if (image != null) {
+          imageBitmap.value = uri
+          onImageChange(image)
+        }
       }
     }
   }

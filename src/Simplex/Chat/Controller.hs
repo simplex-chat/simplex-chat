@@ -60,6 +60,7 @@ import Simplex.Chat.Delivery
 import Simplex.Chat.Messages
 import Simplex.Chat.Messages.CIContent
 import Simplex.Chat.Operators
+import Simplex.Chat.Picture (Limits)
 import Simplex.Chat.Protocol
 import Simplex.Chat.Remote.AppVersion
 import Simplex.Chat.Remote.Types
@@ -658,7 +659,7 @@ data ChatCommand
   | ShowChatItemInfo ChatName Text
   | ShowLiveItems Bool
   | SendFile ChatName CryptoFile
-  | SendImage ChatName CryptoFile
+  | SendImage Limits ChatName CryptoFile
   | ForwardFile ChatName FileTransferId
   | ForwardImage ChatName FileTransferId
   | SendFileDescription ChatName FilePath

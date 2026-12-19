@@ -12,6 +12,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.unit.IntSize
+import chat.simplex.common.model.CIFile
 import chat.simplex.common.model.CryptoFile
 import chat.simplex.common.platform.*
 import chat.simplex.common.ui.theme.CurrentColors
@@ -94,7 +96,8 @@ fun ImageFullScreenView(imageProvider: () -> ImageGalleryProvider, close: () -> 
         if (settledCurrentPage != provider.initialIndex)
           provider.currentPageChanged(index)
       }
-      val media = provider.getMedia(index)
+      val failedFile = remember { mutableStateOf<CryptoFile?>(null) }
+      val media = provider.getMedia(index)?.takeUnless { it is ProviderMedia.Image && it.file == failedFile.value }
       if (media == null) {
         // No such image. Let's shrink total pages size or scroll to start of the list of pages to remove blank page automatically
         SideEffect {
@@ -149,13 +152,16 @@ fun ImageFullScreenView(imageProvider: () -> ImageGalleryProvider, close: () -> 
           }
           .fillMaxSize()
         if (media is ProviderMedia.Image) {
-          val (data: ByteArray, imageBitmap: ImageBitmap) = media
-          FullScreenImageView(modifier, data, imageBitmap)
+          val (file: CryptoFile, ciFile: CIFile?, preview: String) = media
+          val shown = remember(file) { cachedLoadedImage(ciFile) }
+          val picture = rememberFullPicture(file, ciFile, shown) { if (shown == null) failedFile.value = file }
+          val placeholder = if (picture == null && shown == null) rememberPreview(preview) else null
+          FullScreenImageView(modifier, file, picture?.second == true, picture?.first ?: shown?.first ?: placeholder ?: emptyPicture)
         } else if (media is ProviderMedia.Video) {
-          val preview = remember(media.uri.path) { base64ToBitmap(media.preview) }
+          val preview = rememberPreview(media.preview)
           val uriDecrypted = remember(media.uri.path) { mutableStateOf(if (media.fileSource?.cryptoArgs == null) media.uri else media.fileSource.decryptedGet()) }
           val decrypted = uriDecrypted.value
-          if (decrypted != null) {
+          if (preview != null && decrypted != null) {
             // settledCurrentPage finishes **only** when fully swiped
             // So we use pagerState.currentPage that changes right away as the screen is being dragged
             val isCurrentPage = index == pagerState.currentPage && kotlin.math.abs(pagerState.currentPageOffsetFraction) < 0.3f
@@ -163,7 +169,7 @@ fun ImageFullScreenView(imageProvider: () -> ImageGalleryProvider, close: () -> 
             DisposableEffect(Unit) {
               onDispose { playersToRelease.add(decrypted) }
             }
-          } else if (media.fileSource != null) {
+          } else if (preview != null && media.fileSource != null) {
             VideoViewEncrypted(uriDecrypted, media.fileSource, preview, close)
           }
         }
@@ -178,7 +184,22 @@ fun ImageFullScreenView(imageProvider: () -> ImageGalleryProvider, close: () -> 
 }
 
 @Composable
-expect fun FullScreenImageView(modifier: Modifier, data: ByteArray, imageBitmap: ImageBitmap)
+expect fun FullScreenImageView(modifier: Modifier, file: CryptoFile, animated: Boolean, imageBitmap: ImageBitmap)
+
+@Composable
+private fun rememberFullPicture(file: CryptoFile, ciFile: CIFile?, shown: Pair<ImageBitmap, Boolean>?, onFailed: () -> Unit): Pair<ImageBitmap, Boolean>? {
+  val picture = remember(file) { mutableStateOf<Pair<ImageBitmap, Boolean>?>(null) }
+  val scope = LocalPictureScope.current
+  LaunchedEffect(file) {
+    ciFile?.loadRemoteFile(false)
+    val decoded = PictureDecoder.decoded(PictureDecoder.pictures, "full ${file.filePath}", scope) { pictureScope ->
+      shown?.takeIf { pictureSize(file.filePath, file.cryptoArgs) == IntSize(it.first.width, it.first.height) }
+        ?: decodeReceivedPicture(file.filePath, file.filePath, file.cryptoArgs, sourceBox, pictureScope)
+    }
+    if (decoded != null) picture.value = decoded else onFailed()
+  }
+  return picture.value
+}
 
 @Composable
 private fun VideoViewEncrypted(uriUnencrypted: MutableState<URI?>, fileSource: CryptoFile, defaultPreview: ImageBitmap, close: () -> Unit) {

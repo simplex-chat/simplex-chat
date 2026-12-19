@@ -112,7 +112,11 @@ struct UserProfile: View {
             }
             if UIPasteboard.general.hasImages {
                 Button("Paste image") {
-                    chosenImage = UIPasteboard.general.image
+                    Task {
+                        if let image = await pastedProfileImage() {
+                            await MainActor.run { profile.image = image }
+                        }
+                    }
                 }
             }
         }
@@ -123,7 +127,7 @@ struct UserProfile: View {
             }
         }
         .sheet(isPresented: $showImagePicker) {
-            LibraryImagePicker(image: $chosenImage) { _ in
+            LibraryImagePicker(image: $profile.image) { _ in
                 await MainActor.run {
                     showImagePicker = false
                 }

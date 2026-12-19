@@ -1,0 +1,25 @@
+From a8d7a61efe141a02b4890ee825e3581e858b536e Mon Sep 17 00:00:00 2001
+From: "Evgeny @ SimpleX Chat"
+ <259188159+evgeny-simplex@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 00:25:01 +0000
+Subject: [PATCH] stb_image_resize: saturate 8-bit samples with pseudo-minimum
+ and pseudo-maximum
+
+The encoder of 8-bit linear samples saturated floats with f32x4.min and f32x4.max, whose NaN and signed-zero rules cost several instructions with SSE2 and a loop of scalar operations with Neon.  f32x4.pmax(x, 0) is x < 0 ? 0 : x and f32x4.pmin(x, 1) is 1 < x ? 1 : x, which are the comparisons of stbir__saturate(), so the samples are identical, NaN and -0 included.
+---
+ stb_image_resize.h | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/stb_image_resize.h b/stb_image_resize.h
+index 6e78073..5dd3131 100644
+--- a/stb_image_resize.h
++++ b/stb_image_resize.h
+@@ -1276,7 +1276,7 @@ static void stbir__decode_uint8_linear(const unsigned char* input, float* output
+ static v128_t stbir__rounded_uint8(v128_t f)
+ {
+     const v128_t half = wasm_f64x2_splat(0.5);
+-    v128_t scaled = wasm_f32x4_mul(wasm_f32x4_min(wasm_f32x4_max(f, wasm_f32x4_splat(0)), wasm_f32x4_splat(1)), wasm_f32x4_splat(stbir__max_uint8_as_float));
++    v128_t scaled = wasm_f32x4_mul(wasm_f32x4_pmin(wasm_f32x4_pmax(f, wasm_f32x4_splat(0)), wasm_f32x4_splat(1)), wasm_f32x4_splat(stbir__max_uint8_as_float));
+ 
+     return wasm_i32x4_shuffle(wasm_i32x4_trunc_sat_f64x2_zero(wasm_f64x2_add(wasm_f64x2_promote_low_f32x4(scaled), half)),
+                               wasm_i32x4_trunc_sat_f64x2_zero(wasm_f64x2_add(wasm_f64x2_promote_low_f32x4(wasm_i32x4_shuffle(scaled, scaled, 2, 3, 2, 3)), half)),

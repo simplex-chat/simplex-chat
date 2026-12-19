@@ -50,8 +50,10 @@ import chat.simplex.res.*
 import com.godaddy.android.colorpicker.ClassicColorPicker
 import com.godaddy.android.colorpicker.HsvColor
 import dev.icerock.moko.resources.StringResource
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.datetime.Clock
 import kotlinx.serialization.encodeToString
 import java.io.File
@@ -384,7 +386,7 @@ object AppearanceScope {
             SimpleXThemeOverride(remember(background, selectedWallpaper, CurrentColors.collectAsState().value) { currentColors(type) }) {
               ChatThemePreview(
                 baseTheme,
-                type.image,
+                type.loadedImage(),
                 type,
                 withMessages = false,
                 backgroundColor = if (checked) activeBackgroundColor ?: MaterialTheme.wallpaper.background else MaterialTheme.wallpaper.background,
@@ -403,7 +405,7 @@ object AppearanceScope {
         val appWallpaper = overrides.wallpaper
         val backgroundColor = appWallpaper.background
         val tintColor = appWallpaper.tint
-        val wallpaperImage = appWallpaper.type.image
+        val wallpaperImage = appWallpaper.type.loadedImage()
         val checked = type is WallpaperType.Image && wallpaperImage != null
         val remoteHostConnected = chatModel.remoteHostId != null
         Box(
@@ -448,7 +450,7 @@ object AppearanceScope {
     SimpleXThemeOverride(remember(selectedWallpaper, CurrentColors.collectAsState().value) { currentColors(selectedWallpaper) }) {
       ChatThemePreview(
         baseTheme,
-        MaterialTheme.wallpaper.type.image,
+        MaterialTheme.wallpaper.type.loadedImage(),
         selectedWallpaper,
         backgroundColor = activeBackgroundColor ?: MaterialTheme.wallpaper.background,
         tintColor = activeTintColor ?: MaterialTheme.wallpaper.tint,
@@ -555,18 +557,21 @@ object AppearanceScope {
     }
 
     val onChooseType: (WallpaperType?, FileChooserLauncher) -> Unit = { type: WallpaperType?, importWallpaperLauncher: FileChooserLauncher ->
-      when {
-        // don't have image in parent or already selected wallpaper with custom image
-        type is WallpaperType.Image &&
-            ((wallpaperType is WallpaperType.Image && themeUserDestination.value?.second != null && chatModel.remoteHostId() == null) ||
-                currentColors(type).wallpaper.type.image == null ||
-                (currentColors(type).wallpaper.type.image != null && CurrentColors.value.wallpaper.type is WallpaperType.Image && themeUserDestination.value == null)) ->
-          withLongRunningApi { importWallpaperLauncher.launch("image/*") }
-        type is WallpaperType.Image && themeUserDestination.value == null -> onTypeChange(currentColors(type).wallpaper.type)
-        type is WallpaperType.Image && chatModel.remoteHostId() != null -> { /* do nothing when remote host connected */ }
-        type is WallpaperType.Image -> onTypeCopyFromSameTheme(currentColors(type).wallpaper.type)
-        (themeUserDestination.value != null && themeUserDestination.value?.second?.preferredMode(!CurrentColors.value.colors.isLight)?.type != type) || CurrentColors.value.wallpaper.type != type -> onTypeCopyFromSameTheme(type)
-        else -> onTypeChange(type)
+      withApi {
+        val image = if (type is WallpaperType.Image) currentColors(type).wallpaper.type.loadImage() else null
+        when {
+          // don't have image in parent or already selected wallpaper with custom image
+          type is WallpaperType.Image &&
+              ((wallpaperType is WallpaperType.Image && themeUserDestination.value?.second != null && chatModel.remoteHostId() == null) ||
+                  image == null ||
+                  (image != null && CurrentColors.value.wallpaper.type is WallpaperType.Image && themeUserDestination.value == null)) ->
+            withLongRunningApi { importWallpaperLauncher.launch("image/*") }
+          type is WallpaperType.Image && themeUserDestination.value == null -> onTypeChange(currentColors(type).wallpaper.type)
+          type is WallpaperType.Image && chatModel.remoteHostId() != null -> { /* do nothing when remote host connected */ }
+          type is WallpaperType.Image -> onTypeCopyFromSameTheme(currentColors(type).wallpaper.type)
+          (themeUserDestination.value != null && themeUserDestination.value?.second?.preferredMode(!CurrentColors.value.colors.isLight)?.type != type) || CurrentColors.value.wallpaper.type != type -> onTypeCopyFromSameTheme(type)
+          else -> onTypeChange(type)
+        }
       }
     }
 
@@ -662,7 +667,7 @@ object AppearanceScope {
       val currentTheme by CurrentColors.collectAsState()
 
       AppBarTitle(stringResource(MR.strings.customize_theme_title))
-      val wallpaperImage = MaterialTheme.wallpaper.type.image
+      val wallpaperImage = MaterialTheme.wallpaper.type.loadedImage()
       val wallpaperType = MaterialTheme.wallpaper.type
       val baseTheme = CurrentColors.collectAsState().value.base
 
@@ -757,11 +762,13 @@ object AppearanceScope {
           }
         }
         SectionItemView({
-          val overrides = ThemeManager.currentThemeOverridesForExport(null, null/*chatModel.currentUser.value?.uiThemes*/)
-          val lines = yaml.encodeToString<ThemeOverrides>(overrides).lines()
-          // Removing theme id without using custom serializer or data class
-          theme.value = lines.subList(1, lines.size).joinToString("\n")
-          withLongRunningApi { exportThemeLauncher.launch("simplex.theme") }
+          withLongRunningApi {
+            val overrides = ThemeManager.currentThemeOverridesForExport(null, null/*chatModel.currentUser.value?.uiThemes*/)
+            val lines = yaml.encodeToString<ThemeOverrides>(overrides).lines()
+            // Removing theme id without using custom serializer or data class
+            theme.value = lines.subList(1, lines.size).joinToString("\n")
+            exportThemeLauncher.launch("simplex.theme")
+          }
         }) {
           Text(generalGetString(MR.strings.export_theme), color = colors.primary)
         }
@@ -769,8 +776,13 @@ object AppearanceScope {
           if (to != null) {
             val theme = getThemeFromUri(to)
             if (theme != null) {
-              ThemeManager.saveAndApplyThemeOverrides(theme)
-              saveThemeToDatabase(null)
+              withLongRunningApi {
+                val wallpaper = theme.wallpaper?.importFromString()
+                withContext(Dispatchers.Main) {
+                  ThemeManager.saveAndApplyThemeOverrides(theme.copy(wallpaper = wallpaper))
+                  saveThemeToDatabase(null)
+                }
+              }
             }
           }
         }

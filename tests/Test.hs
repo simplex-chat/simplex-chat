@@ -49,12 +49,14 @@ import BadgeTests
 import ImageTests
 import JSONTests
 import MarkdownTests
+import MediaSandboxTests
 import MemberRelationsTests
 import MessageBatching
 import ProtocolTests
 import OperatorTests
 import RandomServers
 import RemoteTests
+import System.Environment (lookupEnv)
 import Test.Hspec hiding (it)
 import UnliftIO.Temporary (withTempDirectory)
 import ValidNames
@@ -78,6 +80,7 @@ import WebRTCTests
 
 main :: IO ()
 main = do
+  lookupEnv aloneVariable >>= mapM_ runAlone
   setLogLevel LogError
 #if !defined(dbPostgres)
   chatQueryStats <- TM.emptyIO
@@ -172,6 +175,7 @@ main = do
       describe "Operators" operatorTests
       describe "Random servers" randomServersTests
       describe "Image resize" imageTests
+      describe "Media sandbox" mediaSandboxTests
 #if !defined(dbPostgres)
       around (tmpTestBracket chatQueryStats agentQueryStats portBases) $ describe "names tests" chatNamesTests
       around (tmpTestBracket chatQueryStats agentQueryStats portBases) $ describe "SimpleX Directory names" directoryNameTests

@@ -1,0 +1,39 @@
+From: "Evgeny @ SimpleX Chat"
+ <259188159+evgeny-simplex@users.noreply.github.com>
+Subject: [PATCH] spng.c: defilter with the SSE2 code through SIMDe in WebAssembly
+
+libspng defines SPNG_DISABLE_OPT for targets other than x86 and arm64, so in WebAssembly every row of 3 or 4 bytes per
+pixel was defiltered by the scalar loop, which switches on the filter type at each byte. With __wasm_simd128__ the
+SSE2 code of the sub, average and Paeth filters is compiled through SIMDe's SSE2 header, which the picture sandbox's
+module takes from wabt's SIMDe submodule, and which maps each intrinsic to WebAssembly SIMD. SIMDe's half floats are
+its portable struct, as WebAssembly has no _Float16. The defiltered bytes are those of the scalar loop.
+---
+ JuicyPixels-spng/cbits/libspng/spng/spng.c | 8 ++++++++
+ 1 file changed, 8 insertions(+)
+
+diff --git a/JuicyPixels-spng/cbits/libspng/spng/spng.c b/JuicyPixels-spng/cbits/libspng/spng/spng.c
+--- a/JuicyPixels-spng/cbits/libspng/spng/spng.c
++++ b/JuicyPixels-spng/cbits/libspng/spng/spng.c
+@@ -44,6 +44,8 @@
+
+     #elif defined(__aarch64__) || defined(_M_ARM64) /* || defined(__ARM_NEON) */
+         #define SPNG_ARM /* NOTE: only arm64 builds are tested! */
++    #elif defined(__wasm_simd128__)
++        #define SPNG_X86
+     #else
+         #pragma message "disabling SIMD optimizations for unknown target"
+         #define SPNG_DISABLE_OPT
+@@ -6209,7 +6211,13 @@
+  * and license above.
+  */
+
++#if defined(__wasm_simd128__)
++#define SIMDE_ENABLE_NATIVE_ALIASES
++#define SIMDE_FLOAT16_API SIMDE_FLOAT16_API_PORTABLE
++#include <simde/x86/sse2.h>
++#else
+ #include <immintrin.h>
++#endif
+ #include <inttypes.h>
+ #include <string.h>
+

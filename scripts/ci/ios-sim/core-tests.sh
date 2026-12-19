@@ -3,7 +3,7 @@
 set -euo pipefail
 
 derived=$1
-tests=(-only-testing:"SimpleX Snapshots/SnapshotTests" -skip-testing:"SimpleX Snapshots/SnapshotTests/testPreviews")
+tests=(-only-testing:"SimpleX Snapshots/SnapshotTests" -only-testing:"SimpleX Snapshots/PictureSandboxTests" -skip-testing:"SimpleX Snapshots/SnapshotTests/testPreviews")
 
 xcode=(
   -project apps/ios/SimpleX.xcodeproj

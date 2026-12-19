@@ -1,0 +1,41 @@
+From 22663dec6ab92c41a10a0762d3ddf9580102b0aa Mon Sep 17 00:00:00 2001
+From: "Evgeny @ SimpleX Chat"
+ <259188159+evgeny-simplex@users.noreply.github.com>
+Date: Tue, 8 Dec 2026 22:55:38 +0000
+Subject: [PATCH 1/5] jpeg_nbits.h: count bits with clz in WebAssembly
+
+WebAssembly has a clz instruction, and its runtimes may check the bounds of every memory access, such as a load from jpeg_nbits_table. USE_CLZ_INTRINSIC is now defined for __wasm__, as for Arm, and the 64 KiB table is not compiled there. JPEG_NBITS() returns the same values: its arguments are below 65536.
+---
+ jpeg_nbits.h | 16 +++++++++-------
+ 1 file changed, 9 insertions(+), 7 deletions(-)
+
+diff --git a/jpeg_nbits.h b/jpeg_nbits.h
+index 6481a12..77346bf 100644
+--- a/jpeg_nbits.h
++++ b/jpeg_nbits.h
+@@ -13,16 +13,18 @@
+  * memory footprint by 64k, which is important for some mobile applications
+  * that create many isolated instances of libjpeg-turbo (web browsers, for
+  * instance.)  This may improve performance on some mobile platforms as well.
+- * This feature is enabled by default only on Arm processors, because some x86
+- * chips have a slow implementation of bsr, and the use of clz/bsr cannot be
+- * shown to have a significant performance impact even on the x86 chips that
+- * have a fast implementation of it.  When building for Armv6, you can
+- * explicitly disable the use of clz/bsr by adding -mthumb to the compiler
+- * flags (this defines __thumb__).
++ * This feature is enabled by default only on Arm processors and in WebAssembly,
++ * because some x86 chips have a slow implementation of bsr, and the use of
++ * clz/bsr cannot be shown to have a significant performance impact even on the
++ * x86 chips that have a fast implementation of it.  WebAssembly has a clz
++ * instruction, and its runtimes may check the bounds of every memory access.
++ * When building for Armv6, you can explicitly disable the use of clz/bsr by
++ * adding -mthumb to the compiler flags (this defines __thumb__).
+  */
+ 
+ /* NOTE: Both GCC and Clang define __GNUC__ */
+-#if (defined(__GNUC__) && (defined(__arm__) || defined(__aarch64__))) || \
++#if (defined(__GNUC__) && \
++     (defined(__arm__) || defined(__aarch64__) || defined(__wasm__))) || \
+     defined(_M_ARM) || defined(_M_ARM64)
+ #if !defined(__thumb__) || defined(__thumb2__)
+ #define USE_CLZ_INTRINSIC

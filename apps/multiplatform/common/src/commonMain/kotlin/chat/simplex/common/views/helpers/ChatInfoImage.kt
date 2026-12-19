@@ -78,11 +78,11 @@ fun ProfileImage(
   color: Color = MaterialTheme.colors.secondaryVariant,
   backgroundColor: Color? = null,
   blurred: Boolean = false,
-  async: Boolean = false,
   modifier: Modifier = Modifier
 ) {
   Box(modifier.size(size)) {
-    if (image == null) {
+    val imageBitmap = if (image == null) null else rememberPreview(image)
+    if (imageBitmap == null) {
       val iconToReplace = when (icon) {
         MR.images.ic_account_circle_filled -> AccountCircleFilled
         MR.images.ic_supervised_user_circle_filled -> SupervisedUserCircleFilled
@@ -107,22 +107,12 @@ fun ProfileImage(
         )
       }
     } else {
-      if (async) {
-        Base64AsyncImage(
-          base64ImageString = image,
-          contentDescription = stringResource(MR.strings.image_descr_profile_image),
-          contentScale = ContentScale.Crop,
-          modifier = Modifier.fillMaxSize().profileIconShape(size, blurred)
-        )
-      } else {
-        val imageBitmap = remember(image) { base64ToBitmap(image) }
-        Image(
-          bitmap = imageBitmap,
-          contentDescription = stringResource(MR.strings.image_descr_profile_image),
-          contentScale = ContentScale.Crop,
-          modifier = Modifier.fillMaxSize().profileIconShape(size, blurred)
-        )
-      }
+      Image(
+        bitmap = imageBitmap,
+        contentDescription = stringResource(MR.strings.image_descr_profile_image),
+        contentScale = ContentScale.Crop,
+        modifier = Modifier.fillMaxSize().profileIconShape(size, blurred)
+      )
     }
   }
 }

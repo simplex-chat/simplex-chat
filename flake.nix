@@ -26,6 +26,8 @@
       }; in
       # `appendOverlays` with a singleton is identical to `extend`.
       let pkgs = haskellNix.legacyPackages.${system}.appendOverlays [android26]; in
+      let mediaSandbox = import ./scripts/nix/media-sandbox.nix { inherit pkgs; patches = builtins.getEnv "SANDBOX_PATCHES"; }; in
+      let sandboxCC = builtins.filter (option: option != "") (pkgs.lib.splitString " " (builtins.getEnv "SANDBOX_CC")); in
       let drv' = { extra-modules, pkgs', compiler-nix-name ? "ghc9142", ... }: pkgs'.haskell-nix.project {
         inherit compiler-nix-name;
         index-state = "2026-11-28T00:00:00Z";
@@ -54,7 +56,7 @@
           })
 
           ({ pkgs,lib, ... }: lib.mkIf (pkgs.stdenv.hostPlatform.isAndroid) {
-            packages.simplex-chat.components.library.ghcOptions = [ "-pie" ];
+            packages.simplex-chat.components.library.ghcOptions = [ "-pie" ] ++ map (option: "-optc${option}") sandboxCC;
             packages.splitmix.patches = [ ./scripts/nix/splitmix-android-api.patch ];
           })
 
@@ -68,6 +70,10 @@
 
           ({ lib, ... }: {
             packages.JuicyPixels-spng.package.license = lib.mkForce "BSD-3-Clause AND BSD-2-Clause AND MIT";
+          })
+
+          (_: {
+            packages.simplex-chat.components.library.preConfigure = mediaSandbox.preConfigure;
           })] ++ extra-modules;
       }; in
       # by defualt we don't need to pass extra-modules.
@@ -458,6 +464,10 @@
                   "chat_resize_image_file"
                   "chat_resize_image_fd_uri"
                   "chat_resize_image_fd"
+                  "chat_prepare_image"
+                  "chat_image_open"
+                  "chat_image_next_frame"
+                  "chat_image_close"
                 ];
                 postInstall = ''
                   set -x

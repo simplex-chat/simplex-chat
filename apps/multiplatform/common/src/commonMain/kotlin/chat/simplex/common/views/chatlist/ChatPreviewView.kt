@@ -323,7 +323,7 @@ fun ChatPreviewView(
     LaunchedEffect(noMenu.value) { noMenu.value = false }
     when (mc) {
       is MsgContent.MCLink -> SmallContentPreview {
-        val image = remember(mc.preview.image) { base64ToBitmap(mc.preview.image) }
+        val image = rememberPreview(mc.preview.image) ?: emptyPicture
         val blurred = remember { mutableStateOf(appPrefs.privacyMediaBlurRadius.get() > 0) }
         IconButton(
           { openBrowserAlert(mc.preview.uri, uriHandler, clipboard) },
@@ -366,7 +366,7 @@ fun ChatPreviewView(
         ) {
           val image = mc.chatLink.image
           if (image != null) {
-            Image(remember(image) { base64ToBitmap(image) }, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            Image(rememberPreview(image) ?: emptyPicture, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
           } else {
             ProfileImage(36.5.sp.toDp(), icon = mc.chatLink.iconRes, color = if (isInDarkTheme()) FileDark else FileLight, modifier = Modifier.centeredIn(44.sp.toDp()))
           }

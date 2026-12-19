@@ -15,6 +15,14 @@ on:
         description: Also test the latest released app, to tell a branch's failure from the runner's
         type: boolean
         default: false
+      bench:
+        description: Also measure showing pictures through the core against master's decoders
+        type: boolean
+        default: false
+      profile:
+        description: Also profile the core's open, frame and close of a preview with perf and bpftrace
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -33,3 +41,5 @@ jobs:
       claude: ${{ inputs.claude }}
       backend: ${{ inputs.backend }}
       release: ${{ inputs.release }}
+      bench: ${{ inputs.bench }}
+      profile: ${{ inputs.profile }}

@@ -264,6 +264,7 @@ class SnapshotTest {
     val sendCmd = chatSendCmdRetry
     val index = mutableListOf<Snapshot>()
     val failures = mutableListOf<String>()
+    val pictures = FakePictures()
     try {
       chatParseMarkdown = { "{}" }
       chatSendCmdRetry = { _, _, _ -> "{}" }
@@ -321,6 +322,7 @@ class SnapshotTest {
       ThemeManager.applyTheme(theme)
       chatParseMarkdown = parseMarkdown
       chatSendCmdRetry = sendCmd
+      pictures.close()
       databaseBackups.forEach { it.delete() }
     }
     assertEquals(emptyList(), failures)

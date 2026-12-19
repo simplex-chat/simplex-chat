@@ -1,0 +1,31 @@
+From e429288478bfa23284e2b6fee2823e31ac135eac Mon Sep 17 00:00:00 2001
+From: "Evgeny @ SimpleX Chat"
+ <259188159+evgeny-simplex@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 00:40:36 +0000
+Subject: [PATCH] stb_image_resize: add 3-channel samples without overlapping
+ vector stores
+
+The horizontal downsampling of 3 channels loaded and stored 4 floats per output pixel, so that the load of the next pixel overlapped the store of the previous one by one float, which store-to-load forwarding does not serve: 76% of the function's time in a gcc profile on arm64 was the addition that waited for that load.  Each pixel's 3 floats are now loaded and stored as 8 and 4 bytes, which the next pixel does not touch, so the last pixel of a row needs no scalar path.  The output is identical.
+---
+ stb_image_resize.h | 7 ++++---
+ 1 file changed, 4 insertions(+), 3 deletions(-)
+
+diff --git a/stb_image_resize.h b/stb_image_resize.h
+index 5dd3131..3f8ff4d 100644
+--- a/stb_image_resize.h
++++ b/stb_image_resize.h
+@@ -1674,10 +1674,11 @@ static void stbir__resample_horizontal_downsample(stbir__info* stbir_info, float
+                     int out_pixel_index = k * 3;
+                     float coefficient = horizontal_coefficients[coefficient_group + k - n0];
+ #ifdef __wasm_simd128__
+-                    if (k < stbir_info->output_w - 1)
+                     {
+-                        v128_t out = wasm_v128_load(output_buffer + out_pixel_index);
+-                        wasm_v128_store(output_buffer + out_pixel_index, wasm_i32x4_shuffle(wasm_f32x4_add(out, wasm_f32x4_mul(in, wasm_f32x4_splat(coefficient))), out, 0, 1, 2, 7));
++                        v128_t out = wasm_v128_load32_lane(output_buffer + out_pixel_index + 2, wasm_v128_load64_zero(output_buffer + out_pixel_index), 2);
++                        out = wasm_f32x4_add(out, wasm_f32x4_mul(in, wasm_f32x4_splat(coefficient)));
++                        wasm_v128_store64_lane(output_buffer + out_pixel_index, out, 0);
++                        wasm_v128_store32_lane(output_buffer + out_pixel_index + 2, out, 2);
+                         continue;
+                     }
+ #endif

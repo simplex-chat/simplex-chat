@@ -20,9 +20,9 @@ struct ProfileImage: View {
     @AppStorage(DEFAULT_PROFILE_IMAGE_CORNER_RADIUS) private var radius = defaultProfileImageCorner
 
     var body: some View {
-        if let uiImage = imageFromBase64(imageStr) {
-            clipProfileImage(Image(uiImage: uiImage), size: size, radius: radius, blurred: blurred)
-        } else {
+        PictureView(previewRequest(imageStr)) { picture in
+            clipProfileImage(Image(uiImage: picture.image), size: size, radius: radius, blurred: blurred)
+        } placeholder: {
             let c = color.asAnotherColorFromSecondaryVariant(theme)
             icon
                 .resizable()

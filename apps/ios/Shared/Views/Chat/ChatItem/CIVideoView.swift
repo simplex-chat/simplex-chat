@@ -89,6 +89,9 @@ struct CIVideoView: View {
                                 }
                             })
                     }
+                } else if preview == nil, case let .video(_, image, _) = chatItem.content.msgContent, let size = previewSize(image) {
+                    let w = smallView ? maxWidth : size.width <= size.height ? maxWidth * 0.75 : maxWidth
+                    Color.clear.frame(width: w, height: smallView ? maxWidth : w * heightRatio(size))
                 }
                 if !smallView {
                     durationProgress()

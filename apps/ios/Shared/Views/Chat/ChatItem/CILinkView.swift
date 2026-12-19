@@ -19,18 +19,22 @@ struct CILinkView: View {
 
     var body: some View {
         VStack(alignment: .center, spacing: 6) {
-            if let uiImage = imageFromBase64(linkPreview.image) {
-                Image(uiImage: uiImage)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: maxWidth, height: maxWidth * heightRatio(uiImage.size))
-                    .clipped()
-                    .modifier(PrivacyBlur(blurred: $blurred))
-                    .if(!blurred) { v in
-                        v.simultaneousGesture(TapGesture().onEnded {
-                            openBrowserAlert(uri: linkPreview.uri)
-                        })
-                    }
+            if let size = previewSize(linkPreview.image) {
+                PictureView(previewRequest(linkPreview.image)) { picture in
+                    Image(uiImage: picture.image)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: maxWidth, height: maxWidth * heightRatio(size))
+                        .clipped()
+                        .modifier(PrivacyBlur(blurred: $blurred))
+                        .if(!blurred) { v in
+                            v.simultaneousGesture(TapGesture().onEnded {
+                                openBrowserAlert(uri: linkPreview.uri)
+                            })
+                        }
+                } placeholder: {
+                    Color.clear.frame(width: maxWidth, height: maxWidth * heightRatio(size))
+                }
             }
             VStack(alignment: .leading, spacing: 6) {
                 Text(linkPreview.title)

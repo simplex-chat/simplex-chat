@@ -71,7 +71,7 @@ import Simplex.Chat.Call
 import Simplex.Chat.Controller
 import Simplex.Chat.Delivery (DeliveryJobScope (..), DeliveryJobSpec (..), DeliveryWorkerScope (..))
 import Simplex.Chat.Files
-import Simplex.Chat.Image (cropToSquare, decodeResizable, resizeImageDataUri)
+import Simplex.Chat.Picture (Input (..), Limits, PrepareOutput (..), othersLimits, pickedLimits, prepareOne)
 import Simplex.Chat.Markdown
 import Simplex.Chat.Messages
 import Simplex.Chat.Messages.Batch (encodeBatchElement)
@@ -205,11 +205,11 @@ checkInfoSize what event = do
 imageExtensions :: [String]
 imageExtensions = [".jpg", ".jpeg", ".png", ".gif"]
 
--- read a .png/.jpg/.jpeg image file and encode it as a data: URL ImageData, or return an error message
+-- read a .png/.jpg/.jpeg/.webp image file and encode it as a data: URL ImageData, or return an error message
 loadImageData :: FilePath -> IO (Either String ImageData)
 loadImageData path = case map toLower (takeExtension path) of
-  ext | ext `elem` ([".png", ".jpg", ".jpeg"] :: [String]) -> readImage
-  _ -> pure $ Left $ "unsupported image extension in " <> path <> " (only .png, .jpg, .jpeg)"
+  ext | ext `elem` ([".png", ".jpg", ".jpeg", ".webp"] :: [String]) -> readImage
+  _ -> pure $ Left $ "unsupported image extension in " <> path <> " (only .png, .jpg, .jpeg, .webp)"
   where
     readImage = do
       exists <- doesFileExist path
@@ -220,9 +220,7 @@ loadImageData path = case map toLower (takeExtension path) of
           if B.null bs
             then pure $ Left $ "image file is empty: " <> path
             else first (\e -> "image file cannot be resized: " <> path <> " (" <> e <> ")") <$> (runExceptT (resize bs) `catchOwn'` (pure . Left . show))
-    resize bs = do
-      (img, profile) <- ExceptT $ decodeResizable bs
-      ImageData . safeDecodeUtf8 . LB.toStrict <$> ExceptT (resizeImageDataUri (fromIntegral maxProfileImageSize) (cropToSquare img) profile)
+    resize bs = ImageData . safeDecodeUtf8 <$> ExceptT (prepareOne pickedLimits (InputBytes bs) True (PrepareDataUri maxProfileImageSize))
 
 readProfileImageFile :: FilePath -> CM ImageData
 readProfileImageFile path = liftIO (loadImageData path) >>= either throwCmdError pure
@@ -230,13 +228,12 @@ readProfileImageFile path = liftIO (loadImageData path) >>= either throwCmdError
 fixedImagePreview :: ImageData
 fixedImagePreview = ImageData "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAAXNSR0IArs4c6QAAAKVJREFUeF7t1kENACEUQ0FQhnVQ9lfGO+xggITQdvbMzArPey+8fa3tAfwAEdABZQspQStgBssEcgAIkSAJkiAJljtEgiRIgmUCSZAESZAESZAEyx0iQRIkwTKBJEiCv5fgvTd1wDmn7QAP4AeIgA4oW0gJWgEzWCZwbQ7gAA7ggLKFOIADOKBMIAeAEAmSIAmSYLlDJEiCJFgmkARJkARJ8N8S/ADTZUewBvnTOQAAAABJRU5ErkJggg=="
 
-imagePreview :: CryptoFile -> IO ImageData
-imagePreview f = either (const fixedImagePreview) (ImageData . safeDecodeUtf8 . LB.toStrict) <$> (runExceptT preview `catchOwn'` (pure . Left . show))
+imagePreview :: Limits -> CryptoFile -> IO ImageData
+imagePreview limits f = either (const fixedImagePreview) (ImageData . safeDecodeUtf8) <$> (runExceptT preview `catchOwn'` (pure . Left . show))
   where
     preview = do
       s <- withExceptT show $ CF.readFile f
-      (img, profile) <- ExceptT $ decodeResizable $ LB.toStrict s
-      ExceptT $ resizeImageDataUri maxImagePreviewSize img profile
+      ExceptT $ prepareOne limits (InputBytes $ LB.toStrict s) False (PrepareDataUri $ fromIntegral maxImagePreviewSize)
 
 imageFilePrefix :: String
 imageFilePrefix = "IMG_"
@@ -3638,17 +3635,17 @@ processChatCommand cxt nm = \case
     case chatRef of
       ChatRef CTLocal folderId _ -> processChatCommand cxt nm $ APICreateChatItems folderId [composedMessage (Just f) (MCFile "")]
       _ -> withSendRef user chatRef $ \sendRef -> processChatCommand cxt nm $ APISendMessages sendRef False Nothing False [composedMessage (Just f) (MCFile "")]
-  SendImage chatName f@(CryptoFile fPath _) -> withUser $ \user -> do
+  SendImage limits chatName f@(CryptoFile fPath _) -> withUser $ \user -> do
     chatRef <- getChatRef user chatName
     withSendRef user chatRef $ \sendRef -> do
       filePath <- lift $ toFSFilePath fPath
       unless (any (`isSuffixOf` map toLower fPath) imageExtensions) $ throwChatError CEFileImageType {filePath}
       fileSize <- getFileSize filePath
       unless (fileSize <= maxImageSize) $ throwChatError CEFileImageSize {filePath}
-      preview <- liftIO $ imagePreview (f {filePath} :: CryptoFile)
+      preview <- liftIO $ imagePreview limits (f {filePath} :: CryptoFile)
       processChatCommand cxt nm $ APISendMessages sendRef False Nothing False [composedMessage (Just f) (MCImage "" preview)]
   ForwardFile chatName fileId -> forwardFile chatName fileId SendFile
-  ForwardImage chatName fileId -> forwardFile chatName fileId SendImage
+  ForwardImage chatName fileId -> forwardFile chatName fileId $ SendImage othersLimits
   SendFileDescription _chatName _f -> throwCmdError "TODO"
   -- TODO to use priority transactions we need a parameter that differentiates manual and automatic acceptance
   ReceiveFile fileId userApprovedRelays encrypted_ rcvInline_ filePath_ -> withUser $ \_ ->
@@ -7198,7 +7195,7 @@ chatCommandP =
       "/show " *> (ShowChatItem . Just <$> A.decimal),
       "/item info " *> (ShowChatItemInfo <$> chatNameP <* A.space <*> msgTextP),
       ("/file " <|> "/f ") *> (SendFile <$> chatNameP' <* A.space <*> cryptoFileP),
-      ("/image " <|> "/img ") *> (SendImage <$> chatNameP' <* A.space <*> cryptoFileP),
+      ("/image " <|> "/img ") *> (SendImage pickedLimits <$> chatNameP' <* A.space <*> cryptoFileP),
       ("/fforward " <|> "/ff ") *> (ForwardFile <$> chatNameP' <* A.space <*> A.decimal),
       ("/image_forward " <|> "/imgf ") *> (ForwardImage <$> chatNameP' <* A.space <*> A.decimal),
       ("/fdescription " <|> "/fd") *> (SendFileDescription <$> chatNameP' <* A.space <*> filePath),

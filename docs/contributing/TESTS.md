@@ -30,7 +30,20 @@ The hspec suite `simplex-chat-test` of simplex-chat.cabal, with the entry point 
 - In the full matrix of build.yml, the whole suite runs on Linux x86_64, 8 tests at once,
   and on a push to master or stable also on macOS aarch64;
   on a draft pull request, the tests matched by its `ci-tests` block run.
+  For a core change, in the runs for a pull request, the merge queue and a dispatch,
+  `/Media sandbox/` and `/Image resize/` also run on Linux aarch64,
+  in the full matrix on Windows x86_64, and on a push to master or stable on macOS x86_64.
+  The picture sandbox is also tested in the apps' processes, and in a JVM with the desktop's libraries:
+  `PictureSandboxTest` in the Android emulators (linux-apps and android-armv7a),
+  `PictureSandboxTests` in the iOS simulator (ios.yml, after the smoke test with the core),
+  and `PictureSandboxTest` of desktopTest in Gradle's test JVM (linux-apps), when `PICTURE_SANDBOX_LIBS` names
+  the directory of the built libapp-lib and core.
 - Coverage: `-fhpc` added to `ghc-options` of the test suite in simplex-chat.cabal.
+- The whole suite runs under `parallel` (Test.hs). A test that changes process-wide state, such as signal handlers,
+  or that times calls of the picture sandbox's pool runs alone in a child process of the test binary:
+  `alone` of MediaSandboxTests.hsc runs it with `SANDBOX_TEST_ALONE` naming it in `aloneTests`, and prints its output.
+- Speed and memory of sending and showing pictures against master's code: the benchmark `picture-bench`
+  ([CI guide, Picture benchmark](../../scripts/ci/README.md#picture-benchmark)).
 
 ### Suites
 
@@ -48,7 +61,8 @@ The hspec suite `simplex-chat-test` of simplex-chat.cabal, with the entry point 
 | `/Random servers/` | RandomServers.hs | the random choice of preset servers |
 | `/Operators/` | OperatorTests.hs | server operators, usage conditions, validation of user servers |
 | `/Member relations/` | MemberRelationsTests.hs | member relation vectors |
-| `/Image resize/` | ImageTests.hs | image resizing |
+| `/Image resize/` | ImageTests.hs | master's image resizing, kept as the reference in tests/Simplex/Chat/Image.hs; pictures prepared through the sandbox with its bytes on Linux, on aarch64 with one measured exception, and elsewhere within 0.1% of its size and 2 of 255 per pixel; image previews of sent and forwarded pictures |
+| `/Media sandbox/` | MediaSandboxTests.hsc, with the host's test calls of cbits/media-sandbox/host-tests.c | the picture sandbox of cbits/media-sandbox: its readers on the test images of its libraries, its JPEG pixels equal to hs-jpeg-turbo's, which has no SIMD on x86-64, the limits and checks of its host, frames, and prepared pictures |
 | `/Supporter badges/` | BadgeTests.hs | badge credentials and proofs |
 | `/WebRTC encryption/` | WebRTCTests.hs | encryption of call media frames; SQLite only |
 | `/Remote session/` | RemoteTests.hs | a desktop controlling a mobile: handshake, messages, files |
@@ -213,14 +227,18 @@ In apps/multiplatform:
 | common/src/commonTest | `:common:desktopTest` | tests of common code (kotlin.test) |
 | common/src/desktopTest | `:common:desktopTest` | JVM tests: Compose views with `runComposeUiTest`, layout positions with `renderScene` and `Modifier.record` ([LayoutRecorder.kt](../../apps/multiplatform/common/src/desktopTest/kotlin/chat/simplex/app/LayoutRecorder.kt)), files with `withTempDir`, [app fixtures](#app-fixtures), [snapshots](#desktop-snapshots) |
 | android/src/test | `:android:testFossDebugUnitTest` | a template test, `ExampleUnitTest` |
-| android/src/androidTest | `connectedFossDebugAndroidTest`, with a device or an emulator | a template test, `ExampleInstrumentedTest` |
+| android/src/androidTest | `connectedFossDebugAndroidTest`, with a device or an emulator; linux-apps and android-armv7a run `PictureSandboxTest` after their smoke tests | `PictureSandboxTest`: the core's picture exports in the app's process (stills, the size read from the header in a box of 0 × 0, a portrait frame written to the bitmap's last row and a frame refused for a bitmap of fewer rows, animations, refusals, `chat_prepare_image`, concurrent calls, and the refusal of a call while another handler replaces the sandbox's SIGSEGV or deadline handler, under ART's sigchain, with the JNI library of apps/multiplatform/test-jni, which only the test APK contains; the 32-bit core checks bounds in place of guard pages and installs no SIGSEGV handler, so there only the deadline handler is checked; and the host thread's uclamp.min, read with sched_getattr through the same JNI library: 1024 while a display call runs and for an animation's first frame, 0 for its next frames and for `chat_prepare_image`, or, when the kernel lacks uclamp, the error printed), with the GIF fixtures of tests/fixtures/gif as assets; and, composed in the `ComponentActivity` of ui-test-manifest, a chat picture (`CIImageView`), which shows its preview, then its picture, and the full screen (`ImageFullScreenView`), which shows the chat's cached picture, then its own at full size, each decoded off the main thread; a template test, `ExampleInstrumentedTest` |
 
 - Run: `./gradlew :common:desktopTest`; one class: `./gradlew :common:desktopTest --tests chat.simplex.app.ChatItemUpdateTest`. The CI command: [CI guide, kotlin](../../scripts/ci/README.md#kotlin).
-- CI: the Linux apps job of build.yml and desktop-linux (linux-apps.yml), step "Build and test Kotlin apps".
+- CI: the Linux apps job of build.yml and desktop-linux (linux-apps.yml), step "Build and test Kotlin apps";
+  with the desktop core, `PictureSandboxTest` and `PictureBenchTest` again in step "Run desktop picture tests".
 - Pitfalls:
   - The working directory is apps/multiplatform/common: recordings are read from `../../../tests/fixtures/api`, sources from `src/`.
   - The tests use the app's singletons, such as `ChatModel`, `appPrefs` and `simplexWindowState`: they are restored in `@AfterTest`.
   - The test JVM does not load the core library: code that calls it is tested with the replaced seams of [app fixtures](#replay).
+  - Previews and chat pictures are decoded by `PictureDecoder` off the composition:
+    `renderScene` renders a frame again when decodes ended after it (`awaitDecodes` of LayoutRecorder.kt),
+    and other scenes call `awaitDecodes` before a frame.
 
 ### Desktop snapshots
 
@@ -244,7 +262,7 @@ In apps/ios, SimpleX.xcodeproj:
 | Target | Kind | Scheme | CI |
 |---|---|---|---|
 | SimpleX Unit Tests | unit tests hosted by the app | SimpleX Unit Tests | build.yml, macOS job ios, step "Run iOS unit tests" (ios scope) |
-| SimpleX Snapshots | unit tests hosted by the app: preview renders and tests of a running chat | SimpleX (iOS) | build.yml, macOS job ios, step "Compare iOS snapshots", `testPreviews` and `VoicePlaybackTests` only (ios scope); step "Run snapshot tests with the core", the other tests of SnapshotTests (core change) |
+| SimpleX Snapshots | unit tests hosted by the app: preview renders, tests of a running chat, and `PictureSandboxTests` of the core's picture exports, the app's picture funnels and its animation player, with at most five animations playing, and the refusal of a call while another handler replaces the sandbox's SIGSEGV or deadline handler, in the app's process; the share extension's picture over the memory left, with ShareModel.swift, ShareAPI.swift and SEChatState.swift of SimpleX SE also compiled into this target | SimpleX (iOS) | build.yml, macOS job ios, step "Compare iOS snapshots", `testPreviews` and `VoicePlaybackTests` only (ios scope); step "Run snapshot tests with the core", `PictureSandboxTests` and the other tests of SnapshotTests (core change) |
 | Tests iOS | UI tests of Xcode's template | SimpleX (iOS) | local runs only |
 
 A new test file is added to its target in project.pbxproj: a PBXBuildFile, a PBXFileReference, the target's group and its Sources phase.
@@ -270,16 +288,21 @@ A new test file is added to its target in project.pbxproj: a PBXBuildFile, a PBX
   except `/_network info`, which the app sends when the simulator's network changes;
   a new request is added to the recording test `/previews recorded for the apps/`
   (`testPreviewsFixture` in [MobileTests.hs](../../tests/MobileTests.hs)).
+  It decodes the previews' pictures, its own fixtures, with ImageIO in place of the core's picture sandbox
+  (`ImageIOPictures`, which replaces `chatImageOpen`, `chatImageNextFrame` and `chatImageClose`),
+  so that they render alike with stub libraries and with the core; `PictureSandboxTests` decode through the core.
 - Record and check: `scripts/ci/snapshots-remote.py ios record|check`, as for [desktop](#desktop-snapshots).
 - Run, from the repository root, with the stub libraries or the core in apps/ios/Libraries/sim,
   and one or more iPhone 17 simulators named ci-iphone, as their name is drawn in a preview:
   `SIM_UDID="<udid> ..." scripts/ci/ios-sim/snapshots.sh <derived data> <out dir>`
   ([snapshots.sh](../../scripts/ci/ios-sim/snapshots.sh)).
   The tests other than `testPreviews` and `VoicePlaybackTests` require the core and a running chat.
-- CI: the macOS job runs check-previews.py,
+- CI: the macOS job runs check-previews.py, and check-picture-decoders.py, which fails when the app decodes a picture
+  with UIKit or ImageIO outside the sites it lists, as other pictures are decoded in the core's picture sandbox,
   then `testPreviews` and `VoicePlaybackTests` on two simulators (step "Compare iOS snapshots"),
   which fails on a difference and uploads the renders and diff images as `ios-snapshots`;
-  with the core, after the smoke test, it runs the other tests of SnapshotTests, without renders (`core-tests.sh`).
+  with the core, after the smoke test, it runs `PictureSandboxTests` and the other tests of SnapshotTests,
+  without renders (`core-tests.sh`).
 - Details: [ios-sim README](../../scripts/ci/ios-sim/README.md), "Snapshots".
 
 ### Tests iOS

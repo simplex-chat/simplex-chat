@@ -196,8 +196,8 @@ struct FramedItemView: View {
             }
         } else {
             switch (chatItem.content.msgContent) {
-            case let .image(text, _):
-                CIImageView(chatItem: chatItem, scrollToItem: scrollToItem, preview: preview, maxWidth: maxWidth, imgWidth: imgWidth, showFullScreenImage: $showFullscreenGallery)
+            case let .image(text, image):
+                CIImageView(chatItem: chatItem, scrollToItem: scrollToItem, preview: image, maxWidth: maxWidth, imgWidth: imgWidth, showFullScreenImage: $showFullscreenGallery)
                     .overlay(DetermineWidth())
                     .if(chatLayout == .terminal) { terminalBlock($0) }
                 if text == "" && !chatItem.meta.isLive {
@@ -308,12 +308,16 @@ struct FramedItemView: View {
         let v = ZStack(alignment: .topTrailing) {
             switch (qi.content) {
             case let .image(_, image):
-                if let uiImage = imageFromBase64(image) {
+                if previewSize(image) != nil {
                     quotedMsgOrGap(qi)
                         .padding(.trailing, chatLayout == .terminal ? 68 + chatItemTextPadding : 70).frame(minWidth: quoteMinWidth, alignment: .leading)
-                    Image(uiImage: uiImage)
-                        .resizable()
-                        .aspectRatio(contentMode: .fill)
+                    PictureView(previewRequest(image)) { picture in
+                        Image(uiImage: picture.image)
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
+                    } placeholder: {
+                        Color.clear
+                    }
                         .frame(width: 68, height: 68)
                         .clipped()
                         .if(chatLayout == .terminal) { $0.clipShape(RoundedRectangle(cornerRadius: msgRectMaxRadius * roundness)).padding(.trailing, chatItemTextPadding) }
@@ -321,12 +325,16 @@ struct FramedItemView: View {
                     ciQuotedMsgView(qi)
                 }
             case let .video(_, image, _):
-                if let uiImage = imageFromBase64(image) {
+                if previewSize(image) != nil {
                     quotedMsgOrGap(qi)
                     .padding(.trailing, chatLayout == .terminal ? 68 + chatItemTextPadding : 70).frame(minWidth: quoteMinWidth, alignment: .leading)
-                    Image(uiImage: uiImage)
-                    .resizable()
-                    .aspectRatio(contentMode: .fill)
+                    PictureView(previewRequest(image)) { picture in
+                        Image(uiImage: picture.image)
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                    } placeholder: {
+                        Color.clear
+                    }
                     .frame(width: 68, height: 68)
                     .clipped()
                     .if(chatLayout == .terminal) { $0.clipShape(RoundedRectangle(cornerRadius: msgRectMaxRadius * roundness)).padding(.trailing, chatItemTextPadding) }

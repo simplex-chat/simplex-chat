@@ -1,3 +1,4 @@
+{-# LANGUAGE CPP #-}
 {-# LANGUAGE OverloadedStrings #-}
 
 module ImageTests where
@@ -7,24 +8,33 @@ import Codec.Picture.JPEGTurbo (encodeRGB)
 import Codec.Picture.Jpg (encodeDirectJpegAtQualityWithMetadata, encodeJpegAtQuality)
 import Codec.Picture.Png (encodePng)
 import Codec.Picture.Types (convertImage, extractLumaPlane, pixelFold)
+import qualified Codec.Compression.Zlib as Z
 import Control.Exception (bracket)
 import Control.Monad (forM_, when)
-import Control.Monad.Except (runExceptT)
-import Data.Bits (complement, shiftR, testBit, xor)
+import Control.Monad.Except (ExceptT (..), runExceptT)
+import Data.Bits (complement, setBit, shiftR, testBit, xor)
 import qualified Data.ByteString as B
+import qualified Data.ByteString.Base64 as B64
 import qualified Data.ByteString.Base64.Lazy as LB64
 import qualified Data.ByteString.Lazy.Char8 as LB
 import Data.Either (isLeft, isRight)
+import Data.Foldable (toList)
+import Data.List (nub)
+import qualified Data.Sequence as Seq
 import qualified Data.Text as T
-import Data.Word (Word32)
+import qualified Data.Vector.Storable as V
+import Data.Word (Word32, Word8)
+import MediaSandboxTests (jpegOfSize, jpegWithExif, pixelsOf, pngDir, premultipliedImage, premultipliedSamples)
 import Simplex.Chat.Image
 import Simplex.Chat.Library.Commands (fixedImagePreview, imagePreview)
+import Simplex.Chat.Picture (Input (..), PrepareFormat (..), PrepareOutput (..), displayBox, maxDisplaySide, othersLimits, pickedLimits, prepare, prepareOne)
 import Simplex.Chat.Types (ImageData (..))
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.File (CryptoFile (..))
 import qualified Simplex.Messaging.Crypto.File as CF
 import System.FilePath ((</>))
 import System.IO (IOMode (..), hClose, openFile)
+import System.Info (arch, os)
 import System.Process (callProcess)
 import System.Timeout (timeout)
 import Test.Hspec
@@ -33,6 +43,16 @@ import UnliftIO.Temporary (withTempDirectory)
 
 imageTests :: Spec
 imageTests = do
+  describe "prepared as master" $ do
+    it "should prepare test pictures with master's bytes" testFixturesAsMaster
+    it "should prepare a picture's file and preview in one call with master's bytes" testFileAndPreviewAsMaster
+    it "should prepare generated pictures with master's bytes" testGeneratedAsMaster
+    it "should halve pictures to at most 4320 pixels per side with master's bytes" testDisplaySideAsMaster
+    it "should apply EXIF orientation with master's bytes" testOrientationAsMaster
+    it "should keep the Display P3 profile with master's bytes" testDisplayP3AsMaster
+    it "should refuse pictures that master refuses" testRefusedAsMaster
+    it "should keep the fixed preview beyond the limits of pictures from others" testPreviewBeyondOthers
+    it "should keep master's display side and decode memory" testMasterLimits
   describe "data URI" $ do
     it "should resize JPEG to JPEG" $ testDataUri "tests/fixtures/test.jpg" "data:image/jpg;base64,"
     it "should resize PNG with transparency to PNG" $ testDataUri "tests/fixtures/logo-large-rgba.png" "data:image/png;base64,"
@@ -50,8 +70,9 @@ imageTests = do
     it "should generate preview of an image file" $ testFilePreview $ CryptoFile "tests/fixtures/test.jpg" Nothing
     it "should generate preview of an encrypted image file" testEncryptedFilePreview
     it "should keep the fixed preview when the file is not an image" $
-      imagePreview (CryptoFile "tests/fixtures/test.pdf" Nothing) `shouldReturn` fixedImagePreview
-    it "should stop an image preview at its time limit" testImagePreviewTimeLimit
+      imagePreview pickedLimits (CryptoFile "tests/fixtures/test.pdf" Nothing) `shouldReturn` fixedImagePreview
+    it "should stop an image preview at its time limit" $
+      if os == "mingw32" then pendingWith "the FIFO of MSYS2's mkfifo is an ordinary file to Windows programs" else testImagePreviewTimeLimit
   describe "JPEG decoding" $ do
     it "should decode JPEG at the display size" testJpegDisplaySize
     it "should decode JPEG colour spaces" testJpegColourSpaces
@@ -60,6 +81,9 @@ imageTests = do
   describe "PNG decoding" $ do
     it "should decode PNG as JuicyPixels does" testPngDecoding
     it "should refuse malformed PNG and other formats" testPngRefused
+    it "should inflate PNG pixels in the sandbox as zlib does: literals, runs, and matches at distances 1 to 40 of lengths 3 to 258" testSandboxInflate
+    it "should defilter PNG rows of each filter type in the sandbox, at bit depths 8 and 16 with 1 to 4 channels" testSandboxDefilter
+    it "should decode libspng's filter and 8-bit test images in the sandbox as JuicyPixels does" testLibraryFilterImages
   describe "scaling" $ do
     it "should scale and sharpen as the research code" testScaleResearch
     it "should keep an image of the same size" testScaleSameSize
@@ -164,7 +188,7 @@ testFullSizeQuality = do
 
 testFilePreview :: CryptoFile -> IO ()
 testFilePreview f = do
-  ImageData preview <- imagePreview f
+  ImageData preview <- imagePreview pickedLimits f
   T.length preview `shouldSatisfy` (<= 14000)
   preview `shouldSatisfy` ("data:image/jpg;base64," `T.isPrefixOf`)
 
@@ -180,7 +204,7 @@ testImagePreviewTimeLimit = withTempDirectory "tests/tmp" "image-preview" $ \dir
   let path = dir </> "test.jpg"
   callProcess "mkfifo" [path]
   bracket (openFile path ReadWriteMode) hClose $ \_ ->
-    timeout 100000 (imagePreview $ CryptoFile path Nothing) `shouldReturn` Nothing
+    timeout 100000 (imagePreview pickedLimits $ CryptoFile path Nothing) `shouldReturn` Nothing
 
 testJpegDisplaySize :: IO ()
 testJpegDisplaySize =
@@ -302,6 +326,159 @@ pngSideAbove16384 = pngWithSides 65537 65537 $ blankPng 1 1
 blankPng :: Int -> Int -> B.ByteString
 blankPng w h = LB.toStrict $ encodePng (generateImage (\_ _ -> 0) w h :: Image Pixel8)
 
+testSandboxInflate :: IO ()
+testSandboxInflate = do
+  forM_ [1, 6, 9] $ \level ->
+    sameAsZlib ("zlib level " <> show level) 300 craftedRows $
+      LB.toStrict $ Z.compressWith Z.defaultCompressParams {Z.compressLevel = Z.compressionLevel level} $ LB.fromStrict craftedRows
+  sameAsZlib "stored and fixed Huffman blocks" 511 handBuiltRows $
+    "\x78\x01" <> packBits (replicate 8 False <> bytesBits (B.pack [0, 4, 255, 251] <> handBuiltStored) <> [True, True, False] <> concatMap deflatedBits handBuiltTokens <> codeBits 7 0) <> adler32 handBuiltRows
+  where
+    bytesBits = concatMap (extraBits 8 . fromIntegral) . B.unpack
+    packBits [] = B.empty
+    packBits bits = let (byte, rest) = splitAt 8 bits in B.cons (foldl' (\acc (i, bit) -> if bit then setBit acc i else acc) 0 (zip [0 ..] byte)) (packBits rest)
+
+sameAsZlib :: String -> Int -> B.ByteString -> B.ByteString -> IO ()
+sameAsZlib name width rows stream = do
+  (name, inflated == rows) `shouldBe` (name, True)
+  Right pixels <- pixelsOf png
+  (name, V.length pixels, V.length $ V.filter id $ V.zipWith (/=) pixels expected) `shouldBe` (name, V.length expected, 0)
+  where
+    inflated = LB.toStrict $ Z.decompress $ LB.fromStrict stream
+    png = pngOf width (B.length inflated `div` (width + 1)) 8 0 stream
+    expected = V.fromList $ concatMap (\g -> [g, g, g, 255]) $ unfilteredGrey width inflated
+
+pngOf :: Int -> Int -> Word8 -> Word8 -> B.ByteString -> B.ByteString
+pngOf width height depth colour stream =
+  "\137PNG\r\n\26\n" <> pngChunk "IHDR" (bigEndian 4 width <> bigEndian 4 height <> B.pack [depth, colour, 0, 0, 0]) <> pngChunk "IDAT" stream <> pngChunk "IEND" ""
+
+testSandboxDefilter :: IO ()
+testSandboxDefilter =
+  forM_ [(depth, channels, first) | depth <- [8, 16], channels <- [1 .. 4], first <- [0 .. 4]] $ \(depth, channels, first) -> do
+    let bpp = channels * fromIntegral depth `div` 8
+        rows = [B.pack [fromIntegral (x * 37 + y * 101 + i * 59 + x * y * 7 + x `div` 3 * i) | x <- [0 .. 36], i <- [0 .. bpp - 1]] | y <- [0 .. 19 :: Int]]
+        filtered = B.concat $ zipWith3 (filteredRow bpp) [fromIntegral $ (first + y) `mod` 5 | y <- [0 .. 19 :: Int]] (B.replicate (37 * bpp) 0 : rows) rows
+        png = pngOf 37 20 depth ([0, 4, 2, 6] !! (channels - 1)) $ LB.toStrict $ Z.compress $ LB.fromStrict filtered
+        expected = premultipliedSamples $ V.fromList $ concatMap (rgbaOf depth channels) rows
+    Right pixels <- pixelsOf png
+    ((depth, channels, first), V.length pixels, V.length $ V.filter id $ V.zipWith (/=) pixels expected) `shouldBe` ((depth, channels, first), V.length expected, 0)
+
+filteredRow :: Int -> Word8 -> B.ByteString -> B.ByteString -> B.ByteString
+filteredRow bpp kind prior row = B.cons kind $ B.pack [B.index row i - predicted kind (at row (i - bpp)) (B.index prior i) (at prior (i - bpp)) | i <- [0 .. B.length row - 1]]
+  where
+    at s i = if i < 0 then 0 else B.index s i
+
+rgbaOf :: Word8 -> Int -> B.ByteString -> [Word8]
+rgbaOf depth channels row = concat [pixel $ take channels $ drop (x * channels) samples | x <- [0 .. length samples `div` channels - 1]]
+  where
+    samples = if depth == 16 then [B.index row i | i <- [0, 2 .. B.length row - 1]] else B.unpack row
+    pixel [g] = [g, g, g, 255]
+    pixel [g, a] = [g, g, g, a]
+    pixel [r, g, b] = [r, g, b, 255]
+    pixel rgba = rgba
+
+testLibraryFilterImages :: IO ()
+testLibraryFilterImages =
+  forM_ names $ \name -> do
+    input <- B.readFile $ pngDir </> name
+    Right image <- pure $ decodeImage input
+    Right pixels <- pixelsOf input
+    let expected = premultipliedImage image
+    (name, V.length pixels, V.length $ V.filter id $ V.zipWith (/=) pixels expected) `shouldBe` (name, V.length expected, 0)
+  where
+    names = [f <> n <> ".png" | f <- ["f00", "f01", "f02", "f03", "f04"], n <- ["n0g08", "n2c08"]] <> ["basn0g08.png", "basn2c08.png", "basn4a08.png", "basn6a08.png", "basi2c08.png", "basi4a08.png", "basi6a08.png", "z00n2c08.png", "z03n2c08.png", "z06n2c08.png", "z09n2c08.png"]
+
+unfilteredGrey :: Int -> B.ByteString -> [Word8]
+unfilteredGrey width inflated = concat $ drop 1 $ scanl unfilterRow (replicate width 0) scanlines
+  where
+    stride = width + 1
+    scanlines = [(B.index inflated (r * stride), B.unpack $ B.take width $ B.drop (r * stride + 1) inflated) | r <- [0 .. B.length inflated `div` stride - 1]]
+    unfilterRow prior (kind, pixels) = reverse $ foldl' (\done (x, b, c) -> x + predicted kind (lastOf done) b c : done) [] (zip3 pixels prior (0 : prior))
+    lastOf (a : _) = a
+    lastOf [] = 0
+
+predicted :: Word8 -> Word8 -> Word8 -> Word8 -> Word8
+predicted kind a b c = case kind of
+  1 -> a
+  2 -> b
+  3 -> fromIntegral ((fromIntegral a + fromIntegral b :: Int) `div` 2)
+  4 -> paethOf a b c
+  _ -> 0
+
+paethOf :: Word8 -> Word8 -> Word8 -> Word8
+paethOf a b c
+  | pa <= pb && pa <= pc = a
+  | pb <= pc = b
+  | otherwise = c
+  where
+    p = toInt a + toInt b - toInt c
+    (pa, pb, pc) = (abs (p - toInt a), abs (p - toInt b), abs (p - toInt c))
+    toInt = fromIntegral :: Word8 -> Int
+
+craftedRows :: B.ByteString
+craftedRows = B.concat [B.cons (fromIntegral $ r `mod` 5) (scanline r) | r <- [0 .. 299]]
+  where
+    scanline :: Int -> B.ByteString
+    scanline r = case r `mod` 6 of
+      0 -> B.replicate 300 0
+      1 -> B.take 300 $ B.concat $ replicate 150 $ noise r (2 + r `mod` 39)
+      2 -> scanline (r - 1)
+      3 -> noise r 300
+      4 -> B.replicate 150 (fromIntegral r) <> noise r 150
+      _ -> let block = noise r (9 + r `mod` 32) in B.take 300 $ B.concat $ block : B.take (B.length block - 1) block : replicate 40 block
+    noise r n = B.pack [fromIntegral (i * i * 31 + r * 7 + i) | i <- [0 .. n - 1]]
+
+data Deflated = Literal Word8 | Copy Int Int
+
+handBuiltStored :: B.ByteString
+handBuiltStored = B.concat [B.cons 0 $ B.pack [fromIntegral (i * 73 + r * 29) | i <- [0 .. 510]] | r <- [0, 1 :: Int]]
+
+handBuiltTokens :: [Deflated]
+handBuiltTokens = concatMap scanline [2 .. 159]
+  where
+    scanline :: Int -> [Deflated]
+    scanline r
+      | r == 63 = Literal 0 : literals r 253 <> [Copy 258 1]
+      | r == 127 = Literal 2 : literals r 253 <> [Copy 258 9]
+      | otherwise = Literal (fromIntegral $ r `mod` 5) : fill r 511 (drop (r * 7 `mod` length cases) $ cycle cases)
+    cases = [(l, d) | d <- [1 .. 40], l <- nub [3, d - 1, d, d + 1, 2 * d + 1, 258], l >= 3]
+    fill r n ((l, d) : rest)
+      | n < 4 = literals r n
+      | l < n = Literal (fromIntegral $ r + n) : Copy l d : fill r (n - l - 1) rest
+      | otherwise = [Literal (fromIntegral $ r + n), Copy (n - 1) d]
+    fill r n [] = literals r n
+    literals r n = [Literal (fromIntegral $ r * 11 + i * 23) | i <- [1 .. n]]
+
+handBuiltRows :: B.ByteString
+handBuiltRows = B.pack $ toList $ foldl' add (Seq.fromList $ B.unpack handBuiltStored) handBuiltTokens
+  where
+    add out (Literal b) = out Seq.|> b
+    add out (Copy l d) = foldl' (\o _ -> o Seq.|> Seq.index o (Seq.length o - d)) out [1 .. l]
+
+deflatedBits :: Deflated -> [Bool]
+deflatedBits (Literal b) = literalCode (fromIntegral b)
+deflatedBits (Copy l d) = literalCode (257 + li) <> extraBits (lengthExtra !! li) (l - lengthBase !! li) <> codeBits 5 di <> extraBits (distanceExtra !! di) (d - distanceBase !! di)
+  where
+    li = length (takeWhile (<= l) lengthBase) - 1
+    di = length (takeWhile (<= d) distanceBase) - 1
+    lengthBase = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258]
+    lengthExtra = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0]
+    distanceBase = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577]
+    distanceExtra = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13]
+
+literalCode :: Int -> [Bool]
+literalCode s
+  | s <= 143 = codeBits 8 (0x30 + s)
+  | s <= 255 = codeBits 9 (0x190 + s - 144)
+  | s <= 279 = codeBits 7 (s - 256)
+  | otherwise = codeBits 8 (0xC0 + s - 280)
+
+codeBits :: Int -> Int -> [Bool]
+codeBits n v = [testBit v i | i <- [n - 1, n - 2 .. 0]]
+
+extraBits :: Int -> Int -> [Bool]
+extraBits n v = [testBit v i | i <- [0 .. n - 1]]
+
 pngWithSides :: Int -> Int -> B.ByteString -> B.ByteString
 pngWithSides w h png = B.take 8 png <> pngChunk "IHDR" (bigEndian 4 w <> bigEndian 4 h <> B.take 5 (B.drop 24 png)) <> B.drop 33 png
 
@@ -317,9 +494,13 @@ crc32 = complement . B.foldl' (\c b -> iterate step (c `xor` fromIntegral b) !! 
     step c = if testBit c 0 then 0xedb88320 `xor` shiftR c 1 else shiftR c 1
 
 zlibStored :: B.ByteString -> B.ByteString
-zlibStored s = "\x78\x01\x01" <> B.reverse (bigEndian 2 n) <> B.reverse (bigEndian 2 $ 65535 - n) <> s <> bigEndian 4 (b * 65536 + a)
+zlibStored s = "\x78\x01\x01" <> B.reverse (bigEndian 2 n) <> B.reverse (bigEndian 2 $ 65535 - n) <> s <> adler32 s
   where
     n = B.length s
+
+adler32 :: B.ByteString -> B.ByteString
+adler32 s = bigEndian 4 (b * 65536 + a)
+  where
     (a, b) = B.foldl' (\(x, y) w -> let x' = (x + fromIntegral w) `mod` 65521 in (x', (y + x') `mod` 65521)) (1, 0) s
 
 withIccProfile :: [B.ByteString] -> B.ByteString -> B.ByteString
@@ -487,3 +668,157 @@ imageSize = dynamicMap (\img -> (imageWidth img, imageHeight img))
 
 shouldKeepAspect :: (Int, Int) -> (Int, Int) -> Expectation
 shouldKeepAspect (w, h) (w', h') = abs (w * h' - h * w') `shouldSatisfy` (<= w' + h')
+
+testFixturesAsMaster :: IO ()
+testFixturesAsMaster =
+  forM_ ["test.jpg", "logo.jpg", "logo-large-rgba.png", "preview-issue1.png"] $ \name -> do
+    input <- B.readFile $ "tests/fixtures" </> name
+    asMaster name input False [PrepareFile PrepareAuto 261120, PrepareDataUri 14000, PrepareFile PrepareJPEG 10000, PrepareFile PreparePNG 10000, PrepareFile PrepareJPEG 20000]
+    asMaster name input True [PrepareDataUri 12500]
+
+testFileAndPreviewAsMaster :: IO ()
+testFileAndPreviewAsMaster =
+  forM_ ["test.jpg", "logo-large-rgba.png", "preview-issue1.png"] $ \name -> do
+    input <- B.readFile $ "tests/fixtures" </> name
+    let outputs = [PrepareFile PrepareAuto 261120, PrepareDataUri 14000]
+    Right (_, results@[_, _]) <- prepare pickedLimits (InputBytes input) displayBox False (const outputs)
+    forM_ (zip outputs results) $ \(output, result) -> do
+      master <- either (const Nothing) Just <$> masterPrepared input False output
+      sameAsMaster name output (either (const Nothing) Just result) master
+
+testGeneratedAsMaster :: IO ()
+testGeneratedAsMaster = do
+  progressive <- encodeRGB 85 Nothing gradient
+  forM_
+    [ ("progressive JPEG", progressive),
+      ("baseline JPEG", baselineJpeg gradient),
+      ("grey JPEG", LB.toStrict $ encodeDirectJpegAtQualityWithMetadata 85 mempty $ extractLumaPlane gradient),
+      ("opaque PNG", LB.toStrict $ encodePng gradient),
+      ("transparent PNG", LB.toStrict $ encodePng transparentGradient),
+      ("16-bit PNG", LB.toStrict $ encodePng $ generateImage (\x y -> PixelRGB16 (fromIntegral x * 300) (fromIntegral y * 700) 0) 96 80),
+      ("16-bit transparent PNG", LB.toStrict $ encodePng $ generateImage (\x y -> PixelRGBA16 (fromIntegral x * 300) (fromIntegral y * 700) 0 30000) 96 80)
+    ]
+    $ \(name, input) -> asMaster name input False [PrepareFile PrepareAuto 261120, PrepareDataUri 14000]
+
+testDisplaySideAsMaster :: IO ()
+testDisplaySideAsMaster = do
+  forM_ [(8640, 8), (8, 8640), (4320, 4)] $ \size@(w, h) -> do
+    asMaster ("opaque PNG " <> show size) (LB.toStrict $ encodePng $ generateImage (\_ _ -> PixelRGB8 0 0 0) w h) False outputs
+    asMaster ("transparent PNG " <> show size) (LB.toStrict $ encodePng $ generateImage (\_ _ -> PixelRGBA8 0 0 0 0) w h) False outputs
+  forM_ [4320, 4321, 8640, 8641, 17280, 17281, 17282, 34561, 65500] $ \side -> forM_ [(side, 16), (16, side)] $ \size@(w, h) -> do
+    jpeg <- encodeRGB 90 Nothing $ generateImage (\_ _ -> PixelRGB8 128 128 128) w h
+    asMaster ("JPEG " <> show size) jpeg False [PrepareFile PrepareJPEG 261120]
+  where
+    outputs = [PrepareFile PrepareAuto 261120, PrepareDataUri 12500, PrepareDataUri 14000]
+
+testOrientationAsMaster :: IO ()
+testOrientationAsMaster = do
+  jpeg <- encodeRGB 95 Nothing gradient
+  forM_ [1 .. 8] $ \orientation ->
+    asMaster ("orientation " <> show orientation) (jpegWithExif orientation jpeg) False [PrepareFile PrepareJPEG 261120, PrepareDataUri 14000]
+
+testDisplayP3AsMaster :: IO ()
+testDisplayP3AsMaster = do
+  profileBytes <- B.readFile displayP3File
+  jpeg <- encodeRGB 80 Nothing gradient
+  asMaster "Display P3 JPEG" (withIccProfile [iccChunk 1 1 profileBytes] jpeg) False $
+    [PrepareFile PrepareJPEG 261120, PrepareFile PreparePNG 261120, PrepareDataUri 14000]
+      <> [PrepareFile PrepareJPEG limit | limit <- [4799, 4800]]
+      <> [PrepareDataUri limit | limit <- [6399, 6400]]
+  asMaster "Display P3 PNG" (pngWithIccProfile profileBytes $ LB.toStrict $ encodePng transparentGradient) False [PrepareFile PrepareAuto 261120, PrepareDataUri 14000]
+
+testRefusedAsMaster :: IO ()
+testRefusedAsMaster = do
+  jpeg <- encodeRGB 75 Nothing gradient
+  forM_
+    ( [ ("JPEG with a side above 65500", jpegOfSize (65501, 16) jpeg),
+        ("JPEG above 2^28 pixels", jpegOfSize (16385, 16384) jpeg),
+        ("PNG with short image data", pngShortImageData),
+        ("PNG with a side above 16384", pngSideAbove16384),
+        ("text", "not a picture")
+      ] ::
+        [(String, B.ByteString)]
+    )
+    $ \(name, input) -> do
+      prepared <- prepareOne pickedLimits (InputBytes input) False (PrepareFile PrepareAuto 261120)
+      master <- masterPrepared input False (PrepareFile PrepareAuto 261120)
+      (name, isLeft prepared, isLeft master) `shouldBe` (name, True, True)
+
+testPreviewBeyondOthers :: IO ()
+testPreviewBeyondOthers = withTempDirectory "tests/tmp" "image-preview" $ \dir -> do
+  let path = dir </> "large.jpg"
+      f = CryptoFile path Nothing
+  B.writeFile path . jpegOfSize (4321, 4320) =<< encodeRGB 90 Nothing gradient
+  imagePreview othersLimits f `shouldReturn` fixedImagePreview
+  ImageData preview <- imagePreview pickedLimits f
+  preview `shouldSatisfy` ("data:image/jpg;base64," `T.isPrefixOf`)
+
+testMasterLimits :: IO ()
+testMasterLimits = (maxDisplaySide, maxDecodeMemoryMB) `shouldBe` (4320, masterDecodeMemoryMB)
+  where
+#if defined(mobileBuild)
+    masterDecodeMemoryMB = 512
+#else
+    masterDecodeMemoryMB = 1024
+#endif
+
+asMaster :: String -> B.ByteString -> Bool -> [PrepareOutput] -> IO ()
+asMaster name input square outputs = forM_ outputs $ \output -> do
+  prepared <- either (const Nothing) Just <$> prepareOne pickedLimits (InputBytes input) square output
+  master <- either (const Nothing) Just <$> masterPrepared input square output
+  sameAsMaster name output prepared master
+
+sameAsMaster :: String -> PrepareOutput -> Maybe B.ByteString -> Maybe B.ByteString -> IO ()
+sameAsMaster name output prepared master = do
+  when (os /= "linux" || arch /= "x86_64") $ putStrLn $ masterComparison name output prepared master
+  if os == "linux" && (arch == "x86_64" || (name, output) /= armException)
+    then (name, output, B.length <$> prepared, prepared == master) `shouldBe` (name, output, B.length <$> master, True)
+    else nearMaster name output prepared master
+
+armException :: (String, PrepareOutput)
+armException = ("preview-issue1.png", PrepareFile PrepareJPEG 10000)
+
+masterComparison :: String -> PrepareOutput -> Maybe B.ByteString -> Maybe B.ByteString -> String
+masterComparison name output prepared master =
+  "Comparison on " <> os <> " " <> arch <> " of " <> name <> ", " <> show output <> ": " <> (if prepared == master then "equal bytes" else "different bytes") <> "; " <> show (B.length <$> prepared) <> " and master's " <> show (B.length <$> master) <> " bytes; " <> pictures
+  where
+    pictures = case (picture =<< prepared, picture =<< master) of
+      (Just (format, img), Just (masterFormat, masterImg)) -> format <> " and " <> masterFormat <> "; " <> show (imageSize img) <> " and " <> show (imageSize masterImg) <> "; mean and maximum difference per channel " <> show (pixelDiffs img masterImg)
+      _ -> "not decoded"
+
+nearMaster :: String -> PrepareOutput -> Maybe B.ByteString -> Maybe B.ByteString -> IO ()
+nearMaster name output prepared master = case (prepared, master, picture =<< prepared, picture =<< master) of
+  (Just bytes, Just masterBytes, Just (format, img), Just (masterFormat, masterImg)) ->
+    (name, output, format, imageSize img, abs (B.length bytes - B.length masterBytes) * 1000 <= B.length masterBytes, all ((<= 2) . snd) (concat $ pixelDiffs img masterImg))
+      `shouldBe` (name, output, masterFormat, imageSize masterImg, True, True)
+  _ -> expectationFailure $ name <> ", " <> show output <> ": not prepared or not decoded"
+
+picture :: B.ByteString -> Maybe (String, DynamicImage)
+picture bytes = do
+  encoded <- if "data:image/" `B.isPrefixOf` bytes then either (const Nothing) Just $ B64.decode $ B.drop 8 $ snd $ B.breakSubstring ";base64," bytes else Just bytes
+  img <- either (const Nothing) Just $ decodeImage encoded
+  pure (if "\x89PNG" `B.isPrefixOf` encoded then "PNG" else "JPEG", img)
+
+pixelDiffs :: DynamicImage -> DynamicImage -> Maybe [(Double, Int)]
+pixelDiffs img masterImg
+  | imageSize img == imageSize masterImg = Just $ channelDiffs (convertRGBA8 img) (convertRGBA8 masterImg)
+  | otherwise = Nothing
+
+channelDiffs :: Image PixelRGBA8 -> Image PixelRGBA8 -> [(Double, Int)]
+channelDiffs a b = map channel [0 .. 3]
+  where
+    channel c =
+      let ds = [abs (fromIntegral (imageData a V.! i) - fromIntegral (imageData b V.! i)) | i <- [c, c + 4 .. V.length (imageData a) - 1]] :: [Int]
+       in (fromIntegral (sum ds) / fromIntegral (max 1 $ length ds), maximum (0 : ds))
+
+masterPrepared :: B.ByteString -> Bool -> PrepareOutput -> IO (Either String B.ByteString)
+masterPrepared input square output = runExceptT $ do
+  (decoded, decodedProfile) <- ExceptT $ decodeResizable input
+  let img = if square then cropToSquare decoded else decoded
+  fmap LB.toStrict $ ExceptT $ case output of
+    PrepareDataUri maxSize -> resizeImageDataUri (fromIntegral maxSize) img decodedProfile
+    PrepareFile format maxSize -> resizeImage (masterFormat format img) (fromIntegral maxSize) img decodedProfile
+  where
+    masterFormat PrepareAuto = imageFormat
+    masterFormat PrepareJPEG = const IFJpeg
+    masterFormat PreparePNG = const IFPng

@@ -7,6 +7,7 @@
 //
 
 import SwiftUI
+import SimpleXChat
 
 class AppSheetState: ObservableObject {
     static let shared = AppSheetState()
@@ -36,6 +37,7 @@ func showAppSheet<Content: View>(detents: [UISheetPresentationController.Detent]
     if let topController = getTopViewController() {
         let v = content()
             .modifier(PrivacySensitive())
+            .modifier(NewPictureScope())
             .environmentObject(ChatModel.shared)
             .environmentObject(AppTheme.shared)
         let sheet = UIHostingController(rootView: v)
@@ -70,7 +72,7 @@ extension View {
         @ViewBuilder content: @escaping () -> Content
     ) -> some View where Content: View {
         sheet(isPresented: isPresented, onDismiss: onDismiss) {
-            content().modifier(PrivacySensitive())
+            content().modifier(PrivacySensitive()).modifier(NewPictureScope())
         }
     }
 
@@ -80,7 +82,7 @@ extension View {
         @ViewBuilder content: @escaping (T) -> Content
     ) -> some View where T: Identifiable, Content: View {
         sheet(item: item, onDismiss: onDismiss) { it in
-            content(it).modifier(PrivacySensitive())
+            content(it).modifier(PrivacySensitive()).modifier(NewPictureScope())
         }
     }
 }

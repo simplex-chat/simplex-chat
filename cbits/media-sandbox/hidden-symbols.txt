@@ -1,0 +1,4 @@
+_w2c_*
+_wasm2c_*
+_wasm_rt_*
+_media_sandbox_*

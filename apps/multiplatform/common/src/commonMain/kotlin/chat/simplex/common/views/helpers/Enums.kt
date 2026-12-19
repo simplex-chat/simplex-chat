@@ -51,6 +51,8 @@ object UriSerializer : KSerializer<URI> {
 @Serializable
 sealed class UploadContent {
   @Serializable data class SimpleImage(val uri: URI): UploadContent()
+  @Serializable data class PreparedImage(val uri: URI): UploadContent()
   @Serializable data class AnimatedImage(val uri: URI): UploadContent()
   @Serializable data class Video(val uri: URI, val duration: Int): UploadContent()
+  @Serializable data class File(val uri: URI): UploadContent()
 }

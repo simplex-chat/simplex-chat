@@ -13,9 +13,10 @@ import SimpleXChat
 // Spec: spec/client/chat-view.md#CIImageView
 struct CIImageView: View {
     @EnvironmentObject var m: ChatModel
+    @Environment(\.displayScale) private var displayScale
     let chatItem: ChatItem
     var scrollToItem: ((ChatItem.ID) -> Void)? = nil
-    var preview: UIImage?
+    var preview: String?
     let maxWidth: CGFloat
     var imgWidth: CGFloat?
     var smallView: Bool = false
@@ -25,10 +26,12 @@ struct CIImageView: View {
     var body: some View {
         let file = chatItem.file
         VStack(alignment: .center, spacing: 6) {
-            if let uiImage = getLoadedImage(file) {
-                Group { if smallView { smallViewImageView(uiImage) } else { imageView(uiImage) } }
+            PictureView(pictureRequest(file, box: pictureBox(displayScale))) { picture in
+                let animation = picture.animated ? picture : nil
+                Group { if smallView { smallViewImageView(picture.image, animation: animation) } else { imageView(picture.image, animation: animation) } }
                 .fullScreenCover(isPresented: $showFullScreenImage) {
-                    FullScreenMediaView(chatItem: chatItem, scrollToItem: scrollToItem, image: uiImage, showView: $showFullScreenImage)
+                    FullScreenMediaView(chatItem: chatItem, scrollToItem: scrollToItem, image: picture, showView: $showFullScreenImage)
+                        .modifier(NewPictureScope())
                 }
                 .if(!smallView) { view in
                     view.modifier(PrivacyBlur(blurred: $blurred))
@@ -39,57 +42,65 @@ struct CIImageView: View {
                 .onChange(of: m.activeCallViewIsCollapsed) { _ in
                     showFullScreenImage = false
                 }
-            } else if let preview {
-                Group {
-                    if smallView {
-                        smallViewImageView(preview)
-                    } else {
-                        imageView(preview).modifier(PrivacyBlur(blurred: $blurred))
+            } placeholder: {
+                PictureView(previewRequest(preview)) { previewPicture in
+                    let preview = previewPicture.image
+                    Group {
+                        if smallView {
+                            smallViewImageView(preview, animation: nil)
+                        } else {
+                            imageView(preview, animation: nil).modifier(PrivacyBlur(blurred: $blurred))
+                        }
                     }
-                }
-                    .simultaneousGesture(TapGesture().onEnded {
-                        if let file = file {
-                            switch file.fileStatus {
-                            case .rcvInvitation, .rcvAborted:
-                                if let prohibited = file.fileProhibited {
-                                    showProhibitedFileAlert(file, prohibited)
-                                } else {
-                                    m.openWhenReceived(file) { _ in showFullScreenImage = true }
-                                    Task {
-                                        if let user = m.currentUser {
-                                            await receiveFile(user: user, fileId: file.fileId)
+                        .simultaneousGesture(TapGesture().onEnded {
+                            if let file = file {
+                                switch file.fileStatus {
+                                case .rcvInvitation, .rcvAborted:
+                                    if let prohibited = file.fileProhibited {
+                                        showProhibitedFileAlert(file, prohibited)
+                                    } else {
+                                        m.openWhenReceived(file) { _ in showFullScreenImage = true }
+                                        Task {
+                                            if let user = m.currentUser {
+                                                await receiveFile(user: user, fileId: file.fileId)
+                                            }
                                         }
                                     }
+                                case .rcvAccepted:
+                                    switch file.fileProtocol {
+                                    case .xftp:
+                                        AlertManager.shared.showAlertMsg(
+                                            title: "Waiting for image",
+                                            message: "Image will be received when your contact completes uploading it."
+                                        )
+                                    case .smp:
+                                        AlertManager.shared.showAlertMsg(
+                                            title: "Waiting for image",
+                                            message: "Image will be received when your contact is online, please wait or check later!"
+                                        )
+                                    case .local: ()
+                                    }
+                                case .rcvTransfer: () // ?
+                                case .rcvComplete: () // ?
+                                case .rcvCancelled: () // TODO
+                                case let .rcvError(rcvFileError):
+                                    showFileErrorAlert(rcvFileError, file)
+                                case let .rcvWarning(rcvFileError):
+                                    showFileErrorAlert(rcvFileError, temporary: true)
+                                case let .sndError(sndFileError):
+                                    showFileErrorAlert(sndFileError)
+                                case let .sndWarning(sndFileError):
+                                    showFileErrorAlert(sndFileError, temporary: true)
+                                default: ()
                                 }
-                            case .rcvAccepted:
-                                switch file.fileProtocol {
-                                case .xftp:
-                                    AlertManager.shared.showAlertMsg(
-                                        title: "Waiting for image",
-                                        message: "Image will be received when your contact completes uploading it."
-                                    )
-                                case .smp:
-                                    AlertManager.shared.showAlertMsg(
-                                        title: "Waiting for image",
-                                        message: "Image will be received when your contact is online, please wait or check later!"
-                                    )
-                                case .local: ()
-                                }
-                            case .rcvTransfer: () // ?
-                            case .rcvComplete: () // ?
-                            case .rcvCancelled: () // TODO
-                            case let .rcvError(rcvFileError):
-                                showFileErrorAlert(rcvFileError, file)
-                            case let .rcvWarning(rcvFileError):
-                                showFileErrorAlert(rcvFileError, temporary: true)
-                            case let .sndError(sndFileError):
-                                showFileErrorAlert(sndFileError)
-                            case let .sndWarning(sndFileError):
-                                showFileErrorAlert(sndFileError, temporary: true)
-                            default: ()
                             }
-                        }
-                    })
+                        })
+                } placeholder: {
+                    if let size = previewSize(preview) {
+                        let w = smallView ? maxWidth : size.width <= size.height ? maxWidth * 0.75 : maxWidth
+                        Color.clear.frame(width: w, height: smallView ? maxWidth : w * heightRatio(size))
+                    }
+                }
             }
         }
         .onDisappear {
@@ -97,17 +108,25 @@ struct CIImageView: View {
         }
     }
 
-    private func imageView(_ img: UIImage) -> some View {
+    func pictureBox(_ scale: CGFloat) -> CGSize {
+        let ratio = previewSize(preview).map { $0.width > 0 ? $0.height / $0.width : 1 }
+        if smallView {
+            return CGSize(width: maxWidth * scale * max(1, 1 / (ratio ?? 1)), height: maxWidth * scale * max(1, ratio ?? 1))
+        }
+        return CGSize(width: (ratio ?? 0) >= 1 ? maxWidth * 0.75 * scale : maxWidth * scale, height: .infinity)
+    }
+
+    private func imageView(_ img: UIImage, animation: LoadedPicture?) -> some View {
         let w = img.size.width <= img.size.height ? maxWidth * 0.75 : maxWidth
         return ZStack(alignment: .topTrailing) {
-            if img.imageData == nil {
+            if animation == nil {
                 Image(uiImage: img)
                         .resizable()
                         .scaledToFill()
                         .frame(width: w, height: w * heightRatio(img.size))
                         .clipped()
-            } else {
-                SwiftyGif(image: img, contentMode: .scaleAspectFill)
+            } else if let animation {
+                AnimatedPictureView(picture: animation, contentMode: .scaleAspectFill)
                         .frame(width: w, height: w * heightRatio(img.size))
                         .clipped()
             }
@@ -117,15 +136,15 @@ struct CIImageView: View {
         }
     }
 
-    private func smallViewImageView(_ img: UIImage) -> some View {
+    private func smallViewImageView(_ img: UIImage, animation: LoadedPicture?) -> some View {
         ZStack(alignment: .topTrailing) {
-            if img.imageData == nil {
+            if animation == nil {
                 Image(uiImage: img)
                     .resizable()
                     .aspectRatio(contentMode: .fill)
                     .frame(width: maxWidth, height: maxWidth)
-            } else {
-                SwiftyGif(image: img, contentMode: .scaleAspectFill)
+            } else if let animation {
+                AnimatedPictureView(picture: animation, contentMode: .scaleAspectFill)
                     .frame(width: maxWidth, height: maxWidth)
             }
             if chatItem.file?.showStatusIconInSmallView == true {

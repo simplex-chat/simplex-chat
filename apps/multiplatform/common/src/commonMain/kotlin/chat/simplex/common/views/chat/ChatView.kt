@@ -271,6 +271,7 @@ fun ChatView(
       LocalSelectionManager provides selectionManager,
       LocalChatLayout provides layout,
       LocalBubbleLayout provides (layout != ChatLayoutMode.Terminal),
+      LocalPictureScope provides remember(chatInfo.id) { PictureScope() },
     ) {
     when (chatInfo) {
       is ChatInfo.Direct, is ChatInfo.Group, is ChatInfo.Local -> {
@@ -999,7 +1000,7 @@ fun ChatLayout(
       .desktopOnExternalDrag(
         enabled = remember(attachmentDisabled.value, chatInfo.value?.sendMsgEnabled) { mutableStateOf(!attachmentDisabled.value && chatInfo.value?.sendMsgEnabled == true) }.value,
         onFiles = { paths -> composeState.onFilesAttached(paths.map { it.toURI() }) },
-        onImage = { file -> CoroutineScope(Dispatchers.IO).launch { composeState.processPickedMedia(listOf(file.toURI()), null) } },
+        onImage = { file -> CoroutineScope(Dispatchers.IO).launch { composeState.processPickedMedia(listOf(file.toURI()), null, transferred = true) } },
         onText = {
           // Need to parse HTML in order to correctly display the content
           //composeState.value = composeState.value.copy(message = composeState.value.message + it)
@@ -3630,7 +3631,7 @@ fun Modifier.chatViewBackgroundModifier(
   drawWallpaper: Boolean,
   drawWallpaperImage: Boolean
 ): Modifier {
-  val wallpaperImage = if (drawWallpaperImage) wallpaper.type.image else null
+  val wallpaperImage = if (drawWallpaperImage) wallpaper.type.loadedImage() else null
   val wallpaperType = wallpaper.type
   val backgroundColor = if (drawWallpaper) wallpaper.background ?: wallpaperType.defaultBackgroundColor(CurrentColors.value.base, colors.background) else colors.background
   val tintColor = wallpaper.tint ?: wallpaperType.defaultTintColor(CurrentColors.value.base)
@@ -3682,7 +3683,7 @@ private suspend fun tryBlockAndSetLoadingMore(loadingMoreItems: MutableState<Boo
 }
 
 sealed class ProviderMedia {
-  data class Image(val data: ByteArray, val image: ImageBitmap): ProviderMedia()
+  data class Image(val file: CryptoFile, val ciFile: CIFile?, val preview: String): ProviderMedia()
   data class Video(val uri: URI, val fileSource: CryptoFile?, val preview: String): ProviderMedia()
 }
 
@@ -3722,11 +3723,10 @@ fun providerForGallery(
       val item = item(internalIndex, initialChatId)?.second ?: return null
       return when (item.content.msgContent) {
         is MsgContent.MCImage -> {
-          val res = runBlocking { getLoadedImage(item.file) }
-          val filePath = getLoadedFilePath(item.file)
-          if (res != null && filePath != null) {
-            val (imageBitmap: ImageBitmap, data: ByteArray) = res
-            ProviderMedia.Image(data, imageBitmap)
+          val remoteFile = item.file?.fileSource?.filePath?.takeIf { chatModel.connectedToRemote() && item.file?.loaded == true }
+          val filePath = if (remoteFile != null) getAppFilePath(remoteFile) else getLoadedFilePath(item.file)
+          if (filePath != null) {
+            ProviderMedia.Image(CryptoFile(filePath, item.file?.fileSource?.cryptoArgs), item.file, (item.content.msgContent as MsgContent.MCImage).image)
           } else null
         }
         is MsgContent.MCVideo -> {

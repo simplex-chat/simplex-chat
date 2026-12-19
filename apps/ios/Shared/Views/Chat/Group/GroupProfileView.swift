@@ -93,7 +93,11 @@ struct GroupProfileView: View {
             }
             if UIPasteboard.general.hasImages {
                 Button("Paste image") {
-                    chosenImage = UIPasteboard.general.image
+                    Task {
+                        if let image = await pastedProfileImage() {
+                            await MainActor.run { groupProfile.image = image }
+                        }
+                    }
                 }
             }
         }
@@ -104,7 +108,7 @@ struct GroupProfileView: View {
             }
         }
         .sheet(isPresented: $showImagePicker) {
-            LibraryImagePicker(image: $chosenImage) { _ in
+            LibraryImagePicker(image: $groupProfile.image) { _ in
                 await MainActor.run {
                     showImagePicker = false
                 }

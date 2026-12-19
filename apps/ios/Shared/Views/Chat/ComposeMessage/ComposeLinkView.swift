@@ -40,10 +40,14 @@ struct ComposeLinkView: View {
 
     private func linkPreviewView(_ linkPreview: LinkPreview) -> some View {
         HStack(alignment: .center, spacing: 8) {
-            if let uiImage = imageFromBase64(linkPreview.image) {
-                Image(uiImage: uiImage)
-                    .resizable()
-                    .aspectRatio(contentMode: .fit)
+            if previewSize(linkPreview.image) != nil {
+                PictureView(previewRequest(linkPreview.image)) { picture in
+                    Image(uiImage: picture.image)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                } placeholder: {
+                    Color.clear
+                }
                     .frame(maxWidth: 80, maxHeight: 60)
             }
             VStack(alignment: .center, spacing: 4) {
