@@ -69,7 +69,7 @@
             canvas.height = height;
             context.strokeStyle = "#ffffff";
             context.lineCap = "round";
-            const count = Math.round(width * height / 20000);
+            const count = Math.round(width * height / 30000);
             while (flakes.length < count) flakes.push(newFlake(Math.random() * height));
             flakes.length = count;
             draw();
