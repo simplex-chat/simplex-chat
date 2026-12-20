@@ -394,7 +394,7 @@ describe("prompts, texts and turns", () => {
     emit("session.execution.succeeded", {sessionID: "ses_child"}, 3_000)
     await until(() => turns.length === 3)
     await settled()
-    expect(withoutAt().slice(1).map(turn => Object.keys((turn as Fields).agent))).toEqual([["id", "start"], ["id", "stop"]])
+    expect(withoutAt().slice(1).map(turn => Object.keys((turn as Fields).agent))).toEqual([["id", "agent", "start"], ["id", "agent", "stop"]])
   })
 })
 
