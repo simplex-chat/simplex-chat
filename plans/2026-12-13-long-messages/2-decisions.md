@@ -141,12 +141,15 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
 - Decision:
   - the title is "Message is too long";
   - the text names the limit, then asks: "Over 16,000 characters. Send the text as a file?";
-  - with an attachment, the text names it: "Send the image, and the text as a file?", or the video or the file.
+  - the text is the same with an image, a video or a file.
 - Both apps show the same title, text and buttons:
   - Cancel on the left closes the alert;
   - Send as file on the right is the default action.
-- Date: 2026-12-13.
-- Place: the decision page, Q11, option C, with a note that the apps must show the same alert, as Android does.
+- Date: 2026-12-13; changed 2026-12-20.
+- Place:
+  - the decision page, Q11, option C, with a note that the apps must show the same alert, as Android does;
+  - the change: the owner's review of #8555.
+    - Its note: one text needs less translation, and it is correct with an attachment too.
 - Shapes:
   - R11;
   - images/1-09-file-alert-decided.svg.

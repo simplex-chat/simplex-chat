@@ -264,7 +264,7 @@ Source: D2, D3 and D7.
   - "Error sending message" (`Shared/Model/SimpleXAPI.swift:587-601, 648-654`).
 - The alert is the same in both apps:
   - the title: "Message is too long";
-  - the text: "Over 16,000 characters. Send the text as a file?", with the attachment named when there is one;
+  - the text: "Over 16,000 characters. Send the text as a file?", also with an attachment;
   - Cancel on the left;
   - Send as file on the right, as the default action.
 - Source: D12, D15 and D16.

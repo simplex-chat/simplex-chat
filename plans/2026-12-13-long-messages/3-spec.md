@@ -3,7 +3,7 @@
 Part 3, for the agents who implement the work and for code reviewers.
 It follows [1-people.md](1-people.md) and [2-decisions.md](2-decisions.md).
 [questions.md](questions.md) lists the answered questions; none is open.
-The text file of D12, D15 and D16 is built with the texts of Q11 C.
+The text file of D12, D15 and D16 is built with the alert texts of D16.
 Paths are as in part 1; this part describes the code as built on `ep/long-messages-2x`.
 
 ## 1. Types
@@ -116,7 +116,7 @@ continueGroupMessage ::
 ```kotlin
 // views/chat/ComposeView.kt
 const val MAX_MSG_TEXT_LENGTH = 16_000
-fun showSendTextAsFileAlert(preview: ComposePreview, sendAsFile: () -> Unit)
+fun showSendTextAsFileAlert(sendAsFile: () -> Unit)
 // the composed message without its text, then textFile
 suspend fun sendMessageAsync(..., textFile: CryptoFile? = null): List<ChatItem>?
 // views/helpers/Utils.kt
@@ -127,7 +127,7 @@ fun saveTextFile(text: String): CryptoFile?  // message.md: app files, encrypted
 // Shared/Views/Chat/ComposeMessage/ComposeView.swift
 let MAX_MSG_TEXT_LENGTH = 16_000
 // UIAlertController: Cancel, Send as file as preferredAction
-func showSendTextAsFileAlert(_ preview: ComposePreview, _ sendAsFile: @escaping () -> Void)
+func showSendTextAsFileAlert(_ sendAsFile: @escaping () -> Void)
 private func sendMessageAsync(..., textFile: CryptoFile? = nil) async -> ChatItem?
 // SimpleXChat/ImageUtils.swift
 public func saveTextFile(_ text: String) -> CryptoFile?  // message.md, encrypted as set
@@ -603,11 +603,11 @@ Bots (U4, D20, D26):
   - "should broadcast long message whole": a subscriber receives the publisher's 15,999 characters whole.
 
 Apps:
-- R11, D15, D16: the same title, text and buttons for an image in both apps; Send as file calls its action.
-  - Kotlin `LongMessageAlertTest.imageWithTextOverLimit`.
-  - iOS `LongMessageTests.testImageWithTextOverLimit`.
-- R11, D15: Kotlin `LongMessageAlertTest.imageWithTextOverLimitSentAsFile`, in `ComposeView`:
-  - Send shows the alert;
+- R11, D15, D16: the same title, text and buttons in both apps; Send as file calls its action.
+  - Kotlin `LongMessageAlertTest.textOverLimitAlert`.
+  - iOS `LongMessageTests.testTextOverLimitAlert`.
+- R11, D15, D16: Kotlin `LongMessageAlertTest.imageWithTextOverLimitSentAsFile`, in `ComposeView`:
+  - Send shows the alert, with the same text as without an image;
   - Send as file sends the image without its text, then message.md, in this order.
 - R11, D15: Kotlin `LongMessageAlertTest.imageWithTextOverLimitCancelled`, in `ComposeView`:
   - Cancel sends nothing and keeps the text and the image.
