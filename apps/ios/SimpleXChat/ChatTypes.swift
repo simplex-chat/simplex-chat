@@ -3376,6 +3376,8 @@ public enum RelayStatus: String, Decodable, Equatable, Hashable {
     case active
     case inactive
     case rejected
+    case linkBlocked
+    case linkDeleted
 }
 
 public struct RelayProfile: Codable, Equatable, Hashable {
@@ -3452,6 +3454,8 @@ extension RelayStatus {
         case .active: "active"
         case .inactive: "inactive"
         case .rejected: "rejected"
+        case .linkBlocked: "link blocked"
+        case .linkDeleted: "link deleted"
         }
     }
 }

@@ -3067,7 +3067,9 @@ enum class RelayStatus {
   @SerialName("acknowledgedRoster") AcknowledgedRoster,
   @SerialName("active") Active,
   @SerialName("inactive") Inactive,
-  @SerialName("rejected") Rejected;
+  @SerialName("rejected") Rejected,
+  @SerialName("linkBlocked") LinkBlocked,
+  @SerialName("linkDeleted") LinkDeleted;
 
   val text: String get() = when (this) {
     New -> generalGetString(MR.strings.relay_status_new)
@@ -3077,6 +3079,8 @@ enum class RelayStatus {
     Active -> generalGetString(MR.strings.relay_status_active)
     Inactive -> generalGetString(MR.strings.relay_status_inactive)
     Rejected -> generalGetString(MR.strings.relay_status_rejected)
+    LinkBlocked -> generalGetString(MR.strings.relay_status_link_blocked)
+    LinkDeleted -> generalGetString(MR.strings.relay_status_link_deleted)
   }
 }
 
