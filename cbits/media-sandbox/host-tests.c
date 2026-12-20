@@ -11,6 +11,10 @@
 #include <unistd.h>
 #endif
 
+#if defined(SIMDE_X86_SSE2_NATIVE) && !defined(SIMDE_X86_AVX512VL_NATIVE)
+#define simde_wasm_u32x4_trunc_sat_f32x4 sandbox_u32x4_trunc_sat_f32x4
+#endif
+
 typedef struct {
   uint32_t argument, value;
 } Test;
@@ -329,7 +333,7 @@ void sandbox_trunc_sat_lanes(const float *lanes, uint32_t *truncated, size_t cou
 
   for (i = 0; i + 4 <= count; i += 4) {
     memcpy(&vector, lanes + i, sizeof(vector));
-    vector = sandbox_u32x4_trunc_sat_f32x4(vector);
+    vector = simde_wasm_u32x4_trunc_sat_f32x4(vector);
     memcpy(truncated + i, &vector, sizeof(vector));
   }
 }

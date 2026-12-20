@@ -708,9 +708,9 @@ testConcurrent = do
 
 testTruncSat :: IO ()
 testTruncSat = do
-  let lanes = [0 / 0, -1, 0, 2147483520, 2147483648, 3e9, 4294967296, 1 / 0] :: [Float]
+  let lanes = [0 / 0, -(0 / 0), -1 / 0, -2147483648, -1, -0.5, -0, 0, 1.5, 2147483520, 2147483648, 3e9, 4294967040, 4294967296, 1e10, 1 / 0] :: [Float]
   truncated <- withArrayLen lanes \n p -> allocaArray n \q -> truncSatLanes p q (fromIntegral n) >> peekArray n q
-  truncated `shouldBe` [0, 0, 0, 2147483520, 2147483648, 3000000000, 4294967295, 4294967295]
+  truncated `shouldBe` [0, 0, 0, 0, 0, 0, 0, 0, 1, 2147483520, 2147483648, 3000000000, 4294967040, 4294967295, 4294967295, 4294967295]
 
 testStillFrames :: IO ()
 testStillFrames = do
