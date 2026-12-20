@@ -26,7 +26,7 @@ public func getLoadedPicture(_ file: CIFile?, box: CGSize? = nil) -> LoadedPictu
 public struct PictureRequest: Hashable {
     fileprivate let key: String
     fileprivate let source: PictureSource
-    fileprivate let box: CGSize?
+    fileprivate let box: PictureBox?
 
     fileprivate var preview: Bool {
         if case .dataUri = source { true } else { false }
@@ -41,10 +41,15 @@ public struct PictureRequest: Hashable {
     }
 }
 
+public enum PictureBox {
+    case view(CGSize)
+    case fullSize
+}
+
 public func pictureRequest(_ file: CIFile?, box: CGSize? = nil) -> PictureRequest? {
     guard let file, let fileSource = getLoadedFileSource(file) else { return nil }
     let path = getAppFilePath(fileSource.filePath).path
-    let box = box ?? CGSize(width: CGFloat(FULL_SIZE_SIDE), height: CGFloat(FULL_SIZE_SIDE))
+    let box = box.map(PictureBox.view) ?? .fullSize
     let (width, height) = pictureBox(box)
     return PictureRequest(key: "\(file.fileId) \(path) \(width)x\(height)", source: .file(path, fileSource.cryptoArgs), box: box)
 }
@@ -393,7 +398,7 @@ public final class PictureFrames {
     }
 }
 
-public func openPicture(_ source: PictureSource, picked: Bool = false, box: CGSize? = nil) -> OpenedPicture {
+public func openPicture(_ source: PictureSource, picked: Bool = false, box: PictureBox? = nil) -> OpenedPicture {
     var info = chat_image_info()
     let handle: UnsafeMutableRawPointer?
     let cPicked: Int32 = picked ? 1 : 0
@@ -474,10 +479,13 @@ private let FULL_SIZE_SIDE: Int32 = 65535
 
 private let FRAME_ROW_ALIGNMENT = 64
 
-private func pictureBox(_ box: CGSize?) -> (Int32, Int32) {
-    guard let box else { return (MAX_PICTURE_SIDE, MAX_PICTURE_SIDE) }
-    func side(_ points: CGFloat) -> Int32 { points.isFinite ? Int32(min(CGFloat(FULL_SIZE_SIDE), max(1, points.rounded(.up)))) : MAX_PICTURE_SIDE }
-    return (side(box.width), side(box.height))
+private func pictureBox(_ box: PictureBox?) -> (Int32, Int32) {
+    func side(_ points: CGFloat) -> Int32 { Int32(min(CGFloat(MAX_PICTURE_SIDE), max(1, points.rounded(.up)))) }
+    return switch box {
+    case let .view(size): (side(size.width), side(size.height))
+    case .fullSize: (FULL_SIZE_SIDE, FULL_SIZE_SIDE)
+    case nil: (MAX_PICTURE_SIDE, MAX_PICTURE_SIDE)
+    }
 }
 
 private let pictureWakesLock = NSLock()
@@ -504,13 +512,13 @@ private let loadedPictureCache: NSCache<NSString, CachedPicture> = {
     return cache
 }()
 
-private func loadPicture(_ source: PictureSource, key: String, box: CGSize? = nil, scope: PictureScope) -> LoadedPicture? {
+private func loadPicture(_ source: PictureSource, key: String, box: PictureBox? = nil, scope: PictureScope) -> LoadedPicture? {
     openedPicture(source, key: key, box: box, scope: scope) { frames in
         frames.nextFrame().map { LoadedPicture(image: UIImage(cgImage: $0.image), source: source, frameCount: frames.frameCount, animated: frames.animated) }
     }
 }
 
-private func openedPicture<T>(_ source: PictureSource, key: String, box: CGSize? = nil, scope: PictureScope, _ use: (PictureFrames) -> T?) -> T? {
+private func openedPicture<T>(_ source: PictureSource, key: String, box: PictureBox? = nil, scope: PictureScope, _ use: (PictureFrames) -> T?) -> T? {
     let wakes = currentPictureWakes()
     if scope.isRefused(key) { return nil }
     switch openPicture(source, box: box) {

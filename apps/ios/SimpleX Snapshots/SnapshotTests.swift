@@ -2796,6 +2796,28 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertEqual(full?.image.size, CGSize(width: 8000, height: 2000))
     }
 
+    func testChatListSquareOfAPanoramaWithin4320PerSide() throws {
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        let name = "wide-\(UUID().uuidString).jpg"
+        try XCTUnwrap(picture(CGSize(width: 8000, height: 80), .green).jpegData(compressionQuality: 0.9)).write(to: getAppFilePath(name))
+        defer { removeFile(name) }
+        let file = CIFile.getSample(fileId: 9203, fileName: name, filePath: name)
+        let preview = try previewUri(picture(CGSize(width: 1000, height: 10), .green))
+        let square = CIImageView(chatItem: ChatItem.getSample(1, .directRcv, .now, "", file: file), preview: preview, maxWidth: 44, smallView: true, showFullScreenImage: .constant(false))
+        XCTAssertEqual(square.pictureBox(3), CGSize(width: 13200, height: 132))
+        let path = getAppFilePath(name).path
+        var boxes: [[Int32]] = []
+        let open = chatImageOpen
+        chatImageOpen = { source, key, nonce, picked, width, height, info in
+            if let source, String(cString: source) == path { boxes.append([width, height]) }
+            return open(source, key, nonce, picked, width, height, info)
+        }
+        defer { chatImageOpen = open }
+        XCTAssertEqual(getLoadedPicture(file, box: square.pictureBox(3))?.image.size, CGSize(width: 4320, height: 43))
+        XCTAssertEqual(getLoadedPicture(file)?.image.size, CGSize(width: 8000, height: 80))
+        XCTAssertEqual(boxes, [[4320, 132], [65535, 65535]])
+    }
+
     @MainActor
     func testChatRowOpensItsPictureOnceForTheBubble() throws {
         try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
