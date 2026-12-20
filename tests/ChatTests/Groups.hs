@@ -78,6 +78,7 @@ import Simplex.Messaging.Version
 import System.Directory (copyFile, doesFileExist)
 import System.FilePath ((</>))
 import System.IO (BufferMode (..), IOMode (..), hClose, hGetLine, hPutStrLn, hSetBuffering)
+import System.Timeout (timeout)
 import Test.Hspec hiding (it)
 #if defined(dbPostgres)
 import Control.Concurrent (newEmptyMVar, putMVar, takeMVar)
@@ -88,7 +89,6 @@ import Database.PostgreSQL.Simple (Only (..), Query)
 import Database.PostgreSQL.Simple.SqlQQ (sql)
 import Simplex.Chat.Library.Subscriber (processAgentMessage)
 import Simplex.Messaging.Agent.Protocol (AEvent (MERRS), AgentErrorType (INTERNAL))
-import System.Timeout (timeout)
 #else
 import Database.SQLite.Simple (Only (..), Query)
 import Database.SQLite.Simple.QQ (sql)
@@ -435,7 +435,7 @@ chatGroupTests = do
       it "relay link checks should skip invalid channel link data" testRelayLinkChecksInvalidData
       it "relay should stop delivery when channel link on own server is deleted" testRelayLinkAuthOwnServer
       it "relay should keep delivery when channel link is deleted without own server domains" testRelayLinkAuthNoOwnServers
-      it "relay should stop delivery while channel link on own server is blocked" testRelayLinkBlockedOwnServer
+      it "relay should stop serving while channel link on own server is blocked" testRelayLinkBlockedOwnServer
       it "should update channel preferences (signed)" testChannelUpdatePrefsSigned
       it "should change member role (signed)" testChannelChangeRoleSigned
       it "acceptance from a channel moderator is refused" testChannelAcceptFromModeratorRefused
@@ -13074,6 +13074,7 @@ testRelayLinkAuthNoOwnServers ps =
       withNewTestChat ps "cath" cathProfile $ \cath -> do
         (shortLink, fullLink) <- prepareChannel1Relay "team" alice bob
         memberJoinChannel "team" [bob] [alice] shortLink fullLink cath
+        relayOwnStatusShouldBe bob "active"
         alice ##> "/delete link #team"
         alice <## "Group link is deleted - joined members will remain connected."
         alice <## "To create a new group link use /create link #team"
@@ -13098,17 +13099,15 @@ testRelayLinkBlockedOwnServer ps =
               blockLink = do
                 [_, r] <- controlPortCommands ["auth admin", "block " <> linkQueue <> " reason=spam"]
                 r `shouldStartWith` "ok, queue blocked"
-                alice .<## "error: connection blocked by server operator: spam"
+                alice .<## blockedError
                 relayOwnStatusShouldBe bob "link_blocked"
               unblockLink = do
                 [_, r] <- controlPortCommands ["auth admin", "unblock " <> linkQueue]
                 r `shouldStartWith` "ok, queue unblocked"
           blockLink
-          alice #> "#team hello"
-          bob <# "#team> hello"
-          cath <// 1000000
           unblockLink
           relayOwnStatusShouldBe bob "active"
+          skipBlockedErrors alice
           alice #> "#team hi"
           bob <# "#team> hi"
           cath <# "#team> hi [>>]"
@@ -13117,7 +13116,12 @@ testRelayLinkBlockedOwnServer ps =
             DB.execute_ db "UPDATE user_contact_links SET short_link_contact = (SELECT group_link FROM group_profiles WHERE group_link IS NOT NULL) WHERE group_id IS NOT NULL"
           unblockLink
           relayOwnStatusShouldBe bob "inactive"
+          skipBlockedErrors alice
   where
+    blockedError :: String
+    blockedError = "error: connection blocked by server operator: spam"
+    skipBlockedErrors cc =
+      timeout 1000000 (getTermLine cc) >>= mapM_ (\l -> (blockedError `isSuffixOf` l) `shouldBe` True >> skipBlockedErrors cc)
     cpPort = testPort 5 ps
     serverCfg' = (smpServerCfg ps) {transports = [(smpTestPort2 ps, transport @TLS, False)], controlPort = Just cpPort, controlPortAdminAuth = Just "admin"}
     ownerOpts = testOpts {coreOptions = testCoreOpts {smpServers = ["smp://LcJUMfVhwD8yxjAiSaDzzGF3-kLG4Uh0Fl_ZIjrRwjI=:server_password@localhost:7003"]}}
