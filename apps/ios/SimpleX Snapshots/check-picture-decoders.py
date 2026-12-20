@@ -19,7 +19,6 @@ BUNDLED_PICTURES = [
 PICKED_PICTURES_OF_OTHER_FORMATS = [
     "Shared/Views/Chat/ComposeMessage/ComposeView.swift: UIImage(contentsOfFile:",
     "Shared/Views/Helpers/ImagePicker.swift: UIImage(data:",
-    "SimpleXChat/ImageUtils.swift: UIImage(contentsOfFile:",
     "SimpleXChat/ImageUtils.swift: CGImageSourceCreateWithURL",
     "SimpleXChat/ImageUtils.swift: CGImageSourceCreateThumbnailAtIndex",
 ]
