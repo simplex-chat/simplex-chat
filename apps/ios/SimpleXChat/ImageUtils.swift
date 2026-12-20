@@ -62,30 +62,48 @@ public func loadPicture(_ request: PictureRequest, in scope: PictureScope = appP
     return await PictureDecoder.shared.decode(request, scope)
 }
 
-public struct PictureView<Content: View, Placeholder: View>: View {
+public struct PictureView<Content: View, Placeholder: View, Failure: View>: View {
     private let request: PictureRequest?
     private let content: (LoadedPicture) -> Content
     private let placeholder: () -> Placeholder
+    private let failure: (() -> Failure)?
     @Environment(\.pictureScope) private var scope
     @State private var loaded: (request: PictureRequest, picture: LoadedPicture)?
+    @State private var failed: PictureRequest?
 
-    public init(_ request: PictureRequest?, @ViewBuilder content: @escaping (LoadedPicture) -> Content, @ViewBuilder placeholder: @escaping () -> Placeholder) {
+    public init(_ request: PictureRequest?, @ViewBuilder content: @escaping (LoadedPicture) -> Content, @ViewBuilder placeholder: @escaping () -> Placeholder, @ViewBuilder failure: @escaping () -> Failure) {
         self.request = request
         self.content = content
         self.placeholder = placeholder
+        self.failure = failure
     }
 
     public var body: some View {
         if let request, let picture = loaded.flatMap({ $0.request == request ? $0.picture : nil }) ?? cachedPicture(request) {
             content(picture)
+        } else if let failure, failed == request {
+            failure()
         } else {
             placeholder()
                 .task(id: request) {
-                    if let request, let picture = await loadPicture(request, in: scope) {
-                        loaded = (request, picture)
+                    if let request {
+                        if let picture = await loadPicture(request, in: scope) {
+                            loaded = (request, picture)
+                        } else if !Task.isCancelled {
+                            failed = request
+                        }
                     }
                 }
         }
+    }
+}
+
+extension PictureView where Failure == EmptyView {
+    public init(_ request: PictureRequest?, @ViewBuilder content: @escaping (LoadedPicture) -> Content, @ViewBuilder placeholder: @escaping () -> Placeholder) {
+        self.request = request
+        self.content = content
+        self.placeholder = placeholder
+        failure = nil
     }
 }
 

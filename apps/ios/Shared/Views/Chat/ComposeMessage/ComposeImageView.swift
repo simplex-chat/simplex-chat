@@ -29,10 +29,13 @@ struct ComposeImageView: View {
                                 Image(uiImage: picture.image)
                                     .resizable()
                                     .scaledToFit()
+                                    .frame(maxWidth: 80, minHeight: 40, maxHeight: 60)
                             } placeholder: {
                                 ProgressView()
+                                    .frame(maxWidth: 80, minHeight: 40, maxHeight: 60)
+                            } failure: {
+                                EmptyView()
                             }
-                                .frame(maxWidth: 80, minHeight: 40, maxHeight: 60)
                         }
                     }
                 }

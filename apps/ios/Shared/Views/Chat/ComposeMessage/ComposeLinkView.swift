@@ -44,10 +44,13 @@ struct ComposeLinkView: View {
                 Image(uiImage: picture.image)
                     .resizable()
                     .aspectRatio(contentMode: .fit)
+                    .frame(maxWidth: 80, maxHeight: 60)
             } placeholder: {
                 Color.clear
+                    .frame(maxWidth: 80, maxHeight: 60)
+            } failure: {
+                EmptyView()
             }
-                .frame(maxWidth: 80, maxHeight: 60)
             VStack(alignment: .center, spacing: 4) {
                 Text(linkPreview.title)
                     .lineLimit(1)

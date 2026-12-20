@@ -154,15 +154,22 @@ struct ShareView: View {
     }
 
     @ViewBuilder private func imagePreview(_ imgStr: String) -> some View {
-        previewArea {
-            PictureView(previewRequest(imgStr)) { picture in
+        PictureView(previewRequest(imgStr)) { picture in
+            previewArea {
                 Image(uiImage: picture.image)
                     .resizable()
                     .scaledToFit()
-            } placeholder: {
-                Color.clear
+                    .frame(minHeight: 40, maxHeight: 60)
             }
-                .frame(minHeight: 40, maxHeight: 60)
+        } placeholder: {
+            VStack(spacing: 0) {
+                previewArea {
+                    Color.clear
+                        .frame(minHeight: 40, maxHeight: 60)
+                }
+            }
+        } failure: {
+            EmptyView()
         }
     }
 
@@ -173,10 +180,13 @@ struct ShareView: View {
                     Image(uiImage: picture.image)
                         .resizable()
                         .aspectRatio(contentMode: .fit)
+                        .frame(maxWidth: 80, maxHeight: 60)
                 } placeholder: {
                     Color.clear
+                        .frame(maxWidth: 80, maxHeight: 60)
+                } failure: {
+                    EmptyView()
                 }
-                    .frame(maxWidth: 80, maxHeight: 60)
                 VStack(alignment: .center, spacing: 4) {
                     Text(linkPreview.title)
                         .lineLimit(1)

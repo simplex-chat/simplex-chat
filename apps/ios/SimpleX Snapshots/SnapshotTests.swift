@@ -2982,6 +2982,26 @@ final class PictureSandboxTests: XCTestCase {
     }
 
     @MainActor
+    func testFailedPreviewLeftOutOfQuoteAndCompose() throws {
+        let broken = "data:image/jpg;base64," + (Data([0xFF, 0xD8, 0xFF, 0xD9]) + Data(UUID().uuidString.utf8)).base64EncodedString()
+        func quoted(_ image: String?) -> some View {
+            let item = ChatItem.getSample(2, .directRcv, previewDate, "reply", quotedItem: CIQuote.getSample(1, previewDate, "quoted", chatDir: .directSnd, image: image))
+            return FramedItemView(chat: Chat(chatInfo: .direct(contact: Contact.sampleData)), im: ItemsModel(secondaryIMFilter: nil), chatItem: item, scrollToItem: { _ in }, scrollToItemId: .constant(nil), maxWidth: 300, allowMenu: .constant(false))
+        }
+        let failedQuote = try renderedOffTheMainThread(quoted(broken))
+        let textQuote = try renderedOffTheMainThread(quoted(nil))
+        XCTAssertEqual(failedQuote.settledHeight, textQuote.settledHeight)
+        XCTAssertEqual(failedQuote.settled.pngData(), textQuote.settled.pngData())
+        let yellow = try previewUri(picture(CGSize(width: 60, height: 60), .yellow))
+        func composed(_ images: [String]) throws -> UIImage {
+            try renderedOffTheMainThread(ComposeImageView(images: images, cancelImage: {}, cancelEnabled: false)) {
+                pixels($0, of: (255, 255, 0)) > 500
+            }.settled
+        }
+        XCTAssertEqual(try composed([broken, yellow]).pngData(), try composed([yellow]).pngData())
+    }
+
+    @MainActor
     func testFullScreenDecodesOffTheMainThread() throws {
         try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
         let name = "full-\(UUID().uuidString).jpg"

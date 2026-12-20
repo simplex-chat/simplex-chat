@@ -307,32 +307,29 @@ struct FramedItemView: View {
         let backgroundColor = chatItemFrameContextColor(chatItem, theme)
         let v = ZStack(alignment: .topTrailing) {
             switch (qi.content) {
-            case let .image(_, image):
-                quotedMsgOrGap(qi)
-                    .padding(.trailing, chatLayout == .terminal ? 68 + chatItemTextPadding : 70).frame(minWidth: quoteMinWidth, alignment: .leading)
+            case let .image(_, image), let .video(_, image, _):
                 PictureView(previewRequest(image)) { picture in
-                    Image(uiImage: picture.image)
-                        .resizable()
-                        .aspectRatio(contentMode: .fill)
+                    ZStack(alignment: .topTrailing) {
+                        quotedMsgOrGap(qi)
+                            .padding(.trailing, chatLayout == .terminal ? 68 + chatItemTextPadding : 70).frame(minWidth: quoteMinWidth, alignment: .leading)
+                        Image(uiImage: picture.image)
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
+                            .frame(width: 68, height: 68)
+                            .clipped()
+                            .if(chatLayout == .terminal) { $0.clipShape(RoundedRectangle(cornerRadius: msgRectMaxRadius * roundness)).padding(.trailing, chatItemTextPadding) }
+                    }
                 } placeholder: {
-                    Color.clear
+                    ZStack(alignment: .topTrailing) {
+                        quotedMsgOrGap(qi)
+                            .padding(.trailing, chatLayout == .terminal ? 68 + chatItemTextPadding : 70).frame(minWidth: quoteMinWidth, alignment: .leading)
+                        Color.clear
+                            .frame(width: 68, height: 68)
+                            .if(chatLayout == .terminal) { $0.padding(.trailing, chatItemTextPadding) }
+                    }
+                } failure: {
+                    ciQuotedMsgView(qi)
                 }
-                    .frame(width: 68, height: 68)
-                    .clipped()
-                    .if(chatLayout == .terminal) { $0.clipShape(RoundedRectangle(cornerRadius: msgRectMaxRadius * roundness)).padding(.trailing, chatItemTextPadding) }
-            case let .video(_, image, _):
-                quotedMsgOrGap(qi)
-                .padding(.trailing, chatLayout == .terminal ? 68 + chatItemTextPadding : 70).frame(minWidth: quoteMinWidth, alignment: .leading)
-                PictureView(previewRequest(image)) { picture in
-                    Image(uiImage: picture.image)
-                    .resizable()
-                    .aspectRatio(contentMode: .fill)
-                } placeholder: {
-                    Color.clear
-                }
-                .frame(width: 68, height: 68)
-                .clipped()
-                .if(chatLayout == .terminal) { $0.clipShape(RoundedRectangle(cornerRadius: msgRectMaxRadius * roundness)).padding(.trailing, chatItemTextPadding) }
             case .file:
                 ciQuotedMsgView(qi)
                     .padding(.trailing, 20).frame(minWidth: quoteMinWidth, alignment: .leading)
