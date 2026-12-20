@@ -11,6 +11,7 @@ import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntSize
@@ -365,15 +366,62 @@ class BackgroundDecodeTest {
     val statuses = mutableMapOf(refused to 2, failed to 5)
     FakePictures { statuses[it] }.use { pictures ->
       val chat = PictureScope()
-      repeat(2) { assertEquals(IntSize(1, 1), previewSize(refused, chat)) }
+      repeat(2) { assertEquals(IntSize(16, 9), previewSize(refused, chat)) }
       assertEquals(1, pictures.opened.count { it == refused }, "read again in its scope")
-      assertEquals(IntSize(1, 1), previewSize(refused, PictureScope()))
+      assertEquals(IntSize(16, 9), previewSize(refused, PictureScope()))
       assertEquals(2, pictures.opened.count { it == refused }, "not read in another scope")
-      repeat(2) { assertEquals(IntSize(1, 1), previewSize(failed, chat)) }
+      repeat(2) { assertEquals(IntSize(16, 9), previewSize(failed, chat)) }
       assertEquals(2, pictures.opened.count { it == failed }, "a failure kept")
       statuses.clear()
       clearRefusedPictures()
       assertEquals(IntSize(40, 30), previewSize(refused, chat), "kept after a wake")
+    }
+  }
+
+  @Test
+  fun aPreviewWhoseSizeIsNotReadIsLaidOutAt16To9UntilItIsDecoded() {
+    awaitDecodes()
+    val decoded = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.RED))
+    val failed = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.BLUE))
+    val decode = CountDownLatch(1)
+    val pictures = FakePictures { source -> if (source == failed) 2 else null }
+    try {
+      val open = chatImageOpen
+      chatImageOpen = { source, key, nonce, picked, maxWidth, maxHeight, info ->
+        if (maxWidth == 0 && maxHeight == 0 && source == decoded) {
+          info[0] = 2
+          0L
+        } else {
+          if (maxWidth != 0 || maxHeight != 0) decode.await(DECODE_WAIT_SECONDS, TimeUnit.SECONDS)
+          open(source, key, nonce, picked, maxWidth, maxHeight, info)
+        }
+      }
+      fun ratios(preview: String): Pair<Float, Float> {
+        var size = IntSize.Zero
+        return ImageComposeScene(width = 402, height = 400, density = Density(1f), coroutineContext = Dispatchers.Unconfined) {
+          Box(Modifier.width(402.dp)) {
+            Box(Modifier.onSizeChanged { size = it }) {
+              CIImageView(preview, null, imageProvider = { error("not opened") }, showMenu = mutableStateOf(false), smallView = false, receiveFile = {})
+            }
+          }
+        }.use { scene ->
+          scene.render(0)
+          val pending = size.height.toFloat() / size.width
+          decode.countDown()
+          scene.renderDecoded(0)
+          pending to size.height.toFloat() / size.width
+        }
+      }
+      val (pending, shown) = ratios(decoded)
+      assertEquals(9f / 16, pending, 0.01f, "not 16:9 before the decode")
+      assertEquals(30f / 40, shown, 0.01f, "not at the decoded size")
+      val (refused, kept) = ratios(failed)
+      assertEquals(9f / 16, refused, 0.01f, "not 16:9 when refused")
+      assertEquals(9f / 16, kept, 0.01f, "not 16:9 after a failed decode")
+    } finally {
+      decode.countDown()
+      pictures.close()
+      clearRefusedPictures()
     }
   }
 

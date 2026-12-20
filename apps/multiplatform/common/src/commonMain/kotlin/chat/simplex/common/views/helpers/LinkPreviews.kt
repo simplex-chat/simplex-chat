@@ -215,7 +215,7 @@ fun ComposeLinkView(linkPreview: LinkPreview?, cancelPreview: () -> Unit, cancel
 fun ChatItemLinkView(linkPreview: LinkPreview, showMenu: State<Boolean>, onLongClick: () -> Unit) {
   val preview = rememberPreview(linkPreview.image)
   val image = preview ?: emptyPicture
-  val shownSize = rememberPreviewSize(linkPreview.image)
+  val shownSize = rememberPreviewSize(linkPreview.image, preview)
   val tall = isTallMedia(shownSize.width, shownSize.height)
   Column(
     Modifier
@@ -228,6 +228,7 @@ fun ChatItemLinkView(linkPreview: LinkPreview, showMenu: State<Boolean>, onLongC
       stringResource(MR.strings.image_descr_link_preview),
       modifier = Modifier
         .fillMaxWidth()
+        .aspectRatio(shownSize.width.toFloat() / shownSize.height)
         .desktopModifyBlurredState(blurred, showMenu)
         .privacyBlur(true, image, blurred, chatViewScrollState.collectAsState(), onLongClick = onLongClick),
       contentScale = ContentScale.FillWidth,

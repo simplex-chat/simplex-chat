@@ -25,8 +25,9 @@ import java.util.*
 import javax.imageio.*
 import javax.imageio.stream.MemoryCacheImageOutputStream
 
-private fun errorBitmap(): ImageBitmap =
+internal actual val errorPicture: ImageBitmap by lazy {
   ImageIO.read(ByteArrayInputStream(Base64.getMimeDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAAXNSR0IArs4c6QAAAKVJREFUeF7t1kENACEUQ0FQhnVQ9lfGO+xggITQdvbMzArPey+8fa3tAfwAEdABZQspQStgBssEcgAIkSAJkiAJljtEgiRIgmUCSZAESZAESZAEyx0iQRIkwTKBJEiCv5fgvTd1wDmn7QAP4AeIgA4oW0gJWgEzWCZwbQ7gAA7ggLKFOIADOKBMIAeAEAmSIAmSYLlDJEiCJFgmkARJkARJ8N8S/ADTZUewBvnTOQAAAABJRU5ErkJggg=="))).toComposeImageBitmap()
+}
 
 internal class BitmapCache<V>(private val maxBytes: Long, private val bitmap: (V) -> ImageBitmap) {
   private val entries = LinkedHashMap<String, V>(16, 0.75f, true)
@@ -66,10 +67,10 @@ actual fun base64ToBitmap(base64ImageString: String, scope: PictureScope): Image
   return try {
     decodeReceivedPicture(base64ImageString, base64ImageString, null, pictureBox, scope)?.first?.also {
       base64BitmapCache[base64ImageString] = it
-    } ?: errorBitmap()
+    } ?: errorPicture
   } catch (e: Throwable) {
     Log.e(TAG, "base64ToBitmap error: $e")
-    errorBitmap()
+    errorPicture
   }
 }
 

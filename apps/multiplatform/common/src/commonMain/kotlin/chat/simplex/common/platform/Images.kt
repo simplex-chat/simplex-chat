@@ -271,6 +271,8 @@ object PictureDecoder {
 
 val emptyPicture: ImageBitmap by lazy { ImageBitmap(1, 1) }
 
+internal expect val errorPicture: ImageBitmap
+
 @Composable
 fun rememberPreview(dataUri: String): ImageBitmap? {
   val preview = remember(dataUri) { mutableStateOf(cachedBase64Bitmap(dataUri)) }
@@ -320,24 +322,27 @@ private val previewSizes: MutableMap<String, IntSize> = Collections.synchronized
   override fun removeEldestEntry(eldest: Map.Entry<String, IntSize>): Boolean = size > 1000
 })
 
+private val unknownPreviewSize = IntSize(16, 9)
+
 fun previewSize(dataUri: String, scope: PictureScope): IntSize {
   cachedBase64Bitmap(dataUri)?.let { return IntSize(it.width, it.height) }
   previewSizes[dataUri]?.let { return it }
   val refusal = "size $dataUri"
-  if (scope.isRefused(refusal)) return IntSize(1, 1)
+  if (scope.isRefused(refusal)) return unknownPreviewSize
   val wakes = pictureWakes.get()
   return when (val size = readPictureSize(dataUri, null)) {
     is PictureResult.Opened -> size.value.also { previewSizes[dataUri] = it }
-    PictureResult.Unsupported -> IntSize(1, 1).also { previewSizes[dataUri] = it }
-    PictureResult.Refused -> IntSize(1, 1).also { scope.refuse(refusal, wakes) }
-    PictureResult.Failed -> IntSize(1, 1)
+    PictureResult.Unsupported -> unknownPreviewSize.also { previewSizes[dataUri] = it }
+    PictureResult.Refused -> unknownPreviewSize.also { scope.refuse(refusal, wakes) }
+    PictureResult.Failed -> unknownPreviewSize
   }
 }
 
 @Composable
-fun rememberPreviewSize(dataUri: String): IntSize {
+fun rememberPreviewSize(dataUri: String, preview: ImageBitmap?): IntSize {
   val scope = LocalPictureScope.current
-  return remember(dataUri) { previewSize(dataUri, scope) }
+  val read = remember(dataUri) { previewSize(dataUri, scope) }
+  return if (preview == null || preview === errorPicture) read else IntSize(preview.width, preview.height)
 }
 
 const val DIB_EXTENSION = "dib"

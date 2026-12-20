@@ -21,6 +21,8 @@ import kotlin.math.min
 
 internal actual val transientFailuresRecur: Boolean = !android.os.Process.is64Bit()
 
+internal actual val errorPicture: ImageBitmap by lazy { errorBitmap.asImageBitmap() }
+
 private val base64BitmapCache by lazy {
   val memoryClassMB = (androidAppContext.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).memoryClass
   object : LruCache<String, ImageBitmap>(memoryClassMB * 1024 * 1024 / 8) {
@@ -35,10 +37,10 @@ actual fun base64ToBitmap(base64ImageString: String, scope: PictureScope): Image
   return try {
     decodeReceivedPicture(base64ImageString, base64ImageString, null, pictureBox, scope)?.first?.also {
       if (it.asAndroidBitmap().allocationByteCount <= base64BitmapCache.maxSize() / 8) base64BitmapCache.put(base64ImageString, it)
-    } ?: errorBitmap.asImageBitmap()
+    } ?: errorPicture
   } catch (e: Exception) {
     Log.e(TAG, "base64ToBitmap error: $e")
-    errorBitmap.asImageBitmap()
+    errorPicture
   }
 }
 
