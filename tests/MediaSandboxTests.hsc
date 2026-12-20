@@ -1196,10 +1196,10 @@ testEncryptedCheckAfterEnd = withSystemTempDirectory "encrypted-check" \dir -> d
   withBinaryFile (dir </> "file") ReadMode \h -> do
     Right (size, readAt, check) <- decrypting h args
     allocaBytes 100 \p -> forM_ [size - 100, 0] \offset -> readAt offset p 100 `shouldReturn` True
-    before <- getAllocationCounter
+    counted <- getAllocationCounter
     check `shouldReturn` Right ()
-    after <- getAllocationCounter
-    before - after `shouldSatisfy` (< 1048576)
+    remaining <- getAllocationCounter
+    counted - remaining `shouldSatisfy` (< 1048576)
 
 encryptedArgs :: IO CryptoFileArgs
 encryptedArgs = either fail pure $ CFArgs <$> C.sbKey (B.replicate 32 1) <*> C.cbNonce (B.replicate 24 2)
