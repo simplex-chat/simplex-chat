@@ -698,7 +698,8 @@ static const char *encode_jpeg(Fit *fit, const uint8_t *rgb, Size size, int qual
 
 static const char *encode_png(const Fit *fit, const uint8_t *rgba, Size size, int filtering, Encoded *encoded)
 {
-  const char *error = png_encode(rgba, (uint32_t)size.width, (uint32_t)size.height, filtering, fit->icc, fit->icc_size, &encoded->bytes, &encoded->size);
+  const char *error =
+    png_encode(rgba, (uint32_t)size.width, (uint32_t)size.height, fit->uri ? 7 : 5, filtering, fit->icc, fit->icc_size, &encoded->bytes, &encoded->size);
 
   if (!error)
     encoded->length = output_length(fit, encoded->size);
