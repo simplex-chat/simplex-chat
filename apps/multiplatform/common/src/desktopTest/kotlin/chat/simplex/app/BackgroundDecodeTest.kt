@@ -20,12 +20,19 @@ import androidx.compose.ui.window.WindowState
 import chat.simplex.common.model.CIFile
 import chat.simplex.common.model.CIFileStatus
 import chat.simplex.common.model.ChatController.appPrefs
+import chat.simplex.common.model.Contact
 import chat.simplex.common.model.CryptoFile
 import chat.simplex.common.model.FileProtocol
+import chat.simplex.common.model.NotificationPreviewMode
 import chat.simplex.common.model.User
+import chat.simplex.common.model.NtfManager as DesktopNtfManager
 import chat.simplex.common.platform.*
 import chat.simplex.common.rememberUserPictureScope
 import chat.simplex.common.simplexWindowState
+import chat.simplex.common.views.call.CallCapabilities
+import chat.simplex.common.views.call.CallMediaType
+import chat.simplex.common.views.call.CallType
+import chat.simplex.common.views.call.RcvCallInvitation
 import chat.simplex.common.views.chat.ProviderMedia
 import chat.simplex.common.views.chat.item.CIImageView
 import chat.simplex.common.views.chat.item.ImageFullScreenView
@@ -35,6 +42,11 @@ import chat.simplex.common.views.helpers.cachedLoadedImage
 import chat.simplex.common.views.helpers.clearImageCaches
 import chat.simplex.common.views.helpers.WallpaperType
 import chat.simplex.common.views.helpers.getLoadedImage
+import com.sshtools.twoslices.Capability
+import com.sshtools.twoslices.Slice
+import com.sshtools.twoslices.ToastBuilder
+import com.sshtools.twoslices.Toaster
+import com.sshtools.twoslices.ToasterFactory
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -43,7 +55,9 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.swing.Swing
 import kotlinx.coroutines.withTimeout
+import kotlinx.datetime.Clock
 import org.jetbrains.skia.Bitmap
+import org.junit.Assume.assumeFalse
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import java.io.File
@@ -441,6 +455,52 @@ class BackgroundDecodeTest {
       withNotificationIcon(icon, Long.MAX_VALUE) { shown.complete(it) }
       assertNull(runBlocking { withTimeout(TimeUnit.SECONDS.toMillis(DECODE_WAIT_SECONDS)) { shown.await() } })
     } finally {
+      pictures.close()
+    }
+  }
+
+  @Test
+  fun aCallNotificationWaitingForItsIconIsNotShownAfterTheCallEnds() {
+    assumeFalse("macOS shows notifications through its own toaster", desktopPlatform.isMac())
+    awaitDecodes()
+    val icon = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.RED))
+    val iconDecode = CountDownLatch(1)
+    val toasts = LinkedBlockingQueue<String>()
+    val focused = simplexWindowState.windowFocused.value
+    val previewMode = appPrefs.notificationPreviewMode.get()
+    val factory = ToasterFactory.getFactory()
+    val pictures = FakePictures()
+    fun invitation(name: String) = RcvCallInvitation(
+      remoteHostId = null,
+      user = User.sampleData,
+      contact = Contact.sampleData.copy(profile = Contact.sampleData.profile.copy(displayName = name, image = icon, localAlias = "")),
+      callType = CallType(media = CallMediaType.Audio, capabilities = CallCapabilities(encryption = false)),
+      callUUID = name,
+      callTs = Clock.System.now()
+    )
+    try {
+      recordDecodes(mapOf(icon to iconDecode))
+      ToasterFactory.setFactory(null)
+      object : ToasterFactory() {
+        override fun toaster(): Toaster = object : Toaster {
+          override fun capabilities(): Set<Capability> = emptySet()
+          override fun toast(builder: ToastBuilder): Slice = Slice.defaultSlice().also { toasts.add(builder.title()) }
+        }
+      }
+      simplexWindowState.windowFocused.value = false
+      appPrefs.notificationPreviewMode.set(NotificationPreviewMode.MESSAGE.name)
+      assertTrue(DesktopNtfManager.notifyCallInvitation(invitation("ended")))
+      DesktopNtfManager.cancelCallNotification()
+      assertNull(toasts.poll(2, TimeUnit.SECONDS), "shown after the call ended")
+      assertTrue(DesktopNtfManager.notifyCallInvitation(invitation("ringing")))
+      assertEquals("ringing", toasts.poll(DECODE_WAIT_SECONDS, TimeUnit.SECONDS))
+      assertNull(toasts.poll(100, TimeUnit.MILLISECONDS), "shown again")
+    } finally {
+      iconDecode.countDown()
+      awaitDecodes()
+      simplexWindowState.windowFocused.value = focused
+      appPrefs.notificationPreviewMode.set(previewMode)
+      ToasterFactory.setFactory(factory)
       pictures.close()
     }
   }

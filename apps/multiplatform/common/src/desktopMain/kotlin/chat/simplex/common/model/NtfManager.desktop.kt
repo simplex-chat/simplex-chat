@@ -14,6 +14,7 @@ import kotlinx.coroutines.sync.withLock
 import java.awt.*
 import java.awt.TrayIcon.MessageType
 import java.io.File
+import java.util.concurrent.atomic.AtomicReference
 import javax.imageio.ImageIO
 
 private const val NOTIFICATION_ICON_WAIT_MS = 1_000L
@@ -22,6 +23,7 @@ object NtfManager {
   private val prevNtfs = arrayListOf<Pair<Pair<Long, ChatId>, Slice>>()
   private val prevNtfsMutex: Mutex = Mutex()
   private val macToaster by lazy { NotificationCenterToaster(ToasterFactory.getSettings()) }
+  private val ringingCall = AtomicReference<RcvCallInvitation?>()
 
   fun notifyCallInvitation(invitation: RcvCallInvitation): Boolean {
     if (simplexWindowState.windowFocused.value) return false
@@ -44,13 +46,19 @@ object NtfManager {
       generalGetString(MR.strings.accept) to { ntfManager.acceptCallAction(invitation.contact.id) },
       generalGetString(MR.strings.reject) to { ChatModel.callManager.endCall(invitation = invitation) }
     )
+    ringingCall.set(invitation)
     withNotificationIcon(image.takeIf { previewMode != NotificationPreviewMode.HIDDEN.name }, NOTIFICATION_ICON_WAIT_MS) { icon ->
+      if (!ringingCall.compareAndSet(invitation, null)) return@withNotificationIcon
       val largeIcon = icon ?: MR.images.icon_foreground_common.image.toComposeImageBitmap()
       displayNotificationViaLib(invitation.user.userId, contactId, title, text, prepareIconPath(largeIcon), actions) {
         ntfManager.openChatAction(invitation.user.userId, contactId)
       }
     }
     return true
+  }
+
+  fun cancelCallNotification() {
+    ringingCall.set(null)
   }
 
   fun showMessage(title: String, text: String) {
@@ -89,6 +97,7 @@ object NtfManager {
   fun cancelAllNotifications() {
 //    prevNtfs.forEach { try { it.second.close() } catch (e: Exception) { Log.e(TAG, "Failed to close notification: ${e
     //    .stackTraceToString()}") } }
+    ringingCall.set(null)
     withBGApi {
       prevNtfsMutex.withLock {
         prevNtfs.clear()
