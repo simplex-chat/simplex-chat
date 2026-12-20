@@ -70,6 +70,7 @@ mediaSandboxTests = do
     it "should read the EXIF orientation of JPEG, TIFF and WebP" testOrientations
     it "should show CMYK JPEGs inverted, with and without Adobe's marker" testCmyk
     it "should convert the colours of other ICC profiles to sRGB or Display P3" testOtherProfiles
+    it "should mix the channels of colour pixels whose grey profile holds a colour matrix, as skcms does" testGreyProfileOfColourMatrix
     it "should read TIFF floating-point samples as 8 bits" testTiffFloats
     it "should read TIFF RGBA floating-point samples with associated alpha" testTiffFloatAlpha
     it "should convert TIFF floating-point samples of a linear sRGB profile to sRGB" testTiffFloatLinearSrgb
@@ -310,6 +311,15 @@ testOtherProfiles = do
   wide <- openFrames $ jpegWithIcc adobeRgb jpeg
   framesProfile wide `shouldBe` CPDisplayP3
   closeFrames wide
+
+testGreyProfileOfColourMatrix :: IO ()
+testGreyProfileOfColourMatrix = do
+  rec709 <- B.readFile "cbits/media-sandbox/compact-icc-profiles/profiles/Rec709-v4.icc"
+  jpeg <- encodeRGB 100 Nothing $ generateImage (\_ _ -> PixelRGB8 255 0 0) 16 16
+  frames <- openFrames $ jpegWithIcc (B.take 16 rec709 <> "GRAY" <> B.drop 20 rec709) jpeg
+  Right (pixels, _) <- readFrame frames PremultipliedRGBA (16, 16)
+  closeFrames frames
+  (V.take 4 pixels, near [179, 130, 35, 255] (V.take 4 pixels)) `shouldBe` (V.take 4 pixels, True)
 
 testTiffFloats :: IO ()
 testTiffFloats = forM_ [(32, foldMap (le 4 . fromIntegral . castFloatToWord32) [0.25, 1.5, -1, 0.5]), (16, foldMap (le 2) [0x3400, 0x3E00, 0xBC00, 0x3800])] \(bits, values) -> do
