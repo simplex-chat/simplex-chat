@@ -288,7 +288,7 @@ cChatImageOpen cSource cKey cNonce picked maxWidth maxHeight info
     openSource opener = (openFrom opener =<< B.packCString cSource) `catchAll` (pure . Left . FTransient . show)
     openFrom opener source
       | "data:image/" `B.isPrefixOf` source = case B.breakSubstring ";base64," source of
-          (_, encoded) | not (B.null encoded) -> either (pure . Left . FRefused) (opener othersLimits . InputBytes) $ B64.decode $ B.drop 8 encoded
+          (_, encoded) | not (B.null encoded) -> either (pure . Left . FRefused) (\bytes -> opener (dataUriLimits bytes) $ InputBytes bytes) $ B64.decode $ B.drop 8 encoded
           _ -> pure $ Left $ FRefused "invalid data URI"
       | cKey == nullPtr && cNonce == nullPtr = opener limits . InputFile =<< peekCString cSource
       | cKey == nullPtr || cNonce == nullPtr = pure $ Left $ FRefused "invalid file key"
@@ -297,6 +297,7 @@ cChatImageOpen cSource cKey cNonce picked maxWidth maxHeight info
       key <- B.packCString cKey
       nonce <- B.packCString cNonce
       either (pure . Left . FRefused) (opener limits . InputEncrypted path) $ CFArgs <$> strDecode key <*> strDecode nonce
+    dataUriLimits bytes = if B.length bytes <= fromIntegral (maxFileBytes previewLimits) then previewLimits else othersLimits
     openedStatus = \case
       OpenedStill -> 0
       OpenedAnimation -> 4

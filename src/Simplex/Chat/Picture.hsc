@@ -15,6 +15,7 @@ module Simplex.Chat.Picture
     pickedLimits,
     pickedWithin,
     othersLimits,
+    previewLimits,
     Failure (..),
     ImageFormat (..),
     ImageHeader (..),
@@ -112,6 +113,9 @@ pickedWithin memoryMB = Limits {maxPixels = 2 ^ (28 :: Int), maxFileBytes = from
 
 othersLimits :: Limits
 othersLimits = Limits {maxPixels = maxDisplaySide * maxDisplaySide, maxFileBytes = 128 * 1048576, memoryMB = 128, displayTime = slowPhones $ TimeLimit 1000 150 5000, prepareTime = slowPhones $ TimeLimit 2000 300 10000}
+
+previewLimits :: Limits
+previewLimits = Limits {maxPixels = 2560 * 2560, maxFileBytes = 65536, memoryMB = 64, displayTime = slowPhones $ TimeLimit 200 0 200, prepareTime = slowPhones $ TimeLimit 200 0 200}
 
 slowPhones :: TimeLimit -> TimeLimit
 slowPhones (TimeLimit base perMegapixel maxTime) = TimeLimit (base * 1.5) (perMegapixel * 1.5) (maxTime * 1.5)
