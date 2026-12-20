@@ -1,6 +1,7 @@
 import concurrent.futures
 import csv
 import hashlib
+import io
 import os
 import statistics
 import subprocess
@@ -59,18 +60,43 @@ def display_sizes(width, height):
     return {"preview": (preview_width, max(1, round(height * preview_width / width))), "phone": fit(1179, 2556), "large": fit(2560, 1600)}
 
 
+def srgb_rgba(image):
+    from PIL import ImageCms
+
+    if image.mode in ("I", "I;16", "I;16B", "I;16L"):
+        image = image.point(lambda v: v / 257).convert("L")
+    rgba = image.convert("RGBA")
+    icc = rgba.info.pop("icc_profile", None)
+    if not icc:
+        return rgba
+    profile = ImageCms.ImageCmsProfile(io.BytesIO(icc))
+    space = profile.profile.xcolor_space.strip()
+    if space == "GRAY" and image.mode in ("L", "LA"):
+        colours = image.convert("L")
+    elif space == "RGB":
+        colours = rgba.convert("RGB")
+    else:
+        return rgba
+    converted = ImageCms.profileToProfile(colours, profile, ImageCms.createProfile("sRGB"), outputMode="RGB").convert("RGBA")
+    converted.info.pop("icc_profile", None)
+    converted.putalpha(rgba.getchannel("A"))
+    return converted
+
+
 def flattened(image, size, resample, background):
     from PIL import Image
 
     resized = image if image.size == size else image.resize(size, resample)
     if background is None:
         return resized.convert("RGB")
-    return Image.alpha_composite(Image.new("RGBA", size, background + (255,)), resized.convert("RGBA")).convert("RGB")
+    return Image.alpha_composite(Image.new("RGBA", size, background + (255,)), resized).convert("RGB")
 
 
 def ssimulacra2(tool, reference, candidate):
-    output = subprocess.run([tool, reference, candidate], check=True, capture_output=True, text=True).stdout
-    return float(output.split()[-1])
+    process = subprocess.run([tool, reference, candidate], capture_output=True, text=True)
+    if process.returncode:
+        return f"ssimulacra2 exit {process.returncode}: {(process.stderr or process.stdout).strip()[:200]}"
+    return float(process.stdout.split()[-1])
 
 
 def score(tool, corpus, out):
@@ -85,7 +111,7 @@ def score(tool, corpus, out):
         work = os.path.join(out, name)
         source = ImageOps.exif_transpose(Image.open(sources[name]))
         alpha = source.mode in ("RGBA", "LA", "PA") or (source.mode == "P" and "transparency" in source.info)
-        source = source.convert("RGBA")
+        source = srgb_rgba(source)
         backgrounds = BACKGROUNDS if alpha else {"opaque": None}
         sizes = display_sizes(*source.size)
         jobs = []
@@ -97,7 +123,7 @@ def score(tool, corpus, out):
             row[o["pipeline"]] = {"length": int(o["length"]) if o["length"] else None, "error": o["error"]}
             if not o["path"]:
                 continue
-            candidate = Image.open(o["path"])
+            candidate = srgb_rgba(Image.open(o["path"]))
             row[o["pipeline"]]["size"] = candidate.size
             at = {"largest": [("own", candidate.size)], "image": [("phone", sizes["phone"]), ("large", sizes["large"])], "preview": [("preview", sizes["preview"])]}[o["kind"]]
             for model, size in at:
@@ -111,6 +137,9 @@ def score(tool, corpus, out):
         with concurrent.futures.ThreadPoolExecutor(os.cpu_count() or 4) as pool:
             values = list(pool.map(lambda job: ssimulacra2(tool, job[3], job[4]), jobs))
         for (kind, pipeline, model, _, _), value in zip(jobs, values):
+            if isinstance(value, str):
+                rows[kind][pipeline]["error"] = value
+                continue
             scores = rows[kind][pipeline].setdefault("scores", {})
             scores[model] = min(value, scores.get(model, value))
         results.append((name, source.size, rows))
@@ -129,7 +158,11 @@ def size(entry):
 
 def report(results):
     lines = ["### Quality of master's pipeline (stb_image_resize 0.97) and of the branch's (stb_image_resize2)", ""]
-    lines += ["SSIMULACRA 2 against the source resized by Lanczos to the same size, the lowest over light and dark backgrounds for pictures with alpha.", ""]
+    lines += [
+        "SSIMULACRA 2 against the source resized by Lanczos to the same size, the lowest over light and dark backgrounds for pictures with alpha;"
+        " the source and each output converted to sRGB from their ICC profiles.",
+        "",
+    ]
     deltas = {}
     lengths = {}
     for kind, models, title in [
@@ -166,6 +199,9 @@ def report(results):
         smaller = sum(1 for v in values if v < 0)
         larger = sum(1 for v in values if v > 0)
         lines += [f"| {kind} | {len(values)} | {smaller} | {len(values) - smaller - larger} | {larger} | {100 * statistics.median(values):+.2f}% | {100 * max(values, key=abs):+.2f}% |"]
+    errors = [(name, kind, pipeline, entry["error"]) for name, _, rows in results for kind, row in rows.items() for pipeline, entry in row.items() if entry.get("error")]
+    if errors:
+        lines += ["", "| Picture | Output | Pipeline | Error |", "|---|---|---|---|"] + [f"| {name} | {kind} | {pipeline} | {error} |" for name, kind, pipeline, error in errors]
     return "\n".join(lines) + "\n"
 
 
