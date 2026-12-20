@@ -2723,13 +2723,7 @@ struct ChatView: View {
 
         func saveButton(picture: CIFile?, file: CryptoFile) -> Button<some View> {
             Button {
-                Task {
-                    if let request = pictureRequest(picture), let still = await loadPicture(request, in: pictureScope), still.frameCount <= 1 {
-                        savePictureToPhotos(file)
-                    } else {
-                        saveCryptoFile(file)
-                    }
-                }
+                Task { await savePicture(picture, file, in: pictureScope) }
             } label: {
                 Label(
                     NSLocalizedString("Save", comment: "chat item action"),

@@ -8,7 +8,6 @@
 // Spec: spec/client/chat-view.md
 
 import SwiftUI
-import Photos
 import SimpleXChat
 
 // Spec: spec/client/chat-view.md#CIFileView
@@ -286,23 +285,15 @@ func saveCryptoFile(_ fileSource: CryptoFile) {
     }
 }
 
-func savePictureToPhotos(_ fileSource: CryptoFile) {
-    Task {
-        do {
-            try await addToPhotos(getFileData(getAppFilePath(fileSource.filePath), fileSource.cryptoArgs))
-        } catch {
-            logger.error("savePictureToPhotos error: \(error.localizedDescription)")
-        }
+@MainActor func savePicture(_ picture: CIFile?, _ fileSource: CryptoFile, in scope: PictureScope) async {
+    if let request = pictureRequest(picture), let still = await loadPicture(request, in: scope), still.frameCount <= 1 {
+        addToPhotos(still.image)
+    } else {
+        saveCryptoFile(fileSource)
     }
 }
 
-var addToPhotos: (Data) async throws -> Void = { data in
-    if await PHPhotoLibrary.requestAuthorization(for: .addOnly) == .authorized {
-        try await PHPhotoLibrary.shared().performChanges {
-            PHAssetCreationRequest.forAsset().addResource(with: .photo, data: data, options: nil)
-        }
-    }
-}
+var addToPhotos: (UIImage) -> Void = { UIImageWriteToSavedPhotosAlbum($0, nil, nil, nil) }
 
 func showFileErrorAlert(_ err: FileError, _ file: CIFile? = nil, temporary: Bool = false) {
     if let file, file.expired, let fileExpires = file.fileExpires, err == .auth || err == .noFile {

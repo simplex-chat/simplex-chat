@@ -2830,23 +2830,21 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertLessThan(boxes.first ?? 4320, 4320)
     }
 
-    func testSaveWritesTheReceivedFileToPhotos() throws {
+    @MainActor
+    func testSaveWritesTheDecodedPictureToPhotos() async throws {
         try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
         let jpeg = try XCTUnwrap(picture(CGSize(width: 5000, height: 1000), .green).jpegData(compressionQuality: 0.9))
         let name = "saved-\(UUID().uuidString).jpg"
         let file = CryptoFile(filePath: name, cryptoArgs: try writeCryptoFile(path: getAppFilePath(name).path, data: jpeg))
         defer { removeFile(name) }
+        var received = CIFile.getSample(fileId: 9202, fileName: name, filePath: name)
+        received.fileSource = file
         let add = addToPhotos
         defer { addToPhotos = add }
-        let added = expectation(description: "added to Photos")
-        var data: Data?
-        addToPhotos = {
-            data = $0
-            added.fulfill()
-        }
-        savePictureToPhotos(file)
-        wait(for: [added], timeout: 5)
-        XCTAssertEqual(data, jpeg)
+        var added: [CGSize] = []
+        addToPhotos = { added.append($0.size) }
+        await savePicture(received, file, in: PictureScope())
+        XCTAssertEqual(added, [CGSize(width: 5000, height: 1000)])
     }
 
     func testPreviewSizeWithoutKeepingItsFrame() throws {
