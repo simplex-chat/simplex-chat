@@ -51,7 +51,6 @@ _Static_assert(sizeof(sandbox_module_prepared) == 8 + 16 * SANDBOX_MAX_PREPARED,
 #define LARGE_INPUT ((uint32_t)64 << 10)
 #define HEADER_GROWTH_PAGES 256
 #define HEADER_DEADLINE_NS ((uint64_t)50000000)
-#define HEADER_WALL_NS ((uint64_t)1000000000)
 #if WASM_RT_MEMCHECK_GUARD_PAGES
 #define GUARDED_BYTES (((size_t)1 << 32) + ((size_t)2 << 20))
 #endif
@@ -1438,8 +1437,7 @@ static void instantiate(sandbox *session, void *argument)
 
 int host_start(const sandbox_limits *limits, size_t size, sandbox_reader reader, void *context, Call call, void *argument, sandbox **result)
 {
-  const uint64_t max_pages = limits->memory_limit / WASM_DEFAULT_PAGE_SIZE, header_pages = (uint64_t)wasm2c_image_min_env_memory + HEADER_GROWTH_PAGES,
-                 header_deadline_ns = sandbox_now_ns() + HEADER_WALL_NS;
+  const uint64_t max_pages = limits->memory_limit / WASM_DEFAULT_PAGE_SIZE, header_pages = (uint64_t)wasm2c_image_min_env_memory + HEADER_GROWTH_PAGES;
   First first = {call, argument};
   sandbox *session;
 
@@ -1459,8 +1457,6 @@ int host_start(const sandbox_limits *limits, size_t size, sandbox_reader reader,
   session->size = (uint32_t)size;
   session->reader = reader;
   session->context = context;
-  if (header_read(session) && header_deadline_ns < session->env.deadline_ns)
-    session->env.deadline_ns = header_deadline_ns;
   if (!allocate_memory(&session->env.memory, wasm2c_image_min_env_memory, header_read(session) && max_pages > header_pages ? header_pages : max_pages))
     return failure(session, SANDBOX_OUT_OF_MEMORY);
   session->memory_allocated = 1;
