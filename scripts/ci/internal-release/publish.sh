@@ -44,9 +44,9 @@ elif [ -n "${ANDROID_TEST_KEYSTORE:-}" ]; then
       --ks-key-alias "$ANDROID_TEST_KEY_ALIAS" --key-pass env:ANDROID_TEST_KEYSTORE_PASSWORD \
       --out "$release/$2" "$android/$1"
   }
-  sign_apk simplex-aarch64.apk simplex.apk
+  sign_apk simplex-aarch64.apk simplex-aarch64.apk
   sign_apk simplex-armv7a.apk simplex-armv7a.apk
-  "$apksigner" verify --print-certs "$release/simplex.apk" | grep SHA-256 >> "$GITHUB_STEP_SUMMARY"
+  "$apksigner" verify --print-certs "$release/simplex-aarch64.apk" | grep SHA-256 >> "$GITHUB_STEP_SUMMARY"
 else
   echo "::notice title=Android test APKs::ANDROID_TEST_KEYSTORE is not set: the release has no APKs"
 fi
