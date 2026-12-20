@@ -59,8 +59,8 @@ const char *png_colour(size_t size, Image *image);
 
 const char *png_decode(size_t size, uint32_t width, uint32_t height, int four_channels, Image *image, int streamed);
 
-const char *png_encode(const uint8_t *rgba, uint32_t width, uint32_t height, int level, int filtering, const uint8_t *icc, size_t icc_size,
-                       uint8_t **bytes, size_t *size);
+const char *png_encode(const uint8_t *rgba, uint32_t width, uint32_t height, int filtering, const uint8_t *icc, size_t icc_size, uint8_t **bytes,
+                       size_t *size);
 
 const char *webp_header(const uint8_t *data, size_t size, uint32_t *width, uint32_t *height, uint32_t *frames, uint32_t *loops, uint32_t *orientation,
                         DecodeMemory *memory);
