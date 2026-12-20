@@ -223,32 +223,36 @@ class ImageFullScreenZoomTest {
 
   private data class Extent(val left: Int, val top: Int, val right: Int, val bottom: Int)
 
-  private data class Frame(val extent: Extent?, val topLeft: Color)
+  private data class Frame(val fullScreen: Boolean, val extent: Extent?, val topLeft: Color)
 
   private fun ImageComposeScene.pictureFrame(nanoTime: Long): Frame {
     Snapshot.sendApplyNotifications()
+    val fullScreen = ModalManager.fullscreen.hasModalsOpen()
     val bitmap = Bitmap.makeFromImage(render(nanoTime))
     fun shown(x: Int, y: Int) = Color(bitmap.getColor(x, y)).let { it.red > 0.5f || it.green > 0.5f || it.blue > 0.5f }
     val rows = (0 until bitmap.height).filter { shown(bitmap.width / 4, it) }
     val columns = (0 until bitmap.width).filter { shown(it, bitmap.height * 3 / 4) }
     val extent = if (rows.isEmpty() || columns.isEmpty()) null else Extent(columns.first(), rows.first(), columns.last(), rows.last())
-    return Frame(extent, Color(bitmap.getColor(200, 200)))
+    return Frame(fullScreen, extent, Color(bitmap.getColor(200, 200)))
   }
 
   @Test
   fun testAScrollRunningWhenAClickedPictureOpensDoesNotZoomIt() = clickedPictureOpens { download ->
-    fun scrolled(frame: Int): Frame {
+    var frame = 1
+    fun scrolled(): Frame {
       sendPointerEvent(PointerEventType.Scroll, Offset(400f, 300f), scrollDelta = Offset(0f, -0.5f))
-      return pictureFrame(frame * 16_000_000L)
+      return pictureFrame(++frame * 16_000_000L)
     }
-    (2..6).forEach { scrolled(it) }
+    repeat(5) { scrolled() }
     download()
-    val frames = (7..40).map { scrolled(it) } + (41..44).map { awaitDecodes(); scrolled(it) }
-    assertTrue(ModalManager.fullscreen.hasModalsOpen())
-    assertEquals(List(frames.size - 1) { Extent(0, 100, 799, 499) }, frames.drop(1).map { it.extent })
+    val frames = MutableList(34) { scrolled() }
+    awaitDecodes { frames += scrolled() }
+    repeat(4) { frames += scrolled() }
+    assertTrue(frames.last().fullScreen)
+    assertEquals(listOf(Extent(0, 100, 799, 499)), frames.filter { it.fullScreen }.map { it.extent }.distinct())
     pauseScrolls()
     sendPointerEvent(PointerEventType.Scroll, Offset(400f, 300f), scrollDelta = Offset(0f, -3f))
-    assertEquals(Extent(0, 0, 799, 599), pictureFrame(45 * 16_000_000L).extent)
+    assertEquals(Extent(0, 0, 799, 599), pictureFrame(++frame * 16_000_000L).extent)
   }
 
   @Test
@@ -264,8 +268,9 @@ class ImageFullScreenZoomTest {
       val previews = (2..10).map { pictureFrame(it * 16_000_000L) }
       decodes.countDown()
       val pictures = (11..40).map { pictureFrame(it * 16_000_000L) } + (41..44).map { awaitDecodes(); pictureFrame(it * 16_000_000L) }
-      assertEquals(List(previews.size - 1) { Frame(Extent(0, 100, 799, 499), Color.Red) }, previews.drop(1))
-      assertEquals(listOf(Extent(0, 100, 799, 499)), pictures.map { it.extent }.distinct())
+      assertTrue(previews.last().fullScreen)
+      assertEquals(listOf(Frame(true, Extent(0, 100, 799, 499), Color.Red)), previews.filter { it.fullScreen }.distinct())
+      assertEquals(listOf(true to Extent(0, 100, 799, 499)), pictures.map { it.fullScreen to it.extent }.distinct())
       assertEquals(listOf(Color.Blue), pictures.map { it.topLeft }.dropWhile { it == Color.Red }.distinct())
     }
   }

@@ -52,11 +52,11 @@ fun ImageComposeScene.renderDecoded(nanoTime: Long): Image {
   return image
 }
 
-fun awaitDecodes(lanes: List<PictureLane<*>> = listOf(PictureDecoder.previews, PictureDecoder.pictures)) {
+fun awaitDecodes(lanes: List<PictureLane<*>> = listOf(PictureDecoder.previews, PictureDecoder.pictures), wait: () -> Unit = { Thread.sleep(1) }) {
   val deadline = System.nanoTime() + DECODES_WAIT_NANOS
   while (synchronized(PictureDecoder) { lanes.any { it.requests.isNotEmpty() } }) {
     check(System.nanoTime() < deadline) { "pictures are decoded within ${DECODES_WAIT_NANOS / 1_000_000_000L} s" }
-    Thread.sleep(1)
+    wait()
   }
 }
 
