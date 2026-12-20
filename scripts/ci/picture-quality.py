@@ -159,7 +159,23 @@ def score(tool, corpus, out):
             scores[model] = min(value, scores.get(model, value))
         results.append((name, source.size, rows))
         print(name, rows, file=sys.stderr, flush=True)
-    print(report(results))
+    sends = os.path.join(out, "sends.tsv")
+    print(report(results) + (send_table(sends) if os.path.exists(sends) else ""))
+
+
+def send_table(path):
+    with open(path) as f:
+        rows = [(line.rstrip("\n").split("\t") + [""] * 5)[:5] for line in f if line.strip()]
+    lines = [
+        "#### Send: master's resize of the picture and its preview against the branch's chat_prepare_image, one run each",
+        "",
+        "| Picture | Master, ms | Branch, ms | Branch / master | Master's peak, MiB | Branch's peak, MiB |",
+        "|---|---|---|---|---|---|",
+    ]
+    for name, master, branch, master_peak, branch_peak in rows:
+        ratio = f"{float(branch) / float(master):.2f}" if master and branch else "—"
+        lines.append(f"| {name} | {master or '—'} | {branch or '—'} | {ratio} | {master_peak or '—'} | {branch_peak or '—'} |")
+    return "\n".join(lines) + "\n"
 
 
 def cell(entry, key):

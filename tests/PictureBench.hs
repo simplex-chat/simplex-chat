@@ -10,6 +10,7 @@ import Codec.Picture.JPEGTurbo (encodeRGB)
 import Codec.Picture.Jpg (encodeJpegAtQuality)
 import Codec.Picture.Png (encodePng)
 import Codec.Picture.Types (convertImage)
+import Control.Exception (IOException, try)
 import Control.Monad (forM, replicateM, replicateM_, unless, when)
 import Control.Monad.Except (ExceptT (..), runExceptT)
 import Data.Bits (shiftR, xor, (.&.))
@@ -95,7 +96,15 @@ quality corpus out = do
             B.writeFile path encoded
             pure $ intercalate "\t" [name, pipeline, kind, path, show (B.length bytes), ""]
   writeFile (out </> "outputs.tsv") $ unlines rows
+  sends <- forM names \source -> do
+    let path = corpus </> source
+    times <- forM [masterSend, branchSend] \send -> either (const Nothing) Just <$> tryIO (timed $ send path)
+    peaks <- forM ["master", "branch"] \variant -> either (const Nothing) Just <$> tryIO (childPeak variant path)
+    pure $ intercalate "\t" $ takeBaseName source : map (maybe "" (printf "%.0f")) times <> map (maybe "" mib) peaks
+  writeFile (out </> "sends.tsv") $ unlines sends
   where
+    tryIO :: IO a -> IO (Either IOException a)
+    tryIO = try
     encodedBytes bytes
       | "data:image/" `B.isPrefixOf` bytes = B64.decode $ B.drop 1 $ snd $ B.breakSubstring "," bytes
       | otherwise = Right bytes
