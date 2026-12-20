@@ -13,9 +13,9 @@ nix_hash=4fed7db867186c01ce2a2077da4a6950ed16232efbf78d0cd19700cff80559f9
 arch=${2:-aarch64}
 jobs=(".#hydraJobs.x86_64-linux.$arch-android:lib:simplex-chat")
 evaluation=()
-if [ -n "${SANDBOX_PATCHES:-}" ] || [ -n "${SANDBOX_CC:-}" ]; then
+if [ -n "${SANDBOX_CC:-}" ]; then
   evaluation=(--impure)
-  echo "sandbox variant: SANDBOX_PATCHES='${SANDBOX_PATCHES:-}' SANDBOX_CC='${SANDBOX_CC:-}'"
+  echo "sandbox variant: SANDBOX_CC='$SANDBOX_CC'"
 fi
 
 install_nix() {

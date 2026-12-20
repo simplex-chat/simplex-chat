@@ -27,12 +27,8 @@ on:
         description: Also profile the core's open, frame and close of a preview in the emulator, and upload the harness for a device
         type: boolean
         default: false
-      bench_patches:
-        description: With bench, also a core with each of these SANDBOX_PATCHES values, one per line, measured after the default in the same emulator
-        type: string
-        default: ''
       bench_cc:
-        description: With bench, also a core with these C options for simplex-chat, such as -O3, and all patches
+        description: With bench, also a core with these C options for simplex-chat, such as -O3
         type: string
         default: ''
 
@@ -50,7 +46,7 @@ env:
 jobs:
   variants:
     name: core variants
-    if: inputs.bench && (inputs.bench_patches != '' || inputs.bench_cc != '')
+    if: inputs.bench && inputs.bench_cc != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
@@ -62,24 +58,11 @@ jobs:
       - name: Core variants
         id: variants
         env:
-          PATCHES: ${{ inputs.bench_patches }}
           CC: ${{ inputs.bench_cc }}
           CORE: android-core-${{ hashFiles('src/**', 'cbits/**', '.gitmodules', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'flake.nix', 'flake.lock', 'scripts/nix/**', 'scripts/ci/android/build-core.sh') }}
         run: |
-          variants='[]'
-          add() {
-            local hash
-            hash=$(printf '%s|%s' "$1" "$2" | sha256sum | cut -c 1-12)
-            variants=$(jq -c --arg patches "$1" --arg cc "$2" --arg label "$3" --arg name "$CORE-$hash" '. + [{patches: $patches, cc: $cc, label: $label, name: $name}]' <<< "$variants")
-          }
-          while IFS= read -r patches; do
-            if [ -n "$patches" ]; then
-              add "$patches" "" "SANDBOX_PATCHES=$patches"
-            fi
-          done <<< "$PATCHES"
-          if [ -n "$CC" ]; then
-            add "" "$CC" "C options $CC"
-          fi
+          hash=$(printf '%s' "$CC" | sha256sum | cut -c 1-12)
+          variants=$(jq -c -n --arg cc "$CC" --arg label "C options $CC" --arg name "$CORE-$hash" '[{cc: $cc, label: $label, name: $name}]')
           echo "variants=$variants" | tee -a "$GITHUB_OUTPUT"
 
   variant-core:
@@ -108,7 +91,6 @@ jobs:
       - name: Build core library
         if: steps.find.outputs.run-id == ''
         env:
-          SANDBOX_PATCHES: ${{ matrix.patches }}
           SANDBOX_CC: ${{ matrix.cc }}
         run: scripts/ci/android/build-core.sh ~/core/${{ env.CORE_PKG }}
 

@@ -27,16 +27,12 @@ on:
         description: build at -O2 and run picture-bench on Linux x86-64 and Linux aarch64, and with bench_macos on macOS aarch64
         type: boolean
         default: false
-      bench_patches:
-        description: "the module variants of picture-bench, one SANDBOX_PATCHES value per line; empty: all patches"
-        type: string
-        default: ""
       bench_arm:
-        description: "a JSON array of bench_patches values, each run by picture-bench-arm on its own ubuntu-24.04-arm runner at -O2; the dispatch runs no other build or test job"
-        type: string
-        default: ""
+        description: "picture-bench-arm builds at -O2 and runs picture-bench on an ubuntu-24.04-arm runner; the dispatch runs no other build or test job"
+        type: boolean
+        default: false
       bench_cc:
-        description: "with bench or bench_arm: C options of simplex-chat, such as -O3, for one more picture-bench run with all patches"
+        description: "with bench or bench_arm: C options of simplex-chat, such as -O3, for one more picture-bench run"
         type: string
         default: ""
       bench_macos:
@@ -141,7 +137,7 @@ jobs:
 
       - name: Check changes
         id: changes
-        if: github.event_name != 'workflow_dispatch' || inputs.bench_arm == ''
+        if: github.event_name != 'workflow_dispatch' || !inputs.bench_arm
         shell: bash
         env:
           BASE_BRANCH: ${{ inputs.base }}
@@ -731,10 +727,9 @@ jobs:
           timeout 60 sh -c 'until pg_isready -h localhost; do sleep 1; done'
 
       - name: Run picture benchmark
-        if: matrix.should_run == true && (inputs.bench || matrix.bench_patches) && !matrix.postgres
+        if: matrix.should_run == true && (inputs.bench || matrix.bench) && !matrix.postgres
         shell: bash
         env:
-          VARIANTS: ${{ matrix.bench_patches || inputs.bench_patches }}
           BENCH_CC: ${{ inputs.bench_cc }}
           BENCH_QUALITY: ${{ inputs.bench_quality }}
         run: scripts/ci/picture-bench.sh docker exec builder
@@ -928,9 +923,9 @@ jobs:
           key: ${{ steps.keys.outputs.dist }}-O0-${{ env.branch }}-${{ github.sha }}
 
   picture-bench-arm:
-    name: "picture-bench on ubuntu-24.04-arm, part ${{ strategy.job-index }}"
+    name: "picture-bench on ubuntu-24.04-arm"
     needs: maybe-release
-    if: github.event_name == 'workflow_dispatch' && inputs.bench_arm != ''
+    if: github.event_name == 'workflow_dispatch' && inputs.bench_arm
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: write
@@ -950,7 +945,7 @@ jobs:
         ghc: ["${{ needs.maybe-release.outputs.GHC_VER }}"]
         hash: ["sha256:68434214381cb38287104e629fe8ee720167dd98cbb36ab1cbbab342515fa6ab"]
         should_run: [true]
-        bench_patches: ${{ fromJSON(inputs.bench_arm || '[""]') }}
+        bench: [true]
     steps: *linux-steps
 
 # =================================
@@ -1359,7 +1354,6 @@ jobs:
         if: matrix.should_run == true && inputs.bench
         shell: bash
         env:
-          VARIANTS: ${{ inputs.bench_patches }}
           BENCH_CC: ${{ inputs.bench_cc }}
         run: scripts/ci/picture-bench.sh
 
