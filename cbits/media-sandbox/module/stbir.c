@@ -1,11 +1,12 @@
 #include <limits.h>
 #define STBIR_ASSERT(x)
+#define STBIR_NO_SIMD
 #define STB_IMAGE_RESIZE_IMPLEMENTATION
 #include "stb_image_resize2.h"
 #include "guest.h"
 
-#if !defined(STBIR_WASM) || !defined(STBIR_SIMD)
-#error "stb_image_resize2 is built without its WebAssembly SIMD path"
+#if defined(STBIR_SIMD)
+#error "stb_image_resize2 is built with its SIMD path"
 #endif
 
 void resize_whole_rows(int whole)
