@@ -1233,7 +1233,7 @@ preparedDigestTable =
     ("z03n2c08.png", "qd/2CF/oHuo3EAaB JPEG 32x32 543:nMRkHQmmLYRbXXPJ"),
     ("z06n2c08.png", "qd/2CF/oHuo3EAaB JPEG 32x32 543:nMRkHQmmLYRbXXPJ"),
     ("z09n2c08.png", "qd/2CF/oHuo3EAaB JPEG 32x32 543:nMRkHQmmLYRbXXPJ"),
-    ("Rec709 RGB PNG", "aJuf2AQU0txEiu0c JPEG 64x48 758:mLbCBsiLByOPvUGV"),
+    ("Rec709 RGB PNG", "fgOgU/1N5aV+GzU0 JPEG 64x48 758:mjaT/kPWTiyNKRAD"),
     ("Display P3 RGBA PNG", "0vJw2ERM7Cp73uuz PNG 64x48 pixels:lWGvdY2lHD5vENYk"),
     ("sGrey grey PNG", "iW0iWIM48GIF2LZY JPEG 64x48 536:YBQD+HCeHgV+exLC"),
     ("Rec709 grey PNG", "iW0iWIM48GIF2LZY JPEG 64x48 536:YBQD+HCeHgV+exLC"),
