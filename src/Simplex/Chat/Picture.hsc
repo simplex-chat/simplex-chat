@@ -68,7 +68,7 @@ import Data.Foldable (maximumBy)
 import Data.Int (Int64)
 import Data.List.NonEmpty (NonEmpty (..))
 import qualified Data.Map.Strict as M
-import Data.Maybe (fromMaybe, maybeToList)
+import Data.Maybe (maybeToList)
 import Data.Ord (comparing)
 import Data.Word (Word32, Word64, Word8)
 import Foreign (ForeignPtr, FunPtr, Ptr, allocaBytes, castPtr, castPtrToStablePtr, castStablePtrToPtr, copyBytes, deRefStablePtr, finalizeForeignPtr, freeStablePtr, newStablePtr, nullPtr, peek, peekByteOff, plusPtr, pokeByteOff, touchForeignPtr, with, withForeignPtr)
@@ -85,7 +85,6 @@ import Simplex.Messaging.Parsers (dropPrefix, enumJSON)
 import System.Directory (getTemporaryDirectory, removeFile)
 import System.IO (Handle, IOMode (..), SeekMode (..), hClose, hGetBuf, hSeek, openBinaryFile, openBinaryTempFile)
 import System.IO.Unsafe (unsafePerformIO)
-import System.Timeout (timeout)
 import UnliftIO (hFileSize, newTVarIO, readTVarIO, tryIO)
 
 #include "sandbox.h"
@@ -345,10 +344,10 @@ withInput limits@Limits {maxFileBytes} input action = case input of
       | otherwise = run fileBytes
 
 withCopy :: Limits -> Handle -> IO () -> (Handle -> IO () -> IO (Either Failure a)) -> IO (Either Failure a)
-withCopy Limits {maxFileBytes, timeoutMs} h close action = do
+withCopy Limits {maxFileBytes} h close action = do
   dir <- getTemporaryDirectory
   bracketOnError (openBinaryTempFile dir "picture") remove \file@(_, copy) -> do
-    copied <- fromMaybe (Left $ FTransient "deadline exceeded") <$> timeout (timeoutMs * 1000) (copyTo copy 0)
+    copied <- copyTo copy 0
     close
     either (\e -> Left e <$ remove file) (\_ -> action copy $ remove file) copied
   where

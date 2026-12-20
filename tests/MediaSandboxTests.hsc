@@ -115,8 +115,7 @@ mediaSandboxTests = do
     it "should read pictures through a reader as from bytes" testReaderSameAsBytes
     it "should fail without a refusal when a read fails" testReaderFailures
     it "should read a pipe through a temporary file, and refuse a pipe over maxFileBytes" $ alone "testPipeInputs"
-    it "should fail a stalled pipe at its deadline, while other picked calls run" $
-      if os == "mingw32" then pendingWith "a read of a pipe on Windows ends only when it returns" else alone "testStalledPipe"
+    it "should wait for a pipe slower than its deadline, while other picked calls run" $ alone "testSlowPipe"
     it "should read an encrypted file as its bytes, and refuse its frame, animation or prepared outputs when its tag differs" testEncryptedInputs
     it "should read an encrypted file backwards within the deadline of its plain file" $ alone "testEncryptedBackwardReads"
     it "should check the tag of an encrypted file read at its end and then its start without decrypting it again" testEncryptedCheckAfterEnd
@@ -137,7 +136,7 @@ aloneTests =
     ("testWorkerNotStored", testWorkerNotStored),
     ("testCallerPriority", testCallerPriority),
     ("testPipeInputs", testPipeInputs),
-    ("testStalledPipe", testStalledPipe),
+    ("testSlowPipe", testSlowPipe),
     ("testEncryptedBackwardReads", testEncryptedBackwardReads)
   ]
 
@@ -1131,20 +1130,22 @@ testPipeInputs = withCopiesChecked do
       _ <- forkIO $ B.hPut w bytes >> hClose w
       run r <* hClose r
 
-testStalledPipe :: IO ()
-testStalledPipe = withCopiesChecked do
+testSlowPipe :: IO ()
+testSlowPipe = withCopiesChecked do
   jpeg <- encodeRGB 90 Nothing $ photo (136, 72)
   fromBytes <- framesOf pickedTest wholeBox (InputBytes jpeg)
   (r, w) <- createPipe
-  stalled <- newEmptyMVar
-  _ <- forkIO $ putMVar stalled =<< timed (void <$> framesOf pickedTest {timeoutMs = 2000} wholeBox (InputHandle r))
+  slow <- newEmptyMVar
+  _ <- forkIO $ putMVar slow =<< timed (framesOf pickedTest {timeoutMs = 2000} wholeBox (InputHandle r))
   threadDelay 200000
   T.timeout 1000000 (framesOf pickedTest wholeBox (InputBytes jpeg)) `shouldReturn` Just fromBytes
-  isEmptyMVar stalled `shouldReturn` True
-  (result, waited) <- takeMVar stalled
-  result `shouldBe` Left (FTransient "deadline exceeded")
-  waited `shouldSatisfy` \s -> s > 1.5 && s < 4
+  threadDelay 2800000
+  isEmptyMVar slow `shouldReturn` True
+  B.hPut w jpeg
   hClose w
+  (result, waited) <- takeMVar slow
+  result `shouldBe` fromBytes
+  waited `shouldSatisfy` (> 2.5)
   hClose r
 
 testEncryptedInputs :: IO ()
