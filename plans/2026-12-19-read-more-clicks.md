@@ -80,3 +80,31 @@ flowchart LR
 - Run 50507021469, with the change (9dec1c6c3): passed.
   - Desktop: 577 tests, none failed.
   - iOS: unit tests and snapshots passed.
+
+## Other conditions checked
+
+A desktop test of the chat view with the change and mouse input, in run 50577854043.
+
+A click on each letter of "Read more" opened the message.
+Each letter was clicked at its left, centre and right, at the top, middle and bottom of the line:
+
+- in the flat layout, 81 of 81 points under a plain text;
+- in the flat layout, 81 of 81 points under a code block;
+- in the flat layout, 81 of 81 points under a list;
+- in the bubble layout, 81 of 81 points under a plain text.
+
+These clicks in the flat layout opened it too:
+
+- after an edit of the message just before the press;
+- with an edit of the message between press and release;
+- on a live message with typing dots, edited every 100 ms while the pointer was over "Read more";
+- with the app's window focus state turned on at the press.
+
+These clicks did not open it, as "Read more" was no longer under the pointer:
+
+- the message moved to the bottom between hover and press:
+  "Read more" moved 51 to 116 px, and the press fell on the message text;
+- the message re-posted with a new id between hover and press: the same;
+- the message re-posted with a new id between press and release: the click was cancelled.
+
+The first click into the window while another app has focus was not observed: the test has no window of the system.
