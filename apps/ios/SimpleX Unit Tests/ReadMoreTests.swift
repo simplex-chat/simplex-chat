@@ -76,6 +76,16 @@ final class ReadMoreTests: XCTestCase {
         XCTAssertEqual(r.string.attribute(NSAttributedString.Key("chat.simplex.app.modal"), at: 0, effectiveRange: nil) as? Format, link.format)
     }
 
+    func testATapOnTheLastLetterOfReadMoreIsOnIt() {
+        let link = FormattedText(text: "Read more", format: .modal(modalName: Format.modalMessage, text: ""))
+        let r = messageText("Read more", [link], sender: nil, mentions: nil, userMemberId: nil, showSecrets: nil, backgroundColor: .white)
+        let line = CTLineCreateWithAttributedString(r.string as CFAttributedString)
+        let left = CTLineGetOffsetForStringIndex(line, 8, nil)
+        let right = CTLineGetOffsetForStringIndex(line, 9, nil)
+        let at = CGPoint(x: left + (right - left) * 0.8, y: 0)
+        XCTAssertEqual(characterIndex(in: line, at: at), 8, "a tap at \(at.x), the last letter from \(left) to \(right)")
+    }
+
     func testFullMessageFollowsTheItem() throws {
         let events = try recordedEvents("updates/group-read-more")
         let live = try XCTUnwrap(newItem(events[4]))
