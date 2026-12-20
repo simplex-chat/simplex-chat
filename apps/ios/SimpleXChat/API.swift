@@ -143,9 +143,16 @@ public let MESSAGE_TIMEOUT: Int32 = 15_000_000
 
 @inline(__always)
 public func recvSimpleXMsg<R: ChatAPIResult>(_ ctrl: chat_ctrl? = nil, messageTimeout: Int32 = MESSAGE_TIMEOUT) -> APIResult<R>? {
-    if let cjson = chat_recv_msg_wait(ctrl ?? getChatCtrl(), messageTimeout),
-       let d = dataFromCString(cjson) {
+    if let d = recvSimpleXMsgData(ctrl, messageTimeout) {
         decodeAPIResult(d)
+    } else {
+        nil
+    }
+}
+
+public var recvSimpleXMsgData: (chat_ctrl?, Int32) -> Data? = { ctrl, messageTimeout in
+    return if let cjson = chat_recv_msg_wait(ctrl ?? getChatCtrl(), messageTimeout) {
+        dataFromCString(cjson)
     } else {
         nil
     }
@@ -169,7 +176,7 @@ public var parseSimpleXMarkdownText: (String) -> ParsedMarkdown? = { s in
     return nil
 }
 
-public func chatJsonLength(_ s: String) -> Int {
+public var chatJsonLength: (String) -> Int = { s in
     var c = s.cString(using: .utf8)!
     return Int(chat_json_length(&c))
 }
@@ -187,7 +194,7 @@ public struct ParsedMarkdown: Decodable {
     public var markdownBlocks: [MarkdownBlock]?
 }
 
-public func parseServerAddress(_ s: String) -> ServerAddress? {
+public var parseServerAddress: (String) -> ServerAddress? = { s in
     var c = s.cString(using: .utf8)!
     if let cjson = chat_parse_server(&c) {
          if let d = dataFromCString(cjson) {

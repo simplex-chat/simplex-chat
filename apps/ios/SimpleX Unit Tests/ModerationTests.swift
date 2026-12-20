@@ -895,7 +895,7 @@ final class ModerationTests: RecordedAPITestCase {
             try await press("Archive")
             try await assertRequested { $0 == "/_delete @3 archive" }
             try await waitFor { AlertManager.shared.presentAlert }
-            AlertManager.shared.presentAlert = false
+            try await dismissAppAlert()
             try await swipe("More")
             try await press("Clear")
             try await waitFor { AlertManager.shared.presentAlert }
@@ -1016,6 +1016,7 @@ final class ModerationTests: RecordedAPITestCase {
                 try await assertTexts(["bob", "Clear", "Leave", "Archive reports", "Cancel"])
                 try await press(option)
                 try await waitFor { AlertManager.shared.presentAlert }
+                try await dismissAppAlert()
             }
         }
     }
@@ -1368,6 +1369,20 @@ final class ModerationTests: RecordedAPITestCase {
         }
         let (action, view) = try XCTUnwrap(found, "no swipe action \(title)", file: file, line: line)
         action.handler(action, view) { _ in }
+    }
+
+    @MainActor
+    private func dismissAppAlert() async throws {
+        try? await waitFor { self.appAlert().map { !$0.isBeingPresented } ?? false }
+        AlertManager.shared.presentAlert = false
+        try await waitFor { self.appAlert() == nil }
+    }
+
+    @MainActor
+    private func appAlert() -> UIAlertController? {
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+            .filter { !$0.isKeyWindow }
+            .compactMap { $0.rootViewController?.presentedViewController as? UIAlertController }.first
     }
 
     @MainActor

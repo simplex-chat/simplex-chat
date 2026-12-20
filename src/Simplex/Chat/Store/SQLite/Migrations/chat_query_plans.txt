@@ -61,6 +61,46 @@ SEARCH contacts USING COVERING INDEX idx_contacts_grp_direct_inv_from_group_memb
 SEARCH contacts USING COVERING INDEX idx_contacts_contact_group_member_id (contact_group_member_id=?)
 
 Query: 
+                  INSERT INTO group_members
+                    (group_id, member_id, member_role, member_category, member_status, user_id, local_display_name,
+                     contact_profile_id, created_at, updated_at, index_in_group, member_pub_key)
+                  SELECT group_id, ?, ?, member_category, member_status, user_id, local_display_name,
+                    contact_profile_id, created_at, updated_at, ?, ?
+                  FROM group_members WHERE group_member_id = ?
+                
+Plan:
+SEARCH group_members USING INTEGER PRIMARY KEY (rowid=?)
+SEARCH group_member_badge_proofs USING INTEGER PRIMARY KEY (rowid=?)
+SEARCH rcv_roster_transfers USING COVERING INDEX idx_rcv_roster_transfers_from_member_id (from_member_id=?)
+SEARCH group_relays USING COVERING INDEX idx_group_relays_group_member_id (group_member_id=?)
+SEARCH delivery_jobs USING COVERING INDEX idx_delivery_jobs_job_scope_support_gm_id (job_scope_support_gm_id=?)
+SEARCH delivery_tasks USING COVERING INDEX idx_delivery_tasks_sender_group_member_id (sender_group_member_id=?)
+SEARCH delivery_tasks USING COVERING INDEX idx_delivery_tasks_job_scope_support_gm_id (job_scope_support_gm_id=?)
+SEARCH received_probes USING COVERING INDEX idx_received_probes_group_member_id (group_member_id=?)
+SEARCH sent_probe_hashes USING COVERING INDEX idx_sent_probe_hashes_group_member_id (group_member_id=?)
+SEARCH sent_probes USING COVERING INDEX idx_sent_probes_group_member_id (group_member_id=?)
+SEARCH group_snd_item_statuses USING COVERING INDEX idx_group_snd_item_statuses_group_member_id (group_member_id=?)
+SEARCH chat_item_moderations USING COVERING INDEX idx_chat_item_moderations_moderator_member_id (moderator_member_id=?)
+SEARCH chat_item_reactions USING COVERING INDEX idx_chat_item_reactions_group_member_id (group_member_id=?)
+SEARCH chat_items USING COVERING INDEX idx_chat_items_item_signed_by_group_member_id (item_signed_by_group_member_id=?)
+SEARCH chat_items USING COVERING INDEX idx_chat_items_group_scope_group_member_id (group_scope_group_member_id=?)
+SEARCH chat_items USING COVERING INDEX idx_chat_items_forwarded_by_group_member_id (forwarded_by_group_member_id=?)
+SEARCH chat_items USING COVERING INDEX idx_chat_items_item_deleted_by_group_member_id (item_deleted_by_group_member_id=?)
+SEARCH chat_items USING COVERING INDEX idx_chat_items_group_member_id (group_member_id=?)
+SEARCH pending_group_messages USING COVERING INDEX idx_pending_group_messages_group_member_id (group_member_id=?)
+SEARCH messages USING COVERING INDEX idx_messages_forwarded_by_group_member_id (forwarded_by_group_member_id=?)
+SEARCH messages USING COVERING INDEX idx_messages_author_group_member_id (author_group_member_id=?)
+SEARCH connections USING COVERING INDEX idx_connections_group_member_id (group_member_id=?)
+SEARCH rcv_files USING COVERING INDEX idx_rcv_files_group_member_id (group_member_id=?)
+SEARCH snd_files USING COVERING INDEX idx_snd_files_group_member_id (group_member_id=?)
+SEARCH group_member_intros USING COVERING INDEX idx_group_member_intros_to_group_member_id (to_group_member_id=?)
+SEARCH group_member_intros USING COVERING INDEX idx_group_member_intros_re_group_member_id (re_group_member_id=?)
+SEARCH group_members USING COVERING INDEX idx_group_members_invited_via_group_member_id (invited_via_group_member_id=?)
+SEARCH group_members USING COVERING INDEX idx_group_members_invited_by_group_member_id (invited_by_group_member_id=?)
+SEARCH contacts USING COVERING INDEX idx_contacts_grp_direct_inv_from_group_member_id (grp_direct_inv_from_group_member_id=?)
+SEARCH contacts USING COVERING INDEX idx_contacts_contact_group_member_id (contact_group_member_id=?)
+
+Query: 
                   UPDATE groups
                   SET chat_ts = ?,
                       members_require_attention = MAX(0, members_require_attention - 1)
@@ -8661,6 +8701,15 @@ Query: SELECT count(1) FROM chat_items WHERE chat_item_id > ?
 Plan:
 SEARCH chat_items USING INTEGER PRIMARY KEY (rowid>?)
 
+Query: SELECT count(1) FROM delivery_tasks WHERE task_status = 'new' AND failed = 0
+Plan:
+SCAN delivery_tasks USING COVERING INDEX idx_delivery_tasks_next
+
+Query: SELECT count(1) FROM delivery_tasks t JOIN messages m ON m.message_id = t.message_id WHERE m.chat_msg_event = 'x.grp.leave' AND t.task_status = 'processed'
+Plan:
+SCAN t
+SEARCH m USING INTEGER PRIMARY KEY (rowid=?)
+
 Query: SELECT count(1) FROM files WHERE file_digest IS NOT NULL
 Plan:
 SCAN files
@@ -8922,7 +8971,15 @@ Query: SELECT member_restriction FROM group_members WHERE local_display_name = '
 Plan:
 SCAN group_members
 
+Query: SELECT member_role FROM group_members WHERE local_display_name = 'eve'
+Plan:
+SCAN group_members
+
 Query: SELECT member_role FROM group_members WHERE local_display_name = ?
+Plan:
+SCAN group_members
+
+Query: SELECT member_role FROM group_members WHERE member_category = 'user'
 Plan:
 SCAN group_members
 
@@ -9463,6 +9520,10 @@ Query: UPDATE delivery_jobs SET job_status = ?, job_err_reason = ?, updated_at =
 Plan:
 SEARCH delivery_jobs USING INTEGER PRIMARY KEY (rowid=?)
 
+Query: UPDATE delivery_tasks SET failed = 1 where delivery_task_id = ?
+Plan:
+SEARCH delivery_tasks USING INTEGER PRIMARY KEY (rowid=?)
+
 Query: UPDATE delivery_tasks SET task_status = ?, task_err_reason = ?, updated_at = ? WHERE delivery_task_id = ?
 Plan:
 SEARCH delivery_tasks USING INTEGER PRIMARY KEY (rowid=?)
@@ -9514,6 +9575,10 @@ SEARCH group_members USING INDEX idx_group_members_user_id (user_id=?)
 Query: UPDATE group_members SET local_display_name = ?, updated_at = ? WHERE user_id = ? AND group_member_id = ?
 Plan:
 SEARCH group_members USING INTEGER PRIMARY KEY (rowid=?)
+
+Query: UPDATE group_members SET member_id = ? WHERE local_display_name = ?
+Plan:
+SCAN group_members
 
 Query: UPDATE group_members SET member_id = ?, member_role = ? WHERE group_member_id = ?
 Plan:
