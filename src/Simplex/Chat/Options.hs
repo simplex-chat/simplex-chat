@@ -21,8 +21,9 @@ where
 
 import Control.Logger.Simple (LogLevel (..))
 import qualified Data.Attoparsec.ByteString.Char8 as A
-import Data.ByteString.Char8 (ByteString)
 import qualified Data.ByteString.Char8 as B
+import Data.ByteString.Short (ShortByteString)
+import qualified Data.ByteString.Short as SB
 import qualified Data.List.NonEmpty as L
 import Data.Maybe (fromMaybe, isJust, isNothing)
 import Data.Text (Text)
@@ -73,7 +74,7 @@ data CoreChatOpts = CoreChatOpts
     deviceName :: Maybe Text,
     chatRelay :: Bool,
     webPreviewConfig :: Maybe WebPreviewConfig,
-    ownServerDomains :: [ByteString],
+    ownServerDomains :: [ShortByteString],
     chatRelayServer :: Maybe SMPServerWithAuth,
     headless :: Bool,
     highlyAvailable :: Bool,
@@ -301,7 +302,7 @@ coreChatOptsP appDir defaultDbName = do
       _ -> errorWithoutStackTrace "--relay-web-domain and --relay-web-dir must both be provided"
   ownServerDomains <-
     option
-      (map strEncode . L.toList . thList <$> strParse)
+      (map (SB.toShort . strEncode) . L.toList . thList <$> strParse)
       ( long "own-server-domains"
           <> metavar "DOMAINS"
           <> help "Comma-separated domains of own servers and their subdomains: the relay stops delivering messages of channels whose links on these servers are deleted or blocked (relay only)"

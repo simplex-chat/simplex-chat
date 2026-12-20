@@ -33,6 +33,7 @@ import qualified Data.ByteString.Base64 as B64
 import Data.ByteString.Char8 (ByteString)
 import qualified Data.ByteString.Char8 as B
 import qualified Data.ByteString.Lazy.Char8 as LB
+import qualified Data.ByteString.Short as SB
 import Data.Char
 import Data.Constraint (Dict (..))
 import Data.Either (fromRight, partitionEithers, rights)
@@ -6803,10 +6804,10 @@ runRelayGroupLinkChecks user = do
                 _ -> throwError e
           _ -> pure ()
         sendRelayCapIfNeeded user g
-    ownServerLink :: [ByteString] -> ShortLinkContact -> Bool
+    ownServerLink :: [SB.ShortByteString] -> ShortLinkContact -> Bool
     ownServerLink ownDomains (CSLContact _ _ (SMP.SMPServer (h :| _) _ _) _) =
       let srv = strEncode h
-       in any (\s -> s == srv || B.cons '.' s `B.isSuffixOf` srv) ownDomains
+       in any ((\s -> s == srv || B.cons '.' s `B.isSuffixOf` srv) . SB.fromShort) ownDomains
     linkErrorStatus = \case
       ChatErrorAgent {agentError = SMP _ SMP.AUTH} -> Just RSLinkAuth
       ChatErrorAgent {agentError = SMP _ (SMP.BLOCKED _)} -> Just RSLinkBlocked
