@@ -266,6 +266,8 @@ static void queue_row(Png *p, const uint8_t *row)
   }
   queue = p->queue + (size_t)p->count++ * p->row_size;
   memcpy(queue, row, p->row_size);
+  if (p->converted)
+    colour_apply(queue, p->row_size / (p->image->layout == LAYOUT_RGB8 ? 3 : 4));
   if (p->premultiplied)
     premultiply(queue, LAYOUT_RGBA8, p->row_size / 4);
 }
@@ -292,8 +294,8 @@ static void decode_info(png_structp png, png_infop info)
   p->image->layout = alpha ? LAYOUT_RGBA8 : p->four_channels ? LAYOUT_RGBX8 : LAYOUT_RGB8;
   channels = p->image->layout == LAYOUT_RGB8 ? 3 : 4;
   read_icc_profile(p, p->image);
-  if (p->streamed)
-    p->converted = colour_prepare(p->image, p->premultiplied ? LAYOUT_RGBA8_PREMULTIPLIED : p->image->layout);
+  if (p->streamed || p->scaled)
+    p->converted = colour_prepare(p->image, p->image->layout);
   png_set_expand(png);
   png_set_strip_16(png);
   png_set_gray_to_rgb(png);
@@ -376,8 +378,8 @@ const char *png_decode(size_t size, uint32_t width, uint32_t height, int four_ch
   if (!error && !(error = feed(&p)) && p.scaled) {
     full_width = png_get_image_width(p.png, p.info);
     full_height = png_get_image_height(p.png, p.info);
-    error = streamed ? still_source(full_width, full_height, p.converted, next_row, &p)
-                     : resize_rows(full_width, full_height, width, height, image->layout, image->pixels, 0, next_row, &p);
+    error = streamed ? still_source(full_width, full_height, next_row, &p)
+                     : resize_rows(full_width, full_height, width, height, image->layout, image->pixels, next_row, &p);
   }
   if (!error && !p.done)
     error = truncated;
@@ -385,7 +387,7 @@ const char *png_decode(size_t size, uint32_t width, uint32_t height, int four_ch
   if (p.whole != image->pixels)
     free(p.whole);
   close_png(&p);
-  if (!error && !streamed)
+  if (!error && !streamed && !p.scaled)
     colour_convert(image, (size_t)width * height);
   return error;
 }

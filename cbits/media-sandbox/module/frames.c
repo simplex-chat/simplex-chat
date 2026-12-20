@@ -220,7 +220,7 @@ uint8_t *still_row(void)
   return frames.pixels + (size_t)frames.pending++ * frames.width * 4;
 }
 
-const char *still_source(uint32_t width, uint32_t height, int converted, RowSource source, void *context)
+const char *still_source(uint32_t width, uint32_t height, RowSource source, void *context)
 {
   const uint8_t *rows;
   uint32_t y, count;
@@ -235,7 +235,7 @@ const char *still_source(uint32_t width, uint32_t height, int converted, RowSour
   }
   if (!(frames.pixels = malloc((size_t)frames.width * STRIP_ROWS * 4)))
     return "image is too large";
-  if ((error = resize_rows(width, height, frames.width, frames.height, LAYOUT_RGBA8_PREMULTIPLIED, NULL, converted, source, context)))
+  if ((error = resize_rows(width, height, frames.width, frames.height, LAYOUT_RGBA8_PREMULTIPLIED, NULL, source, context)))
     return error;
   emit(frames.pixels, frames.pending);
   return NULL;

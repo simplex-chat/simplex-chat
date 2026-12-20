@@ -280,7 +280,6 @@ typedef struct {
   size_t channels;
   uint8_t *output;
   uint32_t width;
-  int converted;
   int y;
   uint8_t *row;
 } Resized;
@@ -311,15 +310,13 @@ static void resized_output(const void *output_ptr, int num_pixels, int x, int y,
     row = resized->row + (size_t)x * 4;
   }
   memcpy(row, output_ptr, (size_t)num_pixels * resized->channels);
-  if (resized->converted)
-    colour_apply(row, (size_t)num_pixels);
 }
 
-const char *resize_rows(uint32_t width, uint32_t height, uint32_t resized_width, uint32_t resized_height, uint32_t layout, uint8_t *output, int converted,
+const char *resize_rows(uint32_t width, uint32_t height, uint32_t resized_width, uint32_t resized_height, uint32_t layout, uint8_t *output,
                         RowSource source, void *context)
 {
   const stbir_pixel_layout pixels = layout == LAYOUT_RGB8 ? STBIR_RGB : layout == LAYOUT_RGBA8 ? STBIR_RGBA : STBIR_RGBA_PM;
-  Resized resized = {source, context, layout == LAYOUT_RGB8 ? 3 : 4, output, resized_width, converted, -1, NULL};
+  Resized resized = {source, context, layout == LAYOUT_RGB8 ? 3 : 4, output, resized_width, -1, NULL};
   STBIR_RESIZE request;
   int done;
 

@@ -325,7 +325,7 @@ static const char *stream_rows(j_decompress_ptr cinfo, Image *image, uint32_t wi
 
   for (i = 0; i < STRIP_ROWS; i++)
     strip.rows[i] = image->pixels + i * strip.row_bytes;
-  return still_source(width, height, 0, strip_rows, &strip);
+  return still_source(width, height, strip_rows, &strip);
 }
 
 const char *jpeg_decode(size_t size, uint32_t width, uint32_t height, uint32_t memory_mb, int four_channels, Image *image, int streamed)
