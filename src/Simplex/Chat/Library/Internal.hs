@@ -66,7 +66,7 @@ import Simplex.Chat.Messages.Batch (BatchMode (..), MsgBatch (..), batchElements
 import Simplex.Chat.Messages.CIContent
 import Simplex.Chat.Messages.CIContent.Events
 import Simplex.Chat.Operators
-import Simplex.Chat.Picture (ImageHeader (..), Input (..), Limits (..), openHeader, othersLimits)
+import Simplex.Chat.Picture (ImageHeader (..), Input (..), Limits (..), TimeLimit (..), openHeader, othersLimits)
 import Simplex.Chat.ProfileGenerator (generateRandomProfile)
 import Simplex.Chat.Protocol
 import Simplex.Chat.Store
@@ -3215,7 +3215,7 @@ mediaPrefixBytes :: Integer
 mediaPrefixBytes = 16384
 
 mediaLimits :: Double -> Limits
-mediaLimits ms = othersLimits {maxFileBytes = fromInteger mediaPrefixBytes, timeoutMs = ms}
+mediaLimits ms = othersLimits {maxFileBytes = fromInteger mediaPrefixBytes, displayTime = TimeLimit ms 0 ms}
 
 -- TODO [mentions] optimize by avoiding unnecessary parsing
 mkChatItem :: (ChatTypeI c, MsgDirectionI d) => ChatDirection c d -> ShowGroupAsSender -> ChatItemId -> CIContent d -> Maybe (CIFile d) -> Maybe (CIQuote c) -> Maybe SharedMsgId -> Maybe CIForwardedFrom -> Maybe CITimed -> Bool -> Bool -> ChatItemTs -> Maybe GroupMemberId -> Maybe MsgVerified -> UTCTime -> ChatItem c d

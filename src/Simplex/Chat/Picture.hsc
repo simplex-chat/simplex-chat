@@ -11,6 +11,7 @@
 module Simplex.Chat.Picture
   ( Input (..),
     Limits (..),
+    TimeLimit (..),
     pickedLimits,
     pickedWithin,
     othersLimits,
@@ -95,18 +96,25 @@ data Limits = Limits
   { maxPixels :: Int,
     maxFileBytes :: Int64,
     memoryMB :: Int,
-    timeoutMs :: Double
+    displayTime :: TimeLimit,
+    prepareTime :: TimeLimit
   }
+  deriving (Show)
+
+data TimeLimit = TimeLimit {baseMs :: Double, msPerMegapixel :: Double, maxMs :: Double}
   deriving (Show)
 
 pickedLimits :: Limits
 pickedLimits = pickedWithin maxDecodeMemoryMB
 
 pickedWithin :: Int -> Limits
-pickedWithin memoryMB = Limits {maxPixels = 2 ^ (28 :: Int), maxFileBytes = fromIntegral memoryMB * 1048576, memoryMB, timeoutMs = 10000}
+pickedWithin memoryMB = Limits {maxPixels = 2 ^ (28 :: Int), maxFileBytes = fromIntegral memoryMB * 1048576, memoryMB, displayTime = slowPhones $ TimeLimit 2000 250 40000, prepareTime = slowPhones $ TimeLimit 4000 500 60000}
 
 othersLimits :: Limits
-othersLimits = Limits {maxPixels = maxDisplaySide * maxDisplaySide, maxFileBytes = 128 * 1048576, memoryMB = 128, timeoutMs = 10000}
+othersLimits = Limits {maxPixels = maxDisplaySide * maxDisplaySide, maxFileBytes = 128 * 1048576, memoryMB = 128, displayTime = slowPhones $ TimeLimit 1000 150 5000, prepareTime = slowPhones $ TimeLimit 2000 300 10000}
+
+slowPhones :: TimeLimit -> TimeLimit
+slowPhones (TimeLimit base perMegapixel maxTime) = TimeLimit (base * 1.5) (perMegapixel * 1.5) (maxTime * 1.5)
 
 data Failure = FUnsupported | FTooLarge | FRefused String | FTransient String
   deriving (Eq, Show)
@@ -296,7 +304,7 @@ failureText = \case
   FTransient e -> e
 
 withSession :: CallKind -> Limits -> Input -> (Session -> ImageHeader -> Int64 -> Double -> IO () -> IO (Either Failure ()) -> ExceptT Failure IO a) -> IO (Either Failure a)
-withSession call limits@Limits {maxPixels, timeoutMs} input action =
+withSession call limits@Limits {maxPixels} input action =
   withInput limits input \fileBytes openSandbox releaseInput check -> oneLargeAtATime limits $ withCallLimits call limits \l ->
     with nullPtr \sessionPtr -> allocaBytes #{size sandbox_header} \header ->
       bracketOnError (openSandbox l sessionPtr header >>= \status -> (status,) <$> (peek sessionPtr >>= \s -> FC.newForeignPtr s (sandboxClose s >> releaseInput))) (finalizeForeignPtr . snd) \(status, session) -> do
@@ -304,13 +312,16 @@ withSession call limits@Limits {maxPixels, timeoutMs} input action =
           imageHeader@ImageHeader {width, height} <- ExceptT $ withForeignPtr session \s -> runExceptT $ checkStatus s status >> ExceptT (peekHeader header)
           let pixels = toInteger width * toInteger height
           when (pixels > toInteger maxPixels) $ throwError FTooLarge
-          action session imageHeader fileBytes (timeoutMs + fromInteger (nsPerPixel * pixels `div` 1000000)) releaseInput check
+          action session imageHeader fileBytes (msForPixels (callTime call limits) pixels) releaseInput check
         r <$ either (const $ finalizeForeignPtr session) (const $ pure ()) r
-  where
-    nsPerPixel = case call of
-      CallDisplay -> 2000
-      CallPrepare -> 50000
-      CallHeader -> 0
+
+callTime :: CallKind -> Limits -> TimeLimit
+callTime = \case
+  CallPrepare -> prepareTime
+  _ -> displayTime
+
+msForPixels :: TimeLimit -> Integer -> Double
+msForPixels TimeLimit {baseMs, msPerMegapixel, maxMs} pixels = min maxMs $ baseMs + msPerMegapixel * fromInteger pixels / 1000000
 
 type Opener = Ptr () -> Ptr (Ptr Sandbox) -> Ptr () -> IO CInt
 
@@ -420,10 +431,10 @@ readInput context offset destination size = do
   either (const 1) (\ok -> if ok then 0 else 1) <$> try @SomeException (readAt offset destination $ fromIntegral size)
 
 withCallLimits :: CallKind -> Limits -> (Ptr () -> IO a) -> IO a
-withCallLimits call Limits {memoryMB, timeoutMs} action =
+withCallLimits call callLimits@Limits {memoryMB} action =
   allocaBytes #{size sandbox_limits} \limits -> do
     #{poke sandbox_limits, memory_limit} limits (fromIntegral memoryMB * 1048576 :: Word64)
-    #{poke sandbox_limits, timeout_ns} limits (timeoutNs timeoutMs)
+    #{poke sandbox_limits, timeout_ns} limits (timeoutNs $ baseMs $ callTime call callLimits)
     #{poke sandbox_limits, call} limits $ case call of
       CallDisplay -> #{const CALL_DISPLAY} :: Word32
       CallPrepare -> #{const CALL_PREPARE}
