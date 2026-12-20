@@ -20,7 +20,6 @@ set -euo pipefail
 
 app_dir=$1
 export UI_OUT=$2
-export JAVA_TOOL_OPTIONS="-Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=9"
 cases=${3:-layouts}
 case "$cases" in
   start | onboarding | layouts | setup | backend) ;;
