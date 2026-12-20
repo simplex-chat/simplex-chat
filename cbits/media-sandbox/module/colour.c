@@ -18,7 +18,7 @@ static struct {
   int greyed;
   float linear[3][256];
   skcms_Matrix3x3 matrix;
-  uint8_t encoded[ENCODED_ENTRIES];
+  float encoded[ENCODED_ENTRIES];
   uint8_t grey[3][256];
 } colour;
 
@@ -117,29 +117,37 @@ static int same_curve(const skcms_Curve *a, const skcms_Curve *b)
   return !memcmp(&a->parametric, &b->parametric, sizeof(a->parametric));
 }
 
+static int identity_curve(const skcms_Curve *curve)
+{
+  const skcms_TransferFunction *f = &curve->parametric;
+
+  return f->g == 1 && f->a == 1 && f->b == 0 && f->c == 0 && f->d == 0 && f->e == 0 && f->f == 0;
+}
+
 static int tabled(void)
 {
+  static const skcms_Matrix3x3 identity = {{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}};
   const skcms_ICCProfile *source = &colour.source, *target = &colour.target;
   skcms_TransferFunction inverse;
   skcms_Matrix3x3 from_target;
-  float encoded;
+  float level;
   int c, i;
 
   if ((colour.format != skcms_PixelFormat_RGB_888 && colour.format != skcms_PixelFormat_RGBA_8888) || colour.alpha == skcms_AlphaFormat_PremulAsEncoded ||
       source->data_color_space != skcms_Signature_RGB || target->data_color_space != skcms_Signature_RGB || source->has_A2B || source->has_CICP ||
-      source->has_HAGC || !source->has_trc || !source->has_toXYZD50 || !target->has_trc || !target->has_toXYZD50 || !parametric(&source->trc[0]) ||
-      !parametric(&source->trc[1]) || !parametric(&source->trc[2]) || !parametric(&target->trc[0]) || !same_curve(&target->trc[0], &target->trc[1]) ||
-      !same_curve(&target->trc[0], &target->trc[2]) || !skcms_TransferFunction_invert(&target->trc[0].parametric, &inverse) ||
-      !skcms_Matrix3x3_invert(&target->toXYZD50, &from_target))
+      source->has_HAGC || target->has_B2A || target->has_CICP || !source->has_trc || !source->has_toXYZD50 || !target->has_trc || !target->has_toXYZD50 ||
+      !parametric(&source->trc[0]) || !parametric(&source->trc[1]) || !parametric(&source->trc[2]) || !parametric(&target->trc[0]) ||
+      !same_curve(&target->trc[0], &target->trc[1]) || !same_curve(&target->trc[0], &target->trc[2]) ||
+      !skcms_TransferFunction_invert(&target->trc[0].parametric, &inverse) || !skcms_Matrix3x3_invert(&target->toXYZD50, &from_target))
     return 0;
-  colour.matrix = skcms_Matrix3x3_concat(&from_target, &source->toXYZD50);
+  colour.matrix = memcmp(&target->toXYZD50, &source->toXYZD50, sizeof(skcms_Matrix3x3)) ? skcms_Matrix3x3_concat(&from_target, &source->toXYZD50) : identity;
   for (c = 0; c < 3; c++)
-    for (i = 0; i < 256; i++)
-      colour.linear[c][i] = skcms_TransferFunction_eval(&source->trc[c].parametric, (float)i / 255);
-  for (i = 0; i < ENCODED_ENTRIES; i++) {
-    encoded = skcms_TransferFunction_eval(&inverse, (float)i / (ENCODED_ENTRIES - 1)) * 255 + 0.5f;
-    colour.encoded[i] = !(encoded > 0) ? 0 : encoded >= 255 ? 255 : (uint8_t)encoded;
-  }
+    for (i = 0; i < 256; i++) {
+      level = (float)i * (1 / 255.0f);
+      colour.linear[c][i] = identity_curve(&source->trc[c]) ? level : skcms_TransferFunction_eval(&source->trc[c].parametric, level);
+    }
+  for (i = 0; i < ENCODED_ENTRIES; i++)
+    colour.encoded[i] = skcms_TransferFunction_eval(&inverse, (float)i / (ENCODED_ENTRIES - 1)) * 255 + 0.5f;
   return 1;
 }
 
@@ -186,9 +194,19 @@ int colour_prepare(Image *image, uint32_t layout)
 
 static uint8_t encode(float linear)
 {
-  const float index = linear * (ENCODED_ENTRIES - 1) + 0.5f;
+  const float position = linear * (ENCODED_ENTRIES - 1);
+  size_t index;
+  float value;
 
-  return colour.encoded[!(index > 0) ? 0 : index >= ENCODED_ENTRIES - 1 ? ENCODED_ENTRIES - 1 : (size_t)index];
+  if (!(position > 0))
+    value = colour.encoded[0];
+  else if (position >= ENCODED_ENTRIES - 1)
+    value = colour.encoded[ENCODED_ENTRIES - 1];
+  else {
+    index = (size_t)position;
+    value = colour.encoded[index] + (colour.encoded[index + 1] - colour.encoded[index]) * (position - (float)index);
+  }
+  return !(value > 0) ? 0 : value >= 255 ? 255 : (uint8_t)value;
 }
 
 static void apply_tables(uint8_t *pixels, size_t count)
