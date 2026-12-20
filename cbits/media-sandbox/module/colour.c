@@ -15,9 +15,11 @@ static struct {
   skcms_AlphaFormat alpha;
   size_t bytes;
   int tabled;
+  int greyed;
   float linear[3][256];
   skcms_Matrix3x3 matrix;
   uint8_t encoded[ENCODED_ENTRIES];
+  uint8_t grey[3][256];
 } colour;
 
 static int pixel_format(uint32_t layout)
@@ -141,6 +143,26 @@ static int tabled(void)
   return 1;
 }
 
+static int greyed(void)
+{
+  const size_t channels = colour.bytes == 1 ? 1 : 3;
+  uint8_t ramp[256 * 4];
+  size_t i, c;
+
+  if (colour.source.data_color_space != skcms_Signature_Gray || colour.alpha == skcms_AlphaFormat_PremulAsEncoded ||
+      (colour.format != skcms_PixelFormat_G_8 && colour.format != skcms_PixelFormat_RGB_888 && colour.format != skcms_PixelFormat_RGBA_8888))
+    return 0;
+  for (i = 0; i < 256; i++)
+    for (c = 0; c < colour.bytes; c++)
+      ramp[i * colour.bytes + c] = c < 3 ? (uint8_t)i : 255;
+  if (!skcms_Transform(ramp, colour.format, colour.alpha, &colour.source, ramp, colour.format, colour.alpha, &colour.target, 256))
+    return 0;
+  for (i = 0; i < 256; i++)
+    for (c = 0; c < channels; c++)
+      colour.grey[c][i] = ramp[i * colour.bytes + c];
+  return 1;
+}
+
 int colour_prepare(Image *image, uint32_t layout)
 {
   uint8_t pixel[4] = {0}, *source;
@@ -156,6 +178,7 @@ int colour_prepare(Image *image, uint32_t layout)
     return 0;
   }
   colour.tabled = tabled();
+  colour.greyed = !colour.tabled && greyed();
   image->icc = target;
   image->icc_size = size;
   return 1;
@@ -188,12 +211,33 @@ static void apply_tables(uint8_t *pixels, size_t count)
   }
 }
 
+static void apply_grey(uint8_t *pixels, size_t count)
+{
+  uint8_t *p = pixels;
+  size_t i;
+
+  if (colour.bytes == 1) {
+    for (i = 0; i < count; i++)
+      p[i] = colour.grey[0][p[i]];
+    return;
+  }
+  for (i = 0; i < count; i++, p += colour.bytes) {
+    p[0] = colour.grey[0][p[0]];
+    p[1] = colour.grey[1][p[1]];
+    p[2] = colour.grey[2][p[2]];
+  }
+}
+
 void colour_apply(uint8_t *pixels, size_t count)
 {
   size_t done, n;
 
   if (colour.tabled) {
     apply_tables(pixels, count);
+    return;
+  }
+  if (colour.greyed) {
+    apply_grey(pixels, count);
     return;
   }
   for (done = 0; done < count; done += n) {
