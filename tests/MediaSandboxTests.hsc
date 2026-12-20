@@ -16,7 +16,7 @@ import Codec.Picture.Png (decodePng, encodeDynamicPng, encodePng)
 import Codec.Picture.Tiff (encodeTiff)
 import Control.Concurrent (forkIO, forkOS, getNumCapabilities, threadDelay)
 import Control.Concurrent.MVar (isEmptyMVar, newEmptyMVar, putMVar, readMVar, takeMVar)
-import Control.Exception (bracket)
+import Control.Exception (AllocationLimitExceeded, bracket, try)
 import Control.Monad (forM, forM_, replicateM, replicateM_, unless, void, when)
 import Control.Monad.Except (ExceptT (..), runExceptT)
 import Control.Monad.IO.Class (liftIO)
@@ -48,7 +48,7 @@ import System.FilePath ((</>))
 import System.IO (IOMode (..), hClose)
 import System.IO.Error (tryIOError)
 import System.Info (os)
-import System.Mem (getAllocationCounter, performMajorGC)
+import System.Mem (disableAllocationLimit, enableAllocationLimit, getAllocationCounter, performMajorGC, setAllocationCounter)
 import System.Process (CreateProcess (..), createPipe, proc, readCreateProcessWithExitCode)
 import qualified System.Timeout as T
 import Test.Hspec
@@ -120,6 +120,7 @@ mediaSandboxTests = do
     it "should read an encrypted file as its bytes, and refuse its frame, animation or prepared outputs when its tag differs" testEncryptedInputs
     it "should read an encrypted file backwards within the deadline of its plain file" $ alone "testEncryptedBackwardReads"
     it "should check the tag of an encrypted file read at its end and then its start without decrypting it again" testEncryptedCheckAfterEnd
+    it "should read an encrypted file at an offset after an exception interrupted a read from there" testEncryptedReadAfterException
   describe "bitmap file header" $
     it "should read a DIB with a core, info or V5 header, with and without a colour table, as its BMP file" testDib
 
@@ -1212,6 +1213,25 @@ testEncryptedCheckAfterEnd = withSystemTempDirectory "encrypted-check" \dir -> d
     check `shouldReturn` Right ()
     remaining <- getAllocationCounter
     counted - remaining `shouldSatisfy` (< 1048576)
+
+testEncryptedReadAfterException :: IO ()
+testEncryptedReadAfterException = withSystemTempDirectory "encrypted-exception" \dir -> do
+  args <- encryptedArgs
+  let bytes = B.pack $ map fromIntegral [0 .. 1048575 :: Int]
+      file = CryptoFile (dir </> "file") $ Just args
+  writeEncrypted (dir </> "file") args bytes
+  bracket (either (fail . show) pure =<< runExceptT (CF.openFile file ReadMode)) CF.closeFile \h -> do
+    Right (_, readAt, check) <- decrypting file h
+    allocaBytes 1048000 \p -> do
+      readAt 0 p 100 `shouldReturn` True
+      setAllocationCounter 300000
+      enableAllocationLimit
+      interrupted <- try $ readAt 100 p 1048000
+      disableAllocationLimit
+      (interrupted :: Either AllocationLimitExceeded Bool) `shouldSatisfy` isLeft
+      readAt 100 p 100 `shouldReturn` True
+      B.packCStringLen (castPtr p, 100) `shouldReturn` B.take 100 (B.drop 100 bytes)
+    check `shouldReturn` Right ()
 
 encryptedArgs :: IO CryptoFileArgs
 encryptedArgs = either fail pure $ CFArgs <$> C.sbKey (B.replicate 32 1) <*> C.cbNonce (B.replicate 24 2)
