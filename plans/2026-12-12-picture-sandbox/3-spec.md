@@ -296,7 +296,7 @@ Submodules:
 | stb_image_resize | `a4f303e3`, v2.51, the latest of nothings/stb_image_resize, without patches | stb_image_resize2, the resize of master's pipeline, in place of master's stb_image_resize 0.97 (JuicyPixels-stbir `e0090e14`) |
 | libwebp | `e8985531`, the branch simplex of the fork simplex-chat/libwebp: upstream `64bfe6ee` with the rows of a lossy and of a lossless picture as 2 commits (#1) and the fork's CI workflow | WebP stills and animations |
 | Wuffs | `04a296e3`, the head of wuffs-mirror-release-c, whose `release/c/wuffs-v0.3.c` (0.3.6, upstream's stable version) the module includes | GIF and BMP |
-| libtiff, zlib | `d01a94be` (4.7.2) from gitlab.com/libtiff/libtiff, `99623ef7` (1.4) | TIFF; zlib also for libpng |
+| libtiff, zlib | `d01a94be` (4.7.2) from gitlab.com/libtiff/libtiff, `3a4e5156`, the head of zlib's default branch develop, compiled with `Z_UNALIGNED_FAST` and `Z_REG64`, which select inflate's loop of 64-bit loads | TIFF; zlib also for libpng |
 | skcms | `074a8d43`, the head of skia.googlesource.com/skcms | colour conversion |
 | Compact-ICC-Profiles | `bdd84663`, the head | sRGB, Display P3 and grey profiles |
 | wabt | `6307d75a`, the branch simplex of the fork simplex-chat/wabt: 1.0.42 (`ff0ef7e0`) with wasm2c's check of the largest offset of a memory access against the 2 MiB guard as a commit (#1) and the fork's CI trigger | wasm2c and its runtime, with its nested SIMDe `71fd833d` (0.8.2) |

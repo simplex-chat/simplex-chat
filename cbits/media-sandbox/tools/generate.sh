@@ -54,7 +54,7 @@ python3 -I "$root/tools/profiles.py" "$root/compact-icc-profiles/profiles" > "$g
     "$module/jsimd.c" "$module/jccolor-wasm.c" "$module/jcsample-wasm.c" "$module/jfdctint-wasm.c" "$module/jquanti-wasm.c" "$module/jdcolor-wasm.c" \
     "$module/jdsample-wasm.c" "$module/jidctint-wasm.c"
   compile "$tiff_flags" $(sources libtiff.txt) "$module/tiff.c"
-  compile "-DNO_GZIP" $(sources zlib.txt)
+  compile "-DNO_GZIP -DZ_UNALIGNED_FAST -DZ_REG64" $(sources zlib.txt)
   compile "$skcms_flags" $(sources skcms.txt)
   compile "-I $root/skcms" "$module/colour.c"
   compile "-I $root/stb_image_resize" "$module/stbir.c"
