@@ -1535,17 +1535,17 @@ class PublishTest(ScriptTest):
         keystore = aarch64.argv[aarch64.argv.index("--ks") + 1]
         self.assertEqual(aarch64.file(keystore), b"test keystore")
         key = ["--ks", keystore, "--ks-pass", "env:ANDROID_TEST_KEYSTORE_PASSWORD", "--ks-key-alias", "test", "--key-pass", "env:ANDROID_TEST_KEYSTORE_PASSWORD"]
-        self.assertEqual(aarch64.argv, ["sign", "--alignment-preserved", *key, "--out", f"{self.release}/simplex.apk", f"{self.android}/simplex-aarch64.apk"])
+        self.assertEqual(aarch64.argv, ["sign", "--alignment-preserved", *key, "--out", f"{self.release}/simplex-aarch64.apk", f"{self.android}/simplex-aarch64.apk"])
         self.assertEqual(armv7a.argv, ["sign", "--alignment-preserved", *key, "--out", f"{self.release}/simplex-armv7a.apk", f"{self.android}/simplex-armv7a.apk"])
-        self.assertEqual(verify.argv, ["verify", "--print-certs", f"{self.release}/simplex.apk"])
-        self.assertEqual((self.release / "simplex.apk").read_text(), "aarch64\nsigned\n")
+        self.assertEqual(verify.argv, ["verify", "--print-certs", f"{self.release}/simplex-aarch64.apk"])
+        self.assertEqual((self.release / "simplex-aarch64.apk").read_text(), "aarch64\nsigned\n")
         self.assertEqual((self.release / "simplex-armv7a.apk").read_text(), "armv7a\nsigned\n")
         self.assertEqual(self.temporary_files(), [])
 
     def test_release_is_published_to_simplex_chat_test(self):
         result = self.publish_release()
         self.assertEqual((result.returncode, result.stdout), (0, f"{RELEASE_URL}\n::notice title=simplex-chat-test::7.1.5-176 is published\n"))
-        self.assertEqual(self.released(), sorted([*PACKAGES, self.ui_update, "simplex.apk", "simplex-armv7a.apk"]))
+        self.assertEqual(self.released(), sorted([*PACKAGES, self.ui_update, "simplex-aarch64.apk", "simplex-armv7a.apk"]))
         self.assertEqual([call.argv for call in self.calls("gh")], self.requests())
         self.assertEqual({call.env("GH_TOKEN") for call in self.calls("gh")}, {"test token"})
         files = "".join(f"- `{name}`\n" for name in self.released())
@@ -1594,7 +1594,7 @@ class PublishTest(ScriptTest):
         shutil.rmtree(self.desktop)
         self.respond("gh", RELEASE_URL)
         self.publish(**self.secrets, MISSING="Windows").check_returncode()
-        self.assertEqual(self.released(), ["simplex-armv7a.apk", "simplex.apk"])
+        self.assertEqual(self.released(), ["simplex-aarch64.apk", "simplex-armv7a.apk"])
 
     def test_release_notes_link_the_google_play_build(self):
         self.respond("gh", RELEASE_URL)

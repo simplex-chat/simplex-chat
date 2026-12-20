@@ -663,6 +663,8 @@ jobs:
           cp android/build/outputs/apk/foss/release/android-foss-arm64-v8a-release-unsigned.apk "$RUNNER_TEMP/apk/simplex-aarch64.apk"
           cp android/build/outputs/apk/foss/release/android-foss-armeabi-v7a-release-unsigned.apk "$RUNNER_TEMP/apk/simplex-armv7a.apk"
           cp android/build/outputs/bundle/googleRelease/*.aab "$RUNNER_TEMP/bundle/simplex.aab"
+          gzip -c android/build/outputs/mapping/fossRelease/mapping.txt > "$RUNNER_TEMP/apk/simplex-android-foss-mapping.txt.gz"
+          gzip -c android/build/outputs/mapping/googleRelease/mapping.txt > "$RUNNER_TEMP/apk/simplex-android-google-mapping.txt.gz"
 
       - name: Upload the APKs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
