@@ -289,17 +289,10 @@ fun chatItemPreview(chatItem: ChatItem): ComposePreview {
   }
 }
 
-fun showSendTextAsFileAlert(preview: ComposePreview, sendAsFile: () -> Unit) =
+fun showSendTextAsFileAlert(sendAsFile: () -> Unit) =
   AlertManager.shared.showAlertDialog(
     title = generalGetString(MR.strings.message_too_long),
-    text = generalGetString(
-      when {
-        preview is ComposePreview.MediaPreview && preview.content.lastOrNull() is UploadContent.Video -> MR.strings.send_video_and_text_as_file
-        preview is ComposePreview.MediaPreview -> MR.strings.send_image_and_text_as_file
-        preview is ComposePreview.FilePreview -> MR.strings.send_file_and_text_as_file
-        else -> MR.strings.send_text_as_file
-      }
-    ),
+    text = generalGetString(MR.strings.send_text_as_file),
     confirmText = generalGetString(MR.strings.send_as_file),
     onConfirm = sendAsFile
   )
@@ -1094,7 +1087,7 @@ fun ComposeView(
         (cs.preview is ComposePreview.NoPreview || cs.preview is ComposePreview.CLinkPreview || cs.preview is ComposePreview.MediaPreview || cs.preview is ComposePreview.FilePreview) &&
         text.codePointCount(0, text.length) > MAX_MSG_TEXT_LENGTH
     if (textOverLimit) {
-      showSendTextAsFileAlert(cs.preview) {
+      showSendTextAsFileAlert {
         withLongRunningApi(slow = 120_000) {
           val textFile = saveTextFile(text)
           if (textFile != null) sendMessageAsync("", false, ttl, sign, toChat, cs, textFile)

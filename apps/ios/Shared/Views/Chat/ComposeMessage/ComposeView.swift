@@ -326,17 +326,8 @@ func chatItemPreview(chatItem: ChatItem) -> ComposePreview {
     }
 }
 
-func showSendTextAsFileAlert(_ preview: ComposePreview, _ sendAsFile: @escaping () -> Void) {
-    let message = switch preview {
-    case let .mediaPreviews(media):
-        if case .video = media.last?.1 {
-            NSLocalizedString("Over 16,000 characters. Send the video, and the text as a file?", comment: "alert message")
-        } else {
-            NSLocalizedString("Over 16,000 characters. Send the image, and the text as a file?", comment: "alert message")
-        }
-    case .filePreview: NSLocalizedString("Over 16,000 characters. Send the file, and the text as a file?", comment: "alert message")
-    default: NSLocalizedString("Over 16,000 characters. Send the text as a file?", comment: "alert message")
-    }
+func showSendTextAsFileAlert(_ sendAsFile: @escaping () -> Void) {
+    let message = NSLocalizedString("Over 16,000 characters. Send the text as a file?", comment: "alert message")
     let sendAction = UIAlertAction(title: NSLocalizedString("Send as file", comment: "alert action"), style: .default) { _ in sendAsFile() }
     let alert = alertController(NSLocalizedString("Message is too long", comment: "alert title"), message: message, actions: [cancelAlertAction, sendAction])
     alert.preferredAction = sendAction
@@ -1586,7 +1577,7 @@ struct ComposeView: View {
         }
         if chat.chatInfo.chatType != .local && attachable && (composeState.contextItem == .noContextItem || composeState.quoting) && composeState.liveMessage == nil && composeState.message.unicodeScalars.count > MAX_MSG_TEXT_LENGTH {
             let text = composeState.message
-            showSendTextAsFileAlert(composeState.preview) {
+            showSendTextAsFileAlert {
                 Task {
                     if let textFile = saveTextFile(text) {
                         _ = await sendMessageAsync("", live: false, ttl: ttl, sign: sign, textFile: textFile)
