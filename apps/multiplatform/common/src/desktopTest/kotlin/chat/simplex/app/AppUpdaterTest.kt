@@ -27,6 +27,7 @@ import chat.simplex.common.model.ChatController.appPrefs
 import chat.simplex.common.model.ChatModel
 import chat.simplex.common.model.Contact
 import chat.simplex.common.platform.AppUpdatesChannel
+import chat.simplex.common.platform.DesktopPlatform
 import chat.simplex.common.platform.PlatformInterface
 import chat.simplex.common.platform.desktopPlatform
 import chat.simplex.common.platform.platform
@@ -119,6 +120,17 @@ class AppUpdaterTest {
     assertEquals(beta, chooseBetaRelease(SemVer(7, 1, 3), releases))
     assertEquals(beta, chooseBetaRelease(SemVer(7, 1, 4), releases))
     assertNull(chooseBetaRelease(SemVer(7, 2, 0, "beta", 1), releases))
+  }
+
+  @Test
+  fun appsAreOfferedOnlyThePackagesOfTheirDatabase() {
+    val names = listOf("simplex-desktop-macos-aarch64.dmg", "simplex-desktop-macos-aarch64-postgres.dmg", "simplex-desktop-ubuntu-22_04-x86_64.deb", "simplex-desktop-x86_64.AppImage")
+    val release = release("7.1.4-175005").copy(assets = names.map { GitHubAsset("https://github.com/simplex-chat/simplex-chat-test/releases/download/7.1.4-175005/$it", it, 1) })
+    fun offered(platform: DesktopPlatform, backend: String) = chooseGitHubReleaseAssets(release, platform, backend).map { it.name }
+    assertEquals(listOf("simplex-desktop-macos-aarch64-postgres.dmg"), offered(DesktopPlatform.MAC_AARCH64, "postgres"))
+    assertEquals(listOf("simplex-desktop-macos-aarch64.dmg"), offered(DesktopPlatform.MAC_AARCH64, "sqlite"))
+    assertEquals(listOf(), offered(DesktopPlatform.LINUX_X86_64, "postgres"))
+    assertEquals(listOf(), offered(DesktopPlatform.WINDOWS_X86_64, "postgres"))
   }
 
   private val keys = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()

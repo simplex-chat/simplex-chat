@@ -21,5 +21,6 @@ if [ -n "${ASSETS_DIR:-}" ]; then
 else
   set --
 fi
+[ -z "${DATABASE_BACKEND:-}" ] || set -- "$@" -Pdatabase.backend="$DATABASE_BACKEND"
 ./gradlew "$@" packageDmg
 ./gradlew "$@" notarizeDmg

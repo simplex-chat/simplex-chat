@@ -8,6 +8,7 @@ builds='[
   ["Ubuntu 22.04 aarch64", "desktop", "desktop-linux", "ubuntu-22_04-aarch64"],
   ["Ubuntu 24.04 aarch64", "desktop", "desktop-linux", "ubuntu-24_04-aarch64"],
   ["macOS aarch64", "desktop", "desktop-macos", "macos-aarch64"],
+  ["macOS aarch64 PostgreSQL", "desktop", "desktop-macos", "macos-aarch64-postgres"],
   ["macOS x86_64", "desktop", "desktop-macos", "macos-x86_64"],
   ["Windows", "desktop", "desktop-windows", "windows-x86_64"],
   ["Android", "android", "android-build", "apks"],

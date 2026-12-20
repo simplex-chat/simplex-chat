@@ -35,7 +35,8 @@ Queueing for a runner adds from under a minute to 20 minutes. Results are artifa
   `backend` does that, connects to the seeded name, and goes on as the default case after the local group.
   The default case also checks:
   - update channels: Internal is offered only while "Allow internal builds" is on in Developer tools,
-    and turning it off resets the channel to Stable; an offered update is closed with "Remind later";
+    and turning it off resets the channel to Stable; `ui start` sends the app's HTTPS requests to a closed proxy port,
+    so its update checks fail at every run, whatever releases GitHub has;
   - UI updates, with `UI_UPDATE_JARS` (the job's jars with the next build number) and `UI_UPDATE_KEY_FILE`:
     updates staged by `ui-update.py` run after a restart, and are confirmed, marked failed or removed.
 - `ui-update.py <app dir> <jars dir> <key> <build number> <update dir> [--without <entry>]`:

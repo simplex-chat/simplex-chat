@@ -507,7 +507,7 @@ Each action is pinned to the commit of its tag.
 | `android-core-arm64`, `android-core-armv7a` | the Android core library of arm64-v8a and of armeabi-v7a: from the last approved release, or built by scripts/ci/android/build-core.sh | | |
 | `test-android`, `test-desktop`, `test-ios` | on the commit, as manual runs of android-emu, desktop-linux and ios-sim do: linux-apps.yml with `android`, linux-apps.yml with `kotlin` and `desktop`, and ios.yml with `core`, its job limited to 210 minutes (`timeout`) | `test-android`: the core of `android-core-arm64` (`android-core`); the others their own | |
 | `desktop-linux` | the desktop deb of Ubuntu 22.04 and 24.04, x86_64 and aarch64, and the AppImage of 22.04: scripts/desktop/make-deb-linux.sh and make-appimage-linux.sh in the Dockerfile.build container (scripts/ci/internal-release/build-linux-packages.sh), named by scripts/ci/internal-release/name-linux-packages.sh | built by scripts/ci/desktop-linux/build-core.sh in the container; then install-core.sh | |
-| `desktop-macos` | the dmg of aarch64 and x86_64: scripts/ci/build-desktop-mac.sh, signed with the Developer ID and notarized on master; unsigned elsewhere (scripts/ci/internal-release/build-macos-dmg.sh) | from the last approved release, or built by scripts/ci/internal-release/build-core.sh with scripts/desktop/build-lib-mac.sh | `APPLE_SIMPLEX_*`, the repository secrets of build.yml |
+| `desktop-macos` | the dmg of aarch64 and x86_64, and `simplex-desktop-macos-aarch64-postgres.dmg` with the PostgreSQL backend (`DATABASE_BACKEND`) and Homebrew's libpq with its libraries in the app: scripts/ci/build-desktop-mac.sh, signed with the Developer ID and notarized on master; unsigned elsewhere (scripts/ci/internal-release/build-macos-dmg.sh) | from the last approved release, or built by scripts/ci/internal-release/build-core.sh with scripts/desktop/build-lib-mac.sh | `APPLE_SIMPLEX_*`, the repository secrets of build.yml |
 | `desktop-windows` | the msi: `packageMsi` | from the last approved release, or built by scripts/ci/internal-release/build-core.sh with scripts/desktop/build-lib-windows.sh | |
 | `android-build` | the foss APKs (`assembleFossRelease`) and the Play bundle (`bundleGoogleRelease`), unsigned | the cores of `android-core-arm64` and `android-core-armv7a`, by the names in their outputs, checked against their digests | |
 | `ios-build` | the iOS archive: scripts/ci/internal-release/ios-archive.sh, with the brand assets of simplex-chat-art, and each bundle signed ad hoc with its entitlements | from the last approved release, or built by the Nix job `aarch64-darwin-ios:lib:simplex-chat` | `SIMPLEX_ART_SSH_KEY`, a repository secret: a read-only deploy key of simplex-chat-art; without it, the archive lacks the illustrations that the app draws with the compilation condition SIMPLEX_ASSETS |
@@ -519,6 +519,8 @@ A step without its secrets skips with a notice, so the workflow runs in a fork w
 
 Each desktop build writes `core-hash` into the app, and ui-zip.py saves `simplex-desktop-ui-<base>.zip`:
 the app's own jars and `ui.json`. An Internal app with the same base offers it first in its update alert.
+The PostgreSQL build writes `<core-hash>-postgres`, so its base differs from the SQLite build's,
+and its app offers only the packages named with `-postgres`.
 
 An internal msi has version `<major>.<minor>.<desktop.version_code>` (`SIMPLEX_INTERNAL_RELEASE`),
 as Windows Installer refuses an msi of another version with the same product code; a public msi replaces it.
