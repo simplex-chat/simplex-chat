@@ -20,7 +20,8 @@ import ChatTests.Utils
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (concurrently_)
 import Control.Concurrent.STM (TVar, atomically, modifyTVar', newTVarIO, readTVarIO, writeTVar)
-import Control.Monad (forM_, void, when)
+import Control.Exception (finally)
+import Control.Monad (forM, forM_, replicateM_, void, when)
 import Control.Monad.Except (runExceptT)
 import Control.Monad.Reader (runReaderT)
 import Data.Aeson ((.:), (.:?))
@@ -36,6 +37,7 @@ import Data.Int (Int64)
 import Data.List (find, intercalate, isInfixOf, isSubsequenceOf, isSuffixOf)
 import qualified Data.Map.Strict as M
 import qualified Data.Text as T
+import qualified Network.Socket as N
 import Simplex.Chat.Badges (FileSizeLimits (..))
 import Simplex.Chat.Controller (ChatController (ChatController, chatStore, smpAgent, subscriptionMode), ChatConfig (..), ChatError (ChatErrorStore), ChatEvent (CEvtChatItemUpdated, CEvtDuplicateGroupMessage, CEvtNewChatItems), ChatHooks (..), ChatLogLevel (..), ChatResponse (CRApiChat, CRApiChats), defaultChatHooks, withAgent, withStore, withStore')
 import Simplex.Chat.Core (sendChatCmdStr)
@@ -67,7 +69,7 @@ import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.BBS (bbsKeyGen)
 import Simplex.Messaging.Client (data NRMInteractive)
 import Simplex.Messaging.Crypto.Ratchet (data IKPQOff, data PQEncOff, data PQSupportOff)
-import Simplex.Messaging.Encoding.String (strDecode)
+import Simplex.Messaging.Encoding.String (strDecode, strEncode)
 import Simplex.Messaging.Protocol (MsgFlags (..), SubscriptionMode (..))
 import Simplex.Messaging.Server.Env.STM hiding (subscriptions)
 import Simplex.Messaging.Transport
@@ -75,6 +77,7 @@ import Simplex.Messaging.Util (($>>=))
 import Simplex.Messaging.Version
 import System.Directory (copyFile, doesFileExist)
 import System.FilePath ((</>))
+import System.IO (BufferMode (..), IOMode (..), hClose, hGetLine, hPutStrLn, hSetBuffering)
 import Test.Hspec hiding (it)
 #if defined(dbPostgres)
 import Control.Concurrent (newEmptyMVar, putMVar, takeMVar)
@@ -430,6 +433,9 @@ chatGroupTests = do
       it "should check entity ID of channel link on refresh" testChannelLinkDataOtherChannel
       it "should validate type of channel link" testChannelLinkAsOtherTypes
       it "relay link checks should skip invalid channel link data" testRelayLinkChecksInvalidData
+      it "relay should stop delivery when channel link on own server is deleted" testRelayLinkDeletedOwnServer
+      it "relay should keep delivery when channel link is deleted without own server domains" testRelayLinkDeletedNoOwnServers
+      it "relay should stop delivery while channel link on own server is blocked" testRelayLinkBlockedOwnServer
       it "should update channel preferences (signed)" testChannelUpdatePrefsSigned
       it "should change member role (signed)" testChannelChangeRoleSigned
       it "acceptance from a channel moderator is refused" testChannelAcceptFromModeratorRefused
@@ -13035,21 +13041,88 @@ testRelayLinkChecksInvalidData ps =
   withNewTestChat ps "alice" aliceProfile $ \alice ->
     withNewTestChatCfgOpts ps testCfg {relayChecksInterval = 3} relayTestOpts "bob" bobProfile $ \bob -> do
       _ <- prepareChannel1Relay "team" alice bob
-      relayOwnStatus bob "active"
+      relayOwnStatusShouldBe bob "active"
       setTestGroupLinkData alice $ UserLinkData ""
       invalidLink bob
-      relayOwnStatus bob "active"
+      relayOwnStatusShouldBe bob "active"
       bob ##> "/_stop"
       bob <## "chat stopped"
+
+testRelayLinkDeletedOwnServer :: HasCallStack => TestParams -> IO ()
+testRelayLinkDeletedOwnServer ps =
+  withNewTestChat ps "alice" aliceProfile $ \alice ->
+    withNewTestChatCfgOpts ps testCfg {relayChecksInterval = 1} relayOwnServerTestOpts "bob" bobProfile $ \bob ->
+      withNewTestChat ps "cath" cathProfile $ \cath -> do
+        (shortLink, fullLink) <- prepareChannel1Relay "team" alice bob
+        memberJoinChannel "team" [bob] [alice] shortLink fullLink cath
+        alice ##> "/delete link #team"
+        alice <## "Group link is deleted - joined members will remain connected."
+        alice <## "To create a new group link use /create link #team"
+        withCCTransaction bob (\db -> DB.query_ db "SELECT relay_own_status FROM groups WHERE relay_inactive_at IS NOT NULL")
+          `shouldEventuallyReturn` [Only ("link_deleted" :: T.Text)]
+        alice #> "#team hello"
+        bob <# "#team> hello"
+        cath <// 1000000
+        withCCTransaction bob $ \db -> DB.execute db "UPDATE groups SET relay_inactive_at = ?" (Only $ UTCTime (fromGregorian 2000 1 1) 0)
+        withCCTransaction bob (\db -> DB.query_ db "SELECT count(1) FROM connections WHERE group_member_id IS NOT NULL")
+          `shouldEventuallyReturn` [Only (0 :: Int)]
+
+testRelayLinkDeletedNoOwnServers :: HasCallStack => TestParams -> IO ()
+testRelayLinkDeletedNoOwnServers ps =
+  withNewTestChat ps "alice" aliceProfile $ \alice ->
+    withNewTestChatCfgOpts ps testCfg {relayChecksInterval = 5} relayTestOpts "bob" bobProfile $ \bob ->
+      withNewTestChat ps "cath" cathProfile $ \cath -> do
+        (shortLink, fullLink) <- prepareChannel1Relay "team" alice bob
+        memberJoinChannel "team" [bob] [alice] shortLink fullLink cath
+        alice ##> "/delete link #team"
+        alice <## "Group link is deleted - joined members will remain connected."
+        alice <## "To create a new group link use /create link #team"
+        bob <## "error: connection authorization failed - this could happen if connection was deleted, secured with different credentials, or due to a bug - please re-create the connection"
+        relayOwnStatusShouldBe bob "active"
+        alice #> "#team hello"
+        bob <# "#team> hello"
+        cath <# "#team> hello [>>]"
+        bob ##> "/_stop"
+        bob <## "chat stopped"
+
+testRelayLinkBlockedOwnServer :: HasCallStack => TestParams -> IO ()
+testRelayLinkBlockedOwnServer ps =
+  withSmpServer' serverCfg' $
+    withNewTestChatOpts ps ownerOpts "alice" aliceProfile $ \alice ->
+      withNewTestChatCfgOpts ps testCfg {relayChecksInterval = 1} relayOwnServerTestOpts "bob" bobProfile $ \bob ->
+        withNewTestChat ps "cath" cathProfile $ \cath -> do
+          (shortLink, fullLink) <- prepareChannel1Relay "team" alice bob
+          memberJoinChannel "team" [bob] [alice] shortLink fullLink cath
+          [Only (Binary sndId)] <- withCCAgentTransaction alice $ \db -> DB.query_ db "SELECT snd_id FROM rcv_queues WHERE link_id IS NOT NULL"
+          let linkQueue = B.unpack $ strEncode (sndId :: ByteString)
+          [_, blockResp] <- controlPortCommands ["auth admin", "block " <> linkQueue <> " reason=spam"]
+          blockResp `shouldStartWith` "ok, queue blocked"
+          alice .<## "error: connection blocked by server operator: spam"
+          relayOwnStatusShouldBe bob "link_blocked"
+          alice #> "#team hello"
+          bob <# "#team> hello"
+          cath <// 1000000
+          [_, unblockResp] <- controlPortCommands ["auth admin", "unblock " <> linkQueue]
+          unblockResp `shouldStartWith` "ok, queue unblocked"
+          relayOwnStatusShouldBe bob "active"
+          alice #> "#team hi"
+          bob <# "#team> hi"
+          cath <# "#team> hi [>>]"
   where
-    relayOwnStatus :: HasCallStack => TestCC -> T.Text -> IO ()
-    relayOwnStatus cc status = go (100 :: Int)
-      where
-        go n = do
-          [Only s] <- withCCTransaction cc $ \db -> DB.query_ db "SELECT relay_own_status FROM groups" :: IO [Only T.Text]
-          if s == status || n == 0
-            then s `shouldBe` status
-            else threadDelay 100000 >> go (n - 1)
+    cpPort = testPort 5 ps
+    serverCfg' = (smpServerCfg ps) {transports = [(smpTestPort2 ps, transport @TLS, False)], controlPort = Just cpPort, controlPortAdminAuth = Just "admin"}
+    ownerOpts = testOpts {coreOptions = testCoreOpts {smpServers = ["smp://LcJUMfVhwD8yxjAiSaDzzGF3-kLG4Uh0Fl_ZIjrRwjI=:server_password@localhost:7003"]}}
+    controlPortCommands cmds = do
+      addr : _ <- N.getAddrInfo (Just N.defaultHints {N.addrSocketType = N.Stream}) (Just "127.0.0.1") (Just cpPort)
+      sock <- N.socket (N.addrFamily addr) N.Stream N.defaultProtocol
+      N.connect sock (N.addrAddress addr)
+      h <- N.socketToHandle sock ReadWriteMode
+      hSetBuffering h LineBuffering
+      (replicateM_ 2 (hGetLine h) >> forM cmds (\cmd -> hPutStrLn h cmd >> hGetLine h)) `finally` hClose h
+
+relayOwnStatusShouldBe :: HasCallStack => TestCC -> T.Text -> IO ()
+relayOwnStatusShouldBe relay status =
+  withCCTransaction relay (\db -> DB.query_ db "SELECT relay_own_status FROM groups") `shouldEventuallyReturn` [Only status]
 
 testChannelUpdatePrefsSigned :: HasCallStack => TestParams -> IO ()
 testChannelUpdatePrefsSigned ps =

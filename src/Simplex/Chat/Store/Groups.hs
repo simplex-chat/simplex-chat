@@ -2032,7 +2032,7 @@ updateRelayOwnStatusFromTo db gInfo@GroupInfo {groupId} fromStatus toStatus = do
 updateRelayOwnStatus_ :: DB.Connection -> GroupInfo -> RelayStatus -> IO ()
 updateRelayOwnStatus_ db GroupInfo {groupId} relayStatus = do
   currentTs <- getCurrentTime
-  let inactiveAt_ = if relayStatus == RSInactive then Just currentTs else Nothing
+  let inactiveAt_ = if relayStatus == RSInactive || relayStatus == RSLinkDeleted then Just currentTs else Nothing
   DB.execute db "UPDATE groups SET relay_own_status = ?, relay_inactive_at = ?, updated_at = ? WHERE group_id = ?" (relayStatus, inactiveAt_, currentTs, groupId)
 
 getRelaySentWebDomain :: DB.Connection -> GroupInfo -> IO (Maybe Text)
@@ -2085,9 +2085,9 @@ getRelayServedGroups db cxt User {userId, userContactId} = do
     <$> DB.query
       db
       ( groupInfoQuery
-          <> " WHERE g.user_id = ? AND mu.contact_id = ? AND g.relay_own_status IN (?, ?, ?)"
+          <> " WHERE g.user_id = ? AND mu.contact_id = ? AND g.relay_own_status IN (?, ?, ?, ?, ?)"
       )
-      (userId, userContactId, RSAccepted, RSAcknowledgedRoster, RSActive)
+      (userId, userContactId, RSAccepted, RSAcknowledgedRoster, RSActive, RSLinkBlocked, RSLinkDeleted)
   forM rows $ uncurry (mkGroupInfoKeys db cxt)
 
 getRelayPublishableGroups :: DB.Connection -> User -> IO [(Int64, B64UrlByteString, Maybe PublicGroupAccess)]
@@ -2130,9 +2130,9 @@ getRelayInactiveGroups db cxt User {userId, userContactId} ttl = do
     <$> DB.query
       db
       ( groupInfoQuery
-          <> " WHERE g.user_id = ? AND mu.contact_id = ? AND g.relay_own_status = ? AND g.relay_inactive_at IS NOT NULL AND g.relay_inactive_at <= ?"
+          <> " WHERE g.user_id = ? AND mu.contact_id = ? AND g.relay_own_status IN (?, ?) AND g.relay_inactive_at IS NOT NULL AND g.relay_inactive_at <= ?"
       )
-      (userId, userContactId, RSInactive, cutoffTs)
+      (userId, userContactId, RSInactive, RSLinkDeleted, cutoffTs)
 
 createJoiningMember :: DB.Connection -> StoreCxt -> TVar ChaChaDRG -> User -> GroupInfo -> VersionRangeChat -> Profile -> Maybe ProofPresHeader -> Maybe XContactId -> Maybe MemberId -> Maybe SharedMsgId -> GroupMemberRole -> GroupMemberStatus -> Maybe MemberKey -> ExceptT StoreError IO (GroupMemberId, MemberId)
 createJoiningMember

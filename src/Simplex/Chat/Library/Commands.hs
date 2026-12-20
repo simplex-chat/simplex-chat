@@ -6781,24 +6781,37 @@ runRelayGroupLinkChecks user = do
   where
     checkRelayServedGroups = do
       cxt <- chatStoreCxt
+      ChatConfig {ownServerDomains} <- asks config
       relayGroups <- withStore $ \db -> getRelayServedGroups db cxt user
-      forM_ relayGroups $ \g@(GIK gInfo@GroupInfo {groupProfile = gp} _) -> flip catchAllErrors eToView $ do
+      forM_ relayGroups $ \g@(GIK gInfo@GroupInfo {groupProfile = gp, relayOwnStatus} _) -> flip catchAllErrors eToView $ do
         case publicGroup gp of
-          Just PublicGroupProfile {groupLink = sLnk} -> do
-            (_, ContactLinkData _ UserContactData {relays = relayLinks}, _, _) <-
-              getShortLinkConnReq' NRMBackground user sLnk
-            gLink_ <- withStore' $ \db -> runExceptT $ getGroupLink db user gInfo
-            case gLink_ of
-              Right GroupLink {connLinkContact = CCLink _ (Just ourLink)} ->
-                if ourLink `elem` relayLinks
-                  then do
-                    -- TODO [relays] emit event to UI when relay own status promoted to RSActive
-                    -- CEvtGroupRelayUpdated requires GroupRelay (owner-side), not available on relay side
-                    void $ withStore' $ \db -> updateRelayOwnStatus_ db gInfo RSActive
-                  else void $ withStore' $ \db -> updateRelayOwnStatusFromTo db gInfo RSActive RSInactive
-              _ -> pure ()
+          Just PublicGroupProfile {groupLink = sLnk} ->
+            tryAllErrors (getShortLinkConnReq' NRMBackground user sLnk) >>= \case
+              Right (_, ContactLinkData _ UserContactData {relays = relayLinks}, _, _) -> do
+                gLink_ <- withStore' $ \db -> runExceptT $ getGroupLink db user gInfo
+                case gLink_ of
+                  Right GroupLink {connLinkContact = CCLink _ (Just ourLink)} ->
+                    if ourLink `elem` relayLinks
+                      then do
+                        -- TODO [relays] emit event to UI when relay own status promoted to RSActive
+                        -- CEvtGroupRelayUpdated requires GroupRelay (owner-side), not available on relay side
+                        void $ withStore' $ \db -> updateRelayOwnStatus_ db gInfo RSActive
+                      else void $ withStore' $ \db -> updateRelayOwnStatusFromTo db gInfo RSActive RSInactive
+                  _ -> pure ()
+              Left e
+                | Just status <- linkErrorStatus e, ownServerLink ownServerDomains sLnk ->
+                    unless (relayOwnStatus == Just status) $ withStore' $ \db -> updateRelayOwnStatus_ db gInfo status
+                | otherwise -> throwError e
           _ -> pure ()
         sendRelayCapIfNeeded user g
+    ownServerLink :: [ByteString] -> ShortLinkContact -> Bool
+    ownServerLink ownDomains (CSLContact _ _ (SMP.SMPServer (h :| _) _ _) _) =
+      let srv = strEncode h
+       in any (\s -> s == srv || B.cons '.' s `B.isSuffixOf` srv) ownDomains
+    linkErrorStatus = \case
+      ChatErrorAgent {agentError = SMP _ SMP.AUTH} -> Just RSLinkDeleted
+      ChatErrorAgent {agentError = SMP _ (SMP.BLOCKED _)} -> Just RSLinkBlocked
+      _ -> Nothing
     checkRelayInactiveGroups = do
       cxt <- chatStoreCxt
       ttl <- asks (relayInactiveTTL . config)

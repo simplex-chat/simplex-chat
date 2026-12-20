@@ -21,7 +21,9 @@ where
 
 import Control.Logger.Simple (LogLevel (..))
 import qualified Data.Attoparsec.ByteString.Char8 as A
+import Data.ByteString.Char8 (ByteString)
 import qualified Data.ByteString.Char8 as B
+import qualified Data.List.NonEmpty as L
 import Data.Maybe (fromMaybe, isJust, isNothing)
 import Data.Text (Text)
 import qualified Data.Text as T
@@ -34,7 +36,7 @@ import Simplex.Messaging.Client (HostMode (..), SMPWebPortServers (..), SocksMod
 import Simplex.Messaging.Encoding.String
 import Simplex.Messaging.Parsers (parseAll)
 import Simplex.Messaging.Protocol (ProtoServerWithAuth, ProtocolTypeI, SMPServerWithAuth, XFTPServerWithAuth)
-import Simplex.Messaging.Transport.Client (SocksProxyWithAuth (..), SocksAuth (..), defaultSocksProxyWithAuth)
+import Simplex.Messaging.Transport.Client (SocksProxyWithAuth (..), SocksAuth (..), TransportHosts (..), defaultSocksProxyWithAuth)
 import Simplex.Chat.Options.DB
 
 data ChatOpts = ChatOpts
@@ -71,6 +73,7 @@ data CoreChatOpts = CoreChatOpts
     deviceName :: Maybe Text,
     chatRelay :: Bool,
     webPreviewConfig :: Maybe WebPreviewConfig,
+    ownServerDomains :: [ByteString],
     chatRelayServer :: Maybe SMPServerWithAuth,
     headless :: Bool,
     highlyAvailable :: Bool,
@@ -296,6 +299,14 @@ coreChatOptsP appDir defaultDbName = do
       (Just webDomain, Just webJsonDir) -> Just WebPreviewConfig {webDomain, webJsonDir, webCorsFile, webUpdateInterval, webPreviewItemCount}
       (Nothing, Nothing) -> Nothing
       _ -> errorWithoutStackTrace "--relay-web-domain and --relay-web-dir must both be provided"
+  ownServerDomains <-
+    option
+      (map strEncode . L.toList . thList <$> strParse)
+      ( long "own-server-domains"
+          <> metavar "DOMAINS"
+          <> help "Comma-separated domains of own servers and their subdomains: the relay stops delivering messages of channels whose links on these servers are deleted or blocked (relay only)"
+          <> value []
+      )
   chatRelayServer <-
     optional $
       option
@@ -354,6 +365,7 @@ coreChatOptsP appDir defaultDbName = do
         deviceName,
         chatRelay,
         webPreviewConfig,
+        ownServerDomains,
         chatRelayServer = case chatRelayServer of
           Just _ | not chatRelay -> errorWithoutStackTrace "--relay-address-server option requires --relay option"
           _ -> chatRelayServer,
