@@ -30,7 +30,7 @@ The package is also a Claude Code plugin. Each Claude Code session runs `simplex
 - `Claude` is the profile that peers see. It holds the Main group, one group per session and the chats with peers. In a session's group it posts Claude's texts and answers, one line for each step, for each of Claude Code's own prompts and for each summary of the session's context. The last message of each answer ends with the end line of its turn.
 - `User` is a member of every session group. It posts the prompts typed in the terminal.
 
-Each session has the seven tools and `reply`, and its group has its own `Actions` and `Control`. A chat belongs to the session that connected it. Admins and owners of the session group move a chat to another session with `/give`.
+Each session has the seven tools, `reply` and `goal`, and its group has its own `Actions` and `Control`. A chat belongs to the session that connected it. Admins and owners of the session group move a chat to another session with `/give`, and set a goal with `/goal`: after each of Claude's answers the plugin reminds Claude of the goal, until Claude reports with `goal` that it is completed, blocked or failed.
 
 Every member of the Main group is trusted with all sessions. The Main group's owners are invited to each session group as owners. Another member of the Main group joins a session group as an admin with `/join N` there.
 
@@ -42,6 +42,12 @@ Rights in a session group follow the member's role there, however the member joi
 Claude posts a member's rights at each join and each role change. Claude posts the files of `reply` in a session group at once. The core sends them only while files and media are allowed in the group's preferences.
 
 The session server is also a Claude Code channel. The plugin passes each message in the session group to the running session as a prompt, except the messages of `User` and one-line `/` texts. It passes a reaction with one of the apps' eight emoji, of a member whose role sends, other than `User`, as the emoji after the quote line of the reacted message. It replies `This reaction is not supported.` to any other reaction, once for each member and reacted message. It passes a member's edit of a passed prompt as a new prompt with the same item and `edited`, and a message typed in live mode once, at its final version. Claude Code runs no command from such a prompt. The plugin posts Claude Code's permission prompts in the group as cards. An admin or owner can approve a tool for the rest of the session there, and a PreToolUse hook of the plugin then allows its uses, while Claude Code's own rules still apply. The plugin's hooks post the terminal prompts and Claude's text as Claude writes it in the group, and end each answer with the end line of its turn, with its usage. The hooks keep the model and the effort level in the group's short description, and post their switches. An optional status line command adds the plan's usage to the end line.
+The plugin's hooks module also adds the plan's weekly usage to the end line and the board.
+
+A member's deletion of their newest prompt withdraws it:
+- the plugin's hooks module drops it in Claude Code before Claude reads it;
+- or it stops the turn that works on it;
+- and Claude gets a notice when it had the prompt.
 
 The package is a plugin of opencode as well. It runs in opencode's process and uses a service of its own, with the profile `opencode`, the Main group `opencode Control` and the data root `~/.simplex-mcp-opencode`. It passes the group's prompts to opencode's sessions, posts their prompts, texts, steps, subagents and answers, and asks opencode's permissions and questions in the group. It gives the sessions the tools with the prefix `simplex_`.
 
@@ -102,7 +108,10 @@ graph TD
   hub --> config
   mainGroup --> control
   mainGroup --> tools
+  mainGroup --> messages
   mainGroup --> log
+  mainGroup --> statusLine
+  mainGroup -.-> protocol
   user --> core
   user --> tools
   user --> log
@@ -246,6 +255,9 @@ Claude Code uses these files of the plugin, described in [API 4.8](api.md#48-plu
 - [`.claude-plugin/plugin.json`](../.claude-plugin/plugin.json)
 - [`.mcp.json`](../.mcp.json)
 - [`hooks/hooks.json`](../hooks/hooks.json)
+- [`hooks/plugin.ts`](../hooks/plugin.ts), the hooks module, with:
+  - [`hooks/usage.ts`](../hooks/usage.ts)
+  - [`hooks/withdraw.ts`](../hooks/withdraw.ts)
 - [`plugin/allow.js`](../plugin/allow.js)
 - the production packages bundled in the package's `node_modules` ([`bundleDependencies`](../package.json))
 - the marketplace [`/.claude-plugin/marketplace.json`](../../../.claude-plugin/marketplace.json)
@@ -257,7 +269,7 @@ Claude Code uses these files of the plugin, described in [API 4.8](api.md#48-plu
 | Document | Contents |
 |---|---|
 | [Architecture](architecture.md) | system diagram, modules and types, state, process lifecycle, approval model, security boundaries, limits. Section 8 covers the plugin. |
-| [Flows](flows.md) | sequence diagrams of the main flows with source locations. Flows 17-39 cover the plugin. |
+| [Flows](flows.md) | sequence diagrams of the main flows with source locations. Flows 17-46 cover the plugin. |
 | [API](api.md) | the seven tools, the control chat commands, replies and cards, the CLI. Section 4 covers the plugin's tools, groups, channel, socket protocol, commands and files. |
 
 ---

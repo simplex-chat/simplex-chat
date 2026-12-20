@@ -6,12 +6,12 @@ import {CallGuard, Rule, Sessions} from "./call-guard"
 import {ProtocolError, ServiceClient, SpawnService, serviceCommand, spawnService} from "./client"
 import {Config, ConfigError, configVariables, readConfig} from "./config"
 import {createDataFolder, dataRoot, logFile, readSessionFile, sessionFolder} from "./files"
-import {cut, firstLine, shortened, small, stepText, stringOf, usageText} from "./hook"
+import {cut, stepText, stringOf, usageText} from "./hook"
 import {opencode} from "./host"
 import {errorText, logError, logErrorsTo, oneLine} from "./log"
-import {duration} from "./messages"
+import {duration, firstLine, shortened, small} from "./messages"
 import {linkCommandOf} from "./owner"
-import {AskLine, AttachLine, Decision, Failure, Prompt, TurnRequest, escapedChannel, otherProcessStatus, restartStatuses} from "./protocol"
+import {AgentStart, AskLine, AttachLine, Decision, Failure, Prompt, TurnRequest, escapedChannel, otherProcessStatus, restartStatuses} from "./protocol"
 import {ServiceLink, channelInstructions, lastRetry} from "./session"
 import {SocketError} from "./socket"
 import {ToolDefinition, definitions, instructions, replyTool} from "./tools"
@@ -661,6 +661,7 @@ class Session {
   private readonly texts = new Map<string, {index: number; rest: string}>()
   private readonly steps = new Map<string, "pending" | "running">()
   private readonly tasks = new Set<string>()
+  private readonly agents = new Map<string, AgentStart>()
   private readonly asks = new Map<string, {ask: Ask; controller: AbortController}>()
 
   constructor(
@@ -915,7 +916,11 @@ class Session {
     const known = this.steps.get(id)
     if (known === undefined && (isEnded(state) || (child === undefined && this.turn.state === "idle"))) return
     const text = shortened(stepText(...stepTool(tool, input), this.context.directory))
-    const post = (step: {id: string; text: string; end?: true}): void => this.post(child === undefined ? {step: {...step, text: small(step.text)}} : {agent: {id: child, step}})
+    const agent = child === undefined ? undefined : this.agents.get(child)
+    const post = (step: {id: string; text: string; end?: true}): void => {
+      if (child === undefined) this.post({step: {...step, text: small(step.text)}})
+      else if (agent !== undefined) this.post({agent: {id: child, agent, step}})
+    }
     if (!isEnded(state)) {
       if (status === "running" && known !== "running") post({id, text})
       this.steps.set(id, status === "running" || known === "running" ? "running" : "pending")
@@ -932,11 +937,15 @@ class Session {
     const child = stringOf(metadata?.sessionId)
     if (child !== undefined && status === "running" && !this.tasks.has(toolUse)) {
       this.tasks.add(toolUse)
-      this.post({agent: {id: child, start: {type: stringOf(input.subagent_type) ?? "agent", description: shortened(firstLine(stringOf(input.description) ?? "")), toolUse, transcript: ""}}})
+      const agent: AgentStart = {role: "subagent", type: stringOf(input.subagent_type) ?? "agent", description: shortened(firstLine(stringOf(input.description) ?? "")), toolUse, transcript: ""}
+      this.agents.set(child, agent)
+      this.post({agent: {id: child, agent, start: true}})
     } else if (isEnded(state) && this.tasks.delete(toolUse)) {
       const report = /<task_result>\n?([\s\S]*?)<\/task_result>/.exec(output ?? "")?.[1] ?? error ?? ""
       const ms = time?.end === undefined ? undefined : time.end - time.start
-      this.post({...(child === undefined ? {} : {agent: {id: child, stop: shortened(firstLine(report))}}), task: {toolUse, status: status === "completed" ? "completed" : "failed", ms}})
+      const agent = child === undefined ? undefined : this.agents.get(child)
+      if (child !== undefined) this.agents.delete(child)
+      this.post({...(child === undefined || agent === undefined ? {} : {agent: {id: child, agent, stop: shortened(firstLine(report))}}), task: {toolUse, status: status === "completed" ? "completed" : "failed", ms}})
     }
   }
 

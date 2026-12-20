@@ -1,10 +1,10 @@
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE DuplicateRecordFields #-}
+{-# LANGUAGE ExplicitNamespaces #-}
 {-# LANGUAGE GADTs #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedStrings #-}
-{-# LANGUAGE PatternSynonyms #-}
 {-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE TemplateHaskell #-}
 
@@ -67,7 +67,7 @@ import Simplex.Chat.Protocol (ContactShortLinkData (..), GroupShortLinkData (..)
 import Simplex.Chat.Types (ChatPeerType (..), GroupProfile (..), ImageData (..), Profile (..), User)
 import Simplex.Messaging.Agent.Client (temporaryOrHostError)
 import Simplex.Messaging.Agent.Protocol (ConnShortLink (..), ConnectionMode (..), simplexShortLink)
-import Simplex.Messaging.Client (pattern NRMInteractive)
+import Simplex.Messaging.Client (data NRMInteractive)
 import Simplex.Messaging.Encoding.String (strEncode)
 import Simplex.Messaging.Parsers (defaultJSON, dropPrefix, enumJSON, taggedObjectJSON)
 import Simplex.Messaging.Protocol (ProtocolServer (..))

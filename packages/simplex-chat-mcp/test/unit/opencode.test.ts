@@ -573,10 +573,11 @@ describe("texts, steps and the end of a turn", () => {
     await part({id: "prt_t", sessionID: "ses_child", type: "text", text: "inner", time: {start: 1, end: 2}})
     await part({type: "tool", tool: "task", state: {status: "completed", input, output: "task_id: x\n<task_result>\nAll good\nmore\n</task_result>", metadata: {sessionId: "ses_child"}, time: {start: 1000, end: 4000}}})
     await until(() => turns.length === 3)
+    const agent = {role: "subagent", type: "general", description: "Look around", toolUse: "prt_1", transcript: ""}
     expect(withoutAt()).toEqual([
-      {id: uuid, agent: {id: "ses_child", start: {type: "general", description: "Look around", toolUse: "prt_1", transcript: ""}}},
-      {id: uuid, agent: {id: "ses_child", step: {id: "prt_c", text: "💻 ls"}}},
-      {id: uuid, agent: {id: "ses_child", stop: "All good"}, task: {toolUse: "prt_1", status: "completed", ms: 3000}},
+      {id: uuid, agent: {id: "ses_child", agent, start: true}},
+      {id: uuid, agent: {id: "ses_child", agent, step: {id: "prt_c", text: "💻 ls"}}},
+      {id: uuid, agent: {id: "ses_child", agent, stop: "All good"}, task: {toolUse: "prt_1", status: "completed", ms: 3000}},
     ])
   })
 

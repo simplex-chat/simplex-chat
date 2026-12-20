@@ -106,13 +106,13 @@ abstract class RecordedApiTest {
     test()
   }
 
-  protected fun recorded(fixture: String, test: ComposeUiTest.() -> Unit) = runComposeUiTest {
+  protected fun recorded(fixture: String, recordedKey: (String) -> String = { it }, unanswered: Set<String> = emptySet(), test: ComposeUiTest.() -> Unit) = runComposeUiTest {
     val responses = Json.parseToJsonElement(fixtureText(fixture)).jsonObject
     val commands = responses["commands"]?.jsonObject
     val markdown = responses["markdown"]?.jsonObject
     val uris = responses["uris"]?.jsonObject
     this@RecordedApiTest.commands = commands
-    chatSendCmdRetry = { _, cmd, _ -> commands?.get(cmd)?.toString() ?: unrecordedRequest(cmd) }
+    chatSendCmdRetry = { _, cmd, _ -> commands?.get(recordedKey(cmd))?.takeUnless { cmd in unanswered }?.toString() ?: unrecordedRequest(cmd) }
     chatParseMarkdown = { str -> markdown?.get(str)?.toString() ?: unrecordedRequest("markdown $str") }
     chatParseUri = { str, safe -> uris?.get(str)?.takeIf { safe == 0 }?.toString() ?: unrecordedRequest("uri $str") }
     test()
@@ -175,7 +175,7 @@ class NameAlertsTest : RecordedApiTest() {
   @Test
   fun knownNameExpired() = recordedAlerts("names/plan-known-expired") {
     connect("@alice.simplex")
-    assertTexts("Name expired", "alice.simplex expired on January 1, 2026. Its owner can renew it until January 1, 2099.", "Open chat", "OK")
+    assertTexts("Name expired", "alice.simplex expired on January 1, 2026. It can be renewed until January 1, 2099.", "Open chat", "OK")
     assertLocalChats("@2")
     press("Open chat")
     assertRequested("/_get chat @2 initial=100")
@@ -187,24 +187,24 @@ class NameAlertsTest : RecordedApiTest() {
     assertTexts("Your name has expired", "Your name alice.simplex expired on January 1, 2026. Renew it before January 1, 2099.", "Renew", "OK")
     assertLocalChats()
     press("Renew")
-    assertTexts("Open web link?", "https://simplex.domains/#testing", "Cancel", "Open")
+    assertTexts("Open web link?", "https://simplex.domains\u00A0Copy", "Cancel", "Open")
   }
 
   @Test
   fun knownNameAvailable() = recordedAlerts("names/plan-known-available") {
     connect("@alice.simplex")
-    assertTexts("Name no longer registered", "alice.simplex is available for registration for \$20 for 2 years.", "Register", "Open chat", "OK")
+    assertTexts("Name no longer registered", "alice.simplex is available for registration.", "Register", "Open chat", "OK")
     assertLocalChats("@2")
     press("Register")
-    assertTexts("Open web link?", "https://simplex.domains/#testing", "Cancel", "Open")
+    assertTexts("Open web link?", "https://simplex.domains\u00A0Copy", "Cancel", "Open")
   }
 
   @Test
   fun ownNameAvailable() = recordedAlerts("names/plan-own-available") {
     connect("@alice.simplex")
-    assertTexts("Your name has expired", "Your name alice.simplex is no longer registered. It is available for registration for \$20 for 2 years.", "Re-register", "OK")
+    assertTexts("Your name has expired", "Your name alice.simplex is no longer registered. It is available for registration.", "Re-register", "OK")
     press("Re-register")
-    assertTexts("Open web link?", "https://simplex.domains/#testing", "Cancel", "Open")
+    assertTexts("Open web link?", "https://simplex.domains\u00A0Copy", "Cancel", "Open")
   }
 
   @Test
@@ -237,7 +237,7 @@ class NameAlertsTest : RecordedApiTest() {
   @Test
   fun nameAvailable() = recordedAlerts("names/error-available") {
     connect("@nobody.simplex")
-    assertTexts("Name not registered", "nobody.simplex is available for registration for \$20 for 2 years.", "Register", "OK")
+    assertTexts("Name not registered", "nobody.simplex is available for registration.", "Register", "OK")
   }
 
   @Test
@@ -290,7 +290,7 @@ class NameAlertsTest : RecordedApiTest() {
     assertTexts("team", "Channel has no active relays. Please try to join later.", "Connect to @team.simplex", "OK")
     assertLocalChats()
     press("Connect to @team.simplex")
-    assertTexts("Unconfirmed name", "The SimpleX name team.simplex is registered, but not added to profile. Please add it to your address or channel profile, if you are the owner.", "OK")
+    assertTexts("Unconfirmed name", "The SimpleX name team.simplex is registered, but not added to profile. If you registered it, please add it to your address or channel profile.", "OK")
   }
 
   @Test

@@ -175,9 +175,6 @@
 /* badge alert */
 "%1$@ supported SimpleX Chat. The badge expired on %2$@." = "%1$@ támogatta a SimpleX Chatet. A kitűző lejárt ekkor: %2$@.";
 
-/* countdown */
-"%02d hrs %02d min %02d sec" = "%1$02d óra %2$02d perc %3$02d mp";
-
 /* time interval */
 "%d day" = "%d nap";
 
@@ -1953,9 +1950,6 @@ server test step */
 "Credential" = "Igazolás";
 
 /* No comment provided by engineer. */
-"Crowdfunding investors can reserve names before the sale starts: [simplex.domains](https://simplex.domains/)" = "A közösségi finanszírozásban részt vevő befektetők már az értékesítés megkezdése előtt lefoglalhatnak SimpleX-neveket: [simplex.domains](https://simplex.domains/)";
-
-/* No comment provided by engineer. */
 "Crowdfunding on Wefunder" = "Közösségi finanszírozás a Wefunder oldalon";
 
 /* No comment provided by engineer. */
@@ -3349,7 +3343,7 @@ servers warning */
 "Get notified when mentioned." = "Kapjon értesítést, ha megemlítik.";
 
 /* No comment provided by engineer. */
-"Get SimpleX name (BETA)" = "SimpleX-név beszerzése (béta)";
+"Get SimpleX name" = "SimpleX-név beállítása";
 
 /* No comment provided by engineer. */
 "Get started" = "Vágjunk bele";
@@ -3506,9 +3500,6 @@ servers warning */
 
 /* No comment provided by engineer. */
 "How to" = "Útmutató";
-
-/* No comment provided by engineer. */
-"How to register a test name" = "Egy név regisztrálása tesztelési céllal";
 
 /* No comment provided by engineer. */
 "How to use it" = "Használati útmutató";
@@ -4349,6 +4340,9 @@ servers warning */
 
 /* No comment provided by engineer. */
 "Name not found" = "Nem található a név";
+
+/* No comment provided by engineer. */
+"Names can be registered at [simplex.domains](https://simplex.domains/)" = "A nevek itt regisztrálhatók: [simplex.domains](https://simplex.domains/)";
 
 /* No comment provided by engineer. */
 "Network & servers" = "Hálózat és kiszolgálók";
@@ -5356,6 +5350,12 @@ alert title */
 /* token info */
 "Register notification token?" = "Regisztrálja az értesítési tokent?";
 
+/* No comment provided by engineer. */
+"Registration is open." = "A regisztráció megnyílt.";
+
+/* No comment provided by engineer. */
+"Registration opens December 12." = "A regisztráció december 12-én indul.";
+
 /* token status text */
 "Registered" = "Regisztrálva";
 
@@ -5699,9 +5699,6 @@ swipe action */
 
 /* No comment provided by engineer. */
 "Safer groups" = "Biztonságosabb csoportok";
-
-/* No comment provided by engineer. */
-"Sale starts on December 12." = "Az akció december 12-én kezdődik.";
 
 /* alert title */
 "Sandbox purchase" = "Tesztkörnyezeti vásárlás";
@@ -6355,9 +6352,6 @@ copied message info */
 /* alert title */
 "SimpleX name not verified" = "Nincs ellenőrizve a SimpleX-név";
 
-/* No comment provided by engineer. */
-"SimpleX name sale starts in" = "SimpleX-nevek értékesítésének kezdete:";
-
 /* simplex link type */
 "SimpleX one-time invitation" = "Egyszer használható SimpleX meghívó";
 
@@ -6857,7 +6851,7 @@ server test failure */
 "The SimpleX name %@ is registered, but it has no valid link." = "A(z) %@ SimpleX-név regisztrálva van, de nem rendelkezik érvényes hivatkozással.";
 
 /* No comment provided by engineer. */
-"The SimpleX name %@ is registered, but not added to profile. Please add it to your address or channel profile, if you are the owner." = "A(z) %@ SimpleX-név regisztrálva van, de nincs hozzáadva a profilhoz. Adja hozzá a címéhez vagy a csatornaprofiljához, amennyiben Ön a tulajdonosa.";
+"The SimpleX name %@ is registered, but not added to profile. If you registered it, please add it to your address or channel profile." = "A(z) %@ SimpleX-név regisztrálva van, de nincs hozzáadva a profilhoz. Ha Ön regisztrálta, adja hozzá a címéhez vagy a csatornaprofiljához.";
 
 /* alert message */
 "The store could not be reached." = "Az áruház nem volt elérhető.";
@@ -7208,9 +7202,6 @@ alert subtitle */
 /* conn error description */
 "Unsupported connection link" = "Nem támogatott kapcsolattartási hivatkozás";
 
-/* No comment provided by engineer. */
-"until you can register a SimpleX domain" = "egy SimpleX-domainnév regisztrációjáig";
-
 /* badge alert title */
 "Unverified badge" = "Ellenőrizetlen kitűző";
 
@@ -7234,9 +7225,6 @@ alert subtitle */
 
 /* No comment provided by engineer. */
 "Update the app to open this link." = "Frissítse az alkalmazást a hivatkozás megnyitásához.";
-
-/* No comment provided by engineer. */
-"Update the app to register a SimpleX domain" = "Frissítse az alkalmazást egy SimpleX-domainnév regisztrálásához";
 
 /* alert message */
 "Update the app to use badges." = "Frissítse az alkalmazást a kitűzők használatához.";

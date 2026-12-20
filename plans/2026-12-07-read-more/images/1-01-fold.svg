@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="874" height="544" viewBox="0 0 874 544">
+<defs><linearGradient id="fade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000000"/><stop offset="1" stop-color="#000000" stop-opacity="0.1"/></linearGradient></defs>
+<rect width="874" height="544" fill="#ffffff"/>
+<text x="20.00" y="30.00" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555" font-weight="700">Android and desktop app</text><text x="452.00" y="30.00" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555" font-weight="700">iOS app</text>
+<rect x="20" y="44" width="402" height="424" rx="8" fill="#ffffff" stroke="#D6D9E0"/><rect x="452" y="44" width="402" height="424" rx="8" fill="#ffffff" stroke="#D6D9E0"/>
+<rect x="32" y="60" width="246.22" height="386" rx="13.5" fill="#F5F5F6"/>
+<text x="46.00" y="83.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">$ npm test</text>
+<text x="46.00" y="105.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">&gt; simplex-web@7.2.0 test</text>
+<text x="46.00" y="127.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">&gt; jest --ci</text>
+<text x="46.00" y="149.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">PASS chat/markdown.test.ts</text>
+<text x="46.00" y="171.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">PASS chat/compose.test.ts</text>
+<text x="46.00" y="193.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">FAIL chat/links.test.ts</text>
+<text x="46.00" y="215.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">● links › opens a link</text>
+<text x="46.00" y="237.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">  in the browser</text>
+<text x="46.00" y="259.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">expect(opened).toBe(true)</text>
+<text x="46.00" y="281.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">Expected: true</text>
+<text x="46.00" y="303.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">Received: false</text>
+<text x="46.00" y="325.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">at links.test.ts:87:13</text>
+<text x="46.00" y="347.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">FAIL chat/relay.test.ts</text>
+<text x="46.00" y="369.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">● relay › forwards messages</text>
+<text x="46.00" y="391.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">  in the order received</text>
+<text x="46.00" y="413.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="url(#fade)" xml:space="preserve">Expected: [2, 3, 4]</text>
+<text x="46.00" y="435.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-decoration="underline">Read more</text>
+<text x="262.72" y="435.00" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+<rect x="468" y="60" width="238.33" height="383.5" rx="13.5" fill="#F5F5F6"/>
+<text x="480.00" y="82.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">$ npm test</text>
+<text x="480.00" y="104.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">&gt; simplex-web@7.2.0 test</text>
+<text x="480.00" y="126.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">&gt; jest --ci</text>
+<text x="480.00" y="148.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">PASS chat/markdown.test.ts</text>
+<text x="480.00" y="170.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">PASS chat/compose.test.ts</text>
+<text x="480.00" y="192.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">FAIL chat/links.test.ts</text>
+<text x="480.00" y="214.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">● links › opens a link</text>
+<text x="480.00" y="236.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">  in the browser</text>
+<text x="480.00" y="258.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">expect(opened).toBe(true)</text>
+<text x="480.00" y="280.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">Expected: true</text>
+<text x="480.00" y="302.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">Received: false</text>
+<text x="480.00" y="324.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">at links.test.ts:87:13</text>
+<text x="480.00" y="346.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">FAIL chat/relay.test.ts</text>
+<text x="480.00" y="368.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">● relay › forwards messages</text>
+<text x="480.00" y="390.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000" xml:space="preserve">  in the order received</text>
+<text x="480.00" y="412.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="url(#fade)" xml:space="preserve">Expected: [2, 3, 4]</text>
+<text x="480.00" y="434.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-decoration="underline">Read more</text>
+<text x="692.95" y="434.00" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+<text x="20.00" y="494.00" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">A received message of 36 lines, folded to its first 16 lines, the last one fading out; "Read more" with the time (R1, D3, D22, D23).</text><text x="20.00" y="512.00" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">Light theme, 1 px = 1 dp on Android and 1 pt on iOS. Text 16 sp in 22 sp lines (Inter); 17 pt in 22 pt lines on iOS, drawn here with a substitute for SF Pro.</text><text x="20.00" y="530.00" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777">Bubble insets, maximum widths and the place of the time as in the apps; the tail of the bubble is not drawn.</text>
+</svg>

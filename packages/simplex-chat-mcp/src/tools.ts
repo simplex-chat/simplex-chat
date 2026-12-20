@@ -104,6 +104,12 @@ export interface ReplyInput {
   reply_to?: number
 }
 
+// spec: spec/architecture.md#tools-goaltool
+export interface GoalReport {
+  status: "completed" | "blocked" | "failed"
+  reason?: string
+}
+
 export type ChatKind = "contact" | "business" | "group" | "channel"
 
 export type Command = {keyword: string; label: string; params?: string} | {label: string; commands: Command[]}
@@ -151,6 +157,7 @@ export interface Agent {
   replyChat?: string
   setMode?: (mode: Mode) => void
   pending?: (connId: number) => void
+  report?: (report: GoalReport) => "accepted" | "refused"
 }
 
 // spec: spec/architecture.md#tools-joinmethod
@@ -171,7 +178,7 @@ type Quoted = {from: string; text: string; content: T.MsgContent; fileName?: str
 
 type DownloadRequest = Pick<DownloadAction, "chat" | "item" | "file" | "unknownServers"> & Partial<Pick<DownloadAction, "mode">>
 
-export type ToolName = "connect" | "send" | "receive" | "search" | "download" | "list" | "leave" | "reply"
+export type ToolName = "connect" | "send" | "receive" | "search" | "download" | "list" | "leave" | "reply" | "goal"
 
 const maxChats = 1_000_000
 const editWindow = 24 * 3_600_000 - 10 * 60_000
@@ -206,6 +213,8 @@ const unapprovedServers = "The file is on unknown servers that were not approved
 const notFoundErrors: T.StoreError["type"][] = ["chatItemNotFound", "contactNotFound", "groupNotFound"]
 // spec: spec/api.md#tool-download
 const stalledDownload = `The download made no progress for ${downloadStall / 60_000} minutes and was cancelled.`
+// spec: spec/architecture.md#tools-agenttools-report
+const noGoal = "No goal is set."
 
 // spec: spec/api.md#file-types
 const attachmentTypes: {[extension: string]: {type: FileType; resize: boolean}} = {
@@ -747,6 +756,29 @@ A preference of the group can refuse it, for example when files and media are of
   action: false,
 }
 
+// spec: spec/architecture.md#tools-goaltool
+export const goalTool: ToolDefinition = {
+  name: "goal",
+  description: `Report the result of your work on the goal.
+A member of the SimpleX group gave you a goal with /goal. Call this tool when one of these is true:
+- the goal is done: status \`completed\`;
+- you cannot continue until a member answers you: status \`blocked\`;
+- the goal cannot be done: status \`failed\`.
+In \`reason\`, say briefly why. Members see it.
+Until you call this tool, you get a reminder after each of your answers.`,
+  inputSchema: {
+    type: "object",
+    properties: {
+      status: {type: "string", enum: ["completed", "blocked", "failed"]},
+      reason: {type: "string", minLength: 1, maxLength: 1000},
+    },
+    required: ["status"],
+    additionalProperties: false,
+  },
+  outputSchema: {type: "object", properties: {}},
+  action: false,
+}
+
 // spec: spec/architecture.md#tools-definitions
 export const definitions: ToolDefinition[] = [
   {name: "connect", description: connectDescription, inputSchema: connectSchema, outputSchema: connectOutput, action: true},
@@ -959,8 +991,8 @@ export class AgentTools {
         this.onNewItems(event.chatItems)
         return watch.deliver(event.chatItems)
       case "chatItemUpdated":
-        this.onFile(event.chatItem)
-        return watch.update(event.chatItem)
+        this.onFile(event.chatItemUpdate)
+        return watch.update(event.chatItemUpdate)
       case "chatItemsDeleted":
         return watch.remove(event.chatItemDeletions.map(({deletedChatItem}) => deletedChatItem))
       case "contactConnected":
@@ -999,7 +1031,17 @@ export class AgentTools {
         return this.listChats()
       case "reply":
         return this.reply(input as ReplyInput)
+      case "goal":
+        return this.report(input as GoalReport)
     }
+  }
+
+  // spec: spec/architecture.md#tools-agenttools-report
+  private async report(input: GoalReport): Promise<object> {
+    const {report} = this.agent
+    if (report === undefined) throw new ToolError("goal: this server has no session group.")
+    if (report(input) === "refused") throw new ToolError(noGoal)
+    return {}
   }
 
   // spec: spec/architecture.md#tools-agenttools-reply

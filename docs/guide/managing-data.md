@@ -33,8 +33,12 @@ passphrase**. To change a passphrase that you set before, also enter it in
 **Current passphrase…**.
 
 The app saves the passphrase on the device, in iOS Keychain, in Android Keystore,
-or in the app settings as plaintext on desktop. After you set your own
-passphrase, you can turn off **Save passphrase in Keychain** (iOS), **Save
+or in the app settings as base64 text on desktop. The desktop
+settings file is `settings.properties`, in `$XDG_CONFIG_HOME/simplex/` (by
+default `~/.config/simplex/`) on Linux and macOS, and in `%AppData%\SimpleX\`
+on Windows.
+
+After you set your own passphrase, you can turn off **Save passphrase in Keychain** (iOS), **Save
 passphrase in Keystore** (Android) or **Save passphrase in settings** (desktop).
 The app then asks for the passphrase each time it starts, and notifications on
 iOS and Android are limited (see
@@ -66,6 +70,13 @@ asks for the passphrase of the imported database.
 
 Here you can delete your chat database. All your SimpleX Chat data will be lost,
 unless you have just exported the chat database.
+
+### Database backup
+
+The app saves a copy of the chat database on the device before it upgrades the database after an app update.
+The copy is kept for 7 days, then deleted when the chat starts.
+While the copy exists, the section **Database backup** is shown here, with the date and the size of the copy.
+To delete the copy earlier and free the space, tap **Delete database backup**.
 
 ## Delete files and media
 

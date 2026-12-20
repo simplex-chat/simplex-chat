@@ -5,7 +5,7 @@ import {tmpdir, totalmem} from "os"
 import {join} from "path"
 import {serviceToken, socketPath} from "../../src/files"
 import {listen, sendJson} from "../../src/socket"
-import {Machine, limitParts, machineParts, machineState, statusLine} from "../../src/status-line"
+import {Machine, limitParts, machineParts, machineState, statusLine, weekParts} from "../../src/status-line"
 import {closeServer} from "./fixtures"
 
 let root: string
@@ -79,6 +79,15 @@ describe("status line command", () => {
   it("shows the plan's usage rounded down, with ❗️ after a part at 95% or more", () => {
     expect(limitParts({fiveHour: {percent: 94.9}, week: {percent: 95}})).toEqual(["5 h: 94%", "week: 95%❗️"])
     expect(limitParts({fiveHour: {percent: 100}})).toEqual(["5 h: 100%❗️"])
+  })
+
+  it("shows the weekly usage rounded down, with ❗️ at 95% or more, and the days passed of its week, rounded down to a tenth and none before its start, joined by no-break spaces, and nothing without a window or from its reset", () => {
+    const resetsAt = 1_797_588_000
+    const day = 86_400
+    expect(weekParts({percent: 35.9, resetsAt}, resetsAt - 4.65 * day)).toEqual(["week:\xa035%\xa02.3d"])
+    expect(weekParts({percent: 95, resetsAt}, resetsAt - 0.01 * day)).toEqual(["week:\xa095%❗️\xa06.9d"])
+    expect(weekParts({percent: 0, resetsAt}, resetsAt - 7.01 * day)).toEqual(["week:\xa00%\xa00.0d"])
+    expect([weekParts(undefined, resetsAt), weekParts({percent: 35, resetsAt}, resetsAt)]).toEqual([[], []])
   })
 
   it("reads the available memory of the process's limits and the free disk of the data folder, or of its nearest existing parent", () => {

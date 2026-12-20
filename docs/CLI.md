@@ -64,6 +64,15 @@ curl -o- https://raw.githubusercontent.com/simplex-chat/simplex-chat/stable/inst
 wget -qO- https://raw.githubusercontent.com/simplex-chat/simplex-chat/stable/install.sh | bash
 ```
 
+The SHA-256 hash of the downloaded binary will be compared by the install script with the hash in the GitHub API, and the binary will be installed only if the hashes match. To compare the Git blob SHA-1 hash of the install script with the hash in the GitHub API before running the script:
+
+```sh
+curl -fsSL -o install.sh https://raw.githubusercontent.com/simplex-chat/simplex-chat/stable/install.sh
+expected=$(curl -fsSL "https://api.github.com/repos/simplex-chat/simplex-chat/contents/install.sh?ref=stable" | grep '"sha"' | cut -d'"' -f4)
+actual=$( (printf 'blob %s\0' "$(wc -c < install.sh | tr -d ' ')"; cat install.sh) | shasum -a 1 | cut -d' ' -f1)
+if [ "$actual" = "$expected" ]; then bash install.sh; else echo "install.sh hash mismatch"; fi
+```
+
 Once the chat client downloads, you can run it with `simplex-chat` command in your terminal.
 
 Alternatively, you can manually download the chat binary for your system from the [latest stable release](https://github.com/simplex-chat/simplex-chat/releases) and make it executable as shown below.
@@ -97,8 +106,6 @@ cd simplex-chat
 git checkout stable
 DOCKER_BUILDKIT=1 docker build --output ~/.local/bin .
 ```
-
-> **Please note:** If you encounter `` version `GLIBC_2.28' not found `` error, rebuild it with `haskell:8.10.7-stretch` base image (change it in your local [Dockerfile](/Dockerfile)).
 
 #### In any OS
 

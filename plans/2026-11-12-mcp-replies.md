@@ -143,7 +143,7 @@ sequenceDiagram
 
 Q1. Is the new `reply_to` also returned by `serve`, to agents of other MCP hosts?
 
-The plugin and `serve` share `toMessage` and the tool schemas (0.3.0 decision 16). 0.3.0 premise 4 keeps `serve` as published in 0.2, and [TESTING.md:28-30](../packages/simplex-chat-mcp/TESTING.md#L28-L30) states that the 274 unit tests of 0.2 pass unchanged on the current source. The 0.2 test "describes a group message" expects `reply_to: {chat: "#15", item: 30}` (`be668564d:packages/simplex-chat-mcp/test/unit/messages.test.ts:43`). It is the one 0.2 test that reads `reply_to`.
+The plugin and `serve` share `toMessage` and the tool schemas (0.3.0 decision 16). 0.3.0 premise 4 keeps `serve` as published in 0.2, and [TESTING.md:35-38](../packages/simplex-chat-mcp/TESTING.md#L35-L38) states that the 274 unit tests of 0.2 pass unchanged on the current source. The 0.2 test "describes a group message" expects `reply_to: {chat: "#15", item: 30}` (`be668564d:packages/simplex-chat-mcp/test/unit/messages.test.ts:43`). It is the one 0.2 test that reads `reply_to`.
 
 - A, recommended: returned by both. Agents of other MCP hosts get quotes too. That 0.2 expectation becomes `{chat: "#15", item: 30, text: ""}`, and TESTING names the change. The code is as in this plan.
 - B: returned by the plugin only. `serve` keeps `{chat, item}`. `toMessage` gets a flag for the quote fields, set by the plugin's `AgentTools`, and `registerTools` a message schema per host: about 20 more lines, and tests of both forms.

@@ -54,6 +54,7 @@ import Network.HTTP.Types.Header (Header)
 import Simplex.Chat.PaymentService.Types (CryptoCurrency (..), CurrencyAmount (..), PaymentProvider (..), ServicePaymentDestination, ServicePaymentMethod)
 import Simplex.Messaging.Agent.Store.DB (FromField (..), ToField (..), fromTextField_)
 import Simplex.Messaging.Util (AnyError (..), safeDecodeUtf8, tryAllOwnErrors', tshow)
+import StoreService.Sanctions (ListedHash)
 import System.Timeout (timeout)
 import Text.Read (readMaybe)
 
@@ -256,7 +257,8 @@ data Provider = Provider
     pListOpen :: IO (Either ProviderError ListPass),
     -- | Nothing for a provider of card payments, which needs no rate.
     pCurrentRate :: Maybe (CryptoCurrency -> IO (Either ProviderError Rate)),
-    pVerifyWebhook :: UTCTime -> [Header] -> ByteString -> Either WebhookError (Maybe WebhookEvent)
+    pVerifyWebhook :: UTCTime -> [Header] -> ByteString -> Either WebhookError (Maybe WebhookEvent),
+    pPayers :: Maybe (Text -> UTCTime -> IO (Either ProviderError (Maybe [ListedHash])))
   }
 
 providerNamed :: [Provider] -> PaymentProvider -> Maybe Provider

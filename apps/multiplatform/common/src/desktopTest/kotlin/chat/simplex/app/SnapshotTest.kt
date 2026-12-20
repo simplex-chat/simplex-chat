@@ -14,7 +14,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.WindowState
 import boofcv.alg.fiducial.qrcode.QrCode
 import chat.simplex.common.model.ChatController.appPrefs
+import chat.simplex.common.model.ChatLayoutMode
 import chat.simplex.common.model.ChatModel
+import chat.simplex.common.platform.chatParseMarkdown
+import chat.simplex.common.platform.chatSendCmdRetry
+import chat.simplex.common.platform.dbAbsolutePrefixPath
 import chat.simplex.common.simplexWindowState
 import chat.simplex.common.ui.theme.*
 import chat.simplex.common.views.PreviewTerminalLayout
@@ -38,6 +42,7 @@ import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Image
 import org.jetbrains.skia.Surface
 import java.io.File
+import java.io.RandomAccessFile
 import java.util.Locale
 import java.util.TimeZone
 import kotlin.math.roundToInt
@@ -50,7 +55,9 @@ private const val PREVIEW_QR_LINK = "https://smp6.simplex.im/a#lrdvu2d8A1GumSmoK
 
 private val chatItemFontScales = listOf(1f, 1.4f, 1.5f)
 
-private class SnapshotScene(val name: String, val fontScales: List<Float> = listOf(1f), val roundness: Float = 0.75f, val content: @Composable () -> Unit)
+private val databaseBackups = listOf("_chat.db.bak", "_agent.db.bak").map { File(dbAbsolutePrefixPath + it) }
+
+private class SnapshotScene(val name: String, val fontScales: List<Float> = listOf(1f), val roundness: Float = 0.75f, val locale: Locale = Locale.US, val content: @Composable () -> Unit)
 
 @Serializable
 private class Snapshot(val scene: String, val theme: String, val fontScale: Float, val file: String, val width: Int, val height: Int)
@@ -71,6 +78,7 @@ private val previewScenes = listOf(
   SnapshotScene("ChatInfoView.PreviewDeleteAndBanContactDialog") { PreviewDeleteAndBanContactDialog() },
   SnapshotScene("ChatInfoView.PreviewDeleteAndBanKeepConversationDialog") { PreviewDeleteAndBanKeepConversationDialog() },
   SnapshotScene("ChatInfoView.PreviewDeleteAndBanContactForeverDialog") { PreviewDeleteAndBanContactForeverDialog() },
+  SnapshotScene("ChatItemInfoView.PreviewChatItemInfoViewHighPriority") { PreviewChatItemInfoViewHighPriority() },
   SnapshotScene("ChatView.PreviewChatLayout") { PreviewChatLayout() },
   SnapshotScene("ChatView.PreviewGroupChatLayout") { PreviewGroupChatLayout() },
   SnapshotScene("ChatView.PreviewGroupChatLayoutTerminal", chatItemFontScales) { PreviewGroupChatLayoutTerminal() },
@@ -80,6 +88,7 @@ private val previewScenes = listOf(
   SnapshotScene("ChatView.PreviewGroupChatLayoutTerminalDefects", chatItemFontScales) { PreviewGroupChatLayoutTerminalDefects() },
   SnapshotScene("ChatView.PreviewGroupChatLayoutBanner") { PreviewGroupChatLayoutBanner() },
   SnapshotScene("ChatView.PreviewGroupChatLayoutTerminalSession") { PreviewGroupChatLayoutTerminalSession() },
+  SnapshotScene("ChatView.PreviewUnreadScrollButtons") { PreviewUnreadScrollButtons() },
   SnapshotScene("ComposeFileView.PreviewComposeFileView") { PreviewComposeFileView() },
   SnapshotScene("ComposeVoiceView.PreviewComposeAudioView") { PreviewComposeAudioView() },
   SnapshotScene("ContextItemView.PreviewContextItemView") { PreviewContextItemView() },
@@ -132,9 +141,16 @@ private val previewScenes = listOf(
   SnapshotScene("CIMetaView.PreviewCIMetaViewEditedUnread", chatItemFontScales) { SimpleXTheme { PreviewCIMetaViewEditedUnread() } },
   SnapshotScene("CIMetaView.PreviewCIMetaViewEditedSent", chatItemFontScales) { SimpleXTheme { PreviewCIMetaViewEditedSent() } },
   SnapshotScene("CIMetaView.PreviewCIMetaViewDeletedContent", chatItemFontScales) { SimpleXTheme { PreviewCIMetaViewDeletedContent() } },
+  SnapshotScene("CIVoiceView.PreviewVoiceMessages", chatItemFontScales) { PreviewVoiceMessages() },
+  SnapshotScene("CIVoiceView.PreviewVoiceMessagesFramedAndSmall", chatItemFontScales) { PreviewVoiceMessagesFramedAndSmall() },
+  SnapshotScene("CIVoiceView.PreviewFramedVoiceSpeed", chatItemFontScales) { PreviewFramedVoiceSpeed() },
+  SnapshotScene("CIVoiceView.PreviewVoiceMessagesTerminal", chatItemFontScales) { PreviewVoiceMessagesTerminal() },
+  SnapshotScene("CIVoiceView.PreviewVoiceMessagesTerminalShortTime", chatItemFontScales, locale = Locale("es", "ES")) { PreviewVoiceMessagesTerminalShortTime() },
   SnapshotScene("ChatItemView.PreviewChatItemView", chatItemFontScales) { SimpleXTheme { PreviewChatItemView() } },
   SnapshotScene("ChatItemView.PreviewChatItemViewEmptyLines", chatItemFontScales) { SimpleXTheme { PreviewChatItemViewEmptyLines() } },
   SnapshotScene("ChatItemView.PreviewChatItemViewEmptyLinesTerminal", chatItemFontScales) { SimpleXTheme { PreviewChatItemViewEmptyLinesTerminal() } },
+  SnapshotScene("ChatItemView.PreviewChatItemViewHighPriority", chatItemFontScales) { SimpleXTheme { PreviewChatItemViewHighPriority() } },
+  SnapshotScene("ChatItemView.PreviewChatItemViewLive", chatItemFontScales) { SimpleXTheme { PreviewChatItemViewLive() } },
   SnapshotScene("ChatItemView.PreviewChatItemViewDeletedContent", chatItemFontScales) { PreviewChatItemViewDeletedContent() },
   SnapshotScene("DeletedItemView.PreviewDeletedItemView", chatItemFontScales) { PreviewDeletedItemView() },
   SnapshotScene("IntegrityErrorItemView.IntegrityErrorItemViewPreview", chatItemFontScales) { IntegrityErrorItemViewPreview() },
@@ -148,11 +164,14 @@ private val previewScenes = listOf(
   SnapshotScene("ChatListNavLinkView.PreviewGroupMenu") { PreviewGroupMenu() },
   SnapshotScene("ChatListNavLinkView.PreviewBusinessChatMenu") { PreviewBusinessChatMenu() },
   SnapshotScene("ContactListNavView.PreviewArchivedContactMenu") { PreviewArchivedContactMenu() },
+  SnapshotScene("ChatListView.PreviewTagsView") { PreviewTagsView() },
   SnapshotScene("ChatPreviewView.PreviewChatPreviewView") { PreviewChatPreviewView() },
+  SnapshotScene("ChatPreviewView.PreviewChatPreviewViewPriority") { PreviewChatPreviewViewPriority() },
   SnapshotScene("TagListView.PreviewTagListView") { PreviewTagListView() },
   SnapshotScene("DatabaseEncryptionView.PreviewDatabaseEncryptionLayout") { PreviewDatabaseEncryptionLayout() },
   SnapshotScene("DatabaseErrorView.PreviewChatInfoLayout") { chat.simplex.common.views.database.PreviewChatInfoLayout() },
   SnapshotScene("DatabaseView.PreviewDatabaseLayout") { PreviewDatabaseLayout() },
+  SnapshotScene("DatabaseView.PreviewDatabaseManagementView") { PreviewDatabaseManagementView() },
   SnapshotScene("ChatInfoImage.PreviewChatInfoImage") { PreviewChatInfoImage() },
   SnapshotScene("LinkPreviews.PreviewChatItemLinkView") { PreviewChatItemLinkView() },
   SnapshotScene("LinkPreviews.PreviewComposeLinkView") { PreviewComposeLinkView() },
@@ -166,6 +185,7 @@ private val previewScenes = listOf(
   SnapshotScene("HowItWorks.PreviewHowItWorks") { PreviewHowItWorks() },
   SnapshotScene("SimpleXInfo.PreviewSimpleXInfo") { PreviewSimpleXInfo() },
   SnapshotScene("WhatsNewView.PreviewWhatsNewView") { PreviewWhatsNewView() },
+  SnapshotScene("WhatsNewView.PreviewWhatsNewViewNamesOpen") { PreviewWhatsNewViewNamesOpen() },
   SnapshotScene("SetNotificationsMode.PreviewSetNotificationsMode") { PreviewSetNotificationsMode() },
   SnapshotScene("BadgesHowLongView.PreviewPeriodCards") { PreviewPeriodCards() },
   SnapshotScene("HelpView.PreviewHelpView") { PreviewHelpView() },
@@ -174,6 +194,8 @@ private val previewScenes = listOf(
   SnapshotScene("PrivacySettings.PreviewPrivacySettingsView") { PreviewPrivacySettingsView() },
   SnapshotScene("UserAddressView.PreviewUserAddressLayoutNoAddress") { PreviewUserAddressLayoutNoAddress() },
   SnapshotScene("UserAddressView.PreviewUserAddressLayoutAddressCreated") { PreviewUserAddressLayoutAddressCreated() },
+  SnapshotScene("SetSimplexNameView.PreviewSetSimplexDomainView") { PreviewSetSimplexDomainView() },
+  SnapshotScene("SetSimplexNameView.PreviewSetSimplexDomainViewNoName") { PreviewSetSimplexDomainViewNoName() },
   SnapshotScene("AdvancedNetworkSettings.PreviewAdvancedNetworkSettingsLayout") { PreviewAdvancedNetworkSettingsLayout() },
   SnapshotScene("NetworkAndServers.PreviewNetworkAndServersLayout") { PreviewNetworkAndServersLayout() },
 )
@@ -194,10 +216,15 @@ private val roundnessScenes = listOf(
 
 private val chainAddressScenes = listOf(
   SnapshotScene("ChainAddresses.Messages", chatItemFontScales) { ChainAddressMessages() },
-  SnapshotScene("ChainAddresses.MessagesTerminal", chatItemFontScales) { CompositionLocalProvider(LocalTerminalLayout provides true) { ChainAddressMessages() } },
+  SnapshotScene("ChainAddresses.MessagesTerminal", chatItemFontScales) { CompositionLocalProvider(LocalChatLayout provides ChatLayoutMode.Terminal) { ChainAddressMessages() } },
   SnapshotScene("ChainAddresses.OpenInWalletAlert") { OpenInWalletAlertPreview() },
   SnapshotScene("ChainAddresses.NoWalletAlert") { NoWalletAlertPreview() },
   SnapshotScene("ChainAddresses.AddressSigningNotice") { AddressSigningNoticePreview() },
+)
+
+private val linkScenes = listOf(
+  SnapshotScene("OpenLink.WebLinkAlert") { OpenWebLinkAlertPreview() },
+  SnapshotScene("OpenLink.CleanWebLinkAlert") { OpenCleanWebLinkAlertPreview() },
 )
 
 private val previewsCallingCore = listOf(
@@ -233,9 +260,13 @@ class SnapshotTest {
     val appearanceBarsBlurRadius = appPrefs.appearanceBarsBlurRadius.get()
     val inAppBarsAlpha = appPrefs.inAppBarsAlpha.get()
     val appBarMaxHeightPx = AppBarHandler.appBarMaxHeightPx
+    val parseMarkdown = chatParseMarkdown
+    val sendCmd = chatSendCmdRetry
     val index = mutableListOf<Snapshot>()
     val failures = mutableListOf<String>()
     try {
+      chatParseMarkdown = { "{}" }
+      chatSendCmdRetry = { _, _, _ -> "{}" }
       Locale.setDefault(Locale.US)
       TimeZone.setDefault(TimeZone.getTimeZone("UTC"))
       simplexWindowState.windowState = WindowState(size = DpSize(SCENE_WIDTH.dp, SCENE_MAX_HEIGHT.dp))
@@ -247,11 +278,17 @@ class SnapshotTest {
       appPrefs.appearanceBarsBlurRadius.set(if (appPrefs.deviceSupportsBlur) 50 else 0)
       appPrefs.inAppBarsAlpha.set(appPrefs.inAppBarsDefaultAlpha)
       appPrefs.themeOverrides.set(listOf(ThemeOverrides(base = DefaultTheme.LIGHT), ThemeOverrides(base = DefaultTheme.DARK)))
+      File(dbAbsolutePrefixPath).parentFile.mkdirs()
+      for (backup in databaseBackups) {
+        RandomAccessFile(backup, "rw").use { it.setLength(775_616_512) }
+        backup.setLastModified(previewDate.toEpochMilliseconds())
+      }
       for (base in listOf(DefaultTheme.LIGHT, DefaultTheme.DARK)) {
         ThemeManager.applyTheme(base.themeName)
         val themeName = base.name.lowercase()
-        for (scene in previewScenes + avatarScenes + roundnessScenes + chainAddressScenes) {
+        for (scene in previewScenes + avatarScenes + roundnessScenes + chainAddressScenes + linkScenes) {
           appPrefs.chatItemRoundness.set(scene.roundness)
+          Locale.setDefault(scene.locale)
           for (scale in scene.fontScales) {
             appPrefs.fontScale.set(scale)
             ChatModel.terminalItems.value = listOf()
@@ -282,6 +319,9 @@ class SnapshotTest {
       appPrefs.inAppBarsAlpha.set(inAppBarsAlpha)
       AppBarHandler.appBarMaxHeightPx = appBarMaxHeightPx
       ThemeManager.applyTheme(theme)
+      chatParseMarkdown = parseMarkdown
+      chatSendCmdRetry = sendCmd
+      databaseBackups.forEach { it.delete() }
     }
     assertEquals(emptyList(), failures)
   }

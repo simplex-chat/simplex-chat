@@ -49,8 +49,10 @@ export interface SessionLike {
   readonly number: number
   readonly displayName: string
   open: boolean
+  project: string
   record?: string
   globalConfig?: string
+  configDir?: string
   transcript?: string
   onLine?: (line: AttachLine) => void
   busy(): boolean
@@ -60,10 +62,12 @@ export interface SessionLike {
   permission(request: PermissionRequest): void
   ask(request: AskRequest, signal: AbortSignal): Promise<Decision | undefined>
   turn(request: TurnRequest): Promise<void>
-  postNote(text: string): Promise<void>
+  postNote(text: string, priority?: number): Promise<void>
   endPermissions(): void
   endLive(): Promise<void>
   endToolApprovals(): void
+  dropMonitors(): void
+  resendGoal(): void
 }
 
 // spec: spec/architecture.md#service-hublike
@@ -255,16 +259,21 @@ export class Service {
     entry.seen = Date.now()
     if (request.pid !== undefined) this.registered.emit(String(request.pid))
     const agent = await entry.opening
+    agent.project = request.project
     agent.record = request.record
     agent.globalConfig = request.globalConfig
+    agent.configDir = request.configDir
     const changed = previous.pid !== request.pid || previous.started !== started
     if (previous.pid !== undefined && (changed || started === undefined)) agent.endToolApprovals()
     const folder = this.folder(id)
     if (changed) writeSessionFile(folder, {...readSessionFile(folder)!, claudeProcess: request.pid === undefined ? undefined : {pid: request.pid, started}})
     const another = previous.pid !== request.pid || (previous.started !== undefined && started !== undefined && previous.started !== started)
-    if (started !== undefined && another) {
-      if (previous.pid !== undefined && previous.started !== undefined) await agent.postNote(`⏹️ ${host.app} ended (process ${previous.pid}).`).catch(error => logError(`session ${agent.number}`, error))
-      await agent.postNote(`▶️ ${host.app} started (process ${request.pid}).`).catch(error => logError(`session ${agent.number}`, error))
+    if (another) {
+      agent.dropMonitors()
+      if (started !== undefined) {
+        if (previous.pid !== undefined && previous.started !== undefined) await agent.postNote(`⏹️ ${host.app} ended (process ${previous.pid}).`).catch(error => logError(`session ${agent.number}`, error))
+        await agent.postNote(`▶️ ${host.app} started (process ${request.pid}).`).catch(error => logError(`session ${agent.number}`, error))
+      }
     }
     if (entry.attached === 0) this.scheduleIdle(id, entry)
     await this.hub.configure(request.config)
@@ -320,7 +329,7 @@ export class Service {
   }
 
   // spec: spec/api.md#socket-protocol
-  private async applyTitle({id: given, pid, at, name, project, model, transcript, config}: TitleRequest): Promise<void> {
+  private async applyTitle({id: given, pid, at, name, project, model, transcript, config, newContext}: TitleRequest): Promise<void> {
     const id = await this.resolve(given, pid)
     const title = name?.trim() || undefined
     const entry = this.entry(id, {id, project, name: title, config})
@@ -331,6 +340,7 @@ export class Service {
     await this.refuseOtherProcess(id, pid)
     const agent = await entry.opening
     if (transcript !== undefined) agent.transcript = transcript
+    if (newContext === true) agent.resendGoal()
     await this.hub.configure(config)
     if (title !== undefined) await this.rename(this.folder(id), agent, title)
     if (model !== undefined) await agent.turn({id, at, model})
@@ -425,7 +435,7 @@ export class Service {
         entry.started = undefined
         const folder = this.folder(id)
         writeSessionFile(folder, {...readSessionFile(folder)!, claudeProcess: undefined})
-        return agent.postNote(`⏹️ ${host.app} ended (process ${pid}).`)
+        return agent.postNote(`⏹️ ${host.app} ended (process ${pid}).`, 1)
       }
       await new Promise(resolve => setTimeout(resolve, exitCheckWait).unref())
     }

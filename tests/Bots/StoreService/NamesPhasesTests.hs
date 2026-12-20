@@ -38,7 +38,7 @@ import StoreService.Store.Invoices (InvoiceRow (..), getInvoice)
 import StoreService.Waiters (publishPayment, waitingCountSTM)
 import StoreService.Web.Http (holdMicros, readLimit)
 import StoreService.Web.Names (Route (..), namesApp)
-import StoreService.Web.Names.Registration (registrationHandler)
+import StoreService.Web.Names.Registration (legacyRegistrationHandler)
 import StoreService.Web.Server (WebEnv (..), webApp)
 import System.Timeout (timeout)
 import Test.Hspec
@@ -76,7 +76,7 @@ withPolls hold action = withOrders $ \ctx@Ctx {cClock, cOrders, cWeb} -> do
       orders = cOrders {oeNow = running}
       web = cWeb {weOrders = Just orders}
       routes = \case
-        ["api", "registration", rid] -> Just Route {rMethod = "GET", rLimit = readLimit, rHandler = registrationHandler orders (weHttp web) hold (RegistrationId rid)}
+        ["api", "registration", rid] -> Just Route {rMethod = "GET", rLimit = readLimit, rHandler = legacyRegistrationHandler orders (weHttp web) hold (RegistrationId rid)}
         _ -> Nothing
       app req respond = fromMaybe (webApp web req respond) (namesApp (weHttp web) routes req respond)
       pSetNow t = elapsed >>= \e -> writeIORef cClock (addUTCTime (negate e) t)
@@ -215,7 +215,7 @@ testLateCreditAnswers = bounded "late credit answers" $ withPolls holdMicros $ \
   NameRegistrationOrder {nrVersion} <- invoiceRegistration ctx inv
   let seenBefore = invoicePath inv <> following ISExpired nrVersion "0.0032" False
   waiting <- held ctx (1, 1) seenBefore
-  poller <- newPollerEnv cStore (weWaiters cWeb) (Just $ oePhases cOrders) (weHints cWeb) (weProviders cWeb) (poll $ weConfig cWeb)
+  poller <- newPollerEnv cStore (weWaiters cWeb) (Just $ oePhases cOrders) (weHints cWeb) (weProviders cWeb) (weNameProviders cWeb) (poll $ weConfig cWeb)
   void $ capturingStderr $ creditPass poller =<< readIORef cClock
   (_, o) <- woken "the late payment's poll" waiting
   fieldOf (registrationOf o) "latePayment" `shouldBe` Just J.Null
@@ -331,6 +331,6 @@ testCleanupWakes = bounded "cleanup wakes" $ withPolls holdMicros $ \Polls {pCtx
   placePaid cStore "gone" ownerA (order "alicebakery" 1) t0 `shouldReturn` Right ()
   Just NameRegistrationOrder {nrVersion} <- withTransaction cStore (`getRegistration` RegistrationId "gone")
   deleted <- held ctx (0, 1) $ registrationPath (RegistrationId "gone") <> seenVersion nrVersion
-  poller <- newPollerEnv cStore (weWaiters cWeb) (Just $ oePhases cOrders) (weHints cWeb) (weProviders cWeb) (poll $ weConfig cWeb)
+  poller <- newPollerEnv cStore (weWaiters cWeb) (Just $ oePhases cOrders) (weHints cWeb) (weProviders cWeb) (weNameProviders cWeb) (poll $ weConfig cWeb)
   void $ capturingStderr $ cleanupUnpaid poller $ addUTCTime (unpaidRetention + 1) t0
   woken "the deleted order's poll" deleted `shouldReturn` (404, KM.fromList [("type", "not_found")])

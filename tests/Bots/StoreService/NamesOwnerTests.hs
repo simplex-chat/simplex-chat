@@ -31,7 +31,7 @@ module Bots.StoreService.NamesOwnerTests
 where
 
 import Bots.StoreService.FakeEthNode
-import Bots.StoreService.NamesContractsTests (registrarOf, rentPriceAnswer, rentPriceCall, threeYearsOf11)
+import Bots.StoreService.NamesContractsTests (registrarOf, resolutionPriceAnswer, resolutionPriceCall, threeYearsOf11)
 import Bots.StoreService.NamesOrdersTests
 import Bots.StoreService.NamesStoreTests (hashFixture, order, ownerA, reveal, t0)
 import Bots.StoreService.NamesPhasesTests (held, registrationPath, seenVersion, woken)
@@ -78,7 +78,7 @@ import StoreService.Store (RevokeResult (..))
 import StoreService.Web.Http (createLimit, findLimit, holdMicros, readLimit)
 import StoreService.Web.Names (Route (..), namesApp)
 import StoreService.Web.Names.Owner (legacyFindHandler, legacySelectNameHandler)
-import StoreService.Web.Names.Registration (registrationHandler)
+import StoreService.Web.Names.Registration (legacyRegistrationHandler)
 import StoreService.Store.Invoices (InvoiceRow (..), getInvoice)
 import StoreService.Web.Server (WebEnv (..), webApp)
 import Test.Hspec
@@ -92,6 +92,7 @@ namesOwnerTests = describe "StoreService names: owner" $ do
     it "refuses a selection for every phase but taken, a failed order and a lapsed one included" testSelectRefusedPhases
     it "selects a name for a taken order however long after its reset, its taken phase in the view having no other field" testSelectAnyTime
     it "selects a name for a taken order at its price, spending its balance, its own name too, and no name another paid order holds" testSelectAccepted
+    it "selects a name for a taken order its owner sends in the new form" testSelectNewForm
     it "takes a stored link the link check now refuses, as accepted at the order, and refuses another such link" testSelectStoredLink
     it "cancels another buyer's open invoice for the name once a selection holds it" testSelectHoldsName
     it "answers a body equal to the current fields with the view unchanged, signed within the timestamp window" testSelectRepeat
@@ -129,15 +130,15 @@ withOwnerAs change action = withOrders $ \ctx -> do
 -- | The owner routes over the context's settings.
 serveOwner :: Ctx -> (Ctx -> IO a) -> IO a
 serveOwner ctx@Ctx {cOrders = orders, cWeb = web, cHandlers} action = do
-  let routes path = ownerRoutes orders web path <|> codeRoutes orders (weProviders web) (weWaiters web) path
+  let routes path = ownerRoutes orders web path <|> codeRoutes orders (weNameProviders web) (weWaiters web) path
       app req respond = fromMaybe (webApp web req respond) (namesApp (weHttp web) routes req respond)
   withApp (recordingHandlers cHandlers app) $ \client -> action ctx {cClient = client}
 
 ownerRoutes :: OrdersEnv -> WebEnv -> [Text] -> Maybe Route
-ownerRoutes orders WebEnv {weHttp, weProviders, weWaiters} = \case
+ownerRoutes orders WebEnv {weHttp, weNameProviders, weWaiters} = \case
   ["api", "registration", "find"] -> Just Route {rMethod = "POST", rLimit = findLimit, rHandler = legacyFindHandler orders}
-  ["api", "registration", rid] -> Just Route {rMethod = "GET", rLimit = readLimit, rHandler = registrationHandler orders weHttp holdMicros (RegistrationId rid)}
-  ["api", "registration", rid, "name"] -> Just Route {rMethod = "POST", rLimit = createLimit, rHandler = legacySelectNameHandler orders weProviders weWaiters (RegistrationId rid)}
+  ["api", "registration", rid] -> Just Route {rMethod = "GET", rLimit = readLimit, rHandler = legacyRegistrationHandler orders weHttp holdMicros (RegistrationId rid)}
+  ["api", "registration", rid, "name"] -> Just Route {rMethod = "POST", rLimit = createLimit, rHandler = legacySelectNameHandler orders weNameProviders weWaiters (RegistrationId rid)}
   _ -> Nothing
 
 signWith :: Ctx -> Secp256k1PrivateKey -> ByteString -> IO Text
@@ -247,6 +248,7 @@ retaken :: Ctx -> NameRegistrationOrder -> IO NameRegistrationOrder
 retaken ctx@Ctx {cStore} r = do
   t <- rewrite ctx r takenPhase
   t <$ withTransaction cStore (\db -> case nrPayment t of
+    OPAwaiting _ -> pure ()
     OPInvoice {} -> creditBalance db (nrId t) (nrPrice t) orderTime
     OPCode _ -> pure ())
 
@@ -315,7 +317,7 @@ testFind = withOwner $ \ctx@Ctx {cStore} -> do
   forM_ [1 .. 50 :: Int] $ \i -> do
     (_, code) <- issueCode ctx 8 2 id
     let o = order ("alicebakery" <> tshow i) (fromIntegral i)
-        new = NewRegistration {nrgId = oldOrder i, nrgOwner = ownerA, nrgOrder = o, nrgReveal = reveal, nrgYears = 2, nrgOrderHash = orderHash ownerA o (OTCode $ pcCodeHash code)}
+        new = NewRegistration {nrgId = oldOrder i, nrgOwner = ownerA, nrgOrder = o, nrgReveal = reveal, nrgYears = 2, nrgOrderHash = orderHash ownerA o (OTCode $ pcCodeHash code), nrgListsAt = Nothing}
     withTransaction cStore (\db -> createCodeRegistration db new code (addUTCTime (fromIntegral i) t0)) `shouldReturn` Right ()
   answerFree ctx "alicebakers"
   answerFree ctx "alicebakeri"
@@ -360,7 +362,7 @@ testFind = withOwner $ \ctx@Ctx {cStore} -> do
   forM_ [1, 2] $ \i -> do
     (_, code) <- issueCode ctx 8 2 id
     let o = order ("bobbakery" <> tshow i) (fromIntegral $ 100 + i)
-        new = NewRegistration {nrgId = listedOrder i, nrgOwner = ownerB, nrgOrder = o, nrgReveal = reveal, nrgYears = 2, nrgOrderHash = orderHash ownerB o (OTCode $ pcCodeHash code)}
+        new = NewRegistration {nrgId = listedOrder i, nrgOwner = ownerB, nrgOrder = o, nrgReveal = reveal, nrgYears = 2, nrgOrderHash = orderHash ownerB o (OTCode $ pcCodeHash code), nrgListsAt = Nothing}
     withTransaction cStore (\db -> createCodeRegistration db new code (addUTCTime (fromIntegral i) t0)) `shouldReturn` Right ()
   void $ registrationById ctx (listedOrder 1) >>= \r -> rewrite ctx r failedPhase
   listed <- findBody ctx keyB ownerBText (seconds orderTime) >>= postFind ctx
@@ -446,6 +448,18 @@ testSelectStoredLink = withOwner $ \ctx -> do
   v <- selected ctx keyA r to {oContact = Just refusedNow}
   fieldsIn v [("phase", phaseValue "queued" []), ("labelHash", labelHashText "alicebakers")]
   (rvContactLink <=< nrReveal) <$> stored ctx r `shouldReturn` Just refusedNow
+
+testSelectNewForm :: IO ()
+testSelectNewForm = withOwner $ \ctx -> do
+  answerFree ctx "alicebakers"
+  takenOrder <- takenIn ctx aliceOrder id
+  to <- selectionOf ctx "alicebakers" 10
+  rv <- revealOf (cRandom ctx) to
+  byA <- namesAs ctx keyA ownerA
+  let RegistrationId rid = nrId takenOrder
+  (200, Just v) <- byA ["type" J..= ("selectName" :: Text), "registrationId" J..= rid, "order" J..= fieldsJSON (fieldsOf to), "reveal" J..= rv]
+  fieldsIn v [("phase", phaseValue "queued" []), ("label", J.String "alicebakers"), ("price", J.Number 10000)]
+  nrPhase <$> stored ctx takenOrder `shouldReturn` OQueued
 
 testSelectAccepted :: IO ()
 testSelectAccepted = withOwner $ \ctx -> do
@@ -539,7 +553,7 @@ testSelectCommunityPaidYears :: IO ()
 testSelectCommunityPaidYears = withOwnerAs (threeYears . listName "alicebakers") $ \ctx -> do
   listOnChain ctx "alicebakers"
   answerFree ctx "alicebakers"
-  answerCall (cNode ctx) fakeController threeYearsOf11 $ Returns $ rentPriceAnswer 15000
+  answerCall (cNode ctx) fakeController threeYearsOf11 $ Returns $ resolutionPriceAnswer 15000
   r <- takenIn ctx aliceOrder {oDuration = yearsDuration 3 orderTime, oPrice = 15000} id
   to <- (\o -> o {oTerms = communityTerms}) <$> selectionOf ctx "alicebakers" 10
   select ctx keyA r to `shouldReturn` (409, Just $ KM.fromList [("type", "catalog_changed"), ("price", J.Number 10000)])
@@ -618,7 +632,7 @@ testSelectPrice = withOwner $ \ctx@Ctx {cStore} -> do
   toCheaper <- selectionOf ctx "alicebakers" 11
   select ctx keyB dear toCheaper `shouldReturn` (409, Just $ KM.fromList [("type", "catalog_changed"), ("price", J.Number 10000)])
   toSame <- selectionOf ctx "alicebakers" 12
-  answerCallOnce (cNode ctx) fakeController (rentPriceCall 11) $ Returns $ rentPriceAnswer 9999
+  answerCallOnce (cNode ctx) fakeController (resolutionPriceCall 11) $ Returns $ resolutionPriceAnswer 9999
   select ctx keyA cheap toSame `shouldReturn` refusedWith 503 "name_check_unavailable"
   mapM_ (\r -> stored ctx r `shouldReturn` r) [cheap, dear]
   mapM (balanceOf ctx) [cheap, dear] `shouldReturn` [Just (10000, 10000), Just (20000, 20000)]
@@ -627,7 +641,7 @@ testSelectPrice = withOwner $ \ctx@Ctx {cStore} -> do
   stored ctx cheap `shouldReturn` cheap
   withTransaction cStore $ \db -> creditBalance db (nrId cheap) 10000 orderTime
   v <- selected ctx keyA cheap toSame
-  (fieldOf v "price", phaseOf v, fieldOf v "payment") `shouldBe` (Just (J.Number 10000), Just "queued", Just (J.object ["type" J..= ("invoice" :: Text), "method" J..= ("btc" :: Text)]))
+  (fieldOf v "price", phaseOf v, fieldOf v "payment") `shouldBe` (Just (J.Number 10000), Just "queued", Just (J.object ["type" J..= ("invoice" :: Text), "method" J..= ("btc" :: Text), "invoiceId" J..= paymentInvoice (nrPayment cheap)]))
   fieldOf v "balance" `shouldBe` Just (J.object ["amount" J..= (0 :: Int), "refunded" J..= (10000 :: Int)])
   balanceOf ctx cheap `shouldReturn` Just (0, 20000)
 

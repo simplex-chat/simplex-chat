@@ -61,7 +61,7 @@ mockSubscription clock plans ref = \case
       now <- clock
       let periodStart = addUTCTime (-60) now
           months = maybe 0 snd $ storePlan provider planId
-          charge = StoreCharge {chargeRef = "mock-" <> tshow periodStart, planId, periodStart, periodEnd = addMonths (fromIntegral months) periodStart, chargePaid = Nothing, revoked = False, offer = False}
+          charge = StoreCharge {chargeRef = "mock-" <> tshow periodStart, planId, periodStart, periodEnd = addMonths (fromIntegral months) periodStart, chargePaid = Nothing, revokedAt = Nothing, offer = False}
       pure $ Right SubscriptionCheck {subscriptionState = SSRenewing, testSubscription = False, latestCharge = Just charge}
 
 mockApple :: Text -> Either StoreRefusal VerifiedStoreTransaction
