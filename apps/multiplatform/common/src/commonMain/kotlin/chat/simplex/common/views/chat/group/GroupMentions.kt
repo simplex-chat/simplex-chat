@@ -201,7 +201,7 @@ fun GroupMentions(
       )
     }
   }
-  if (!isVisible.value && !offsetY.isRunning) return
+  if ((!isVisible.value && !offsetY.isRunning) || filteredMembers.value.isEmpty()) return
   Box(
     modifier = Modifier
       .fillMaxSize()
