@@ -5,7 +5,7 @@
 #include <string.h>
 #include <simde/wasm/simd128.h>
 
-static simde_v128_t sandbox_u32x4_trunc_sat_f32x4(simde_v128_t a)
+static inline simde_v128_t sandbox_u32x4_trunc_sat_f32x4(simde_v128_t a)
 {
   float lanes[4];
   uint32_t truncated[4];

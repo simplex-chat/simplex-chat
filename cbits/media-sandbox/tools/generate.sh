@@ -64,7 +64,7 @@ python3 -I "$root/tools/profiles.py" "$root/compact-icc-profiles/profiles" > "$g
 echo "$(wc -l < "$work/objects.txt") objects"
 $cc $(cat "$work/objects.txt") $link -o "$work/image.wasm"
 "$WASM2C" --module-name=image -o "$work/image-wasm.c" "$work/image.wasm"
-python3 -I "$root/tools/check.py" "$work/image-wasm.c" "$work/image-wasm.h"
+python3 -I "$root/tools/check.py" "$work/image-wasm.c" "$work/image-wasm.h" "$root/module.c"
 changed=
 for file in image-wasm.c image-wasm.h; do
   if ! cmp -s "$work/$file" "$gen/$file"; then
