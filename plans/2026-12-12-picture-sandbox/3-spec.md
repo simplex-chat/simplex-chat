@@ -403,6 +403,9 @@ Readers, by the signature of the bytes:
 
 `prepare` with `HalvedWithin` decodes the picture as Image.hs decodes it (Image.hs:69-104), halved until both sides are
 within 4320, then fits each output as `fitImage` (Image.hs:222-308), with stb_image_resize2 in place of master's resize.
+Master fits a PNG from the whole picture (Image.hs:73), each output resized once with Catmull-Rom and sharpened; a PNG
+over 4320 is reduced to its display size with Catmull-Rom, from its rows as they are decoded when the whole picture does
+not fit in memory, and its output of that size is sharpened as the smaller ones are.
 With `FittedWithin 2000`, the picture
 is decoded at the smallest DCT scale, or size, that covers it within twice the box and fits in the memory limit, down to
 the largest scale M/8 whose phases fit, and resized by stb_image_resize2's Catmull-Rom filter, as ImageIO's thumbnail.
