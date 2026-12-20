@@ -9,6 +9,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.graphics.painter.Painter
@@ -17,6 +18,7 @@ import androidx.compose.ui.layout.layoutId
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -42,6 +44,7 @@ import java.net.PasswordAuthentication
 import java.net.Proxy
 import java.net.URL
 import java.util.UUID
+import kotlin.math.roundToInt
 
 private const val OG_SELECT_QUERY = "meta[property^=og:]"
 private const val ICON_SELECT_QUERY = "link[rel^=icon],link[rel^=apple-touch-icon],link[rel^=shortcut icon]"
@@ -224,11 +227,10 @@ fun ChatItemLinkView(linkPreview: LinkPreview, showMenu: State<Boolean>, onLongC
   ) {
     val blurred = remember { mutableStateOf(appPrefs.privacyMediaBlurRadius.get() > 0) }
     Image(
-      remember(preview, shownSize) { if (preview != null) BitmapPainter(preview) else SizedEmptyPainter(shownSize) },
+      remember(preview, shownSize) { if (preview != null && preview !== errorPicture) BitmapPainter(preview) else SizedPainter(shownSize, preview) },
       stringResource(MR.strings.image_descr_link_preview),
       modifier = Modifier
         .fillMaxWidth()
-        .aspectRatio(shownSize.width.toFloat() / shownSize.height)
         .desktopModifyBlurredState(blurred, showMenu)
         .privacyBlur(true, image, blurred, chatViewScrollState.collectAsState(), onLongClick = onLongClick),
       contentScale = ContentScale.FillWidth,
@@ -243,10 +245,15 @@ fun ChatItemLinkView(linkPreview: LinkPreview, showMenu: State<Boolean>, onLongC
   }
 }
 
-private class SizedEmptyPainter(size: IntSize) : Painter() {
+private class SizedPainter(size: IntSize, private val picture: ImageBitmap?) : Painter() {
   override val intrinsicSize = Size(size.width.toFloat(), size.height.toFloat())
 
-  override fun DrawScope.onDraw() {}
+  override fun DrawScope.onDraw() {
+    if (picture == null) return
+    val scale = minOf(this.size.width / picture.width, this.size.height / picture.height)
+    val shown = IntSize((picture.width * scale).roundToInt(), (picture.height * scale).roundToInt())
+    drawImage(picture, dstOffset = IntOffset((this.size.width - shown.width).roundToInt() / 2, (this.size.height - shown.height).roundToInt() / 2), dstSize = shown)
+  }
 }
 
 private fun normalizeImageUri(u: URL, imageUri: String) = when {

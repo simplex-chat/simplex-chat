@@ -124,7 +124,7 @@ fun CIImageView(
         )
         .onRightClick { showMenu.value = true }
         .privacyBlur(!smallView, imageBitmap, blurred, scrollState = chatViewScrollState.collectAsState(), onLongClick = { showMenu.value = true }),
-      contentScale = if (smallView) ContentScale.Crop else ContentScale.FillWidth,
+      contentScale = if (smallView) ContentScale.Crop else if (imageBitmap === errorPicture) ContentScale.Fit else ContentScale.FillWidth,
     )
   }
 

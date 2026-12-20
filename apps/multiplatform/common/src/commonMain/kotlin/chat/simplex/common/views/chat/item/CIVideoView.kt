@@ -436,7 +436,7 @@ fun VideoPreviewImageView(
       )
       .onRightClick(onLongClick)
       .privacyBlur(!smallView, preview, blurred, scrollState = chatViewScrollState.collectAsState(), onLongClick = onLongClick),
-    contentScale = if (smallView) ContentScale.Crop else ContentScale.FillWidth,
+    contentScale = if (smallView) ContentScale.Crop else if (preview === errorPicture) ContentScale.Fit else ContentScale.FillWidth,
   )
 }
 
