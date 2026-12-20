@@ -105,7 +105,7 @@ mediaSandboxTests = do
     it "should write PNG stills scaled within their box, also of the benchmark's row lengths and fixtures, as stb_image_resize does, within 2 per sample" testScaledFrames
     it "should write the frames of a GIF animation as JuicyPixels decodes them" testGifFrames
     it "should write frames in the EXIF orientation with their colour profile" testOrientedFrames
-    it "should write the frames of each path and orientation with their digests: as before streaming, and resized JPEGs by stb_image_resize2" testFramesAsBefore
+    it "should write the frames of each path and orientation with their digests: as before streaming, and resized JPEGs and PNGs by stb_image_resize2" testFramesAsBefore
     it "should decode a still in strips of rows, without its whole frame in the module" testStillPeaks
     it "should read a still's input at its frame and an animation's only until its start" testInputLifetime
     it "should close a picture's file when its frames are closed, collected, or started as an animation" testInputFileClosed
@@ -899,17 +899,17 @@ frameDigestsBefore =
     ("cmyk whole", "40x30:mkY0ODiSzOwkkKcq 40x30:1dn/AcYjcaKfadEU"),
     ("cmyk fit", "30x23:PRSsG/Cd5QGQ+m7k 30x23:DMKn7WkDRnJpHnts"),
     ("png gradient whole", "37x70:1l/JgP+859g7isim 37x70:aFU1oEXGrNVHAdv/"),
-    ("png gradient scaled", "8x16:Tca8v/olo9K7uEO3 8x16:ktiYceuxNImdzVH0"),
+    ("png gradient scaled", "8x16:+EE/4yOmX/LRift8 8x16:e/awlCemQWrUtiPW"),
     ("png photo whole", "37x70:8f/NUOLfUF7CuoVL 37x70:2sZGo5NWN5gJYHkE"),
-    ("png photo scaled", "8x16:CzZ8HeyBiN8Ba+jL 8x16:15lP4yhoL3siPAdO"),
+    ("png photo scaled", "8x16:oy9+9tePr0AJxz8e 8x16:jqRQjesbwZ+NZkNH"),
     ("basn6a08.png whole", "32x32:bIi6lDIFHqY6DnXm 32x32:eFDl0pSZwpHXvfZN"),
-    ("basn6a08.png scaled", "16x16:z2V3lkY5Fohj4p40 16x16:GUhkejTB4ZHrE9Ud"),
+    ("basn6a08.png scaled", "16x16:BWZajmmPlNXXt+RB 16x16:g02VLwMqPp7drm8J"),
     ("basi2c08.png whole", "32x32:I6U8Z07FDVpeucP2 32x32:xBbup+D3Fu/emThD"),
-    ("basi2c08.png scaled", "16x16:gRRp8BHQEWxkE5FY 16x16:+sEkUIIgJ8MvOa2B"),
+    ("basi2c08.png scaled", "16x16:4kLXUba6jupcFzLt 16x16:8AV05Re/OLyDz7pY"),
     ("basi6a08.png whole", "32x32:bIi6lDIFHqY6DnXm 32x32:eFDl0pSZwpHXvfZN"),
-    ("basi6a08.png scaled", "16x16:z2V3lkY5Fohj4p40 16x16:GUhkejTB4ZHrE9Ud"),
+    ("basi6a08.png scaled", "16x16:BWZajmmPlNXXt+RB 16x16:g02VLwMqPp7drm8J"),
     ("basn2c16.png whole", "32x32:fEtz6CnwJ5NUm0SA 32x32:yle2SIccyMPc3XLN"),
-    ("basn2c16.png scaled", "16x16:9sHA0yx8Wx5KLfGy 16x16:QhaPlTTvZWVgwZby"),
+    ("basn2c16.png scaled", "16x16:oMLU7Ag+l6m0rkr4 16x16:cm7439KyYRDM38co"),
     ("tiff whole", "37x70:8f/NUOLfUF7CuoVL 37x70:2sZGo5NWN5gJYHkE"),
     ("tiff scaled", "8x16:CNwGgoB76V65/0GJ 8x16:QeY3FyUC1cog0rHQ"),
     ("tiff orientation 1 whole", "37x70:UlB8fOCqSCqj8Hov 37x70:UlB8fOCqSCqj8Hov"),
