@@ -139,6 +139,18 @@ class FlatMediaTest {
   }
 
   @Test
+  fun aTallLinkPreviewPictureIsCroppedToTheHeightCapOfItsItem() {
+    for (flat in listOf(false, true)) for (height in listOf(320, 2000)) {
+      val rendered = renderItem(402, linkPreview(png(1, height)), flat) { item -> Box(Modifier.width(402.dp).background(Color.White)) { item() } }
+      val bitmap = Bitmap.makeFromImage(rendered)
+      fun red(x: Int, y: Int) = Color(bitmap.getColor(x, y)).let { it.red > 0.8f && it.green < 0.2f && it.blue < 0.2f }
+      val (x, top) = (0 until 1200).firstNotNullOf { y -> (0 until 402).firstOrNull { red(it, y) }?.let { it + 10 to y } }
+      val shown = (top until 1200).first { !red(x, it) } - top
+      assertTrue(shown <= 2.33f * 402, "${if (flat) "flat" else "classic"}, 1 x $height: $shown px high")
+    }
+  }
+
+  @Test
   fun maxIntrinsicHeightAtUnboundedWidth() {
     for (flat in listOf(false, true)) {
       val layout = if (flat) "flat" else "classic"
