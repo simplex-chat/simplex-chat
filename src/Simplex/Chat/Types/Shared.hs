@@ -94,7 +94,7 @@ data RelayStatus
   | RSInactive
   | RSRejected
   | RSLinkBlocked
-  | RSLinkDeleted
+  | RSLinkAuth
   deriving (Eq, Show)
 
 relayStatusText :: RelayStatus -> Text
@@ -107,7 +107,7 @@ relayStatusText = \case
   RSInactive -> "inactive"
   RSRejected -> "rejected"
   RSLinkBlocked -> "link_blocked"
-  RSLinkDeleted -> "link_deleted"
+  RSLinkAuth -> "link_auth"
 
 instance TextEncoding RelayStatus where
   textEncode = \case
@@ -119,7 +119,7 @@ instance TextEncoding RelayStatus where
     RSInactive -> "inactive"
     RSRejected -> "rejected"
     RSLinkBlocked -> "link_blocked"
-    RSLinkDeleted -> "link_deleted"
+    RSLinkAuth -> "link_auth"
   textDecode = \case
     "new" -> Just RSNew
     "invited" -> Just RSInvited
@@ -129,7 +129,7 @@ instance TextEncoding RelayStatus where
     "inactive" -> Just RSInactive
     "rejected" -> Just RSRejected
     "link_blocked" -> Just RSLinkBlocked
-    "link_deleted" -> Just RSLinkDeleted
+    "link_auth" -> Just RSLinkAuth
     _ -> Nothing
 
 instance FromField RelayStatus where fromField = fromTextField_ textDecode

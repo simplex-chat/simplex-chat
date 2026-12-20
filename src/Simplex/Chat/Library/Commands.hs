@@ -6796,7 +6796,7 @@ runRelayGroupLinkChecks user = do
                         -- TODO [relays] emit event to UI when relay own status promoted to RSActive
                         -- CEvtGroupRelayUpdated requires GroupRelay (owner-side), not available on relay side
                         void $ withStore' $ \db -> updateRelayOwnStatus_ db gInfo RSActive
-                      else void $ withStore' $ \db -> updateRelayOwnStatusFromTo db gInfo RSActive RSInactive
+                      else void $ withStore' $ \db -> updateRelayOwnStatusFromTo db gInfo [RSActive, RSLinkBlocked, RSLinkAuth] RSInactive
                   _ -> pure ()
               Left e
                 | Just status <- linkErrorStatus e, ownServerLink ownServerDomains sLnk ->
@@ -6809,7 +6809,7 @@ runRelayGroupLinkChecks user = do
       let srv = strEncode h
        in any (\s -> s == srv || B.cons '.' s `B.isSuffixOf` srv) ownDomains
     linkErrorStatus = \case
-      ChatErrorAgent {agentError = SMP _ SMP.AUTH} -> Just RSLinkDeleted
+      ChatErrorAgent {agentError = SMP _ SMP.AUTH} -> Just RSLinkAuth
       ChatErrorAgent {agentError = SMP _ (SMP.BLOCKED _)} -> Just RSLinkBlocked
       _ -> Nothing
     checkRelayInactiveGroups = do

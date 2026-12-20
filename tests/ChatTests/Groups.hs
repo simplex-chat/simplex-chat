@@ -433,8 +433,8 @@ chatGroupTests = do
       it "should check entity ID of channel link on refresh" testChannelLinkDataOtherChannel
       it "should validate type of channel link" testChannelLinkAsOtherTypes
       it "relay link checks should skip invalid channel link data" testRelayLinkChecksInvalidData
-      it "relay should stop delivery when channel link on own server is deleted" testRelayLinkDeletedOwnServer
-      it "relay should keep delivery when channel link is deleted without own server domains" testRelayLinkDeletedNoOwnServers
+      it "relay should stop delivery when channel link on own server is deleted" testRelayLinkAuthOwnServer
+      it "relay should keep delivery when channel link is deleted without own server domains" testRelayLinkAuthNoOwnServers
       it "relay should stop delivery while channel link on own server is blocked" testRelayLinkBlockedOwnServer
       it "should update channel preferences (signed)" testChannelUpdatePrefsSigned
       it "should change member role (signed)" testChannelChangeRoleSigned
@@ -13048,8 +13048,8 @@ testRelayLinkChecksInvalidData ps =
       bob ##> "/_stop"
       bob <## "chat stopped"
 
-testRelayLinkDeletedOwnServer :: HasCallStack => TestParams -> IO ()
-testRelayLinkDeletedOwnServer ps =
+testRelayLinkAuthOwnServer :: HasCallStack => TestParams -> IO ()
+testRelayLinkAuthOwnServer ps =
   withNewTestChat ps "alice" aliceProfile $ \alice ->
     withNewTestChatCfgOpts ps testCfg {relayChecksInterval = 1} relayOwnServerTestOpts "bob" bobProfile $ \bob ->
       withNewTestChat ps "cath" cathProfile $ \cath -> do
@@ -13059,7 +13059,7 @@ testRelayLinkDeletedOwnServer ps =
         alice <## "Group link is deleted - joined members will remain connected."
         alice <## "To create a new group link use /create link #team"
         withCCTransaction bob (\db -> DB.query_ db "SELECT relay_own_status FROM groups WHERE relay_inactive_at IS NOT NULL")
-          `shouldEventuallyReturn` [Only ("link_deleted" :: T.Text)]
+          `shouldEventuallyReturn` [Only ("link_auth" :: T.Text)]
         alice #> "#team hello"
         bob <# "#team> hello"
         cath <// 1000000
@@ -13067,8 +13067,8 @@ testRelayLinkDeletedOwnServer ps =
         withCCTransaction bob (\db -> DB.query_ db "SELECT count(1) FROM connections WHERE group_member_id IS NOT NULL")
           `shouldEventuallyReturn` [Only (0 :: Int)]
 
-testRelayLinkDeletedNoOwnServers :: HasCallStack => TestParams -> IO ()
-testRelayLinkDeletedNoOwnServers ps =
+testRelayLinkAuthNoOwnServers :: HasCallStack => TestParams -> IO ()
+testRelayLinkAuthNoOwnServers ps =
   withNewTestChat ps "alice" aliceProfile $ \alice ->
     withNewTestChatCfgOpts ps testCfg {relayChecksInterval = 5} relayTestOpts "bob" bobProfile $ \bob ->
       withNewTestChat ps "cath" cathProfile $ \cath -> do
@@ -13095,19 +13095,28 @@ testRelayLinkBlockedOwnServer ps =
           memberJoinChannel "team" [bob] [alice] shortLink fullLink cath
           [Only (Binary sndId)] <- withCCAgentTransaction alice $ \db -> DB.query_ db "SELECT snd_id FROM rcv_queues WHERE link_id IS NOT NULL"
           let linkQueue = B.unpack $ strEncode (sndId :: ByteString)
-          [_, blockResp] <- controlPortCommands ["auth admin", "block " <> linkQueue <> " reason=spam"]
-          blockResp `shouldStartWith` "ok, queue blocked"
-          alice .<## "error: connection blocked by server operator: spam"
-          relayOwnStatusShouldBe bob "link_blocked"
+              blockLink = do
+                [_, r] <- controlPortCommands ["auth admin", "block " <> linkQueue <> " reason=spam"]
+                r `shouldStartWith` "ok, queue blocked"
+                alice .<## "error: connection blocked by server operator: spam"
+                relayOwnStatusShouldBe bob "link_blocked"
+              unblockLink = do
+                [_, r] <- controlPortCommands ["auth admin", "unblock " <> linkQueue]
+                r `shouldStartWith` "ok, queue unblocked"
+          blockLink
           alice #> "#team hello"
           bob <# "#team> hello"
           cath <// 1000000
-          [_, unblockResp] <- controlPortCommands ["auth admin", "unblock " <> linkQueue]
-          unblockResp `shouldStartWith` "ok, queue unblocked"
+          unblockLink
           relayOwnStatusShouldBe bob "active"
           alice #> "#team hi"
           bob <# "#team> hi"
           cath <# "#team> hi [>>]"
+          blockLink
+          withCCTransaction bob $ \db ->
+            DB.execute_ db "UPDATE user_contact_links SET short_link_contact = (SELECT group_link FROM group_profiles WHERE group_link IS NOT NULL) WHERE group_id IS NOT NULL"
+          unblockLink
+          relayOwnStatusShouldBe bob "inactive"
   where
     cpPort = testPort 5 ps
     serverCfg' = (smpServerCfg ps) {transports = [(smpTestPort2 ps, transport @TLS, False)], controlPort = Just cpPort, controlPortAdminAuth = Just "admin"}

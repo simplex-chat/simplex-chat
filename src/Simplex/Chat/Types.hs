@@ -554,7 +554,7 @@ relayServesGroup GroupInfo {relayOwnStatus} = case relayOwnStatus of
   Just RSInactive -> False
   Just RSRejected -> False
   Just RSLinkBlocked -> False
-  Just RSLinkDeleted -> False
+  Just RSLinkAuth -> False
   _ -> True
 
 publicGroupEditor :: GroupInfo -> GroupMember -> Bool
