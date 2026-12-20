@@ -160,7 +160,7 @@ struct ShareView: View {
                     .resizable()
                     .scaledToFit()
             } placeholder: {
-                ProgressView()
+                Color.clear
             }
                 .frame(minHeight: 40, maxHeight: 60)
         }
