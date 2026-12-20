@@ -231,6 +231,7 @@ static void apply_tables(uint8_t *pixels, size_t count)
 
 static void apply_grey(uint8_t *pixels, size_t count)
 {
+  const int opaque = colour.bytes == 4 && colour.alpha == skcms_AlphaFormat_Opaque;
   uint8_t *p = pixels;
   size_t i;
 
@@ -243,6 +244,8 @@ static void apply_grey(uint8_t *pixels, size_t count)
     p[0] = colour.grey[0][p[0]];
     p[1] = colour.grey[1][p[1]];
     p[2] = colour.grey[2][p[2]];
+    if (opaque)
+      p[3] = 255;
   }
 }
 
