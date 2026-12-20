@@ -45,10 +45,10 @@ import System.Directory (canonicalizePath, doesDirectoryExist, getSymbolicLinkTa
 import System.Environment (getEnvironment, getExecutablePath, setEnv)
 import System.Exit (ExitCode (..), die, exitSuccess)
 import System.FilePath ((</>))
-import System.IO (hClose)
+import System.IO (IOMode (..), hClose, withBinaryFile)
 import System.IO.Error (tryIOError)
 import System.Info (os)
-import System.Mem (performMajorGC)
+import System.Mem (getAllocationCounter, performMajorGC)
 import System.Process (CreateProcess (..), createPipe, proc, readCreateProcessWithExitCode)
 import qualified System.Timeout as T
 import Test.Hspec
@@ -119,6 +119,7 @@ mediaSandboxTests = do
       if os == "mingw32" then pendingWith "a read of a pipe on Windows ends only when it returns" else alone "testStalledPipe"
     it "should read an encrypted file as its bytes, and refuse its frame, animation or prepared outputs when its tag differs" testEncryptedInputs
     it "should read an encrypted file backwards within the deadline of its plain file" $ alone "testEncryptedBackwardReads"
+    it "should check the tag of an encrypted file read at its end and then its start without decrypting it again" testEncryptedCheckAfterEnd
   describe "bitmap file header" $
     it "should read a DIB with a core, info or V5 header, with and without a colour table, as its BMP file" testDib
 
@@ -1187,6 +1188,18 @@ testEncryptedBackwardReads = withSystemTempDirectory "encrypted-backward" \dir -
   plain <- framesOf limits wholeBox (InputBytes tiff)
   plain `shouldSatisfy` isRight
   framesOf limits wholeBox (InputEncrypted (dir </> "reversed") args) `shouldReturn` plain
+
+testEncryptedCheckAfterEnd :: IO ()
+testEncryptedCheckAfterEnd = withSystemTempDirectory "encrypted-check" \dir -> do
+  args <- encryptedArgs
+  writeEncrypted (dir </> "file") args $ B.replicate 4194304 7
+  withBinaryFile (dir </> "file") ReadMode \h -> do
+    Right (size, readAt, check) <- decrypting h args
+    allocaBytes 100 \p -> forM_ [size - 100, 0] \offset -> readAt offset p 100 `shouldReturn` True
+    before <- getAllocationCounter
+    check `shouldReturn` Right ()
+    after <- getAllocationCounter
+    before - after `shouldSatisfy` (< 1048576)
 
 encryptedArgs :: IO CryptoFileArgs
 encryptedArgs = either fail pure $ CFArgs <$> C.sbKey (B.replicate 32 1) <*> C.cbNonce (B.replicate 24 2)

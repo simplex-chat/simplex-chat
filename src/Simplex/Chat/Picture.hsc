@@ -42,6 +42,7 @@ module Simplex.Chat.Picture
     Session,
     withSession,
     withCallLimits,
+    decrypting,
     peekHeader,
     statusFailure,
     sandboxNowNs,
