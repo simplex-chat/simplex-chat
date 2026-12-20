@@ -6798,19 +6798,20 @@ runRelayGroupLinkChecks user = do
                         void $ withStore' $ \db -> updateRelayOwnStatus_ db gInfo RSActive
                       else void $ withStore' $ \db -> updateRelayOwnStatusFromTo db gInfo [RSActive, RSLinkBlocked, RSLinkAuth] RSInactive
                   _ -> pure ()
-              Left e -> case (ownServerLink ownServerDomains sLnk, linkErrorStatus e) of
-                (True, Just status) -> unless (relayOwnStatus == Just status) $ withStore' $ \db -> updateRelayOwnStatus_ db gInfo status
+              Left e -> case e of
+                ChatErrorAgent {agentError = SMP _ SMP.AUTH} -> setLinkStatus e RSLinkAuth
+                ChatErrorAgent {agentError = SMP _ (SMP.BLOCKED _)} -> setLinkStatus e RSLinkBlocked
                 _ -> throwError e
+            where
+              setLinkStatus e status
+                | ownServerLink ownServerDomains sLnk = unless (relayOwnStatus == Just status) $ withStore' $ \db -> updateRelayOwnStatus_ db gInfo status
+                | otherwise = throwError e
           _ -> pure ()
         sendRelayCapIfNeeded user g
     ownServerLink :: [ByteString] -> ShortLinkContact -> Bool
     ownServerLink ownDomains (CSLContact _ _ (SMP.SMPServer (h :| _) _ _) _) =
       let srv = strEncode h
        in any (\s -> s == srv || B.cons '.' s `B.isSuffixOf` srv) ownDomains
-    linkErrorStatus = \case
-      ChatErrorAgent {agentError = SMP _ SMP.AUTH} -> Just RSLinkAuth
-      ChatErrorAgent {agentError = SMP _ (SMP.BLOCKED _)} -> Just RSLinkBlocked
-      _ -> Nothing
     checkRelayInactiveGroups = do
       cxt <- chatStoreCxt
       ttl <- asks (relayInactiveTTL . config)
