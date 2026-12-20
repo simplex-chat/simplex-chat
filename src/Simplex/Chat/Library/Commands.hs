@@ -6798,10 +6798,9 @@ runRelayGroupLinkChecks user = do
                         void $ withStore' $ \db -> updateRelayOwnStatus_ db gInfo RSActive
                       else void $ withStore' $ \db -> updateRelayOwnStatusFromTo db gInfo [RSActive, RSLinkBlocked, RSLinkAuth] RSInactive
                   _ -> pure ()
-              Left e
-                | Just status <- linkErrorStatus e, ownServerLink ownServerDomains sLnk ->
-                    unless (relayOwnStatus == Just status) $ withStore' $ \db -> updateRelayOwnStatus_ db gInfo status
-                | otherwise -> throwError e
+              Left e -> case (ownServerLink ownServerDomains sLnk, linkErrorStatus e) of
+                (True, Just status) -> unless (relayOwnStatus == Just status) $ withStore' $ \db -> updateRelayOwnStatus_ db gInfo status
+                _ -> throwError e
           _ -> pure ()
         sendRelayCapIfNeeded user g
     ownServerLink :: [ByteString] -> ShortLinkContact -> Bool
