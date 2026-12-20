@@ -17,7 +17,9 @@ Run 50505699793 of evgeny-simplex/simplex-chat:
 - `getOffsetForPosition` returns the caret position nearest to the pointer.
   It is 9 for the right half of the last letter.
 - In the terminal layout, the centre of the "e" also gives 9.
-- A touch click at the same place gives 9 too; Android runs the same Kotlin code.
+- A touch click at the same place in the desktop test gives 9 too.
+- Android computes the offset with `Layout.getOffsetForHorizontal`, which also returns the closest caret.
+  No Android run observed it.
 
 The trace of a click at 80% of the "e", abridged:
 
@@ -40,9 +42,19 @@ Android and desktop compose two pickers over the messages:
 - the member picker for mentions, in a group while the message field has text.
 
 Each picker is a box of the chat's size that closes the picker on a click.
-While the picker is hidden, the box stays in place, moved down by the height of the window.
-The height is taken once, when the picker is first composed: `windowHeight()` of the window state, in pixels.
-When the window is made taller later, the box covers the bottom of the chat and takes its clicks.
+The box stays composed when the picker shows nothing, and then it takes the clicks on the messages under it.
+This happens in four ways:
+
+- The window is made taller after the picker is first composed.
+  - While the picker is hidden, the box is moved down by `windowHeight()` of the window state, taken once.
+  - The box then covers the bottom of the chat.
+  - On Android the activity is recreated when its size changes, so this way is desktop only.
+- The draft starts with "/" and then matches no command.
+  - The menu keeps its box at the top of the chat, over the whole chat, with an empty list.
+  - A draft that starts with a file path, such as "/tmp/a", does this in a chat with bot commands.
+- The menu or the picker is closed, or its list emptied, during its opening slide of 350 ms.
+  - The box rests between the top and the bottom of the chat until the picker next opens fully.
+- The draft has a mention whose name matches no member: the picker keeps its box over the whole chat with an empty list.
 
 Run 50586169902, a chat with bot commands, a window state of 600 dp in a window of 768 px:
 
@@ -52,7 +64,7 @@ commands menu box click offsetY=600.0 maxHeightInPx=600.0
 ```
 
 The same chat without commands opened the message.
-iOS composes both pickers only while they are shown.
+iOS composes the menu only while it has commands, and the picker only while it has members to show.
 
 ### Outcomes kept
 
@@ -92,13 +104,17 @@ flowchart LR
 
 ### Hidden pickers
 
-Android and desktop compose the box of each picker only while the picker is shown or slides away.
+Android and desktop compose the box of a picker only while it shows something, as iOS does:
+
+- the menu only while it has commands to show;
+- the member picker only while it has members to show, and is open or slides away.
 
 ```mermaid
 stateDiagram-v2
   [*] --> Hidden
-  Hidden --> Shown: commands or members to pick
-  Shown --> Sliding: closed
+  Hidden --> Shown: commands or members to show
+  Shown --> Hidden: closed, or nothing to show
+  Shown --> Sliding: member picker closed
   Sliding --> Hidden: slide ends
   Hidden: Hidden, no box, clicks reach the messages
 ```
@@ -115,6 +131,11 @@ stateDiagram-v2
 - Desktop: `ReadMoreTest.hiddenPickersTakeNoClicks`, a mouse click on "Read more" below a window state of 600 dp:
   - in a group with bot commands;
   - in a group with text in the message field.
+- Desktop: `ReadMoreTest.emptyPickersTakeNoClicks`, a mouse click on "Read more":
+  - in a group with bot commands, after the draft "/" showed the commands and the draft "/zzz" matched none;
+  - in a group with the draft "@zzz", which matches no member.
+- Desktop: `ReadMoreTest.linkAtLineStartTakesClicks`, a mouse click on the left of the first letter of a link
+  that starts a line.
 
 ## Results
 
@@ -128,6 +149,12 @@ stateDiagram-v2
 - Run 50592797634, the picker test on the code before its change (d740f1b31): failed.
   - "a click on Read more below the window height of 600 dp expected:<[commands, mentions]> but was:<[]>".
 - Run 50592846343, with the change (864f05045): the desktop tests passed.
+- Run 50603555468, all the desktop tests of this change on master's code (13db0cbe8): three failed.
+  - `lastLetterOfReadMoreTakesClicks`, as above.
+  - `hiddenPickersTakeNoClicks`, as above.
+  - `emptyPickersTakeNoClicks`: "expected:<[commands, mentions]> but was:<[]>".
+  - `linkAtLineStartTakesClicks` passed: master opens that link too.
+- Run 50603548719, with the change (a78342c29): 580 desktop tests, none failed.
 
 ## Other conditions checked
 
