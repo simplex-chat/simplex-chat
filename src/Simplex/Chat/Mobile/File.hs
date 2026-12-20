@@ -21,6 +21,7 @@ module Simplex.Chat.Mobile.File
     cChatImageOpen,
     cChatImageNextFrame,
     cChatImageClose,
+    cChatSetTempDirectory,
     PreparedPicture (..),
     WriteFileResult (..),
     ReadFileResult (..),
@@ -59,6 +60,7 @@ import qualified Simplex.Messaging.Crypto.File as CF
 import Simplex.Messaging.Encoding.String
 import Simplex.Messaging.Parsers (defaultJSON, dropPrefix, sumTypeJSON)
 import Simplex.Messaging.Util (catchAll)
+import System.Environment (setEnv)
 import System.Posix.Internals (c_close)
 import UnliftIO (Handle, IOMode (..), atomically, bracket, hClose, onException, withBinaryFile, withFile)
 
@@ -319,6 +321,9 @@ cChatImageClose image = do
   let frames = castPtrToStablePtr image
   closeFrames =<< deRefStablePtr frames
   freeStablePtr frames
+
+cChatSetTempDirectory :: CString -> IO ()
+cChatSetTempDirectory cPath = setEnv "TMPDIR" =<< peekCString cPath
 
 runCatchExceptT :: ExceptT String IO a -> IO (Either String a)
 runCatchExceptT action = runExceptT action `catchAll` (pure . Left . show)

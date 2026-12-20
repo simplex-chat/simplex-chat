@@ -115,6 +115,7 @@ extern char *chat_prepare_image(const char *path, int fd, const char *options);
 extern void *chat_image_open(const char *source, const char *key, const char *nonce, int picked, int max_w, int max_h, int32_t *info);
 extern int chat_image_next_frame(void *image, uint8_t *pixels, int row_bytes, int height, int bgra);
 extern void chat_image_close(void *image);
+extern void chat_set_temp_directory(const char *path);
 
 JNIEXPORT jobjectArray JNICALL
 Java_chat_simplex_common_platform_CoreKt_chatMigrateInit(JNIEnv *env, __unused jclass clazz, jstring dbPath, jstring dbKey, jstring confirm) {
@@ -370,4 +371,11 @@ Java_chat_simplex_common_platform_CoreKt_chatImageNextFrameBitmap(JNIEnv *env, j
 JNIEXPORT void JNICALL
 Java_chat_simplex_common_platform_CoreKt_chatImageClose(JNIEnv *env, jclass clazz, jlong image) {
     chat_image_close((void *) (intptr_t) image);
+}
+
+JNIEXPORT void JNICALL
+Java_chat_simplex_common_platform_CoreKt_chatSetTempDirectory(JNIEnv *env, jclass clazz, jstring path) {
+    const char *_path = (*env)->GetStringUTFChars(env, path, JNI_FALSE);
+    chat_set_temp_directory(_path);
+    (*env)->ReleaseStringUTFChars(env, path, _path);
 }

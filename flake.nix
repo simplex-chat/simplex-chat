@@ -468,6 +468,7 @@
                   "chat_image_open"
                   "chat_image_next_frame"
                   "chat_image_close"
+                  "chat_set_temp_directory"
                 ];
                 postInstall = ''
                   set -x
