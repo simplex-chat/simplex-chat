@@ -86,7 +86,9 @@ other events: report
 - HEAD^1 is the base: the merge commit's first parent in a pull request run, the previous queue commit in the merge queue.
 - A decrease passes; the base's next measurement lowers the baseline.
 - After a core change reaches master, pull request runs report only until its measurement is saved:
-  about 31 min, the 17 min of linux-apps on a push (run 50533103389) and the 14 min build.
+  - a source change: about 31 min, the 17 min of linux-apps on a push (run 50533103389) and the 14 min build;
+  - a change of flake.nix, flake.lock, cabal.project or scripts/nix: the nix-cache run, 37 min to 2 h (runs 50465963764, 50507805993, 50407612736);
+  - a push left unmeasured: until the next push to the branch is measured.
 - A push to master or stable reports the difference from its first parent's measurement, when cached,
   with a warning annotation above 512 KiB, as a direct push bypasses review.
 - 512 KiB is the growth a pull request adds without a change of the accepted size:
@@ -145,6 +147,10 @@ The 512 KiB window absorbs such a difference.
   so "Record core size" on a push needs no app build.
 - armv7a is reported only: it runs in a draft only for the android scope (build.yml:1432),
   so a failure there would come after the arm64 update, in a second push.
+- In the merge queue, only the first entry behind master's measured head is checked;
+  an entry behind another core-changing entry has an unpushed base, whose sources id is unmeasured, so it reports.
+- On a push, "Look up core size", the Android core steps, "Record core size" and "Save core size" run under
+  `${{ !cancelled() && inputs.record-core-size && … }}`, so a failed Kotlin step does not skip them.
 - nix-cache's concurrency group cancels a running build for a newer push or the schedule (nix-cache.yml:22-23);
   the newer run builds the same or a later key and records it.
 - Cost in pull request and queue runs: seconds per job.
@@ -168,7 +174,7 @@ The commit is a push, which reruns the pull request's jobs.
 | .github/workflows/nix-cache.yml | aarch64: "Record core size" and "Save core size" after "Build core library" |
 | .github/workflows/android-armv7a.yml | `id: install-core`; last step "Report core size" |
 | scripts/ci/packages_release.py | `SCOPE_CHANGES["ci-scripts"]`: scripts/ci/android/check-core-size.py |
-| scripts/ci/test_packages_release.py | `CoreSizeTest`: the rule's branches, growth within and beyond 512 KiB, a decrease, a missing base, the sources id of a commit, sections of a 32-bit and a 64-bit ELF file; ChangesTest: scripts/ci/core-size.json builds nothing |
+| scripts/ci/test_packages_release.py | `CoreSizeTest`: the rule's branches, growth within and beyond 512 KiB, a decrease, a missing base, the sources id of a commit, the script's path list equal to the globs of the artifact name (linux-apps.yml:113), sections of a 32-bit and a 64-bit ELF file; ChangesTest: scripts/ci/core-size.json builds nothing |
 | scripts/ci/README.md | app workflows: the steps in the job table and the push row; a paragraph "Core size" on the baseline, the rule and the update |
 | docs/contributing/TESTS.md | "Tests for a change": a row "Change that grows the Android core by more than 512 KiB over its base → scripts/ci/core-size.json" |
 
@@ -198,7 +204,8 @@ Q1. Does an arm64 growth of more than 512 KiB over the base's measured core, wit
   `all-ok` is required for non-admins only (`enforcement_level: non_admins` of master's protection).
 - Fail: the pull request cannot merge without an admin's bypass until it commits the accepted size.
   Each accepted growth costs one commit and a rerun of the pull request's jobs; reviewers see the value in the diff.
-  For about 31 min after each core change on master, runs only report.
+  After a core change on master, runs only report: about 31 min after a source change,
+  37 min to 2 h after a Nix change, and until the next measured push after a push left unmeasured.
 - Report: a warning annotation and the job summary; the growth merges unless someone opens them.
 - Recommendation: fail.
 
