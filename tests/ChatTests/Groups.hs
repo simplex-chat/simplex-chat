@@ -13121,7 +13121,7 @@ testRelayLinkBlockedOwnServer ps =
     blockedError :: String
     blockedError = "error: connection blocked by server operator: spam"
     skipBlockedErrors cc =
-      timeout 1000000 (getTermLine cc) >>= mapM_ (\l -> (blockedError `isSuffixOf` l) `shouldBe` True >> skipBlockedErrors cc)
+      timeout 1000000 (getTermLine cc) >>= mapM_ (\l -> ((blockedError `isSuffixOf` l) `shouldBe` True) >> skipBlockedErrors cc)
     cpPort = testPort 5 ps
     serverCfg' = (smpServerCfg ps) {transports = [(smpTestPort2 ps, transport @TLS, False)], controlPort = Just cpPort, controlPortAdminAuth = Just "admin"}
     ownerOpts = testOpts {coreOptions = testCoreOpts {smpServers = ["smp://LcJUMfVhwD8yxjAiSaDzzGF3-kLG4Uh0Fl_ZIjrRwjI=:server_password@localhost:7003"]}}
