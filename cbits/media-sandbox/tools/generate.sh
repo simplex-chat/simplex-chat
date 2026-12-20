@@ -49,7 +49,7 @@ skcms_flags="-DNDEBUG -DSKCMS_HAS_MUSTTAIL=0 -fno-exceptions -fno-rtti -I $root/
 python3 -I "$root/tools/profiles.py" "$root/compact-icc-profiles/profiles" > "$gen/profiles.h"
 {
   compile "$webp_flags" $(sources libwebp.txt) "$module/webp.c" "$module/frames.c"
-  compile "$png_flags" $(sources libpng.txt) "$module/png.c"
+  compile "$png_flags" $(sources libpng.txt) "$module/decode.c" "$module/png.c"
   compile "$jpeg_flags" $(sources mozjpeg.txt) "$jpeg"/wrapper/j*.c "$module/jpeg.c" "$jpeg/encode.c" \
     "$module/jsimd.c" "$module/jccolor-wasm.c" "$module/jcsample-wasm.c" "$module/jfdctint-wasm.c" "$module/jquanti-wasm.c" "$module/jdcolor-wasm.c" \
     "$module/jdsample-wasm.c" "$module/jidctint-wasm.c"

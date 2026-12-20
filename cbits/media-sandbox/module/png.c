@@ -2,6 +2,7 @@
 #include <string.h>
 #include "guest.h"
 #include "png.h"
+#include "png_rows.h"
 #include "zlib.h"
 
 #define MAX_CHUNK_SIZE 8000000
@@ -27,9 +28,10 @@ typedef struct {
   uint8_t empty_chunk[CHUNK_OVERHEAD];
   int stopped, paused, pulling, ended;
   uint32_t width, height;
-  int four_channels, streamed, converted, done, scaled, premultiplied;
+  int four_channels, streamed, converted, done, scaled;
   size_t row_size;
   uint8_t *whole;
+  struct scaler *scaler;
   uint8_t *queue;
   uint32_t first, count, capacity;
   Image *image;
@@ -238,18 +240,29 @@ const char *png_colour(size_t size, Image *image)
   return error;
 }
 
+static void emit_strip(void *context, unsigned char *rows, uint32_t count)
+{
+  const Png *p = context;
+
+  if (p->converted)
+    colour_apply(rows, (size_t)p->width * count);
+  still_rows(rows, count, p->image->layout);
+}
+
 static void output_row(Png *p, const uint8_t *row, uint32_t y)
 {
   const uint32_t strip_rows = y % STRIP_ROWS + 1;
-  uint8_t *pixels = p->image->pixels + (size_t)(p->streamed ? strip_rows - 1 : y) * p->row_size;
+  uint8_t *pixels;
 
+  if (p->scaler) {
+    png_scaler_row(p->scaler, row, y);
+    return;
+  }
+  pixels = p->image->pixels + (size_t)(p->streamed ? strip_rows - 1 : y) * p->row_size;
   if (pixels != row)
     memcpy(pixels, row, p->row_size);
-  if (p->streamed && (strip_rows == STRIP_ROWS || y + 1 == p->height)) {
-    if (p->converted)
-      colour_apply(p->image->pixels, (size_t)p->width * strip_rows);
-    still_rows(p->image->pixels, strip_rows, p->image->layout);
-  }
+  if (p->streamed && (strip_rows == STRIP_ROWS || y + 1 == p->height))
+    emit_strip(p, p->image->pixels, strip_rows);
 }
 
 static void queue_row(Png *p, const uint8_t *row)
@@ -268,8 +281,6 @@ static void queue_row(Png *p, const uint8_t *row)
   memcpy(queue, row, p->row_size);
   if (p->converted)
     colour_apply(queue, p->row_size / (p->image->layout == LAYOUT_RGB8 ? 3 : 4));
-  if (p->premultiplied)
-    premultiply(queue, LAYOUT_RGBA8, p->row_size / 4);
 }
 
 static uint32_t pulled_slice(uint64_t bits, int channels)
@@ -284,13 +295,13 @@ static void decode_info(png_structp png, png_infop info)
   Png *p = png_get_progressive_ptr(png);
   const uint32_t width = png_get_image_width(png, info), height = png_get_image_height(png, info);
   const uint64_t bits = (uint64_t)png_get_bit_depth(png, info) * png_get_channels(png, info);
-  const int alpha = has_alpha(p), interlaced = png_get_interlace_type(png, info) != PNG_INTERLACE_NONE;
+  const int alpha = has_alpha(p), unscaled = p->width == width && p->height == height;
+  const int interlaced = png_get_interlace_type(png, info) != PNG_INTERLACE_NONE;
   int channels;
 
   if (p->width < 1 || p->width > width || p->height < 1 || p->height > height)
     png_error(png, "invalid decode options");
-  p->scaled = p->width != width || p->height != height;
-  p->premultiplied = p->scaled && p->streamed && alpha;
+  p->scaled = !unscaled && !p->streamed;
   p->image->layout = alpha ? LAYOUT_RGBA8 : p->four_channels ? LAYOUT_RGBX8 : LAYOUT_RGB8;
   channels = p->image->layout == LAYOUT_RGB8 ? 3 : 4;
   read_icc_profile(p, p->image);
@@ -306,8 +317,7 @@ static void decode_info(png_structp png, png_infop info)
   p->row_size = (size_t)width * channels;
   p->slice = INPUT_CHUNK;
   if (p->scaled) {
-    if ((!p->streamed && !(p->image->pixels = malloc((size_t)p->width * p->height * channels))) ||
-        (interlaced && !(p->whole = malloc(p->row_size * height))))
+    if (!(p->image->pixels = malloc((size_t)p->width * p->height * channels)) || (interlaced && !(p->whole = malloc(p->row_size * height))))
       png_error(png, guest_too_large);
     p->pulling = !interlaced;
     if (p->pulling)
@@ -315,7 +325,8 @@ static void decode_info(png_structp png, png_infop info)
     p->paused = 1;
     png_process_data_pause(png, 1);
   } else if (!(p->image->pixels = malloc((size_t)p->width * (p->streamed ? STRIP_ROWS : p->height) * channels)) ||
-             (interlaced && !(p->whole = p->streamed ? malloc(p->row_size * height) : p->image->pixels))) {
+             (!unscaled && !(p->scaler = png_scaler(width, height, channels, p->width, p->height, p->image->pixels, emit_strip, p))) ||
+             (interlaced && !(p->whole = unscaled && !p->streamed ? p->image->pixels : malloc(p->row_size * height)))) {
     png_error(png, guest_too_large);
   }
 }
@@ -378,11 +389,13 @@ const char *png_decode(size_t size, uint32_t width, uint32_t height, int four_ch
   if (!error && !(error = feed(&p)) && p.scaled) {
     full_width = png_get_image_width(p.png, p.info);
     full_height = png_get_image_height(p.png, p.info);
-    error = streamed ? still_source(full_width, full_height, next_row, &p)
-                     : resize_rows(full_width, full_height, width, height, image->layout, image->pixels, next_row, &p);
+    error = resize_rows(full_width, full_height, width, height, image->layout, image->pixels, next_row, &p);
   }
   if (!error && !p.done)
     error = truncated;
+  if (!error && p.scaler)
+    png_scaler_finish(p.scaler);
+  png_scaler_free(p.scaler);
   free(p.queue);
   if (p.whole != image->pixels)
     free(p.whole);

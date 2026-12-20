@@ -13,7 +13,6 @@ import Codec.Picture.JPEGTurbo (DecodeOptions (DecodeOptions), JpegHeader (..), 
 import qualified Codec.Picture.JPEGTurbo as JPEGTurbo
 import Codec.Picture.Jpg (decodeJpeg, encodeDirectJpegAtQualityWithMetadata)
 import Codec.Picture.Png (decodePng, encodeDynamicPng, encodePng)
-import qualified Codec.Picture.STBIR as STBIR
 import Codec.Picture.Tiff (encodeTiff)
 import Control.Concurrent (forkIO, forkOS, getNumCapabilities, threadDelay)
 import Control.Concurrent.MVar (isEmptyMVar, newEmptyMVar, putMVar, readMVar, takeMVar)
@@ -101,11 +100,13 @@ mediaSandboxTests = do
     it "should truncate f32x4 lanes to u32x4 with saturation as WebAssembly does" testTruncSat
   describe "frames" $ do
     it "should write a JPEG, PNG, BMP, TIFF or WebP still at its size, as RGBA and BGRA and into rows longer than its width, and free it after its frame; refuse a buffer of fewer rows" testStillFrames
+    it "should write a halved PNG still as the average of 2 by 2 pixels" testHalvedFrames
     it "should write a PNG still with opaque, transparent and partly transparent pixels in one row, premultiplied" testOpaqueAndTransparentPixels
-    it "should write PNG stills scaled within their box, also of the benchmark's row lengths and fixtures, as stb_image_resize does, within 2 per sample" testScaledFrames
+    it "should write a PNG still scaled by a fraction as the alpha-weighted average of the area of each pixel" testScaledFrames
+    it "should write PNG stills of the benchmark's row lengths and fixtures, scaled within 1080 x 1920 and 4320 x 4320, as that average" testScaledBenchFrames
     it "should write the frames of a GIF animation as JuicyPixels decodes them" testGifFrames
     it "should write frames in the EXIF orientation with their colour profile" testOrientedFrames
-    it "should write the frames of each path and orientation with their digests: as before streaming, and resized JPEGs and PNGs by stb_image_resize2" testFramesAsBefore
+    it "should write the frames of each path and orientation with their digests: as before streaming, and resized JPEGs by stb_image_resize2" testFramesAsBefore
     it "should decode a still in strips of rows, without its whole frame in the module" testStillPeaks
     it "should read a still's input at its frame and an animation's only until its start" testInputLifetime
     it "should close a picture's file when its frames are closed, collected, or started as an animation" testInputFileClosed
@@ -740,6 +741,15 @@ testStillFrames = do
       fmap snd rgba `shouldBe` Right 0
       fmap (swapRedBlue . fst) rgba `shouldBe` fmap fst bgra
 
+testHalvedFrames :: IO ()
+testHalvedFrames =
+  forM_ [ImageRGB8 $ photo (32, 32), ImageY8 (generateImage (\x y -> fromIntegral (x * 7 + y * 3)) 32 32)] \image -> do
+    png <- either fail (pure . BL.toStrict) $ encodeDynamicPng image
+    framesOf defaultLimits (16, 16) (InputBytes png) `shouldReturn` Right (pngHeader, (16, 16), averaged $ rgba8 image)
+  where
+    pngHeader = ImageHeader PNG 32 32 1 1 1
+    averaged v = V.fromList [fromIntegral ((sum [fromIntegral (v V.! (((2 * y + dy) * 32 + 2 * x + dx) * 4 + c)) | dy <- [0, 1], dx <- [0, 1]] + 2) `div` (4 :: Int)) | y <- [0 .. 15], x <- [0 .. 15], c <- [0 .. 3]]
+
 testOpaqueAndTransparentPixels :: IO ()
 testOpaqueAndTransparentPixels = do
   png <- either fail (pure . BL.toStrict) $ encodeDynamicPng image
@@ -754,30 +764,44 @@ testOpaqueAndTransparentPixels = do
 
 testScaledFrames :: IO ()
 testScaledFrames = do
+  png <- either fail (pure . BL.toStrict) $ encodeDynamicPng image
+  framesOf defaultLimits (16, 16) (InputBytes png) `shouldReturn` Right (ImageHeader PNG 37 23 1 1 1, (16, 10), premultipliedSamples $ areaAverage (37, 23) (rgba8 image) (16, 10))
+  where
+    image = ImageRGBA8 $ gradient (37, 23)
+
+testScaledBenchFrames :: IO ()
+testScaledBenchFrames = do
   screenshot <- encoded $ ImageRGB8 $ photo (5120, 64)
   transparent <- encoded $ ImageRGBA8 $ gradient (2000, 64)
-  grey <- encoded $ ImageY8 $ generateImage (\x y -> fromIntegral (x * 7 + y * 3)) 32 32
-  gradientPng <- encoded $ ImageRGBA8 $ gradient (37, 23)
   logo <- B.readFile "tests/fixtures/logo-large-rgba.png"
   preview <- B.readFile "tests/fixtures/preview-issue1.png"
   forM_
-    [ (grey, (16, 16), (16, 16)),
-      (gradientPng, (16, 16), (16, 10)),
-      (screenshot, (1080, 1920), (1080, 14)),
+    [ (screenshot, (1080, 1920), (1080, 14)),
       (screenshot, (4320, 4320), (4320, 54)),
       (transparent, (1080, 1920), (1080, 35)),
       (logo, (1080, 1920), (1080, 309)),
       (preview, (1080, 1920), (1080, 540))
     ]
-    \(png, box, size@(w, h)) -> do
+    \(png, box, size) -> do
       image <- either fail pure $ decodePng png
-      let full = dynamicMap (\i -> (imageWidth i, imageHeight i)) image
-          premultiplied = Image (fst full) (snd full) (premultipliedImage image) :: Image PixelRGBA8
-          expected = imageData $ STBIR.resize STBIR.defaultOptions {STBIR.flags = [STBIR.flag_ALPHA_PREMULTIPLIED]} w h premultiplied
+      let expected = premultipliedSamples $ areaAverage (dynamicMap (\i -> (imageWidth i, imageHeight i)) image) (rgba8 image) size
       Right (_, scaled, pixels) <- framesOf defaultLimits box (InputBytes png)
-      (box, scaled, V.maximum $ V.zipWith (\a b -> abs (fromIntegral a - fromIntegral b :: Int)) pixels expected) `shouldSatisfy` \(_, s, d) -> s == size && d <= 2
+      (box, scaled, V.length $ V.filter id $ V.zipWith (/=) pixels expected) `shouldBe` (box, size, 0)
   where
     encoded = either fail (pure . BL.toStrict) . encodeDynamicPng
+
+areaAverage :: (Int, Int) -> V.Vector Word8 -> (Int, Int) -> V.Vector Word8
+areaAverage (w, h) rgba (sw, sh) = V.fromList [fromIntegral v | ys <- map (covering h sh) [0 .. sh - 1], xs <- columns, v <- average xs ys]
+  where
+    columns = map (covering w sw) [0 .. sw - 1]
+    covering side scaled o =
+      [(i, k) | i <- [o * side `div` scaled .. ((o + 1) * side - 1) `div` scaled], let k = min ((i + 1) * scaled) ((o + 1) * side) - max (i * scaled) (o * side), k > 0]
+    average xs ys =
+      let covered = [(kx * ky, (y * w + x) * 4) | (y, ky) <- ys, (x, kx) <- xs]
+          alpha = sum [k * at (i + 3) | (k, i) <- covered]
+          channel c = if alpha == 0 then 0 else (sum [k * at (i + 3) * at (i + c) | (k, i) <- covered] + alpha `div` 2) `div` alpha
+       in map channel [0, 1, 2] <> [(alpha + w * h `div` 2) `div` (w * h)]
+    at i = fromIntegral (rgba V.! i) :: Int
 
 testGifFrames :: IO ()
 testGifFrames = do
@@ -899,17 +923,17 @@ frameDigestsBefore =
     ("cmyk whole", "40x30:mkY0ODiSzOwkkKcq 40x30:1dn/AcYjcaKfadEU"),
     ("cmyk fit", "30x23:PRSsG/Cd5QGQ+m7k 30x23:DMKn7WkDRnJpHnts"),
     ("png gradient whole", "37x70:1l/JgP+859g7isim 37x70:aFU1oEXGrNVHAdv/"),
-    ("png gradient scaled", "8x16:+EE/4yOmX/LRift8 8x16:e/awlCemQWrUtiPW"),
+    ("png gradient scaled", "8x16:Tca8v/olo9K7uEO3 8x16:ktiYceuxNImdzVH0"),
     ("png photo whole", "37x70:8f/NUOLfUF7CuoVL 37x70:2sZGo5NWN5gJYHkE"),
-    ("png photo scaled", "8x16:oy9+9tePr0AJxz8e 8x16:jqRQjesbwZ+NZkNH"),
+    ("png photo scaled", "8x16:CzZ8HeyBiN8Ba+jL 8x16:15lP4yhoL3siPAdO"),
     ("basn6a08.png whole", "32x32:bIi6lDIFHqY6DnXm 32x32:eFDl0pSZwpHXvfZN"),
-    ("basn6a08.png scaled", "16x16:BWZajmmPlNXXt+RB 16x16:g02VLwMqPp7drm8J"),
+    ("basn6a08.png scaled", "16x16:z2V3lkY5Fohj4p40 16x16:GUhkejTB4ZHrE9Ud"),
     ("basi2c08.png whole", "32x32:I6U8Z07FDVpeucP2 32x32:xBbup+D3Fu/emThD"),
-    ("basi2c08.png scaled", "16x16:4kLXUba6jupcFzLt 16x16:8AV05Re/OLyDz7pY"),
+    ("basi2c08.png scaled", "16x16:gRRp8BHQEWxkE5FY 16x16:+sEkUIIgJ8MvOa2B"),
     ("basi6a08.png whole", "32x32:bIi6lDIFHqY6DnXm 32x32:eFDl0pSZwpHXvfZN"),
-    ("basi6a08.png scaled", "16x16:BWZajmmPlNXXt+RB 16x16:g02VLwMqPp7drm8J"),
+    ("basi6a08.png scaled", "16x16:z2V3lkY5Fohj4p40 16x16:GUhkejTB4ZHrE9Ud"),
     ("basn2c16.png whole", "32x32:fEtz6CnwJ5NUm0SA 32x32:yle2SIccyMPc3XLN"),
-    ("basn2c16.png scaled", "16x16:oMLU7Ag+l6m0rkr4 16x16:cm7439KyYRDM38co"),
+    ("basn2c16.png scaled", "16x16:9sHA0yx8Wx5KLfGy 16x16:QhaPlTTvZWVgwZby"),
     ("tiff whole", "37x70:8f/NUOLfUF7CuoVL 37x70:2sZGo5NWN5gJYHkE"),
     ("tiff scaled", "8x16:CNwGgoB76V65/0GJ 8x16:QeY3FyUC1cog0rHQ"),
     ("tiff orientation 1 whole", "37x70:UlB8fOCqSCqj8Hov 37x70:UlB8fOCqSCqj8Hov"),
