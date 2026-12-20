@@ -12,6 +12,7 @@ import SimpleXChat
 struct ShareView: View {
     @ObservedObject var model: ShareModel
     @Environment(\.colorScheme) var colorScheme
+    @Environment(\.pictureScope) private var pictureScope
     @State private var password = String()
     @AppStorage(GROUP_DEFAULT_PROFILE_IMAGE_CORNER_RADIUS, store: groupDefaults) private var radius = defaultProfileImageCorner
 
@@ -154,7 +155,7 @@ struct ShareView: View {
     }
 
     @ViewBuilder private func imagePreview(_ imgStr: String) -> some View {
-        if previewSize(imgStr) != nil {
+        if previewSize(imgStr, in: pictureScope) != nil {
             previewArea {
                 PictureView(previewRequest(imgStr)) { picture in
                     Image(uiImage: picture.image)
@@ -173,7 +174,7 @@ struct ShareView: View {
     private func linkPreview(_ linkPreview: LinkPreview) -> some View {
         previewArea {
             HStack(alignment: .center, spacing: 8) {
-                if previewSize(linkPreview.image) != nil {
+                if previewSize(linkPreview.image, in: pictureScope) != nil {
                     PictureView(previewRequest(linkPreview.image)) { picture in
                         Image(uiImage: picture.image)
                             .resizable()

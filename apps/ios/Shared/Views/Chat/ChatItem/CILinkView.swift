@@ -13,13 +13,14 @@ import SimpleXChat
 // Spec: spec/client/chat-view.md#CILinkView
 struct CILinkView: View {
     @EnvironmentObject var theme: AppTheme
+    @Environment(\.pictureScope) private var pictureScope
     let linkPreview: LinkPreview
     let maxWidth: CGFloat
     @State private var blurred: Bool = UserDefaults.standard.integer(forKey: DEFAULT_PRIVACY_MEDIA_BLUR_RADIUS) > 0
 
     var body: some View {
         VStack(alignment: .center, spacing: 6) {
-            if let size = previewSize(linkPreview.image) {
+            if let size = previewSize(linkPreview.image, in: pictureScope) {
                 PictureView(previewRequest(linkPreview.image)) { picture in
                     Image(uiImage: picture.image)
                         .resizable()

@@ -15,6 +15,7 @@ import Combine
 // Spec: spec/client/chat-view.md#CIVideoView
 struct CIVideoView: View {
     @EnvironmentObject var m: ChatModel
+    @Environment(\.pictureScope) private var pictureScope
     private let chatItem: ChatItem
     private let preview: UIImage?
     @State private var duration: Int
@@ -89,7 +90,7 @@ struct CIVideoView: View {
                                 }
                             })
                     }
-                } else if preview == nil, case let .video(_, image, _) = chatItem.content.msgContent, let size = previewSize(image) {
+                } else if preview == nil, case let .video(_, image, _) = chatItem.content.msgContent, let size = previewSize(image, in: pictureScope) {
                     let w = smallView ? maxWidth : size.width <= size.height ? maxWidth * 0.75 : maxWidth
                     Color.clear.frame(width: w, height: smallView ? maxWidth : w * heightRatio(size))
                 }

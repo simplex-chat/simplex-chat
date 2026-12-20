@@ -14,6 +14,7 @@ import SimpleXChat
 struct CIImageView: View {
     @EnvironmentObject var m: ChatModel
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.pictureScope) private var pictureScope
     let chatItem: ChatItem
     var scrollToItem: ((ChatItem.ID) -> Void)? = nil
     var preview: String?
@@ -96,7 +97,7 @@ struct CIImageView: View {
                             }
                         })
                 } placeholder: {
-                    if let size = previewSize(preview) {
+                    if let size = previewSize(preview, in: pictureScope) {
                         let w = smallView ? maxWidth : size.width <= size.height ? maxWidth * 0.75 : maxWidth
                         Color.clear.frame(width: w, height: smallView ? maxWidth : w * heightRatio(size))
                     }
@@ -109,7 +110,7 @@ struct CIImageView: View {
     }
 
     func pictureBox(_ scale: CGFloat) -> CGSize {
-        let ratio = previewSize(preview).map { $0.width > 0 ? $0.height / $0.width : 1 }
+        let ratio = previewSize(preview, in: pictureScope).map { $0.width > 0 ? $0.height / $0.width : 1 }
         if smallView {
             return CGSize(width: maxWidth * scale * max(1, 1 / (ratio ?? 1)), height: maxWidth * scale * max(1, ratio ?? 1))
         }

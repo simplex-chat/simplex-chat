@@ -12,6 +12,7 @@ import SimpleXChat
 
 struct ComposeLinkView: View {
     @EnvironmentObject var theme: AppTheme
+    @Environment(\.pictureScope) private var pictureScope
     let linkPreview: LinkPreview?
     var cancelPreview: (() -> Void)? = nil
     let cancelEnabled: Bool
@@ -40,7 +41,7 @@ struct ComposeLinkView: View {
 
     private func linkPreviewView(_ linkPreview: LinkPreview) -> some View {
         HStack(alignment: .center, spacing: 8) {
-            if previewSize(linkPreview.image) != nil {
+            if previewSize(linkPreview.image, in: pictureScope) != nil {
                 PictureView(previewRequest(linkPreview.image)) { picture in
                     Image(uiImage: picture.image)
                         .resizable()

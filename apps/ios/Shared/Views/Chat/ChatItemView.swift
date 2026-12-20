@@ -45,6 +45,7 @@ struct ChatItemView: View {
     @EnvironmentObject var theme: AppTheme
     @Environment(\.showTimestamp) var showTimestamp: Bool
     @Environment(\.revealed) var revealed: Bool
+    @Environment(\.pictureScope) private var pictureScope
     var chatItem: ChatItem
     var scrollToItem: (ChatItem.ID) -> Void
     @Binding var scrollToItemId: ChatItem.ID?
@@ -101,7 +102,7 @@ struct ChatItemView: View {
     private func framedItemView() -> some View {
         let videoPreview: String? = if case let .video(_, image, _) = chatItem.content.msgContent { image } else { nil }
         let size: CGSize? = switch chatItem.content.msgContent {
-        case let .image(_, image), let .video(_, image, _): previewSize(image)
+        case let .image(_, image), let .video(_, image, _): previewSize(image, in: pictureScope)
         default: nil
         }
         let adjustedMaxWidth = {

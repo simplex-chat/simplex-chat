@@ -898,7 +898,7 @@ public func imageFromBase64(_ base64Encoded: String?) -> UIImage? {
     previewRequest(base64Encoded).flatMap { decodePicture($0, appPictureScope) }?.image
 }
 
-public func previewSize(_ base64Encoded: String?) -> CGSize? {
+public func previewSize(_ base64Encoded: String?, in scope: PictureScope) -> CGSize? {
     guard let base64Encoded else { return nil }
     if let img = imageCache.object(forKey: base64Encoded as NSString) {
         return img.picture.image.size
@@ -906,12 +906,17 @@ public func previewSize(_ base64Encoded: String?) -> CGSize? {
     if let size = previewSizes.object(forKey: base64Encoded as NSString) {
         return size.cgSizeValue == .zero ? nil : size.cgSizeValue
     }
+    let key = "size \(base64Encoded)"
+    let wakes = currentPictureWakes()
+    if scope.isRefused(key) { return nil }
     guard case let .dataUri(uri) = previewSource(base64Encoded), var cUri = uri.cString(using: .utf8) else { return nil }
     var info = chat_image_info()
     _ = chatImageOpen(&cUri, nil, nil, 0, 0, 0, &info)
     let size: CGSize? = [0, 3, 4].contains(info.status) ? CGSize(width: Int(info.width), height: Int(info.height)) : nil
-    if size != nil || info.status == 1 || info.status == 2 {
+    if size != nil || info.status == 1 {
         previewSizes.setObject(NSValue(cgSize: size ?? .zero), forKey: base64Encoded as NSString)
+    } else if info.status == 2 {
+        scope.refuse(key, wakesBefore: wakes)
     }
     return size
 }

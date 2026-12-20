@@ -2849,11 +2849,43 @@ final class PictureSandboxTests: XCTestCase {
             return open(source, key, nonce, picked, width, height, info)
         }
         defer { chatImageOpen = open }
-        XCTAssertEqual(previewSize(preview), size)
-        XCTAssertEqual(previewSize(preview), size)
+        XCTAssertEqual(previewSize(preview, in: PictureScope()), size)
+        XCTAssertEqual(previewSize(preview, in: PictureScope()), size)
         XCTAssertEqual(opens, 1)
         XCTAssertEqual(imageFromBase64(preview)?.size, size)
         XCTAssertEqual(opens, 2)
+    }
+
+    func testRefusedPreviewSizeReadAgainInAnotherScopeOrAfterTheForegroundAndAFailedOneAtOnce() throws {
+        let size = CGSize(width: Int.random(in: 40...400), height: 43)
+        let refused = try previewUri(picture(size, UIColor(hue: .random(in: 0...1), saturation: 1, brightness: 1, alpha: 1)))
+        let failed = try previewUri(picture(size, UIColor(hue: .random(in: 0...1), saturation: 1, brightness: 1, alpha: 1)))
+        var statuses: [String: Int32] = [refused: 2, failed: 5]
+        var opens: [String: Int] = [:]
+        let open = chatImageOpen
+        chatImageOpen = { source, key, nonce, picked, width, height, info in
+            let uri = source.map { String(cString: $0) } ?? ""
+            opens[uri, default: 0] += 1
+            if let status = statuses[uri] {
+                info?.pointee.status = status
+                return nil
+            }
+            return open(source, key, nonce, picked, width, height, info)
+        }
+        defer { chatImageOpen = open }
+        let chat = PictureScope()
+        XCTAssertNil(previewSize(refused, in: chat))
+        XCTAssertNil(previewSize(refused, in: chat))
+        XCTAssertEqual(opens[refused], 1)
+        XCTAssertNil(previewSize(refused, in: PictureScope()))
+        XCTAssertEqual(opens[refused], 2)
+        XCTAssertNil(previewSize(failed, in: chat))
+        XCTAssertNil(previewSize(failed, in: chat))
+        XCTAssertEqual(opens[failed], 2)
+        statuses = [:]
+        clearRefusedPictures()
+        XCTAssertEqual(previewSize(refused, in: chat), size)
+        XCTAssertEqual(opens[refused], 3)
     }
 
     @MainActor
