@@ -20,6 +20,7 @@ set -euo pipefail
 
 app_dir=$1
 export UI_OUT=$2
+export JAVA_TOOL_OPTIONS="-Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=9"
 cases=${3:-layouts}
 case "$cases" in
   start | onboarding | layouts | setup | backend) ;;
@@ -515,8 +516,8 @@ start_app() {
   local lines
   lines=$(update_check_lines)
   "$ui" start "$app_dir"
-  end_update_check "$lines" || true
   "$ui" wait "Search or paste SimpleX link" 60 || fail "no chat list after the app started"
+  end_update_check "$lines" || true
 }
 
 use_installed_ui() {
