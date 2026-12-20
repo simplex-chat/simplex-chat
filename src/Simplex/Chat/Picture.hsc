@@ -64,12 +64,9 @@ import qualified Data.ByteString.Base64 as B64
 import qualified Data.ByteString.Internal as BI
 import qualified Data.ByteString.Unsafe as BU
 import Data.Char (toLower)
-import Data.Foldable (maximumBy)
 import Data.Int (Int64)
-import Data.List.NonEmpty (NonEmpty (..))
 import qualified Data.Map.Strict as M
-import Data.Maybe (maybeToList)
-import Data.Ord (comparing)
+import Data.Maybe (fromMaybe)
 import Data.Word (Word32, Word64, Word8)
 import Foreign (ForeignPtr, FunPtr, Ptr, allocaBytes, castPtr, castPtrToStablePtr, castStablePtrToPtr, copyBytes, deRefStablePtr, finalizeForeignPtr, freeStablePtr, newStablePtr, nullPtr, peek, peekByteOff, plusPtr, pokeByteOff, touchForeignPtr, with, withForeignPtr)
 import qualified Foreign.Concurrent as FC
@@ -77,15 +74,13 @@ import Foreign.C.String (CString, peekCAString)
 import Foreign.C.Types (CInt (..), CSize (..))
 import Foreign.ForeignPtr.Unsafe (unsafeForeignPtrToPtr)
 import Simplex.Chat.Util (chunkSize)
-import qualified Simplex.Messaging.Crypto as C
-import Simplex.Messaging.Crypto.File (CryptoFileArgs (..), CryptoFileHandle (..), FTCryptoError (..))
+import Simplex.Messaging.Crypto.File (CryptoFile (..), CryptoFileArgs, CryptoFileHandle, FTCryptoError (..))
 import qualified Simplex.Messaging.Crypto.File as CF
-import qualified Simplex.Messaging.Crypto.Lazy as LC
 import Simplex.Messaging.Parsers (dropPrefix, enumJSON)
 import System.Directory (getTemporaryDirectory, removeFile)
 import System.IO (Handle, IOMode (..), SeekMode (..), hClose, hGetBuf, hSeek, openBinaryFile, openBinaryTempFile)
 import System.IO.Unsafe (unsafePerformIO)
-import UnliftIO (hFileSize, newTVarIO, readTVarIO, tryIO)
+import UnliftIO (hFileSize, tryIO)
 
 #include "sandbox.h"
 
@@ -327,8 +322,11 @@ withInput limits@Limits {maxFileBytes} input action = case input of
     action fileBytes \l session header -> #{poke sandbox_limits, input} l (#{const INPUT_DIB} :: Word32) >> openSandbox l session header
   InputHandle h -> fromHandle h $ pure ()
   InputFile path -> bracketOnError (openBinaryFile path ReadMode) hClose \h -> fromHandle h $ hClose h
-  InputEncrypted path args -> bracketOnError (openBinaryFile path ReadMode) hClose \h ->
-    decrypting h args >>= either (\e -> Left e <$ hClose h) (\(size, readAt, check) -> fromReader size readAt (hClose h) check)
+  InputEncrypted path args ->
+    let file = CryptoFile path $ Just args
+     in bracketOnError (runExceptT $ CF.openFile file ReadMode) (mapM_ CF.closeFile) \case
+          Left e -> pure $ Left $ FRefused $ show e
+          Right h -> decrypting file h >>= either (\e -> Left e <$ CF.closeFile h) (\(size, readAt, check) -> fromReader size readAt (CF.closeFile h) check)
   where
     unchecked = pure $ Right ()
     fromHandle h close =
@@ -360,55 +358,52 @@ withCopy Limits {maxFileBytes} h close action = do
         | total > maxFileBytes -> pure $ Left FTooLarge
         | otherwise -> B.hPut copy chunk >> copyTo copy total
 
-decrypting :: Handle -> CryptoFileArgs -> IO (Either Failure (Word64, ReadAt, IO (Either Failure ())))
-decrypting h (CFArgs key nonce) = do
-  fileSize <- hFileSize h
-  case LC.sbInit key nonce of
-    Left e -> pure $ Left $ FRefused $ show $ FTCECryptoError e
-    Right initial
-      | fileSize < toInteger C.authTagSize -> pure $ Left $ FRefused $ show FTCEInvalidFileSize
-      | otherwise -> do
-          let size = fromInteger fileSize - fromIntegral C.authTagSize
-          stream <- newMVar (0, initial, M.empty)
-          let readAt offset destination n = modifyMVar stream \(position, st, marks) -> do
-                let (start, from) = latestState offset position st marks
-                hSeek h AbsoluteSeek $ toInteger start
-                decrypt start from (offset - start) skip marks >>= \case
-                  Nothing -> pure ((position, st, marks), False)
-                  Just (skipped, marks') ->
-                    decrypt offset skipped (fromIntegral n) (copyTo destination) marks' >>= \case
-                      Nothing -> pure ((position, st, marks'), False)
-                      Just (advanced, marks'') -> pure ((offset + fromIntegral n, advanced, marks''), True)
-              check = modifyMVar stream \(position, st, marks) -> do
-                let (start, from) = latestState size position st marks
-                hSeek h AbsoluteSeek $ toInteger start
-                decrypt start from (size - start) skip marks >>= \case
-                  Nothing -> pure ((position, st, marks), Left $ FRefused $ show FTCEInvalidFileSize)
-                  Just (final, marks') -> do
-                    tag <- newTVarIO final >>= runExceptT . CF.hGetTag . CFHandle h . Just
-                    pure ((size, final, marks'), first (FRefused . show) tag)
-              latestState offset position st marks =
-                maximumBy (comparing fst) $ (0, initial) :| [(position, st) | position <= offset] <> maybeToList (M.lookupLE offset marks)
-          pure $ Right (size, readAt, check)
+decrypting :: CryptoFile -> CryptoFileHandle -> IO (Either Failure (Word64, ReadAt, IO (Either Failure ())))
+decrypting file h = do
+  fileSize <- CF.getFileContentsSize file
+  if fileSize < 0
+    then pure $ Left $ FRefused $ show FTCEInvalidFileSize
+    else do
+      let size = fromInteger fileSize
+      initial <- CF.hGetPosn h
+      stream <- newMVar (Just 0, M.empty)
+      let readAt offset destination n = modifyMVar stream \(position, marks) -> do
+            start <- resume offset position marks
+            decrypt start (offset - start) skip marks >>= \case
+              Nothing -> pure ((Nothing, marks), False)
+              Just marks' ->
+                decrypt offset (fromIntegral n) (copyTo destination) marks' >>= \case
+                  Nothing -> pure ((Nothing, marks'), False)
+                  Just marks'' -> pure ((Just $ offset + fromIntegral n, marks''), True)
+          check = modifyMVar stream \(position, marks) -> do
+            start <- resume size position marks
+            decrypt start (size - start) skip marks >>= \case
+              Nothing -> pure ((Nothing, marks), Left $ FRefused $ show FTCEInvalidFileSize)
+              Just marks' -> ((Nothing, marks'),) . first (FRefused . show) <$> runExceptT (CF.hGetTag h)
+          resume offset position marks = do
+            let (saved, posn) = fromMaybe (0, initial) $ M.lookupLE offset marks
+            case position of
+              Just at | at <= offset && at >= saved -> pure at
+              _ -> saved <$ CF.hSetPosn posn
+      pure $ Right (size, readAt, check)
   where
     skip _ _ = pure ()
     copyTo destination at plain = BU.unsafeUseAsCStringLen plain \(p, len) -> copyBytes (destination `plusPtr` at) (castPtr p) len
-    decrypt start st count write marks = do
-      decrypted <- newTVarIO st
-      let go done marks'
-            | done >= count = Just . (,marks') <$> readTVarIO decrypted
-            | otherwise = do
-                let at = start + done
-                    n = fromIntegral $ min (count - done) (chunkSize - at `mod` chunkSize)
-                    end = at + fromIntegral n
-                plain <- CF.hGet (CFHandle h $ Just decrypted) n
-                if B.length plain /= n
-                  then pure Nothing
-                  else do
-                    write (fromIntegral done) plain
-                    marks'' <- if end `mod` chunkSize == 0 then (\s -> M.insert end s marks') <$> readTVarIO decrypted else pure marks'
-                    go (done + fromIntegral n) marks''
-      go 0 marks
+    decrypt start count write marks = go 0 marks
+      where
+        go done marks'
+          | done >= count = pure $ Just marks'
+          | otherwise = do
+              let at = start + done
+                  n = fromIntegral $ min (count - done) (chunkSize - at `mod` chunkSize)
+                  end = at + fromIntegral n
+              plain <- CF.hGet h n
+              if B.length plain /= n
+                then pure Nothing
+                else do
+                  write (fromIntegral done) plain
+                  marks'' <- if end `mod` chunkSize == 0 then (\posn -> M.insert end posn marks') <$> CF.hGetPosn h else pure marks'
+                  go (done + fromIntegral n) marks''
 
 withReader :: Word64 -> ReadAt -> IO () -> (Opener -> IO () -> IO a) -> IO a
 withReader size readAt close action

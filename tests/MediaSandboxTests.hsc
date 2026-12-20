@@ -45,7 +45,7 @@ import System.Directory (canonicalizePath, doesDirectoryExist, getSymbolicLinkTa
 import System.Environment (getEnvironment, getExecutablePath, setEnv)
 import System.Exit (ExitCode (..), die, exitSuccess)
 import System.FilePath ((</>))
-import System.IO (IOMode (..), hClose, withBinaryFile)
+import System.IO (IOMode (..), hClose)
 import System.IO.Error (tryIOError)
 import System.Info (os)
 import System.Mem (getAllocationCounter, performMajorGC)
@@ -1204,8 +1204,9 @@ testEncryptedCheckAfterEnd :: IO ()
 testEncryptedCheckAfterEnd = withSystemTempDirectory "encrypted-check" \dir -> do
   args <- encryptedArgs
   writeEncrypted (dir </> "file") args $ B.replicate 4194304 7
-  withBinaryFile (dir </> "file") ReadMode \h -> do
-    Right (size, readAt, check) <- decrypting h args
+  let file = CryptoFile (dir </> "file") $ Just args
+  bracket (either (fail . show) pure =<< runExceptT (CF.openFile file ReadMode)) CF.closeFile \h -> do
+    Right (size, readAt, check) <- decrypting file h
     allocaBytes 100 \p -> forM_ [size - 100, 0] \offset -> readAt offset p 100 `shouldReturn` True
     counted <- getAllocationCounter
     check `shouldReturn` Right ()
