@@ -44,6 +44,7 @@ public struct PictureRequest: Hashable {
 public func pictureRequest(_ file: CIFile?, box: CGSize? = nil) -> PictureRequest? {
     guard let file, let fileSource = getLoadedFileSource(file) else { return nil }
     let path = getAppFilePath(fileSource.filePath).path
+    let box = box ?? CGSize(width: CGFloat(FULL_SIZE_SIDE), height: CGFloat(FULL_SIZE_SIDE))
     let (width, height) = pictureBox(box)
     return PictureRequest(key: "\(file.fileId) \(path) \(width)x\(height)", source: .file(path, fileSource.cryptoArgs), box: box)
 }
@@ -451,11 +452,13 @@ public func clearRefusedPictures() {
 
 private let MAX_PICTURE_SIDE: Int32 = 4320
 
+private let FULL_SIZE_SIDE: Int32 = 65535
+
 private let FRAME_ROW_ALIGNMENT = 64
 
 private func pictureBox(_ box: CGSize?) -> (Int32, Int32) {
     guard let box else { return (MAX_PICTURE_SIDE, MAX_PICTURE_SIDE) }
-    func side(_ points: CGFloat) -> Int32 { Int32(min(CGFloat(MAX_PICTURE_SIDE), max(1, points.rounded(.up)))) }
+    func side(_ points: CGFloat) -> Int32 { points.isFinite ? Int32(min(CGFloat(FULL_SIZE_SIDE), max(1, points.rounded(.up)))) : MAX_PICTURE_SIDE }
     return (side(box.width), side(box.height))
 }
 

@@ -2786,6 +2786,16 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertEqual(full.image.size, CGSize(width: 1744, height: 1308))
     }
 
+    func testFullScreenShareAndCopyOpenAPanoramaAtItsOwnSize() async throws {
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        let name = "panorama-\(UUID().uuidString).jpg"
+        try XCTUnwrap(picture(CGSize(width: 8000, height: 2000), .green).jpegData(compressionQuality: 0.9)).write(to: getAppFilePath(name))
+        defer { removeFile(name) }
+        let request = try XCTUnwrap(pictureRequest(CIFile.getSample(fileId: 9201, fileName: name, filePath: name)))
+        let full = await loadPicture(request, in: PictureScope())
+        XCTAssertEqual(full?.image.size, CGSize(width: 8000, height: 2000))
+    }
+
     @MainActor
     func testChatRowOpensItsPictureOnceForTheBubble() throws {
         try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
@@ -2998,7 +3008,7 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertEqual(rendered.decodesOnMainThread, [])
         lock.lock()
         defer { lock.unlock() }
-        XCTAssertEqual(boxes, [4320])
+        XCTAssertEqual(boxes, [65535])
     }
 
     @MainActor
