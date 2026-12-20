@@ -3,10 +3,11 @@
 
 module ImageTests where
 
-import Codec.Picture (DynamicImage (..), Image (..), Pixel8, PixelCMYK8, PixelRGB16 (..), PixelRGB8 (..), PixelRGBA16 (..), PixelRGBA8 (..), convertRGB8, convertRGBA8, decodeImage, dynamicMap, encodeBitmap, encodeGifImage, generateImage, pixelAt)
+import Codec.Picture (DynamicImage (..), Image (..), Pixel8, PixelCMYK8, PixelRGB16 (..), PixelRGB8 (..), PixelRGBA16 (..), PixelRGBA8 (..), convertRGB8, convertRGBA8, decodeImage, dynamicMap, encodeBitmap, encodeGifImage, generateImage, pixelAt, pixelMap)
 import Codec.Picture.JPEGTurbo (encodeRGB)
 import Codec.Picture.Jpg (encodeDirectJpegAtQualityWithMetadata, encodeJpegAtQuality)
-import Codec.Picture.Png (encodePng)
+import Codec.Picture.Png (decodePng, encodePng)
+import qualified Codec.Picture.STBIR as STBIR
 import Codec.Picture.Types (convertImage, extractLumaPlane, pixelFold)
 import qualified Codec.Compression.Zlib as Z
 import Control.Exception (bracket)
@@ -28,7 +29,7 @@ import Data.Word (Word32, Word8)
 import MediaSandboxTests (defaultLimits, framesOf, jpegOfSize, jpegWithExif, pixelsOf, pngDir, premultipliedImage, premultipliedSamples, sandboxInitialMemory, stillPeak, wholeBox)
 import Simplex.Chat.Image
 import Simplex.Chat.Library.Commands (fixedImagePreview, imagePreview)
-import Simplex.Chat.Picture (Failure (..), Input (..), PrepareFormat (..), PrepareOutput (..), displayBox, maxDisplaySide, othersLimits, pickedLimits, prepare, prepareOne)
+import Simplex.Chat.Picture (Failure (..), Input (..), PrepareBox (..), PrepareFormat (..), PrepareOutput (..), displayBox, maxDisplaySide, othersLimits, pickedLimits, prepare, prepareOne)
 import Simplex.Chat.Types (ImageData (..))
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.File (CryptoFile (..))
@@ -84,6 +85,10 @@ imageTests = do
     it "should decode PNG as JuicyPixels does" testPngDecoding
     it "should refuse malformed PNG and other formats" testPngRefused
     it "should skip an ancillary chunk of 32 MiB without holding it, and refuse a critical chunk over 8 MB" testLargePngChunks
+    it "should prepare a PNG fitted within a box from its rows by Catmull-Rom, also interlaced and with alpha" testPngFittedFromRows
+    it "should prepare a 9000 x 1000 PNG at 128 MiB from its rows at its display size, as master's resize" testPngDisplaySizeFromRows
+    it "should convert a grey PNG's gamma-1.8 profile before its rows are reduced" testPngRowsConvertedFirst
+    it "should refuse a PNG truncated in its image data while its rows are reduced" testPngRowsTruncated
     it "should inflate PNG pixels in the sandbox as zlib does: literals, runs, and matches at distances 1 to 40 of lengths 3 to 258" testSandboxInflate
     it "should defilter PNG rows of each filter type in the sandbox, at bit depths 8 and 16 with 1 to 4 channels" testSandboxDefilter
     it "should decode libspng's filter and 8-bit test images in the sandbox as JuicyPixels does" testLibraryFilterImages
@@ -551,6 +556,96 @@ iccChunk n count profile = B.pack [fromIntegral n, fromIntegral count] <> profil
 
 bigEndian :: Int -> Int -> B.ByteString
 bigEndian n v = B.pack [fromIntegral (v `shiftR` (8 * i)) | i <- [n - 1, n - 2 .. 0]]
+
+testPngFittedFromRows :: IO ()
+testPngFittedFromRows =
+  forM_ cases $ \(name, png, expected, tolerance) -> do
+    prepared <- prepare defaultLimits (InputBytes png) (FittedWithin 64) False (const [PrepareFile PreparePNG 1048576])
+    case prepared of
+      Right (_, [Right out]) -> do
+        image <- either fail (pure . convertRGBA8) $ decodePng out
+        let (largest, _) = differences (imageData image) (imageData expected)
+        (name, imageWidth image, imageHeight image) `shouldBe` (name, 64, 43)
+        (name, largest) `shouldSatisfy` ((<= tolerance) . snd)
+      _ -> expectationFailure $ name <> ": " <> show (fmap (map (fmap B.length) . snd) prepared)
+  where
+    cases =
+      [ ("RGB", LB.toStrict $ encodePng opaque, convertRGBA8 $ ImageRGB8 $ catmullRom [] (64, 43) $ catmullRom [] (128, 85) opaque, 2),
+        ("interlaced RGB", interlacedPng 2 (\x y -> let PixelRGB8 r g b = pixelAt opaque x y in [r, g, b]) 300 200, convertRGBA8 $ ImageRGB8 $ catmullRom [] (64, 43) $ catmullRom [] (128, 85) opaque, 2),
+        ("RGBA", LB.toStrict $ encodePng translucent, weighted (64, 43) $ weighted (128, 85) translucent, 4)
+      ]
+    opaque = generateImage (\x y -> PixelRGB8 (fromIntegral $ x * 255 `div` 300) (fromIntegral $ y * 255 `div` 200) (checker x y)) 300 200
+    translucent = generateImage (\x y -> let PixelRGB8 r g b = pixelAt opaque x y in PixelRGBA8 r g b (fromIntegral $ 128 + (x + 2 * y) `mod` 128)) 300 200
+    checker x y = if even (x `div` 20 + y `div` 20) then 0 else 255
+    weighted size = pixelMap unpremultiplied . catmullRom [STBIR.flag_ALPHA_PREMULTIPLIED] size . pixelMap premultiplied
+
+testPngDisplaySizeFromRows :: IO ()
+testPngDisplaySizeFromRows = do
+  let source = generateImage (\x y -> PixelRGB8 (fromIntegral $ x `div` 36) (fromIntegral $ y `div` 4) (if even (x `div` 100 + y `div` 100) then 40 else 220)) 9000 1000
+  prepared <- prepare defaultLimits (InputBytes $ LB.toStrict $ encodePng source) displayBox False (const [PrepareFile PreparePNG 100000000])
+  case prepared of
+    Right (_, [Right out]) -> do
+      image <- either fail (pure . convertRGBA8) $ decodePng out
+      let expected = convertRGBA8 $ ImageRGB8 $ scaleRGB8 source (2250, 250)
+          (_, mean) = differences (imageData image) (imageData expected)
+      (imageWidth image, imageHeight image) `shouldBe` (2250, 250)
+      mean `shouldSatisfy` (<= 2)
+    _ -> expectationFailure $ show $ fmap (map (fmap B.length) . snd) prepared
+
+testPngRowsConvertedFirst :: IO ()
+testPngRowsConvertedFirst = do
+  sGrey <- B.readFile "cbits/media-sandbox/compact-icc-profiles/profiles/sGrey-v4.icc"
+  let lines' = generateImage (\x y -> if x `mod` 4 == 0 || y `mod` 4 == 0 then 0 else 255) 600 400 :: Image Pixel8
+      png = pngWithIccProfile (withGamma 1.8 sGrey) $ LB.toStrict $ encodePng lines'
+  Right (_, _, whole) <- framesOf defaultLimits wholeBox (InputBytes png)
+  prepared <- prepare defaultLimits (InputBytes png) (FittedWithin 64) False (const [PrepareFile PreparePNG 1048576])
+  case prepared of
+    Right (_, [Right out]) -> do
+      image <- either fail (pure . convertRGBA8) $ decodePng out
+      let wholeGrey = meanRed whole
+          reducedGrey = meanRed (imageData image)
+      (wholeGrey, reducedGrey) `shouldSatisfy` \(a, b) -> abs (a - b) <= 3
+    _ -> expectationFailure $ show $ fmap (map (fmap B.length) . snd) prepared
+  where
+    meanRed pixels = fromIntegral (sum [fromIntegral (pixels V.! i) :: Int | i <- [0, 4 .. V.length pixels - 1]]) / fromIntegral (V.length pixels `div` 4) :: Double
+    withGamma gamma icc = B.take (curve icc + 12) icc <> foldMap (bigEndian 4) [round (gamma * 65536 :: Double), 0x10000, 0, 0, 0] <> B.drop (curve icc + 32) icc
+    curve icc = sum $ take 1 [number (B.drop (136 + 12 * i) icc) | i <- [0 .. number (B.drop 128 icc) - 1], B.take 4 (B.drop (132 + 12 * i) icc) == "kTRC"]
+    number = B.foldl' (\n b -> n * 256 + fromIntegral b) 0 . B.take 4
+
+testPngRowsTruncated :: IO ()
+testPngRowsTruncated = do
+  let png = LB.toStrict $ encodePng $ generateImage (\x y -> PixelRGB8 (fromIntegral x) (fromIntegral y) (fromIntegral $ x + y)) 300 200
+  whole <- prepare defaultLimits (InputBytes png) (FittedWithin 64) False (const [PrepareFile PreparePNG 1048576])
+  fmap (map (fmap B.length) . snd) whole `shouldSatisfy` either (const False) (all isRight)
+  truncated <- prepare defaultLimits (InputBytes $ B.take (B.length png `div` 2) png) (FittedWithin 64) False (const [PrepareFile PreparePNG 1048576])
+  either Just (const Nothing) truncated `shouldBe` Just (FRefused "PNG image is truncated")
+
+differences :: V.Vector Word8 -> V.Vector Word8 -> (Int, Double)
+differences a b = (maximum (0 : ds), fromIntegral (sum ds) / fromIntegral (max 1 $ length ds))
+  where
+    ds = zipWith (\x y -> abs (fromIntegral x - fromIntegral y)) (V.toList a) (V.toList b) <> replicate (abs (V.length a - V.length b)) 255
+
+catmullRom :: STBIR.STBIRPixel a => [STBIR.Flag] -> (Int, Int) -> Image a -> Image a
+catmullRom flags (w, h) = STBIR.resize options w h
+  where
+    options = STBIR.defaultOptions {STBIR.flags = flags, STBIR.filterHorizontal = STBIR.FILTER_CATMULLROM, STBIR.filterVertical = STBIR.FILTER_CATMULLROM}
+
+premultiplied :: PixelRGBA8 -> PixelRGBA8
+premultiplied (PixelRGBA8 r g b a) = PixelRGBA8 (times r) (times g) (times b) a
+  where
+    times c = fromIntegral ((fromIntegral c * fromIntegral a + 127) `div` 255 :: Int)
+
+unpremultiplied :: PixelRGBA8 -> PixelRGBA8
+unpremultiplied (PixelRGBA8 r g b a) = PixelRGBA8 (divided r) (divided g) (divided b) a
+  where
+    divided c = if a == 0 then 0 else fromIntegral (min 255 ((fromIntegral c * 255 + fromIntegral a `div` 2) `div` fromIntegral a) :: Int)
+
+interlacedPng :: Word8 -> (Int -> Int -> [Word8]) -> Int -> Int -> B.ByteString
+interlacedPng colourType pixel w h = "\x89PNG\r\n\x1a\n" <> pngChunk "IHDR" header <> pngChunk "IDAT" (LB.toStrict $ Z.compress $ LB.fromStrict passes) <> pngChunk "IEND" ""
+  where
+    header = bigEndian 4 w <> bigEndian 4 h <> B.pack [8, colourType, 0, 0, 1]
+    passes = B.concat [B.pack (0 : concat [pixel x y | x <- [x0, x0 + dx .. w - 1]]) | (x0, y0, dx, dy) <- adam7, x0 < w, y <- [y0, y0 + dy .. h - 1]]
+    adam7 = [(0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2)] :: [(Int, Int, Int, Int)]
 
 testScaleResearch :: IO ()
 testScaleResearch = do
