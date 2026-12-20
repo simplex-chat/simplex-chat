@@ -4,10 +4,13 @@
 
 On desktop, a click on "Read more" sometimes leaves the message folded.
 
-## Cause
+## Causes
 
-A desktop test of the chat view with mouse input and traces of the click
-(evgeny-simplex/simplex-chat run 50505699793) showed it:
+Two causes were observed in desktop tests of the chat view with mouse input and traces of the click.
+
+### The last letter
+
+Run 50505699793 of evgeny-simplex/simplex-chat:
 
 - A click on the right part of the last letter "e" reaches the text, and the click handler receives offset 9.
 - The link covers offsets 0 to 8.
@@ -29,12 +32,38 @@ iOS has the same rule: `CTLineGetStringIndexForPosition` returns the caret index
 and `handleTextTaps` opens the link whose range contains it.
 A tap at x 80.2 on an "e" from x 72.9 to x 82.1 gives index 9.
 
-The same test showed two other outcomes, which this change keeps:
+### Hidden pickers over the chat
+
+Android and desktop compose two pickers over the messages:
+
+- the menu of bot commands, in a chat whose bot or group has commands, such as the session groups of the Claude plugin;
+- the member picker for mentions, in a group while the message field has text.
+
+Each picker is a box of the chat's size that closes the picker on a click.
+While the picker is hidden, the box stays in place, moved down by the height of the window.
+The height is taken once, when the picker is first composed: `windowHeight()` of the window state, in pixels.
+When the window is made taller later, the box covers the bottom of the chat and takes its clicks.
+
+Run 50586169902, a chat with bot commands, a window state of 600 dp in a window of 768 px:
+
+```
+case 'commands, window state 600 dp, answer at the bottom' node=Rect.fromLTRB(47.0, 682.0, 204.0, 704.0)
+commands menu box click offsetY=600.0 maxHeightInPx=600.0
+```
+
+The same chat without commands opened the message.
+iOS composes both pickers only while they are shown.
+
+### Outcomes kept
+
+The same tests showed two other outcomes, which this change keeps:
 
 - On desktop, a click while text is selected only clears the selection (D1).
 - A click beside the text, between "Read more" and the time, does nothing (D2).
 
 ## Change
+
+### The last letter
 
 The click is mapped to the letter whose box contains the pointer:
 the nearest caret, minus one when the letter before the caret contains the point.
@@ -61,6 +90,19 @@ flowchart LR
   A --> N
 ```
 
+### Hidden pickers
+
+Android and desktop compose the box of each picker only while the picker is shown or slides away.
+
+```mermaid
+stateDiagram-v2
+  [*] --> Hidden
+  Hidden --> Shown: commands or members to pick
+  Shown --> Sliding: closed
+  Sliding --> Hidden: slide ends
+  Hidden: Hidden, no box, clicks reach the messages
+```
+
 ## Decisions
 
 - D1 (Q1), 2026-12-19, in conversation: on desktop, a click while text is selected keeps clearing the selection only.
@@ -70,6 +112,9 @@ flowchart LR
 
 - Desktop: `ReadMoreTest.lastLetterOfReadMoreTakesClicks`, a mouse click at 80% of the last letter, in both layouts.
 - iOS: `ReadMoreTests.testATapOnTheLastLetterOfReadMoreIsOnIt`, a tap at 80% of the last letter.
+- Desktop: `ReadMoreTest.hiddenPickersTakeNoClicks`, a mouse click on "Read more" below a window state of 600 dp:
+  - in a group with bot commands;
+  - in a group with text in the message field.
 
 ## Results
 
@@ -80,31 +125,43 @@ flowchart LR
 - Run 50507021469, with the change (9dec1c6c3): passed.
   - Desktop: 577 tests, none failed.
   - iOS: unit tests and snapshots passed.
+- Run 50592797634, the picker test on the code before its change (d740f1b31): failed.
+  - "a click on Read more below the window height of 600 dp expected:<[commands, mentions]> but was:<[]>".
+- Run 50592846343, with the change (864f05045): the desktop tests passed.
 
 ## Other conditions checked
 
-A desktop test of the chat view with the change and mouse input, in run 50577854043.
+Desktop tests of the chat view with the change of the last letter and mouse input, in the flat layout.
+They ran in runs 50577854043 and 50588503479, in chats without bot commands.
 
 A click on each letter of "Read more" opened the message.
-Each letter was clicked at its left, centre and right, at the top, middle and bottom of the line:
+Each letter was clicked at its left, centre and right, at the top, middle and bottom of the line.
+81 of 81 points opened it in each of these messages:
 
-- in the flat layout, 81 of 81 points under a plain text;
-- in the flat layout, 81 of 81 points under a code block;
-- in the flat layout, 81 of 81 points under a list;
-- in the bubble layout, 81 of 81 points under a plain text.
+- a plain text;
+- a code block of 30 lines;
+- a list of 30 items;
+- an answer of a paragraph, a code block of 20 lines and a paragraph, folded inside the code block;
+- an answer of two paragraphs, a code block of 8 lines and a paragraph of 15 lines;
+- an answer of a paragraph, a list of 10 items and a paragraph of 15 lines;
+- an answer of a paragraph and 26 lines with links;
+- a plain text in the bubble layout.
 
-These clicks in the flat layout opened it too:
+These clicks opened it too:
 
 - after an edit of the message just before the press;
 - with an edit of the message between press and release;
-- on a live message with typing dots, edited every 100 ms while the pointer was over "Read more";
-- with the app's window focus state turned on at the press.
+- on a live message, edited every 100 ms while the pointer was over "Read more";
+- with the window focus turned on at the press;
+- after a message below was extended;
+- with a live message below growing or folding between press and release;
+- with an agent card below re-posted.
 
 These clicks did not open it, as "Read more" was no longer under the pointer:
 
-- the message moved to the bottom between hover and press:
-  "Read more" moved 51 to 116 px, and the press fell on the message text;
-- the message re-posted with a new id between hover and press: the same;
+- the message moved to the bottom between hover and press;
+- the message re-posted with a new id between hover and press;
+- a live message below growing or folding between hover and press;
 - the message re-posted with a new id between press and release: the click was cancelled.
 
 The first click into the window while another app has focus was not observed: the test has no window of the system.
