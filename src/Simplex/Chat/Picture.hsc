@@ -64,9 +64,12 @@ import qualified Data.ByteString.Base64 as B64
 import qualified Data.ByteString.Internal as BI
 import qualified Data.ByteString.Unsafe as BU
 import Data.Char (toLower)
+import Data.Foldable (maximumBy)
 import Data.Int (Int64)
+import Data.List.NonEmpty (NonEmpty (..))
 import qualified Data.Map.Strict as M
-import Data.Maybe (fromMaybe)
+import Data.Maybe (maybeToList)
+import Data.Ord (comparing)
 import Data.Word (Word32, Word64, Word8)
 import Foreign (ForeignPtr, FunPtr, Ptr, allocaBytes, castPtr, castPtrToStablePtr, castStablePtrToPtr, copyBytes, deRefStablePtr, finalizeForeignPtr, freeStablePtr, newStablePtr, nullPtr, peek, peekByteOff, plusPtr, pokeByteOff, touchForeignPtr, with, withForeignPtr)
 import qualified Foreign.Concurrent as FC
@@ -366,44 +369,43 @@ decrypting file h = do
     else do
       let size = fromInteger fileSize
       initial <- CF.hGetPosn h
-      stream <- newMVar (Just 0, M.empty)
-      let readAt offset destination n = modifyMVar stream \(position, marks) -> do
-            start <- resume offset position marks
+      stream <- newMVar (0, initial, M.empty)
+      let readAt offset destination n = modifyMVar stream \(position, st, marks) -> do
+            let (start, from) = latestState offset position st marks
+            CF.hSetPosn from
             decrypt start (offset - start) skip marks >>= \case
-              Nothing -> pure ((Nothing, marks), False)
+              Nothing -> pure ((position, st, marks), False)
               Just marks' ->
                 decrypt offset (fromIntegral n) (copyTo destination) marks' >>= \case
-                  Nothing -> pure ((Nothing, marks'), False)
-                  Just marks'' -> pure ((Just $ offset + fromIntegral n, marks''), True)
-          check = modifyMVar stream \(position, marks) -> do
-            start <- resume size position marks
+                  Nothing -> pure ((position, st, marks'), False)
+                  Just marks'' -> (\advanced -> ((offset + fromIntegral n, advanced, marks''), True)) <$> CF.hGetPosn h
+          check = modifyMVar stream \(position, st, marks) -> do
+            let (start, from) = latestState size position st marks
+            CF.hSetPosn from
             decrypt start (size - start) skip marks >>= \case
-              Nothing -> pure ((Nothing, marks), Left $ FRefused $ show FTCEInvalidFileSize)
-              Just marks' -> ((Nothing, marks'),) . first (FRefused . show) <$> runExceptT (CF.hGetTag h)
-          resume offset position marks = do
-            let (saved, posn) = fromMaybe (0, initial) $ M.lookupLE offset marks
-            case position of
-              Just at | at <= offset && at >= saved -> pure at
-              _ -> saved <$ CF.hSetPosn posn
+              Nothing -> pure ((position, st, marks), Left $ FRefused $ show FTCEInvalidFileSize)
+              Just marks' -> ((position, st, marks'),) . first (FRefused . show) <$> runExceptT (CF.hGetTag h)
+          latestState offset position st marks =
+            maximumBy (comparing fst) $ (0, initial) :| [(position, st) | position <= offset] <> maybeToList (M.lookupLE offset marks)
       pure $ Right (size, readAt, check)
   where
     skip _ _ = pure ()
     copyTo destination at plain = BU.unsafeUseAsCStringLen plain \(p, len) -> copyBytes (destination `plusPtr` at) (castPtr p) len
-    decrypt start count write marks = go 0 marks
-      where
-        go done marks'
-          | done >= count = pure $ Just marks'
-          | otherwise = do
-              let at = start + done
-                  n = fromIntegral $ min (count - done) (chunkSize - at `mod` chunkSize)
-                  end = at + fromIntegral n
-              plain <- CF.hGet h n
-              if B.length plain /= n
-                then pure Nothing
-                else do
-                  write (fromIntegral done) plain
-                  marks'' <- if end `mod` chunkSize == 0 then (\posn -> M.insert end posn marks') <$> CF.hGetPosn h else pure marks'
-                  go (done + fromIntegral n) marks''
+    decrypt start count write marks = do
+      let go done marks'
+            | done >= count = pure $ Just marks'
+            | otherwise = do
+                let at = start + done
+                    n = fromIntegral $ min (count - done) (chunkSize - at `mod` chunkSize)
+                    end = at + fromIntegral n
+                plain <- CF.hGet h n
+                if B.length plain /= n
+                  then pure Nothing
+                  else do
+                    write (fromIntegral done) plain
+                    marks'' <- if end `mod` chunkSize == 0 then (\s -> M.insert end s marks') <$> CF.hGetPosn h else pure marks'
+                    go (done + fromIntegral n) marks''
+      go 0 marks
 
 withReader :: Word64 -> ReadAt -> IO () -> (Opener -> IO () -> IO a) -> IO a
 withReader size readAt close action
