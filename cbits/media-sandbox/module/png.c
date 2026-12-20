@@ -2,11 +2,13 @@
 #include <string.h>
 #include "guest.h"
 #include "png.h"
-#include "png_rows.h"
 #include "zlib.h"
 
 #define MAX_CHUNK_SIZE 8000000
 #define INPUT_CHUNK 65536
+#define FIRST_IMAGE_DATA 64
+#define PULLED_BYTES (1u << 20)
+#define INFLATE_RATIO 1032
 #define SIGNATURE_SIZE 8
 #define CHUNK_HEADER_SIZE 8
 #define CHUNK_OVERHEAD 12
@@ -18,14 +20,18 @@ typedef struct {
   png_structp png;
   png_infop info;
   uint64_t offset, size, chunk_end;
-  int skipping;
+  uint8_t *block;
+  uint64_t block_start, block_end, at;
+  uint32_t slice;
+  int skipping, image_data;
   uint8_t empty_chunk[CHUNK_OVERHEAD];
-  int stopped;
+  int stopped, paused, pulling, ended;
   uint32_t width, height;
-  int four_channels, streamed, converted, done;
+  int four_channels, streamed, converted, done, scaled, premultiplied;
   size_t row_size;
   uint8_t *whole;
-  struct scaler *scaler;
+  uint8_t *queue;
+  uint32_t first, count, capacity;
   Image *image;
 } Png;
 
@@ -53,7 +59,14 @@ static const char *open_png(Png *p, png_progressive_info_ptr info, png_progressi
     return "out of memory";
   png_set_chunk_malloc_max(p->png, MAX_CHUNK_SIZE);
   png_set_progressive_read_fn(p->png, p, info, row, stop);
+  p->slice = INPUT_CHUNK;
   return NULL;
+}
+
+static void close_png(Png *p)
+{
+  png_destroy_read_struct(&p->png, &p->info, NULL);
+  free(p->block);
 }
 
 static uint32_t big_endian(const uint8_t *bytes)
@@ -82,71 +95,84 @@ static int chunk_type(const uint8_t *type)
   return 1;
 }
 
-static const char *next_chunk(Png *p, const uint8_t *block, uint64_t start, uint64_t end, uint64_t at)
+static const char *next_chunk(Png *p)
 {
+  const uint64_t at = p->at;
   uint8_t header[CHUNK_HEADER_SIZE];
   uint32_t length;
 
-  p->skipping = 0;
+  p->skipping = p->image_data = 0;
   if (at < SIGNATURE_SIZE || p->size - at < CHUNK_HEADER_SIZE) {
     p->chunk_end = at < SIGNATURE_SIZE ? SIGNATURE_SIZE : p->size;
     return NULL;
   }
-  if (end - at >= CHUNK_HEADER_SIZE)
-    memcpy(header, block + (at - start), CHUNK_HEADER_SIZE);
+  if (p->block_end - at >= CHUNK_HEADER_SIZE)
+    memcpy(header, p->block + (at - p->block_start), CHUNK_HEADER_SIZE);
   else
     input_read(at, header, CHUNK_HEADER_SIZE);
   length = big_endian(header);
   p->chunk_end = at + CHUNK_OVERHEAD + length;
   if (length > PNG_UINT_31_MAX || !chunk_type(header + 4))
     return NULL;
+  p->image_data = !memcmp(header + 4, "IDAT", 4);
   if (at > SIGNATURE_SIZE && (header[4] & 0x20))
     p->skipping = length > MAX_CHUNK_SIZE || (memcmp(header + 4, "tRNS", 4) && memcmp(header + 4, "iCCP", 4));
-  else if (length > MAX_CHUNK_SIZE && memcmp(header + 4, "IDAT", 4))
+  else if (length > MAX_CHUNK_SIZE && !p->image_data)
     return "PNG chunk is too large";
   if (p->skipping)
     empty_chunk(p, header + 4);
   return NULL;
 }
 
-static const char *pass_chunks(Png *p, uint8_t *block, uint32_t n)
+static int next_block(Png *p)
 {
-  const uint64_t start = p->offset, end = start + n;
-  uint64_t at = start, until;
-  const char *error;
+  const uint32_t capacity = p->size < INPUT_CHUNK ? (uint32_t)p->size : INPUT_CHUNK;
+  uint32_t n;
 
-  while (at < end && !p->stopped) {
-    if (at == p->chunk_end) {
-      if ((error = next_chunk(p, block, start, end, at)))
-        return error;
-      if (p->skipping)
-        png_process_data(p->png, p->info, p->empty_chunk, CHUNK_OVERHEAD);
-    }
-    until = p->chunk_end < end ? p->chunk_end : end;
-    if (!p->skipping)
-      png_process_data(p->png, p->info, block + (at - start), (size_t)(until - at));
-    at = until;
-  }
-  p->offset = p->skipping && p->chunk_end > end ? p->chunk_end : end;
-  return NULL;
+  if (p->offset >= p->size)
+    return 0;
+  n = p->size - p->offset < capacity ? (uint32_t)(p->size - p->offset) : capacity;
+  input_read(p->offset, p->block, n);
+  p->block_start = p->at = p->offset;
+  p->block_end = p->offset += n;
+  return 1;
 }
 
 static const char *feed(Png *p)
 {
-  const uint32_t capacity = p->size < INPUT_CHUNK ? (uint32_t)p->size : INPUT_CHUNK;
-  uint8_t *buffer = malloc(capacity);
-  const char *error = NULL;
-  uint32_t n;
+  uint64_t until;
+  const char *error;
 
-  if (!buffer)
+  if (!p->block && !(p->block = malloc(p->size < INPUT_CHUNK ? (size_t)p->size : INPUT_CHUNK)))
     return "out of memory";
-  while (!error && !p->stopped && p->offset < p->size) {
-    n = p->size - p->offset < capacity ? (uint32_t)(p->size - p->offset) : capacity;
-    input_read(p->offset, buffer, n);
-    error = pass_chunks(p, buffer, n);
+  p->paused = 0;
+  while (!p->paused && !p->stopped) {
+    if (p->at == p->block_end && !next_block(p)) {
+      p->ended = 1;
+      return NULL;
+    }
+    if (p->at == p->chunk_end) {
+      if ((error = next_chunk(p)))
+        return error;
+      if (p->skipping)
+        png_process_data(p->png, p->info, p->empty_chunk, CHUNK_OVERHEAD);
+    }
+    if (p->skipping && p->chunk_end > p->block_end) {
+      p->offset = p->chunk_end;
+      p->at = p->block_end;
+    } else if (p->skipping) {
+      p->at = p->chunk_end;
+    } else {
+      until = p->chunk_end < p->block_end ? p->chunk_end : p->block_end;
+      if (p->image_data && until - p->at > p->slice)
+        until = p->at + p->slice;
+      png_process_data(p->png, p->info, p->block + (p->at - p->block_start), (size_t)(until - p->at));
+      p->at = until;
+      if (p->pulling)
+        return NULL;
+    }
   }
-  free(buffer);
-  return error;
+  return NULL;
 }
 
 static int has_alpha(const Png *p)
@@ -185,7 +211,7 @@ const char *png_header(size_t size, uint32_t *width, uint32_t *height, DecodeMem
     memory->held = png_get_interlace_type(p.png, p.info) != PNG_INTERLACE_NONE ? (uint64_t)w * h * 4 : 0;
     memory->layout = LAYOUT_RGBA8;
   }
-  png_destroy_read_struct(&p.png, &p.info, NULL);
+  close_png(&p);
   return error;
 }
 
@@ -208,49 +234,66 @@ const char *png_colour(size_t size, Image *image)
     read_icc_profile(&p, image);
     colour_prepare(image, image->layout);
   }
-  png_destroy_read_struct(&p.png, &p.info, NULL);
+  close_png(&p);
   return error;
-}
-
-static void emit_strip(void *context, unsigned char *rows, uint32_t count)
-{
-  const Png *p = context;
-
-  if (p->converted)
-    colour_apply(rows, (size_t)p->width * count);
-  still_rows(rows, count, p->image->layout);
 }
 
 static void output_row(Png *p, const uint8_t *row, uint32_t y)
 {
   const uint32_t strip_rows = y % STRIP_ROWS + 1;
-  uint8_t *pixels;
+  uint8_t *pixels = p->image->pixels + (size_t)(p->streamed ? strip_rows - 1 : y) * p->row_size;
 
-  if (p->scaler) {
-    png_scaler_row(p->scaler, row, y);
-    return;
-  }
-  pixels = p->image->pixels + (size_t)(p->streamed ? strip_rows - 1 : y) * p->row_size;
   if (pixels != row)
     memcpy(pixels, row, p->row_size);
-  if (p->streamed && (strip_rows == STRIP_ROWS || y + 1 == p->height))
-    emit_strip(p, p->image->pixels, strip_rows);
+  if (p->streamed && (strip_rows == STRIP_ROWS || y + 1 == p->height)) {
+    if (p->converted)
+      colour_apply(p->image->pixels, (size_t)p->width * strip_rows);
+    still_rows(p->image->pixels, strip_rows, p->image->layout);
+  }
+}
+
+static void queue_row(Png *p, const uint8_t *row)
+{
+  uint8_t *queue;
+  uint32_t capacity;
+
+  if (p->count == p->capacity) {
+    capacity = p->capacity ? p->capacity * 2 : 1;
+    if (!(queue = realloc(p->queue, (size_t)capacity * p->row_size)))
+      png_error(p->png, guest_too_large);
+    p->queue = queue;
+    p->capacity = capacity;
+  }
+  queue = p->queue + (size_t)p->count++ * p->row_size;
+  memcpy(queue, row, p->row_size);
+  if (p->premultiplied)
+    premultiply(queue, LAYOUT_RGBA8, p->row_size / 4);
+}
+
+static uint32_t pulled_slice(uint64_t bits, int channels)
+{
+  const uint64_t slice = (uint64_t)PULLED_BYTES * bits / ((uint64_t)INFLATE_RATIO * 8 * (uint64_t)channels);
+
+  return slice < 1 ? 1 : slice > INPUT_CHUNK ? INPUT_CHUNK : (uint32_t)slice;
 }
 
 static void decode_info(png_structp png, png_infop info)
 {
   Png *p = png_get_progressive_ptr(png);
   const uint32_t width = png_get_image_width(png, info), height = png_get_image_height(png, info);
-  const int alpha = has_alpha(p), unscaled = p->width == width && p->height == height;
+  const uint64_t bits = (uint64_t)png_get_bit_depth(png, info) * png_get_channels(png, info);
+  const int alpha = has_alpha(p), interlaced = png_get_interlace_type(png, info) != PNG_INTERLACE_NONE;
   int channels;
 
   if (p->width < 1 || p->width > width || p->height < 1 || p->height > height)
     png_error(png, "invalid decode options");
+  p->scaled = p->width != width || p->height != height;
+  p->premultiplied = p->scaled && p->streamed && alpha;
   p->image->layout = alpha ? LAYOUT_RGBA8 : p->four_channels ? LAYOUT_RGBX8 : LAYOUT_RGB8;
   channels = p->image->layout == LAYOUT_RGB8 ? 3 : 4;
   read_icc_profile(p, p->image);
   if (p->streamed)
-    p->converted = colour_prepare(p->image, p->image->layout);
+    p->converted = colour_prepare(p->image, p->premultiplied ? LAYOUT_RGBA8_PREMULTIPLIED : p->image->layout);
   png_set_expand(png);
   png_set_strip_16(png);
   png_set_gray_to_rgb(png);
@@ -259,11 +302,20 @@ static void decode_info(png_structp png, png_infop info)
   png_set_interlace_handling(png);
   png_read_update_info(png, info);
   p->row_size = (size_t)width * channels;
-  if (!(p->image->pixels = malloc((size_t)p->width * (p->streamed ? STRIP_ROWS : p->height) * channels)) ||
-      (!unscaled && !(p->scaler = png_scaler(width, height, channels, p->width, p->height, p->image->pixels, p->streamed ? emit_strip : NULL, p))) ||
-      (png_get_interlace_type(png, info) != PNG_INTERLACE_NONE &&
-       !(p->whole = unscaled && !p->streamed ? p->image->pixels : malloc(p->row_size * height))))
+  p->slice = INPUT_CHUNK;
+  if (p->scaled) {
+    if ((!p->streamed && !(p->image->pixels = malloc((size_t)p->width * p->height * channels))) ||
+        (interlaced && !(p->whole = malloc(p->row_size * height))))
+      png_error(png, guest_too_large);
+    p->pulling = !interlaced;
+    if (p->pulling)
+      p->slice = pulled_slice(bits, channels);
+    p->paused = 1;
+    png_process_data_pause(png, 1);
+  } else if (!(p->image->pixels = malloc((size_t)p->width * (p->streamed ? STRIP_ROWS : p->height) * channels)) ||
+             (interlaced && !(p->whole = p->streamed ? malloc(p->row_size * height) : p->image->pixels))) {
     png_error(png, guest_too_large);
+  }
 }
 
 static void decode_row(png_structp png, png_bytep row, png_uint_32 y, int pass)
@@ -272,30 +324,67 @@ static void decode_row(png_structp png, png_bytep row, png_uint_32 y, int pass)
   const uint32_t height = png_get_image_height(png, p->info);
   uint32_t i;
 
-  if (!p->whole) {
-    output_row(p, row, y);
-  } else {
+  if (p->whole) {
     png_progressive_combine_row(png, p->whole + (size_t)y * p->row_size, row);
-    if (pass == 6 && y + 1 == height)
+    if (pass == 6 && y + 1 == height && !p->scaled)
       for (i = 0; i < height; i++)
         output_row(p, p->whole + (size_t)i * p->row_size, i);
+  } else if (p->scaled) {
+    queue_row(p, row);
+  } else {
+    output_row(p, row, y);
   }
   p->done = y + 1 == height && (!p->whole || pass == 6);
+}
+
+static const uint8_t *next_row(void *context, uint32_t y, uint32_t *count)
+{
+  Png *p = context;
+  const char *error;
+
+  *count = 1;
+  if (p->whole) {
+    if (!p->done && (error = feed(p)))
+      failed(p->png, error);
+    if (!p->done)
+      failed(p->png, truncated);
+    p->first = y;
+    p->count = 0;
+    queue_row(p, p->whole + (size_t)y * p->row_size);
+    return p->queue;
+  }
+  if (y < p->first)
+    failed(p->png, "invalid row request");
+  while (y >= p->first + p->count) {
+    p->first += p->count;
+    p->count = 0;
+    if (p->ended || p->stopped)
+      failed(p->png, truncated);
+    if ((error = feed(p)))
+      failed(p->png, error);
+  }
+  return p->queue + (size_t)(y - p->first) * p->row_size;
 }
 
 const char *png_decode(size_t size, uint32_t width, uint32_t height, int four_channels, Image *image, int streamed)
 {
   Png p = {.size = size, .width = width, .height = height, .four_channels = four_channels, .streamed = streamed, .image = image};
   const char *error = open_png(&p, decode_info, decode_row);
+  uint32_t full_width, full_height;
 
-  if (!error && !(error = feed(&p)) && !p.done)
+  p.slice = FIRST_IMAGE_DATA;
+  if (!error && !(error = feed(&p)) && p.scaled) {
+    full_width = png_get_image_width(p.png, p.info);
+    full_height = png_get_image_height(p.png, p.info);
+    error = streamed ? still_source(full_width, full_height, p.converted, next_row, &p)
+                     : resize_rows(full_width, full_height, width, height, image->layout, image->pixels, 0, next_row, &p);
+  }
+  if (!error && !p.done)
     error = truncated;
-  if (!error && p.scaler)
-    png_scaler_finish(p.scaler);
-  png_scaler_free(p.scaler);
+  free(p.queue);
   if (p.whole != image->pixels)
     free(p.whole);
-  png_destroy_read_struct(&p.png, &p.info, NULL);
+  close_png(&p);
   if (!error && !streamed)
     colour_convert(image, (size_t)width * height);
   return error;

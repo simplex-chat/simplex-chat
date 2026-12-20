@@ -276,6 +276,10 @@ static const char *resize_to_size(Image *image, uint32_t *width, uint32_t *heigh
 typedef struct {
   RowSource source;
   void *context;
+  size_t channels;
+  uint8_t *output;
+  uint32_t width;
+  int converted;
   int y;
   uint8_t *row;
 } Resized;
@@ -288,27 +292,37 @@ static const void *resized_input(void *optional_output, const void *input_ptr, i
   (void)optional_output;
   (void)input_ptr;
   (void)num_pixels;
-  return resized->source(resized->context, (uint32_t)y, &count) + (size_t)x * 4;
+  return resized->source(resized->context, (uint32_t)y, &count) + (size_t)x * resized->channels;
 }
 
 static void resized_output(const void *output_ptr, int num_pixels, int x, int y, void *context)
 {
   Resized *resized = context;
+  uint8_t *row;
 
-  if (y != resized->y) {
-    resized->row = still_row();
-    resized->y = y;
+  if (resized->output) {
+    row = resized->output + ((size_t)y * resized->width + (size_t)x) * resized->channels;
+  } else {
+    if (y != resized->y) {
+      resized->row = still_row();
+      resized->y = y;
+    }
+    row = resized->row + (size_t)x * 4;
   }
-  memcpy(resized->row + (size_t)x * 4, output_ptr, (size_t)num_pixels * 4);
+  memcpy(row, output_ptr, (size_t)num_pixels * resized->channels);
+  if (resized->converted)
+    colour_apply(row, (size_t)num_pixels);
 }
 
-const char *resize_rows(uint32_t width, uint32_t height, uint32_t resized_width, uint32_t resized_height, RowSource source, void *context)
+const char *resize_rows(uint32_t width, uint32_t height, uint32_t resized_width, uint32_t resized_height, uint32_t layout, uint8_t *output, int converted,
+                        RowSource source, void *context)
 {
-  Resized resized = {source, context, -1, NULL};
+  const stbir_pixel_layout pixels = layout == LAYOUT_RGB8 ? STBIR_RGB : layout == LAYOUT_RGBA8 ? STBIR_RGBA : STBIR_RGBA_PM;
+  Resized resized = {source, context, layout == LAYOUT_RGB8 ? 3 : 4, output, resized_width, converted, -1, NULL};
   STBIR_RESIZE request;
   int done;
 
-  stbir_resize_init(&request, NULL, (int)width, (int)height, 0, NULL, (int)resized_width, (int)resized_height, 0, STBIR_RGBA_PM, STBIR_TYPE_UINT8);
+  stbir_resize_init(&request, NULL, (int)width, (int)height, 0, NULL, (int)resized_width, (int)resized_height, 0, pixels, STBIR_TYPE_UINT8);
   stbir_set_edgemodes(&request, STBIR_EDGE_CLAMP, STBIR_EDGE_CLAMP);
   stbir_set_filters(&request, STBIR_FILTER_DEFAULT, STBIR_FILTER_DEFAULT);
   stbir_set_pixel_callbacks(&request, resized_input, resized_output);

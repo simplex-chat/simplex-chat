@@ -13,6 +13,7 @@ import Codec.Picture.JPEGTurbo (DecodeOptions (DecodeOptions), JpegHeader (..), 
 import qualified Codec.Picture.JPEGTurbo as JPEGTurbo
 import Codec.Picture.Jpg (decodeJpeg, encodeDirectJpegAtQualityWithMetadata)
 import Codec.Picture.Png (decodePng, encodeDynamicPng, encodePng)
+import qualified Codec.Picture.STBIR as STBIR
 import Codec.Picture.Tiff (encodeTiff)
 import Control.Concurrent (forkIO, forkOS, getNumCapabilities, threadDelay)
 import Control.Concurrent.MVar (isEmptyMVar, newEmptyMVar, putMVar, readMVar, takeMVar)
@@ -100,10 +101,8 @@ mediaSandboxTests = do
     it "should truncate f32x4 lanes to u32x4 with saturation as WebAssembly does" testTruncSat
   describe "frames" $ do
     it "should write a JPEG, PNG, BMP, TIFF or WebP still at its size, as RGBA and BGRA and into rows longer than its width, and free it after its frame; refuse a buffer of fewer rows" testStillFrames
-    it "should write a halved PNG still as the average of 2 by 2 pixels" testHalvedFrames
     it "should write a PNG still with opaque, transparent and partly transparent pixels in one row, premultiplied" testOpaqueAndTransparentPixels
-    it "should write a PNG still scaled by a fraction as the alpha-weighted average of the area of each pixel" testScaledFrames
-    it "should write PNG stills of the benchmark's row lengths and fixtures, scaled within 1080 x 1920 and 4320 x 4320, as that average" testScaledBenchFrames
+    it "should write PNG stills scaled within their box, also of the benchmark's row lengths and fixtures, as stb_image_resize does, within 2 per sample" testScaledFrames
     it "should write the frames of a GIF animation as JuicyPixels decodes them" testGifFrames
     it "should write frames in the EXIF orientation with their colour profile" testOrientedFrames
     it "should write the frames of each path and orientation with their digests: as before streaming, and resized JPEGs by stb_image_resize2" testFramesAsBefore
@@ -741,15 +740,6 @@ testStillFrames = do
       fmap snd rgba `shouldBe` Right 0
       fmap (swapRedBlue . fst) rgba `shouldBe` fmap fst bgra
 
-testHalvedFrames :: IO ()
-testHalvedFrames =
-  forM_ [ImageRGB8 $ photo (32, 32), ImageY8 (generateImage (\x y -> fromIntegral (x * 7 + y * 3)) 32 32)] \image -> do
-    png <- either fail (pure . BL.toStrict) $ encodeDynamicPng image
-    framesOf defaultLimits (16, 16) (InputBytes png) `shouldReturn` Right (pngHeader, (16, 16), averaged $ rgba8 image)
-  where
-    pngHeader = ImageHeader PNG 32 32 1 1 1
-    averaged v = V.fromList [fromIntegral ((sum [fromIntegral (v V.! (((2 * y + dy) * 32 + 2 * x + dx) * 4 + c)) | dy <- [0, 1], dx <- [0, 1]] + 2) `div` (4 :: Int)) | y <- [0 .. 15], x <- [0 .. 15], c <- [0 .. 3]]
-
 testOpaqueAndTransparentPixels :: IO ()
 testOpaqueAndTransparentPixels = do
   png <- either fail (pure . BL.toStrict) $ encodeDynamicPng image
@@ -764,44 +754,30 @@ testOpaqueAndTransparentPixels = do
 
 testScaledFrames :: IO ()
 testScaledFrames = do
-  png <- either fail (pure . BL.toStrict) $ encodeDynamicPng image
-  framesOf defaultLimits (16, 16) (InputBytes png) `shouldReturn` Right (ImageHeader PNG 37 23 1 1 1, (16, 10), premultipliedSamples $ areaAverage (37, 23) (rgba8 image) (16, 10))
-  where
-    image = ImageRGBA8 $ gradient (37, 23)
-
-testScaledBenchFrames :: IO ()
-testScaledBenchFrames = do
   screenshot <- encoded $ ImageRGB8 $ photo (5120, 64)
   transparent <- encoded $ ImageRGBA8 $ gradient (2000, 64)
+  grey <- encoded $ ImageY8 $ generateImage (\x y -> fromIntegral (x * 7 + y * 3)) 32 32
+  gradientPng <- encoded $ ImageRGBA8 $ gradient (37, 23)
   logo <- B.readFile "tests/fixtures/logo-large-rgba.png"
   preview <- B.readFile "tests/fixtures/preview-issue1.png"
   forM_
-    [ (screenshot, (1080, 1920), (1080, 14)),
+    [ (grey, (16, 16), (16, 16)),
+      (gradientPng, (16, 16), (16, 10)),
+      (screenshot, (1080, 1920), (1080, 14)),
       (screenshot, (4320, 4320), (4320, 54)),
       (transparent, (1080, 1920), (1080, 35)),
       (logo, (1080, 1920), (1080, 309)),
       (preview, (1080, 1920), (1080, 540))
     ]
-    \(png, box, size) -> do
+    \(png, box, size@(w, h)) -> do
       image <- either fail pure $ decodePng png
-      let expected = premultipliedSamples $ areaAverage (dynamicMap (\i -> (imageWidth i, imageHeight i)) image) (rgba8 image) size
+      let full = dynamicMap (\i -> (imageWidth i, imageHeight i)) image
+          premultiplied = Image (fst full) (snd full) (premultipliedImage image) :: Image PixelRGBA8
+          expected = imageData $ STBIR.resize STBIR.defaultOptions {STBIR.flags = [STBIR.flag_ALPHA_PREMULTIPLIED]} w h premultiplied
       Right (_, scaled, pixels) <- framesOf defaultLimits box (InputBytes png)
-      (box, scaled, V.length $ V.filter id $ V.zipWith (/=) pixels expected) `shouldBe` (box, size, 0)
+      (box, scaled, V.maximum $ V.zipWith (\a b -> abs (fromIntegral a - fromIntegral b :: Int)) pixels expected) `shouldSatisfy` \(_, s, d) -> s == size && d <= 2
   where
     encoded = either fail (pure . BL.toStrict) . encodeDynamicPng
-
-areaAverage :: (Int, Int) -> V.Vector Word8 -> (Int, Int) -> V.Vector Word8
-areaAverage (w, h) rgba (sw, sh) = V.fromList [fromIntegral v | ys <- map (covering h sh) [0 .. sh - 1], xs <- columns, v <- average xs ys]
-  where
-    columns = map (covering w sw) [0 .. sw - 1]
-    covering side scaled o =
-      [(i, k) | i <- [o * side `div` scaled .. ((o + 1) * side - 1) `div` scaled], let k = min ((i + 1) * scaled) ((o + 1) * side) - max (i * scaled) (o * side), k > 0]
-    average xs ys =
-      let covered = [(kx * ky, (y * w + x) * 4) | (y, ky) <- ys, (x, kx) <- xs]
-          alpha = sum [k * at (i + 3) | (k, i) <- covered]
-          channel c = if alpha == 0 then 0 else (sum [k * at (i + 3) * at (i + c) | (k, i) <- covered] + alpha `div` 2) `div` alpha
-       in map channel [0, 1, 2] <> [(alpha + w * h `div` 2) `div` (w * h)]
-    at i = fromIntegral (rgba V.! i) :: Int
 
 testGifFrames :: IO ()
 testGifFrames = do
