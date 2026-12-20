@@ -223,33 +223,54 @@ class ImageFullScreenZoomTest {
 
   private data class Extent(val left: Int, val top: Int, val right: Int, val bottom: Int)
 
-  private fun ImageComposeScene.pictureExtent(nanoTime: Long): Extent? {
+  private data class Frame(val extent: Extent?, val topLeft: Color)
+
+  private fun ImageComposeScene.pictureFrame(nanoTime: Long): Frame {
     Snapshot.sendApplyNotifications()
     val bitmap = Bitmap.makeFromImage(render(nanoTime))
     fun shown(x: Int, y: Int) = Color(bitmap.getColor(x, y)).let { it.red > 0.5f || it.green > 0.5f || it.blue > 0.5f }
-    val rows = (0 until bitmap.height).filter { shown(bitmap.width / 2, it) }
-    val columns = (0 until bitmap.width).filter { shown(it, bitmap.height / 2) }
-    return if (rows.isEmpty() || columns.isEmpty()) null else Extent(columns.first(), rows.first(), columns.last(), rows.last())
+    val rows = (0 until bitmap.height).filter { shown(bitmap.width / 4, it) }
+    val columns = (0 until bitmap.width).filter { shown(it, bitmap.height * 3 / 4) }
+    val extent = if (rows.isEmpty() || columns.isEmpty()) null else Extent(columns.first(), rows.first(), columns.last(), rows.last())
+    return Frame(extent, Color(bitmap.getColor(200, 200)))
   }
 
   @Test
   fun testAScrollRunningWhenAClickedPictureOpensDoesNotZoomIt() = clickedPictureOpens { download ->
-    fun scrolled(frame: Int): Extent? {
+    fun scrolled(frame: Int): Frame {
       sendPointerEvent(PointerEventType.Scroll, Offset(400f, 300f), scrollDelta = Offset(0f, -0.5f))
-      return pictureExtent(frame * 16_000_000L)
+      return pictureFrame(frame * 16_000_000L)
     }
     (2..6).forEach { scrolled(it) }
     download()
     val frames = (7..40).map { scrolled(it) } + (41..44).map { awaitDecodes(); scrolled(it) }
     assertTrue(ModalManager.fullscreen.hasModalsOpen())
-    assertEquals(Extent(0, 100, 799, 499), frames.last())
-    assertEquals(listOf(Extent(0, 100, 799, 499)), frames.filterNotNull().distinct())
+    assertEquals(List(frames.size - 1) { Extent(0, 100, 799, 499) }, frames.drop(1).map { it.extent })
     pauseScrolls()
     sendPointerEvent(PointerEventType.Scroll, Offset(400f, 300f), scrollDelta = Offset(0f, -3f))
-    assertEquals(Extent(0, 0, 799, 599), pictureExtent(45 * 16_000_000L))
+    assertEquals(Extent(0, 0, 799, 599), pictureFrame(45 * 16_000_000L).extent)
   }
 
-  private fun clickedPictureOpens(test: ImageComposeScene.(download: () -> Unit) -> Unit) {
+  @Test
+  fun testAClickedPictureOpensWithItsPreviewThenItsFullPicture() {
+    val decodes = CountDownLatch(1)
+    clickedPictureOpens(quadrants(2400, 1200, listOf(java.awt.Color.BLUE, java.awt.Color.RED, java.awt.Color.YELLOW, java.awt.Color.GREEN))) { download ->
+      val open = chatImageOpen
+      chatImageOpen = { source, key, nonce, picked, maxWidth, maxHeight, info ->
+        if (!source.startsWith("data:")) decodes.await(10, TimeUnit.SECONDS)
+        open(source, key, nonce, picked, maxWidth, maxHeight, info)
+      }
+      download()
+      val previews = (2..10).map { pictureFrame(it * 16_000_000L) }
+      decodes.countDown()
+      val pictures = (11..40).map { pictureFrame(it * 16_000_000L) } + (41..44).map { awaitDecodes(); pictureFrame(it * 16_000_000L) }
+      assertEquals(List(previews.size - 1) { Frame(Extent(0, 100, 799, 499), Color.Red) }, previews.drop(1))
+      assertEquals(listOf(Extent(0, 100, 799, 499)), pictures.map { it.extent }.distinct())
+      assertEquals(listOf(Color.Blue), pictures.map { it.topLeft }.dropWhile { it == Color.Red }.distinct())
+    }
+  }
+
+  private fun clickedPictureOpens(picture: ByteArray = quadrants(2400, 1200), test: ImageComposeScene.(download: () -> Unit) -> Unit) {
     val name = "picture-${UUID.randomUUID()}.png"
     val path = getAppFilePath(name)
     val preview = "data:image/png;base64," + Base64.getEncoder().encodeToString(quadrants(40, 20))
@@ -283,7 +304,7 @@ class ImageFullScreenZoomTest {
             scene.renderDecoded(16_000_000)
             assertEquals(CIFileStatus.RcvAccepted, file.value.fileStatus)
             scene.test {
-              File(path).also { it.parentFile.mkdirs() }.writeBytes(quadrants(2400, 1200))
+              File(path).also { it.parentFile.mkdirs() }.writeBytes(picture)
               file.value = invitation.copy(fileSource = CryptoFile(name, null), fileStatus = CIFileStatus.RcvComplete)
             }
           }
