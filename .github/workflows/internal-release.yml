@@ -312,19 +312,23 @@ jobs:
         run: python3 scripts/ci/internal-release/digests.py print out "ubuntu-${OS//./_}-$ARCH" >> "$GITHUB_OUTPUT"
 
   desktop-macos:
-    name: Desktop macOS ${{ matrix.arch }}
+    name: Desktop macOS ${{ matrix.arch }}${{ matrix.backend && ' PostgreSQL' || '' }}
     needs: start
     if: needs.start.outputs.release == 'true'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 240
+    env:
+      DATABASE_BACKEND: ${{ matrix.backend }}
     outputs:
       macos-aarch64: ${{ steps.files.outputs.macos-aarch64 }}
+      macos-aarch64-postgres: ${{ steps.files.outputs.macos-aarch64-postgres }}
       macos-x86_64: ${{ steps.files.outputs.macos-x86_64 }}
     strategy:
       fail-fast: false
       matrix:
         include:
           - { arch: aarch64, compose: arm64, runner: macos-latest, openssl: /opt/homebrew/opt }
+          - { arch: aarch64, compose: arm64, runner: macos-latest, openssl: /opt/homebrew/opt, backend: postgres }
           - { arch: x86_64, compose: x64, runner: macos-15-intel, openssl: /usr/local/opt }
     steps:
       - name: Checkout code
@@ -343,6 +347,10 @@ jobs:
       - name: Install OpenSSL
         run: brew install openssl@3.0
 
+      - name: Install libpq
+        if: matrix.backend == 'postgres'
+        run: brew install libpq
+
       - name: Prepare cabal.project.local
         env:
           OPENSSL: ${{ matrix.openssl }}/openssl@3.0
@@ -355,9 +363,9 @@ jobs:
         run: |
           toolchain=$({ sw_vers -productVersion; clang --version; } | shasum -a 256 | cut -c1-16)
           openssl=$(brew list --versions openssl@3.0 | shasum -a 256 | cut -c1-16)
-          echo "name=desktop-macos-core-${{ matrix.arch }}-ghc$GHC_VER-cabal$CABAL_VER-$toolchain-$openssl-${{ hashFiles('src/**', 'cabal.project', 'cabal.project.local', 'simplex-chat.cabal', 'PRIVACY.md', 'scripts/desktop/build-lib-mac.sh', 'scripts/ci/internal-release/build-core.sh') }}" >> "$GITHUB_OUTPUT"
+          echo "name=desktop-macos-core-${{ matrix.arch }}${DATABASE_BACKEND:+-$DATABASE_BACKEND}-ghc$GHC_VER-cabal$CABAL_VER-$toolchain-$openssl-${{ hashFiles('src/**', 'cabal.project', 'cabal.project.local', 'simplex-chat.cabal', 'PRIVACY.md', 'scripts/desktop/build-lib-mac.sh', 'scripts/ci/internal-release/build-core.sh') }}" >> "$GITHUB_OUTPUT"
           echo "ghcup=ghcup-${{ matrix.runner }}-${{ matrix.arch }}-ghc$GHC_VER-cabal$CABAL_VER-$toolchain" >> "$GITHUB_OUTPUT"
-          echo "deps=deps-${{ matrix.runner }}-${{ matrix.arch }}-ghc$GHC_VER-$toolchain" >> "$GITHUB_OUTPUT"
+          echo "deps=deps-${{ matrix.runner }}-${{ matrix.arch }}${DATABASE_BACKEND:+-$DATABASE_BACKEND}-ghc$GHC_VER-$toolchain" >> "$GITHUB_OUTPUT"
           echo "libffi=libffi-${{ matrix.arch }}-$toolchain-${{ hashFiles('scripts/desktop/build-lib-mac.sh') }}" >> "$GITHUB_OUTPUT"
 
       - name: Find core library
@@ -449,7 +457,7 @@ jobs:
       - name: Upload the dmg
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: packages-macos-${{ matrix.arch }}
+          name: packages-macos-${{ matrix.arch }}${{ matrix.backend && '-postgres' || '' }}
           path: out
           retention-days: 30
           if-no-files-found: error
@@ -459,7 +467,7 @@ jobs:
         id: files
         env:
           ARCH: ${{ matrix.arch }}
-        run: python3 scripts/ci/internal-release/digests.py print out "macos-$ARCH" >> "$GITHUB_OUTPUT"
+        run: python3 scripts/ci/internal-release/digests.py print out "macos-$ARCH${DATABASE_BACKEND:+-$DATABASE_BACKEND}" >> "$GITHUB_OUTPUT"
 
   desktop-windows:
     name: Desktop Windows
@@ -906,13 +914,14 @@ jobs:
           UBUNTU_22_04_AARCH64: ${{ needs.desktop-linux.outputs.ubuntu-22_04-aarch64 }}
           UBUNTU_24_04_AARCH64: ${{ needs.desktop-linux.outputs.ubuntu-24_04-aarch64 }}
           MACOS_AARCH64: ${{ needs.desktop-macos.outputs.macos-aarch64 }}
+          MACOS_AARCH64_POSTGRES: ${{ needs.desktop-macos.outputs.macos-aarch64-postgres }}
           MACOS_X86_64: ${{ needs.desktop-macos.outputs.macos-x86_64 }}
           WINDOWS_X86_64: ${{ needs.desktop-windows.outputs.windows-x86_64 }}
           APKS: ${{ needs.android-build.outputs.apks }}
           BUNDLE: ${{ needs.android-build.outputs.bundle }}
         run: |
           python3 scripts/ci/internal-release/digests.py check "$RUNNER_TEMP/desktop" \
-            "$UBUNTU_22_04_X86_64" "$UBUNTU_24_04_X86_64" "$UBUNTU_22_04_AARCH64" "$UBUNTU_24_04_AARCH64" "$MACOS_AARCH64" "$MACOS_X86_64" "$WINDOWS_X86_64"
+            "$UBUNTU_22_04_X86_64" "$UBUNTU_24_04_X86_64" "$UBUNTU_22_04_AARCH64" "$UBUNTU_24_04_AARCH64" "$MACOS_AARCH64" "$MACOS_AARCH64_POSTGRES" "$MACOS_X86_64" "$WINDOWS_X86_64"
           python3 scripts/ci/internal-release/digests.py check "$RUNNER_TEMP/android" "$APKS"
           python3 scripts/ci/internal-release/digests.py check "$RUNNER_TEMP/bundle" "$BUNDLE"
 

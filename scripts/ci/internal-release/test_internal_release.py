@@ -38,6 +38,7 @@ DEPENDENCY_JARS = {
 }
 PACKAGES = [
     "simplex-desktop-macos-aarch64.dmg",
+    "simplex-desktop-macos-aarch64-postgres.dmg",
     "simplex-desktop-ubuntu-22_04-x86_64.deb",
     "simplex-desktop-windows-x86_64.msi",
     "simplex-desktop-x86_64.AppImage",
@@ -1216,19 +1217,19 @@ class BuildMacosDmgTest(ScriptTest):
         (self.tree / PROPERTIES).write_text(properties())
         self.zip_line = f"simplex-desktop-ui-{app_ui_base()}.zip: {', '.join(sorted(OWN_JARS))}\n"
 
-    def build(self, arch: str, compose: str, keychain: str) -> subprocess.CompletedProcess:
+    def build(self, arch: str, compose: str, keychain: str, **env: str) -> subprocess.CompletedProcess:
         return self.run_script(
-            "build-macos-dmg.sh", arch, compose, "core1", cwd=self.tree, APPLE_SIMPLEX_SIGNING_KEYCHAIN=keychain, ASSETS_DIR="../../assets", SKIP_LIB="1"
+            "build-macos-dmg.sh", arch, compose, "core1", cwd=self.tree, APPLE_SIMPLEX_SIGNING_KEYCHAIN=keychain, ASSETS_DIR="../../assets", SKIP_LIB="1", **env
         )
 
-    def assert_release(self, arch: str, compose: str) -> None:
+    def assert_release(self, arch: str, compose: str, suffix: str = "") -> None:
         out = self.tree / "out"
-        self.assertEqual(sorted(package.name for package in out.iterdir()), [f"simplex-desktop-macos-{arch}.dmg", f"simplex-desktop-ui-{app_ui_base()}.zip"])
-        self.assertEqual((out / f"simplex-desktop-macos-{arch}.dmg").read_text(), "dmg\n")
+        self.assertEqual(sorted(package.name for package in out.iterdir()), [f"simplex-desktop-macos-{arch}{suffix}.dmg", f"simplex-desktop-ui-{app_ui_base()}.zip"])
+        self.assertEqual((out / f"simplex-desktop-macos-{arch}{suffix}.dmg").read_text(), "dmg\n")
         with zipfile.ZipFile(out / f"simplex-desktop-ui-{app_ui_base()}.zip") as z:
             self.assertEqual(z.namelist(), ["ui.json", *sorted(OWN_JARS)])
         libs = self.tree / LIBS / f"mac-{arch}"
-        self.assertEqual({file.name: file.read_text() for file in libs.iterdir()}, {"libapp-lib.dylib": "core\n", "core-hash": "core1\n"})
+        self.assertEqual({file.name: file.read_text() for file in libs.iterdir()}, {"libapp-lib.dylib": "core\n", "core-hash": f"core1{suffix}\n"})
         self.assertEqual(os.readlink(self.tree / f"apps/multiplatform/build/links/macos-{compose}"), f"../../common/src/commonMain/cpp/desktop/libs/mac-{arch}/")
 
     def test_dmg_is_signed_with_the_signing_keychain(self):
@@ -1251,6 +1252,34 @@ class BuildMacosDmgTest(ScriptTest):
         self.assertEqual(gradlew.cwd, self.tree / "apps/multiplatform")
         self.assertEqual((gradlew.directory / "core-hash").read_text(), "core1\n")
         self.assert_release("x86_64", "x64")
+
+    def test_postgres_dmg_has_the_postgres_backend_and_its_own_core_hash(self):
+        result = self.build("aarch64", "arm64", "", DATABASE_BACKEND="postgres")
+        self.assertEqual(result.returncode, 0)
+        [gradlew] = self.calls("gradlew")
+        self.assertEqual(gradlew.argv, ["-Psimplex.assets.dir=../../assets", "-Pdatabase.backend=postgres", "packageDmg"])
+        self.assertEqual((gradlew.directory / "core-hash").read_text(), "core1-postgres\n")
+        self.assert_release("aarch64", "arm64", "-postgres")
+
+
+class BuildDesktopMacTest(ScriptTest):
+    def gradle_runs(self, **env: str) -> list[list[str]]:
+        tree = self.tmp / "tree"
+        for tool in ["security", "base64", "rm"]:
+            self.fake(tool, "")
+        self.fake("build-lib-mac.sh", "", tree / "scripts/desktop/build-lib-mac.sh")
+        self.fake("gradlew", "", tree / "apps/multiplatform/gradlew")
+        self.run_script("../build-desktop-mac.sh", cwd=tree, ASSETS_DIR="../../assets", **env).check_returncode()
+        [build] = self.calls("build-lib-mac.sh")
+        self.assertEqual(build.env("DATABASE_BACKEND"), env.get("DATABASE_BACKEND"))
+        return [call.argv for call in self.calls("gradlew")]
+
+    def test_sqlite_app_is_built_with_the_default_backend(self):
+        self.assertEqual(self.gradle_runs(), [["-Psimplex.assets.dir=../../assets", task] for task in ["packageDmg", "notarizeDmg"]])
+
+    def test_postgres_app_is_built_with_the_postgres_backend(self):
+        options = ["-Psimplex.assets.dir=../../assets", "-Pdatabase.backend=postgres"]
+        self.assertEqual(self.gradle_runs(DATABASE_BACKEND="postgres"), [[*options, task] for task in ["packageDmg", "notarizeDmg"]])
 
 
 class DigestsTest(ScriptTest):
@@ -1323,7 +1352,7 @@ class ReportTest(ScriptTest):
     def needs(**changed: dict) -> dict:
         built = {
             "desktop-linux": {"ubuntu-22_04-x86_64": "{}", "ubuntu-24_04-x86_64": "{}", "ubuntu-22_04-aarch64": "{}", "ubuntu-24_04-aarch64": "{}"},
-            "desktop-macos": {"macos-aarch64": "{}", "macos-x86_64": "{}"},
+            "desktop-macos": {"macos-aarch64": "{}", "macos-aarch64-postgres": "{}", "macos-x86_64": "{}"},
             "desktop-windows": {"windows-x86_64": "{}"},
             "android-build": {"apks": "{}", "bundle": "{}"},
             "ios-build": {"archive": "{}"},
@@ -1366,7 +1395,7 @@ class ReportTest(ScriptTest):
         self.assertEqual(outputs["publish"], "false")
         self.assertEqual(
             outputs["missing"],
-            "Ubuntu 22.04 x86_64, Ubuntu 24.04 x86_64, Ubuntu 22.04 aarch64, Ubuntu 24.04 aarch64, macOS aarch64, macOS x86_64, Windows, Android",
+            "Ubuntu 22.04 x86_64, Ubuntu 24.04 x86_64, Ubuntu 22.04 aarch64, Ubuntu 24.04 aarch64, macOS aarch64, macOS aarch64 PostgreSQL, macOS x86_64, Windows, Android",
         )
 
     def test_failed_build_yml_is_shown_and_the_release_goes_on(self):
