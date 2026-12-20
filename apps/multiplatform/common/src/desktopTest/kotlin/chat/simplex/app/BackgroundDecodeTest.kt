@@ -431,6 +431,21 @@ class BackgroundDecodeTest {
   }
 
   @Test
+  fun aNotificationIsShownWithoutAnIconThatFailsToDecode() {
+    awaitDecodes()
+    val icon = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.RED))
+    val shown = CompletableDeferred<ImageBitmap?>()
+    val pictures = FakePictures()
+    try {
+      chatImageNextFrame = { _, _ -> throw IllegalStateException("frame") }
+      withNotificationIcon(icon, Long.MAX_VALUE) { shown.complete(it) }
+      assertNull(runBlocking { withTimeout(TimeUnit.SECONDS.toMillis(DECODE_WAIT_SECONDS)) { shown.await() } })
+    } finally {
+      pictures.close()
+    }
+  }
+
+  @Test
   fun aPreviewTheUiThreadMissesIsDecodedOffItAndReportedOnIt() {
     awaitDecodes()
     val preview = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.RED))

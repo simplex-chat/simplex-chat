@@ -299,7 +299,12 @@ fun cachedNotificationIcon(dataUri: String): ImageBitmap? = cachedBase64Bitmap(d
 
 suspend fun notificationIcon(dataUri: String, scope: PictureScope): ImageBitmap? =
   cachedNotificationIcon(dataUri) ?: PictureDecoder.decoded(PictureDecoder.pictures, "icon $dataUri", scope) {
-    decodeReceivedPicture(dataUri, dataUri, null, iconBox, it)?.also { (icon) -> notificationIcons[dataUri] = icon }
+    try {
+      decodeReceivedPicture(dataUri, dataUri, null, iconBox, it)?.also { (icon) -> notificationIcons[dataUri] = icon }
+    } catch (e: Throwable) {
+      Log.e(TAG, "notificationIcon error: $e")
+      null
+    }
   }?.first
 
 fun withNotificationIcon(dataUri: String?, waitMs: Long, show: (ImageBitmap?) -> Unit) {
