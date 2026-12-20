@@ -121,6 +121,7 @@ class ReadMoreTest {
     val commands = info.copy(groupInfo = info.groupInfo.copy(groupProfile = info.groupInfo.groupProfile.copy(
       groupPreferences = GroupPreferences(commands = listOf(ChatBotCommand.Command("stop", "Stop", null)))
     )))
+    val opened = mutableListOf<String>()
     for ((picker, chatInfo, draft) in listOf(Triple("commands", commands, ""), Triple("mentions", info, "draft"))) runComposeUiTest {
       simplexWindowState.windowState = WindowState(size = DpSize(1024.dp, 600.dp))
       val chat = mutableStateOf<Chat?>(Chat.sampleData.copy(chatInfo = chatInfo))
@@ -130,8 +131,9 @@ class ReadMoreTest {
       assertTrue(top > 600, "$picker: Read more at $top, above the window height of 600 dp")
       readMore.performMouseInput { click(Offset(4.dp.toPx(), centerY)) }
       waitForIdle()
-      assertEquals(0, texts("Read more"), "$picker: a click on Read more at $top, below the window height of 600 dp")
+      if (texts("Read more") == 0) opened += picker
     }
+    assertEquals(listOf("commands", "mentions"), opened, "a click on Read more below the window height of 600 dp")
   }
 
   @Test
