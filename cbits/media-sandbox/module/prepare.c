@@ -48,6 +48,7 @@ typedef struct {
   Size largest_size;
   const uint8_t *rgba;
   uint8_t *premultiplied;
+  int resized;
 } Fit;
 
 static size_t channels(uint32_t layout)
@@ -324,7 +325,10 @@ const char *resize_rows(uint32_t width, uint32_t height, uint32_t resized_width,
 
   stbir_resize_init(&request, NULL, (int)width, (int)height, 0, NULL, (int)resized_width, (int)resized_height, 0, pixels, STBIR_TYPE_UINT8);
   stbir_set_edgemodes(&request, STBIR_EDGE_CLAMP, STBIR_EDGE_CLAMP);
-  stbir_set_filters(&request, STBIR_FILTER_DEFAULT, STBIR_FILTER_DEFAULT);
+  if (output)
+    stbir_set_filters(&request, STBIR_FILTER_CATMULLROM, STBIR_FILTER_CATMULLROM);
+  else
+    stbir_set_filters(&request, STBIR_FILTER_DEFAULT, STBIR_FILTER_DEFAULT);
   stbir_set_pixel_callbacks(&request, resized_input, resized_output);
   stbir_set_user_data(&request, &resized);
   resize_whole_rows(1);
@@ -644,6 +648,11 @@ static int same_size(Size a, Size b)
   return a.width == b.width && a.height == b.height;
 }
 
+static int unscaled(const Fit *fit, Size size)
+{
+  return same_size(size, fit->size) && !fit->resized;
+}
+
 static uint8_t *scale_rgb8(const uint8_t *rgb, Size from, Size to)
 {
   uint8_t *output = malloc((size_t)to.width * to.height * 3 + 1);
@@ -729,7 +738,7 @@ static void forget(Encoded *encoded)
 static const uint8_t *largest_rgb(Fit *fit)
 {
   if (!fit->largest)
-    fit->largest = same_size(fit->largest_size, fit->size) ? fit->rgb : scale_rgb8(fit->rgb, fit->size, fit->largest_size);
+    fit->largest = unscaled(fit, fit->largest_size) ? fit->rgb : scale_rgb8(fit->rgb, fit->size, fit->largest_size);
   return fit->largest;
 }
 
@@ -743,7 +752,7 @@ static const char *encode_at(Fit *fit, uint32_t format, Size size, Encoded *enco
   if (format == FORMAT_JPEG) {
     if (same_size(size, fit->largest_size))
       return (largest = largest_rgb(fit)) ? encode_jpeg(fit, largest, size, fit->quality, encoded) : "out of memory";
-    if (same_size(size, fit->size))
+    if (unscaled(fit, size))
       return encode_jpeg(fit, fit->rgb, size, fit->quality, encoded);
     if (!(pixels = scale_rgb8(fit->rgb, fit->size, size)))
       return "out of memory";
@@ -751,7 +760,7 @@ static const char *encode_at(Fit *fit, uint32_t format, Size size, Encoded *enco
     free(pixels);
     return error;
   }
-  if (same_size(size, fit->size))
+  if (unscaled(fit, size))
     pixels = NULL;
   else if (!(pixels = scale_rgba8(fit, size)))
     return "out of memory";
@@ -960,7 +969,8 @@ static int alpha_format(const Image *image, uint32_t width, uint32_t height)
   return 0;
 }
 
-static const char *fit_image(const Image *image, uint32_t width, uint32_t height, int p3, uint32_t request, int64_t max_size, PreparedImage *prepared)
+static const char *fit_image(const Image *image, uint32_t width, uint32_t height, int p3, int resized, uint32_t request, int64_t max_size,
+                             PreparedImage *prepared)
 {
   Fit fit = {0};
   Search search = {0};
@@ -989,6 +999,7 @@ static const char *fit_image(const Image *image, uint32_t width, uint32_t height
     fit.icc_size = icc_size;
   }
   fit.quality = fit.uri ? 20 : 65;
+  fit.resized = resized;
   fit.size.width = width;
   fit.size.height = height;
   fit.largest_size = largest;
@@ -1027,7 +1038,8 @@ static const char *fit_image(const Image *image, uint32_t width, uint32_t height
 }
 
 const char *prepare_image(Image *image, uint32_t width, uint32_t height, uint32_t display_width, uint32_t display_height, uint32_t orientation, int square,
-                          int fitted, uint32_t count, const uint32_t *requests, const uint32_t *max_sizes, PreparedImage *prepared, const char **errors)
+                          int fitted, int resized, uint32_t count, const uint32_t *requests, const uint32_t *max_sizes, PreparedImage *prepared,
+                          const char **errors)
 {
   size_t n;
   int p3;
@@ -1037,7 +1049,7 @@ const char *prepare_image(Image *image, uint32_t width, uint32_t height, uint32_
 
   if (!channels(image->layout))
     return "unsupported pixel layout";
-  if ((error = resize_to_size(image, &width, &height, display_width, display_height, fitted ? STBIR_FILTER_CATMULLROM : STBIR_FILTER_DEFAULT)))
+  if ((error = resize_to_size(image, &width, &height, display_width, display_height, fitted || resized ? STBIR_FILTER_CATMULLROM : STBIR_FILTER_DEFAULT)))
     return error;
   n = channels(image->layout);
   if (orientation >= 2 && orientation <= 8) {
@@ -1054,6 +1066,6 @@ const char *prepare_image(Image *image, uint32_t width, uint32_t height, uint32_
     image->pixels = pixels;
   }
   for (i = 0; i < count; i++)
-    errors[i] = fit_image(image, width, height, p3, requests[i], (int64_t)max_sizes[i], &prepared[i]);
+    errors[i] = fit_image(image, width, height, p3, resized, requests[i], (int64_t)max_sizes[i], &prepared[i]);
   return NULL;
 }

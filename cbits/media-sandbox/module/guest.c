@@ -318,7 +318,9 @@ __attribute__((export_name("prepare"))) uint32_t guest_prepare(uint32_t size, ui
                                   &decode_width, &decode_height, &display_width, &display_height)) &&
            !(error = decode_image(size, decode_width, decode_height, memory_mb, 0, &image, 0)))
     error = prepare_image(&image, decode_width, decode_height, display_width, display_height, header.orientation, (options & PREPARE_SQUARE) != 0,
-                          (options & PREPARE_FITTED) != 0, count, requests, max_sizes, images, errors);
+                          (options & PREPARE_FITTED) != 0,
+                          header.format == FORMAT_PNG && !(options & PREPARE_FITTED) && (display_width != header.width || display_height != header.height),
+                          count, requests, max_sizes, images, errors);
   prepared.message = ADDRESS(error);
   prepared.count = count;
   for (i = 0; !error && i < count; i++) {

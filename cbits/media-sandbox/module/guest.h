@@ -142,7 +142,8 @@ const char *prepare_size(uint32_t format, uint32_t width, uint32_t height, const
                          uint32_t *decode_width, uint32_t *decode_height, uint32_t *display_width, uint32_t *display_height);
 
 const char *prepare_image(Image *image, uint32_t width, uint32_t height, uint32_t display_width, uint32_t display_height, uint32_t orientation, int square,
-                          int fitted, uint32_t count, const uint32_t *requests, const uint32_t *max_sizes, PreparedImage *prepared, const char **errors);
+                          int fitted, int resized, uint32_t count, const uint32_t *requests, const uint32_t *max_sizes, PreparedImage *prepared,
+                          const char **errors);
 
 const char *resize_rows(uint32_t width, uint32_t height, uint32_t resized_width, uint32_t resized_height, uint32_t layout, uint8_t *output, int converted,
                         RowSource source, void *context);
