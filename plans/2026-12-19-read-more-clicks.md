@@ -32,7 +32,7 @@ A tap at x 80.2 on an "e" from x 72.9 to x 82.1 gives index 9.
 The same test showed two other outcomes, which this change keeps:
 
 - On desktop, a click while text is selected only clears the selection (D1).
-- A click beside the text, between "Read more" and the time, does nothing (Q2).
+- A click beside the text, between "Read more" and the time, does nothing (D2).
 
 ## Change
 
@@ -64,15 +64,7 @@ flowchart LR
 ## Decisions
 
 - D1 (Q1), 2026-12-19, in conversation: on desktop, a click while text is selected keeps clearing the selection only.
-
-## Questions
-
-- Q2: should a click beside the text, up to the time, open the message?
-  - Keep the text only (recommended): the hand cursor marks it, as for other links.
-  - The whole line:
-    - a larger target for touch;
-    - a long press on the line opens the message menu;
-    - the hand cursor covers the line.
+- D2 (Q2), 2026-12-20, in conversation: only the words "Read more" open the message, not the rest of their line.
 
 ## Tests
 
