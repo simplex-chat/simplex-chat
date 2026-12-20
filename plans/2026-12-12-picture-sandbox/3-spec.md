@@ -296,7 +296,7 @@ Submodules:
 | stb_image_resize | `a4f303e3`, v2.51, the latest of nothings/stb_image_resize, without patches | stb_image_resize2, the resize of master's pipeline, in place of master's stb_image_resize 0.97 (JuicyPixels-stbir `e0090e14`) |
 | libwebp | `de124381`: main `8d94efee`, its head, with the rows of a lossy and of a lossless picture as 2 commits, from the fork simplex-chat/libwebp (#1); in place of D29's Chrome commit while ep decides Y6 | WebP stills and animations |
 | Wuffs | `04a296e3`, the head of wuffs-mirror-release-c, whose `release/c/wuffs-v0.3.c` (0.3.6, upstream's stable version) the module includes | GIF and BMP |
-| libtiff, zlib | `41e109a1`, the newest commit of master at gitlab.com/libtiff/libtiff whose pipeline passed, with `TIFFFlushData` of its reads defined as a trap in `tiff.c`, `3a4e5156`, the head of zlib's default branch develop | TIFF; zlib also for libpng |
+| libtiff, zlib | `41e109a1`, the newest commit of master at gitlab.com/libtiff/libtiff whose pipeline passed, with `TIFFFlushData` of its reads defined as a trap in `tiff.c`, `3a4e5156`, the head of zlib's default branch develop, compiled with `Z_UNALIGNED_FAST` and `Z_REG64`, which select inflate's loop of 64-bit loads | TIFF; zlib also for libpng |
 | skcms | `074a8d43`, the head of skia.googlesource.com/skcms | colour conversion |
 | Compact-ICC-Profiles | `bdd84663`, the head | sRGB, Display P3 and grey profiles |
 | wabt | `e0e3e8f9`: main `4fdb5de2`, its head, with wasm2c's check of the largest offset of a memory access against the 2 MiB guard as a commit, from the fork simplex-chat/wabt (#1) | wasm2c and its runtime |
