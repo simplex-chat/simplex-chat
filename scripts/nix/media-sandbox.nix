@@ -37,7 +37,7 @@ let
 
   wasm2c = pkgs.stdenv.mkDerivation {
     pname = "wasm2c";
-    version = "1.0.42-unstable-2026-12-15";
+    version = "1.0.42";
     src = pkgs.runCommand "wabt-source" { } ''
       mkdir -p $out
       ${copyLibraries "$out"}
