@@ -33,7 +33,6 @@ import qualified Data.ByteString.Base64 as B64
 import Data.ByteString.Char8 (ByteString)
 import qualified Data.ByteString.Char8 as B
 import qualified Data.ByteString.Lazy.Char8 as LB
-import qualified Data.ByteString.Short as SB
 import Data.Char
 import Data.Constraint (Dict (..))
 import Data.Either (fromRight, partitionEithers, rights)
@@ -58,6 +57,7 @@ import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Data.Type.Equality
 import qualified Data.UUID as UUID
 import qualified Data.UUID.V4 as V4
+import Network.Socket (HostName)
 import Simplex.Chat.Library.Subscriber
 import Crypto.Random (ChaChaDRG)
 import Simplex.Messaging.Session (SessionVar (..), withGetSessVar')
@@ -133,7 +133,7 @@ import qualified Simplex.Messaging.Protocol as SMP
 import Simplex.Messaging.ServiceScheme (ServiceScheme (..))
 import Simplex.Messaging.SystemTime (SystemSeconds, getSystemSeconds, roundedToUTCTime)
 import qualified Simplex.Messaging.TMap as TM
-import Simplex.Messaging.Transport.Client (defaultSocksProxyWithAuth)
+import Simplex.Messaging.Transport.Client (TransportHost (..), defaultSocksProxyWithAuth)
 import Simplex.Messaging.Util
 import Simplex.Messaging.Version
 import Simplex.RemoteControl.Invitation (RCInvitation (..), RCSignedInvitation (..))
@@ -6804,10 +6804,10 @@ runRelayGroupLinkChecks user = do
                 _ -> throwError e
           _ -> pure ()
         sendRelayCapIfNeeded user g
-    ownServerLink :: [SB.ShortByteString] -> ShortLinkContact -> Bool
-    ownServerLink ownDomains (CSLContact _ _ (SMP.SMPServer (h :| _) _ _) _) =
-      let srv = strEncode h
-       in any ((\s -> s == srv || B.cons '.' s `B.isSuffixOf` srv) . SB.fromShort) ownDomains
+    ownServerLink :: [HostName] -> ShortLinkContact -> Bool
+    ownServerLink ownDomains = \case
+      CSLContact _ _ (SMP.SMPServer (THDomainName h :| _) _ _) _ -> any (\d -> h == d || ('.' : d) `isSuffixOf` h) ownDomains
+      _ -> False
     linkErrorStatus = \case
       ChatErrorAgent {agentError = SMP _ SMP.AUTH} -> Just RSLinkAuth
       ChatErrorAgent {agentError = SMP _ (SMP.BLOCKED _)} -> Just RSLinkBlocked
