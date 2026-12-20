@@ -3529,8 +3529,10 @@ final class PictureSandboxTests: XCTestCase {
             defer { lock.unlock() }
             return opens
         }
+        let path = getAppFilePath(name).path
         let open = chatImageOpen
-        chatImageOpen = { _, _, _, _, _, _, info in
+        chatImageOpen = { source, key, nonce, picked, width, height, info in
+            guard let source, String(cString: source) == path else { return open(source, key, nonce, picked, width, height, info) }
             lock.lock()
             opens += 1
             lock.unlock()
