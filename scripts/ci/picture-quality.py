@@ -167,16 +167,17 @@ def score(tool, corpus, out):
 
 def send_table(path):
     with open(path) as f:
-        rows = [(line.rstrip("\n").split("\t") + [""] * 5)[:5] for line in f if line.strip()]
+        rows = [(line.rstrip("\n").split("\t") + [""] * 6)[:6] for line in f if line.strip()]
     lines = [
-        "#### Send: master's resize of the picture and its preview against the branch's chat_prepare_image, one run each",
+        "#### Send: master's resize of the picture and its preview against the branch's chat_prepare_image, one run each;"
+        " the branch's show within 1080 × 1920, median of 3",
         "",
-        "| Picture | Master, ms | Branch, ms | Branch / master | Master's peak, MiB | Branch's peak, MiB |",
-        "|---|---|---|---|---|---|",
+        "| Picture | Master, ms | Branch, ms | Branch / master | Master's peak, MiB | Branch's peak, MiB | Branch's show, ms |",
+        "|---|---|---|---|---|---|---|",
     ]
-    for name, master, branch, master_peak, branch_peak in rows:
+    for name, master, branch, master_peak, branch_peak, shown in rows:
         ratio = f"{float(branch) / float(master):.2f}" if master and branch else "—"
-        lines.append(f"| {name} | {master or '—'} | {branch or '—'} | {ratio} | {master_peak or '—'} | {branch_peak or '—'} |")
+        lines.append(f"| {name} | {master or '—'} | {branch or '—'} | {ratio} | {master_peak or '—'} | {branch_peak or '—'} | {shown or '—'} |")
     return "\n".join(lines) + "\n"
 
 
