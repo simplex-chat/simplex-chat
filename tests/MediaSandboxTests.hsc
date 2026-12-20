@@ -118,6 +118,7 @@ mediaSandboxTests = do
     it "should fail a stalled pipe at its deadline, while other picked calls run" $
       if os == "mingw32" then pendingWith "a read of a pipe on Windows ends only when it returns" else alone "testStalledPipe"
     it "should read an encrypted file as its bytes, and refuse its frame, animation or prepared outputs when its tag differs" testEncryptedInputs
+    it "should read an encrypted file backwards within the deadline of its plain file" $ alone "testEncryptedBackwardReads"
   describe "bitmap file header" $
     it "should read a DIB with a core, info or V5 header, with and without a colour table, as its BMP file" testDib
 
@@ -135,7 +136,8 @@ aloneTests =
     ("testWorkerNotStored", testWorkerNotStored),
     ("testCallerPriority", testCallerPriority),
     ("testPipeInputs", testPipeInputs),
-    ("testStalledPipe", testStalledPipe)
+    ("testStalledPipe", testStalledPipe),
+    ("testEncryptedBackwardReads", testEncryptedBackwardReads)
   ]
 
 alone :: String -> Expectation
@@ -1176,6 +1178,16 @@ testEncryptedInputs = withSystemTempDirectory "encrypted-input" \dir -> do
   large <- encrypted "large" jpeg
   void <$> framesOf defaultLimits {maxFileBytes = 1000} wholeBox large `shouldReturn` Left FTooLarge
 
+testEncryptedBackwardReads :: IO ()
+testEncryptedBackwardReads = withSystemTempDirectory "encrypted-backward" \dir -> do
+  args <- encryptedArgs
+  let tiff = reversedRowsTiff (768, 4096)
+      limits = defaultLimits {timeoutMs = 2000}
+  writeEncrypted (dir </> "reversed") args tiff
+  plain <- framesOf limits wholeBox (InputBytes tiff)
+  plain `shouldSatisfy` isRight
+  framesOf limits wholeBox (InputEncrypted (dir </> "reversed") args) `shouldReturn` plain
+
 encryptedArgs :: IO CryptoFileArgs
 encryptedArgs = either fail pure $ CFArgs <$> C.sbKey (B.replicate 32 1) <*> C.cbNonce (B.replicate 24 2)
 
@@ -1389,6 +1401,17 @@ stripedTiff (w, h) rows = "II*\0" <> le 4 8 <> le 2 (length entries) <> foldMap 
     entries = [(256, 3, 1, w), (257, 3, 1, h), (258, 3, 1, 8), (259, 3, 1, 1), (262, 3, 1, 1), (273, 4, strips, offsetsAt), (277, 3, 1, 1), (278, 3, 1, rows), (279, 4, strips, offsetsAt + 4 * strips)]
     entry (tag, kind, count, value) = le 2 tag <> le 2 kind <> le 4 count <> le 4 value
     pixels = B.pack [fromIntegral (x * 3 + y * 5) | y <- [0 .. h - 1], x <- [0 .. w - 1]]
+
+reversedRowsTiff :: (Int, Int) -> ByteString
+reversedRowsTiff (w, h) = "II*\0" <> le 4 8 <> le 2 (length entries) <> foldMap entry entries <> le 4 0 <> foldMap (le 4) offsets <> foldMap (le 4) counts <> foldMap row [h - 1, h - 2 .. 0]
+  where
+    offsetsAt = 8 + 2 + 12 * length entries + 4
+    pixelsAt = offsetsAt + 8 * h
+    offsets = [pixelsAt + (h - 1 - y) * w | y <- [0 .. h - 1]]
+    counts = replicate h w
+    entries = [(256, 3, 1, w), (257, 3, 1, h), (258, 3, 1, 8), (259, 3, 1, 1), (262, 3, 1, 1), (273, 4, h, offsetsAt), (277, 3, 1, 1), (278, 3, 1, 1), (279, 4, h, offsetsAt + 4 * h)]
+    entry (tag, kind, count, value) = le 2 tag <> le 2 kind <> le 4 count <> le 4 value
+    row y = B.pack [fromIntegral (x * 3 + y * 5) | x <- [0 .. w - 1]]
 
 orientedQuadrants :: [(Int, (Int, Int), [(Word8, Word8, Word8)])]
 orientedQuadrants =
