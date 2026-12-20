@@ -71,6 +71,7 @@ mediaSandboxTests = do
     it "should show CMYK JPEGs inverted, with and without Adobe's marker" testCmyk
     it "should convert the colours of other ICC profiles to sRGB or Display P3" testOtherProfiles
     it "should mix the channels of colour pixels whose grey profile holds a colour matrix, as skcms does" testGreyProfileOfColourMatrix
+    it "should convert colour pixels whose grey profile holds A2B from their first channel, as skcms does" testGreyProfileWithA2B
     it "should read TIFF floating-point samples as 8 bits" testTiffFloats
     it "should read TIFF RGBA floating-point samples with associated alpha" testTiffFloatAlpha
     it "should convert TIFF floating-point samples of a linear sRGB profile to sRGB" testTiffFloatLinearSrgb
@@ -323,6 +324,32 @@ testGreyProfileOfColourMatrix = do
   Right (pixels, _) <- readFrame frames PremultipliedRGBA (16, 16)
   closeFrames frames
   (V.take 4 pixels, near [179, 130, 35, 255] (V.take 4 pixels)) `shouldBe` (V.take 4 pixels, True)
+
+testGreyProfileWithA2B :: IO ()
+testGreyProfileWithA2B = do
+  jpeg <- encodeRGB 100 Nothing $ generateImage (\_ _ -> PixelRGB8 128 32 224) 16 16
+  Right plain <- pixelsOf jpeg
+  Right pixels <- pixelsOf $ jpegWithIcc greyProfileWithA2B jpeg
+  let level = encodedSrgb (fromIntegral (V.head plain) / 255)
+      expected = [level, level, level, 255]
+  (expected, V.take 4 pixels, and (zipWith (\e a -> abs (e - fromIntegral a) <= 1) expected (V.toList $ V.take 4 pixels)))
+    `shouldBe` (expected, V.take 4 pixels, True)
+
+greyProfileWithA2B :: ByteString
+greyProfileWithA2B = header <> be 4 2 <> tag "kTRC" kTrcAt kTrc <> tag "A2B0" a2bAt a2b <> kTrc <> a2b
+  where
+    header = be 4 size <> be 4 0 <> be 4 0x02100000 <> "mntrGRAYXYZ " <> B.replicate 12 0 <> "acsp" <> B.replicate 28 0 <> foldMap (be 4) [0xF6D6, 0x10000, 0xD32D] <> B.replicate 48 0
+    kTrc = "curv" <> be 4 0 <> be 4 0
+    a2b =
+      "mft2" <> be 4 0 <> B.pack [1, 3, 2, 0] <> foldMap (be 4) [0x10000, 0, 0, 0, 0x10000, 0, 0, 0, 0x10000] <> be 2 2 <> be 2 2
+        <> foldMap (be 2) ([0, 65535] <> [0, 0, 0, 63189, 65535, 54060] <> concat (replicate 3 [0, 65535]))
+    kTrcAt = 128 + 4 + 2 * 12
+    a2bAt = kTrcAt + B.length kTrc
+    size = a2bAt + B.length a2b
+    tag name at bytes = name <> be 4 at <> be 4 (B.length bytes)
+
+encodedSrgb :: Double -> Int
+encodedSrgb y = round $ 255 * (if y <= 0.0031308 then 12.92 * y else 1.055 * y ** (1 / 2.4) - 0.055)
 
 testTiffFloats :: IO ()
 testTiffFloats = forM_ [(32, foldMap (le 4 . fromIntegral . castFloatToWord32) [0.25, 1.5, -1, 0.5]), (16, foldMap (le 2) [0x3400, 0x3E00, 0xBC00, 0x3800])] \(bits, values) -> do
