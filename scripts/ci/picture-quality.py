@@ -160,7 +160,9 @@ def score(tool, corpus, out):
         results.append((name, source.size, rows))
         print(name, rows, file=sys.stderr, flush=True)
     sends = os.path.join(out, "sends.tsv")
-    print(report(results) + (send_table(sends) if os.path.exists(sends) else ""))
+    text = report(results) + (send_table(sends) if os.path.exists(sends) else "")
+    print(text)
+    print(text, file=sys.stderr)
 
 
 def send_table(path):
