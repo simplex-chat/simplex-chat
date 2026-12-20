@@ -201,6 +201,7 @@ fun GroupMentions(
       )
     }
   }
+  if (!isVisible.value && !offsetY.isRunning) return
   Box(
     modifier = Modifier
       .fillMaxSize()

@@ -212,6 +212,7 @@ fun CommandsMenuView(
     }
   }
 
+  if (currentCommands.value.isEmpty() && !offsetY.isRunning) return
   Box(
     modifier = Modifier
       .fillMaxSize()
