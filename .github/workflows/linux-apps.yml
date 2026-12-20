@@ -390,7 +390,7 @@ jobs:
         if: ${{ !cancelled() && steps.android-core.outcome == 'success' }}
         working-directory: apps/multiplatform
         run: |
-          ./gradlew --no-daemon --console=plain -Dorg.gradle.jvmargs="-Xmx4096m -Dfile.encoding=UTF-8" -Psimplex.assets.dir=../../assets -Pandroid.injected.build.abi=arm64-v8a :android:assembleFossRelease :android:assembleFossDebug :android:assembleFossDebugAndroidTest
+          ./gradlew --no-daemon --console=plain --max-workers=1 -Dorg.gradle.jvmargs="-Xmx4096m -Dfile.encoding=UTF-8" -Psimplex.assets.dir=../../assets -Pandroid.injected.build.abi=arm64-v8a :android:assembleFossRelease :android:assembleFossDebug :android:assembleFossDebugAndroidTest
           echo "android-home=$ANDROID_HOME" >> "$GITHUB_OUTPUT"
           mkdir -p "$RUNNER_TEMP/apk"
           keytool -genkeypair -keystore "$RUNNER_TEMP/ci.jks" -storepass cicicici -keypass cicicici -alias ci \
