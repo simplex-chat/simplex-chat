@@ -12,6 +12,18 @@ import urllib.request
 USER_AGENT = "simplex-chat-picture-quality/1.0 (https://github.com/simplex-chat/simplex-chat)"
 BACKGROUNDS = {"light": (0xF5, 0xF5, 0xF6), "dark": (0x18, 0x26, 0x2E)}
 PIPELINES = ["master", "branch"]
+COLOUR = {"balloons", "codex-screenshot", "floor-plan"}
+UNTAGGED = "-untagged"
+
+
+def without_icc(png):
+    out, at = [png[:8]], 8
+    while at + 8 <= len(png):
+        length = int.from_bytes(png[at:at + 4], "big")
+        if png[at + 4:at + 8] != b"iCCP":
+            out.append(png[at:at + 12 + length])
+        at += 12 + length
+    return b"".join(out)
 
 
 def fetch(corpus, directory):
@@ -27,6 +39,9 @@ def fetch(corpus, directory):
         if digest != row["sha1"]:
             sys.exit(f"{row['name']}: sha1 {digest}, expected {row['sha1']}")
         print(f"{row['name']}{extension}: {os.path.getsize(path)} bytes, sha1 verified")
+        if row["name"] in COLOUR and extension == ".png":
+            with open(path, "rb") as f, open(os.path.join(directory, row["name"] + UNTAGGED + extension), "wb") as untagged:
+                untagged.write(without_icc(f.read()))
 
 
 def download(url, path):
@@ -163,6 +178,23 @@ def report(results):
         " the source and each output converted to sRGB from their ICC profiles.",
         "",
     ]
+    lines += tables([r for r in results if r[0] not in COLOUR and not r[0].endswith(UNTAGGED)])
+    colour = sorted(
+        (name.removesuffix(UNTAGGED), name.endswith(UNTAGGED), f"{name.removesuffix(UNTAGGED)}, without its profile" if name.endswith(UNTAGGED) else f"{name}, colour (D27)", size, rows)
+        for name, size, rows in results
+        if name in COLOUR or name.endswith(UNTAGGED)
+    )
+    if colour:
+        lines += [
+            "### Colour (D27): pictures with ICC profiles other than sRGB, which the branch converts to sRGB and master drops, and the same pictures without their profile",
+            "",
+        ]
+        lines += tables([(label, size, rows) for _, _, label, size, rows in colour])
+    return "\n".join(lines) + "\n"
+
+
+def tables(results):
+    lines = []
     deltas = {}
     lengths = {}
     for kind, models, title in [
@@ -202,7 +234,7 @@ def report(results):
     errors = [(name, kind, pipeline, entry["error"]) for name, _, rows in results for kind, row in rows.items() for pipeline, entry in row.items() if entry.get("error")]
     if errors:
         lines += ["", "| Picture | Output | Pipeline | Error |", "|---|---|---|---|"] + [f"| {name} | {kind} | {pipeline} | {error} |" for name, kind, pipeline, error in errors]
-    return "\n".join(lines) + "\n"
+    return lines + [""]
 
 
 if __name__ == "__main__":
