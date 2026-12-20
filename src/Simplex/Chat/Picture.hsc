@@ -381,8 +381,9 @@ decrypting h (CFArgs key nonce) = do
                       Nothing -> pure ((position, st, marks'), False)
                       Just (advanced, marks'') -> pure ((offset + fromIntegral n, advanced, marks''), True)
               check = modifyMVar stream \(position, st, marks) -> do
-                hSeek h AbsoluteSeek $ toInteger position
-                decrypt position st (size - position) skip marks >>= \case
+                let (start, from) = latestState size position st marks
+                hSeek h AbsoluteSeek $ toInteger start
+                decrypt start from (size - start) skip marks >>= \case
                   Nothing -> pure ((position, st, marks), Left $ FRefused $ show FTCEInvalidFileSize)
                   Just (final, marks') -> do
                     tag <- newTVarIO final >>= runExceptT . CF.hGetTag . CFHandle h . Just
