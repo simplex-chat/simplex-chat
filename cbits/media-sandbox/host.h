@@ -56,6 +56,8 @@ struct sandbox {
   volatile sig_atomic_t in_module;
   volatile sig_atomic_t expired;
   uint64_t interrupt_ns;
+  uint64_t module_deadline_ns;
+  uint64_t paused_ns;
   sandbox *next_armed;
   worker *worker;
 };

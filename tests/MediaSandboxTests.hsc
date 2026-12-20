@@ -82,7 +82,7 @@ mediaSandboxTests = do
     it "should refuse a frame larger than its box, except a WebP still covering the box in either orientation" testFrameBoxes
     it "should write a still's rows in its orientation, only in order, within its frame and module memory, during its frame" testStripChecks
     it "should stop an endless loop and a recursion at the deadline" $ alone "testNeverEnding"
-    it "should stop a header read of an input up to 64 KiB at 50 ms, and a larger one at its deadline" $ alone "testHeaderDeadline"
+    it "should stop a header read of an input up to 64 KiB after 50 ms in its module or 1 s in all, and a larger one at its deadline" $ alone "testHeaderDeadline"
     it "should stop concurrent calls each at its own deadline" $ alone "testDeadlinesOfConcurrentCalls"
     it "should run four calls at once, and a waiting call with its whole deadline" $ alone "testWaitingCalls"
     it "should run two prepares at once, and display calls beside them" $ alone "testDisplayBesidePrepares"
@@ -501,8 +501,20 @@ testHeaderDeadline = do
   (large, t2) <- timed $ headerSpin 65537
   large `shouldBe` Left (FRefused "deadline exceeded")
   t2 `shouldSatisfy` \t -> t >= 2 && t < 3
+  header <- headerOf defaultLimits (InputBytes bmp)
+  first <- newIORef True
+  (slowRead, t3) <- timed $ headerOf defaultLimits $ readerInput bmp \offset p n -> do
+    slow <- atomicModifyIORef' first (False,)
+    when slow $ threadDelay 200000
+    bytesReader bmp offset p n
+  slowRead `shouldBe` header
+  t3 `shouldSatisfy` (>= 0.2)
+  (stalled, t4) <- timed $ headerOf defaultLimits $ readerInput bmp \offset p n -> threadDelay 1500000 >> bytesReader bmp offset p n
+  stalled `shouldBe` Left (FRefused "deadline exceeded")
+  t4 `shouldSatisfy` \t -> t >= 1.5 && t < 2.5
   where
     headerSpin size = testCallAs CallHeader defaultLimits {timeoutMs = 2000} \l -> sandboxSpin l size
+    bmp = BL.toStrict $ encodeBitmap $ photo (37, 23)
 
 testDeadlinesOfConcurrentCalls :: IO ()
 testDeadlinesOfConcurrentCalls = do

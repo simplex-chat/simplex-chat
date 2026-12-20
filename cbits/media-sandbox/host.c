@@ -51,6 +51,7 @@ _Static_assert(sizeof(sandbox_module_prepared) == 8 + 16 * SANDBOX_MAX_PREPARED,
 #define LARGE_INPUT ((uint32_t)64 << 10)
 #define HEADER_GROWTH_PAGES 256
 #define HEADER_DEADLINE_NS ((uint64_t)50000000)
+#define HEADER_WALL_NS ((uint64_t)1000000000)
 #if WASM_RT_MEMCHECK_GUARD_PAGES
 #define GUARDED_BYTES (((size_t)1 << 32) + ((size_t)2 << 20))
 #endif
@@ -220,14 +221,24 @@ uint64_t sandbox_grow_memory(wasm_rt_memory_t *memory, uint64_t delta)
   return pages;
 }
 
+static void pause_module_clock(sandbox *session);
+
+static void resume_module_clock(sandbox *session);
+
 void w2c_env_read(struct w2c_env *env, u64 offset, u32 destination, u32 length)
 {
   sandbox *session = (sandbox *)env;
+  int failed;
 
   host_leave_module(session);
   if ((uint64_t)destination + length > env->memory.size || offset > session->size || length > session->size - offset)
     wasm_rt_trap(WASM_RT_TRAP_OOB);
-  if (length && (!session->reader || session->reader(session->context, offset, env->memory.data + destination, length)))
+  if (session->module_deadline_ns)
+    pause_module_clock(session);
+  failed = length && (!session->reader || session->reader(session->context, offset, env->memory.data + destination, length));
+  if (session->module_deadline_ns)
+    resume_module_clock(session);
+  if (failed)
     stop(env, SANDBOX_INPUT);
   host_enter_module(session);
 }
@@ -1164,9 +1175,43 @@ static void watch_deadlines(void)
   }
 }
 
+static void set_interrupt(sandbox *session)
+{
+  session->interrupt_ns = session->module_deadline_ns < session->env.deadline_ns ? session->module_deadline_ns : session->env.deadline_ns;
+  if (session->interrupt_ns < watchdog.wake_ns)
+    wake_watchdog();
+}
+
+static void start_module_clock(sandbox *session)
+{
+  host_leave_module(session);
+  lock_watchdog();
+  session->module_deadline_ns = sandbox_now_ns() + HEADER_DEADLINE_NS;
+  set_interrupt(session);
+  unlock_watchdog();
+  host_enter_module(session);
+}
+
+static void pause_module_clock(sandbox *session)
+{
+  lock_watchdog();
+  session->paused_ns = sandbox_now_ns();
+  session->interrupt_ns = session->env.deadline_ns;
+  unlock_watchdog();
+}
+
+static void resume_module_clock(sandbox *session)
+{
+  lock_watchdog();
+  session->module_deadline_ns += sandbox_now_ns() - session->paused_ns;
+  set_interrupt(session);
+  unlock_watchdog();
+}
+
 static int arm(sandbox *session, worker *w)
 {
   session->expired = 0;
+  session->module_deadline_ns = 0;
   session->worker = w;
   if (!host_run_watchdog())
     return SANDBOX_OUT_OF_MEMORY;
@@ -1386,13 +1431,15 @@ static void instantiate(sandbox *session, void *argument)
   w2c_image_0x5Finitialize(&session->instance);
   session->message_address = w2c_image_error(&session->instance);
   session->too_large_address = w2c_image_oversize(&session->instance);
+  if (header_read(session))
+    start_module_clock(session);
   first->call(session, first->argument);
 }
 
 int host_start(const sandbox_limits *limits, size_t size, sandbox_reader reader, void *context, Call call, void *argument, sandbox **result)
 {
   const uint64_t max_pages = limits->memory_limit / WASM_DEFAULT_PAGE_SIZE, header_pages = (uint64_t)wasm2c_image_min_env_memory + HEADER_GROWTH_PAGES,
-                 header_deadline_ns = sandbox_now_ns() + HEADER_DEADLINE_NS;
+                 header_deadline_ns = sandbox_now_ns() + HEADER_WALL_NS;
   First first = {call, argument};
   sandbox *session;
 
