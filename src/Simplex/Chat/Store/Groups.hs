@@ -681,7 +681,7 @@ createPreparedGroup db gVar cxt user@User {userId, userContactId} groupProfile b
     if useRelays
       then pure Nothing
       else Just <$> insertHost_ currentTs groupId
-  userMemberId <- liftIO $ MemberId <$> encodedRandomBytes gVar 12
+  userMemberId <- liftIO $ MemberId <$> encodedRandomBytes gVar (if useRelays then 12 else 18)
   let userMember = MemberIdRole userMemberId userMemberRole
   membership <- createContactMemberInv_ db user groupId hostMemberId_ user userMember GCUserMember GSMemUnknown IBUnknown Nothing (Just memberPubKey) currentTs (vr cxt)
   hostMember_ <- forM hostMemberId_ $ getGroupMember db cxt user groupId
@@ -696,7 +696,7 @@ createPreparedGroup db gVar cxt user@User {userId, userContactId} groupProfile b
   pure (g', hostMember_)
   where
     insertHost_ currentTs groupId = do
-      randHostId <- liftIO $ encodedRandomBytes gVar 12
+      randHostId <- liftIO $ encodedRandomBytes gVar 18
       let memberId = MemberId randHostId
           hostProfile = profileFromName $ nameFromBS randHostId
       (localDisplayName, profileId, _, _) <- createNewMemberProfile_ db cxt user hostProfile Nothing currentTs
@@ -1809,7 +1809,7 @@ getCreateRelayForMember db cxt gVar user@User {userId, userContactId} GroupInfo 
           (groupId, relayLink)
     createRelayMember = do
       currentTs <- liftIO getCurrentTime
-      randRelayId <- liftIO $ encodedRandomBytes gVar 12
+      randRelayId <- liftIO $ encodedRandomBytes gVar 18
       let memberId = MemberId randRelayId
           relayProfile = profileFromName $ nameFromBS randRelayId
       (localDisplayName, profileId, _, _) <- createNewMemberProfile_ db cxt user relayProfile Nothing currentTs

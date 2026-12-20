@@ -225,7 +225,7 @@ shortLinkTests = do
   it "business welcome message is updated after 78 hours" testBusinessWelcomeUpdatedLate
   it "prepare group using group short link data and connect" testShortLinkPrepareGroup
   it "prepare group using group short link data and connect, host rejects" testShortLinkPrepareGroupReject
-  it "prepared group with a long name has 16-byte member IDs" testShortLinkPrepareGroupMemberIds
+  it "prepared group with a long name has 24-byte placeholder member IDs" testShortLinkPrepareGroupMemberIds
   it "connect to group with welcome message via short link" testGroupShortLinkWelcome
   it "retry connecting to group via short link" testShortLinkGroupRetry
   it "connect to prepared contact incognito (via invitation)" testShortLinkInvitationConnectPreparedContactIncognito
@@ -5241,7 +5241,7 @@ testShortLinkPrepareGroupMemberIds =
     groupSLinkData <- getTermLine bob
     bob ##> ("/_prepare group 1 " <> fullLink <> " " <> shortLink <> " " <> groupSLinkData)
     bob <## ("#" <> gName <> ": group is prepared")
-    withCCTransaction bob (\db -> DB.query_ db "SELECT length(member_id) FROM group_members") `shouldReturn` [Only (16 :: Int), Only 16]
+    withCCTransaction bob (\db -> DB.query_ db "SELECT length(member_id) FROM group_members") `shouldReturn` [Only (24 :: Int), Only 24]
   where
     gName = replicate 50 'g'
 
