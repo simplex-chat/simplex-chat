@@ -288,8 +288,9 @@ public func getWallpaperDirectory() -> URL {
     getAppDirectory().appendingPathComponent("assets", isDirectory: true).appendingPathComponent("wallpapers", isDirectory: true)
 }
 
-public func getWallpaperFilePath(_ filename: String) -> URL {
-    getWallpaperDirectory().appendingPathComponent(filename)
+public func getWallpaperFilePath(_ filename: String) -> URL? {
+    let name = (filename as NSString).lastPathComponent
+    return ["", ".", "..", "/"].contains(name) ? nil : getWallpaperDirectory().appendingPathComponent(name)
 }
 
 // Spec: spec/services/files.md#saveFile

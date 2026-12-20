@@ -397,7 +397,7 @@ public enum WallpaperType: Equatable {
     private static func loadImageFile(_ filename: String) {
         if !loadingImages.insert(filename).inserted { return }
         Task.detached(priority: .userInitiated) {
-            let image = loadPickedImage(getWallpaperFilePath(filename).path)
+            let image = getWallpaperFilePath(filename).flatMap { loadPickedImage($0.path) }
             await MainActor.run {
                 loadingImages.remove(filename)
                 if let image {

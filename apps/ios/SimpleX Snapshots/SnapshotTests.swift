@@ -3287,11 +3287,11 @@ final class PictureSandboxTests: XCTestCase {
         guard case let .preparedImage(data?, _) = prepared else { return XCTFail("not prepared") }
         let saved = try XCTUnwrap(saveWallpaper(prepared))
         defer { removeWallpaperFile(fileName: saved) }
-        XCTAssertEqual(try Data(contentsOf: getWallpaperFilePath(saved)), data)
+        XCTAssertEqual(try Data(contentsOf: XCTUnwrap(getWallpaperFilePath(saved))), data)
         let animation = try XCTUnwrap(UploadContent.loadImageFileFromURL(url: file("wallpaper.gif", animatedGif()), maxSize: MAX_WALLPAPER_SIZE))
         let frame = try XCTUnwrap(saveWallpaper(animation))
         defer { removeWallpaperFile(fileName: frame) }
-        XCTAssertEqual(loadPickedImage(getWallpaperFilePath(frame).path)?.size, CGSize(width: 32, height: 32))
+        XCTAssertEqual(try loadPickedImage(XCTUnwrap(getWallpaperFilePath(frame)).path)?.size, CGSize(width: 32, height: 32))
     }
 
     func testWallpaperOfAPickedHeicIsShown() throws {
@@ -3301,15 +3301,15 @@ final class PictureSandboxTests: XCTestCase {
         guard case .simpleImage = picked else { return XCTFail("not converted by the platform") }
         let saved = try XCTUnwrap(saveWallpaper(picked))
         defer { removeWallpaperFile(fileName: saved) }
-        let stored = try Data(contentsOf: getWallpaperFilePath(saved))
+        let stored = try Data(contentsOf: XCTUnwrap(getWallpaperFilePath(saved)))
         XCTAssertTrue(ImageFileType.jpeg.matches(stored) || ImageFileType.png.matches(stored))
-        XCTAssertEqual(loadPickedImage(getWallpaperFilePath(saved).path)?.size, CGSize(width: 64, height: 48))
+        XCTAssertEqual(try loadPickedImage(XCTUnwrap(getWallpaperFilePath(saved)).path)?.size, CGSize(width: 64, height: 48))
     }
 
     func testWallpaperOfAnUnsupportedFormatIsNotShown() throws {
         try FileManager.default.createDirectory(at: getWallpaperDirectory(), withIntermediateDirectories: true)
         let name = "unsupported-\(UUID().uuidString).heic"
-        let path = getWallpaperFilePath(name)
+        let path = try XCTUnwrap(getWallpaperFilePath(name))
         try heicData(picture(CGSize(width: 64, height: 48), .green)).write(to: path)
         defer { removeWallpaperFile(fileName: name) }
         XCTAssertNotNil(UIImage(contentsOfFile: path.path))
@@ -3320,6 +3320,19 @@ final class PictureSandboxTests: XCTestCase {
     func testImportedThemeKeepsTheWallpaperFileName() {
         let names = ["../files/received.jpg", "wallpaper.jpg", "a/b/c.png", "..", ".", "", "/", "../.."]
         XCTAssertEqual(names.map { ThemeWallpaper(imageFile: $0).importFromString().imageFile }, ["received.jpg", "wallpaper.jpg", "c.png", nil, nil, nil, nil, nil])
+    }
+
+    func testStoredWallpaperPathResolvesInsideTheWallpaperDirectory() throws {
+        try FileManager.default.createDirectory(at: getWallpaperDirectory(), withIntermediateDirectories: true)
+        let name = "stored-\(UUID().uuidString).jpg"
+        let inside = getWallpaperDirectory().appendingPathComponent(name)
+        let outside = getWallpaperDirectory().deletingLastPathComponent().appendingPathComponent(name)
+        try XCTUnwrap(picture(CGSize(width: 64, height: 48), .green).jpegData(compressionQuality: 0.9)).write(to: outside)
+        defer { removeFile(outside) }
+        XCTAssertEqual(getWallpaperFilePath("../\(name)"), inside)
+        XCTAssertEqual(getWallpaperFilePath("a/b/\(name)"), inside)
+        XCTAssertNil(try loadPickedImage(XCTUnwrap(getWallpaperFilePath("../\(name)")).path))
+        XCTAssertEqual(["", ".", "..", "/", "a/..", "../.."].map(getWallpaperFilePath), [nil, nil, nil, nil, nil, nil])
     }
 
     @MainActor

@@ -239,7 +239,7 @@ class ThemeManager {
         var type = sameWallpaper.toAppWallpaper().type
         if case let WallpaperType.image(filename, scale, scaleType) = type, sameWallpaper.imageFile == filename {
             // same image file. Needs to be copied first in order to be able to remove the file once it's not needed anymore without affecting main theme override
-            if let filename = saveWallpaperFile(url: getWallpaperFilePath(filename)) {
+            if let filename = getWallpaperFilePath(filename).flatMap({ saveWallpaperFile(url: $0) }) {
                 type = WallpaperType.image(filename, scale, scaleType)
             } else {
                 logger.error("Error while copying wallpaper from global overrides to chat overrides")
@@ -274,8 +274,8 @@ class ThemeManager {
         let pref: CodableDefault<[ThemeOverrides]> = pref ?? themeOverridesDefault
         let overrides = pref.get()
         var prevValue = overrides.getTheme(nil, wallpaper?.toAppWallpaper().type, theme.base) ?? ThemeOverrides(base: theme.base)
-        if let imageFile = prevValue.wallpaper?.imageFile {
-            try? FileManager.default.removeItem(at: getWallpaperFilePath(imageFile))
+        if let imageFile = prevValue.wallpaper?.imageFile, let path = getWallpaperFilePath(imageFile) {
+            try? FileManager.default.removeItem(at: path)
         }
         prevValue.base = theme.base
         prevValue.colors = theme.colors

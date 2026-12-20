@@ -104,8 +104,7 @@ func reactOnDarkThemeChanges(_ inDarkNow: Bool) {
 }
 
 private func wallpaperFileName(_ path: String) -> String? {
-    let name = (path as NSString).lastPathComponent
-    return ["", ".", "..", "/"].contains(name) ? nil : name
+    getWallpaperFilePath(path)?.lastPathComponent
 }
 
 extension ThemeWallpaper {
@@ -138,7 +137,7 @@ extension ThemeWallpaper {
         if case let WallpaperType.image(filename, _, _) = type {
             let cached = WallpaperType.cachedImages[filename]
             image = await Task.detached {
-                (cached ?? loadPickedImage(getWallpaperFilePath(filename).path)).flatMap { resizeImageToStrSizeSync($0, maxDataSize: MAX_WALLPAPER_SIZE) }
+                (cached ?? getWallpaperFilePath(filename).flatMap { loadPickedImage($0.path) }).flatMap { resizeImageToStrSizeSync($0, maxDataSize: MAX_WALLPAPER_SIZE) }
             }.value
         }
         return ThemeWallpaper (
