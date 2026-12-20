@@ -8644,6 +8644,10 @@ Query: SELECT count(1) FROM chat_items WHERE chat_item_id > ?
 Plan:
 SEARCH chat_items USING INTEGER PRIMARY KEY (rowid>?)
 
+Query: SELECT count(1) FROM delivery_tasks WHERE task_status = 'new' AND failed = 0
+Plan:
+SCAN delivery_tasks USING COVERING INDEX idx_delivery_tasks_next
+
 Query: SELECT count(1) FROM files WHERE file_digest IS NOT NULL
 Plan:
 SCAN files
@@ -9429,6 +9433,10 @@ SEARCH delivery_jobs USING INTEGER PRIMARY KEY (rowid=?)
 Query: UPDATE delivery_jobs SET job_status = ?, job_err_reason = ?, updated_at = ? WHERE delivery_job_id = ?
 Plan:
 SEARCH delivery_jobs USING INTEGER PRIMARY KEY (rowid=?)
+
+Query: UPDATE delivery_tasks SET failed = 1 where delivery_task_id = ?
+Plan:
+SEARCH delivery_tasks USING INTEGER PRIMARY KEY (rowid=?)
 
 Query: UPDATE delivery_tasks SET task_status = ?, task_err_reason = ?, updated_at = ? WHERE delivery_task_id = ?
 Plan:
