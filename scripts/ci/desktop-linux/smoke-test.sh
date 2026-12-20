@@ -515,8 +515,8 @@ start_app() {
   local lines
   lines=$(update_check_lines)
   "$ui" start "$app_dir"
-  "$ui" wait "Search or paste SimpleX link" 60 || fail "no chat list after the app started"
   end_update_check "$lines" || true
+  "$ui" wait "Search or paste SimpleX link" 60 || fail "no chat list after the app started"
 }
 
 use_installed_ui() {
