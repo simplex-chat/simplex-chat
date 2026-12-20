@@ -34,7 +34,7 @@ import Data.Maybe (fromMaybe)
 import qualified Data.Vector.Storable as V
 import qualified Data.Vector.Storable.Mutable as VM
 import Data.Word (Word32, Word64, Word8)
-import Foreign (Ptr, allocaBytes, castPtr, copyBytes, finalizeForeignPtr, nullPtr, peek, peekByteOff, with, withArrayLen, withForeignPtr)
+import Foreign (Ptr, allocaArray, allocaBytes, castPtr, copyBytes, finalizeForeignPtr, nullPtr, peek, peekArray, peekByteOff, with, withArrayLen, withForeignPtr)
 import Foreign.C (CInt (..), CSize (..), CString, peekCAString)
 import GHC.Float (castFloatToWord32)
 import Simplex.Chat.Picture
@@ -97,6 +97,7 @@ mediaSandboxTests = do
     it "should run each call at its caller's nice on the same host thread" $
       if os == "linux" then alone "testCallerPriority" else pendingWith "the host sets the nice of its threads on Linux and Android, and the QoS class on Apple platforms"
     it "should decode and trap in concurrent calls" testConcurrent
+    it "should truncate f32x4 lanes to u32x4 with saturation as WebAssembly does" testTruncSat
   describe "frames" $ do
     it "should write a JPEG, PNG, BMP, TIFF or WebP still at its size, as RGBA and BGRA and into rows longer than its width, and free it after its frame; refuse a buffer of fewer rows" testStillFrames
     it "should write a halved PNG still as the average of 2 by 2 pixels" testHalvedFrames
@@ -702,6 +703,12 @@ testConcurrent = do
         else (== expected) <$> mapM pixelsOf inputs
     pure done
   forM_ results \done -> takeMVar done >>= (`shouldBe` True) . and
+
+testTruncSat :: IO ()
+testTruncSat = do
+  let lanes = [0 / 0, -1, 0, 2147483520, 2147483648, 3e9, 4294967296, 1 / 0] :: [Float]
+  truncated <- withArrayLen lanes \n p -> allocaArray n \q -> truncSatLanes p q (fromIntegral n) >> peekArray n q
+  truncated `shouldBe` [0, 0, 0, 2147483520, 2147483648, 3000000000, 4294967295, 4294967295]
 
 testStillFrames :: IO ()
 testStillFrames = do
@@ -1528,3 +1535,5 @@ foreign import ccall safe "sandbox_next" nextStill :: Ptr () -> Word64 -> Word32
 foreign import ccall unsafe "sandbox_memory_bytes" memoryBytes :: Ptr () -> IO Word64
 
 foreign import ccall unsafe "sandbox_initial_memory" sandboxInitialMemory :: IO Word64
+
+foreign import ccall unsafe "sandbox_trunc_sat_lanes" truncSatLanes :: Ptr Float -> Ptr Word32 -> CSize -> IO ()

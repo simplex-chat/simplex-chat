@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "host.h"
+#include "trunc-sat.h"
 #ifdef __linux__
 #include <sys/resource.h>
 #include <sys/syscall.h>
@@ -319,4 +320,16 @@ int sandbox_call_priority(const sandbox_limits *limits, int raise, int *caller, 
   *lowered = 0;
 #endif
   return status;
+}
+
+void sandbox_trunc_sat_lanes(const float *lanes, uint32_t *truncated, size_t count)
+{
+  simde_v128_t vector;
+  size_t i;
+
+  for (i = 0; i + 4 <= count; i += 4) {
+    memcpy(&vector, lanes + i, sizeof(vector));
+    vector = sandbox_u32x4_trunc_sat_f32x4(vector);
+    memcpy(truncated + i, &vector, sizeof(vector));
+  }
 }
