@@ -358,6 +358,7 @@ enum UploadContent: Equatable {
             if let image = UIImage(contentsOfFile: url.path) {
                 return .simpleImage(image: image)
             }
+            return nil
         case let .refused(refusal):
             logger.error("UploadContent: picture refused: \(refusal)")
         case let .transient(failure):

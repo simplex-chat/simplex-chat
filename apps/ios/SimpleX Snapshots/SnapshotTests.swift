@@ -3322,6 +3322,24 @@ final class PictureSandboxTests: XCTestCase {
         AlertManager.shared.presentAlert = false
     }
 
+    func testPastedTextSkippedWithoutTheDecodingAlert() {
+        let text = NSItemProvider(object: "pasted text" as NSString)
+        XCTAssertTrue(text.hasItemConformingToTypeIdentifier(UTType.data.identifier))
+        AlertManager.shared.presentAlert = false
+        let loaded = expectation(description: "file representation loaded")
+        var url: URL?
+        var content: UploadContent?
+        text.loadFileRepresentation(forTypeIdentifier: UTType.data.identifier) { fileUrl, _ in
+            url = fileUrl
+            content = fileUrl.flatMap { UploadContent.loadImageFileFromURL(url: $0) }
+            loaded.fulfill()
+        }
+        wait(for: [loaded], timeout: 5)
+        XCTAssertNotNil(url)
+        XCTAssertNil(content)
+        XCTAssertFalse(runLoopUntil(1) { AlertManager.shared.presentAlert })
+    }
+
     @MainActor
     func testPastedOrDroppedPicturePreparedOffTheMainThread() throws {
         try FileManager.default.createDirectory(at: getTempFilesDirectory(), withIntermediateDirectories: true)
