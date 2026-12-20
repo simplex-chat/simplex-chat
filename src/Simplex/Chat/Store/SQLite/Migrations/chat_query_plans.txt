@@ -8644,6 +8644,10 @@ Query: SELECT count(1) FROM chat_items WHERE chat_item_id > ?
 Plan:
 SEARCH chat_items USING INTEGER PRIMARY KEY (rowid>?)
 
+Query: SELECT count(1) FROM delivery_tasks WHERE task_status = 'new'
+Plan:
+SCAN delivery_tasks USING COVERING INDEX idx_delivery_tasks_next
+
 Query: SELECT count(1) FROM files WHERE file_digest IS NOT NULL
 Plan:
 SCAN files
