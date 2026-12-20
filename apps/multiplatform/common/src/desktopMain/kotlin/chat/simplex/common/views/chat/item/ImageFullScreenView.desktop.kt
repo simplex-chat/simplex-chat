@@ -31,6 +31,7 @@ import kotlin.math.min
 import kotlin.math.pow
 
 private const val WHEEL_ZOOM_STEP = 1.2f
+internal const val WHEEL_ZOOM_PAUSE_MS = 300L
 private const val MAC_SCROLL_UNITS_PER_NOTCH = 3f
 private val DRAG_THRESHOLD = 4.dp
 
@@ -101,6 +102,8 @@ private fun Modifier.zoomable(content: ImageBitmap): Modifier {
   var translation by remember { mutableStateOf(Offset.Zero) }
   var viewSize by remember { mutableStateOf(IntSize.Zero) }
   var cursor by remember { mutableStateOf<Offset?>(null) }
+  var lastScroll by remember { mutableStateOf(System.nanoTime() / 1_000_000) }
+  var scrollZooms by remember { mutableStateOf(false) }
   val contentSize by rememberUpdatedState(IntSize(content.width, content.height))
   fun panBy(delta: Offset) {
     translation = boundTranslation(translation + delta, viewSize, contentSize, scale)
@@ -135,7 +138,10 @@ private fun Modifier.zoomable(content: ImageBitmap): Modifier {
           val change = event.changes.first()
           if (change.scrollDelta.y == 0f) continue
           val notches = wheelNotches(change.scrollDelta.y)
-          zoomAt(change.position, WHEEL_ZOOM_STEP.pow(-notches))
+          val now = System.nanoTime() / 1_000_000
+          if (now - lastScroll >= WHEEL_ZOOM_PAUSE_MS) scrollZooms = true
+          lastScroll = now
+          if (scrollZooms) zoomAt(change.position, WHEEL_ZOOM_STEP.pow(-notches))
           change.consume()
         }
       }
