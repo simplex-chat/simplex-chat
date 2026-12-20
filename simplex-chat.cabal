@@ -380,7 +380,7 @@ library
       cbits/media-sandbox
       cbits/media-sandbox/generated
       cbits/media-sandbox/wabt/wasm2c
-      cbits/media-sandbox/simde
+      cbits/media-sandbox/wabt/third_party/simde
   cc-options: -O2 -ffp-contract=off -DWASM_RT_STACK_DEPTH_COUNT=1 -DWASM_RT_MAX_CALL_STACK_DEPTH=128
   if os(linux) && arch(x86_64)
     cc-options: -O3
@@ -911,7 +911,7 @@ test-suite simplex-chat-test
       cbits/media-sandbox
       cbits/media-sandbox/generated
       cbits/media-sandbox/wabt/wasm2c
-      cbits/media-sandbox/simde
+      cbits/media-sandbox/wabt/third_party/simde
   cc-options: -O2 -ffp-contract=off -DWASM_RT_STACK_DEPTH_COUNT=1 -DWASM_RT_MAX_CALL_STACK_DEPTH=128
   c-sources:
       cbits/media-sandbox/host-tests.c

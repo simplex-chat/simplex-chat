@@ -1,15 +1,15 @@
 {
   "hs-jpeg-turbo": {"url": "https://github.com/simplex-chat/hs-jpeg-turbo", "rev": "71a1e9fe14e7f221ba2db883f0364c44f387e660", "hash": "sha256-tRIuYSI9KTmoWpZh0syf0kGhpPZMXSuYgm8MjZ4Cs94="},
   "hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg": {"url": "https://github.com/simplex-chat/mozjpeg", "rev": "adc4256ed1389004a7b301869a5927297ec46b3f", "hash": "sha256-qK8Z61aWYxmmYLtcd0TXbZERFSRMQY4r2cEbNTXqTBE="},
-  "libpng": {"url": "https://github.com/pnggroup/libpng", "rev": "ee7100989ae8d66b35ba400ee489d9cfb8d72dc2", "hash": "sha256-DXn2Ojd3sZr8cy9HzRfbnEUwg9IqXObYj3npEEZmnrk="},
+  "libpng": {"url": "https://github.com/pnggroup/libpng", "rev": "cd952f49f95bb27154ae77dbb103032d95f6e580", "hash": "sha256-3+wFnGvQxPbK5DepBu0EWqnjEy1UBOUtEsq6+jphHKk="},
   "stb_image_resize": {"url": "https://github.com/nothings/stb_image_resize", "rev": "a4f303e34a92d1410d510cbe85a1781ce4b8c9fd", "hash": "sha256-wXHYmk/Bk1N4Q2RiW747JOU9GlUFrx6secWqE5SwCYw="},
-  "libwebp": {"url": "https://github.com/simplex-chat/libwebp", "rev": "08124875ebef5198b7309ae1a58e45061c7c1671", "hash": "sha256-jzbo3wEYrmfSYQV6ukroeOBcTm6JO2cT7qjg1phec+s="},
+  "libwebp": {"url": "https://github.com/simplex-chat/libwebp", "rev": "e8985531af72eb7d70cf157e9ff4f75d2dd2f874", "hash": "sha256-O0W1PclBvkdYeK/258SPv0C+X7hv7fO1Jy/Sn4HyKlg="},
   "wuffs": {"url": "https://github.com/google/wuffs-mirror-release-c", "rev": "04a296e3ba98e00bcf0476f23a996e409eddc5c6", "hash": "sha256-vceDhaj7Swq9lA23w6SsAEwiK4gtZ7Cu/bnCOtaHDRg="},
-  "libtiff": {"url": "https://gitlab.com/libtiff/libtiff", "rev": "41e109a10610d1238b74dd6ce6a243350069a0d1", "hash": "sha256-rwhfu6eKb/LzCwMlQhALrEuCApm452gN2g5jgNs/LYY="},
-  "zlib": {"url": "https://github.com/madler/zlib", "rev": "3a4e51569cbdf19726935cd308e69d395d051935", "hash": "sha256-q7kWQjf/ccytPFWWfe5UyNQ6W2Kxg6DcHkLR1wzsvZk="},
+  "libtiff": {"url": "https://gitlab.com/libtiff/libtiff", "rev": "d01a94be176f5f6a87f7ee1c0b32e65416aa2b4d", "hash": "sha256-60Lpg5WRfWMzlOoOUA+C6KLlYIZ+3BjXidOVqv4M2GA="},
+  "zlib": {"url": "https://github.com/madler/zlib", "rev": "99623ef7097352da7993ba614161fd6a311e046e", "hash": "sha256-o76Z0bX0K9gEm83ANQaEmlac6WfeBg4hLRzfJESU5sg="},
   "skcms": {"url": "https://skia.googlesource.com/skcms", "rev": "074a8d439d75df5bff2746458306f7760ee74dd8", "hash": "sha256-c7QN8uz5QPHjHnbxFukzO50MHynNZKljr+DirdJAX2E="},
   "compact-icc-profiles": {"url": "https://github.com/saucecontrol/Compact-ICC-Profiles", "rev": "bdd84663061bc4ae95ca70decff54f581e27f702", "hash": "sha256-8Bloor31uNVx71paBe2bmyPVQTXZODbmwlChyg/q45I="},
-  "wabt": {"url": "https://github.com/simplex-chat/wabt", "rev": "b5541c1960b36286ffd7dd204b34e131f2731ed7", "hash": "sha256-5VUUc0R9aNFr7WBoSHwQRQu4Zp1fgeJvsqvK7qX4+E0="},
+  "wabt": {"url": "https://github.com/simplex-chat/wabt", "rev": "6307d75a9a8254d666c11347107f09b7a89615d5", "hash": "sha256-WhxZL8lTFBVhW2OCt72w/DORIk4FrfTp7hay2JxZwXM="},
   "wabt/third_party/picosha2": {"url": "https://github.com/okdshin/PicoSHA2", "rev": "27fcf6979298949e8a462e16d09a0351c18fcaf2", "hash": "sha256-Bs8xNiv13Mgb9l6KLMkns8QcZUAl0hllqoKnP/slBL0="},
-  "simde": {"url": "https://github.com/simd-everywhere/simde", "rev": "6d38a121f22760860d2afa8dd9a41f1c84e3f9f2", "hash": "sha256-gVV1oIWdBlSZwOp76PO8623Z6vJD71xUjNWu2PMDSLM="}
+  "wabt/third_party/simde": {"url": "https://github.com/simd-everywhere/simde", "rev": "71fd833d9666141edcd1d3c109a80e228303d8d7", "hash": "sha256-igjDHCpKXy6EbA9Mf6peL4OTVRPYTV0Y2jbgYQuWMT4="}
 }

@@ -35,6 +35,3 @@
 [submodule "cbits/media-sandbox/hs-jpeg-turbo"]
 	path = cbits/media-sandbox/hs-jpeg-turbo
 	url = https://github.com/simplex-chat/hs-jpeg-turbo
-[submodule "cbits/media-sandbox/simde"]
-	path = cbits/media-sandbox/simde
-	url = https://github.com/simd-everywhere/simde
