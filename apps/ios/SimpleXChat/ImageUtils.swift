@@ -904,22 +904,29 @@ public func previewSize(_ base64Encoded: String?, in scope: PictureScope) -> CGS
         return img.picture.image.size
     }
     if let size = previewSizes.object(forKey: base64Encoded as NSString) {
-        return size.cgSizeValue == .zero ? nil : size.cgSizeValue
+        return size.cgSizeValue
     }
     let key = "size \(base64Encoded)"
     let wakes = currentPictureWakes()
-    if scope.isRefused(key) { return nil }
+    if scope.isRefused(key) { return unknownPreviewSize }
     guard case let .dataUri(uri) = previewSource(base64Encoded), var cUri = uri.cString(using: .utf8) else { return nil }
     var info = chat_image_info()
     _ = chatImageOpen(&cUri, nil, nil, 0, 0, 0, &info)
-    let size: CGSize? = [0, 3, 4].contains(info.status) ? CGSize(width: Int(info.width), height: Int(info.height)) : nil
-    if size != nil || info.status == 1 {
-        previewSizes.setObject(NSValue(cgSize: size ?? .zero), forKey: base64Encoded as NSString)
-    } else if info.status == 2 {
+    switch info.status {
+    case 0, 3, 4:
+        let size = CGSize(width: Int(info.width), height: Int(info.height))
+        previewSizes.setObject(NSValue(cgSize: size), forKey: base64Encoded as NSString)
+        return size
+    case 1:
+        previewSizes.setObject(NSValue(cgSize: unknownPreviewSize), forKey: base64Encoded as NSString)
+    case 2:
         scope.refuse(key, wakesBefore: wakes)
+    default: ()
     }
-    return size
+    return unknownPreviewSize
 }
+
+private let unknownPreviewSize = CGSize(width: 16, height: 9)
 
 private func previewSource(_ base64Encoded: String) -> PictureSource {
     .dataUri(base64Encoded.hasPrefix("data:image/") ? base64Encoded : "data:image/jpg;base64,\(base64Encoded)")

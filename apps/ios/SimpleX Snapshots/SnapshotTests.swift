@@ -2874,18 +2874,51 @@ final class PictureSandboxTests: XCTestCase {
         }
         defer { chatImageOpen = open }
         let chat = PictureScope()
-        XCTAssertNil(previewSize(refused, in: chat))
-        XCTAssertNil(previewSize(refused, in: chat))
+        let unknown = CGSize(width: 16, height: 9)
+        XCTAssertEqual(previewSize(refused, in: chat), unknown)
+        XCTAssertEqual(previewSize(refused, in: chat), unknown)
         XCTAssertEqual(opens[refused], 1)
-        XCTAssertNil(previewSize(refused, in: PictureScope()))
+        XCTAssertEqual(previewSize(refused, in: PictureScope()), unknown)
         XCTAssertEqual(opens[refused], 2)
-        XCTAssertNil(previewSize(failed, in: chat))
-        XCTAssertNil(previewSize(failed, in: chat))
+        XCTAssertEqual(previewSize(failed, in: chat), unknown)
+        XCTAssertEqual(previewSize(failed, in: chat), unknown)
         XCTAssertEqual(opens[failed], 2)
         statuses = [:]
         clearRefusedPictures()
         XCTAssertEqual(previewSize(refused, in: chat), size)
         XCTAssertEqual(opens[refused], 3)
+    }
+
+    @MainActor
+    func testPreviewWhoseSizeIsNotReadIsLaidOutAt16To9UntilItIsDecoded() throws {
+        func preview() throws -> String {
+            try previewUri(picture(CGSize(width: 400, height: 300), UIColor(hue: .random(in: 0...1), saturation: 1, brightness: 1, alpha: 1)))
+        }
+        let decoded = try preview()
+        let failed = try preview()
+        let open = chatImageOpen
+        chatImageOpen = { source, key, nonce, picked, width, height, info in
+            let uri = source.map { String(cString: $0) }
+            if uri == failed || (uri == decoded && width == 0 && height == 0) {
+                info?.pointee.status = 2
+                return nil
+            }
+            return open(source, key, nonce, picked, width, height, info)
+        }
+        defer {
+            chatImageOpen = open
+            clearRefusedPictures()
+        }
+        func bubble(_ uri: String) throws -> (firstHeight: CGFloat, settledHeight: CGFloat) {
+            let rendered = try renderedOffTheMainThread(CIImageView(chatItem: ChatItem.getSample(1, .directRcv, .now, ""), preview: uri, maxWidth: 320, showFullScreenImage: .constant(false)))
+            return (rendered.firstHeight, rendered.settledHeight)
+        }
+        let shown = try bubble(decoded)
+        XCTAssertEqual(shown.firstHeight, 180, accuracy: 1)
+        XCTAssertEqual(shown.settledHeight, 240, accuracy: 1)
+        let refused = try bubble(failed)
+        XCTAssertEqual(refused.firstHeight, 180, accuracy: 1)
+        XCTAssertEqual(refused.settledHeight, 180, accuracy: 1)
     }
 
     @MainActor

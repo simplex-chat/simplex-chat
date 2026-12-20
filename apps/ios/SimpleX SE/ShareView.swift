@@ -12,7 +12,6 @@ import SimpleXChat
 struct ShareView: View {
     @ObservedObject var model: ShareModel
     @Environment(\.colorScheme) var colorScheme
-    @Environment(\.pictureScope) private var pictureScope
     @State private var password = String()
     @AppStorage(GROUP_DEFAULT_PROFILE_IMAGE_CORNER_RADIUS, store: groupDefaults) private var radius = defaultProfileImageCorner
 
@@ -155,35 +154,29 @@ struct ShareView: View {
     }
 
     @ViewBuilder private func imagePreview(_ imgStr: String) -> some View {
-        if previewSize(imgStr, in: pictureScope) != nil {
-            previewArea {
-                PictureView(previewRequest(imgStr)) { picture in
-                    Image(uiImage: picture.image)
-                        .resizable()
-                        .scaledToFit()
-                } placeholder: {
-                    ProgressView()
-                }
-                    .frame(minHeight: 40, maxHeight: 60)
+        previewArea {
+            PictureView(previewRequest(imgStr)) { picture in
+                Image(uiImage: picture.image)
+                    .resizable()
+                    .scaledToFit()
+            } placeholder: {
+                ProgressView()
             }
-        } else {
-            EmptyView()
+                .frame(minHeight: 40, maxHeight: 60)
         }
     }
 
     private func linkPreview(_ linkPreview: LinkPreview) -> some View {
         previewArea {
             HStack(alignment: .center, spacing: 8) {
-                if previewSize(linkPreview.image, in: pictureScope) != nil {
-                    PictureView(previewRequest(linkPreview.image)) { picture in
-                        Image(uiImage: picture.image)
-                            .resizable()
-                            .aspectRatio(contentMode: .fit)
-                    } placeholder: {
-                        Color.clear
-                    }
-                        .frame(maxWidth: 80, maxHeight: 60)
+                PictureView(previewRequest(linkPreview.image)) { picture in
+                    Image(uiImage: picture.image)
+                        .resizable()
+                        .aspectRatio(contentMode: .fit)
+                } placeholder: {
+                    Color.clear
                 }
+                    .frame(maxWidth: 80, maxHeight: 60)
                 VStack(alignment: .center, spacing: 4) {
                     Text(linkPreview.title)
                         .lineLimit(1)

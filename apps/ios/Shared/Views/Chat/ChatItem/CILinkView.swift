@@ -25,7 +25,7 @@ struct CILinkView: View {
                     Image(uiImage: picture.image)
                         .resizable()
                         .scaledToFill()
-                        .frame(width: maxWidth, height: maxWidth * heightRatio(size))
+                        .frame(width: maxWidth, height: maxWidth * heightRatio(picture.image.size))
                         .clipped()
                         .modifier(PrivacyBlur(blurred: $blurred))
                         .if(!blurred) { v in
