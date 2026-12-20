@@ -3,6 +3,7 @@
 #include "guest.h"
 #include "png.h"
 #include "png_rows.h"
+#include "zlib.h"
 
 #define MAX_CHUNK_SIZE 8000000
 #define INPUT_CHUNK 65536
@@ -18,6 +19,7 @@ typedef struct {
   png_infop info;
   uint64_t offset, size, chunk_end;
   int skipping;
+  uint8_t empty_chunk[CHUNK_OVERHEAD];
   int stopped;
   uint32_t width, height;
   int four_channels, streamed, converted, done;
@@ -59,6 +61,17 @@ static uint32_t big_endian(const uint8_t *bytes)
   return (uint32_t)bytes[0] << 24 | (uint32_t)bytes[1] << 16 | (uint32_t)bytes[2] << 8 | bytes[3];
 }
 
+static void empty_chunk(Png *p, const uint8_t *type)
+{
+  const uLong crc = crc32(crc32(0, Z_NULL, 0), type, 4);
+  int i;
+
+  memset(p->empty_chunk, 0, 4);
+  memcpy(p->empty_chunk + 4, type, 4);
+  for (i = 0; i < 4; i++)
+    p->empty_chunk[8 + i] = (uint8_t)(crc >> (24 - 8 * i));
+}
+
 static int chunk_type(const uint8_t *type)
 {
   int i;
@@ -91,6 +104,8 @@ static const char *next_chunk(Png *p, const uint8_t *block, uint64_t start, uint
     p->skipping = length > MAX_CHUNK_SIZE || (memcmp(header + 4, "tRNS", 4) && memcmp(header + 4, "iCCP", 4));
   else if (length > MAX_CHUNK_SIZE && memcmp(header + 4, "IDAT", 4))
     return "PNG chunk is too large";
+  if (p->skipping)
+    empty_chunk(p, header + 4);
   return NULL;
 }
 
@@ -101,8 +116,12 @@ static const char *pass_chunks(Png *p, uint8_t *block, uint32_t n)
   const char *error;
 
   while (at < end && !p->stopped) {
-    if (at == p->chunk_end && (error = next_chunk(p, block, start, end, at)))
-      return error;
+    if (at == p->chunk_end) {
+      if ((error = next_chunk(p, block, start, end, at)))
+        return error;
+      if (p->skipping)
+        png_process_data(p->png, p->info, p->empty_chunk, CHUNK_OVERHEAD);
+    }
     until = p->chunk_end < end ? p->chunk_end : end;
     if (!p->skipping)
       png_process_data(p->png, p->info, block + (at - start), (size_t)(until - at));
