@@ -151,14 +151,22 @@ static int tabled(void)
   return 1;
 }
 
+static int diagonal(const skcms_Matrix3x3 *m)
+{
+  return m->vals[0][1] == 0 && m->vals[0][2] == 0 && m->vals[1][0] == 0 && m->vals[1][2] == 0 && m->vals[2][0] == 0 && m->vals[2][1] == 0;
+}
+
 static int greyed(void)
 {
+  const skcms_ICCProfile *source = &colour.source, *target = &colour.target;
   const size_t channels = colour.bytes == 1 ? 1 : 3;
   uint8_t ramp[256 * 4];
   size_t i, c;
 
-  if (colour.source.data_color_space != skcms_Signature_Gray || colour.alpha == skcms_AlphaFormat_PremulAsEncoded ||
-      (colour.format != skcms_PixelFormat_G_8 && colour.format != skcms_PixelFormat_RGB_888 && colour.format != skcms_PixelFormat_RGBA_8888))
+  if (source->data_color_space != skcms_Signature_Gray || colour.alpha == skcms_AlphaFormat_PremulAsEncoded ||
+      (colour.format != skcms_PixelFormat_G_8 && colour.format != skcms_PixelFormat_RGB_888 && colour.format != skcms_PixelFormat_RGBA_8888) ||
+      (colour.format != skcms_PixelFormat_G_8 && (source->has_A2B || source->has_CICP || target->has_B2A || target->has_CICP ||
+                                                  !diagonal(&source->toXYZD50) || !diagonal(&target->toXYZD50))))
     return 0;
   for (i = 0; i < 256; i++)
     for (c = 0; c < colour.bytes; c++)
