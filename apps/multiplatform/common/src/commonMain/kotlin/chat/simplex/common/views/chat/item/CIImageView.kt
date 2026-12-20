@@ -48,7 +48,7 @@ fun CIImageView(
 ) {
   val blurred = remember { mutableStateOf(appPrefs.privacyMediaBlurRadius.get() > 0) }
   val previewBitmap = rememberPreview(image) ?: emptyPicture
-  val shownSize = remember(image) { previewSize(image) }
+  val shownSize = rememberPreviewSize(image)
   val pictureScope = LocalPictureScope.current
   @Composable
   fun progressIndicator() {

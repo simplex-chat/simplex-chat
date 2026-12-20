@@ -116,16 +116,21 @@ fun openPicture(source: String, cryptoArgs: CryptoFileArgs?, picked: Boolean, bo
   }
 
 fun pictureSize(source: String, cryptoArgs: CryptoFileArgs?): IntSize? =
+  (readPictureSize(source, cryptoArgs) as? PictureResult.Opened)?.value
+
+private fun readPictureSize(source: String, cryptoArgs: CryptoFileArgs?): PictureResult<IntSize> =
   try {
     val info = IntArray(7)
     chatImageOpen(source, cryptoArgs?.fileKey, cryptoArgs?.fileNonce, 0, 0, 0, info)
     when (info[0]) {
-      0, 3, 4 -> IntSize(info[1], info[2])
-      else -> null
+      0, 3, 4 -> PictureResult.Opened(IntSize(info[1], info[2]))
+      1 -> PictureResult.Unsupported
+      5 -> PictureResult.Failed
+      else -> PictureResult.Refused
     }
   } catch (e: Throwable) {
     Log.e(TAG, "pictureSize error: $e")
-    null
+    PictureResult.Failed
   }
 
 fun decodePicture(source: String, cryptoArgs: CryptoFileArgs?, picked: Boolean, box: IntSize): PictureResult<Pair<ImageBitmap, Boolean>> =
@@ -310,8 +315,25 @@ private val previewSizes: MutableMap<String, IntSize> = Collections.synchronized
   override fun removeEldestEntry(eldest: Map.Entry<String, IntSize>): Boolean = size > 1000
 })
 
-fun previewSize(dataUri: String): IntSize =
-  cachedBase64Bitmap(dataUri)?.let { IntSize(it.width, it.height) } ?: previewSizes.getOrPut(dataUri) { pictureSize(dataUri, null) ?: IntSize(1, 1) }
+fun previewSize(dataUri: String, scope: PictureScope): IntSize {
+  cachedBase64Bitmap(dataUri)?.let { return IntSize(it.width, it.height) }
+  previewSizes[dataUri]?.let { return it }
+  val refusal = "size $dataUri"
+  if (scope.isRefused(refusal)) return IntSize(1, 1)
+  val wakes = pictureWakes.get()
+  return when (val size = readPictureSize(dataUri, null)) {
+    is PictureResult.Opened -> size.value.also { previewSizes[dataUri] = it }
+    PictureResult.Unsupported -> IntSize(1, 1).also { previewSizes[dataUri] = it }
+    PictureResult.Refused -> IntSize(1, 1).also { scope.refuse(refusal, wakes) }
+    PictureResult.Failed -> IntSize(1, 1)
+  }
+}
+
+@Composable
+fun rememberPreviewSize(dataUri: String): IntSize {
+  val scope = LocalPictureScope.current
+  return remember(dataUri) { previewSize(dataUri, scope) }
+}
 
 const val DIB_EXTENSION = "dib"
 

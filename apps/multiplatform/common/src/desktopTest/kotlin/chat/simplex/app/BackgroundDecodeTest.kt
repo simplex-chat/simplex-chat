@@ -345,6 +345,25 @@ class BackgroundDecodeTest {
   }
 
   @Test
+  fun aRefusedPreviewSizeIsReadAgainInAnotherScopeOrAfterAWakeAndAFailedOneAtTheNextRequest() {
+    val refused = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.RED))
+    val failed = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.BLUE))
+    val statuses = mutableMapOf(refused to 2, failed to 5)
+    FakePictures { statuses[it] }.use { pictures ->
+      val chat = PictureScope()
+      repeat(2) { assertEquals(IntSize(1, 1), previewSize(refused, chat)) }
+      assertEquals(1, pictures.opened.count { it == refused }, "read again in its scope")
+      assertEquals(IntSize(1, 1), previewSize(refused, PictureScope()))
+      assertEquals(2, pictures.opened.count { it == refused }, "not read in another scope")
+      repeat(2) { assertEquals(IntSize(1, 1), previewSize(failed, chat)) }
+      assertEquals(2, pictures.opened.count { it == failed }, "a failure kept")
+      statuses.clear()
+      clearRefusedPictures()
+      assertEquals(IntSize(40, 30), previewSize(refused, chat), "kept after a wake")
+    }
+  }
+
+  @Test
   fun aNotificationIconIsDecodedOnceOffItsCallersThreadAtTheSizeOfAnIconAndItsRefusalKept() {
     awaitDecodes()
     val icon = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.RED, 600, 400))
