@@ -5,6 +5,7 @@
 #include "skcms.h"
 
 #define TRANSFORM_PIXELS (1u << 20)
+#define ENCODED_ENTRIES 16384
 
 static struct {
   skcms_ICCProfile source;
@@ -13,6 +14,10 @@ static struct {
   skcms_PixelFormat format;
   skcms_AlphaFormat alpha;
   size_t bytes;
+  int tabled;
+  float linear[3][256];
+  skcms_Matrix3x3 matrix;
+  uint8_t encoded[ENCODED_ENTRIES];
 } colour;
 
 static int pixel_format(uint32_t layout)
@@ -100,6 +105,42 @@ static uint8_t *parsed_source(const uint8_t *icc, size_t icc_size)
   return NULL;
 }
 
+static int parametric(const skcms_Curve *curve)
+{
+  return curve->table_entries == 0 && skcms_TransferFunction_getType(&curve->parametric) == skcms_TFType_sRGBish;
+}
+
+static int same_curve(const skcms_Curve *a, const skcms_Curve *b)
+{
+  return !memcmp(&a->parametric, &b->parametric, sizeof(a->parametric));
+}
+
+static int tabled(void)
+{
+  const skcms_ICCProfile *source = &colour.source, *target = &colour.target;
+  skcms_TransferFunction inverse;
+  skcms_Matrix3x3 from_target;
+  float encoded;
+  int c, i;
+
+  if ((colour.format != skcms_PixelFormat_RGB_888 && colour.format != skcms_PixelFormat_RGBA_8888) || colour.alpha == skcms_AlphaFormat_PremulAsEncoded ||
+      source->data_color_space != skcms_Signature_RGB || target->data_color_space != skcms_Signature_RGB || source->has_A2B || source->has_CICP ||
+      source->has_HAGC || !source->has_trc || !source->has_toXYZD50 || !target->has_trc || !target->has_toXYZD50 || !parametric(&source->trc[0]) ||
+      !parametric(&source->trc[1]) || !parametric(&source->trc[2]) || !parametric(&target->trc[0]) || !same_curve(&target->trc[0], &target->trc[1]) ||
+      !same_curve(&target->trc[0], &target->trc[2]) || !skcms_TransferFunction_invert(&target->trc[0].parametric, &inverse) ||
+      !skcms_Matrix3x3_invert(&target->toXYZD50, &from_target))
+    return 0;
+  colour.matrix = skcms_Matrix3x3_concat(&from_target, &source->toXYZD50);
+  for (c = 0; c < 3; c++)
+    for (i = 0; i < 256; i++)
+      colour.linear[c][i] = skcms_TransferFunction_eval(&source->trc[c].parametric, (float)i / 255);
+  for (i = 0; i < ENCODED_ENTRIES; i++) {
+    encoded = skcms_TransferFunction_eval(&inverse, (float)i / (ENCODED_ENTRIES - 1)) * 255 + 0.5f;
+    colour.encoded[i] = !(encoded > 0) ? 0 : encoded >= 255 ? 255 : (uint8_t)encoded;
+  }
+  return 1;
+}
+
 int colour_prepare(Image *image, uint32_t layout)
 {
   uint8_t pixel[4] = {0}, *source;
@@ -114,15 +155,47 @@ int colour_prepare(Image *image, uint32_t layout)
     free(source);
     return 0;
   }
+  colour.tabled = tabled();
   image->icc = target;
   image->icc_size = size;
   return 1;
+}
+
+static uint8_t encode(float linear)
+{
+  const float index = linear * (ENCODED_ENTRIES - 1) + 0.5f;
+
+  return colour.encoded[!(index > 0) ? 0 : index >= ENCODED_ENTRIES - 1 ? ENCODED_ENTRIES - 1 : (size_t)index];
+}
+
+static void apply_tables(uint8_t *pixels, size_t count)
+{
+  const float (*m)[3] = colour.matrix.vals;
+  const int opaque = colour.bytes == 4 && colour.alpha == skcms_AlphaFormat_Opaque;
+  uint8_t *p = pixels;
+  float r, g, b;
+  size_t i;
+
+  for (i = 0; i < count; i++, p += colour.bytes) {
+    r = colour.linear[0][p[0]];
+    g = colour.linear[1][p[1]];
+    b = colour.linear[2][p[2]];
+    p[0] = encode(m[0][0] * r + m[0][1] * g + m[0][2] * b);
+    p[1] = encode(m[1][0] * r + m[1][1] * g + m[1][2] * b);
+    p[2] = encode(m[2][0] * r + m[2][1] * g + m[2][2] * b);
+    if (opaque)
+      p[3] = 255;
+  }
 }
 
 void colour_apply(uint8_t *pixels, size_t count)
 {
   size_t done, n;
 
+  if (colour.tabled) {
+    apply_tables(pixels, count);
+    return;
+  }
   for (done = 0; done < count; done += n) {
     n = count - done < TRANSFORM_PIXELS ? count - done : TRANSFORM_PIXELS;
     skcms_Transform(pixels + done * colour.bytes, colour.format, colour.alpha, &colour.source, pixels + done * colour.bytes, colour.format, colour.alpha,

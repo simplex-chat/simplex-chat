@@ -104,6 +104,7 @@ imageTests = do
     it "should drop colour profiles other than Display P3" testProfileDropped
     it "should drop the Display P3 profile above a tenth of the limit" testProfileAboveLimit
     it "should ignore inconsistent JPEG colour profiles" testJpegProfileInconsistent
+    it "should convert saturated ProPhoto colours to Display P3, clamped where the gamut ends" testWideGamutClamped
 
 testDataUri :: FilePath -> LB.ByteString -> IO ()
 testDataUri path prefix = do
@@ -717,6 +718,31 @@ testPngProfile = do
   Right uri <- resizeImageDataUri 14000 img profile
   uri `shouldSatisfy` ("data:image/png;base64," `LB.isPrefixOf`)
   uriProfile uri `shouldReturn` profile
+
+testWideGamutClamped :: IO ()
+testWideGamutClamped = do
+  proPhoto <- B.readFile "cbits/media-sandbox/compact-icc-profiles/profiles/ProPhoto-v4.icc"
+  let png = pngWithIccProfile proPhoto $ LB.toStrict $ encodePng $ generateImage (\x _ -> fst (colours !! x)) (length colours) 1
+  Right (_, _, pixels) <- framesOf defaultLimits wholeBox (InputBytes png)
+  let shown i = (sample (4 * i), sample (4 * i + 1), sample (4 * i + 2))
+      sample i = fromIntegral (pixels V.! i) :: Int
+      near (r, g, b) (r', g', b') = all ((<= 1) . abs) [r - r', g - g', b - b']
+  [(source, shown i, expected) | (i, (source, expected)) <- zip [0 ..] colours, not $ near (shown i) expected] `shouldBe` []
+  where
+    colours =
+      [ (PixelRGB8 255 0 0, (255, 0, 26)),
+        (PixelRGB8 0 255 0, (0, 255, 0)),
+        (PixelRGB8 0 0 255, (0, 0, 255)),
+        (PixelRGB8 255 255 0, (255, 255, 0)),
+        (PixelRGB8 0 255 255, (0, 255, 254)),
+        (PixelRGB8 255 0 255, (255, 0, 255)),
+        (PixelRGB8 128 0 0, (183, 0, 10)),
+        (PixelRGB8 0 128 0, (0, 157, 0)),
+        (PixelRGB8 255 255 255, (255, 255, 255)),
+        (PixelRGB8 0 0 0, (0, 0, 0)),
+        (PixelRGB8 200 100 50, (252, 96, 64)),
+        (PixelRGB8 60 180 240, (0, 203, 245))
+      ]
 
 testProfileDropped :: IO ()
 testProfileDropped = do
