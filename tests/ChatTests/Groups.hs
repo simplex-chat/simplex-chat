@@ -8979,6 +8979,7 @@ testGroupHistoryLongMemberIdSkipped =
           alice <## "#team: bob left the group (signed)",
           cath <## "#team: bob left the group (signed)"
         ]
+      withCCTransaction alice (\db -> DB.query_ db "SELECT count(1) FROM delivery_tasks t JOIN messages m ON m.message_id = t.message_id WHERE m.chat_msg_event = 'x.grp.leave' AND t.task_status = 'processed'") `shouldEventuallyReturn` [[1 :: Int]]
       setMemberIdTooLong alice "bob"
 
       connectUsers alice dan
