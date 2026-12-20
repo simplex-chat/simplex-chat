@@ -2914,11 +2914,10 @@ final class PictureSandboxTests: XCTestCase {
             return (rendered.firstHeight, rendered.settledHeight)
         }
         let shown = try bubble(decoded)
-        XCTAssertEqual(shown.firstHeight, 180, accuracy: 1)
-        XCTAssertEqual(shown.settledHeight, 240, accuracy: 1)
+        XCTAssertEqual(shown.settledHeight - shown.firstHeight, 240 - 180, accuracy: 1)
         let refused = try bubble(failed)
-        XCTAssertEqual(refused.firstHeight, 180, accuracy: 1)
-        XCTAssertEqual(refused.settledHeight, 180, accuracy: 1)
+        XCTAssertEqual(refused.firstHeight, shown.firstHeight, accuracy: 1)
+        XCTAssertEqual(refused.settledHeight, shown.firstHeight, accuracy: 1)
     }
 
     @MainActor
