@@ -53,7 +53,7 @@ splittableText :: MsgContent -> Maybe Text
 ```
 
 `splitLongMsg` in one pass:
-- each block leaves room for a signature: `maxEncodedMsgLength - 69` bytes;
+- each block has `maxEncodedMsgLength` bytes, signed or not (D28);
 - the head's room is reserved for 3 entries, whatever the number of continuations;
 - the size of a character is its size in the JSON string, from aeson;
 - the head's text is the longest start that fits, moved back to a line end within 1,000 characters;
@@ -97,6 +97,10 @@ updateCIHasLink :: DB.Connection -> Bool -> ChatItem c d -> IO (ChatItem c d)
 data MsgBatch = MsgBatch ByteString [SndMessage] | MsgContBatch Bool SndMessage
 -- the continuations of a message, in order
 msgContBatches :: SndMessage -> [MsgBatch]
+-- the length of the signature prefix of a message's batch element: the excess allowed to a lone element (D28)
+sigPrefixLength :: MsgEncodingI e => VerifiedMsg e -> Int
+-- history elements with their signature prefix lengths; the batches, and the count dropped
+batchElements :: Int -> [(ByteString, Int)] -> ([ByteString], Int)
 
 -- Library/Internal.hs: the agent request of a batch, for one connection
 msgBatchReq :: Connection -> MsgFlags -> (MsgBody -> ValueOrRef MsgBody) -> MsgBatch -> ChatMsgReq
@@ -180,9 +184,12 @@ It is not marked "edited" and adds no version; its parts are still set, as for a
 text over 16,000 characters (a new message or an edit; not a note)
   SELargeMsg
 createSndMessages: the event encoded once, as on master
-  the limit: maxEncodedMsgLength; maxSignedMsgLength for a signed event, with room for its signature
+  the limit: maxEncodedMsgLength, for a signed event too (D28)
   it fits
     stored and sent as on master
+    a signed element over its batch limit only by its signature
+      a batch of its own; deliverMessagesB compresses its body to the limit (3.6)
+      the delivery fails with an error when the compressed body does not fit
   too large, splitLongMsg: Nothing
     SELargeMsg, as on master
   too large, splitLongMsg: a head and continuations
@@ -244,6 +251,8 @@ sequenceDiagram
   I->>I: too large: splitLongMsg; the head and its continuations stored in one transaction
   I->>I: a channel with continuations and a relay below msgContVersion: SELargeMsg
   I->>B: batchMessages: the head ends its batch, each continuation in its own batch
+  I->>B: batchMessages: a signed element over the limit only by its signature in its own batch
+  I->>I: deliverMessagesB: a body over the limit compressed to it, as on master
   I->>A: the batches in order; the last continuation with the message's notification
   C->>C: saveSndChatItems: one item for each head, with the whole text
 ```
@@ -298,6 +307,10 @@ flowchart LR
   U --> F{"Over the batch limit?"}
   F -- no --> E["sent as on master"]
   F -- yes --> L["splitLongMsg: a new head and its continuations"]
+  H --> B["batchElements, then each batch over the limit compressed to it (3.6)"]
+  P --> B
+  E --> B
+  L --> B
 ```
 
 An unsigned item whose rest is expected goes into history with the text received (D26).
@@ -315,6 +328,32 @@ flowchart LR
   A -- "Send as file" --> F["saveTextFile: message.md"]
   F --> T["sendMessageAsync: the attachment without its text, then message.md"]
 ```
+
+### 3.6. A signed element over its batch limit (D28)
+
+```mermaid
+flowchart LR
+  E["An element"] --> F{"Over the batch limit alone?"}
+  F -- no --> B["batched as on master"]
+  F -- yes --> S{"Over it by more than its signature prefix?"}
+  S -- yes --> X["refused as on master"]
+  S -- no --> A["a batch of its own"]
+  A --> C{"Its body compressed fits the limit?"}
+  C -- yes --> D["sent compressed"]
+  C -- no --> Y["fails with a chat error"]
+```
+
+| Path | Batching | Compression | Limit |
+|---|---|---|---|
+| Sends and edits | `batchMessages` | `deliverMessagesB` | 15,602; 13,380 to a contact with post-quantum encryption |
+| Forwarding | `batchDeliveryTasks1` | the delivery job, once per job | `maxForwardBatchLength`, 15,763 |
+| History | `batchElements` | `sendHistory`, for each batch | `maxForwardBatchLength`, 15,763 |
+
+Agent limits for the body of a message, from `e2eEncAgentMsgLength` less 45 bytes of agent envelope and padding:
+- 15,795 bytes without post-quantum encryption;
+- 13,573 bytes with it.
+
+Group member connections are created without post-quantum encryption, so each limit above is below the agent's.
 
 ## 4. Protocol and API
 
@@ -419,8 +458,12 @@ Design choices of the build:
     The rows of that send are already stored; the cleanup of messages deletes them after 30 days.
 17. Every sender of `x.msg.new` and `x.msg.update` through `createSndMessages` splits a message that is too large.
     The first message to a prepared contact and a broadcast now check 16,000 characters too (R10).
-18. A signed event is encoded with the limit `maxSignedMsgLength`, which leaves room for its signature.
-    So a signed message that fits one block only without its signature is split; on master it was not delivered.
+18. A signed event is encoded with the limit of any event (D28).
+    A signed element over its batch limit only by its signature prefix is a batch of its own, compressed when sent.
+    On master such a message was not delivered by its sender.
+    Relays and history allow 161 bytes over that limit for the forward and signature prefixes and the framing.
+    They compress only an element whose prefixes are longer, such as a forward with a long member name.
+    The batchers compute the signature prefix only for an element that does not fit.
 19. `assertMsgTextLength` counts characters only for a text over 16,000 bytes in UTF-8.
 20. `headStart` and `eventMoreParts` call `eventText` only for an event with `moreParts`.
     For a received message without them, both return at a pattern match and build nothing.
@@ -437,7 +480,12 @@ Design choices of the build:
 
 `Messages/Batch.hs`:
 - `MsgContBatch` and `msgContBatches`;
-- `batchMessages`: a message with continuations ends its batch, and its continuations follow it.
+- `batchMessages`: a message with continuations ends its batch, and its continuations follow it;
+- an element over the limit only by its signature prefix is a batch of its own (D28), in:
+  - `batchMessages`;
+  - `batchDeliveryTasks1`;
+  - `batchElements`;
+- `sigPrefixLength`.
 
 `Library/Commands.hs`:
 - `assertMsgTextLength`: a text over 16,000 characters gives `SELargeMsg`.
@@ -448,9 +496,7 @@ Design choices of the build:
 - `SendMessageBroadcast`: `deliverMsgConts` for all continuations, after the items are created.
 
 `Library/Internal.hs`:
-- `createSndMessages`:
-  - the limit of a signed event: `maxSignedMsgLength`;
-  - on `SELargeMsg`, `splitLongMsg`, then the head and its continuations (D27);
+- `createSndMessages`: on `SELargeMsg`, `splitLongMsg`, then the head and its continuations (D27);
 - `batchSendConnMessagesB`:
   - requests by `msgBatchReq`;
   - the continuations that fail are reported as chat errors;
@@ -462,7 +508,7 @@ Design choices of the build:
 - `sendDirectMessage_`: `deliverMsgConts` after the head;
 - `sendGroupMessageFlags`: the error of the one message is thrown as it is;
 - `quoteContent`: the quoted text cut to 1,000 characters;
-- `sendHistory`: section 3.4;
+- `sendHistory`: section 3.4; each batch over the limit compressed to it (D28);
 - `saveRcvChatItem'`: `setItemParts` for an item created from a head.
 
 `Library/Subscriber.hs`:
@@ -475,6 +521,7 @@ Design choices of the build:
   - `x.msg.new` and `x.msg.update` are processed with `headStart`.
 - `continueGroupMessage`: the group's rule on SimpleX links in the main scope, as for the head.
 - `messageUpdate`, `groupMessageUpdate`: `setItemParts` from the update; `updateChanged`.
+- `runDeliveryJobWorker`: the job's body over the limit compressed to it, once per job (D28).
 
 `View.hs`:
 - `CEvtChatItemUpdated` of an item with `itemPartial`, whose new text extends the old: the added text only.
@@ -515,7 +562,7 @@ iOS `ComposeView.swift`, `SimpleXChat/ImageUtils.swift`:
   - 16,000 emoji not split, so refused with `SELargeMsg`;
   - a message of one block not split.
   - In each: the head lists the length and hash of each continuation;
-    every block fits with room for a signature; the start and the continuations join into the text.
+    every block fits `maxEncodedMsgLength`; the start and the continuations join into the text.
 - `moreParts` in `x.msg.new` and `x.msg.update`, and `x.msg.cont`, encode and parse.
 - `updateChanged`: the whole text of the item is unchanged; an extension at a part boundary is a change.
 
@@ -523,6 +570,10 @@ iOS `ComposeView.swift`, `SimpleXChat/ImageUtils.swift`:
 - "sends continuations right after their message, the last one with the notification" (D17 and D27):
   - a long message between two short ones, in JSON batches and in binary batches;
   - the head shares the first batch; each continuation is its own batch, only the last one notifies.
+- "batches a signed relay task over the limit only by its signature alone" (D28):
+  - the signed task is the only element of the delivery body; the next task waits.
+- "batches a history element over the limit only by its signature alone" (D28):
+  - it is a batch of its own; an unsigned element over the limit is dropped and counted.
 
 `Direct.hs`:
 - "send, quote and edit long message" (R1, R3, R4, R8, R10):
@@ -564,6 +615,8 @@ iOS `ComposeView.swift`, `SimpleXChat/ImageUtils.swift`:
 - "show an edit of a long message at once and complete it in place" (R3, R4, D24):
   - an edit of a partial item;
   - the edit's start is shown at once, and its continuation completes it.
+- "send signed message over one block only by its signature whole" (R1, D28):
+  - a signed group message of about 15,560 bytes of JSON reaches a member without continuations.
 - "should send long channel post and its history" (R5, R6):
   - through a relay;
   - to a member who joins later: the history of an unsigned item.
@@ -571,8 +624,10 @@ iOS `ComposeView.swift`, `SimpleXChat/ImageUtils.swift`:
   - 15,000 emoji in 4 blocks, with the signed head;
   - the notification with the first and the last block, from the owner and from the relay;
   - the history of a signed item: the stored head and the continuations cut from the text.
-- "should split signed channel post that fits one block only without its signature" (R1 and R7):
-  - the relay receives the whole post, between `maxSignedMsgLength` and `maxEncodedMsgLength` bytes of JSON.
+- "should send signed channel post over one block only by its signature whole" (R1, R7, D28):
+  - a post of about 15,560 bytes of JSON reaches a subscriber through the relay without continuations.
+- "should send signed channel post over one block only by its signature whole in history" (R1, R6, D28):
+  - the same post reaches a member who joins later, without continuations.
 - "should notify the last block of an as-new edit of long channel post" (R2, D17, choice 14):
   - the relay forwards the head and the last block of the edit with a notification.
 - "should refuse long channel post with an older relay" (R6, D5): `SELargeMsg`.

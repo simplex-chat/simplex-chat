@@ -160,12 +160,16 @@ Source: D2, D3 and D7.
 ### R1 (U1, U2)
 
 - A message is sent in up to 4 blocks: a head and up to 3 continuations.
-- Each block fits one message as today, with room for a signature.
+- Each block fits one message as today, signed or not, with the same limit.
+- A signed message over its batch limit only by its signature goes alone, compressed to the limit (D28):
+  - when it is sent or edited;
+  - when relays and admins forward it;
+  - in history.
 - The forward header of relays and admins fits in the 161 bytes kept for it (`Protocol.hs:997-1003`).
 - To a contact with post-quantum encryption, a block over 13,380 bytes is compressed on delivery, as today
   (`Library/Internal.hs:2557-2563, 2639-2649`).
 - A message over 4 blocks is refused with today's alert.
-- Source: D2 and D7.
+- Source: D2, D7 and D28.
 
 ### R10 (U1, U2)
 
@@ -312,9 +316,9 @@ Older apps and relays:
   - Channels: refused before sending (D5).
 
 16,000 characters, in bytes of JSON and in blocks.
-Room for text in 4 blocks, each block leaving room for a signature, and the head for the list of 3 parts:
-- alone: about 61,490 bytes;
-- beside a full preview: about 47,330 bytes.
+Room for text in 4 blocks, the head leaving room for the list of 3 parts:
+- alone: about 61,770 bytes;
+- beside a full preview: about 47,610 bytes.
 
 The texts, scaled to 16,000 characters:
 - Latin: blog posts;
@@ -330,8 +334,8 @@ The texts, scaled to 16,000 characters:
 | Arabic | 26,500 | 2 | 3 | |
 | Chinese, mixed | 37,900 | 3 | 4 | |
 | Japanese, mixed | 39,100 | 3 | 4 | |
-| Chinese, Han only | 48,000 | 4 | 5 | about 15,700 beside an image |
-| Emoji of 4 bytes | 64,000 | 5 | 6 | about 15,300 alone; about 11,800 beside an image |
+| Chinese, Han only | 48,000 | 4 | 5 | about 15,800 beside an image |
+| Emoji of 4 bytes | 64,000 | 5 | 6 | about 15,400 alone; about 11,900 beside an image |
 
 ## 7. Core types
 

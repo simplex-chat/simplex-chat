@@ -1,7 +1,7 @@
 # Long messages: decisions
 
 The owner's decisions.
-D1 to D4, D7 to D20 and D22 to D27 were made for this plan.
+D1 to D4, D7 to D20 and D22 to D28 were made for this plan.
 D5 was made for `plans/2026-12-05-message-parts/` of the branch `ep/message-parts`, as its D9.
 It covers a case that this plan has too: a channel relay of an older version.
 
@@ -67,6 +67,24 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
 - Shapes:
   - part 3, sections 1.4 and 2.2;
   - part 3, flows 3.1 and 3.4.
+
+### D28. One limit for signed and unsigned messages
+- Decision: every message is encoded with the same limit, 15,602 bytes, signed or not.
+- A signed message that is over its batch limit only by its signature goes in a batch of its own.
+  - Its body is compressed to the limit when it is sent.
+  - It fails only when the compressed body does not fit either.
+- This holds for:
+  - sends and edits;
+  - relays and admins forwarding a message;
+  - history.
+- A message that fits its batch is sent as before, without compression.
+- Date: 2026-12-20.
+- Place: the SimpleX group of the session, the owner's question on the limit of signed messages.
+  - Its note: a lower limit for signed messages would drop from history the messages close to the limit.
+- Shapes:
+  - R1;
+  - part 3, sections 1.1, 1.4 and 2.2;
+  - part 3, flow 3.4.
 
 ### D2. Blocks: four sent
 - Decision: a message is sent in at most 4 blocks: a head and up to 3 continuations.
