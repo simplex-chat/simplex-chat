@@ -2983,6 +2983,63 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertEqual([imageFromPreview, videoFromPreview, linkFromPreview].map { $0.sizeReads }, [1, 1, 1])
     }
 
+    func testPreviewHeaderReadFootprint() throws {
+        let jpeg = try XCTUnwrap(stride(from: 320, through: 40, by: -8).lazy.compactMap { side in
+            self.noise(CGSize(width: side, height: side * 3 / 4)).jpegData(compressionQuality: 0.8).flatMap { $0.count <= 11_000 ? $0 : nil }
+        }.first)
+        XCTAssertGreaterThan(jpeg.count, 9_000)
+        let preview = "data:image/jpg;base64," + jpeg.base64EncodedString()
+        let statuses = UnsafeMutableBufferPointer<Int32>.allocate(capacity: 26)
+        defer { statuses.deallocate() }
+        func read(_ i: Int) {
+            var info = chat_image_info()
+            statuses[i] = open(preview, picked: 0, &info, box: 0) == nil ? info.status : -1
+        }
+        func footprint() -> Int64 {
+            var info = task_vm_info_data_t()
+            var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<integer_t>.size)
+            let status = withUnsafeMutablePointer(to: &info) {
+                $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                    task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+                }
+            }
+            return status == KERN_SUCCESS ? Int64(info.phys_footprint) : -1
+        }
+        final class Peak {
+            let lock = NSLock()
+            var sampling = true
+            var bytes: Int64 = 0
+        }
+        func measured(_ reads: () -> Void) -> (peak: Int64, after: Int64) {
+            let peak = Peak()
+            let stopped = DispatchSemaphore(value: 0)
+            Thread {
+                var sampling = true
+                while sampling {
+                    let current = footprint()
+                    peak.lock.lock()
+                    peak.bytes = max(peak.bytes, current)
+                    sampling = peak.sampling
+                    peak.lock.unlock()
+                }
+                stopped.signal()
+            }.start()
+            reads()
+            peak.lock.lock()
+            peak.sampling = false
+            peak.lock.unlock()
+            stopped.wait()
+            return (peak.bytes, footprint())
+        }
+        let before = footprint()
+        let first = measured { read(0) }
+        let oneAtATime = measured { (1...20).forEach(read) }
+        let fiveAtOnce = measured { DispatchQueue.concurrentPerform(iterations: 5) { read(21 + $0) } }
+        XCTAssertEqual(Array(statuses), Array(repeating: 0, count: 26))
+        func kib(_ bytes: Int64) -> Int64 { (bytes - before) / 1024 }
+        print("preview header reads of a \(jpeg.count)-byte JPEG, footprint in KiB above \(before / 1024) KiB: first read peak \(kib(first.peak)), after \(kib(first.after)); 20 reads one at a time peak \(kib(oneAtATime.peak)), after \(kib(oneAtATime.after)); 5 at once peak \(kib(fiveAtOnce.peak)), after \(kib(fiveAtOnce.after))")
+    }
+
     @MainActor
     func testBubbleShowsItsCachedPreviewThenItsPicture() throws {
         try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
@@ -3957,6 +4014,21 @@ final class PictureSandboxTests: XCTestCase {
         return UIGraphicsImageRenderer(size: size, format: format).image { ctx in
             color.setFill()
             ctx.fill(CGRect(origin: .zero, size: size))
+        }
+    }
+
+    private func noise(_ size: CGSize) -> UIImage {
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 1
+        format.opaque = true
+        format.preferredRange = .standard
+        return UIGraphicsImageRenderer(size: size, format: format).image { ctx in
+            for y in stride(from: 0, to: size.height, by: 4) {
+                for x in stride(from: 0, to: size.width, by: 4) {
+                    UIColor(red: .random(in: 0...1), green: .random(in: 0...1), blue: .random(in: 0...1), alpha: 1).setFill()
+                    ctx.fill(CGRect(x: x, y: y, width: 4, height: 4))
+                }
+            }
         }
     }
 

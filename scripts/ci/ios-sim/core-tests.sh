@@ -3,6 +3,7 @@
 set -euo pipefail
 
 derived=$1
+footprint="SimpleX Snapshots/PictureSandboxTests/testPreviewHeaderReadFootprint"
 tests=(-only-testing:"SimpleX Snapshots/SnapshotTests" -only-testing:"SimpleX Snapshots/PictureSandboxTests" -skip-testing:"SimpleX Snapshots/SnapshotTests/testPreviews")
 
 xcode=(
@@ -21,4 +22,7 @@ xcode=(
 )
 
 xcodebuild build-for-testing -quiet -destination "generic/platform=iOS Simulator" "${xcode[@]}" "${tests[@]}"
-xcodebuild test-without-building -testLanguage en -testRegion US -collect-test-diagnostics never -destination "id=$SIM_UDID" "${xcode[@]}" "${tests[@]}"
+status=0
+xcodebuild test-without-building -testLanguage en -testRegion US -collect-test-diagnostics never -destination "id=$SIM_UDID" "${xcode[@]}" -only-testing:"$footprint" || status=1
+xcodebuild test-without-building -testLanguage en -testRegion US -collect-test-diagnostics never -destination "id=$SIM_UDID" "${xcode[@]}" "${tests[@]}" -skip-testing:"$footprint" || status=1
+exit "$status"
