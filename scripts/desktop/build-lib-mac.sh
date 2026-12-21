@@ -28,7 +28,9 @@ rm -rf $BUILD_DIR
 
 if [[ "$DATABASE_BACKEND" == "postgres" ]]; then
     echo "Building with postgres backend..."
-    LIBPQ=$(brew --prefix libpq)
+    LIBPQ=$PWD/dist-newstyle/libpq
+    LIBPQ_MACOS=11.0
+    MACOSX_DEPLOYMENT_TARGET=$LIBPQ_MACOS scripts/desktop/build-libpq-mac.sh "$LIBPQ"
     PATH="$LIBPQ/bin:$PATH" PKG_CONFIG_PATH="$LIBPQ/lib/pkgconfig:${PKG_CONFIG_PATH:-}" cabal build lib:simplex-chat lib:simplex-chat --ghc-options="-optl-Wl,-rpath,@loader_path -optl-Wl,-install_name,@rpath/$LIB -optl-Wl,-L$GHC_LIBS_DIR/$ARCH-osx-ghc-$GHC_VERSION -optl-lHSrts_thr-ghc$GHC_VERSION -optl-lffi" --constraint 'simplexmq +client_library +client_postgres' --constraint 'simplex-chat +client_library +client_postgres'
 else
     echo "Building with sqlite backend..."
@@ -133,7 +135,7 @@ fi
 
 function copy_local_deps() {
     local LIB=$1 DEP NAME
-    for DEP in $(otool -L $LIB | tail -n +2 | grep -oE "(/opt/|/usr/local/)[^ ]+"); do
+    for DEP in $(otool -L $LIB | tail -n +2 | grep -oE "(/opt/|/usr/local/|${LIBPQ:-/opt}/)[^ ]+"); do
         NAME=$(basename $DEP)
         if [ ! -f $NAME ]; then
             cp $DEP $NAME
@@ -161,6 +163,14 @@ if [ -n "$LOCAL_DIRS" ]; then
     echo These libs still point to local directories:
     echo $LOCAL_DIRS
     exit 1
+fi
+
+if [[ "$DATABASE_BACKEND" == "postgres" ]]; then
+    LIBPQ_MINOS=$(otool -l libpq.5.$LIB_EXT | grep -A4 LC_BUILD_VERSION | grep -o "minos [0-9.]*")
+    if [ "$LIBPQ_MINOS" != "minos $LIBPQ_MACOS" ]; then
+        echo "libpq.5.$LIB_EXT needs macOS ${LIBPQ_MINOS#minos }, not $LIBPQ_MACOS"
+        exit 1
+    fi
 fi
 
 cd -
