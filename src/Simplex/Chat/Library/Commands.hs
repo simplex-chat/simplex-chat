@@ -6816,8 +6816,9 @@ runRelayGroupLinkChecks user = do
       cxt <- chatStoreCxt
       ttl <- asks (relayInactiveTTL . config)
       inactiveGroups <- withStore' $ \db -> getRelayInactiveGroups db cxt user ttl
-      forM_ inactiveGroups $ \gInfo -> flip catchAllErrors eToView $
+      forM_ inactiveGroups $ \gInfo -> flip catchAllErrors eToView $ do
         deleteGroupConnections user gInfo False
+        void $ withStore' $ \db -> updateRelayOwnStatusFromTo db gInfo [RSLinkAuth] RSInactive
 
 expireChatItems :: User -> Int64 -> Bool -> CM ()
 expireChatItems user@User {userId} globalTTL sync = do
