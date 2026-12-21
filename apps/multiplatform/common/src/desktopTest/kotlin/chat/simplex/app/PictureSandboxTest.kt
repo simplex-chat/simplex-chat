@@ -128,6 +128,8 @@ class PictureSandboxTest {
     val (bitmap, animated) = (decodePicture(dataUri(TEST_JPG), null, PictureOrigin.Others, pictureBox) as PictureResult.Opened).value
     assertEquals(1280 to 720, bitmap.width to bitmap.height)
     assertEquals(false, animated)
+    assertSame(errorPicture, base64ToBitmap(dataUri(TEST_JPG), PictureScope()))
+    assertEquals(1280, decodeBase64Image(dataUri(TEST_JPG), MAX_PICTURE_SIDE)?.width)
     assertEquals(true, (decodePicture("$GIFS/animated.gif", null, PictureOrigin.Others, pictureBox) as PictureResult.Opened).value.second)
     assertEquals(1f, bitmap.toPixelMap()[640, 360].alpha)
     val red = BufferedImage(8, 8, BufferedImage.TYPE_INT_RGB).apply { createGraphics().apply { color = java.awt.Color.RED; fillRect(0, 0, 8, 8); dispose() } }
