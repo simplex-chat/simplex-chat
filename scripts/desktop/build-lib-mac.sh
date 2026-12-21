@@ -48,7 +48,8 @@ mkdir deps 2> /dev/null || true
   cp /tmp/libffi-3.5.2/*-apple-darwin*/.libs/libffi.dylib $BUILD/deps || \
     ( \
     cd /tmp && \
-    curl --tlsv1.2 --retry 5 --retry-all-errors "https://gitlab.haskell.org/ghc/libffi-tarballs/-/raw/3914c27381526ce586ea0ac0359a332fd82987af/libffi-3.5.2.tar.gz?inline=false" -o libffi.tar.gz && \
+    curl -fsSL --tlsv1.2 --retry 5 --retry-all-errors "https://github.com/libffi/libffi/releases/download/v3.5.2/libffi-3.5.2.tar.gz" -o libffi.tar.gz && \
+    echo "f3a3082a23b37c293a4fcd1053147b371f2ff91fa7ea1b2a52e335676bac82dc  libffi.tar.gz" | shasum -a 256 -c && \
     tar -xzvf libffi.tar.gz && \
     cd "libffi-3.5.2" && \
     ./configure && \
