@@ -53,7 +53,8 @@ batchingTests = describe "message batching tests" $ do
   it "does not create a relay delivery body when every task is oversized" testRelayBatchAllLarge
   it "batches a task that fits raw but not as a framed singleton alone" testRelayBatchSingletonOverflow
   it "stops a relay delivery batch at the first task that does not fit" testRelayBatchKeepsOrder
-  it "batches a history element that fits raw but not the limit alone" testHistoryBatchAlone
+  it "keeps a task over the raw limit that fits alone for the next batch" testRelayBatchOverRawFitsAlone
+  it "batches a history element alone when it does not fit, and drops one over both limits" testHistoryBatchAlone
   it "shortens forwarded member names" testFwdMemberName
 
 instance IsString SndMessage where
@@ -230,9 +231,17 @@ testRelayBatchKeepsOrder = do
   map deliveryTaskId large `shouldBe` []
   body_ `shouldBe` Just (encodeBinaryBatch [fwdElement task1])
 
+testRelayBatchOverRawFitsAlone :: IO ()
+testRelayBatchOverRawFitsAlone = do
+  let task1 = deliveryTask 1 "one"
+      task2 = deliveryTask 2 $ T.replicate maxEncodedMsgLength "2"
+      (_, accepted, large) = batchDeliveryTasks1 chatInitialVRange (B.length (fwdElement task2) + 4) (task1 :| [task2])
+  (map deliveryTaskId accepted, map deliveryTaskId large) `shouldBe` ([1], [])
+
 testHistoryBatchAlone :: IO ()
 testHistoryBatchAlone =
-  batchElements 10 [("a", 1), ("element", 7), ("oversized", maxEncodedMsgLength + 1)] `shouldBe` ([binaryBatch ["a"], binaryBatch ["element"]], 1)
+  batchElements 10 [("a", 1), ("bbbb", maxEncodedMsgLength + 1), ("element", 7), ("oversized", maxEncodedMsgLength + 1)]
+    `shouldBe` ([binaryBatch ["a"], binaryBatch ["bbbb"], binaryBatch ["element"]], 1)
 
 fwdElement :: MessageDeliveryTask -> ByteString
 fwdElement MessageDeliveryTask {fwdSender, brokerTs, verifiedMsg} = encodeFwdElement (GrpMsgForward fwdSender brokerTs) verifiedMsg

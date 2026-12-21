@@ -18,6 +18,7 @@ import qualified Data.Text as T
 import Data.Time.Clock.System (SystemTime (..), systemToUTCTime)
 import Simplex.Chat.Call
 import Simplex.Chat.Library.Internal (decodeLinkUserData, encodeShortLinkData)
+import Simplex.Chat.Messages.Batch (encodeBinaryBatch, encodeFwdElement)
 import Simplex.Chat.Protocol
 import Simplex.Chat.Types
 import Simplex.Chat.Types.Preferences
@@ -129,6 +130,15 @@ batchLimitTests = describe "Chat message batch limits" $ do
     batchError (jsonBatch $ maxBatchElementCount + 1) `shouldSatisfy` isInfixOf "too many messages in batch"
   it "rejects compressed blocks that together exceed the element count limit" $
     batchError (compressedBatch 2 maxBatchElementCount) `shouldSatisfy` isInfixOf "too many messages in batch"
+  it "parses a signed forward element in a compressed batch" $ do
+    Right sig <- pure $ C.decodeSignature $ B.replicate 64 '\0'
+    let chatMsg = ChatMessage chatInitialVRange Nothing $ XMsgNew $ mcSimple $ MCText $ T.replicate 1000 "a"
+        body = chatMsgToBody chatMsg
+        fwd = GrpMsgForward FwdChannel $ systemToUTCTime $ MkSystemTime 1 1
+        el = encodeFwdElement fwd $ VMSigned MSSVerified (SignedMsg CBGroup [MsgSignature KRMember sig] body) chatMsg
+    case parseChatMessages $ compressedBatchMsgBody_ $ encodeBinaryBatch [el] of
+      [Right (APMsg _ (ParsedMsg fwd_ signedMsg_ _))] -> (fwd_, signedBody <$> signedMsg_) `shouldBe` (Just fwd, Just body)
+      rs -> expectationFailure $ show (length rs) <> " results"
   where
     jsonBatch n = "[" <> B.intercalate "," (replicate n "{}") <> "]"
     compressedBatch k n = markCompressedBatch . smpEncode . L.fromList $ replicate k (compress1 $ jsonBatch n)

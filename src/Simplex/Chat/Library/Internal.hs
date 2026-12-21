@@ -61,7 +61,7 @@ import Simplex.Chat.Controller
 import Simplex.Chat.Files
 import Simplex.Chat.Markdown
 import Simplex.Chat.Messages
-import Simplex.Chat.Messages.Batch (BatchMode (..), MsgBatch (..), batchElements, batchMessages, encodeBatchElement, encodeBinaryBatch, encodeFwdElement, msgContBatches, verifiedBodyLength)
+import Simplex.Chat.Messages.Batch (BatchMode (..), MsgBatch (..), batchElements, batchMessages, encodeBatchElement, encodeBinaryBatch, encodeFwdElement, encodeFwdElementBodyLen, msgContBatches)
 import Simplex.Chat.Messages.CIContent
 import Simplex.Chat.Messages.CIContent.Events
 import Simplex.Chat.Operators
@@ -1445,9 +1445,8 @@ sendHistory user gInfo@GroupInfo {membership} m@GroupMember {activeConn = Just c
             fwdElement (ChatMessage chatVRange (Just itemMsgId) headEvt) : map (fwdElement . ChatMessage chatVRange Nothing . XMsgCont itemMsgId) (L.toList conts) <> els
       _ -> el : els
       where
-        el = withBodyLength vm
-        fwdElement = withBodyLength . VMUnsigned
-        withBodyLength vm' = (encodeFwdElement fwd vm', verifiedBodyLength vm')
+        el = encodeFwdElementBodyLen fwd vm
+        fwdElement = encodeFwdElementBodyLen fwd . VMUnsigned
     welcomeElement :: CM (Maybe ByteString)
     welcomeElement = case descrEvent_ of
       Just descr ->
