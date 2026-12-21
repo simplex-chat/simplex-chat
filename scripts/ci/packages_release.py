@@ -138,6 +138,7 @@ SCOPE_CHANGES = {
         "scripts/ci/desktop-linux/earlier-run.sh",
         "scripts/ci/build-desktop-mac.sh",
         "scripts/desktop/build-lib-mac.sh",
+        "scripts/desktop/build-libpq-mac.sh",
         "scripts/desktop/prepare-vlc-mac.sh",
         "scripts/ios/**",
     ],

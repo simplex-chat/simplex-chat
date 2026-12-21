@@ -1280,7 +1280,6 @@ jobs:
           APPLE_SIMPLEX_NOTARIZATION_PASSWORD: ${{ secrets.APPLE_SIMPLEX_NOTARIZATION_PASSWORD }}
           DATABASE_BACKEND: postgres
         run: |
-          brew install libpq
           export ASSETS_DIR='../../assets'
           scripts/ci/build-desktop-mac.sh
           path=$(echo $PWD/apps/multiplatform/release/main/dmg/SimpleX-*.dmg)

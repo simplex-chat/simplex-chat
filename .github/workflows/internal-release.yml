@@ -347,10 +347,6 @@ jobs:
       - name: Install OpenSSL
         run: brew install openssl@3.0
 
-      - name: Install libpq
-        if: matrix.backend == 'postgres'
-        run: brew install libpq
-
       - name: Prepare cabal.project.local
         env:
           OPENSSL: ${{ matrix.openssl }}/openssl@3.0
@@ -363,9 +359,9 @@ jobs:
         run: |
           toolchain=$({ sw_vers -productVersion; clang --version; } | shasum -a 256 | cut -c1-16)
           openssl=$(brew list --versions openssl@3.0 | shasum -a 256 | cut -c1-16)
-          echo "name=desktop-macos-core-${{ matrix.arch }}${DATABASE_BACKEND:+-$DATABASE_BACKEND}-ghc$GHC_VER-cabal$CABAL_VER-$toolchain-$openssl-${{ hashFiles('src/**', 'cabal.project', 'cabal.project.local', 'simplex-chat.cabal', 'PRIVACY.md', 'scripts/desktop/build-lib-mac.sh', 'scripts/ci/internal-release/build-core.sh') }}" >> "$GITHUB_OUTPUT"
+          echo "name=desktop-macos-core-${{ matrix.arch }}${DATABASE_BACKEND:+-$DATABASE_BACKEND}-ghc$GHC_VER-cabal$CABAL_VER-$toolchain-$openssl-${{ hashFiles('src/**', 'cabal.project', 'cabal.project.local', 'simplex-chat.cabal', 'PRIVACY.md', 'scripts/desktop/build-lib-mac.sh', 'scripts/desktop/build-libpq-mac.sh', 'scripts/ci/internal-release/build-core.sh') }}" >> "$GITHUB_OUTPUT"
           echo "ghcup=ghcup-${{ matrix.runner }}-${{ matrix.arch }}-ghc$GHC_VER-cabal$CABAL_VER-$toolchain" >> "$GITHUB_OUTPUT"
-          echo "deps=deps-${{ matrix.runner }}-${{ matrix.arch }}${DATABASE_BACKEND:+-$DATABASE_BACKEND}-ghc$GHC_VER-$toolchain" >> "$GITHUB_OUTPUT"
+          echo "deps=deps-${{ matrix.runner }}-${{ matrix.arch }}${DATABASE_BACKEND:+-$DATABASE_BACKEND-${{ hashFiles('scripts/desktop/build-libpq-mac.sh') }}}-ghc$GHC_VER-$toolchain" >> "$GITHUB_OUTPUT"
           echo "libffi=libffi-${{ matrix.arch }}-$toolchain-${{ hashFiles('scripts/desktop/build-lib-mac.sh') }}" >> "$GITHUB_OUTPUT"
 
       - name: Find core library
