@@ -54,7 +54,9 @@ import com.sshtools.twoslices.ToastBuilder
 import com.sshtools.twoslices.Toaster
 import com.sshtools.twoslices.ToasterFactory
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
@@ -71,6 +73,7 @@ import java.util.Base64
 import java.util.Collections
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import javax.imageio.ImageIO
@@ -709,6 +712,66 @@ class BackgroundDecodeTest {
     assertEquals(setOf("busy 0", "busy 1"), started.take(2).toSet())
     assertEquals(listOf("preview", "picture"), started.drop(2))
     until { synchronized(PictureDecoder) { PictureDecoder.previews.requests.isEmpty() && PictureDecoder.pictures.requests.isEmpty() } }
+  }
+
+  @Test
+  fun aRequestCancelledWhileWaitingIsDroppedAtOnceUnlessAnotherRequesterStillWaits() = runBlocking {
+    awaitDecodes()
+    val id = UUID.randomUUID()
+    val started = Collections.synchronizedList(mutableListOf<String>())
+    val slots = listOf(CountDownLatch(1), CountDownLatch(1))
+    val requesterBlocked = CountDownLatch(1)
+    val requester = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+    val scope = PictureScope()
+    fun key(picture: String) = PictureKey("$id $picture", scope)
+    fun request(picture: String, dispatcher: CoroutineDispatcher, slot: CountDownLatch? = null) = async(dispatcher) {
+      PictureDecoder.decoded(PictureDecoder.pictures, "$id $picture", scope) {
+        started += picture
+        slot?.await(DECODE_WAIT_SECONDS, TimeUnit.SECONDS)
+        null
+      }
+    }
+    try {
+      val busy = slots.mapIndexed { i, slot -> request("busy $i", Dispatchers.Default, slot) }
+      until { started.size == 2 }
+      val cancelled = request("cancelled", requester)
+      val sharedCancelled = request("shared", requester)
+      val shared = request("shared", Dispatchers.Default)
+      until {
+        synchronized(PictureDecoder) {
+          key("cancelled") in PictureDecoder.pictures.requests && PictureDecoder.pictures.requests[key("shared")]?.requesters == 2
+        }
+      }
+      val requesterIdle = CountDownLatch(1)
+      requester.executor.execute {
+        requesterIdle.countDown()
+        requesterBlocked.await(DECODE_WAIT_SECONDS, TimeUnit.SECONDS)
+      }
+      assertTrue(requesterIdle.await(DECODE_WAIT_SECONDS, TimeUnit.SECONDS))
+      cancelled.cancel()
+      sharedCancelled.cancel()
+      synchronized(PictureDecoder) {
+        assertFalse(key("cancelled") in PictureDecoder.pictures.requests, "kept until its requester's thread runs")
+        assertEquals(1, PictureDecoder.pictures.requests[key("shared")]?.requesters)
+      }
+      val after = request("after", Dispatchers.Default)
+      slots[0].countDown()
+      shared.await()
+      after.await()
+      assertEquals(listOf("shared", "after"), started.drop(2))
+      requesterBlocked.countDown()
+      cancelled.join()
+      sharedCancelled.join()
+      assertTrue(cancelled.isCancelled && sharedCancelled.isCancelled)
+      slots[1].countDown()
+      busy.awaitAll()
+      assertEquals(setOf("busy 0", "busy 1"), started.take(2).toSet())
+      until { synchronized(PictureDecoder) { PictureDecoder.pictures.requests.isEmpty() } }
+    } finally {
+      requesterBlocked.countDown()
+      slots.forEach { it.countDown() }
+      requester.close()
+    }
   }
 
   private fun recordDecodes(gates: Map<String, CountDownLatch>): List<Thread> {

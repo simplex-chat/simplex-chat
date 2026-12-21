@@ -16,12 +16,12 @@ import chat.simplex.common.model.json
 import chat.simplex.common.views.helpers.MAX_THUMBNAIL_DIMENSION
 import chat.simplex.common.views.helpers.withApi
 import chat.simplex.common.views.helpers.withLongRunningApi
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -30,6 +30,7 @@ import java.net.URI
 import java.util.Base64
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.coroutines.resume
 
 expect fun base64ToBitmap(base64ImageString: String, scope: PictureScope): ImageBitmap
 expect fun cachedBase64Bitmap(base64ImageString: String): ImageBitmap?
@@ -268,17 +269,19 @@ object PictureDecoder {
         queued.trySend(Unit)
       }
     }
-    try {
-      return request.result.await()
-    } catch (e: CancellationException) {
-      synchronized(this) {
-        if (--request.requesters == 0 && !request.started) {
-          lane.waiting.remove(request)
-          lane.requests.remove(key)
+    suspendCancellableCoroutine<Unit> { waiter ->
+      val completion = request.result.invokeOnCompletion { waiter.resume(Unit) }
+      waiter.invokeOnCancellation {
+        completion.dispose()
+        synchronized(this) {
+          if (--request.requesters == 0 && !request.started) {
+            lane.waiting.remove(request)
+            lane.requests.remove(key)
+          }
         }
       }
-      throw e
     }
+    return request.result.await()
   }
 }
 
