@@ -2686,16 +2686,16 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertEqual(info.status, 5)
     }
 
-    func testPreviewOver16KiBRefusedAndMarkdownPictureOpened() throws {
+    func testPreviewOver64KiBRefusedAndMarkdownPictureOpened() throws {
         let jpeg = try XCTUnwrap(picture(CGSize(width: 64, height: 32), UIColor(hue: .random(in: 0...1), saturation: 1, brightness: 1, alpha: 1)).jpegData(compressionQuality: 0.9))
         func uri(_ size: Int) -> String {
             "data:image/jpg;base64," + (jpeg + Data(count: size - jpeg.count)).base64EncodedString()
         }
         defer { clearRefusedPictures() }
-        XCTAssertEqual(imageFromBase64(uri(16384))?.size, CGSize(width: 64, height: 32))
-        XCTAssertNil(imageFromBase64(uri(16385)))
-        XCTAssertEqual(previewSize(uri(16385), in: PictureScope()), CGSize(width: 16, height: 9))
-        guard case let .opened(frames) = openPicture(.dataUri(uri(16385))) else { return XCTFail("a Markdown picture over 16 KiB not opened") }
+        XCTAssertEqual(imageFromBase64(uri(65536))?.size, CGSize(width: 64, height: 32))
+        XCTAssertNil(imageFromBase64(uri(65537)))
+        XCTAssertEqual(previewSize(uri(65537), in: PictureScope()), CGSize(width: 16, height: 9))
+        guard case let .opened(frames) = openPicture(.dataUri(uri(65537))) else { return XCTFail("a Markdown picture over 64 KiB not opened") }
         XCTAssertEqual([frames.width, frames.height], [64, 32])
     }
 
