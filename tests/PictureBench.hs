@@ -5,13 +5,13 @@
 
 module Main where
 
-import Codec.Picture (DynamicImage, Image, Pixel8, PixelRGB8 (..), PixelRGBA8 (..), generateImage)
+import Codec.Picture (DynamicImage, Image (..), Pixel8, PixelRGB8 (..), PixelRGBA8 (..), generateImage)
 import Codec.Picture.JPEGTurbo (encodeRGB)
 import Codec.Picture.Jpg (encodeJpegAtQuality)
 import Codec.Picture.Png (encodePng)
 import Codec.Picture.Types (convertImage)
 import Control.Exception (IOException, try)
-import Control.Monad (forM, replicateM, replicateM_, unless, when)
+import Control.Monad (forM, forM_, replicateM, replicateM_, unless, when)
 import Control.Monad.Except (ExceptT (..), runExceptT)
 import Data.Bits (shiftR, xor, (.&.))
 import qualified Data.ByteString as B
@@ -19,12 +19,15 @@ import qualified Data.ByteString.Base64 as B64
 import qualified Data.ByteString.Base64.Lazy as LB64
 import qualified Data.ByteString.Lazy as LB
 import Data.List (intercalate, sort)
+import qualified Data.Vector.Storable as VS
+import qualified Data.Vector.Storable.Mutable as VSM
 import Foreign (Ptr, Word8, allocaArray, allocaBytes, free, nullPtr, peekArray, peekByteOff)
 import Foreign.C (CInt (..), CLong, withCString)
 import GHC.Clock (getMonotonicTime)
 import Simplex.Chat.Image (ColourProfile, decodeResizable, imageFormat, resizeImage, resizeImageDataUri)
 import Simplex.Chat.Mobile.File (cChatImageClose, cChatImageNextFrame, cChatImageOpen, cChatPrepareImage)
-import Simplex.Chat.Picture (Input (..), PrepareFormat (..), PrepareOutput (..), pickedLimits, prepareOne)
+import Simplex.Chat.Picture (Failure, ImageHeader (ImageHeader), Input (..), Limits, PixelFormat (..), PrepareFormat (..), PrepareOutput (..), closeFrames, displayBox, framesSize, nextFrame, open, openHeader, pickedLimits, prepare, prepareOne, previewLimits)
+import System.Exit (exitFailure)
 import System.Directory (createDirectoryIfMissing, getFileSize, getTemporaryDirectory, listDirectory)
 import System.Environment (getArgs, getExecutablePath)
 import System.FilePath (takeBaseName, (</>))
@@ -41,6 +44,7 @@ main =
   getArgs >>= \case
     ["--memory", variant, path] -> peakAfter variant path >>= print
     ["--quality", corpus, out] -> quality corpus out
+    ["--previews", corpus, report] -> previews corpus report
     [report] -> benchmark report
     _ -> benchmark "picture-bench.md"
 
@@ -137,6 +141,108 @@ generated dir = do
     B.writeFile path bytes
     pure Workload {picture = name, file = path}
   pure $ written <> [Workload name ("tests/fixtures" </> name) | name <- ["test.jpg", "logo-large-rgba.png", "preview-issue1.png"]]
+
+previews :: FilePath -> FilePath -> IO ()
+previews corpus report = do
+  names <- sort <$> listDirectory corpus
+  corpusRows <- forM names \source -> previewRow (takeBaseName source) =<< B.readFile (corpus </> source)
+  generatedRows <- forM generatedPreviewSources $ uncurry previewRow
+  let rows = corpusRows <> generatedRows
+      refused = [name | (name, False, _) <- rows]
+      table =
+        [ "### Previews within previewLimits, " <> os <> " " <> arch,
+          "",
+          printf "Each picture prepared as a send with picked limits (its preview within 14000 characters), then its preview opened as received with previewLimits, %d rounds; times in ms, median (max), or the first failure and its time; open is the probe and the start, frame and open in a box of 4320 x 4320." previewRounds,
+          "",
+          "| Picture | Preview | Header read | Open | Frame |",
+          "|---|---|---|---|---|"
+        ]
+          <> [cells | (_, _, cells) <- rows]
+          <> ["", printf "%d previews, %d refused: %s" (length rows) (length refused) (intercalate ", " refused)]
+  writeFile report $ unlines table
+  putStr $ unlines table
+  unless (null refused) exitFailure
+
+previewRounds :: Int
+previewRounds = 3
+
+previewRow :: String -> B.ByteString -> IO (String, Bool, String)
+previewRow name input =
+  prepare pickedLimits (InputBytes input) displayBox False (const [PrepareDataUri 14000]) >>= \case
+    Right (_, [Right uri]) -> do
+      let preview = either (const B.empty) id $ B64.decode $ B.drop 1 $ snd $ B.breakSubstring "," uri
+      headers <- replicateM previewRounds $ called $ openHeader previewLimits (InputBytes preview)
+      size <- either (const "no header") (\(_, ImageHeader _ w h _ _ _) -> printf "%d x %d" w h) <$> openHeader previewLimits (InputBytes preview)
+      shown <- replicateM previewRounds $ displayedIn previewLimits (InputBytes preview)
+      let frames = concatMap snd shown
+          passed = all (either (const False) (const True) . snd) (headers <> map fst shown <> frames) && length frames == previewRounds
+      pure (name, passed, printf "| %s | %s, %d characters, %d bytes | %s | %s | %s |" name (size :: String) (B.length uri) (B.length preview) (cellOf headers) (cellOf $ map fst shown) (cellOf frames))
+    Right (_, [Left e]) -> pure (name, False, printf "| %s | not prepared: %s |" name e)
+    Right _ -> pure (name, False, printf "| %s | not prepared as one preview |" name)
+    Left e -> pure (name, False, printf "| %s | not prepared: %s |" name (show e))
+
+displayedIn :: Limits -> Input -> IO ((Double, Either Failure ()), [(Double, Either Failure ())])
+displayedIn limits input = do
+  start <- getMonotonicTime
+  r <- open limits input (4320, 4320)
+  end <- getMonotonicTime
+  let opened = ((end - start) * 1000, () <$ r)
+  case r of
+    Left _ -> pure (opened, [])
+    Right (_, frames) -> do
+      let (fw, fh) = framesSize frames
+      shownFrame <- allocaBytes (fw * fh * 4) \pixels -> called $ nextFrame frames PremultipliedRGBA pixels (fw * 4) fh
+      closeFrames frames
+      pure (opened, [shownFrame])
+
+called :: IO (Either Failure a) -> IO (Double, Either Failure ())
+called action = do
+  start <- getMonotonicTime
+  r <- action
+  end <- getMonotonicTime
+  pure ((end - start) * 1000, () <$ r)
+
+cellOf :: [(Double, Either Failure ())] -> String
+cellOf calls = case [(ms, e) | (ms, Left e) <- calls] of
+  (ms, e) : _ -> printf "%s after %.1f" (show e) ms
+  []
+    | null calls -> "-"
+    | otherwise -> let ts = map fst calls in printf "%.1f (%.1f)" (median ts) (maximum ts)
+
+generatedPreviewSources :: [(String, B.ByteString)]
+generatedPreviewSources =
+  [ ("flat 4320 x 4320 PNG", LB.toStrict $ encodePng $ generateImage (\_ _ -> PixelRGB8 40 120 200) 4320 4320),
+    ("gradient 4320 x 4320 PNG", LB.toStrict $ encodePng $ generateImage (\x y -> PixelRGB8 (fromIntegral $ x `div` 17) (fromIntegral $ y `div` 17) 128) 4320 4320),
+    ("screenshot 5120 x 2880 PNG", LB.toStrict $ encodePng $ screenshot 5120 2880),
+    ("screenshot 1179 x 2556 PNG", LB.toStrict $ encodePng $ androidScreenshot 1179 2556),
+    ("transparent 2000 x 2000 PNG", LB.toStrict $ encodePng $ transparent 2000 2000),
+    ("photo 4032 x 3024 JPEG", LB.toStrict $ encodeJpegAtQuality 90 $ convertImage $ ellipses 4032 3024),
+    ("photo 4320 x 4320 JPEG", LB.toStrict $ encodeJpegAtQuality 92 $ convertImage $ photo 4320 4320)
+  ]
+
+ellipses :: Int -> Int -> Image PixelRGB8
+ellipses w h = Image w h $ VS.create do
+  v <- VSM.generate (w * h * 3) \i -> let (p, c) = i `divMod` 3 in gradient c (p `mod` w) (p `div` w)
+  forM_ [0 .. 399 :: Int] \k -> do
+    let r i = hash k i .&. 0xFFFF
+        (ex, ey, ew, eh) = (r 1 `mod` w, r 2 `mod` h, 40 + r 3 `mod` 360, 40 + r 4 `mod` 360)
+        inside x y = sq ((fromIntegral x + 0.5 - fromIntegral ex) / fromIntegral ew * 2 - 1) + sq ((fromIntegral y + 0.5 - fromIntegral ey) / fromIntegral eh * 2 - 1) <= (1 :: Double)
+    forM_ [ey .. min (h - 1) (ey + eh - 1)] \y -> forM_ [ex .. min (w - 1) (ex + ew - 1)] \x ->
+      when (inside x y) $ forM_ [0 .. 2] \c -> VSM.write v ((y * w + x) * 3 + c) (fromIntegral $ r (5 + c))
+  pure v
+  where
+    sq a = a * a
+    gradient c x y =
+      let t = fromIntegral (x * w + y * h) / fromIntegral (w * w + h * h) :: Double
+          (from, to) = [(40, 230), (90, 180), (160, 90)] !! c
+       in round $ fromIntegral from + t * fromIntegral (to - from :: Int)
+
+androidScreenshot :: Int -> Int -> Image PixelRGBA8
+androidScreenshot w h = generateImage pixel w h
+  where
+    pixel x y
+      | y >= 40 && (y - 40) `mod` 48 < 18 && x >= 30 && (x - 30) `mod` 37 < 24 && x - (x - 30) `mod` 37 < w - 200 = PixelRGBA8 68 68 68 255
+      | otherwise = PixelRGBA8 255 255 255 255
 
 shownOnly :: [Workload]
 shownOnly = [Workload "lossless WebP, 2048 x 396" "cbits/media-sandbox/libwebp/webp_js/test_webp_wasm.webp"]

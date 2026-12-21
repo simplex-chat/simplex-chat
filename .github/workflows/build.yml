@@ -43,6 +43,10 @@ on:
         description: "with bench_arm: picture-bench scores master's and the branch's outputs of scripts/ci/picture-quality.tsv with SSIMULACRA 2, in place of its sends"
         type: boolean
         default: false
+      bench_previews:
+        description: "with bench_arm: picture-bench opens the previews of scripts/ci/picture-quality.tsv's pictures and of 7 generated ones as received, with previewLimits, in place of its sends; it fails when one is refused"
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
@@ -732,6 +736,7 @@ jobs:
         env:
           BENCH_CC: ${{ inputs.bench_cc }}
           BENCH_QUALITY: ${{ inputs.bench_quality }}
+          BENCH_PREVIEWS: ${{ inputs.bench_previews }}
         run: scripts/ci/picture-bench.sh docker exec builder
 
       - name: Mount RAM disk for tests
