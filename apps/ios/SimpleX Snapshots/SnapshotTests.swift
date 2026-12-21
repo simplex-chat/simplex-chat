@@ -2961,8 +2961,8 @@ final class PictureSandboxTests: XCTestCase {
             }
             return try XCTUnwrap(item, "not an item: \(decoded.responseType)")
         }
-        XCTAssertEqual(items.map { $0.media }, [CIMedia(width: 40, height: 30), CIMedia(width: 720, height: 1280), CIMedia(width: 40, height: 30), CIMedia(width: 40, height: 30)])
-        let (completed, video, link) = (items[1], items[2], items[3])
+        XCTAssertEqual(items.map { $0.media }, [CIMedia(width: 40, height: 30), CIMedia(width: 40, height: 30), CIMedia(width: 40, height: 30), CIMedia(width: 720, height: 1280)])
+        let (video, link, completed) = (items[1], items[2], items[3])
         var sizeReads = 0
         var decodes = false
         let open = chatImageOpen
