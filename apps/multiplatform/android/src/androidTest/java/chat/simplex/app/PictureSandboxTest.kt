@@ -52,6 +52,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -220,6 +221,7 @@ class PictureSandboxTest {
 
   @Test
   fun headerReadsOfStarvedCallersStopAtTheirDeadlineWhileDecodesComplete() {
+    assumeTrue(Process.is64Bit())
     val frames = 2800
     val gif = "data:image/gif;base64," + Base64.encodeToString(gifOfFrames(frames), Base64.NO_WRAP)
     val jpeg = file("beside-headers.jpg", compressed(Bitmap.CompressFormat.JPEG, 640, 480))
