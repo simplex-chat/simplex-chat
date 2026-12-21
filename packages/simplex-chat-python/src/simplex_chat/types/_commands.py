@@ -961,10 +961,11 @@ class StartChat(TypedDict):
     mainApp: bool
     enableSndFiles: bool
     serviceRequests: bool
+    mediaSizes: bool
 
 
 def StartChat_cmd_string(self: StartChat) -> str:
-    return '/_start' + ' main=' + ('on' if self['mainApp'] else 'off') + (' snd_files=off' if not self['enableSndFiles'] else '') + (' service_requests=on' if self['serviceRequests'] else '')
+    return '/_start' + ' main=' + ('on' if self['mainApp'] else 'off') + (' snd_files=off' if not self['enableSndFiles'] else '') + (' service_requests=on' if self['serviceRequests'] else '') + (' media_sizes=on' if self['mediaSizes'] else '')
 
 StartChat_Response = CR.ChatStarted | CR.ChatRunning
 

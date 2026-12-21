@@ -2925,19 +2925,20 @@ Start chat controller.
 - mainApp: bool
 - enableSndFiles: bool
 - serviceRequests: bool
+- mediaSizes: bool
 
 **Syntax**:
 
 ```
-/_start main=on|off[ snd_files=off][ service_requests=on]
+/_start main=on|off[ snd_files=off][ service_requests=on][ media_sizes=on]
 ```
 
 ```javascript
-'/_start main=' + (mainApp ? 'on' : 'off') + (!enableSndFiles ? ' snd_files=off' : '') + (serviceRequests ? ' service_requests=on' : '') // JavaScript
+'/_start main=' + (mainApp ? 'on' : 'off') + (!enableSndFiles ? ' snd_files=off' : '') + (serviceRequests ? ' service_requests=on' : '') + (mediaSizes ? ' media_sizes=on' : '') // JavaScript
 ```
 
 ```python
-'/_start' + ' main=' + ('on' if mainApp else 'off') + (' snd_files=off' if not enableSndFiles else '') + (' service_requests=on' if serviceRequests else '') # Python
+'/_start' + ' main=' + ('on' if mainApp else 'off') + (' snd_files=off' if not enableSndFiles else '') + (' service_requests=on' if serviceRequests else '') + (' media_sizes=on' if mediaSizes else '') # Python
 ```
 
 **Responses**:

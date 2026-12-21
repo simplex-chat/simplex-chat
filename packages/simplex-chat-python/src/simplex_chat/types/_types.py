@@ -734,6 +734,13 @@ class CIGroupInvitation(TypedDict):
 
 CIGroupInvitationStatus = Literal["pending", "accepted", "rejected", "expired"]
 
+class CIMedia(TypedDict):
+    width: int  # int
+    height: int  # int
+    sizeFrom: "CIMediaSize"
+
+CIMediaSize = Literal["preview", "file"]
+
 class CIMention(TypedDict):
     memberId: str
     memberRef: NotRequired["CIMentionMember"]
@@ -1350,6 +1357,7 @@ class ChatItem(TypedDict):
     quotedItem: NotRequired["CIQuote"]
     reactions: list["CIReactionCount"]
     file: NotRequired["CIFile"]
+    media: NotRequired["CIMedia"]
 
 # Message deletion result.
 

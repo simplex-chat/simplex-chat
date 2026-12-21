@@ -562,7 +562,7 @@ testDeadlinesOfConcurrentCalls = do
   calls <- forM [1 .. max 2 (min 8 capabilities)] \i -> do
     done <- newEmptyMVar
     let timeout = 50 * i
-    _ <- forkIO $ putMVar done . (timeout,) =<< timed (spinSandbox defaultLimits {timeoutMs = timeout})
+    _ <- forkIO $ putMVar done . (timeout,) =<< timed (spinSandbox defaultLimits {timeoutMs = fromIntegral timeout})
     pure done
   forM_ calls \done -> do
     (timeout, (status, t)) <- takeMVar done
@@ -1067,7 +1067,7 @@ testStillPeaks = do
 stillPeak :: ByteString -> (Int, Int) -> IO (Either Failure ((Int, Int), Word64))
 stillPeak input (boxWidth, boxHeight) = withSession CallDisplay defaultLimits (InputBytes input) \session _ _ stepMs _ _ -> do
   r <- liftIO $ withForeignPtr session \s -> allocaBytes #{size sandbox_frames} \frames -> do
-    let timeout = fromIntegral stepMs * 1000000
+    let timeout = round $ stepMs * 1000000
     started <- startStill (castPtr s) (fromIntegral boxWidth) (fromIntegral boxHeight) #{const PLAYBACK_STILL} timeout frames
     w <- fromIntegral <$> (#{peek sandbox_frames, width} frames :: IO Word32)
     h <- fromIntegral <$> (#{peek sandbox_frames, height} frames :: IO Word32)

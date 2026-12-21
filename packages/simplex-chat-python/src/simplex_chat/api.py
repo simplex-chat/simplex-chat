@@ -105,7 +105,7 @@ class ChatApi:
         # serve requests routed to it as a service.
         r = await self.send_chat_cmd(
             CC.StartChat_cmd_string(
-                {"mainApp": True, "enableSndFiles": True, "serviceRequests": False}
+                {"mainApp": True, "enableSndFiles": True, "serviceRequests": False, "mediaSizes": False}
             )
         )
         if r.get("type") not in ("chatStarted", "chatRunning"):

@@ -267,9 +267,16 @@ data ChatItem (c :: ChatType) (d :: MsgDirection) = ChatItem
     markdownBlocks :: Maybe (NonEmpty MarkdownBlock),
     quotedItem :: Maybe (CIQuote c),
     reactions :: [CIReactionCount],
-    file :: Maybe (CIFile d)
+    file :: Maybe (CIFile d),
+    media :: Maybe CIMedia
   }
   deriving (Show)
+
+data CIMedia = CIMedia {width :: Int, height :: Int, sizeFrom :: CIMediaSize}
+  deriving (Eq, Show)
+
+data CIMediaSize = CIMSPreview | CIMSFile
+  deriving (Eq, Show)
 
 data CIMention = CIMention
   { memberId :: MemberId,
@@ -1572,6 +1579,10 @@ $(JQ.deriveJSON defaultJSON ''CIReactionCount)
 $(JQ.deriveJSON defaultJSON ''CIMentionMember)
 
 $(JQ.deriveJSON defaultJSON ''CIMention)
+
+$(JQ.deriveJSON (enumJSON $ dropPrefix "CIMS") ''CIMediaSize)
+
+$(JQ.deriveJSON defaultJSON ''CIMedia)
 
 instance (ChatTypeI c, MsgDirectionI d) => FromJSON (ChatItem c d) where
   parseJSON = $(JQ.mkParseJSON defaultJSON ''ChatItem)

@@ -436,7 +436,7 @@ processAgentMsgRcvFile _corrId aFileId msg =
                       updateCIFileStatus db user fileId CIFSRcvComplete
                     lookupChatItemByFileId db cxt user fileId
                   agentXFTPDeleteRcvFile aFileId fileId
-                  toView $ maybe (CEvtRcvStandaloneFileComplete user fsTargetPath ft) (CEvtRcvFileComplete user) ci_
+                  toView . maybe (CEvtRcvStandaloneFileComplete user fsTargetPath ft) (CEvtRcvFileComplete user) =<< mapM (updateFileMedia user) ci_
         RFWARN e -> do
           ci <- withStore $ \db -> do
             liftIO $ updateCIFileStatus db user fileId (CIFSRcvWarning $ agentFileError e)
@@ -1423,7 +1423,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                         updateCIFileStatus db user fileId CIFSRcvComplete
                         deleteRcvFileChunks db ft
                       getChatItemByFileId db cxt user fileId
-                    toView $ CEvtRcvFileComplete user ci
+                    toView . CEvtRcvFileComplete user =<< updateFileMedia user ci
                     mapM_ (deleteAgentConnectionAsync . aConnId) conn_
           RcvChunkDuplicate -> pure ()
           RcvChunkError -> badRcvFileChunk ft $ "incorrect chunk number " <> show chunkNo

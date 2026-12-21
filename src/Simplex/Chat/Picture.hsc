@@ -95,7 +95,7 @@ data Limits = Limits
   { maxPixels :: Int,
     maxFileBytes :: Int64,
     memoryMB :: Int,
-    timeoutMs :: Int
+    timeoutMs :: Double
   }
   deriving (Show)
 
@@ -140,7 +140,7 @@ data Frames = Frames
     framesProfile :: ColourProfile,
     framesStill :: Bool,
     framesSession :: MVar (Maybe Session),
-    framesTimeoutMs :: Int,
+    framesTimeoutMs :: Double,
     framesLimits :: Limits,
     framesCheck :: IO (Either Failure ())
   }
@@ -295,7 +295,7 @@ failureText = \case
   FRefused e -> e
   FTransient e -> e
 
-withSession :: CallKind -> Limits -> Input -> (Session -> ImageHeader -> Int64 -> Int -> IO () -> IO (Either Failure ()) -> ExceptT Failure IO a) -> IO (Either Failure a)
+withSession :: CallKind -> Limits -> Input -> (Session -> ImageHeader -> Int64 -> Double -> IO () -> IO (Either Failure ()) -> ExceptT Failure IO a) -> IO (Either Failure a)
 withSession call limits@Limits {maxPixels, timeoutMs} input action =
   withInput limits input \fileBytes openSandbox releaseInput check -> oneLargeAtATime limits $ withCallLimits call limits \l ->
     with nullPtr \sessionPtr -> allocaBytes #{size sandbox_header} \header ->
@@ -431,8 +431,8 @@ withCallLimits call Limits {memoryMB, timeoutMs} action =
     #{poke sandbox_limits, input} limits (#{const INPUT_FILE} :: Word32)
     action limits
 
-timeoutNs :: Int -> Word64
-timeoutNs ms = fromIntegral (max 0 ms) * 1000000
+timeoutNs :: Double -> Word64
+timeoutNs ms = round (max 0 ms * 1000000)
 
 peekHeader :: Ptr () -> IO (Either Failure ImageHeader)
 peekHeader header = do

@@ -185,6 +185,7 @@ newChatController
         outputQ <- newTBQueueIO tbqSize
         subscriptionMode <- newTVarIO SMSubscribe
         processServiceRequests <- newTVarIO False
+        measureMediaSizes <- newTVarIO False
         chatLock <- newEmptyTMVarIO
         entityLocks <- TM.emptyIO
         sndFiles <- newTVarIO M.empty
@@ -234,6 +235,7 @@ newChatController
               outputQ,
               subscriptionMode,
               processServiceRequests,
+              measureMediaSizes,
               chatLock,
               entityLocks,
               sndFiles,

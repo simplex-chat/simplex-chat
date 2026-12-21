@@ -10,14 +10,16 @@ import ChatClient
 import ChatTests.DBUtils
 import ChatTests.Profiles (addTestBadge, futureDate, issueTestBadge, issueTestBadgeType, testBadgeKeys)
 import ChatTests.Utils
+import Codec.Picture.Png (encodePng)
 import Control.Concurrent (isEmptyMVar, newEmptyMVar, putMVar, readMVar, threadDelay, tryPutMVar)
 import Control.Concurrent.Async (concurrently_)
 import Control.Concurrent.STM (TVar, atomically, check, modifyTVar', newTVarIO, readTVar, readTVarIO, writeTVar)
 import Control.Logger.Simple
-import Control.Monad (forever, void, when)
+import Control.Monad (forM_, forever, void, when)
 import Control.Monad.Except (runExceptT)
 import Control.Monad.Reader (runReaderT)
 import qualified Data.Aeson as J
+import qualified Data.ByteString.Base64 as B64
 import qualified Data.ByteString.Char8 as B
 import qualified Data.ByteString.Lazy.Char8 as LB
 import Data.Int (Int64)
@@ -26,18 +28,19 @@ import Network.HTTP.Types.URI (urlEncode)
 import Data.Time.Clock (addUTCTime, getCurrentTime, nominalDay)
 import GHC.IO.Handle.Internals (withHandle_)
 import Simplex.Chat.Badges (BadgeStatus (..), BadgeType (..), FileSizeLimits (..), ProofPresHeader (..), badgeProof, defaultFileSizeLimits)
-import Simplex.Chat.Controller (ChatCommand (APIGetChat), ChatConfig (..), ChatController (rcvFiles), ChatEvent (CEvtChatItemUpdated, CEvtNewChatItems, CEvtRcvFileDescrReady), ChatHooks (..), ChatPagination (CPLast), ChatResponse (CRApiChat, CRNewChatItems), defaultChatHooks)
+import Simplex.Chat.Controller (ChatCommand (APIGetChat), ChatConfig (..), ChatController (measureMediaSizes, rcvFiles), ChatEvent (CEvtChatItemUpdated, CEvtNewChatItems, CEvtRcvFileComplete, CEvtRcvFileDescrReady), ChatHooks (..), ChatPagination (CPLast), ChatResponse (CRApiChat, CRNewChatItems), defaultChatHooks)
 import Simplex.Chat.Core (sendChatCmdStr)
-import MediaSandboxTests (jpegOfSize)
+import MediaSandboxTests (be, bytesReader, gradient, jpegOfSize, jpegWithExif, readerInput)
 import Simplex.Chat.Library.Commands (execChatCommand', fixedImagePreview)
-import Simplex.Chat.Library.Internal (badgeProofStatus, closeFileHandle, getFileHandle, roundedFDCount)
+import Simplex.Chat.Library.Internal (badgeProofStatus, closeFileHandle, fileMediaLimits, getFileHandle, pictureMedia, previewMediaLimits, roundedFDCount, sendDirectContactMessage)
 import Simplex.Chat.Markdown (parseMaybeMarkdownList)
-import Simplex.Chat.Messages (AChat (..), AChatItem (..), AChatItemUpdate (..), CChatItem (..), CIFile (..), CIQuote (CIQuote, content, formattedText), Chat (..), ChatItem (..), ChatRef (..), ChatType (..))
+import Simplex.Chat.Messages (AChat (..), AChatItem (..), AChatItemUpdate (..), CChatItem (..), CIFile (..), CIMedia (..), CIMediaSize (..), CIQuote (CIQuote, content, formattedText), Chat (..), ChatItem (..), ChatRef (..), ChatType (..), SndMessage (SndMessage, sharedMsgId))
 import Simplex.Chat.Messages.CIContent (MsgDirectionI, ciMsgContent)
 import Simplex.Chat.Mobile.File
-import Simplex.Chat.Options (ChatOpts (..))
-import Simplex.Chat.Protocol (MsgContent (MCImage, MCText))
-import Simplex.Chat.Types (ImageData (..))
+import Simplex.Chat.Options (ChatOpts (..), CoreChatOpts (maintenance))
+import Simplex.Chat.Picture (Input (..))
+import Simplex.Chat.Protocol (ChatMsgEvent (BFileChunk, XMsgNew), FileChunk (FileChunk), MsgContainer (file), MsgContent (MCImage, MCText), MsgEncodingI, mcSimple)
+import Simplex.Chat.Types (ContactId, FileInvitation (FileInvitation), ImageData (..), InlineFileMode (..), SharedMsgId)
 import Simplex.FileTransfer.Server.Env (XFTPServerConfig (..), XFTPStoreConfig (..))
 import Simplex.Messaging.Agent.Env.SQLite (AgentConfig (..))
 import qualified Simplex.Messaging.Agent.Store.DB as DB
@@ -117,6 +120,15 @@ chatFileTests = do
     it "file proof is rejected under another binding, size or expired badge" testFileBadgeProofStatus
   describe "file handles" $ do
     it "should stop closing a file at its time limit" testCloseFileTimeLimit
+  describe "media sizes" $ do
+    it "image, video and link items have their preview's size; an image has its file's size when sent, forwarded or received" testMediaSizes
+    it "encrypted image files have their size from their first 16 KB, in their orientation" testMediaSizesEncrypted
+    it "an image file received in SMP chunks has its size when its last chunk is saved" testMediaSizeSMPFile
+    it "a size beyond the file's first 16 KB keeps the preview's size, and a bad preview has none" testMediaSizeKeptOrNone
+    it "nothing is measured without the opt-in, and loading a chat measures nothing" testMediaSizesOff
+    it "the start command opts in to measuring" testMediaSizesOptIn
+    it "a size read past its time limit has no size" $ const testMediaSizeTimeLimits
+    it "media sizes recorded for the apps" testMediaSizesFixtures
 
 runTestMessageWithFile :: HasCallStack => TestParams -> IO ()
 runTestMessageWithFile = testChat2 aliceProfile bobProfile $ \alice bob -> withXFTPServer alice $ do
@@ -1873,3 +1885,240 @@ testCloseFileTimeLimit ps =
     r <- holdDuring (withHandle_ "testCloseFileTimeLimit" h . const) (timeout 100000 $ runReaderT (closeFileHandle 1 rcvFiles) cc)
     hClose h
     r `shouldBe` Nothing
+
+testMediaSizes :: HasCallStack => TestParams -> IO ()
+testMediaSizes =
+  testChat3 aliceProfile bobProfile cathProfile $ \alice bob cath -> withXFTPServer alice $ do
+    connectUsers alice bob
+    connectUsers bob cath
+    mapM_ measureMedia [alice, bob, cath]
+    let preview = previewDataUri (16, 9)
+        fromPreview = Just $ CIMedia 16 9 CIMSPreview
+        fromFile = Just $ CIMedia 1280 720 CIMSFile
+    alice ##> ("/_send @2 json [" <> imageJSON "./tests/fixtures/test.jpg" "photo" preview <> "]")
+    alice <# "@bob photo"
+    alice <# "/f @bob ./tests/fixtures/test.jpg"
+    alice <## "use /fc 1 to cancel sending"
+    bob <# "alice> photo"
+    bob <# "alice> sends file test.jpg (136.5 KiB / 139737 bytes)"
+    bob <## "use /fr 1 [<dir>/ | <path>] to receive it"
+    alice <## "completed uploading file 1 (test.jpg) for bob"
+    lastItemMedia alice 2 `shouldReturn` fromFile
+    lastItemMedia bob 2 `shouldReturn` fromPreview
+    bob ##> ("/fr 1 " <> tmpDir bob)
+    bob
+      <### [ ConsoleString $ "saving file 1 from alice to " <> tmpFile bob "test.jpg",
+             "started receiving file 1 (test.jpg) from alice"
+           ]
+    bob <## "completed receiving file 1 (test.jpg) from alice"
+    lastItemMedia bob 2 `shouldReturn` fromFile
+    bob `send` "@cath <- @alice photo"
+    bob <# "@cath <- @alice"
+    bob <## "      photo"
+    bob <# ("/f @cath " <> tmpFile bob "test.jpg")
+    bob <## "use /fc 2 to cancel sending"
+    cath <# "bob> -> forwarded"
+    cath <## "      photo"
+    cath <# "bob> sends file test.jpg (136.5 KiB / 139737 bytes)"
+    cath <## "use /fr 1 [<dir>/ | <path>] to receive it"
+    bob <## "completed uploading file 2 (test.jpg) for cath"
+    lastItemMedia bob 3 `shouldReturn` fromFile
+    lastItemMedia cath 2 `shouldReturn` fromPreview
+    alice ##> ("/_send @2 json [{\"msgContent\": {\"type\": \"video\", \"text\": \"video\", \"image\": \"" <> preview <> "\", \"duration\": 3}}]")
+    alice <# "@bob video"
+    bob <# "alice> video"
+    lastItemMedia bob 2 `shouldReturn` fromPreview
+    alice ##> ("/_send @2 json [{\"msgContent\": {\"type\": \"link\", \"text\": \"https://simplex.chat\", \"preview\": {\"uri\": \"https://simplex.chat\", \"title\": \"SimpleX Chat\", \"description\": \"SimpleX Chat\", \"image\": \"" <> preview <> "\"}}}]")
+    alice <# "@bob https://simplex.chat"
+    bob <# "alice> https://simplex.chat"
+    lastItemMedia bob 2 `shouldReturn` fromPreview
+
+testMediaSizesEncrypted :: HasCallStack => TestParams -> IO ()
+testMediaSizesEncrypted =
+  testChat2 aliceProfile bobProfile $ \alice bob -> do
+    mapM_ measureMedia [alice, bob]
+    src <- jpegWithExif 6 <$> B.readFile "./tests/fixtures/test.jpg"
+    let srcPath = tmpFile alice "alice/photo.jpg"
+        bobDir = tmpFile bob "bob/"
+        upright = Just $ CIMedia 720 1280 CIMSFile
+    createDirectoryIfMissing True $ tmpFile alice "alice/"
+    createDirectoryIfMissing True bobDir
+    WFResult cfArgs <- chatWriteFile (chatController alice) srcPath src
+    let fileJSON = LB.unpack $ J.encode $ CryptoFile srcPath $ Just cfArgs
+    withXFTPServer alice $ do
+      connectUsers alice bob
+      alice ##> ("/_send @2 json [{\"msgContent\": {\"type\": \"image\", \"text\": \"\", \"image\": \"" <> previewDataUri (16, 9) <> "\"}, \"fileSource\": " <> fileJSON <> "}]")
+      alice <# ("/f @bob " <> srcPath)
+      alice <## "use /fc 1 to cancel sending"
+      bob <# "alice> sends file photo.jpg (136.5 KiB / 139773 bytes)"
+      bob <## "use /fr 1 [<dir>/ | <path>] to receive it"
+      lastItemMedia alice 2 `shouldReturn` upright
+      lastItemMedia bob 2 `shouldReturn` Just (CIMedia 16 9 CIMSPreview)
+      bob ##> ("/fr 1 encrypt=on " <> bobDir)
+      bob
+        <### [ ConsoleString $ "saving file 1 from alice to " <> bobDir <> "photo.jpg",
+               "started receiving file 1 (photo.jpg) from alice"
+             ]
+      alice <## "completed uploading file 1 (photo.jpg) for bob"
+      bob <## "completed receiving file 1 (photo.jpg) from alice"
+      _cfArgs <- getTermLine bob
+      lastItemMedia bob 2 `shouldReturn` upright
+
+testMediaSizeSMPFile :: HasCallStack => TestParams -> IO ()
+testMediaSizeSMPFile =
+  testChat2 aliceProfile bobProfile $ \alice bob -> do
+    connectUsers alice bob
+    measureMedia bob
+    logo <- B.readFile "./tests/fixtures/logo.jpg"
+    let image = MCImage "" $ ImageData $ T.pack $ previewDataUri (16, 9)
+        fileInv = FileInvitation "logo.jpg" (toInteger $ B.length logo) Nothing Nothing (Just IFMOffer) Nothing Nothing
+    sharedMsgId <- sendRawMessage alice 2 $ XMsgNew (mcSimple image :: MsgContainer) {file = Just fileInv}
+    bob <# "alice> sends file logo.jpg (31.3 KiB / 32080 bytes)"
+    bob <## "use /fr 1 [<dir>/ | <path>] to receive it"
+    lastItemMedia bob 2 `shouldReturn` Just (CIMedia 16 9 CIMSPreview)
+    bob ##> ("/fr 1 encrypt=on " <> tmpDir bob)
+    bob <## ("saving file 1 from alice to " <> tmpFile bob "logo.jpg")
+    forM_ (zip [1 ..] $ chunksOf 15780 logo) $ \(chunkNo, chunk) ->
+      sendRawMessage alice 2 $ BFileChunk sharedMsgId $ FileChunk chunkNo chunk
+    bob <## "started receiving file 1 (logo.jpg) from alice"
+    bob <## "completed receiving file 1 (logo.jpg) from alice"
+    _cfArgs <- getTermLine bob
+    lastItemMedia bob 2 `shouldReturn` Just (CIMedia 200 200 CIMSFile)
+  where
+    chunksOf n bytes
+      | B.null bytes = []
+      | otherwise = B.take n bytes : chunksOf n (B.drop n bytes)
+
+testMediaSizeKeptOrNone :: HasCallStack => TestParams -> IO ()
+testMediaSizeKeptOrNone =
+  testChat2 aliceProfile bobProfile $ \alice bob -> withXFTPServer alice $ do
+    connectUsers alice bob
+    mapM_ measureMedia [alice, bob]
+    let fromPreview = Just $ CIMedia 16 9 CIMSPreview
+    alice ##> ("/_send @2 json [" <> imageJSON "./tests/fixtures/test.jpg" "" "data:image/png;base64,AAAA" <> "]")
+    alice <# "/f @bob ./tests/fixtures/test.jpg"
+    alice <## "use /fc 1 to cancel sending"
+    bob <# "alice> sends file test.jpg (136.5 KiB / 139737 bytes)"
+    bob <## "use /fr 1 [<dir>/ | <path>] to receive it"
+    alice <## "completed uploading file 1 (test.jpg) for bob"
+    lastItemMedia bob 2 `shouldReturn` Nothing
+    bob ##> ("/fr 1 " <> tmpDir bob)
+    bob
+      <### [ ConsoleString $ "saving file 1 from alice to " <> tmpFile bob "test.jpg",
+             "started receiving file 1 (test.jpg) from alice"
+           ]
+    bob <## "completed receiving file 1 (test.jpg) from alice"
+    lastItemMedia bob 2 `shouldReturn` Just (CIMedia 1280 720 CIMSFile)
+    let commented = tmpFile alice "commented.jpg"
+    B.writeFile commented . jpegWithComment 20000 =<< B.readFile "./tests/fixtures/logo.jpg"
+    alice ##> ("/_send @2 json [" <> imageJSON commented "" (previewDataUri (16, 9)) <> "]")
+    alice <# ("/f @bob " <> commented)
+    alice <## "use /fc 2 to cancel sending"
+    bob <# "alice> sends file commented.jpg (50.9 KiB / 52084 bytes)"
+    bob <## "use /fr 2 [<dir>/ | <path>] to receive it"
+    alice <## "completed uploading file 2 (commented.jpg) for bob"
+    lastItemMedia alice 2 `shouldReturn` fromPreview
+    lastItemMedia bob 2 `shouldReturn` fromPreview
+    bob ##> ("/fr 2 " <> tmpDir bob)
+    bob
+      <### [ ConsoleString $ "saving file 2 from alice to " <> tmpFile bob "commented.jpg",
+             "started receiving file 2 (commented.jpg) from alice"
+           ]
+    bob <## "completed receiving file 2 (commented.jpg) from alice"
+    lastItemMedia bob 2 `shouldReturn` fromPreview
+  where
+    jpegWithComment size jpeg = B.take 2 jpeg <> "\xFF\xFE" <> be 2 (size + 2) <> B.replicate size ' ' <> B.drop 2 jpeg
+
+testMediaSizesOff :: HasCallStack => TestParams -> IO ()
+testMediaSizesOff =
+  testChat2 aliceProfile bobProfile $ \alice bob -> withXFTPServer alice $ do
+    connectUsers alice bob
+    alice ##> ("/_send @2 json [" <> imageJSON "./tests/fixtures/test.jpg" "" (previewDataUri (16, 9)) <> "]")
+    alice <# "/f @bob ./tests/fixtures/test.jpg"
+    alice <## "use /fc 1 to cancel sending"
+    bob <# "alice> sends file test.jpg (136.5 KiB / 139737 bytes)"
+    bob <## "use /fr 1 [<dir>/ | <path>] to receive it"
+    alice <## "completed uploading file 1 (test.jpg) for bob"
+    bob ##> ("/fr 1 " <> tmpDir bob)
+    bob
+      <### [ ConsoleString $ "saving file 1 from alice to " <> tmpFile bob "test.jpg",
+             "started receiving file 1 (test.jpg) from alice"
+           ]
+    bob <## "completed receiving file 1 (test.jpg) from alice"
+    lastItemMedia alice 2 `shouldReturn` Nothing
+    lastItemMedia bob 2 `shouldReturn` Nothing
+    mapM_ measureMedia [alice, bob]
+    lastItemMedia alice 2 `shouldReturn` Nothing
+    lastItemMedia bob 2 `shouldReturn` Nothing
+
+testMediaSizesOptIn :: HasCallStack => TestParams -> IO ()
+testMediaSizesOptIn ps =
+  withNewTestChatOpts ps testOpts {coreOptions = testCoreOpts {maintenance = True}} "alice" aliceProfile $ \alice@TestCC {chatController = cc} -> do
+    alice ##> "/_start main=on media_sizes=on"
+    alice <## "chat started"
+    readTVarIO (measureMediaSizes cc) `shouldReturn` True
+    alice ##> "/_stop"
+    alice <## "chat stopped"
+    alice ##> "/_start main=on"
+    alice <## "chat started"
+    readTVarIO (measureMediaSizes cc) `shouldReturn` False
+
+testMediaSizeTimeLimits :: IO ()
+testMediaSizeTimeLimits = do
+  let png = previewPng (16, 9)
+      slow delay = readerInput png $ \offset p n -> threadDelay delay >> bytesReader png offset p n
+  pictureMedia fileMediaLimits CIMSFile (InputBytes png) `shouldReturn` Just (CIMedia 16 9 CIMSFile)
+  pictureMedia previewMediaLimits CIMSPreview (InputBytes png) `shouldReturn` Just (CIMedia 16 9 CIMSPreview)
+  pictureMedia previewMediaLimits CIMSPreview (slow 20000) `shouldReturn` Nothing
+  pictureMedia fileMediaLimits CIMSFile (slow 50000) `shouldReturn` Nothing
+
+testMediaSizesFixtures :: HasCallStack => TestParams -> IO ()
+testMediaSizesFixtures ps = do
+  events <- newTVarIO []
+  withNewTestChat ps "alice" aliceProfile $ \alice ->
+    withNewTestChatCfg ps testCfg {chatHooks = defaultChatHooks {eventHook = Just $ \_ evt -> evt <$ recordMediaEvent events evt}} "bob" bobProfile $ \bob -> withXFTPServer ps $ do
+      setRelativePaths bob (tmpFile bob "bob_files") (tmpFile bob "bob_xftp")
+      connectUsers alice bob
+      mapM_ measureMedia [alice, bob]
+      eventsFixture "media/receive" events $ do
+        apiFixture "media/send" alice [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_send @2 json [" <> imageJSON "./tests/fixtures/test.jpg" "photo" (previewDataUri (16, 9)) <> "]"]}
+        bob <# "alice> photo"
+        bob <# "alice> sends file test.jpg (136.5 KiB / 139737 bytes)"
+        bob <## "use /fr 1 [<dir>/ | <path>] to receive it"
+        alice <## "completed uploading file 1 (test.jpg) for bob"
+        bob ##> "/fr 1"
+        bob
+          <### [ "saving file 1 from alice to test.jpg",
+                 "started receiving file 1 (test.jpg) from alice"
+               ]
+        bob <## "completed receiving file 1 (test.jpg) from alice"
+  where
+    recordMediaEvent events evt = case evt of
+      Right CEvtNewChatItems {} -> recordEvent events evt
+      Right CEvtRcvFileComplete {} -> recordEvent events evt
+      _ -> pure ()
+
+measureMedia :: TestCC -> IO ()
+measureMedia TestCC {chatController = cc} = atomically $ writeTVar (measureMediaSizes cc) True
+
+lastItemMedia :: TestCC -> ContactId -> IO (Maybe CIMedia)
+lastItemMedia TestCC {chatController = cc} contactId = do
+  r <- execChatCommand' (APIGetChat (ChatRef CTDirect contactId Nothing) Nothing (CPLast 1) Nothing) 0 `runReaderT` cc
+  case r of
+    Right (CRApiChat _ (AChat _ Chat {chatItems = [CChatItem _ ChatItem {media}]}) _) -> pure media
+    _ -> fail $ "no item: " <> show r
+
+previewPng :: (Int, Int) -> B.ByteString
+previewPng = LB.toStrict . encodePng . gradient
+
+previewDataUri :: (Int, Int) -> String
+previewDataUri size = "data:image/png;base64," <> B.unpack (B64.encode $ previewPng size)
+
+imageJSON :: FilePath -> String -> String -> String
+imageJSON path text preview = "{\"filePath\": \"" <> path <> "\", \"msgContent\": {\"type\": \"image\", \"text\": \"" <> text <> "\", \"image\": \"" <> preview <> "\"}}"
+
+sendRawMessage :: MsgEncodingI e => TestCC -> ContactId -> ChatMsgEvent e -> IO SharedMsgId
+sendRawMessage cc contactId event = withCCUser cc $ \user -> do
+  ct <- getTestCCContact cc contactId
+  runExceptT (sendDirectContactMessage user ct event) `runReaderT` chatController cc
+    >>= either (fail . show) (\(SndMessage {sharedMsgId}, _) -> pure sharedMsgId)

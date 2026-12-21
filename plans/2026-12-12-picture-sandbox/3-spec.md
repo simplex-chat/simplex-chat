@@ -17,7 +17,7 @@ data Input
   | InputReader Word64 (Word64 -> Ptr Word8 -> Int -> IO Bool) -- the size, and a read of n bytes at an offset
   | InputDIB Input -- a DIB of the Windows clipboard; the module writes the 14 bytes of its BMP file header
 
-data Limits = Limits {maxPixels :: Int, maxFileBytes :: Int64, memoryMB :: Int, timeoutMs :: Int}
+data Limits = Limits {maxPixels :: Int, maxFileBytes :: Int64, memoryMB :: Int, timeoutMs :: Double}
 
 pickedLimits :: Limits -- 2^28 pixels; maxDecodeMemoryMB, as master's (512 MiB on phones, 1024 MiB on desktop), for the file and the memory
 othersLimits :: Limits -- 4320 × 4320 pixels; 128 MiB for the file and the memory
@@ -51,6 +51,21 @@ The host's test calls are compiled only into the test suite, from cbits/media-sa
 
 Deadlines: reading the header `timeoutMs`, 10 s; `open` and each `nextFrame`, 10 s and 2 µs per pixel;
 `prepare`, 10 s and 50 µs per pixel; the pixels are those of the header, at most `maxPixels`.
+A media size read: a preview 7.5 ms, a file's first 16 KB 30 ms, each with `othersLimits` and 16 KB of input
+(5 ms and 20 ms on a normal phone, times 1.5).
+
+Media sizes, on chat items (Messages.hs):
+
+```haskell
+data CIMedia = CIMedia {width :: Int, height :: Int, sizeFrom :: CIMediaSize} -- upright pixels, after the EXIF orientation
+data CIMediaSize = CIMSPreview | CIMSFile -- JSON "preview" | "file"
+ChatItem {..., media :: Maybe CIMedia} -- omitted from JSON when Nothing
+```
+
+Image, video and link items have their preview's size, measured once when they are received or sent, after the app
+opts in with `/_start ... media_sizes=on`; an image's file replaces it with the size from the file's first 16 KB, when
+the file is received or when the item is sent. Loading a chat measures nothing; an item without `media` keeps the
+apps' preview size read.
 Animations within these bounds are played: sides of at most 4096, at most 1920 × 1920 pixels, a file of at most
 32 MiB, 2 to 1,000 frames.
 
@@ -203,6 +218,31 @@ sequenceDiagram
   M->>M: the BMP file header from the DIB's header, then the BMP reader
 ```
 
+Media sizes of new items, after the app's `/_start ... media_sizes=on`:
+
+```mermaid
+sequenceDiagram
+  participant S as Sender
+  participant C as Core
+  participant X as Sandbox
+  participant D as Database
+  participant A as App
+  S->>C: message with an image, video or link preview
+  C->>X: header of the preview's data URI (saveRcvChatItem')
+  X-->>C: width, height, orientation
+  C->>D: insert the item with media from the preview
+  C->>A: newChatItems with media
+  Note over C: image file complete (XFTP RFDONE, last SMP chunk)
+  C->>C: the file's first 16 KB, decrypted when encrypted
+  C->>X: header of the 16 KB
+  X-->>C: width, height, orientation, or a failure
+  C->>D: update media from the file, only after a read
+  C->>A: rcvFileComplete with media
+```
+
+A sent item (saveSndChatItems, createLocalChatItems) is measured from its image file, else from its preview, before
+it is inserted; a forward is measured from its file in the same way.
+
 The CLI and bots: `loadImageData` (Commands.hs:208) and `SendImage` (Commands.hs:3640) call `prepare` with
 `pickedLimits`; `ForwardImage` (Commands.hs:3650), with `othersLimits`, and `fixedImagePreview` (Commands.hs:229)
 beyond them.
@@ -259,13 +299,29 @@ data PictureOptions = PictureOptions
 For example, a picked picture to send:
 `{"picked": true, "square": false, "picture": {"maxSize": 261120, "format": "auto"}, "previewMaxSize": 14000}`.
 
+Chat commands and items:
+
+- `/_start main=on|off[ snd_files=off][ service_requests=on][ media_sizes=on]`: `media_sizes=on` opts in to media
+  sizes; the three apps send it, the CLI, the Haskell bots and the Node.js and Python SDKs do not.
+- A chat item's JSON has `"media": {"width": 3024, "height": 4032, "sizeFrom": "file"}` when its size is known.
+
 Why the new exports are necessary: master's exports return one encoded output per call and no pixels;
 `open` and `next_frame` write pixels into the app's own bitmap, one copy for stills and frames alike;
 `prepare` makes both outputs of a sent picture from one decode (D8, D12); a Windows bitmap has no file header.
 
 ## 5. Database
 
-No change.
+Migration `20261221_chat_item_media`, SQLite and Postgres, with its down migration:
+
+```
+chat_items
+  media_width      INTEGER   -- BIGINT in Postgres; upright pixels
+  media_height     INTEGER   -- BIGINT in Postgres
+  media_from_file  INTEGER   -- SMALLINT in Postgres; 0 the preview's size, 1 the file's
+```
+
+The columns are written when an item is inserted and when its image file is measured, and read by the three item
+SELECTs of Store/Messages.hs.
 
 ## 6. Changes by module
 
@@ -431,6 +487,12 @@ Host:
 | `src/Simplex/Chat/Mobile/File.hs` | `cResizeImage` (:204) calls `prepare`; `readFilePath`, `readFd` (:171-178) give an `Input`; `hGetImage` (:179) goes; the new exports |
 | `src/Simplex/Chat/Mobile.hs` | the exports of section 4 |
 | `src/Simplex/Chat/Library/Commands.hs` | `loadImageData` (:208) and `SendImage` (:3640) with `pickedLimits`; `loadImageData` also accepts `.webp`; `ForwardImage` (:3650) with `othersLimits` |
+| `src/Simplex/Chat/Messages.hs` | `CIMedia`, `CIMediaSize`, `ChatItem`'s `media` |
+| `src/Simplex/Chat/Library/Internal.hs` | `itemMedia` before the inserts of `saveRcvChatItem'`, `saveSndChatItems` and `createLocalChatItems`; `updateFileMedia` for a received image file; the reads over `openHeader`: a data URI, or a file's first 16 KB through `CF.withFile` and `CF.hGet` |
+| `src/Simplex/Chat/Library/Subscriber.hs` | `updateFileMedia` before `CEvtRcvFileComplete`, after XFTP `RFDONE` and the last SMP chunk |
+| `src/Simplex/Chat/Store/Messages.hs` | the media columns in the item insert, the three item SELECTs and `updateChatItemMedia` |
+| `src/Simplex/Chat/Controller.hs`, `Library/Commands.hs` | `StartChat`'s `mediaSizes` and `measureMediaSizes`, set by `startChatController` as `serviceRequests` |
+| `src/Simplex/Chat/Picture.hsc` | `timeoutMs :: Double`, for 7.5 ms |
 | `libsimplex.dll.def` | the new exports |
 | `simplex-chat.cabal` | the library gets `c-sources` (host, wasm2c runtime, generated module) and `include-dirs` of cbits/media-sandbox, and drops JuicyPixels, JuicyPixels-jpeg-turbo, JuicyPixels-spng and JuicyPixels-stbir (:398-401); the test suite keeps them as master's reference, and gets the host's test calls; the C is compiled at -O2, and at -O3 on Linux x86-64 only, the one measured case, where GCC sent pictures 6–38% faster at -O3 in picture-bench, with module.o's text 5.3% and the library's archive 0.2% larger; Linux aarch64 (GCC) and macOS aarch64 (Apple clang) showed no gain |
 | `cabal.project` | the C of simplex-chat compiled by clang on Linux (`-pgmc clang`), in part 3 only with its measurements; the hs-jpeg-turbo and JuicyPixels-stbir pins (:79-88) stay for the test suite |
@@ -513,6 +575,7 @@ Host:
 | R12 | `/Mobile API Tests/` and app tests: HEIC, a DNG and a NEF return status 1 and are converted by the platform; a picked wallpaper is stored as JPEG or PNG, also when the platform converts it, and a wallpaper file of a format the sandbox does not read is not shown; an imported theme's wallpaper names only a file of the wallpapers, and a stored path such as `../x` resolves inside the wallpaper directory, and one whose last component is empty, `.` or `..` names no file |
 | R13 | `/Image resize/` and the sandbox tests: JPEGs past warnings and cut off, PNGs cut off, a PNG's private chunk of 32 MiB skipped within 8 MiB of module memory, Adobe CMYK, colours of other profiles, TIFF codecs |
 | App workflows | desktop-linux: picked, pasted and dropped pictures and an animation; android-emu: pictures picked in Google Photos, which answers the app's `ACTION_PICK`, the 32-bit core; ios-sim: picked pictures and an animation |
+| Media sizes | `/media sizes/`: the preview's size of image, video and link items; an image's file size when sent, forwarded, and received over XFTP and in SMP chunks, plain and encrypted, in its orientation; a size beyond the first 16 KB keeps the preview's, a bad preview has none; nothing measured without the opt-in, nor when a chat loads; a read past its time limit has no size; `/media sizes recorded for the apps/` writes tests/fixtures/api/media |
 
 Before a release: a bitmap copied on Windows from another app, such as Paint, is pasted and sent.
 

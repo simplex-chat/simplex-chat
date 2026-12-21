@@ -1054,6 +1054,17 @@ export enum CIGroupInvitationStatus {
   Expired = "expired",
 }
 
+export interface CIMedia {
+  width: number // int
+  height: number // int
+  sizeFrom: CIMediaSize
+}
+
+export enum CIMediaSize {
+  Preview = "preview",
+  File = "file",
+}
+
 export interface CIMention {
   memberId: string
   memberRef?: CIMentionMember
@@ -1914,6 +1925,7 @@ export interface ChatItem {
   quotedItem?: CIQuote
   reactions: CIReactionCount[]
   file?: CIFile
+  media?: CIMedia
 }
 // Message deletion result.
 
