@@ -1,32 +1,10 @@
 import XCTest
+import SwiftUI
 import UIKit
 @testable import SimpleX
 @testable import SimpleXChat
 
-final class LinkAlertsTests: XCTestCase {
-    private let parseUri = parseSanitizeUri
-
-    @MainActor
-    override func setUp() async throws {
-        try await dismissPresented()
-        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../tests/fixtures/api/links/received-links.json")
-        let fixture = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: [String: Any]])
-        let uris = try XCTUnwrap(fixture["uris"])
-        parseSanitizeUri = { str, safe in
-            guard !safe, let parsed = uris[str] else {
-                XCTFail("uri without recorded parse: \(str)")
-                return nil
-            }
-            return try? jsonDecoder.decode(ParsedUri.self, from: JSONSerialization.data(withJSONObject: parsed))
-        }
-    }
-
-    @MainActor
-    override func tearDown() async throws {
-        try await dismissPresented()
-        parseSanitizeUri = parseUri
-    }
-
+final class LinkAlertsTests: RecordedAPITestCase {
     @MainActor
     func testShortLinkShownInFull() async throws {
         try await assertAlert(shortLink, "Open link?", shortLink, ["Cancel", "Open"])
@@ -59,39 +37,41 @@ final class LinkAlertsTests: XCTestCase {
     }
 
     @MainActor
+    func testChannelWebPageShownInLinkAlert() async throws {
+        try recorded("links/channel-web-page")
+        let r: ChatResponse0 = try recordedResult("/_get chat #1 count=0")
+        guard case let .apiChat(_, chat, _) = r, case let .group(groupInfo, _) = chat.chatInfo else { return XCTFail("no channel in /_get chat #1") }
+        _ = accessibilityEnabled
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let keyWindow = scene.windows.first { $0.isKeyWindow }
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: GroupChatInfoView(chat: Chat(chat), groupInfo: .constant(groupInfo), scrollToItemId: .constant(nil), composeState: .constant(ComposeState()), onSearch: {}, localAlias: "")
+            .environmentObject(ChatModel.shared)
+            .environmentObject(ChatTagsModel.shared)
+            .environmentObject(AppTheme.shared))
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            keyWindow?.makeKey()
+        }
+        var link: NSObject?
+        try? await waitFor {
+            link = findAccessibilityElement(window) { $0.accessibilityLabel == webPage }
+            return link != nil
+        }
+        XCTAssertTrue(try XCTUnwrap(link, "no \(webPage)").accessibilityActivate())
+        try await assertTexts(["Open link?", webPage, "Cancel", "Open"])
+    }
+
+    @MainActor
     private func assertAlert(_ uri: String, _ title: String, _ message: String, _ actions: [String], file: StaticString = #filePath, line: UInt = #line) async throws {
+        try recorded("links/received-links")
         openBrowserAlert(uri: uri)
         try? await waitFor { self.presented() != nil }
         let alert = try XCTUnwrap(presented() as? UIAlertController, file: file, line: line)
         XCTAssertEqual(alert.title, title, file: file, line: line)
         XCTAssertEqual(alert.message, message, file: file, line: line)
         XCTAssertEqual(alert.actions.compactMap(\.title), actions, file: file, line: line)
-    }
-
-    @MainActor
-    private func waitFor(_ condition: @escaping () -> Bool) async throws {
-        for _ in 0..<600 {
-            if condition() { return }
-            try await Task.sleep(nanoseconds: 50_000_000)
-        }
-        throw XCTestError(.timeoutWhileWaiting)
-    }
-
-    @MainActor
-    private func presented() -> UIViewController? {
-        if let shown = getTopViewController(), shown.presentingViewController != nil, !shown.isBeingPresented, !shown.isBeingDismissed { shown } else { nil }
-    }
-
-    @MainActor
-    private func dismissPresented() async throws {
-        for _ in 0..<600 {
-            guard let shown = getTopViewController(), shown.presentingViewController != nil else { return }
-            if shown.isBeingPresented || shown.isBeingDismissed {
-                try await Task.sleep(nanoseconds: 50_000_000)
-            } else {
-                await withCheckedContinuation { done in shown.dismiss(animated: false) { done.resume() } }
-            }
-        }
     }
 }
 
@@ -103,3 +83,4 @@ private let longUserInfo = String(repeating: "a", count: 180)
 private let longUserInfoLink = "https://\(longUserInfo)@example.com?q=" + String(repeating: "b", count: 200)
 private let trackedLink = "https://user%40name@example.com/page?ref=123"
 private let ftpLink = "ftp://example.com/file"
+private let webPage = "https://example.com/news"
