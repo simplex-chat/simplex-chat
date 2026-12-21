@@ -30,10 +30,7 @@ class MediaSizeTest {
 
   @AfterTest
   fun tearDown() {
-    runBlocking {
-      withBGApi {}.join()
-      withContext(Dispatchers.Main) {}
-    }
+    runBlocking { applyHandled() }
     appPrefs.privacyAcceptImages.set(acceptImages)
     ChatModel.chatsContext.chats.value.clear()
     ChatModel.chatsContext.chatItems.value.clear()
@@ -52,7 +49,10 @@ class MediaSizeTest {
     val chatInfo = received.first().chatInfo
     withContext(Dispatchers.Main) { ChatModel.chatsContext.updateChat(null, chatInfo) }
     ChatModel.chatId.value = chatInfo.id
-    events.forEach { ChatController.processReceivedMsg(it) }
+    events.forEach { event ->
+      ChatController.processReceivedMsg(event)
+      applyHandled()
+    }
     val loaded = withContext(Dispatchers.Main) { ChatModel.chatsContext.chatItems.value.toList() }
     assertEquals(listOf(uprightPhoto) + received.drop(1).map { previewMedia(it.chatItem) }, loaded.map { it.media })
   }
@@ -63,6 +63,11 @@ class MediaSizeTest {
     val sent = responses.flatMap { (json.decodeFromString<API>(it.toString()).result as CR.NewChatItems).chatItems.map { item -> item.chatItem } }
     assertTrue(sent.isNotEmpty())
     sent.forEach { assertEquals(if (kind(it) == "image") uprightPhoto else previewMedia(it), it.media) }
+  }
+
+  private suspend fun applyHandled() {
+    withBGApi {}.join()
+    withContext(Dispatchers.Main) {}
   }
 
   private fun kind(item: ChatItem): String = when (item.content.msgContent) {
