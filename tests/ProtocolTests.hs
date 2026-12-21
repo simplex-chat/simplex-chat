@@ -134,7 +134,7 @@ batchLimitTests = describe "Chat message batch limits" $ do
     Right sig <- pure $ C.decodeSignature $ B.replicate 64 '\0'
     let chatMsg = ChatMessage chatInitialVRange Nothing $ XMsgNew $ mcSimple $ MCText $ T.replicate 1000 "a"
         body = chatMsgToBody chatMsg
-        fwd = GrpMsgForward FwdChannel $ systemToUTCTime $ MkSystemTime 1 1
+        fwd = GrpMsgForward FwdChannel $ systemToUTCTime $ MkSystemTime 1 0
         el = encodeFwdElement fwd $ VMSigned MSSVerified (SignedMsg CBGroup [MsgSignature KRMember sig] body) chatMsg
     case parseChatMessages $ compressedBatchMsgBody_ $ encodeBinaryBatch [el] of
       [Right (APMsg _ (ParsedMsg fwd_ signedMsg_ _))] -> (fwd_, signedBody <$> signedMsg_) `shouldBe` (Just fwd, Just body)
