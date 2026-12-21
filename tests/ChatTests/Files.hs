@@ -1966,7 +1966,7 @@ testMediaSizesEncrypted =
 
 testMediaSizeSMPFile :: HasCallStack => TestParams -> IO ()
 testMediaSizeSMPFile =
-  testChat2 aliceProfile bobProfile $ \alice bob -> do
+  testChatCfg2 cfg aliceProfile bobProfile $ \alice bob -> do
     connectUsers alice bob
     measureMedia bob
     logo <- B.readFile "./tests/fixtures/logo.jpg"
@@ -1978,13 +1978,14 @@ testMediaSizeSMPFile =
     lastItemMedia bob 2 `shouldReturn` Just (CIMedia 16 9 CIMSPreview)
     bob ##> ("/fr 1 encrypt=on " <> tmpDir bob)
     bob <## ("saving file 1 from alice to " <> tmpFile bob "logo.jpg")
-    forM_ (zip [1 ..] $ chunksOf 15780 logo) $ \(chunkNo, chunk) ->
+    forM_ (zip [1 ..] $ chunksOf (fromInteger $ fileChunkSize cfg) logo) $ \(chunkNo, chunk) ->
       sendRawMessage alice 2 $ BFileChunk sharedMsgId $ FileChunk chunkNo chunk
     bob <## "started receiving file 1 (logo.jpg) from alice"
     bob <## "completed receiving file 1 (logo.jpg) from alice"
     _cfArgs <- getTermLine bob
     lastItemMedia bob 2 `shouldReturn` Just (CIMedia 200 200 CIMSFile)
   where
+    cfg = testCfg {fileChunkSize = 8000}
     chunksOf n bytes
       | B.null bytes = []
       | otherwise = B.take n bytes : chunksOf n (B.drop n bytes)
@@ -2009,7 +2010,8 @@ testMediaSizeKeptOrNone =
            ]
     bob <## "completed receiving file 1 (test.jpg) from alice"
     lastItemMedia bob 2 `shouldReturn` Just (CIMedia 1280 720 CIMSFile)
-    let commented = tmpFile alice "commented.jpg"
+    let commented = tmpFile alice "alice/commented.jpg"
+    createDirectoryIfMissing True $ tmpFile alice "alice/"
     B.writeFile commented . jpegWithComment 20000 =<< B.readFile "./tests/fixtures/logo.jpg"
     alice ##> ("/_send @2 json [" <> imageJSON commented "" (previewDataUri (16, 9)) <> "]")
     alice <# ("/f @bob " <> commented)
