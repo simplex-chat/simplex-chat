@@ -242,6 +242,33 @@ class PictureSandboxTest {
   }
 
   @Test
+  fun decodesCompleteWhileTheirWorkersReceiveTheDeadlineSignalFromElsewhere() {
+    val jpeg = file("signalled.jpg", compressed(Bitmap.CompressFormat.JPEG, 640, 480))
+    val pool = Executors.newFixedThreadPool(4)
+    List(4) { pool.submit<Int> { firstFrame(jpeg.path) } }.forEach { assertEquals(0, it.get(60, TimeUnit.SECONDS)) }
+    val workers = threadsNamed("sandbox-worker")
+    val signal = SignalHandlers.deadlineSignal()
+    val sending = AtomicBoolean(true)
+    var sent = 0
+    val sender = thread {
+      while (sending.get()) {
+        sent += workers.count { SignalHandlers.send(it, signal) }
+        Thread.sleep(1)
+      }
+    }
+    val decodes = try {
+      List(32) { pool.submit<Int> { firstFrame(jpeg.path) } }.map { it.get(60, TimeUnit.SECONDS) }
+    } finally {
+      sending.set(false)
+      sender.join()
+      pool.shutdown()
+    }
+    assertTrue(workers.isNotEmpty())
+    assertTrue(sent > 0)
+    assertEquals(List(32) { 0 }, decodes)
+  }
+
+  @Test
   fun utilizationClamps() {
     val unavailable = ThreadClamps.setMinimum(Process.myTid(), 0)
     if (unavailable != 0) {
@@ -395,6 +422,9 @@ class PictureSandboxTest {
     File("/proc/self/task").list().orEmpty().map { it.toInt() }.filter { ThreadClamps.setMinimum(it, minimum) == 0 }
 
   private fun anyClamped(threads: List<Int>, minimum: Int): Boolean = threads.any { ThreadClamps.minimum(it) == minimum }
+
+  private fun threadsNamed(name: String): List<Int> =
+    File("/proc/self/task").list().orEmpty().filter { runCatching { File("/proc/self/task/$it/comm").readText().trim() }.getOrNull() == name }.map { it.toInt() }
 
   private fun report(line: String) =
     InstrumentationRegistry.getInstrumentation().sendStatus(0, Bundle().apply { putString(Instrumentation.REPORT_KEY_STREAMRESULT, "$line\n") })

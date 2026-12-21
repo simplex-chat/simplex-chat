@@ -10,4 +10,6 @@ object SignalHandlers {
   external fun ignore(signal: Int): Boolean
 
   external fun restore(signal: Int): Boolean
+
+  external fun send(tid: Int, signal: Int): Boolean
 }

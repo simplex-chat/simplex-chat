@@ -2,6 +2,7 @@
 #include <jni.h>
 #include <signal.h>
 #include <string.h>
+#include <unistd.h>
 
 static struct sigaction saved;
 
@@ -29,4 +30,9 @@ Java_chat_simplex_testjni_SignalHandlers_ignore(JNIEnv *env, jobject self, jint 
 JNIEXPORT jboolean JNICALL
 Java_chat_simplex_testjni_SignalHandlers_restore(JNIEnv *env, jobject self, jint number) {
   return sigaction(number, &saved, NULL) == 0;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_chat_simplex_testjni_SignalHandlers_send(JNIEnv *env, jobject self, jint tid, jint number) {
+  return tgkill(getpid(), tid, number) == 0;
 }
