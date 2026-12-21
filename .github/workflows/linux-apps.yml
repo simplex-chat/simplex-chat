@@ -539,11 +539,8 @@ jobs:
       - name: Crash reports after failed Android picture sandbox tests
         if: ${{ !cancelled() && steps.android-sandbox.outcome == 'failure' }}
         run: |
-          for _ in $(seq 60); do
-            adb logcat -d -s tombstoned | grep "Tombstone written" > /dev/null && break
-            sleep 1
-          done
           adb logcat -b crash -d > "$RUNNER_TEMP/android-smoke-test/crash-logcat.txt" || true
+          adb shell dumpsys dropbox --print data_app_native_crash > "$RUNNER_TEMP/android-smoke-test/crash-dropbox.txt" || true
           adb pull /data/tombstones "$RUNNER_TEMP/android-smoke-test/tombstones" || true
 
       - name: Run Android picture benchmark
