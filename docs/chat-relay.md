@@ -103,7 +103,7 @@ https://smp4.simplex.im/r#73iEnnvCqPTVGArCAWUcRaj5hxRb7TbPCSZ2JY2VjCQ
 | `--user-display-name NAME` | The relay's display name. Creates the profile on first start; on later starts it must match the existing profile. |
 | `--user-image-file FILE` | The relay's picture, from a `.png`, `.jpg` or `.jpeg` file, cropped to a square and resized to the profile image limit. Applied **only when the profile is created**; ignored afterwards. |
 | `--relay-address-server SERVER` | Create the relay address on a specific SMP server, e.g. `smp://<fingerprint>@smp.example.com`. By default a preset server is used. Requires `--relay`. |
-| `--own-server-domains DOMAINS` | Comma-separated domains of the servers you trust, e.g. `simplex.im,example.com`, subdomains included. When a channel link on these servers is deleted or blocked, the relay stops delivering the channel's messages. It checks the link every 15 minutes and resumes delivery when the link lists the relay again; one day after the link is deleted, it deletes its connections of the channel. Without this option, the relay prints a warning at start and keeps delivering. |
+| `--own-server-domains DOMAINS` | Comma-separated domains of the servers you trust, e.g. `simplex.im,example.com`, subdomains included. When a channel link on these servers is deleted or blocked, the relay stops delivering the channel's messages. It checks the link every 15 minutes and resumes delivery when the link lists the relay again; one day after the link is deleted, it deletes its connections of the channel and stops checking the link. Without this option, the relay prints a warning at start and keeps delivering. |
 
 ### Get the relay address
 
@@ -134,7 +134,8 @@ The relay can also be built and run with Docker Compose, using PostgreSQL for st
    cd simplex-chat/scripts/relay
    ```
 
-2. Copy the example environment file, then set `RELAY_NAME`, `RELAY_WEB_DOMAIN` and `POSTGRES_PASSWORD` in it:
+2. Copy the example environment file, then set `RELAY_NAME`, `RELAY_WEB_DOMAIN` and `POSTGRES_PASSWORD` in it,
+   and `RELAY_OWN_SERVER_DOMAINS` for the option `--own-server-domains`:
 
    ```sh
    cp .env.example .env

@@ -1026,7 +1026,7 @@ https://smp4.simplex.im/r#73iEnnvCqPTVGArCAWUcRaj5hxRb7TbPCSZ2JY2VjCQ
 </tr>
 <tr>
 <td><code>--own-server-domains DOMAINS</code></td>
-<td>Comma-separated domains of the servers you trust, e.g. <code>simplex.im,example.com</code>, subdomains included. When a channel link on these servers is deleted or blocked, the relay stops delivering the channel's messages. It checks the link every 15 minutes and resumes delivery when the link lists the relay again; one day after the link is deleted, it deletes its connections of the channel. Without this option, the relay prints a warning at start and keeps delivering.</td>
+<td>Comma-separated domains of the servers you trust, e.g. <code>simplex.im,example.com</code>, subdomains included. When a channel link on these servers is deleted or blocked, the relay stops delivering the channel's messages. It checks the link every 15 minutes and resumes delivery when the link lists the relay again; one day after the link is deleted, it deletes its connections of the channel and stops checking the link. Without this option, the relay prints a warning at start and keeps delivering.</td>
 </tr>
 </tbody>
 </table>
@@ -1050,7 +1050,8 @@ cd simplex-chat/scripts/relay
 </code></pre>
 </li>
 <li>
-<p>Copy the example environment file, then set <code>RELAY_NAME</code>, <code>RELAY_WEB_DOMAIN</code> and <code>POSTGRES_PASSWORD</code> in it:</p>
+<p>Copy the example environment file, then set <code>RELAY_NAME</code>, <code>RELAY_WEB_DOMAIN</code> and <code>POSTGRES_PASSWORD</code> in it,
+and <code>RELAY_OWN_SERVER_DOMAINS</code> for the option <code>--own-server-domains</code>:</p>
 <pre><code class="language-sh">cp .env.example .env
 </code></pre>
 </li>
