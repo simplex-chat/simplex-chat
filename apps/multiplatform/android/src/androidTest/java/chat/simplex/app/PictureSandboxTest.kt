@@ -269,6 +269,28 @@ class PictureSandboxTest {
   }
 
   @Test
+  fun closingAPictureDuringItsFrameReturnsAfterTheFrameIsWritten() {
+    val width = 3000
+    val height = 2000
+    val blue = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.BLUE) }
+    val jpeg = file("closed.jpg", ByteArrayOutputStream().also { blue.compress(Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray())
+    val (info, image) = open(jpeg.path, picked = 0)
+    assertArrayEquals(intArrayOf(0, width, height), info.copyOf(3))
+    val frame = ImageBitmap(width, height)
+    val rows = frame.asAndroidBitmap()
+    var decoded = -1
+    val decoding = thread { decoded = chatImageNextFrame(image, frame) }
+    while (decoding.isAlive && android.graphics.Color.alpha(rows.getPixel(0, 0)) == 0) Thread.yield()
+    val lastRowAtClose = rows.getPixel(0, height - 1)
+    chatImageClose(image)
+    val lastRowAfterClose = rows.getPixel(0, height - 1)
+    decoding.join()
+    assertEquals(0, lastRowAtClose)
+    assertEquals(255, android.graphics.Color.alpha(lastRowAfterClose))
+    assertEquals(0, decoded)
+  }
+
+  @Test
   fun utilizationClamps() {
     val unavailable = ThreadClamps.setMinimum(Process.myTid(), 0)
     if (unavailable != 0) {
