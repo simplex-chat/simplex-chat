@@ -6796,7 +6796,7 @@ runRelayGroupLinkChecks user = do
                       then do
                         -- TODO [relays] emit event to UI when relay own status promoted to RSActive
                         -- CEvtGroupRelayUpdated requires GroupRelay (owner-side), not available on relay side
-                        void $ withStore' $ \db -> updateRelayOwnStatus_ db gInfo RSActive
+                        unless (relayOwnStatus == Just RSActive) $ withStore' $ \db -> updateRelayOwnStatus_ db gInfo RSActive
                       else void $ withStore' $ \db -> updateRelayOwnStatusFromTo db gInfo [RSActive, RSLinkBlocked, RSLinkAuth] RSInactive
                   _ -> pure ()
               Left e -> case linkErrorStatus e of
@@ -6816,8 +6816,9 @@ runRelayGroupLinkChecks user = do
       cxt <- chatStoreCxt
       ttl <- asks (relayInactiveTTL . config)
       inactiveGroups <- withStore' $ \db -> getRelayInactiveGroups db cxt user ttl
-      forM_ inactiveGroups $ \gInfo -> flip catchAllErrors eToView $
+      forM_ inactiveGroups $ \gInfo@GroupInfo {relayOwnStatus} -> flip catchAllErrors eToView $ do
         deleteGroupConnections user gInfo False
+        when (relayOwnStatus == Just RSLinkAuth) $ withStore' $ \db -> updateRelayOwnStatus_ db gInfo RSInactive
 
 expireChatItems :: User -> Int64 -> Bool -> CM ()
 expireChatItems user@User {userId} globalTTL sync = do

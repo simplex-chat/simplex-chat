@@ -13066,6 +13066,7 @@ testRelayLinkAuthOwnServer ps =
         withCCTransaction bob $ \db -> DB.execute db "UPDATE groups SET relay_inactive_at = ?" (Only $ UTCTime (fromGregorian 2000 1 1) 0)
         withCCTransaction bob (\db -> DB.query_ db "SELECT count(1) FROM connections WHERE group_member_id IS NOT NULL")
           `shouldEventuallyReturn` [Only (0 :: Int)]
+        relayOwnStatusShouldBe bob "inactive"
 
 testRelayLinkAuthNoOwnServers :: HasCallStack => TestParams -> IO ()
 testRelayLinkAuthNoOwnServers ps =
