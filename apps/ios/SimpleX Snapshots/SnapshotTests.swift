@@ -3022,7 +3022,7 @@ final class PictureSandboxTests: XCTestCase {
         defer { statuses.deallocate() }
         func read(_ i: Int) {
             var info = chat_image_info()
-            statuses[i] = open(preview, picked: 0, &info, box: 0) == nil ? info.status : -1
+            statuses[i] = open(preview, origin: 2, &info, box: 0) == nil ? info.status : -1
         }
         func footprint() -> Int64 {
             var info = task_vm_info_data_t()
