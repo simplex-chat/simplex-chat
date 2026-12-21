@@ -68,11 +68,12 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
   - part 3, sections 1.4 and 2.2;
   - part 3, flows 3.1 and 3.4.
 
-### D28. One limit for signed and unsigned messages
-- Decision: every message is encoded with the same limit, 15,602 bytes, signed or not.
-- A signed message that is over its batch limit only by its signature goes in a batch of its own.
-  - Its body is compressed to the limit when it is sent.
-  - It fails only when the compressed body does not fit either.
+### D28. One limit for every message, and compression for the rest
+- Decision: every message is encoded with the same limit, 15,602 bytes.
+- No limit is lowered for a signature or for post-quantum encryption.
+- A message within that limit, over its batch limit by its signature or forward header, goes in a batch of its own.
+  - Its body is compressed to the limit of the connection when it is sent.
+  - It fails only when the compressed body does not fit either, with today's error.
 - This holds for:
   - sends and edits;
   - relays and admins forwarding a message;
@@ -81,6 +82,7 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
 - Date: 2026-12-20.
 - Place: the SimpleX group of the session, the owner's question on the limit of signed messages.
   - Its note: a lower limit for signed messages would drop from history the messages close to the limit.
+  - The owner's next note: compression makes any text fit, even random base64; only a random binary body fails.
 - Shapes:
   - R1;
   - part 3, sections 1.1, 1.4 and 2.2;

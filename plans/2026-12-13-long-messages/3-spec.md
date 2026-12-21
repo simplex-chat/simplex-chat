@@ -97,9 +97,9 @@ updateCIHasLink :: DB.Connection -> Bool -> ChatItem c d -> IO (ChatItem c d)
 data MsgBatch = MsgBatch ByteString [SndMessage] | MsgContBatch Bool SndMessage
 -- the continuations of a message, in order
 msgContBatches :: SndMessage -> [MsgBatch]
--- the length of the signature prefix of a message's batch element: the excess allowed to a lone element (D28)
-sigPrefixLength :: MsgEncodingI e => VerifiedMsg e -> Int
--- history elements with their signature prefix lengths; the batches, and the count dropped
+-- the length of a message's body, without its forward and signature prefixes (D28)
+verifiedBodyLength :: MsgEncodingI e => VerifiedMsg e -> Int
+-- history elements with the lengths of their message bodies; the batches, and the count dropped
 batchElements :: Int -> [(ByteString, Int)] -> ([ByteString], Int)
 
 -- Library/Internal.hs: the agent request of a batch, for one connection
@@ -184,12 +184,12 @@ It is not marked "edited" and adds no version; its parts are still set, as for a
 text over 16,000 characters (a new message or an edit; not a note)
   SELargeMsg
 createSndMessages: the event encoded once, as on master
-  the limit: maxEncodedMsgLength, for a signed event too (D28)
+  the limit: maxEncodedMsgLength, for a signed event too; no limit lowered for post-quantum encryption (D28)
   it fits
     stored and sent as on master
-    a signed element over its batch limit only by its signature
-      a batch of its own; deliverMessagesB compresses its body to the limit (3.6)
-      the delivery fails with an error when the compressed body does not fit
+    a signed element over its batch limit by its signature
+      a batch of its own; deliverMessagesB compresses its body to the connection's limit (3.6)
+      the delivery fails with today's error when the compressed body does not fit
   too large, splitLongMsg: Nothing
     SELargeMsg, as on master
   too large, splitLongMsg: a head and continuations
@@ -251,7 +251,7 @@ sequenceDiagram
   I->>I: too large: splitLongMsg; the head and its continuations stored in one transaction
   I->>I: a channel with continuations and a relay below msgContVersion: SELargeMsg
   I->>B: batchMessages: the head ends its batch, each continuation in its own batch
-  I->>B: batchMessages: a signed element over the limit only by its signature in its own batch
+  I->>B: batchMessages: a signed element over the limit by its signature in its own batch
   I->>I: deliverMessagesB: a body over the limit compressed to it, as on master
   I->>A: the batches in order; the last continuation with the message's notification
   C->>C: saveSndChatItems: one item for each head, with the whole text
@@ -329,19 +329,23 @@ flowchart LR
   F --> T["sendMessageAsync: the attachment without its text, then message.md"]
 ```
 
-### 3.6. A signed element over its batch limit (D28)
+### 3.6. An element over its batch limit (D28)
 
 ```mermaid
 flowchart LR
   E["An element"] --> F{"Over the batch limit alone?"}
   F -- no --> B["batched as on master"]
-  F -- yes --> S{"Over it by more than its signature prefix?"}
+  F -- yes --> S{"Its message body over 15,602 bytes?"}
   S -- yes --> X["refused as on master"]
   S -- no --> A["a batch of its own"]
   A --> C{"Its body compressed fits the limit?"}
   C -- yes --> D["sent compressed"]
-  C -- no --> Y["fails with a chat error"]
+  C -- no --> Y["fails with today's error"]
 ```
+
+The sender's encode keeps every message body within 15,602 bytes.
+So an element over its batch limit is over it by its signature or forward header,
+and only a body that does not compress, such as random binary data, can fail.
 
 | Path | Batching | Compression | Limit |
 |---|---|---|---|
@@ -459,11 +463,12 @@ Design choices of the build:
 17. Every sender of `x.msg.new` and `x.msg.update` through `createSndMessages` splits a message that is too large.
     The first message to a prepared contact and a broadcast now check 16,000 characters too (R10).
 18. A signed event is encoded with the limit of any event (D28).
-    A signed element over its batch limit only by its signature prefix is a batch of its own, compressed when sent.
-    On master such a message was not delivered by its sender.
+    An element whose message body is within that limit and that is over its batch limit is a batch of its own.
+    It is compressed when sent; on master a signed message in that band was not delivered by its sender.
     Relays and history allow 161 bytes over that limit for the forward and signature prefixes and the framing.
     They compress only an element whose prefixes are longer, such as a forward with a long member name.
-    The batchers compute the signature prefix only for an element that does not fit.
+    An element whose message body is over the limit is refused there, as on master.
+    The batchers read the body's length only for an element that does not fit.
 19. `assertMsgTextLength` counts characters only for a text over 16,000 bytes in UTF-8.
 20. `headStart` and `eventMoreParts` call `eventText` only for an event with `moreParts`.
     For a received message without them, both return at a pattern match and build nothing.
@@ -481,11 +486,11 @@ Design choices of the build:
 `Messages/Batch.hs`:
 - `MsgContBatch` and `msgContBatches`;
 - `batchMessages`: a message with continuations ends its batch, and its continuations follow it;
-- an element over the limit only by its signature prefix is a batch of its own (D28), in:
+- an element over the limit, with its message body within the raw limit, is a batch of its own (D28), in:
   - `batchMessages`;
   - `batchDeliveryTasks1`;
   - `batchElements`;
-- `sigPrefixLength`.
+- `verifiedBodyLength`.
 
 `Library/Commands.hs`:
 - `assertMsgTextLength`: a text over 16,000 characters gives `SELargeMsg`.
@@ -570,10 +575,11 @@ iOS `ComposeView.swift`, `SimpleXChat/ImageUtils.swift`:
 - "sends continuations right after their message, the last one with the notification" (D17 and D27):
   - a long message between two short ones, in JSON batches and in binary batches;
   - the head shares the first batch; each continuation is its own batch, only the last one notifies.
-- "batches a signed relay task over the limit only by its signature alone" (D28):
-  - the signed task is the only element of the delivery body; the next task waits.
-- "batches a history element over the limit only by its signature alone" (D28):
-  - it is a batch of its own; an unsigned element over the limit is dropped and counted.
+- "batches a task that fits raw but not as a framed singleton alone" (D28), master's test of a large task:
+  - the task is the only element of the delivery body.
+- "does not create a relay delivery body when every task is oversized": its tasks are now over the raw limit.
+- "batches a history element that fits raw but not the limit alone" (D28):
+  - it is a batch of its own; an element whose body is over the raw limit is dropped and counted.
 
 `Direct.hs`:
 - "send, quote and edit long message" (R1, R3, R4, R8, R10):

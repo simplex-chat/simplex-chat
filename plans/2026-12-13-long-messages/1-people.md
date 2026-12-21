@@ -161,7 +161,8 @@ Source: D2, D3 and D7.
 
 - A message is sent in up to 4 blocks: a head and up to 3 continuations.
 - Each block fits one message as today, signed or not, with the same limit.
-- A signed message over its batch limit only by its signature goes alone, compressed to the limit (D28):
+  No limit is lowered for a signature or for post-quantum encryption.
+- A message over its batch limit only by its signature or forward header goes alone, compressed to the limit (D28):
   - when it is sent or edited;
   - when relays and admins forward it;
   - in history.
