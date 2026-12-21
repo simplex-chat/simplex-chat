@@ -40,6 +40,7 @@ import Simplex.Chat.Protocol (ChatMessage (ChatMessage), ChatMsgEvent (XMsgUpdat
 import Simplex.Chat.Types (ImageData (..))
 import Simplex.FileTransfer.Server.Env (XFTPServerConfig (..), XFTPStoreConfig (..))
 import Simplex.Messaging.Agent.Env.SQLite (AgentConfig (..))
+import Simplex.Messaging.Agent.Protocol (ConnId)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import Simplex.Messaging.Crypto.BBS (BBSPublicKey, bbsKeyGen)
 import Simplex.Messaging.Crypto.File (CryptoFile (..), CryptoFileArgs (..))
@@ -347,7 +348,7 @@ testGroupUpdateFileToImage =
       sendUpdate $ MCFile "file"
       bob <# "#team alice> [edited] file"
 
-updateSender :: TestCC -> B.ByteString -> IO (MsgContent -> IO ())
+updateSender :: TestCC -> ConnId -> IO (MsgContent -> IO ())
 updateSender cc connId = do
   sharedId <- itemSharedMsgId cc
   pure $ \mc -> agentSendBody cc connId $ chatMsgToBody $ ChatMessage supportedChatVRange Nothing (XMsgUpdate sharedId mc mempty Nothing Nothing Nothing Nothing MPNormal Nothing)
