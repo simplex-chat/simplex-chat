@@ -102,7 +102,7 @@ struct ChatItemView: View {
     private func framedItemView() -> some View {
         let videoPreview: String? = if case let .video(_, image, _) = chatItem.content.msgContent { image } else { nil }
         let size: CGSize? = switch chatItem.content.msgContent {
-        case let .image(_, image), let .video(_, image, _): previewSize(image, in: pictureScope)
+        case let .image(_, image), let .video(_, image, _): mediaSize(chatItem.media, preview: image, in: pictureScope)
         default: nil
         }
         let adjustedMaxWidth = {

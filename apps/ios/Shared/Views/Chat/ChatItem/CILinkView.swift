@@ -16,11 +16,12 @@ struct CILinkView: View {
     @Environment(\.pictureScope) private var pictureScope
     let linkPreview: LinkPreview
     let maxWidth: CGFloat
+    var media: CIMedia?
     @State private var blurred: Bool = UserDefaults.standard.integer(forKey: DEFAULT_PRIVACY_MEDIA_BLUR_RADIUS) > 0
 
     var body: some View {
         VStack(alignment: .center, spacing: 6) {
-            if let size = previewSize(linkPreview.image, in: pictureScope) {
+            if let size = mediaSize(media, preview: linkPreview.image, in: pictureScope) {
                 PictureView(previewRequest(linkPreview.image)) { picture in
                     Image(uiImage: picture.image)
                         .resizable()

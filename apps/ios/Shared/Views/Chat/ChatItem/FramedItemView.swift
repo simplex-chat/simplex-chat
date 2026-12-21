@@ -239,7 +239,7 @@ struct FramedItemView: View {
             case let .report(text, reason):
                 ciMsgContentView(chatItem, txtPrefix: reason.attrString)
             case let .link(_, preview):
-                CILinkView(linkPreview: preview, maxWidth: maxWidth)
+                CILinkView(linkPreview: preview, maxWidth: maxWidth, media: chatItem.media)
                     .if(chatLayout == .terminal) { terminalBlock($0.frame(maxWidth: maxWidth).padding(.bottom, 8), chatItemFrameContextColor(chatItem, theme)) }
                 ciMsgContentView(chatItem)
             case let .chat(text, chatLink, ownerSig):

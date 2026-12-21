@@ -927,6 +927,10 @@ public func imageFromBase64(_ base64Encoded: String?) -> UIImage? {
     previewRequest(base64Encoded).flatMap { decodePicture($0, appPictureScope) }?.image
 }
 
+public func mediaSize(_ media: CIMedia?, preview base64Encoded: String?, in scope: PictureScope) -> CGSize? {
+    media?.size ?? previewSize(base64Encoded, in: scope)
+}
+
 public func previewSize(_ base64Encoded: String?, in scope: PictureScope) -> CGSize? {
     guard let base64Encoded else { return nil }
     if let img = imageCache.object(forKey: base64Encoded as NSString) {

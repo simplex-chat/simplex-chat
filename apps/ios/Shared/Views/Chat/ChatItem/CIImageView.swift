@@ -29,7 +29,7 @@ struct CIImageView: View {
         VStack(alignment: .center, spacing: 6) {
             PictureView(pictureRequest(file, box: pictureBox(displayScale))) { picture in
                 let animation = picture.animated ? picture : nil
-                Group { if smallView { smallViewImageView(picture.image, animation: animation) } else { imageView(picture.image, animation: animation) } }
+                Group { if smallView { smallViewImageView(picture.image, animation: animation) } else { imageView(picture.image, size: picture.image.size, animation: animation) } }
                 .fullScreenCover(isPresented: $showFullScreenImage) {
                     FullScreenMediaView(chatItem: chatItem, scrollToItem: scrollToItem, image: picture, showView: $showFullScreenImage)
                         .modifier(NewPictureScope())
@@ -50,7 +50,7 @@ struct CIImageView: View {
                         if smallView {
                             smallViewImageView(preview, animation: nil)
                         } else {
-                            imageView(preview, animation: nil).modifier(PrivacyBlur(blurred: $blurred))
+                            imageView(preview, size: chatItem.media?.size ?? preview.size, animation: nil).modifier(PrivacyBlur(blurred: $blurred))
                         }
                     }
                         .simultaneousGesture(TapGesture().onEnded {
@@ -97,7 +97,7 @@ struct CIImageView: View {
                             }
                         })
                 } placeholder: {
-                    if let size = previewSize(preview, in: pictureScope) {
+                    if let size = mediaSize(chatItem.media, preview: preview, in: pictureScope) {
                         let w = smallView ? maxWidth : size.width <= size.height ? maxWidth * 0.75 : maxWidth
                         Color.clear.frame(width: w, height: smallView ? maxWidth : w * heightRatio(size))
                     }
@@ -110,25 +110,25 @@ struct CIImageView: View {
     }
 
     func pictureBox(_ scale: CGFloat) -> CGSize {
-        let ratio = previewSize(preview, in: pictureScope).map { $0.width > 0 ? $0.height / $0.width : 1 }
+        let ratio = mediaSize(chatItem.media, preview: preview, in: pictureScope).map { $0.width > 0 ? $0.height / $0.width : 1 }
         if smallView {
             return CGSize(width: maxWidth * scale * max(1, 1 / (ratio ?? 1)), height: maxWidth * scale * max(1, ratio ?? 1))
         }
         return CGSize(width: (ratio ?? 0) >= 1 ? maxWidth * 0.75 * scale : maxWidth * scale, height: .infinity)
     }
 
-    private func imageView(_ img: UIImage, animation: LoadedPicture?) -> some View {
-        let w = img.size.width <= img.size.height ? maxWidth * 0.75 : maxWidth
+    private func imageView(_ img: UIImage, size: CGSize, animation: LoadedPicture?) -> some View {
+        let w = size.width <= size.height ? maxWidth * 0.75 : maxWidth
         return ZStack(alignment: .topTrailing) {
             if animation == nil {
                 Image(uiImage: img)
                         .resizable()
                         .scaledToFill()
-                        .frame(width: w, height: w * heightRatio(img.size))
+                        .frame(width: w, height: w * heightRatio(size))
                         .clipped()
             } else if let animation {
                 AnimatedPictureView(picture: animation, contentMode: .scaleAspectFill)
-                        .frame(width: w, height: w * heightRatio(img.size))
+                        .frame(width: w, height: w * heightRatio(size))
                         .clipped()
             }
             if !blurred || !showDownloadButton(chatItem.file?.fileStatus) {
