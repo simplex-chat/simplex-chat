@@ -3029,7 +3029,7 @@ final class PictureSandboxTests: XCTestCase {
         func measured(_ reads: () -> Void) -> (peak: Int64, after: Int64) {
             let peak = Peak()
             let stopped = DispatchSemaphore(value: 0)
-            Thread {
+            let sampler = Thread {
                 var sampling = true
                 while sampling {
                     let current = footprint()
@@ -3039,7 +3039,9 @@ final class PictureSandboxTests: XCTestCase {
                     peak.lock.unlock()
                 }
                 stopped.signal()
-            }.start()
+            }
+            sampler.qualityOfService = .userInteractive
+            sampler.start()
             reads()
             peak.lock.lock()
             peak.sampling = false
