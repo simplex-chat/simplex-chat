@@ -863,9 +863,19 @@ static int deadline_handled(void)
 
 static void watch_deadlines(void);
 
+static void name_thread(const char *name)
+{
+#ifdef __APPLE__
+  pthread_setname_np(name);
+#else
+  pthread_setname_np(pthread_self(), name);
+#endif
+}
+
 static void *watch(void *argument)
 {
   (void)argument;
+  name_thread("sandbox-watch");
   watch_deadlines();
   return NULL;
 }
@@ -1009,6 +1019,7 @@ static int worker_started(worker *w);
 
 static void *work(void *argument)
 {
+  name_thread("sandbox-worker");
   serve(argument);
   return NULL;
 }
