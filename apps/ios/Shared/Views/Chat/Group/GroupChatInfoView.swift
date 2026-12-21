@@ -345,12 +345,13 @@ struct GroupChatInfoView: View {
             }
             groupSimplexNameView(groupInfo) { groupInfo = $0 }
             if let webPage = groupInfo.groupProfile.publicGroup?.publicGroupAccess?.groupWebPage {
-                Text(webPage)
-                    .font(.subheadline)
-                    .foregroundColor(theme.colors.primary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .onTapGesture { openBrowserAlert(uri: webPage) }
+                Button { openBrowserAlert(uri: webPage) } label: {
+                    Text(webPage)
+                        .font(.subheadline)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                .buttonStyle(.borderless)
             }
             if groupInfo.useRelays,
                let count = groupInfo.groupSummary.publicMemberCount,
