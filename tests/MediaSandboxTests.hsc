@@ -543,13 +543,23 @@ testDeadlinesOfConcurrentCalls = do
 
 testWaitingCalls :: IO ()
 testWaitingCalls = do
+  origin <- sandboxNowNs
   calls <- replicateM 8 do
     done <- newEmptyMVar
-    _ <- forkIO $ putMVar done =<< timed (spinSandbox defaultLimits {timeoutMs = 200})
+    _ <- forkIO $ putMVar done =<< spanned origin (spinSandbox defaultLimits {timeoutMs = 200})
     pure done
   results <- mapM takeMVar calls
   map fst results `shouldBe` replicate 8 (Left (FRefused "deadline exceeded"))
-  sort (map snd results) `shouldSatisfy` \ts -> all (< 0.4) (take 4 ts) && all (>= 0.35) (drop 4 ts)
+  let spans = map snd results
+  (sort (map (uncurry subtract) spans), spans) `shouldSatisfy` \(ts, _) -> all (< 0.4) (take 4 ts) && all (>= 0.35) (drop 4 ts)
+  where
+    spanned origin action = do
+      begin <- sandboxNowNs
+      result <- action
+      end <- sandboxNowNs
+      pure (result, (seconds begin, seconds end))
+      where
+        seconds t = fromIntegral (t - origin) / 1e9 :: Double
 
 testDisplayBesidePrepares :: IO ()
 testDisplayBesidePrepares = do

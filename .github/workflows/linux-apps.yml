@@ -526,6 +526,7 @@ jobs:
           scripts/ci/android/smoke-test.sh "$RUNNER_TEMP/apk/$APK" "$RUNNER_TEMP/android-smoke-test" ${cases:-}
 
       - name: Run Android picture sandbox tests
+        id: android-sandbox
         if: ${{ !cancelled() && steps.android-build.outcome == 'success' && steps.android-smoke.outcome != 'skipped' }}
         timeout-minutes: 20
         run: |
@@ -534,6 +535,12 @@ jobs:
           adb install -r -t "$RUNNER_TEMP/apk/picture-sandbox-tests.apk"
           adb shell am instrument -w -e class chat.simplex.app.PictureSandboxTest chat.simplex.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/android-smoke-test/picture-sandbox-tests.txt"
           grep -q "^OK (" "$RUNNER_TEMP/android-smoke-test/picture-sandbox-tests.txt"
+
+      - name: Crash reports after failed Android picture sandbox tests
+        if: ${{ !cancelled() && steps.android-sandbox.outcome == 'failure' }}
+        run: |
+          adb logcat -b crash -d > "$RUNNER_TEMP/android-smoke-test/crash-logcat.txt" || true
+          adb pull /data/tombstones "$RUNNER_TEMP/android-smoke-test/tombstones" || true
 
       - name: Run Android picture benchmark
         if: ${{ !cancelled() && steps.android-build.outcome == 'success' && steps.android-smoke.outcome != 'skipped' && inputs.bench }}
