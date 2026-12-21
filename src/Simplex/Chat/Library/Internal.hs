@@ -3171,9 +3171,9 @@ itemMedia :: CIContent d -> Maybe (CIFile d) -> CM' (Maybe CIMedia)
 itemMedia content ciFile = ifM (chatReadVar' measureMediaSizes) measure (pure Nothing)
   where
     measure = case ciMsgContent content of
-      Just MCImage {image} -> pure file_ $>>= fileMedia >>= maybe (liftIO $ previewMedia image) (pure . Just)
-      Just MCVideo {image} -> liftIO $ previewMedia image
-      Just MCLink {preview = LinkPreview {image}} -> liftIO $ previewMedia image
+      Just MCImage {image} -> pure file_ $>>= fileMedia >>= maybe (previewMedia image) (pure . Just)
+      Just MCVideo {image} -> previewMedia image
+      Just MCLink {preview = LinkPreview {image}} -> previewMedia image
       _ -> pure Nothing
     file_ = ciFile >>= \CIFile {fileSource} -> fileSource
 
@@ -3181,24 +3181,27 @@ updateFileMedia :: User -> AChatItem -> CM AChatItem
 updateFileMedia user aci@(AChatItem cType d cInfo ci@ChatItem {content, file}) = case (ciMsgContent content, file) of
   (Just MCImage {}, Just CIFile {fileSource = Just source}) ->
     lift (ifM (chatReadVar' measureMediaSizes) (fileMedia source) (pure Nothing)) >>= \case
-      Just media -> AChatItem cType d cInfo <$> withStore' (\db -> updateChatItemMedia db user ci media)
+      Just media -> (AChatItem cType d cInfo <$> withStore' (\db -> updateChatItemMedia db user ci media)) `catchAllErrors` \e -> aci <$ eToView e
       Nothing -> pure aci
   _ -> pure aci
 
 fileMedia :: CryptoFile -> CM' (Maybe CIMedia)
 fileMedia (CryptoFile path cfArgs) = do
   fsPath <- toFSFilePath path
-  liftIO $ filePictureMedia (CryptoFile fsPath cfArgs) `catchAll_` pure Nothing
+  limits <- asks $ mediaLimits . fileMediaTimeoutMs . config
+  liftIO $ filePictureMedia limits (CryptoFile fsPath cfArgs) `catchOwn'` \_ -> pure Nothing
 
-filePictureMedia :: CryptoFile -> IO (Maybe CIMedia)
-filePictureMedia file = do
+filePictureMedia :: Limits -> CryptoFile -> IO (Maybe CIMedia)
+filePictureMedia limits file = do
   size <- CF.getFileContentsSize file
   prefix <- runExceptT $ CF.withFile file ReadMode $ \h -> liftIO $ CF.hGet h $ fromInteger $ max 0 $ min mediaPrefixBytes size
-  either (\_ -> pure Nothing) (pictureMedia fileMediaLimits CIMSFile . InputBytes) prefix
+  either (\_ -> pure Nothing) (pictureMedia limits CIMSFile . InputBytes) prefix
 
-previewMedia :: ImageData -> IO (Maybe CIMedia)
+previewMedia :: ImageData -> CM' (Maybe CIMedia)
 previewMedia (ImageData uri) = case T.stripPrefix "data:image/jpg;base64," uri <|> T.stripPrefix "data:image/png;base64," uri of
-  Just encoded | Right bytes <- B64.decode (encodeUtf8 encoded) -> pictureMedia previewMediaLimits CIMSPreview $ InputBytes bytes
+  Just encoded | Right bytes <- B64.decode (encodeUtf8 encoded) -> do
+    limits <- asks $ mediaLimits . previewMediaTimeoutMs . config
+    liftIO $ pictureMedia limits CIMSPreview (InputBytes bytes) `catchOwn'` \_ -> pure Nothing
   _ -> pure Nothing
 
 pictureMedia :: Limits -> CIMediaSize -> Input -> IO (Maybe CIMedia)
@@ -3211,11 +3214,8 @@ pictureMedia limits sizeFrom input = either (\_ -> Nothing) upright <$> openHead
 mediaPrefixBytes :: Integer
 mediaPrefixBytes = 16384
 
-previewMediaLimits :: Limits
-previewMediaLimits = othersLimits {maxFileBytes = fromInteger mediaPrefixBytes, timeoutMs = 7.5}
-
-fileMediaLimits :: Limits
-fileMediaLimits = othersLimits {maxFileBytes = fromInteger mediaPrefixBytes, timeoutMs = 30}
+mediaLimits :: Double -> Limits
+mediaLimits ms = othersLimits {maxFileBytes = fromInteger mediaPrefixBytes, timeoutMs = ms}
 
 -- TODO [mentions] optimize by avoiding unnecessary parsing
 mkChatItem :: (ChatTypeI c, MsgDirectionI d) => ChatDirection c d -> ShowGroupAsSender -> ChatItemId -> CIContent d -> Maybe (CIFile d) -> Maybe (CIQuote c) -> Maybe SharedMsgId -> Maybe CIForwardedFrom -> Maybe CITimed -> Bool -> Bool -> ChatItemTs -> Maybe GroupMemberId -> Maybe MsgVerified -> UTCTime -> ChatItem c d

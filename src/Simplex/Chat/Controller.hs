@@ -174,6 +174,8 @@ data ChatConfig = ChatConfig
     inlineFiles :: InlineFilesConfig,
     autoAcceptFileSize :: Integer,
     fileSizeLimits :: FileSizeLimits,
+    previewMediaTimeoutMs :: Double,
+    fileMediaTimeoutMs :: Double,
     showReactions :: Bool,
     showFullLinks :: Bool,
     showReceipts :: Bool,

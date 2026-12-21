@@ -51,8 +51,11 @@ The host's test calls are compiled only into the test suite, from cbits/media-sa
 
 Deadlines: reading the header `timeoutMs`, 10 s; `open` and each `nextFrame`, 10 s and 2 µs per pixel;
 `prepare`, 10 s and 50 µs per pixel; the pixels are those of the header, at most `maxPixels`.
-A media size read: a preview 7.5 ms, a file's first 16 KB 30 ms, each with `othersLimits` and 16 KB of input
-(5 ms and 20 ms on a normal phone, times 1.5).
+A media size read: a preview 7.5 ms, a file's first 16 KB 30 ms, of wall time from when a host thread takes the call,
+each with `othersLimits` and 16 KB of input (5 ms and 20 ms on a normal phone, times 1.5); `ChatConfig`'s
+`previewMediaTimeoutMs` and `fileMediaTimeoutMs`, 10 s in the chat tests. A read that fails, ends past its time or
+throws leaves no size; a failed update of the item's size is reported as an error, and the completion event carries
+the item as it was.
 
 Media sizes, on chat items (Messages.hs):
 
@@ -492,6 +495,7 @@ Host:
 | `src/Simplex/Chat/Library/Subscriber.hs` | `updateFileMedia` before `CEvtRcvFileComplete`, after XFTP `RFDONE` and the last SMP chunk |
 | `src/Simplex/Chat/Store/Messages.hs` | the media columns in the item insert, the three item SELECTs and `updateChatItemMedia` |
 | `src/Simplex/Chat/Controller.hs`, `Library/Commands.hs` | `StartChat`'s `mediaSizes` and `measureMediaSizes`, set by `startChatController` as `serviceRequests` |
+| `src/Simplex/Chat/Controller.hs`, `Chat.hs` | `ChatConfig`'s `previewMediaTimeoutMs` 7.5 and `fileMediaTimeoutMs` 30 |
 | `src/Simplex/Chat/Picture.hsc` | `timeoutMs :: Double`, for 7.5 ms |
 | `libsimplex.dll.def` | the new exports |
 | `simplex-chat.cabal` | the library gets `c-sources` (host, wasm2c runtime, generated module) and `include-dirs` of cbits/media-sandbox, and drops JuicyPixels, JuicyPixels-jpeg-turbo, JuicyPixels-spng and JuicyPixels-stbir (:398-401); the test suite keeps them as master's reference, and gets the host's test calls; the C is compiled at -O2, and at -O3 on Linux x86-64 only, the one measured case, where GCC sent pictures 6–38% faster at -O3 in picture-bench, with module.o's text 5.3% and the library's archive 0.2% larger; Linux aarch64 (GCC) and macOS aarch64 (Apple clang) showed no gain |

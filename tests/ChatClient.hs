@@ -330,6 +330,8 @@ testCfg =
       shortLinkPresetServers = ["smp://LcJUMfVhwD8yxjAiSaDzzGF3-kLG4Uh0Fl_ZIjrRwjI=@localhost:7001"],
       testView = True,
       tbqSize = 16,
+      previewMediaTimeoutMs = 10000,
+      fileMediaTimeoutMs = 10000,
       channelSubscriberRole = GRObserver,
       linkNoticeEndTimeRounding = 1,
       confirmMigrations = MCYesUp

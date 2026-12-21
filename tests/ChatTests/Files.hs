@@ -27,12 +27,13 @@ import qualified Data.Text as T
 import Network.HTTP.Types.URI (urlEncode)
 import Data.Time.Clock (addUTCTime, getCurrentTime, nominalDay)
 import GHC.IO.Handle.Internals (withHandle_)
+import Simplex.Chat (defaultChatConfig)
 import Simplex.Chat.Badges (BadgeStatus (..), BadgeType (..), FileSizeLimits (..), ProofPresHeader (..), badgeProof, defaultFileSizeLimits)
 import Simplex.Chat.Controller (ChatCommand (APIGetChat), ChatConfig (..), ChatController (measureMediaSizes, rcvFiles), ChatEvent (CEvtChatItemUpdated, CEvtNewChatItems, CEvtRcvFileComplete, CEvtRcvFileDescrReady), ChatHooks (..), ChatPagination (CPLast), ChatResponse (CRApiChat, CRNewChatItems), defaultChatHooks)
 import Simplex.Chat.Core (sendChatCmdStr)
 import MediaSandboxTests (be, bytesReader, gradient, jpegOfSize, jpegWithExif, readerInput)
 import Simplex.Chat.Library.Commands (execChatCommand', fixedImagePreview)
-import Simplex.Chat.Library.Internal (badgeProofStatus, closeFileHandle, fileMediaLimits, getFileHandle, pictureMedia, previewMediaLimits, roundedFDCount, sendDirectContactMessage)
+import Simplex.Chat.Library.Internal (badgeProofStatus, closeFileHandle, getFileHandle, mediaLimits, pictureMedia, roundedFDCount, sendDirectContactMessage)
 import Simplex.Chat.Markdown (parseMaybeMarkdownList)
 import Simplex.Chat.Messages (AChat (..), AChatItem (..), AChatItemUpdate (..), CChatItem (..), CIFile (..), CIMedia (..), CIMediaSize (..), CIQuote (CIQuote, content, formattedText), Chat (..), ChatItem (..), ChatRef (..), ChatType (..), SndMessage (SndMessage, sharedMsgId))
 import Simplex.Chat.Messages.CIContent (MsgDirectionI, ciMsgContent)
@@ -2067,10 +2068,10 @@ testMediaSizeTimeLimits :: IO ()
 testMediaSizeTimeLimits = do
   let png = previewPng (16, 9)
       slow delay = readerInput png $ \offset p n -> threadDelay delay >> bytesReader png offset p n
-  pictureMedia fileMediaLimits CIMSFile (InputBytes png) `shouldReturn` Just (CIMedia 16 9 CIMSFile)
-  pictureMedia previewMediaLimits CIMSPreview (InputBytes png) `shouldReturn` Just (CIMedia 16 9 CIMSPreview)
-  pictureMedia previewMediaLimits CIMSPreview (slow 20000) `shouldReturn` Nothing
-  pictureMedia fileMediaLimits CIMSFile (slow 50000) `shouldReturn` Nothing
+  pictureMedia (mediaLimits $ previewMediaTimeoutMs testCfg) CIMSPreview (slow 20000) `shouldReturn` Just (CIMedia 16 9 CIMSPreview)
+  pictureMedia (mediaLimits $ fileMediaTimeoutMs testCfg) CIMSFile (slow 50000) `shouldReturn` Just (CIMedia 16 9 CIMSFile)
+  pictureMedia (mediaLimits $ previewMediaTimeoutMs defaultChatConfig) CIMSPreview (slow 20000) `shouldReturn` Nothing
+  pictureMedia (mediaLimits $ fileMediaTimeoutMs defaultChatConfig) CIMSFile (slow 50000) `shouldReturn` Nothing
 
 testMediaSizesFixtures :: HasCallStack => TestParams -> IO ()
 testMediaSizesFixtures ps = do
