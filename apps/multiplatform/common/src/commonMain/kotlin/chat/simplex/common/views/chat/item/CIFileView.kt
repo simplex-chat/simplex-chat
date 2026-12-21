@@ -18,7 +18,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.*
 import dev.icerock.moko.resources.compose.painterResource
@@ -232,11 +231,7 @@ fun CIFileView(
       }
       if (file != null) {
         Column(if (layout == ChatLayoutMode.Terminal) Modifier else Modifier.alignBy(LastBaseline)) {
-          Text(
-            file.fileName.replace(fileNameControlChar) { unicodeMarker(it.value) },
-            maxLines = 1,
-            overflow = TextOverflow.MiddleEllipsis
-          )
+          Text(shownFileName(file.fileName))
           Text(
             buildAnnotatedString {
               append(formatBytes(file.fileSize))
@@ -264,6 +259,11 @@ fun RowScope.fileIconOnBaseline(iconSize: TextUnit): Modifier {
 }
 
 private val fileNameControlChar = Regex("[\\p{Cc}\\p{Cf}\\u2028\\u2029&&[^\\u200C\\u200D]]")
+
+private fun shownFileName(fileName: String): String {
+  val name = fileName.replace(fileNameControlChar) { unicodeMarker(it.value) }
+  return if (name.length > 80) name.take(40) + "…" + name.takeLast(39) else name
+}
 
 // the core decides whether a received file is above the size the sender's badge allows
 fun fileSizeValid(file: CIFile): Boolean = file.fileProhibited == null
