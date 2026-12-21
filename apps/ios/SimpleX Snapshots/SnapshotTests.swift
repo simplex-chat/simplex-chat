@@ -2951,6 +2951,39 @@ final class PictureSandboxTests: XCTestCase {
     }
 
     @MainActor
+    func testBubbleLaidOutFromMediaWithoutReadingThePreviewAndFromThePreviewWithoutMedia() throws {
+        var sizeReads: [String: Int] = [:]
+        let open = chatImageOpen
+        chatImageOpen = { source, key, nonce, picked, width, height, info in
+            if let source, width == 0 && height == 0 { sizeReads[String(cString: source), default: 0] += 1 }
+            return open(source, key, nonce, picked, width, height, info)
+        }
+        defer { chatImageOpen = open }
+        func bubble(_ content: (String) -> MsgContent, _ media: CIMedia?) throws -> (sizeReads: Int, firstHeight: CGFloat, settledHeight: CGFloat) {
+            let preview = try previewUri(picture(CGSize(width: 400, height: 300), UIColor(hue: .random(in: 0...1), saturation: 1, brightness: 1, alpha: 1)))
+            let item = ChatItem(chatDir: .directRcv, meta: CIMeta.getSample(1, .now, "", .rcvRead), content: .rcvMsgContent(msgContent: content(preview)), media: media)
+            let rendered = try renderedOffTheMainThread(ChatItemView(chat: Chat(chatInfo: .direct(contact: Contact.sampleData)), im: ItemsModel(secondaryIMFilter: nil), chatItem: item, scrollToItem: { _ in }, maxWidth: 300))
+            return (sizeReads[preview, default: 0], rendered.firstHeight, rendered.settledHeight)
+        }
+        let portrait = CIMedia(width: 300, height: 400)
+        let image: (String) -> MsgContent = { .image(text: "", image: $0) }
+        let imageFromMedia = try bubble(image, portrait)
+        let imageFromPreview = try bubble(image, nil)
+        XCTAssertEqual(imageFromMedia.firstHeight - imageFromPreview.firstHeight, 300 - 225, accuracy: 1)
+        XCTAssertEqual(imageFromMedia.settledHeight, imageFromMedia.firstHeight, accuracy: 1)
+        let video: (String) -> MsgContent = { .video(text: "", image: $0, duration: 5) }
+        let videoFromMedia = try bubble(video, portrait)
+        let videoFromPreview = try bubble(video, nil)
+        XCTAssertEqual(videoFromMedia.firstHeight - videoFromPreview.firstHeight, 300 - 225, accuracy: 1)
+        let link: (String) -> MsgContent = { .link(text: "", preview: LinkPreview(uri: "https://simplex.chat", title: "SimpleX", image: $0)) }
+        let linkFromMedia = try bubble(link, portrait)
+        let linkFromPreview = try bubble(link, nil)
+        XCTAssertEqual(linkFromMedia.firstHeight - linkFromPreview.firstHeight, 400 - 225, accuracy: 1)
+        XCTAssertEqual([imageFromMedia, videoFromMedia, linkFromMedia].map { $0.sizeReads }, [0, 0, 0])
+        XCTAssertEqual([imageFromPreview, videoFromPreview, linkFromPreview].map { $0.sizeReads }, [1, 1, 1])
+    }
+
+    @MainActor
     func testBubbleShowsItsCachedPreviewThenItsPicture() throws {
         try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
         let name = "bubble-\(UUID().uuidString).jpg"

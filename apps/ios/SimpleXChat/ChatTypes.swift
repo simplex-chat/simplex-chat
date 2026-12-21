@@ -4018,7 +4018,7 @@ public struct CIReaction: Decodable, Hashable {
 }
 
 public struct ChatItem: Identifiable, Decodable, Hashable {
-    public init(chatDir: CIDirection, meta: CIMeta, content: CIContent, formattedText: [FormattedText]? = nil, markdownBlocks: [MarkdownBlock]? = nil, mentions: [String: CIMention]? = nil, quotedItem: CIQuote? = nil, reactions: [CIReactionCount] = [], file: CIFile? = nil) {
+    public init(chatDir: CIDirection, meta: CIMeta, content: CIContent, formattedText: [FormattedText]? = nil, markdownBlocks: [MarkdownBlock]? = nil, mentions: [String: CIMention]? = nil, quotedItem: CIQuote? = nil, reactions: [CIReactionCount] = [], file: CIFile? = nil, media: CIMedia? = nil) {
         self.chatDir = chatDir
         self.meta = meta
         self.content = content
@@ -4028,6 +4028,7 @@ public struct ChatItem: Identifiable, Decodable, Hashable {
         self.quotedItem = quotedItem
         self.reactions = reactions
         self.file = file
+        self.media = media
     }
 
     public var chatDir: CIDirection
@@ -4039,12 +4040,13 @@ public struct ChatItem: Identifiable, Decodable, Hashable {
     public var quotedItem: CIQuote?
     public var reactions: [CIReactionCount]
     public var file: CIFile?
+    public var media: CIMedia?
 
     public var viewTimestamp = Date.now
     public var isLiveDummy: Bool = false
 
     private enum CodingKeys: String, CodingKey {
-        case chatDir, meta, content, formattedText, markdownBlocks, mentions, quotedItem, reactions, file
+        case chatDir, meta, content, formattedText, markdownBlocks, mentions, quotedItem, reactions, file, media
     }
 
     public var id: Int64 { meta.itemId }
@@ -5272,6 +5274,13 @@ public struct FileProhibited: Decodable, Hashable {
         self.maxSize = maxSize
         self.badgeStatus = badgeStatus
     }
+}
+
+public struct CIMedia: Decodable, Hashable {
+    public var width: Int
+    public var height: Int
+
+    public var size: CGSize { CGSize(width: width, height: height) }
 }
 
 public struct CIFile: Decodable, Hashable {
