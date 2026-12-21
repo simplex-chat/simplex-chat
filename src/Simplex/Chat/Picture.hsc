@@ -175,8 +175,7 @@ open limits input (boxWidth, boxHeight)
   where
     startFrames session framesHeader stepMs framesStill releaseInput framesCheck = do
       (alpha, profile, w, h) <- ExceptT $ withForeignPtr session \s -> allocaBytes #{size sandbox_frames} \frames -> runExceptT do
-        deadline <- liftIO $ deadlineAfter stepMs
-        status <- liftIO $ sandboxStart s (fromIntegral boxWidth) (fromIntegral boxHeight) (if framesStill then #{const PLAYBACK_STILL} else #{const PLAYBACK_ANIMATION}) deadline frames
+        status <- liftIO $ sandboxStart s (fromIntegral boxWidth) (fromIntegral boxHeight) (if framesStill then #{const PLAYBACK_STILL} else #{const PLAYBACK_ANIMATION}) (timeoutNs stepMs) frames
         checkStatus s status
         liftIO $
           (,,,)
@@ -219,8 +218,7 @@ nextFrame Frames {framesStill, framesSession, framesTimeoutMs, framesLimits, fra
   Nothing -> pure (Nothing, Left $ FRefused "image is closed")
   Just session -> do
     r <- withForeignPtr session \s -> with 0 \duration -> do
-      deadline <- deadlineAfter framesTimeoutMs
-      status <- sandboxNext s deadline (pixelCode pixelFormat) pixels (fromIntegral rowBytes) (fromIntegral $ max 0 height) duration
+      status <- sandboxNext s (timeoutNs framesTimeoutMs) (pixelCode pixelFormat) pixels (fromIntegral rowBytes) (fromIntegral $ max 0 height) duration
       if status == 0 then Right . fromIntegral @Word32 <$> peek duration else Left . statusFailure status <$> statusMessage s status
     if framesStill
       then do
@@ -246,8 +244,7 @@ prepare limits input box square outputs = withSession CallPrepare limits input \
     allocaBytes (#{size sandbox_prepare_request} * #{const SANDBOX_MAX_PREPARED}) \requests ->
       allocaBytes (#{size sandbox_prepared} * #{const SANDBOX_MAX_PREPARED}) \prepared -> runExceptT do
         liftIO $ forM_ (zip [0 ..] requested) \(i, output) -> pokeRequest (requests `plusPtr` (i * #{size sandbox_prepare_request})) output
-        deadline <- liftIO $ deadlineAfter stepMs
-        status <- liftIO $ sandboxPrepare s (fromIntegral maxSide) boxOptions (fromIntegral count) requests deadline prepared
+        status <- liftIO $ sandboxPrepare s (fromIntegral maxSide) boxOptions (fromIntegral count) requests (timeoutNs stepMs) prepared
         checkStatus s status
         liftIO $ forM (zip [0 ..] requested) \(i, output) -> readPrepared output (prepared `plusPtr` (i * #{size sandbox_prepared}))
   ExceptT check
@@ -426,7 +423,7 @@ withCallLimits :: CallKind -> Limits -> (Ptr () -> IO a) -> IO a
 withCallLimits call Limits {memoryMB, timeoutMs} action =
   allocaBytes #{size sandbox_limits} \limits -> do
     #{poke sandbox_limits, memory_limit} limits (fromIntegral memoryMB * 1048576 :: Word64)
-    deadlineAfter timeoutMs >>= #{poke sandbox_limits, deadline_ns} limits
+    #{poke sandbox_limits, timeout_ns} limits (timeoutNs timeoutMs)
     #{poke sandbox_limits, call} limits $ case call of
       CallDisplay -> #{const CALL_DISPLAY} :: Word32
       CallPrepare -> #{const CALL_PREPARE}
@@ -434,10 +431,8 @@ withCallLimits call Limits {memoryMB, timeoutMs} action =
     #{poke sandbox_limits, input} limits (#{const INPUT_FILE} :: Word32)
     action limits
 
-deadlineAfter :: Int -> IO Word64
-deadlineAfter ms
-  | ms > 0 = (+ fromIntegral ms * 1000000) <$> sandboxNowNs
-  | otherwise = pure 0
+timeoutNs :: Int -> Word64
+timeoutNs ms = fromIntegral (max 0 ms) * 1000000
 
 peekHeader :: Ptr () -> IO (Either Failure ImageHeader)
 peekHeader header = do

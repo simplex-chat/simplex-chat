@@ -1401,13 +1401,12 @@ static void give_back(worker *w, const sandbox *session)
 
 int host_guarded(sandbox *session, Call call, void *argument)
 {
-  const uint64_t requested_ns = sandbox_now_ns();
   worker *w;
   int status;
 
   if (!(w = take_worker(session)))
     return failure(session, SANDBOX_OUT_OF_MEMORY);
-  session->env.deadline_ns += sandbox_now_ns() - requested_ns;
+  session->env.deadline_ns = sandbox_now_ns() + session->timeout_ns;
   lock_worker(w);
   w->session = session;
   w->call = call;
@@ -1453,7 +1452,7 @@ int host_start(const sandbox_limits *limits, size_t size, sandbox_reader reader,
   sandbox *session;
 
   *result = NULL;
-  if (size > UINT32_MAX || max_pages > wasm2c_image_max_env_memory || limits->memory_limit > PTRDIFF_MAX || !limits->deadline_ns || limits->call > CALL_HEADER ||
+  if (size > UINT32_MAX || max_pages > wasm2c_image_max_env_memory || limits->memory_limit > PTRDIFF_MAX || !limits->timeout_ns || limits->call > CALL_HEADER ||
       limits->input > INPUT_DIB)
     return SANDBOX_INVALID_ARGUMENT;
   if (max_pages < wasm2c_image_min_env_memory)
@@ -1461,7 +1460,7 @@ int host_start(const sandbox_limits *limits, size_t size, sandbox_reader reader,
   if (!init_key() || !host_handle_faults() || !(session = calloc(1, sizeof(*session))))
     return SANDBOX_OUT_OF_MEMORY;
   *result = session;
-  session->env.deadline_ns = limits->deadline_ns;
+  session->timeout_ns = limits->timeout_ns;
   session->memory_mb = (uint32_t)(limits->memory_limit >> 20);
   session->call = limits->call;
   session->input = limits->input;
@@ -1590,7 +1589,7 @@ int host_read_prepared(sandbox *session, uint32_t address, uint32_t count, const
   return 0;
 }
 
-int sandbox_prepare(sandbox *session, uint32_t max_side, uint32_t options, uint32_t count, const sandbox_prepare_request *requests, uint64_t deadline_ns,
+int sandbox_prepare(sandbox *session, uint32_t max_side, uint32_t options, uint32_t count, const sandbox_prepare_request *requests, uint64_t timeout_ns,
                     sandbox_prepared *prepared)
 {
   Prepare call = {max_side, options, count, requests, 0};
@@ -1599,9 +1598,9 @@ int sandbox_prepare(sandbox *session, uint32_t max_side, uint32_t options, uint3
   if (count < 1 || count > SANDBOX_MAX_PREPARED)
     return failure(session, SANDBOX_INVALID_ARGUMENT);
   memset(prepared, 0, sizeof(*prepared) * count);
-  if (!session->probed || max_side < 1 || max_side > MAX_SIDE || (options & ~(uint32_t)(PREPARE_SQUARE | PREPARE_FITTED)) || !deadline_ns)
+  if (!session->probed || max_side < 1 || max_side > MAX_SIDE || (options & ~(uint32_t)(PREPARE_SQUARE | PREPARE_FITTED)) || !timeout_ns)
     return failure(session, SANDBOX_INVALID_ARGUMENT);
-  session->env.deadline_ns = deadline_ns;
+  session->timeout_ns = timeout_ns;
   if ((status = host_guarded(session, prepare, &call)) != 0)
     return status;
   return host_read_prepared(session, call.record, count, requests, prepared);
@@ -1660,7 +1659,7 @@ int host_read_start(sandbox *session, uint32_t address, uint32_t box_width, uint
   return 0;
 }
 
-int sandbox_start(sandbox *session, uint32_t box_width, uint32_t box_height, uint32_t playback, uint64_t deadline_ns, sandbox_frames *frames)
+int sandbox_start(sandbox *session, uint32_t box_width, uint32_t box_height, uint32_t playback, uint64_t timeout_ns, sandbox_frames *frames)
 {
   Start call = {box_width, box_height, playback, 0};
   int status;
@@ -1668,9 +1667,9 @@ int sandbox_start(sandbox *session, uint32_t box_width, uint32_t box_height, uin
   memset(frames, 0, sizeof(*frames));
   if (session->frames_failure)
     return session->frames_failure;
-  if (!session->probed || session->frame_width != 0 || box_width < 1 || box_height < 1 || playback > PLAYBACK_ANIMATION || !deadline_ns)
+  if (!session->probed || session->frame_width != 0 || box_width < 1 || box_height < 1 || playback > PLAYBACK_ANIMATION || !timeout_ns)
     return stop_frames(session, failure(session, SANDBOX_INVALID_ARGUMENT));
-  session->env.deadline_ns = deadline_ns;
+  session->timeout_ns = timeout_ns;
   status = host_guarded(session, start_frames, &call);
   if (playback == PLAYBACK_ANIMATION)
     session->reader = NULL;
@@ -1735,7 +1734,7 @@ int host_read_frame(sandbox *session, uint32_t address, uint32_t order, uint8_t 
   return 0;
 }
 
-int sandbox_next(sandbox *session, uint64_t deadline_ns, uint32_t order, uint8_t *pixels, size_t row_bytes, uint32_t height, uint32_t *duration)
+int sandbox_next(sandbox *session, uint64_t timeout_ns, uint32_t order, uint8_t *pixels, size_t row_bytes, uint32_t height, uint32_t *duration)
 {
   Next call = {0};
   int status;
@@ -1744,9 +1743,9 @@ int sandbox_next(sandbox *session, uint64_t deadline_ns, uint32_t order, uint8_t
   if (session->frames_failure)
     return session->frames_failure;
   if (session->frame_width == 0 || order > PIXELS_BGRA || !pixels || row_bytes < (size_t)session->frame_width * 4 || height < session->frame_height ||
-      row_bytes > SIZE_MAX / session->frame_height || !deadline_ns)
+      row_bytes > SIZE_MAX / session->frame_height || !timeout_ns)
     return stop_frames(session, failure(session, SANDBOX_INVALID_ARGUMENT));
-  session->env.deadline_ns = deadline_ns;
+  session->timeout_ns = timeout_ns;
   if (session->still) {
     session->rows_target = pixels;
     session->rows_bytes = row_bytes;

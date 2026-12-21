@@ -86,6 +86,7 @@ mediaSandboxTests = do
     it "should stop a header read of an input up to 64 KiB after 50 ms in its module or at its deadline, and a larger one at its deadline" $ alone "testHeaderDeadline"
     it "should stop concurrent calls each at its own deadline" $ alone "testDeadlinesOfConcurrentCalls"
     it "should run four calls at once, and a waiting call with its whole deadline" $ alone "testWaitingCalls"
+    it "should start a call's deadline when a host thread takes it, not when its limits are made" $ alone "testDeadlineFromItsHostThread"
     it "should run two prepares at once, and display calls beside them" $ alone "testDisplayBesidePrepares"
     it "should run three calls of inputs over 64 KiB at once, and a small open beside them" $ alone "testSmallBesideLarge"
     it "should read a small header on the host thread kept for header reads, beside four decodes" $ alone "testHeaderBesideDecodes"
@@ -130,6 +131,7 @@ aloneTests =
     ("testHeaderDeadline", testHeaderDeadline),
     ("testDeadlinesOfConcurrentCalls", testDeadlinesOfConcurrentCalls),
     ("testWaitingCalls", testWaitingCalls),
+    ("testDeadlineFromItsHostThread", testDeadlineFromItsHostThread),
     ("testDisplayBesidePrepares", testDisplayBesidePrepares),
     ("testSmallBesideLarge", testSmallBesideLarge),
     ("testHeaderBesideDecodes", testHeaderBesideDecodes),
@@ -560,6 +562,16 @@ testWaitingCalls = do
       pure (result, (seconds begin, seconds end))
       where
         seconds t = fromIntegral (t - origin) / 1e9 :: Double
+
+testDeadlineFromItsHostThread :: IO ()
+testDeadlineFromItsHostThread = do
+  inCall <- newEmptyMVar
+  result <- testCall defaultLimits {timeoutMs = 200} \l message -> do
+    threadDelay 300000
+    (status, t) <- timed $ sandboxSpin l 0 message
+    status <$ putMVar inCall t
+  result `shouldBe` Left (FRefused "deadline exceeded")
+  takeMVar inCall >>= (`shouldSatisfy` \t -> t >= 0.2 && t < 1.1)
 
 testDisplayBesidePrepares :: IO ()
 testDisplayBesidePrepares = do
@@ -1028,14 +1040,14 @@ testStillPeaks = do
 stillPeak :: ByteString -> (Int, Int) -> IO (Either Failure ((Int, Int), Word64))
 stillPeak input (boxWidth, boxHeight) = withSession CallDisplay defaultLimits (InputBytes input) \session _ _ stepMs _ _ -> do
   r <- liftIO $ withForeignPtr session \s -> allocaBytes #{size sandbox_frames} \frames -> do
-    deadline <- (+ fromIntegral stepMs * 1000000) <$> sandboxNowNs
-    started <- startStill (castPtr s) (fromIntegral boxWidth) (fromIntegral boxHeight) #{const PLAYBACK_STILL} deadline frames
+    let timeout = fromIntegral stepMs * 1000000
+    started <- startStill (castPtr s) (fromIntegral boxWidth) (fromIntegral boxHeight) #{const PLAYBACK_STILL} timeout frames
     w <- fromIntegral <$> (#{peek sandbox_frames, width} frames :: IO Word32)
     h <- fromIntegral <$> (#{peek sandbox_frames, height} frames :: IO Word32)
     status <-
       if started /= 0
         then pure started
-        else allocaBytes (w * h * 4) \pixels -> with 0 \duration -> nextStill (castPtr s) deadline #{const PIXELS_RGBA} pixels (fromIntegral $ w * 4) (fromIntegral h) duration
+        else allocaBytes (w * h * 4) \pixels -> with 0 \duration -> nextStill (castPtr s) timeout #{const PIXELS_RGBA} pixels (fromIntegral $ w * 4) (fromIntegral h) duration
     peak <- memoryBytes (castPtr s)
     pure $ if status == 0 then Right ((w, h), peak) else Left $ FRefused $ "status " <> show status
   liftIO $ finalizeForeignPtr session
