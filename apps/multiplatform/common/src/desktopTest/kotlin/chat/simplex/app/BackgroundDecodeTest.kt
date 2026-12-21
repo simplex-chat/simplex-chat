@@ -115,7 +115,7 @@ class BackgroundDecodeTest {
       val opened = pictures.opened.toList()
       row(preview, file).use { scene -> assertEquals("blue", scene.shown()) }
       assertEquals(opened, pictures.opened.toList())
-      assertEquals(listOf(preview, preview, path).sorted(), opened.sorted())
+      assertEquals(listOf(preview, preview, path, path).sorted(), opened.sorted())
       assertTrue(decodes.isNotEmpty())
       assertTrue(decodes.none { it == composition }, "decoded on the composition's thread")
     } finally {
