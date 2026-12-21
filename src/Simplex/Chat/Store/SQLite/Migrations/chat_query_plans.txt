@@ -8857,6 +8857,10 @@ Query: SELECT count(1) FROM link_notices WHERE expires_at IS NULL
 Plan:
 SCAN link_notices
 
+Query: SELECT count(1) FROM messages WHERE chat_msg_event = 'x.msg.cont'
+Plan:
+SCAN messages
+
 Query: SELECT count(1) FROM messages WHERE msg_sent = 0 AND chat_msg_event = 'x.grp.mem.restrict'
 Plan:
 SCAN messages
