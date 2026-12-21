@@ -174,17 +174,18 @@ Defined in [`SimpleXAPI.kt`](../../common/src/commonMain/kotlin/chat/simplex/com
 
 ## 6. Auto-Receive Logic
 
-Located in [`SimpleXAPI.kt`](../../common/src/commonMain/kotlin/chat/simplex/common/model/SimpleXAPI.kt#L2696) within the `CR.NewChatItems` handler:
+`ChatItem.autoReceiveFile` in [`ChatModel.kt`](../../common/src/commonMain/kotlin/chat/simplex/common/model/ChatModel.kt#L3747) returns the file to receive, and the `CR.NewChatItems` handler in [`SimpleXAPI.kt`](../../common/src/commonMain/kotlin/chat/simplex/common/model/SimpleXAPI.kt#L3162) receives it:
 
 ```kotlin
-if (file != null &&
-    appPrefs.privacyAcceptImages.get() &&
+fun autoReceiveFile(): CIFile? {
+  val mc = content.msgContent
+  return if (file != null &&
+    meta.itemDeleted == null &&
+    ChatController.appPrefs.privacyAcceptImages.get() &&
     ((mc is MsgContent.MCImage && file.fileSize <= MAX_IMAGE_SIZE_AUTO_RCV)
         || (mc is MsgContent.MCVideo && file.fileSize <= MAX_VIDEO_SIZE_AUTO_RCV)
-        || (mc is MsgContent.MCVoice && file.fileSize <= MAX_VOICE_SIZE_AUTO_RCV
-            && file.fileStatus !is CIFileStatus.RcvAccepted))
-) {
-    receiveFile(rhId, r.user, file.fileId, auto = true)
+        || (mc is MsgContent.MCVoice && file.fileSize <= MAX_VOICE_SIZE_AUTO_RCV && file.fileStatus !is CIFileStatus.RcvAccepted))
+  ) file else null
 }
 ```
 
@@ -196,6 +197,7 @@ if (file != null &&
    - **Video** (`MCVideo`): file size <= 1023 KB (`MAX_VIDEO_SIZE_AUTO_RCV`)
    - **Voice** (`MCVoice`): file size <= 510 KB (`MAX_VOICE_SIZE_AUTO_RCV`) AND file is not already accepted
 3. The file has a non-null `file` attachment.
+4. The item is neither deleted nor blocked (`meta.itemDeleted == null`).
 
 When `auto = true`, relay approval alerts are suppressed (the file is silently received).
 
@@ -210,4 +212,4 @@ When `auto = true`, relay approval alerts are suppressed (the file is silently r
 | `Files.android.kt` | [`common/src/androidMain/.../platform/Files.android.kt`](../../common/src/androidMain/kotlin/chat/simplex/common/platform/Files.android.kt) | 79 | Android file path implementations |
 | `Files.desktop.kt` | [`common/src/desktopMain/.../platform/Files.desktop.kt`](../../common/src/desktopMain/kotlin/chat/simplex/common/platform/Files.desktop.kt) | 116 | Desktop file path implementations |
 | `Utils.kt` | [`common/src/commonMain/.../views/helpers/Utils.kt`](../../common/src/commonMain/kotlin/chat/simplex/common/views/helpers/Utils.kt) | -- | File size constants (L117--L128), `getMaxFileSize()` (L442) |
-| `SimpleXAPI.kt` | [`common/src/commonMain/.../model/SimpleXAPI.kt`](../../common/src/commonMain/kotlin/chat/simplex/common/model/SimpleXAPI.kt) | -- | File transfer API commands (L1911--L2085), auto-receive (L2690) |
+| `SimpleXAPI.kt` | [`common/src/commonMain/.../model/SimpleXAPI.kt`](../../common/src/commonMain/kotlin/chat/simplex/common/model/SimpleXAPI.kt) | -- | File transfer API commands (L1911--L2085), auto-receive (L3162) |

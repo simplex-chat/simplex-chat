@@ -281,7 +281,7 @@ startChatController mainApp enableSndFiles serviceRequests = do
           startXFTP xftpStartWorkers
           void $ forkIO $ startFilesToReceive users
           startDeliveryWorkers
-          startRelayRequestWorker_
+          when (any (\User {userChatRelay} -> isTrue userChatRelay) users) startRelayRequestWorker_
           startCleanupManager
           mapM_ startBadgeWork users
           startStoreReceiptWorkers users
@@ -859,6 +859,8 @@ processChatCommand cxt nm = \case
         else do
           -- TODO [knocking] check chat item scope?
           (cci, itemScopeInfo) <- withFastStore $ \db -> (,) <$> getGroupCIWithReactions db user gInfo itemId <*> getGroupChatScopeInfoForItem db cxt user gInfo itemId
+          when (isNothing itemScopeInfo) $ assertUserGroupRole gInfo GRAuthor
+          let mc' = redactedGroupContent gInfo (Just membership) itemScopeInfo mc
           currentTs <- liftIO getCurrentTime
           case cci of
             CChatItem SMDSnd ci@ChatItem {meta = meta@CIMeta {itemSharedMsgId, itemTimed, itemLive, showGroupAsSender, msgVerified, priority}, content = ciContent} -> do
@@ -866,7 +868,7 @@ processChatCommand cxt nm = \case
                 (CISndMsgContent oldMC, Just itemSharedMId, True) -> do
                   chatScopeInfo <- mapM (getChatScopeInfo cxt user) scope
                   recipients <- getGroupRecipients cxt user gInfo chatScopeInfo groupKnockingVersion
-                  let changed = mc /= oldMC
+                  let changed = mc' /= oldMC
                       newTs_ = if asNew && isNothing scope && isNothing itemScopeInfo then asNewItemTs (chatItemTs' ci) currentTs else Nothing
                       priority' = allowedPriority (groupFeatureMemberAllowed SGFMsgPriority membership gInfo) priority_
                   if changed || fromMaybe False itemLive || priority' /= priority || isJust newTs_
@@ -874,15 +876,15 @@ processChatCommand cxt nm = \case
                       ciMentions <- withFastStore $ \db -> getCIMentions db user gInfo ft_ mentions
                       let msgScope = toMsgScope gInfo <$> chatScopeInfo
                           mentions' = M.map (\CIMention {memberId} -> MsgMention {memberId}) ciMentions
-                          event = XMsgUpdate itemSharedMId mc mentions' (ttl' <$> itemTimed) (justTrue . (live &&) =<< itemLive) msgScope (Just showGroupAsSender) priority' (justTrue $ isJust newTs_)
+                          event = XMsgUpdate itemSharedMId mc' mentions' (ttl' <$> itemTimed) (justTrue . (live &&) =<< itemLive) msgScope (Just showGroupAsSender) priority' (justTrue $ isJust newTs_)
                           reuseSign = case msgVerified of Just (MVSigned _) -> True; _ -> False
                           msgFlags = MsgFlags {notification = updateHasNotification (isJust newTs_) priority' (Just priority)}
                       SndMessage {msgId, signedMsg_} <- sendGroupMessageFlags user g scope recipients (reuseSign || maybe False hasChainAddress ft_) msgFlags event
                       (cInfo, ci') <- withFastStore' $ \db -> do
                         when changed $
-                          addInitialAndNewCIVersions db itemId (chatItemTs' ci, oldMC) (currentTs, mc)
+                          addInitialAndNewCIVersions db itemId (chatItemTs' ci, oldMC) (currentTs, mc')
                         let edited = changed && itemLive /= Just True
-                        ci' <- updateGroupChatItem db user groupId ci {meta = (meta :: CIMeta 'CTGroup 'MDSnd) {priority = priority', msgVerified = toMsgVerified (groupFeatureAllowed SGFSignMessages gInfo) (MSSVerified <$ signedMsg_)}} (CISndMsgContent mc) edited live $ Just msgId
+                        ci' <- updateGroupChatItem db user groupId ci {meta = (meta :: CIMeta 'CTGroup 'MDSnd) {priority = priority', msgVerified = toMsgVerified (groupFeatureAllowed SGFSignMessages gInfo) (MSSVerified <$ signedMsg_)}} (CISndMsgContent mc') edited live $ Just msgId
                         updateChatItemSignedMsg db itemId signedMsg_ Nothing
                         ci'' <- updateGroupCIMentions db gInfo ci' ciMentions
                         cInfo <- case newTs_ of
@@ -5178,7 +5180,7 @@ processChatCommand cxt nm = \case
               startProximateTimedItemThread user (ChatRef CTGroup groupId scope, chatItemId' ci) deleteAt
           pure $ CRNewChatItems user (map (AChatItem SCTGroup SMDSnd (GroupChat gInfo chatScopeInfo)) cis)
           where
-            cmrs' = L.map (limitSndPriority $ groupFeatureMemberAllowed SGFMsgPriority membership gInfo) cmrs
+            cmrs' = L.map (redactedSndContent gInfo chatScopeInfo . limitSndPriority (groupFeatureMemberAllowed SGFMsgPriority membership gInfo)) cmrs
             setupSndFileTransfers :: Int -> CM (NonEmpty (Maybe FileInvitation, Maybe (CIFile 'MDSnd)))
             setupSndFileTransfers n =
               forM cmrs $ \(ComposedMessage {fileSource = file_}, _, _, _) -> case file_ of
@@ -5484,6 +5486,10 @@ composedMessageReq cm@ComposedMessage {msgContent = mc} = (cm, Nothing, msgConte
 
 limitSndPriority :: Bool -> ComposedMessageReq -> ComposedMessageReq
 limitSndPriority highAllowed (cm@ComposedMessage {priority}, ciff, ts, mm) = ((cm :: ComposedMessage) {priority = allowedPriority highAllowed priority}, ciff, ts, mm)
+
+redactedSndContent :: GroupInfo -> Maybe GroupChatScopeInfo -> ComposedMessageReq -> ComposedMessageReq
+redactedSndContent gInfo@GroupInfo {membership} scopeInfo (cm@ComposedMessage {msgContent = mc}, ciff, ts, mm) =
+  ((cm :: ComposedMessage) {msgContent = redactedGroupContent gInfo (Just membership) scopeInfo mc}, ciff, ts, mm)
 
 composedMessageReqMentions :: DB.Connection -> User -> GroupInfo -> ComposedMessage -> ExceptT StoreError IO ComposedMessageReq
 composedMessageReqMentions db user g cm@ComposedMessage {msgContent = mc, mentions} = do
