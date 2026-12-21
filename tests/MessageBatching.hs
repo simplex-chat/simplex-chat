@@ -27,25 +27,18 @@ import Simplex.Chat.Messages.Batch
 import Simplex.Chat.Controller (ChatError (..), ChatErrorType (..))
 import Simplex.Chat.Messages (SndMessage (..))
 import Simplex.Chat.Protocol
-  ( ChatBinding (CBGroup),
-    ChatMessage (ChatMessage),
+  ( ChatMessage (ChatMessage),
     ChatMsgEvent (XMsgNew),
     FwdSender (FwdChannel),
     GrpMsgForward (GrpMsgForward),
-    KeyRef (KRMember),
     MsgContent (MCText),
-    MsgSignature (MsgSignature),
-    SignedMsg (SignedMsg),
-    VerifiedMsg (VMSigned, VMUnsigned),
-    chatMsgToBody,
+    VerifiedMsg (VMUnsigned),
     fwdMemberName,
     maxBatchElementCount,
     maxEncodedMsgLength,
     mcSimple,
   )
 import Simplex.Chat.Types (SharedMsgId (..), chatInitialVRange)
-import Simplex.Chat.Types.Shared (MsgSigStatus (MSSVerified))
-import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Encoding (Large (..), smpEncodeList)
 import Test.Hspec
 
@@ -58,10 +51,9 @@ batchingTests = describe "message batching tests" $ do
   it "sends continuations right after their message, the last one with the notification" testBatchContinuations
   it "batches a large element alone when no element limit is given" testLargeElementWithoutLimit
   it "does not create a relay delivery body when every task is oversized" testRelayBatchAllLarge
-  it "classifies a task that fits raw but not as a framed singleton as large" testRelayBatchSingletonOverflow
+  it "batches a task that fits raw but not as a framed singleton alone" testRelayBatchSingletonOverflow
   it "stops a relay delivery batch at the first task that does not fit" testRelayBatchKeepsOrder
-  it "batches a signed relay task over the limit only by its signature alone" testRelayBatchSignedAlone
-  it "batches a history element over the limit only by its signature alone" testHistoryBatchSignedAlone
+  it "batches a history element that fits raw but not the limit alone" testHistoryBatchAlone
   it "shortens forwarded member names" testFwdMemberName
 
 instance IsString SndMessage where
@@ -197,8 +189,8 @@ testLargeElementWithoutLimit = do
 
 testRelayBatchAllLarge :: IO ()
 testRelayBatchAllLarge = do
-  let task1 = deliveryTask 1 "one"
-      task2 = deliveryTask 2 "two"
+  let task1 = deliveryTask 1 $ T.replicate maxEncodedMsgLength "1"
+      task2 = deliveryTask 2 $ T.replicate maxEncodedMsgLength "2"
       (body_, accepted, large) = batchDeliveryTasks1 chatInitialVRange 1 (task1 :| [task2])
   body_ `shouldBe` Nothing
   map deliveryTaskId accepted `shouldBe` []
@@ -223,9 +215,9 @@ testRelayBatchSingletonOverflow = do
   let task = deliveryTask 1 "overflow"
       elemLen = B.length $ fwdElement task
       (body_, accepted, large) = batchDeliveryTasks1 chatInitialVRange (elemLen + 2) (task :| [])
-  body_ `shouldBe` Nothing
-  map deliveryTaskId accepted `shouldBe` []
-  map deliveryTaskId large `shouldBe` [1]
+  body_ `shouldBe` Just (encodeBinaryBatch [fwdElement task])
+  map deliveryTaskId accepted `shouldBe` [1]
+  map deliveryTaskId large `shouldBe` []
 
 testRelayBatchKeepsOrder :: IO ()
 testRelayBatchKeepsOrder = do
@@ -238,17 +230,9 @@ testRelayBatchKeepsOrder = do
   map deliveryTaskId large `shouldBe` []
   body_ `shouldBe` Just (encodeBinaryBatch [fwdElement task1])
 
-testRelayBatchSignedAlone :: IO ()
-testRelayBatchSignedAlone = do
-  Right sig <- pure $ C.decodeSignature $ B.replicate 64 0
-  let chatMsg = ChatMessage chatInitialVRange Nothing $ XMsgNew $ mcSimple $ MCText "signed"
-      signed = (deliveryTask 1 "signed") {verifiedMsg = VMSigned MSSVerified (SignedMsg CBGroup (MsgSignature KRMember sig :| []) (chatMsgToBody chatMsg)) chatMsg}
-      (body_, _, _) = batchDeliveryTasks1 chatInitialVRange (B.length (fwdElement signed) + 3) (signed :| [deliveryTask 2 "two"])
-  body_ `shouldBe` Just (encodeBinaryBatch [fwdElement signed])
-
-testHistoryBatchSignedAlone :: IO ()
-testHistoryBatchSignedAlone =
-  batchElements 10 [("a", 0), ("signed!!", 3), ("unsigned", 0)] `shouldBe` ([binaryBatch ["a"], binaryBatch ["signed!!"]], 1)
+testHistoryBatchAlone :: IO ()
+testHistoryBatchAlone =
+  batchElements 10 [("a", 1), ("element", 7), ("oversized", maxEncodedMsgLength + 1)] `shouldBe` ([binaryBatch ["a"], binaryBatch ["element"]], 1)
 
 fwdElement :: MessageDeliveryTask -> ByteString
 fwdElement MessageDeliveryTask {fwdSender, brokerTs, verifiedMsg} = encodeFwdElement (GrpMsgForward fwdSender brokerTs) verifiedMsg

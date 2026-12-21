@@ -61,7 +61,7 @@ import Simplex.Chat.Controller
 import Simplex.Chat.Files
 import Simplex.Chat.Markdown
 import Simplex.Chat.Messages
-import Simplex.Chat.Messages.Batch (BatchMode (..), MsgBatch (..), batchElements, batchMessages, encodeBatchElement, encodeBinaryBatch, encodeFwdElement, msgContBatches, sigPrefixLength)
+import Simplex.Chat.Messages.Batch (BatchMode (..), MsgBatch (..), batchElements, batchMessages, encodeBatchElement, encodeBinaryBatch, encodeFwdElement, msgContBatches, verifiedBodyLength)
 import Simplex.Chat.Messages.CIContent
 import Simplex.Chat.Messages.CIContent.Events
 import Simplex.Chat.Operators
@@ -1430,7 +1430,7 @@ sendHistory user gInfo@GroupInfo {membership} m@GroupMember {activeConn = Just c
   -- (regular groups only; never channels) is an authored element -- all batch together in order.
   let fwdEls = foldr addFwdElement [] $ filter (\(GrpMsgForward {fwdSender}, _) -> validFwdSender fwdSender) (concat fwdMsgsByItem)
   welcomeEl <- welcomeElement
-  let (batches, dropped) = batchElements maxForwardBatchLength (fwdEls <> maybe [] (\el -> [(el, 0)]) welcomeEl)
+  let (batches, dropped) = batchElements maxForwardBatchLength (fwdEls <> maybe [] (\el -> [(el, B.length el)]) welcomeEl)
       (tooLarge, bodies) = partitionEithers $ map (compressToLimit maxForwardBatchLength) batches
       dropped' = dropped + length tooLarge
   when (dropped' > 0) $ toView $ CEvtChatErrors [ChatError $ CEInternalError ("sendHistory: dropped " <> show dropped' <> " oversized history messages")]
@@ -1440,13 +1440,14 @@ sendHistory user gInfo@GroupInfo {membership} m@GroupMember {activeConn = Just c
     addFwdElement :: (GrpMsgForward, VerifiedMsg 'Json) -> [(ByteString, Int)] -> [(ByteString, Int)]
     addFwdElement (fwd, vm) els = case vm of
       VMUnsigned ChatMessage {chatVRange, msgId = Just itemMsgId, chatMsgEvent}
-        | B.length el + 4 > maxForwardBatchLength,
+        | B.length (fst el) + 4 > maxForwardBatchLength,
           Just (headEvt, conts) <- splitLongMsg chatVRange chatMsgEvent ->
             fwdElement (ChatMessage chatVRange (Just itemMsgId) headEvt) : map (fwdElement . ChatMessage chatVRange Nothing . XMsgCont itemMsgId) (L.toList conts) <> els
-      _ -> (el, sigPrefixLength vm) : els
+      _ -> el : els
       where
-        el = encodeFwdElement fwd vm
-        fwdElement msg = (encodeFwdElement fwd $ VMUnsigned msg, 0)
+        el = withBodyLength vm
+        fwdElement = withBodyLength . VMUnsigned
+        withBodyLength vm' = (encodeFwdElement fwd vm', verifiedBodyLength vm')
     welcomeElement :: CM (Maybe ByteString)
     welcomeElement = case descrEvent_ of
       Just descr ->

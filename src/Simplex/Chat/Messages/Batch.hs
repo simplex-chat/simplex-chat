@@ -9,7 +9,7 @@ module Simplex.Chat.Messages.Batch
   ( MsgBatch (..),
     BatchMode (..),
     encodeBatchElement,
-    sigPrefixLength,
+    verifiedBodyLength,
     encodeFwdElement,
     encodeBinaryBatch,
     batchMessages,
@@ -50,10 +50,10 @@ encodeBatchElement Nothing body = body
 encodeBatchElement (Just SignedMsg {chatBinding, signatures}) body =
   "/" <> smpEncode (chatBinding, signatures) <> body
 
-sigPrefixLength :: MsgEncodingI e => VerifiedMsg e -> Int
-sigPrefixLength verifiedMsg = B.length $ encodeBatchElement signedMsg_ ""
+verifiedBodyLength :: MsgEncodingI e => VerifiedMsg e -> Int
+verifiedBodyLength verifiedMsg = B.length msgBody
   where
-    (_, signedMsg_, _) = verifiedMsgParts verifiedMsg
+    (_, _, msgBody) = verifiedMsgParts verifiedMsg
 
 data MsgBatch = MsgBatch ByteString [SndMessage] | MsgContBatch Bool SndMessage
 
@@ -62,7 +62,7 @@ data MsgBatch = MsgBatch ByteString [SndMessage] | MsgContBatch Bool SndMessage
 -- BMBinary mode: Binary format =<count>(<len:2><body>)*
 -- Preserves original errors in the list.
 -- If a single element is passed, it is returned as is.
--- If an element exceeds maxLen by more than its signature prefix, it is returned as ChatError.
+-- If a message body exceeds maxLen, it is returned as ChatError; a larger element is a batch of its own.
 -- Elements are encoded with signature prefix via encodeBatchElement.
 batchMessages :: BatchMode -> Maybe Int -> [Either ChatError SndMessage] -> [Either ChatError MsgBatch]
 batchMessages mode maxLen_ = addBatch . foldr addToBatch ([], [], [], 0, 0)
@@ -103,8 +103,8 @@ batchDeliveryTasks1 _vr maxLen = toResult . addToBatch ([], [], [], 0, 0) . L.to
       -- fits: include in batch
       -- batch overhead: '=' + count (2) + 2-byte length prefix per element
       | n + 1 <= maxBatchElementCount && len' + (n + 1) * 2 + 2 <= maxLen = addToBatch (msgBody : msgBodies, task : accepted, large, len', n + 1) tasks
-      -- element can't fit even a singleton batch without its signature prefix (4-byte binary-batch framing)
-      | msgLen - sigPrefixLength verifiedMsg + 4 > maxLen = addToBatch (msgBodies, accepted, task : large, len, n) tasks
+      -- message over the raw limit
+      | verifiedBodyLength verifiedMsg > maxEncodedMsgLength = addToBatch (msgBodies, accepted, task : large, len, n) tasks
       | n == 0 = ([msgBody], [task], large, msgLen, 1)
       -- doesn't fit: stop adding further messages
       | otherwise = acc
@@ -121,13 +121,14 @@ batchDeliveryTasks1 _vr maxLen = toResult . addToBatch ([], [], [], 0, 0) . L.to
 
 -- | Pack pre-encoded elements into binary batches within maxLen, preserving order.
 -- Elements may mix forward ('encodeFwdElement') and authored ('encodeBatchElement')
--- forms; the receiver parses each by prefix. Also returns the count dropped as too large without signature prefixes.
+-- forms; the receiver parses each by prefix. Each element comes with the length of its message body.
+-- Also returns the count dropped as too large, with a message body over the raw limit.
 batchElements :: Int -> [(ByteString, Int)] -> ([ByteString], Int)
 batchElements maxLen = finish . foldl' addToBatch ([], [], 0, 0, 0)
   where
-    addToBatch (batches, elems, len, n, dropped) (el, sigLen)
+    addToBatch (batches, elems, len, n, dropped) (el, bodyLen)
       | n + 1 <= maxBatchElementCount && len + elLen + (n + 1) * 2 + 2 <= maxLen = (batches, el : elems, len + elLen, n + 1, dropped)
-      | elLen - sigLen + 4 > maxLen = (batches, elems, len, n, dropped + 1)
+      | bodyLen > maxEncodedMsgLength = (batches, elems, len, n, dropped + 1)
       | otherwise = (closeBatch elems batches, [el], elLen, 1, dropped)
       where
         elLen = B.length el
