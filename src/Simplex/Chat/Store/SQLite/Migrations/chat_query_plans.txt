@@ -8915,6 +8915,10 @@ Query: SELECT last_insert_rowid()
 Plan:
 SCAN CONSTANT ROW
 
+Query: SELECT length(member_id) FROM group_members
+Plan:
+SCAN group_members USING COVERING INDEX sqlite_autoindex_group_members_1
+
 Query: SELECT local_display_name FROM group_members
 Plan:
 SCAN group_members USING COVERING INDEX idx_group_members_user_id_local_display_name

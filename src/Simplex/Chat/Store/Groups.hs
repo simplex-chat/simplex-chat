@@ -235,7 +235,6 @@ import Data.Ord (Down (..))
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Time.Clock (NominalDiffTime, UTCTime (..), addUTCTime, getCurrentTime)
-import Data.Text.Encoding (encodeUtf8)
 import Simplex.Chat.Badges (BadgeProof, BadgeRow, ProofPresHeader, acceptedBadge, badgeProofToRow, badgeToRow, sameBadgeProof, verifyBadge)
 import Simplex.Chat.Names (SimplexDomainClaim (..), mkDomainClaim)
 import Simplex.Chat.Messages
@@ -677,15 +676,12 @@ createPreparedGroup db gVar cxt user@User {userId, userContactId} groupProfile b
   currentTs <- liftIO getCurrentTime
   (memberPubKey, memberPrivKey) <- atomically $ C.generateKeyPair gVar
   let prepared = Just (connLinkToConnect, welcomeSharedMsgId)
-  (groupId, groupLDN) <- createGroup_ db userId groupProfile prepared Nothing useRelays Nothing publicMemberCount_ (Just memberPrivKey) currentTs
+  (groupId, _groupLDN) <- createGroup_ db userId groupProfile prepared Nothing useRelays Nothing publicMemberCount_ (Just memberPrivKey) currentTs
   hostMemberId_ <-
     if useRelays
       then pure Nothing
-      else Just <$> insertHost_ currentTs groupId groupLDN
-  userMemberId <-
-    if useRelays
-      then liftIO $ MemberId <$> encodedRandomBytes gVar 12
-      else pure $ MemberId $ encodeUtf8 groupLDN <> "_user_unknown_id"
+      else Just <$> insertHost_ currentTs groupId
+  userMemberId <- liftIO $ MemberId <$> encodedRandomBytes gVar (if useRelays then 12 else 18)
   let userMember = MemberIdRole userMemberId userMemberRole
   membership <- createContactMemberInv_ db user groupId hostMemberId_ user userMember GCUserMember GSMemUnknown IBUnknown Nothing (Just memberPubKey) currentTs (vr cxt)
   hostMember_ <- forM hostMemberId_ $ getGroupMember db cxt user groupId
@@ -699,9 +695,9 @@ createPreparedGroup db gVar cxt user@User {userId, userContactId} groupProfile b
     Nothing -> pure g
   pure (g', hostMember_)
   where
-    insertHost_ currentTs groupId groupLDN = do
-      randHostId <- liftIO $ encodedRandomBytes gVar 12
-      let memberId = MemberId $ encodeUtf8 groupLDN <> "_unknown_host_" <> randHostId
+    insertHost_ currentTs groupId = do
+      randHostId <- liftIO $ encodedRandomBytes gVar 18
+      let memberId = MemberId randHostId
           hostProfile = profileFromName $ nameFromBS randHostId
       (localDisplayName, profileId, _, _) <- createNewMemberProfile_ db cxt user hostProfile Nothing currentTs
       indexInGroup <- getUpdateNextIndexInGroup_ db groupId
@@ -1796,7 +1792,7 @@ createRelayForOwner db cxt gVar user@User {userId, userContactId} GroupInfo {gro
   getGroupMemberById db cxt user groupMemberId
 
 getCreateRelayForMember :: DB.Connection -> StoreCxt -> TVar ChaChaDRG -> User -> GroupInfo -> ShortLinkContact -> ExceptT StoreError IO GroupMember
-getCreateRelayForMember db cxt gVar user@User {userId, userContactId} GroupInfo {groupId, localDisplayName = groupLDN} relayLink = do
+getCreateRelayForMember db cxt gVar user@User {userId, userContactId} GroupInfo {groupId} relayLink = do
   currentTs <- liftIO getCurrentTime
   liftIO (getGroupMemberByRelayLink currentTs) >>= maybe createRelayMember pure
   where
@@ -1813,8 +1809,8 @@ getCreateRelayForMember db cxt gVar user@User {userId, userContactId} GroupInfo 
           (groupId, relayLink)
     createRelayMember = do
       currentTs <- liftIO getCurrentTime
-      randRelayId <- liftIO $ encodedRandomBytes gVar 12
-      let memberId = MemberId $ encodeUtf8 groupLDN <> "_unknown_relay_" <> randRelayId
+      randRelayId <- liftIO $ encodedRandomBytes gVar 18
+      let memberId = MemberId randRelayId
           relayProfile = profileFromName $ nameFromBS randRelayId
       (localDisplayName, profileId, _, _) <- createNewMemberProfile_ db cxt user relayProfile Nothing currentTs
       indexInGroup <- getUpdateNextIndexInGroup_ db groupId
