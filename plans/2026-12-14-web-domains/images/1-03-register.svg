@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="340" height="316" viewBox="0 0 340 316" font-family="system-ui, sans-serif">
+  <rect x="0.5" y="0.5" width="339" height="315" rx="14" fill="#ffffff" stroke="#d9d5cb"/>
+  <rect x="12" y="12" width="316" height="28" rx="8" fill="#ffffff" stroke="#d9d5cb"/>
+  <text x="22" y="31" font-size="12" fill="#1c1b19">Domain <tspan font-family="ui-monospace, monospace">acme.com</tspan></text>
+  <rect x="12" y="46" width="316" height="28" rx="8" fill="#ffffff" stroke="#d9d5cb"/>
+  <text x="22" y="65" font-size="12" fill="#1c1b19">SimpleX address <tspan font-family="ui-monospace, monospace">https://smp…</tspan></text>
+  <rect x="12" y="80" width="316" height="28" rx="8" fill="#ffffff" stroke="#d9d5cb"/>
+  <text x="22" y="99" font-size="12" fill="#1c1b19">Waiting period <tspan font-weight="600">7 days</tspan> <tspan fill="#6b6860">(5 minutes – 14 days)</tspan></text>
+  <rect x="12" y="114" width="316" height="82" rx="8" fill="#ffffff" stroke="#d9d5cb"/>
+  <text x="22" y="132" font-size="12" fill="#1c1b19">Publish in DNS:</text>
+  <text x="22" y="150" font-size="11" font-family="ui-monospace, monospace" fill="#1c1b19">_simplex.acme.com TXT</text>
+  <text x="22" y="166" font-size="11" font-family="ui-monospace, monospace" fill="#1c1b19">"simplex-domain=k3Fq…9xQ"</text>
+  <text x="22" y="186" font-size="11" fill="#15803d">SimpleX Chat ✓ · Flux ✓</text>
+  <rect x="12" y="202" width="316" height="28" rx="8" fill="#ffffff" stroke="#d9d5cb"/>
+  <text x="22" y="221" font-size="12" fill="#1c1b19">Price <tspan font-weight="600">50 USD</tspan> <tspan fill="#6b6860">per year</tspan></text>
+  <rect x="12" y="242" width="90" height="28" rx="7" fill="#1d4ed8"/>
+  <text x="57" y="261" font-size="13" font-weight="600" fill="#ffffff" text-anchor="middle">Register</text>
+  <text x="14" y="290" font-size="11" fill="#6b6860">Resolved after at least 24 hours.</text>
+  <text x="14" y="306" font-size="10" fill="#6b6860">Schematic</text>
+</svg>
