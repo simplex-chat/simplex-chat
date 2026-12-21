@@ -65,7 +65,7 @@ longMsgTests = describe "Long messages" $ do
     splitsInBlocks n mc = do
       Just (headEvt, conts) <- pure $ splitLongMsg supportedChatVRange (XMsgNew $ mcSimple mc)
       let itemMsgId = SharedMsgId "\1\2\3\4\5\6\7\8\9\10\11\12\13\14\15\16"
-          fits evt = case encodeChatMessage maxSignedMsgLength (ChatMessage supportedChatVRange (Just itemMsgId) evt) of
+          fits evt = case encodeChatMessage maxEncodedMsgLength (ChatMessage supportedChatVRange (Just itemMsgId) evt) of
             ECMEncoded _ -> True
             ECMLarge -> False
       length conts + 1 `shouldBe` n

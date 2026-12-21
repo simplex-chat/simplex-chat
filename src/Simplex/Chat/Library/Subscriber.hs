@@ -4536,7 +4536,9 @@ runDeliveryJobWorker a deliveryKey Worker {doWork} = do
               [s] -> Just s
               _ -> Nothing
             sendBodyToMembers :: CM ()
-            sendBodyToMembers
+            sendBodyToMembers = compressToLimit maxForwardBatchLength body >>= sendBody
+            sendBody :: ByteString -> CM ()
+            sendBody sentBody
               -- channel
               | useRelays' gInfo = case jobScope of
                   -- there's no member review in channels, so job spec includePending is ignored
@@ -4622,7 +4624,7 @@ runDeliveryJobWorker a deliveryKey Worker {doWork} = do
                                  in (k + 1, (issued', (connId, PQEncOff, MsgFlags {notification = ntf}, vor) : reqs))
                               recipientBodyPieces r =
                                 [(i, False, b) | (i, (b, ss)) <- overflowWithIds, any missing ss]
-                                  <> [if any missing inBodySenders then (1, notification, extBody) else (0, notification, body)]
+                                  <> [if any missing inBodySenders then (1, notification, extBody) else (0, notification, sentBody)]
                                 where
                                   missing s = case M.lookup (groupMemberId' s) senderVec of
                                     Just vec -> getRelation (indexInGroup r) vec == MRNew
@@ -4636,14 +4638,14 @@ runDeliveryJobWorker a deliveryKey Worker {doWork} = do
                         else do
                           scopeMem <- withStore $ \db -> getGroupMemberById db cxt user scopeGMId
                           pure $ scopeMem : modMs'
-                    unless (null mems) $ deliver body mems
+                    unless (null mems) $ deliver sentBody mems
               -- fully connected group
               | otherwise = case singleSenderGMId_ of
                   Nothing -> throwChatError $ CEInternalError "delivery job worker: singleSenderGMId is required when not using relays"
                   Just sId -> do
                     sender <- withStore $ \db -> getGroupMemberById db cxt user sId
                     ms <- buildMemberList sender
-                    unless (null ms) $ deliver body ms
+                    unless (null ms) $ deliver sentBody ms
                     where
                       buildMemberList sender = do
                         vec <- withStore (`getMemberRelationsVector` sender)

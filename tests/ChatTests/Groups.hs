@@ -105,6 +105,7 @@ chatGroupTests = do
     it "drop continuations with SimpleX links where the group prohibits them, in the main scope only" testGroupLongMessageLinks
     it "drop continuations that do not match the next part of the long message" testGroupLongMessageDropped
     it "show an edit of a long message at once and complete it in place" testGroupLongMessageEdited
+    it "send signed message over one block only by its signature whole" testGroupSignedMessageAtBlockLimit
     it "chain addresses in group messages are signed" testGroupChainAddressSigned
     it "create group with incognito membership" testNewGroupIncognito
     it "create and join group with 4 members" testGroup2
@@ -515,7 +516,8 @@ chatGroupTests = do
       it "should delete member message in channel" testChannelMemberMessageDelete
       it "should send long channel post and its history" testChannelLongPost
       it "should send signed long channel post and its history" testChannelLongPostSigned
-      it "should split signed channel post that fits one block only without its signature" testChannelSignedPostAtBlockLimit
+      it "should send signed channel post over one block only by its signature whole" testChannelSignedPostAtBlockLimit
+      it "should send signed channel post over one block only by its signature whole in history" testChannelSignedPostAtBlockLimitHistory
       it "should notify the last block of an as-new edit of long channel post" testChannelLongPostAsNew
       it "should refuse long channel post with an older relay" testChannelLongPostOlderRelay
       it "should show long channel post at once and complete it with each block" testChannelLongPostEachBlock
@@ -833,6 +835,16 @@ testGroupLongMessageEdited =
       sendBody "\1\2\3\6" $ XMsgCont (SharedMsgId "\1\2\3\4") " text"
       bob <## " text"
       bob #$> ("/_get chat #1 count=1", chat, [(0, "new text")])
+
+testGroupSignedMessageAtBlockLimit :: HasCallStack => TestParams -> IO ()
+testGroupSignedMessageAtBlockLimit =
+  testChat2 aliceProfile bobProfile $
+    \alice bob -> do
+      createGroup2 "team" alice bob
+      let text = blockLimitText Nothing
+      Right _ <- sendChatCmdStr (chatController alice) ("/_send #1 sign=on text " <> text)
+      receiveLongText bob "#team alice> " "" text
+      msgContCount bob `shouldReturn` [[0]]
 
 testGroupChainAddressSigned :: HasCallStack => TestParams -> IO ()
 testGroupChainAddressSigned ps =
@@ -16988,18 +17000,56 @@ testChannelLongPostSigned ps =
 
 testChannelSignedPostAtBlockLimit :: HasCallStack => TestParams -> IO ()
 testChannelSignedPostAtBlockLimit ps =
-  withNewTestChat ps "alice" aliceProfile $ \alice -> withRelay ps $ \relay -> do
-    _ <- prepareChannel1Relay "team" alice relay
-    alice ##> "/set signatures #team on"
-    alice <## "updated group preferences:"
-    alice <## "Sign messages: on"
-    relay <## "alice updated group #team: (signed)"
-    relay <## "updated group preferences:"
-    relay <## "Sign messages: on"
-    let envelope = B.length $ chatMsgToBody $ ChatMessage supportedChatVRange (Just $ SharedMsgId "0123456789abcdef") (XMsgNew (mcSimple (MCText "") :: MsgContainer) {asGroup = Just True})
-        text = intercalate "\n" $ replicate 15 (replicate 999 'a') <> [replicate (maxEncodedMsgLength - 34 - envelope - 15 * 1001) 'a']
-    Right _ <- sendChatCmdStr (chatController alice) ("#team " <> text)
-    receiveLongText relay "#team> " "" text
+  testChat2 aliceProfile bobProfile test ps
+  where
+    test alice bob = withRelay ps $ \relay -> do
+      (shortLink, fullLink) <- prepareChannel1Relay "team" alice relay
+      memberJoinChannel "team" [relay] [alice] shortLink fullLink bob
+      alice ##> "/set signatures #team on"
+      alice <## "updated group preferences:"
+      alice <## "Sign messages: on"
+      concurrentlyN_
+        [ do
+            relay <## "alice updated group #team: (signed)"
+            relay <## "updated group preferences:"
+            relay <## "Sign messages: on",
+          do
+            bob <## "alice updated group #team: (signed)"
+            bob <## "updated group preferences:"
+            bob <## "Sign messages: on"
+        ]
+      let text = blockLimitText $ Just True
+      Right _ <- sendChatCmdStr (chatController alice) ("#team " <> text)
+      receiveLongText relay "#team> " "" text
+      receiveLongText bob "#team> " " [>>]" text
+      msgContCount bob `shouldReturn` [[0]]
+
+testChannelSignedPostAtBlockLimitHistory :: HasCallStack => TestParams -> IO ()
+testChannelSignedPostAtBlockLimitHistory ps =
+  testChat2 aliceProfile cathProfile test ps
+  where
+    test alice cath = withRelay ps $ \relay -> do
+      (shortLink, fullLink) <- prepareChannel1Relay "team" alice relay
+      alice ##> "/set signatures #team on"
+      alice <## "updated group preferences:"
+      alice <## "Sign messages: on"
+      relay <## "alice updated group #team: (signed)"
+      relay <## "updated group preferences:"
+      relay <## "Sign messages: on"
+      let text = blockLimitText $ Just True
+      Right _ <- sendChatCmdStr (chatController alice) ("#team " <> text)
+      receiveLongText relay "#team> " "" text
+      memberJoinChannel "team" [relay] [alice] shortLink fullLink cath
+      receiveLongText cath "#team> " " [>>]" text
+      msgContCount cath `shouldReturn` [[0]]
+
+blockLimitText :: Maybe Bool -> String
+blockLimitText asGroup_ = intercalate "\n" $ replicate 15 (replicate 999 'a') <> [replicate (maxEncodedMsgLength - 34 - envelope - 15 * 1001) 'a']
+  where
+    envelope = B.length $ chatMsgToBody $ ChatMessage supportedChatVRange (Just $ SharedMsgId "0123456789abcdef") (XMsgNew (mcSimple (MCText "") :: MsgContainer) {asGroup = asGroup_})
+
+msgContCount :: TestCC -> IO [[Int]]
+msgContCount cc = withCCTransaction cc $ \db -> DB.query_ db "SELECT count(1) FROM messages WHERE chat_msg_event = 'x.msg.cont'"
 
 testChannelLongPostAsNew :: HasCallStack => TestParams -> IO ()
 testChannelLongPostAsNew ps =
