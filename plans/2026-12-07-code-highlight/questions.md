@@ -8,7 +8,8 @@ Answered, in [2-decisions.md](2-decisions.md):
 - Q5: D3, D4, D5;
 - Q6: D16;
 - Q7: D15;
-- Q8: D14.
+- Q8: D14;
+- Q11: D17.
 
 Q1 was asked again as Q5, Q3 as Q6, and Q4 was merged into Q3. The diffs plan's questions are decisions here:
 - its Q1: D13;
@@ -16,9 +17,7 @@ Q1 was asked again as Q5, Q3 as Q6, and Q4 was merged into Q3. The diffs plan's 
 - its Q3: D10;
 - its Q4: D11.
 
-Open:
-- Q11, now;
-- Q9 and Q10, for when the diffs resume, after long messages are merged (D12).
+Open: Q9 and Q10, for when the diffs resume, after long messages are merged (D12).
 
 Decided:
 - code in messages is highlighted in all three apps (D1), in GitHub's colours (D2);
@@ -26,27 +25,9 @@ Decided:
 - colouring only tagged blocks is rejected (D4);
 - Claude is asked to tag its blocks (D5);
 - without a tag, only strings and comments are coloured (D15);
+- the same in a block tagged with another language; a `text` block is drawn in one colour (D17);
 - highlighting is built as rules written here, in Haskell, in the core (D16);
 - Claude's edits are shown as diffs in the same feature (D3, D7).
-
-## Q11. A block tagged with a language without rules
-
-Today: every code block is drawn in one colour.
-
-The plan: a block tagged with a language without rules, such as `python`, `rust` or `sql`, is drawn as today
-(R5, its last sentence; part 3, section 2.1). No decision states it:
-- D4 rejects one colour for every untagged block;
-- D15 gives blocks without a tag and inline code their strings and comments;
-- D16 gives the 8 languages in real use their rules.
-
-So the same code is coloured without a tag and drawn in one colour with such a tag.
-14 of the 207 tagged blocks in Claude's answers have such tags ([1-05](images/1-05-languages.svg)).
-Claude tags every block (R7), so its code in these languages gets no colours.
-
-Options:
-- A (recommended). Strings and comments in colour, by the rules of R5, as in a block without a tag;
-  `text` stays in one colour, as Claude tags output with it (R7).
-- B. One colour, as R5 states now.
 
 ## Q9. Diffs longer than a long message
 

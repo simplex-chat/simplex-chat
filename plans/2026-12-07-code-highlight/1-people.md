@@ -131,9 +131,17 @@ Real use, from the Claude Code transcripts of the owner's agent machine:
 
 ## 3. Product surface
 
-A code block with a language tag, in a message, in the classic and terminal layouts:
+A code block tagged with a highlighted language, in a message, in the classic and terminal layouts:
 - Today: one colour.
 - After: its tokens in colours (R1; colours: D2; languages: D16).
+
+A code block tagged with another language, such as `python`:
+- Today: one colour.
+- After: strings and comments in colour (R5, D17).
+
+A code block tagged `text`:
+- Today: one colour.
+- After: as today (R5, D17).
 
 A code block of Claude's:
 - Today: tagged, as the plugin asks since simplex-chat#8534: the language for code and commands, `text` for output (R7).
@@ -216,8 +224,8 @@ flowchart LR
   T["Message text"] --> F{"A fenced block?"}
   F -->|"no"| P["Drawn as today"]
   F -->|"yes"| L{"Its tag names a highlighted language? (D16)"}
-  L -->|"another language"| C["Card in one colour, as today"]
-  L -->|"no tag"| G["Card with strings and comments in colours (D15)"]
+  L -->|"text"| C["Card in one colour, as today (D17)"]
+  L -->|"another language or no tag"| G["Card with strings and comments in colours (D15, D17)"]
   L -->|"yes"| H["Card with its tokens in colours of the light or dark theme (D2)"]
 ```
 
@@ -263,14 +271,18 @@ Each rule names the stories it serves and its source.
   - the welcome message.
 - R4 (U1, U3; D2). The colours depend on whether the theme is light or dark.
   So they are the same on every card colour of that kind, the user's own theme colours included.
-- R5 (U1, U3; D15; languages: D16). In a block without a tag and in inline code, only strings and comments are coloured,
-  by rules that most languages share:
+- R5 (U1, U3; D15, D17; languages: D16). Only strings and comments are coloured in these places:
+  - a block without a tag;
+  - a block tagged with a language not highlighted by R1, other than `text`;
+  - inline code.
+
+  The rules are those that most languages share:
   - a string is `"…"` within a line, or `'…'` within a line that neither starts nor ends inside a word;
   - a comment runs to the line end from `#` followed by a space or from `//`, at a line start or after a space;
   - a comment runs to the line end from `#!` or from `--` followed by a space, at a line start;
   - a comment is also `/* … */` that starts at a line start or after a space.
 
-  A block in a language that is not highlighted is drawn as today.
+  A block tagged `text` is drawn as today, since Claude tags output with it (R7).
 - R6 (U1, U3; D1). The same rules on iOS, Android and desktop.
 - R7 (U1; D5). The plugin asks Claude to write a language tag on every code block:
   the language for code and commands, `text` for output and other text.
@@ -352,7 +364,7 @@ data CodeToken
   | HunkHeader
 ```
 
-A block without a tag and inline code use only `Comment` and `StringLiteral` (D15).
+Only `Comment` and `StringLiteral` are used in the places of R5 (D15, D17).
 A code segment of the formatted text carries the classes of its parts (part 3, section 1).
 
 The type that crosses the plugin's hook and service is unchanged; the final `text` of a step contains the diff

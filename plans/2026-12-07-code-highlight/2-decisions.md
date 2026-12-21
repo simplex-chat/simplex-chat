@@ -67,6 +67,19 @@ its D1 to D7 in that order, and merged into this plan by D3.
 - Place: the decision page of this plan, Q7 answered A at 12:58 UTC.
 - Shapes: R5
 
+### D17 (Q11). Blocks in other languages: strings and comments only
+- Decision: a code block tagged with a language other than the 8 of D16 is coloured as a block without a tag:
+  only its strings and comments, by the rules of R5.
+  A block tagged `text` is drawn in one colour, as Claude tags output with it (R7).
+- Date: 2026-12-21
+- Place: the cc open questions page, Q11 answered A at 21:20 UTC.
+- Shapes:
+  - R5;
+  - the product surface and the flow of highlighting;
+  - the core types;
+  - part 3, sections 2.1 and 7;
+  - the chart of tags, [1-05](images/1-05-languages.svg).
+
 ## Look
 
 ### D2 (Q2). GitHub's colours

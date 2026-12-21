@@ -1,7 +1,7 @@
 # Code highlighting and diffs of Claude's edits: specification
 
 Part 3, for the agents who implement the work.
-- Highlighting (R1 to R6; D2, D15, D16): sections 1 to 8.
+- Highlighting (R1 to R6; D2, D15, D16, D17): sections 1 to 8.
 - R7: merged in simplex-chat#8534 (section 6.4).
 - The diffs (R8 to R13): written when long messages are merged (D12), after Q9 and Q10.
 
@@ -164,7 +164,8 @@ One `case` on the lowercased tag selects the function of its language:
 
 ```
 no tag     -> stringsAndComments (2.4)
-other tag  -> no spans: the block is drawn as today (R5); `text` is such a tag
+text       -> no spans: the block is drawn as today (R5)
+other tag  -> stringsAndComments (2.4)
 ```
 
 Each of these functions takes the code of a block and returns its spans, in UTF-16 code units of that text.
@@ -458,7 +459,9 @@ which also check that `markdownText` gives the text back (R2):
   - a `diff -u` header (`---` then `+++`);
   - a removed line `-x` alone.
 - "tags of the languages" (R1, 2.1): `sh` and `SH`; `ts` and `js`; `kt`.
-- "blocks in other languages are drawn as today" (R5): `text`, `python`, with strings and comments, have no spans.
+- "blocks in other languages have strings and comments" (R5, 2.1):
+  `python`, with a string, a comment and a keyword, has only the spans of section 2.4.
+- "a text block is drawn as today" (R5, 2.1): `text`, with a string and a comment, has no spans.
 - "strings and comments without a tag" (R5, 2.4):
   - each rule of section 2.4;
   - a block comment across lines;
@@ -494,7 +497,7 @@ Kotlin, `apps/multiplatform/common/src/desktopTest/kotlin/chat/simplex/app/CodeH
 (as `ChainAddressesTest.kt:128-147` renders `MarkdownText` with recorded markdown):
 - "colours of each class in light themes" and "in dark themes" (R1, R2, R4): the texts of the spans with each colour
   of section 1.4, in a light and in a dark `MaterialTheme`; the drawn text equals the segments' text.
-- "a block in another language and plain output have no colours" (R5).
+- "a text block and plain output have no colours" (R5).
 - "inline code keeps its font with the colours" (R5): the snippet's spans are monospaced.
 - "a span at an emoji" (2.5): the coloured text is the string after the emoji.
 - "no colours in the chat list" (product surface): `MarkdownText` without `blockLayout` and `range` has none.
@@ -524,7 +527,7 @@ The pull request states:
 | R2 | the core cases, by `<===>` and `<<==>>`; Kotlin and iOS, the drawn text |
 | R3 | Kotlin's four calls pass `blockLayout` today; the iOS previews draw the two iOS calls |
 | R4 | Kotlin and iOS colours in light and dark themes; the snapshots |
-| R5 | core "blocks in other languages…", "strings and comments…"; Kotlin and iOS "…have no colours" |
+| R5 | core "blocks in other languages…", "a text block…", "strings and comments…"; Kotlin and iOS "…have no colours" |
 | R6 | the same fixture in the Kotlin and the iOS tests |
 | R7 | plugin `test/unit/session.test.ts:301`, merged in simplex-chat#8534 |
 
