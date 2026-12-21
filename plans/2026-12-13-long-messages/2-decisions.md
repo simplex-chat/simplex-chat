@@ -86,7 +86,7 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
 - Shapes:
   - R1;
   - part 3, sections 1.1, 1.4 and 2.2;
-  - part 3, flow 3.4.
+  - part 3, flows 3.4 and 3.6.
 
 ### D2. Blocks: four sent
 - Decision: a message is sent in at most 4 blocks: a head and up to 3 continuations.

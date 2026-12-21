@@ -97,8 +97,8 @@ updateCIHasLink :: DB.Connection -> Bool -> ChatItem c d -> IO (ChatItem c d)
 data MsgBatch = MsgBatch ByteString [SndMessage] | MsgContBatch Bool SndMessage
 -- the continuations of a message, in order
 msgContBatches :: SndMessage -> [MsgBatch]
--- the length of a message's body, without its forward and signature prefixes (D28)
-verifiedBodyLength :: MsgEncodingI e => VerifiedMsg e -> Int
+-- a forward element and the length of its message body, without the forward and signature prefixes (D28)
+encodeFwdElementBodyLen :: GrpMsgForward -> VerifiedMsg 'Json -> (ByteString, Int)
 -- history elements with the lengths of their message bodies; the batches, and the count dropped
 batchElements :: Int -> [(ByteString, Int)] -> ([ByteString], Int)
 
@@ -334,7 +334,7 @@ flowchart LR
 ```mermaid
 flowchart LR
   E["An element"] --> F{"Over the batch limit alone?"}
-  F -- no --> B["batched as on master"]
+  F -- no --> B["batched as on master; the first element of the next batch when the open one is full"]
   F -- yes --> S{"Its message body over 15,602 bytes?"}
   S -- yes --> X["refused as on master"]
   S -- no --> A["a batch of its own"]
@@ -357,7 +357,9 @@ Agent limits for the body of a message, from `e2eEncAgentMsgLength` less 45 byte
 - 15,795 bytes without post-quantum encryption;
 - 13,573 bytes with it.
 
-Group member connections are created without post-quantum encryption, so each limit above is below the agent's.
+Relays and hosts accept members' connections without post-quantum encryption (`Library/Internal.hs:1093-1219`).
+So forwarding and history send on connections whose agent limit is 15,795 bytes, over 15,763.
+Sends compress to 13,380 bytes when the chat's connection has post-quantum support, as on master.
 
 ## 4. Protocol and API
 
@@ -467,8 +469,9 @@ Design choices of the build:
     It is compressed when sent; on master a signed message in that band was not delivered by its sender.
     Relays and history allow 161 bytes over that limit for the forward and signature prefixes and the framing.
     They compress only an element whose prefixes are longer, such as a forward with a long member name.
-    An element whose message body is over the limit is refused there, as on master.
-    The batchers read the body's length only for an element that does not fit.
+    An element that does not fit alone and whose message body is over the limit is refused there, as on master.
+    The batchers read the body's length only for an element that does not fit alone.
+    `encodeFwdElementBodyLen` yields a forward element and its body's length from one encode.
 19. `assertMsgTextLength` counts characters only for a text over 16,000 bytes in UTF-8.
 20. `headStart` and `eventMoreParts` call `eventText` only for an event with `moreParts`.
     For a received message without them, both return at a pattern match and build nothing.
@@ -490,7 +493,7 @@ Design choices of the build:
   - `batchMessages`;
   - `batchDeliveryTasks1`;
   - `batchElements`;
-- `verifiedBodyLength`.
+- `encodeFwdElementBodyLen`; `encodeFwdElement` is its element.
 
 `Library/Commands.hs`:
 - `assertMsgTextLength`: a text over 16,000 characters gives `SELargeMsg`.
@@ -569,6 +572,7 @@ iOS `ComposeView.swift`, `SimpleXChat/ImageUtils.swift`:
   - In each: the head lists the length and hash of each continuation;
     every block fits `maxEncodedMsgLength`; the start and the continuations join into the text.
 - `moreParts` in `x.msg.new` and `x.msg.update`, and `x.msg.cont`, encode and parse.
+- "parses a signed forward element in a compressed batch" (D28): the forward and the signed body.
 - `updateChanged`: the whole text of the item is unchanged; an extension at a part boundary is a change.
 
 `MessageBatching.hs`:
@@ -578,8 +582,11 @@ iOS `ComposeView.swift`, `SimpleXChat/ImageUtils.swift`:
 - "batches a task that fits raw but not as a framed singleton alone" (D28), master's test of a large task:
   - the task is the only element of the delivery body.
 - "does not create a relay delivery body when every task is oversized": its tasks are now over the raw limit.
-- "batches a history element that fits raw but not the limit alone" (D28):
-  - it is a batch of its own; an element whose body is over the raw limit is dropped and counted.
+- "keeps a task over the raw limit that fits alone for the next batch" (D28): it is not marked large.
+- "batches a history element alone when it does not fit, and drops one over both limits" (D28):
+  - an element over the raw limit that fits alone, after another one, is a batch of its own;
+  - an element over the batch limit alone, within the raw limit, is a batch of its own;
+  - an element over both is dropped and counted.
 
 `Direct.hs`:
 - "send, quote and edit long message" (R1, R3, R4, R8, R10):
