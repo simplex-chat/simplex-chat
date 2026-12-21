@@ -3,7 +3,7 @@
 
 module Simplex.Chat.Files where
 
-import Data.Char (isAscii, isControl, toLower)
+import Data.Char (GeneralCategory (..), generalCategory, isAscii, toLower)
 import Data.List.NonEmpty (NonEmpty (..))
 import Simplex.Chat.Controller
 import Simplex.Chat.Protocol (MsgContent, mediaFileExtensions)
@@ -16,7 +16,7 @@ safeFileNameStr = notDots . map safeChar . makeValid . takeFileName
   where
     notDots n = if n == "." || n == ".." then "_" else n
     safeChar c
-      | isControl c || (c >= '\x2028' && c <= '\x202E') || (c >= '\x2066' && c <= '\x2069') = '_'
+      | generalCategory c `elem` [Control, Format, LineSeparator, ParagraphSeparator] && c /= '\x200C' && c /= '\x200D' = '_'
       | otherwise = c
 
 mediaFileName :: MsgContent -> String -> String

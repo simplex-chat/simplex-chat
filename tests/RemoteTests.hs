@@ -64,9 +64,9 @@ remoteTests = describe "Remote" $ do
       filter (not . sanitized) fileNames `shouldBe` []
     it "sanitizes to a name with no directory components" $ \_ ->
       filter (not . bareName) fileNames `shouldBe` []
-    it "replaces control and text direction characters" $ \_ ->
-      map safeFileNameStr ["a\nx.txt", "a\r\nx.txt", "a\x85x.txt", "a\x2028x.txt", "a\x202Ex.txt", "a\x2067x\x2069.txt", "a\x1F468\x200D\x1F469.txt"]
-        `shouldBe` ["a_x.txt", "a__x.txt", "a_x.txt", "a_x.txt", "a_x.txt", "a_x_.txt", "a\x1F468\x200D\x1F469.txt"]
+    it "replaces control and format characters" $ \_ ->
+      map safeFileNameStr ["a\nx.txt", "a\r\nx.txt", "a\x85x.txt", "a\x2028x.txt", "a\x202Ex.txt", "a\x2067x\x2069.txt", "a\x200Fx.txt", "a\x061Cx.txt", "a\x200Bx.txt", "a\x2064x.txt", "\xFEFFx.txt", "a\x1F468\x200D\x1F469.txt", "\x0645\x06CC\x200C\x062E\x0648\x0627\x0647\x0645.txt"]
+        `shouldBe` ["a_x.txt", "a__x.txt", "a_x.txt", "a_x.txt", "a_x.txt", "a_x_.txt", "a_x.txt", "a_x.txt", "a_x.txt", "a_x.txt", "_x.txt", "a\x1F468\x200D\x1F469.txt", "\x0645\x06CC\x200C\x062E\x0648\x0627\x0647\x0645.txt"]
     it "gives media files the extension of their content type" $ \_ ->
       map
         (uncurry mediaFileName)

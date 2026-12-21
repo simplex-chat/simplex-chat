@@ -16,8 +16,8 @@ final class FileNameViewTests: XCTestCase {
     }
 
     @MainActor
-    func testFileNameControlAndTextDirectionCharactersShown() throws {
-        for c in ["\n", "\u{2028}", "\u{202E}", "\u{2066}"] {
+    func testFileNameControlAndFormatCharactersShown() throws {
+        for c in ["\n", "\u{2028}", "\u{202E}", "\u{2066}", "\u{200F}", "\u{200B}", "\u{FEFF}"] {
             XCTAssertNotEqual(try fileItemImage("a.txt\(c)"), try fileItemImage("a.txt"), c.unicodeScalars.map { String(format: "U+%04X", $0.value) }.joined())
         }
     }

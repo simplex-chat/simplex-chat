@@ -262,7 +262,7 @@ fun RowScope.fileIconOnBaseline(iconSize: TextUnit): Modifier {
   return Modifier.alignBy { it.measuredHeight - with(density) { (iconSize * FILE_ICON_INK_INSET).toPx().toInt() } }
 }
 
-private val fileNameControlChar = Regex("[\\p{Cc}\\u2028-\\u202E\\u2066-\\u2069]")
+private val fileNameControlChar = Regex("[\\p{Cc}\\p{Cf}\\u2028\\u2029&&[^\\u200C\\u200D]]")
 
 @Composable
 private fun FileNameText(fileName: String) {

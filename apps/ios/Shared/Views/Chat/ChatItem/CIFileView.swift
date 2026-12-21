@@ -252,7 +252,7 @@ func fileSizeValid(_ file: CIFile?) -> Bool {
 private func shownFileName(_ fileName: String) -> String {
     var shown = ""
     for s in fileName.unicodeScalars {
-        if s.properties.generalCategory == .control || (0x2028...0x202E).contains(s.value) || (0x2066...0x2069).contains(s.value) {
+        if [.control, .format, .lineSeparator, .paragraphSeparator].contains(s.properties.generalCategory) && s.value != 0x200C && s.value != 0x200D {
             shown += unicodeMarker(s)
         } else {
             shown.unicodeScalars.append(s)
