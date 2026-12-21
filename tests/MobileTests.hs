@@ -137,7 +137,7 @@ mobileTests = do
       it "should open pictures and write their frames via C API" testImageOpenCApi
       it "should open animations by their bounds and limits via C API" testImageOpenAnimationsCApi
       it "should return -2 for a frame whose input read failed via C API" testImageTransientFrameCApi
-      it "should read only the header of a picture opened in a box of 0 x 0, a data URI up to 16 KiB within the preview limits, via C API" testImageHeaderCApi
+      it "should read only the header of a picture opened in a box of 0 x 0, of a preview within the preview limits, refusing one over 16 KiB unread, and of another data URI up to 16 KiB within them and above with others' limits, via C API" testImageHeaderCApi
       it "should prepare a DIB as its BMP file via C API" testPrepareDibCApi
 
 noActiveUser :: LB.ByteString
@@ -748,6 +748,13 @@ testImageHeaderCApi ps = do
   (3 : _, beyondOthers) <- imageOpen "./tests/fixtures/gif/animated-4320x4321.gif" Nothing 1 (0, 0)
   beyondOthers `shouldBe` nullPtr
   imageOpen (dataUri $ jpegOfSize (2048, 2048) quadrants) Nothing 0 (0, 0) `shouldReturn` ([0, 2048, 2048, 1, 1, 0, 0], nullPtr)
+  imageOpen (dataUri $ jpegOfSize (2048, 2048) quadrants) Nothing 2 (0, 0) `shouldReturn` ([0, 2048, 2048, 1, 1, 0, 0], nullPtr)
+  imageOpen (dataUri $ jpegOfSize (2049, 2048) quadrants) Nothing 2 (0, 0) `shouldReturn` ([2, 0, 0, 0, 0, 0, 0], nullPtr)
+  let padded n = dataUri $ quadrants <> B.replicate (n - B.length quadrants) 0
+  imageOpen (padded 16384) Nothing 2 (0, 0) `shouldReturn` ([0, 64, 32, 1, 1, 0, 0], nullPtr)
+  imageOpen (padded 16385) Nothing 2 (0, 0) `shouldReturn` ([2, 0, 0, 0, 0, 0, 0], nullPtr)
+  imageOpen (padded 16385) Nothing 0 (0, 0) `shouldReturn` ([0, 64, 32, 1, 1, 0, 0], nullPtr)
+  imageOpen (padded 16384) Nothing 3 (0, 0) `shouldReturn` ([2, 0, 0, 0, 0, 0, 0], nullPtr)
   heic <- writeTmp ps "photo.heic" $ "\0\0\0\x18" <> "ftypheic" <> B.replicate 12 0
   broken <- writeTmp ps "broken.jpg" "\xFF\xD8\xFF\xD9"
   forM_ [(heic, 1), (broken, 2), (dataUri $ jpegOfSize (2049, 2048) quadrants, 2), ("./tests/fixtures/missing.jpg", 5), ("data:image/jpg;base64,!", 2)] $ \(source, status) ->
@@ -825,9 +832,9 @@ preparedC path options = do
   either fail pure $ J.eitherDecode $ LB.pack json
 
 imageOpen :: String -> Maybe (String, String) -> CInt -> (CInt, CInt) -> IO ([Int], Ptr ())
-imageOpen source keyNonce picked (maxWidth, maxHeight) =
+imageOpen source keyNonce origin (maxWidth, maxHeight) =
   withCString source $ \cSource -> maybe ($ nullPtr) withCString (fst <$> keyNonce) $ \cKey -> maybe ($ nullPtr) withCString (snd <$> keyNonce) $ \cNonce -> allocaArray 7 $ \info -> do
-    image <- cChatImageOpen cSource cKey cNonce picked maxWidth maxHeight info
+    image <- cChatImageOpen cSource cKey cNonce origin maxWidth maxHeight info
     values <- map fromIntegral <$> peekArray 7 info
     pure (values, image)
 

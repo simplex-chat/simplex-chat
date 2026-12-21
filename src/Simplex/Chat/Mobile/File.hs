@@ -265,8 +265,22 @@ cChatPrepareImage cPath fd cOptions = do
       Left (FRefused e) -> PPRefused {refusal = e}
       Left (FTransient e) -> PPTransient {failure = e}
 
+data PictureOrigin = OthersPicture | OwnPicture | OthersPreview
+
+pictureOrigin :: CInt -> Maybe PictureOrigin
+pictureOrigin = \case
+  0 -> Just OthersPicture
+  1 -> Just OwnPicture
+  2 -> Just OthersPreview
+  _ -> Nothing
+
 cChatImageOpen :: CString -> CString -> CString -> CInt -> CInt -> CInt -> Ptr CInt -> IO (Ptr ())
-cChatImageOpen cSource cKey cNonce picked maxWidth maxHeight info
+cChatImageOpen cSource cKey cNonce cOrigin maxWidth maxHeight info = case pictureOrigin cOrigin of
+  Just origin -> imageOpen origin cSource cKey cNonce maxWidth maxHeight info
+  Nothing -> nullPtr <$ zipWithM_ (pokeElemOff info) [0 ..] [2, 0, 0, 0, 0, 0, 0]
+
+imageOpen :: PictureOrigin -> CString -> CString -> CString -> CInt -> CInt -> Ptr CInt -> IO (Ptr ())
+imageOpen origin cSource cKey cNonce maxWidth maxHeight info
   | maxWidth == 0 && maxHeight == 0 =
       openSource openHeader >>= \case
         Right (opened, ImageHeader {width, height, frameCount, loopCount, orientation}) ->
@@ -283,7 +297,10 @@ cChatImageOpen cSource cKey cNonce picked maxWidth maxHeight info
   where
     pokeInfo = zipWithM_ (pokeElemOff info) [0 ..] . map fromIntegral
     box = (fromIntegral maxWidth, fromIntegral maxHeight)
-    limits = if picked == 0 then othersLimits else pickedLimits
+    limits = case origin of
+      OthersPicture -> othersLimits
+      OwnPicture -> pickedLimits
+      OthersPreview -> previewLimits
     openSource :: (Limits -> Input -> IO (Either Failure a)) -> IO (Either Failure a)
     openSource opener = (openFrom opener =<< B.packCString cSource) `catchAll` (pure . Left . FTransient . show)
     openFrom opener source
@@ -297,7 +314,9 @@ cChatImageOpen cSource cKey cNonce picked maxWidth maxHeight info
       key <- B.packCString cKey
       nonce <- B.packCString cNonce
       either (pure . Left . FRefused) (opener limits . InputEncrypted path) $ CFArgs <$> strDecode key <*> strDecode nonce
-    dataUriLimits bytes = if B.length bytes <= fromIntegral (maxFileBytes previewLimits) then previewLimits else othersLimits
+    dataUriLimits bytes = case origin of
+      OthersPreview -> previewLimits
+      _ -> if B.length bytes <= fromIntegral (maxFileBytes previewLimits) then previewLimits else othersLimits
     openedStatus = \case
       OpenedStill -> 0
       OpenedAnimation -> 4

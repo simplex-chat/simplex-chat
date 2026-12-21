@@ -7,7 +7,7 @@
 
 extern void hs_init_with_rtsopts(int *argc, char **argv[]);
 extern char *chat_prepare_image(const char *path, int fd, const char *options);
-extern void *chat_image_open(const char *source, const char *key, const char *nonce, int picked, int max_w, int max_h, int32_t *info);
+extern void *chat_image_open(const char *source, const char *key, const char *nonce, int origin, int max_w, int max_h, int32_t *info);
 extern int chat_image_next_frame(void *image, uint8_t *pixels, int row_bytes, int height, int bgra);
 extern void chat_image_close(void *image);
 
