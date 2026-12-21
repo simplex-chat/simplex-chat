@@ -227,7 +227,19 @@ class PictureSandboxTest {
     val jpeg = file("beside-headers.jpg", compressed(Bitmap.CompressFormat.JPEG, 640, 480))
     assertEquals(0, firstFrame(jpeg.path))
     val busy = AtomicBoolean(true)
-    val hogs = List(4 * Runtime.getRuntime().availableProcessors()) { thread { while (busy.get()) {} } }
+    val count = 8 * Runtime.getRuntime().availableProcessors()
+    val started = CountDownLatch(count)
+    val hogs = List(count) {
+      thread {
+        started.countDown()
+        while (busy.get()) {
+          val until = System.nanoTime() + 1_000_000
+          while (System.nanoTime() < until) {}
+          Thread.sleep(0, 100_000)
+        }
+      }
+    }
+    started.await()
     val pool = Executors.newFixedThreadPool(4)
     val (headers, decodes) = try {
       val headers = List(2) {
