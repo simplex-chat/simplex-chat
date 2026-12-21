@@ -29,7 +29,7 @@ public struct PictureRequest: Hashable {
     fileprivate let box: PictureBox?
 
     fileprivate var preview: Bool {
-        if case .dataUri = source { true } else { false }
+        source.requestOrigin == .othersPreview
     }
 
     public static func == (a: PictureRequest, b: PictureRequest) -> Bool {
@@ -310,6 +310,16 @@ private actor PictureDecoder {
 public enum PictureSource: Hashable {
     case dataUri(String)
     case file(String, CryptoFileArgs?)
+
+    fileprivate var requestOrigin: PictureOrigin {
+        if case .dataUri = self { .othersPreview } else { .others }
+    }
+}
+
+public enum PictureOrigin: Int32 {
+    case others = 0
+    case own = 1
+    case othersPreview = 2
 }
 
 public struct LoadedPicture {
@@ -398,21 +408,20 @@ public final class PictureFrames {
     }
 }
 
-public func openPicture(_ source: PictureSource, picked: Bool = false, box: PictureBox? = nil) -> OpenedPicture {
+public func openPicture(_ source: PictureSource, origin: PictureOrigin = .others, box: PictureBox? = nil) -> OpenedPicture {
     var info = chat_image_info()
     let handle: UnsafeMutableRawPointer?
-    let cPicked: Int32 = picked ? 1 : 0
     let (width, height) = pictureBox(box)
     switch source {
     case let .dataUri(uri):
         var cUri = uri.cString(using: .utf8)!
-        handle = chatImageOpen(&cUri, nil, nil, cPicked, width, height, &info)
+        handle = chatImageOpen(&cUri, nil, nil, origin.rawValue, width, height, &info)
     case let .file(path, cryptoArgs):
         var cPath = path.cString(using: .utf8)!
         if let cryptoArgs, var cKey = cryptoArgs.fileKey.cString(using: .utf8), var cNonce = cryptoArgs.fileNonce.cString(using: .utf8) {
-            handle = chatImageOpen(&cPath, &cKey, &cNonce, cPicked, width, height, &info)
+            handle = chatImageOpen(&cPath, &cKey, &cNonce, origin.rawValue, width, height, &info)
         } else {
-            handle = chatImageOpen(&cPath, nil, nil, cPicked, width, height, &info)
+            handle = chatImageOpen(&cPath, nil, nil, origin.rawValue, width, height, &info)
         }
     }
     if let handle {
@@ -521,7 +530,7 @@ private func loadPicture(_ source: PictureSource, key: String, box: PictureBox? 
 private func openedPicture<T>(_ source: PictureSource, key: String, box: PictureBox? = nil, scope: PictureScope, _ use: (PictureFrames) -> T?) -> T? {
     let wakes = currentPictureWakes()
     if scope.isRefused(key) { return nil }
-    switch openPicture(source, box: box) {
+    switch openPicture(source, origin: source.requestOrigin, box: box) {
     case let .opened(frames):
         if let value = use(frames) {
             return value
@@ -546,7 +555,7 @@ public func openAnimation(_ source: PictureSource, in scope: PictureScope) -> Pi
 }
 
 public func loadPickedImage(_ path: String) -> UIImage? {
-    guard case let .opened(frames) = openPicture(.file(path, nil), picked: true) else { return nil }
+    guard case let .opened(frames) = openPicture(.file(path, nil), origin: .own) else { return nil }
     return frames.nextFrame().map { UIImage(cgImage: $0.image) }
 }
 
@@ -944,7 +953,7 @@ public func previewSize(_ base64Encoded: String?, in scope: PictureScope) -> CGS
     if scope.isRefused(key) { return unknownPreviewSize }
     guard case let .dataUri(uri) = previewSource(base64Encoded), var cUri = uri.cString(using: .utf8) else { return nil }
     var info = chat_image_info()
-    _ = chatImageOpen(&cUri, nil, nil, 0, 0, 0, &info)
+    _ = chatImageOpen(&cUri, nil, nil, PictureOrigin.othersPreview.rawValue, 0, 0, &info)
     switch info.status {
     case 0, 3, 4:
         let size = CGSize(width: Int(info.width), height: Int(info.height))

@@ -2652,7 +2652,7 @@ final class PictureSandboxTests: XCTestCase {
     func testStillAndDataUri() throws {
         let jpeg = try file("still.jpg", XCTUnwrap(picture(CGSize(width: 64, height: 32), .red).jpegData(compressionQuality: 0.9)))
         var info = chat_image_info()
-        let image = try XCTUnwrap(open(jpeg.path, picked: 1, &info))
+        let image = try XCTUnwrap(open(jpeg.path, origin: 1, &info))
         XCTAssertEqual([info.status, info.width, info.height, info.frame_count, info.has_alpha], [0, 64, 32, 1, 0])
         var pixels = [UInt8](repeating: 0, count: 64 * 32 * 4)
         XCTAssertEqual(chat_image_next_frame(image, &pixels, 64 * 4, 32, 1), 0)
@@ -2661,7 +2661,7 @@ final class PictureSandboxTests: XCTestCase {
         chat_image_close(image)
         let png = try XCTUnwrap(picture(CGSize(width: 16, height: 8), .blue).pngData())
         var uriInfo = chat_image_info()
-        let uriImage = try XCTUnwrap(open("data:image/png;base64," + png.base64EncodedString(), picked: 0, &uriInfo))
+        let uriImage = try XCTUnwrap(open("data:image/png;base64," + png.base64EncodedString(), origin: 0, &uriInfo))
         XCTAssertEqual([uriInfo.status, uriInfo.width, uriInfo.height], [0, 16, 8])
         chat_image_close(uriImage)
     }
@@ -2669,7 +2669,7 @@ final class PictureSandboxTests: XCTestCase {
     func testAnimation() throws {
         let gif = try file("animated.gif", animatedGif())
         var info = chat_image_info()
-        let image = try XCTUnwrap(open(gif.path, picked: 0, &info))
+        let image = try XCTUnwrap(open(gif.path, origin: 0, &info))
         XCTAssertEqual([info.status, info.width, info.height, info.frame_count], [4, 32, 32, 3])
         var pixels = [UInt8](repeating: 0, count: 32 * 32 * 4)
         XCTAssertEqual((1...4).map { _ in chat_image_next_frame(image, &pixels, 32 * 4, 32, 1) }, [500, 500, 500, 500])
@@ -2680,10 +2680,23 @@ final class PictureSandboxTests: XCTestCase {
     func testRefusedAndFailed() throws {
         let broken = try file("broken.jpg", Data([0xFF, 0xD8, 0xFF, 0xD9]))
         var info = chat_image_info()
-        XCTAssertNil(open(broken.path, picked: 1, &info))
+        XCTAssertNil(open(broken.path, origin: 1, &info))
         XCTAssertEqual(info.status, 2)
-        XCTAssertNil(open(FileManager.default.temporaryDirectory.appendingPathComponent("missing.jpg").path, picked: 1, &info))
+        XCTAssertNil(open(FileManager.default.temporaryDirectory.appendingPathComponent("missing.jpg").path, origin: 1, &info))
         XCTAssertEqual(info.status, 5)
+    }
+
+    func testPreviewOver16KiBRefusedAndMarkdownPictureOpened() throws {
+        let jpeg = try XCTUnwrap(picture(CGSize(width: 64, height: 32), UIColor(hue: .random(in: 0...1), saturation: 1, brightness: 1, alpha: 1)).jpegData(compressionQuality: 0.9))
+        func uri(_ size: Int) -> String {
+            "data:image/jpg;base64," + (jpeg + Data(count: size - jpeg.count)).base64EncodedString()
+        }
+        defer { clearRefusedPictures() }
+        XCTAssertEqual(imageFromBase64(uri(16384))?.size, CGSize(width: 64, height: 32))
+        XCTAssertNil(imageFromBase64(uri(16385)))
+        XCTAssertEqual(previewSize(uri(16385), in: PictureScope()), CGSize(width: 16, height: 9))
+        guard case let .opened(frames) = openPicture(.dataUri(uri(16385))) else { return XCTFail("a Markdown picture over 16 KiB not opened") }
+        XCTAssertEqual([frames.width, frames.height], [64, 32])
     }
 
     func testPrepare() throws {
@@ -2703,7 +2716,7 @@ final class PictureSandboxTests: XCTestCase {
         defer { results.deallocate() }
         DispatchQueue.concurrentPerform(iterations: 32) { i in
             var info = chat_image_info()
-            guard let image = open(i % 2 == 0 ? jpeg.path : gif.path, picked: 0, &info, box: 320) else {
+            guard let image = open(i % 2 == 0 ? jpeg.path : gif.path, origin: 0, &info, box: 320) else {
                 results[i] = -2
                 return
             }
@@ -2808,9 +2821,9 @@ final class PictureSandboxTests: XCTestCase {
         let path = getAppFilePath(name).path
         var boxes: [[Int32]] = []
         let open = chatImageOpen
-        chatImageOpen = { source, key, nonce, picked, width, height, info in
+        chatImageOpen = { source, key, nonce, origin, width, height, info in
             if let source, String(cString: source) == path { boxes.append([width, height]) }
-            return open(source, key, nonce, picked, width, height, info)
+            return open(source, key, nonce, origin, width, height, info)
         }
         defer { chatImageOpen = open }
         XCTAssertEqual(getLoadedPicture(file, box: square.pictureBox(3))?.image.size, CGSize(width: 4320, height: 43))
@@ -2832,9 +2845,9 @@ final class PictureSandboxTests: XCTestCase {
         )
         var boxes: [Int32] = []
         let open = chatImageOpen
-        chatImageOpen = { source, key, nonce, picked, width, height, info in
+        chatImageOpen = { source, key, nonce, origin, width, height, info in
             if let source, !String(cString: source).hasPrefix("data:") { boxes.append(width) }
-            return open(source, key, nonce, picked, width, height, info)
+            return open(source, key, nonce, origin, width, height, info)
         }
         defer { chatImageOpen = open }
         let im = ItemsModel(secondaryIMFilter: nil)
@@ -2874,9 +2887,9 @@ final class PictureSandboxTests: XCTestCase {
         let preview = try previewUri(picture(size, UIColor(hue: .random(in: 0...1), saturation: 1, brightness: 1, alpha: 1)))
         var opens = 0
         let open = chatImageOpen
-        chatImageOpen = { source, key, nonce, picked, width, height, info in
+        chatImageOpen = { source, key, nonce, origin, width, height, info in
             opens += 1
-            return open(source, key, nonce, picked, width, height, info)
+            return open(source, key, nonce, origin, width, height, info)
         }
         defer { chatImageOpen = open }
         XCTAssertEqual(previewSize(preview, in: PictureScope()), size)
@@ -2893,14 +2906,14 @@ final class PictureSandboxTests: XCTestCase {
         var statuses: [String: Int32] = [refused: 2, failed: 5]
         var opens: [String: Int] = [:]
         let open = chatImageOpen
-        chatImageOpen = { source, key, nonce, picked, width, height, info in
+        chatImageOpen = { source, key, nonce, origin, width, height, info in
             let uri = source.map { String(cString: $0) } ?? ""
             opens[uri, default: 0] += 1
             if let status = statuses[uri] {
                 info?.pointee.status = status
                 return nil
             }
-            return open(source, key, nonce, picked, width, height, info)
+            return open(source, key, nonce, origin, width, height, info)
         }
         defer { chatImageOpen = open }
         let chat = PictureScope()
@@ -2927,13 +2940,13 @@ final class PictureSandboxTests: XCTestCase {
         let decoded = try preview()
         let failed = try preview()
         let open = chatImageOpen
-        chatImageOpen = { source, key, nonce, picked, width, height, info in
+        chatImageOpen = { source, key, nonce, origin, width, height, info in
             let uri = source.map { String(cString: $0) }
             if uri == failed || (uri == decoded && width == 0 && height == 0) {
                 info?.pointee.status = 2
                 return nil
             }
-            return open(source, key, nonce, picked, width, height, info)
+            return open(source, key, nonce, origin, width, height, info)
         }
         defer {
             chatImageOpen = open
@@ -3143,13 +3156,13 @@ final class PictureSandboxTests: XCTestCase {
         var boxes: [Int32] = []
         let lock = NSLock()
         let open = chatImageOpen
-        chatImageOpen = { source, key, nonce, picked, width, height, info in
+        chatImageOpen = { source, key, nonce, origin, width, height, info in
             if let source, !String(cString: source).hasPrefix("data:") {
                 lock.lock()
                 boxes.append(width)
                 lock.unlock()
             }
-            return open(source, key, nonce, picked, width, height, info)
+            return open(source, key, nonce, origin, width, height, info)
         }
         defer { chatImageOpen = open }
         let rendered = try renderedOffTheMainThread(FullScreenMediaView(chatItem: item, image: bubble, showView: .constant(true)))
@@ -3176,9 +3189,9 @@ final class PictureSandboxTests: XCTestCase {
         defer { ItemsModel.shared.reversedChatItems = items }
         var opensOnMainThread = 0
         let open = chatImageOpen
-        chatImageOpen = { source, key, nonce, picked, width, height, info in
+        chatImageOpen = { source, key, nonce, origin, width, height, info in
             if Thread.isMainThread && (width != 0 || height != 0) { opensOnMainThread += 1 }
-            return open(source, key, nonce, picked, width, height, info)
+            return open(source, key, nonce, origin, width, height, info)
         }
         defer { chatImageOpen = open }
         var target: (ChatItem, LoadedPicture?, URL?)?
@@ -3217,7 +3230,7 @@ final class PictureSandboxTests: XCTestCase {
             if !captured { firstCaptured.leave() }
         }
         let open = chatImageOpen
-        chatImageOpen = { source, key, nonce, picked, width, height, info in
+        chatImageOpen = { source, key, nonce, origin, width, height, info in
             if width != 0 || height != 0 {
                 if Thread.isMainThread {
                     record("open \(width)x\(height)")
@@ -3225,7 +3238,7 @@ final class PictureSandboxTests: XCTestCase {
                     firstCaptured.wait()
                 }
             }
-            return open(source, key, nonce, picked, width, height, info)
+            return open(source, key, nonce, origin, width, height, info)
         }
         let next = chatImageNextFrame
         chatImageNextFrame = { image, pixels, rowBytes, height, bgra in
@@ -3293,9 +3306,9 @@ final class PictureSandboxTests: XCTestCase {
         let broken = "data:image/jpg;base64," + (Data([0xFF, 0xD8, 0xFF, 0xD9]) + Data(UUID().uuidString.utf8)).base64EncodedString()
         var opens = 0
         let open = chatImageOpen
-        chatImageOpen = { source, key, nonce, picked, width, height, info in
+        chatImageOpen = { source, key, nonce, origin, width, height, info in
             opens += 1
-            return open(source, key, nonce, picked, width, height, info)
+            return open(source, key, nonce, origin, width, height, info)
         }
         defer { chatImageOpen = open }
         XCTAssertNil(imageFromBase64(broken))
@@ -3311,10 +3324,10 @@ final class PictureSandboxTests: XCTestCase {
         let broken = "data:image/jpg;base64," + (Data([0xFF, 0xD8, 0xFF, 0xD9]) + Data(UUID().uuidString.utf8)).base64EncodedString()
         var opens = 0
         let open = chatImageOpen
-        chatImageOpen = { source, key, nonce, picked, width, height, info in
+        chatImageOpen = { source, key, nonce, origin, width, height, info in
             opens += 1
             if opens == 1 { clearRefusedPictures() }
-            return open(source, key, nonce, picked, width, height, info)
+            return open(source, key, nonce, origin, width, height, info)
         }
         defer { chatImageOpen = open }
         XCTAssertNil(imageFromBase64(broken))
@@ -3408,13 +3421,13 @@ final class PictureSandboxTests: XCTestCase {
         let lock = NSLock()
         var opens = 0
         let open = chatImageOpen
-        chatImageOpen = { source, key, nonce, picked, width, height, info in
+        chatImageOpen = { source, key, nonce, origin, width, height, info in
             if let source, String(cString: source) == broken {
                 lock.lock()
                 opens += 1
                 lock.unlock()
             }
-            return open(source, key, nonce, picked, width, height, info)
+            return open(source, key, nonce, origin, width, height, info)
         }
         let count: () -> Int = {
             lock.lock()
@@ -3430,9 +3443,9 @@ final class PictureSandboxTests: XCTestCase {
         var opens = 0
         var result: Int32 = -2
         let open = chatImageOpen
-        chatImageOpen = { source, key, nonce, picked, width, height, info in
+        chatImageOpen = { source, key, nonce, origin, width, height, info in
             opens += 1
-            return open(source, key, nonce, picked, width, height, info)
+            return open(source, key, nonce, origin, width, height, info)
         }
         let next = chatImageNextFrame
         chatImageNextFrame = { _, _, _, _, _ in result }
@@ -3554,7 +3567,7 @@ final class PictureSandboxTests: XCTestCase {
         try heicData(picture(CGSize(width: 64, height: 48), .green)).write(to: path)
         defer { removeWallpaperFile(fileName: name) }
         XCTAssertNotNil(UIImage(contentsOfFile: path.path))
-        guard case .unsupported = openPicture(.file(path.path, nil), picked: true) else { return XCTFail("not unsupported") }
+        guard case .unsupported = openPicture(.file(path.path, nil), origin: .own) else { return XCTFail("not unsupported") }
         XCTAssertNil(loadPickedImage(path.path))
     }
 
@@ -3708,8 +3721,8 @@ final class PictureSandboxTests: XCTestCase {
         }
         let path = getAppFilePath(name).path
         let open = chatImageOpen
-        chatImageOpen = { source, key, nonce, picked, width, height, info in
-            guard let source, String(cString: source) == path else { return open(source, key, nonce, picked, width, height, info) }
+        chatImageOpen = { source, key, nonce, origin, width, height, info in
+            guard let source, String(cString: source) == path else { return open(source, key, nonce, origin, width, height, info) }
             lock.lock()
             opens += 1
             lock.unlock()
@@ -3745,9 +3758,9 @@ final class PictureSandboxTests: XCTestCase {
             chatImageOpen = open
             chatImageNextFrame = next
         }
-        chatImageOpen = { source, key, nonce, picked, width, height, info in
+        chatImageOpen = { source, key, nonce, origin, width, height, info in
             opens += 1
-            return open(source, key, nonce, picked, width, height, info)
+            return open(source, key, nonce, origin, width, height, info)
         }
         chatImageNextFrame = { _, _, _, _, _ in
             frames += 1
@@ -4003,7 +4016,7 @@ final class PictureSandboxTests: XCTestCase {
         var saved = sigaction()
         if let signal { XCTAssertEqual(sigaction(signal, &ignore, &saved), 0) }
         var info = chat_image_info()
-        let image = open(jpeg.path, picked: 1, &info)
+        let image = open(jpeg.path, origin: 1, &info)
         if let signal { XCTAssertEqual(sigaction(signal, &saved, nil), 0) }
         if let image { chat_image_close(image) }
         return info.status
@@ -4013,9 +4026,9 @@ final class PictureSandboxTests: XCTestCase {
         (view.subviews.first as? UIImageView)?.image
     }
 
-    private func open(_ source: String, picked: Int32, _ info: inout chat_image_info, box: Int32 = 4320) -> UnsafeMutableRawPointer? {
+    private func open(_ source: String, origin: Int32, _ info: inout chat_image_info, box: Int32 = 4320) -> UnsafeMutableRawPointer? {
         var cSource = source.cString(using: .utf8)!
-        return chat_image_open(&cSource, nil, nil, picked, box, box, &info)
+        return chat_image_open(&cSource, nil, nil, origin, box, box, &info)
     }
 
     private func prepared(_ path: String, _ options: String) -> String {
