@@ -39,7 +39,6 @@ import Simplex.Chat.Messages (AChat (..), AChatItem (..), AChatItemUpdate (..), 
 import Simplex.Chat.Messages.CIContent (MsgDirectionI, ciMsgContent)
 import Simplex.Chat.Mobile.File
 import Simplex.Chat.Options (ChatOpts (..), CoreChatOpts (maintenance))
-import Simplex.Chat.Picture (Input (..))
 import Simplex.Chat.Protocol (ChatMsgEvent (BFileChunk, XMsgNew), FileChunk (FileChunk), MsgContainer (file), MsgContent (MCImage, MCText), MsgEncodingI, mcSimple)
 import Simplex.Chat.Types (ContactId, FileInvitation (FileInvitation), ImageData (..), InlineFileMode (..), SharedMsgId)
 import Simplex.FileTransfer.Server.Env (XFTPServerConfig (..), XFTPStoreConfig (..))

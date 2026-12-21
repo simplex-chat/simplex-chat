@@ -1341,7 +1341,8 @@ safeToDirectItem currentTs itemId = \case
                 markdownBlocks = Nothing,
                 quotedItem = Nothing,
                 reactions = [],
-                file = Nothing
+                file = Nothing,
+                media = Nothing
               }
 
 getDirectChatItemLast :: DB.Connection -> User -> ContactId -> ExceptT StoreError IO (CChatItem 'CTDirect)
@@ -1684,7 +1685,8 @@ safeToGroupItem currentTs itemId = \case
                 markdownBlocks = Nothing,
                 quotedItem = Nothing,
                 reactions = [],
-                file = Nothing
+                file = Nothing,
+                media = Nothing
               }
 
 getGroupMemberChatItemLast :: DB.Connection -> User -> GroupInfo -> GroupMemberId -> ExceptT StoreError IO (CChatItem 'CTGroup)
@@ -1931,7 +1933,8 @@ safeToLocalItem currentTs itemId = \case
                 markdownBlocks = Nothing,
                 quotedItem = Nothing,
                 reactions = [],
-                file = Nothing
+                file = Nothing,
+                media = Nothing
               }
 
 getLocalChatAfter_ :: DB.Connection -> User -> NoteFolder -> Maybe MsgContentTag -> ChatItemId -> Int -> Text -> ExceptT StoreError IO (Chat 'CTLocal)
