@@ -15,11 +15,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.LastBaseline
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.*
@@ -32,7 +30,6 @@ import chat.simplex.common.views.helpers.*
 import chat.simplex.res.*
 import java.io.File
 import java.net.URI
-import java.text.Bidi
 
 @Composable
 fun CIFileView(
@@ -235,7 +232,11 @@ fun CIFileView(
       }
       if (file != null) {
         Column(if (layout == ChatLayoutMode.Terminal) Modifier else Modifier.alignBy(LastBaseline)) {
-          FileNameText(file.fileName)
+          Text(
+            file.fileName.replace(fileNameControlChar) { unicodeMarker(it.value) },
+            maxLines = 1,
+            overflow = TextOverflow.MiddleEllipsis
+          )
           Text(
             buildAnnotatedString {
               append(formatBytes(file.fileSize))
@@ -263,23 +264,6 @@ fun RowScope.fileIconOnBaseline(iconSize: TextUnit): Modifier {
 }
 
 private val fileNameControlChar = Regex("[\\p{Cc}\\p{Cf}\\u2028\\u2029&&[^\\u200C\\u200D]]")
-
-@Composable
-private fun FileNameText(fileName: String) {
-  val shownName = fileName.replace(fileNameControlChar) { unicodeMarker(it.value) }
-  val name = shownName.trimEnd(' ', '.').substringBeforeLast('.')
-  val defaultDirection = if (LocalLayoutDirection.current == LayoutDirection.Ltr) Bidi.DIRECTION_DEFAULT_LEFT_TO_RIGHT else Bidi.DIRECTION_DEFAULT_RIGHT_TO_LEFT
-  val ltr = Bidi(shownName, defaultDirection).baseIsLeftToRight()
-  CompositionLocalProvider(
-    LocalLayoutDirection provides if (ltr) LayoutDirection.Ltr else LayoutDirection.Rtl,
-    LocalTextStyle provides LocalTextStyle.current.copy(textDirection = if (ltr) TextDirection.Ltr else TextDirection.Rtl)
-  ) {
-    Row {
-      Text(name, Modifier.weight(1f, fill = false).alignByBaseline(), maxLines = 1, overflow = TextOverflow.Ellipsis)
-      Text(shownName.substring(name.length), Modifier.alignByBaseline(), maxLines = 1)
-    }
-  }
-}
 
 // the core decides whether a received file is above the size the sender's badge allows
 fun fileSizeValid(file: CIFile): Boolean = file.fileProhibited == null

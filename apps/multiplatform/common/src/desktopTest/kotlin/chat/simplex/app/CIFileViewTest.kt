@@ -1,6 +1,10 @@
 package chat.simplex.app
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.unit.LayoutDirection
 import chat.simplex.common.model.*
 import chat.simplex.common.ui.theme.SimpleXTheme
@@ -14,11 +18,22 @@ class CIFileViewTest {
   private val meta = CIMeta.getSample(1, Instant.fromEpochSeconds(0), "", CIStatus.RcvRead())
 
   private fun drawn(fileName: String, direction: LayoutDirection = LayoutDirection.Ltr): ByteArray =
-    renderScene(direction) {
-      SimpleXTheme {
-        CIFileView(CIFile.getSample(fileName = fileName), meta, chatTTL = null, showViaProxy = false, showTimestamp = true, showMenu = mutableStateOf(false), receiveFile = {})
-      }
-    }.encodeToData(EncodedImageFormat.PNG)!!.bytes
+    renderScene(direction) { fileView(fileName) }.encodeToData(EncodedImageFormat.PNG)!!.bytes
+
+  @Composable
+  private fun fileView(fileName: String) {
+    SimpleXTheme {
+      CIFileView(CIFile.getSample(fileName = fileName), meta, chatTTL = null, showViaProxy = false, showTimestamp = true, showMenu = mutableStateOf(false), receiveFile = {})
+    }
+  }
+
+  @OptIn(ExperimentalTestApi::class)
+  @Test
+  fun testRightToLeftNameShownWithItsExtension() = runComposeUiTest {
+    val name = "${Char(0x05D0)}invoice.pdf.exe"
+    setContent { fileView(name) }
+    onNodeWithText(name).assertExists()
+  }
 
   @Test
   fun testLongNameExtensionShown() {
