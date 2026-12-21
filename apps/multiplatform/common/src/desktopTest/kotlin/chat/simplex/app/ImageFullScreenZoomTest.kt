@@ -28,6 +28,7 @@ import chat.simplex.common.model.CryptoFile
 import chat.simplex.common.model.FileProtocol
 import chat.simplex.common.platform.PictureScope
 import chat.simplex.common.platform.chatImageOpen
+import chat.simplex.common.platform.chatPictureBox
 import chat.simplex.common.platform.getAppFilePath
 import chat.simplex.common.platform.sourceBox
 import chat.simplex.common.simplexWindowState
@@ -81,7 +82,7 @@ class ImageFullScreenZoomTest {
     private val files = mutableMapOf<ByteArray, CryptoFile>()
     override val initialIndex = 0
     override val totalMediaSize = mutableStateOf(1)
-    override fun getMedia(index: Int) = if (index == 0) ProviderMedia.Image(file(data()), null, "data:image/png;base64," + Base64.getEncoder().encodeToString(image)) else null
+    override fun getMedia(index: Int) = if (index == 0) ProviderMedia.Image(file(data()), null, "data:image/png;base64," + Base64.getEncoder().encodeToString(image), null) else null
     private fun file(bytes: ByteArray) = files.getOrPut(bytes) {
       CryptoFile(File.createTempFile("gallery", ".png").apply { writeBytes(bytes); deleteOnExit() }.absolutePath, null)
     }
@@ -161,7 +162,7 @@ class ImageFullScreenZoomTest {
     val provider = object : ImageGalleryProvider {
       override val initialIndex = 0
       override val totalMediaSize = mutableStateOf(1)
-      override fun getMedia(index: Int) = if (index == 0) ProviderMedia.Image(CryptoFile(path, null), ciFile, preview) else null
+      override fun getMedia(index: Int) = if (index == 0) ProviderMedia.Image(CryptoFile(path, null), ciFile, preview, null) else null
       override fun currentPageChanged(index: Int) {}
       override fun scrollToStart() {}
       override fun onDismiss(index: Int) {}
@@ -171,7 +172,7 @@ class ImageFullScreenZoomTest {
     simplexWindowState.windowState = WindowState(size = DpSize(800.dp, 600.dp))
     try {
       FakePictures().use {
-        runBlocking { getLoadedImage(ciFile, IntSize(2400, 1200), PictureScope()) }
+        runBlocking { getLoadedImage(ciFile, chatPictureBox(null, IntSize(2400, 1200)), PictureScope()) }
         assertEquals(2000 to 1000, cachedLoadedImage(ciFile)?.first?.let { it.width to it.height })
         picture.writeBytes(quadrants(2400, 1200, listOf(java.awt.Color.BLUE, java.awt.Color.RED, java.awt.Color.YELLOW, java.awt.Color.GREEN)))
         val open = chatImageOpen
@@ -284,7 +285,7 @@ class ImageFullScreenZoomTest {
     val provider = object : ImageGalleryProvider {
       override val initialIndex = 0
       override val totalMediaSize = mutableStateOf(1)
-      override fun getMedia(index: Int) = if (index == 0) ProviderMedia.Image(CryptoFile(path, null), file.value, preview) else null
+      override fun getMedia(index: Int) = if (index == 0) ProviderMedia.Image(CryptoFile(path, null), file.value, preview, null) else null
       override fun currentPageChanged(index: Int) {}
       override fun scrollToStart() {}
       override fun onDismiss(index: Int) {}
@@ -296,7 +297,7 @@ class ImageFullScreenZoomTest {
           ImageComposeScene(800, 600, Density(1f), coroutineContext = Dispatchers.Unconfined) {
             Box(Modifier.fillMaxSize()) {
               Box(Modifier.width(400.dp)) {
-                CIImageView(preview, file.value, { provider }, mutableStateOf(false), smallView = false) {
+                CIImageView(preview, file.value, null, { provider }, mutableStateOf(false), smallView = false) {
                   file.value = invitation.copy(fileStatus = CIFileStatus.RcvAccepted)
                 }
               }

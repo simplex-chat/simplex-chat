@@ -12,7 +12,6 @@ import chat.simplex.common.model.ChatController
 import chat.simplex.common.model.CryptoFile
 import chat.simplex.common.model.encryptCryptoFile
 import chat.simplex.common.platform.*
-import chat.simplex.common.views.helpers.chatPictureBox
 import org.json.JSONObject
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -123,8 +122,10 @@ class PictureBenchTest {
   private fun displayRows(): List<String> = pictures().flatMap { picture ->
     val bytes = picture.file.readBytes()
     val preview = previewUri(picture)
+    val size = pictureSize(picture.file.path, null)!!
+    val box = chatPictureBox(size, size)
     listOf(
-      Triple("chat, the header read included", { masterDecode(bytes, MAX_PICTURE_SIDE).let { it.width to it.height } }, { coreDecode(picture.file.path, chatPictureBox(picture.file.path, null)).let { it.width to it.height } }),
+      Triple("chat, box from its file's size", { masterDecode(bytes, MAX_PICTURE_SIDE).let { it.width to it.height } }, { coreDecode(picture.file.path, box).let { it.width to it.height } }),
       Triple("full screen", { masterDecode(bytes, MAX_PICTURE_SIDE).let { it.width to it.height } }, { coreDecode(picture.file.path, sourceBox).let { it.width to it.height } }),
       Triple("its preview, ${preview.length} characters", { masterPreview(preview).let { it.width to it.height } }, { coreDecode(preview, pictureBox).let { it.width to it.height } }),
     ).map { (shownAs, master, core) ->

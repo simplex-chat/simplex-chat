@@ -5,6 +5,8 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.unit.IntSize
 import chat.simplex.common.model.CIFile
 import chat.simplex.common.model.CIFileStatus
+import chat.simplex.common.model.CIMedia
+import chat.simplex.common.model.CIMediaSize
 import chat.simplex.common.model.CryptoFile
 import chat.simplex.common.model.FileProtocol
 import chat.simplex.common.platform.*
@@ -139,37 +141,61 @@ class ReceivedPicturesTest {
 
   @Test
   fun aChatFileIsDrawnFromTheCoreAndARefusedOneIsNotOpenedAgain() = withChatFile { file, path ->
-    val (bitmap, animated) = assertNotNull(runBlocking { getLoadedImage(file, landscape, scope) })
+    val (bitmap, animated) = assertNotNull(runBlocking { getLoadedImage(file, landscapeBox, scope) })
     assertEquals(Color.Magenta, bitmap.toPixelMap()[0, 0])
     assertEquals(false, animated)
     clearImageCaches()
     status = { 4 }
-    assertEquals(true, runBlocking { getLoadedImage(file, landscape, scope) }?.second)
+    assertEquals(true, runBlocking { getLoadedImage(file, landscapeBox, scope) }?.second)
     clearImageCaches()
     status = { 2 }
-    assertNull(runBlocking { getLoadedImage(file, landscape, scope) })
-    assertNull(runBlocking { getLoadedImage(file, landscape, scope) })
+    assertNull(runBlocking { getLoadedImage(file, landscapeBox, scope) })
+    assertNull(runBlocking { getLoadedImage(file, landscapeBox, scope) })
     assertEquals(listOf(path, path, path), opened)
   }
 
   @Test
-  fun aChatPictureCoversTheThumbnailSizeInTheOrientationOfItsPreviewAsMasterDecodesIt() = withChatFile { file, _ ->
-    runBlocking { getLoadedImage(file, landscape, scope) }
+  fun aChatPictureWithoutItsFilesSizeCoversTheThumbnailSizeInTheOrientationOfItsPreviewAsMasterDecodesIt() = withChatFile { file, _ ->
+    runBlocking { getLoadedImage(file, landscapeBox, scope) }
     clearImageCaches()
-    runBlocking { getLoadedImage(file, IntSize(1, 2), scope) }
+    runBlocking { getLoadedImage(file, chatPictureBox(null, IntSize(1, 2)), scope) }
     assertEquals(listOf(IntSize(16384, 1000), IntSize(1000, 16384)), boxes)
+  }
+
+  @Test
+  fun aPicturesFileSizeIsItsMediaFromItsFileAndIsReadFromItsHeaderOnlyForAnItemWithoutMedia() = withChatFile { _, path ->
+    assertEquals(IntSize(3024, 4032), filePictureSize(CIMedia(3024, 4032, CIMediaSize.File), path, null))
+    assertNull(filePictureSize(CIMedia(192, 256, CIMediaSize.Preview), path, null))
+    assertEquals(emptyList(), opened)
+    assertEquals(IntSize(2, 1), filePictureSize(null, path, null))
+    status = { 2 }
+    assertNull(filePictureSize(null, path, null))
+    assertEquals(listOf(path, path), opened)
+    assertEquals(listOf(IntSize(0, 0), IntSize(0, 0)), boxes)
+  }
+
+  @Test
+  fun aChatPictureOfAKnownFileSizeIsReducedByThePowerOfTwoOfMastersDecode() {
+    fun box(width: Int, height: Int) = chatPictureBox(IntSize(width, height), IntSize(2, 1))
+    assertEquals(IntSize(2016, 1512), box(4032, 3024))
+    assertEquals(IntSize(1512, 2016), box(3024, 4032))
+    assertEquals(IntSize(1080, 1080), box(4320, 4320))
+    assertEquals(IntSize(1001, 1001), box(4001, 4001))
+    assertEquals(IntSize(2000, 1000), box(4000, 2000))
+    assertEquals(IntSize(1999, 1999), box(1999, 1999))
+    assertEquals(IntSize(1600, 16384), box(1600, 16384))
   }
 
   @Test
   fun aChatPictureRefusedInTheChatIsOpenedAgainAtTheFullScreenSize() = withChatFile { file, path ->
     status = { 2 }
-    assertNull(runBlocking { getLoadedImage(file, landscape, scope) })
+    assertNull(runBlocking { getLoadedImage(file, landscapeBox, scope) })
     assertNull(decodeReceivedPicture(path, path, null, sourceBox, scope))
     assertNull(decodeReceivedPicture(path, path, null, sourceBox, scope))
     assertEquals(listOf(IntSize(16384, 1000), sourceBox), boxes)
   }
 
-  private val landscape = IntSize(2, 1)
+  private val landscapeBox = chatPictureBox(null, IntSize(2, 1))
 
   private fun dataUri(): String = "data:image/png;base64,${UUID.randomUUID()}"
 

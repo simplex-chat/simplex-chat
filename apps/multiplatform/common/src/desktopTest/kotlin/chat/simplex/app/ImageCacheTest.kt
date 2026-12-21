@@ -8,6 +8,7 @@ import chat.simplex.common.model.CryptoFile
 import chat.simplex.common.model.FileProtocol
 import chat.simplex.common.platform.PictureScope
 import chat.simplex.common.platform.appFilesDir
+import chat.simplex.common.platform.chatPictureBox
 import chat.simplex.common.platform.dataDir
 import chat.simplex.common.platform.ntfManager
 import chat.simplex.common.platform.preferencesDir
@@ -82,7 +83,7 @@ object ImageCacheCheck {
     val first = png(Color.RED)
     val second = png(Color.BLUE)
     val file = CIFile(fileId = 1, fileName = name, fileSize = 1, fileSource = CryptoFile(name, null), fileStatus = CIFileStatus.RcvComplete, fileProtocol = FileProtocol.XFTP)
-    fun loaded() = runBlocking { getLoadedImage(file, IntSize(2, 2), PictureScope()) }?.first?.toAwtImage()?.getRGB(0, 0)
+    fun loaded() = runBlocking { getLoadedImage(file, chatPictureBox(null, IntSize(2, 2)), PictureScope()) }?.first?.toAwtImage()?.getRGB(0, 0)
     image.writeBytes(first)
     check(loaded() == Color.RED.rgb) { "the first image is loaded" }
     image.writeBytes(second)

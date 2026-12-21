@@ -14,6 +14,7 @@ import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.IntSize
 import chat.simplex.common.model.CIFile
+import chat.simplex.common.model.CIMedia
 import chat.simplex.common.model.CryptoFile
 import chat.simplex.common.platform.*
 import chat.simplex.common.ui.theme.CurrentColors
@@ -152,9 +153,9 @@ fun ImageFullScreenView(imageProvider: () -> ImageGalleryProvider, close: () -> 
           }
           .fillMaxSize()
         if (media is ProviderMedia.Image) {
-          val (file: CryptoFile, ciFile: CIFile?, preview: String) = media
+          val (file: CryptoFile, ciFile: CIFile?, preview: String, ciMedia: CIMedia?) = media
           val shown = remember(file) { cachedLoadedImage(ciFile) }
-          val picture = rememberFullPicture(file, ciFile, shown) { if (shown == null) failedFile.value = file }
+          val picture = rememberFullPicture(file, ciFile, ciMedia, shown) { if (shown == null) failedFile.value = file }
           val placeholder = if (picture == null && shown == null) rememberPreview(preview) else null
           FullScreenImageView(modifier, file, picture?.second == true, picture?.first ?: shown?.first ?: placeholder ?: emptyPicture)
         } else if (media is ProviderMedia.Video) {
@@ -187,13 +188,13 @@ fun ImageFullScreenView(imageProvider: () -> ImageGalleryProvider, close: () -> 
 expect fun FullScreenImageView(modifier: Modifier, file: CryptoFile, animated: Boolean, imageBitmap: ImageBitmap)
 
 @Composable
-private fun rememberFullPicture(file: CryptoFile, ciFile: CIFile?, shown: Pair<ImageBitmap, Boolean>?, onFailed: () -> Unit): Pair<ImageBitmap, Boolean>? {
+private fun rememberFullPicture(file: CryptoFile, ciFile: CIFile?, media: CIMedia?, shown: Pair<ImageBitmap, Boolean>?, onFailed: () -> Unit): Pair<ImageBitmap, Boolean>? {
   val picture = remember(file) { mutableStateOf<Pair<ImageBitmap, Boolean>?>(null) }
   val scope = LocalPictureScope.current
   LaunchedEffect(file) {
     ciFile?.loadRemoteFile(false)
     val decoded = PictureDecoder.decoded(PictureDecoder.pictures, "full ${file.filePath}", scope) { pictureScope ->
-      shown?.takeIf { pictureSize(file.filePath, file.cryptoArgs) == IntSize(it.first.width, it.first.height) }
+      shown?.takeIf { filePictureSize(media, file.filePath, file.cryptoArgs) == IntSize(it.first.width, it.first.height) }
         ?: decodeReceivedPicture(file.filePath, file.filePath, file.cryptoArgs, sourceBox, pictureScope)
     }
     if (decoded != null) picture.value = decoded else onFailed()

@@ -19,7 +19,7 @@ import kotlin.io.encoding.ExperimentalEncodingApi
 private val bStyle = SpanStyle(fontWeight = FontWeight.Bold)
 private val iStyle = SpanStyle(fontStyle = FontStyle.Italic)
 private val uStyle = SpanStyle(textDecoration = TextDecoration.Underline)
-private const val MAX_THUMBNAIL_DIMENSION = 1000
+actual const val MAX_THUMBNAIL_DIMENSION = 1000
 private fun fontStyle(color: String) =
   SpanStyle(color = Color(color.replace("#", "ff").toLongOrNull(16) ?: Color.White.toArgb().toLong()))
 
@@ -119,14 +119,14 @@ actual fun clearImageCaches() {
   loadedImageCache.clear()
 }
 
-actual suspend fun getLoadedImage(file: CIFile?, preview: IntSize, scope: PictureScope): Pair<ImageBitmap, Boolean>? {
+actual suspend fun getLoadedImage(file: CIFile?, box: IntSize, scope: PictureScope): Pair<ImageBitmap, Boolean>? {
   var filePath = getLoadedFilePath(file)
   if (chatModel.connectedToRemote() && filePath == null) {
     file?.loadRemoteFile(false)
     filePath = getLoadedFilePath(file)
   }
   return if (filePath != null) {
-    loadedImageCache[filePath] ?: decodeReceivedPicture(filePath, filePath, file?.fileSource?.cryptoArgs, coverBox(MAX_THUMBNAIL_DIMENSION, preview), scope)?.also { loadedImageCache[filePath] = it }
+    loadedImageCache[filePath] ?: decodeReceivedPicture(filePath, filePath, file?.fileSource?.cryptoArgs, box, scope)?.also { loadedImageCache[filePath] = it }
   } else {
     null
   }

@@ -3,6 +3,7 @@ package chat.simplex.app
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -20,10 +21,13 @@ import androidx.compose.ui.use
 import androidx.compose.ui.window.WindowState
 import chat.simplex.common.model.CIFile
 import chat.simplex.common.model.CIFileStatus
+import chat.simplex.common.model.CIMedia
+import chat.simplex.common.model.CIMediaSize
 import chat.simplex.common.model.ChatController.appPrefs
 import chat.simplex.common.model.Contact
 import chat.simplex.common.model.CryptoFile
 import chat.simplex.common.model.FileProtocol
+import chat.simplex.common.model.LinkPreview
 import chat.simplex.common.model.NotificationPreviewMode
 import chat.simplex.common.model.User
 import chat.simplex.common.model.NtfManager as DesktopNtfManager
@@ -38,6 +42,7 @@ import chat.simplex.common.views.chat.ProviderMedia
 import chat.simplex.common.views.chat.item.CIImageView
 import chat.simplex.common.views.chat.item.ImageFullScreenView
 import chat.simplex.common.views.chat.item.ImageGalleryProvider
+import chat.simplex.common.views.helpers.ChatItemLinkView
 import chat.simplex.common.views.helpers.ProfileImage
 import chat.simplex.common.views.helpers.cachedLoadedImage
 import chat.simplex.common.views.helpers.clearImageCaches
@@ -135,14 +140,14 @@ class BackgroundDecodeTest {
     val windowState = simplexWindowState.windowState
     val pictures = FakePictures()
     try {
-      runBlocking { getLoadedImage(file, IntSize(40, 30), PictureScope()) }
+      runBlocking { getLoadedImage(file, chatPictureBox(null, IntSize(40, 30)), PictureScope()) }
       picture.writeBytes(png(java.awt.Color.BLUE, 80, 60))
       val decodes = recordDecodes(mapOf(path to fullDecode))
       simplexWindowState.windowState = WindowState(size = DpSize(400.dp, 300.dp))
       runBlocking(Dispatchers.Swing) {
         val composition = Thread.currentThread()
         ImageComposeScene(400, 300, Density(1f), coroutineContext = Dispatchers.Unconfined) {
-          ImageFullScreenView({ gallery(path, file, preview) }) {}
+          ImageFullScreenView({ gallery(path, file, preview, CIMedia(80, 60, CIMediaSize.File)) }) {}
         }.use { scene ->
           assertEquals("red", scene.shown(200, 150))
           until { decodes.isNotEmpty() }
@@ -162,7 +167,7 @@ class BackgroundDecodeTest {
   }
 
   @Test
-  fun theFullScreenShowsTheChatsPictureWithoutADecodeWhenItIsAtFullSize() {
+  fun theFullScreenShowsTheChatsPictureWithoutADecodeWhenItIsAtItsFilesSize() {
     awaitDecodes()
     val preview = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.GREEN))
     val name = "picture-${UUID.randomUUID()}.png"
@@ -172,11 +177,15 @@ class BackgroundDecodeTest {
     val windowState = simplexWindowState.windowState
     val pictures = FakePictures()
     try {
-      runBlocking { getLoadedImage(file, IntSize(40, 30), PictureScope()) }
+      runBlocking { getLoadedImage(file, chatPictureBox(IntSize(40, 30), IntSize(40, 30)), PictureScope()) }
       val decodes = recordDecodes(emptyMap())
       simplexWindowState.windowState = WindowState(size = DpSize(400.dp, 300.dp))
-      assertEquals("red" to false, fullScreen(path, file, preview))
+      assertEquals("red" to false, fullScreen(path, file, preview, CIMedia(40, 30, CIMediaSize.File)))
       assertEquals(emptyList(), decodes)
+      assertEquals("red" to false, fullScreen(path, file, preview, null))
+      assertEquals(emptyList(), decodes, "decoded without media, though its header gives the chat picture's size")
+      assertEquals("red" to false, fullScreen(path, file, preview, CIMedia(40, 30, CIMediaSize.Preview)))
+      assertTrue(decodes.isNotEmpty())
     } finally {
       simplexWindowState.windowState = windowState
       pictures.close()
@@ -197,12 +206,12 @@ class BackgroundDecodeTest {
     var refused = false
     val pictures = FakePictures { source -> if (refused && source == path) 2 else null }
     try {
-      runBlocking { getLoadedImage(file, IntSize(40, 30), PictureScope()) }
+      runBlocking { getLoadedImage(file, chatPictureBox(null, IntSize(40, 30)), PictureScope()) }
       refused = true
       simplexWindowState.windowState = WindowState(size = DpSize(400.dp, 300.dp))
-      assertEquals("red" to false, fullScreen(path, file, preview))
+      assertEquals("red" to false, fullScreen(path, file, preview, null))
       clearImageCaches()
-      assertEquals("neither" to true, fullScreen(path, file, preview))
+      assertEquals("neither" to true, fullScreen(path, file, preview, null))
     } finally {
       simplexWindowState.windowState = windowState
       pictures.close()
@@ -228,7 +237,7 @@ class BackgroundDecodeTest {
       }
       ImageComposeScene(width = 402, height = 400, density = Density(1f), coroutineContext = Dispatchers.Unconfined) {
         CompositionLocalProvider(LocalPictureScope provides remember(chat.value) { PictureScope() }) {
-          if (shown.value) CIImageView(preview, null, imageProvider = { error("not opened") }, showMenu = mutableStateOf(false), smallView = false, receiveFile = {})
+          if (shown.value) CIImageView(preview, null, media = null, imageProvider = { error("not opened") }, showMenu = mutableStateOf(false), smallView = false, receiveFile = {})
         }
       }.use { scene ->
         fun showAgain() {
@@ -379,6 +388,43 @@ class BackgroundDecodeTest {
   }
 
   @Test
+  fun anItemWithMediaIsLaidOutFromItsSizeAndItsPreviewsSizeIsNotRead() {
+    awaitDecodes()
+    val preview = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.RED, 41, 29))
+    val link = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.BLUE, 29, 41))
+    val reads = Collections.synchronizedList(mutableListOf<String>())
+    FakePictures().use {
+      val open = chatImageOpen
+      chatImageOpen = { source, key, nonce, picked, maxWidth, maxHeight, info ->
+        if (maxWidth == 0 && maxHeight == 0) reads += source
+        open(source, key, nonce, picked, maxWidth, maxHeight, info)
+      }
+      fun ratio(content: @Composable () -> Unit): Float {
+        var size = IntSize.Zero
+        ImageComposeScene(width = 402, height = 400, density = Density(1f), coroutineContext = Dispatchers.Unconfined) {
+          Box(Modifier.width(402.dp)) {
+            Box(Modifier.onSizeChanged { size = it }) { content() }
+          }
+        }.use { scene ->
+          scene.render(0)
+          val pending = size.height.toFloat() / size.width
+          scene.renderDecoded(0)
+          assertEquals(pending, size.height.toFloat() / size.width, 0.01f, "changed when the preview was decoded")
+        }
+        return size.height.toFloat() / size.width
+      }
+      val picture = ratio { CIImageView(preview, null, media = CIMedia(1600, 1137, CIMediaSize.File), imageProvider = { error("not opened") }, showMenu = mutableStateOf(false), smallView = false, receiveFile = {}) }
+      assertEquals(1137f / 1600, picture, 0.01f)
+      val linkPreview = LinkPreview("https://simplex.chat", "SimpleX", "", link)
+      ratio { ChatItemLinkView(linkPreview, CIMedia(29, 41, CIMediaSize.Preview), mutableStateOf(false)) {} }
+      assertEquals(emptyList(), reads.toList())
+      val older = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.GREEN, 43, 31))
+      ratio { CIImageView(older, null, media = null, imageProvider = { error("not opened") }, showMenu = mutableStateOf(false), smallView = false, receiveFile = {}) }
+      assertEquals(listOf(older), reads.toList())
+    }
+  }
+
+  @Test
   fun aPreviewWhoseSizeIsNotReadIsLaidOutAt16To9UntilItIsDecoded() {
     awaitDecodes()
     val decoded = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.RED))
@@ -401,7 +447,7 @@ class BackgroundDecodeTest {
         return ImageComposeScene(width = 402, height = 400, density = Density(1f), coroutineContext = Dispatchers.Unconfined) {
           Box(Modifier.width(402.dp)) {
             Box(Modifier.onSizeChanged { size = it }) {
-              CIImageView(preview, null, imageProvider = { error("not opened") }, showMenu = mutableStateOf(false), smallView = false, receiveFile = {})
+              CIImageView(preview, null, media = null, imageProvider = { error("not opened") }, showMenu = mutableStateOf(false), smallView = false, receiveFile = {})
             }
           }
         }.use { scene ->
@@ -683,20 +729,20 @@ class BackgroundDecodeTest {
     return decodes
   }
 
-  private fun gallery(path: String, file: CIFile, preview: String) = object : ImageGalleryProvider {
+  private fun gallery(path: String, file: CIFile, preview: String, media: CIMedia?) = object : ImageGalleryProvider {
     override val initialIndex = 0
     override val totalMediaSize = mutableStateOf(1)
-    override fun getMedia(index: Int) = if (index == 0) ProviderMedia.Image(CryptoFile(path, null), file, preview) else null
+    override fun getMedia(index: Int) = if (index == 0) ProviderMedia.Image(CryptoFile(path, null), file, preview, media) else null
     override fun currentPageChanged(index: Int) {}
     override fun scrollToStart() {}
     override fun onDismiss(index: Int) {}
   }
 
-  private fun fullScreen(path: String, file: CIFile, preview: String): Pair<String, Boolean> {
+  private fun fullScreen(path: String, file: CIFile, preview: String, media: CIMedia?): Pair<String, Boolean> {
     var closed = false
     return runBlocking(Dispatchers.Swing) {
       ImageComposeScene(400, 300, Density(1f), coroutineContext = Dispatchers.Unconfined) {
-        ImageFullScreenView({ gallery(path, file, preview) }) { closed = true }
+        ImageFullScreenView({ gallery(path, file, preview, media) }) { closed = true }
       }.use { scene ->
         scene.shown(200, 150)
         awaitDecodes()
@@ -708,7 +754,7 @@ class BackgroundDecodeTest {
   private fun row(preview: String, file: CIFile): ImageComposeScene =
     ImageComposeScene(width = 402, height = 400, density = Density(1f), coroutineContext = Dispatchers.Unconfined) {
       Box(Modifier.width(402.dp).background(Color.White)) {
-        CIImageView(preview, file, imageProvider = { error("not opened") }, showMenu = mutableStateOf(false), smallView = false, receiveFile = {})
+        CIImageView(preview, file, media = null, imageProvider = { error("not opened") }, showMenu = mutableStateOf(false), smallView = false, receiveFile = {})
       }
     }
 

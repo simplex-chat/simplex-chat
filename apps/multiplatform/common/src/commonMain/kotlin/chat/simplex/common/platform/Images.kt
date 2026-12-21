@@ -9,8 +9,11 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.colorspace.ColorSpaces
 import androidx.compose.ui.unit.IntSize
 import boofcv.struct.image.GrayU8
+import chat.simplex.common.model.CIMedia
+import chat.simplex.common.model.CIMediaSize
 import chat.simplex.common.model.CryptoFileArgs
 import chat.simplex.common.model.json
+import chat.simplex.common.views.helpers.MAX_THUMBNAIL_DIMENSION
 import chat.simplex.common.views.helpers.withApi
 import chat.simplex.common.views.helpers.withLongRunningApi
 import kotlinx.coroutines.CancellationException
@@ -65,6 +68,13 @@ private val iconBox = IntSize(NOTIFICATION_ICON_SIDE, NOTIFICATION_ICON_SIDE)
 fun coverBox(side: Int, shown: IntSize): IntSize =
   if (shown.width >= shown.height) IntSize(MAX_SOURCE_SIDE, side) else IntSize(side, MAX_SOURCE_SIDE)
 
+fun chatPictureBox(picture: IntSize?, shown: IntSize): IntSize {
+  if (picture == null) return coverBox(MAX_THUMBNAIL_DIMENSION, shown)
+  var scale = 1
+  while (picture.width / 2 / scale >= MAX_THUMBNAIL_DIMENSION && picture.height / 2 / scale >= MAX_THUMBNAIL_DIMENSION) scale *= 2
+  return IntSize((picture.width + scale - 1) / scale, (picture.height + scale - 1) / scale)
+}
+
 internal expect fun writeFrame(image: Long, frame: ImageBitmap): Int
 
 var chatImageNextFrame: (Long, ImageBitmap) -> Int = ::writeFrame
@@ -117,6 +127,9 @@ fun openPicture(source: String, cryptoArgs: CryptoFileArgs?, picked: Boolean, bo
 
 fun pictureSize(source: String, cryptoArgs: CryptoFileArgs?): IntSize? =
   (readPictureSize(source, cryptoArgs) as? PictureResult.Opened)?.value
+
+fun filePictureSize(media: CIMedia?, path: String, cryptoArgs: CryptoFileArgs?): IntSize? =
+  if (media == null) pictureSize(path, cryptoArgs) else media.size.takeIf { media.sizeFrom == CIMediaSize.File }
 
 private fun readPictureSize(source: String, cryptoArgs: CryptoFileArgs?): PictureResult<IntSize> =
   try {

@@ -8,6 +8,7 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.IntSize
 import chat.simplex.common.model.MsgFilter.*
 import chat.simplex.common.platform.*
 import chat.simplex.common.ui.theme.*
@@ -3715,7 +3716,8 @@ data class ChatItem (
   val mentions: Map<String, CIMention>? = null,
   val quotedItem: CIQuote? = null,
   val reactions: List<CIReactionCount>,
-  val file: CIFile? = null
+  val file: CIFile? = null,
+  val media: CIMedia? = null
 ) {
   val id: Long get() = meta.itemId
   val timestampText: String get() = meta.timestampText
@@ -4992,6 +4994,17 @@ data class CIFile(
 
     val cachedRemoteFileRequests = SnapshotStateMap<CryptoFile, Boolean>()
   }
+}
+
+@Serializable
+data class CIMedia(val width: Int, val height: Int, val sizeFrom: CIMediaSize) {
+  val size: IntSize get() = IntSize(width, height)
+}
+
+@Serializable
+enum class CIMediaSize {
+  @SerialName("preview") Preview,
+  @SerialName("file") File
 }
 
 @Serializable

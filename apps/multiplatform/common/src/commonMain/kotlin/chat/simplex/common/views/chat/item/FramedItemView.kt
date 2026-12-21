@@ -418,7 +418,7 @@ fun FramedItemView(
                 is MsgContent.MCImage -> {
                   val provider = imageProvider ?: return@PriorityLayout
                   Box(Modifier.layoutId(CHAT_IMAGE_LAYOUT_ID).then(mediaModifier)) {
-                    CIImageView(image = mc.image, file = ci.file, provider, showMenu, false, receiveFile)
+                    CIImageView(image = mc.image, file = ci.file, media = ci.media, provider, showMenu, false, receiveFile)
                   }
                   if (mc.text == "" && !ci.meta.isLive) {
                     if (layout != ChatLayoutMode.Terminal) metaColor = Color.White
@@ -429,7 +429,7 @@ fun FramedItemView(
                 is MsgContent.MCVideo -> {
                   val provider = imageProvider ?: return@PriorityLayout
                   Box(Modifier.layoutId(CHAT_IMAGE_LAYOUT_ID).then(mediaModifier)) {
-                    CIVideoView(image = mc.image, mc.duration, file = ci.file, provider, showMenu, smallView = false, receiveFile = receiveFile)
+                    CIVideoView(image = mc.image, mc.duration, file = ci.file, media = ci.media, provider, showMenu, smallView = false, receiveFile = receiveFile)
                   }
                   if (mc.text == "" && !ci.meta.isLive) {
                     if (layout != ChatLayoutMode.Terminal) metaColor = Color.White
@@ -452,7 +452,7 @@ fun FramedItemView(
                   }
                 is MsgContent.MCLink -> {
                   Box(Modifier.layoutId(CHAT_IMAGE_LAYOUT_ID).then(if (layout == ChatLayoutMode.Terminal) cardModifier.padding(bottom = 8.dp) else Modifier)) {
-                    ChatItemLinkView(mc.preview, showMenu, onLongClick = { showMenu.value = true })
+                    ChatItemLinkView(mc.preview, ci.media, showMenu, onLongClick = { showMenu.value = true })
                   }
                   Box(if (layout == ChatLayoutMode.Terminal) Modifier else Modifier.widthIn(max = DEFAULT_MAX_IMAGE_WIDTH)) {
                     CIMarkdownText(chatsCtx, ci, chat, chatTTL, linkMode, uriHandler, onLinkLongClick, showViaProxy = showViaProxy, showTimestamp = showTimestamp)

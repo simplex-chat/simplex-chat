@@ -41,6 +41,7 @@ import kotlin.math.roundToInt
 fun CIImageView(
   image: String,
   file: CIFile?,
+  media: CIMedia?,
   imageProvider: () -> ImageGalleryProvider,
   showMenu: MutableState<Boolean>,
   smallView: Boolean,
@@ -49,7 +50,7 @@ fun CIImageView(
   val blurred = remember { mutableStateOf(appPrefs.privacyMediaBlurRadius.get() > 0) }
   val preview = rememberPreview(image)
   val previewBitmap = preview ?: emptyPicture
-  val shownSize = rememberPreviewSize(image, preview)
+  val shownSize = media?.size ?: rememberPreviewSize(image, preview)
   val pictureScope = LocalPictureScope.current
   @Composable
   fun progressIndicator() {
@@ -183,7 +184,7 @@ fun CIImageView(
 
   suspend fun imageAndFilePath(file: CIFile?): Triple<ImageBitmap, Boolean, String>? {
     val filePath = getLoadedFilePath(file) ?: return null
-    return withFilePath(file, cachedLoadedImage(file) ?: PictureDecoder.decoded(PictureDecoder.pictures, "${file?.fileId} $filePath", pictureScope) { getLoadedImage(file, shownSize, it) })
+    return withFilePath(file, cachedLoadedImage(file) ?: PictureDecoder.decoded(PictureDecoder.pictures, "${file?.fileId} $filePath", pictureScope) { getLoadedImage(file, chatPictureBox(filePictureSize(media, filePath, file?.fileSource?.cryptoArgs), shownSize), it) })
   }
 
   val view = LocalMultiplatformView()

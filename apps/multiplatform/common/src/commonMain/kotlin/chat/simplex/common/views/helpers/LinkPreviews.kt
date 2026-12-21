@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chat.simplex.common.model.CIMedia
 import chat.simplex.common.model.ChatController.appPrefs
 import chat.simplex.common.model.LinkPreview
 import chat.simplex.common.model.NetworkProxyAuth
@@ -215,10 +216,10 @@ fun ComposeLinkView(linkPreview: LinkPreview?, cancelPreview: () -> Unit, cancel
 }
 
 @Composable
-fun ChatItemLinkView(linkPreview: LinkPreview, showMenu: State<Boolean>, onLongClick: () -> Unit) {
+fun ChatItemLinkView(linkPreview: LinkPreview, media: CIMedia?, showMenu: State<Boolean>, onLongClick: () -> Unit) {
   val preview = rememberPreview(linkPreview.image)
   val image = preview ?: emptyPicture
-  val shownSize = rememberPreviewSize(linkPreview.image, preview)
+  val shownSize = media?.size ?: rememberPreviewSize(linkPreview.image, preview)
   val tall = isTallMedia(shownSize.width, shownSize.height)
   Column(
     Modifier
@@ -296,7 +297,7 @@ private fun normalizeImageUri(u: URL, imageUri: String) = when {
 @Composable
 fun PreviewChatItemLinkView() {
   SimpleXTheme {
-    ChatItemLinkView(LinkPreview.sampleData, remember { mutableStateOf(false) }) {}
+    ChatItemLinkView(LinkPreview.sampleData, null, remember { mutableStateOf(false) }) {}
   }
 }
 
