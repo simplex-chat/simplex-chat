@@ -126,7 +126,7 @@ actual suspend fun getLoadedImage(file: CIFile?, box: IntSize, scope: PictureSco
     filePath = getLoadedFilePath(file)
   }
   return if (filePath != null) {
-    loadedImageCache[filePath] ?: decodeReceivedPicture(filePath, filePath, file?.fileSource?.cryptoArgs, box, scope)?.also { loadedImageCache[filePath] = it }
+    loadedImageCache[filePath] ?: decodeReceivedPicture(filePath, filePath, file?.fileSource?.cryptoArgs, PictureOrigin.Others, box, scope)?.also { loadedImageCache[filePath] = it }
   } else {
     null
   }

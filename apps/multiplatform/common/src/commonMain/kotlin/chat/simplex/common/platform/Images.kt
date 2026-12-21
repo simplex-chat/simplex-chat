@@ -111,10 +111,16 @@ class PictureFrames(private val image: Long, info: IntArray) : AutoCloseable {
   override fun close() = chatImageClose(image)
 }
 
-fun openPicture(source: String, cryptoArgs: CryptoFileArgs?, picked: Boolean, box: IntSize): PictureResult<PictureFrames> =
+enum class PictureOrigin(val code: Int) {
+  Others(0),
+  Own(1),
+  OthersPreview(2)
+}
+
+fun openPicture(source: String, cryptoArgs: CryptoFileArgs?, origin: PictureOrigin, box: IntSize): PictureResult<PictureFrames> =
   try {
     val info = IntArray(7)
-    val image = chatImageOpen(source, cryptoArgs?.fileKey, cryptoArgs?.fileNonce, if (picked) 1 else 0, box.width, box.height, info)
+    val image = chatImageOpen(source, cryptoArgs?.fileKey, cryptoArgs?.fileNonce, origin.code, box.width, box.height, info)
     when (info[0]) {
       0, 3, 4 -> PictureResult.Opened(PictureFrames(image, info))
       1 -> PictureResult.Unsupported
@@ -127,15 +133,15 @@ fun openPicture(source: String, cryptoArgs: CryptoFileArgs?, picked: Boolean, bo
   }
 
 fun pictureSize(source: String, cryptoArgs: CryptoFileArgs?): IntSize? =
-  (readPictureSize(source, cryptoArgs) as? PictureResult.Opened)?.value
+  (readPictureSize(source, cryptoArgs, PictureOrigin.Others) as? PictureResult.Opened)?.value
 
 fun filePictureSize(media: CIMedia?, path: String, cryptoArgs: CryptoFileArgs?): IntSize? =
   if (media == null) pictureSize(path, cryptoArgs) else media.size.takeIf { media.sizeFrom == CIMediaSize.File }
 
-private fun readPictureSize(source: String, cryptoArgs: CryptoFileArgs?): PictureResult<IntSize> =
+private fun readPictureSize(source: String, cryptoArgs: CryptoFileArgs?, origin: PictureOrigin): PictureResult<IntSize> =
   try {
     val info = IntArray(7)
-    chatImageOpen(source, cryptoArgs?.fileKey, cryptoArgs?.fileNonce, 0, 0, 0, info)
+    chatImageOpen(source, cryptoArgs?.fileKey, cryptoArgs?.fileNonce, origin.code, 0, 0, info)
     when (info[0]) {
       0, 3, 4 -> PictureResult.Opened(IntSize(info[1], info[2]))
       1 -> PictureResult.Unsupported
@@ -147,8 +153,8 @@ private fun readPictureSize(source: String, cryptoArgs: CryptoFileArgs?): Pictur
     PictureResult.Failed
   }
 
-fun decodePicture(source: String, cryptoArgs: CryptoFileArgs?, picked: Boolean, box: IntSize): PictureResult<Pair<ImageBitmap, Boolean>> =
-  openPicture(source, cryptoArgs, picked, box).flatMap { frames ->
+fun decodePicture(source: String, cryptoArgs: CryptoFileArgs?, origin: PictureOrigin, box: IntSize): PictureResult<Pair<ImageBitmap, Boolean>> =
+  openPicture(source, cryptoArgs, origin, box).flatMap { frames ->
     frames.use {
       val frame = it.newFrame()
       when (it.nextFrame(frame)) {
@@ -204,11 +210,11 @@ fun clearRefusedPictures() {
 
 fun currentPictureWakes(): Int = pictureWakes.get()
 
-fun decodeReceivedPicture(key: String, source: String, cryptoArgs: CryptoFileArgs?, box: IntSize, scope: PictureScope): Pair<ImageBitmap, Boolean>? {
+fun decodeReceivedPicture(key: String, source: String, cryptoArgs: CryptoFileArgs?, origin: PictureOrigin, box: IntSize, scope: PictureScope): Pair<ImageBitmap, Boolean>? {
   val refusal = "$key $box"
   if (scope.isRefused(refusal)) return null
   val wakes = pictureWakes.get()
-  return when (val picture = decodePicture(source, cryptoArgs, picked = false, box)) {
+  return when (val picture = decodePicture(source, cryptoArgs, origin, box)) {
     is PictureResult.Opened -> picture.value
     PictureResult.Failed -> null.also { scope.fail(refusal, wakes) }
     else -> null.also { scope.refuse(refusal, wakes) }
@@ -216,7 +222,7 @@ fun decodeReceivedPicture(key: String, source: String, cryptoArgs: CryptoFileArg
 }
 
 fun decodeBase64Image(dataUri: String, width: Int): ImageBitmap? =
-  (decodePicture(dataUri, null, picked = false, IntSize(width, MAX_PICTURE_SIDE)) as? PictureResult.Opened)?.value?.first
+  (decodePicture(dataUri, null, PictureOrigin.Others, IntSize(width, MAX_PICTURE_SIDE)) as? PictureResult.Opened)?.value?.first
 
 data class PictureKey(val picture: String, val scope: PictureScope)
 
@@ -318,7 +324,7 @@ fun cachedNotificationIcon(dataUri: String): ImageBitmap? = cachedBase64Bitmap(d
 suspend fun notificationIcon(dataUri: String, scope: PictureScope): ImageBitmap? =
   cachedNotificationIcon(dataUri) ?: PictureDecoder.decoded(PictureDecoder.pictures, "icon $dataUri", scope) {
     try {
-      decodeReceivedPicture(dataUri, dataUri, null, iconBox, it)?.also { (icon) -> notificationIcons[dataUri] = icon }
+      decodeReceivedPicture(dataUri, dataUri, null, PictureOrigin.OthersPreview, iconBox, it)?.also { (icon) -> notificationIcons[dataUri] = icon }
     } catch (e: Throwable) {
       Log.e(TAG, "notificationIcon error: $e")
       null
@@ -346,7 +352,7 @@ fun previewSize(dataUri: String, scope: PictureScope): IntSize {
   val refusal = "size $dataUri"
   if (scope.isRefused(refusal)) return unknownPreviewSize
   val wakes = pictureWakes.get()
-  return when (val size = readPictureSize(dataUri, null)) {
+  return when (val size = readPictureSize(dataUri, null, PictureOrigin.OthersPreview)) {
     is PictureResult.Opened -> size.value.also { previewSizes[dataUri] = it }
     PictureResult.Unsupported -> unknownPreviewSize.also { previewSizes[dataUri] = it }
     PictureResult.Refused -> unknownPreviewSize.also { scope.refuse(refusal, wakes) }

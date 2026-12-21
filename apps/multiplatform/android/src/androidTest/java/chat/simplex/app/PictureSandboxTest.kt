@@ -28,21 +28,26 @@ import chat.simplex.common.model.CIMediaSize
 import chat.simplex.common.model.ChatController.appPrefs
 import chat.simplex.common.model.CryptoFile
 import chat.simplex.common.model.FileProtocol
+import chat.simplex.common.platform.base64ToBitmap
 import chat.simplex.common.platform.chatImageClose
 import chat.simplex.common.platform.chatImageNextFrame
 import chat.simplex.common.platform.chatImageOpen
 import chat.simplex.common.platform.chatPrepareImage
+import chat.simplex.common.platform.PictureOrigin
 import chat.simplex.common.platform.PictureScope
 import chat.simplex.common.platform.chatPictureBox
+import chat.simplex.common.platform.decodeBase64Image
 import chat.simplex.common.platform.decodeReceivedPicture
 import chat.simplex.common.platform.filePictureSize
 import chat.simplex.common.platform.getAppFilePath
 import chat.simplex.common.platform.pictureSize
+import chat.simplex.common.platform.previewSize
 import chat.simplex.common.views.chat.ProviderMedia
 import chat.simplex.common.views.chat.item.CIImageView
 import chat.simplex.common.views.chat.item.ImageFullScreenView
 import chat.simplex.common.views.chat.item.ImageGalleryProvider
 import chat.simplex.common.views.helpers.clearImageCaches
+import chat.simplex.common.views.helpers.errorBitmap
 import chat.simplex.common.views.helpers.getLoadedImage
 import chat.simplex.testjni.SignalHandlers
 import chat.simplex.testjni.ThreadClamps
@@ -51,6 +56,7 @@ import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -65,6 +71,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
+import kotlin.random.Random
 
 private const val MAX_UTILIZATION = 1024
 
@@ -81,7 +88,7 @@ class PictureSandboxTest {
   @Test
   fun stillFromFileAndDataUri() {
     val jpeg = file("still.jpg", compressed(Bitmap.CompressFormat.JPEG, 64, 32))
-    val (info, image) = open(jpeg.path, picked = 1)
+    val (info, image) = open(jpeg.path, PictureOrigin.Own)
     assertArrayEquals(intArrayOf(0, 64, 32, 1, 1, 0, 0), info)
     val frame = ImageBitmap(64, 32)
     assertEquals(0, chatImageNextFrame(image, frame))
@@ -89,7 +96,7 @@ class PictureSandboxTest {
     assertEquals(-1, chatImageNextFrame(image, frame))
     chatImageClose(image)
     val png = compressed(Bitmap.CompressFormat.PNG, 16, 8)
-    val (uriInfo, uriImage) = open("data:image/png;base64," + Base64.encodeToString(png, Base64.NO_WRAP), picked = 0)
+    val (uriInfo, uriImage) = open("data:image/png;base64," + Base64.encodeToString(png, Base64.NO_WRAP), PictureOrigin.Others)
     assertArrayEquals(intArrayOf(0, 16, 8), uriInfo.copyOf(3))
     chatImageClose(uriImage)
   }
@@ -104,12 +111,25 @@ class PictureSandboxTest {
   }
 
   @Test
+  fun aPreviewOver64KiBIsRefusedAndAMarkdownPictureOpened() {
+    val jpeg = ByteArrayOutputStream().also {
+      Bitmap.createBitmap(64, 32, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.HSVToColor(floatArrayOf(Random.nextFloat() * 360, 1f, 1f))) }.compress(Bitmap.CompressFormat.JPEG, 90, it)
+    }.toByteArray()
+    fun uri(size: Int) = "data:image/jpg;base64," + Base64.encodeToString(jpeg.copyOf(size), Base64.NO_WRAP)
+    val scope = PictureScope()
+    assertEquals(IntSize(64, 32), base64ToBitmap(uri(65536), scope).let { IntSize(it.width, it.height) })
+    assertSame(errorBitmap, base64ToBitmap(uri(65537), scope).asAndroidBitmap())
+    assertEquals(IntSize(16, 9), previewSize(uri(65537), scope))
+    assertEquals(IntSize(64, 32), decodeBase64Image(uri(65537), 4320)?.let { IntSize(it.width, it.height) })
+  }
+
+  @Test
   fun aChatPictureIsDecodedAtMastersSampledSizeOfItsMediaOrHeaderSizeElseWithinTheBoxOfItsPreview() {
     fun decoded(name: String, width: Int, height: Int, media: CIMedia?): Pair<Int, Int>? {
       val jpeg = ByteArrayOutputStream().also { Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
       val path = file(name, jpeg).path
       val box = chatPictureBox(filePictureSize(media, path, null), IntSize(width, height))
-      return decodeReceivedPicture(path, path, null, box, PictureScope())?.first?.let { it.width to it.height }
+      return decodeReceivedPicture(path, path, null, PictureOrigin.Others, box, PictureScope())?.first?.let { it.width to it.height }
     }
     assertEquals(1600 to 1200, decoded("chat-1600x1200.jpg", 1600, 1200, CIMedia(1600, 1200, CIMediaSize.File)))
     assertEquals(1999 to 2400, decoded("chat-1999x2400.jpg", 1999, 2400, CIMedia(1999, 2400, CIMediaSize.File)))
@@ -121,30 +141,30 @@ class PictureSandboxTest {
   @Test
   fun framesAreWrittenWithinTheBitmapsHeight() {
     val portrait = file("portrait.jpg", compressed(Bitmap.CompressFormat.JPEG, 32, 64))
-    val (info, image) = open(portrait.path, picked = 1)
+    val (info, image) = open(portrait.path, PictureOrigin.Own)
     assertArrayEquals(intArrayOf(0, 32, 64), info.copyOf(3))
     val frame = ImageBitmap(32, 64)
     assertEquals(0, chatImageNextFrame(image, frame))
     assertEquals(255, android.graphics.Color.alpha(frame.asAndroidBitmap().getPixel(0, 63)))
     chatImageClose(image)
     val landscape = file("landscape.jpg", compressed(Bitmap.CompressFormat.JPEG, 64, 32))
-    val (_, short) = open(landscape.path, picked = 1)
+    val (_, short) = open(landscape.path, PictureOrigin.Own)
     assertEquals(-1, chatImageNextFrame(short, ImageBitmap(64, 31)))
     chatImageClose(short)
   }
 
   @Test
   fun animations() {
-    val (info, gif) = open(asset("animated.gif").path, picked = 0)
+    val (info, gif) = open(asset("animated.gif").path, PictureOrigin.Others)
     assertArrayEquals(intArrayOf(4, 160, 128, 2, 0, 1, 0), info)
     val frame = ImageBitmap(160, 128)
     assertEquals(listOf(500, 500, 500), (1..3).map { chatImageNextFrame(gif, frame) })
     chatImageClose(gif)
     val beyondOthers = asset("animated-4320x4321.gif").path
-    val (pickedInfo, picked) = open(beyondOthers, picked = 1, box = 100)
+    val (pickedInfo, picked) = open(beyondOthers, PictureOrigin.Own, box = 100)
     assertEquals(3, pickedInfo[0])
     chatImageClose(picked)
-    val (othersInfo, others) = open(beyondOthers, picked = 0, box = 100)
+    val (othersInfo, others) = open(beyondOthers, PictureOrigin.Others, box = 100)
     assertEquals(2, othersInfo[0])
     assertEquals(0L, others)
   }
@@ -152,9 +172,9 @@ class PictureSandboxTest {
   @Test
   fun refusedAndFailed() {
     val broken = file("broken.jpg", byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xD9.toByte()))
-    assertEquals(2, open(broken.path, picked = 1).first[0])
-    assertEquals(5, open(File(context.cacheDir, "missing.jpg").path, picked = 1).first[0])
-    assertEquals(2, open(broken.path, picked = 1, key = "", nonce = null).first[0])
+    assertEquals(2, open(broken.path, PictureOrigin.Own).first[0])
+    assertEquals(5, open(File(context.cacheDir, "missing.jpg").path, PictureOrigin.Own).first[0])
+    assertEquals(2, open(broken.path, PictureOrigin.Own, key = "", nonce = null).first[0])
   }
 
   @Test
@@ -198,10 +218,10 @@ class PictureSandboxTest {
     val results = (1..32).map { i ->
       pool.submit<Int> {
         if (i % 2 == 0) {
-          val (info, image) = open(jpeg.path, picked = 0, box = 320)
+          val (info, image) = open(jpeg.path, PictureOrigin.Others, box = 320)
           chatImageNextFrame(image, ImageBitmap(info[1], info[2])).also { chatImageClose(image) }
         } else {
-          val (_, image) = open(gif, picked = 0)
+          val (_, image) = open(gif, PictureOrigin.Others)
           chatImageNextFrame(image, ImageBitmap(160, 128)).also { chatImageClose(image) }
         }
       }
@@ -245,7 +265,7 @@ class PictureSandboxTest {
       val headers = List(2) {
         pool.submit<List<Int>> {
           Process.setThreadPriority(Process.THREAD_PRIORITY_LOWEST)
-          List(2) { open(gif, picked = 0, box = 0).first[0] }
+          List(2) { open(gif, PictureOrigin.Others, box = 0).first[0] }
         }
       }
       val decodes = List(2) { pool.submit<List<Int>> { List(2) { firstFrame(jpeg.path) } } }
@@ -257,7 +277,7 @@ class PictureSandboxTest {
     }
     assertEquals(List(2) { listOf(2, 2) }, headers)
     assertEquals(List(2) { listOf(0, 0) }, decodes)
-    assertArrayEquals(intArrayOf(3, 1, 1, frames), open(gif, picked = 0, box = 0).first.copyOf(4))
+    assertArrayEquals(intArrayOf(3, 1, 1, frames), open(gif, PictureOrigin.Others, box = 0).first.copyOf(4))
   }
 
   @Test
@@ -294,7 +314,7 @@ class PictureSandboxTest {
     val height = 2000
     val blue = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.BLUE) }
     val jpeg = file("closed.jpg", ByteArrayOutputStream().also { blue.compress(Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray())
-    val (info, image) = open(jpeg.path, picked = 0)
+    val (info, image) = open(jpeg.path, PictureOrigin.Others)
     assertArrayEquals(intArrayOf(0, width, height), info.copyOf(3))
     val frame = ImageBitmap(width, height)
     val rows = frame.asAndroidBitmap()
@@ -320,7 +340,7 @@ class PictureSandboxTest {
     }
     val jpeg = file("clamped.jpg", compressed(Bitmap.CompressFormat.JPEG, 1280, 720))
     val still = {
-      val (info, image) = open(jpeg.path, picked = 0)
+      val (info, image) = open(jpeg.path, PictureOrigin.Others)
       chatImageNextFrame(image, ImageBitmap(info[1], info[2])).also { chatImageClose(image) }
     }
     try {
@@ -333,7 +353,7 @@ class PictureSandboxTest {
       call.join()
       assertEquals(0, status)
       assertTrue(boostedWhileRunning)
-      val (_, gif) = open(asset("animated.gif").path, picked = 0)
+      val (_, gif) = open(asset("animated.gif").path, PictureOrigin.Others)
       val frame = ImageBitmap(160, 128)
       val beforeFirstFrame = clampAll(0)
       assertEquals(500, chatImageNextFrame(gif, frame))
@@ -426,12 +446,12 @@ class PictureSandboxTest {
     val decodes = Collections.synchronizedList(mutableListOf<Thread>())
     val open = chatImageOpen
     val nextFrame = chatImageNextFrame
-    chatImageOpen = { source, key, nonce, picked, maxWidth, maxHeight, info ->
+    chatImageOpen = { source, key, nonce, origin, maxWidth, maxHeight, info ->
       if (maxWidth != 0 || maxHeight != 0) {
         decodes += Thread.currentThread()
         gates[source]?.await(DECODE_WAIT_MILLIS, TimeUnit.MILLISECONDS)
       }
-      open(source, key, nonce, picked, maxWidth, maxHeight, info)
+      open(source, key, nonce, origin, maxWidth, maxHeight, info)
     }
     chatImageNextFrame = { image, frame ->
       decodes += Thread.currentThread()
@@ -474,7 +494,7 @@ class PictureSandboxTest {
   private fun statusWithIgnored(signal: Int?, jpeg: File): Int {
     if (signal != null) assertTrue(SignalHandlers.ignore(signal))
     val (info, image) = try {
-      open(jpeg.path, picked = 1)
+      open(jpeg.path, PictureOrigin.Own)
     } finally {
       if (signal != null) assertTrue(SignalHandlers.restore(signal))
     }
@@ -482,13 +502,13 @@ class PictureSandboxTest {
     return info[0]
   }
 
-  private fun open(source: String, picked: Int, box: Int = 4320, key: String? = null, nonce: String? = null): Pair<IntArray, Long> {
+  private fun open(source: String, origin: PictureOrigin, box: Int = 4320, key: String? = null, nonce: String? = null): Pair<IntArray, Long> {
     val info = IntArray(7)
-    return info to chatImageOpen(source, key, nonce, picked, box, box, info)
+    return info to chatImageOpen(source, key, nonce, origin.code, box, box, info)
   }
 
   private fun firstFrame(path: String): Int {
-    val (info, image) = open(path, picked = 0)
+    val (info, image) = open(path, PictureOrigin.Others)
     return chatImageNextFrame(image, ImageBitmap(info[1], info[2])).also { chatImageClose(image) }
   }
 

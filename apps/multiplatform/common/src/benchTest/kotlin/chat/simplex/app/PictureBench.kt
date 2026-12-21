@@ -101,7 +101,8 @@ private fun lzw(pixels: IntArray): ByteArray {
   return out.toByteArray()
 }
 
-fun coreDecode(source: String, box: IntSize): ImageBitmap = (decodePicture(source, null, picked = false, box) as PictureResult.Opened).value.first
+fun coreDecode(source: String, box: IntSize): ImageBitmap =
+  (decodePicture(source, null, if (source.startsWith("data:")) PictureOrigin.OthersPreview else PictureOrigin.Others, box) as PictureResult.Opened).value.first
 
 fun previewWaits(preview: String, threads: Int, load: (() -> Unit)?): String {
   val running = AtomicBoolean(true)
@@ -124,7 +125,7 @@ fun previewWaits(preview: String, threads: Int, load: (() -> Unit)?): String {
 }
 
 fun playedFrames(gif: String) {
-  val picture = openPicture(gif, null, picked = false, pictureBox) as PictureResult.Opened
+  val picture = openPicture(gif, null, PictureOrigin.Others, pictureBox) as PictureResult.Opened
   picture.value.use { player ->
     val frame = player.newFrame()
     repeat(BENCH_ANIMATION_FRAMES) { player.nextFrame(frame) }

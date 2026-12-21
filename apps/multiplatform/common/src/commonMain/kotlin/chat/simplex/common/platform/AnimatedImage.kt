@@ -40,7 +40,7 @@ fun rememberAnimatedImage(file: CryptoFile, still: ImageBitmap, hidden: () -> Bo
       val wakes = currentPictureWakes()
       val ended = scope.isRefused(refusal) || playingAnimations.withPermit {
         withContext(animationDecoder) {
-          val played = openPicture(file.filePath, file.cryptoArgs, picked = false, pictureBox).flatMap { picture ->
+          val played = openPicture(file.filePath, file.cryptoArgs, PictureOrigin.Others, pictureBox).flatMap { picture ->
             picture.use { frames -> if (frames.animated) playFrames(frames, hidden, { composed.value }) { frame.value = it } else PictureResult.Refused }
           }
           when (played) {

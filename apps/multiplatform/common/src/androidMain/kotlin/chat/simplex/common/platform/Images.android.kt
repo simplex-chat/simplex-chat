@@ -35,7 +35,7 @@ actual fun cachedBase64Bitmap(base64ImageString: String): ImageBitmap? = base64B
 actual fun base64ToBitmap(base64ImageString: String, scope: PictureScope): ImageBitmap {
   base64BitmapCache[base64ImageString]?.let { return it }
   return try {
-    decodeReceivedPicture(base64ImageString, base64ImageString, null, pictureBox, scope)?.first?.also {
+    decodeReceivedPicture(base64ImageString, base64ImageString, null, PictureOrigin.OthersPreview, pictureBox, scope)?.first?.also {
       if (it.asAndroidBitmap().allocationByteCount <= base64BitmapCache.maxSize() / 8) base64BitmapCache.put(base64ImageString, it)
     } ?: errorPicture
   } catch (e: Exception) {

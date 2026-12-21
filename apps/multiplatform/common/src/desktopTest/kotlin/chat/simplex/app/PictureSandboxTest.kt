@@ -31,11 +31,13 @@ import java.util.Base64
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import javax.imageio.ImageIO
+import kotlin.random.Random
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class PictureSandboxTest {
@@ -54,7 +56,7 @@ class PictureSandboxTest {
 
   @Test
   fun still() {
-    val (info, image) = open(TEST_JPG, picked = 1)
+    val (info, image) = open(TEST_JPG, PictureOrigin.Own)
     assertContentEquals(intArrayOf(0, 1280, 720, 1, 1, 0, 0), info)
     val frame = ImageBitmap(1280, 720)
     assertEquals(0, chatImageNextFrame(image, frame))
@@ -70,20 +72,33 @@ class PictureSandboxTest {
   }
 
   @Test
+  fun aPreviewOver64KiBIsRefusedAndAMarkdownPictureOpened() {
+    val fill = java.awt.Color.getHSBColor(Random.nextFloat(), 1f, 1f)
+    val still = BufferedImage(64, 32, BufferedImage.TYPE_INT_RGB).apply { createGraphics().apply { color = fill; fillRect(0, 0, 64, 32); dispose() } }
+    val jpeg = ByteArrayOutputStream().also { ImageIO.write(still, "jpg", it) }.toByteArray()
+    fun uri(size: Int) = "data:image/jpg;base64," + Base64.getEncoder().encodeToString(jpeg.copyOf(size))
+    val scope = PictureScope()
+    assertEquals(IntSize(64, 32), base64ToBitmap(uri(65536), scope).let { IntSize(it.width, it.height) })
+    assertSame(errorPicture, base64ToBitmap(uri(65537), scope))
+    assertEquals(IntSize(16, 9), previewSize(uri(65537), scope))
+    assertEquals(IntSize(64, 32), decodeBase64Image(uri(65537), 4320)?.let { IntSize(it.width, it.height) })
+  }
+
+  @Test
   fun animation() {
-    val (info, image) = open("$GIFS/animated.gif", picked = 0)
+    val (info, image) = open("$GIFS/animated.gif", PictureOrigin.Others)
     assertContentEquals(intArrayOf(4, 160, 128, 2, 0, 1, 0), info)
     val frame = ImageBitmap(160, 128)
     assertEquals(listOf(500, 500, 500), (1..3).map { chatImageNextFrame(image, frame) })
     chatImageClose(image)
-    assertEquals(2, open("$GIFS/animated-4320x4321.gif", picked = 0, box = 100).first[0])
+    assertEquals(2, open("$GIFS/animated-4320x4321.gif", PictureOrigin.Others, box = 100).first[0])
   }
 
   @Test
   fun refusedAndFailed() {
     val broken = File.createTempFile("broken", ".jpg").apply { writeBytes(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xD9.toByte())); deleteOnExit() }
-    assertEquals(2, open(broken.path, picked = 1).first[0])
-    assertEquals(5, open("$broken.missing", picked = 1).first[0])
+    assertEquals(2, open(broken.path, PictureOrigin.Own).first[0])
+    assertEquals(5, open("$broken.missing", PictureOrigin.Own).first[0])
   }
 
   @Test
@@ -100,7 +115,7 @@ class PictureSandboxTest {
     val pool = Executors.newFixedThreadPool(8)
     val results = (1..32).map { i ->
       pool.submit<Int> {
-        val (info, image) = open(if (i % 2 == 0) TEST_JPG else "$GIFS/animated.gif", picked = 0, box = 320)
+        val (info, image) = open(if (i % 2 == 0) TEST_JPG else "$GIFS/animated.gif", PictureOrigin.Others, box = 320)
         chatImageNextFrame(image, ImageBitmap(info[1], info[2])).also { chatImageClose(image) }
       }
     }
@@ -110,11 +125,10 @@ class PictureSandboxTest {
 
   @Test
   fun receivedPicturesAreDrawnFromTheCore() {
-    val (bitmap, animated) = (decodePicture(dataUri(TEST_JPG), null, picked = false, pictureBox) as PictureResult.Opened).value
+    val (bitmap, animated) = (decodePicture(dataUri(TEST_JPG), null, PictureOrigin.Others, pictureBox) as PictureResult.Opened).value
     assertEquals(1280 to 720, bitmap.width to bitmap.height)
     assertEquals(false, animated)
-    assertEquals(1280, base64ToBitmap(dataUri(TEST_JPG), PictureScope()).width)
-    assertEquals(true, (decodePicture("$GIFS/animated.gif", null, picked = false, pictureBox) as PictureResult.Opened).value.second)
+    assertEquals(true, (decodePicture("$GIFS/animated.gif", null, PictureOrigin.Others, pictureBox) as PictureResult.Opened).value.second)
     assertEquals(1f, bitmap.toPixelMap()[640, 360].alpha)
     val red = BufferedImage(8, 8, BufferedImage.TYPE_INT_RGB).apply { createGraphics().apply { color = java.awt.Color.RED; fillRect(0, 0, 8, 8); dispose() } }
     val png = ByteArrayOutputStream().also { ImageIO.write(red, "png", it) }.toByteArray()
@@ -124,7 +138,7 @@ class PictureSandboxTest {
   @Test
   fun chatPicturesAreDecodedAtMastersSampledSizeOfTheirFilesSizeElseFittedToMastersSmallerSideOf1000AndFullScreenAtFullSize() = withTempDir { dir ->
     fun jpeg(width: Int, height: Int) = File(dir.toFile(), "${width}x$height.jpg").apply { ImageIO.write(BufferedImage(width, height, BufferedImage.TYPE_INT_RGB), "jpg", this) }.path
-    fun size(path: String, box: IntSize) = assertNotNull(decodeReceivedPicture(path, path, null, box, PictureScope())).first.let { it.width to it.height }
+    fun size(path: String, box: IntSize) = assertNotNull(decodeReceivedPicture(path, path, null, PictureOrigin.Others, box, PictureScope())).first.let { it.width to it.height }
     fun box(path: String, media: CIMedia?, shown: IntSize) = chatPictureBox(filePictureSize(media, path, null), shown)
     val landscape = IntSize(4, 3)
     val portrait = IntSize(3, 4)
@@ -219,7 +233,7 @@ class PictureSandboxTest {
     val saved = Memory(SIGACTION_BYTES)
     if (signal != null) assertEquals(0, sigaction(signal, ignore, saved))
     val (info, image) = try {
-      open(TEST_JPG, picked = 1)
+      open(TEST_JPG, PictureOrigin.Own)
     } finally {
       if (signal != null) assertEquals(0, sigaction(signal, saved, null))
     }
@@ -239,9 +253,9 @@ class PictureSandboxTest {
 
   private fun dataUri(path: String): String = "data:image/jpg;base64," + Base64.getEncoder().encodeToString(File(path).readBytes())
 
-  private fun open(source: String, picked: Int, box: Int = 4320): Pair<IntArray, Long> {
+  private fun open(source: String, origin: PictureOrigin, box: Int = 4320): Pair<IntArray, Long> {
     val info = IntArray(7)
-    return info to chatImageOpen(source, null, null, picked, box, box, info)
+    return info to chatImageOpen(source, null, null, origin.code, box, box, info)
   }
 
   private companion object {
