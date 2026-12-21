@@ -23,6 +23,7 @@ import chat.simplex.common.views.call.CallMediaType
 import chat.simplex.common.views.call.RcvCallInvitation
 import kotlinx.datetime.Clock
 import chat.simplex.res.*
+import java.util.concurrent.ConcurrentHashMap
 
 object NtfManager {
   const val MessageChannel: String = "chat.simplex.app.MESSAGE_NOTIFICATION"
@@ -49,7 +50,7 @@ object NtfManager {
 
   private val manager: NotificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
   // (UserId, ChatId) -> Time
-  private var prevNtfTime = mutableMapOf<Pair<Long, ChatId>, Long>()
+  private var prevNtfTime = ConcurrentHashMap<Pair<Long, ChatId>, Long>()
   private val msgNtfTimeoutMs = 30000L
 
   init {
@@ -73,8 +74,7 @@ object NtfManager {
   }
 
   fun cancelNotificationsForChat(chatId: String) {
-    val key = prevNtfTime.keys.firstOrNull { it.second == chatId }
-    prevNtfTime.remove(key)
+    prevNtfTime.keys.firstOrNull { it.second == chatId }?.let { prevNtfTime.remove(it) }
     manager.cancel(chatId.hashCode())
     val msgNtfs = manager.activeNotifications.filter { ntf ->
       ntf.notification.channelId == MessageChannel

@@ -1,0 +1,43 @@
+name: "Test VLC"
+description: "Prepares the desktop VLC bundle and tests it with scripts/ci/vlc-test.py"
+inputs:
+  libs:
+    required: true
+    description: "Directory of the desktop libraries in apps/multiplatform/common/src/commonMain/cpp/desktop/libs"
+  checks:
+    required: true
+    description: "Commands of vlc-test.py"
+runs:
+  using: "composite"
+  steps:
+    - name: Prepare VLC (Windows)
+      if: runner.os == 'Windows'
+      shell: msys2 {0}
+      run: scripts/desktop/prepare-vlc-windows.sh
+
+    - name: Prepare VLC
+      if: runner.os != 'Windows'
+      shell: bash
+      run: |
+        mkdir -p apps/multiplatform/common/src/commonMain/cpp/desktop/libs/${{ inputs.libs }}
+        scripts/desktop/prepare-vlc-${{ runner.os == 'macOS' && 'mac' || 'linux' }}.sh
+
+    - name: Install the desktop libraries that VLC takes from the system and start PulseAudio
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y libdrm2 libx11-6 libx11-xcb1 libxcb1 libxcb-dri3-0 libfontconfig1 libfreetype6 libfribidi0 libharfbuzz0b libegl1 libgl1 pulseaudio
+        pulseaudio --start --exit-idle-time=-1
+
+    - name: Setup Python
+      uses: actions/setup-python@v7
+      with:
+        python-version: "3.12"
+
+    - name: Test VLC
+      shell: bash
+      run: |
+        for command in ${{ inputs.checks }}; do
+          python scripts/ci/vlc-test.py "$command" apps/multiplatform/common/src/commonMain/cpp/desktop/libs/${{ inputs.libs }}/vlc tests/fixtures/vlc
+        done

@@ -21,6 +21,7 @@ struct ChatItemInfoView: View {
     @State private var alert: CIInfoViewAlert? = nil
     @State private var messageStatusLimited: Bool = true
     @State private var fileStatusLimited: Bool = true
+    @State var extendedVersions: Set<Int64> = []
     @AppStorage(DEFAULT_DEVELOPER_TOOLS) private var developerTools = false
 
     enum CIInfoTab {
@@ -162,6 +163,16 @@ struct ChatItemInfoView: View {
             if let deleteAt = meta.itemTimed?.deleteAt {
                 infoRow("Disappears at", localTimestamp(deleteAt))
             }
+            if meta.highPriority {
+                HStack {
+                    Label {
+                        Text("High priority")
+                    } icon: {
+                        Text(Image(systemName: "bell.fill")).foregroundColor(theme.colors.primary)
+                    }
+                    Spacer()
+                }
+            }
             if let file = ci.file, let fileExpires = file.fileExpires {
                 infoRow(file.expired ? "File was available until" : "File available until", localTimestamp(fileExpires))
                 if noShownBadge() {
@@ -266,26 +277,29 @@ struct ChatItemInfoView: View {
 
     private func itemVersionView(_ itemVersion: ChatItemVersion, _ maxWidth: CGFloat, current: Bool) -> some View {
         let backgroundColor = chatItemFrameColor(ci, theme)
+        let bubble = { textBubble(itemVersion.msgContent.text, itemVersion.formattedText, itemVersion.markdownBlocks, nil, backgroundColor: backgroundColor) }
         return VStack(alignment: .leading, spacing: 4) {
-            textBubble(itemVersion.msgContent.text, itemVersion.formattedText, itemVersion.markdownBlocks, nil, backgroundColor: backgroundColor)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(backgroundColor)
-                .modifier(ChatItemClipped())
-                .contextMenu {
-                    if itemVersion.msgContent.text != "" {
-                        Button {
-                            showShareSheet(items: [itemVersion.msgContent.text])
-                        } label: {
-                            Label("Share", systemImage: "square.and.arrow.up")
-                        }
-                        Button {
-                            UIPasteboard.general.string = itemVersion.msgContent.text
-                        } label: {
-                            Label("Copy", systemImage: "doc.on.doc")
-                        }
+            if foldCandidate(itemVersion.msgContent.text, foldLimits(ci.meta)) {
+                let readMore = NSLocalizedString("Read more", comment: "profile description teaser")
+                let font = UIFont.preferredFont(forTextStyle: .body)
+                versionFrame(itemVersion, backgroundColor, ReadMoreFold(
+                    limits: foldLimits(ci.meta),
+                    lineHeight: font.lineHeight + font.leading,
+                    background: backgroundColor,
+                    folds: !extendedVersions.contains(itemVersion.chatItemVersionId),
+                    plainText: itemVersion.msgContent.text,
+                    maxTextWidth: maxWidth - 24,
+                    content: bubble,
+                    readMoreLine: {
+                        textBubble(
+                            readMore, [FormattedText(text: readMore, format: .modal(modalName: Format.modalMessage, text: ""))], nil, nil, backgroundColor: backgroundColor,
+                            openModal: { _ in extendedVersions.insert(itemVersion.chatItemVersionId) }
+                        )
                     }
-                }
+                ))
+            } else {
+                versionFrame(itemVersion, backgroundColor, bubble())
+            }
             let ts = localTimestamp(itemVersion.itemVersionTs)
             (current ? Text("\(ts) (current)") : Text(ts))
                 .foregroundStyle(.secondary)
@@ -295,11 +309,33 @@ struct ChatItemInfoView: View {
         .frame(maxWidth: maxWidth, alignment: .leading)
     }
 
-    @ViewBuilder private func textBubble(_ text: String, _ formattedText: [FormattedText]?, _ markdownBlocks: [MarkdownBlock]?, _ sender: String? = nil, backgroundColor: Color) -> some View {
+    private func versionFrame<V: View>(_ itemVersion: ChatItemVersion, _ backgroundColor: Color, _ content: V) -> some View {
+        content
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(backgroundColor)
+            .modifier(ChatItemClipped())
+            .contextMenu {
+                if itemVersion.msgContent.text != "" {
+                    Button {
+                        showShareSheet(items: [itemVersion.msgContent.text])
+                    } label: {
+                        Label("Share", systemImage: "square.and.arrow.up")
+                    }
+                    Button {
+                        UIPasteboard.general.string = itemVersion.msgContent.text
+                    } label: {
+                        Label("Copy", systemImage: "doc.on.doc")
+                    }
+                }
+            }
+    }
+
+    @ViewBuilder private func textBubble(_ text: String, _ formattedText: [FormattedText]?, _ markdownBlocks: [MarkdownBlock]?, _ sender: String? = nil, backgroundColor: Color, openModal: ((Format) -> Void)? = nil) -> some View {
         if text != "" {
             TextBubble(
                 text: text, formattedText: formattedText, markdownBlocks: markdownBlocks, sender: sender, mentions: ci.mentions, userMemberId: userMemberId,
-                backgroundColor: backgroundColor, cardColor: ci.chatDir.sent ? theme.appColors.sentQuote : theme.appColors.receivedQuote
+                backgroundColor: backgroundColor, cardColor: ci.chatDir.sent ? theme.appColors.sentQuote : theme.appColors.receivedQuote, openModal: openModal
             )
         } else {
             Text("no text")
@@ -318,12 +354,13 @@ struct ChatItemInfoView: View {
         var userMemberId: String?
         var backgroundColor: Color
         var cardColor: Color
+        var openModal: ((Format) -> Void)?
         @State private var showSecrets: Set<Int> = []
 
         var body: some View {
             MarkdownView(
                 text: text, formattedText: formattedText, markdownBlocks: markdownBlocks, sender: sender, mentions: mentions, userMemberId: userMemberId,
-                backgroundColor: backgroundColor, cardColor: cardColor, showSecrets: $showSecrets
+                backgroundColor: backgroundColor, cardColor: cardColor, openModal: openModal, showSecrets: $showSecrets
             )
         }
     }
@@ -550,6 +587,9 @@ struct ChatItemInfoView: View {
         if let deleteAt = meta.itemTimed?.deleteAt {
             shareText += [String.localizedStringWithFormat(NSLocalizedString("Disappears at: %@", comment: "copied message info"), localTimestamp(deleteAt))]
         }
+        if meta.highPriority {
+            shareText += [NSLocalizedString("High priority", comment: "copied message info")]
+        }
         if meta.msgVerified?.verified == true {
             shareText += [ci.chatDir.sent
                 ? NSLocalizedString("Signed", comment: "copied message info")
@@ -619,5 +659,11 @@ func localTimestamp(_ date: Date) -> String {
 struct ChatItemInfoView_Previews: PreviewProvider {
     static var previews: some View {
         ChatItemInfoView(ci: ChatItem.getSample(1, .directSnd, previewDate, "hello"), userMemberId: Chat.sampleData.chatInfo.groupInfo?.membership.memberId, chatItemInfo: Binding.constant(nil))
+    }
+}
+
+struct ChatItemInfoView_HighPriority_Previews: PreviewProvider {
+    static var previews: some View {
+        ChatItemInfoView(ci: ChatItem.getSample(1, .groupRcv(groupMember: GroupMember.sampleData), previewDate, "hello", .rcvRead, priority: 1), userMemberId: nil, chatItemInfo: Binding.constant(nil))
     }
 }

@@ -57,14 +57,14 @@ import Simplex.Messaging.TMap (TMap)
 import qualified Simplex.Messaging.TMap as TM
 import Simplex.Messaging.Util (catchOwn', tshow, ($>>=))
 import StoreService.Config (ChainConfig (..), NamesConfig (..))
-import StoreService.Names.Balances (RefundRecord (..))
+import StoreService.Names.Balances (RefundRecord (..), dollars)
 import StoreService.Names.Chain (Block (..), BlockTag (..), ChainError (..), TxHash, blockAt, latestBlock)
 import StoreService.Names.Codes (releaseCode)
 import StoreService.Names.Contracts (CommitmentAges (..), Contracts (..), acceptedTerms, commitmentAges, commitmentTime, communityName, confirmedTag, controllerAvailable, disputeUntil, forgetNamePolicy, namePolicy)
 import StoreService.Names.Orders (Landing (..), OrderRefusal, OrdersEnv (..), WriteRefusal (..), checkLanded, confirmLanded, versionWritten)
 import StoreService.Names.Phases (RegistrationId (..), awaitChange, publish)
 import StoreService.Names.Records (deepBlock)
-import StoreService.Names.Registration (TermsAcceptance (..), acceptCalldata, commitCalldata, disputeSeconds, policyDomain, registerWithCreditCalldata, sponsorDomain, termsKind, verifyAcceptance, verifyRegisterIntent)
+import StoreService.Names.Registration (TermsAcceptance (..), acceptCalldata, commitCalldata, disputeSeconds, policyDomain, registerWithCreditCalldata, sponsorDomain, termsKind, tldLabel, verifyAcceptance, verifyRegisterIntent)
 import StoreService.Names.Reveal (intentOf)
 import StoreService.Names.Revert (RevertName (..), RevertReason (..))
 import StoreService.Names.Sender (PendingTx, SendError (..), Sender, awaitOutcome, inFlightTransaction, ptHash, submitTransaction, submitTransactionIf)
@@ -100,6 +100,7 @@ data StepFailure
   | SFWrite OrderRefusal
   | SFUnread
   | SFAllowanceUsedUp
+  | SFCreditsUsedUp
   | SFTakenAboveDepth
   | SFGoneButAvailable
   | SFRevealMarginNotBelowWindow Integer
@@ -124,6 +125,7 @@ stepClass = \case
   SFWrite _ -> FCTemporary
   SFUnread -> FCTemporary
   SFAllowanceUsedUp -> FCTemporary
+  SFCreditsUsedUp -> FCTemporary
   SFTakenAboveDepth -> FCTemporary
   SFGoneButAvailable -> FCTemporary
   SFRevealMarginNotBelowWindow _ -> FCTemporary
@@ -218,6 +220,7 @@ follow w@Worker {wkOrders = OrdersEnv {oeStore, oePhases, oeNow, oeReport}} rid@
       SFWrite refusal -> "its write was refused: " <> tshow refusal
       SFUnread -> "its register could not be checked at the confirmed block"
       SFAllowanceUsedUp -> "the registrar's allowance on the sponsor is used up; the guardian raises it with setRegistrarAllowance"
+      SFCreditsUsedUp -> "the registrar's credits on the sponsor are used up; the guardian raises them with setRegistrarCredits"
       SFTakenAboveDepth -> "the name reads taken only above the confirmation depth, where a reorg can undo it"
       SFGoneButAvailable -> "the dry run reverted the name as gone, but it reads available"
       SFRevealMarginNotBelowWindow window -> "[names] reveal_margin_seconds is not below the controller's commitment window of " <> tshow window <> " seconds, so no commitment would be used before it lapses, and no commit is sent until it is lowered"
@@ -447,10 +450,10 @@ data Availability = AvailableAtLatest | TakenAtDepth | TakenOnlyAboveDepth
 -- name as gone, the attempt is stored and retried, and a permanent reason or a mined failure at its stage's cap fails the order;
 -- committed for the page without a reveal.
 judge :: Worker -> UTCTime -> NameRegistrationOrder -> Commit -> RegistrationTx -> Maybe RevertReason -> IO Next
-judge w@Worker {wkOrders = oe@OrdersEnv {oeContracts, oeReport}} now r@NameRegistrationOrder {nrId = RegistrationId rid, nrReveal} c tx reason =
+judge w@Worker {wkOrders = oe@OrdersEnv {oeConfig = NamesConfig {nTLD}, oeContracts, oeReport}} now r@NameRegistrationOrder {nrId = RegistrationId rid, nrReveal, nrPayment, nrPrice} c tx reason =
   inTurn w r $
     confirmLanded oe r >>= \case
-      LRegistered v -> pure (Just v, Again)
+      LRegistered v -> (Just v, Again) <$ oeReport ("names worker: registration " <> rid <> " completed: " <> name <> ", " <> payment)
       LEnded v -> (Just v, Again) <$ oeReport ("names worker: registration " <> rid <> " was set ended: its registration was ended in its dispute period")
       LChanged -> pure (Nothing, Again)
       LUnread -> pure (Nothing, failure r SFUnread)
@@ -465,10 +468,16 @@ judge w@Worker {wkOrders = oe@OrdersEnv {oeContracts, oeReport}} now r@NameRegis
           | otherwise -> commitAgain True "its commitment lapsed"
         Just (RRNamed RNCommitmentNotFound) -> commitAgain False "its commitment is not on chain"
         Just (RRNamed RNInsufficientAllowance) -> failedAttempt w now r tx ASDryRun reason $ pure (Nothing, Stalled (nrVersion r) SFAllowanceUsedUp)
+        Just (RRNamed RNInsufficientCredits) -> failedAttempt w now r tx ASDryRun reason $ pure (Nothing, Stalled (nrVersion r) SFCreditsUsedUp)
         Just (RRNamed RNNameNotAvailable) -> notRegistered True
         Just (RRNamed RNNameReserved) -> notRegistered True
         _ -> notRegistered False
   where
+    name = maybe "label not stored" (\NameReveal {rvLabel, rvChannelLink} -> (if any (not . T.null) rvChannelLink then "#" else "@") <> rvLabel <> "." <> tldLabel nTLD) nrReveal
+    payment = case nrPayment of
+      OPAwaiting _ -> E.throw $ BrokenInvariant $ "registration " <> rid <> " completed while waiting for its invoice"
+      OPInvoice method _ -> dollars nrPrice <> " paid by " <> textEncode method
+      OPCode _ -> "with a code"
     clearReveal = store w now r {nrReveal = Nothing}
     commitAgain reported why = do
       let again = "names worker: registration " <> rid <> " is committed again: " <> why
@@ -512,10 +521,12 @@ taken Worker {wkOrders = oe@OrdersEnv {oeReport}} now r@NameRegistrationOrder {n
 
 endOrder :: OrdersEnv -> UTCTime -> NameRegistrationOrder -> (DB.Connection -> IO Bool) -> IO (Either WriteRefusal Int64)
 endOrder OrdersEnv {oeStore, oeTurns} now r@NameRegistrationOrder {nrId, nrPayment, nrPhase} mayEnd = case nrPayment of
+  OPAwaiting _ -> E.throwIO $ BrokenInvariant $ "registration " <> ridText <> " ended while waiting for its invoice"
   OPInvoice {} -> withBalanceTurn oeTurns nrId (withTransaction oeStore $ ending $ creditedWrite now r)
   OPCode _ | OTaken _ <- nrPhase -> withTransaction oeStore $ ending updated
   OPCode codeId -> fmap fst <$> releaseCode oeTurns oeStore codeId nrId (ending updated)
   where
+    RegistrationId ridText = nrId
     updated db = versionWritten <$> updateRegistration db r now
     ending write db =
       mayEnd db >>= \case

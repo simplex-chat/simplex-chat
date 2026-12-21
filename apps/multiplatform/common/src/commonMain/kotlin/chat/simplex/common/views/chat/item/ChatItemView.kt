@@ -121,8 +121,8 @@ fun ChatItemView(
   val cInfo = chat.chatInfo
   val uriHandler = LocalUriHandler.current
   val sent = cItem.chatDir.sent
-  val terminal = LocalTerminalLayout.current
-  val alignEnd = sent && !terminal
+  val layout = LocalChatLayout.current
+  val alignEnd = sent && layout != ChatLayoutMode.Terminal
   val alignment = if (alignEnd) Alignment.CenterEnd else Alignment.CenterStart
   val showMenu = remember { mutableStateOf(false) }
   val fullDeleteAllowed = remember(cInfo) { cInfo.featureEnabled(ChatFeature.FullDelete) }
@@ -145,7 +145,7 @@ fun ChatItemView(
 
     @Composable
     fun ChatItemReactions() {
-      Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.chatItemOffset(cItem, itemSeparation.largeGap, inverted = true, revealed = true).padding(start = if (terminal) CHAT_ITEM_TEXT_PADDING - REACTION_SPACING - REACTION_PADDING else 0.dp)) {
+      Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.chatItemOffset(cItem, itemSeparation.largeGap, inverted = true, revealed = true).padding(start = if (layout == ChatLayoutMode.Terminal) CHAT_ITEM_TEXT_PADDING - REACTION_SPACING - REACTION_PADDING else 0.dp)) {
         cItem.reactions.forEach { r ->
           val showReactionMenu = remember { mutableStateOf(false) }
           val reactionMenuItems = remember { mutableStateOf(emptyList<ChatItemReactionMenuItem>()) }
@@ -320,7 +320,7 @@ fun ChatItemView(
         Column(Modifier.weight(1f, fill = false)) {
           val enterInteraction = remember { HoverInteraction.Enter() }
           LaunchedEffect(highlighted.value, hoveredItemId.value) {
-            if ((highlighted.value && !terminal) || hoveredItemId.value == cItem.id) {
+            if ((highlighted.value && layout != ChatLayoutMode.Terminal) || hoveredItemId.value == cItem.id) {
               bubbleInteractionSource.emit(enterInteraction)
             } else {
               bubbleInteractionSource.emit(HoverInteraction.Exit(enterInteraction))
@@ -328,7 +328,7 @@ fun ChatItemView(
           }
           Column(
             Modifier
-              .then(if (terminal) Modifier else Modifier.clipChatItem(cItem, itemSeparation.largeGap, revealed.value))
+              .then(if (layout == ChatLayoutMode.Terminal) Modifier else Modifier.clipChatItem(cItem, itemSeparation.largeGap, revealed.value))
               .hoverable(bubbleInteractionSource)
               .combinedClickable(
                 onLongClick = { showMenu.value = true },
@@ -337,12 +337,13 @@ fun ChatItemView(
                     hoveredItemId.value = if (hoveredItemId.value == cItem.id) null else cItem.id
                   }
                   onClick()
-                }, interactionSource = bubbleInteractionSource, indication = if (terminal) null else LocalIndication.current)
+                }, interactionSource = bubbleInteractionSource, indication = if (layout == ChatLayoutMode.Terminal) null else LocalIndication.current)
               .onRightClick { showMenu.value = true },
           ) {
             @Composable
             fun framedItemView() {
-              FramedItemView(chatsCtx, chat, cItem, uriHandler, imageProvider, linkMode = linkMode, showViaProxy = showViaProxy, showMenu, showTimestamp = showTimestamp, tailVisible = itemSeparation.largeGap, receiveFile, onLinkLongClick, scrollToItem, scrollToItemId, scrollToQuotedItemFromItem, endButton = if (terminal && !searchIsNotBlank.value && cItem.meta.itemForwarded?.chatTypeApiIdMsgId != null) { { GoToItemButton(false, bubbleHovered) } } else null)
+              val voice = cItem.content.msgContent as? MsgContent.MCVoice
+              FramedItemView(chatsCtx, chat, cItem, uriHandler, imageProvider, linkMode = linkMode, showViaProxy = showViaProxy, showMenu, showTimestamp = showTimestamp, tailVisible = itemSeparation.largeGap, receiveFile, onLinkLongClick, scrollToItem, scrollToItemId, scrollToQuotedItemFromItem, endButton = if (layout == ChatLayoutMode.Terminal && !searchIsNotBlank.value && cItem.meta.itemForwarded?.chatTypeApiIdMsgId != null) { { GoToItemButton(false, bubbleHovered) } } else null, voicePlayback = voice?.let { rememberVoicePlayback(cItem.file, it.duration) })
             }
 
             fun deleteMessageQuestionText(): String {
@@ -391,6 +392,16 @@ fun ChatItemView(
             }
 
             @Composable
+            fun FullScreenItemAction() {
+              if (LocalItemContext.current.longText?.value == true) {
+                ItemAction(stringResource(MR.strings.full_screen_view), painterResource(MR.images.ic_article), onClick = {
+                  showFullMessage(chatsCtx, chat, cItem)
+                  showMenu.value = false
+                })
+              }
+            }
+
+            @Composable
             fun MsgContentItemDropdownMenu() {
               val saveFileLauncher = rememberSaveFileLauncher(ciFile = cItem.file)
               when {
@@ -400,6 +411,7 @@ fun ChatItemView(
                     if (cItem.chatDir !is CIDirection.GroupSnd && cInfo.groupInfo.membership.memberRole >= GroupMemberRole.Moderator) {
                       ArchiveReportItemAction(cItem.id, cInfo.groupInfo.membership.memberActive, showMenu, archiveReports)
                     }
+                    FullScreenItemAction()
                     DeleteItemAction(chatsCtx, cInfo, cItem, revealed, showMenu, questionText = deleteMessageQuestionText(), deleteMessage, deleteMessages, buttonText = stringResource(MR.strings.delete_report))
                     Divider()
                     SelectItemAction(showMenu, selectChatItem)
@@ -453,6 +465,7 @@ fun ChatItemView(
                         showMenu.value = false
                       })
                     }
+                    FullScreenItemAction()
                     if (cItem.file != null && (getLoadedFilePath(cItem.file) != null || (chatModel.connectedToRemote() && cachedRemoteReqs[cItem.file.fileSource] != false && cItem.file.loaded))) {
                       SaveContentItemAction(cItem, saveFileLauncher, showMenu)
                     } else if (cItem.file != null && cItem.file.fileStatus is CIFileStatus.RcvInvitation && fileSizeValid(cItem.file)) {
@@ -577,7 +590,7 @@ fun ChatItemView(
             @Composable
             fun ContentItem() {
               val mc = cItem.content.msgContent
-              if (!cItem.hasQuoteOrHeader) {
+              if (!cItem.hasQuoteOrHeader(layout) && !cItem.meta.isLive) {
                 if (mc is MsgContent.MCText && isShortEmoji(cItem.content.text)) {
                   EmojiItemView(cItem, cInfo.timedMessagesTTL, showViaProxy = showViaProxy, showTimestamp = showTimestamp)
                 } else if (mc is MsgContent.MCVoice && cItem.content.text.isEmpty()) {
@@ -813,7 +826,7 @@ fun ChatItemView(
             }
           }
         }
-        if (!alignEnd && (!terminal || searchIsNotBlank.value || markedDeleted)) {
+        if (!alignEnd && (layout != ChatLayoutMode.Terminal || searchIsNotBlank.value || markedDeleted)) {
           GoToItemButton(false, bubbleHovered)
         }
         }
@@ -833,8 +846,8 @@ fun ChatItemView(
   }
 }
 
-val ChatItem.hasQuoteOrHeader: Boolean get() =
-  quotedItem != null || meta.itemForwarded != null || meta.itemDeleted != null || meta.isLive || isReport
+fun ChatItem.hasQuoteOrHeader(layout: ChatLayoutMode): Boolean =
+  quotedItem != null || meta.itemForwarded != null || meta.itemDeleted != null || isReport || (layout != ChatLayoutMode.Terminal && meta.isLive)
 
 @Composable
 expect fun ReactionIcon(text: String, fontSize: TextUnit = TextUnit.Unspecified)
@@ -1217,7 +1230,7 @@ fun ItemAction(text: String, color: Color = Color.Unspecified, onClick: () -> Un
 }
 
 @Composable
-fun chatItemTailEnabled(): Boolean = remember { appPreferences.chatItemTail.state }.value && !LocalTerminalLayout.current
+fun chatItemTailEnabled(): Boolean = remember { appPreferences.chatItemTail.state }.value && LocalChatLayout.current != ChatLayoutMode.Terminal
 
 @Composable
 fun chatItemTailRendered(chatItem: ChatItem, tailVisible: Boolean, revealed: Boolean): Boolean =
@@ -1505,13 +1518,14 @@ fun previewDated(chatItem: ChatItem): ChatItem =
 
 @Composable
 fun BubblePreview(content: @Composable () -> Unit) {
-  CompositionLocalProvider(LocalBubbleLayout provides !LocalTerminalLayout.current, content = content)
+  CompositionLocalProvider(LocalBubbleLayout provides (LocalChatLayout.current != ChatLayoutMode.Terminal), content = content)
 }
 
 @Preview
 @Composable
 fun PreviewChatItemView(
-  chatItem: ChatItem = ChatItem.getSampleData(1, CIDirection.DirectSnd(), previewDate, "hello")
+  chatItem: ChatItem = ChatItem.getSampleData(1, CIDirection.DirectSnd(), previewDate, "hello"),
+  showTimestamp: Boolean = true
 ) = BubblePreview {
   ChatItemView(
     chatsCtx = ChatModel.ChatsContext(secondaryContextFilter = null),
@@ -1553,7 +1567,7 @@ fun PreviewChatItemView(
     showMemberInfo = { _, _ ->},
     showChatInfo = {},
     showViaProxy = false,
-    showTimestamp = true,
+    showTimestamp = showTimestamp,
     preview = true,
     itemSeparation = ItemSeparation(timestamp = true, largeGap = true, null)
   )
@@ -1593,8 +1607,44 @@ fun PreviewChatItemViewEmptyLines() = PreviewChatItemView(
 
 @Preview
 @Composable
-fun PreviewChatItemViewEmptyLinesTerminal() = CompositionLocalProvider(LocalTerminalLayout provides true) {
+fun PreviewChatItemViewEmptyLinesTerminal() = CompositionLocalProvider(LocalChatLayout provides ChatLayoutMode.Terminal) {
   PreviewChatItemViewEmptyLines()
+}
+
+@Preview
+@Composable
+fun PreviewChatItemViewHighPriority() = PreviewChatItemViewLayouts(
+  listOf(
+    ChatItem.getSampleData(1, CIDirection.DirectRcv(), previewDate, "Tests passed: 211", CIStatus.RcvNew(), priority = 1) to true,
+    ChatItem.getSampleData(2, CIDirection.DirectRcv(), previewDate, "Build is green", CIStatus.RcvRead(), priority = 1) to true,
+    ChatItem.getSampleData(3, CIDirection.DirectRcv(), previewDate, "Starting the release", CIStatus.RcvNew()) to true,
+    ChatItem.getSampleData(4, CIDirection.DirectSnd(), previewDate, "Deployed to staging", CIStatus.SndSent(SndCIStatusProgress.Complete), priority = 1) to true,
+    ChatItem.getSampleData(5, CIDirection.DirectRcv(), previewDate, "Tests failed: 2", CIStatus.RcvNew(), priority = 1) to false,
+    ChatItem.getSampleData(6, CIDirection.DirectRcv(), previewDate, "Fixing them now", CIStatus.RcvNew()) to true
+  )
+)
+
+@Preview
+@Composable
+fun PreviewChatItemViewLive() = PreviewChatItemViewLayouts(
+  listOf(
+    ChatItem.getSampleData(1, CIDirection.DirectRcv(), previewDate, "Checking the build", CIStatus.RcvRead(), itemLive = true) to true,
+    ChatItem.getSampleData(2, CIDirection.DirectRcv(), previewDate, "Running the tests", CIStatus.RcvRead(), itemLive = true) to false,
+    ChatItem.getSampleData(3, CIDirection.DirectRcv(), previewDate, "Tests started", CIStatus.RcvRead()) to true,
+    ChatItem.getSampleData(4, CIDirection.DirectRcv(), previewDate, "The build is green", CIStatus.RcvRead()) to true
+  )
+)
+
+@Composable
+private fun PreviewChatItemViewLayouts(items: List<Pair<ChatItem, Boolean>>) {
+  Column {
+    listOf("Classic layout" to ChatLayoutMode.Classic, "Terminal layout" to ChatLayoutMode.Terminal).forEach { (title, layout) ->
+      Text(title, Modifier.padding(start = 20.dp, top = 8.dp), color = MaterialTheme.colors.secondary, fontSize = 13.sp)
+      CompositionLocalProvider(LocalChatLayout provides layout) {
+        items.forEach { (item, showTimestamp) -> PreviewChatItemView(item, showTimestamp) }
+      }
+    }
+  }
 }
 
 @Preview

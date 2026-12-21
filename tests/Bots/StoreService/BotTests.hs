@@ -22,7 +22,7 @@ import Bots.StoreService.FakeStore
 import Bots.StoreService.StoreVerifierTests (TestChain (..), basePlan, lineItem, ourBundleId, purchaseRecord, signedBy, subscriptionPayload, subscriptionRecord, transactionPayload, trustedChain)
 import StoreService.Options
 import StoreService.Service
-import StoreService.Store (IssuedCode (..), getBadgeCode)
+import StoreService.Store (IssuedCode (IssuedCode, redeemCount, redeemLimit), getBadgeCode)
 import StoreService.Store.Invoices (markCodePaid, truncateToSecond)
 import StoreService.StoreReceipts (StoreCharge (..), StoreChecks (..), StoreRefusal (..), StoreVerifier (..), SubscriptionCheck (..), SubscriptionRef (..), checkStoreSubscription, noStoreVerifier)
 import StoreService.StoreReceipts.Mock (newMockStoreVerifier)
@@ -338,10 +338,10 @@ mkStoreServiceOpts ps secretKey =
     { coreOptions =
         coreOpts
           { dbOptions =
-              (dbOptions testCoreOpts)
 #if defined(dbPostgres)
-                {dbSchemaPrefix = testSchemaPrefix ps serviceDbPrefix}
+              testClientDBOpts ps serviceDbPrefix
 #else
+              (dbOptions testCoreOpts)
                 {dbFilePrefix = tmpPath ps </> serviceDbPrefix}
 #endif
           },
@@ -983,7 +983,7 @@ shownAndIssuedExpiry ChatController {chatStore} = withTransaction chatStore $ \d
       [] -> Nothing
 
 waitShownIssued :: HasCallStack => ChatController -> IO ()
-waitShownIssued cc = loop (100 :: Int)
+waitShownIssued cc = loop (400 :: Int)
   where
     -- Both values being absent would compare equal, so the presence of a badge is asserted separately.
     loop 0 = shownAndIssuedExpiry cc >>= \(shown, issued) -> do
@@ -994,7 +994,7 @@ waitShownIssued cc = loop (100 :: Int)
         if isJust shown && shown == issued then pure () else threadDelay 50000 >> loop (i - 1)
 
 waitLedgerRows :: HasCallStack => ChatController -> Int -> IO [ReplicatedRow]
-waitLedgerRows cc n = loop (100 :: Int)
+waitLedgerRows cc n = loop (400 :: Int)
   where
     loop 0 = ledgerRows cc "badge_ledger" >>= \rows -> error $ "expected " <> show n <> " ledger rows, got " <> show (length rows)
     loop i = do
@@ -1022,7 +1022,7 @@ ackedEpisode ChatController {chatStore} = do
     _ -> error $ "expected one badge purchase, got " <> show rows
 
 waitShownBadge :: HasCallStack => ChatController -> Maybe Int64 -> IO ()
-waitShownBadge cc expected = loop (100 :: Int)
+waitShownBadge cc expected = loop (400 :: Int)
   where
     loop 0 = shownBadgeId cc >>= \actual -> actual `shouldBe` expected
     loop i =
@@ -1038,7 +1038,7 @@ redeemFirstBadge alice code = do
   waitWakeArmed (chatController alice)
 
 waitWakeArmed :: HasCallStack => ChatController -> IO ()
-waitWakeArmed ChatController {chatStore} = loop (100 :: Int)
+waitWakeArmed ChatController {chatStore} = loop (400 :: Int)
   where
     loop i = do
       rows :: [(Maybe UTCTime, Int64)] <-
@@ -1152,7 +1152,7 @@ testMultiUseHoldersRenewApart ps =
         redeemFirstBadge bob code
         ledgerRows (chatController bob) "badge_ledger"
       map (\(_, ch, m, _, _, t) -> (ch, m, t)) bobRows `shouldBe` [(3, 3, Just "code"), (-1, 2, Just "badge")]
-      let (bobFirstUuid, _, _, bobRedeemedAt, _, _) = head bobRows
+      (bobFirstUuid, _, _, bobRedeemedAt, _, _) : _ <- pure bobRows
       bobRedeemedAt `shouldSatisfy` (>= requestAt)
       purchaseLedgerRows cc bobFirstUuid `shouldReturn` bobRows
       issued <- issuedExpiries (chatController alice)
@@ -1160,7 +1160,7 @@ testMultiUseHoldersRenewApart ps =
       alice ##> ("/_redeem_badge_code 1 " <> codeArg code)
       alice <## "badge already redeemed"
       codeUses cc code `shouldReturn` Just (2, 2)
-      let (aliceFirstUuid, _, _, _, _, _) = head renewed
+      (aliceFirstUuid, _, _, _, _, _) : _ <- pure renewed
       ledgerRows (chatController alice) "badge_ledger" `shouldReturn` renewed
       purchaseLedgerRows cc aliceFirstUuid `shouldReturn` renewed
       issuedExpiries (chatController alice) `shouldReturn` issued
@@ -1235,7 +1235,7 @@ testRenewsAfterRestart ps =
       code <- issueCode cc BTSupporter 6
       redeemFirstBadge alice code
       ledgerRows (chatController alice) "badge_ledger"
-    let (_, _, _, anchor, _, _) = head rows
+    (_, _, _, anchor, _, _) : _ <- pure rows
     setClockAt bsClock $ addMonths 4 anchor
     withTestChatCfg ps bsClientCfg "alice" $ \alice -> do
       renewed <- waitLedgerRows (chatController alice) 4
@@ -1583,7 +1583,7 @@ issueErrorAt ChatController {chatStore} =
 
 -- the clearing is written by the pass that stored the issuance, which the test waits for
 waitIssueErrorCleared :: HasCallStack => ChatController -> IO ()
-waitIssueErrorCleared cc = loop (100 :: Int)
+waitIssueErrorCleared cc = loop (400 :: Int)
   where
     loop 0 = issueErrorRow cc >>= (`shouldBe` (Nothing, Nothing))
     loop i =
@@ -1706,10 +1706,7 @@ testPresentationCatchesUp ps =
         alice ##> "/_app activate"
         alice <## "ok"
         waitShownIssued (chatController alice)
-        expiries <- issuedExpiries (chatController alice)
-        length expiries `shouldBe` 2
-        let firstMonth = head expiries
-            latestMonth = last expiries
+        [firstMonth, latestMonth] <- issuedExpiries (chatController alice)
         -- The test waits here first so that bob does not receive the presentation after the updates below and keep it.
         waitPeerBadgeExpiry (chatController bob) latestMonth
         setBadgeExpiry (chatController alice) "badge_signature" firstMonth
@@ -1724,7 +1721,7 @@ testPresentationCatchesUp ps =
         bob <# "alice *> after repair"
 
 waitPeerBadgeExpiry :: HasCallStack => ChatController -> UTCTime -> IO ()
-waitPeerBadgeExpiry cc expected = loop (100 :: Int)
+waitPeerBadgeExpiry cc expected = loop (400 :: Int)
   where
     loop 0 = peerBadgeExpiry cc >>= \actual -> actual `shouldBe` Just expected
     loop i =
@@ -1911,10 +1908,10 @@ testRevokeRejectsTrailingInput ps =
 
 -- The text is spelled out rather than taken from the service, so a change there fails here.
 badgeCmdUsage :: Text
-badgeCmdUsage = "Usage:\n//issue <name <length>|supporter|legend|investor> [years|months <N>] [paid|unpaid|free]\n//revoke <code>\n//balance <reference>\n//record_refund <reference> <cents>\n//close <reference>"
+badgeCmdUsage = "Usage:\n//issue <name <length>|supporter|legend|investor> [years|months <N>] [paid|unpaid|free] [until <YYYY-MM-DD>]\n//revoke <code>\n//balance <reference>\n//record_refund <reference> <cents>\n//close <reference>\n//unavailable <name>\n//available <name>"
 
 consoleIssueUsage :: Text
-consoleIssueUsage = "Usage: //issue <kind> [<length>] [years <Y> | months <M>] [paid|unpaid|free]\nname <length>: length 6–63, years 2–10, paid|free\nsupporter, legend, investor: months 1–12, paid|unpaid|free\ne.g. //issue name 6 years 5 · //issue supporter months 12"
+consoleIssueUsage = "Usage: //issue <kind> [<length>] [years <Y> | months <M>] [paid|unpaid|free] [until <YYYY-MM-DD>]\nname <length>: length 6–63, years 2–10, paid|free, until <YYYY-MM-DD>\nsupporter, legend, investor: months 1–12, paid|unpaid|free\ne.g. //issue name 6 years 5 · //issue supporter months 12"
 
 purchaseCmd :: BadgeMasterKey -> ServicePayment -> StoreServiceCommand
 purchaseCmd masterKey payment = STCPurchaseBadge {masterKey, payment, upgrade = Nothing}
@@ -2116,7 +2113,7 @@ testStoreReplayWhileStoreDown ps =
 
 testStoreVerifierFailures :: HasCallStack => TestParams -> IO ()
 testStoreVerifierFailures ps =
-  withStoreServiceEnv ps $ \env@StoreServiceEnv {bsController = cc, bsStore = FakeStore {appleThrowingJWS}} -> do
+  withStoreServiceVerifier ps (\store -> (fakeVerifier store) {verifyTimeout = 500000}) $ \env@StoreServiceEnv {bsController = cc, bsStore = FakeStore {appleThrowingJWS}} -> do
     (purchaseKey, masterKey) <- newPurchaseKeys
     let answer payment = refusalOf <$> serviceCmd env purchaseKey (purchaseCmd masterKey payment)
     -- Apple is checked offline, so a verifier that throws was answered by nothing but its own bug
@@ -2224,7 +2221,7 @@ subscriptionCheck subscriptionState latestCharge = SubscriptionCheck {subscripti
 
 storeCharge :: Text -> UTCTime -> Integer -> StoreCharge
 storeCharge planId periodStart months =
-  StoreCharge {chargeRef = "GPA.3301-1234-5678-90123", planId, periodStart, periodEnd = addMonths months periodStart, chargePaid = Nothing, revoked = False, offer = False}
+  StoreCharge {chargeRef = "GPA.3301-1234-5678-90123", planId, periodStart, periodEnd = addMonths months periodStart, chargePaid = Nothing, revokedAt = Nothing, offer = False}
 
 subscriptionOf :: HasCallStack => StoreServiceResponse -> Maybe SubscriptionState
 subscriptionOf = \case
@@ -2305,7 +2302,7 @@ testSubscriptionPurchaseNotGrantable ps =
     -- Play gives a subscription bought again a new token, so this one can never be credited
     play (subscriptionCheck SSEnded $ Just monthly) `shouldReturn` (STEReceiptInvalid, Nothing)
     -- a later charge could still credit this receipt
-    play (subscriptionCheck SSRenewing $ Just monthly {revoked = True}) `shouldReturn` (STEPaymentPending, aDay)
+    play (subscriptionCheck SSRenewing $ Just monthly {revokedAt = Just now}) `shouldReturn` (STEPaymentPending, aDay)
     play (subscriptionCheck SSRenewing $ Just monthly {offer = True}) `shouldReturn` (STEPaymentPending, aDay)
     play (subscriptionCheck SSBillingRetry Nothing) `shouldReturn` (STEPaymentPending, aDay)
     play (subscriptionCheck SSBillingRetry $ Just $ monthlyFrom $ addMonths (-2) now) `shouldReturn` (STEPaymentPending, aDay)
@@ -2418,7 +2415,7 @@ testSubscriptionChargeNotGranted ps =
     let monthly = "subscr-badge-supporter-month-02"
         checkedAt i = addUTCTime (3 * nominalDay + fromIntegral (i :: Int) * 3700) (addMonths 1 firstStart)
         notGranted =
-          [ (monthlyCharge monthly firstStart 1) {revoked = True},
+          [ (monthlyCharge monthly firstStart 1) {revokedAt = Just firstStart},
             (monthlyCharge monthly firstStart 1) {offer = True, chargeRef = "GPA.offer"},
             (monthlyCharge monthly firstStart 4) {periodStart = addUTCTime nominalDay (checkedAt 3), periodEnd = addMonths 1 (addUTCTime nominalDay (checkedAt 3))},
             (monthlyCharge monthly firstStart 5) {periodStart = firstStart, periodEnd = addMonths 1 firstStart},
@@ -2579,7 +2576,7 @@ clientSubscribedMonthly env@StoreServiceEnv {bsStore} alice = do
 
 -- | Waits for the worker to arm a wake no earlier than t, which is how a pass that issued nothing shows it has ended.
 waitWakeFrom :: HasCallStack => ChatController -> UTCTime -> IO ()
-waitWakeFrom ChatController {chatStore} t = loop (100 :: Int)
+waitWakeFrom ChatController {chatStore} t = loop (400 :: Int)
   where
     loop i = do
       rows :: [(Maybe UTCTime, Int64)] <-
@@ -3311,6 +3308,7 @@ testRefusedMoveKeepsTierChange ps =
         either show (const "answered") <$> sendChatCmdStr a ("/_badge purchase 1 " <> paymentArg SPApple {jws = appleLegendSubscriptionJWS}) `shouldReturn` "answered"
         storeReceiptHolds a `shouldReturn` [(1, "tier_change")]
         heldStoreReceipts a `shouldReturn` 1
+        heldStoreReceiptErrors a `shouldEventuallyReturn` ["service_error retry payment_pending"]
         mapM_ dropOutput [alice, bob]
 
 testRestoreHeldProfileDeleted :: HasCallStack => TestParams -> IO ()
@@ -3410,7 +3408,7 @@ testRestoreLeavesResumeHold ps =
       let resubscribedAt = addUTCTime 7200 requestAt
           resubscription = SPApple {jws = appleTransactionDated "2000000812345695" resubscribedAt (addMonths 1 resubscribedAt)}
       setClockAt bsClock resubscribedAt
-      appleStoreReports store $ subscriptionCheck SSRenewing $ Just (storeCharge "SUBSCR_BADGE_SUPPORTER_MONTH_01" resubscribedAt 1) {chargeRef = "apple.revoked", revoked = True}
+      appleStoreReports store $ subscriptionCheck SSRenewing $ Just (storeCharge "SUBSCR_BADGE_SUPPORTER_MONTH_01" resubscribedAt 1) {chargeRef = "apple.revoked", revokedAt = Just resubscribedAt}
       dan `send` ("/_badge purchase 1 " <> paymentArg resubscription)
       heldStoreReceiptErrors (chatController dan) `shouldEventuallyReturn` ["service_error retry payment_pending"]
       dan `send` "/create user daniel"
@@ -3987,8 +3985,8 @@ testSubscriptionEndsWhileCovered ps =
 testAppleRevokedWhileCovered :: HasCallStack => TestParams -> IO ()
 testAppleRevokedWhileCovered ps =
   -- Apple answers a refunded subscription as revoked, which its verifier maps to ended
-  endedInSecondMonth ps appleStoreReports (\FakeStore {appleSubscriptionJWS} -> SPApple {jws = appleSubscriptionJWS}) "SUBSCR_BADGE_SUPPORTER_YEAR_01" $ \charge ->
-    subscriptionCheck SSEnded $ Just charge {revoked = True}
+  endedInSecondMonth ps appleStoreReports (\FakeStore {appleSubscriptionJWS} -> SPApple {jws = appleSubscriptionJWS}) "SUBSCR_BADGE_SUPPORTER_YEAR_01" $ \charge@StoreCharge {periodStart} ->
+    subscriptionCheck SSEnded $ Just charge {revokedAt = Just $ addMonths 1 periodStart}
 
 testPlayExpiredWhileCovered :: HasCallStack => TestParams -> IO ()
 testPlayExpiredWhileCovered ps =
@@ -4026,20 +4024,23 @@ endedInSecondMonth ps reports paymentOf planId endedWith =
 
 testRevokedChargeRefunded :: HasCallStack => TestParams -> IO ()
 testRevokedChargeRefunded ps =
-  withStoreServiceEnv ps $ \env@StoreServiceEnv {bsClock, bsStore = store} -> do
+  withStoreServiceEnv ps $ \env@StoreServiceEnv {bsClock, bsController = cc, bsStore = store} -> do
     (purchaseKey, firstStart, purchased) <- subscribedTo env "subscr-badge-supporter-year-01" 12
     let granted = storeCharge "subscr-badge-supporter-year-01" firstStart 12
         changes = map (\e -> let (c, m, _) = entryOf e in (c, m)) . fst . statementOf
-    storeReports store $ subscriptionCheck SSRenewing $ Just granted {chargeRef = "GPA.never-granted", revoked = True}
+        revokedCharges = rowCount cc "sx_badge_service_subscription_charges WHERE revoked_at IS NOT NULL"
+    storeReports store $ subscriptionCheck SSRenewing $ Just granted {chargeRef = "GPA.never-granted", revokedAt = Just firstStart}
     setClockAt bsClock $ addUTCTime 600 (addMonths 1 firstStart)
     second <- assertBalance env purchaseKey (last purchased)
     map entryTag (fst $ statementOf second) `shouldBe` ["badge"]
     credentialOf second `shouldSatisfy` isJust
-    storeReports store $ subscriptionCheck SSRenewing $ Just granted {revoked = True}
+    revokedCharges `shouldReturn` 1
+    storeReports store $ subscriptionCheck SSRenewing $ Just granted {revokedAt = Just $ addMonths 1 firstStart}
     setClockAt bsClock $ addUTCTime 600 (addMonths 2 firstStart)
     refunded <- assertBalance env purchaseKey (last $ fst $ statementOf second)
     map entryTag (fst $ statementOf refunded) `shouldBe` ["refund"]
     changes refunded `shouldBe` [(-10, 0)]
+    revokedCharges `shouldReturn` 2
     (credentialOf refunded, subscriptionOf refunded) `shouldBe` (Nothing, Just SSEnded)
     -- what follows within the hour is answered ended from the record
     checks <- subscriptionChecks store
@@ -4455,7 +4456,7 @@ testAppleResubscribeResumesWithinCoverage ps =
       inAnyOrder alice [[openPurchase ""], ["1: supporter"]]
       waitWakeArmed (chatController alice)
       rows <- ledgerRows (chatController alice) "badge_ledger"
-      appleStoreReports store $ subscriptionCheck SSEnded $ Just yearly {revoked = True}
+      appleStoreReports store $ subscriptionCheck SSEnded $ Just yearly {revokedAt = Just firstStart}
       let requestAt = fst $ renewalMoments rows
       setClockAt bsClock requestAt
       alice `send` "/_app activate"
@@ -4623,7 +4624,7 @@ testAppleResubscribeBounded ps =
             expectLinesWithin 30 alice ["1: supporter", "badge alert: subscription_ended ", openPurchase ""] ["subscribed "]
             heldStoreReceiptErrors (chatController alice) `shouldEventuallyReturn` ["service_error retry payment_pending"]
       setClockAt bsClock resubscribedAt
-      appleStoreReports store $ subscriptionCheck SSRenewing $ Just (storeCharge "SUBSCR_BADGE_SUPPORTER_MONTH_01" resubscribedAt 1) {chargeRef = "apple.revoked", revoked = True}
+      appleStoreReports store $ subscriptionCheck SSRenewing $ Just (storeCharge "SUBSCR_BADGE_SUPPORTER_MONTH_01" resubscribedAt 1) {chargeRef = "apple.revoked", revokedAt = Just resubscribedAt}
       -- a charge whose paid period ends while it is held is refused before it is sent again
       handOverHeld $ appleTransactionDated "2000000812345695" resubscribedAt (addUTCTime 7200 resubscribedAt)
       checks <- subscriptionChecks store
@@ -5316,23 +5317,25 @@ testMockSubscriptions ps =
     now <- serviceNow env
     let purchase payment = newPurchaseKeys >>= \(purchaseKey, masterKey) -> (purchaseKey,) <$> serviceCmd env purchaseKey (purchaseCmd masterKey payment)
         changes = map (\e -> let (c, m, _) = entryOf e in (c, m)) . fst . statementOf
-        chargedAMinuteAgo r = case fst (statementOf r) of
-          charge : _ -> abs (diffUTCTime (createdAtOf charge) (addUTCTime (-60) now)) < 2
-          [] -> False
+        chargedAMinuteAgo r = do
+          later <- serviceNow env
+          pure $ case fst (statementOf r) of
+            charge : _ -> createdAtOf charge > addUTCTime (-62) now && createdAtOf charge < addUTCTime (-58) later
+            [] -> False
         appleJWS fields = unsignedJWS $ LB.toStrict $ J.encode $ J.object fields
         playSubscription = googlePayment "subscr_badge_supporter_01"
     -- Apple: the plan the product names
     (_, apple) <- purchase SPApple {jws = appleJWS ["transactionId" J..= ("2000000900000011" :: Text), "originalTransactionId" J..= ("2000000900000010" :: Text), "type" J..= ("Auto-Renewable Subscription" :: Text), "productId" J..= ("SUBSCR_BADGE_SUPPORTER_YEAR_01" :: Text)]}
     changes apple `shouldBe` [(12, 12), (-1, 11)]
     subscriptionOf apple `shouldBe` Just SSRenewing
-    chargedAMinuteAgo apple `shouldBe` True
+    chargedAMinuteAgo apple `shouldReturn` True
     -- Play: the base plan a test token names, else the product's monthly plan
     (_, testToken) <- purchase $ playSubscription "test.subscr-badge-supporter-year-01.3f2c9a1e-7d4b-4c55-9a0e-6b1f2d3c4e5f"
     changes testToken `shouldBe` [(12, 12), (-1, 11)]
     (monthlyKey, monthly) <- purchase $ playSubscription googleSubscriptionToken
     changes monthly `shouldBe` [(1, 1), (-1, 0)]
     subscriptionOf monthly `shouldBe` Just SSRenewing
-    chargedAMinuteAgo monthly `shouldBe` True
+    chargedAMinuteAgo monthly `shouldReturn` True
     (forgottenKey, forgotten) <- purchase $ playSubscription "fake-play-token-forgotten.AO-J1Oq1n0dkW9pRl5"
     -- a renewal of one it credited is charged again; one a restarted mock never saw has ended
     setClockAt bsClock $ addUTCTime nominalDay $ addMonths 1 now

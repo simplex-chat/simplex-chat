@@ -30,7 +30,7 @@ where
 
 import StoreService.Codes (issueFailedText, issueOneCode, revokeBadgeCode, singleUse)
 import StoreService.Config (GroupConfig (..))
-import StoreService.Group.Command (CmdAction (..), GroupCmd (..), MoneyCmd, groupCmdAction, groupCommands)
+import StoreService.Group.Command (CmdAction (..), GroupCmd (..), MoneyCmd, NameListCmd, SaleCmd, groupCmdAction, groupCommands)
 import StoreService.Names.Codes (issueNameCode, revokeNameCode)
 import StoreService.Names.Store (CmdSource (..), groupNameCodesIssuedSince)
 import StoreService.Names.Turns (Turns)
@@ -62,10 +62,10 @@ import Simplex.Chat.Core (sendChatCmd)
 import Simplex.Chat.Markdown (viewName)
 import Simplex.Chat.Messages
 import Simplex.Chat.Messages.CIContent (CIContent (..), ciContentToText)
-import Simplex.Chat.Protocol (MsgContent (..))
+import Simplex.Chat.Protocol (MsgContent (..), MsgPriority (..))
 import Simplex.Chat.Store.Messages (getGroupChatItem)
 import Simplex.Chat.Store.Profiles (GroupLinkInfo (..))
-import Simplex.Chat.Store.Shared (StoreError (..))
+import Simplex.Chat.Store.Shared (StoreError (..), getGroupInfo)
 import Simplex.Chat.Types
 import Simplex.Chat.Types.Preferences (GroupPreferences (..), emptyGroupPrefs)
 import Simplex.Chat.Types.Shared (GroupAcceptance (..), GroupMemberRole (..))
@@ -233,8 +233,8 @@ coalesceTrackerRefreshes = snd . foldr keepLast (S.empty, [])
 logUncaught :: HasCallStack => IO () -> IO ()
 logUncaught a = a `catchOwn'` withFrozenCallStack (logError . tshow)
 
-handleGroupEvent :: ChatController -> Turns -> Maybe Int -> (MoneyCmd -> IO (Either Text Text)) -> GroupId -> GroupEvent -> IO ()
-handleGroupEvent cc turns nameCodesPerDay_ runMoney groupId ev = logUncaught (handle ev)
+handleGroupEvent :: ChatController -> Turns -> Maybe Int -> (MoneyCmd -> IO (Either Text Text)) -> (NameListCmd -> IO (Either Text Text)) -> (SaleCmd -> IO (Either Text Text)) -> GroupId -> GroupEvent -> IO ()
+handleGroupEvent cc turns nameCodesPerDay_ runMoney runNameList runSale groupId ev = logUncaught (handle ev)
   where
     handle = \case
       GEInGroup gid action
@@ -243,7 +243,7 @@ handleGroupEvent cc turns nameCodesPerDay_ runMoney groupId ev = logUncaught (ha
             GAJoined -> promoteOwner cc groupId
             GAProfileUpdated -> restoreServiceProfile cc groupId
             GACommand role t -> case groupCmdAction role t of
-              RunCmd cmd -> runGroupCmd cc turns nameCodesPerDay_ runMoney groupId cmd
+              RunCmd cmd -> runGroupCmd cc turns nameCodesPerDay_ runMoney runNameList runSale groupId cmd
               ReplyText txt -> void $ sendGroupText cc groupId "command reply" txt
               IgnoreMsg -> pure ()
       GETracker badgeCodeId code -> updateTracker cc groupId badgeCodeId code
@@ -265,15 +265,15 @@ promoteFirstOwner cc g@GroupInfo {groupId, groupProfile} member =
     _ -> pure ()
 
 -- Nothing is a group that is not served, so its events are drained.
-runGroupLane :: ChatController -> Turns -> Maybe Int -> (MoneyCmd -> IO (Either Text Text)) -> TQueue GroupEvent -> Maybe GroupId -> IO ()
-runGroupLane cc turns nameCodesPerDay_ runMoney q groupId_ = case groupId_ of
+runGroupLane :: ChatController -> Turns -> Maybe Int -> (MoneyCmd -> IO (Either Text Text)) -> (NameListCmd -> IO (Either Text Text)) -> (SaleCmd -> IO (Either Text Text)) -> TQueue GroupEvent -> Maybe GroupId -> IO ()
+runGroupLane cc turns nameCodesPerDay_ runMoney runNameList runSale q groupId_ = case groupId_ of
   Just groupId -> do
     promoteOwner cc groupId
     -- Reconciling precedes the first batch, so queued events write after the correction.
     reconcileTrackers cc groupId
     forever $ do
       evs <- atomically $ (:) <$> readTQueue q <*> flushTQueue q
-      mapM_ (handleGroupEvent cc turns nameCodesPerDay_ runMoney groupId) (coalesceTrackerRefreshes evs)
+      mapM_ (handleGroupEvent cc turns nameCodesPerDay_ runMoney runNameList runSale groupId) (coalesceTrackerRefreshes evs)
   Nothing -> forever $ void $ atomically (readTQueue q)
 
 -- The earliest joined member is promoted, not the one who just joined, so a join the lane never handled
@@ -303,8 +303,8 @@ noOwnerHint gName =
   "the badge group has no member owner, make one with /mr #" <> viewName gName <> " <member> owner in --run-cli mode"
     <> ", or a member pending review with /accept member #" <> viewName gName <> " @<member> owner in --run-cli mode"
 
-runGroupCmd :: ChatController -> Turns -> Maybe Int -> (MoneyCmd -> IO (Either Text Text)) -> GroupId -> GroupCmd -> IO ()
-runGroupCmd cc turns nameCodesPerDay_ runMoney groupId = \case
+runGroupCmd :: ChatController -> Turns -> Maybe Int -> (MoneyCmd -> IO (Either Text Text)) -> (NameListCmd -> IO (Either Text Text)) -> (SaleCmd -> IO (Either Text Text)) -> GroupId -> GroupCmd -> IO ()
+runGroupCmd cc turns nameCodesPerDay_ runMoney runNameList runSale groupId = \case
   GCIssue bt months uses status
     | hasTracker uses ->
         issueOneCode cc bt months status uses >>= \case
@@ -315,9 +315,10 @@ runGroupCmd cc turns nameCodesPerDay_ runMoney groupId = \case
               >>= mapM_ (\iid -> withDB' "setCodeGroupItem" cc $ \db -> setCodeGroupItem db badgeCodeId iid now)
   cmd@GCIssueName {} | Just nameCodesPerDay <- nameCodesPerDay_ -> withinNameCodes nameCodesPerDay $ answer cmd >>= reply
   cmd@GCMoney {} -> answer cmd >>= void . sendGroupText cc groupId "money reply, /balance shows what was recorded"
+  GCSale cmd -> runSale cmd >>= void . sendGroupText cc groupId "sale reply, /sale shows the sale" . either id id
   cmd -> answer cmd >>= reply
   where
-    answer = fmap (either id id) . runCmd FromGroup cc turns (isJust nameCodesPerDay_) runMoney
+    answer = fmap (either id id) . runCmd FromGroup cc turns (isJust nameCodesPerDay_) runMoney runNameList
     reply = void . sendGroupText cc groupId "reply, any codes in it are lost"
     withinNameCodes nameCodesPerDay issue = do
       since <- addUTCTime (negate nominalDay) <$> getCurrentTime
@@ -329,16 +330,22 @@ runGroupCmd cc turns nameCodesPerDay_ runMoney groupId = \case
 
 type NamesOn = Bool
 
-runCmd :: CmdSource -> ChatController -> Turns -> NamesOn -> (MoneyCmd -> IO (Either Text Text)) -> GroupCmd -> IO (Either Text Text)
-runCmd source cc turns namesOn runMoney = \case
+runCmd :: CmdSource -> ChatController -> Turns -> NamesOn -> (MoneyCmd -> IO (Either Text Text)) -> (NameListCmd -> IO (Either Text Text)) -> GroupCmd -> IO (Either Text Text)
+runCmd source cc turns namesOn runMoney runNameList = \case
   GCIssue bt months uses status -> codeReply formatBadgeCode . fmap fst <$> issueOneCode cc bt months status uses
   GCBulk bt months count -> Right <$> issueMany count (fmap (formatBadgeCode . fst) <$> issueOneCode cc bt months CPSFree singleUse)
   GCIssueName {} | not namesOn -> pure $ Left namesOffText
-  GCIssueName len years status -> codeReply (\(code, expiresAt) -> formatNameCode code <> ". Valid until " <> fmtTime expiresAt <> ".") <$> issueNameCode cc source len years status
+  GCIssueName len years status expiresAt_ -> do
+    now <- getCurrentTime
+    if maybe False (<= now) expiresAt_
+      then pure $ Left "Not issued: the date is in the past."
+      else codeReply (\(code, expiresAt) -> formatNameCode code <> ". Valid until " <> fmtTime expiresAt <> ".") <$> issueNameCode cc source len years status expiresAt_
   -- Naming the code tells concurrent revokes apart; the command already made it public.
   GCRevoke code -> named (formatBadgeCode code) <$> revokeWithTracker cc code
   GCRevokeName code -> named (formatNameCode code) <$> revokeNameCode turns cc code
   GCMoney cmd -> runMoney cmd
+  GCNameList cmd -> runNameList cmd
+  GCSale _ -> pure $ Left "Registration is shown and switched only in the service's group."
   where
     codeReply format = bimap (const issueFailedText) (("Code: " <>) . format)
     named shown = let prefixed = ((shown <> ": ") <>) in bimap prefixed prefixed
@@ -354,7 +361,7 @@ namesOffText = "Names are not enabled on this service, so name codes cannot be i
 -- The label says what is lost when the send fails, since the log line is its only trace.
 sendGroupText :: HasCallStack => ChatController -> GroupId -> Text -> Text -> IO (Maybe ChatItemId)
 sendGroupText cc groupId label txt =
-  sendChatCmd cc (APISendMessages (SRGroup groupId Nothing False) False Nothing False (ComposedMessage Nothing Nothing (MCText txt) M.empty :| [])) >>= \case
+  sendChatCmd cc (APISendMessages (SRGroup groupId Nothing False) False Nothing False (ComposedMessage Nothing Nothing (MCText txt) M.empty MPNormal :| [])) >>= \case
     Right CRNewChatItems {chatItems = ci : _} -> pure (Just (aChatItemId ci))
     r -> withFrozenCallStack logError ("badge group message not sent (" <> label <> "): " <> tshow r) $> Nothing
 
@@ -412,7 +419,7 @@ setTrackerBody cc groupId badgeCodeId policy mkBody =
               EditOnly -> logWarn $ "badge group tracker left uncorrected, code " <> tshow badgeCodeId <> " can no longer be edited"
         case trackerDecision now trackerSentAt of
           Edit ->
-            sendChatCmd cc (APIUpdateChatItem (ChatRef CTGroup groupId Nothing) trackerItemId False (UpdatedMessage (MCText body) M.empty)) >>= \case
+            sendChatCmd cc (APIUpdateChatItem (ChatRef CTGroup groupId Nothing) trackerItemId False False (UpdatedMessage (MCText body) M.empty MPNormal)) >>= \case
               Right CRChatItemUpdated {} -> pure ()
               Right CRChatItemNotChanged {} -> pure ()
               Left (ChatError CEInvalidChatItemUpdate) -> uneditable
@@ -499,6 +506,6 @@ codeInTracker = listToMaybe . mapMaybe parseBadgeCode . T.words
 trackerItemText :: ChatController -> GroupId -> ChatItemId -> IO (Maybe Text)
 trackerItemText cc groupId itemId =
   readTVarIO (currentUser cc) $>>= \user ->
-    withDB' "getGroupChatItem" cc (\db -> runExceptT $ getGroupChatItem db user groupId itemId) <&> \case
+    withDB' "getGroupChatItem" cc (\db -> runExceptT $ getGroupInfo db (storeCxt cc) user groupId >>= \g -> getGroupChatItem db user g itemId) <&> \case
       Right (Right (CChatItem _ ChatItem {content, meta = CIMeta {itemDeleted}})) | isNothing itemDeleted -> Just (ciContentToText content)
       _ -> Nothing

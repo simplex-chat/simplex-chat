@@ -35,6 +35,11 @@ private struct Description {
     let description: LocalizedStringKey?
     var learnMore: URL? = nil
     var subfeatures: [(icon: String, description: LocalizedStringKey)] = []
+    var descriptionFrom: (date: Date, description: LocalizedStringKey)? = nil
+
+    func shownDescription(_ now: Date) -> LocalizedStringKey? {
+        if let from = descriptionFrom, now >= from.date { from.description } else { description }
+    }
 }
 
 private struct FeatureView {
@@ -47,6 +52,8 @@ let isInUS = {
     let code = SKStorefront().countryCode
     return code == "USA" || code == ""
 }()
+
+private let simplexNamesRegistrationStart = Calendar(identifier: .gregorian).date(from: DateComponents(timeZone: TimeZone(identifier: "UTC"), year: 2026, month: 12, day: 12, hour: 18))!
 
 private let versionDescriptions: [VersionDescription] = [
     VersionDescription(
@@ -700,14 +707,13 @@ private let versionDescriptions: [VersionDescription] = [
         ]
     ),
     VersionDescription(
-        version: "v7.1.4",
+        version: "v7.1.5",
         post: nil,
         features: [
             Feature.feature(Description(
                 icon: "checkmark.shield",
-                title: "New security audit by Trail of Bits",
-                description: "Please ask your contacts to upgrade.\nReport will be public soon.",
-                learnMore: URL(string: "https://simplex.chat/blog/20261121-simplex-chat-security-audit-trail-of-bits-security-process.html")
+                title: "Security audit by Trail of Bits!",
+                description: "Please ask your contacts to upgrade.\nThe report is [published here](https://simplex.chat/blog/20261121-simplex-chat-security-audit-trail-of-bits-security-process.html)."
             ))
         ] + (isInUS ? [
             .view(FeatureView(
@@ -724,8 +730,9 @@ private let versionDescriptions: [VersionDescription] = [
             .feature(Description(
                 icon: "at",
                 title: "SimpleX public names",
-                description: "Sale starts on December 12.",
-                learnMore: URL(string: "https://simplex.domains/?utm_source=app_ios")
+                description: "Registration opens December 12.",
+                learnMore: URL(string: "https://simplex.domains/?utm_source=app_ios"),
+                descriptionFrom: (simplexNamesRegistrationStart, "Registration is open.")
             )),
             .feature(Description(
                 icon: "antenna.radiowaves.left.and.right",
@@ -991,6 +998,7 @@ struct WhatsNewView: View {
     @State var currentVersionNav = versionDescriptions.count - 1
     var viaSettings = false
     var updatedConditions: Bool
+    var now = Date()
     @State private var sheetItem: WhatsNewViewSheet? = nil
 
     var body: some View {
@@ -1081,7 +1089,7 @@ struct WhatsNewView: View {
     private func featureDescription(_ f: Description) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             featureHeader(f.icon, f.title)
-            if let d = f.description {
+            if let d = f.shownDescription(now) {
                 if let url = f.learnMore {
                     (Text(d) + Text(verbatim: " ") + Text("Learn more.").foregroundColor(theme.colors.primary))
                         .multilineTextAlignment(.leading)
@@ -1142,6 +1150,12 @@ struct WhatsNewView: View {
 
 struct NewFeaturesView_Previews: PreviewProvider {
     static var previews: some View {
-        WhatsNewView(updatedConditions: false)
+        WhatsNewView(updatedConditions: false, now: previewDate)
+    }
+}
+
+struct NewFeaturesView_NamesOpen_Previews: PreviewProvider {
+    static var previews: some View {
+        WhatsNewView(updatedConditions: false, now: simplexNamesRegistrationStart)
     }
 }

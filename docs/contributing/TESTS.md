@@ -16,6 +16,7 @@ The testing approaches of this repository: what is checked, how a test is writte
 | Flow across app screens | a case of an [app workflow](#app-workflows) |
 | Kotlin or Swift code without views | [desktopTest or commonTest](#kotlin-apps)<br>[SimpleX Unit Tests](#simplex-unit-tests) |
 | Package, bot, website or CI script | the tests of its [scope](#packages-and-other-scopes) |
+| Nix files (flake.nix, flake.lock, scripts/nix) or cabal.project | the cores built with Nix: iOS in the macOS job on a dispatch of build.yml, which fails on an instruction of C code beyond the A7 ([CI guide, ios-core](../../scripts/ci/README.md#ios-core)), Android in [android-emu](#app-workflows) |
 | Scope lacking CI tests | its CI coverage, in the same pull request ([Adding CI coverage](../../scripts/ci/README.md#adding-ci-coverage)) |
 
 ## Core
@@ -26,7 +27,9 @@ The hspec suite `simplex-chat-test` of simplex-chat.cabal, with the entry point 
 - `tests/tmp` contains a directory per test (`tmpBracket` in Test.hs) and is emptied at the start and the end of a run (`withTmpFiles` in ChatClient.hs).
 - With `CI=true`, set on GitHub's runners, the tests marked `xdescribe''` and `xit''` are skipped, and on macOS those marked `xitMacCI` ([ChatTests/Utils.hs](../../tests/ChatTests/Utils.hs)); the tests marked `xit'` are skipped on Linux.
 - [tests/fixtures](../../tests/fixtures): images and files sent in the tests, TLS credentials of the test servers, and the [app fixtures](#app-fixtures) in `api`.
-- In the full matrix of build.yml, the whole suite runs on Linux x86_64, with GHC 9.6.3 and 8.10.7, and on macOS aarch64; on a draft pull request, the tests matched by its `ci-tests` block run.
+- In the full matrix of build.yml, the whole suite runs on Linux x86_64, 8 tests at once,
+  and on a push to master or stable also on macOS aarch64;
+  on a draft pull request, the tests matched by its `ci-tests` block run.
 - Coverage: `-fhpc` added to `ghc-options` of the test suite in simplex-chat.cabal.
 
 ### Suites
@@ -103,19 +106,22 @@ The hspec suite `simplex-chat-test` of simplex-chat.cabal, with the entry point 
 
 ### Checks against committed files
 
-Each of these tests writes its file, then compares the new text with the previous one: the first run after a change of the text fails, and the next passes. The rewritten file is reviewed and committed with the change.
+Each of these tests writes its file, then compares the new text with the previous one: the first run after a change of the text fails, and the next passes. The rewritten file is reviewed and committed with the change. The files of `testGenerate` (the API docs and the recordings) are all written in one run: a changed file fails the run once, after all tests, in `checkGeneratedFiles`, which lists every changed file.
 
 | Pattern | Written | Source |
 |---|---|---|
 | `/Bot API docs/` | bots/api/COMMANDS.md, EVENTS.md, TYPES.md<br>packages/simplex-chat-client/types/typescript/src/*.ts<br>packages/simplex-chat-python/src/simplex_chat/types/_*.py | the API docs in bots/src/API/Docs (`testGenerate` in [APIDocs.hs](../../tests/APIDocs.hs)) |
 | `/Schema dump/` | src/Simplex/Chat/Store/SQLite/Migrations/chat_schema.sql | SQLite migrations, dumped with `sqlite3` |
 | `/Postgres schema dump/` | src/Simplex/Chat/Store/Postgres/Migrations/chat_schema.sql | PostgreSQL migrations, dumped with `pg_dump` |
-| `/Save query plans/` | chat_query_plans.txt and agent_query_plans.txt in src/Simplex/Chat/Store/SQLite/Migrations | the queries recorded in the run (`chatQueryStats`, `agentQueryStats`) |
+| `/Save query plans/` | chat_query_plans.txt and agent_query_plans.txt in src/Simplex/Chat/Store/SQLite/Migrations | the queries recorded in the run (`chatQueryStats`, `agentQueryStats`) and the queries of the saved files |
 | recording tests | tests/fixtures/api | [app fixtures](#app-fixtures) |
 
-- Bot API docs also fail on a command, response or event of the API that is neither documented in bots/src/API/Docs nor listed in `cliCommands`, `undocumentedCommands`, `undocumentedResponses` or `undocumentedEvents`, on a type of a documented one missing from Docs/Types.hs, and on a documented command without responses. They run with GHC 9.6 and later (`MIN_VERSION_base(4,18,0)`), in SQLite builds.
+- Bot API docs also fail on a command, response or event of the API that is neither documented in bots/src/API/Docs nor listed in `cliCommands`, `undocumentedCommands`, `undocumentedResponses` or `undocumentedEvents`, on a type of a documented one missing from Docs/Types.hs, and on a documented command without responses. They run in SQLite builds.
 - Schema dump also checks down migrations (exceptions in `skipComparisonForDownMigrations`), STRICT tables, and the output of `.lint fkey-indexes` against chat_lint.sql, an empty file, so that the test fails for a foreign key without an index.
-- Save query plans is skipped when `CI=true`. The plans are of the queries of that run only, so the files are committed from a local run of the whole suite.
+- The text of Schema dump depends on the version of the `sqlite3` on PATH. In CI, it is `/usr/bin/sqlite3` of the runner: build-macos puts it before the `sqlite3` of the Android SDK, whose `.schema --indent` differs in platform-tools 37.0.3 (SQLite 3.53.4).
+- Save query plans runs on Linux only, also with `CI=true` (Test.hs). The queries recorded in the run and the queries
+  of the saved files are explained, so a saved query that the run did not record keeps its entry unless its plan became
+  an error; the test fails when a file is changed, and the file is committed from the artifact `generated-files-<job>`.
 
 ### PostgreSQL
 
@@ -165,8 +171,9 @@ Stable recordings:
   | Fields | Replaced by |
   |---|---|
   | `createdAt`<br>`updatedAt`<br>`chatTs`<br>`userMemberProfileSentAt`<br>`itemTs` | `1970-01-01T00:00:00Z` |
-  | `agentConnId`<br>`xContactId`<br>`connFullLink`<br>`connShortLink`<br>`contactLink`<br>`groupLink`<br>`viaGroupLinkUri`<br>`simplexUri`<br>`memberId`<br>`memberPubKey`<br>`publicGroupId`<br>`businessId`<br>`customerId`<br>`itemSharedMsgId`<br>`agentSndFileId`<br>`privateSndFileDescr`<br>`errorMessage` | the field name |
+  | `agentConnId`<br>`xContactId`<br>`connFullLink`<br>`connShortLink`<br>`contactLink`<br>`groupLink`<br>`viaGroupLinkUri`<br>`simplexUri`<br>`memberId`<br>`memberPubKey`<br>`publicGroupId`<br>`businessId`<br>`customerId`<br>`itemSharedMsgId`<br>`agentSndFileId`<br>`privateSndFileDescr`<br>`errorMessage`<br>`dbFile`<br>`upName` | the field name |
   | `groupRelays` | `"groupRelay"` per element |
+  | `authErrCounter` | `0` |
 
   A field with a new value in each run is added to this list.
 - Strings of the test, such as links, are replaced by the `placeholders` of `apiFixture`, in keys and values: `[(cLink, "CONTACT_LINK")]` in `testPlanAddressContactViaAddress`, so that the app test connects to `CONTACT_LINK`.
@@ -181,12 +188,16 @@ Stable recordings:
 | Commands | `chatSendCmdRetry`, platform/Core.kt | `sendSimpleXCmdStr`, SimpleXChat/API.swift |
 | Markdown | `chatParseMarkdown`, platform/Core.kt | `parseSimpleXMarkdownText`, SimpleXChat/API.swift |
 | Links | `chatParseUri`, platform/Core.kt | `parseSanitizeUri`, SimpleXChat/API.swift |
+| Server addresses | none | `parseServerAddress`, SimpleXChat/API.swift |
+| Valid names | none | `mkValidName`, Shared/Views/Onboarding/CreateProfile.swift |
+| JSON length | none | `chatJsonLength`, SimpleXChat/API.swift |
 | Events | `ChatController.processReceivedMsg`, model/SimpleXAPI.kt | `processReceivedMsg`, Shared/Model/SimpleXAPI.swift |
+| Receive loop | none: tests do not start `startReceiver` | `recvSimpleXMsgData`, SimpleXChat/API.swift |
 | Notifications | `ntfManager`, platform/NtfManager.kt | `NtfManager.shared`, Shared/Model/NtfManager.swift |
 | Recording read by | `fixtureText` | `fixtureJSON`, then `singleFieldJSON` to the Swift JSON form |
 | Tests | [NameAlertsTest.kt](../../apps/multiplatform/common/src/desktopTest/kotlin/chat/simplex/app/NameAlertsTest.kt), [ChatItemUpdateTest.kt](../../apps/multiplatform/common/src/desktopTest/kotlin/chat/simplex/app/ChatItemUpdateTest.kt), [MigrationLinkTest.kt](../../apps/multiplatform/common/src/desktopTest/kotlin/chat/simplex/app/MigrationLinkTest.kt) | [NameAlertsTests.swift](../../apps/ios/SimpleX%20Unit%20Tests/NameAlertsTests.swift), [ChatItemUpdateTests.swift](../../apps/ios/SimpleX%20Unit%20Tests/ChatItemUpdateTests.swift), [FileUploadTests.swift](../../apps/ios/SimpleX%20Unit%20Tests/FileUploadTests.swift) |
 
-- Pattern: `recorded(fixture)` in the NameAlerts tests sets the first three seams to lookups in the recording; the test fails at tear-down on a request without a recorded response, unless the request is checked with `assertRequested`. The ChatItemUpdate tests decode the recorded events, pass each to `processReceivedMsg` and compare `ChatModel`. Tear-down restores the seams and clears the model.
+- Pattern: `recorded(fixture)` in the NameAlerts tests sets the seams from commands to JSON length to lookups in the recording (`RecordedCore`, RecordedCore.swift); the test fails at tear-down on a request without a recorded response, unless the request is checked with `assertRequested`. `recorded` also takes a function from a request to its recorded key, such as `/_network NET_CFG` for the configuration that each app sends, and the requests to leave unanswered. The ChatItemUpdate tests decode the recorded events, pass each to `processReceivedMsg` and compare `ChatModel`. Tear-down restores the seams and clears the model.
 - Run and CI: [Kotlin apps](#kotlin-apps), [SimpleX Unit Tests](#simplex-unit-tests). CI runs the kotlin and ios scopes for a change in tests/fixtures/api (`BUILD_CHANGES` in scripts/ci/packages_release.py). The recording tests are core tests, selected in the `ci-tests` block by the patterns of the [CI guide, core](../../scripts/ci/README.md#core).
 - Pitfalls:
   - `singleFieldJSON` converts each object with a `type` field, except `MsgContent`, recognized by its tags. The core encodes other types with `type` in both JSON forms: the types of `taggedObjectJSON` in src, such as `MsgChatLink`, `LinkContent`, `MsgScope` and `ChatBotCommand`, and `MsgReaction`, by its own instance. A recording with them requires another conversion rule.
@@ -205,7 +216,7 @@ In apps/multiplatform:
 | android/src/androidTest | `connectedFossDebugAndroidTest`, with a device or an emulator | a template test, `ExampleInstrumentedTest` |
 
 - Run: `./gradlew :common:desktopTest`; one class: `./gradlew :common:desktopTest --tests chat.simplex.app.ChatItemUpdateTest`. The CI command: [CI guide, kotlin](../../scripts/ci/README.md#kotlin).
-- CI: build.yml, step "Build and test Kotlin apps" (kotlin scope); desktop-linux, app job.
+- CI: the Linux apps job of build.yml and desktop-linux (linux-apps.yml), step "Build and test Kotlin apps".
 - Pitfalls:
   - The working directory is apps/multiplatform/common: recordings are read from `../../../tests/fixtures/api`, sources from `src/`.
   - The tests use the app's singletons, such as `ChatModel`, `appPrefs` and `simplexWindowState`: they are restored in `@AfterTest`.
@@ -223,7 +234,7 @@ In apps/multiplatform:
   python3 scripts/ci/snapshots-compare.py apps/multiplatform/common/src/desktopTest/snapshots <absolute dir> <diff dir>
   ```
 
-- CI: desktop-linux, step "Compare snapshots"; in build.yml, the previews are rendered without a comparison.
+- CI: the Linux apps job of build.yml and desktop-linux, step "Compare desktop snapshots", which fails a pull request on a differing render; the renders and diff images are uploaded as `desktop-snapshots`.
 - Details: [desktop-linux README](../../scripts/ci/desktop-linux/README.md), "Snapshots".
 
 ## iOS app
@@ -232,29 +243,43 @@ In apps/ios, SimpleX.xcodeproj:
 
 | Target | Kind | Scheme | CI |
 |---|---|---|---|
-| SimpleX Unit Tests | unit tests hosted by the app | SimpleX Unit Tests | build.yml, build-ios, step "Run iOS unit tests" (ios scope) |
-| SimpleX Snapshots | unit tests hosted by the app: preview renders and tests of a running chat | SimpleX (iOS) | ios-sim, after the smoke test |
+| SimpleX Unit Tests | unit tests hosted by the app | SimpleX Unit Tests | build.yml, macOS job ios, step "Run iOS unit tests" (ios scope) |
+| SimpleX Snapshots | unit tests hosted by the app: preview renders and tests of a running chat | SimpleX (iOS) | build.yml, macOS job ios, step "Compare iOS snapshots", `testPreviews` and `VoicePlaybackTests` only (ios scope); step "Run snapshot tests with the core", the other tests of SnapshotTests (core change) |
 | Tests iOS | UI tests of Xcode's template | SimpleX (iOS) | local runs only |
 
 A new test file is added to its target in project.pbxproj: a PBXBuildFile, a PBXFileReference, the target's group and its Sources phase.
 
 ### SimpleX Unit Tests
 
-- Checked: app code on [app fixtures](#app-fixtures) and other logic of the app.
-- Write: an `XCTestCase` in [apps/ios/SimpleX Unit Tests](../../apps/ios/SimpleX%20Unit%20Tests); `fixtureJSON`, `singleFieldJSON` and `waitFor` are at file scope of NameAlertsTests.swift.
-- Run, on macOS: `scripts/ci/ios-stub-libs.sh`, then the `xcodebuild test` command of the step "Run iOS unit tests" of build-ios in build.yml; or Product > Test with the scheme SimpleX Unit Tests.
+- Checked: app code on [app fixtures](#app-fixtures) and other logic of the app; the notification service flow on the same recordings, as NotificationService.swift and NSEAPITypes.swift of SimpleX NSE are also compiled into this target.
+- Write: an `XCTestCase` in [apps/ios/SimpleX Unit Tests](../../apps/ios/SimpleX%20Unit%20Tests); `fixtureJSON` and `singleFieldJSON` are at file scope of RecordedCore.swift, `waitFor` of NameAlertsTests.swift.
+- Run, on macOS: `scripts/ci/ios-stub-libs.sh`, then the commands of the steps "Build iOS app and tests" and "Run iOS unit tests" of .github/workflows/ios.yml; or Product > Test with the scheme SimpleX Unit Tests.
 - Pitfalls:
   - The stubs replace the libraries in apps/ios/Libraries/sim, where scripts/ios/prepare.sh puts the core built for the simulator.
   - With the stubs, the app opens its database error screen and calls the core no more.
   - The tests run with `-testLanguage en -testRegion US`; a test of dates sets `NSTimeZone.default` to UTC.
+  - The macOS job renders the previews on the simulator of these tests and its clone,
+    so a test empties the pasteboard it writes, as a preview shows whether the pasteboard has text.
 
 ### SimpleX Snapshots
 
 - Checked: each `PreviewProvider` of apps/ios, rendered in the light and dark themes, equals its reference in [References](../../apps/ios/SimpleX%20Snapshots/References), within 8 of 255 per colour channel; previews marked `allSizes` are rendered at three content sizes. [SnapshotTests.swift](../../apps/ios/SimpleX%20Snapshots/SnapshotTests.swift) also contains assertion tests of layout functions, calls and VoIP pushes; the VoIP push tests require a running chat (`waitUntilChatActive`).
 - Write: a new `PreviewProvider` is added to `previewScenes()`, or to `EXCLUDED` of [check-previews.py](../../apps/ios/SimpleX%20Snapshots/check-previews.py) when its renders differ between runs; check-previews.py fails on a `#Preview`. A preview uses `previewDate` in place of the current time.
+  `testPreviews` answers the previews' core requests from tests/fixtures/api/previews.json
+  and fails on a request without a recording, naming it,
+  except `/_network info`, which the app sends when the simulator's network changes;
+  a new request is added to the recording test `/previews recorded for the apps/`
+  (`testPreviewsFixture` in [MobileTests.hs](../../tests/MobileTests.hs)).
 - Record and check: `scripts/ci/snapshots-remote.py ios record|check`, as for [desktop](#desktop-snapshots).
-- Run, from the repository root, with the core in apps/ios/Libraries/sim and a simulator where the app has a running chat: `SIM_UDID=<udid> scripts/ci/ios-sim/snapshots.sh <derived data> <out dir>` ([snapshots.sh](../../scripts/ci/ios-sim/snapshots.sh)).
-- CI: build-ios runs check-previews.py; ios-sim renders and compares at the end of the smoke test, whose step fails on a difference.
+- Run, from the repository root, with the stub libraries or the core in apps/ios/Libraries/sim,
+  and one or more iPhone 17 simulators named ci-iphone, as their name is drawn in a preview:
+  `SIM_UDID="<udid> ..." scripts/ci/ios-sim/snapshots.sh <derived data> <out dir>`
+  ([snapshots.sh](../../scripts/ci/ios-sim/snapshots.sh)).
+  The tests other than `testPreviews` and `VoicePlaybackTests` require the core and a running chat.
+- CI: the macOS job runs check-previews.py,
+  then `testPreviews` and `VoicePlaybackTests` on two simulators (step "Compare iOS snapshots"),
+  which fails on a difference and uploads the renders and diff images as `ios-snapshots`;
+  with the core, after the smoke test, it runs the other tests of SnapshotTests, without renders (`core-tests.sh`).
 - Details: [ios-sim README](../../scripts/ci/ios-sim/README.md), "Snapshots".
 
 ### Tests iOS
@@ -267,14 +292,14 @@ The app built from a branch, its core included, driven on a device by scripts an
 
 | Workflow | App | Smoke test | Claude plan | README |
 |---|---|---|---|---|
-| `ios-sim` | iOS app in an iPhone simulator | onboarding<br>images sent in a group<br>snapshots | device-test-plan.md, cases per layout in claude-scope | [ios-sim](../../scripts/ci/ios-sim/README.md) |
-| `desktop-linux` | desktop app on a virtual display, Ubuntu | desktopTest with snapshots<br>onboarding<br>a local group<br>both layouts<br>images sent | claude-test.md, claude-scope | [desktop-linux](../../scripts/ci/desktop-linux/README.md) |
-| `android-emu` | debug APK in an Android emulator | onboarding<br>a local group<br>both layouts<br>images sent | claude-test.md, claude-scope | [android](../../scripts/ci/android/README.md) |
+| `ios-sim` | iOS app in an iPhone simulator | onboarding<br>images sent in a group<br>snapshot tests of a running chat | device-test-plan.md, cases per layout in claude-scope | [ios-sim](../../scripts/ci/ios-sim/README.md) |
+| `desktop-linux` | desktop app on a virtual display, Ubuntu | two starts with OpenGL on Debian 13<br>desktopTest with snapshots<br>onboarding<br>a local group<br>both layouts<br>images sent | claude-test.md, claude-scope | [desktop-linux](../../scripts/ci/desktop-linux/README.md) |
+| `android-emu` | release APK, shrunk and obfuscated by R8, in an Android emulator | onboarding<br>a local group<br>both layouts<br>images sent<br>the armeabi-v7a debug APK on API 30: the same without images | claude-test.md, claude-scope | [android](../../scripts/ci/android/README.md) |
 
 - Write: a scripted case in the workflow's `smoke-test.sh`, with its `ui` driver; a Claude plan in the files of the table, with `backend: yes` in claude-scope when the cases use the test backend.
-- Run: by hand only, on any branch: [CI guide, Starting a run](../../scripts/ci/README.md#starting-a-run). Each run uploads the app for manual tests.
+- Run: by hand, on any branch: [CI guide, Starting a run](../../scripts/ci/README.md#starting-a-run); build.yml runs the jobs of these workflows for the pull requests of their scopes: [CI guide, app workflows](../../scripts/ci/README.md#app-workflows). Each run uploads the app for manual tests.
 - Pitfalls:
-  - A run with `claude` and `backend: yes` in claude-scope also requires the input `backend`, or its plan job fails.
+  - A run with `claude` and `backend: yes` in claude-scope also requires the input `backend`, or its step "Claude scope" fails.
   - A Claude run requires the branch rule of the GitHub environment `app-sim-claude` to include the branch.
   - The Android app runs under ARM translation: with the input `release`, the released app runs in the same emulator, to tell an app failure from the emulator's.
 

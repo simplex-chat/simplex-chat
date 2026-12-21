@@ -32,7 +32,7 @@ import Data.Functor.Identity
 import Data.IORef
 import Data.Int (Int64)
 import Data.Kind
-import Data.List (find, foldl')
+import Data.List (find)
 import Data.List.NonEmpty (NonEmpty)
 import qualified Data.List.NonEmpty as L
 import Data.Map.Strict (Map)

@@ -21,7 +21,11 @@ schemaMigrations =
     ("20260918_badge_group_ops", m20260918_badge_group_ops, Just down_m20260918_badge_group_ops),
     ("20260925_badge_store_receipts", m20260925_badge_store_receipts, Just down_m20260925_badge_store_receipts),
     ("20261012_badge_subscriptions", m20261012_badge_subscriptions, Just down_m20261012_badge_subscriptions),
-    ("20261013_names", m20261013_names, Just down_m20261013_names)
+    ("20261013_names", m20261013_names, Just down_m20261013_names),
+    ("20261202_names_sale", m20261202_names_sale, Just down_m20261202_names_sale),
+    ("20261206_sanctions", m20261206_sanctions, Just down_m20261206_sanctions),
+    ("20261207_payer_screening", m20261207_payer_screening, Just down_m20261207_payer_screening),
+    ("20261215_refunds", m20261215_refunds, Just down_m20261215_refunds)
   ]
 
 -- | The client tables share this database, so the service tables are the same names behind a prefix.
@@ -554,6 +558,109 @@ ALTER TABLE @name_prepaid_codes DROP COLUMN reserved_by;
 DROP TABLE @name_registrations;
 
 DROP TABLE @name_prepaid_codes;
+|]
+
+m20261202_names_sale :: Text
+m20261202_names_sale =
+  withPrefix
+    servicePrefix
+    [r|
+CREATE TABLE @name_sale(
+  sale_on SMALLINT NOT NULL
+);
+
+INSERT INTO @name_sale (sale_on) VALUES (1);
+
+ALTER TABLE @name_registrations ADD COLUMN tester_opens_at TIMESTAMPTZ;
+
+DROP INDEX @idx_name_registrations_held_label;
+
+CREATE UNIQUE INDEX @idx_name_registrations_held_label ON @name_registrations(label_hash) WHERE live = 1 AND phase NOT IN ('unpaid', 'waiting');
+|]
+
+down_m20261202_names_sale :: Text
+down_m20261202_names_sale =
+  withPrefix
+    servicePrefix
+    [r|
+DELETE FROM @name_registrations r
+WHERE r.method IS NOT NULL AND NOT EXISTS (SELECT 1 FROM @name_invoices ni WHERE ni.registration_id = r.registration_id);
+
+DROP INDEX @idx_name_registrations_held_label;
+
+CREATE UNIQUE INDEX @idx_name_registrations_held_label ON @name_registrations(label_hash) WHERE live = 1 AND phase <> 'unpaid';
+
+ALTER TABLE @name_registrations DROP COLUMN tester_opens_at;
+
+DROP TABLE @name_sale;
+|]
+
+m20261206_sanctions :: Text
+m20261206_sanctions =
+  withPrefix
+    servicePrefix
+    [r|
+ALTER TABLE @name_registrations ADD COLUMN sanctions_read_at TIMESTAMPTZ;
+|]
+
+down_m20261206_sanctions :: Text
+down_m20261206_sanctions =
+  withPrefix
+    servicePrefix
+    [r|
+ALTER TABLE @name_registrations DROP COLUMN sanctions_read_at;
+|]
+
+m20261207_payer_screening :: Text
+m20261207_payer_screening =
+  withPrefix
+    servicePrefix
+    [r|
+ALTER TABLE @invoices ADD COLUMN screening_since TIMESTAMPTZ;
+ALTER TABLE @invoices ADD COLUMN screened_at TIMESTAMPTZ;
+ALTER TABLE @invoices ADD COLUMN sanctions_read_at TIMESTAMPTZ;
+ALTER TABLE @invoices ADD COLUMN held_for TEXT;
+CREATE INDEX @idx_invoices_screening ON @invoices(screening_since) WHERE screening_since IS NOT NULL AND screened_at IS NULL;
+|]
+
+down_m20261207_payer_screening :: Text
+down_m20261207_payer_screening =
+  withPrefix
+    servicePrefix
+    [r|
+DROP INDEX @idx_invoices_screening;
+ALTER TABLE @invoices DROP COLUMN held_for;
+ALTER TABLE @invoices DROP COLUMN sanctions_read_at;
+ALTER TABLE @invoices DROP COLUMN screened_at;
+ALTER TABLE @invoices DROP COLUMN screening_since;
+|]
+
+m20261215_refunds :: Text
+m20261215_refunds =
+  withPrefix
+    servicePrefix
+    [r|
+ALTER TABLE @subscription_charges ADD COLUMN revoked_at TIMESTAMPTZ;
+
+CREATE TABLE @name_refunds(
+  name_refund_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+  registration_id TEXT NOT NULL REFERENCES @name_registrations(registration_id) ON DELETE CASCADE,
+  source TEXT NOT NULL,
+  cents INTEGER NOT NULL CHECK (cents > 0),
+  created_at TIMESTAMPTZ NOT NULL
+);
+
+CREATE INDEX @idx_name_refunds_registration ON @name_refunds(registration_id);
+|]
+
+down_m20261215_refunds :: Text
+down_m20261215_refunds =
+  withPrefix
+    servicePrefix
+    [r|
+DROP INDEX @idx_name_refunds_registration;
+DROP TABLE @name_refunds;
+ALTER TABLE @subscription_charges DROP COLUMN revoked_at;
 |]
 
 {- TODO [badges] deferred with the draft in M20260915_user_badges, service only.

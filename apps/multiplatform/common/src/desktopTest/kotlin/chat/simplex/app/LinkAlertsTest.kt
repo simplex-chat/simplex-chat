@@ -63,27 +63,27 @@ class LinkAlertsTest {
 
   @Test
   fun shortLinkShownInFull() = receivedLink(SHORT_LINK) {
-    assertTexts("Open web link?", SHORT_LINK, "Cancel", "Open")
+    assertTexts("Open web link?", "$SHORT_LINK\u00A0Copy", "Cancel", "Open")
   }
 
   @Test
   fun longPathShortened() = receivedLink(LONG_PATH_LINK) {
-    assertTexts("Open web link?", "${LONG_PATH_LINK.take(159)}…", "Cancel", "Open")
+    assertTexts("Open web link?", "${LONG_PATH_LINK.take(159)}…\u00A0Copy", "Cancel", "Open")
   }
 
   @Test
   fun longHostShownInFull() = receivedLink(LONG_HOST_LINK) {
-    assertTexts("Open web link?", "https://$LONG_HOST…", "Cancel", "Open")
+    assertTexts("Open web link?", "https://$LONG_HOST…\u00A0Copy", "Cancel", "Open")
   }
 
   @Test
   fun longUserInfoShownInFull() = receivedLink(LONG_USER_INFO_LINK) {
-    assertTexts("Open web link?", "https://$LONG_USER_INFO@example.com…", "Cancel", "Open")
+    assertTexts("Open web link?", "https://$LONG_USER_INFO@example.com…\u00A0Copy", "Cancel", "Open")
   }
 
   @Test
   fun cleanLinkKeepsReceivedHost() = receivedLink(TRACKED_LINK) {
-    assertTexts("Open web link?", TRACKED_LINK, "Open full link", "Open clean link", "Cancel")
+    assertTexts("Open web link?", "$TRACKED_LINK\u00A0Copy", "Open full link", "Open clean link", "Cancel")
     press("Open clean link")
     assertEquals(listOf("https://user%40name@example.com/page"), opened)
   }
@@ -139,14 +139,14 @@ class LinkAlertsTest {
     val shownBefore = shownTexts()
     press(WEB_PAGE)
     assertEquals(listOf(), opened, "opened without the link alert")
-    assertTexts("Open web link?", WEB_PAGE, "Cancel", "Open", shownBefore = shownBefore)
+    assertTexts("Open web link?", "$WEB_PAGE\u00A0Copy", "Cancel", "Open", shownBefore = shownBefore)
   }
 
   private fun receivedLink(uri: String, test: ComposeUiTest.() -> Unit) = recorded("links/received-links") {
     setContent {
       AlertManager.shared.showInView()
     }
-    openBrowserAlert(uri, uriHandler)
+    openBrowserAlert(uri, uriHandler, TestClipboard())
     test()
   }
 

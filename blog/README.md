@@ -26,9 +26,9 @@ Learn more and invest [on Wefunder](https://wefunder.com/simplex.chat?utm_source
 
 ---
 
-Jul 22, 2026 [SimpleX Public Names - a Name Nobody Can Take From You](./20260722-simplex-public-names.md)
+Jul 22, 2026 [SimpleX Public Names - a Name Only You Control](./20260722-simplex-public-names.md)
 
-You can now give your channel or business a test SimpleX name that people can remember and nobody can take from you. Test names are free in v7-beta.
+You can now give your channel or business a test SimpleX name that people can remember and only you control. Test names are free in v7-beta.
 
 ---
 

@@ -51,6 +51,8 @@ struct ChatItemView: View {
     var maxWidth: CGFloat = .infinity
     @Binding var allowMenu: Bool
     var endButton: AnyView?
+    var isFoldCandidate: Bool
+    var readMore: (() -> Void)?
 
     init(
         chat: Chat,
@@ -61,7 +63,9 @@ struct ChatItemView: View {
         showMember: Bool = false,
         maxWidth: CGFloat = .infinity,
         allowMenu: Binding<Bool> = .constant(false),
-        endButton: AnyView? = nil
+        endButton: AnyView? = nil,
+        isFoldCandidate: Bool = false,
+        readMore: (() -> Void)? = nil
     ) {
         self.chat = chat
         self.im = im
@@ -71,6 +75,8 @@ struct ChatItemView: View {
         self.maxWidth = maxWidth
         _allowMenu = allowMenu
         self.endButton = endButton
+        self.isFoldCandidate = isFoldCandidate
+        self.readMore = readMore
     }
 
     var body: some View {
@@ -120,7 +126,9 @@ struct ChatItemView: View {
             imgWidth: adjustedMaxWidth,
             videoWidth: adjustedMaxWidth,
             allowMenu: $allowMenu,
-            endButton: endButton
+            endButton: endButton,
+            isFoldCandidate: isFoldCandidate,
+            readMore: readMore
         )
     }
 }
@@ -129,7 +137,7 @@ struct ChatItemContentView<Content: View>: View {
     @EnvironmentObject var chatModel: ChatModel
     @EnvironmentObject var theme: AppTheme
     @Environment(\.revealed) var revealed: Bool
-    @Environment(\.terminalLayout) private var terminal
+    @Environment(\.chatLayout) private var chatLayout
     @ObservedObject var chat: Chat
     @ObservedObject var im: ItemsModel
     var chatItem: ChatItem
@@ -192,7 +200,7 @@ struct ChatItemContentView<Content: View>: View {
 
     private func eventItemView() -> some View {
         ChatEventWithMeta(chatItem: chatItem) { ts in
-            CIEventView(eventText: eventItemViewText(theme.colors.secondary, terminal ? ts : textSpace + ts))
+            CIEventView(eventText: eventItemViewText(theme.colors.secondary, chatLayout == .terminal ? ts : textSpace + ts))
         }
     }
 

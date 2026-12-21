@@ -12,6 +12,7 @@ import StoreService.StoreReceipts (StoreCharge (..), StoreRefusal (..), Subscrip
 import Control.Concurrent.STM
 import Control.Exception (IOException, try)
 import Control.Monad (forM)
+import Crypto.Hash (hashWith)
 import Crypto.Hash.Algorithms (SHA256 (..))
 import qualified Crypto.PubKey.RSA as RSA
 import qualified Crypto.PubKey.RSA.PKCS15 as RSA
@@ -174,7 +175,7 @@ subscriptionVerdict SubscriptionPurchase {subscriptionStateName, testSubscriptio
           plan_ ->
             let periodStart = maybe periodEnd (\(_, (_, months)) -> addMonths (negate $ toInteger months) periodEnd) plan_
              -- hashed so the row does not show the order id; unkeyed, so a holder of the buyer's receipt can still find it
-             in Right StoreCharge {chargeRef = googlePurchaseRef orderId, planId, periodStart, periodEnd, chargePaid = Nothing, revoked = False, offer = inOffer}
+             in Right StoreCharge {chargeRef = googlePurchaseRef orderId, planId, periodStart, periodEnd, chargePaid = Nothing, revokedAt = Nothing, offer = inOffer}
         _ -> Left $ SRVerifierFailed "Play answered a charge without its expiryTime, product or base plan"
 
 data SubscriptionPurchase = SubscriptionPurchase
@@ -316,7 +317,7 @@ instance J.FromJSON GrantedToken where
 
 signedAssertion :: ServiceAccount -> Text -> UTCTime -> IO (Maybe ByteString)
 signedAssertion ServiceAccount {clientEmail, privateKey} audience now =
-  either (const Nothing) (\sig -> Just $ signingInput <> "." <> B64U.encodeUnpadded sig) <$> RSA.signSafer (Just SHA256) privateKey signingInput
+  either (const Nothing) (\sig -> Just $ signingInput <> "." <> B64U.encodeUnpadded sig) <$> RSA.signSaferDigest privateKey (hashWith SHA256 signingInput)
   where
     issuedAt = floor (utcTimeToPOSIXSeconds now) :: Int64
     signingInput = segment (J.object ["alg" J..= ("RS256" :: Text), "typ" J..= ("JWT" :: Text)]) <> "." <> segment claims

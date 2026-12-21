@@ -151,6 +151,7 @@ class OpenChatAlertViewController: UIViewController {
     private let profileName: String
     private let profileFullName: String
     private let profileImage: UIView
+    private let imageSize: CGFloat
     private let profileBadge: LocalBadge?
     private let nameCaption: String?
     private let subtitle: String?
@@ -167,6 +168,7 @@ class OpenChatAlertViewController: UIViewController {
         profileName: String,
         profileFullName: String,
         profileImage: UIView,
+        imageSize: CGFloat = alertProfileImageSize,
         profileBadge: LocalBadge? = nil,
         nameCaption: String? = nil,
         subtitle: String? = nil,
@@ -182,6 +184,7 @@ class OpenChatAlertViewController: UIViewController {
         self.profileName = profileName
         self.profileFullName = profileFullName
         self.profileImage = profileImage
+        self.imageSize = imageSize
         self.profileBadge = profileBadge
         self.nameCaption = nameCaption
         self.subtitle = subtitle
@@ -216,8 +219,8 @@ class OpenChatAlertViewController: UIViewController {
         // Profile image sizing
         profileImage.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            profileImage.widthAnchor.constraint(equalToConstant: alertProfileImageSize),
-            profileImage.heightAnchor.constraint(equalToConstant: alertProfileImageSize)
+            profileImage.widthAnchor.constraint(equalToConstant: imageSize),
+            profileImage.heightAnchor.constraint(equalToConstant: imageSize)
         ])
 
         // Name label

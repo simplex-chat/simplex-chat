@@ -4,6 +4,7 @@
 SET statement_timeout = 0;
 SET lock_timeout = 0;
 SET idle_in_transaction_session_timeout = 0;
+SET transaction_timeout = 0;
 SET client_encoding = 'UTF8';
 SET standard_conforming_strings = on;
 SELECT pg_catalog.set_config('search_path', '', false);
@@ -190,7 +191,11 @@ CREATE TABLE test_store_service_schema.sx_badge_service_invoices (
     created_at timestamp with time zone NOT NULL,
     updated_at timestamp with time zone NOT NULL,
     product text DEFAULT 'badge'::text NOT NULL,
-    provider_ref text NOT NULL
+    provider_ref text NOT NULL,
+    screening_since timestamp with time zone,
+    screened_at timestamp with time zone,
+    sanctions_read_at timestamp with time zone,
+    held_for text
 );
 
 
@@ -316,6 +321,28 @@ ALTER TABLE test_store_service_schema.sx_badge_service_name_record_edits ALTER C
 
 
 
+CREATE TABLE test_store_service_schema.sx_badge_service_name_refunds (
+    name_refund_id bigint NOT NULL,
+    registration_id text NOT NULL,
+    source text NOT NULL,
+    cents integer NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    CONSTRAINT sx_badge_service_name_refunds_cents_check CHECK ((cents > 0))
+);
+
+
+
+ALTER TABLE test_store_service_schema.sx_badge_service_name_refunds ALTER COLUMN name_refund_id ADD GENERATED ALWAYS AS IDENTITY (
+    SEQUENCE NAME test_store_service_schema.sx_badge_service_name_refunds_name_refund_id_seq
+    START WITH 1
+    INCREMENT BY 1
+    NO MINVALUE
+    NO MAXVALUE
+    CACHE 1
+);
+
+
+
 CREATE TABLE test_store_service_schema.sx_badge_service_name_registrations (
     name_registration_id bigint NOT NULL,
     registration_id text NOT NULL,
@@ -368,7 +395,9 @@ CREATE TABLE test_store_service_schema.sx_badge_service_name_registrations (
     last_attempt_at timestamp with time zone,
     read_at timestamp with time zone NOT NULL,
     created_at timestamp with time zone NOT NULL,
-    updated_at timestamp with time zone NOT NULL
+    updated_at timestamp with time zone NOT NULL,
+    tester_opens_at timestamp with time zone,
+    sanctions_read_at timestamp with time zone
 );
 
 
@@ -380,6 +409,12 @@ ALTER TABLE test_store_service_schema.sx_badge_service_name_registrations ALTER 
     NO MINVALUE
     NO MAXVALUE
     CACHE 1
+);
+
+
+
+CREATE TABLE test_store_service_schema.sx_badge_service_name_sale (
+    sale_on smallint NOT NULL
 );
 
 
@@ -454,7 +489,8 @@ CREATE TABLE test_store_service_schema.sx_badge_service_subscription_charges (
     period_end timestamp with time zone NOT NULL,
     amount bigint,
     currency text,
-    created_at timestamp with time zone NOT NULL
+    created_at timestamp with time zone NOT NULL,
+    revoked_at timestamp with time zone
 );
 
 
@@ -556,6 +592,11 @@ ALTER TABLE ONLY test_store_service_schema.sx_badge_service_name_record_changes
 
 ALTER TABLE ONLY test_store_service_schema.sx_badge_service_name_record_edits
     ADD CONSTRAINT sx_badge_service_name_record_edits_pkey PRIMARY KEY (name_record_edit_id);
+
+
+
+ALTER TABLE ONLY test_store_service_schema.sx_badge_service_name_refunds
+    ADD CONSTRAINT sx_badge_service_name_refunds_pkey PRIMARY KEY (name_refund_id);
 
 
 
@@ -667,6 +708,10 @@ CREATE UNIQUE INDEX sx_badge_service_idx_invoices_provider_ref ON test_store_ser
 
 
 
+CREATE INDEX sx_badge_service_idx_invoices_screening ON test_store_service_schema.sx_badge_service_invoices USING btree (screening_since) WHERE ((screening_since IS NOT NULL) AND (screened_at IS NULL));
+
+
+
 CREATE INDEX sx_badge_service_idx_invoices_status_expires_at ON test_store_service_schema.sx_badge_service_invoices USING btree (status, expires_at);
 
 
@@ -695,7 +740,11 @@ CREATE UNIQUE INDEX sx_badge_service_idx_name_record_edits_owner_nonce ON test_s
 
 
 
-CREATE UNIQUE INDEX sx_badge_service_idx_name_registrations_held_label ON test_store_service_schema.sx_badge_service_name_registrations USING btree (label_hash) WHERE ((live = 1) AND (phase <> 'unpaid'::text));
+CREATE INDEX sx_badge_service_idx_name_refunds_registration ON test_store_service_schema.sx_badge_service_name_refunds USING btree (registration_id);
+
+
+
+CREATE UNIQUE INDEX sx_badge_service_idx_name_registrations_held_label ON test_store_service_schema.sx_badge_service_name_registrations USING btree (label_hash) WHERE ((live = 1) AND (phase <> ALL (ARRAY['unpaid'::text, 'waiting'::text])));
 
 
 
@@ -853,6 +902,11 @@ ALTER TABLE ONLY test_store_service_schema.sx_badge_service_name_prepaid_codes
 
 ALTER TABLE ONLY test_store_service_schema.sx_badge_service_name_record_changes
     ADD CONSTRAINT sx_badge_service_name_record_changes_name_record_edit_id_fkey FOREIGN KEY (name_record_edit_id) REFERENCES test_store_service_schema.sx_badge_service_name_record_edits(name_record_edit_id) ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY test_store_service_schema.sx_badge_service_name_refunds
+    ADD CONSTRAINT sx_badge_service_name_refunds_registration_id_fkey FOREIGN KEY (registration_id) REFERENCES test_store_service_schema.sx_badge_service_name_registrations(registration_id) ON DELETE CASCADE;
 
 
 

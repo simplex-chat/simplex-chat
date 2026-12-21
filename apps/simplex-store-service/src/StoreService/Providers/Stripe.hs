@@ -137,7 +137,8 @@ stripeProvider cfg = do
         pCancelInvoice = cancelInvoice env,
         pListOpen = listOpen env,
         pCurrentRate = Nothing,
-        pVerifyWebhook = verifyStripeSig (sWebhookSecret cfg)
+        pVerifyWebhook = verifyStripeSig (sWebhookSecret cfg),
+        pPayers = Nothing
       }
 
 listOpen :: StripeEnv -> IO (Either ProviderError ListPass)

@@ -1079,6 +1079,7 @@ export interface CIMeta {
   itemTimed?: CITimed
   itemLive?: boolean
   userMention: boolean
+  priority?: number // int
   hasLink: boolean
   deletable: boolean
   editable: boolean
@@ -1185,6 +1186,41 @@ export namespace CIStatus {
 export interface CITimed {
   ttl: number // int
   deleteAt?: string // ISO-8601 timestamp
+}
+
+export type ChainAddress = 
+  | ChainAddress.Symbol
+  | ChainAddress.Ticker
+  | ChainAddress.UnknownChain
+  | ChainAddress.UnknownToken
+
+export namespace ChainAddress {
+  export type Tag = "symbol" | "ticker" | "unknownChain" | "unknownToken"
+
+  interface Interface {
+    type: Tag
+  }
+
+  export interface Symbol extends Interface {
+    type: "symbol"
+    symbol: string
+  }
+
+  export interface Ticker extends Interface {
+    type: "ticker"
+    ticker: string
+    chainName?: string
+  }
+
+  export interface UnknownChain extends Interface {
+    type: "unknownChain"
+    chainId: number // int64
+  }
+
+  export interface UnknownToken extends Interface {
+    type: "unknownToken"
+    tokenChain: TokenChain
+  }
 }
 
 export type ChatBotCommand = ChatBotCommand.Command | ChatBotCommand.Menu
@@ -2004,6 +2040,8 @@ export interface ChatSettings {
 export interface ChatStats {
   unreadCount: number // int
   unreadMentions: number // int
+  unreadSilent: number // int
+  unreadHighPriority: number // int
   reportsCount: number // int
   minUnreadItemId: number // int64
   unreadChat: boolean
@@ -2136,6 +2174,7 @@ export interface ComposedMessage {
   quotedItemId?: number // int64
   msgContent: MsgContent
   mentions: {[key: string]: number} // string : int64
+  priority?: number // int
 }
 
 export type ConditionsAcceptance = ConditionsAcceptance.Accepted | ConditionsAcceptance.Required
@@ -2556,6 +2595,12 @@ export interface E2EInfo {
   pqEnabled?: boolean
 }
 
+export interface EditingGroupPreference {
+  enable: GroupFeatureEnabled
+  role?: GroupMemberRole
+  duration?: number // int
+}
+
 export type ErrorType = 
   | ErrorType.BLOCK
   | ErrorType.SESSION
@@ -2814,6 +2859,7 @@ export type Format =
   | Format.HyperLink
   | Format.SimplexLink
   | Format.SimplexName
+  | Format.ChainAddressLink
   | Format.Command
   | Format.Mention
   | Format.Email
@@ -2834,6 +2880,7 @@ export namespace Format {
     | "hyperLink"
     | "simplexLink"
     | "simplexName"
+    | "chainAddressLink"
     | "command"
     | "mention"
     | "email"
@@ -2898,6 +2945,15 @@ export namespace Format {
     nameInfo: SimplexNameInfo
   }
 
+  export interface ChainAddressLink extends Interface {
+    type: "chainAddressLink"
+    showText?: string
+    chainAddress: ChainAddress
+    shortAddress: string
+    amount?: string
+    walletUri: string
+  }
+
   export interface Command extends Interface {
     type: "command"
     commandStr: string
@@ -2945,6 +3001,8 @@ export interface FullGroupPreferences {
   sessions: RoleGroupPreference
   comments: CommentsGroupPreference
   signMessages: GroupPreference
+  msgPriority: RoleGroupPreference
+  editing: EditingGroupPreference
   commands: ChatBotCommand[]
 }
 
@@ -3020,6 +3078,8 @@ export enum GroupFeature {
   Sessions = "sessions",
   Comments = "comments",
   SignMessages = "signMessages",
+  MsgPriority = "msgPriority",
+  Editing = "editing",
 }
 
 export enum GroupFeatureEnabled {
@@ -3242,6 +3302,8 @@ export interface GroupPreferences {
   sessions?: RoleGroupPreference
   comments?: CommentsGroupPreference
   signMessages?: GroupPreference
+  msgPriority?: RoleGroupPreference
+  editing?: EditingGroupPreference
   commands?: ChatBotCommand[]
 }
 
@@ -4595,6 +4657,8 @@ export enum RelayStatus {
   Active = "active",
   Inactive = "inactive",
   Rejected = "rejected",
+  LinkBlocked = "linkBlocked",
+  LinkAuth = "linkAuth",
 }
 
 export interface RemoteCtrlInfo {
@@ -5790,6 +5854,26 @@ export interface TimedMessagesPreference {
   ttl?: number // int
 }
 
+export type TokenChain = TokenChain.Listed | TokenChain.Unlisted
+
+export namespace TokenChain {
+  export type Tag = "listed" | "unlisted"
+
+  interface Interface {
+    type: Tag
+  }
+
+  export interface Listed extends Interface {
+    type: "listed"
+    chainName?: string
+  }
+
+  export interface Unlisted extends Interface {
+    type: "unlisted"
+    chainId: number // int64
+  }
+}
+
 export type TransportError = 
   | TransportError.BadBlock
   | TransportError.Version
@@ -5873,6 +5957,7 @@ export interface UIThemeEntityOverrides {
 export interface UpdatedMessage {
   msgContent: MsgContent
   mentions: {[key: string]: number} // string : int64
+  priority?: number // int
 }
 
 export interface User {

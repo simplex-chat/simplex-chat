@@ -1908,9 +1908,6 @@ server test step */
 "Credential" = "凭证";
 
 /* No comment provided by engineer. */
-"Crowdfunding investors can reserve names before the sale starts: [simplex.domains](https://simplex.domains/)" = "众筹投资者可在销售开始前保留名称：[simplex.domains](https://simplex.domains/)";
-
-/* No comment provided by engineer. */
 "Current conditions text couldn't be loaded, you can review conditions via this link:" = "无法加载当前条款文本，你可以通过此链接审阅条款：";
 
 /* No comment provided by engineer. */
@@ -3229,7 +3226,7 @@ servers warning */
 "Get notified when mentioned." = "被提及时收到通知。";
 
 /* No comment provided by engineer. */
-"Get SimpleX name (BETA)" = "获得 SimpleX 名称 (测试)";
+"Get SimpleX name" = "设置 SimpleX 名称";
 
 /* No comment provided by engineer. */
 "Get started" = "开始使用";
@@ -3383,9 +3380,6 @@ servers warning */
 
 /* No comment provided by engineer. */
 "How to" = "如何";
-
-/* No comment provided by engineer. */
-"How to register a test name" = "如何注册测试名";
 
 /* No comment provided by engineer. */
 "How to use it" = "如何使用它";
@@ -3773,6 +3767,9 @@ servers warning */
 
 /* No comment provided by engineer. */
 "Learn more on Wefunder" = "在 Wefunder 上了解更多";
+
+/* No comment provided by engineer. */
+"Learn more." = "了解更多。";
 
 /* swipe action */
 "Leave" = "离开";
@@ -4205,6 +4202,9 @@ servers warning */
 
 /* No comment provided by engineer. */
 "Name not found" = "未找到名称";
+
+/* No comment provided by engineer. */
+"Names can be registered at [simplex.domains](https://simplex.domains/)" = "可在以下网站注册名称：[simplex.domains](https://simplex.domains/)";
 
 /* No comment provided by engineer. */
 "Network & servers" = "网络和服务器";
@@ -5203,6 +5203,12 @@ alert title */
 /* token info */
 "Register notification token?" = "注册通知令牌？";
 
+/* No comment provided by engineer. */
+"Registration is open." = "注册已开放。";
+
+/* No comment provided by engineer. */
+"Registration opens December 12." = "12 月 12 日开放注册。";
+
 /* token status text */
 "Registered" = "已注册";
 
@@ -5543,9 +5549,6 @@ swipe action */
 
 /* No comment provided by engineer. */
 "Safer groups" = "更安全的群组";
-
-/* No comment provided by engineer. */
-"Sale starts on December 12." = "12 月 12 日开始销售。";
 
 /* alert action
 alert button
@@ -6165,9 +6168,6 @@ chat item action */
 /* alert title */
 "SimpleX name not verified" = "SimpleX 名称未验证";
 
-/* No comment provided by engineer. */
-"SimpleX name sale starts in" = "SimpleX 名称销售倒计时";
-
 /* simplex link type */
 "SimpleX one-time invitation" = "SimpleX 一次性邀请";
 
@@ -6655,7 +6655,7 @@ server test failure */
 "The SimpleX name %@ is registered, but it has no valid link." = "SimpleX 名称 %@ 已注册但没有有效链接。";
 
 /* No comment provided by engineer. */
-"The SimpleX name %@ is registered, but not added to profile. Please add it to your address or channel profile, if you are the owner." = "SimpleX 名称 %@ 已注册但未添加到资料中。如果你是所有者，请将其添加到你的地址或频道资料。";
+"The SimpleX name %@ is registered, but not added to profile. If you registered it, please add it to your address or channel profile." = "SimpleX 名称 %@ 已注册但未添加到资料中。如果是你注册的，请将其添加到你的地址或频道资料。";
 
 /* alert message */
 "The store could not be reached." = "无法连接到商店。";
@@ -7000,9 +7000,6 @@ alert subtitle */
 /* conn error description */
 "Unsupported connection link" = "不支持的连接链接";
 
-/* No comment provided by engineer. */
-"until you can register a SimpleX domain" = "后即可注册 SimpleX 域名";
-
 /* badge alert title */
 "Unverified badge" = "未验证的徽章";
 
@@ -7023,9 +7020,6 @@ alert subtitle */
 
 /* No comment provided by engineer. */
 "Update settings?" = "更新设置？";
-
-/* No comment provided by engineer. */
-"Update the app to register a SimpleX domain" = "更新应用来注册 SimpleX 域名";
 
 /* alert message */
 "Update the app to use badges." = "请更新应用以使用徽章。";

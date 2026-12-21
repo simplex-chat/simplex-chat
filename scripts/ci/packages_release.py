@@ -50,7 +50,7 @@ RELEASE_FILE = f"{NODEJS_DIR}/src/release.ts"
 PYTHON_VERSION_FILE = f"{PYTHON_DIR}/src/simplex_chat/_version.py"
 ADDON_SOURCES = [f"{NODEJS_DIR}/binding.gyp", f"{NODEJS_DIR}/cpp"]
 CORE_SOURCES = ["src", "simplex-chat.cabal", "cabal.project"]
-# The pull_request paths of build.yml are the union of the globs of BUILD_CHANGES and SCOPE_CHANGES; ":!" excludes a path from its build.
+# ":!" excludes a path from its build.
 BUILD_CHANGES = {
     "haskell": [
         "src/**",
@@ -74,13 +74,47 @@ BUILD_CHANGES = {
         ".github/actions/**",
         ".github/changelog_conf.json",
     ],
-    "kotlin": ["apps/multiplatform/**", "tests/fixtures/api/**", "Dockerfile*", ".github/workflows/build.yml", ".github/actions/**"],
-    "ios": ["apps/ios/**", "tests/fixtures/api/**", "scripts/ci/ios-stub-libs.sh"],
+    "kotlin": ["apps/multiplatform/**", "tests/fixtures/api/**", ".github/workflows/build.yml", ".github/workflows/linux-apps.yml", ".github/actions/**"],
+    "ios": ["apps/ios/**", "tests/fixtures/api/**", "scripts/ci/ios-stub-libs.sh", "scripts/ci/ios-sim/snapshots.sh", ".github/workflows/ios.yml"],
+    "ios-core": ["flake.nix", "flake.lock", "scripts/nix/**", "cabal.project", "simplex-chat.cabal"],
     "packages": [
         "packages/simplex-chat-nodejs/**",
         "packages/simplex-chat-client/types/typescript/**",
         "packages/simplex-chat-python/**",
         "scripts/ci/package-tests.sh",
+    ],
+    "android": [
+        ".github/workflows/android-emu.yml",
+        ".github/workflows/linux-apps.yml",
+        ".github/workflows/android-armv7a.yml",
+        "scripts/ci/android/**",
+        ":!scripts/ci/android/README.md",
+        "scripts/ci/desktop-linux/earlier-run.sh",
+        "flake.nix",
+        "flake.lock",
+        "scripts/nix/**",
+        "cabal.project",
+    ],
+    "desktop-linux": [".github/workflows/desktop-linux.yml", ".github/workflows/linux-apps.yml", "scripts/ci/desktop-linux/**", ":!scripts/ci/desktop-linux/README.md", "cabal.project"],
+    "ios-sim": [".github/workflows/ios-sim.yml", ".github/workflows/ios.yml", "scripts/ci/ios-sim/**", ":!scripts/ci/ios-sim/README.md"],
+    "vlc": [
+        "scripts/desktop/*vlc*",
+        "scripts/ci/vlc-test.py",
+        "tests/fixtures/vlc/**",
+        ".github/actions/vlc-test/**",
+        "apps/multiplatform/common/src/desktopMain/kotlin/chat/simplex/common/platform/RecAndPlay.desktop.kt",
+    ],
+    "store-service": [
+        "apps/simplex-store-service/**",
+        "tests/Bots/StoreService/**",
+        "tests/Test.hs",
+        "src/Simplex/Chat/Badges.hs",
+        "src/Simplex/Chat/Badges/**",
+        "src/Simplex/Chat/PaymentService.hs",
+        "src/Simplex/Chat/PaymentService/**",
+        "cabal.project",
+        "simplex-chat.cabal",
+        ".github/workflows/build.yml",
     ],
 }
 SCOPE_CHANGES = {

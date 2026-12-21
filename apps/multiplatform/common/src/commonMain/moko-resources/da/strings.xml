@@ -910,11 +910,11 @@
     <string name="simplex_name_no_valid_link">Intet gyldigt link</string>
     <string name="simplex_name_no_valid_link_desc">SimpleX-navnet %1$s er registreret, men det har ikke et gyldigt link.</string>
     <string name="simplex_name_unconfirmed">Ubekræftet navn</string>
-    <string name="simplex_name_unconfirmed_desc">SimpleX-navnet %1$s er registreret, men ikke tilføjet til profil. Tilføj det til din adresse eller kanal-profil, hvis du er indehaveren.</string>
+    <string name="simplex_name_unconfirmed_desc">SimpleX-navnet %1$s er registreret, men ikke tilføjet til profilen. Hvis du har registreret det, så tilføj det til din adresse eller kanalprofil.</string>
     <string name="channel_temporarily_unavailable">Kanal midlertidigt utilgængelig</string>
     <string name="channel_no_active_relays_try_later">Kanalen har ingen aktive relays. Vent og prøv igen senere.</string>
     <string name="group_link_requires_newer_version">Denne gruppe kræver en nyere version af appen. Opdater appen for at kunne deltage.</string>
     <string name="error_deleting_message">Fejl ved sletning af meddelelse</string>
     <string name="save_simplex_name_question">Gem SimpleX-navn?</string>
-    <string name="get_simplex_name_beta">Anskaf SimpleX-navn (BETA)</string>
+    <string name="get_simplex_name_beta">Få et SimpleX-navn</string>
 </resources>

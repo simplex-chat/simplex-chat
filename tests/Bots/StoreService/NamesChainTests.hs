@@ -60,6 +60,7 @@ viemSelectors =
     ("9a71997b", RNDurationTooShort),
     ("a8cab3d1", RNOther "Frozen"),
     ("2a1b2dd8", RNInsufficientAllowance),
+    ("685c5370", RNInsufficientCredits),
     ("11011294", RNOther "InsufficientValue"),
     ("8d666f60", RNOther "InvalidEVMAddress"),
     ("756688fe", RNInvalidNonce),

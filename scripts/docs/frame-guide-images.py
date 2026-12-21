@@ -56,6 +56,20 @@ PIXEL_FRAMED = {
     "notifications-android-modes.png": "notifications-mode",
 }
 
+WEB_STATUS_BAR = 62
+WEB_STATUS_BAR_VIEW = "SimpleXInfo"
+
+WEB_FRAMED = {
+    "register-simplex-name-search.png": "search",
+    "register-simplex-name-links.png": "links",
+    "register-simplex-name-check-order.png": "check-order",
+    "register-simplex-name-name-key.png": "name-key",
+    "register-simplex-name-registered.png": "registered",
+    "register-simplex-name-edit-links.png": "edit-links",
+    "register-simplex-name-your-names.png": "your-names",
+    "register-simplex-name-add-name-key.png": "add-name-key",
+}
+
 CODE_LENGTH_ORDER = (17, 18, 0, 1, 2, 3, 4, 5, 16, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15)
 
 DISTANCE_MAP = (
@@ -81,18 +95,19 @@ DISTANCE_MAP = (
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Places the app screens used by the user guide into device frames: iOS renders into Apple's iPhone 17 Pro bezel, Android emulator screenshots into Google's Pixel 7 frame.")
+    parser = argparse.ArgumentParser(description="Places the app screens used by the user guide into device frames: iOS renders into Apple's iPhone 17 Pro bezel, Android emulator screenshots into Google's Pixel 7 frame, and simplex.domains screens into the iPhone 17 Pro bezel below the status bar of the iOS renders.")
     parser.add_argument("--cache", default=os.path.join(tempfile.gettempdir(), "simplex-guide-bezel"), help="directory for the downloaded frames, outside the repository")
     parser.add_argument("--references", default=REFERENCES, help="directory of the snapshot references")
     parser.add_argument("--android-screens", help="directory of the android-smoke-test artifact of an android-emu run, taken with the emulator's Pixel 7 display overlays; Android screens are framed only when it is given")
+    parser.add_argument("--web-screens", help="directory of the guide-screens artifact of a simplex.domains webapp run; simplex.domains screens are framed only when it is given")
     args = parser.parse_args()
     bezel_w, bezel_h, bezel = downscale(*read_png(bezel_png(args.cache)), BEZEL_SCALE)
-    left, top, screen_w, screen_h = screen_area(bezel_w, bezel_h, bezel)
+    left, top, screen_w, screen_h, opening = screen_area(bezel_w, bezel_h, bezel)
     for image, view in FRAMED.items():
         w, h, render = read_png(os.path.join(args.references, f"{view}-light-large.png"))
         if (w, h) != (screen_w, screen_h):
             sys.exit(f"{view}: render is {w}x{h}, the bezel screen is {screen_w}x{screen_h}")
-        write_png(os.path.join(GUIDE_IMAGES, image), bezel_w, bezel_h, composite_over(place(render, w, h, bezel_w, bezel_h, left, top), bezel))
+        write_png(os.path.join(GUIDE_IMAGES, image), bezel_w, bezel_h, composite_over(inside(place(render, w, h, bezel_w, bezel_h, left, top), opening), bezel))
         print(f"{image}: {view}")
     if args.android_screens:
         (back_w, back_h, back), (mask_w, mask_h, mask) = (read_webp(pixel_layer(args.cache, layer)) for layer in ("back.webp", "mask.webp"))
@@ -106,6 +121,24 @@ def main():
             framed = composite_over(back, place(composite_over(screen, mask), w, h, back_w, back_h, PIXEL_SCREEN_LEFT, PIXEL_SCREEN_TOP))
             write_png(os.path.join(GUIDE_IMAGES, image), *downscale(back_w, back_h, framed, PIXEL_SCALE))
             print(f"{image}: {screens[0]}")
+    if args.web_screens:
+        _, _, status = read_png(os.path.join(args.references, f"{WEB_STATUS_BAR_VIEW}-light-large.png"))
+        for image, shot in WEB_FRAMED.items():
+            w, h, page = read_png(os.path.join(args.web_screens, f"{shot}.png"))
+            if (w, h) != (screen_w, screen_h - WEB_STATUS_BAR):
+                sys.exit(f"{shot}: screenshot is {w}x{h}, the bezel screen below the status bar is {screen_w}x{screen_h - WEB_STATUS_BAR}")
+            screen = under_status_bar(status, page, w)
+            write_png(os.path.join(GUIDE_IMAGES, image), bezel_w, bezel_h, composite_over(inside(place(screen, w, screen_h, bezel_w, bezel_h, left, top), opening), bezel))
+            print(f"{image}: {shot}")
+
+
+def under_status_bar(status, page, w):
+    background = page[0:3]
+    bar = bytearray()
+    for p in range(0, w * WEB_STATUS_BAR * 4, 4):
+        light = status[p + 1]
+        bar += bytes(c * light // 255 for c in background) + b"\xff"
+    return bar + page
 
 
 def bezel_png(cache):
@@ -238,7 +271,14 @@ def screen_area(w, h, rgba):
                 stack.append(q)
     xs = [p % w for p in seen]
     ys = [p // w for p in seen]
-    return min(xs), min(ys), max(xs) - min(xs) + 1, max(ys) - min(ys) + 1
+    return min(xs), min(ys), max(xs) - min(xs) + 1, max(ys) - min(ys) + 1, seen
+
+
+def inside(rgba, opening):
+    out = bytearray(len(rgba))
+    for p in opening:
+        out[p * 4:p * 4 + 4] = rgba[p * 4:p * 4 + 4]
+    return out
 
 
 def place(rgba, w, h, canvas_w, canvas_h, left, top):
