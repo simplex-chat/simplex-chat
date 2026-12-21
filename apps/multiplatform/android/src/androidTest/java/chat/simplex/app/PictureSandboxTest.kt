@@ -59,6 +59,7 @@ import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 
 private const val MAX_UTILIZATION = 1024
@@ -210,6 +211,34 @@ class PictureSandboxTest {
     assertEquals(if (Process.is64Bit()) 5 else 0, statusWithIgnored(OsConstants.SIGSEGV, jpeg))
     assertEquals(5, statusWithIgnored(SignalHandlers.deadlineSignal(), jpeg))
     assertEquals(0, statusWithIgnored(null, jpeg))
+  }
+
+  @Test
+  fun headerReadsOfStarvedCallersStopAtTheirDeadlineWhileDecodesComplete() {
+    val frames = 2800
+    val gif = "data:image/gif;base64," + Base64.encodeToString(gifOfFrames(frames), Base64.NO_WRAP)
+    val jpeg = file("beside-headers.jpg", compressed(Bitmap.CompressFormat.JPEG, 640, 480))
+    assertEquals(0, firstFrame(jpeg.path))
+    val busy = AtomicBoolean(true)
+    val hogs = List(4 * Runtime.getRuntime().availableProcessors()) { thread { while (busy.get()) {} } }
+    val pool = Executors.newFixedThreadPool(4)
+    val (headers, decodes) = try {
+      val headers = List(2) {
+        pool.submit<List<Int>> {
+          Process.setThreadPriority(Process.THREAD_PRIORITY_LOWEST)
+          List(2) { open(gif, picked = 0, box = 0).first[0] }
+        }
+      }
+      val decodes = List(2) { pool.submit<List<Int>> { List(2) { firstFrame(jpeg.path) } } }
+      headers.map { it.get(60, TimeUnit.SECONDS) } to decodes.map { it.get(60, TimeUnit.SECONDS) }
+    } finally {
+      busy.set(false)
+      hogs.forEach { it.join() }
+      pool.shutdown()
+    }
+    assertEquals(List(2) { listOf(2, 2) }, headers)
+    assertEquals(List(2) { listOf(0, 0) }, decodes)
+    assertArrayEquals(intArrayOf(3, 1, 1, frames), open(gif, picked = 0, box = 0).first.copyOf(4))
   }
 
   @Test
@@ -385,6 +414,19 @@ class PictureSandboxTest {
     val info = IntArray(7)
     return info to chatImageOpen(source, key, nonce, picked, box, box, info)
   }
+
+  private fun firstFrame(path: String): Int {
+    val (info, image) = open(path, picked = 0)
+    return chatImageNextFrame(image, ImageBitmap(info[1], info[2])).also { chatImageClose(image) }
+  }
+
+  private fun gifOfFrames(count: Int): ByteArray {
+    val screen = bytes(1, 0, 1, 0, 0x80, 0, 0, 0, 0, 0, 0xFF, 0xFF, 0xFF)
+    val frame = bytes(0x21, 0xF9, 4, 0, 10, 0, 0, 0, 0x2C, 0, 0, 0, 0, 1, 0, 1, 0, 0, 2, 2, 0x44, 1, 0)
+    return "GIF89a".toByteArray() + screen + ByteArray(frame.size * count) { frame[it % frame.size] } + bytes(0x3B)
+  }
+
+  private fun bytes(vararg values: Int): ByteArray = ByteArray(values.size) { values[it].toByte() }
 
   private fun prepared(path: String, options: String): JSONObject = JSONObject(chatPrepareImage(path, -1, options))
 
