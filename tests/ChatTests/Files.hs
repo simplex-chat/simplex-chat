@@ -1924,9 +1924,13 @@ testMediaSizes =
     bob <## "completed uploading file 2 (test.jpg) for cath"
     lastItemMedia bob 3 `shouldReturn` fromFile
     lastItemMedia cath 2 `shouldReturn` fromPreview
-    sendVideo alice bob preview
+    alice ##> ("/_send @2 json [" <> videoJSON preview <> "]")
+    alice <# "@bob video"
+    bob <# "alice> video"
     lastItemMedia bob 2 `shouldReturn` fromPreview
-    sendLink alice bob preview
+    alice ##> ("/_send @2 json [" <> linkJSON preview <> "]")
+    alice <# "@bob https://simplex.chat"
+    bob <# "alice> https://simplex.chat"
     lastItemMedia bob 2 `shouldReturn` fromPreview
 
 testMediaSizesEncrypted :: HasCallStack => TestParams -> IO ()
@@ -2080,10 +2084,12 @@ testMediaSizesFixtures ps = do
       B.writeFile (tmpFile alice "alice_files" </> "photo.jpg") . jpegWithExif 6 =<< B.readFile "./tests/fixtures/test.jpg"
       let preview = previewDataUri (40, 30)
       eventsFixture "media/receive" events $ do
-        apiFixture "media/send" alice [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_send @2 json [" <> imageJSON "photo.jpg" "photo" preview <> "]"]}
+        apiFixture "media/send" alice [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = map (\json -> "/_send @2 json [" <> json <> "]") [imageJSON "photo.jpg" "photo" preview, videoJSON preview, linkJSON preview]}
         bob <# "alice> photo"
         bob <# "alice> sends file photo.jpg (136.5 KiB / 139773 bytes)"
         bob <## "use /fr 1 [<dir>/ | <path>] to receive it"
+        bob <# "alice> video"
+        bob <# "alice> https://simplex.chat"
         alice <## "completed uploading file 1 (photo.jpg) for bob"
         bob ##> "/fr 1"
         bob
@@ -2091,8 +2097,6 @@ testMediaSizesFixtures ps = do
                  "started receiving file 1 (photo.jpg) from alice"
                ]
         bob <## "completed receiving file 1 (photo.jpg) from alice"
-        sendVideo alice bob preview
-        sendLink alice bob preview
       lastItemMedia bob 2 `shouldReturn` Just (CIMedia 40 30 CIMSPreview)
   where
     recordMediaEvent events evt = case evt of
@@ -2119,17 +2123,11 @@ previewDataUri size = "data:image/png;base64," <> B.unpack (B64.encode $ preview
 imageJSON :: FilePath -> String -> String -> String
 imageJSON path text preview = "{\"filePath\": \"" <> path <> "\", \"msgContent\": {\"type\": \"image\", \"text\": \"" <> text <> "\", \"image\": \"" <> preview <> "\"}}"
 
-sendVideo :: HasCallStack => TestCC -> TestCC -> String -> IO ()
-sendVideo alice bob preview = do
-  alice ##> ("/_send @2 json [{\"msgContent\": {\"type\": \"video\", \"text\": \"video\", \"image\": \"" <> preview <> "\", \"duration\": 3}}]")
-  alice <# "@bob video"
-  bob <# "alice> video"
+videoJSON :: String -> String
+videoJSON preview = "{\"msgContent\": {\"type\": \"video\", \"text\": \"video\", \"image\": \"" <> preview <> "\", \"duration\": 3}}"
 
-sendLink :: HasCallStack => TestCC -> TestCC -> String -> IO ()
-sendLink alice bob preview = do
-  alice ##> ("/_send @2 json [{\"msgContent\": {\"type\": \"link\", \"text\": \"https://simplex.chat\", \"preview\": {\"uri\": \"https://simplex.chat\", \"title\": \"SimpleX Chat\", \"description\": \"SimpleX Chat\", \"image\": \"" <> preview <> "\"}}}]")
-  alice <# "@bob https://simplex.chat"
-  bob <# "alice> https://simplex.chat"
+linkJSON :: String -> String
+linkJSON preview = "{\"msgContent\": {\"type\": \"link\", \"text\": \"https://simplex.chat\", \"preview\": {\"uri\": \"https://simplex.chat\", \"title\": \"SimpleX Chat\", \"description\": \"SimpleX Chat\", \"image\": \"" <> preview <> "\"}}}"
 
 sendRawMessage :: MsgEncodingI e => TestCC -> ContactId -> ChatMsgEvent e -> IO SharedMsgId
 sendRawMessage cc contactId event = withCCUser cc $ \user -> do
