@@ -1,0 +1,1240 @@
+[
+  {
+    "result": {
+      "chatItems": [
+        {
+          "chatInfo": {
+            "contact": {
+              "activeConn": {
+                "agentConnId": "agentConnId",
+                "authErrCounter": 0,
+                "connChatVersion": 23,
+                "connId": 1,
+                "connLevel": 0,
+                "connStatus": {
+                  "type": "ready"
+                },
+                "connType": "contact",
+                "contactConnInitiated": false,
+                "createdAt": "1970-01-01T00:00:00Z",
+                "entityId": 2,
+                "localAlias": "",
+                "peerChatVRange": {
+                  "maxVersion": 23,
+                  "minVersion": 9
+                },
+                "pqEncryption": true,
+                "pqRcvEnabled": true,
+                "pqSndEnabled": true,
+                "pqSupport": true,
+                "quotaErrCounter": 0,
+                "viaGroupLink": false
+              },
+              "chatDeleted": false,
+              "chatSettings": {
+                "enableNtfs": "all",
+                "favorite": false
+              },
+              "chatTags": [],
+              "chatTs": "1970-01-01T00:00:00Z",
+              "contactGrpInvSent": false,
+              "contactId": 2,
+              "contactStatus": "active",
+              "contactUsed": true,
+              "createdAt": "1970-01-01T00:00:00Z",
+              "localDisplayName": "alice",
+              "mergedPreferences": {
+                "calls": {
+                  "contactPreference": {
+                    "allow": "yes"
+                  },
+                  "enabled": {
+                    "forContact": true,
+                    "forUser": true
+                  },
+                  "userPreference": {
+                    "preference": {
+                      "allow": "yes"
+                    },
+                    "type": "user"
+                  }
+                },
+                "commands": [],
+                "files": {
+                  "contactPreference": {
+                    "allow": "always"
+                  },
+                  "enabled": {
+                    "forContact": true,
+                    "forUser": true
+                  },
+                  "userPreference": {
+                    "preference": {
+                      "allow": "always"
+                    },
+                    "type": "user"
+                  }
+                },
+                "fullDelete": {
+                  "contactPreference": {
+                    "allow": "no"
+                  },
+                  "enabled": {
+                    "forContact": false,
+                    "forUser": false
+                  },
+                  "userPreference": {
+                    "preference": {
+                      "allow": "no"
+                    },
+                    "type": "user"
+                  }
+                },
+                "reactions": {
+                  "contactPreference": {
+                    "allow": "yes"
+                  },
+                  "enabled": {
+                    "forContact": true,
+                    "forUser": true
+                  },
+                  "userPreference": {
+                    "preference": {
+                      "allow": "yes"
+                    },
+                    "type": "user"
+                  }
+                },
+                "sessions": {
+                  "contactPreference": {
+                    "allow": "no"
+                  },
+                  "enabled": {
+                    "forContact": false,
+                    "forUser": false
+                  },
+                  "userPreference": {
+                    "preference": {
+                      "allow": "no"
+                    },
+                    "type": "user"
+                  }
+                },
+                "timedMessages": {
+                  "contactPreference": {
+                    "allow": "yes"
+                  },
+                  "enabled": {
+                    "forContact": true,
+                    "forUser": true
+                  },
+                  "userPreference": {
+                    "preference": {
+                      "allow": "yes"
+                    },
+                    "type": "user"
+                  }
+                },
+                "voice": {
+                  "contactPreference": {
+                    "allow": "yes"
+                  },
+                  "enabled": {
+                    "forContact": true,
+                    "forUser": true
+                  },
+                  "userPreference": {
+                    "preference": {
+                      "allow": "yes"
+                    },
+                    "type": "user"
+                  }
+                }
+              },
+              "profile": {
+                "displayName": "alice",
+                "fullName": "",
+                "localAlias": "",
+                "preferences": {
+                  "calls": {
+                    "allow": "yes"
+                  },
+                  "commands": [],
+                  "files": {
+                    "allow": "always"
+                  },
+                  "fullDelete": {
+                    "allow": "no"
+                  },
+                  "reactions": {
+                    "allow": "yes"
+                  },
+                  "sessions": {
+                    "allow": "no"
+                  },
+                  "timedMessages": {
+                    "allow": "yes"
+                  },
+                  "voice": {
+                    "allow": "yes"
+                  }
+                },
+                "profileId": 2,
+                "shortDescr": "Alice"
+              },
+              "updatedAt": "1970-01-01T00:00:00Z",
+              "userPreferences": {}
+            },
+            "type": "direct"
+          },
+          "chatItem": {
+            "chatDir": {
+              "type": "directRcv"
+            },
+            "content": {
+              "msgContent": {
+                "image": "data:image/png;base64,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",
+                "text": "photo",
+                "type": "image"
+              },
+              "type": "rcvMsgContent"
+            },
+            "file": {
+              "fileId": 1,
+              "fileName": "photo.jpg",
+              "fileProtocol": "xftp",
+              "fileSize": 139773,
+              "fileStatus": {
+                "type": "rcvInvitation"
+              }
+            },
+            "media": {
+              "height": 30,
+              "sizeFrom": "preview",
+              "width": 40
+            },
+            "mentions": {},
+            "meta": {
+              "createdAt": "1970-01-01T00:00:00Z",
+              "deletable": false,
+              "editable": false,
+              "hasLink": false,
+              "itemEdited": false,
+              "itemId": 8,
+              "itemSharedMsgId": "itemSharedMsgId",
+              "itemStatus": {
+                "type": "rcvNew"
+              },
+              "itemText": "photo",
+              "itemTs": "1970-01-01T00:00:00Z",
+              "showGroupAsSender": false,
+              "updatedAt": "1970-01-01T00:00:00Z",
+              "userMention": false
+            },
+            "reactions": []
+          }
+        }
+      ],
+      "type": "newChatItems",
+      "user": {
+        "activeOrder": 1,
+        "activeUser": true,
+        "agentUserId": "1",
+        "autoAcceptGroupInvitations": false,
+        "autoAcceptMemberContacts": false,
+        "clientService": false,
+        "fullPreferences": {
+          "calls": {
+            "allow": "yes"
+          },
+          "commands": [],
+          "files": {
+            "allow": "always"
+          },
+          "fullDelete": {
+            "allow": "no"
+          },
+          "reactions": {
+            "allow": "yes"
+          },
+          "sessions": {
+            "allow": "no"
+          },
+          "timedMessages": {
+            "allow": "yes"
+          },
+          "voice": {
+            "allow": "yes"
+          }
+        },
+        "localDisplayName": "bob",
+        "profile": {
+          "displayName": "bob",
+          "fullName": "",
+          "image": "data:image/png;base64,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",
+          "localAlias": "",
+          "preferences": {
+            "calls": {
+              "allow": "yes"
+            },
+            "commands": [],
+            "files": {
+              "allow": "always"
+            },
+            "fullDelete": {
+              "allow": "no"
+            },
+            "reactions": {
+              "allow": "yes"
+            },
+            "sessions": {
+              "allow": "no"
+            },
+            "timedMessages": {
+              "allow": "yes"
+            },
+            "voice": {
+              "allow": "yes"
+            }
+          },
+          "profileId": 1,
+          "shortDescr": "Bob"
+        },
+        "sendRcptsContacts": true,
+        "sendRcptsSmallGroups": true,
+        "showNtfs": true,
+        "userChatRelay": false,
+        "userContactId": 1,
+        "userId": 1
+      }
+    }
+  },
+  {
+    "result": {
+      "chatItems": [
+        {
+          "chatInfo": {
+            "contact": {
+              "activeConn": {
+                "agentConnId": "agentConnId",
+                "authErrCounter": 0,
+                "connChatVersion": 23,
+                "connId": 1,
+                "connLevel": 0,
+                "connStatus": {
+                  "type": "ready"
+                },
+                "connType": "contact",
+                "contactConnInitiated": false,
+                "createdAt": "1970-01-01T00:00:00Z",
+                "entityId": 2,
+                "localAlias": "",
+                "peerChatVRange": {
+                  "maxVersion": 23,
+                  "minVersion": 9
+                },
+                "pqEncryption": true,
+                "pqRcvEnabled": true,
+                "pqSndEnabled": true,
+                "pqSupport": true,
+                "quotaErrCounter": 0,
+                "viaGroupLink": false
+              },
+              "chatDeleted": false,
+              "chatSettings": {
+                "enableNtfs": "all",
+                "favorite": false
+              },
+              "chatTags": [],
+              "chatTs": "1970-01-01T00:00:00Z",
+              "contactGrpInvSent": false,
+              "contactId": 2,
+              "contactStatus": "active",
+              "contactUsed": true,
+              "createdAt": "1970-01-01T00:00:00Z",
+              "localDisplayName": "alice",
+              "mergedPreferences": {
+                "calls": {
+                  "contactPreference": {
+                    "allow": "yes"
+                  },
+                  "enabled": {
+                    "forContact": true,
+                    "forUser": true
+                  },
+                  "userPreference": {
+                    "preference": {
+                      "allow": "yes"
+                    },
+                    "type": "user"
+                  }
+                },
+                "commands": [],
+                "files": {
+                  "contactPreference": {
+                    "allow": "always"
+                  },
+                  "enabled": {
+                    "forContact": true,
+                    "forUser": true
+                  },
+                  "userPreference": {
+                    "preference": {
+                      "allow": "always"
+                    },
+                    "type": "user"
+                  }
+                },
+                "fullDelete": {
+                  "contactPreference": {
+                    "allow": "no"
+                  },
+                  "enabled": {
+                    "forContact": false,
+                    "forUser": false
+                  },
+                  "userPreference": {
+                    "preference": {
+                      "allow": "no"
+                    },
+                    "type": "user"
+                  }
+                },
+                "reactions": {
+                  "contactPreference": {
+                    "allow": "yes"
+                  },
+                  "enabled": {
+                    "forContact": true,
+                    "forUser": true
+                  },
+                  "userPreference": {
+                    "preference": {
+                      "allow": "yes"
+                    },
+                    "type": "user"
+                  }
+                },
+                "sessions": {
+                  "contactPreference": {
+                    "allow": "no"
+                  },
+                  "enabled": {
+                    "forContact": false,
+                    "forUser": false
+                  },
+                  "userPreference": {
+                    "preference": {
+                      "allow": "no"
+                    },
+                    "type": "user"
+                  }
+                },
+                "timedMessages": {
+                  "contactPreference": {
+                    "allow": "yes"
+                  },
+                  "enabled": {
+                    "forContact": true,
+                    "forUser": true
+                  },
+                  "userPreference": {
+                    "preference": {
+                      "allow": "yes"
+                    },
+                    "type": "user"
+                  }
+                },
+                "voice": {
+                  "contactPreference": {
+                    "allow": "yes"
+                  },
+                  "enabled": {
+                    "forContact": true,
+                    "forUser": true
+                  },
+                  "userPreference": {
+                    "preference": {
+                      "allow": "yes"
+                    },
+                    "type": "user"
+                  }
+                }
+              },
+              "profile": {
+                "displayName": "alice",
+                "fullName": "",
+                "localAlias": "",
+                "preferences": {
+                  "calls": {
+                    "allow": "yes"
+                  },
+                  "commands": [],
+                  "files": {
+                    "allow": "always"
+                  },
+                  "fullDelete": {
+                    "allow": "no"
+                  },
+                  "reactions": {
+                    "allow": "yes"
+                  },
+                  "sessions": {
+                    "allow": "no"
+                  },
+                  "timedMessages": {
+                    "allow": "yes"
+                  },
+                  "voice": {
+                    "allow": "yes"
+                  }
+                },
+                "profileId": 2,
+                "shortDescr": "Alice"
+              },
+              "updatedAt": "1970-01-01T00:00:00Z",
+              "userPreferences": {}
+            },
+            "type": "direct"
+          },
+          "chatItem": {
+            "chatDir": {
+              "type": "directRcv"
+            },
+            "content": {
+              "msgContent": {
+                "duration": 3,
+                "image": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAeCAYAAABe3VzdAAAS6UlEQVR4nAHeEiHtAAAAAAAHAAEFDgACChUAAw8cAAQUIwAFGSoABh4xAAcjOAAIKD8ACS1GAAoyTQALN1QADDxbAA1BYgAORmkAD0twABBQdwARVX4AElqFABNfjAAUZJMAFWmaABZuoQAXc6gAGHivABl9tgAagr0AG4fEAByMywAdkdIAHpbZAB+b4AAgoOcAIaXuACKq9QAjr/wAJLQDACW5CgAmvhEAJ8MAAwALDQoBDBIRAg0XGAMOHB8EDyEmBRAmLQYRKzQHEjA7CBM1QgkUOkkKFT9QCxZEVwwXSV4NGE5lDhlTbA8aWHMQG116ERxigRIdZ4gTHmyPFB9xlhUgdp0WIXukFyKAqxgjhbIZJIq5GiWPwBsmlMccJ5nOHSie1R4po9wfKqjjICut6iEssvEiLbf4Iy68/yQvwQYlMMYNJjHLFCcy0AAGABYaDQIXHxQEGCQbBhkpIggaLikKGzMwDBw4Nw4dPT4QHkJFEh9HTBQgTFMWIVFaGCJWYRojW2gcJGBvHiVldiAman0iJ2+EJCh0iyYpeZIoKn6ZKiuDoCwsiKcuLY2uMC6StTIvl7w0MJzDNjGhyjgyptE6M6vYPDSw3z41teZANrrtQje/9EQ4xPtGOckCSDrOCUo70xBMPNgXTj3dAAkAIScQAyIsFwYjMR4JJDYlDCU7LA8mQDMSJ0U6FShKQRgpT0gbKlRPHitZViEsXl0kLWNkJy5oayovbXItMHJ5MDF3gDMyfIc2M4GOOTSGlTw1i5w/NpCjQjeVqkU4mrFIOZ+4Szqkv047qcZRPK7NVD2z1Fc+uNtaP73iXUDC6WBBx/BjQsz3ZkPR/mlE1gVsRdsMb0bgE3JH5Rp1SOoADAAsNBMELTkaCC4+IQwvQygQMEgvFDFNNhgyUj0cM1dEIDRcSyQ1YVIoNmZZLDdrYDA4cGc0OXVuODp6dTw7f3xAPISDRD2Jikg+jpFMP5OYUECYn1RBnaZYQqKtXEOntGBErLtkRbHCaEa2yWxHu9BwSMDXdEnF3nhKyuV8S8/sgEzU84RN2fqITt4BjE/jCJBQ6A+UUe0WmFLyHZxT9wAPADdBFgU4Rh0KOUskDzpQKxQ7VTIZPFo5Hj1fQCM+ZEcoP2lOLUBuVTJBc1w3QnhjPEN9akFEgnFGRYd4S0aMf1BHkYZVSJaNWkmblF9KoJtkS6WiaUyqqW5Nr7BzTrS3eE+5vn1QvsWCUcPMh1LI04xTzdqRVNLhllXX6JtW3O+gV+H2pVjm/apZ6wSvWvALtFv1Erlc+hm+Xf8gw14EABIAQk4ZBkNTIAxEWCcSRV0uGEZiNR5HZzwkSGxDKklxSjBKdlE2S3tYPEyAX0JNhWZIToptTk+PdFRQlHtaUZmCYFKeiWZTo5BsVKiXclWtnnhWsqV+V7eshFi8s4pZwbqQWsbBllvLyJxc0M+iXdXWqF7a3a5f3+S0YOTrumHp8sBi7vnGY/MAzGT4B9Jl/Q7YZgIV3mcHHORoDCPqaREAFQBNWxwHTmAjDk9lKhVQajEcUW84I1J0PypTeUYxVH5NOFWDVD9WiFtGV41iTViSaVRZl3BbWpx3YluhfmlcpoVwXauMd16wk35ftZqFYLqhjGG/qJNixK+aY8m2oWTOvahl08SvZtjLtmfd0r1o4tnEaefgy2rs59Jr8e7ZbPb14G37/OduAAPubwUK9XAKEfxxDxgDchQfCnMZJhF0HgAYAFhoHwhZbSYQWnItGFt3NCBcfDsoXYFCMF6GSThfi1BAYJBXSGGVXlBimmVYY59sYGSkc2hlqXpwZq6BeGeziIBouI+Iab2WkGrCnZhrx6SgbMyrqG3RsrBu1rm4b9vAwHDgx8hx5c7QcurV2HPv3OB09OPodfnq8Hb+8fh3A/gAeAj/CHkNBhB6Eg0YexcUIHwcGyh9ISIwfiYpOH8rABsAY3UiCWR6KRJlfzAbZoQ3JGeJPi1ojkU2aZNMP2qYU0hrnVpRbKJhWm2naGNurG9sb7F2dXC2fX5xu4SHcsCLkHPFkpl0ypmidc+gq3bUp7R32a69eN61xnnjvM966MPYe+3K4Xzy0ep999jzfvzf/H8B5gWABu0OgQv0F4IQ+yCDFQIphBoJMoUfEDuGJBdEhykeTYguJVaJMyxfijgAHgBugiUKb4csFHCMMx5xkToocpZBMnObSDx0oE9GdaVWUHaqXVp3r2RkeLRrbnm5cnh6vnmCe8OAjHzIh5Z9zY6gftKVqn/XnLSA3KO+geGqyILmsdKD67jchPC/5oX1xvCG+s36h//UBIgE2w6JCeIYig7pIosT8CyMGPc2jR3+QI4iBUqPJwxUkCwTXpExGmiSNiFykzsofJRAL4aVRQAhAHmPKAt6lC8We5k2IXyePSx9o0Q3fqhLQn+tUk2AsllYgbdgY4K8Z26DwW55hMZ1hIXLfI+G0IOah9WKpYjakbCJ35i7iuSfxovpptGM7q3cjfO05474u/KP/cL9kALJCJEH0BOSDNcekxHeKZQW5TSVG+w/liDzSpcl+lWYKgFgmS8Ia5o0D3abORaBnD4djJ1DJJeeSCuin00yraBSACQAhJwrDIWhMhiGpjkkh6tAMIiwRzyJtU5IirpVVIu/XGCMxGNsjclqeI7OcYSP03iQkNh/nJHdhqiS4o20k+eUwJTsm8yV8aLYlvap5Jf7sPCYALf8mQW+CJoKxRSbD8wgnBTTLJ0Z2jieHuFEnyPoUKAo71yhLfZoojL9dKM3BICkPAuMpUESmKZGGaSnSyCwqFAnvKlVLsiqWjXUq18AJwCPqS4NkK41GpGzPCeSuEM0k71KQZTCUU6Vx1hblsxfaJfRZnWY1m2Cmdt0j5rge5yb5YKpnOqJtp3vkMOe9JfQn/me3aD+peqhA6z3ogizBKMNuhGkEsEepRfIK6YczzinIdZFqCbdUqkr5F+qMOtsqzXyeaw6+YatPwCTrkQHoK9JDq2wThW6sVMcx7JYI9SzXSrhtGIx7rVnOPu2bAAqAJq2MQ6buzgcnMA/Kp3FRjieyk1Gn89UVKDUW2Kh2WJwot5pfqPjcIyk6Heape1+qKbyhban94zEqPyT0qkBmuCqBqHuqwuo/KwQrwqtFbYYrhq9Jq8fxDSwJMtCsSnSULIu2V6zM+BstDjnerU97oi2QvWWt0f8pLhMA7K5UQrAulYRzrtbGNy8YB/qvWUm+L5qLQa/bzQUwHQ7IsF5AC0ApcM0D6bIOx6nzUItqNJJPKnXUEuq3Fdaq+FeaazmZXit62yHrvBzlq/1eqWw+oG0sf+Iw7IEj9KzCZbhtA6d8LUTpP+2GKsOtx2yHbgiuSy5J8A7uizHSrsxzlm8NtVovTvcd75A44a/ReqVwErxpMFP+LPCVP/Cw1kG0cReDeDFYxTvxmgb/sdtIg3IcikcyXcwK8p8NzrLgT5JzIYAMACw0DcQsdU+ILLaRTCz30xAtORTULXpWmC27mFwt/NogLj4b5C5/XagugJ9sLsHhMC8DIvQvRGS4L4WmfC/G6AAwCCnEMElriDCKrUwwy+8QMQ0w1DFOcpgxj7RcMdD2IDISN+QyU3moMpS7bDLV/TAzFz70M1hAuDOZgnwz2sQANBwFxDRdR4g0nolMNN/LEDUhDNQ1Yk6YNaOQXDXkwAzALvdOhG84kEivedIM77sT0S/8VZVwPZdZsH7ZHfCAGuIwwVymcQKearFD4C7xhSHzMcZjt3IHpXuySOc/8oooxDLLaohzDKxMs03uEPOPL9Uz0HGZdBGzXbRS9SH0lDbmNNV4qnUWum61V/wy9Zk99zXaf7t2G4F/tlzDA/aeBMg230aMdyCIULdhyhT3owvZN+RNnXglj2G4ZtEl+KgADYAxuo9EsfvRCTI9Es2yflSSMr+WVrLA2BszAhnfs0NbpDOEnWizxd8tNAcg8bRIYrY0iaR6tMrmPzUMJ8O1TWmINY6rTLXP7RE2ES7VtlJwmjaTsl621PQjNxY157dXd6w3mLlwt9n7NTgbPPm4XH6+OJ2AQrjewgc5IAPLuWFFkDmih1S548kZOiUK3bpmTKI6p45muujQKzsqEe+7a0AOQDR90AT0vxHJtMBTjnUBlVM1QtcX9YQY3LXFWqF2BpxmNkfeKvaJH++2ymG0dwujeTdM5T33jibCt89oh3gQqkw4UewQ+JMt1bjUb5p5FbFfOVbzI/mYNOi52Xatehq4cjpb+jb6nTv7ut59gHsfv0U7YMEJ+6ICzrvjRJN8JIZYPGXIHPynCeG86EumfSmNaz1qzy/9rBD0ve1SuX4ugA8ANwEQxTdCUoo3g5RPN8TWFDgGF9k4R1meOIibYzjJ3Sg5Cx7tOUxgsjmNonc5zuQ8OhAlwTpRZ4Y6kqlLOtPrEDsVLNU7Vm6aO5ewXzvY8iQ8GjPpPFt1rjyct3M83fk4PR86/T1gfII9ob5HPeLADD4kAdE+ZUOWPqaFWz7nxyA/KQjlP2pKqj+rjG8/7M40AC4P+QBvUb4AsJNDAPHAD8A5xFGFegWTSrpG1Q/6iBbVOslYmnsKml+7S9wk+40d6jvOX698D6F0vFDjOfySJP8802aEfRSoSb1V6g79lyvUPdhtmX4Zr16+WvEj/pwy6T7ddK5/HrZzv1/4OP+hOf4/4nuDQCO9SIBk/w3ApgDTAOdCmEEohF2BacYiwasH6AHsSa1CLYtygm7NN8KwDv0C8VCCQzKSR4Nz1AzDtQAQgDyHkkW8yNQLPQoV0L1LV5Y9jJlbvc3bIT4PHOa+UF6sPpGgcb7S4jc/FCP8v1Vlgj+Wp0e/1+kNABkq0oBabJgAm65dgNzwIwEeMeiBX3OuAaC1c4Hh9zkCIzj+gmR6hAKlvEmC5v4PAyg/1INpQZoDqoNfg+vFJQQtBuqEbkiwBK+KdYTwzDsFMg3AhXNPhgW0kUuF9dMRBjcU1oZ4QBFAP0rTBf+MFMu/zVaRQA6YVwBP2hzAkRvigNJdqEETn24BVOEzwZYi+YHXZL9CGKZFAlnoCsKbKdCC3GuWQx2tXANe7yHDoDDng+FyrUQitHMEY/Y4xKU3/oTmeYRFJ7tKBWj9D8WqPtWF60CbRiyCYQZtxCbGrwXshvBHskcxiXgHcss9x7QMw4f1TolINpBPCHfSFMi5E9qI+lWgSTuAEgACDhPGAk9VjAKQl1IC0dkYAxMa3gNUXKQDlZ5qA9bgMAQYIfYEWWO8BJqlQgTb5wgFHSjOBV5qlAWfrFoF4O4gBiIv5gZjcawGpLNyBuX1OAcnNv4HaHiEB6m6Sgfq/BAILD3WCG1/nAiugWII78MoCTEE7glyRrQJs4h6CfTKAAo2C8YKd02MCriPUgr50RgLOxLeC3xUpAu9lmoL/sASwATRVIZFEpZMhVPYEsWVGdkF1lufRhedZYZY3yvGmiDyBttiuEccpH6HXeYEx58nywfgaZFIIatXiGLtHcikLuQI5XCqSSaycIln9DbJqTX9Cep3g0oruUmKbPsPyq481grvfpxLMIBii3HCKMuzA+8L9EW1TDWHe4x2yQHMuArIDPlMjk06jlSNe9Aazb0R4Q3+U6dOP5VtjkDXM86CABOAB5SVRofV1w0IFxjTiFhamgiZnGCI2t4nCRwf7YldYbQJnqN6id/lAQohJseKYmiOCqOqVIrk7BsLJi3hi2dvqAuosW6L6fM1DCs0+4xsdoIMrbhIjO76Dw0wO9WNcX2cDbK/Yo3zwSkONQLvjnZEtg63hnyO+MgDDzoJyY97S5APvI1Wj/3PHRA/EOOQQFKqEIGUcJDC1jcRBBf9kUVAFEAKV9YGypkXzYraWZRLG5tbC1zdIcueHuiL32CvTCCidgxh5DzMoyXDjORnik0lqVENZusXzags3o3pbqVOKrBsDmvyMs6tM/mO7nWATy+3Rw9w+Q3PsjrUj/N8m1A0vmIQdcAo0LcB75D4Q7ZROYV9EXrHA9G8CMqR/UqRUj6MWBJ/zh7SgQ/lksJRrFMDk3MTRNU504YWwJPHWIdUCIAVAA0bFscNXFiODZ2aVQ3e3BwOIB3jDmFfqg6ioXEO4+M4DyUk/w9mZoYPp6hND+jqFBAqK9sQa22iEKyvaRDt8TARLzL3EXB0vhGxtkUR8vgMEjQ50xJ1e5oStr1hEvf/KBM5AO8TekK2E7uEfRP8xgQUPgfLFH9JkhSAi1kUwc0gFQMO5xVEUK4VhZJ1FcbUPBYIFcMWSVeKFoqZURbLwBXAD95Xh1AfmU6QYNsV0KIc3RDjXqRRJKBrkWXiMtGnI/oR6GWBUimnSJJq6Q/SrCrXEu1snlMurmWTb/As07Ex9BPyc7tUM7VClHT3CdS2ONEU93qYVTi8X5V5/ibVuz/uFfxBtVY9g3yWfsUD1oAGyxbBSJJXAopZl0PMINeFDegXxk+vWAeRdphI0z3YihTFGMtWjFkMmFOZTdoa2Y8OBeETTD3hE4AAAAASUVORK5CYII=",
+                "text": "video",
+                "type": "video"
+              },
+              "type": "rcvMsgContent"
+            },
+            "media": {
+              "height": 30,
+              "sizeFrom": "preview",
+              "width": 40
+            },
+            "mentions": {},
+            "meta": {
+              "createdAt": "1970-01-01T00:00:00Z",
+              "deletable": false,
+              "editable": false,
+              "hasLink": false,
+              "itemEdited": false,
+              "itemId": 9,
+              "itemSharedMsgId": "itemSharedMsgId",
+              "itemStatus": {
+                "type": "rcvNew"
+              },
+              "itemText": "video",
+              "itemTs": "1970-01-01T00:00:00Z",
+              "showGroupAsSender": false,
+              "updatedAt": "1970-01-01T00:00:00Z",
+              "userMention": false
+            },
+            "reactions": []
+          }
+        }
+      ],
+      "type": "newChatItems",
+      "user": {
+        "activeOrder": 1,
+        "activeUser": true,
+        "agentUserId": "1",
+        "autoAcceptGroupInvitations": false,
+        "autoAcceptMemberContacts": false,
+        "clientService": false,
+        "fullPreferences": {
+          "calls": {
+            "allow": "yes"
+          },
+          "commands": [],
+          "files": {
+            "allow": "always"
+          },
+          "fullDelete": {
+            "allow": "no"
+          },
+          "reactions": {
+            "allow": "yes"
+          },
+          "sessions": {
+            "allow": "no"
+          },
+          "timedMessages": {
+            "allow": "yes"
+          },
+          "voice": {
+            "allow": "yes"
+          }
+        },
+        "localDisplayName": "bob",
+        "profile": {
+          "displayName": "bob",
+          "fullName": "",
+          "image": "data:image/png;base64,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",
+          "localAlias": "",
+          "preferences": {
+            "calls": {
+              "allow": "yes"
+            },
+            "commands": [],
+            "files": {
+              "allow": "always"
+            },
+            "fullDelete": {
+              "allow": "no"
+            },
+            "reactions": {
+              "allow": "yes"
+            },
+            "sessions": {
+              "allow": "no"
+            },
+            "timedMessages": {
+              "allow": "yes"
+            },
+            "voice": {
+              "allow": "yes"
+            }
+          },
+          "profileId": 1,
+          "shortDescr": "Bob"
+        },
+        "sendRcptsContacts": true,
+        "sendRcptsSmallGroups": true,
+        "showNtfs": true,
+        "userChatRelay": false,
+        "userContactId": 1,
+        "userId": 1
+      }
+    }
+  },
+  {
+    "result": {
+      "chatItems": [
+        {
+          "chatInfo": {
+            "contact": {
+              "activeConn": {
+                "agentConnId": "agentConnId",
+                "authErrCounter": 0,
+                "connChatVersion": 23,
+                "connId": 1,
+                "connLevel": 0,
+                "connStatus": {
+                  "type": "ready"
+                },
+                "connType": "contact",
+                "contactConnInitiated": false,
+                "createdAt": "1970-01-01T00:00:00Z",
+                "entityId": 2,
+                "localAlias": "",
+                "peerChatVRange": {
+                  "maxVersion": 23,
+                  "minVersion": 9
+                },
+                "pqEncryption": true,
+                "pqRcvEnabled": true,
+                "pqSndEnabled": true,
+                "pqSupport": true,
+                "quotaErrCounter": 0,
+                "viaGroupLink": false
+              },
+              "chatDeleted": false,
+              "chatSettings": {
+                "enableNtfs": "all",
+                "favorite": false
+              },
+              "chatTags": [],
+              "chatTs": "1970-01-01T00:00:00Z",
+              "contactGrpInvSent": false,
+              "contactId": 2,
+              "contactStatus": "active",
+              "contactUsed": true,
+              "createdAt": "1970-01-01T00:00:00Z",
+              "localDisplayName": "alice",
+              "mergedPreferences": {
+                "calls": {
+                  "contactPreference": {
+                    "allow": "yes"
+                  },
+                  "enabled": {
+                    "forContact": true,
+                    "forUser": true
+                  },
+                  "userPreference": {
+                    "preference": {
+                      "allow": "yes"
+                    },
+                    "type": "user"
+                  }
+                },
+                "commands": [],
+                "files": {
+                  "contactPreference": {
+                    "allow": "always"
+                  },
+                  "enabled": {
+                    "forContact": true,
+                    "forUser": true
+                  },
+                  "userPreference": {
+                    "preference": {
+                      "allow": "always"
+                    },
+                    "type": "user"
+                  }
+                },
+                "fullDelete": {
+                  "contactPreference": {
+                    "allow": "no"
+                  },
+                  "enabled": {
+                    "forContact": false,
+                    "forUser": false
+                  },
+                  "userPreference": {
+                    "preference": {
+                      "allow": "no"
+                    },
+                    "type": "user"
+                  }
+                },
+                "reactions": {
+                  "contactPreference": {
+                    "allow": "yes"
+                  },
+                  "enabled": {
+                    "forContact": true,
+                    "forUser": true
+                  },
+                  "userPreference": {
+                    "preference": {
+                      "allow": "yes"
+                    },
+                    "type": "user"
+                  }
+                },
+                "sessions": {
+                  "contactPreference": {
+                    "allow": "no"
+                  },
+                  "enabled": {
+                    "forContact": false,
+                    "forUser": false
+                  },
+                  "userPreference": {
+                    "preference": {
+                      "allow": "no"
+                    },
+                    "type": "user"
+                  }
+                },
+                "timedMessages": {
+                  "contactPreference": {
+                    "allow": "yes"
+                  },
+                  "enabled": {
+                    "forContact": true,
+                    "forUser": true
+                  },
+                  "userPreference": {
+                    "preference": {
+                      "allow": "yes"
+                    },
+                    "type": "user"
+                  }
+                },
+                "voice": {
+                  "contactPreference": {
+                    "allow": "yes"
+                  },
+                  "enabled": {
+                    "forContact": true,
+                    "forUser": true
+                  },
+                  "userPreference": {
+                    "preference": {
+                      "allow": "yes"
+                    },
+                    "type": "user"
+                  }
+                }
+              },
+              "profile": {
+                "displayName": "alice",
+                "fullName": "",
+                "localAlias": "",
+                "preferences": {
+                  "calls": {
+                    "allow": "yes"
+                  },
+                  "commands": [],
+                  "files": {
+                    "allow": "always"
+                  },
+                  "fullDelete": {
+                    "allow": "no"
+                  },
+                  "reactions": {
+                    "allow": "yes"
+                  },
+                  "sessions": {
+                    "allow": "no"
+                  },
+                  "timedMessages": {
+                    "allow": "yes"
+                  },
+                  "voice": {
+                    "allow": "yes"
+                  }
+                },
+                "profileId": 2,
+                "shortDescr": "Alice"
+              },
+              "updatedAt": "1970-01-01T00:00:00Z",
+              "userPreferences": {}
+            },
+            "type": "direct"
+          },
+          "chatItem": {
+            "chatDir": {
+              "type": "directRcv"
+            },
+            "content": {
+              "msgContent": {
+                "preview": {
+                  "description": "SimpleX Chat",
+                  "image": "data:image/png;base64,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",
+                  "title": "SimpleX Chat",
+                  "uri": "https://simplex.chat"
+                },
+                "text": "https://simplex.chat",
+                "type": "link"
+              },
+              "type": "rcvMsgContent"
+            },
+            "formattedText": [
+              {
+                "format": {
+                  "type": "uri"
+                },
+                "text": "https://simplex.chat"
+              }
+            ],
+            "media": {
+              "height": 30,
+              "sizeFrom": "preview",
+              "width": 40
+            },
+            "mentions": {},
+            "meta": {
+              "createdAt": "1970-01-01T00:00:00Z",
+              "deletable": false,
+              "editable": false,
+              "hasLink": true,
+              "itemEdited": false,
+              "itemId": 10,
+              "itemSharedMsgId": "itemSharedMsgId",
+              "itemStatus": {
+                "type": "rcvNew"
+              },
+              "itemText": "https://simplex.chat",
+              "itemTs": "1970-01-01T00:00:00Z",
+              "showGroupAsSender": false,
+              "updatedAt": "1970-01-01T00:00:00Z",
+              "userMention": false
+            },
+            "reactions": []
+          }
+        }
+      ],
+      "type": "newChatItems",
+      "user": {
+        "activeOrder": 1,
+        "activeUser": true,
+        "agentUserId": "1",
+        "autoAcceptGroupInvitations": false,
+        "autoAcceptMemberContacts": false,
+        "clientService": false,
+        "fullPreferences": {
+          "calls": {
+            "allow": "yes"
+          },
+          "commands": [],
+          "files": {
+            "allow": "always"
+          },
+          "fullDelete": {
+            "allow": "no"
+          },
+          "reactions": {
+            "allow": "yes"
+          },
+          "sessions": {
+            "allow": "no"
+          },
+          "timedMessages": {
+            "allow": "yes"
+          },
+          "voice": {
+            "allow": "yes"
+          }
+        },
+        "localDisplayName": "bob",
+        "profile": {
+          "displayName": "bob",
+          "fullName": "",
+          "image": "data:image/png;base64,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",
+          "localAlias": "",
+          "preferences": {
+            "calls": {
+              "allow": "yes"
+            },
+            "commands": [],
+            "files": {
+              "allow": "always"
+            },
+            "fullDelete": {
+              "allow": "no"
+            },
+            "reactions": {
+              "allow": "yes"
+            },
+            "sessions": {
+              "allow": "no"
+            },
+            "timedMessages": {
+              "allow": "yes"
+            },
+            "voice": {
+              "allow": "yes"
+            }
+          },
+          "profileId": 1,
+          "shortDescr": "Bob"
+        },
+        "sendRcptsContacts": true,
+        "sendRcptsSmallGroups": true,
+        "showNtfs": true,
+        "userChatRelay": false,
+        "userContactId": 1,
+        "userId": 1
+      }
+    }
+  },
+  {
+    "result": {
+      "chatItem": {
+        "chatInfo": {
+          "contact": {
+            "activeConn": {
+              "agentConnId": "agentConnId",
+              "authErrCounter": 0,
+              "connChatVersion": 23,
+              "connId": 1,
+              "connLevel": 0,
+              "connStatus": {
+                "type": "ready"
+              },
+              "connType": "contact",
+              "contactConnInitiated": false,
+              "createdAt": "1970-01-01T00:00:00Z",
+              "entityId": 2,
+              "localAlias": "",
+              "peerChatVRange": {
+                "maxVersion": 23,
+                "minVersion": 9
+              },
+              "pqEncryption": true,
+              "pqRcvEnabled": true,
+              "pqSndEnabled": true,
+              "pqSupport": true,
+              "quotaErrCounter": 0,
+              "viaGroupLink": false
+            },
+            "chatDeleted": false,
+            "chatSettings": {
+              "enableNtfs": "all",
+              "favorite": false
+            },
+            "chatTags": [],
+            "chatTs": "1970-01-01T00:00:00Z",
+            "contactGrpInvSent": false,
+            "contactId": 2,
+            "contactStatus": "active",
+            "contactUsed": true,
+            "createdAt": "1970-01-01T00:00:00Z",
+            "localDisplayName": "alice",
+            "mergedPreferences": {
+              "calls": {
+                "contactPreference": {
+                  "allow": "yes"
+                },
+                "enabled": {
+                  "forContact": true,
+                  "forUser": true
+                },
+                "userPreference": {
+                  "preference": {
+                    "allow": "yes"
+                  },
+                  "type": "user"
+                }
+              },
+              "commands": [],
+              "files": {
+                "contactPreference": {
+                  "allow": "always"
+                },
+                "enabled": {
+                  "forContact": true,
+                  "forUser": true
+                },
+                "userPreference": {
+                  "preference": {
+                    "allow": "always"
+                  },
+                  "type": "user"
+                }
+              },
+              "fullDelete": {
+                "contactPreference": {
+                  "allow": "no"
+                },
+                "enabled": {
+                  "forContact": false,
+                  "forUser": false
+                },
+                "userPreference": {
+                  "preference": {
+                    "allow": "no"
+                  },
+                  "type": "user"
+                }
+              },
+              "reactions": {
+                "contactPreference": {
+                  "allow": "yes"
+                },
+                "enabled": {
+                  "forContact": true,
+                  "forUser": true
+                },
+                "userPreference": {
+                  "preference": {
+                    "allow": "yes"
+                  },
+                  "type": "user"
+                }
+              },
+              "sessions": {
+                "contactPreference": {
+                  "allow": "no"
+                },
+                "enabled": {
+                  "forContact": false,
+                  "forUser": false
+                },
+                "userPreference": {
+                  "preference": {
+                    "allow": "no"
+                  },
+                  "type": "user"
+                }
+              },
+              "timedMessages": {
+                "contactPreference": {
+                  "allow": "yes"
+                },
+                "enabled": {
+                  "forContact": true,
+                  "forUser": true
+                },
+                "userPreference": {
+                  "preference": {
+                    "allow": "yes"
+                  },
+                  "type": "user"
+                }
+              },
+              "voice": {
+                "contactPreference": {
+                  "allow": "yes"
+                },
+                "enabled": {
+                  "forContact": true,
+                  "forUser": true
+                },
+                "userPreference": {
+                  "preference": {
+                    "allow": "yes"
+                  },
+                  "type": "user"
+                }
+              }
+            },
+            "profile": {
+              "displayName": "alice",
+              "fullName": "",
+              "localAlias": "",
+              "preferences": {
+                "calls": {
+                  "allow": "yes"
+                },
+                "commands": [],
+                "files": {
+                  "allow": "always"
+                },
+                "fullDelete": {
+                  "allow": "no"
+                },
+                "reactions": {
+                  "allow": "yes"
+                },
+                "sessions": {
+                  "allow": "no"
+                },
+                "timedMessages": {
+                  "allow": "yes"
+                },
+                "voice": {
+                  "allow": "yes"
+                }
+              },
+              "profileId": 2,
+              "shortDescr": "Alice"
+            },
+            "updatedAt": "1970-01-01T00:00:00Z",
+            "userPreferences": {}
+          },
+          "type": "direct"
+        },
+        "chatItem": {
+          "chatDir": {
+            "type": "directRcv"
+          },
+          "content": {
+            "msgContent": {
+              "image": "data:image/png;base64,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",
+              "text": "photo",
+              "type": "image"
+            },
+            "type": "rcvMsgContent"
+          },
+          "file": {
+            "fileExpires": "1970-01-01T00:00:00Z",
+            "fileId": 1,
+            "fileName": "photo.jpg",
+            "fileProtocol": "xftp",
+            "fileSize": 139773,
+            "fileSource": {
+              "filePath": "photo.jpg"
+            },
+            "fileStatus": {
+              "type": "rcvComplete"
+            }
+          },
+          "media": {
+            "height": 1280,
+            "sizeFrom": "file",
+            "width": 720
+          },
+          "mentions": {},
+          "meta": {
+            "createdAt": "1970-01-01T00:00:00Z",
+            "deletable": false,
+            "editable": false,
+            "hasLink": false,
+            "itemEdited": false,
+            "itemId": 8,
+            "itemSharedMsgId": "itemSharedMsgId",
+            "itemStatus": {
+              "type": "rcvRead"
+            },
+            "itemText": "photo",
+            "itemTs": "1970-01-01T00:00:00Z",
+            "showGroupAsSender": false,
+            "updatedAt": "1970-01-01T00:00:00Z",
+            "userMention": false
+          },
+          "reactions": []
+        }
+      },
+      "type": "rcvFileComplete",
+      "user": {
+        "activeOrder": 1,
+        "activeUser": true,
+        "agentUserId": "1",
+        "autoAcceptGroupInvitations": false,
+        "autoAcceptMemberContacts": false,
+        "clientService": false,
+        "fullPreferences": {
+          "calls": {
+            "allow": "yes"
+          },
+          "commands": [],
+          "files": {
+            "allow": "always"
+          },
+          "fullDelete": {
+            "allow": "no"
+          },
+          "reactions": {
+            "allow": "yes"
+          },
+          "sessions": {
+            "allow": "no"
+          },
+          "timedMessages": {
+            "allow": "yes"
+          },
+          "voice": {
+            "allow": "yes"
+          }
+        },
+        "localDisplayName": "bob",
+        "profile": {
+          "displayName": "bob",
+          "fullName": "",
+          "image": "data:image/png;base64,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",
+          "localAlias": "",
+          "preferences": {
+            "calls": {
+              "allow": "yes"
+            },
+            "commands": [],
+            "files": {
+              "allow": "always"
+            },
+            "fullDelete": {
+              "allow": "no"
+            },
+            "reactions": {
+              "allow": "yes"
+            },
+            "sessions": {
+              "allow": "no"
+            },
+            "timedMessages": {
+              "allow": "yes"
+            },
+            "voice": {
+              "allow": "yes"
+            }
+          },
+          "profileId": 1,
+          "shortDescr": "Bob"
+        },
+        "sendRcptsContacts": true,
+        "sendRcptsSmallGroups": true,
+        "showNtfs": true,
+        "userChatRelay": false,
+        "userContactId": 1,
+        "userId": 1
+      }
+    }
+  }
+]
