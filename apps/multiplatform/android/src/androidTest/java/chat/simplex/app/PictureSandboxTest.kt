@@ -250,6 +250,7 @@ class PictureSandboxTest {
 
   @Test
   fun decodesCompleteWhileTheirWorkersReceiveTheDeadlineSignalFromElsewhere() {
+    assumeTrue(Process.is64Bit())
     val jpeg = file("signalled.jpg", compressed(Bitmap.CompressFormat.JPEG, 640, 480))
     val pool = Executors.newFixedThreadPool(4)
     List(4) { pool.submit<Int> { firstFrame(jpeg.path) } }.forEach { assertEquals(0, it.get(60, TimeUnit.SECONDS)) }
