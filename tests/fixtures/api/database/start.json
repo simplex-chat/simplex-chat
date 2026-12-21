@@ -10,12 +10,12 @@
         "type": "cmdOk"
       }
     },
-    "/_start main=on": {
+    "/_start main=on media_sizes=on": {
       "result": {
         "type": "chatRunning"
       }
     },
-    "/_start main=on snd_files=on": {
+    "/_start main=on snd_files=on media_sizes=on": {
       "result": {
         "type": "chatStarted"
       }

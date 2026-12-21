@@ -1924,13 +1924,9 @@ testMediaSizes =
     bob <## "completed uploading file 2 (test.jpg) for cath"
     lastItemMedia bob 3 `shouldReturn` fromFile
     lastItemMedia cath 2 `shouldReturn` fromPreview
-    alice ##> ("/_send @2 json [{\"msgContent\": {\"type\": \"video\", \"text\": \"video\", \"image\": \"" <> preview <> "\", \"duration\": 3}}]")
-    alice <# "@bob video"
-    bob <# "alice> video"
+    sendVideo alice bob preview
     lastItemMedia bob 2 `shouldReturn` fromPreview
-    alice ##> ("/_send @2 json [{\"msgContent\": {\"type\": \"link\", \"text\": \"https://simplex.chat\", \"preview\": {\"uri\": \"https://simplex.chat\", \"title\": \"SimpleX Chat\", \"description\": \"SimpleX Chat\", \"image\": \"" <> preview <> "\"}}}]")
-    alice <# "@bob https://simplex.chat"
-    bob <# "alice> https://simplex.chat"
+    sendLink alice bob preview
     lastItemMedia bob 2 `shouldReturn` fromPreview
 
 testMediaSizesEncrypted :: HasCallStack => TestParams -> IO ()
@@ -2077,21 +2073,27 @@ testMediaSizesFixtures ps = do
   events <- newTVarIO []
   withNewTestChat ps "alice" aliceProfile $ \alice ->
     withNewTestChatCfg ps testCfg {chatHooks = defaultChatHooks {eventHook = Just $ \_ evt -> evt <$ recordMediaEvent events evt}} "bob" bobProfile $ \bob -> withXFTPServer ps $ do
+      setRelativePaths alice (tmpFile alice "alice_files") (tmpFile alice "alice_xftp")
       setRelativePaths bob (tmpFile bob "bob_files") (tmpFile bob "bob_xftp")
       connectUsers alice bob
       mapM_ measureMedia [alice, bob]
+      B.writeFile (tmpFile alice "alice_files" </> "photo.jpg") . jpegWithExif 6 =<< B.readFile "./tests/fixtures/test.jpg"
+      let preview = previewDataUri (40, 30)
       eventsFixture "media/receive" events $ do
-        apiFixture "media/send" alice [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_send @2 json [" <> imageJSON "./tests/fixtures/test.jpg" "photo" (previewDataUri (16, 9)) <> "]"]}
+        apiFixture "media/send" alice [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_send @2 json [" <> imageJSON "photo.jpg" "photo" preview <> "]"]}
         bob <# "alice> photo"
-        bob <# "alice> sends file test.jpg (136.5 KiB / 139737 bytes)"
+        bob <# "alice> sends file photo.jpg (136.5 KiB / 139773 bytes)"
         bob <## "use /fr 1 [<dir>/ | <path>] to receive it"
-        alice <## "completed uploading file 1 (test.jpg) for bob"
+        alice <## "completed uploading file 1 (photo.jpg) for bob"
         bob ##> "/fr 1"
         bob
-          <### [ "saving file 1 from alice to test.jpg",
-                 "started receiving file 1 (test.jpg) from alice"
+          <### [ "saving file 1 from alice to photo.jpg",
+                 "started receiving file 1 (photo.jpg) from alice"
                ]
-        bob <## "completed receiving file 1 (test.jpg) from alice"
+        bob <## "completed receiving file 1 (photo.jpg) from alice"
+        sendVideo alice bob preview
+        sendLink alice bob preview
+      lastItemMedia bob 2 `shouldReturn` Just (CIMedia 40 30 CIMSPreview)
   where
     recordMediaEvent events evt = case evt of
       Right CEvtNewChatItems {} -> recordEvent events evt
@@ -2116,6 +2118,18 @@ previewDataUri size = "data:image/png;base64," <> B.unpack (B64.encode $ preview
 
 imageJSON :: FilePath -> String -> String -> String
 imageJSON path text preview = "{\"filePath\": \"" <> path <> "\", \"msgContent\": {\"type\": \"image\", \"text\": \"" <> text <> "\", \"image\": \"" <> preview <> "\"}}"
+
+sendVideo :: HasCallStack => TestCC -> TestCC -> String -> IO ()
+sendVideo alice bob preview = do
+  alice ##> ("/_send @2 json [{\"msgContent\": {\"type\": \"video\", \"text\": \"video\", \"image\": \"" <> preview <> "\", \"duration\": 3}}]")
+  alice <# "@bob video"
+  bob <# "alice> video"
+
+sendLink :: HasCallStack => TestCC -> TestCC -> String -> IO ()
+sendLink alice bob preview = do
+  alice ##> ("/_send @2 json [{\"msgContent\": {\"type\": \"link\", \"text\": \"https://simplex.chat\", \"preview\": {\"uri\": \"https://simplex.chat\", \"title\": \"SimpleX Chat\", \"description\": \"SimpleX Chat\", \"image\": \"" <> preview <> "\"}}}]")
+  alice <# "@bob https://simplex.chat"
+  bob <# "alice> https://simplex.chat"
 
 sendRawMessage :: MsgEncodingI e => TestCC -> ContactId -> ChatMsgEvent e -> IO SharedMsgId
 sendRawMessage cc contactId event = withCCUser cc $ \user -> do
