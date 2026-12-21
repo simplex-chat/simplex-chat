@@ -305,6 +305,7 @@ mobileChatOpts dbOptions tbqSize =
             deviceName = Nothing,
             chatRelay = False,
             webPreviewConfig = Nothing,
+            ownServerDomains = [],
             chatRelayServer = Nothing,
             headless = False,
             highlyAvailable = False,

@@ -246,6 +246,7 @@ testCoreOpts =
       deviceName = Nothing,
       chatRelay = False,
       webPreviewConfig = Nothing,
+      ownServerDomains = [],
       chatRelayServer = Nothing,
       headless = False,
       highlyAvailable = False,
@@ -256,6 +257,9 @@ testCoreOpts =
 
 relayTestOpts :: ChatOpts
 relayTestOpts = testOpts {coreOptions = testCoreOpts {chatRelay = True}}
+
+relayOwnServerTestOpts :: ChatOpts
+relayOwnServerTestOpts = testOpts {coreOptions = testCoreOpts {chatRelay = True, ownServerDomains = ["localhost"]}}
 
 testOptsNoFullLinks :: ChatOpts
 testOptsNoFullLinks = testOpts {showFullLinks = False}

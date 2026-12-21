@@ -57,6 +57,7 @@ import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Data.Type.Equality
 import qualified Data.UUID as UUID
 import qualified Data.UUID.V4 as V4
+import Network.Socket (HostName)
 import Simplex.Chat.Library.Subscriber
 import Crypto.Random (ChaChaDRG)
 import Simplex.Messaging.Session (SessionVar (..), withGetSessVar')
@@ -132,7 +133,7 @@ import qualified Simplex.Messaging.Protocol as SMP
 import Simplex.Messaging.ServiceScheme (ServiceScheme (..))
 import Simplex.Messaging.SystemTime (SystemSeconds, getSystemSeconds, roundedToUTCTime)
 import qualified Simplex.Messaging.TMap as TM
-import Simplex.Messaging.Transport.Client (defaultSocksProxyWithAuth)
+import Simplex.Messaging.Transport.Client (TransportHost (..), defaultSocksProxyWithAuth)
 import Simplex.Messaging.Util
 import Simplex.Messaging.Version
 import Simplex.RemoteControl.Invitation (RCInvitation (..), RCSignedInvitation (..))
@@ -6781,24 +6782,36 @@ runRelayGroupLinkChecks user = do
   where
     checkRelayServedGroups = do
       cxt <- chatStoreCxt
+      ChatConfig {ownServerDomains} <- asks config
       relayGroups <- withStore $ \db -> getRelayServedGroups db cxt user
-      forM_ relayGroups $ \g@(GIK gInfo@GroupInfo {groupProfile = gp} _) -> flip catchAllErrors eToView $ do
+      forM_ relayGroups $ \g@(GIK gInfo@GroupInfo {groupProfile = gp, relayOwnStatus} _) -> flip catchAllErrors eToView $ do
         case publicGroup gp of
-          Just PublicGroupProfile {groupLink = sLnk} -> do
-            (_, ContactLinkData _ UserContactData {relays = relayLinks}, _, _) <-
-              getShortLinkConnReq' NRMBackground user sLnk
-            gLink_ <- withStore' $ \db -> runExceptT $ getGroupLink db user gInfo
-            case gLink_ of
-              Right GroupLink {connLinkContact = CCLink _ (Just ourLink)} ->
-                if ourLink `elem` relayLinks
-                  then do
-                    -- TODO [relays] emit event to UI when relay own status promoted to RSActive
-                    -- CEvtGroupRelayUpdated requires GroupRelay (owner-side), not available on relay side
-                    void $ withStore' $ \db -> updateRelayOwnStatus_ db gInfo RSActive
-                  else void $ withStore' $ \db -> updateRelayOwnStatusFromTo db gInfo RSActive RSInactive
-              _ -> pure ()
+          Just PublicGroupProfile {groupLink = sLnk} ->
+            tryAllErrors (getShortLinkConnReq' NRMBackground user sLnk) >>= \case
+              Right (_, ContactLinkData _ UserContactData {relays = relayLinks}, _, _) -> do
+                gLink_ <- withStore' $ \db -> runExceptT $ getGroupLink db user gInfo
+                case gLink_ of
+                  Right GroupLink {connLinkContact = CCLink _ (Just ourLink)} ->
+                    if ourLink `elem` relayLinks
+                      then do
+                        -- TODO [relays] emit event to UI when relay own status promoted to RSActive
+                        -- CEvtGroupRelayUpdated requires GroupRelay (owner-side), not available on relay side
+                        void $ withStore' $ \db -> updateRelayOwnStatus_ db gInfo RSActive
+                      else void $ withStore' $ \db -> updateRelayOwnStatusFromTo db gInfo [RSActive, RSLinkBlocked, RSLinkAuth] RSInactive
+                  _ -> pure ()
+              Left e -> case linkErrorStatus e of
+                Just status | ownServerLink ownServerDomains sLnk -> unless (relayOwnStatus == Just status) $ withStore' $ \db -> updateRelayOwnStatus_ db gInfo status
+                _ -> throwError e
           _ -> pure ()
         sendRelayCapIfNeeded user g
+    ownServerLink :: [HostName] -> ShortLinkContact -> Bool
+    ownServerLink ownDomains = \case
+      CSLContact _ _ (SMP.SMPServer (THDomainName h :| _) _ _) _ -> any (\d -> h == d || ('.' : d) `isSuffixOf` h) ownDomains
+      _ -> False
+    linkErrorStatus = \case
+      ChatErrorAgent {agentError = SMP _ SMP.AUTH} -> Just RSLinkAuth
+      ChatErrorAgent {agentError = SMP _ (SMP.BLOCKED _)} -> Just RSLinkBlocked
+      _ -> Nothing
     checkRelayInactiveGroups = do
       cxt <- chatStoreCxt
       ttl <- asks (relayInactiveTTL . config)
