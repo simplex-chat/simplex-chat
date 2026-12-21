@@ -3359,8 +3359,9 @@ final class PictureSandboxTests: XCTestCase {
         let broken = try file("compose-broken.jpg", Data([0xFF, 0xD8, 0xFF, 0xD9]))
         guard case .refused = preparePicture(broken, previewMaxSize: 14000) else { return XCTFail("not refused") }
         AlertManager.shared.presentAlert = false
+        AlertManager.shared.alertView = nil
         XCTAssertNil(UploadContent.loadImageFileFromURL(url: broken))
-        XCTAssertTrue(runLoopUntil(10) { AlertManager.shared.presentAlert })
+        XCTAssertTrue(runLoopUntil(10) { AlertManager.shared.alertView != nil }, "presentAlert \(AlertManager.shared.presentAlert)")
         AlertManager.shared.presentAlert = false
     }
 
