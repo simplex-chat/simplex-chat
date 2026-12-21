@@ -1,6 +1,6 @@
 # Inactive group members (simplified)
 
-[Original doc](./2023-11-21-inactive-group-members.md)
+[Original doc](./rejected/2023-11-21-inactive-group-members.md)
 
 ## Problem
 

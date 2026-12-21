@@ -41,10 +41,10 @@ mkBotOpts ps publishers =
     { coreOptions =
         coreOpts
           { dbOptions =
-              (dbOptions testCoreOpts)
 #if defined(dbPostgres)
-                {dbSchemaPrefix = testSchemaPrefix ps botDbPrefix}
+              testClientDBOpts ps botDbPrefix
 #else
+              (dbOptions testCoreOpts)
                 {dbFilePrefix = tmpPath ps </> botDbPrefix}
 #endif
 

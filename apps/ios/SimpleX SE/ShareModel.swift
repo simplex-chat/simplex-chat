@@ -74,6 +74,7 @@ class ShareModel: ObservableObject {
     }
 
     func setup(context: NSExtensionContext) {
+        completion = { context.completeRequest(returningItems: nil) }
         if appLocalAuthEnabledGroupDefault.get() && !allowShareExtensionGroupDefault.get() {
             errorAlert = ErrorAlert(title: "App is locked!", message: "You can allow sharing in Your privacy / SimpleX Lock settings.")
             return

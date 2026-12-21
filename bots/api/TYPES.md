@@ -4263,6 +4263,8 @@ ParseError:
 - "active"
 - "inactive"
 - "rejected"
+- "linkBlocked"
+- "linkAuth"
 
 
 ---

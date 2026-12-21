@@ -25,6 +25,7 @@ import Control.Monad.Reader
 import Data.ByteString.Char8 (ByteString)
 import qualified Data.ByteString.Char8 as B
 import qualified Data.ByteString.Lazy.Char8 as LB
+import qualified Data.ByteString.Short as SB
 import Data.Either (isLeft, lefts, partitionEithers, rights)
 import Data.Foldable (foldr', foldrM)
 import Data.Functor (($>))
@@ -1738,6 +1739,9 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                     let signed = memberSigned gInfo joiningMemberId joiningKey signedMsg_
                     case existing_ of
                       Just rosterMem
+                        | memberRemoved rosterMem -> do
+                            dropRequest invId
+                            messageError "memberJoinRequestViaRelay: rejected join with the member ID of a member that left or was removed"
                         -- a privileged memberId's key is owner-authoritative (the roster); the joiner must prove
                         -- possession of that exact key, otherwise this is an attempt to impersonate it
                         | isRosterRole (memberRole' rosterMem) ->
@@ -2968,29 +2972,34 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
     xGrpLinkAcpt :: GroupInfoKeys -> GroupMember -> GroupAcceptance -> GroupMemberRole -> MemberId -> RcvMessage -> UTCTime -> CM ()
     xGrpLinkAcpt g@(GIK gInfo@GroupInfo {membership} _) m acceptance role memberId msg brokerTs
       -- same rule as role change (moderators grant up to member); pending member's role is a stand-in, so treat it as member
-      | memberRole' m < roleRequiredToChange GRMember role =
+      | memberRole' m < roleRequiredToChange GRMember role || (useRelays' gInfo && memberRole' m /= GROwner) =
           messageError "x.grp.link.acpt with insufficient member permissions"
-      | sameMemberId memberId membership = processUserAccepted
-      | otherwise =
+      | role == GRRelay =
+          messageError "x.grp.link.acpt: relay role can't be assigned"
+      | not (sameMemberId memberId membership) =
           withStore' (\db -> runExceptT $ getGroupMemberByMemberId db cxt user gInfo memberId) >>= \case
             Left _ -> messageError "x.grp.link.acpt error: referenced member does not exist"
-            Right referencedMember -> do
-              (referencedMember', gInfo') <- withStore' $ \db -> do
-                referencedMember' <- updateGroupMemberAccepted db user referencedMember (newMemberStatus referencedMember) role
-                gInfo' <- updateGroupMembersRequireAttention db user gInfo referencedMember referencedMember'
-                pure (referencedMember', gInfo')
-              when (memberCategory referencedMember == GCInviteeMember) $ introduceToRemainingMembers referencedMember'
-              -- create item in both scopes
-              memberConnectedChatItem gInfo' Nothing referencedMember'
-              let scopeInfo = Just $ GCSIMemberSupport {groupMember_ = Just referencedMember'}
-                  gEvent = RGEMemberAccepted (groupMemberId' referencedMember') (fromLocalProfile $ memberProfile referencedMember')
-              (ci, cInfo) <- saveRcvChatItemNoParse user (CDGroupRcv gInfo' scopeInfo m) msg brokerTs (CIRcvGroupEvent gEvent)
-              groupMsgToView cInfo ci
-              toView $ CEvtMemberAcceptedByOther user gInfo' m referencedMember'
+            Right referencedMember
+              | memberPending referencedMember -> do
+                  (referencedMember', gInfo') <- withStore' $ \db -> do
+                    referencedMember' <- updateGroupMemberAccepted db user referencedMember (newMemberStatus referencedMember) role
+                    gInfo' <- updateGroupMembersRequireAttention db user gInfo referencedMember referencedMember'
+                    pure (referencedMember', gInfo')
+                  when (memberCategory referencedMember == GCInviteeMember) $ introduceToRemainingMembers referencedMember'
+                  -- create item in both scopes
+                  memberConnectedChatItem gInfo' Nothing referencedMember'
+                  let scopeInfo = Just $ GCSIMemberSupport {groupMember_ = Just referencedMember'}
+                      gEvent = RGEMemberAccepted (groupMemberId' referencedMember') (fromLocalProfile $ memberProfile referencedMember')
+                  (ci, cInfo) <- saveRcvChatItemNoParse user (CDGroupRcv gInfo' scopeInfo m) msg brokerTs (CIRcvGroupEvent gEvent)
+                  groupMsgToView cInfo ci
+                  toView $ CEvtMemberAcceptedByOther user gInfo' m referencedMember'
+              | otherwise -> messageError "x.grp.link.acpt: member is not pending"
               where
                 newMemberStatus refMem = case memberConn refMem of
                   Just c | connReady c -> GSMemConnected
                   _ -> GSMemAnnounced
+      | memberPending membership = processUserAccepted
+      | otherwise = messageError "x.grp.link.acpt: member is not pending"
       where
         processUserAccepted = case acceptance of
           GAAccepted -> do
@@ -3697,7 +3706,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                     -- ack while setting up (own status accepted/acknowledged); a serving (active) relay must not ack broadcasts.
                     when (isRelay' && (relayOwnStatus gInfo == Just RSAccepted || relayOwnStatus gInfo == Just RSAcknowledgedRoster)) $ do
                       sendRosterAck g author pendingVer Nothing
-                      withStore' $ \db -> void $ updateRelayOwnStatusFromTo db gInfo RSAccepted RSAcknowledgedRoster
+                      withStore' $ \db -> void $ updateRelayOwnStatusFromTo db gInfo [RSAccepted] RSAcknowledgedRoster
       where
         rosterFilePath = \case
           RFSAccepted p -> Just p
@@ -4558,7 +4567,7 @@ runDeliveryJobWorker a deliveryKey Worker {doWork} = do
                                       | IS.member bid issued = VRRef bid
                                       | otherwise = VRValue (Just bid) msgBody
                                     issued' = IS.insert bid issued
-                                    connId = if k == 0 then aConnId conn else B.empty
+                                    connId = if k == 0 then aConnId conn else SB.empty
                                  in (k + 1, (issued', (connId, PQEncOff, MsgFlags {notification = ntf}, vor) : reqs))
                               recipientBodyPieces r =
                                 [(i, False, b) | (i, (b, ss)) <- overflowWithIds, any missing ss]

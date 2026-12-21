@@ -98,10 +98,14 @@ start() {
     setsid "$app_dir/bin/simplex" < /dev/null >> "$UI_OUT/app.log" 2>&1 &
   echo $! > "$state/app.pid"
 
-  if ! timeout 120 xdotool search --sync --onlyvisible --name '^SimpleX$' > "$state/window"; then
-    echo "error: no app window after 120 s"
-    return 1
-  fi
+  local deadline=$((SECONDS + 120))
+  until xdotool search --onlyvisible --name '^SimpleX$' > "$state/window"; do
+    if [ "$SECONDS" -ge "$deadline" ]; then
+      echo "error: no app window after 120 s"
+      return 1
+    fi
+    sleep 0.5
+  done
   xdotool getwindowgeometry "$(head -n 1 "$state/window")"
 }
 
