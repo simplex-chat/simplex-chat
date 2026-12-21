@@ -167,7 +167,7 @@ Source: D2, D3 and D7.
   - when relays and admins forward it;
   - in history.
 - The forward header of relays and admins fits in the 161 bytes kept for it (`Protocol.hs:997-1003`).
-  With a signature and a body at the limit, it fits for a 12-byte member ID and a name of up to 60 bytes in UTF-8.
+  With a signature and a body at the limit, it fits for a 16-byte member ID and a name of up to 60 bytes in UTF-8.
   A longer name, such as 16 emoji, makes the element compressed (D28).
 - To a contact with post-quantum encryption, a block over 13,380 bytes is compressed on delivery, as today
   (`Library/Internal.hs:2557-2563, 2639-2649`).
