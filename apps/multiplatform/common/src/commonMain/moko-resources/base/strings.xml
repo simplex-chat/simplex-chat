@@ -3174,6 +3174,8 @@
   <string name="relay_status_active">active</string>
   <string name="relay_status_inactive">inactive</string>
   <string name="relay_status_rejected">rejected</string>
+  <string name="relay_status_link_blocked">link blocked</string>
+  <string name="relay_status_link_auth">link error</string>
   <string name="member_info_status">Status</string>
   <string name="member_info_relay_status_rejected_by_operator">rejected by relay operator</string>
 

@@ -1188,7 +1188,7 @@ acceptRelayJoinRequestAsync
     ((cmdId, acId), _) <- prepareAgentAccept user True cReqInvId PQSupportOff
     r <- withStore $ \db -> do
       liftIO $ createJoiningMemberConnection db user uclId (cmdId, acId) chatV cReqChatVRange groupMemberId subMode
-      gInfo' <- liftIO $ updateRelayOwnStatusFromTo db gInfo RSInvited RSAccepted
+      gInfo' <- liftIO $ updateRelayOwnStatusFromTo db gInfo [RSInvited] RSAccepted
       ownerMember' <- getGroupMemberById db cxt user groupMemberId
       pure (gInfo', ownerMember')
     agentAcceptContactAsync cmdId acId True cReqInvId msg PQSupportOff subMode

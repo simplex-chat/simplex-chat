@@ -1530,6 +1530,10 @@ Query: SELECT snd_file_id FROM snd_files WHERE snd_file_entity_id = ?
 Plan:
 SEARCH snd_files USING COVERING INDEX idx_snd_files_snd_file_entity_id (snd_file_entity_id=?)
 
+Query: SELECT snd_id FROM rcv_queues WHERE link_id IS NOT NULL
+Plan:
+SCAN rcv_queues
+
 Query: SELECT snd_queue_id FROM snd_queues WHERE conn_id = ? AND host = ? AND port = ? AND snd_id = ?
 Plan:
 SEARCH snd_queues USING PRIMARY KEY (host=? AND port=? AND snd_id=?)

@@ -2032,6 +2032,9 @@ sequenceDiagram
     N->>G: edit at a stall, priority -1, as new after a message not of the agents
     N->>M: the session's board message: 🤖 N agents working
   end
+  L->>K: Stop last_assistant_message, while A works
+  K->>D: POST /turn {answer}
+  N->>G: the answer, then the edit of A's message with its current text, as new, priority -1
   A->>K: SubagentStop last_assistant_message
   K->>D: POST /turn agent {id, agent, stop}
   N->>G: edit at once, liveMessage false, priority -1, as new after such a message: ✅ M:SS · N steps · X tokens, result
@@ -2068,12 +2071,15 @@ Notes:
   ended ones included, so they keep their order at the end of the group.
   Once another message follows it, an edit moves it to the end, unread, except an idle teammate's
   ([`Session.showCard`](../src/hub.ts), [`followedByOthers`](../src/messages.ts)).
+- After each answer, the message of each working or stalled agent and running workflow is edited as new, without a read,
+  so it shows below the answer; an idle teammate's stays in place ([`Session.moveCards`](../src/hub.ts)).
 
 Source:
 - [`agentEvent`, `agentChange`, `leadTask`, `taskOf`](../src/hook.ts)
 - [`Agents`, `cardText`, `agentsLine`, `applyJournal`](../src/agents.ts)
 - [`lastUsage`, `AppendedLines`](../src/claude-code.ts)
 - [`Session.onAgents`, `readAgents`, `showCard`](../src/hub.ts)
+- [`Session.moveCards`](../src/hub.ts)
 
 ---
 

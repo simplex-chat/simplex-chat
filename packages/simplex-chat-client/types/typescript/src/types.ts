@@ -4659,6 +4659,8 @@ export enum RelayStatus {
   Active = "active",
   Inactive = "inactive",
   Rejected = "rejected",
+  LinkBlocked = "linkBlocked",
+  LinkAuth = "linkAuth",
 }
 
 export interface RemoteCtrlInfo {

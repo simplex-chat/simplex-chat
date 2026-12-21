@@ -3756,7 +3756,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                     -- ack while setting up (own status accepted/acknowledged); a serving (active) relay must not ack broadcasts.
                     when (isRelay' && (relayOwnStatus gInfo == Just RSAccepted || relayOwnStatus gInfo == Just RSAcknowledgedRoster)) $ do
                       sendRosterAck g author pendingVer Nothing
-                      withStore' $ \db -> void $ updateRelayOwnStatusFromTo db gInfo RSAccepted RSAcknowledgedRoster
+                      withStore' $ \db -> void $ updateRelayOwnStatusFromTo db gInfo [RSAccepted] RSAcknowledgedRoster
       where
         rosterFilePath = \case
           RFSAccepted p -> Just p

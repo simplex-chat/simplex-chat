@@ -1151,6 +1151,9 @@ The hooks module is heard once it calls either tool.
   It is sent as new, except an idle teammate's,
   when `followedByOthers` finds a message after it that is not of an agent or a workflow of the session.
   The edits of one message are chained in order, in `Live.edits`.
+- `moveCards`, at the end of `answer`, edits each live message other than an idle teammate's with its current text,
+  as new with priority -1, without `followedByOthers`, and keeps that text and its `cardState` as the last edit's.
+  `answer` calls it unless the answer is blank and no opening message was completed.
 - `endLive` ends every live message with ⏹️.
   Before that, it closes the agents' turns with `Agents.closeTurns` and posts the messages that this releases;
   its promise includes those posts.

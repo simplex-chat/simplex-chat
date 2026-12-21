@@ -4668,6 +4668,55 @@ describe("named agents", () => {
     expect(chat.updatePriorities.map(({asNew}) => asNew === true)).toEqual([false, true])
   })
 
+  it("moves a working agent's progress message below each answer as new and silent, leaves an idle teammate's in place, and moves none after a blank answer that posts nothing", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat)
+    const session = await openSession(hub, id1, stored(1, "one"))
+    jest.spyOn(Date, "now").mockReturnValue(1_000)
+    const working = chat.nextItemId
+    await session.turn({id: id1, at: 1_000, agent: {id: "t1", agent: reviewer, start: true}})
+    await session.turn({id: id1, at: 1_000, agent: {id: "t2", agent: tester, start: true}})
+    await session.turn({id: id1, at: 2_000, agent: {id: "t2", agent: tester, stop: "Tests pass."}})
+    await Promise.all(session["agents"].all().map(({edits}) => edits))
+    await session.turn({id: id1, at: 2_500, answer: ""})
+    await session.turn({id: id1, at: 3_000, answer: "The tests pass."})
+    await Promise.all(session["agents"].all().map(({edits}) => edits))
+    expect(chat.updatePriorities).toEqual([{itemId: working + 1, priority: -1}, {itemId: working, priority: -1, asNew: true}])
+  })
+
+  it("leaves a progress message moved during a stall unedited while the stall lasts, also when its tokens change", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat)
+    const session = await openSession(hub, id1, stored(1, "one"))
+    const now = jest.spyOn(Date, "now").mockReturnValue(1_000)
+    await session.turn({id: id1, at: 1_000, agent: {id: "t1", agent: reviewer, start: true}})
+    await session.turn({id: id1, at: 1_000, agent: {id: "t1", agent: reviewer, step: {id: "s1", text: "📖 Read hub.ts"}}})
+    now.mockReturnValue(601_001)
+    await session.turn({id: id1, at: 601_001, answer: "Waiting for reviewer."})
+    session["agents"].named("reviewer")!.tokens = 5_000
+    await session["readAgents"]()
+    await Promise.all(session["agents"].all().map(({edits}) => edits))
+    expect(chat.updates.map(({text}) => text.split("\n")[1])).toEqual(["!- 1 step · ⚠️ no step since 00:00 UTC!"])
+  })
+
+  it("edits a progress message moved during a stall when the agent works again, also with the text of its last edit before the stall", async () => {
+    const chat = new FakeChat()
+    const hub = await hubWith(chat)
+    const session = await openSession(hub, id1, stored(1, "one"))
+    const now = jest.spyOn(Date, "now").mockReturnValue(1_000)
+    await session.turn({id: id1, at: 1_000, agent: {id: "t1", agent: reviewer, start: true}})
+    now.mockReturnValue(2_000)
+    await session.turn({id: id1, at: 2_000, agent: {id: "t1", agent: reviewer, stop: "Two issues."}})
+    now.mockReturnValue(3_000)
+    await session.turn({id: id1, at: 3_000, agent: {id: "t1", agent: reviewer, step: {id: "s1", text: "📖 Read hub.ts"}}})
+    now.mockReturnValue(603_001)
+    await session.turn({id: id1, at: 603_001, answer: "Waiting for reviewer."})
+    await session.turn({id: id1, at: 603_001, agent: {id: "t1", agent: reviewer, step: {id: "s1", text: "📖 Read hub.ts", end: true}}})
+    await Promise.all(session["agents"].all().map(({edits}) => edits))
+    const working = "!- 1 step · since 00:00 UTC · last: 📖 Read hub.ts!"
+    expect(chat.updates.map(({text}) => text.split("\n")[1])).toEqual(["!- idle since 00:00 UTC · 0 steps!", working, "!- 1 step · ⚠️ no step since 00:00 UTC!", working])
+  })
+
   it("edits an agent's progress message only when its state changes: when it goes idle, works again or stalls", async () => {
     const chat = new FakeChat()
     const hub = await hubWith(chat)
