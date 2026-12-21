@@ -1024,6 +1024,10 @@ https://smp4.simplex.im/r#73iEnnvCqPTVGArCAWUcRaj5hxRb7TbPCSZ2JY2VjCQ
 <td><code>--relay-address-server SERVER</code></td>
 <td>Create the relay address on a specific SMP server, e.g. <code>smp://&lt;fingerprint&gt;@smp.example.com</code>. By default a preset server is used. Requires <code>--relay</code>.</td>
 </tr>
+<tr>
+<td><code>--own-server-domains DOMAINS</code></td>
+<td>Comma-separated domains of the servers you trust, e.g. <code>simplex.im,example.com</code>, subdomains included. When a channel link on these servers is deleted or blocked, the relay stops delivering the channel's messages. It checks the link every 15 minutes and resumes delivery when the link lists the relay again; one day after the link is deleted, it deletes its connections of the channel. Without this option, the relay prints a warning at start and keeps delivering.</td>
+</tr>
 </tbody>
 </table>
 <h3 id="get-the-relay-address" tabindex="-1">Get the relay address</h3>
