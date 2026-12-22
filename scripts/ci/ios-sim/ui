@@ -59,6 +59,20 @@ describe() {
   axe describe-ui --udid "$SIM_UDID" "$@"
 }
 
+tap() {
+  local attempt out
+  for attempt in 1 2 3 4; do
+    if out=$(axe tap "$@" --post-delay 2 --udid "$SIM_UDID" 2>&1); then
+      echo "$out"
+      return
+    fi
+    echo "$out"
+    grep -qF "No translation object" <<< "$out" || return 1
+    sleep 2
+  done
+  axe tap "$@" --post-delay 2 --udid "$SIM_UDID"
+}
+
 tree() {
   describe | compact_tree
 }
@@ -207,8 +221,8 @@ requests() {
 }
 
 case "${1:-}" in
-  tap) axe tap --label "$2" --wait-timeout "${3:-10}" --post-delay 2 --udid "$SIM_UDID" ;;
-  tap-value) axe tap --value "$2" --wait-timeout "${3:-10}" --post-delay 2 --udid "$SIM_UDID" ;;
+  tap) tap --label "$2" --wait-timeout "${3:-10}" ;;
+  tap-value) tap --value "$2" --wait-timeout "${3:-10}" ;;
   tap-xy)
     number "$2"
     number "$3"

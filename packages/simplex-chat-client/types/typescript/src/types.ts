@@ -2279,6 +2279,7 @@ export interface Connection {
   viaUserContactLink?: number // int64
   viaGroupLink: boolean
   groupLinkId?: string
+  viaShortLink?: string
   xContactId?: string
   customUserProfileId?: number // int64
   connType: ConnType
@@ -4657,6 +4658,8 @@ export enum RelayStatus {
   Active = "active",
   Inactive = "inactive",
   Rejected = "rejected",
+  LinkBlocked = "linkBlocked",
+  LinkAuth = "linkAuth",
 }
 
 export interface RemoteCtrlInfo {

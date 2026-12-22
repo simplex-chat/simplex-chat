@@ -1,6 +1,7 @@
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE DuplicateRecordFields #-}
+{-# LANGUAGE ExplicitNamespaces #-}
 {-# LANGUAGE FlexibleContexts #-}
 {-# LANGUAGE GADTs #-}
 {-# LANGUAGE KindSignatures #-}
@@ -9,7 +10,6 @@
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedLists #-}
 {-# LANGUAGE OverloadedStrings #-}
-{-# LANGUAGE PatternSynonyms #-}
 {-# LANGUAGE RankNTypes #-}
 {-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE TupleSections #-}
@@ -40,7 +40,7 @@ import Data.Foldable (foldr')
 import Data.Functor (($>))
 import Data.Functor.Identity (Identity (..), runIdentity)
 import Data.Int (Int64)
-import Data.List (dropWhileEnd, find, foldl', isSuffixOf, partition, sortOn, zipWith4)
+import Data.List (dropWhileEnd, find, isSuffixOf, partition, zipWith4)
 import Data.List.NonEmpty (NonEmpty (..))
 import qualified Data.List.NonEmpty as L
 import Data.Map.Strict (Map)
@@ -57,6 +57,7 @@ import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Data.Type.Equality
 import qualified Data.UUID as UUID
 import qualified Data.UUID.V4 as V4
+import Network.Socket (HostName)
 import Simplex.Chat.Library.Subscriber
 import Crypto.Random (ChaChaDRG)
 import Simplex.Messaging.Session (SessionVar (..), withGetSessVar')
@@ -74,7 +75,7 @@ import Simplex.Chat.Files
 import Simplex.Chat.Image (cropToSquare, decodeResizable, resizeImageDataUri)
 import Simplex.Chat.Markdown
 import Simplex.Chat.Messages
-import Simplex.Chat.Messages.Batch (BatchMode, encodeBatchElement)
+import Simplex.Chat.Messages.Batch (encodeBatchElement)
 import Simplex.Chat.Messages.CIContent
 import Simplex.Chat.Messages.CIContent.Events
 import Simplex.Chat.Operators
@@ -118,12 +119,12 @@ import Simplex.Messaging.Agent.Store.Interface (execSQL)
 import Simplex.Messaging.Agent.Store.Shared (upMigration)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import Simplex.Messaging.Agent.Store.Interface (getCurrentMigrations)
-import Simplex.Messaging.Client (NetworkConfig (..), NetworkRequestMode (..), NetworkTimeout (..), SMPWebPortServers (..), SocksMode (SMAlways), pattern NRMInteractive, textToHostMode)
+import Simplex.Messaging.Client (NetworkConfig (..), NetworkRequestMode (..), NetworkTimeout (..), SMPWebPortServers (..), SocksMode (SMAlways), data NRMInteractive, textToHostMode)
 import qualified Simplex.Messaging.Crypto as C
 import qualified Simplex.Messaging.Crypto.ShortLink as SL
 import Simplex.Messaging.Crypto.File (CryptoFile (..), CryptoFileArgs (..))
 import qualified Simplex.Messaging.Crypto.File as CF
-import Simplex.Messaging.Crypto.Ratchet (E2ERatchetParamsUri (..), InitialKeys (..), PQEncryption (..), PQSupport (..), pattern IKPQOff, pattern IKPQOn, pattern PQSupportOff, pattern PQSupportOn)
+import Simplex.Messaging.Crypto.Ratchet (E2ERatchetParamsUri (..), InitialKeys (..), PQEncryption (..), PQSupport (..), data IKPQOff, data IKPQOn, data PQSupportOff, data PQSupportOn)
 import Simplex.Messaging.Encoding
 import Simplex.Messaging.Encoding.String
 import Simplex.Messaging.Parsers (base64P)
@@ -132,7 +133,7 @@ import qualified Simplex.Messaging.Protocol as SMP
 import Simplex.Messaging.ServiceScheme (ServiceScheme (..))
 import Simplex.Messaging.SystemTime (SystemSeconds, getSystemSeconds, roundedToUTCTime)
 import qualified Simplex.Messaging.TMap as TM
-import Simplex.Messaging.Transport.Client (defaultSocksProxyWithAuth)
+import Simplex.Messaging.Transport.Client (TransportHost (..), defaultSocksProxyWithAuth)
 import Simplex.Messaging.Util
 import Simplex.Messaging.Version
 import Simplex.RemoteControl.Invitation (RCInvitation (..), RCSignedInvitation (..))
@@ -155,6 +156,7 @@ import Simplex.Messaging.Agent.Client (SubInfo (..), cancelWorker, getAgentQueue
 #else
 import Data.Bifunctor (bimap, first, second)
 import qualified Data.ByteArray as BA
+import Data.List (sortOn)
 import qualified Database.SQLite.Simple as SQL
 import Simplex.Chat.Archive
 import Simplex.Messaging.Agent.Client (SubInfo (..), agentClientStore, cancelWorker, getAgentQueuesInfo, getAgentWorkersDetails, getAgentWorkersSummary, temporaryOrHostError)
@@ -829,9 +831,9 @@ processChatCommand cxt nm = \case
       cci <- withFastStore $ \db -> getDirectCIWithReactions db user ct itemId
       currentTs <- liftIO getCurrentTime
       case cci of
-        CChatItem SMDSnd ci@ChatItem {meta = meta@CIMeta {itemSharedMsgId, itemTimed, itemLive, priority}, content = ciContent} -> do
+        CChatItem SMDSnd ci@ChatItem {meta = meta@CIMeta {itemSharedMsgId, itemTimed, itemLive, priority}, content = ciContent, file} -> do
           case (ciContent, itemSharedMsgId, sndItemEditable (userEditTimeLimit $ DirectChat ct) currentTs ci) of
-            (CISndMsgContent oldMC, Just itemSharedMId, True) -> do
+            (CISndMsgContent oldMC, Just itemSharedMId, True) | allowedContentUpdate oldMC mc file -> do
               let changed = mc /= oldMC
                   priority' = allowedPriority False priority_
               if changed || fromMaybe False itemLive || priority' /= priority
@@ -859,9 +861,9 @@ processChatCommand cxt nm = \case
           (cci, itemScopeInfo) <- withFastStore $ \db -> (,) <$> getGroupCIWithReactions db user gInfo itemId <*> getGroupChatScopeInfoForItem db cxt user gInfo itemId
           currentTs <- liftIO getCurrentTime
           case cci of
-            CChatItem SMDSnd ci@ChatItem {meta = meta@CIMeta {itemSharedMsgId, itemTimed, itemLive, showGroupAsSender, msgVerified, priority}, content = ciContent} -> do
+            CChatItem SMDSnd ci@ChatItem {meta = meta@CIMeta {itemSharedMsgId, itemTimed, itemLive, showGroupAsSender, msgVerified, priority}, content = ciContent, file} -> do
               case (ciContent, itemSharedMsgId, sndItemEditable (memberEditTimeLimit (memberRole' membership) gInfo) currentTs ci) of
-                (CISndMsgContent oldMC, Just itemSharedMId, True) -> do
+                (CISndMsgContent oldMC, Just itemSharedMId, True) | allowedContentUpdate oldMC mc file -> do
                   chatScopeInfo <- mapM (getChatScopeInfo cxt user) scope
                   recipients <- getGroupRecipients cxt user gInfo chatScopeInfo groupKnockingVersion
                   let changed = mc /= oldMC
@@ -3106,6 +3108,8 @@ processChatCommand cxt nm = \case
         throwCmdError "only the group owner can change moderator and admin roles"
       when (useRelays' gInfo && isRosterRole newRole && finalPrivilegedCount > maxGroupRosterSize) $
         throwCmdError $ "the number of members, moderators and admins would exceed the limit of " <> show maxGroupRosterSize
+      when (useRelays' gInfo && isRosterRole newRole && any (not . validMemberId . memberId') (invitedMems <> currentMems)) $
+        throwCmdError "member ID is too long for this role"
       (errs1, changed1) <- changeRoleInvitedMems user (GIK gInfo gks) invitedMems
       let doBumpRoster = useRelays' gInfo && memberRole' (membership gInfo) == GROwner && anyRosterChange
       -- roster (with the change projected in) before the delta, so a relay stores the blob at this version before forwarding the delta
@@ -3606,15 +3610,15 @@ processChatCommand cxt nm = \case
     pure $ CRChats previews
   LastMessages (Just chatName) count search -> withUser $ \user -> do
     chatRef <- getChatRef user chatName
-    chatResp <- processChatCommand cxt nm $ APIGetChat chatRef Nothing (CPLast count) search
-    pure $ CRChatItems user (Just chatName) (aChatItems . chat $ chatResp)
+    CRApiChat {chat} <- processChatCommand cxt nm $ APIGetChat chatRef Nothing (CPLast count) search
+    pure $ CRChatItems user (Just chatName) (aChatItems chat)
   LastMessages Nothing count search -> withUser $ \user -> do
     chatItems <- withFastStore $ \db -> getAllChatItems db cxt user (CPLast count) search
     pure $ CRChatItems user Nothing chatItems
   LastChatItemId (Just chatName) index -> withUser $ \user -> do
     chatRef <- getChatRef user chatName
-    chatResp <- processChatCommand cxt nm $ APIGetChat chatRef Nothing (CPLast $ index + 1) Nothing
-    pure $ CRChatItemId user (fmap aChatItemId . listToMaybe . aChatItems . chat $ chatResp)
+    CRApiChat {chat} <- processChatCommand cxt nm $ APIGetChat chatRef Nothing (CPLast $ index + 1) Nothing
+    pure $ CRChatItemId user (fmap aChatItemId . listToMaybe $ aChatItems chat)
   LastChatItemId Nothing index -> withUser $ \user -> do
     chatItems <- withFastStore $ \db -> getAllChatItems db cxt user (CPLast $ index + 1) Nothing
     pure $ CRChatItemId user (fmap aChatItemId . listToMaybe $ chatItems)
@@ -4354,7 +4358,7 @@ processChatCommand cxt nm = \case
       let msgMemIds = itemsMsgMemIds gInfo items
           -- moderation deletes always sign (attributable; avoids the catch-up-moderator divergence)
           signedEvents = L.nonEmpty $ map (\(msgId, memId) -> let evt = XMsgDel msgId memId (toMsgScope gInfo <$> chatScopeInfo) False in (groupMsgSigning True g evt, evt)) msgMemIds
-      mapM_ (sendGroupSignedMessages_ gInfo ms MsgFlags {notification = hasNotification XMsgDel_}) signedEvents
+      mapM_ (sendGroupSignedMessages_ (Just maxEncodedMsgLength) gInfo ms MsgFlags {notification = hasNotification XMsgDel_}) signedEvents
       delGroupChatItems user gInfo chatScopeInfo items True
       where
         assertDeletable :: GroupInfo -> [CChatItem 'CTGroup] -> CM ()
@@ -4469,7 +4473,7 @@ processChatCommand cxt nm = \case
       createInternalChatItem user cd (CISndGroupE2EEInfo $ e2eInfoGroup gInfo) Nothing
       createGroupFeatureItems user cd CISndGroupFeature gInfo
     sendGrpInvitation :: User -> Contact -> GroupInfoKeys -> GroupMember -> ConnReqInvitation -> CM ()
-    sendGrpInvitation user ct@Contact {contactId, localDisplayName} (GIK gInfo@GroupInfo {groupId, groupProfile, membership, businessChat} gks) m@GroupMember {groupMemberId, memberId, memberRole = memRole} cReq = do
+    sendGrpInvitation user ct@Contact {contactId, localDisplayName} (GIK gInfo@GroupInfo {groupId, groupProfile, membership, businessChat} gks) GroupMember {groupMemberId, memberId, memberRole = memRole} cReq = do
       let currentMemCount = fromIntegral $ currentMembers $ groupSummary gInfo
           GroupMember {memberRole = userRole, memberId = userMemberId} = membership
           groupInv =
@@ -6778,30 +6782,43 @@ runRelayGroupLinkChecks user = do
   where
     checkRelayServedGroups = do
       cxt <- chatStoreCxt
+      ChatConfig {ownServerDomains, relayChecksConcurrency} <- asks config
       relayGroups <- withStore $ \db -> getRelayServedGroups db cxt user
-      forM_ relayGroups $ \g@(GIK gInfo@GroupInfo {groupProfile = gp} _) -> flip catchAllErrors eToView $ do
+      pooledForConcurrentlyN_ relayChecksConcurrency relayGroups $ \g@(GIK gInfo@GroupInfo {groupProfile = gp, relayOwnStatus} _) -> flip catchAllErrors eToView $ do
         case publicGroup gp of
-          Just PublicGroupProfile {groupLink = sLnk} -> do
-            (_, ContactLinkData _ UserContactData {relays = relayLinks}, _, _) <-
-              getShortLinkConnReq' NRMBackground user sLnk
-            gLink_ <- withStore' $ \db -> runExceptT $ getGroupLink db user gInfo
-            case gLink_ of
-              Right GroupLink {connLinkContact = CCLink _ (Just ourLink)} ->
-                if ourLink `elem` relayLinks
-                  then do
-                    -- TODO [relays] emit event to UI when relay own status promoted to RSActive
-                    -- CEvtGroupRelayUpdated requires GroupRelay (owner-side), not available on relay side
-                    void $ withStore' $ \db -> updateRelayOwnStatus_ db gInfo RSActive
-                  else void $ withStore' $ \db -> updateRelayOwnStatusFromTo db gInfo RSActive RSInactive
-              _ -> pure ()
+          Just PublicGroupProfile {groupLink = sLnk} ->
+            tryAllErrors (getShortLinkConnReq' NRMBackground user sLnk) >>= \case
+              Right (_, ContactLinkData _ UserContactData {relays = relayLinks}, _, _) -> do
+                gLink_ <- withStore' $ \db -> runExceptT $ getGroupLink db user gInfo
+                case gLink_ of
+                  Right GroupLink {connLinkContact = CCLink _ (Just ourLink)} ->
+                    if ourLink `elem` relayLinks
+                      then do
+                        -- TODO [relays] emit event to UI when relay own status promoted to RSActive
+                        -- CEvtGroupRelayUpdated requires GroupRelay (owner-side), not available on relay side
+                        unless (relayOwnStatus == Just RSActive) $ withStore' $ \db -> updateRelayOwnStatus_ db gInfo RSActive
+                      else void $ withStore' $ \db -> updateRelayOwnStatusFromTo db gInfo [RSActive, RSLinkBlocked, RSLinkAuth] RSInactive
+                  _ -> pure ()
+              Left e -> case linkErrorStatus e of
+                Just status | ownServerLink ownServerDomains sLnk -> unless (relayOwnStatus == Just status) $ withStore' $ \db -> updateRelayOwnStatus_ db gInfo status
+                _ -> throwError e
           _ -> pure ()
         sendRelayCapIfNeeded user g
+    ownServerLink :: [HostName] -> ShortLinkContact -> Bool
+    ownServerLink ownDomains = \case
+      CSLContact _ _ (SMP.SMPServer (THDomainName h :| _) _ _) _ -> any (\d -> h == d || ('.' : d) `isSuffixOf` h) ownDomains
+      _ -> False
+    linkErrorStatus = \case
+      ChatErrorAgent {agentError = SMP _ SMP.AUTH} -> Just RSLinkAuth
+      ChatErrorAgent {agentError = SMP _ (SMP.BLOCKED _)} -> Just RSLinkBlocked
+      _ -> Nothing
     checkRelayInactiveGroups = do
       cxt <- chatStoreCxt
       ttl <- asks (relayInactiveTTL . config)
       inactiveGroups <- withStore' $ \db -> getRelayInactiveGroups db cxt user ttl
-      forM_ inactiveGroups $ \gInfo -> flip catchAllErrors eToView $
+      forM_ inactiveGroups $ \gInfo@GroupInfo {relayOwnStatus} -> flip catchAllErrors eToView $ do
         deleteGroupConnections user gInfo False
+        when (relayOwnStatus == Just RSLinkAuth) $ withStore' $ \db -> updateRelayOwnStatus_ db gInfo RSInactive
 
 expireChatItems :: User -> Int64 -> Bool -> CM ()
 expireChatItems user@User {userId} globalTTL sync = do
@@ -7338,7 +7355,7 @@ chatCommandP =
       '-' -> '👎'
       ')' -> '😀'
       ',' -> '😢'
-      '*' -> head "❤️"
+      '*' -> '❤'
       '^' -> '🚀'
       c -> c
     composedMessagesTextP = do

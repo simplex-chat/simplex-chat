@@ -913,6 +913,7 @@
     <string name="invalid_migration_confirmation">Netinkamas perkelimo patvirtinimas</string>
     <string name="incognito_info_protects">Inkognito režimas apsaugo jūsų privatumą, naudodamas naują atsitiktinį profilį kiekvienam kontaktui.</string>
     <string name="whats_new_read_more">Skaityti daugiau</string>
+    <string name="whats_new_learn_more">Sužinoti daugiau.</string>
     <string name="group_members_can_send_files">Grupės nariai gali siųsti failus ir mediją.</string>
     <string name="full_name__field">Pilnas vardas:</string>
     <string name="group_member_status_complete">užbaigti</string>

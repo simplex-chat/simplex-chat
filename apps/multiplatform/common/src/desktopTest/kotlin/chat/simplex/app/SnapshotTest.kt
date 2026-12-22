@@ -18,6 +18,7 @@ import chat.simplex.common.model.ChatLayoutMode
 import chat.simplex.common.model.ChatModel
 import chat.simplex.common.platform.chatParseMarkdown
 import chat.simplex.common.platform.chatSendCmdRetry
+import chat.simplex.common.platform.dbAbsolutePrefixPath
 import chat.simplex.common.simplexWindowState
 import chat.simplex.common.ui.theme.*
 import chat.simplex.common.views.PreviewTerminalLayout
@@ -41,6 +42,7 @@ import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Image
 import org.jetbrains.skia.Surface
 import java.io.File
+import java.io.RandomAccessFile
 import java.util.Locale
 import java.util.TimeZone
 import kotlin.math.roundToInt
@@ -52,6 +54,8 @@ private const val SCENE_MAX_HEIGHT = 874
 private const val PREVIEW_QR_LINK = "https://smp6.simplex.im/a#lrdvu2d8A1GumSmoKb2krQmtKhWXq-tyGpHuM7aMwsw"
 
 private val chatItemFontScales = listOf(1f, 1.4f, 1.5f)
+
+private val databaseBackups = listOf("_chat.db.bak", "_agent.db.bak").map { File(dbAbsolutePrefixPath + it) }
 
 private class SnapshotScene(val name: String, val fontScales: List<Float> = listOf(1f), val roundness: Float = 0.75f, val locale: Locale = Locale.US, val content: @Composable () -> Unit)
 
@@ -167,6 +171,7 @@ private val previewScenes = listOf(
   SnapshotScene("DatabaseEncryptionView.PreviewDatabaseEncryptionLayout") { PreviewDatabaseEncryptionLayout() },
   SnapshotScene("DatabaseErrorView.PreviewChatInfoLayout") { chat.simplex.common.views.database.PreviewChatInfoLayout() },
   SnapshotScene("DatabaseView.PreviewDatabaseLayout") { PreviewDatabaseLayout() },
+  SnapshotScene("DatabaseView.PreviewDatabaseManagementView") { PreviewDatabaseManagementView() },
   SnapshotScene("ChatInfoImage.PreviewChatInfoImage") { PreviewChatInfoImage() },
   SnapshotScene("LinkPreviews.PreviewChatItemLinkView") { PreviewChatItemLinkView() },
   SnapshotScene("LinkPreviews.PreviewComposeLinkView") { PreviewComposeLinkView() },
@@ -215,6 +220,11 @@ private val chainAddressScenes = listOf(
   SnapshotScene("ChainAddresses.OpenInWalletAlert") { OpenInWalletAlertPreview() },
   SnapshotScene("ChainAddresses.NoWalletAlert") { NoWalletAlertPreview() },
   SnapshotScene("ChainAddresses.AddressSigningNotice") { AddressSigningNoticePreview() },
+)
+
+private val linkScenes = listOf(
+  SnapshotScene("OpenLink.WebLinkAlert") { OpenWebLinkAlertPreview() },
+  SnapshotScene("OpenLink.CleanWebLinkAlert") { OpenCleanWebLinkAlertPreview() },
 )
 
 private val previewsCallingCore = listOf(
@@ -268,10 +278,15 @@ class SnapshotTest {
       appPrefs.appearanceBarsBlurRadius.set(if (appPrefs.deviceSupportsBlur) 50 else 0)
       appPrefs.inAppBarsAlpha.set(appPrefs.inAppBarsDefaultAlpha)
       appPrefs.themeOverrides.set(listOf(ThemeOverrides(base = DefaultTheme.LIGHT), ThemeOverrides(base = DefaultTheme.DARK)))
+      File(dbAbsolutePrefixPath).parentFile.mkdirs()
+      for (backup in databaseBackups) {
+        RandomAccessFile(backup, "rw").use { it.setLength(775_616_512) }
+        backup.setLastModified(previewDate.toEpochMilliseconds())
+      }
       for (base in listOf(DefaultTheme.LIGHT, DefaultTheme.DARK)) {
         ThemeManager.applyTheme(base.themeName)
         val themeName = base.name.lowercase()
-        for (scene in previewScenes + avatarScenes + roundnessScenes + chainAddressScenes) {
+        for (scene in previewScenes + avatarScenes + roundnessScenes + chainAddressScenes + linkScenes) {
           appPrefs.chatItemRoundness.set(scene.roundness)
           Locale.setDefault(scene.locale)
           for (scale in scene.fontScales) {
@@ -306,6 +321,7 @@ class SnapshotTest {
       ThemeManager.applyTheme(theme)
       chatParseMarkdown = parseMarkdown
       chatSendCmdRetry = sendCmd
+      databaseBackups.forEach { it.delete() }
     }
     assertEquals(emptyList(), failures)
   }

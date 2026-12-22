@@ -354,12 +354,12 @@ updateAllContactReceipts db onOff =
 updateUserContactReceipts :: DB.Connection -> User -> UserMsgReceiptSettings -> IO ()
 updateUserContactReceipts db User {userId} UserMsgReceiptSettings {enable, clearOverrides} = do
   DB.execute db "UPDATE users SET send_rcpts_contacts = ? WHERE user_id = ?" (BI enable, userId)
-  when clearOverrides $ DB.execute_ db "UPDATE contacts SET send_rcpts = NULL"
+  when clearOverrides $ DB.execute db "UPDATE contacts SET send_rcpts = NULL WHERE user_id = ?" (Only userId)
 
 updateUserGroupReceipts :: DB.Connection -> User -> UserMsgReceiptSettings -> IO ()
 updateUserGroupReceipts db User {userId} UserMsgReceiptSettings {enable, clearOverrides} = do
   DB.execute db "UPDATE users SET send_rcpts_small_groups = ? WHERE user_id = ?" (BI enable, userId)
-  when clearOverrides $ DB.execute_ db "UPDATE groups SET send_rcpts = NULL"
+  when clearOverrides $ DB.execute db "UPDATE groups SET send_rcpts = NULL WHERE user_id = ?" (Only userId)
 
 updateUserAutoAcceptMemberContacts :: DB.Connection -> User -> Bool -> IO ()
 updateUserAutoAcceptMemberContacts db User {userId} autoAccept =
@@ -489,7 +489,7 @@ getUserAddressConnection db cxt User {userId} = do
     DB.query
       db
       [sql|
-        SELECT c.connection_id, c.agent_conn_id, c.conn_level, c.via_contact, c.via_user_contact_link, c.via_group_link, c.group_link_id, c.xcontact_id, c.custom_user_profile_id,
+        SELECT c.connection_id, c.agent_conn_id, c.conn_level, c.via_contact, c.via_user_contact_link, c.via_group_link, c.group_link_id, c.via_short_link_contact, c.xcontact_id, c.custom_user_profile_id,
           c.conn_status, c.conn_type, c.contact_conn_initiated, c.local_alias, c.contact_id, c.group_member_id, c.user_contact_link_id,
           c.created_at, c.security_code, c.security_code_verified_at, c.pq_support, c.pq_encryption, c.pq_snd_enabled, c.pq_rcv_enabled, c.auth_err_counter, c.quota_err_counter,
           c.conn_chat_version, c.peer_chat_min_version, c.peer_chat_max_version
@@ -767,17 +767,16 @@ getChatRelayById db User {userId} relayId =
 
 insertChatRelay :: DB.Connection -> User -> UTCTime -> NewUserChatRelay -> IO UserChatRelay
 insertChatRelay db User {userId} ts relay@UserChatRelay {address, relayProfile = RelayProfile {displayName, fullName, shortDescr, image}, domains, preset, tested, enabled} = do
-  crId <-
-    fromOnly . head
-      <$> DB.query
-        db
-        [sql|
+  [Only crId] <-
+    DB.query
+      db
+      [sql|
           INSERT INTO chat_relays
             (address, display_name, full_name, short_descr, image, domains, preset, tested, enabled, user_id, created_at, updated_at)
           VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
           RETURNING chat_relay_id
         |]
-        ((address, displayName, fullName, shortDescr, image, T.intercalate "," domains, BI preset, BI <$> tested, BI enabled, userId) :. (ts, ts))
+      ((address, displayName, fullName, shortDescr, image, T.intercalate "," domains, BI preset, BI <$> tested, BI enabled, userId) :. (ts, ts))
   pure (relay :: NewUserChatRelay) {chatRelayId = DBEntityId crId}
 
 updateChatRelay :: DB.Connection -> UTCTime -> UserChatRelay -> IO ()
@@ -1067,7 +1066,7 @@ setUserServers' db user@User {userId} ts UpdatedUserOperatorServers {operator, s
       DBEntityId relayId
         | deleted -> do
             -- If relay is referenced in group_relays, mark it as deleted instead of deleting
-            referenced <- fromOnly . head <$> DB.query db "SELECT EXISTS (SELECT 1 FROM group_relays WHERE chat_relay_id = ?)" (Only relayId)
+            [Only referenced] <- DB.query db "SELECT EXISTS (SELECT 1 FROM group_relays WHERE chat_relay_id = ?)" (Only relayId)
             if referenced
               then DB.execute db "UPDATE chat_relays SET deleted = 1, updated_at = ? WHERE chat_relay_id = ?" (ts, relayId)
               else DB.execute db "DELETE FROM chat_relays WHERE user_id = ? AND chat_relay_id = ? AND preset = ?" (userId, relayId, BI False)

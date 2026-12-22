@@ -1826,6 +1826,7 @@ fun BoxScope.ChatItemsList(
   val searchValueIsEmpty = remember { derivedStateOf { searchValue.value.isEmpty() } }
   val searchValueIsNotBlank = remember { derivedStateOf { searchValue.value.isNotBlank() || contentFilter.value != null } }
   val revealedItems = rememberSaveable(stateSaver = serializableSaver()) { mutableStateOf(setOf<Long>()) }
+  val extendedItems = rememberSaveable(chatInfo.id, stateSaver = serializableSaver()) { mutableStateOf(setOf<Long>()) }
   // not using reversedChatItems inside to prevent possible derivedState bug in Compose when one derived state access can cause crash asking another derived state
   val mergedItems = remember(developerTools) {
     derivedStateOf {
@@ -2486,7 +2487,20 @@ fun BoxScope.ChatItemsList(
         } else {
           prevItemSeparationLargeGap = false
         }
-        CompositionLocalProvider(LocalItemContext provides ItemContext(selectionIndex = index)) {
+        val text = itemText(item)
+        val itemContext = if (remember(text, item.meta.silent) { foldCandidate(text, foldLimits(item.meta)) }) {
+          val readMore: () -> Unit = remember(item.id) {
+            {
+              val top = listState.value.keepTopOfRow(item.id)
+              extendedItems.value += item.id
+              if (top != null) scope.launch { listState.value.placeTopOfRow(item.id, top) }
+            }
+          }
+          ItemContext(selectionIndex = index, readMore = if (item.id in extendedItems.value) null else readMore, longText = remember(item.id) { mutableStateOf(false) })
+        } else {
+          ItemContext(selectionIndex = index)
+        }
+        CompositionLocalProvider(LocalItemContext provides itemContext) {
           ChatViewListItem(index == 0, rememberUpdatedState(range), showAvatar, item, itemSeparation, prevItemSeparationLargeGap, terminalGap, isRevealed) {
             if (merged is MergedItem.Grouped) merged.reveal(it, revealedItems)
           }
@@ -2619,6 +2633,20 @@ private fun LazyListState.keepTopRowInPlace(topPaddingToContentPx: Int, previous
     val edge = if (row === top) topEdge else min(topEdge, layoutInfo.viewportEndOffset)
     return if (i < current.items.lastIndex) requestScrollToItem(i + 1, -edge) else requestScrollToItem(i, -row.offset)
   }
+}
+
+internal fun LazyListState.keepTopOfRow(id: Long): Int? {
+  val row = layoutInfo.visibleItemsInfo.firstOrNull { (it.key as? ChatViewItemKey)?.first == id } ?: return null
+  val top = row.offset + row.size
+  if (row.index >= layoutInfo.totalItemsCount - 1) return top
+  requestScrollToItem(row.index + 1, -top)
+  return null
+}
+
+internal suspend fun LazyListState.placeTopOfRow(id: Long, top: Int) {
+  val row = snapshotFlow { layoutInfo.visibleItemsInfo.firstOrNull { (it.key as? ChatViewItemKey)?.first == id } }
+    .first { it == null || it.offset + it.size != top } ?: return
+  requestScrollToItem(row.index, -(top - row.size))
 }
 
 @Composable
@@ -3702,7 +3730,7 @@ fun providerForGallery(
           } else null
         }
         is MsgContent.MCVideo -> {
-          val filePath = if (chatModel.connectedToRemote() && item.file?.loaded == true) getAppFilePath(item.file.fileName) else getLoadedFilePath(item.file)
+          val filePath = if (chatModel.connectedToRemote() && item.file?.loaded == true) plainAppFilePath(item.file.fileName) else getLoadedFilePath(item.file)
           if (filePath != null) {
             val uri = getAppFileUri(filePath.substringAfterLast(File.separator))
             ProviderMedia.Video(uri, item.file?.fileSource, (item.content.msgContent as MsgContent.MCVideo).image)

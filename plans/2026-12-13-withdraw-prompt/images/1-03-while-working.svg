@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="425" viewBox="0 0 720 425" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif">
+<defs>
+<symbol id="person" viewBox="0 0 34 34"><circle cx="17" cy="17" r="17" fill="#cdd3da"/><circle cx="17" cy="13" r="5.6" fill="#fff"/><path d="M6.4 28.4 C8.4 23.4 12.3 20.8 17 20.8 C21.7 20.8 25.6 23.4 27.6 28.4 C24.8 31.1 21.1 32.6 17 32.6 C12.9 32.6 9.2 31.1 6.4 28.4 Z" fill="#fff"/></symbol>
+<symbol id="agent" viewBox="0 0 34 34"><circle cx="17" cy="17" r="16" fill="#fff"/><circle cx="17" cy="10.3" r="3.6" fill="#cdd3da"/><circle cx="9.4" cy="21.6" r="3.6" fill="#cdd3da"/><circle cx="24.6" cy="21.6" r="3.6" fill="#cdd3da"/></symbol>
+</defs>
+<rect width="720" height="425" fill="#fff"/>
+<text x="12" y="26" font-size="16" font-weight="600" fill="#000">While Claude works on it: the turn stops at once</text>
+<rect x="0" y="40" width="390" height="385" fill="#e8f5ff"/>
+<rect x="0" y="40" width="390" height="52" fill="#e6eff5"/>
+<line x1="0" y1="92" x2="390" y2="92" stroke="rgba(0,0,0,0.18)" stroke-width="0.5"/>
+<path d="M22 57 L14 66 L22 75" fill="none" stroke="#0088ff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="138" cy="66" r="15" fill="#cdd3da"/>
+<circle cx="134" cy="63" r="3.6" fill="#fff"/><path d="M127.5 74 C127.5 70 130.3 68 134 68 C137.7 68 140.5 70 140.5 74 Z" fill="#fff"/>
+<circle cx="142.5" cy="62.4" r="3" fill="#fff" fill-opacity="0.85"/>
+<text x="160" y="72" font-size="17" font-weight="600" fill="#000">1 · my-project</text>
+<use href="#person" x="10" y="102.5" width="30" height="30"/>
+<text x="50.0" y="122.8" font-size="17" fill="#0088ff" font-weight="600">alice</text>
+<text x="102.7" y="122.8" font-size="17" fill="#8b8786" font-weight="500">owner</text>
+<text x="50.0" y="146.2" font-size="17" fill="#8b8786" font-style="italic" xml:space="preserve">marked deleted</text>
+<text x="378.0" y="146.2" font-size="12" fill="#8b8786" text-anchor="end">10:01</text>
+<use href="#agent" x="10" y="157.1" width="30" height="30"/>
+<text x="50.0" y="177.4" font-size="17" fill="#8b8786" font-weight="600">Claude</text>
+<text x="118.6" y="177.4" font-size="17" fill="#8b8786" font-weight="500">owner</text>
+<text x="50.0" y="197.8" font-size="13" fill="#868b92" xml:space="preserve">📖 Read src/Store.hs 3 ms</text>
+<text x="50.0" y="216.8" font-size="13" fill="#868b92" xml:space="preserve">💻 Run the migration ⏹️ 20 s</text>
+<text x="378.0" y="216.8" font-size="12" fill="#8b8786" text-anchor="end">10:02</text>
+<text x="50.0" y="246.6" font-size="17" fill="#000" xml:space="preserve">Stopped: you withdrew the rename.</text>
+<text x="50.0" y="270.0" font-size="17" fill="#000" xml:space="preserve">The migration was cut off; say if I</text>
+<text x="50.0" y="293.4" font-size="17" fill="#000" xml:space="preserve">should undo what it changed.</text>
+<text x="50.0" y="313.8" font-size="13" fill="#868b92" xml:space="preserve">Done in 8 s · 300 output tokens · 96K tokens</text>
+<text x="50.0" y="332.8" font-size="13" fill="#868b92" xml:space="preserve">in context · RAM 12 GB free · disk 210 GB</text>
+<text x="50.0" y="351.8" font-size="13" fill="#868b92" xml:space="preserve">free</text>
+<text x="378.0" y="351.8" font-size="12" fill="#8b8786" text-anchor="end">10:02</text>
+<rect x="0" y="370.8" width="390" height="54.0" fill="#e6eff5"/>
+<line x1="0" y1="370.8" x2="390" y2="370.8" stroke="rgba(0,0,0,0.12)" stroke-width="0.5"/>
+<rect x="50" y="378.8" width="328" height="38" rx="19" fill="#fff" stroke="rgba(0,0,0,0.18)" stroke-width="0.5"/>
+<text x="14" y="404.8" font-size="21" fill="#0088ff">//</text>
+<path d="M392 117.8 L404 117.8 L408 117.8" fill="none" stroke="#d9730d" stroke-width="1.2"/>
+<circle cx="418" cy="117.8" r="9" fill="#d9730d"/>
+<text x="418" y="121.8" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">1</text>
+<text x="434" y="122.3" font-size="13" fill="#3a3a3a">alice asked to rename the table users</text>
+<text x="434" y="139.3" font-size="13" fill="#3a3a3a">to members, and deletes the prompt</text>
+<text x="434" y="156.3" font-size="13" fill="#3a3a3a">while Claude works on it.</text>
+<path d="M392 211.8 L404 211.8 L408 211.8" fill="none" stroke="#d9730d" stroke-width="1.2"/>
+<circle cx="418" cy="211.8" r="9" fill="#d9730d"/>
+<text x="418" y="215.8" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">2</text>
+<text x="434" y="216.3" font-size="13" fill="#3a3a3a">Claude Code stops the turn at once, as</text>
+<text x="434" y="233.3" font-size="13" fill="#3a3a3a">Esc does: the running command stops.</text>
+<text x="434" y="250.3" font-size="13" fill="#3a3a3a">Background agents keep running.</text>
+<path d="M392 241.6 L404 241.6 L408 275.3" fill="none" stroke="#d9730d" stroke-width="1.2"/>
+<circle cx="418" cy="275.3" r="9" fill="#d9730d"/>
+<text x="418" y="279.3" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">3</text>
+<text x="434" y="279.8" font-size="13" fill="#3a3a3a">Then Claude is told, and says so.</text>
+</svg>

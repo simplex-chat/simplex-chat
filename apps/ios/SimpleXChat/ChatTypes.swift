@@ -3376,6 +3376,8 @@ public enum RelayStatus: String, Decodable, Equatable, Hashable {
     case active
     case inactive
     case rejected
+    case linkBlocked
+    case linkAuth
 }
 
 public struct RelayProfile: Codable, Equatable, Hashable {
@@ -3452,6 +3454,8 @@ extension RelayStatus {
         case .active: "active"
         case .inactive: "inactive"
         case .rejected: "rejected"
+        case .linkBlocked: "link blocked"
+        case .linkAuth: "link error"
         }
     }
 }
@@ -6109,6 +6113,7 @@ public enum Format: Decodable, Equatable, Hashable {
 
     // client-only format that opens a modal when tapped, see openMarkdownModal
     public static let modalDescription = "description"
+    public static let modalMessage = "message"
 
     public var isSimplexLink: Bool {
         get {

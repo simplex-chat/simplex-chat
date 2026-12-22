@@ -9,6 +9,7 @@ module Bots.StoreService.FakeEthNode
     CallAnswer (..),
     TextAnswer (..),
     Fault (..),
+    FakeLog (..),
     Gate,
     withFakeEthNode,
     fakeChainConfig,
@@ -28,6 +29,7 @@ module Bots.StoreService.FakeEthNode
     revertDryRun,
     mine,
     dropTransaction,
+    addLog,
     pruneReceipt,
     useNextNonce,
     sentTransactions,
@@ -155,8 +157,11 @@ data FakeState = FakeState
     fsFees :: (Word64, Word64),
     fsTexts :: Map Text TextAnswer,
     fsFetched :: [Text],
-    fsClosed :: Bool
+    fsClosed :: Bool,
+    fsLogs :: [FakeLog]
   }
+
+data FakeLog = FakeLog {flBlock :: Word64, flTopics :: [ByteString], flData :: ByteString, flTx :: ByteString, flSender :: Address}
 
 fakeGas, fakeTip, fakeBaseFee, fakeMaxFeePerGas :: Num a => a
 fakeGas = 200000
@@ -287,7 +292,8 @@ withFakeEthNode action = do
           fsFees = (fakeTip, fakeBaseFee),
           fsTexts = M.fromList [(fakeTermsPath t, servedText t) | t <- [fakeGeneralTermsText, fakeNewGeneralTermsText, fakeCommunityTermsText, fakeNewCommunityTermsText]],
           fsFetched = [],
-          fsClosed = False
+          fsClosed = False,
+          fsLogs = []
         }
   Warp.testWithApplication (pure $ fakeApp fnState) $ \fnPort ->
     action FakeEthNode {fnUrl = "http://127.0.0.1:" <> show fnPort, fnPort, fnState}
@@ -394,6 +400,9 @@ mine FakeEthNode {fnState} txs = atomically $ do
 dropTransaction :: FakeEthNode -> ByteString -> IO ()
 dropTransaction FakeEthNode {fnState} hash = atomically $ modifyTVar' fnState $ \s -> s {fsPool = M.filter ((/= hash) . keccak256) $ fsPool s}
 
+addLog :: FakeEthNode -> FakeLog -> IO ()
+addLog FakeEthNode {fnState} l = atomically $ modifyTVar' fnState $ \s -> s {fsLogs = fsLogs s <> [l]}
+
 -- | The node forgets a receipt, as a pruned node does; the nonce stays used.
 pruneReceipt :: FakeEthNode -> ByteString -> IO ()
 pruneReceipt FakeEthNode {fnState} hash = atomically $ modifyTVar' fnState $ \s -> s {fsReceipts = M.delete hash $ fsReceipts s}
@@ -467,7 +476,7 @@ fakeApp st req respond = do
 
 answer :: TVar FakeState -> Text -> [J.Value] -> STM [JT.Pair]
 answer st method params = do
-  s@FakeState {fsCalls, fsCallsOnce, fsCallsFrom, fsSent, fsPool, fsReceipts, fsDryRuns, fsUsed, fsBlock = (number, time), fsBlockTimes, fsFees = (tip, baseFee)} <- readTVar st
+  s@FakeState {fsCalls, fsCallsOnce, fsCallsFrom, fsSent, fsPool, fsReceipts, fsDryRuns, fsUsed, fsBlock = (number, time), fsBlockTimes, fsFees = (tip, baseFee), fsLogs} <- readTVar st
   case (method, params) of
     ("eth_call", [call, J.String tag])
       | Just (to, calldata) <- JT.parseMaybe callTarget call,
@@ -501,6 +510,13 @@ answer st method params = do
     ("eth_getTransactionReceipt", [J.String h]) | Just hash <- fromHex h -> pure $ result $ case M.lookup hash fsReceipts of
       Just (ok, block) -> J.object ["transactionHash" .= h, "status" .= quantity (if ok then 1 else 0), "blockNumber" .= quantity (toInteger block)]
       Nothing -> J.Null
+    ("eth_getLogs", [logFilter])
+      | Just (contract, events, from, to) <- JT.parseMaybe logQuery logFilter ->
+          pure $ result [logJson l | l@FakeLog {flBlock, flTopics = t : _} <- fsLogs, contract == fakeController, t `elem` events, from <= flBlock, flBlock <= to]
+    ("eth_getTransactionByHash", [J.String h])
+      | Just hash <- fromHex h,
+        FakeLog {flSender} : _ <- filter ((hash ==) . flTx) fsLogs ->
+          pure $ result $ J.object ["hash" .= h, "from" .= flSender]
     ("eth_getTransactionByHash", [J.String h]) | Just hash <- fromHex h -> pure $ result $ case M.lookup hash fsReceipts of
       Just (_, block) -> J.object ["hash" .= h, "blockNumber" .= quantity (toInteger block)]
       Nothing
@@ -522,6 +538,17 @@ answer st method params = do
     _ -> pure $ rpcError (-32601) "method not found" Nothing
   where
     result v = ["result" .= v]
+    logQuery :: J.Value -> JT.Parser (Address, [ByteString], Word64, Word64)
+    logQuery = J.withObject "filter" $ \o -> do
+      contract <- o .: "address"
+      events <- o .: "topics" >>= \case
+        [topics] -> mapM (maybe (fail "not a hex topic") pure . fromHex) topics
+        _ -> fail "not one topic position"
+      from <- maybe (fail "not a block") pure . fromQuantity =<< o .: "fromBlock"
+      to <- maybe (fail "not a block") pure . fromQuantity =<< o .: "toBlock"
+      pure (contract, events, from, to)
+    logJson FakeLog {flBlock, flTopics, flData, flTx} =
+      J.object ["topics" .= map hex flTopics, "data" .= hex flData, "blockNumber" .= quantity (toInteger flBlock), "transactionHash" .= hex flTx]
 
 callTarget :: J.Value -> JT.Parser (Address, ByteString)
 callTarget = J.withObject "call" $ \o -> (,) <$> o .: "to" <*> (maybe (fail "not hex data") pure . fromHex =<< o .: "data")

@@ -54,14 +54,14 @@ import Simplex.Chat.Store.Profiles
 import Simplex.Chat.Types
 import Simplex.Messaging.Agent.Client (agentClientStore)
 import Simplex.Messaging.Agent.Env.SQLite (createAgentStore)
-import Simplex.Messaging.Agent.Protocol (AgentErrorType)
+import Simplex.Messaging.Agent.Protocol (AgentErrorType (..))
 import Simplex.Messaging.Agent.Store.Interface (closeDBStore, reopenDBStore)
 import Simplex.Messaging.Agent.Store.Shared (MigrationConfig (..), MigrationConfirmation (..), MigrationError)
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Encoding.String
 import Simplex.Messaging.Parsers (defaultJSON, dropPrefix, sumTypeJSON)
 import Simplex.Messaging.Protocol (AProtoServerWithAuth (..), AProtocolType (..), BasicAuth (..), ProtoServerWithAuth (..), ProtocolServer (..))
-import Simplex.Messaging.Util (catchAll, liftEitherWith, safeDecodeUtf8)
+import Simplex.Messaging.Util (AnyError (..), catchAll, catchAllErrors, liftEitherWith, safeDecodeUtf8)
 import System.IO (BufferMode (..), hSetBuffering, stderr, stdout, utf8)
 import System.Timeout (timeout)
 import qualified URI.ByteString as U
@@ -83,6 +83,9 @@ data DBMigrationResult
   deriving (Show)
 
 $(JQ.deriveToJSON (sumTypeJSON $ dropPrefix "DBM") ''DBMigrationResult)
+
+instance AnyError DBMigrationResult where
+  fromSomeException = DBMAgentError . INTERNAL . show
 
 data APIResult r
   = APIResult  {remoteHostId :: Maybe RemoteHostId, result :: r}
@@ -302,6 +305,8 @@ mobileChatOpts dbOptions tbqSize =
             deviceName = Nothing,
             chatRelay = False,
             webPreviewConfig = Nothing,
+            ownServerDomains = [],
+            relayChecksConcurrency = 8,
             chatRelayServer = Nothing,
             headless = False,
             highlyAvailable = False,
@@ -351,9 +356,10 @@ chatMigrateInitKey chatDbOpts keepKey confirm backgroundMode queueSize = runExce
   confirmMigrations <- liftEitherWith (const DBMInvalidConfirmation) $ strDecode $ B.pack confirm
   let migrationConfig = MigrationConfig confirmMigrations (Just "")
   chatStore <- migrate createChatStore (toDBOpts chatDbOpts chatSuffix keepKey chatDBFunctions) migrationConfig
-  agentStore <- migrate createAgentStore (toDBOpts chatDbOpts agentSuffix keepKey []) migrationConfig
-  ExceptT $ initialize chatStore ChatDatabase {chatStore, agentStore}
+  agentStore <- migrate createAgentStore (toDBOpts chatDbOpts agentSuffix keepKey []) migrationConfig `closeOnError` [chatStore]
+  ExceptT (initialize chatStore ChatDatabase {chatStore, agentStore}) `closeOnError` [chatStore, agentStore]
   where
+    a `closeOnError` stores = a `catchAllErrors` \e -> liftIO (mapM_ closeDBStore stores) >> throwError e
     opts = mobileChatOpts (removeDbKey chatDbOpts) (fromIntegral queueSize)
     initialize st db = do
       user_ <- liftIO $ getActiveUser_ st
@@ -426,9 +432,13 @@ chatParseUri :: Bool -> ByteString -> JSONByteString
 chatParseUri safe s = J.encode $ case parseUri s of
   Left e -> ParsedUri Nothing e
   Right uri@U.URI {uriScheme = U.Scheme sch} ->
-    let sanitized = safeDecodeUtf8 . U.serializeURIRef' <$> sanitizeUri safe uri
+    let sanitized = safeDecodeUtf8 . replaceQuery <$> sanitizeUri safe uri
         uriInfo = UriInfo {scheme = safeDecodeUtf8 sch, sanitized}
      in ParsedUri (Just uriInfo) ""
+  where
+    replaceQuery :: U.URI -> ByteString
+    replaceQuery U.URI {uriQuery, uriFragment} =
+      B.takeWhile (/= '?') s <> U.serializeQuery' U.noNormalization uriQuery <> U.serializeFragment' uriFragment
 
 chatPasswordHash :: ByteString -> ByteString -> ByteString
 chatPasswordHash pwd salt = either (const "") passwordHash salt'

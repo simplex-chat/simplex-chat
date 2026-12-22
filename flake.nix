@@ -85,31 +85,42 @@
               > $out/nix-support/hydra-build-products
         '';
       }); in
+      let iosCpuFlags = [ "-mcpu=apple-a7" "-march=armv8-a+norcpc" ]; in
+      let iosCpu = if system == "aarch64-darwin"
+        then drv: drv.overrideAttrs (old: { env = old.env or { } // { NIX_CFLAGS_COMPILE = toString iosCpuFlags; }; })
+        else drv: drv; in
+      let iosCpuPackages = { config, lib, ... }: {
+        packages = lib.mkMerge [
+          (lib.genAttrs (map (p: p.pkg-name) config.plan-json.install-plan) (_: {
+            ghcOptions = config.ghcOptions ++ lib.concatMap (opt: map (f: opt + f) iosCpuFlags) [ "-optc" "-optcxx" "-opta" ];
+          }))
+          (lib.genAttrs [ "zlib" "digest" ] (_: {
+            components.library.pkgconfig = lib.mkForce [ [ (iosCpu pkgs.zlib) ] ];
+          }))
+        ];
+      }; in
+      let checkCpu = allFeatures: minimumCpu: files: let objdump = "${pkgs.lib.getBin pkgs.llvmPackages.llvm}/bin/llvm-objdump"; in ''
+        awk -f ${./scripts/nix/check-cpu.awk} <(${objdump} -d ${allFeatures} ${files}) <(${objdump} -d ${minimumCpu} ${files})
+      ''; in
       let iosPostInstall = bundleName: ''
         ${pkgs.tree}/bin/tree $out
-        mkdir tmp
-        find ./dist -name "libHS*-ghc*.a" -exec cp {} tmp \;
-        (cd tmp; ${pkgs.tree}/bin/tree .; ar x libHS*.a; for o in *.o; do if /usr/bin/otool -xv $o|grep ldadd ; then echo $o; fi; done; cd ..; rm -fR tmp)
         mkdir -p $out/_pkg
         # copy over includes, we might want those, but maybe not.
         # cp -r $out/lib/*/*/include $out/_pkg/
         # find the libHS...ghc-X.Y.Z.a static library; this is the
         # rolled up one with all dependencies included.
         find ./dist -name "libHS*.a" -exec cp {} $out/_pkg \;
-        find ${pkgs.libffi.overrideAttrs (old: { dontDisableStatic = true; })}/lib -name "*.a" -exec cp {} $out/_pkg \;
-        find ${pkgs.gmp6.override { withStatic = true; }}/lib -name "*.a" -exec cp {} $out/_pkg \;
+        find ${iosCpu (pkgs.libffi.overrideAttrs (old: { dontDisableStatic = true; }))}/lib -name "*.a" -exec cp {} $out/_pkg \;
+        find ${iosCpu (pkgs.gmp6.override { withStatic = true; })}/lib -name "*.a" -exec cp {} $out/_pkg \;
         # There is no static libc
         ${pkgs.tree}/bin/tree $out/_pkg
+        ${pkgs.lib.optionalString (system == "aarch64-darwin") (checkCpu "" "--private-header --mcpu=apple-a7" "$out/_pkg/*.a")}
         for pkg in $out/_pkg/*.a; do
           chmod +w $pkg
           ${mac2ios.packages.${system}.mac2ios}/bin/mac2ios $pkg
           [[ "$pkg" == *simplex-chat* ]] && ${pkgs.cctools}/bin/strip -x $pkg
           chmod -w $pkg
         done
-
-        mkdir tmp
-        find $out/_pkg -name "libHS*-ghc*.a" -exec cp {} tmp \;
-        (cd tmp; ${pkgs.tree}/bin/tree .; ar x libHS*.a; for o in *.o; do if /usr/bin/otool -xv $o|grep ldadd ; then echo $o; fi; done; cd ..; rm -fR tmp)
 
         sha256sum $out/_pkg/*.a
         grep -a -q rtsSupportsKeepCAFs $out/_pkg/libHS*-ghc*.a || { echo "the RTS of the core lacks rtsSupportsKeepCAFs, so the NSE would start without --keep-cafs"; exit 1; }
@@ -120,13 +131,13 @@
         echo "file binary-dist \"$(echo $out/*.zip)\"" \
             > $out/nix-support/hydra-build-products
       ''; in
-      let iosOverrides = bundleName: {
+      let iosOverrides = bundleName: p: {
         smallAddressSpace = true;
         enableShared = false;
         # we need threaded here, otherwise all the queing logic doesn't work properly.
         # for iOS we also use -staticlib, to get one rolled up library.
         # still needs mac2ios patching of the archives.
-        ghcOptions = [ "-staticlib" "-threaded" "-DIOS" ];
+        ghcOptions = p.component.ghcOptions ++ [ "-staticlib" "-threaded" "-DIOS" ];
         postInstall = iosPostInstall bundleName;
       }; in
       rec {
@@ -138,6 +149,13 @@
               let
                   androidPkgs = pkgs.pkgsCross.aarch64-android-prebuilt;
                   android32Pkgs = pkgs.pkgsCross.armv7a-android-prebuilt;
+                  androidOpenSSL = (androidPkgs.openssl.override { static = true; }).overrideAttrs (_: {
+                      configureScript = "./Configure linux-aarch64";
+                  });
+                  android32OpenSSL = (android32Pkgs.openssl.override { static = true; enableKTLS = false; }).overrideAttrs (_: {
+                      configureScript = "./Configure linux-armv4";
+                  });
+                  libsimplexExports = pkgs.writeText "libsimplex.map" "{ global: chat_*; hs_init*; local: *; };";
                   # For some reason building libiconv with nixpgks android setup produces
                   # LANGINFO_CODESET to be found, which is not compatible with android sdk 23;
                   # so we'll patch up iconv to not include that.
@@ -283,7 +301,7 @@
                   packages.crypton.flags.support_aesni = false;
                   packages.direct-sqlcipher.flags.openssl = true;
                   packages.direct-sqlcipher.components.library.libs = pkgs.lib.mkForce [
-                    (android32Pkgs.openssl.override { static = true; enableKTLS = false; })
+                    android32OpenSSL
                   ];
                   packages.direct-sqlcipher.patches = [
                     ./scripts/nix/direct-sqlcipher-android-log.patch
@@ -291,11 +309,12 @@
                   packages.simplex-chat.flags.client_library = true;
                   packages.simplexmq.flags.client_library = true;
                   packages.simplexmq.components.library.libs = pkgs.lib.mkForce [
-                    (android32Pkgs.openssl.override { static = true; enableKTLS = false; })
+                    android32OpenSSL
                   ];
                   packages.process.configureFlags = [ "--configure-option=ac_cv_func_posix_spawnp=no" ];
                   packages.unix-time.configureFlags = [ "--configure-option=ac_cv_func_strptime_l=no" ];
                   packages.entropy.package.buildType = pkgs.lib.mkForce "Simple";
+                  configureFlags = pkgs.lib.mkForce [ ];
                 }];
               }).simplex-chat.components.library.override (p: {
                 smallAddressSpace = true; enableShared = false;
@@ -304,7 +323,7 @@
                 # template haskell cross compilation. Thus we just pass them as linker options (-optl).
                 # 32-bit ARM only: processAgentMessageConn is too large for ARM's PC-relative constant-pool
                 # range at -O2; -O1 is appended after the cabal -O2 here, so it wins (aarch64 stays -O2).
-                setupBuildFlags = p.component.setupBuildFlags ++ map (x: "--ghc-option=${x}") [ "-shared" "-o" "libsimplex.so" "-threaded" "-optl-lffi" "-j1" "-O1"];
+                setupBuildFlags = p.component.setupBuildFlags ++ map (x: "--ghc-option=${x}") [ "-shared" "-o" "libsimplex.so" "-threaded" "-optl-lffi" "-optl-Wl,--version-script=${libsimplexExports}" "-optl-Wl,--gc-sections" "-optl-Wl,--pack-dyn-relocs=android" "-j1" "-O1"];
                 postInstall = ''
                   set -x
                   ${pkgs.tree}/bin/tree $out
@@ -364,7 +383,7 @@
                   packages.text.flags.simdutf = false;
                   packages.direct-sqlcipher.flags.openssl = true;
                   packages.direct-sqlcipher.components.library.libs = pkgs.lib.mkForce [
-                    (androidPkgs.openssl.override { static = true; })
+                    androidOpenSSL
                   ];
                   packages.direct-sqlcipher.patches = [
                     ./scripts/nix/direct-sqlcipher-android-log.patch
@@ -372,11 +391,12 @@
                   packages.simplex-chat.flags.client_library = true;
                   packages.simplexmq.flags.client_library = true;
                   packages.simplexmq.components.library.libs = pkgs.lib.mkForce [
-                    (androidPkgs.openssl.override { static = true; })
+                    androidOpenSSL
                   ];
                   packages.process.configureFlags = [ "--configure-option=ac_cv_func_posix_spawnp=no" ];
                   packages.unix-time.configureFlags = [ "--configure-option=ac_cv_func_strptime_l=no" ];
                   packages.entropy.package.buildType = pkgs.lib.mkForce "Simple";
+                  configureFlags = pkgs.lib.mkForce [ ];
                 }];
               }).simplex-chat.components.library.override (p: {
                 smallAddressSpace = true;
@@ -398,6 +418,9 @@
                   # "-debug"
                   "-optl-lffi"
                   "-optl-Wl,-z,max-page-size=16384"
+                  "-optl-Wl,--version-script=${libsimplexExports}"
+                  "-optl-Wl,--gc-sections"
+                  "-optl-Wl,--pack-dyn-relocs=android"
                   "-j1"
                 ]
                 # This is fairly idiotic. LLD will strip out foreign exported
@@ -507,9 +530,9 @@
                   packages.simplexmq.flags.client_library = true;
                   packages.simplexmq.components.library.libs = pkgs.lib.mkForce [
                     # TODO: have a cross override for iOS, that sets this.
-                    ((pkgs.openssl.override { static = true; }).overrideDerivation (old: { CFLAGS = "-mcpu=apple-a7 -march=armv8-a+norcpc" ;}))
+                    (iosCpu (pkgs.openssl.override { static = true; }))
                   ];
-                }];
+                } iosCpuPackages];
               }).simplex-chat.components.library.override (
                 iosOverrides "pkg-ios-aarch64-swift-json"
               );
@@ -523,9 +546,9 @@
                   packages.simplex-chat.flags.client_library = true;
                   packages.simplexmq.flags.client_library = true;
                   packages.simplexmq.components.library.libs = pkgs.lib.mkForce [
-                    ((pkgs.openssl.override { static = true; }).overrideDerivation (old: { CFLAGS = "-mcpu=apple-a7 -march=armv8-a+norcpc" ;}))
+                    (iosCpu (pkgs.openssl.override { static = true; }))
                   ];
-                }];
+                } iosCpuPackages];
               }).simplex-chat.components.library.override (
                 iosOverrides "pkg-ios-aarch64-tagged-json"
               );

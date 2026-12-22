@@ -1,9 +1,9 @@
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE DuplicateRecordFields #-}
+{-# LANGUAGE ExplicitNamespaces #-}
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE NumericUnderscores #-}
 {-# LANGUAGE OverloadedStrings #-}
-{-# LANGUAGE PatternSynonyms #-}
 {-# LANGUAGE PostfixOperators #-}
 {-# LANGUAGE QuasiQuotes #-}
 {-# LANGUAGE ScopedTypeVariables #-}
@@ -20,7 +20,8 @@ import ChatTests.Utils
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (concurrently_)
 import Control.Concurrent.STM (TVar, atomically, modifyTVar', newTVarIO, readTVarIO, writeTVar)
-import Control.Monad (forM_, void, when)
+import Control.Exception (finally)
+import Control.Monad (forM, forM_, replicateM_, void, when)
 import Control.Monad.Except (runExceptT)
 import Control.Monad.Reader (runReaderT)
 import Data.Aeson ((.:), (.:?))
@@ -36,16 +37,17 @@ import Data.Int (Int64)
 import Data.List (find, intercalate, isInfixOf, isSubsequenceOf, isSuffixOf)
 import qualified Data.Map.Strict as M
 import qualified Data.Text as T
+import qualified Network.Socket as N
 import Simplex.Chat.Badges (FileSizeLimits (..))
 import Simplex.Chat.Controller (ChatController (ChatController, chatStore, smpAgent, subscriptionMode), ChatConfig (..), ChatError (ChatErrorStore), ChatEvent (CEvtChatItemUpdated, CEvtDuplicateGroupMessage, CEvtNewChatItems), ChatHooks (..), ChatLogLevel (..), ChatResponse (CRApiChat, CRApiChats), defaultChatHooks, withAgent, withStore, withStore')
 import Simplex.Chat.Core (sendChatCmdStr)
-import Simplex.Chat.Library.Internal (chatStoreCxt, encodeConnInfo, getShortLinkConnReq, memberInfo, sendDirectMemberMessage, sendGroupMessage', uniqueMsgMentions, updatedMentionNames)
+import Simplex.Chat.Library.Internal (chatStoreCxt, encodeConnInfo, encodeXMemberConnInfo, getShortLinkConnReq, getShortLinkConnReq', memberInfo, sendDirectMemberMessage, sendGroupMessage', uniqueMsgMentions, updatedMentionNames)
 import Simplex.Chat.Markdown (parseMaybeMarkdownList)
 import Simplex.Chat.Messages (AChat (..), AChatItem (..), AChatItemUpdate (..), CChatItem (..), CIMention (..), CIMentionMember (..), CIMeta (CIMeta, itemId, priority, userMention), Chat (Chat, chatInfo, chatItems, chatStats), ChatItem (ChatItem, content, mentions, meta), ChatItemId, ChatStats (..), ChatType (CTGroup), JSONChatInfo (JCInfoGroup), highPriority, isUserMention, jsonChatInfo, toChatType)
 import Simplex.Chat.Messages.Batch (encodeBinaryBatch, encodeFwdElement)
 import Simplex.Chat.Messages.CIContent (MsgDirection (MDRcv), ciMsgContent, publicGroupNoE2EText, toMsgDirection)
 import Simplex.Chat.Options
-import Simplex.Chat.Protocol (ChatMessage (ChatMessage), ChatMsgEvent (BFileChunk, XFile, XGrpMemDel, XGrpMemFwd, XGrpMemIntro, XGrpMemNew, XGrpMemRestrict, XGrpRelayInv, XInfo, XMember, XMsgFileDescr, XMsgUpdate, XMsgNew, XMsgDel), FileChunk (..), FwdSender (FwdMember, FwdChannel), GrpMemDel (..), GrpMsgForward (GrpMsgForward), LinkNotice (..), MsgContainer (..), MsgEncodingI, MsgMention (..), MsgContent (..), MsgPriority (..), VerifiedMsg (VMUnsigned), chatMsgToBody, mcSimple, msgContentText, supportedChatVRange)
+import Simplex.Chat.Protocol (ChatMessage (ChatMessage), ChatMsgEvent (BFileChunk, XFile, XGrpLinkAcpt, XGrpMemDel, XGrpMemFwd, XGrpMemIntro, XGrpMemNew, XGrpMemRestrict, XGrpRelayInv, XInfo, XMember, XMsgFileDescr, XMsgUpdate, XMsgNew, XMsgDel), FileChunk (..), FwdSender (..), GrpMemDel (..), GrpMsgForward (..), LinkNotice (..), MsgContainer (..), MsgEncodingI, MsgMention (..), MsgContent (..), MsgPriority (..), VerifiedMsg (..), chatMsgToBody, mcSimple, msgContentText, supportedChatVRange)
 import Simplex.Chat.Store.Groups (getGroupMembers, getGroupRelayMembers)
 import Simplex.Chat.Store.Shared (StoreError (SEFileIdNotFoundBySharedMsgId), capExpiry, getGroupInfoKeys, ttlEndTime)
 import Simplex.Chat.Terminal.Notification (Notification (Notification))
@@ -58,16 +60,16 @@ import Simplex.Chat.Types.UITheme (ChatLayout (..))
 import Simplex.Messaging.Agent (createConnection, joinConnection, prepareConnectionToJoin, sendMessages, vrValue)
 import Simplex.Messaging.Agent.Client (agentClientStore)
 import Simplex.Messaging.Agent.Env.SQLite
-import Simplex.Messaging.Agent.Protocol (CreatedConnLink (..), SConnectionMode (..), UserLinkData (..))
+import Simplex.Messaging.Agent.Protocol (ConnId, CreatedConnLink (..), SConnectionMode (..), UserLinkData (..))
 import Simplex.Messaging.Agent.RetryInterval
 import Simplex.Messaging.Agent.Store.AgentStore (maybeFirstRow, withTransaction)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import Simplex.Messaging.Agent.Store.DB (Binary (..), BoolInt (..))
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.BBS (bbsKeyGen)
-import Simplex.Messaging.Client (pattern NRMInteractive)
-import Simplex.Messaging.Crypto.Ratchet (pattern IKPQOff, pattern PQEncOff, pattern PQSupportOff)
-import Simplex.Messaging.Encoding.String (strDecode)
+import Simplex.Messaging.Client (data NRMInteractive)
+import Simplex.Messaging.Crypto.Ratchet (data IKPQOff, data PQEncOff, data PQSupportOff)
+import Simplex.Messaging.Encoding.String (strDecode, strEncode)
 import Simplex.Messaging.Protocol (MsgFlags (..), SubscriptionMode (..))
 import Simplex.Messaging.Server.Env.STM hiding (subscriptions)
 import Simplex.Messaging.Transport
@@ -75,6 +77,8 @@ import Simplex.Messaging.Util (($>>=))
 import Simplex.Messaging.Version
 import System.Directory (copyFile, doesFileExist)
 import System.FilePath ((</>))
+import System.IO (BufferMode (..), IOMode (..), hClose, hGetLine, hPutStrLn, hSetBuffering)
+import System.Timeout (timeout)
 import Test.Hspec hiding (it)
 #if defined(dbPostgres)
 import Control.Concurrent (newEmptyMVar, putMVar, takeMVar)
@@ -85,7 +89,6 @@ import Database.PostgreSQL.Simple (Only (..), Query)
 import Database.PostgreSQL.Simple.SqlQQ (sql)
 import Simplex.Chat.Library.Subscriber (processAgentMessage)
 import Simplex.Messaging.Agent.Protocol (AEvent (MERRS), AgentErrorType (INTERNAL))
-import System.Timeout (timeout)
 #else
 import Database.SQLite.Simple (Only (..), Query)
 import Database.SQLite.Simple.QQ (sql)
@@ -121,9 +124,12 @@ chatGroupTests = do
     it "group message delete multiple (many chat batches)" testGroupMessageDeleteMultipleManyBatches
     it "group live message" testGroupLiveMessage
     it "live message recorded for the apps" testGroupLiveRecording
+    it "read more recorded for the apps" testReadMoreRecording
     it "update group profile" testUpdateGroupProfile
     it "update member role" testUpdateMemberRole
     it "check owner role change" testOwnerRoleChange
+    it "acceptance of a member who is not pending is refused" testAcceptNotPendingRefused
+    it "acceptance with the relay role is refused" testAcceptRoleRefused
     it "reject member introduction for own membership and from member that did not announce it" testGroupMemFwdInvalidMember
     it "observer cannot post file with legacy x.file" testGroupObserverLegacyFile
     it "group description is shown as the first message to new members" testGroupDescription
@@ -170,6 +176,7 @@ chatGroupTests = do
     it "reject member - blocked name" testGLinkRejectBlockedName
     it "accept member - only host approval" testGLinkApproveMember
     it "accept member - only moderators review" testGLinkReviewMember
+    it "accept member - admin accepts as moderator" testGLinkReviewAcceptAsModerator
     it "accept member - host approval, then moderators review" testGLinkApproveThenReviewMember
     it "delete pending approval member" testGLinkDeletePendingApprovalMember
     it "admin that joined via link introduces member for moderator review" testGLinkReviewIntroduce
@@ -282,6 +289,7 @@ chatGroupTests = do
     it "disappearing message is sent as disappearing" testGroupHistoryDisappearingMessage
     it "welcome message (group description) is sent after history" testGroupHistoryWelcomeMessage
     it "unknown member messages are processed" testGroupHistoryUnknownMember
+    it "messages of a member with a too long member ID are not sent" testGroupHistoryLongMemberIdSkipped
   describe "membership profile updates" $ do
     it "send profile update on next message to group" testMembershipProfileUpdateNextGroupMessage
     it "multiple groups with same member, update is applied only once" testMembershipProfileUpdateSameMember
@@ -418,6 +426,7 @@ chatGroupTests = do
       it "should preserve working link after profile update" testChannelLinkAfterProfileUpdate
       it "should preserve working link after welcome message update" testChannelLinkAfterWelcomeUpdate
       it "should set chat layout of channel joined via relays from link data" testChannelChatLayout
+      it "should deliver channel web page to subscribers" testChannelWebPage
       it "should preserve owner key in link data after profile update" testChannelOwnerKeyAfterLinkUpdate
       it "should keep channel profile from link data when joining" testChannelJoinKeepsLinkProfile
       it "should apply channel profile from link data when joining" testChannelJoinAppliesLinkProfile
@@ -425,8 +434,15 @@ chatGroupTests = do
       it "should check entity ID of channel link on refresh" testChannelLinkDataOtherChannel
       it "should validate type of channel link" testChannelLinkAsOtherTypes
       it "relay link checks should skip invalid channel link data" testRelayLinkChecksInvalidData
+      it "relay link checks should read links of several channels at once" testRelayLinkChecksSeveralChannels
+      it "relay should stop delivery when channel link on own server is deleted" testRelayLinkAuthOwnServer
+      it "relay should keep delivery when channel link is deleted without own server domains" testRelayLinkAuthNoOwnServers
+      it "relay should stop serving while channel link on own server is blocked" testRelayLinkBlockedOwnServer
       it "should update channel preferences (signed)" testChannelUpdatePrefsSigned
       it "should change member role (signed)" testChannelChangeRoleSigned
+      it "acceptance from a channel moderator is refused" testChannelAcceptFromModeratorRefused
+      it "relay refuses a join with the member ID of a member that left" testChannelRejoinWithMemberIdRefused
+      it "promotion of a member with a too long member ID is refused" testChannelPromoteLongMemberIdRefused
       it "should block member for all (signed)" testChannelBlockMemberSigned
       it "should forward blocked member's messages to moderators only" testChannelBlockedMemberToModerators
       it "should introduce blocked member with the block to moderator who joined after the block" testChannelBlockedMemberToNewModerator
@@ -473,6 +489,7 @@ chatGroupTests = do
         it "owner promotion pins the key of a member known without a key" testChannelPromotionPinsMemberKey
         it "should add relay to channel with roster (relay caches roster before joinable)" testChannelAddRelayWithRoster
         it "roster blob spanning multiple chunks reassembles" testChannelRosterMultipartReassembly
+        it "roster of 231 members reaches the relay and new subscribers" testChannelLargeRosterReachesRelay
         it "corrupted roster blob is rejected on digest mismatch" testChannelRosterDigestMismatchRejected
         it "promoted member enters the roster and can post" testChannelPromotedMemberCanPost
         it "observer cannot post until promoted" testChannelObserverCannotPost
@@ -1817,6 +1834,39 @@ testGroupLiveRecording ps = do
     seawater2 = seawater1 <> " The salts were carried into the oceans by rivers over hundreds of millions of years, as rain slowly dissolved minerals from rocks on land, and volcanic vents on the sea floor added more. Evaporation removes fresh water and leaves the salts behind, so seawater is saltier in warm and dry regions such as the Red Sea, and less salty near the poles and the mouths of large rivers."
     seawater3 = seawater2 <> " Seawater freezes at about minus 1.9 degrees Celsius rather than at zero, and it is densest just above its freezing point, so cold and salty water sinks near the poles and drives a slow circulation that carries heat around the whole planet over about a thousand years."
 
+testReadMoreRecording :: HasCallStack => TestParams -> IO ()
+testReadMoreRecording ps = do
+  events <- newTVarIO []
+  withNewTestChat ps "alice" aliceProfile $ \alice ->
+    withNewTestChatCfgOpts ps testCfg {chatHooks = defaultChatHooks {eventHook = Just $ \_ evt -> evt <$ recordItemEvent events evt}} testOpts {markRead = False} "bob" bobProfile $ \bob -> do
+      createGroup2 "team" alice bob
+      threadDelay 1000000
+      apiFixture "read-more" bob [] FixtureRequests {frMarkdown = [codeBlock], frUris = [], frCommands = []}
+      let post n cmd = do
+            alice `send` cmd
+            (length <$> readTVarIO events) `shouldEventuallyReturn` n
+            dropOutputs [alice, bob]
+      eventsFixture "updates/group-read-more" events $ do
+        post 1 $ "/_send #1 json [" <> composed (numbered "line" 30) "" <> "]"
+        post 2 $ "/_send #1 json [" <> composed (numbered "important" 30) ", \"priority\": 1" <> "]"
+        post 3 $ "/_send #1 json [" <> composed (numbered "agent" 12) ", \"priority\": -1" <> "]"
+        post 4 $ "/_send #1 json [" <> composed (numbered "note" 8) ", \"priority\": -1" <> "]"
+        post 5 $ "/_send #1 live=on json [" <> composed (numbered "live" 10) "" <> "]"
+        liveId <- lastItemId alice
+        post 6 $ "/_update item #1 " <> liveId <> " live=on json " <> composed (numbered "live" 30) ", \"mentions\": {}"
+        post 7 $ "/_update item #1 " <> liveId <> " json " <> composed (numbered "live" 30) ", \"mentions\": {}"
+      alice `send` ("/_send #1 json [" <> composed (numbered "first" 30) "" <> "]")
+      dropOutputs [alice, bob]
+      editId <- lastItemId alice
+      alice `send` ("/_update item #1 " <> editId <> " json " <> composed (numbered "second" 30) ", \"mentions\": {}")
+      dropOutputs [alice, bob]
+      infoId <- lastItemId bob
+      apiFixture "read-more-info" bob [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_get item info #1 " <> infoId]}
+  where
+    composed ls extra = "{\"msgContent\": {\"type\": \"text\", \"text\": " <> LB.unpack (J.encode $ T.pack $ intercalate "\n" ls) <> "}" <> extra <> "}"
+    numbered w n = [w <> " " <> show i | i <- [1 .. n :: Int]]
+    codeBlock = "```\n" <> intercalate "\n" [show i <> replicate 97 'x' | i <- [100 .. 129 :: Int]] <> "\n```"
+
 testUpdateGroupProfile :: HasCallStack => TestParams -> IO ()
 testUpdateGroupProfile =
   testChat3 aliceProfile bobProfile cathProfile $
@@ -1934,6 +1984,32 @@ testOwnerRoleChange =
                "bob (Bob): admin, you, connected",
                "cath (Catherine): admin, connected"
              ]
+
+testAcceptNotPendingRefused :: HasCallStack => TestParams -> IO ()
+testAcceptNotPendingRefused =
+  testChat3 aliceProfile bobProfile cathProfile $
+    \alice bob cath -> do
+      createGroup3' "team" alice (bob, GRModerator) (cath, GRMember)
+      cathMemId <- memberIdByName bob "cath"
+      sendGroupEvent currentGroupMembers bob 1 $ XGrpLinkAcpt GAAccepted GRObserver cathMemId
+      concurrentlyN_
+        [ alice <## "error: x.grp.link.acpt: member is not pending",
+          cath <## "error: x.grp.link.acpt: member is not pending"
+        ]
+      cath #> "#team hello"
+      [alice, bob] *<# "#team cath> hello"
+
+testAcceptRoleRefused :: HasCallStack => TestParams -> IO ()
+testAcceptRoleRefused =
+  testChat3 aliceProfile bobProfile cathProfile $
+    \alice bob cath -> do
+      createGroup3' "team" alice (bob, GRModerator) (cath, GRMember)
+      cathMemId <- memberIdByName bob "cath"
+      sendGroupEvent currentGroupMembers bob 1 $ XGrpLinkAcpt GAAccepted GRRelay cathMemId
+      concurrentlyN_
+        [ alice <## "error: x.grp.link.acpt: relay role can't be assigned",
+          cath <## "error: x.grp.link.acpt: relay role can't be assigned"
+        ]
 
 testGroupMemFwdInvalidMember :: HasCallStack => TestParams -> IO ()
 testGroupMemFwdInvalidMember =
@@ -4589,6 +4665,56 @@ testGLinkReviewMember =
 
       eve #> "#team 13"
       [alice, bob, cath, dan] *<# "#team eve> 13"
+
+testGLinkReviewAcceptAsModerator :: HasCallStack => TestParams -> IO ()
+testGLinkReviewAcceptAsModerator =
+  testChat4 aliceProfile cathProfile danProfile eveProfile $
+    \alice cath dan eve -> do
+      createGroup3' "team" alice (cath, GRAdmin) (dan, GRModerator)
+
+      alice ##> "/set admission review #team all"
+      alice <## "changed member admission rules"
+      concurrentlyN_
+        [ do
+            cath <## "alice updated group #team: (signed)"
+            cath <## "changed member admission rules",
+          do
+            dan <## "alice updated group #team: (signed)"
+            dan <## "changed member admission rules"
+        ]
+
+      alice ##> "/create link #team"
+      gLink <- getGroupLink alice "team" GRMember True
+      eve ##> ("/c " <> gLink)
+      eve <## "connection request sent!"
+      alice <## "eve (Eve): accepting request to join group #team..."
+      concurrentlyN_
+        [ alice <## "#team: eve connected and pending review",
+          eve
+            <### [ "#team: alice accepted you to the group, pending review",
+                   "#team: joining the group...",
+                   "#team: you joined the group, connecting to group moderators for admission to group",
+                   "#team: member cath (Catherine) is connected",
+                   "#team: member dan (Daniel) is connected"
+                 ],
+          do
+            cath <##. "#team: alice added eve (Eve) to the group (connecting and pending review...), use /_accept member #1 "
+            cath <##. "#team: new member eve is connected and pending review, use /_accept member #1 ",
+          do
+            dan <##. "#team: alice added eve (Eve) to the group (connecting and pending review...), use /_accept member #1 "
+            dan <##. "#team: new member eve is connected and pending review, use /_accept member #1 "
+        ]
+
+      eveId <- groupMemberId' <$> getTestMember cath "team" "eve"
+      cath ##> ("/_accept member #1 " <> show eveId <> " moderator")
+      concurrentlyN_
+        [ cath <## "#team: eve accepted",
+          alice <## "#team: cath accepted eve to the group (will introduce remaining members)",
+          dan <## "#team: cath accepted eve to the group",
+          eve <## "#team: you joined the group"
+        ]
+      withCCTransaction dan (\db -> DB.query_ db "SELECT member_role FROM group_members WHERE local_display_name = 'eve'") `shouldReturn` [Only ("moderator" :: String)]
+      withCCTransaction eve (\db -> DB.query_ db "SELECT member_role FROM group_members WHERE member_category = 'user'") `shouldReturn` [Only ("moderator" :: String)]
 
 testGLinkApproveThenReviewMember :: HasCallStack => TestParams -> IO ()
 testGLinkApproveThenReviewMember =
@@ -8837,6 +8963,57 @@ testGroupHistoryUnknownMember =
       dan #> "#team 3"
       [alice, cath] *<# "#team dan> 3"
 
+testGroupHistoryLongMemberIdSkipped :: HasCallStack => TestParams -> IO ()
+testGroupHistoryLongMemberIdSkipped =
+  testChat4 aliceProfile bobProfile cathProfile danProfile $
+    \alice bob cath dan -> do
+      createGroup3 "team" alice bob cath
+
+      threadDelay 1000000
+
+      alice #> "#team hi from alice"
+      [bob, cath] *<# "#team alice> hi from alice"
+
+      threadDelay 1000000
+
+      bob #> "#team hi from bob"
+      [alice, cath] *<# "#team bob> hi from bob"
+
+      bob ##> "/l team"
+      concurrentlyN_
+        [ do
+            bob <## "#team: you left the group"
+            bob <## "use /d #team to delete the group",
+          alice <## "#team: bob left the group (signed)",
+          cath <## "#team: bob left the group (signed)"
+        ]
+      withCCTransaction alice (\db -> DB.query_ db "SELECT count(1) FROM delivery_tasks t JOIN messages m ON m.message_id = t.message_id WHERE m.chat_msg_event = 'x.grp.leave' AND t.task_status = 'processed'") `shouldEventuallyReturn` [[1 :: Int]]
+      setMemberIdTooLong alice "bob"
+
+      connectUsers alice dan
+      addMember "team" alice dan GRAdmin
+      dan ##> "/j team"
+      concurrentlyN_
+        [ alice <## "#team: dan joined the group",
+          dan
+            <### [ "#team: you joined the group",
+                   WithTime "#team alice> hi from alice [>>]",
+                   "#team: member cath (Catherine) is connected"
+                 ],
+          do
+            cath <## "#team: alice added dan (Daniel) to the group (connecting...)"
+            cath <## "#team: new member dan is connected"
+        ]
+
+      dan ##> "/_get chat #1 count=100"
+      r <- chat <$> getTermLine dan
+      r `shouldSatisfy` notElem (0, "hi from bob")
+
+setMemberIdTooLong :: TestCC -> T.Text -> IO ()
+setMemberIdTooLong cc name =
+  withCCTransaction cc $ \db ->
+    DB.execute db "UPDATE group_members SET member_id = ? WHERE local_display_name = ?" (MemberId $ B.replicate (maxMemberIdLength + 1) 'a', name)
+
 testMembershipProfileUpdateNextGroupMessage :: HasCallStack => TestParams -> IO ()
 testMembershipProfileUpdateNextGroupMessage =
   testChat3 aliceProfile bobProfile cathProfile $
@@ -12722,6 +12899,28 @@ testChannelChatLayout ps =
         groupChatLayout bob "team" `shouldReturn` Just CLTerminal
         groupChatLayout cath "team" `shouldReturn` Just CLTerminal
 
+testChannelWebPage :: HasCallStack => TestParams -> IO ()
+testChannelWebPage ps =
+  withNewTestChat ps "alice" aliceProfile $ \alice ->
+    withNewTestChatOpts ps relayTestOpts "bob" bobProfile $ \bob ->
+      withNewTestChat ps "cath" cathProfile $ \cath -> do
+        (shortLink, fullLink) <- prepareChannel1Relay "team" alice bob
+        memberJoinChannel "team" [bob] [alice] shortLink fullLink cath
+        waitQueuedLinkUpdates alice
+        alice ##> ("/public group access #team web=" <> webPage)
+        alice <## ("updated public group access: web=" <> webPage)
+        concurrentlyN_
+          [ do
+              bob <## "alice updated group #team: (signed)"
+              bob <## ("updated public group access: web=" <> webPage),
+            do
+              cath <## "alice updated group #team: (signed)"
+              cath <## ("updated public group access: web=" <> webPage)
+          ]
+        apiFixture "links/channel-web-page" cath [] FixtureRequests {frMarkdown = [], frUris = [webPage], frCommands = ["/_get chat #1 count=0"]}
+  where
+    webPage = "https://example.com/news"
+
 testChannelOwnerKeyAfterLinkUpdate :: HasCallStack => TestParams -> IO ()
 testChannelOwnerKeyAfterLinkUpdate ps =
   withNewTestChat ps "alice" aliceProfile $ \alice ->
@@ -12866,21 +13065,117 @@ testRelayLinkChecksInvalidData ps =
   withNewTestChat ps "alice" aliceProfile $ \alice ->
     withNewTestChatCfgOpts ps testCfg {relayChecksInterval = 3} relayTestOpts "bob" bobProfile $ \bob -> do
       _ <- prepareChannel1Relay "team" alice bob
-      relayOwnStatus bob "active"
+      relayOwnStatusShouldBe bob "active"
       setTestGroupLinkData alice $ UserLinkData ""
       invalidLink bob
-      relayOwnStatus bob "active"
+      relayOwnStatusShouldBe bob "active"
       bob ##> "/_stop"
       bob <## "chat stopped"
+
+testRelayLinkChecksSeveralChannels :: HasCallStack => TestParams -> IO ()
+testRelayLinkChecksSeveralChannels ps =
+  withNewTestChat ps "alice" aliceProfile $ \alice ->
+    withNewTestChatCfgOpts ps testCfg {relayChecksInterval = 1} relayOwnServerTestOpts "bob" bobProfile $ \bob -> do
+      _ <- prepareChannel1Relay "team" alice bob
+      _ <- prepareChannel' 2 "club" alice bob
+      relayOwnStatusesShouldBe bob ["active", "active"]
+      alice ##> "/delete link #team"
+      alice <## "Group link is deleted - joined members will remain connected."
+      alice <## "To create a new group link use /create link #team"
+      relayOwnStatusesShouldBe bob ["link_auth", "active"]
+
+testRelayLinkAuthOwnServer :: HasCallStack => TestParams -> IO ()
+testRelayLinkAuthOwnServer ps =
+  withNewTestChat ps "alice" aliceProfile $ \alice ->
+    withNewTestChatCfgOpts ps testCfg {relayChecksInterval = 1} relayOwnServerTestOpts "bob" bobProfile $ \bob ->
+      withNewTestChat ps "cath" cathProfile $ \cath -> do
+        (shortLink, fullLink) <- prepareChannel1Relay "team" alice bob
+        memberJoinChannel "team" [bob] [alice] shortLink fullLink cath
+        alice ##> "/delete link #team"
+        alice <## "Group link is deleted - joined members will remain connected."
+        alice <## "To create a new group link use /create link #team"
+        withCCTransaction bob (\db -> DB.query_ db "SELECT relay_own_status FROM groups WHERE relay_inactive_at IS NOT NULL")
+          `shouldEventuallyReturn` [Only ("link_auth" :: T.Text)]
+        alice #> "#team hello"
+        bob <# "#team> hello"
+        cath <// 1000000
+        withCCTransaction bob $ \db -> DB.execute db "UPDATE groups SET relay_inactive_at = ?" (Only $ UTCTime (fromGregorian 2000 1 1) 0)
+        withCCTransaction bob (\db -> DB.query_ db "SELECT count(1) FROM connections WHERE group_member_id IS NOT NULL")
+          `shouldEventuallyReturn` [Only (0 :: Int)]
+        relayOwnStatusShouldBe bob "inactive"
+
+testRelayLinkAuthNoOwnServers :: HasCallStack => TestParams -> IO ()
+testRelayLinkAuthNoOwnServers ps =
+  withNewTestChat ps "alice" aliceProfile $ \alice ->
+    withNewTestChatCfgOpts ps testCfg {relayChecksInterval = 5} relayTestOpts "bob" bobProfile $ \bob ->
+      withNewTestChat ps "cath" cathProfile $ \cath -> do
+        (shortLink, fullLink) <- prepareChannel1Relay "team" alice bob
+        memberJoinChannel "team" [bob] [alice] shortLink fullLink cath
+        relayOwnStatusShouldBe bob "active"
+        alice ##> "/delete link #team"
+        alice <## "Group link is deleted - joined members will remain connected."
+        alice <## "To create a new group link use /create link #team"
+        bob <## "error: connection authorization failed - this could happen if connection was deleted, secured with different credentials, or due to a bug - please re-create the connection"
+        relayOwnStatusShouldBe bob "active"
+        alice #> "#team hello"
+        bob <# "#team> hello"
+        cath <# "#team> hello [>>]"
+        bob ##> "/_stop"
+        bob <## "chat stopped"
+
+testRelayLinkBlockedOwnServer :: HasCallStack => TestParams -> IO ()
+testRelayLinkBlockedOwnServer ps =
+  withSmpServer' serverCfg' $
+    withNewTestChatOpts ps ownerOpts "alice" aliceProfile $ \alice ->
+      withNewTestChatCfgOpts ps testCfg {relayChecksInterval = 1} relayOwnServerTestOpts "bob" bobProfile $ \bob ->
+        withNewTestChat ps "cath" cathProfile $ \cath -> do
+          (shortLink, fullLink) <- prepareChannel1Relay "team" alice bob
+          memberJoinChannel "team" [bob] [alice] shortLink fullLink cath
+          [Only (Binary sndId)] <- withCCAgentTransaction alice $ \db -> DB.query_ db "SELECT snd_id FROM rcv_queues WHERE link_id IS NOT NULL"
+          let linkQueue = B.unpack $ strEncode (sndId :: ByteString)
+              blockLink = do
+                [_, r] <- controlPortCommands ["auth admin", "block " <> linkQueue <> " reason=spam"]
+                r `shouldStartWith` "ok, queue blocked"
+                alice .<## blockedError
+                relayOwnStatusShouldBe bob "link_blocked"
+              unblockLink = do
+                [_, r] <- controlPortCommands ["auth admin", "unblock " <> linkQueue]
+                r `shouldStartWith` "ok, queue unblocked"
+          blockLink
+          unblockLink
+          relayOwnStatusShouldBe bob "active"
+          skipBlockedErrors alice
+          alice #> "#team hi"
+          bob <# "#team> hi"
+          cath <# "#team> hi [>>]"
+          blockLink
+          withCCTransaction bob $ \db ->
+            DB.execute_ db "UPDATE user_contact_links SET short_link_contact = (SELECT group_link FROM group_profiles WHERE group_link IS NOT NULL) WHERE group_id IS NOT NULL"
+          unblockLink
+          relayOwnStatusShouldBe bob "inactive"
+          skipBlockedErrors alice
   where
-    relayOwnStatus :: HasCallStack => TestCC -> T.Text -> IO ()
-    relayOwnStatus cc status = go (100 :: Int)
-      where
-        go n = do
-          [Only s] <- withCCTransaction cc $ \db -> DB.query_ db "SELECT relay_own_status FROM groups" :: IO [Only T.Text]
-          if s == status || n == 0
-            then s `shouldBe` status
-            else threadDelay 100000 >> go (n - 1)
+    blockedError :: String
+    blockedError = "error: connection blocked by server operator: spam"
+    skipBlockedErrors cc =
+      timeout 1000000 (getTermLine cc) >>= mapM_ (\l -> ((blockedError `isSuffixOf` l) `shouldBe` True) >> skipBlockedErrors cc)
+    cpPort = testPort 5 ps
+    serverCfg' = (smpServerCfg ps) {transports = [(smpTestPort2 ps, transport @TLS, False)], controlPort = Just cpPort, controlPortAdminAuth = Just "admin"}
+    ownerOpts = testOpts {coreOptions = testCoreOpts {smpServers = ["smp://LcJUMfVhwD8yxjAiSaDzzGF3-kLG4Uh0Fl_ZIjrRwjI=:server_password@localhost:7003"]}}
+    controlPortCommands cmds = do
+      addr : _ <- N.getAddrInfo (Just N.defaultHints {N.addrSocketType = N.Stream}) (Just "127.0.0.1") (Just cpPort)
+      sock <- N.socket (N.addrFamily addr) N.Stream N.defaultProtocol
+      N.connect sock (N.addrAddress addr)
+      h <- N.socketToHandle sock ReadWriteMode
+      hSetBuffering h LineBuffering
+      (replicateM_ 2 (hGetLine h) >> forM cmds (\cmd -> hPutStrLn h cmd >> hGetLine h)) `finally` hClose h
+
+relayOwnStatusShouldBe :: HasCallStack => TestCC -> T.Text -> IO ()
+relayOwnStatusShouldBe relay status = relayOwnStatusesShouldBe relay [status]
+
+relayOwnStatusesShouldBe :: HasCallStack => TestCC -> [T.Text] -> IO ()
+relayOwnStatusesShouldBe relay statuses =
+  withCCTransaction relay (\db -> DB.query_ db "SELECT relay_own_status FROM groups ORDER BY group_id") `shouldEventuallyReturn` map Only statuses
 
 testChannelUpdatePrefsSigned :: HasCallStack => TestParams -> IO ()
 testChannelUpdatePrefsSigned ps =
@@ -12971,6 +13266,84 @@ testChannelChangeRoleSigned ps =
               ]
             alice #$> ("/_get chat #1 count=1", chat, [(1, "changed role of dan to admin (signed)")])
             dan #$> ("/_get chat #1 count=1", chat, [(0, "changed your role to admin (signed)")])
+
+testChannelAcceptFromModeratorRefused :: HasCallStack => TestParams -> IO ()
+testChannelAcceptFromModeratorRefused ps =
+  withNewTestChat ps "alice" aliceProfile $ \alice ->
+    withNewTestChatOpts ps relayTestOpts "bob" bobProfile $ \bob ->
+      withNewTestChat ps "cath" cathProfile $ \cath ->
+        withNewTestChat ps "dan" danProfile $ \dan -> do
+          (shortLink, fullLink) <- prepareChannel1Relay "team" alice bob
+          memberJoinChannel "team" [bob] [alice] shortLink fullLink cath
+          threadDelay 1000000
+          alice ##> "/mr #team cath moderator"
+          alice <## "#team: you changed the role of cath to moderator (signed)"
+          concurrentlyN_
+            [ bob <## "#team: alice changed the role of cath from observer to moderator (signed)",
+              cath <## "#team: alice changed your role from observer to moderator (signed)"
+            ]
+          memberJoinChannel "team" [bob] [alice, cath] shortLink fullLink dan
+          danMemId <- memberIdByName cath "dan"
+          sendGroupEvent getGroupRelayMembers cath 1 $ XGrpLinkAcpt GAAccepted GRObserver danMemId
+          bob <## "error: x.grp.link.acpt with insufficient member permissions"
+
+testChannelPromoteLongMemberIdRefused :: HasCallStack => TestParams -> IO ()
+testChannelPromoteLongMemberIdRefused ps =
+  withNewTestChat ps "alice" aliceProfile $ \alice ->
+    withNewTestChatOpts ps relayTestOpts "bob" bobProfile $ \bob ->
+      withNewTestChat ps "cath" cathProfile $ \cath -> do
+        (shortLink, fullLink) <- prepareChannel1Relay "team" alice bob
+        memberJoinChannel "team" [bob] [alice] shortLink fullLink cath
+        threadDelay 1000000
+        setMemberIdTooLong alice "cath"
+        alice ##> "/mr #team cath moderator"
+        alice <## "bad chat command: member ID is too long for this role"
+        alice #> "#team hi"
+        bob <# "#team> hi"
+        cath <# "#team> hi [>>]"
+        checkMemberRow alice "cath" (Just "observer")
+
+testChannelRejoinWithMemberIdRefused :: HasCallStack => TestParams -> IO ()
+testChannelRejoinWithMemberIdRefused ps =
+  withNewTestChat ps "alice" aliceProfile $ \alice ->
+    withNewTestChatOpts ps relayTestOpts "bob" bobProfile $ \bob ->
+      withNewTestChat ps "cath" cathProfile $ \cath -> do
+        (shortLink, fullLink) <- prepareChannel1Relay "team" alice bob
+        memberJoinChannel "team" [bob] [alice] shortLink fullLink cath
+        threadDelay 1000000
+        alice ##> "/mr #team cath moderator"
+        alice <## "#team: you changed the role of cath to moderator (signed)"
+        concurrentlyN_
+          [ bob <## "#team: alice changed the role of cath from observer to moderator (signed)",
+            cath <## "#team: alice changed your role from observer to moderator (signed)"
+          ]
+        threadDelay 1000000
+        cath ##> "/leave #team"
+        concurrentlyN_
+          [ do
+              cath <## "#team: you left the group"
+              cath <## "use /d #team to delete the group",
+            bob <## "#team: cath left the group (signed)",
+            alice <## "#team: cath left the group (signed)"
+          ]
+        sendRelayJoinWithMembership cath 1
+        bob <## "error: memberJoinRequestViaRelay: rejected join with the member ID of a member that left or was removed"
+        withCCTransaction bob (\db -> DB.query db "SELECT member_status FROM group_members WHERE local_display_name = ?" (Only ("cath" :: T.Text)))
+          `shouldReturn` [Only ("left" :: T.Text)]
+
+sendRelayJoinWithMembership :: TestCC -> GroupId -> IO ()
+sendRelayJoinWithMembership cc groupId =
+  withCCUser cc $ \user -> do
+    let joinRelay = do
+          cxt <- chatStoreCxt
+          g@(GIK gInfo _) <- withStore $ \db -> getGroupInfoKeys db cxt user groupId
+          relayMems <- withStore' $ \db -> getGroupRelayMembers db cxt user gInfo
+          forM_ [(rId, rLink) | GroupMember {memberId = rId, relayLink = Just rLink} <- relayMems] $ \(relayMemberId, rLink) -> do
+            (_, _, cReq, _) <- getShortLinkConnReq' NRMInteractive user rLink
+            (connId, _) <- withAgent $ \a -> prepareConnectionToJoin a (aUserId user) True cReq PQSupportOff
+            dm <- encodeXMemberConnInfo PQSupportOff g relayMemberId cathProfile
+            void $ withAgent $ \a -> joinConnection a NRMInteractive (aUserId user) connId True cReq dm PQSupportOff SMSubscribe
+    runExceptT joinRelay `runReaderT` chatController cc >>= either (fail . show) (\_ -> pure ())
 
 testChannelBlockMemberSigned :: HasCallStack => TestParams -> IO ()
 testChannelBlockMemberSigned ps =
@@ -14551,6 +14924,49 @@ testChannelRosterMultipartReassembly ps =
   where
     cfg = testCfg {fileChunkSize = 30}
 
+testChannelLargeRosterReachesRelay :: HasCallStack => TestParams -> IO ()
+testChannelLargeRosterReachesRelay ps =
+  withNewTestChat ps "alice" aliceProfile $ \alice ->
+    withNewTestChatOpts ps relayTestOpts "bob" bobProfile $ \bob ->
+      withNewTestChat ps "cath" cathProfile $ \cath ->
+        withNewTestChat ps "dan" danProfile $ \dan -> do
+          (shortLink, fullLink) <- prepareChannel1Relay "team" alice bob
+          memberJoinChannel "team" [bob] [alice] shortLink fullLink cath
+          threadDelay 100000
+          alice ##> "/mr #team cath moderator"
+          alice <## "#team: you changed the role of cath to moderator (signed)"
+          concurrentlyN_
+            [ bob <## "#team: alice changed the role of cath from observer to moderator (signed)",
+              cath <## "#team: alice changed your role from observer to moderator (signed)"
+            ]
+          threadDelay 100000
+          [Only cathGMId] <- withCCTransaction alice $ \db ->
+            DB.query db "SELECT group_member_id FROM group_members WHERE local_display_name = ?" (Only ("cath" :: T.Text)) :: IO [Only Int64]
+          g <- C.newRandom
+          forM_ [1 .. 230 :: Int] $ \i -> do
+            (memberKey :: C.PublicKeyEd25519, _) <- atomically $ C.generateKeyPair g
+            withCCTransaction alice $ \db ->
+              DB.execute
+                db
+                [sql|
+                  INSERT INTO group_members
+                    (group_id, member_id, member_role, member_category, member_status, user_id, local_display_name,
+                     contact_profile_id, created_at, updated_at, index_in_group, member_pub_key)
+                  SELECT group_id, ?, ?, member_category, member_status, user_id, local_display_name,
+                    contact_profile_id, created_at, updated_at, ?, ?
+                  FROM group_members WHERE group_member_id = ?
+                |]
+                (MemberId $ B.pack $ "member-id-" <> show (100000 + i), GRMember, 1000 + i, memberKey, cathGMId)
+          alice ##> ("/_member role #1 " <> show cathGMId <> " admin")
+          alice <## "#team: you changed the role of cath to admin (signed)"
+          concurrentlyN_
+            [ bob <## "#team: alice changed the role of cath from moderator to admin (signed)",
+              cath <## "#team: alice changed your role from moderator to admin (signed)"
+            ]
+          threadDelay 100000
+          memberJoinChannel "team" [bob] [alice, cath] shortLink fullLink dan
+          waitMemberRow dan "cath" (Just "admin")
+
 testChannelRosterDigestMismatchRejected :: HasCallStack => TestParams -> IO ()
 testChannelRosterDigestMismatchRejected ps =
   withNewTestChat ps "alice" aliceProfile $ \alice ->
@@ -16025,24 +16441,49 @@ memberIdByName cc name = do
     (Only mid : _) -> pure (MemberId mid)
     _ -> fail $ "no member " <> T.unpack name
 
-relayConnIdToMember :: TestCC -> T.Text -> IO ByteString
+sendGroupEvent :: MsgEncodingI e => (DB.Connection -> StoreCxt -> User -> GroupInfo -> IO [GroupMember]) -> TestCC -> GroupId -> ChatMsgEvent e -> IO ()
+sendGroupEvent getRecipients cc groupId evt =
+  withCCUser cc $ \user -> do
+    let sendToRecipients = do
+          cxt <- chatStoreCxt
+          g@(GIK gInfo _) <- withStore $ \db -> getGroupInfoKeys db cxt user groupId
+          recipients <- withStore' $ \db -> getRecipients db cxt user gInfo
+          void $ sendGroupMessage' user g recipients evt
+    runExceptT sendToRecipients `runReaderT` chatController cc >>= either (fail . show) pure
+
+currentGroupMembers :: DB.Connection -> StoreCxt -> User -> GroupInfo -> IO [GroupMember]
+currentGroupMembers db cxt user gInfo = filter memberCurrent <$> getGroupMembers db cxt user gInfo
+
+relayConnIdToMember :: TestCC -> T.Text -> IO ConnId
 relayConnIdToMember cc name = do
   rows <- withCCTransaction cc $ \db ->
     DB.query
       db
       "SELECT c.agent_conn_id FROM connections c JOIN group_members m ON m.group_member_id = c.group_member_id WHERE m.local_display_name = ?"
       (Only name) ::
-      IO [Only ByteString]
+      IO [Only ConnId]
   case rows of
     (Only connId : _) -> pure connId
     _ -> fail $ "no relay connection to member " <> T.unpack name
 
-agentSendBody :: TestCC -> ByteString -> ByteString -> IO ()
+contactAgentConnId :: TestCC -> T.Text -> IO ConnId
+contactAgentConnId cc name = do
+  rows <- withCCTransaction cc $ \db ->
+    DB.query
+      db
+      "SELECT c.agent_conn_id FROM connections c JOIN contacts ct ON ct.contact_id = c.contact_id WHERE ct.local_display_name = ?"
+      (Only name) ::
+      IO [Only ConnId]
+  case rows of
+    (Only connId : _) -> pure connId
+    _ -> fail $ "no connection to contact " <> T.unpack name
+
+agentSendBody :: TestCC -> ConnId -> ByteString -> IO ()
 agentSendBody cc connId body = do
   let ChatController {smpAgent} = chatController cc
   runExceptT (sendMessages smpAgent [(connId, PQEncOff, MsgFlags False, vrValue body)]) >>= either (fail . show) (const $ pure ())
 
-lastSndMsgFlags :: TestCC -> ByteString -> Int -> IO [T.Text]
+lastSndMsgFlags :: TestCC -> ConnId -> Int -> IO [T.Text]
 lastSndMsgFlags cc connId n = do
   rows <- withCCAgentTransaction cc $ \db ->
     DB.query
@@ -16115,7 +16556,7 @@ rcvMsgFlags ChatController {chatStore, smpAgent} ciId =
     $>>= \(connId :: ByteString, msgId :: Int64) -> withTransaction (agentClientStore smpAgent) $ \db ->
       maybeFirstRow fromOnly $ DB.query db "SELECT msg_flags FROM messages WHERE conn_id = ? AND internal_id = ?" (connId, msgId)
 
-lastSndMsgId :: TestCC -> ByteString -> IO Int
+lastSndMsgId :: TestCC -> ConnId -> IO Int
 lastSndMsgId cc connId = do
   [Only n] <- withCCAgentTransaction cc $ \db ->
     DB.query db "SELECT last_internal_snd_msg_id FROM connections WHERE conn_id = ?" (Only connId)

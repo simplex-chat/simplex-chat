@@ -39,7 +39,7 @@ import Simplex.Chat.Store.Shared
 import Simplex.Chat.Types
 import Simplex.Chat.Types.Preferences
 import Simplex.Messaging.Agent.Protocol (ConnId)
-import Simplex.Messaging.Agent.Store.AgentStore (firstRow, firstRow', fromOnlyBI, maybeFirstRow)
+import Simplex.Messaging.Agent.Store.AgentStore (firstRow, firstRow', maybeFirstRow)
 import Simplex.Messaging.Agent.Store.DB (BoolInt (..))
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import Simplex.Messaging.Util (eitherToMaybe)
@@ -102,7 +102,7 @@ getConnectionEntityKeys db cxt user@User {userId, userContactId} agentConnId = d
         DB.query
           db
           [sql|
-            SELECT connection_id, agent_conn_id, conn_level, via_contact, via_user_contact_link, via_group_link, group_link_id, xcontact_id, custom_user_profile_id,
+            SELECT connection_id, agent_conn_id, conn_level, via_contact, via_user_contact_link, via_group_link, group_link_id, via_short_link_contact, xcontact_id, custom_user_profile_id,
               conn_status, conn_type, contact_conn_initiated, local_alias, contact_id, group_member_id, user_contact_link_id,
               created_at, security_code, security_code_verified_at, pq_support, pq_encryption, pq_snd_enabled, pq_rcv_enabled, auth_err_counter, quota_err_counter,
               conn_chat_version, peer_chat_min_version, peer_chat_max_version
@@ -349,11 +349,12 @@ getPendingConnsToSub db User {userId} filterToSubscribe =
       |]
 
 shouldSyncConnections :: DB.Connection -> IO Bool
-shouldSyncConnections db =
-  fromOnlyBI . head
-    <$> DB.query_
+shouldSyncConnections db = do
+  [Only (BI shouldSync)] <-
+    DB.query_
       db
       "SELECT should_sync FROM connections_sync WHERE connections_sync_id = 1"
+  pure shouldSync
 
 setConnectionsSyncTs :: DB.Connection -> IO ()
 setConnectionsSyncTs db = do

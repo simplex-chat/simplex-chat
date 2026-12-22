@@ -344,14 +344,14 @@ struct GroupChatInfoView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             groupSimplexNameView(groupInfo) { groupInfo = $0 }
-            if let webPage = groupInfo.groupProfile.publicGroup?.publicGroupAccess?.groupWebPage,
-               let url = URL(string: webPage) {
-                Link(destination: url) {
+            if let webPage = groupInfo.groupProfile.publicGroup?.publicGroupAccess?.groupWebPage {
+                Button { openBrowserAlert(uri: webPage) } label: {
                     Text(webPage)
                         .font(.subheadline)
                         .lineLimit(1)
                         .truncationMode(.tail)
                 }
+                .buttonStyle(.borderless)
             }
             if groupInfo.useRelays,
                let count = groupInfo.groupSummary.publicMemberCount,
@@ -717,7 +717,7 @@ struct GroupChatInfoView: View {
             if let d = groupInfo.groupProfile.publicGroup?.publicGroupAccess?.groupDomainClaim?.shortName {
                 Label("\(d)", systemImage: "number")
             } else {
-                Label("Get SimpleX name (BETA)", systemImage: "number")
+                Label("Get SimpleX name", systemImage: "number")
             }
         }
     }

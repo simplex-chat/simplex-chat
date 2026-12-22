@@ -1,8 +1,8 @@
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE DuplicateRecordFields #-}
+{-# LANGUAGE ExplicitNamespaces #-}
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedStrings #-}
-{-# LANGUAGE PatternSynonyms #-}
 {-# LANGUAGE PostfixOperators #-}
 {-# LANGUAGE RankNTypes #-}
 {-# LANGUAGE ScopedTypeVariables #-}
@@ -37,11 +37,11 @@ import Simplex.Chat.Options
 import Simplex.Chat.Protocol (MsgPriority (..), supportedChatVRange)
 import Simplex.Chat.Terminal.Notification (hideException)
 import Simplex.Chat.Terminal.Output (ChatTerminal (ChatTerminal, activeTo))
-import Simplex.Chat.Types (ContactId, VersionRangeChat, authErrDisableCount, sameVerificationCode, verificationCode, pattern VersionChat)
+import Simplex.Chat.Types (ContactId, VersionRangeChat, authErrDisableCount, sameVerificationCode, verificationCode, data VersionChat)
 import Simplex.Messaging.Agent.Env.SQLite
 import Simplex.Messaging.Agent.RetryInterval
 import qualified Simplex.Messaging.Agent.Store.DB as DB
-import Simplex.Messaging.Client (NetworkTimeout (..))
+import Simplex.Messaging.Client (NetworkTimeout (..), defaultNetworkConfig)
 import Control.Concurrent.STM (atomically, modifyTVar', newTVarIO, readTVarIO)
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Encoding.String (strEncode)
@@ -127,6 +127,7 @@ chatDirectTests = do
     it "mark call invitation missed when the caller ends the call" testMissedCall
   describe "maintenance mode" $ do
     it "stop chat stops all threads, start chat restarts them" testStopStartChat
+    it "start chat recorded for the apps" testStartChatFixture
 #if !defined(dbPostgres)
     it "start/stop/export/import chat" testMaintenanceMode
     it "export/import chat with files" testMaintenanceModeWithFiles
@@ -194,8 +195,11 @@ chatDirectTests = do
   describe "delivery receipts" $ do
     it "should send delivery receipts" testSendDeliveryReceipts
     it "should send delivery receipts depending on configuration" testConfigureDeliveryReceipts
+    it "should clear receipt overrides of one profile only" testClearReceiptOverridesOfProfile
   describe "link content filter" $ do
     it "filter chat by link content" testLinkContentFilter
+  describe "received links" $ do
+    it "should parse received links to open them" testReceivedLinks
   describe "negotiate connection peer chat protocol version range" $ do
     describe "peer version range correctly set for new connection via invitation" $ do
       testInvVRange supportedChatVRange supportedChatVRange
@@ -1765,6 +1769,13 @@ testStopStartChat ps =
   where
     cfg = testCfg {initialCleanupManagerDelay = 0, cleanupManagerStepDelay = 0, ciExpirationInterval = 500000}
 
+testStartChatFixture :: HasCallStack => TestParams -> IO ()
+testStartChatFixture ps =
+  withNewTestChatOpts ps testOpts {coreOptions = testCoreOpts {maintenance = True}} "alice" aliceProfile $ \alice ->
+    apiFixture "database/start" alice [(netCfg, "NET_CFG")] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_start main=on snd_files=on", "/_network " <> netCfg, "/_check running", "/users", "/_start main=on"]}
+  where
+    netCfg = LB.unpack $ J.encode defaultNetworkConfig
+
 testMaintenanceMode :: HasCallStack => TestParams -> IO ()
 testMaintenanceMode ps = do
   withNewTestChat ps "bob" bobProfile $ \bob -> do
@@ -1846,10 +1857,11 @@ testMaintenanceModeWithFiles ps = withXFTPServer ps $ do
 
       let backupDBs = [tmpPath ps <> "/alice_chat.db.bak", tmpPath ps <> "/alice_agent.db.bak"]
       forM_ backupDBs $ \f -> B.writeFile f ""
+      B.writeFile (aliceFiles </> "c:test.jpg") ""
       alice ##> "/_stop"
       alice <## "chat stopped"
       alice ##> ("/_db export {\"archivePath\": \"" <> archive <> "\"}")
-      alice <## "ok"
+      alice <## "archive export errors: [AEFileError {file = \"c:test.jpg\", fileError = \"Cannot build selector from \\\"simplex_v1_files/c:test.jpg\\\"\"}]"
       let exportedDBs = [tmpPath ps <> "/alice_chat.db.exported", tmpPath ps <> "/alice_agent.db.exported"]
       forM_ exportedDBs $ \f -> B.writeFile f ""
       alice ##> "/_db delete"
@@ -3761,6 +3773,35 @@ testConfigureDeliveryReceipts ps =
       cc2 <# (name1 <> "> " <> msg)
       cc1 <// 50000
 
+testClearReceiptOverridesOfProfile :: HasCallStack => TestParams -> IO ()
+testClearReceiptOverridesOfProfile =
+  testChat3 aliceProfile bobProfile cathProfile $
+    \alice bob cath -> do
+      createGroup2 "team" alice bob
+      alice ##> "/receipts @bob on"
+      alice <## "ok"
+      alice ##> "/receipts #team on"
+      alice <## "ok"
+      alice ##> "/create user alisa"
+      showActiveUser alice "alisa"
+      createGroup2 "club" alice cath
+      alice ##> "/receipts @cath on"
+      alice <## "ok"
+      alice ##> "/receipts #club on"
+      alice <## "ok"
+      alice ##> "/_set receipts contacts 1 on clear_overrides=on"
+      alice <## "ok"
+      alice ##> "/_set receipts groups 1 on clear_overrides=on"
+      alice <## "ok"
+      overrideUserIds alice `shouldReturn` ([[2]], [[2]])
+  where
+    overrideUserIds :: TestCC -> IO ([[Int]], [[Int]])
+    overrideUserIds cc =
+      withCCTransaction cc $ \db ->
+        (,)
+          <$> DB.query_ db "SELECT user_id FROM contacts WHERE send_rcpts IS NOT NULL"
+          <*> DB.query_ db "SELECT user_id FROM groups WHERE send_rcpts IS NOT NULL"
+
 testConnInvChatVRange :: HasCallStack => VersionRangeChat -> VersionRangeChat -> TestParams -> IO ()
 testConnInvChatVRange ct1VRange ct2VRange ps =
   withNewTestChatCfg ps testCfg {chatVRange = ct1VRange} "alice" aliceProfile $ \alice -> do
@@ -3886,3 +3927,22 @@ testLinkContentFilter =
       bob ##> "/_get content types @2"
       bob <## "Chat content types: link, text"
       bob #$> ("/_get chat @2 content=link count=100", chat, [(0, "https://simplex.chat"), (0, "check out https://example.com"), (1, "visit http://test.org"), (0, simplexLink), (1, "[click here](https://link.example.com)"), (0, "visit example.com for info")])
+
+testReceivedLinks :: HasCallStack => TestParams -> IO ()
+testReceivedLinks =
+  testChat2 aliceProfile bobProfile $
+    \alice bob -> do
+      connectUsers alice bob
+      forM_ links $ \link -> do
+        bob #> ("@alice " <> link)
+        alice <# ("bob> " <> link)
+      apiFixture "links/received-links" alice [] FixtureRequests {frMarkdown = [], frUris = links, frCommands = []}
+  where
+    links =
+      [ "https://example.com/page?q=1",
+        "https://example.com/" <> replicate 200 'b',
+        "https://" <> intercalate "." (replicate 3 $ replicate 60 'a') <> ".example.com/" <> replicate 200 'b',
+        "https://" <> replicate 180 'a' <> "@example.com?q=" <> replicate 200 'b',
+        "https://user%40name@example.com/page?ref=123",
+        "ftp://example.com/file"
+      ]
