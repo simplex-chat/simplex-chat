@@ -393,6 +393,22 @@ __attribute__((export_name("tree"))) uint32_t guest_tree(uint32_t depth)
   return branch(depth);
 }
 
+__attribute__((export_name("colour_error"))) uint32_t guest_colour_error(uint32_t size)
+{
+  uint8_t *icc = malloc(size ? size : 1);
+  Image image = {0};
+  uint32_t error;
+
+  if (!icc)
+    return UINT32_MAX;
+  input_read(0, icc, size);
+  image.icc = icc;
+  image.icc_size = size;
+  error = colour_prepare(&image, LAYOUT_RGBX8) ? colour_table_error() : UINT32_MAX;
+  free(icc);
+  return error;
+}
+
 __attribute__((export_name("grow"))) uint32_t guest_grow(uint32_t iterations)
 {
   uint32_t pages = 0;

@@ -1,3 +1,4 @@
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include "guest.h"
@@ -5,7 +6,9 @@
 #include "skcms.h"
 
 #define TRANSFORM_PIXELS (1u << 20)
-#define ENCODED_ENTRIES 16384
+#define LINEAR_BITS 14
+#define LINEAR_ONE (1 << LINEAR_BITS)
+#define CHECKED_PIXELS 65536
 
 static struct {
   skcms_ICCProfile source;
@@ -16,9 +19,9 @@ static struct {
   size_t bytes;
   int tabled;
   int greyed;
-  float linear[3][256];
-  skcms_Matrix3x3 matrix;
-  float encoded[ENCODED_ENTRIES];
+  int32_t linear[3][256];
+  int32_t matrix[3][3];
+  uint8_t encoded[LINEAR_ONE + 1];
   uint8_t grey[3][256];
 } colour;
 
@@ -129,9 +132,9 @@ static int tabled(void)
   static const skcms_Matrix3x3 identity = {{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}};
   const skcms_ICCProfile *source = &colour.source, *target = &colour.target;
   skcms_TransferFunction inverse;
-  skcms_Matrix3x3 from_target;
-  float level;
-  int c, i;
+  skcms_Matrix3x3 from_target, matrix;
+  float level, value;
+  int r, c, i;
 
   if ((colour.format != skcms_PixelFormat_RGB_888 && colour.format != skcms_PixelFormat_RGBA_8888) || colour.alpha == skcms_AlphaFormat_PremulAsEncoded ||
       source->data_color_space != skcms_Signature_RGB || target->data_color_space != skcms_Signature_RGB || source->has_A2B || source->has_CICP ||
@@ -140,14 +143,25 @@ static int tabled(void)
       !same_curve(&target->trc[0], &target->trc[1]) || !same_curve(&target->trc[0], &target->trc[2]) ||
       !skcms_TransferFunction_invert(&target->trc[0].parametric, &inverse) || !skcms_Matrix3x3_invert(&target->toXYZD50, &from_target))
     return 0;
-  colour.matrix = memcmp(&target->toXYZD50, &source->toXYZD50, sizeof(skcms_Matrix3x3)) ? skcms_Matrix3x3_concat(&from_target, &source->toXYZD50) : identity;
+  matrix = memcmp(&target->toXYZD50, &source->toXYZD50, sizeof(skcms_Matrix3x3)) ? skcms_Matrix3x3_concat(&from_target, &source->toXYZD50) : identity;
+  for (r = 0; r < 3; r++)
+    for (c = 0; c < 3; c++) {
+      if (!(fabsf(matrix.vals[r][c]) < 2))
+        return 0;
+      colour.matrix[r][c] = (int32_t)lrintf(matrix.vals[r][c] * LINEAR_ONE);
+    }
   for (c = 0; c < 3; c++)
     for (i = 0; i < 256; i++) {
       level = (float)i * (1 / 255.0f);
-      colour.linear[c][i] = identity_curve(&source->trc[c]) ? level : skcms_TransferFunction_eval(&source->trc[c].parametric, level);
+      value = identity_curve(&source->trc[c]) ? level : skcms_TransferFunction_eval(&source->trc[c].parametric, level);
+      if (!(value > -0.001f && value < 1.001f))
+        return 0;
+      colour.linear[c][i] = (int32_t)lrintf(fminf(fmaxf(value, 0), 1) * LINEAR_ONE);
     }
-  for (i = 0; i < ENCODED_ENTRIES; i++)
-    colour.encoded[i] = skcms_TransferFunction_eval(&inverse, (float)i / (ENCODED_ENTRIES - 1)) * 255 + 0.5f;
+  for (i = 0; i <= LINEAR_ONE; i++) {
+    value = skcms_TransferFunction_eval(&inverse, (float)i / LINEAR_ONE) * 255 + 0.5f;
+    colour.encoded[i] = !(value > 0) ? 0 : value >= 255 ? 255 : (uint8_t)value;
+  }
   return 1;
 }
 
@@ -200,29 +214,19 @@ int colour_prepare(Image *image, uint32_t layout)
   return 1;
 }
 
-static uint8_t encode(float linear)
+static uint8_t encode(int32_t linear)
 {
-  const float position = linear * (ENCODED_ENTRIES - 1);
-  size_t index;
-  float value;
+  const int32_t index = (linear + (1 << (LINEAR_BITS - 1))) >> LINEAR_BITS;
 
-  if (!(position > 0))
-    value = colour.encoded[0];
-  else if (position >= ENCODED_ENTRIES - 1)
-    value = colour.encoded[ENCODED_ENTRIES - 1];
-  else {
-    index = (size_t)position;
-    value = colour.encoded[index] + (colour.encoded[index + 1] - colour.encoded[index]) * (position - (float)index);
-  }
-  return !(value > 0) ? 0 : value >= 255 ? 255 : (uint8_t)value;
+  return colour.encoded[index < 0 ? 0 : index > LINEAR_ONE ? LINEAR_ONE : index];
 }
 
 static void apply_tables(uint8_t *pixels, size_t count)
 {
-  const float (*m)[3] = colour.matrix.vals;
+  const int32_t (*m)[3] = colour.matrix;
   const int opaque = colour.bytes == 4 && colour.alpha == skcms_AlphaFormat_Opaque;
   uint8_t *p = pixels;
-  float r, g, b;
+  int32_t r, g, b;
   size_t i;
 
   for (i = 0; i < count; i++, p += colour.bytes) {
@@ -280,6 +284,37 @@ void colour_convert(Image *image, size_t count)
 {
   if (colour_prepare(image, image->layout))
     colour_apply(image->pixels, count);
+}
+
+uint32_t colour_table_error(void)
+{
+  uint8_t *tabled = malloc(CHECKED_PIXELS * 4), *transformed = malloc(CHECKED_PIXELS * 4);
+  uint32_t error = 0, red, i;
+  int difference;
+
+  if (!colour.tabled || colour.bytes != 4 || !tabled || !transformed) {
+    free(tabled);
+    free(transformed);
+    return UINT32_MAX;
+  }
+  for (red = 0; red < 256; red++) {
+    for (i = 0; i < CHECKED_PIXELS; i++) {
+      tabled[4 * i] = (uint8_t)red;
+      tabled[4 * i + 1] = (uint8_t)(i >> 8);
+      tabled[4 * i + 2] = (uint8_t)i;
+      tabled[4 * i + 3] = 255;
+    }
+    memcpy(transformed, tabled, CHECKED_PIXELS * 4);
+    apply_tables(tabled, CHECKED_PIXELS);
+    skcms_Transform(transformed, colour.format, colour.alpha, &colour.source, transformed, colour.format, colour.alpha, &colour.target, CHECKED_PIXELS);
+    for (i = 0; i < CHECKED_PIXELS * 4; i++) {
+      difference = abs(tabled[i] - transformed[i]);
+      error = (uint32_t)difference > error ? (uint32_t)difference : error;
+    }
+  }
+  free(tabled);
+  free(transformed);
+  return error;
 }
 
 static const uint8_t *float_target(size_t *size)

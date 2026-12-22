@@ -70,6 +70,7 @@ mediaSandboxTests = do
     it "should read the EXIF orientation of JPEG, TIFF and WebP" testOrientations
     it "should show CMYK JPEGs inverted, with and without Adobe's marker" testCmyk
     it "should convert the colours of other ICC profiles to sRGB or Display P3" testOtherProfiles
+    it "should convert every colour of each v4 RGB profile of Compact-ICC-Profiles through tables within one level of skcms" testColourTables
     it "should mix the channels of colour pixels whose grey profile holds a colour matrix, as skcms does" testGreyProfileOfColourMatrix
     it "should convert colour pixels whose grey profile holds A2B from their first channel, as skcms does" testGreyProfileWithA2B
     it "should read TIFF floating-point samples as 8 bits" testTiffFloats
@@ -323,6 +324,28 @@ testOtherProfiles = do
   wide <- openFrames $ jpegWithIcc adobeRgb jpeg
   framesProfile wide `shouldBe` CPDisplayP3
   closeFrames wide
+
+testColourTables :: IO ()
+testColourTables =
+  forM_ profiles \name -> do
+    icc <- B.readFile $ "cbits/media-sandbox/compact-icc-profiles/profiles" </> name
+    measured <- colourTableError defaultLimits icc
+    (name, measured) `shouldSatisfy` either (const False) (<= 1) . snd
+  where
+    profiles =
+      [ "AdobeCompat-v4.icc",
+        "AppleCompat-v4.icc",
+        "ColorMatchCompat-v4.icc",
+        "DCI-P3-v4.icc",
+        "ProPhoto-v4.icc",
+        "Rec2020-g24-v4.icc",
+        "Rec2020-v4.icc",
+        "Rec2020Compat-v4.icc",
+        "Rec601NTSC-v4.icc",
+        "Rec601PAL-v4.icc",
+        "Rec709-v4.icc",
+        "WideGamutCompat-v4.icc"
+      ]
 
 testGreyProfileOfColourMatrix :: IO ()
 testGreyProfileOfColourMatrix = do
@@ -1622,6 +1645,11 @@ growSandbox limits iterations = with 0 \pages -> do
   r <- testCall limits \l message -> sandboxGrow l iterations pages message
   traverse (const $ peek pages) r
 
+colourTableError :: Limits -> ByteString -> IO (Either Failure Word32)
+colourTableError limits icc = BU.unsafeUseAsCStringLen icc \(buf, len) -> with 0 \difference -> do
+  r <- testCall limits \l message -> sandboxColourError l (castPtr buf) (fromIntegral len) difference message
+  traverse (const $ peek difference) r
+
 trapAfterFailures :: Limits -> ByteString -> IO (Either Failure ())
 trapAfterFailures limits bytes = BU.unsafeUseAsCStringLen bytes \(buf, len) ->
   testCall limits \l message -> sandboxTrapAfterFailures l (castPtr buf) (fromIntegral len) message
@@ -1658,6 +1686,8 @@ foreign import ccall safe "sandbox_spin" sandboxSpin :: Ptr () -> CSize -> CStri
 foreign import ccall safe "sandbox_tree" sandboxTree :: Ptr () -> Word32 -> Ptr Word32 -> CString -> IO CInt
 
 foreign import ccall safe "sandbox_grow" sandboxGrow :: Ptr () -> Word32 -> Ptr Word32 -> CString -> IO CInt
+
+foreign import ccall safe "sandbox_colour_error" sandboxColourError :: Ptr () -> Ptr Word8 -> CSize -> Ptr Word32 -> CString -> IO CInt
 
 foreign import ccall safe "sandbox_trap_after_failures" sandboxTrapAfterFailures :: Ptr () -> Ptr Word8 -> CSize -> CString -> IO CInt
 

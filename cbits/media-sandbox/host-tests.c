@@ -46,6 +46,13 @@ static void grow(sandbox *session, void *argument)
   call->value = w2c_image_grow(&session->instance, call->argument);
 }
 
+static void colour_error(sandbox *session, void *argument)
+{
+  Test *call = argument;
+
+  call->value = w2c_image_colour_error(&session->instance, call->argument);
+}
+
 typedef struct {
   uint32_t address, length, format, width, height, count;
   const uint8_t *data;
@@ -112,6 +119,20 @@ int sandbox_grow(const sandbox_limits *limits, uint32_t iterations, uint32_t *pa
   int status = run_test(limits, 0, grow, &test, message);
 
   *pages = test.value;
+  return status;
+}
+
+int sandbox_colour_error(const sandbox_limits *limits, const uint8_t *data, size_t size, uint32_t *error, char *message)
+{
+  Test test = {(uint32_t)size, 0};
+  sandbox *session;
+  int status = host_start(limits, size, host_read_memory, (void *)data, colour_error, &test, &session);
+
+  message[0] = 0;
+  if (session)
+    memcpy(message, session->message, SANDBOX_MESSAGE_SIZE);
+  sandbox_close(session);
+  *error = test.value;
   return status;
 }
 
