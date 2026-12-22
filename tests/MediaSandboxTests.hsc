@@ -63,7 +63,7 @@ mediaSandboxTests = do
     it "should decode JPEG, PNG, GIF, BMP and TIFF as JuicyPixels does" testSameAsJuicyPixels
     it "should decode or refuse every test image of mozjpeg, libspng, libpng and libtiff" testLibraryImages
     it "should decode JPEG at the DCT scale, 1/8 to 1, that covers the box, then fit it to the box" testJpegScales
-    it "should decode JPEG with the pixels of hs-jpeg-turbo at each DCT scale that divides its sides" testSameAsJpegTurbo
+    it "should decode JPEG with the pixels of hs-jpeg-turbo at each DCT scale whose frame fits its box unresized" testSameAsJpegTurbo
     it "should decode what was received of a cut-off JPEG and PNG" testCutOff
     it "should refuse malformed JPEG, PNG, TIFF, BMP, GIF and WebP pictures" testMalformed
     it "should report camera RAW, BigTIFF and HEIC as unsupported" testUnsupported
@@ -220,15 +220,21 @@ testJpegScales = forM_ [(37, 23), (1001, 999), (65500, 1)] \(w, h) -> do
 testSameAsJpegTurbo :: IO ()
 testSameAsJpegTurbo = do
   files <- forM (["tests/fixtures/test.jpg", "tests/fixtures/logo.jpg"] <> map (jpegDir </>) ["testorig.jpg", "testimgint.jpg", "testimgari.jpg"]) \path -> (path,) <$> B.readFile path
-  generated <- sequence [(name <> " " <> show size,) <$> subsampledJpeg subsampling (photo size) | (name, subsampling) <- subsamplings, size <- [(5, 3), (33, 31), (129, 67), (136, 72)]]
-  forM_ (files <> generated) \(name, jpeg) -> do
+  generated <- sequence [(name <> " " <> show size,) <$> subsampledJpeg subsampling 90 (photo size) | (name, subsampling) <- subsamplings, size <- [(5, 3), (33, 31), (129, 67), (136, 72)]]
+  noisy <- sequence [(name <> " noise at " <> show quality,) <$> subsampledJpeg subsampling quality (noise (136, 72)) | (name, subsampling) <- subsamplings, quality <- [50, 100]]
+  forM_ (files <> generated <> noisy) \(name, jpeg) -> do
     Right JpegHeader {jpegWidth = w, jpegHeight = h} <- readJpegHeader jpeg
-    forM_ [(d, scale) | (d, scale) <- [(1, Full), (2, Half), (4, Quarter), (8, Eighth)], w `mod` d == 0, h `mod` d == 0] \(d, scale) -> do
+    forM_ [(d, scale, (scaled w d, scaled h d)) | (d, scale) <- [(1, Full), (2, Half), (4, Quarter), (8, Eighth)], unresized (w, h) (scaled w d, scaled h d)] \(d, scale, size) -> do
       Right expected <- JPEGTurbo.decodeJpeg (DecodeOptions scale maxImagePixels 128) jpeg
-      Right (_, size, pixels) <- framesOf defaultLimits (w `div` d, h `div` d) (InputBytes jpeg)
-      (name, d, size, V.length $ V.filter id $ V.zipWith (/=) pixels (rgba8 expected)) `shouldBe` (name, d, (w `div` d, h `div` d), 0)
+      Right (_, frameSize, pixels) <- framesOf defaultLimits size (InputBytes jpeg)
+      (name, d, frameSize, V.length $ V.filter id $ V.zipWith (/=) pixels (rgba8 expected)) `shouldBe` (name, d, size, 0)
   where
     subsamplings = [("4:4:4", TJ2.TJSAMP_444), ("4:2:2", TJ2.TJSAMP_422), ("4:2:0", TJ2.TJSAMP_420), ("4:4:0", TJ2.TJSAMP_440), ("4:1:1", TJ2.TJSAMP_411), ("grey", TJ2.TJSAMP_GRAY)]
+    scaled side d = (side + d - 1) `div` d
+    unresized (w, h) (sw, sh) =
+      let scale = minimum [1, fromIntegral sw / fromIntegral w, fromIntegral sh / fromIntegral h] :: Double
+          side v = max 1 (floor (fromIntegral v * scale + 0.5))
+       in (side w, side h) == (sw, sh)
 
 testCutOff :: IO ()
 testCutOff = do
@@ -1395,6 +1401,11 @@ gradient (w, h) = generateImage (\x y -> PixelRGBA8 (fromIntegral $ x * 7 + y * 
 photo :: (Int, Int) -> Image PixelRGB8
 photo (w, h) = generateImage (\x y -> PixelRGB8 (fromIntegral $ x * 3) (fromIntegral $ y * 5) (fromIntegral $ (x * y) `shiftR` 3)) w h
 
+noise :: (Int, Int) -> Image PixelRGB8
+noise (w, h) = generateImage (\x y -> PixelRGB8 (byte x y 1) (byte x y 2) (byte x y 3)) w h
+  where
+    byte x y c = fromIntegral $ ((x * 7919 + y * 104729 + c * 1299709) * 2654435761) `shiftR` 24
+
 halve :: (Int, Int) -> (Int, Int)
 halve (w, h) = ((w + 1) `div` 2, (h + 1) `div` 2)
 
@@ -1413,10 +1424,10 @@ scanStart jpeg = sos + 2 + fromIntegral (B.index jpeg (sos + 2)) * 256 + fromInt
   where
     sos = B.length $ fst $ B.breakSubstring "\xFF\xDA" jpeg
 
-subsampledJpeg :: TJ2.TJSAMP -> Image PixelRGB8 -> IO ByteString
-subsampledJpeg subsampling Image {imageWidth, imageHeight, imageData} =
+subsampledJpeg :: TJ2.TJSAMP -> Int -> Image PixelRGB8 -> IO ByteString
+subsampledJpeg subsampling quality Image {imageWidth, imageHeight, imageData} =
   bracket TJ2.tjInitCompress TJ2.tjDestroy \compressor -> V.unsafeWith imageData \pixels -> with nullPtr \buffer -> with 0 \size -> do
-    0 <- TJ2.tjCompress2 compressor (castPtr pixels) (fromIntegral imageWidth) 0 (fromIntegral imageHeight) TJ2.TJPF_RGB buffer size subsampling 90 mempty
+    0 <- TJ2.tjCompress2 compressor (castPtr pixels) (fromIntegral imageWidth) 0 (fromIntegral imageHeight) TJ2.TJPF_RGB buffer size subsampling (fromIntegral quality) mempty
     jpeg <- peek buffer
     bytes <- peek size
     B.packCStringLen (castPtr jpeg, fromIntegral bytes) <* TJ2.tjFree jpeg

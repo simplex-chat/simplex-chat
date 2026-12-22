@@ -7,12 +7,10 @@
 
 #ifdef WITH_SIMD
 
-#define SCALEBITS  16
-#define ONE_HALF  (1 << (SCALEBITS - 1))
-#define F_0_228  14942
-#define F_0_285  18734
-#define F_0_344  22554
-#define F_0_402  26345
+#define F_0_344  11277
+#define F_0_714  23401
+#define F_1_402  22971
+#define F_1_772  29033
 
 typedef struct {
   v128_t low, high;
@@ -26,22 +24,25 @@ static inline Wide widened(const JSAMPLE *samples, int center)
   return w;
 }
 
-static inline v128_t scaled(Wide chroma_pairs, int16_t cb_factor, int16_t cr_factor)
+static inline v128_t scaled(v128_t chroma, int16_t factor)
 {
-  const v128_t factors = wasm_i16x8_make(cb_factor, cr_factor, cb_factor, cr_factor, cb_factor, cr_factor, cb_factor, cr_factor);
-  const v128_t half = wasm_i32x4_splat(ONE_HALF);
+  return wasm_i16x8_q15mulr_sat(wasm_i16x8_shl(chroma, 1), wasm_i16x8_splat(factor));
+}
 
-  return wasm_i16x8_narrow_i32x4(wasm_i32x4_shr(wasm_i32x4_add(wasm_i32x4_dot_i16x8(chroma_pairs.low, factors), half), SCALEBITS),
-                                 wasm_i32x4_shr(wasm_i32x4_add(wasm_i32x4_dot_i16x8(chroma_pairs.high, factors), half), SCALEBITS));
+static inline v128_t green_offset(v128_t cb, v128_t cr)
+{
+  const v128_t cb_factor = wasm_i16x8_splat(-F_0_344), cr_factor = wasm_i16x8_splat(-F_0_714), half = wasm_i32x4_splat(1 << 14);
+  const v128_t low = wasm_i32x4_add(wasm_i32x4_extmul_low_i16x8(cb, cb_factor), wasm_i32x4_extmul_low_i16x8(cr, cr_factor));
+  const v128_t high = wasm_i32x4_add(wasm_i32x4_extmul_high_i16x8(cb, cb_factor), wasm_i32x4_extmul_high_i16x8(cr, cr_factor));
+
+  return wasm_i16x8_narrow_i32x4(wasm_i32x4_shr(wasm_i32x4_add(low, half), 15), wasm_i32x4_shr(wasm_i32x4_add(high, half), 15));
 }
 
 static __attribute__((always_inline)) inline void colours(v128_t y, v128_t cb, v128_t cr, v128_t rgb[3])
 {
-  const Wide pairs = { wasm_i16x8_shuffle(cb, cr, 0, 8, 1, 9, 2, 10, 3, 11), wasm_i16x8_shuffle(cb, cr, 4, 12, 5, 13, 6, 14, 7, 15) };
-
-  rgb[0] = wasm_i16x8_add(wasm_i16x8_add(y, cr), scaled(pairs, 0, F_0_402));
-  rgb[1] = wasm_i16x8_add(wasm_i16x8_sub(y, cr), scaled(pairs, -F_0_344, F_0_285));
-  rgb[2] = wasm_i16x8_add(wasm_i16x8_add(y, wasm_i16x8_add(cb, cb)), scaled(pairs, -F_0_228, 0));
+  rgb[0] = wasm_i16x8_add(y, scaled(cr, F_1_402));
+  rgb[1] = wasm_i16x8_add(y, green_offset(cb, cr));
+  rgb[2] = wasm_i16x8_add(y, scaled(cb, F_1_772));
 }
 
 static __attribute__((always_inline)) inline void convert16(const JSAMPLE *inptr0, const JSAMPLE *inptr1, const JSAMPLE *inptr2, JSAMPLE *outptr,

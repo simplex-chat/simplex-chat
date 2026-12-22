@@ -185,23 +185,13 @@ jsimd_quantize_float(JCOEFPTR coef_block, FAST_FLOAT *divisors, FAST_FLOAT *work
 GLOBAL(int)
 jsimd_can_idct_2x2(void)
 {
-  return 0;
+  return DCTSIZE == 8 && BITS_IN_JSAMPLE == 8 && sizeof(JCOEF) == 2 && sizeof(ISLOW_MULT_TYPE) == 2;
 }
 
 GLOBAL(int)
 jsimd_can_idct_4x4(void)
 {
-  return 0;
-}
-
-GLOBAL(void)
-jsimd_idct_2x2(j_decompress_ptr cinfo, jpeg_component_info *compptr, JCOEFPTR coef_block, JSAMPARRAY output_buf, JDIMENSION output_col)
-{
-}
-
-GLOBAL(void)
-jsimd_idct_4x4(j_decompress_ptr cinfo, jpeg_component_info *compptr, JCOEFPTR coef_block, JSAMPARRAY output_buf, JDIMENSION output_col)
-{
+  return DCTSIZE == 8 && BITS_IN_JSAMPLE == 8 && sizeof(JCOEF) == 2 && sizeof(ISLOW_MULT_TYPE) == 2;
 }
 
 GLOBAL(int)
