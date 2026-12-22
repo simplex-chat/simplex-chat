@@ -139,7 +139,7 @@ mobileTests = do
       it "should open animations by their bounds and limits via C API" testImageOpenAnimationsCApi
       it "should return -2 for a frame whose input read failed via C API" testImageTransientFrameCApi
       it "should refuse the frame of a preview from others needing more than 40 MiB, and show the same picture from a file, via C API" testPreviewMemoryCApi
-      it "should read only the header of a picture opened in a box of 0 x 0, of a preview within the preview limits, refusing one over 64 KiB unread, and of another data URI up to 64 KiB within them and above with others' limits, via C API" testImageHeaderCApi
+      it "should read only the header of a picture opened in a box of 0 x 0, of a preview or a Markdown picture within the preview limits, refusing one over 64 KiB unread, and of another data URI from others, such as a theme's picture, within others' limits, via C API" testImageHeaderCApi
       it "should prepare a DIB as its BMP file via C API" testPrepareDibCApi
 
 noActiveUser :: LB.ByteString
@@ -783,7 +783,7 @@ testImageHeaderCApi ps = do
   imageOpen "./tests/fixtures/gif/animated.gif" Nothing 0 (0, 0) `shouldReturn` ([4, 160, 128, 2, 0, 0, 0], nullPtr)
   (3 : _, beyondOthers) <- imageOpen "./tests/fixtures/gif/animated-4320x4321.gif" Nothing 1 (0, 0)
   beyondOthers `shouldBe` nullPtr
-  imageOpen (dataUri $ jpegOfSize (2048, 2048) quadrants) Nothing 0 (0, 0) `shouldReturn` ([0, 2048, 2048, 1, 1, 0, 0], nullPtr)
+  imageOpen (dataUri $ jpegOfSize (2049, 2048) quadrants) Nothing 0 (0, 0) `shouldReturn` ([0, 2049, 2048, 1, 1, 0, 0], nullPtr)
   imageOpen (dataUri $ jpegOfSize (2048, 2048) quadrants) Nothing 2 (0, 0) `shouldReturn` ([0, 2048, 2048, 1, 1, 0, 0], nullPtr)
   imageOpen (dataUri $ jpegOfSize (2049, 2048) quadrants) Nothing 2 (0, 0) `shouldReturn` ([2, 0, 0, 0, 0, 0, 0], nullPtr)
   let padded n = dataUri $ quadrants <> B.replicate (n - B.length quadrants) 0
@@ -793,7 +793,7 @@ testImageHeaderCApi ps = do
   imageOpen (padded 65536) Nothing 3 (0, 0) `shouldReturn` ([2, 0, 0, 0, 0, 0, 0], nullPtr)
   heic <- writeTmp ps "photo.heic" $ "\0\0\0\x18" <> "ftypheic" <> B.replicate 12 0
   broken <- writeTmp ps "broken.jpg" "\xFF\xD8\xFF\xD9"
-  forM_ [(heic, 1), (broken, 2), (dataUri $ jpegOfSize (2049, 2048) quadrants, 2), ("./tests/fixtures/missing.jpg", 5), ("data:image/jpg;base64,!", 2)] $ \(source, status) ->
+  forM_ [(heic, 1), (broken, 2), ("./tests/fixtures/missing.jpg", 5), ("data:image/jpg;base64,!", 2)] $ \(source, status) ->
     imageOpen source Nothing 1 (0, 0) `shouldReturn` ([status, 0, 0, 0, 0, 0, 0], nullPtr)
   where
     dataUri bytes = "data:image/jpg;base64," <> BS.unpack (B64.encode bytes)

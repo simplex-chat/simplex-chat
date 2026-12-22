@@ -172,6 +172,7 @@ The Haskell API and the C exports: [3-spec.md](3-spec.md), sections 1 and 4.
 | A user who picks a GIF or WebP animation outside the bounds of animations | sent as its file | sent as its file, shown as its first frame |
 | A user who picks a GIF or WebP animation beyond the limits of pictures from others | sent as its file | sent as a file attachment, shown as its first frame |
 | A user who opens a Markdown file with pictures on iOS | its JPEG and PNG pictures shown, within the pixel budget of a file | at most 100 shown, within the same budget, re-encoded from the sandbox's pixels: opaque ones as JPEG, others as PNG |
+| A user who opens a received Markdown file with pictures | its pictures shown | each picture shown within the limits of previews: at most 64 KiB, 2048 × 2048 pixels and 40 MiB of memory; a larger one not shown (ep, 22 Dec) |
 | A user who imports a theme whose wallpaper is beyond the limits of pictures from others | imported | not imported |
 | A user who pastes a link whose website picture is beyond the limits of pictures from others | a link preview with the picture | the message without a link preview, until link previews move into the core (#8297) |
 | A user who pastes a link to a page with only ICO or SVG icons, or to an ICO, AVIF or HEIC picture | a link preview where the platform decodes the format | the message without a link preview, until the work on link previews |
