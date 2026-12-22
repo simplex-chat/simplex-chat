@@ -59,6 +59,7 @@ Create a run script `/usr/local/bin/relay-run`:
 exec /usr/local/bin/simplex-chat-relay \
   --relay \
   --headless \
+  --yes-migrate \
   --user-display-name "My Relay" \
   --user-image-file /home/relay/avatar.png \
   -d /home/relay/relay
@@ -106,6 +107,7 @@ https://smp4.simplex.im/r#73iEnnvCqPTVGArCAWUcRaj5hxRb7TbPCSZ2JY2VjCQ
 | --- | --- |
 | `--relay` | Run as a chat relay. Required. |
 | `--headless` | Don't ask interactive questions; create the profile and address automatically. On first start it also needs `--user-display-name`. |
+| `--yes-migrate` | Apply the database migrations of a new version at start without asking. A service has no console to answer. |
 | `--user-display-name NAME` | The relay's display name. Creates the profile on first start; on later starts it must match the existing profile. |
 | `--user-image-file FILE` | The relay's picture, from a `.png`, `.jpg` or `.jpeg` file, cropped to a square and resized to the profile image limit. Applied **only when the profile is created**; ignored afterwards. |
 | `--relay-address-server SERVER` | Create the relay address on a specific SMP server, e.g. `smp://<fingerprint>@smp.example.com`. By default a preset server is used. Requires `--relay`. |
@@ -171,14 +173,17 @@ The relay can also be built and run with Docker Compose, using PostgreSQL for st
    cat out/relay-address.txt
    ```
 
-To update the relay, pull the repository, remove `CHAT_REF` from `.env`, then build and start again:
+To update the relay, pull the repository, then build and start again:
 
 ```sh
 git pull
-sed -i '/^CHAT_REF=/d' .env
 docker compose build
 docker compose up -d
 ```
+
+Make local changes in `docker-compose.override.yml`, not in the files of the repository, so that `git pull` succeeds.
+The image is built from the commit set by `CHAT_REF` in the `Dockerfile`;
+`docker compose build --build-arg CHAT_REF=<ref>` builds another tag, branch or commit.
 
 To give the relay a picture, put a small `.png`/`.jpg`/`.jpeg` file (large images are rejected) next to the compose file and add a `docker-compose.override.yml`:
 

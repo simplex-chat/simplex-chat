@@ -4,8 +4,6 @@ services:
   relay:
     build:
       context: .
-      args:
-        CHAT_REF: ${CHAT_REF:-abfd0b7b9080e4c1f9f439ae056bd4b33dff64fb}
     image: chat-relay:latest                 # set your image/registry name
     container_name: chat-relay
     depends_on:
