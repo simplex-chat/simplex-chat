@@ -188,10 +188,6 @@ internal actual fun writeFrame(image: Long, frame: ImageBitmap): Int {
   }
 }
 
-actual fun resizeImageFileUri(uri: URI, maxSize: Int): String = chatResizeImageFileUri(uri.toFile().absolutePath, maxSize)
-
-actual fun resizeImageFileData(uri: URI, maxSize: Int): String = chatResizeImageFile(uri.toFile().absolutePath, maxSize, -1)
-
 actual fun prepareImageFile(uri: URI, options: PrepareImageOptions): PreparedPicture = prepareImage(uri.toFile().absolutePath, -1, options)
 
 private val transferredPictureTypes = listOf("image/png" to "png", "image/jpeg" to "jpg", "image/gif" to "gif", "image/webp" to "webp", "image/bmp" to "bmp", "image/tiff" to "tiff")

@@ -41,10 +41,6 @@ external fun chatEncryptFile(ctrl: ChatCtrl, fromPath: String, toPath: String): 
 external fun chatDecryptFile(fromPath: String, key: String, nonce: String, toPath: String): String
 external fun chatResizeImageUri(buffer: ByteBuffer, maxSize: Int): String
 external fun chatResizeImage(buffer: ByteBuffer, maxSize: Int, png: Int): String
-external fun chatResizeImageFileUri(path: String, maxSize: Int): String
-external fun chatResizeImageFile(path: String, maxSize: Int, png: Int): String
-external fun chatResizeImageFdUri(fd: Int, maxSize: Int): String
-external fun chatResizeImageFd(fd: Int, maxSize: Int, png: Int): String
 @JvmName("chatPrepareImage") external fun nativeChatPrepareImage(path: String?, fd: Int, options: String): String
 @JvmName("chatImageOpen") external fun nativeChatImageOpen(source: String, key: String?, nonce: String?, origin: Int, maxWidth: Int, maxHeight: Int, info: IntArray): Long
 external fun chatImageNextFramePixels(image: Long, pixels: Long, rowBytes: Int, height: Int, bgra: Int): Int

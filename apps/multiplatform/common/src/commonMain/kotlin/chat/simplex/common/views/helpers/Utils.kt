@@ -264,11 +264,6 @@ fun desktopSaveImageInTmp(uri: URI): CryptoFile? {
 }
 
 private fun resizeImageFromUri(uri: URI): Pair<ByteArray, String>? {
-  val data = resizeImageFileToDataSize(uri, MAX_IMAGE_SIZE)
-  if (data != null) {
-    val ext = if (data.firstOrNull() == 0x89.toByte()) "png" else "jpg"
-    return data to ext
-  }
   val image = getBitmapFromUri(uri) ?: return null
   val ext = if (image.hasAlpha()) "png" else "jpg"
   return resizeImageToDataSize(image, ext == "png", maxDataSize = MAX_IMAGE_SIZE).toByteArray() to ext

@@ -95,12 +95,6 @@ actual fun isImage(uri: URI): Boolean =
 
 internal actual fun writeFrame(image: Long, frame: ImageBitmap): Int = chatImageNextFrameBitmap(image, frame.asAndroidBitmap())
 
-actual fun resizeImageFileUri(uri: URI, maxSize: Int): String =
-  imageFileDescriptor(uri)?.let { chatResizeImageFdUri(it, maxSize) } ?: ""
-
-actual fun resizeImageFileData(uri: URI, maxSize: Int): String =
-  imageFileDescriptor(uri)?.let { chatResizeImageFd(it, maxSize, -1) } ?: ""
-
 actual fun prepareImageFile(uri: URI, options: PrepareImageOptions): PreparedPicture =
   imageFileDescriptor(uri)?.let { prepareImage(null, it, options) } ?: PreparedPicture.Transient("unable to open the file")
 

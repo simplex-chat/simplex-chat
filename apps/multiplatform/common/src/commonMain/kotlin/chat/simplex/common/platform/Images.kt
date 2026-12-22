@@ -392,21 +392,7 @@ sealed class PreparedPicture {
 fun prepareImage(path: String?, fd: Int, options: PrepareImageOptions): PreparedPicture =
   json.decodeFromString(PreparedPicture.serializer(), chatPrepareImage(path, fd, json.encodeToString(PrepareImageOptions.serializer(), options)))
 
-expect fun resizeImageFileUri(uri: URI, maxSize: Int): String
-expect fun resizeImageFileData(uri: URI, maxSize: Int): String
 expect fun prepareImageFile(uri: URI, options: PrepareImageOptions): PreparedPicture
-
-fun resizeImageFileToStrSize(uri: URI, maxDataSize: Long): String? =
-  resizeImageFileUri(uri, maxDataSize.toInt()).ifEmpty {
-    Log.d(TAG, "resizeImageFileToStrSize: core returned no image")
-    null
-  }
-
-fun resizeImageFileToDataSize(uri: URI, maxDataSize: Long): ByteArray? =
-  resizeImageFileData(uri, maxDataSize.toInt()).ifEmpty {
-    Log.d(TAG, "resizeImageFileToDataSize: core returned no image")
-    null
-  }?.let { Base64.getDecoder().decode(it) }
 
 fun resizeImageToStrSize(image: ImageBitmap, maxDataSize: Long): String {
   val str = chatResizeImageUri(compressImageData(image, image.hasAlpha()).toByteArray().toDirectBuffer(), maxDataSize.toInt())
