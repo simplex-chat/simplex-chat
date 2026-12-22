@@ -16,6 +16,10 @@
 typedef jmp_buf Jump;
 #define SET_JUMP(jump) setjmp(jump)
 #define JUMP(jump) longjmp(jump, 1)
+#elif defined(__ANDROID__) && defined(__arm__)
+typedef void *Jump[5];
+#define SET_JUMP(jump) __builtin_setjmp(jump)
+#define JUMP(jump) __builtin_longjmp(jump, 1)
 #else
 typedef sigjmp_buf Jump;
 #define SET_JUMP(jump) sigsetjmp(jump, 0)
