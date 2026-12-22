@@ -1611,6 +1611,7 @@ class Connection(TypedDict):
     viaUserContactLink: NotRequired[int]  # int64
     viaGroupLink: bool
     groupLinkId: NotRequired[str]
+    viaShortLink: NotRequired[str]
     xContactId: NotRequired[str]
     customUserProfileId: NotRequired[int]  # int64
     connType: "ConnType"

@@ -510,7 +510,7 @@ fun formatBytes(bytes: Long): String {
 }
 
 fun removeFile(fileName: String): Boolean {
-  val file = File(getAppFilePath(fileName))
+  val file = File(plainAppFilePath(fileName) ?: return false)
   val fileDeleted = file.delete()
   if (!fileDeleted) {
     Log.e(TAG, "Util.kt removeFile error")

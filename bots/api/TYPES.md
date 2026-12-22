@@ -2037,6 +2037,7 @@ Failed:
 - viaUserContactLink: int64?
 - viaGroupLink: bool
 - groupLinkId: string?
+- viaShortLink: string?
 - xContactId: string?
 - customUserProfileId: int64?
 - connType: [ConnType](#conntype)

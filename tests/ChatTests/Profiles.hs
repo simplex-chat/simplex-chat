@@ -35,7 +35,7 @@ import Simplex.Chat.Options (ChatOpts (..), CoreChatOpts (..))
 import Simplex.Chat.Protocol (ChatBinding (..), ChatMsgEvent (XContact, XInfo, XOk), ContactShortLinkData (ContactShortLinkData), GroupShortLinkData (GroupShortLinkData), LinkOwnerSig, MsgChatLink (..), MsgContent (..), encodeChatBinding)
 import Simplex.Chat.Store.Groups (getGroupMembers)
 import Simplex.Chat.Store.Shared (createContact, getGroupInfoKeys)
-import Simplex.Chat.Types (AgentConnId (..), B64UrlByteString (..), ChatPeerType (..), ConnStatus (..), GroupId, GroupInfo (..), GroupInfoKeys (..), GroupMember (..), GroupProfile (publicGroup), GroupType (..), ImageData (..), Profile (..), PublicGroupProfile (PublicGroupProfile), GroupRejectionReason (..), ShortLinkContact, User (..), aUserId, fromLocalProfile, profileFromName, userProfileDirect, data VersionChat)
+import Simplex.Chat.Types (AgentConnId (..), B64UrlByteString (..), ChatPeerType (..), ConnStatus (..), Connection (Connection, viaShortLink), GroupId, GroupInfo (..), GroupInfoKeys (..), GroupMember (..), GroupProfile (publicGroup), GroupType (..), ImageData (..), Profile (..), PublicGroupProfile (PublicGroupProfile), GroupRejectionReason (..), ShortLinkContact, User (..), aUserId, fromLocalProfile, profileFromName, userProfileDirect, data VersionChat)
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.BBS (BBSPublicKey, BBSSecretKey, bbsKeyGen)
 import Simplex.Messaging.Crypto.Ratchet (data PQSupportOff)
@@ -4427,6 +4427,9 @@ testPlanShortLinkInvitation =
 slSimplexScheme :: String -> String
 slSimplexScheme sl = T.unpack $ T.replace "https://localhost/" "simplex:/" (T.pack sl) <> "?h=localhost"
 
+connViaShortLink :: Connection -> Maybe String
+connViaShortLink Connection {viaShortLink} = B.unpack . strEncode <$> viaShortLink
+
 testShareAddressViaChat :: HasCallStack => TestParams -> IO ()
 testShareAddressViaChat =
   testChat3 aliceProfile bobProfile cathProfile $ \alice bob cath -> do
@@ -4471,15 +4474,19 @@ testShortLinkContactAddress =
     alice ##> ("/_connect plan 1 " <> fullLink)
     alice <## "contact address: own address"
     (alice, bob) `connectVia` shortLink
+    contactViaShortLink bob `shouldReturn` Just shortLink
     bob ##> ("/_connect plan 1 " <> slSimplexScheme shortLink)
     bob <## "contact address: known contact alice"
     bob <## "use @alice <message> to send messages"
     (alice, cath) `connectVia` slSimplexScheme shortLink
+    contactViaShortLink cath `shouldReturn` Just shortLink
     cath ##> ("/_connect plan 1 " <> shortLink)
     cath <## "contact address: known contact alice"
     cath <## "use @alice <message> to send messages"
     (alice, dan) `connectVia` fullLink
+    contactViaShortLink dan `shouldReturn` Nothing
   where
+    contactViaShortLink cc = connViaShortLink <$> getCtConn cc 2
     (alice, cc) `connectVia` cLink = do
       name <- userName cc
       sName <- showName cc
@@ -4515,6 +4522,7 @@ testShortLinkJoinGroup =
     alice ##> ("/_connect plan 1 " <> fullLink)
     alice <## "group link: own link for group #team"
     joinGroup alice bob shortLink
+    hostViaShortLink bob `shouldReturn` Just shortLink
     bob ##> ("/_connect plan 1 " <> shortLink)
     bob <## "group link: known group #team"
     bob <## "use #team <message> to send messages"
@@ -4528,6 +4536,7 @@ testShortLinkJoinGroup =
           bob <## "#team: new member cath is connected",
         cath <## "#team: member bob (Bob) is connected"
       ]
+    hostViaShortLink cath `shouldReturn` Just shortLink
     cath ##> ("/_connect plan 1 " <> slSimplexScheme shortLink)
     cath <## "group link: known group #team"
     cath <## "use #team <message> to send messages"
@@ -4550,7 +4559,11 @@ testShortLinkJoinGroup =
     dan ##> ("/_connect plan 1 " <> fullLink)
     dan <## "group link: known group #team"
     dan <## "use #team <message> to send messages"
+    hostViaShortLink dan `shouldReturn` Nothing
   where
+    hostViaShortLink cc = do
+      GroupMember {activeConn = Just conn} <- getTestMember cc "team" "alice"
+      pure $ connViaShortLink conn
     joinGroup alice cc link = do
       name <- userName cc
       sName <- showName cc

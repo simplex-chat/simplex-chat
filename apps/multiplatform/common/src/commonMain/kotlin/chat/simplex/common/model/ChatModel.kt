@@ -5038,7 +5038,7 @@ data class CryptoFile(
   }
 
   private fun decryptToTmpFile(): URI? {
-    val absoluteFilePath = if (isAbsolutePath) filePath else getAppFilePath(filePath)
+    val absoluteFilePath = fileSourcePath(this) ?: return null
     val tmpFile = createTmpFileIfNeeded()
     try {
       decryptCryptoFile(absoluteFilePath, cryptoArgs ?: return null, tmpFile.absolutePath)
