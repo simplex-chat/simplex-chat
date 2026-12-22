@@ -171,6 +171,15 @@ The relay can also be built and run with Docker Compose, using PostgreSQL for st
    cat out/relay-address.txt
    ```
 
+To update the relay, pull the repository, remove `CHAT_REF` from `.env`, then build and start again:
+
+```sh
+git pull
+sed -i '/^CHAT_REF=/d' .env
+docker compose build
+docker compose up -d
+```
+
 To give the relay a picture, put a small `.png`/`.jpg`/`.jpeg` file (large images are rejected) next to the compose file and add a `docker-compose.override.yml`:
 
 ```yaml

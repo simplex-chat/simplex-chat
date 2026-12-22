@@ -340,7 +340,8 @@ and armv7a for android.
   and not at a push to master or stable (`CHANGED_ONLY_SCOPES` in packages_release.py):
   `scope-tests.sh relay` (step "Test changed scopes"), the steps of docs/CHAT-RELAY.md, "Run with Docker":
   - .env made from .env.example, with `RELAY_OWN_SERVER_DOMAINS` set;
-  - the image built by `docker compose build`, from the commit of `CHAT_REF`, and `ldd` of its relay binary printed;
+  - the image built by `docker compose build`, from the commit of `CHAT_REF` in docker-compose.yaml,
+    and `ldd` of its relay binary printed;
   - the containers started by `docker compose up -d`; the relay creates its address on a preset SMP server.
   The test passes when the address is written to out/relay-address.txt within 5 minutes,
   and the relay container runs 30 seconds later without a restart.
