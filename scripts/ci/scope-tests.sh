@@ -60,11 +60,12 @@ case "${1:-}" in
     ;;
   relay)
     cd scripts/relay
-    sed 's/^#RELAY_OWN_SERVER_DOMAINS=/RELAY_OWN_SERVER_DOMAINS=/' .env.example > .env
+    export COMPOSE_PROJECT_NAME=relay-test
+    cp .env.example .env
+    echo RELAY_OWN_SERVER_DOMAINS=simplex.im >> .env
     sudo mkdir -p /var/www/relay-web-channels/channel out
     sudo chown -R 1000:1000 /var/www/relay-web-channels out
     docker compose build
-    docker run --rm --entrypoint ldd chat-relay /usr/local/bin/simplex-chat-relay
     trap 'docker compose logs relay; docker compose down -v' EXIT
     docker compose up -d
     timeout 300 sh -c 'until [ -s out/relay-address.txt ]; do sleep 5; done'
