@@ -7,6 +7,9 @@ with `updatedAt` of the time of the pass (`seedRoutinePending` and `renderGroupP
 So the dates of the files and their `updatedAt` show the last pass, not the last change of each channel,
 and a relay with 10,000 channels writes 10,000 files at every pass.
 
+The file's `members` contain the current owners and the authors of posts and quotes, without their roles,
+so the owners of a channel cannot be told apart in the file.
+
 ## Change
 
 - `webPreviewWorker` keeps, per file name, the `updatedAt` and the SHA-256 hash of the file
@@ -20,6 +23,9 @@ and a relay with 10,000 channels writes 10,000 files at every pass.
 - The entry is removed with the file, when the channel is deleted or stops being public.
 - `--relay-web-interval` and docs/CHAT-RELAY.md: previews are checked at the interval,
   and a channel's file is written when its preview changes.
+- `WebMemberProfile`: field `memberRole`, the member's current role,
+  in the JSON form of the chat protocol, such as `"owner"`.
+  In the website's script, `members` are indexed only by `memberId`.
 
 ```mermaid
 flowchart TD
@@ -43,3 +49,6 @@ with the refresh timer at 1 second:
 - after a post and two seconds of passes, the file has the same modification time and `updatedAt`;
 - after a restart of the relay and two seconds of passes, the same;
 - after a new post, the file has a later `updatedAt`.
+
+`/SimpleX chat client/chat relay tests/web preview/render messages and members/`:
+the members of the file are the channel's owner, with role `owner`.

@@ -77,6 +77,7 @@ import Simplex.Chat.Types
     PublicGroupProfile (..),
     User (..),
   )
+import Simplex.Chat.Types.Shared (GroupMemberRole)
 import Simplex.Messaging.Agent.Store.Common (withTransaction)
 import qualified Simplex.Messaging.Crypto.Lazy as LC
 import Simplex.Messaging.Encoding.String (strEncode)
@@ -95,6 +96,7 @@ data WebFileInfo = WebFileInfo
 
 data WebMemberProfile = WebMemberProfile
   { memberId :: MemberId,
+    memberRole :: GroupMemberRole,
     displayName :: Text,
     image :: Maybe ImageData
   }
@@ -386,8 +388,8 @@ collectSenders :: [WebMemberProfile] -> [WebMemberProfile]
 collectSenders = M.elems . M.fromList . map (\p@WebMemberProfile {memberId} -> (memberId, p))
 
 memberToProfile :: GroupMember -> WebMemberProfile
-memberToProfile GroupMember {memberId, memberProfile = LocalProfile {displayName, image}} =
-  WebMemberProfile {memberId, displayName, image}
+memberToProfile GroupMember {memberId, memberRole, memberProfile = LocalProfile {displayName, image}} =
+  WebMemberProfile {memberId, memberRole, displayName, image}
 
 toPublishableGroup :: B64UrlByteString -> Maybe PublicGroupAccess -> PublishableGroup
 toPublishableGroup pgId access =

@@ -21,7 +21,8 @@ import Simplex.Chat.Controller (ChatConfig (..))
 import Simplex.Chat.Protocol (LinkOwnerSig, MsgChatLink (..), MsgContent (..))
 import Simplex.Chat.Types (B64UrlByteString (..), GroupProfile (..))
 import Simplex.Chat.Controller (CorsOrigin (..))
-import Simplex.Chat.Web (WebChannelPreview (..), WebMessage (..), extractOrigin, publicGroupIdFileName, removeStaleFiles, writeCorsConfig)
+import Simplex.Chat.Types.Shared (GroupMemberRole (..))
+import Simplex.Chat.Web (WebChannelPreview (..), WebMemberProfile (memberRole), WebMessage (..), extractOrigin, publicGroupIdFileName, removeStaleFiles, writeCorsConfig)
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.BBS (bbsKeyGen)
 import Simplex.Messaging.Encoding.String (StrEncoding (..))
@@ -464,7 +465,7 @@ testWebPreviewRender ps =
     length (messages wPreview) `shouldBe` 2
     content (messages wPreview !! 0) `shouldBe` MCText "hello from the channel"
     content (messages wPreview !! 1) `shouldBe` MCText "second message"
-    length (members wPreview) `shouldSatisfy` (>= 1)
+    map memberRole (members wPreview) `shouldBe` [GROwner]
     all (\m -> ts m > read "2020-01-01 00:00:00 UTC") (messages wPreview) `shouldBe` True
     jsonFiles <- filter (\f -> takeExtension f == ".json") <$> listDirectory webDir
     length jsonFiles `shouldBe` 1
