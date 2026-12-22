@@ -120,11 +120,7 @@ actual fun clearImageCaches() {
 }
 
 actual suspend fun getLoadedImage(file: CIFile?, box: IntSize, scope: PictureScope): Pair<ImageBitmap, Boolean>? {
-  var filePath = getLoadedFilePath(file)
-  if (chatModel.connectedToRemote() && filePath == null) {
-    file?.loadRemoteFile(false)
-    filePath = getLoadedFilePath(file)
-  }
+  val filePath = getLoadedFilePath(file)
   return if (filePath != null) {
     loadedImageCache[filePath] ?: decodeReceivedPicture(filePath, filePath, file?.fileSource?.cryptoArgs, PictureOrigin.Others, box, scope)?.also { loadedImageCache[filePath] = it }
   } else {
