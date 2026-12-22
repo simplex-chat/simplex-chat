@@ -115,7 +115,7 @@ othersLimits :: Limits
 othersLimits = Limits {maxPixels = maxDisplaySide * maxDisplaySide, maxFileBytes = 128 * 1048576, memoryMB = 128, displayTime = slowPhones $ TimeLimit 1000 150 5000, prepareTime = slowPhones $ TimeLimit 2000 300 10000}
 
 previewLimits :: Limits
-previewLimits = Limits {maxPixels = 2048 * 2048, maxFileBytes = 65536, memoryMB = 64, displayTime = slowPhones $ TimeLimit 50 0 50, prepareTime = slowPhones $ TimeLimit 50 0 50}
+previewLimits = Limits {maxPixels = 2048 * 2048, maxFileBytes = 65536, memoryMB = 40, displayTime = slowPhones $ TimeLimit 50 0 50, prepareTime = slowPhones $ TimeLimit 50 0 50}
 
 slowPhones :: TimeLimit -> TimeLimit
 slowPhones (TimeLimit base perMegapixel maxTime) = TimeLimit (base * 1.5) (perMegapixel * 1.5) (maxTime * 1.5)

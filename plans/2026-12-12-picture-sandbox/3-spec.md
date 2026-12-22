@@ -23,7 +23,7 @@ data TimeLimit = TimeLimit {baseMs :: Double, msPerMegapixel :: Double, maxMs ::
 
 pickedLimits :: Limits -- 2^28 pixels; maxDecodeMemoryMB, as master's (512 MiB on phones, 1024 MiB on desktop), for the file and the memory
 othersLimits :: Limits -- 4320 × 4320 pixels; 128 MiB for the file and the memory
-previewLimits :: Limits -- 2048 × 2048 pixels; 64 KiB for the file; 64 MiB for the memory; data URIs up to 64 KiB
+previewLimits :: Limits -- 2048 × 2048 pixels; 64 KiB for the file; 40 MiB for the memory; data URIs up to 64 KiB
 
 data Opened
   = OpenedStill

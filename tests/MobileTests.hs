@@ -12,6 +12,7 @@ module MobileTests (mobileTests) where
 import ChatClient
 import ChatTests.DBUtils
 import ChatTests.Utils
+import qualified Codec.Compression.Zlib as Z
 import Codec.Picture (Image, Pixel8, PixelRGB8 (..), PixelRGBA8 (..), encodeBitmap, encodeGifImage, encodePng, generateImage)
 import Codec.Picture.JPEGTurbo (encodeRGB)
 import Control.Concurrent (forkIO)
@@ -137,6 +138,7 @@ mobileTests = do
       it "should open pictures and write their frames via C API" testImageOpenCApi
       it "should open animations by their bounds and limits via C API" testImageOpenAnimationsCApi
       it "should return -2 for a frame whose input read failed via C API" testImageTransientFrameCApi
+      it "should refuse the frame of a preview from others needing more than 40 MiB, and show the same picture from a file, via C API" testPreviewMemoryCApi
       it "should read only the header of a picture opened in a box of 0 x 0, of a preview within the preview limits, refusing one over 64 KiB unread, and of another data URI up to 64 KiB within them and above with others' limits, via C API" testImageHeaderCApi
       it "should prepare a DIB as its BMP file via C API" testPrepareDibCApi
 
@@ -740,6 +742,28 @@ testImageOpenCApi ps = do
   forM_ [(heic, (4320, 4320), 1), (broken, (4320, 4320), 2), ("./tests/fixtures/missing.jpg", (4320, 4320), 5), ("./tests/fixtures/test.jpg", (0, 4320), 2), ("./tests/fixtures/test.jpg", (4320, 0), 2), ("data:image/jpg;base64,!", (4320, 4320), 2)] $ \(source, box, status) -> do
     (info', image') <- imageOpen source Nothing 1 box
     (source, take 1 info', image' == nullPtr) `shouldBe` (source, [status :: Int], True)
+
+testPreviewMemoryCApi :: TestParams -> IO ()
+testPreviewMemoryCApi ps = do
+  (0 : 2048 : 2048 : _, previewImage) <- imageOpen ("data:image/tiff;base64," <> BS.unpack (B64.encode tiledTiff)) Nothing 2 (4320, 4320)
+  fst <$> nextImageFrame previewImage (2048, 2048) 0 `shouldReturn` (-1)
+  cChatImageClose previewImage
+  tiffPath <- writeTmp ps "tile.tif" tiledTiff
+  (0 : 2048 : 2048 : _, fileImage) <- imageOpen tiffPath Nothing 0 (4320, 4320)
+  fst <$> nextImageFrame fileImage (2048, 2048) 0 `shouldReturn` 0
+  cChatImageClose fileImage
+  where
+    tiledTiff = "II*\0" <> tiffLe 4 tileIfdAt <> tiffTile <> B.replicate (tileBitsAt - tileEnd) 0 <> B.concat (replicate 4 $ tiffLe 2 16) <> tiffIfd
+    tiffTile = LB.toStrict $ Z.compressWith Z.defaultCompressParams {Z.compressLevel = Z.bestCompression} $ LB.replicate (2048 * 2048 * 8) '\0'
+    tileEnd = 8 + B.length tiffTile
+    tileBitsAt = tileEnd + tileEnd `mod` 2
+    tileIfdAt = tileBitsAt + 8
+    tiffIfd = tiffLe 2 (length tiffEntries) <> foldMap tiffEntry tiffEntries <> tiffLe 4 0
+    tiffEntry (entryTag, entryKind, entryCount, entryValue) =
+      tiffLe 2 entryTag <> tiffLe 2 entryKind <> tiffLe 4 entryCount <> if entryKind == 3 && entryCount == 1 then tiffLe 2 entryValue <> tiffLe 2 0 else tiffLe 4 entryValue
+    tiffEntries = [(256, 4, 1, 2048), (257, 4, 1, 2048), (258, 3, 4, tileBitsAt), (259, 3, 1, 8), (262, 3, 1, 2), (277, 3, 1, 4), (284, 3, 1, 1), (322, 4, 1, 2048), (323, 4, 1, 2048), (324, 4, 1, 8), (325, 4, 1, B.length tiffTile), (338, 3, 1, 2)]
+    tiffLe :: Int -> Int -> ByteString
+    tiffLe n v = B.pack [fromIntegral (v `div` (256 ^ i)) | i <- [0 .. n - 1]]
 
 testImageHeaderCApi :: TestParams -> IO ()
 testImageHeaderCApi ps = do
