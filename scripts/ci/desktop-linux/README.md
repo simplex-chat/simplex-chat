@@ -34,7 +34,7 @@ Queueing for a runner adds from under a minute to 20 minutes. Results are artifa
   `setup` also creates a local group and makes the test SMP server the app's only names server;
   `backend` does that, connects to the seeded name, and goes on as the default case after the local group.
   The default case also checks:
-  - update channels: Internal is offered only while "Allow internal builds" is on in Developer tools,
+  - update channels: Alpha is offered only while "Allow alpha builds" is on in Developer tools,
     and turning it off resets the channel to Stable; `ui start` sends the app's HTTPS requests to a closed proxy port,
     so its update checks fail at every run, whatever releases GitHub has;
   - UI updates, with `UI_UPDATE_JARS` (the job's jars with the next build number) and `UI_UPDATE_KEY_FILE`:
