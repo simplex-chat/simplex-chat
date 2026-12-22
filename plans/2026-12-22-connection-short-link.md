@@ -24,13 +24,17 @@ A bot that shows the link a group was joined with reads the column from the data
   - `createOrUpdateContactRequest` (Store/ContactRequest.hs).
 - `Connection` values made in code:
   - `createConnReqConnection`: the stored short link;
-  - `createConnection_`, `createDirectConnection'` and `createMemberContact`: empty, as in the inserted rows.
+  - `createConnection_`, `createDirectConnection'` and `createMemberContact`: empty;
+    their rows are inserted without the column.
 - JSON: `viaShortLink` is omitted when it is empty.
 - Generated files:
   - bot API types: bots/api/TYPES.md, TypeScript and Python types;
   - query plans: the entries of the changed queries;
-  - app fixtures: `viaShortLink` is replaced by its key in `stableJSON`, as other links.
-- The apps decode `Connection` with unknown keys ignored, so they are unchanged.
+  - app fixtures: `viaShortLink` is replaced by its key,
+    in `stableJSON` and in the list of docs/contributing/TESTS.md.
+- The apps are unchanged:
+  the Android and desktop apps decode with `ignoreUnknownKeys = true`,
+  the iOS app decodes the keys of `Connection.CodingKeys`.
 
 ```mermaid
 flowchart LR
@@ -46,7 +50,8 @@ flowchart LR
 
 | Connection made via | `viaShortLink` |
 |---|---|
-| a short contact address or group link, in the `https:` or `simplex:` form | the link in the `https:` form of its server |
+| a short contact address or group link, in the `https:` or `simplex:` form | the link as given, with the `https:` scheme |
+| a SimpleX name of a contact | the link of the name, with the `https:` scheme |
 | a full link | empty |
 | the address in a contact's profile | the link of the profile |
 | a channel subscription, on the connection of each relay member | the link of the relay |
