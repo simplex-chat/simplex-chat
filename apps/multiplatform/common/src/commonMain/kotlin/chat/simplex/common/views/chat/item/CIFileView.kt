@@ -231,10 +231,7 @@ fun CIFileView(
       }
       if (file != null) {
         Column(if (layout == ChatLayoutMode.Terminal) Modifier else Modifier.alignBy(LastBaseline)) {
-          Text(
-            file.fileName,
-            maxLines = 1
-          )
+          Text(shownFileName(file.fileName))
           Text(
             buildAnnotatedString {
               append(formatBytes(file.fileSize))
@@ -259,6 +256,13 @@ const val FILE_ICON_INK_INSET = 85f / 960f
 fun RowScope.fileIconOnBaseline(iconSize: TextUnit): Modifier {
   val density = LocalDensity.current
   return Modifier.alignBy { it.measuredHeight - with(density) { (iconSize * FILE_ICON_INK_INSET).toPx().toInt() } }
+}
+
+private val fileNameControlChar = Regex("[\\p{Cc}\\p{Cf}\\u2028\\u2029&&[^\\u200C\\u200D]]")
+
+private fun shownFileName(fileName: String): String {
+  val name = fileName.replace(fileNameControlChar) { unicodeMarker(it.value) }
+  return if (name.length > 80) name.take(40) + "…" + name.takeLast(39) else name
 }
 
 // the core decides whether a received file is above the size the sender's badge allows

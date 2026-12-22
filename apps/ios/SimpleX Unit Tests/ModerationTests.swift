@@ -1402,7 +1402,7 @@ private func allViews(_ view: UIView) -> [UIView] {
     [view] + view.subviews.flatMap(allViews)
 }
 
-private let accessibilityEnabled: Void = {
+let accessibilityEnabled: Void = {
     let root = ProcessInfo.processInfo.environment["IPHONE_SIMULATOR_ROOT"] ?? ""
     guard let lib = dlopen(root + "/usr/lib/libAccessibility.dylib", RTLD_NOW) else { return }
     typealias SetEnabled = @convention(c) (Int32) -> Void
@@ -1412,7 +1412,7 @@ private let accessibilityEnabled: Void = {
 }()
 
 @MainActor
-private func findAccessibilityElement(_ root: NSObject, _ match: (NSObject) -> Bool) -> NSObject? {
+func findAccessibilityElement(_ root: NSObject, _ match: (NSObject) -> Bool) -> NSObject? {
     var visited = Set<ObjectIdentifier>()
     var queue = [root]
     while !queue.isEmpty {

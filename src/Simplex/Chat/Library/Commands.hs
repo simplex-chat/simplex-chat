@@ -831,9 +831,9 @@ processChatCommand cxt nm = \case
       cci <- withFastStore $ \db -> getDirectCIWithReactions db user ct itemId
       currentTs <- liftIO getCurrentTime
       case cci of
-        CChatItem SMDSnd ci@ChatItem {meta = meta@CIMeta {itemSharedMsgId, itemTimed, itemLive, priority}, content = ciContent} -> do
+        CChatItem SMDSnd ci@ChatItem {meta = meta@CIMeta {itemSharedMsgId, itemTimed, itemLive, priority}, content = ciContent, file} -> do
           case (ciContent, itemSharedMsgId, sndItemEditable (userEditTimeLimit $ DirectChat ct) currentTs ci) of
-            (CISndMsgContent oldMC, Just itemSharedMId, True) -> do
+            (CISndMsgContent oldMC, Just itemSharedMId, True) | allowedContentUpdate oldMC mc file -> do
               let changed = mc /= oldMC
                   priority' = allowedPriority False priority_
               if changed || fromMaybe False itemLive || priority' /= priority
@@ -861,9 +861,9 @@ processChatCommand cxt nm = \case
           (cci, itemScopeInfo) <- withFastStore $ \db -> (,) <$> getGroupCIWithReactions db user gInfo itemId <*> getGroupChatScopeInfoForItem db cxt user gInfo itemId
           currentTs <- liftIO getCurrentTime
           case cci of
-            CChatItem SMDSnd ci@ChatItem {meta = meta@CIMeta {itemSharedMsgId, itemTimed, itemLive, showGroupAsSender, msgVerified, priority}, content = ciContent} -> do
+            CChatItem SMDSnd ci@ChatItem {meta = meta@CIMeta {itemSharedMsgId, itemTimed, itemLive, showGroupAsSender, msgVerified, priority}, content = ciContent, file} -> do
               case (ciContent, itemSharedMsgId, sndItemEditable (memberEditTimeLimit (memberRole' membership) gInfo) currentTs ci) of
-                (CISndMsgContent oldMC, Just itemSharedMId, True) -> do
+                (CISndMsgContent oldMC, Just itemSharedMId, True) | allowedContentUpdate oldMC mc file -> do
                   chatScopeInfo <- mapM (getChatScopeInfo cxt user) scope
                   recipients <- getGroupRecipients cxt user gInfo chatScopeInfo groupKnockingVersion
                   let changed = mc /= oldMC

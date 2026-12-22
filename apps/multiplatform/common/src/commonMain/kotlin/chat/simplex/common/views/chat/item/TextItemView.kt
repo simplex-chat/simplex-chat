@@ -946,8 +946,7 @@ fun openBrowserAlert(uri: String, uriHandler: UriHandler, clipboard: ClipboardMa
 }
 
 fun showOpenWebLinkAlert(uri: String, sanitizedUri: String?, uriHandler: UriHandler, clipboard: ClipboardManager) {
-  val shownUri = displayedUri(uri)
-  val message = if (shownUri.count() > 160) shownUri.substring(0, 159) + "…" else shownUri
+  val message = shortenedUri(displayedUri(uri))
   val copy = {
     clipboard.setText(AnnotatedString(uri))
     showToast(generalGetString(MR.strings.copied))

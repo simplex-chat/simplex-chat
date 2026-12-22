@@ -460,7 +460,7 @@ fun formatBytes(bytes: Long): String {
 }
 
 fun removeFile(fileName: String): Boolean {
-  val file = File(getAppFilePath(fileName))
+  val file = File(plainAppFilePath(fileName) ?: return false)
   val fileDeleted = file.delete()
   if (!fileDeleted) {
     Log.e(TAG, "Util.kt removeFile error")
@@ -650,6 +650,13 @@ fun displayedUri(uri: String): String {
   val authorityEnd = uri.indexOfAny(charArrayOf('/', '?', '#'), authorityStart).takeIf { it >= 0 } ?: uri.length
   val authority = uri.substring(authorityStart, authorityEnd).replace(nonAsciiChar) { unicodeMarker(it.value) }
   return uri.replaceRange(authorityStart, authorityEnd, authority).replace(invisibleChar) { unicodeMarker(it.value) }
+}
+
+fun shortenedUri(uri: String): String {
+  val authorityStart = uri.indexOf("://").takeIf { it >= 0 }?.plus(3) ?: 0
+  val authorityEnd = uri.indexOfAny(charArrayOf('/', '?', '#'), authorityStart).takeIf { it >= 0 } ?: uri.length
+  val shownLength = maxOf(159, authorityEnd)
+  return if (uri.length > shownLength + 1) uri.substring(0, shownLength) + "…" else uri
 }
 
 fun IntSize.Companion.Saver(): Saver<IntSize, *> = Saver(
