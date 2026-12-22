@@ -2686,7 +2686,7 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertEqual(info.status, 5)
     }
 
-    func testPreviewOver64KiBRefusedAndMarkdownPictureOpened() throws {
+    func testPreviewAndMarkdownPictureOver64KiBRefusedAndThemePictureImported() throws {
         let jpeg = try XCTUnwrap(picture(CGSize(width: 64, height: 32), UIColor(hue: .random(in: 0...1), saturation: 1, brightness: 1, alpha: 1)).jpegData(compressionQuality: 0.9))
         func uri(_ size: Int) -> String {
             "data:image/jpg;base64," + (jpeg + Data(count: size - jpeg.count)).base64EncodedString()
@@ -2695,8 +2695,12 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertEqual(imageFromBase64(uri(65536))?.size, CGSize(width: 64, height: 32))
         XCTAssertNil(imageFromBase64(uri(65537)))
         XCTAssertEqual(previewSize(uri(65537), in: PictureScope()), CGSize(width: 16, height: 9))
-        guard case let .opened(frames) = openPicture(.dataUri(uri(65537))) else { return XCTFail("a Markdown picture over 64 KiB not opened") }
-        XCTAssertEqual([frames.width, frames.height], [64, 32])
+        XCTAssertTrue(htmlShowingTagsAsText("![a](\(uri(65536)))").contains("<img src=\"data:image/jpeg;base64,"))
+        XCTAssertFalse(htmlShowingTagsAsText("![a](\(uri(65537)))").contains("<img"))
+        try FileManager.default.createDirectory(at: getWallpaperDirectory(), withIntermediateDirectories: true)
+        let imported = try XCTUnwrap(ThemeWallpaper(image: uri(65537)).importFromString().imageFile)
+        defer { removeWallpaperFile(fileName: imported) }
+        XCTAssertEqual(try loadPickedImage(XCTUnwrap(getWallpaperFilePath(imported)).path)?.size, CGSize(width: 64, height: 32))
     }
 
     func testPrepare() throws {

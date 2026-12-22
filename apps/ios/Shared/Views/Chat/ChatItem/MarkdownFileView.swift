@@ -125,7 +125,7 @@ private func imagesWithinBudget() -> Modifier {
               ImageFileType.jpeg.matches(data) || ImageFileType.png.matches(data)
         else { return "" }
         images -= 1
-        guard case let .opened(frames) = openPicture(.dataUri(String(src))),
+        guard case let .opened(frames) = openPicture(.dataUri(String(src)), origin: .othersPreview),
               frames.width * frames.height <= pixels
         else { return "" }
         pixels -= frames.width * frames.height

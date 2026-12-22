@@ -559,6 +559,11 @@ public func loadPickedImage(_ path: String) -> UIImage? {
     return frames.nextFrame().map { UIImage(cgImage: $0.image) }
 }
 
+public func loadThemeImage(_ base64Encoded: String) -> UIImage? {
+    guard case let .opened(frames) = openPicture(previewSource(base64Encoded), origin: .others) else { return nil }
+    return frames.nextFrame().map { UIImage(cgImage: $0.image) }
+}
+
 public enum ImageFileType: CaseIterable {
     case jpeg
     case png
