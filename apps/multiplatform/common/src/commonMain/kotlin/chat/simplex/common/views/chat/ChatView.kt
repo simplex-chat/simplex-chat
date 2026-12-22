@@ -3724,7 +3724,7 @@ fun providerForGallery(
       return when (item.content.msgContent) {
         is MsgContent.MCImage -> {
           val remoteFile = item.file?.fileSource?.filePath?.takeIf { chatModel.connectedToRemote() && item.file?.loaded == true }
-          val filePath = if (remoteFile != null) getAppFilePath(remoteFile) else getLoadedFilePath(item.file)
+          val filePath = if (remoteFile != null) plainAppFilePath(remoteFile) else getLoadedFilePath(item.file)
           if (filePath != null) {
             ProviderMedia.Image(CryptoFile(filePath, item.file?.fileSource?.cryptoArgs), item.file, (item.content.msgContent as MsgContent.MCImage).image, item.media)
           } else null

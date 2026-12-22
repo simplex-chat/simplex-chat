@@ -1,6 +1,7 @@
 package chat.simplex.app
 
 import chat.simplex.common.model.AChatItem
+import chat.simplex.common.model.CIContent
 import chat.simplex.common.model.CIFile
 import chat.simplex.common.model.CIFileStatus
 import chat.simplex.common.model.ChatController
@@ -8,12 +9,15 @@ import chat.simplex.common.model.ChatInfo
 import chat.simplex.common.model.ChatItem
 import chat.simplex.common.model.CryptoFile
 import chat.simplex.common.model.FileProtocol
+import chat.simplex.common.model.MsgContent
 import chat.simplex.common.model.RemoteHostInfo
 import chat.simplex.common.platform.chatModel
 import chat.simplex.common.platform.fileSourcePath
 import chat.simplex.common.platform.getLoadedFilePath
 import chat.simplex.common.platform.getLoadedFileSource
 import chat.simplex.common.platform.remoteHostsDir
+import chat.simplex.common.views.chat.ProviderMedia
+import chat.simplex.common.views.chat.providerForGallery
 import chat.simplex.common.views.helpers.removeFile
 import java.io.File
 import java.util.UUID
@@ -54,6 +58,30 @@ class LinkedMobileFileNamesTest {
       chatModel.currentRemoteHost.value = previous
       host.deleteRecursively()
     }
+  }
+
+  @Test
+  fun aLinkedMobilesPictureOpensInTheGalleryOnlyByItsPlainName() {
+    val storePath = "test-${UUID.randomUUID()}"
+    val host = File(remoteHostsDir, storePath)
+    val plain = File(File(host, "simplex_v1_files").apply { mkdirs() }, "plain.jpg").apply { writeText("plain") }
+    val previous = chatModel.currentRemoteHost.value
+    try {
+      chatModel.currentRemoteHost.value = RemoteHostInfo(remoteHostId = 1, hostDeviceName = "mobile", storePath = storePath, bindAddress_ = null, bindPort_ = null, sessionState = null)
+      for (name in listOf("../outside.jpg", "..\\outside.jpg", ".", "..", "C:\\x\\y.jpg", "/tmp/x", File(host, "outside.jpg").absolutePath)) {
+        assertNull(galleryMedia(name), "opened by \"$name\"")
+      }
+      assertEquals(plain.absolutePath, (galleryMedia("plain.jpg") as? ProviderMedia.Image)?.file?.filePath)
+    } finally {
+      chatModel.currentRemoteHost.value = previous
+      host.deleteRecursively()
+    }
+  }
+
+  private fun galleryMedia(name: String): ProviderMedia? {
+    val item = ChatItem.getFileMsgContentSample(fileName = name).copy(content = CIContent.RcvMsgContent(MsgContent.MCImage("", "")), file = file(name, 5))
+    val gallery = providerForGallery(listOf(item), item.id) {}
+    return gallery.getMedia(gallery.initialIndex)
   }
 
   private fun file(name: String, size: Long) =
