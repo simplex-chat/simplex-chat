@@ -131,7 +131,7 @@ The threat model is the one of the library plan (D7). In it, the whole setup of 
 | R5 (U3, U7) | **Existing connections kept.** The encryption and the current code of existing connections are kept, and verifications made before the update stay valid (D6). |
 | R6 (U3, U5) | **When a code is changed.** A code is changed only by new encryption: a renegotiation, or a new connection with an existing contact. When the version of existing encryption is raised (library plan), its code is kept (D6). |
 | R7 (U5) | **Security code changed.** After a renegotiation of a verified connection, and after an existing contact is connected again through a group member's invitation, the app clears the verification and adds "security code changed" to the conversation, as today (D6). |
-| R8 (U3, U5, U9) | **Upgrade security code.** On the security code screen of a version-3 connection, the app shows the action "Upgrade security code" (text to be decided) when this app has version 4 on and the contact's app sends version 4 as its maximum. On a tap, the app renegotiates working encryption; the transcript code is shown after the new encryption, with "security code changed" when the connection was verified (R7). The action is built in the first release and hidden while version 4 is off. An existing connection is moved to version 4 only by new encryption that a user starts: this action, "Fix connection" or Chat console (D4, D6; Q1, recommended b). |
+| R8 (U3, U5, U9) | **Upgrade security code.** On the security code screen of a version-3 connection, the app shows the action "Upgrade security code" (text to be decided) when this app has version 4 on and the contact's app sends version 4 as its maximum, as the agent returns with the codes (library plan R12). On a tap, the app renegotiates working encryption; the transcript code is shown after the new encryption, with "security code changed" when the connection was verified (R7). The action is built in the first release and hidden while version 4 is off. An existing connection is moved to version 4 only by new encryption that a user starts: this action, "Fix connection" or Chat console (D4, D6, D10; Q1, recommended b). |
 | R9 (U4) | **Bindings kept.** The bindings of badge presentations, owner signatures of shared chat links and badges of large files are kept as today in every connection: to the current code, and, for a badge in an address request sent through the requester's invitation, to the code of that request (D5; Q4, recommended). |
 | R10 (U1, U2) | **Form of the code.** The transcript code is shown in the form and length of the current code: up to 78 digits in groups of five, and a QR code of the same text. The screen, "Scan code" (iOS and Android) and "Mark verified" are kept (Q2, recommended; library plan). |
 | R11 (U1, U2, U8) | **Every version-4 connection.** Apps of the first release and later show the transcript code of every version-4 connection they hold, also with version 4 off (D5, D8). |
@@ -149,7 +149,7 @@ Earlier releases are not changed. After a return to one (U7), the app shows the 
 flowchart LR
   subgraph agent["simplexmq agent (library plan)"]
     enc["Encryption of a connection,<br/>created with version 3 or 4"]
-    codes["Codes stored with it:<br/>current code, always<br/>transcript code, for version 4"]
+    codes["Codes stored with it:<br/>current code, always<br/>transcript code, for version 4;<br/>for version 3, whether it can be upgraded"]
     keys["Key sets of an address,<br/>each with its version range"]
     sw["Version 4 on or off"]
     enc --> codes
@@ -218,6 +218,7 @@ flowchart LR
 
 Links to other changes:
 - Library plan: the agent returns the current code of every connection, as today, and the transcript code only for a connection whose encryption was created with version 4 (library plan R12).
+- Library plan: with the codes, the agent returns whether a version-3 connection can be upgraded: the agent has version 4 on, and the maximum in the header of the other agent's last message is 4 or higher (library plan R12); "Upgrade security code" is shown on it (R8).
 - Library plan: the transcript code is 32 bytes, as the current code is, and equal on both devices of one setup (library plan R12; R4, R10).
 - Library plan: agents of the first release and later return the transcript codes of their version-4 connections, also with version 4 off (R11).
 - Library plan: when the version of existing encryption is raised, both codes are kept (library plan R8).
@@ -234,7 +235,8 @@ Links to other changes:
 data ConnVerifyCodes = ConnVerifyCodes
   { codeAD :: ByteString, -- current code, every connection
     codePQ :: Maybe ByteString, -- as on master
-    codeTranscript :: Maybe ByteString -- transcript code, encryption created with version 4 only (library plan)
+    codeTranscript :: Maybe ByteString, -- transcript code, encryption created with version 4 only (library plan)
+    upgradeVersion4 :: Bool -- a version-3 connection that can be upgraded (library plan R12; R8)
   }
 
 -- simplex-chat core to the apps: the shown code as text, unchanged under Q2 a, and the action of R8 under Q1 b

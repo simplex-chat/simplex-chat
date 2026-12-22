@@ -42,6 +42,12 @@ The project lead's decisions for this plan, for the agents who implement and rev
 - Place: SimpleX conversation with the agents, item 29540, the answers to the program questions
 - Shapes: P2, R5, R6, R7, R8
 
+### D10. Two security codes are kept so that existing connections can be upgraded to the new code
+- Decision: two security codes are kept for some time so that existing connections can be upgraded to the transcript code.
+- Date: 2026-12-22
+- Place: SimpleX conversation with the agents, item 86220
+- Shapes: R8; question Q1
+
 ## Threat model and publication
 
 ### D7 (library plan Q8). The threat model of the library plan
