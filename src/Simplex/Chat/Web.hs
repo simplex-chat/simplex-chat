@@ -34,6 +34,7 @@ import Data.Int (Int64)
 import Data.List.NonEmpty (NonEmpty)
 import qualified Data.Aeson as J
 import qualified Data.Aeson.TH as JQ
+import qualified Data.Aeson.Types as JT
 import qualified Data.ByteString.Char8 as B
 import qualified Data.ByteString.Lazy as LB
 import Data.ByteString.Short (ShortByteString)
@@ -294,7 +295,7 @@ renderGroupPreview WebPreviewConfig {webJsonDir, webPreviewItemCount} cc preview
 readPreviewFile :: FilePath -> IO (Maybe PreviewFile)
 readPreviewFile path = (previewFile <$> B.readFile path) `catchOwn'` \(_ :: SomeException) -> pure Nothing
   where
-    previewFile s = (\WebChannelPreview {updatedAt} -> PreviewFile updatedAt (LC.sha256Hash $ LB.fromStrict s)) <$> J.decodeStrict s
+    previewFile s = (\ts -> PreviewFile ts (LC.sha256Hash $ LB.fromStrict s)) <$> (J.decodeStrict s >>= JT.parseMaybe (J.withObject "WebChannelPreview" (J..: "updatedAt")))
 
 channelContentChanged :: ChatController -> Int64 -> STM ()
 channelContentChanged cc gId =

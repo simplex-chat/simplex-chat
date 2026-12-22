@@ -45,7 +45,8 @@ flowchart TD
 with the refresh timer at 1 second:
 
 - after a post and two seconds of passes, the file has the same modification time and `updatedAt`;
-- after a restart of the relay and two seconds of passes, the same;
+- after a restart of the relay, when the start pass has written the file of a later channel,
+  deleted while the relay was stopped, the same;
 - after a new post, the file has a later `updatedAt`.
 
 `/SimpleX chat client/chat relay tests/web preview/render messages and members/`:

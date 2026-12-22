@@ -28,7 +28,7 @@ import Simplex.Messaging.Crypto.BBS (bbsKeyGen)
 import Simplex.Messaging.Encoding.String (StrEncoding (..))
 import Simplex.Messaging.Util (decodeJSON)
 import qualified Data.Set as S
-import System.Directory (createDirectoryIfMissing, doesFileExist, getModificationTime, listDirectory)
+import System.Directory (createDirectoryIfMissing, doesFileExist, getModificationTime, listDirectory, removeFile)
 import System.FilePath (takeExtension, (</>))
 import Test.Hspec hiding (it)
 
@@ -452,6 +452,9 @@ waitPreviewWith webDir check = go 50
 waitPreview :: HasCallStack => FilePath -> IO WebChannelPreview
 waitPreview webDir = waitPreviewWith webDir (const True)
 
+readPreview :: FilePath -> IO WebChannelPreview
+readPreview f = either error id . J.eitherDecode <$> LB.readFile f
+
 testWebPreviewRender :: HasCallStack => TestParams -> IO ()
 testWebPreviewRender ps =
   withWebChannel ps "news" $ \alice relay webDir -> do
@@ -493,7 +496,7 @@ testWebPreviewUnchanged ps = do
   let webDir = tmpPath ps </> "web_same"
       opts = relayWebIntervalTestOpts 1 "relay.example.com" webDir Nothing
   withNewTestChat ps "alice" aliceProfile $ \alice -> do
-    (p1, previewFile, t1) <- withNewTestChatOpts ps opts "bob" bobProfile $ \relay -> do
+    (p1, previewFile, t1, otherFile) <- withNewTestChatOpts ps opts "bob" bobProfile $ \relay -> do
       _ <- setupRelay alice relay
       createChannelWithRelayWeb "same" alice relay
       alice #> "#same first"
@@ -505,18 +508,23 @@ testWebPreviewUnchanged ps = do
       threadDelay 2000000
       (updatedAt <$> waitPreview webDir) `shouldReturn` updatedAt p1
       getModificationTime previewFile `shouldReturn` t1
+      createChannelWithRelayWeb "other" alice relay
+      (length . filter (\f -> takeExtension f == ".json") <$> listDirectory webDir) `shouldEventuallyReturn` 2
+      [otherJsonFile] <- filter (\f -> takeExtension f == ".json" && f /= jsonFile) <$> listDirectory webDir
       listRelayOwnStatuses relay >>= \s -> putStrLn ("unchanged preview test, relay status before restart: " <> show s)
-      pure (p1, previewFile, t1)
+      pure (p1, previewFile, t1, webDir </> otherJsonFile)
+    removeFile otherFile
     withTestChatOpts ps opts "bob" $ \relay -> do
-      relay <## "subscribed 3 connections on server localhost"
+      relay <## "subscribed 5 connections on server localhost"
       listRelayOwnStatuses relay >>= \s -> putStrLn ("unchanged preview test, relay status after restart: " <> show s)
       listDirectory webDir >>= \files -> putStrLn ("unchanged preview test, files after restart: " <> show files)
-      threadDelay 2000000
-      (updatedAt <$> waitPreview webDir) `shouldReturn` updatedAt p1
+      doesFileExist otherFile `shouldEventuallyReturn` True
+      (updatedAt <$> readPreview previewFile) `shouldReturn` updatedAt p1
       getModificationTime previewFile `shouldReturn` t1
       alice #> "#same second"
       relay <# "#same> second"
-      p2 <- waitPreviewWith webDir (\p -> length (messages p) == 2)
+      (length . messages <$> readPreview previewFile) `shouldEventuallyReturn` 2
+      p2 <- readPreview previewFile
       updatedAt p2 `shouldSatisfy` (> updatedAt p1)
 
 testWebPreviewEditedDeleted :: HasCallStack => TestParams -> IO ()
