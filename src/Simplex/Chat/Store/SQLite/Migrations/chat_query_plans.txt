@@ -9082,6 +9082,10 @@ Query: SELECT relay_own_status FROM groups
 Plan:
 SCAN groups
 
+Query: SELECT relay_own_status FROM groups ORDER BY group_id
+Plan:
+SCAN groups
+
 Query: SELECT relay_own_status FROM groups WHERE group_id = ?
 Plan:
 SEARCH groups USING INTEGER PRIMARY KEY (rowid=?)
