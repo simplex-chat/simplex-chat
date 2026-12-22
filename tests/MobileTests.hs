@@ -128,8 +128,7 @@ mobileTests = do
       it "should resize image to data size via C API" testResizeImageCApi
       it "should choose image format by transparency via C API" testResizeImageAutoFormatCApi
       it "should resize JPEG with a side above 16384 via C API" testResizeLargeJpegCApi
-      it "should resize image from a file path via C API" testResizeImageFileCApi
-      it "should resize image from a file descriptor via C API" testResizeImageFdCApi
+      it "should prepare a preview from a file descriptor and close it via C API" testPrepareImageFdCApi
       it "should refuse malformed PNG via C API" testResizeMalformedPngCApi
       it "should prepare a picture and its preview in one call via C API" testPrepareImageCApi
       it "should prepare only a preview, cropped to a square, via C API" testPreparePreviewCApi
@@ -565,47 +564,41 @@ testResizeLargeJpegCApi _ = do
   Right bytes <- B64.decode . BS.pack <$> (peekCAString =<< cChatResizeImage ptr len 261120 (-1))
   B.take 2 bytes `shouldBe` "\xFF\xD8"
 
-testResizeImageFileCApi :: TestParams -> IO ()
-testResizeImageFileCApi ps = do
-  uri <- peekCAString =<< withCString "./tests/fixtures/test.jpg" (`cChatResizeImageFileUri` 14000)
-  uri `shouldStartWith` "data:image/jpg;base64,"
-  length uri `shouldSatisfy` (<= 14000)
-  Right bytes <- B64.decode . BS.pack <$> (peekCAString =<< withCString "./tests/fixtures/logo-large-rgba.png" (\path -> cChatResizeImageFile path 100000 (-1)))
-  B.take 8 bytes `shouldBe` "\x89PNG\r\n\x1a\n"
-  (peekCAString =<< withCString "./tests/fixtures/missing.jpg" (`cChatResizeImageFileUri` 14000)) `shouldReturn` ""
-  oversized <- oversizedJpegFile ps
-  (peekCAString =<< withCString oversized (`cChatResizeImageFileUri` 14000)) `shouldReturn` ""
-
-testResizeImageFdCApi :: TestParams -> IO ()
-testResizeImageFdCApi ps = do
+testPrepareImageFdCApi :: TestParams -> IO ()
+testPrepareImageFdCApi ps = do
   jpeg <- openFd "./tests/fixtures/test.jpg"
   jpegFile <- fdStat jpeg
-  uri <- peekCAString =<< cChatResizeImageFdUri jpeg 14000
-  uri `shouldStartWith` "data:image/jpg;base64,"
-  length uri `shouldSatisfy` (<= 14000)
+  PPPrepared Nothing uri <- preparedFd jpeg
+  T.unpack uri `shouldStartWith` "data:image/jpg;base64,"
+  T.length uri `shouldSatisfy` (<= 14000)
   isOpen jpeg jpegFile `shouldReturn` False
   piped <- pipeFd =<< B.readFile "./tests/fixtures/test.jpg"
   pipedFile <- fdStat piped
-  pipedUri <- peekCAString =<< cChatResizeImageFdUri piped 14000
-  pipedUri `shouldStartWith` "data:image/jpg;base64,"
+  PPPrepared Nothing pipedUri <- preparedFd piped
+  T.unpack pipedUri `shouldStartWith` "data:image/jpg;base64,"
   isOpen piped pipedFile `shouldReturn` False
   pdf <- openFd "./tests/fixtures/test.pdf"
   pdfFile <- fdStat pdf
-  (peekCAString =<< cChatResizeImageFd pdf 100000 (-1)) `shouldReturn` ""
+  preparedFd pdf `shouldReturn` PPUnsupported
   isOpen pdf pdfFile `shouldReturn` False
   dir <- withFilePath "./tests/fixtures" $ \path -> c_open path o_RDONLY 0
   dirFile <- fdStat dir
-  (peekCAString =<< cChatResizeImageFdUri dir 14000) `shouldReturn` ""
+  preparedFd dir >>= (`shouldSatisfy` notPrepared)
   isOpen dir dirFile `shouldReturn` False
-  (peekCAString =<< cChatResizeImageFdUri 1000000 14000) `shouldReturn` ""
-  (peekCAString =<< cChatResizeImageFdUri (-1) 14000) `shouldReturn` ""
+  preparedFd 1000000 >>= (`shouldSatisfy` notPrepared)
+  preparedFd (-1) >>= (`shouldSatisfy` notPrepared)
   oversized <- openFd =<< oversizedJpegFile ps
   oversizedFile <- fdStat oversized
-  (peekCAString =<< cChatResizeImageFdUri oversized 14000) `shouldReturn` ""
+  preparedFd oversized `shouldReturn` PPTooLarge
   isOpen oversized oversizedFile `shouldReturn` False
   where
     openFd path = FD.fdFD . fst <$> FD.openFile path ReadMode False
     isOpen fd file = either (const False) (== file) <$> tryIOError (fdStat fd)
+    preparedFd fd = do
+      json <- peekCAString =<< withCString (prepareOptions True False Nothing 14000 Nothing) (cChatPrepareImage nullPtr fd)
+      either fail pure $ J.eitherDecode $ LB.pack json
+    notPrepared PPPrepared {} = False
+    notPrepared _ = True
     pipeFd s = do
       (r, w) <- createPipeFd
       h <- fdToHandle w
@@ -631,8 +624,9 @@ testResizeMalformedPngCApi _ = do
 
 testPrepareImageCApi :: TestParams -> IO ()
 testPrepareImageCApi _ = do
-  picture <- peekCAString =<< withCString "./tests/fixtures/test.jpg" (\path -> cChatResizeImageFile path 261120 (-1))
-  preview <- peekCAString =<< withCString "./tests/fixtures/test.jpg" (`cChatResizeImageFileUri` 14000)
+  (ptr, len) <- cBuffer =<< B.readFile "./tests/fixtures/test.jpg"
+  picture <- peekCAString =<< cChatResizeImage ptr len 261120 (-1)
+  preview <- peekCAString =<< cChatResizeImageUri ptr len 14000
   let prepared = PPPrepared {picture = Just $ T.pack picture, preview = T.pack preview}
   prepareImageC (Just "./tests/fixtures/test.jpg") True Nothing `shouldReturn` prepared
   jpeg <- FD.fdFD . fst <$> FD.openFile "./tests/fixtures/test.jpg" ReadMode False
@@ -703,7 +697,8 @@ testOthersPixelLimitCApi ps = do
 
 testImageOpenCApi :: TestParams -> IO ()
 testImageOpenCApi ps = do
-  uri <- peekCAString =<< withCString "./tests/fixtures/test.jpg" (`cChatResizeImageFileUri` 14000)
+  (jpegPtr, jpegLen) <- cBuffer =<< B.readFile "./tests/fixtures/test.jpg"
+  uri <- peekCAString =<< cChatResizeImageUri jpegPtr jpegLen 14000
   ([0, w, h, 1, 1, 0, 0], image) <- imageOpen uri Nothing 0 (4320, 4320)
   (duration, pixels) <- nextImageFrame image (w, h) 0
   cChatImageClose image
@@ -767,7 +762,8 @@ testPreviewMemoryCApi ps = do
 
 testImageHeaderCApi :: TestParams -> IO ()
 testImageHeaderCApi ps = do
-  uri <- peekCAString =<< withCString "./tests/fixtures/test.jpg" (`cChatResizeImageFileUri` 14000)
+  (jpegPtr, jpegLen) <- cBuffer =<< B.readFile "./tests/fixtures/test.jpg"
+  uri <- peekCAString =<< cChatResizeImageUri jpegPtr jpegLen 14000
   ([0, w, h, 1, 1, 0, 0], image) <- imageOpen uri Nothing 0 (4320, 4320)
   cChatImageClose image
   imageOpen uri Nothing 0 (0, 0) `shouldReturn` ([0, w, h, 1, 1, 0, 0], nullPtr)

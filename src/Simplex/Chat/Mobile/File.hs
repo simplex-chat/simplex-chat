@@ -13,10 +13,6 @@ module Simplex.Chat.Mobile.File
     cChatDecryptFile,
     cChatResizeImageUri,
     cChatResizeImage,
-    cChatResizeImageFileUri,
-    cChatResizeImageFile,
-    cChatResizeImageFdUri,
-    cChatResizeImageFd,
     cChatPrepareImage,
     cChatImageOpen,
     cChatImageNextFrame,
@@ -194,18 +190,6 @@ cChatResizeImageUri ptr len = cResizeImageUri $ readBytes ptr len
 
 cChatResizeImage :: Ptr Word8 -> CInt -> CInt -> CInt -> IO CString
 cChatResizeImage ptr len = cResizeImageData $ readBytes ptr len
-
-cChatResizeImageFileUri :: CString -> CInt -> IO CString
-cChatResizeImageFileUri = cResizeImageUri . readFilePath
-
-cChatResizeImageFile :: CString -> CInt -> CInt -> IO CString
-cChatResizeImageFile = cResizeImageData . readFilePath
-
-cChatResizeImageFdUri :: CInt -> CInt -> IO CString
-cChatResizeImageFdUri = cResizeImageUri . readFd
-
-cChatResizeImageFd :: CInt -> CInt -> CInt -> IO CString
-cChatResizeImageFd = cResizeImageData . readFd
 
 readBytes :: Ptr Word8 -> CInt -> (Input -> IO a) -> IO a
 readBytes ptr len action = action . InputBytes =<< getByteString ptr len

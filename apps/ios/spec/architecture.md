@@ -101,8 +101,6 @@ char *chat_decrypt_file(char *fromPath, char *key, char *nonce, char *toPath);
 // Image resizing
 char *chat_resize_image(char *data, int len, int maxSize, int png);
 char *chat_resize_image_uri(char *data, int len, int maxSize);
-char *chat_resize_image_file(char *path, int maxSize, int png);
-char *chat_resize_image_file_uri(char *path, int maxSize);
 ```
 
 ### [Swift Bridge Functions (SimpleXAPI.swift)](../Shared/Model/SimpleXAPI.swift#L93-L221)
