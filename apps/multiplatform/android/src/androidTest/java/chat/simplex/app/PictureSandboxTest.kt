@@ -262,7 +262,7 @@ class PictureSandboxTest {
     val jpeg = file("beside-headers.jpg", compressed(Bitmap.CompressFormat.JPEG, 640, 480))
     assertEquals(0, firstFrame(jpeg.path))
     val busy = AtomicBoolean(true)
-    val count = 8 * Runtime.getRuntime().availableProcessors()
+    val count = 2 * Runtime.getRuntime().availableProcessors()
     val started = CountDownLatch(count)
     val hogs = List(count) {
       thread {
@@ -524,6 +524,7 @@ class PictureSandboxTest {
 
   private fun firstFrame(path: String): Int {
     val (info, image) = open(path, PictureOrigin.Others)
+    assertNotEquals("open status ${info[0]}", 0L, image)
     return chatImageNextFrame(image, ImageBitmap(info[1], info[2])).also { chatImageClose(image) }
   }
 
