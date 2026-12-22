@@ -268,7 +268,10 @@ relayTestOptsNoFullLinks :: ChatOpts
 relayTestOptsNoFullLinks = relayTestOpts {showFullLinks = False}
 
 relayWebTestOpts :: Text -> FilePath -> Maybe FilePath -> ChatOpts
-relayWebTestOpts webDomain webDir webCorsFile = testOpts {coreOptions = testCoreOpts {chatRelay = True, webPreviewConfig = Just WebPreviewConfig {webDomain, webJsonDir = webDir, webCorsFile, webUpdateInterval = 300, webPreviewItemCount = 50}}}
+relayWebTestOpts = relayWebIntervalTestOpts 300
+
+relayWebIntervalTestOpts :: Int -> Text -> FilePath -> Maybe FilePath -> ChatOpts
+relayWebIntervalTestOpts webUpdateInterval webDomain webDir webCorsFile = testOpts {coreOptions = testCoreOpts {chatRelay = True, webPreviewConfig = Just WebPreviewConfig {webDomain, webJsonDir = webDir, webCorsFile, webUpdateInterval, webPreviewItemCount = 50}}}
 
 #if !defined(dbPostgres)
 getTestOpts :: Bool -> ScrubbedBytes -> ChatOpts

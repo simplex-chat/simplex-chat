@@ -27,7 +27,7 @@ import Simplex.Messaging.Crypto.BBS (bbsKeyGen)
 import Simplex.Messaging.Encoding.String (StrEncoding (..))
 import Simplex.Messaging.Util (decodeJSON)
 import qualified Data.Set as S
-import System.Directory (createDirectoryIfMissing, doesFileExist, listDirectory)
+import System.Directory (createDirectoryIfMissing, doesFileExist, getModificationTime, listDirectory)
 import System.FilePath (takeExtension, (</>))
 import Test.Hspec hiding (it)
 
@@ -44,6 +44,7 @@ chatRelayTests = do
   describe "web preview" $ do
     it "render messages and members" testWebPreviewRender
     it "incremental render adds new messages" testWebPreviewIncremental
+    it "unchanged preview is not rewritten" testWebPreviewUnchanged
     it "edited and deleted messages" testWebPreviewEditedDeleted
     it "reactions in rendered messages" testWebPreviewReactions
     it "non-public group produces no file" testWebPreviewNonPublic
@@ -485,6 +486,34 @@ testWebPreviewIncremental ps =
     content (messages p2 !! 0) `shouldBe` MCText "first"
     content (messages p2 !! 1) `shouldBe` MCText "second"
     content (messages p2 !! 2) `shouldBe` MCText "third"
+
+testWebPreviewUnchanged :: HasCallStack => TestParams -> IO ()
+testWebPreviewUnchanged ps = do
+  let webDir = tmpPath ps </> "web_same"
+      opts = relayWebIntervalTestOpts 1 "relay.example.com" webDir Nothing
+  withNewTestChat ps "alice" aliceProfile $ \alice -> do
+    (p1, previewFile, t1) <- withNewTestChatOpts ps opts "bob" bobProfile $ \relay -> do
+      _ <- setupRelay alice relay
+      createChannelWithRelayWeb "same" alice relay
+      alice #> "#same first"
+      relay <# "#same> first"
+      p1 <- waitPreviewWith webDir (\p -> length (messages p) == 1)
+      [jsonFile] <- filter (\f -> takeExtension f == ".json") <$> listDirectory webDir
+      let previewFile = webDir </> jsonFile
+      t1 <- getModificationTime previewFile
+      threadDelay 2000000
+      (updatedAt <$> waitPreview webDir) `shouldReturn` updatedAt p1
+      getModificationTime previewFile `shouldReturn` t1
+      pure (p1, previewFile, t1)
+    withTestChatOpts ps opts "bob" $ \relay -> do
+      relay <## "subscribed 3 connections on server localhost"
+      threadDelay 2000000
+      (updatedAt <$> waitPreview webDir) `shouldReturn` updatedAt p1
+      getModificationTime previewFile `shouldReturn` t1
+      alice #> "#same second"
+      relay <# "#same> second"
+      p2 <- waitPreviewWith webDir (\p -> length (messages p) == 2)
+      updatedAt p2 `shouldSatisfy` (> updatedAt p1)
 
 testWebPreviewEditedDeleted :: HasCallStack => TestParams -> IO ()
 testWebPreviewEditedDeleted ps =
