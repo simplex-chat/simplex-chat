@@ -58,7 +58,7 @@
   <rect x="0" y="0" width="1000" height="740" fill="#ffffff"/>
 
   <text x="170" y="30" font-size="15" font-weight="600" fill="#1f2328" text-anchor="middle">a: today, kept for both kinds of code</text>
-  <text x="170" y="50" font-size="12.5" fill="#59636e" text-anchor="middle">recommended for Q1 and Q2</text>
+  <text x="170" y="50" font-size="12.5" fill="#59636e" text-anchor="middle">recommended for Q2</text>
   <g transform="translate(20,70)">
     <use href="#screen"/>
     <use href="#digits4"/>
@@ -87,7 +87,7 @@
   <text x="500" y="718" font-size="12.5" fill="#424a53" text-anchor="middle">both devices of the connection show it.</text>
 
   <text x="830" y="30" font-size="15" font-weight="600" fill="#1f2328" text-anchor="middle">Q1 b: an action on a current code</text>
-  <text x="830" y="50" font-size="12.5" fill="#59636e" text-anchor="middle">text to be decided</text>
+  <text x="830" y="50" font-size="12.5" fill="#59636e" text-anchor="middle">recommended; text to be decided</text>
   <g transform="translate(680,70)">
     <use href="#screen"/>
     <use href="#digits3"/>

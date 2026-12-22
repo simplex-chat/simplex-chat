@@ -39,6 +39,7 @@ People compare security codes to make sure that both devices of a connection hav
 | U6 | The owner of an address with the bundle, a bot's included, and a person who connects to it through its link data published with version 4 on, both apps with version 4 on | Their connection is version 4, and both apps show its transcript code, also when the address was made earlier; the owner takes no step, and the link and the published profile are kept |
 | U7 | A person who returns to an earlier release | Keeps every version-3 connection with its code and verification (library plan U8) |
 | U8 | A tester who turns version 4 on in Developer tools of the first release | New connections and repairs with apps that also have version 4 on are made with version 4, and both apps show the transcript code; when the option is turned off, every connection and its code are kept |
+| U9 | Two people with an existing version-3 connection, both apps with version 4 on | One of them taps "Upgrade security code" on the security code screen; the connection is renegotiated at version 4, and both apps show its transcript code; when the connection was verified, both see "security code changed" and verify the new code |
 
 ## 3. Product surface
 
@@ -48,10 +49,15 @@ People compare security codes to make sure that both devices of a connection hav
 | Made with the offer and the choice made with version 4 on | transcript code | made on the transcript code |
 | Renegotiated when either app has version 4 off | current code, new | when verified: cleared, with "security code changed" |
 | Renegotiated when both apps have version 4 on | transcript code, new | when verified: cleared, with "security code changed" |
+| A version-3 connection upgraded with "Upgrade security code", both apps with version 4 on | transcript code, new | when verified: cleared, with "security code changed" |
 | An existing contact, connected again through a group member's invitation | the code of the new connection, as in the rows above | when verified: cleared; "security code changed" in every case |
 
 Where the change is shown:
 - Security code screen of a contact or a group member, in the iOS, Android and desktop apps: for a version-4 connection, the digits and the QR code are those of the transcript code; the layout is kept (Q2).
+- Security code screen of a version-3 connection: the action "Upgrade security code" (R8; Q1, recommended b), shown when this app has version 4 on and the contact's app sends version 4 as its maximum, and hidden while version 4 is off. On the right of the mockup, option b of Q1:
+
+![Security code screen: today, and options b of Q1 and Q2](images/1-02-code-screen-options.svg)
+
 - Terminal app: the same code is shown by `/code` and checked by `/verify`.
 - Developer tools, in the first release: version 4 is turned on with an option, for testing (R16). Its place and text, options a, recommended, and b of Q5, on the iOS screen:
 
@@ -76,7 +82,9 @@ flowchart LR
   screen --> mark["Mark verified"]
   scan --> verified["Verified"]
   mark --> verified
-  reneg["New encryption:<br/>Fix connection, /sync,<br/>or a group member's invitation"] --> item["Conversation:<br/>security code changed"]
+  screen -->|"version-3 connection,<br/>both apps with version 4 on"| upgrade["Upgrade security code"]
+  upgrade --> reneg
+  reneg["New encryption:<br/>Upgrade security code, Fix connection, /sync,<br/>or a group member's invitation"] --> item["Conversation:<br/>security code changed"]
   item --> info
 ```
 
@@ -84,6 +92,7 @@ flowchart LR
 - U3: after the update, contacts and members verified before it are shown as verified.
 - U4: badges and signatures are shown as today.
 - U5: from "security code changed" to the verification of the new code.
+- U9: from the security code screen of a version-3 connection, "Upgrade security code", then "security code changed" and the verification of the transcript code.
 
 An address with the bundle at a start of the main app, or when the option is changed (U6):
 
@@ -122,7 +131,7 @@ The threat model is the one of the library plan (D7). In it, the whole setup of 
 | R5 (U3, U7) | **Existing connections kept.** The encryption and the current code of existing connections are kept, and verifications made before the update stay valid (D6). |
 | R6 (U3, U5) | **When a code is changed.** A code is changed only by new encryption: a renegotiation, or a new connection with an existing contact. When the version of existing encryption is raised (library plan), its code is kept (D6). |
 | R7 (U5) | **Security code changed.** After a renegotiation of a verified connection, and after an existing contact is connected again through a group member's invitation, the app clears the verification and adds "security code changed" to the conversation, as today (D6). |
-| R8 (U3, U5) | **No new control.** For an existing connection, the transcript code is shown only after new encryption between apps with version 4 on, made with the controls the apps have today (D6; Q1, recommended). |
+| R8 (U3, U5, U9) | **Upgrade security code.** On the security code screen of a version-3 connection, the app shows the action "Upgrade security code" (text to be decided) when this app has version 4 on and the contact's app sends version 4 as its maximum. On a tap, the app renegotiates working encryption; the transcript code is shown after the new encryption, with "security code changed" when the connection was verified (R7). The action is built in the first release and hidden while version 4 is off. An existing connection is moved to version 4 only by new encryption that a user starts: this action, "Fix connection" or Chat console (D4, D6; Q1, recommended b). |
 | R9 (U4) | **Bindings kept.** The bindings of badge presentations, owner signatures of shared chat links and badges of large files are kept as today in every connection: to the current code, and, for a badge in an address request sent through the requester's invitation, to the code of that request (D5; Q4, recommended). |
 | R10 (U1, U2) | **Form of the code.** The transcript code is shown in the form and length of the current code: up to 78 digits in groups of five, and a QR code of the same text. The screen, "Scan code" (iOS and Android) and "Mark verified" are kept (Q2, recommended; library plan). |
 | R11 (U1, U2, U8) | **Every version-4 connection.** Apps of the first release and later show the transcript code of every version-4 connection they hold, also with version 4 off (D5, D8). |
@@ -155,7 +164,7 @@ flowchart LR
   end
   repub -->|"link data"| keys
   subgraph apps["Apps and terminal"]
-    ui["Security code screen,<br/>/code, /verify, unchanged"]
+    ui["Security code screen,<br/>/code, /verify;<br/>Upgrade security code (R8)"]
     opt["Developer tools:<br/>option of version 4 (R16)"]
   end
   opt --> sw
@@ -164,6 +173,7 @@ flowchart LR
   codes --> bind
   shown --> ui
   ui -->|"Scan code, Mark verified"| store
+  ui -->|"Upgrade security code:<br/>renegotiation"| enc
   shown -->|"not equal to the verified code: cleared"| store
   ui -.->|"compared out of band"| peer["Contact's device:<br/>the same code"]
 ```
@@ -186,8 +196,8 @@ flowchart LR
   v3n -->|"codes equal"| v3v
   v3v -->|"cleared"| v3n
   v3v -->|"renegotiated, either app with version 4 off:<br/>security code changed"| v3n
-  v3n -->|"renegotiated, both apps<br/>with version 4 on"| v4n
-  v3v -->|"renegotiated, both apps with version 4 on:<br/>security code changed"| v4n
+  v3n -->|"renegotiated or upgraded,<br/>both apps with version 4 on"| v4n
+  v3v -->|"renegotiated or upgraded, both apps with version 4 on:<br/>security code changed"| v4n
   v4n -->|"codes equal"| v4v
   v4v -->|"cleared"| v4n
   v4v -->|"renegotiated, both apps with version 4 on:<br/>security code changed"| v4n
@@ -212,7 +222,7 @@ Links to other changes:
 - Library plan: agents of the first release and later return the transcript codes of their version-4 connections, also with version 4 off (R11).
 - Library plan: when the version of existing encryption is raised, both codes are kept (library plan R8).
 - Library plan: R13 is the app's step of library plan R15. The agent publishes a new key set with its range, or publishes its newest key set again when it has no record of publication, and checks a request against the range of the key set with which it is made.
-- Library plan: version 4 is turned on in the agent with the option of R16 (library plan R9, R10); a control to move working connections to version 4 is asked here, as Q1.
+- Library plan: version 4 is turned on in the agent with the option of R16 (library plan R9, R10); working connections are moved to version 4 with "Upgrade security code" (R8; Q1, recommended b).
 - This change is in the first release (D8), so R13 is in the app at the first start of the first release, when the option is changed, when version 4 is turned on, and after a return to the first release.
 - R13 is applied to user and business addresses by post-quantum contact addresses, and to the group links of groups without chat relays by post-quantum groups (groups plan R3). The links of groups with chat relays, and the links and addresses of chat relays, are kept without the bundle (groups plan D15; addresses plan R14).
 - This change and the first release of the library plan are required by post-quantum groups (library plan section 6): R13 is applied to group links by groups plan R3, and codes are kept unchanged by KEM steps under groups plan R13, as stated in R6. Post-quantum groups are released with post-quantum contact addresses or after them (groups plan R18, Q24 a), and those with this change or after it (addresses plan R17), so with the first release or after it. Under groups plan Q24 b, the release in which post-quantum keys are turned on in groups is made after version 4 is turned on. Every connection set up with an offer or a choice made with version 4 off is made at version 3, and is kept at version 3 until the user renegotiates it (library plan R5, R9, R11). So the setups with a post-quantum key in post-quantum groups (groups plan D20, D22) are made at version 3 until the offer and the choice are both made by apps with version 4 on (groups plan R18). Their connections are kept at version 3, library plan R1 to R3 apply neither to them nor to the later steps of their ratchets, and both apps show the current code of these connections (R1, R3).
@@ -227,19 +237,21 @@ data ConnVerifyCodes = ConnVerifyCodes
     codeTranscript :: Maybe ByteString -- transcript code, encryption created with version 4 only (library plan)
   }
 
--- simplex-chat core to the apps, unchanged under Q2 a: the shown code as text
+-- simplex-chat core to the apps: the shown code as text, unchanged under Q2 a, and the action of R8 under Q1 b
 data ChatResponse
   = ...
   | CRContactCode
       { user :: User,
         contact :: Contact,
-        connectionCode :: Text
+        connectionCode :: Text,
+        codeUpgrade :: Bool -- "Upgrade security code" shown (R8)
       }
   | CRGroupMemberCode
       { user :: User,
         groupInfo :: GroupInfo,
         member :: GroupMember,
-        connectionCode :: Text
+        connectionCode :: Text,
+        codeUpgrade :: Bool
       }
 
 -- simplex-chat core, unchanged: the verified code of a connection
