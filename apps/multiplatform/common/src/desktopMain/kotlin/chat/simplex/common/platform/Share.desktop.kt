@@ -48,7 +48,7 @@ actual fun shareFile(text: String, fileSource: CryptoFile) {
   withLongRunningApi {
     FileChooserLauncher(false) { to: URI? ->
       if (to != null) {
-        val absolutePath = if (fileSource.isAbsolutePath) fileSource.filePath else plainAppFilePath(fileSource.filePath) ?: return@FileChooserLauncher
+        val absolutePath = fileSourcePath(fileSource) ?: return@FileChooserLauncher
         if (fileSource.cryptoArgs != null) {
           try {
             decryptCryptoFile(absolutePath, fileSource.cryptoArgs, to.toFile().absolutePath)

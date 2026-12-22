@@ -101,6 +101,9 @@ fun plainAppFilePath(fileName: String): String? =
     null
   }
 
+fun fileSourcePath(fileSource: CryptoFile): String? =
+  if (fileSource.isAbsolutePath && chatModel.currentRemoteHost.value == null) fileSource.filePath else plainAppFilePath(fileSource.filePath)
+
 fun getWallpaperFilePath(fileName: String): String {
   val rh = chatModel.currentRemoteHost.value
   val s = File.separator
