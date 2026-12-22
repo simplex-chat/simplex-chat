@@ -252,16 +252,17 @@ static const char *decode_size(uint32_t box_width, uint32_t box_height, uint32_t
                                uint32_t *decode_height)
 {
   const int swapped = header.orientation >= 5;
-  uint32_t other_width, other_height, scale;
+  uint32_t other_width, other_height, eighths;
 
   fit_within(swapped ? box_height : box_width, swapped ? box_width : box_height, width, height);
   *decode_width = *width;
   *decode_height = *height;
   if (playback == PLAYBACK_STILL && header.format == FORMAT_JPEG) {
-    for (scale = 8; scale > 1 && (ceil_div(header.width, scale) < *width || ceil_div(header.height, scale) < *height); scale /= 2)
+    for (eighths = 1; eighths < 8 && (ceil_div((int64_t)header.width * eighths, 8) < *width || ceil_div((int64_t)header.height * eighths, 8) < *height);
+         eighths++)
       ;
-    *decode_width = (uint32_t)ceil_div(header.width, scale);
-    *decode_height = (uint32_t)ceil_div(header.height, scale);
+    *decode_width = (uint32_t)ceil_div((int64_t)header.width * eighths, 8);
+    *decode_height = (uint32_t)ceil_div((int64_t)header.height * eighths, 8);
   } else if (playback == PLAYBACK_STILL && header.format == FORMAT_WEBP) {
     fit_within(swapped ? box_width : box_height, swapped ? box_height : box_width, &other_width, &other_height);
     *width = *decode_width = maximum(maximum(*width, other_width), (uint32_t)ceil_div(header.width, 256));
