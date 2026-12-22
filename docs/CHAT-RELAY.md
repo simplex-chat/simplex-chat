@@ -217,7 +217,7 @@ Add these to the run script (`--relay-web-domain` and `--relay-web-dir` must be 
 | `--relay-web-domain DOMAIN` | Domain the previews are served from. |
 | `--relay-web-dir DIR` | Directory the relay writes channel JSON files to. |
 | `--relay-web-cors-file FILE` | File the relay writes the generated Caddy CORS config to. |
-| `--relay-web-interval SECONDS` | How often previews are regenerated (default `300`). |
+| `--relay-web-interval SECONDS` | How often previews are checked; a channel's file is written when its preview changes (default `300`). |
 | `--relay-web-item-count COUNT` | Recent messages per channel preview (default `50`). |
 
 Create the web directory, owned by the relay user:

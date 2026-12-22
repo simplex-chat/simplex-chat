@@ -36,7 +36,9 @@ import qualified Data.Aeson as J
 import qualified Data.Aeson.TH as JQ
 import qualified Data.ByteString.Char8 as B
 import qualified Data.ByteString.Lazy as LB
+import Data.ByteString.Short (ShortByteString)
 import Data.Text.Encoding (encodeUtf8)
+import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as M
 import qualified Data.Set as S
 import Data.Maybe (isJust, mapMaybe, maybeToList)
@@ -76,6 +78,7 @@ import Simplex.Chat.Types
     User (..),
   )
 import Simplex.Messaging.Agent.Store.Common (withTransaction)
+import qualified Simplex.Messaging.Crypto.Lazy as LC
 import Simplex.Messaging.Encoding.String (strEncode)
 import Simplex.Messaging.Util (catchOwn, catchOwn', eitherToMaybe, safeDecodeUtf8, tshow)
 import Simplex.Messaging.Parsers (defaultJSON)
@@ -124,6 +127,8 @@ data WebChannelPreview = WebChannelPreview
   }
   deriving (Show)
 
+data PreviewFile = PreviewFile UTCTime ShortByteString
+
 $(JQ.deriveJSON defaultJSON ''WebFileInfo)
 
 $(JQ.deriveJSON defaultJSON ''WebMemberProfile)
@@ -136,15 +141,16 @@ webPreviewWorker :: WebPreviewConfig -> ChatController -> [User] -> IO ()
 webPreviewWorker cfg@WebPreviewConfig {webJsonDir, webCorsFile, webUpdateInterval} cc users =
   forM_ (webPreviewState cc) $ \wps -> do
     createDirectoryIfMissing True webJsonDir
+    previewFiles <- newTVarIO M.empty
     initPublishableGroups wps
     cleanStaleFiles wps
     regenerateCors wps
     seedRoutinePending wps
-    forever $ workerLoop wps `catchOwn` \e -> logError ("web preview worker error: " <> tshow e)
+    forever $ workerLoop wps previewFiles `catchOwn` \e -> logError ("web preview worker error: " <> tshow e)
   where
     cxt = storeCxt cc
 
-    workerLoop wps@WebPreviewState {priorityRender, filesToRemove, corsNeeded, routinePending, wakeSignal} = do
+    workerLoop wps@WebPreviewState {priorityRender, filesToRemove, corsNeeded, routinePending, wakeSignal} previewFiles = do
       drainRemovals
       drainPriority
       handleCors
@@ -156,13 +162,14 @@ webPreviewWorker cfg@WebPreviewConfig {webJsonDir, webCorsFile, webUpdateInterva
           Nothing -> pure ()
           Just f -> do
             removeFile (webJsonDir </> f) `catchOwn'` \(_ :: SomeException) -> pure ()
+            atomically $ modifyTVar' previewFiles $ M.delete f
             drainRemovals
 
         -- flush the whole queue and render each group once: a burst of changes in one
         -- channel enqueues its id many times, but only needs a single render
         drainPriority = do
           gIds <- atomically $ flushTQueue priorityRender
-          forM_ (S.fromList gIds) $ renderOneGroup wps
+          forM_ (S.fromList gIds) $ renderOneGroup wps previewFiles
 
         handleCors = do
           needed <- atomically $ swapTVar corsNeeded False
@@ -175,7 +182,7 @@ webPreviewWorker cfg@WebPreviewConfig {webJsonDir, webCorsFile, webUpdateInterva
             case S.minView pending of
               Nothing -> pure Nothing
               Just (gId, rest) -> writeTVar routinePending rest >> pure (Just gId)
-          forM_ mGId $ renderOneGroup wps
+          forM_ mGId $ renderOneGroup wps previewFiles
 
         -- routine list drained: wait for the refresh timer or a change signal; only the timer
         -- seeds the next full sweep, a change just returns to let the main loop service it
@@ -204,7 +211,7 @@ webPreviewWorker cfg@WebPreviewConfig {webJsonDir, webCorsFile, webUpdateInterva
     seedRoutinePending WebPreviewState {publishableGroupIds, routinePending} =
       atomically $ M.keysSet <$> readTVar publishableGroupIds >>= writeTVar routinePending
 
-    renderOneGroup WebPreviewState {publishableGroupIds} gId = do
+    renderOneGroup WebPreviewState {publishableGroupIds} previewFiles gId = do
       publishable <- atomically $ M.member gId <$> readTVar publishableGroupIds
       when publishable $
         renderOrRemoveStale `catchOwn'` \(e :: SomeException) ->
@@ -215,14 +222,15 @@ webPreviewWorker cfg@WebPreviewConfig {webJsonDir, webCorsFile, webUpdateInterva
             findUser $ \u -> fmap (\g -> (u, g)) <$> runExceptT (getGroupInfo db cxt u gId)
           case r of
             Just (u, gInfo) | hasPublicGroup gInfo ->
-              void $ renderGroupPreview cfg cc u gInfo
+              void $ renderGroupPreview cfg cc previewFiles u gInfo
             _ -> do
               fName <- atomically $ do
                 pg <- M.lookup gId <$> readTVar publishableGroupIds
                 modifyTVar' publishableGroupIds (M.delete gId)
                 pure $ pgFileName <$> pg
-              forM_ fName $ \f ->
+              forM_ fName $ \f -> do
                 removeFile (webJsonDir </> f) `catchOwn'` \(_ :: SomeException) -> pure ()
+                atomically $ modifyTVar' previewFiles $ M.delete f
               logInfo $ "web preview: group " <> T.pack (show gId) <> " no longer publishable"
 
     findUser f = go users
@@ -232,8 +240,8 @@ webPreviewWorker cfg@WebPreviewConfig {webJsonDir, webCorsFile, webUpdateInterva
           Right a -> pure (Just a)
           Left _ -> go us
 
-renderGroupPreview :: WebPreviewConfig -> ChatController -> User -> GroupInfo -> IO (Maybe (Text, CorsOrigin))
-renderGroupPreview WebPreviewConfig {webJsonDir, webPreviewItemCount} cc user gInfo@GroupInfo {groupProfile = gp@GroupProfile {shortDescr = sd, description = wd, publicGroup}, groupSummary = GroupSummary {publicMemberCount}} =
+renderGroupPreview :: WebPreviewConfig -> ChatController -> TVar (Map FilePath PreviewFile) -> User -> GroupInfo -> IO (Maybe (Text, CorsOrigin))
+renderGroupPreview WebPreviewConfig {webJsonDir, webPreviewItemCount} cc previewFiles user gInfo@GroupInfo {groupProfile = gp@GroupProfile {shortDescr = sd, description = wd, publicGroup}, groupSummary = GroupSummary {publicMemberCount}} =
   case publicGroup of
     Just PublicGroupProfile {publicGroupId, publicGroupAccess} -> do
       let fName = publicGroupIdFileName publicGroupId <> ".json"
@@ -247,13 +255,12 @@ renderGroupPreview WebPreviewConfig {webJsonDir, webPreviewItemCount} cc user gI
         is <- getGroupWebPreviewItems db user gInfo webPreviewItemCount
         os <- getGroupOwners db cxt user gInfo
         pure (is, os)
-      ts <- getCurrentTime
       let rendered = mapMaybe toRenderedItem $ rights items
           msgs = map fst rendered
           senders = collectSenders $ map memberToProfile owners <> concatMap snd rendered
           ParsedMarkdown shortDescription shortDescriptionBlocks = maybe (ParsedMarkdown Nothing Nothing) parsedMarkdown sd
           ParsedMarkdown welcomeMessage welcomeMessageBlocks = maybe (ParsedMarkdown Nothing Nothing) parsedMarkdown wd
-          preview = WebChannelPreview
+          preview ts = WebChannelPreview
             { channel = gp,
               shortDescription,
               shortDescriptionBlocks,
@@ -266,12 +273,25 @@ renderGroupPreview WebPreviewConfig {webJsonDir, webPreviewItemCount} cc user gI
             }
       let destPath = webJsonDir </> fName
           tmpPath = destPath <> ".tmp"
-      LB.writeFile tmpPath (J.encode preview)
-      renameFile tmpPath destPath
+      lastWritten <- M.lookup fName <$> readTVarIO previewFiles >>= maybe (readPreviewFile destPath) (pure . Just)
+      written <- case lastWritten of
+        Just w@(PreviewFile ts h) | LC.sha256Hash (J.encode $ preview ts) == h -> pure w
+        _ -> do
+          ts <- getCurrentTime
+          let s = J.encode $ preview ts
+          LB.writeFile tmpPath s
+          renameFile tmpPath destPath
+          pure $ PreviewFile ts (LC.sha256Hash s)
+      atomically $ modifyTVar' previewFiles $ M.insert fName written
       pure $ corsEntry publicGroupId <$> publicGroupAccess
     Nothing -> pure Nothing
   where
     cxt = storeCxt cc
+
+readPreviewFile :: FilePath -> IO (Maybe PreviewFile)
+readPreviewFile path = (previewFile <$> B.readFile path) `catchOwn'` \(_ :: SomeException) -> pure Nothing
+  where
+    previewFile s = (\WebChannelPreview {updatedAt} -> PreviewFile updatedAt (LC.sha256Hash $ LB.fromStrict s)) <$> J.decodeStrict s
 
 channelContentChanged :: ChatController -> Int64 -> STM ()
 channelContentChanged cc gId =
