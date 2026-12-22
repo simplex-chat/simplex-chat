@@ -13060,10 +13060,6 @@ testRelayLinkChecksSeveralChannels ps =
       alice <## "Group link is deleted - joined members will remain connected."
       alice <## "To create a new group link use /create link #team"
       relayOwnStatusesShouldBe bob ["link_auth", "active"]
-  where
-    relayOwnStatusesShouldBe relay statuses =
-      withCCTransaction relay (\db -> DB.query_ db "SELECT relay_own_status FROM groups ORDER BY group_id")
-        `shouldEventuallyReturn` map Only (statuses :: [T.Text])
 
 testRelayLinkAuthOwnServer :: HasCallStack => TestParams -> IO ()
 testRelayLinkAuthOwnServer ps =
@@ -13152,8 +13148,11 @@ testRelayLinkBlockedOwnServer ps =
       (replicateM_ 2 (hGetLine h) >> forM cmds (\cmd -> hPutStrLn h cmd >> hGetLine h)) `finally` hClose h
 
 relayOwnStatusShouldBe :: HasCallStack => TestCC -> T.Text -> IO ()
-relayOwnStatusShouldBe relay status =
-  withCCTransaction relay (\db -> DB.query_ db "SELECT relay_own_status FROM groups") `shouldEventuallyReturn` [Only status]
+relayOwnStatusShouldBe relay status = relayOwnStatusesShouldBe relay [status]
+
+relayOwnStatusesShouldBe :: HasCallStack => TestCC -> [T.Text] -> IO ()
+relayOwnStatusesShouldBe relay statuses =
+  withCCTransaction relay (\db -> DB.query_ db "SELECT relay_own_status FROM groups ORDER BY group_id") `shouldEventuallyReturn` map Only statuses
 
 testChannelUpdatePrefsSigned :: HasCallStack => TestParams -> IO ()
 testChannelUpdatePrefsSigned ps =
