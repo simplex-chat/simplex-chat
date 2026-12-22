@@ -160,3 +160,27 @@ of the earlier plans on #8315 (plans/2026-11-22-core-webp-decoding.md, 2026-11-2
 - Decision: the plan's pull request, #8538, takes all the code of this work, and the plan is not merged on its own.
 - Words: "I don't think it needs merging, add all code to the same pr".
 - Shapes: section 8 of part 3
+
+## Picture sizes
+
+### D31 (ep, 21 Dec). Each picture's size read once
+- Decision: the core reads each picture's size once, when its message arrives or is sent and when its file completes,
+  and stores it with the message.
+- Shapes: R1, R8
+
+### D32 (ep, 21 Dec). No reads when a chat loads
+- Decision: no size is read when a chat loads; older items use the on-demand preview read.
+- Shapes: R8
+
+### D33 (ep, 21 Dec). The CLI and bots opt in
+- Decision: the CLI and bots read sizes only if they opt in (`media_sizes=on`), which the apps send.
+- Shapes: R8
+
+### D34 (ep, 21 Dec). The notification extension
+- Decision: the iPhone notification extension opts in.
+- Shapes: R8
+
+### D35 (ep, 21 Dec). Time of a size read
+- Decision: a size read gets at most 5 ms for a preview and 20 ms for a file's first 16 KB, measured from when a sandbox
+  thread takes the call (7.5 and 30 in code).
+- Shapes: R5, R8
