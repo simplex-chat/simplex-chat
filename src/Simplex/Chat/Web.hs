@@ -38,7 +38,6 @@ import qualified Data.ByteString.Char8 as B
 import qualified Data.ByteString.Lazy as LB
 import Data.ByteString.Short (ShortByteString)
 import Data.Text.Encoding (encodeUtf8)
-import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as M
 import qualified Data.Set as S
 import Data.Maybe (isJust, mapMaybe, maybeToList)
@@ -83,6 +82,8 @@ import qualified Simplex.Messaging.Crypto.Lazy as LC
 import Simplex.Messaging.Encoding.String (strEncode)
 import Simplex.Messaging.Util (catchOwn, catchOwn', eitherToMaybe, safeDecodeUtf8, tshow)
 import Simplex.Messaging.Parsers (defaultJSON)
+import Simplex.Messaging.TMap (TMap)
+import qualified Simplex.Messaging.TMap as TM
 import System.Directory (createDirectoryIfMissing, listDirectory, removeFile, renameFile)
 import System.FilePath (dropExtension, takeExtension, (</>))
 import qualified URI.ByteString as U
@@ -143,7 +144,7 @@ webPreviewWorker :: WebPreviewConfig -> ChatController -> [User] -> IO ()
 webPreviewWorker cfg@WebPreviewConfig {webJsonDir, webCorsFile, webUpdateInterval} cc users =
   forM_ (webPreviewState cc) $ \wps -> do
     createDirectoryIfMissing True webJsonDir
-    previewFiles <- newTVarIO M.empty
+    previewFiles <- TM.emptyIO
     initPublishableGroups wps
     cleanStaleFiles wps
     regenerateCors wps
@@ -164,7 +165,7 @@ webPreviewWorker cfg@WebPreviewConfig {webJsonDir, webCorsFile, webUpdateInterva
           Nothing -> pure ()
           Just f -> do
             removeFile (webJsonDir </> f) `catchOwn'` \(_ :: SomeException) -> pure ()
-            atomically $ modifyTVar' previewFiles $ M.delete f
+            atomically $ TM.delete f previewFiles
             drainRemovals
 
         -- flush the whole queue and render each group once: a burst of changes in one
@@ -232,7 +233,7 @@ webPreviewWorker cfg@WebPreviewConfig {webJsonDir, webCorsFile, webUpdateInterva
                 pure $ pgFileName <$> pg
               forM_ fName $ \f -> do
                 removeFile (webJsonDir </> f) `catchOwn'` \(_ :: SomeException) -> pure ()
-                atomically $ modifyTVar' previewFiles $ M.delete f
+                atomically $ TM.delete f previewFiles
               logInfo $ "web preview: group " <> T.pack (show gId) <> " no longer publishable"
 
     findUser f = go users
@@ -242,7 +243,7 @@ webPreviewWorker cfg@WebPreviewConfig {webJsonDir, webCorsFile, webUpdateInterva
           Right a -> pure (Just a)
           Left _ -> go us
 
-renderGroupPreview :: WebPreviewConfig -> ChatController -> TVar (Map FilePath PreviewFile) -> User -> GroupInfo -> IO (Maybe (Text, CorsOrigin))
+renderGroupPreview :: WebPreviewConfig -> ChatController -> TMap FilePath PreviewFile -> User -> GroupInfo -> IO (Maybe (Text, CorsOrigin))
 renderGroupPreview WebPreviewConfig {webJsonDir, webPreviewItemCount} cc previewFiles user gInfo@GroupInfo {groupProfile = gp@GroupProfile {shortDescr = sd, description = wd, publicGroup}, groupSummary = GroupSummary {publicMemberCount}} =
   case publicGroup of
     Just PublicGroupProfile {publicGroupId, publicGroupAccess} -> do
@@ -275,7 +276,7 @@ renderGroupPreview WebPreviewConfig {webJsonDir, webPreviewItemCount} cc preview
             }
       let destPath = webJsonDir </> fName
           tmpPath = destPath <> ".tmp"
-      lastWritten <- M.lookup fName <$> readTVarIO previewFiles >>= maybe (readPreviewFile destPath) (pure . Just)
+      lastWritten <- TM.lookupIO fName previewFiles >>= maybe (readPreviewFile destPath) (pure . Just)
       written <- case lastWritten of
         Just w@(PreviewFile ts h) | LC.sha256Hash (J.encode $ preview ts) == h -> pure w
         _ -> do
@@ -284,7 +285,7 @@ renderGroupPreview WebPreviewConfig {webJsonDir, webPreviewItemCount} cc preview
           LB.writeFile tmpPath s
           renameFile tmpPath destPath
           pure $ PreviewFile ts (LC.sha256Hash s)
-      atomically $ modifyTVar' previewFiles $ M.insert fName written
+      atomically $ TM.insert fName written previewFiles
       pure $ corsEntry publicGroupId <$> publicGroupAccess
     Nothing -> pure Nothing
   where
