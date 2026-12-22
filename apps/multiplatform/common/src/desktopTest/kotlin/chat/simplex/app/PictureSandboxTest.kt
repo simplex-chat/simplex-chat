@@ -8,6 +8,7 @@ import androidx.compose.ui.unit.IntSize
 import chat.simplex.common.model.CIMedia
 import chat.simplex.common.model.CIMediaSize
 import chat.simplex.common.platform.*
+import chat.simplex.common.ui.theme.ThemeWallpaper
 import chat.simplex.common.views.chat.ComposePreview
 import chat.simplex.common.views.chat.ComposeState
 import chat.simplex.common.views.chat.processPickedMedia
@@ -37,6 +38,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
@@ -72,7 +74,7 @@ class PictureSandboxTest {
   }
 
   @Test
-  fun aPreviewOver64KiBIsRefusedAndAMarkdownPictureOpened() {
+  fun aPreviewAndAMarkdownPictureOver64KiBAreRefusedAndAThemePictureImported() {
     val fill = java.awt.Color.getHSBColor(Random.nextFloat(), 1f, 1f)
     val still = BufferedImage(64, 32, BufferedImage.TYPE_INT_RGB).apply { createGraphics().apply { color = fill; fillRect(0, 0, 64, 32); dispose() } }
     val jpeg = ByteArrayOutputStream().also { ImageIO.write(still, "jpg", it) }.toByteArray()
@@ -81,7 +83,15 @@ class PictureSandboxTest {
     assertEquals(IntSize(64, 32), base64ToBitmap(uri(65536), scope).let { IntSize(it.width, it.height) })
     assertSame(errorPicture, base64ToBitmap(uri(65537), scope))
     assertEquals(IntSize(16, 9), previewSize(uri(65537), scope))
-    assertEquals(IntSize(64, 32), decodeBase64Image(uri(65537), 4320)?.let { IntSize(it.width, it.height) })
+    assertEquals(IntSize(64, 32), decodeBase64Image(uri(65536), 4320)?.let { IntSize(it.width, it.height) })
+    assertNull(decodeBase64Image(uri(65537), 4320))
+    File(getWallpaperFilePath("")).mkdirs()
+    val imported = assertNotNull(ThemeWallpaper(image = uri(65537)).importFromString().imageFile, "a theme's picture over 64 KiB is not imported")
+    try {
+      assertEquals(IntSize(64, 32), pictureSize(getWallpaperFilePath(imported), null))
+    } finally {
+      removeWallpaperFile(imported)
+    }
   }
 
   @Test
@@ -129,7 +139,7 @@ class PictureSandboxTest {
     assertEquals(1280 to 720, bitmap.width to bitmap.height)
     assertEquals(false, animated)
     assertSame(errorPicture, base64ToBitmap(dataUri(TEST_JPG), PictureScope()))
-    assertEquals(1280, decodeBase64Image(dataUri(TEST_JPG), MAX_PICTURE_SIDE)?.width)
+    assertEquals(1280, decodeThemeImage(dataUri(TEST_JPG))?.width)
     assertEquals(true, (decodePicture("$GIFS/animated.gif", null, PictureOrigin.Others, pictureBox) as PictureResult.Opened).value.second)
     assertEquals(1f, bitmap.toPixelMap()[640, 360].alpha)
     val red = BufferedImage(8, 8, BufferedImage.TYPE_INT_RGB).apply { createGraphics().apply { color = java.awt.Color.RED; fillRect(0, 0, 8, 8); dispose() } }

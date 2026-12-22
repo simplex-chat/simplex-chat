@@ -40,8 +40,10 @@ import chat.simplex.common.platform.decodeBase64Image
 import chat.simplex.common.platform.decodeReceivedPicture
 import chat.simplex.common.platform.filePictureSize
 import chat.simplex.common.platform.getAppFilePath
+import chat.simplex.common.platform.getWallpaperFilePath
 import chat.simplex.common.platform.pictureSize
 import chat.simplex.common.platform.previewSize
+import chat.simplex.common.ui.theme.ThemeWallpaper
 import chat.simplex.common.views.chat.ProviderMedia
 import chat.simplex.common.views.chat.item.CIImageView
 import chat.simplex.common.views.chat.item.ImageFullScreenView
@@ -49,6 +51,7 @@ import chat.simplex.common.views.chat.item.ImageGalleryProvider
 import chat.simplex.common.views.helpers.clearImageCaches
 import chat.simplex.common.views.helpers.errorBitmap
 import chat.simplex.common.views.helpers.getLoadedImage
+import chat.simplex.common.views.helpers.removeWallpaperFile
 import chat.simplex.testjni.SignalHandlers
 import chat.simplex.testjni.ThreadClamps
 import kotlinx.coroutines.runBlocking
@@ -56,6 +59,8 @@ import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -112,7 +117,7 @@ class PictureSandboxTest {
   }
 
   @Test
-  fun aPreviewOver64KiBIsRefusedAndAMarkdownPictureOpened() {
+  fun aPreviewAndAMarkdownPictureOver64KiBAreRefusedAndAThemePictureImported() {
     val jpeg = ByteArrayOutputStream().also {
       Bitmap.createBitmap(64, 32, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.HSVToColor(floatArrayOf(Random.nextFloat() * 360, 1f, 1f))) }.compress(Bitmap.CompressFormat.JPEG, 90, it)
     }.toByteArray()
@@ -121,7 +126,16 @@ class PictureSandboxTest {
     assertEquals(IntSize(64, 32), base64ToBitmap(uri(65536), scope).let { IntSize(it.width, it.height) })
     assertSame(errorBitmap, base64ToBitmap(uri(65537), scope).asAndroidBitmap())
     assertEquals(IntSize(16, 9), previewSize(uri(65537), scope))
-    assertEquals(IntSize(64, 32), decodeBase64Image(uri(65537), 4320)?.let { IntSize(it.width, it.height) })
+    assertEquals(IntSize(64, 32), decodeBase64Image(uri(65536), 4320)?.let { IntSize(it.width, it.height) })
+    assertNull(decodeBase64Image(uri(65537), 4320))
+    File(getWallpaperFilePath("")).mkdirs()
+    val imported = ThemeWallpaper(image = uri(65537)).importFromString().imageFile
+    assertNotNull("a theme's picture over 64 KiB is not imported", imported)
+    try {
+      assertEquals(IntSize(64, 32), pictureSize(getWallpaperFilePath(imported!!), null))
+    } finally {
+      removeWallpaperFile(imported)
+    }
   }
 
   @Test
