@@ -309,7 +309,7 @@ coreChatOptsP appDir defaultDbName = do
       )
   relayChecksConcurrency <-
     option
-      auto
+      (auto >>= \n -> if n > 0 then pure n else readerError "COUNT must be positive")
       ( long "relay-checks-concurrency"
           <> metavar "COUNT"
           <> help "Channel links the relay reads at once when it checks them (relay only)"

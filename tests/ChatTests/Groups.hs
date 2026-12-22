@@ -433,6 +433,7 @@ chatGroupTests = do
       it "should check entity ID of channel link on refresh" testChannelLinkDataOtherChannel
       it "should validate type of channel link" testChannelLinkAsOtherTypes
       it "relay link checks should skip invalid channel link data" testRelayLinkChecksInvalidData
+      it "relay link checks should read links of several channels at once" testRelayLinkChecksSeveralChannels
       it "relay should stop delivery when channel link on own server is deleted" testRelayLinkAuthOwnServer
       it "relay should keep delivery when channel link is deleted without own server domains" testRelayLinkAuthNoOwnServers
       it "relay should stop serving while channel link on own server is blocked" testRelayLinkBlockedOwnServer
@@ -13047,6 +13048,22 @@ testRelayLinkChecksInvalidData ps =
       relayOwnStatusShouldBe bob "active"
       bob ##> "/_stop"
       bob <## "chat stopped"
+
+testRelayLinkChecksSeveralChannels :: HasCallStack => TestParams -> IO ()
+testRelayLinkChecksSeveralChannels ps =
+  withNewTestChat ps "alice" aliceProfile $ \alice ->
+    withNewTestChatCfgOpts ps testCfg {relayChecksInterval = 1} relayOwnServerTestOpts "bob" bobProfile $ \bob -> do
+      _ <- prepareChannel1Relay "team" alice bob
+      _ <- prepareChannel "club" alice bob
+      relayOwnStatusesShouldBe bob ["active", "active"]
+      alice ##> "/delete link #team"
+      alice <## "Group link is deleted - joined members will remain connected."
+      alice <## "To create a new group link use /create link #team"
+      relayOwnStatusesShouldBe bob ["link_auth", "active"]
+  where
+    relayOwnStatusesShouldBe relay statuses =
+      withCCTransaction relay (\db -> DB.query_ db "SELECT relay_own_status FROM groups ORDER BY group_id")
+        `shouldEventuallyReturn` map Only (statuses :: [T.Text])
 
 testRelayLinkAuthOwnServer :: HasCallStack => TestParams -> IO ()
 testRelayLinkAuthOwnServer ps =
