@@ -21,8 +21,6 @@ so the owners of a channel cannot be told apart in the file.
     the file is written with `updatedAt` of the current time;
   - the entry is replaced.
 - The entry is removed with the file, when the channel is deleted or stops being public.
-- `--relay-web-interval` and docs/CHAT-RELAY.md: previews are checked at the interval,
-  and a channel's file is written when its preview changes.
 - `WebMemberProfile`: field `memberRole`, the member's current role,
   in the JSON form of the chat protocol, such as `"owner"`.
   In the website's script, `members` are indexed only by `memberId`.

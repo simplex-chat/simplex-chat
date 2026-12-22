@@ -284,7 +284,7 @@ coreChatOptsP appDir defaultDbName = do
       option auto
         ( long "relay-web-interval"
             <> metavar "SECONDS"
-            <> help "Interval between web preview checks in seconds; a preview file is written when it changes (relay only)"
+            <> help "Interval between web preview regeneration in seconds (relay only)"
             <> value 300
         )
     webPreviewItemCount <-
