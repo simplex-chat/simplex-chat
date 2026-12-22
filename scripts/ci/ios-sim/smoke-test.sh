@@ -185,8 +185,13 @@ xcrun simctl launch "$SIM_UDID" "$bundle_id"
 "$ui" tap-value "Enter profile name..."
 "$ui" type citester
 "$ui" shot profile-name
+"$ui" tap "Your profile"
 "$ui" tap "Create profile"
 
+if ! "$ui" wait "Continue" 30; then
+  "$ui" shot create-profile-again
+  "$ui" tap "Create profile" 1 || true
+fi
 "$ui" wait "Continue" 60
 "$ui" shot your-network
 "$ui" tap "Continue"
