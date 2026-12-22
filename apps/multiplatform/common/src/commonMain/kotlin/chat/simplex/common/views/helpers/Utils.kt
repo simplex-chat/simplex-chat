@@ -150,8 +150,6 @@ expect fun getAppFileUri(fileName: String): URI
 
 expect fun clearImageCaches()
 
-expect val MAX_THUMBNAIL_DIMENSION: Int
-
 // https://developer.android.com/training/data-storage/shared/documents-files#bitmap
 expect suspend fun getLoadedImage(file: CIFile?, box: IntSize, scope: PictureScope): Pair<ImageBitmap, Boolean>?
 

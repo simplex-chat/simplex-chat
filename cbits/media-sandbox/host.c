@@ -1630,14 +1630,20 @@ static uint32_t covered_side(uint32_t cover, uint32_t side)
   return cover > smallest ? cover : smallest;
 }
 
+static int within_side(uint32_t side, uint32_t box_side, int covering)
+{
+  return side <= box_side || (covering && side <= 2 * (uint64_t)box_side && side <= SANDBOX_DISPLAY_SIDE);
+}
+
 static int within_box(const sandbox *session, uint32_t width, uint32_t height, uint32_t box_width, uint32_t box_height, uint32_t playback)
 {
   const int swapped = session->header.orientation >= 5;
+  const int covering = session->header.format == FORMAT_JPEG && playback == PLAYBACK_STILL;
   const uint32_t cover = box_width > box_height ? box_width : box_height;
 
   if (session->header.format == FORMAT_WEBP && playback == PLAYBACK_STILL)
     return width <= covered_side(cover, session->header.width) && height <= covered_side(cover, session->header.height);
-  return width <= (swapped ? box_height : box_width) && height <= (swapped ? box_width : box_height);
+  return within_side(width, swapped ? box_height : box_width, covering) && within_side(height, swapped ? box_width : box_height, covering);
 }
 
 int host_read_start(sandbox *session, uint32_t address, uint32_t box_width, uint32_t box_height, uint32_t playback, sandbox_frames *frames)

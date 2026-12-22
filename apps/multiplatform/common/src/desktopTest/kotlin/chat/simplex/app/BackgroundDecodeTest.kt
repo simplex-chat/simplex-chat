@@ -143,7 +143,7 @@ class BackgroundDecodeTest {
     val windowState = simplexWindowState.windowState
     val pictures = FakePictures()
     try {
-      runBlocking { getLoadedImage(file, chatPictureBox(null, IntSize(40, 30)), PictureScope()) }
+      runBlocking { getLoadedImage(file, chatPictureBox(40), PictureScope()) }
       picture.writeBytes(png(java.awt.Color.BLUE, 80, 60))
       val decodes = recordDecodes(mapOf(path to fullDecode))
       simplexWindowState.windowState = WindowState(size = DpSize(400.dp, 300.dp))
@@ -180,7 +180,7 @@ class BackgroundDecodeTest {
     val windowState = simplexWindowState.windowState
     val pictures = FakePictures()
     try {
-      runBlocking { getLoadedImage(file, chatPictureBox(IntSize(40, 30), IntSize(40, 30)), PictureScope()) }
+      runBlocking { getLoadedImage(file, chatPictureBox(40), PictureScope()) }
       val decodes = recordDecodes(emptyMap())
       simplexWindowState.windowState = WindowState(size = DpSize(400.dp, 300.dp))
       assertEquals("red" to false, fullScreen(path, file, preview, CIMedia(40, 30, CIMediaSize.File)))
@@ -209,7 +209,7 @@ class BackgroundDecodeTest {
     var refused = false
     val pictures = FakePictures { source -> if (refused && source == path) 2 else null }
     try {
-      runBlocking { getLoadedImage(file, chatPictureBox(null, IntSize(40, 30)), PictureScope()) }
+      runBlocking { getLoadedImage(file, chatPictureBox(40), PictureScope()) }
       refused = true
       simplexWindowState.windowState = WindowState(size = DpSize(400.dp, 300.dp))
       assertEquals("red" to false, fullScreen(path, file, preview, null))

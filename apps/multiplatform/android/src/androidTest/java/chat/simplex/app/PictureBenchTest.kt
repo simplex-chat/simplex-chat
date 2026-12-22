@@ -122,10 +122,10 @@ class PictureBenchTest {
   private fun displayRows(): List<String> = pictures().flatMap { picture ->
     val bytes = picture.file.readBytes()
     val preview = previewUri(picture)
-    val size = pictureSize(picture.file.path, null)!!
-    val box = chatPictureBox(size, size)
+    val metrics = instrumentation.targetContext.resources.displayMetrics
+    val box = chatPictureBox((minOf(500f, metrics.widthPixels / metrics.density - 100f) * metrics.density).toInt())
     listOf(
-      Triple("chat, box from its file's size", { masterDecode(bytes, MAX_PICTURE_SIDE).let { it.width to it.height } }, { coreDecode(picture.file.path, box).let { it.width to it.height } }),
+      Triple("chat, box of the row's width", { masterDecode(bytes, MAX_PICTURE_SIDE).let { it.width to it.height } }, { coreDecode(picture.file.path, box).let { it.width to it.height } }),
       Triple("full screen", { masterDecode(bytes, MAX_PICTURE_SIDE).let { it.width to it.height } }, { coreDecode(picture.file.path, sourceBox).let { it.width to it.height } }),
       Triple("its preview, ${preview.length} characters", { masterPreview(preview).let { it.width to it.height } }, { coreDecode(preview, pictureBox).let { it.width to it.height } }),
     ).map { (shownAs, master, core) ->

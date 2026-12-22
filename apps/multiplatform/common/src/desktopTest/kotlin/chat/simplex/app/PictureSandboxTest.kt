@@ -5,8 +5,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.unit.IntSize
-import chat.simplex.common.model.CIMedia
-import chat.simplex.common.model.CIMediaSize
 import chat.simplex.common.platform.*
 import chat.simplex.common.ui.theme.ThemeWallpaper
 import chat.simplex.common.views.chat.ComposePreview
@@ -148,23 +146,17 @@ class PictureSandboxTest {
   }
 
   @Test
-  fun chatPicturesAreDecodedAtMastersSampledSizeOfTheirFilesSizeElseFittedToMastersSmallerSideOf1000AndFullScreenAtFullSize() = withTempDir { dir ->
-    fun jpeg(width: Int, height: Int) = File(dir.toFile(), "${width}x$height.jpg").apply { ImageIO.write(BufferedImage(width, height, BufferedImage.TYPE_INT_RGB), "jpg", this) }.path
+  fun chatJpegsAreDecodedAtTheDctEighthsCoveringTheirShownWidthOtherPicturesAtItAndFullScreenAtFullSize() = withTempDir { dir ->
+    fun picture(format: String, width: Int, height: Int) =
+      File(dir.toFile(), "${width}x$height.$format").apply { ImageIO.write(BufferedImage(width, height, BufferedImage.TYPE_INT_RGB), format, this) }.path
     fun size(path: String, box: IntSize) = assertNotNull(decodeReceivedPicture(path, path, null, PictureOrigin.Others, box, PictureScope())).first.let { it.width to it.height }
-    fun box(path: String, media: CIMedia?, shown: IntSize) = chatPictureBox(filePictureSize(media, path, null), shown)
-    val landscape = IntSize(4, 3)
-    val portrait = IntSize(3, 4)
-    val photo = jpeg(4000, 3000)
-    assertEquals(2000 to 1500, size(photo, box(photo, CIMedia(4000, 3000, CIMediaSize.File), landscape)))
-    assertEquals(2000 to 1500, size(photo, box(photo, null, landscape)))
-    assertEquals(1333 to 1000, size(photo, box(photo, CIMedia(4, 3, CIMediaSize.Preview), landscape)))
-    val odd = jpeg(4031, 3023)
-    assertEquals(2016 to 1512, size(odd, box(odd, null, landscape)))
-    val screenshot = jpeg(1179, 2556)
-    assertEquals(1179 to 2556, size(screenshot, box(screenshot, null, portrait)))
-    assertEquals(1000 to 2168, size(screenshot, box(screenshot, CIMedia(3, 4, CIMediaSize.Preview), portrait)))
-    assertEquals(1000 to 1333, size(jpeg(3000, 4000), chatPictureBox(null, portrait)))
-    assertEquals(1000 to 1000, size(jpeg(4320, 4320), chatPictureBox(null, landscape)))
+    val photo = picture("jpg", 4000, 3000)
+    assertEquals(1000 to 750, size(photo, chatPictureBox(816)))
+    assertEquals(1008 to 756, size(picture("jpg", 4031, 3023), chatPictureBox(816)))
+    assertEquals(737 to 1598, size(picture("jpg", 1179, 2556), chatPictureBox(612)))
+    assertEquals(750 to 1000, size(picture("jpg", 3000, 4000), chatPictureBox(612)))
+    assertEquals(1080 to 1080, size(picture("jpg", 4320, 4320), chatPictureBox(816)))
+    assertEquals(816 to 612, size(picture("png", 4000, 3000), chatPictureBox(816)))
     assertEquals(4000 to 3000, size(photo, sourceBox))
   }
 

@@ -82,7 +82,7 @@ mediaSandboxTests = do
     it "should refuse a decode over the memory limit or the pixel limit" testLimits
     it "should refuse a module trap, an access out of bounds after a message and a recursion past the call depth limit" testTraps
     it "should refuse invalid outputs of the module" testModuleOutputChecks
-    it "should refuse a frame larger than its box, except a WebP still covering the box in either orientation" testFrameBoxes
+    it "should refuse a frame larger than its box, except a WebP still covering the box in either orientation and a JPEG still within twice the box and 4320 per side" testFrameBoxes
     it "should write a still's rows in its orientation, only in order, within its frame and module memory, during its frame" testStripChecks
     it "should stop an endless loop and a recursion at the deadline" $ alone "testNeverEnding"
     it "should stop a header read of an input up to 64 KiB after 50 ms in its module or at its deadline, and a larger one at its deadline" $ alone "testHeaderDeadline"
@@ -499,10 +499,14 @@ testFrameBoxes :: IO ()
 testFrameBoxes =
   forM_
     [ (jpeg, still, (40, 60), 1, (2, 3), (2, 3), True),
-      (jpeg, still, (40, 60), 1, (2, 3), (3, 3), False),
-      (jpeg, still, (40, 60), 1, (2, 3), (2, 4), False),
-      (jpeg, still, (40, 60), 6, (3, 2), (3, 2), True),
-      (jpeg, still, (40, 60), 6, (2, 3), (3, 2), False),
+      (jpeg, still, (40, 60), 1, (2, 3), (4, 6), True),
+      (jpeg, still, (40, 60), 1, (2, 3), (5, 6), False),
+      (jpeg, still, (40, 60), 1, (2, 3), (4, 7), False),
+      (jpeg, still, (40, 60), 6, (3, 2), (6, 4), True),
+      (jpeg, still, (40, 60), 6, (3, 2), (7, 4), False),
+      (jpeg, still, (9000, 9000), 1, (4000, 4000), (4320, 4320), True),
+      (jpeg, still, (9000, 9000), 1, (4000, 4000), (4321, 4000), False),
+      (jpeg, animation, (40, 60), 1, (2, 3), (3, 3), False),
       (gif, animation, (40, 60), 1, (2, 3), (3, 3), False),
       (webp, still, (40, 60), 1, (2, 3), (3, 3), True),
       (webp, still, (40, 60), 1, (2, 3), (4, 3), False),

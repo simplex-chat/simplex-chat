@@ -172,8 +172,6 @@ actual fun getAppFileUri(fileName: String): URI =
 
 internal fun loadedImageKey(file: CIFile): String = "${file.fileId} ${file.fileSource?.filePath}"
 
-actual const val MAX_THUMBNAIL_DIMENSION = 1000
-
 private val loadedImageCache by lazy {
   val memoryClassMB = (androidAppContext.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).memoryClass
   object : LruCache<String, Pair<ImageBitmap, Boolean>>(memoryClassMB * 1024 * 1024 / 8) {

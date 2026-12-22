@@ -172,7 +172,7 @@ class ImageFullScreenZoomTest {
     simplexWindowState.windowState = WindowState(size = DpSize(800.dp, 600.dp))
     try {
       FakePictures().use {
-        runBlocking { getLoadedImage(ciFile, chatPictureBox(null, IntSize(2400, 1200)), PictureScope()) }
+        runBlocking { getLoadedImage(ciFile, chatPictureBox(2000), PictureScope()) }
         assertEquals(2000 to 1000, cachedLoadedImage(ciFile)?.first?.let { it.width to it.height })
         picture.writeBytes(quadrants(2400, 1200, listOf(java.awt.Color.BLUE, java.awt.Color.RED, java.awt.Color.YELLOW, java.awt.Color.GREEN)))
         val open = chatImageOpen

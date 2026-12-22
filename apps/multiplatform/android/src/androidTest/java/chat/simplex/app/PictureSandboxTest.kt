@@ -23,8 +23,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import chat.simplex.common.model.CIFile
 import chat.simplex.common.model.CIFileStatus
-import chat.simplex.common.model.CIMedia
-import chat.simplex.common.model.CIMediaSize
 import chat.simplex.common.model.ChatController.appPrefs
 import chat.simplex.common.model.CryptoFile
 import chat.simplex.common.model.FileProtocol
@@ -38,7 +36,6 @@ import chat.simplex.common.platform.PictureScope
 import chat.simplex.common.platform.chatPictureBox
 import chat.simplex.common.platform.decodeBase64Image
 import chat.simplex.common.platform.decodeReceivedPicture
-import chat.simplex.common.platform.filePictureSize
 import chat.simplex.common.platform.getAppFilePath
 import chat.simplex.common.platform.getWallpaperFilePath
 import chat.simplex.common.platform.pictureSize
@@ -139,18 +136,16 @@ class PictureSandboxTest {
   }
 
   @Test
-  fun aChatPictureIsDecodedAtMastersSampledSizeOfItsMediaOrHeaderSizeElseWithinTheBoxOfItsPreview() {
-    fun decoded(name: String, width: Int, height: Int, media: CIMedia?): Pair<Int, Int>? {
+  fun aChatJpegIsDecodedAtTheDctEighthsCoveringItsShownWidth() {
+    fun decoded(name: String, width: Int, height: Int, shownWidth: Int): Pair<Int, Int>? {
       val jpeg = ByteArrayOutputStream().also { Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
       val path = file(name, jpeg).path
-      val box = chatPictureBox(filePictureSize(media, path, null), IntSize(width, height))
-      return decodeReceivedPicture(path, path, null, PictureOrigin.Others, box, PictureScope())?.first?.let { it.width to it.height }
+      return decodeReceivedPicture(path, path, null, PictureOrigin.Others, chatPictureBox(shownWidth), PictureScope())?.first?.let { it.width to it.height }
     }
-    assertEquals(1600 to 1200, decoded("chat-1600x1200.jpg", 1600, 1200, CIMedia(1600, 1200, CIMediaSize.File)))
-    assertEquals(1999 to 2400, decoded("chat-1999x2400.jpg", 1999, 2400, CIMedia(1999, 2400, CIMediaSize.File)))
-    assertEquals(1200 to 1000, decoded("chat-2400x2000.jpg", 2400, 2000, CIMedia(2400, 2000, CIMediaSize.File)))
-    assertEquals(1000 to 1500, decoded("chat-2000x3000.jpg", 2000, 3000, null))
-    assertEquals(1333 to 1000, decoded("chat-1600x1200-preview.jpg", 1600, 1200, CIMedia(1600, 1200, CIMediaSize.Preview)))
+    assertEquals(1000 to 750, decoded("chat-1600x1200.jpg", 1600, 1200, 816))
+    assertEquals(900 to 750, decoded("chat-2400x2000.jpg", 2400, 2000, 816))
+    assertEquals(750 to 900, decoded("chat-2000x2400.jpg", 2000, 2400, 612))
+    assertEquals(1600 to 1200, decoded("chat-1600x1200-wide.jpg", 1600, 1200, 1600))
   }
 
   @Test
@@ -429,7 +424,7 @@ class PictureSandboxTest {
     val open = chatImageOpen
     val nextFrame = chatImageNextFrame
     try {
-      runBlocking { getLoadedImage(file, chatPictureBox(null, IntSize(40, 30)), PictureScope()) }
+      runBlocking { getLoadedImage(file, chatPictureBox(40), PictureScope()) }
       picture.writeBytes(solid(android.graphics.Color.BLUE, 80, 60))
       val decodes = recordDecodes(mapOf(path to fullDecode))
       val gallery = object : ImageGalleryProvider {

@@ -51,6 +51,7 @@ fun CIImageView(
   val preview = rememberPreview(image)
   val previewBitmap = preview ?: emptyPicture
   val shownSize = media?.size ?: rememberPreviewSize(image, preview)
+  val rowBox = chatPictureBox(with(LocalDensity.current) { (imageViewFullWidth() * if (isTallMedia(shownSize.width, shownSize.height)) 0.75f else 1f).roundToPx() })
   val pictureScope = LocalPictureScope.current
   @Composable
   fun progressIndicator() {
@@ -184,7 +185,7 @@ fun CIImageView(
 
   suspend fun imageAndFilePath(file: CIFile?): Triple<ImageBitmap, Boolean, String>? {
     val filePath = getLoadedFilePath(file) ?: return null
-    return withFilePath(file, cachedLoadedImage(file) ?: PictureDecoder.decoded(PictureDecoder.pictures, "${file?.fileId} $filePath", pictureScope) { getLoadedImage(file, chatPictureBox(filePictureSize(media, filePath, file?.fileSource?.cryptoArgs), shownSize), it) })
+    return withFilePath(file, cachedLoadedImage(file) ?: PictureDecoder.decoded(PictureDecoder.pictures, "${file?.fileId} $filePath", pictureScope) { getLoadedImage(file, rowBox, it) })
   }
 
   val view = LocalMultiplatformView()

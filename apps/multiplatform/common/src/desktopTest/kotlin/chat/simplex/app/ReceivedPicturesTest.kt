@@ -155,11 +155,11 @@ class ReceivedPicturesTest {
   }
 
   @Test
-  fun aChatPictureWithoutItsFilesSizeCoversTheThumbnailSizeInTheOrientationOfItsPreviewAsMasterDecodesIt() = withChatFile { file, _ ->
-    runBlocking { getLoadedImage(file, landscapeBox, scope) }
-    clearImageCaches()
-    runBlocking { getLoadedImage(file, chatPictureBox(null, IntSize(1, 2)), scope) }
-    assertEquals(listOf(IntSize(16384, 1000), IntSize(1000, 16384)), boxes)
+  fun aChatPictureIsOpenedInTheBoxOfItsShownWidthWithin4320PixelsPerSide() = withChatFile { file, _ ->
+    runBlocking { getLoadedImage(file, chatPictureBox(816), scope) }
+    assertEquals(listOf(IntSize(816, 4320)), boxes)
+    assertEquals(IntSize(4320, 4320), chatPictureBox(9000))
+    assertEquals(IntSize(1, 4320), chatPictureBox(0))
   }
 
   @Test
@@ -175,27 +175,15 @@ class ReceivedPicturesTest {
   }
 
   @Test
-  fun aChatPictureOfAKnownFileSizeIsReducedByThePowerOfTwoOfMastersDecode() {
-    fun box(width: Int, height: Int) = chatPictureBox(IntSize(width, height), IntSize(2, 1))
-    assertEquals(IntSize(2016, 1512), box(4032, 3024))
-    assertEquals(IntSize(1512, 2016), box(3024, 4032))
-    assertEquals(IntSize(1080, 1080), box(4320, 4320))
-    assertEquals(IntSize(1001, 1001), box(4001, 4001))
-    assertEquals(IntSize(2000, 1000), box(4000, 2000))
-    assertEquals(IntSize(1999, 1999), box(1999, 1999))
-    assertEquals(IntSize(1600, 16384), box(1600, 16384))
-  }
-
-  @Test
   fun aChatPictureRefusedInTheChatIsOpenedAgainAtTheFullScreenSize() = withChatFile { file, path ->
     status = { 2 }
     assertNull(runBlocking { getLoadedImage(file, landscapeBox, scope) })
     assertNull(decodeReceivedPicture(path, path, null, PictureOrigin.Others, sourceBox, scope))
     assertNull(decodeReceivedPicture(path, path, null, PictureOrigin.Others, sourceBox, scope))
-    assertEquals(listOf(IntSize(16384, 1000), sourceBox), boxes)
+    assertEquals(listOf(landscapeBox, sourceBox), boxes)
   }
 
-  private val landscapeBox = chatPictureBox(null, IntSize(2, 1))
+  private val landscapeBox = chatPictureBox(816)
 
   private fun dataUri(): String = "data:image/png;base64,${UUID.randomUUID()}"
 
