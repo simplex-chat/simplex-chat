@@ -344,15 +344,17 @@ and armv7a for android.
   - the containers started by `docker compose up -d`; the relay creates its address on a preset SMP server.
   The test passes when the address is written to out/relay-address.txt within 5 minutes,
   and the relay container runs 30 seconds later without a restart.
-- Outside dependencies: the Docker Hub images ubuntu, debian, postgres and burningalchemist/sql_exporter,
-  the Ubuntu and Debian package archives, ghcup and its downloads, Hackage,
+- Outside dependencies: the Docker Hub images docker/dockerfile (the Dockerfile's syntax line), ubuntu, debian,
+  postgres and burningalchemist/sql_exporter, the Ubuntu and Debian package archives, ghcup and its downloads, Hackage,
   GitHub (simplex-chat and the repositories of its cabal.project) and a preset SMP server.
 - The image is built from the pinned commit, not from the branch:
-  a pull request that adds a relay option to both the core and entrypoint.py fails this test,
-  so the entrypoint change goes in the later pull request that moves the pin.
+  a pull request that adds a relay option to both the core and entrypoint.py fails this test
+  when the test passes the option, so a `RELAY_*` variable that adds an option is also set in scope-tests.sh,
+  and the entrypoint change goes in the later pull request that moves the pin.
 - Local: `scripts/ci/scope-tests.sh relay`, with Docker and sudo;
   it writes .env and out/ in scripts/relay, and /var/www/relay-web-channels.
-  The Compose project relay-test (`COMPOSE_PROJECT_NAME`) keeps the test's volume and network apart from a relay's;
+  With the Compose project relay-test (`COMPOSE_PROJECT_NAME`),
+  the test's volume and network are separate from a relay's;
   the containers have the relay's fixed names, so `up` fails while a relay's containers exist on the machine,
   and `docker compose build` replaces the image chat-relay:latest.
 

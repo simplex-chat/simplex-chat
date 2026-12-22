@@ -65,6 +65,7 @@ case "${1:-}" in
     echo RELAY_OWN_SERVER_DOMAINS=simplex.im >> .env
     sudo mkdir -p /var/www/relay-web-channels/channel out
     sudo chown -R 1000:1000 /var/www/relay-web-channels out
+    sudo rm -f out/relay-address.txt
     docker compose build
     trap 'docker compose logs relay; docker compose down -v' EXIT
     docker compose up -d
