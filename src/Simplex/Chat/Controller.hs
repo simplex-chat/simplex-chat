@@ -193,6 +193,7 @@ data ChatConfig = ChatConfig
     relayChecksInterval :: NominalDiffTime,
     relayInactiveTTL :: NominalDiffTime,
     ownServerDomains :: [HostName],
+    relayChecksConcurrency :: Int,
     relayRequestRetryInterval :: RetryInterval,
     relayRequestExpiry :: (Int, NominalDiffTime),
     highlyAvailable :: Bool,
