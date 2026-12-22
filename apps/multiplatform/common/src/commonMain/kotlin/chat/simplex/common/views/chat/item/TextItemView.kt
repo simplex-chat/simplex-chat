@@ -851,19 +851,19 @@ fun ClickableText(
   val pressIndicator = Modifier.pointerInput(Unit) {
     detectGesture(onLongPress = { pos ->
       layoutResult.value?.let { layoutResult ->
-        currentOnLongClick.value(layoutResult.getOffsetForPosition(pos))
+        currentOnLongClick.value(layoutResult.characterIndexAt(pos))
       }
     }, onPress = { pos ->
       layoutResult.value?.let { layoutResult ->
         val res  = tryAwaitRelease()
         if (res) {
-          currentOnClick.value(layoutResult.getOffsetForPosition(pos))
+          currentOnClick.value(layoutResult.characterIndexAt(pos))
         }
       }
     }, positionInWindow = { textCoordinates.value?.positionInWindow() ?: Offset.Zero }, shouldConsumeEvent = { pos ->
       var consume = false
       layoutResult.value?.let { layoutResult ->
-        consume = currentShouldConsumeEvent.value(layoutResult.getOffsetForPosition(pos))
+        consume = currentShouldConsumeEvent.value(layoutResult.characterIndexAt(pos))
       }
       consume
     }
@@ -872,7 +872,7 @@ fun ClickableText(
     if (appPlatform.isDesktop) {
       detectCursorMove(onExit = { currentOnHoverExit.value() }) { pos ->
         layoutResult.value?.let { layoutResult ->
-          currentOnHover.value(layoutResult.getOffsetForPosition(pos))
+          currentOnHover.value(layoutResult.characterIndexAt(pos))
         }
       }
     }
@@ -891,6 +891,11 @@ fun ClickableText(
       onTextLayout(it)
     }
   )
+}
+
+private fun TextLayoutResult.characterIndexAt(position: Offset): Int {
+  val caret = getOffsetForPosition(position)
+  return if (caret > 0 && getBoundingBox(caret - 1).contains(position)) caret - 1 else caret
 }
 
 @Composable
@@ -941,8 +946,7 @@ fun openBrowserAlert(uri: String, uriHandler: UriHandler, clipboard: ClipboardMa
 }
 
 fun showOpenWebLinkAlert(uri: String, sanitizedUri: String?, uriHandler: UriHandler, clipboard: ClipboardManager) {
-  val shownUri = displayedUri(uri)
-  val message = if (shownUri.count() > 160) shownUri.substring(0, 159) + "…" else shownUri
+  val message = shortenedUri(displayedUri(uri))
   val copy = {
     clipboard.setText(AnnotatedString(uri))
     showToast(generalGetString(MR.strings.copied))

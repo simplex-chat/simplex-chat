@@ -3281,7 +3281,7 @@ class RelayProfile(TypedDict):
     shortDescr: NotRequired[str]
     image: NotRequired[str]
 
-RelayStatus = Literal["new", "invited", "accepted", "acknowledgedRoster", "active", "inactive", "rejected"]
+RelayStatus = Literal["new", "invited", "accepted", "acknowledgedRoster", "active", "inactive", "rejected", "linkBlocked", "linkAuth"]
 
 class RemoteCtrlInfo(TypedDict):
     remoteCtrlId: int  # int64

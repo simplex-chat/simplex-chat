@@ -553,6 +553,8 @@ relayServesGroup :: GroupInfo -> Bool
 relayServesGroup GroupInfo {relayOwnStatus} = case relayOwnStatus of
   Just RSInactive -> False
   Just RSRejected -> False
+  Just RSLinkBlocked -> False
+  Just RSLinkAuth -> False
   _ -> True
 
 publicGroupEditor :: GroupInfo -> GroupMember -> Bool
@@ -1342,6 +1344,12 @@ instance FromJSON MemberId where
 instance ToJSON MemberId where
   toJSON = strToJSON
   toEncoding = strToJEncoding
+
+maxMemberIdLength :: Int
+maxMemberIdLength = 255
+
+validMemberId :: MemberId -> Bool
+validMemberId (MemberId m) = B.length m <= maxMemberIdLength
 
 nameFromMemberId :: MemberId -> ContactName
 nameFromMemberId = nameFromBS . unMemberId

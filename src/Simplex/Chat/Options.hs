@@ -26,6 +26,7 @@ import Data.Maybe (fromMaybe, isJust, isNothing)
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Text.Encoding (encodeUtf8)
+import Network.Socket (HostName)
 import Numeric.Natural (Natural)
 import Options.Applicative
 import Simplex.Chat.Controller (ChatLogLevel (..), SimpleNetCfg (..), WebPreviewConfig (..), updateStr, versionNumber, versionString)
@@ -71,6 +72,7 @@ data CoreChatOpts = CoreChatOpts
     deviceName :: Maybe Text,
     chatRelay :: Bool,
     webPreviewConfig :: Maybe WebPreviewConfig,
+    ownServerDomains :: [HostName],
     chatRelayServer :: Maybe SMPServerWithAuth,
     headless :: Bool,
     highlyAvailable :: Bool,
@@ -296,6 +298,14 @@ coreChatOptsP appDir defaultDbName = do
       (Just webDomain, Just webJsonDir) -> Just WebPreviewConfig {webDomain, webJsonDir, webCorsFile, webUpdateInterval, webPreviewItemCount}
       (Nothing, Nothing) -> Nothing
       _ -> errorWithoutStackTrace "--relay-web-domain and --relay-web-dir must both be provided"
+  ownServerDomains <-
+    option
+      (map T.unpack . T.splitOn "," <$> str)
+      ( long "own-server-domains"
+          <> metavar "DOMAINS"
+          <> help "Comma-separated domains of own servers and their subdomains: the relay stops delivering messages of channels whose links on these servers are deleted or blocked (relay only)"
+          <> value []
+      )
   chatRelayServer <-
     optional $
       option
@@ -354,6 +364,7 @@ coreChatOptsP appDir defaultDbName = do
         deviceName,
         chatRelay,
         webPreviewConfig,
+        ownServerDomains,
         chatRelayServer = case chatRelayServer of
           Just _ | not chatRelay -> errorWithoutStackTrace "--relay-address-server option requires --relay option"
           _ -> chatRelayServer,

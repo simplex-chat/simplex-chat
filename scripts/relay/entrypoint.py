@@ -72,6 +72,7 @@ def main():
     domain = require("RELAY_WEB_DOMAIN")
     conn = require("DB_CONN")
     image_file = os.environ.get("RELAY_IMAGE_FILE")
+    own_server_domains = os.environ.get("RELAY_OWN_SERVER_DOMAINS")
 
     os.makedirs(f"{WEB_ROOT}/channel", exist_ok=True)
     os.makedirs("/out", exist_ok=True)
@@ -97,7 +98,7 @@ def main():
         "--create-schema",
         "--pool-size", os.environ.get("RELAY_POOL_SIZE") or DEFAULT_POOL_SIZE,
         "--queue-size", os.environ.get("RELAY_QUEUE_SIZE") or DEFAULT_QUEUE_SIZE,
-    ] + rts_args()
+    ] + (["--own-server-domains", own_server_domains] if own_server_domains else []) + rts_args()
     os.execvp(relay[0], relay)
 
 
