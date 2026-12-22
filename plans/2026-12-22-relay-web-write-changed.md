@@ -1,0 +1,45 @@
+# Channel web preview files written when changed
+
+## Problem
+
+A chat relay with `--relay-web-dir` writes the JSON file of each public channel at every pass of its refresh timer,
+with `updatedAt` of the time of the pass (`seedRoutinePending` and `renderGroupPreview`, Web.hs).
+So the dates of the files and their `updatedAt` show the last pass, not the last change of each channel,
+and a relay with 10,000 channels writes 10,000 files at every pass.
+
+## Change
+
+- `webPreviewWorker` keeps, per file name, the `updatedAt` and the SHA-256 hash of the file
+  that it wrote or read since its start.
+- At each render of a channel, at a pass of the timer, after a change or after the start:
+  - a file without an entry is read once; its `updatedAt` and the hash of its bytes form the entry;
+  - the new preview is encoded with the entry's `updatedAt`, and with the same hash the file is kept;
+  - otherwise, and when the file is absent or cannot be decoded,
+    the file is written with `updatedAt` of the current time;
+  - the entry is replaced.
+- The entry is removed with the file, when the channel is deleted or stops being public.
+- `--relay-web-interval` and docs/CHAT-RELAY.md: previews are checked at the interval,
+  and a channel's file is written when its preview changes.
+
+```mermaid
+flowchart TD
+  R["render of a channel"] --> E{"entry in memory"}
+  E -->|"found"| C{"hash of the new preview with the entry's updatedAt"}
+  E -->|"absent"| F["file read: updatedAt, hash of its bytes"]
+  F -->|"decoded"| C
+  F -->|"absent or not decoded"| W["file written with updatedAt of now"]
+  C -->|"equal"| K["file kept"]
+  C -->|"different"| W
+  K --> M["entry replaced"]
+  W --> M
+  D["channel deleted or no longer public"] --> X["file and entry removed"]
+```
+
+## Tests
+
+`/SimpleX chat client/chat relay tests/web preview/unchanged preview is not rewritten/`,
+with the refresh timer at 1 second:
+
+- after a post and two seconds of passes, the file has the same modification time and `updatedAt`;
+- after a restart of the relay and two seconds of passes, the same;
+- after a new post, the file has a later `updatedAt`.
