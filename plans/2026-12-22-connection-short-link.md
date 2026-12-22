@@ -66,3 +66,14 @@ flowchart LR
   `viaShortLink` of the connection of host member alice is the group's short link after a join via either form,
   and empty after the full link.
 - The whole suite, for the changed queries and the generated files.
+
+## Results
+
+- Run 51018683895 of evgeny-simplex/simplex-chat, the two tests with the field and without its loading (83a67d9e4):
+  both failed on SQLite and PostgreSQL.
+  - `expected: Just "https://localhost/a#…" but got: Nothing`, in the contact address test.
+  - `expected: Just "https://localhost/g#…" but got: Nothing`, in the group link test.
+- Run 51014228946, the whole suite with the change (84e3e1b40):
+  - PostgreSQL: passed;
+  - SQLite: 2990 examples, one failure: the changed generated files, committed from the run's artifact;
+  - the query plans file was unchanged by the run.
