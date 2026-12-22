@@ -15,6 +15,7 @@ services:
       RELAY_NAME: ${RELAY_NAME}
       RELAY_WEB_DOMAIN: ${RELAY_WEB_DOMAIN}
       RELAY_ADDRESS_SERVER: ${RELAY_ADDRESS_SERVER:-}
+      RELAY_OWN_SERVER_DOMAINS: ${RELAY_OWN_SERVER_DOMAINS:-}
       # Empty values fall back to the entrypoint defaults.
       RELAY_RTS_OPTS: ${RELAY_RTS_OPTS:-}
       RELAY_POOL_SIZE: ${RELAY_POOL_SIZE:-}

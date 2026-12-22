@@ -90,6 +90,20 @@ fun getAppFilePath(fileName: String): String {
   }
 }
 
+fun isPlainFileName(fileName: String): Boolean =
+  fileName.isNotEmpty() && '/' !in fileName && '\\' !in fileName && fileName != "." && fileName != ".." && File(fileName).name == fileName
+
+fun plainAppFilePath(fileName: String): String? =
+  if (chatModel.currentRemoteHost.value == null || isPlainFileName(fileName)) {
+    getAppFilePath(fileName)
+  } else {
+    Log.e(TAG, "plainAppFilePath: refused a file name of the linked mobile that is not a plain name")
+    null
+  }
+
+fun fileSourcePath(fileSource: CryptoFile): String? =
+  if (fileSource.isAbsolutePath && chatModel.currentRemoteHost.value == null) fileSource.filePath else plainAppFilePath(fileSource.filePath)
+
 fun getWallpaperFilePath(fileName: String): String {
   val rh = chatModel.currentRemoteHost.value
   val s = File.separator
@@ -107,7 +121,7 @@ fun getPreferenceFilePath(fileName: String = "themes.yaml"): String = preference
 fun getLoadedFilePath(file: CIFile?): String? {
   val f = file?.fileSource?.filePath
   return if (f != null && file.loaded) {
-    val filePath = getAppFilePath(f)
+    val filePath = plainAppFilePath(f) ?: return null
     if (fileReady(file, filePath)) filePath else null
   } else {
     null
@@ -117,7 +131,7 @@ fun getLoadedFilePath(file: CIFile?): String? {
 fun getLoadedFileSource(file: CIFile?): CryptoFile? {
   val f = file?.fileSource?.filePath
   return if (f != null && file.loaded) {
-    val filePath = getAppFilePath(f)
+    val filePath = plainAppFilePath(f) ?: return null
     if (fileReady(file, filePath)) file.fileSource else null
   } else {
     null
