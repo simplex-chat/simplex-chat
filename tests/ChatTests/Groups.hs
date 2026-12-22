@@ -13054,7 +13054,7 @@ testRelayLinkChecksSeveralChannels ps =
   withNewTestChat ps "alice" aliceProfile $ \alice ->
     withNewTestChatCfgOpts ps testCfg {relayChecksInterval = 1} relayOwnServerTestOpts "bob" bobProfile $ \bob -> do
       _ <- prepareChannel1Relay "team" alice bob
-      _ <- prepareChannel "club" alice bob
+      _ <- prepareChannel' 2 "club" alice bob
       relayOwnStatusesShouldBe bob ["active", "active"]
       alice ##> "/delete link #team"
       alice <## "Group link is deleted - joined members will remain connected."
