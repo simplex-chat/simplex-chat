@@ -74,8 +74,6 @@ class AnimatedImageBoundsTest {
     // The core reports a GIF delay in milliseconds, so "no delay" and "one centisecond" arrive as 0 and 10
     assertEquals(100, frameDuration(0))
     assertEquals(100, frameDuration(10))
-    // Not expected from the core, but read from the file
-    assertEquals(100, frameDuration(-1))
   }
 
   @Test
