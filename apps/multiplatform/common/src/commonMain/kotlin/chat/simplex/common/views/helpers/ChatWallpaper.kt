@@ -273,7 +273,7 @@ enum class WallpaperScaleType(val contentScale: ContentScale, val text: StringRe
 sealed class WallpaperType {
   abstract val scale: Float?
 
-  private val decodedImage = lazy {
+  val image by lazy {
     val filename = when (this) {
       is Preset -> filename
       is Image -> filename
@@ -303,8 +303,6 @@ sealed class WallpaperType {
       res
     }
   }
-
-  val image by decodedImage
 
   suspend fun loadImage(): ImageBitmap? = withContext(Dispatchers.IO) { image }
 
