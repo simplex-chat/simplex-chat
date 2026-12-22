@@ -7,7 +7,7 @@ module ChatTests.ChatRelays where
 
 import ChatClient
 import ChatTests.DBUtils
-import ChatTests.Groups (memberJoinChannel, memberJoinChannel', prepareChannel, prepareChannel', prepareChannel1Relay, setupRelay)
+import ChatTests.Groups (memberJoinChannel, memberJoinChannel', prepareChannel, prepareChannel', prepareChannel1Relay, listRelayOwnStatuses, setupRelay)
 import ChatTests.Profiles (addTestBadge, futureDate, issueTestBadge, testBadgeKeys)
 import ChatTests.Utils
 import Control.Concurrent (threadDelay)
@@ -438,7 +438,7 @@ waitPreviewWith :: HasCallStack => FilePath -> (WebChannelPreview -> Bool) -> IO
 waitPreviewWith webDir check = go 50
   where
     go :: Int -> IO WebChannelPreview
-    go 0 = error "waitPreview: timed out waiting for matching JSON file"
+    go 0 = listDirectory webDir >>= \files -> error ("waitPreview: timed out waiting for matching JSON file, files: " <> show files)
     go n = do
       files <- filter (\f -> takeExtension f == ".json") <$> listDirectory webDir
       case files of
@@ -505,9 +505,12 @@ testWebPreviewUnchanged ps = do
       threadDelay 2000000
       (updatedAt <$> waitPreview webDir) `shouldReturn` updatedAt p1
       getModificationTime previewFile `shouldReturn` t1
+      listRelayOwnStatuses relay >>= \s -> putStrLn ("unchanged preview test, relay status before restart: " <> show s)
       pure (p1, previewFile, t1)
     withTestChatOpts ps opts "bob" $ \relay -> do
       relay <## "subscribed 3 connections on server localhost"
+      listRelayOwnStatuses relay >>= \s -> putStrLn ("unchanged preview test, relay status after restart: " <> show s)
+      listDirectory webDir >>= \files -> putStrLn ("unchanged preview test, files after restart: " <> show files)
       threadDelay 2000000
       (updatedAt <$> waitPreview webDir) `shouldReturn` updatedAt p1
       getModificationTime previewFile `shouldReturn` t1
