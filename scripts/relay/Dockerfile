@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 
-ARG CHAT_REF=23f4fcc01ea62908b8e08a8f57fe6b8550e98a60
+ARG CHAT_REF=abfd0b7b9080e4c1f9f439ae056bd4b33dff64fb
 ARG GHC=9.14.2
 ARG CABAL=3.16.1.0
 
