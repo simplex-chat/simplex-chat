@@ -1,0 +1,140 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="610" viewBox="0 0 1000 610" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title>What two people see when they compare security codes</title>
+  <defs>
+    <pattern id="qr" width="6" height="6" patternUnits="userSpaceOnUse">
+      <rect x="0" y="0" width="3" height="3" fill="#1f2328"/>
+      <rect x="3" y="3" width="3" height="3" fill="#1f2328"/>
+    </pattern>
+    <g id="finder">
+      <rect x="0" y="0" width="20" height="20" fill="#1f2328"/>
+      <rect x="3" y="3" width="14" height="14" fill="#ffffff"/>
+      <rect x="6" y="6" width="8" height="8" fill="#1f2328"/>
+    </g>
+    <g id="qrcode">
+      <rect x="0" y="0" width="70" height="70" fill="#ffffff"/>
+      <rect x="0" y="0" width="70" height="70" fill="url(#qr)"/>
+      <use href="#finder" x="0" y="0"/>
+      <use href="#finder" x="50" y="0"/>
+      <use href="#finder" x="0" y="50"/>
+    </g>
+    <g id="phone">
+      <rect x="0" y="0" width="138" height="290" rx="16" fill="#fbfbfc" stroke="#c4c9d0" stroke-width="1.5"/>
+      <text x="10" y="28" font-size="13" font-weight="600" fill="#1f2328">Security code</text>
+      <use href="#qrcode" x="34" y="58"/>
+    </g>
+    <path id="shield" d="M5 0 L10 2 L10 6 C10 9 5 11 5 11 C5 11 0 9 0 6 L0 2 Z" fill="#1f8a5b"/>
+  </defs>
+
+  <rect x="0" y="0" width="1000" height="610" fill="#ffffff"/>
+  <text x="20" y="36" font-size="20" font-weight="600" fill="#1f2328">What two people see when they compare security codes</text>
+  <rect x="20" y="52" width="14" height="14" rx="3" fill="#2f6fb3"/>
+  <text x="40" y="64" font-size="13" fill="#424a53">current code: the code the apps show today; every connection has it</text>
+  <rect x="20" y="72" width="14" height="14" rx="3" fill="#1f8a5b"/>
+  <text x="40" y="84" font-size="13" fill="#424a53">transcript code: computed over the whole setup of a version-4 connection</text>
+
+  <text x="175" y="110" font-size="14" font-weight="600" fill="#1f2328" text-anchor="middle">An app with version 4 off, and any app</text>
+  <text x="175" y="127" font-size="12.5" fill="#59636e" text-anchor="middle">encryption created with them: version 3</text>
+  <rect x="105" y="137" width="140" height="22" rx="4" fill="#2f6fb3"/>
+  <text x="175" y="152" font-size="11.5" font-weight="600" fill="#ffffff" text-anchor="middle">current code</text>
+  <text x="93" y="174" font-size="11" fill="#59636e" text-anchor="middle">version 4 off</text>
+  <text x="257" y="174" font-size="11" fill="#59636e" text-anchor="middle">any app</text>
+  <g transform="translate(24,184)">
+    <use href="#phone"/>
+    <text x="10" y="46" font-size="10" fill="#59636e">bob is not verified</text>
+    <g font-family="Menlo, Consolas, monospace" font-size="8.5" fill="#1f2328">
+      <text x="10" y="150">38125 90471 66203 18452</text>
+      <text x="10" y="163">07739 51180 29364 77015</text>
+      <text x="10" y="176">64290 13857 40126 99318</text>
+      <text x="10" y="189">52906 31748 80213 449</text>
+    </g>
+    <text x="10" y="236" font-size="10" fill="#2f6fb3">Scan code</text>
+    <text x="10" y="256" font-size="10" fill="#2f6fb3">Mark verified</text>
+  </g>
+  <text x="175" y="334" font-size="22" font-weight="600" fill="#59636e" text-anchor="middle">=</text>
+  <g transform="translate(188,184)">
+    <use href="#phone"/>
+    <text x="10" y="46" font-size="10" fill="#59636e">alice is not verified</text>
+    <g font-family="Menlo, Consolas, monospace" font-size="8.5" fill="#1f2328">
+      <text x="10" y="150">38125 90471 66203 18452</text>
+      <text x="10" y="163">07739 51180 29364 77015</text>
+      <text x="10" y="176">64290 13857 40126 99318</text>
+      <text x="10" y="189">52906 31748 80213 449</text>
+    </g>
+    <text x="10" y="236" font-size="10" fill="#2f6fb3">Scan code</text>
+    <text x="10" y="256" font-size="10" fill="#2f6fb3">Mark verified</text>
+  </g>
+  <text x="175" y="500" font-size="12.5" fill="#424a53" text-anchor="middle">Both apps show the current code.</text>
+  <text x="175" y="518" font-size="12.5" fill="#424a53" text-anchor="middle">Apps of different releases verify each other.</text>
+
+  <text x="500" y="110" font-size="14" font-weight="600" fill="#1f2328" text-anchor="middle">Two apps with version 4 on</text>
+  <text x="500" y="127" font-size="12.5" fill="#59636e" text-anchor="middle">encryption created with them: version 4</text>
+  <rect x="430" y="137" width="140" height="22" rx="4" fill="#1f8a5b"/>
+  <text x="500" y="152" font-size="11.5" font-weight="600" fill="#ffffff" text-anchor="middle">transcript code</text>
+  <text x="418" y="174" font-size="11" fill="#59636e" text-anchor="middle">version 4 on</text>
+  <text x="582" y="174" font-size="11" fill="#59636e" text-anchor="middle">version 4 on</text>
+  <g transform="translate(349,184)">
+    <use href="#phone"/>
+    <text x="10" y="46" font-size="10" fill="#59636e">bob is not verified</text>
+    <g font-family="Menlo, Consolas, monospace" font-size="8.5" fill="#1f2328">
+      <text x="10" y="150">91407 22863 50918 03376</text>
+      <text x="10" y="163">48251 69930 12784 55062</text>
+      <text x="10" y="176">70613 38429 96150 21847</text>
+      <text x="10" y="189">06392 57718 43025 618</text>
+    </g>
+    <text x="10" y="236" font-size="10" fill="#2f6fb3">Scan code</text>
+    <text x="10" y="256" font-size="10" fill="#2f6fb3">Mark verified</text>
+  </g>
+  <text x="500" y="334" font-size="22" font-weight="600" fill="#59636e" text-anchor="middle">=</text>
+  <g transform="translate(513,184)">
+    <use href="#phone"/>
+    <text x="10" y="46" font-size="10" fill="#59636e">alice is not verified</text>
+    <g font-family="Menlo, Consolas, monospace" font-size="8.5" fill="#1f2328">
+      <text x="10" y="150">91407 22863 50918 03376</text>
+      <text x="10" y="163">48251 69930 12784 55062</text>
+      <text x="10" y="176">70613 38429 96150 21847</text>
+      <text x="10" y="189">06392 57718 43025 618</text>
+    </g>
+    <text x="10" y="236" font-size="10" fill="#2f6fb3">Scan code</text>
+    <text x="10" y="256" font-size="10" fill="#2f6fb3">Mark verified</text>
+  </g>
+  <text x="500" y="500" font-size="12.5" fill="#424a53" text-anchor="middle">Both apps show the transcript code,</text>
+  <text x="500" y="518" font-size="12.5" fill="#424a53" text-anchor="middle">on the same screen, with the same length.</text>
+
+  <text x="825" y="110" font-size="14" font-weight="600" fill="#1f2328" text-anchor="middle">Two apps with version 4 on</text>
+  <text x="825" y="127" font-size="12.5" fill="#59636e" text-anchor="middle">connected and verified at version 3</text>
+  <rect x="755" y="137" width="140" height="22" rx="4" fill="#2f6fb3"/>
+  <text x="825" y="152" font-size="11.5" font-weight="600" fill="#ffffff" text-anchor="middle">current code</text>
+  <text x="743" y="174" font-size="11" fill="#59636e" text-anchor="middle">version 4 on</text>
+  <text x="907" y="174" font-size="11" fill="#59636e" text-anchor="middle">version 4 on</text>
+  <g transform="translate(674,184)">
+    <use href="#phone"/>
+    <use href="#shield" x="10" y="37"/>
+    <text x="25" y="46" font-size="10" fill="#1f8a5b">bob is verified</text>
+    <g font-family="Menlo, Consolas, monospace" font-size="8.5" fill="#1f2328">
+      <text x="10" y="150">16734 82059 37712 60498</text>
+      <text x="10" y="163">29581 04463 71820 95317</text>
+      <text x="10" y="176">83046 12975 58431 06629</text>
+      <text x="10" y="189">47158 90362 21574 803</text>
+    </g>
+    <text x="10" y="236" font-size="10" fill="#2f6fb3">Clear verification</text>
+  </g>
+  <text x="825" y="334" font-size="22" font-weight="600" fill="#59636e" text-anchor="middle">=</text>
+  <g transform="translate(838,184)">
+    <use href="#phone"/>
+    <use href="#shield" x="10" y="37"/>
+    <text x="25" y="46" font-size="10" fill="#1f8a5b">alice is verified</text>
+    <g font-family="Menlo, Consolas, monospace" font-size="8.5" fill="#1f2328">
+      <text x="10" y="150">16734 82059 37712 60498</text>
+      <text x="10" y="163">29581 04463 71820 95317</text>
+      <text x="10" y="176">83046 12975 58431 06629</text>
+      <text x="10" y="189">47158 90362 21574 803</text>
+    </g>
+    <text x="10" y="236" font-size="10" fill="#2f6fb3">Clear verification</text>
+  </g>
+  <text x="825" y="500" font-size="12.5" fill="#424a53" text-anchor="middle">The current code and the verification</text>
+  <text x="825" y="518" font-size="12.5" fill="#424a53" text-anchor="middle">made at version 3 are kept.</text>
+
+  <rect x="20" y="542" width="960" height="44" rx="8" fill="#f2f4f7"/>
+  <text x="36" y="561" font-size="13" fill="#424a53">In every connection, the bindings of badges, owner signatures of shared chat links and badges of large files are kept as today (R9).</text>
+  <text x="36" y="579" font-size="13" fill="#424a53">With an offer or a choice made with version 4 off, the connection is version 3, with the current code (library plan R9).</text>
+</svg>

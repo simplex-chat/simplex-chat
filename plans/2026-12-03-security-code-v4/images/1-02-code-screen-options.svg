@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="740" viewBox="0 0 1000 740" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title>Security code screen: today, and options b of Q1 and Q2</title>
+  <defs>
+    <pattern id="qr2" width="10" height="10" patternUnits="userSpaceOnUse">
+      <rect x="0" y="0" width="5" height="5" fill="#1f2328"/>
+      <rect x="5" y="5" width="5" height="5" fill="#1f2328"/>
+    </pattern>
+    <g id="finder2">
+      <rect x="0" y="0" width="34" height="34" fill="#1f2328"/>
+      <rect x="5" y="5" width="24" height="24" fill="#ffffff"/>
+      <rect x="10" y="10" width="14" height="14" fill="#1f2328"/>
+    </g>
+    <g id="qrcode2">
+      <rect x="0" y="0" width="120" height="120" fill="#ffffff"/>
+      <rect x="0" y="0" width="120" height="120" fill="url(#qr2)"/>
+      <use href="#finder2" x="0" y="0"/>
+      <use href="#finder2" x="86" y="0"/>
+      <use href="#finder2" x="0" y="86"/>
+    </g>
+    <g id="screen">
+      <rect x="0" y="0" width="300" height="600" rx="26" fill="#f2f2f7" stroke="#c4c9d0" stroke-width="1.5"/>
+      <text x="16" y="36" font-size="14" fill="#007aff">&lt; Back</text>
+      <rect x="266" y="22" width="14" height="16" rx="2" fill="none" stroke="#007aff" stroke-width="1.6"/>
+      <line x1="273" y1="14" x2="273" y2="30" stroke="#007aff" stroke-width="1.6"/>
+      <text x="16" y="80" font-size="26" font-weight="700" fill="#1f2328">Security code</text>
+      <text x="28" y="112" font-size="12" fill="#6e6e73">alice is not verified</text>
+      <rect x="12" y="122" width="276" height="268" rx="10" fill="#ffffff"/>
+      <use href="#qrcode2" x="90" y="138"/>
+      <g font-size="11.5" fill="#6e6e73">
+        <text x="28" y="410">To verify end-to-end encryption with your</text>
+        <text x="28" y="425">contact compare (or scan) the code on your</text>
+        <text x="28" y="440">devices.</text>
+      </g>
+    </g>
+    <g id="digits4" font-family="Menlo, Consolas, monospace" font-size="13" fill="#1f2328">
+      <text x="60" y="290">91407 22863 50918 03376</text>
+      <text x="60" y="308">48251 69930 12784 55062</text>
+      <text x="60" y="326">70613 38429 96150 21847</text>
+      <text x="60" y="344">06392 57718 43025 618</text>
+    </g>
+    <g id="digits3" font-family="Menlo, Consolas, monospace" font-size="13" fill="#1f2328">
+      <text x="60" y="290">38125 90471 66203 18452</text>
+      <text x="60" y="308">07739 51180 29364 77015</text>
+      <text x="60" y="326">64290 13857 40126 99318</text>
+      <text x="60" y="344">52906 31748 80213 449</text>
+    </g>
+    <g id="scanrow">
+      <rect x="0" y="0" width="16" height="16" rx="2" fill="none" stroke="#007aff" stroke-width="1.6"/>
+      <rect x="4" y="4" width="8" height="8" fill="#007aff"/>
+      <text x="28" y="13" font-size="15" fill="#007aff">Scan code</text>
+    </g>
+    <g id="markrow">
+      <path d="M8 0 L16 3 L16 9 C16 14 8 17 8 17 C8 17 0 14 0 9 L0 3 Z" fill="none" stroke="#007aff" stroke-width="1.6"/>
+      <text x="28" y="13" font-size="15" fill="#007aff">Mark verified</text>
+    </g>
+  </defs>
+
+  <rect x="0" y="0" width="1000" height="740" fill="#ffffff"/>
+
+  <text x="170" y="30" font-size="15" font-weight="600" fill="#1f2328" text-anchor="middle">a: today, kept for both kinds of code</text>
+  <text x="170" y="50" font-size="12.5" fill="#59636e" text-anchor="middle">recommended for Q1 and Q2</text>
+  <g transform="translate(20,70)">
+    <use href="#screen"/>
+    <use href="#digits4"/>
+    <rect x="12" y="458" width="276" height="88" rx="10" fill="#ffffff"/>
+    <use href="#scanrow" x="28" y="472"/>
+    <line x1="56" y1="502" x2="288" y2="502" stroke="#e5e5ea" stroke-width="1"/>
+    <use href="#markrow" x="28" y="514"/>
+  </g>
+  <text x="170" y="700" font-size="12.5" fill="#424a53" text-anchor="middle">The current code or the transcript code,</text>
+  <text x="170" y="718" font-size="12.5" fill="#424a53" text-anchor="middle">in one layout.</text>
+
+  <text x="500" y="30" font-size="15" font-weight="600" fill="#1f2328" text-anchor="middle">Q2 b: one line under a transcript code</text>
+  <text x="500" y="50" font-size="12.5" fill="#59636e" text-anchor="middle">text to be decided</text>
+  <g transform="translate(350,70)">
+    <use href="#screen"/>
+    <use href="#digits4"/>
+    <rect x="40" y="356" width="220" height="24" rx="6" fill="#fff4c2"/>
+    <path d="M58 361 L64 363.5 L64 368 C64 372 58 374.5 58 374.5 C58 374.5 52 372 52 368 L52 363.5 Z" fill="#1f8a5b"/>
+    <text x="72" y="373" font-size="12.5" font-weight="600" fill="#1f8a5b">Post-quantum keys included</text>
+    <rect x="12" y="458" width="276" height="88" rx="10" fill="#ffffff"/>
+    <use href="#scanrow" x="28" y="472"/>
+    <line x1="56" y1="502" x2="288" y2="502" stroke="#e5e5ea" stroke-width="1"/>
+    <use href="#markrow" x="28" y="514"/>
+  </g>
+  <text x="500" y="700" font-size="12.5" fill="#424a53" text-anchor="middle">Shown when the setup has post-quantum keys;</text>
+  <text x="500" y="718" font-size="12.5" fill="#424a53" text-anchor="middle">both devices of the connection show it.</text>
+
+  <text x="830" y="30" font-size="15" font-weight="600" fill="#1f2328" text-anchor="middle">Q1 b: an action on a current code</text>
+  <text x="830" y="50" font-size="12.5" fill="#59636e" text-anchor="middle">text to be decided</text>
+  <g transform="translate(680,70)">
+    <use href="#screen"/>
+    <use href="#digits3"/>
+    <rect x="12" y="458" width="276" height="132" rx="10" fill="#ffffff"/>
+    <rect x="12" y="458" width="276" height="44" rx="10" fill="#fff4c2"/>
+    <path d="M30 470 A8 8 0 1 1 30 486" fill="none" stroke="#007aff" stroke-width="1.6"/>
+    <path d="M26 466 L30 470 L26 474" fill="none" stroke="#007aff" stroke-width="1.6"/>
+    <text x="56" y="485" font-size="15" fill="#007aff">Upgrade security code</text>
+    <line x1="56" y1="502" x2="288" y2="502" stroke="#e5e5ea" stroke-width="1"/>
+    <use href="#scanrow" x="28" y="516"/>
+    <line x1="56" y1="546" x2="288" y2="546" stroke="#e5e5ea" stroke-width="1"/>
+    <use href="#markrow" x="28" y="558"/>
+  </g>
+  <text x="830" y="700" font-size="12.5" fill="#424a53" text-anchor="middle">Shown when both apps have version 4 on;</text>
+  <text x="830" y="718" font-size="12.5" fill="#424a53" text-anchor="middle">on a tap, the app renegotiates.</text>
+</svg>

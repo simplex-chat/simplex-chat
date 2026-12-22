@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="720" viewBox="0 0 1000 720" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+  <title>Developer tools: the option of version 4, options a and b of Q5, on the iOS screen "Developer"</title>
+  <defs>
+    <g id="toggleOn">
+      <rect x="0" y="0" width="44" height="26" rx="13" fill="#34c759"/>
+      <circle cx="31" cy="13" r="11" fill="#ffffff"/>
+    </g>
+    <g id="toggleOff">
+      <rect x="0" y="0" width="44" height="26" rx="13" fill="#e5e5ea"/>
+      <circle cx="13" cy="13" r="11" fill="#ffffff"/>
+    </g>
+    <g id="devscreen">
+      <rect x="0" y="0" width="320" height="620" rx="26" fill="#f2f2f7" stroke="#c4c9d0" stroke-width="1.5"/>
+      <text x="16" y="36" font-size="14" fill="#007aff">&lt; Back</text>
+      <text x="16" y="80" font-size="26" font-weight="700" fill="#1f2328">Developer</text>
+      <rect x="12" y="96" width="296" height="176" rx="10" fill="#ffffff"/>
+      <text x="28" y="126" font-size="15" fill="#007aff">Install SimpleX Chat for terminal</text>
+      <line x1="28" y1="140" x2="308" y2="140" stroke="#e5e5ea" stroke-width="1"/>
+      <text x="28" y="170" font-size="15" fill="#1f2328">Chat console</text>
+      <line x1="28" y1="184" x2="308" y2="184" stroke="#e5e5ea" stroke-width="1"/>
+      <text x="28" y="214" font-size="15" fill="#007aff">Reset all hints</text>
+      <line x1="28" y1="228" x2="308" y2="228" stroke="#e5e5ea" stroke-width="1"/>
+      <text x="28" y="257" font-size="15" fill="#1f2328">Show developer options</text>
+      <use href="#toggleOn" x="252" y="238"/>
+      <text x="28" y="292" font-size="11.5" fill="#6e6e73">Show: Database IDs and Transport isolation option.</text>
+      <text x="28" y="326" font-size="12" fill="#6e6e73">DEVELOPER OPTIONS</text>
+      <rect x="12" y="334" width="296" height="88" rx="10" fill="#ffffff"/>
+      <text x="28" y="364" font-size="15" fill="#1f2328">Confirm database upgrades</text>
+      <use href="#toggleOff" x="252" y="345"/>
+      <line x1="28" y1="378" x2="308" y2="378" stroke="#e5e5ea" stroke-width="1"/>
+      <text x="28" y="408" font-size="15" fill="#1f2328">Storage</text>
+      <text x="290" y="408" font-size="15" fill="#c7c7cc">&gt;</text>
+    </g>
+  </defs>
+
+  <rect x="0" y="0" width="1000" height="720" fill="#ffffff"/>
+
+  <text x="250" y="30" font-size="15" font-weight="600" fill="#1f2328" text-anchor="middle">a, recommended: version 4 only</text>
+  <g transform="translate(90,48)">
+    <use href="#devscreen"/>
+    <rect x="12" y="436" width="296" height="44" rx="10" fill="#fff4c2"/>
+    <text x="28" y="464" font-size="15" fill="#1f2328">Use encryption version 4</text>
+    <use href="#toggleOn" x="252" y="445"/>
+    <g font-size="11.5" fill="#6e6e73">
+      <text x="28" y="500">For testing. New connections and repairs with</text>
+      <text x="28" y="515">apps that also use it are made with version 4</text>
+      <text x="28" y="530">and its security code. All connections are</text>
+      <text x="28" y="545">kept when it is turned off.</text>
+    </g>
+  </g>
+  <text x="250" y="690" font-size="12.5" fill="#424a53" text-anchor="middle">In the first release only; removed when version 4 is turned on.</text>
+  <text x="500" y="712" font-size="12" fill="#6e6e73" text-anchor="middle">iOS: Settings, app version, "Developer". Android and desktop: the screen "Developer tools", with the same "Developer options" section.</text>
+
+  <text x="750" y="30" font-size="15" font-weight="600" fill="#1f2328" text-anchor="middle">b: the refusal of version 3 too</text>
+  <g transform="translate(590,48)">
+    <use href="#devscreen"/>
+    <rect x="12" y="436" width="296" height="88" rx="10" fill="#ffffff"/>
+    <text x="28" y="464" font-size="15" fill="#1f2328">Use encryption version 4</text>
+    <use href="#toggleOn" x="252" y="445"/>
+    <line x1="28" y1="478" x2="308" y2="478" stroke="#e5e5ea" stroke-width="1"/>
+    <rect x="12" y="480" width="296" height="44" fill="#fff4c2"/>
+    <text x="28" y="502" font-size="13.5" fill="#1f2328">Refuse version 3 for</text>
+    <text x="28" y="518" font-size="13.5" fill="#1f2328">new connections</text>
+    <use href="#toggleOff" x="252" y="489"/>
+    <g font-size="11.5" fill="#6e6e73">
+      <text x="28" y="544">For testing. With the second switch on, new</text>
+      <text x="28" y="559">connections with apps that do not use</text>
+      <text x="28" y="574">version 4 cannot be set up.</text>
+    </g>
+  </g>
+  <text x="750" y="690" font-size="12.5" fill="#424a53" text-anchor="middle">The second switch is shown when the first is on.</text>
+</svg>
