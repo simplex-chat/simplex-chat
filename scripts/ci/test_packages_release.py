@@ -620,6 +620,18 @@ class ChangesTest(GitRepoTest):
     def test_core_badge_or_payment_change_builds_the_core_and_tests_the_store_service(self):
         self.assertEqual(self.builds("src/Simplex/Chat/Badges.hs", "src/Simplex/Chat/PaymentService/Types.hs"), {"haskell", "store-service"})
 
+    def test_relay_docker_change_tests_its_scope(self):
+        self.assertEqual(self.builds("scripts/relay/Dockerfile"), set())
+        self.assertEqual(self.values["scopes"], "relay")
+
+
+class ScopesTest(unittest.TestCase):
+    def test_push_tests_every_scope_except_the_relay(self):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            packages_release.main(["scopes"])
+        self.assertEqual(set(output.getvalue().removeprefix("scopes=").split()), packages_release.SCOPE_CHANGES.keys() - {"relay"})
+
 
 class PackageStateTest(GitRepoTest):
     def setUp(self):

@@ -333,6 +333,20 @@ and armv7a for android.
   - on a failure, the run's folder (logs, the service's database, Playwright's results and traces) uploaded as the artifact `names-e2e`, kept 14 days (step "Names page cases' results").
 - Local: `scripts/ci/scope-tests.sh names-e2e`, with Docker; or contract-run.sh with anvil and the compiled contracts, as the README states.
 
+#### relay
+
+- Globs: scripts/relay/**.
+- CI, in build-linux, for a change of these files,
+  and not at a push to master or stable (`CHANGED_ONLY_SCOPES` in packages_release.py):
+  `scope-tests.sh relay` (step "Test changed scopes"), the steps of docs/CHAT-RELAY.md, "Run with Docker":
+  - .env made from .env.example, with `RELAY_OWN_SERVER_DOMAINS` set;
+  - the image built by `docker compose build`, from the commit of `CHAT_REF`, and `ldd` of its relay binary printed;
+  - the containers started by `docker compose up -d`; the relay creates its address on a preset SMP server.
+  The test passes when the address is written to out/relay-address.txt within 5 minutes,
+  and the relay container runs 30 seconds later without a restart.
+- Local: `scripts/ci/scope-tests.sh relay`, with Docker and sudo;
+  it writes .env and out/ in scripts/relay, and /var/www/relay-web-channels.
+
 #### Scopes lacking CI tests
 
 | Scope | Paths | CI |
