@@ -1209,7 +1209,7 @@
   <string name="app_check_for_updates_disabled">Disabled</string>
   <string name="app_check_for_updates_stable">Stable</string>
   <string name="app_check_for_updates_beta">Beta</string>
-  <string name="app_check_for_updates_internal">Internal</string>
+  <string name="app_check_for_updates_internal">Alpha</string>
   <string name="app_check_for_updates_update_available">Update available: %s</string>
   <string name="app_check_for_updates_button_download">Download %s (%s)</string>
   <string name="app_check_for_updates_button_download_ui">Download UI update (%s)</string>
@@ -1236,7 +1236,7 @@
   <string name="deprecated_options_section">Deprecated options</string>
   <string name="show_internal_errors">Show internal errors</string>
   <string name="show_slow_api_calls">Show slow API calls</string>
-  <string name="allow_internal_builds">Allow internal builds</string>
+  <string name="allow_internal_builds">Allow alpha builds</string>
   <string name="use_installed_ui">Use the installed UI</string>
   <string name="reload_ui">Reload UI</string>
   <string name="reload_ui_refused_title">UI not reloaded</string>

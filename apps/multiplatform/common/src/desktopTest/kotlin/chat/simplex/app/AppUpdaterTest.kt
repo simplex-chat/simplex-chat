@@ -640,7 +640,7 @@ class AppUpdaterTest {
     showSettings { AdvancedSettingsAppSection(showSettingsModal = { { } }, withAuth = { _, _, block -> block() }) }
     press("Stable")
     onNodeWithText("Beta").assertExists()
-    onAllNodesWithText("Internal").assertCountEquals(0)
+    onAllNodesWithText("Alpha").assertCountEquals(0)
   }
 
   @Test
@@ -654,11 +654,11 @@ class AppUpdaterTest {
         DeveloperView { _, _, block -> block() }
       }
     }
-    switchBeside("Allow internal builds").performClick()
+    switchBeside("Allow alpha builds").performClick()
     waitForIdle()
     assertTrue(appPrefs.allowInternalBuilds.get())
     press("Stable")
-    onAllNodesWithText("Internal").assertCountEquals(1)
+    onAllNodesWithText("Alpha").assertCountEquals(1)
   }
 
   @Test
@@ -702,7 +702,7 @@ class AppUpdaterTest {
     appPrefs.allowInternalBuilds.set(true)
     appPrefs.appUpdateChannel.set(channel)
     showSettings { DeveloperView { _, _, block -> block() } }
-    switchBeside("Allow internal builds").performClick()
+    switchBeside("Allow alpha builds").performClick()
     waitForIdle()
     assertFalse(appPrefs.allowInternalBuilds.get())
   }

@@ -2,7 +2,7 @@
 
 # Starts the desktop app on a virtual display and runs the scripted UI cases with the ui helper: onboarding to the
 # chat list, a local group, then the chat list with the toolbar at the bottom (the default), the update channels in
-# Settings with "Allow internal builds" off and on, Internal selected and reset to Stable by the toggle turned off,
+# Settings with "Allow alpha builds" off and on, Alpha selected and reset to Stable by the toggle turned off,
 # the chat list with the toolbar at the top, then
 # tests/fixtures/test.jpg and logo-large-rgba.png picked in the file dialog and sent in the group, then, with
 # UI_UPDATE_JARS and UI_UPDATE_KEY_FILE, UI updates of the next build numbers run, failed and removed at restarts.
@@ -419,9 +419,9 @@ switch_internal_builds() {
   local y
   "$ui" click-text "Developer tools" 10
   "$ui" wait "Show developer options" 10
-  scroll_to "Allow internal builds" || fail "no \"Allow internal builds\" in Developer tools"
+  scroll_to "Allow alpha builds" || fail "no \"Allow alpha builds\" in Developer tools"
   "$ui" shot "internal-builds-before-$1"
-  y=$(y_of "Allow internal builds")
+  y=$(y_of "Allow alpha builds")
   "$ui" click "$switch_x" "$y"
   "$ui" shot "internal-builds-$1"
 }
@@ -456,33 +456,33 @@ check_internal_builds() {
   open_app_version
   open_update_channels Disabled
   "$ui" shot update-channels
-  check "the update channels lack Internal while internal builds are not allowed" not_on_screen Internal exact
+  check "the update channels lack Alpha while alpha builds are not allowed" not_on_screen Alpha exact
   "$ui" click-text "App version" 10
   switch_internal_builds on
-  check "\"Allow internal builds\" is saved on" grep -qx AllowInternalBuilds=true "$settings"
+  check "\"Allow alpha builds\" is saved on" grep -qx AllowInternalBuilds=true "$settings"
   "$ui" key Escape
   "$ui" wait "Check for updates" 10
   open_update_channels Disabled
   "$ui" shot update-channels-internal
-  check "the update channels list Internal while internal builds are allowed" on_screen Internal exact
+  check "the update channels list Alpha while alpha builds are allowed" on_screen Alpha exact
   lines=$(update_check_lines)
-  "$ui" click-text Internal 10
-  check "the update check started by selecting Internal logs its end or offers an update, closed with Remind later" end_update_check "$lines"
+  "$ui" click-text Alpha 10
+  check "the update check started by selecting Alpha logs its end or offers an update, closed with Remind later" end_update_check "$lines"
   "$ui" shot update-channel-internal
-  check "Internal is saved as the update channel" grep -qx AppUpdateChannel=INTERNAL "$settings"
-  check "Internal is shown as the update channel" in_line_with Internal "Check for updates"
+  check "Alpha is saved as the update channel" grep -qx AppUpdateChannel=INTERNAL "$settings"
+  check "Alpha is shown as the update channel" in_line_with Alpha "Check for updates"
   lines=$(update_check_lines)
   switch_internal_builds off
   check "the update check started by the reset to Stable logs its end or offers an update, closed with Remind later" end_update_check "$lines"
-  check "\"Allow internal builds\" is saved off" grep -qx AllowInternalBuilds=false "$settings"
-  check "the update channel is saved as Stable after internal builds are not allowed" grep -qx AppUpdateChannel=STABLE "$settings"
+  check "\"Allow alpha builds\" is saved off" grep -qx AllowInternalBuilds=false "$settings"
+  check "the update channel is saved as Stable after alpha builds are not allowed" grep -qx AppUpdateChannel=STABLE "$settings"
   "$ui" key Escape
   "$ui" wait "Check for updates" 10
   "$ui" shot update-channel-stable
-  check "Stable is shown as the update channel after internal builds are not allowed" in_line_with Stable "Check for updates"
+  check "Stable is shown as the update channel after alpha builds are not allowed" in_line_with Stable "Check for updates"
   open_update_channels Stable
   "$ui" shot update-channels-reset
-  check "the update channels lack Internal after internal builds are not allowed" not_on_screen Internal exact
+  check "the update channels lack Alpha after alpha builds are not allowed" not_on_screen Alpha exact
   "$ui" click-text "App version" 10
   back_to_chat_list || fail "no chat list after the update channels"
 }
@@ -601,14 +601,14 @@ check_ui_updates() {
   open_app_version
   lines=$(update_check_lines)
   switch_internal_builds off
-  check "the update check started by leaving Internal logs its end or offers an update, closed with Remind later" end_update_check "$lines"
-  check "leaving Internal marks the running UI update $((code + 6)) removed" ui_update_state $((code + 6)) REMOVED
-  check "leaving Internal deletes the UI update $((code + 5))" [ ! -e "$ui_updates/$((code + 5))" ]
-  back_to_chat_list || fail "no chat list after leaving Internal"
+  check "the update check started by leaving Alpha logs its end or offers an update, closed with Remind later" end_update_check "$lines"
+  check "leaving Alpha marks the running UI update $((code + 6)) removed" ui_update_state $((code + 6)) REMOVED
+  check "leaving Alpha deletes the UI update $((code + 5))" [ ! -e "$ui_updates/$((code + 5))" ]
+  back_to_chat_list || fail "no chat list after leaving Alpha"
   "$ui" stop
   start_app
   check "the removed UI update $((code + 6)) is deleted at the next start" [ ! -e "$ui_updates/$((code + 6))" ]
-  check "the installed UI of build $code runs after leaving Internal" app_build "$code"
+  check "the installed UI of build $code runs after leaving Alpha" app_build "$code"
 }
 
 reload_ui() {
