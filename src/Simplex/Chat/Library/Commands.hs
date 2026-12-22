@@ -6780,9 +6780,9 @@ runRelayGroupLinkChecks user = do
   where
     checkRelayServedGroups = do
       cxt <- chatStoreCxt
-      ChatConfig {ownServerDomains} <- asks config
+      ChatConfig {ownServerDomains, relayChecksConcurrency} <- asks config
       relayGroups <- withStore $ \db -> getRelayServedGroups db cxt user
-      forM_ relayGroups $ \g@(GIK gInfo@GroupInfo {groupProfile = gp, relayOwnStatus} _) -> flip catchAllErrors eToView $ do
+      pooledForConcurrentlyN_ relayChecksConcurrency relayGroups $ \g@(GIK gInfo@GroupInfo {groupProfile = gp, relayOwnStatus} _) -> flip catchAllErrors eToView $ do
         case publicGroup gp of
           Just PublicGroupProfile {groupLink = sLnk} ->
             tryAllErrors (getShortLinkConnReq' NRMBackground user sLnk) >>= \case
