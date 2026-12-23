@@ -24,8 +24,8 @@ jobs:
           fetch-depth: 0
           filter: tree:0
 
-      - name: Checkout submodules
-        run: scripts/ci/submodules.sh --depth 1
+      - name: Checkout nanohttpd submodule
+        run: git submodule update --init --depth 1 apps/multiplatform/external/nanohttpd/upstream
 
       - name: Show runner
         run: |
