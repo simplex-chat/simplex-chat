@@ -3514,22 +3514,36 @@ final class PictureSandboxTests: XCTestCase {
         let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let screenWidth = Int32((390 * windowScene.screen.scale).rounded(.up))
         var boxes: [Int32] = []
+        var previewOpens = 0
         let lock = NSLock()
         func opened() -> [Int32] {
             lock.lock()
             defer { lock.unlock() }
             return boxes
         }
+        func previewOpened() -> Int {
+            lock.lock()
+            defer { lock.unlock() }
+            return previewOpens
+        }
+        let release = DispatchSemaphore(value: 0)
         let open = chatImageOpen
         chatImageOpen = { source, key, nonce, origin, width, height, info in
-            if let source, !String(cString: source).hasPrefix("data:"), width != 0 {
+            if let source, width != 0 {
+                let uri = String(cString: source)
                 lock.lock()
-                boxes.append(width)
+                if uri == preview {
+                    previewOpens += 1
+                } else if !uri.hasPrefix("data:") {
+                    boxes.append(width)
+                }
                 lock.unlock()
+                if width == screenWidth { release.wait() }
             }
             return open(source, key, nonce, origin, width, height, info)
         }
         defer { chatImageOpen = open }
+        defer { release.signal() }
         let window = UIWindow(windowScene: windowScene)
         window.rootViewController = UIHostingController(rootView: FullScreenMediaView(chatItem: item, image: shown, showView: .constant(true)).environmentObject(ChatModel.shared))
         window.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
@@ -3539,6 +3553,47 @@ final class PictureSandboxTests: XCTestCase {
             window.rootViewController = nil
         }
         XCTAssertTrue(runLoopUntil(5) { opened() == [screenWidth] }, "\(opened())")
+        RunLoop.main.run(until: Date.now.addingTimeInterval(0.5))
+        XCTAssertEqual(previewOpened(), 0)
+        release.signal()
+        settlePictures()
+        XCTAssertEqual(previewOpened(), 0)
+    }
+
+    @MainActor
+    func testFullScreenOfAFileTheSandboxRefusesClosesWithoutAnotherItem() throws {
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        let name = "refused-\(UUID().uuidString).jpg"
+        try (Data([0xFF, 0xD8, 0xFF, 0xD9]) + Data(UUID().uuidString.utf8)).write(to: getAppFilePath(name))
+        defer { removeFile(name) }
+        defer { clearRefusedPictures() }
+        let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let scale = windowScene.screen.scale
+        let shown = ChatItem.getSample(1, .directRcv, .now, "")
+        let file = CIFile.getSample(fileId: 9528, fileName: name, filePath: name)
+        let next = ChatItem(chatDir: .directRcv, meta: CIMeta.getSample(2, .now, "", .rcvRead), content: .rcvMsgContent(msgContent: .image(text: "", image: try previewUri(picture(CGSize(width: 40, height: 30), .green)))), file: file)
+        let items = ItemsModel.shared.reversedChatItems
+        ItemsModel.shared.reversedChatItems = [next, shown]
+        defer { ItemsModel.shared.reversedChatItems = items }
+        var target: (ChatItem, LoadedPicture?, URL?)?
+        let swiped = expectation(description: "swiped")
+        Task {
+            target = await FullScreenMediaView.swipeTarget(ChatModel.shared, from: shown.id, previous: false, in: appPictureScope, box: CGSize(width: 390 * scale, height: 700 * scale))
+            swiped.fulfill()
+        }
+        wait(for: [swiped], timeout: 5)
+        let (item, image, _) = try XCTUnwrap(target)
+        XCTAssertEqual(item.id, next.id)
+        var visible = true
+        let window = UIWindow(windowScene: windowScene)
+        window.rootViewController = UIHostingController(rootView: FullScreenMediaView(chatItem: item, image: image, showView: Binding(get: { visible }, set: { visible = $0 })).environmentObject(ChatModel.shared))
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        XCTAssertTrue(runLoopUntil(5) { !visible })
     }
 
     @MainActor

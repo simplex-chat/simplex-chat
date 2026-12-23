@@ -33,6 +33,8 @@ struct FullScreenMediaView: View {
     @State private var wholeLoading: ChatItem.ID?
     @State private var wholeFailed: ChatItem.ID?
     @State private var fileSize: (item: ChatItem.ID, size: CGSize?)?
+    @State private var swipedPrevious: Bool?
+    @State private var undecodable: ChatItem.ID?
 
     private struct ScreenRequest: Equatable {
         let item: ChatItem.ID
@@ -89,14 +91,23 @@ struct FullScreenMediaView: View {
                 fileSize = (id, size)
             }
             if screen.width > 0, screen.height > 0, !fills(showNext ? nextImage : image, screen),
-               let request = pictureRequest(chatItem.file, box: screen), let full = await loadPicture(request, in: pictureScope), chatItem.id == id {
-                if showNext {
-                    if !fills(nextImage, screen) {
-                        nextImage = full
+               let request = pictureRequest(chatItem.file, box: screen) {
+                let full = await loadPicture(request, in: pictureScope)
+                guard chatItem.id == id else { return }
+                if let full {
+                    if showNext {
+                        if !fills(nextImage, screen) {
+                            nextImage = full
+                        }
+                    } else if !fills(image, screen) {
+                        image = full
+                        loadWholeWhenZoomedPast(screen)
                     }
-                } else if !fills(image, screen) {
-                    image = full
-                    loadWholeWhenZoomedPast(screen)
+                } else if fileFrame(showNext ? nextImage : image) == nil {
+                    undecodable = id
+                    if !showNext {
+                        skipUndecodable(screen)
+                    }
                 }
             }
         }
@@ -118,6 +129,7 @@ struct FullScreenMediaView: View {
                             var img: LoadedPicture?
                             var url: URL?
                             (chatItem, img, url) = item
+                            swipedPrevious = previous
                             nextImage = img
                             nextPlayer?.pause()
                             if let url = url {
@@ -146,6 +158,9 @@ struct FullScreenMediaView: View {
                                 offset = 0
                                 zoom = 1
                                 wholeFailed = nil
+                                if undecodable == chatItem.id {
+                                    skipUndecodable(screenBox(g))
+                                }
                             }
                         }
                     }
@@ -158,13 +173,13 @@ struct FullScreenMediaView: View {
     private func imageView(_ img: LoadedPicture) -> some View {
         ZStack {
             Color.black
-            if !img.animated {
+            if let frame = fileFrame(img), frame.animated {
+                AnimatedPictureView(picture: frame)
+                        .scaledToFit()
+            } else {
                 Image(uiImage: img.image)
                     .resizable()
                     .scaledToFit()
-            } else {
-                AnimatedPictureView(picture: img)
-                        .scaledToFit()
             }
         }
         .onTapGesture { showView = false } // this is used in full screen view, onTapGesture works
@@ -194,6 +209,21 @@ struct FullScreenMediaView: View {
 
     private func isWhole(_ frame: LoadedPicture) -> Bool {
         frame.animated || frame.decodedWhole || (fileSize?.item == chatItem.id && fileSize?.size == frame.image.size)
+    }
+
+    private func skipUndecodable(_ screen: CGSize) {
+        let id = chatItem.id
+        guard let previous = swipedPrevious else {
+            showView = false
+            return
+        }
+        Task { @MainActor in
+            if let item = await FullScreenMediaView.swipeTarget(m, from: id, previous: previous, in: pictureScope, box: screen), chatItem.id == id {
+                (chatItem, image, url) = item
+            } else if chatItem.id == id {
+                showView = false
+            }
+        }
     }
 
     private func loadWholeWhenZoomedPast(_ screen: CGSize) {
