@@ -51,7 +51,9 @@ class SecurityCodeTest : RecordedApiTest() {
     val (contact, code, codeUpgrade) = assertNotNull(runBlocking { ChatModel.controller.apiGetContactCode(null, 2) })
     assertFalse(codeUpgrade)
     showVerifyCodeView(contact, code, codeUpgrade)
-    assertFalse("Upgrade security code" in shownTexts())
+    val texts = shownTexts()
+    assertTrue("Mark verified" in texts, texts.toString())
+    assertFalse("Upgrade security code" in texts, texts.toString())
   }
 
   @Test
@@ -69,6 +71,7 @@ class SecurityCodeTest : RecordedApiTest() {
     waitForIdle()
     val texts = shownTexts()
     assertTrue(texts.indexOf("Developer options") in 0 until texts.indexOf("Use encryption version 4"), texts.toString())
+    assertTrue(texts.indexOf("Use encryption version 4") < texts.indexOf("Deprecated options"), texts.toString())
     onAllNodes(isToggleable()).onLast().performScrollTo().performClick()
     assertRequested("/_e2e_v4 on")
     assertTrue(ChatController.appPrefs.e2eVersion4.get())
