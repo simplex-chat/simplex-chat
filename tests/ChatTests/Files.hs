@@ -30,7 +30,7 @@ import Data.Time.Clock (addUTCTime, getCurrentTime, nominalDay)
 import GHC.IO.Handle.Internals (withHandle_)
 import Simplex.Chat (defaultChatConfig)
 import Simplex.Chat.Badges (BadgeStatus (..), BadgeType (..), FileSizeLimits (..), ProofPresHeader (..), badgeProof, defaultFileSizeLimits)
-import Simplex.Chat.Controller (ChatCommand (APIGetChat), ChatConfig (..), ChatController (measureMediaSizes, rcvFiles), ChatEvent (CEvtChatItemUpdated, CEvtNewChatItems, CEvtRcvFileComplete, CEvtRcvFileDescrReady), ChatHooks (..), ChatPagination (CPLast), ChatResponse (CRApiChat, CRNewChatItems), defaultChatHooks)
+import Simplex.Chat.Controller (ChatCommand (APIGetChat), ChatConfig (..), ChatController (measureMediaSizes, rcvFiles), ChatEvent (CEvtChatItemUpdated, CEvtNewChatItems, CEvtRcvFileComplete, CEvtRcvFileDescrReady), ChatHooks (..), ChatPagination (CPLast), ChatResponse (CRApiChat, CRChatItemUpdated, CRNewChatItems), defaultChatHooks)
 import Simplex.Chat.Core (sendChatCmdStr)
 import MediaSandboxTests (be, bytesReader, gradient, jpegOfSize, jpegWithExif, readerInput)
 import Simplex.Chat.Library.Commands (execChatCommand', fixedImagePreview)
@@ -2167,8 +2167,10 @@ testMediaSizesNotes ps =
     alice <# "* https://simplex.chat"
     noteMedia `shouldReturn` Just (CIMedia 16 9 CIMSPreview)
     linkItemId <- lastItemId alice
-    alice ##> ("/_update item *1 " <> linkItemId <> " json {\"msgContent\": " <> linkContentJSON (previewDataUri (9, 16)) <> ", \"mentions\": {}}")
-    noteMedia `shouldReturn` Just (CIMedia 9 16 CIMSPreview)
+    r <- sendChatCmdStr (chatController alice) ("/_update item *1 " <> linkItemId <> " json {\"msgContent\": " <> linkContentJSON (previewDataUri (9, 16)) <> ", \"mentions\": {}}")
+    case r of
+      Right CRChatItemUpdated {} -> noteMedia `shouldReturn` Just (CIMedia 9 16 CIMSPreview)
+      _ -> fail $ "not updated: " <> show r
 
 testMediaSizesOff :: HasCallStack => TestParams -> IO ()
 testMediaSizesOff =
