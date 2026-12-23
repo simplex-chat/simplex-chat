@@ -56,7 +56,7 @@ All files are end-to-end encrypted. The XFTP protocol adds a second encryption l
 
 ### XFTP Transfer
 
-For files exceeding the inline threshold (up to [`MAX_FILE_SIZE_XFTP`](../../SimpleXChat/FileUtils.swift#L30) = 1GB):
+For files exceeding the inline threshold (up to [`MAX_FILE_SIZE_XFTP`](../../SimpleXChat/FileUtils.swift#L32) = 1GB):
 
 1. **Sender side**:
    - File is AES-encrypted with a random key
@@ -85,9 +85,9 @@ Files below certain size thresholds are automatically accepted and downloaded wi
 
 | Media Type | Auto-Receive Threshold | Constant | Line |
 |------------|----------------------|----------|------|
-| Images | 510 KB | [`MAX_IMAGE_SIZE_AUTO_RCV`](../../SimpleXChat/FileUtils.swift#L21) | [L21](../../SimpleXChat/FileUtils.swift#L21) |
-| Voice messages | 510 KB | [`MAX_VOICE_SIZE_AUTO_RCV`](../../SimpleXChat/FileUtils.swift#L24) | [L24](../../SimpleXChat/FileUtils.swift#L24) |
-| Video | 1023 KB | [`MAX_VIDEO_SIZE_AUTO_RCV`](../../SimpleXChat/FileUtils.swift#L27) | [L27](../../SimpleXChat/FileUtils.swift#L27) |
+| Images | 510 KB | [`MAX_IMAGE_SIZE_AUTO_RCV`](../../SimpleXChat/FileUtils.swift#L23) | [L23](../../SimpleXChat/FileUtils.swift#L23) |
+| Voice messages | 510 KB | [`MAX_VOICE_SIZE_AUTO_RCV`](../../SimpleXChat/FileUtils.swift#L26) | [L26](../../SimpleXChat/FileUtils.swift#L26) |
+| Video | 1023 KB | [`MAX_VIDEO_SIZE_AUTO_RCV`](../../SimpleXChat/FileUtils.swift#L29) | [L29](../../SimpleXChat/FileUtils.swift#L29) |
 | Other files | Not auto-received | Requires manual acceptance | -- |
 
 ### Behavior
@@ -111,10 +111,10 @@ Defined in [`SimpleXChat/FileUtils.swift`](../../SimpleXChat/FileUtils.swift):
 | Constant | Value | Line |
 |----------|-------|------|
 | `MAX_IMAGE_SIZE` | 261,120 (255 KB) | [L18](../../SimpleXChat/FileUtils.swift#L18) |
-| `MAX_IMAGE_SIZE_AUTO_RCV` | 522,240 (510 KB) | [L21](../../SimpleXChat/FileUtils.swift#L21) |
-| `MAX_VOICE_SIZE_AUTO_RCV` | 522,240 (510 KB) | [L24](../../SimpleXChat/FileUtils.swift#L24) |
-| `MAX_VIDEO_SIZE_AUTO_RCV` | 1,047,552 (1023 KB) | [L27](../../SimpleXChat/FileUtils.swift#L27) |
-| `MAX_FILE_SIZE_XFTP` | 1,073,741,824 (1 GB) | [L30](../../SimpleXChat/FileUtils.swift#L30) |
+| `MAX_IMAGE_SIZE_AUTO_RCV` | 522,240 (510 KB) | [L23](../../SimpleXChat/FileUtils.swift#L23) |
+| `MAX_VOICE_SIZE_AUTO_RCV` | 522,240 (510 KB) | [L26](../../SimpleXChat/FileUtils.swift#L26) |
+| `MAX_VIDEO_SIZE_AUTO_RCV` | 1,047,552 (1023 KB) | [L29](../../SimpleXChat/FileUtils.swift#L29) |
+| `MAX_FILE_SIZE_XFTP` | 1,073,741,824 (1 GB) | [L32](../../SimpleXChat/FileUtils.swift#L32) |
 | `MAX_FILE_SIZE_LOCAL` | Int64.max (no limit) | [L32](../../SimpleXChat/FileUtils.swift#L32) |
 | `MAX_FILE_SIZE_SMP` | 8,000,000 (~7.6 MB) | [L34](../../SimpleXChat/FileUtils.swift#L34) |
 | `MAX_VOICE_MESSAGE_LENGTH` | 300 s (5 min) | [L36](../../SimpleXChat/FileUtils.swift#L36) |
@@ -208,7 +208,7 @@ public let MAX_VOICE_MESSAGE_LENGTH = TimeInterval(300) // 5 minutes (300 second
 
 ### Transfer
 
-- Voice files up to [`MAX_VOICE_SIZE_AUTO_RCV`](../../SimpleXChat/FileUtils.swift#L24) (510KB) are auto-received
+- Voice files up to [`MAX_VOICE_SIZE_AUTO_RCV`](../../SimpleXChat/FileUtils.swift#L26) (510KB) are auto-received
 - Larger voice files follow standard file transfer flow
 - Voice messages include waveform metadata for UI rendering
 

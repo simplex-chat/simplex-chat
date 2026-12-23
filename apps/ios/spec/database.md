@@ -37,7 +37,7 @@ Both databases are initialized and migrated via the C FFI function `chat_migrate
 
 ## 2. Database Files & Paths
 
-### [Path Resolution](../SimpleXChat/FileUtils.swift#L63-L73) (FileUtils.swift)
+### [Path Resolution](../SimpleXChat/FileUtils.swift#L65-L75) (FileUtils.swift)
 
 ```swift
 let DB_FILE_PREFIX = "simplex_v1"
