@@ -617,9 +617,22 @@ public func getLoadedVideo(_ file: CIFile?) -> URL? {
 }
 
 public func saveAnimImage(_ url: URL) -> CryptoFile? {
-    guard let imageData = try? Data(contentsOf: url) else { return nil }
-    let fileName = generateNewFileName("IMG", ImageFileType.webp.matches(imageData) ? "webp" : "gif")
-    return saveFile(imageData, fileName, encrypted: privacyEncryptLocalFilesGroupDefault.get())
+    guard let file = try? FileHandle(forReadingFrom: url) else { return nil }
+    let header = try? file.read(upToCount: 12)
+    try? file.close()
+    guard let header else { return nil }
+    let fileName = generateNewFileName("IMG", ImageFileType.webp.matches(header) ? "webp" : "gif")
+    do {
+        if privacyEncryptLocalFilesGroupDefault.get() {
+            let cfArgs = try encryptCryptoFile(fromPath: url.path, toPath: getAppFilePath(fileName).path)
+            return CryptoFile(filePath: fileName, cryptoArgs: cfArgs)
+        }
+        try FileManager.default.copyItem(at: url, to: getAppFilePath(fileName))
+        return CryptoFile.plain(fileName)
+    } catch {
+        logger.error("saveAnimImage error: \(error.localizedDescription)")
+        return nil
+    }
 }
 
 public func saveImage(_ uiImage: UIImage) -> CryptoFile? {

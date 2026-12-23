@@ -3704,6 +3704,24 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertEqual(imageFromBase64(preview)?.size.width, imageFromBase64(preview)?.size.height)
     }
 
+    func testAnimationSavedForSendingKeepsItsTypeAndBytes() throws {
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        let encrypted = privacyEncryptLocalFilesGroupDefault.get()
+        defer { privacyEncryptLocalFilesGroupDefault.set(encrypted) }
+        let webp = Data("RIFF".utf8) + Data([4, 0, 0, 0]) + Data("WEBP".utf8)
+        for (data, ext) in [(try animatedGif(), "gif"), (webp, "webp")] {
+            for encrypt in [false, true] {
+                privacyEncryptLocalFilesGroupDefault.set(encrypt)
+                let saved = try XCTUnwrap(saveAnimImage(file("animation-\(UUID().uuidString).data", data)))
+                defer { removeFile(saved.filePath) }
+                XCTAssertTrue(saved.filePath.hasPrefix("IMG_") && saved.filePath.hasSuffix(".\(ext)"), saved.filePath)
+                XCTAssertEqual(saved.cryptoArgs != nil, encrypt)
+                let path = getAppFilePath(saved.filePath).path
+                XCTAssertEqual(try saved.cryptoArgs.map { try readCryptoFile(path: path, cryptoArgs: $0) } ?? Data(contentsOf: URL(fileURLWithPath: path)), data)
+            }
+        }
+    }
+
     func testPastedProfilePictureIsASquarePreview() async throws {
         let png = try XCTUnwrap(picture(CGSize(width: 640, height: 480), .purple).pngData())
         UIPasteboard.general.setData(png, forPasteboardType: UTType.png.identifier)
