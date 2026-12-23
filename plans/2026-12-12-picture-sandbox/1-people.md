@@ -204,7 +204,7 @@ sheet, are out of scope.
 | Deadline of preparing a picture to send, on a normal phone | 4 s + 0.5 s per megapixel, at most 60 s | 2 s + 0.3 s per megapixel, at most 10 s | 50 ms |
 
 The apps apply 1.5 times the deadlines on a normal phone, for slow phones. The sandbox also stops reading the header of
-a file of at most 64 KiB after 50 ms inside the sandbox, on every phone.
+a file of at most 64 KiB after 50 ms of processor time inside the sandbox, on every phone.
 
 Animations within these bounds are played: sides of at most 4096, at most 1920 × 1920 pixels, a file of at most 32 MiB,
 and 2 to 1,000 frames. Any other animation is shown as its first frame.
