@@ -29,7 +29,12 @@ struct FullScreenMediaView: View {
     @State private var scrolling = false
     @State private var offset: CGFloat = 0
     @State private var nextOffset: CGFloat = 0
-    @State private var wholeRequested = false
+    @State private var wholeRequested: ChatItem.ID?
+
+    private struct ScreenRequest: Equatable {
+        let item: ChatItem.ID
+        let screen: CGSize
+    }
 
     var body: some View {
         GeometryReader(content: mediaScrollView)
@@ -68,10 +73,12 @@ struct FullScreenMediaView: View {
         .onDisappear {
             player?.pause()
         }
-        .task(id: chatItem.id) {
+        .task(id: ScreenRequest(item: chatItem.id, screen: screenBox(g))) {
             let id = chatItem.id
-            wholeRequested = false
-            if case .image = chatItem.content.msgContent, let request = pictureRequest(chatItem.file, box: screenBox(g)), let full = await loadPicture(request, in: pictureScope), chatItem.id == id {
+            let screen = screenBox(g)
+            let shown = showNext ? nextImage : image
+            if case .image = chatItem.content.msgContent, screen.width > 0, screen.height > 0, !(shown.map { covers($0, screen) } ?? false),
+               let request = pictureRequest(chatItem.file, box: screen), let full = await loadPicture(request, in: pictureScope), chatItem.id == id {
                 if showNext {
                     nextImage = full
                 } else {
@@ -155,17 +162,23 @@ struct FullScreenMediaView: View {
         CGSize(width: g.size.width * displayScale, height: g.size.height * displayScale)
     }
 
+    private func fitted(_ frame: CGSize, _ screen: CGSize) -> CGFloat {
+        min(screen.width, screen.height * frame.width / frame.height)
+    }
+
+    private func covers(_ picture: LoadedPicture, _ screen: CGSize) -> Bool {
+        let frame = picture.image.size
+        return frame.height > 0 && frame.width >= fitted(frame, screen).rounded(.down)
+    }
+
     private func loadWholeWhenZoomedPast(_ zoom: CGFloat, _ screen: CGSize) {
-        guard !wholeRequested, !showNext, let image, !image.animated, case .image = chatItem.content.msgContent else { return }
-        let frame = image.image.size
-        guard frame.width > 0, frame.height > 0 else { return }
-        let fitted = min(screen.width, screen.height * frame.width / frame.height)
-        guard frame.width >= fitted.rounded(.down), zoom * fitted > frame.width else { return }
-        wholeRequested = true
+        guard wholeRequested != chatItem.id, !showNext, let image, !image.animated, covers(image, screen), zoom * fitted(image.image.size, screen) > image.image.size.width,
+              case .image = chatItem.content.msgContent else { return }
         let id = chatItem.id
+        wholeRequested = id
         Task { @MainActor in
             if let request = pictureRequest(chatItem.file), let whole = await loadPicture(request, in: pictureScope), chatItem.id == id, !showNext {
-                self.image = whole
+                image = whole
             }
         }
     }

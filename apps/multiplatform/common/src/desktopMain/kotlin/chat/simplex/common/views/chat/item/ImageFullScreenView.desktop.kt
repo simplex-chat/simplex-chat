@@ -38,13 +38,13 @@ private val DRAG_THRESHOLD = 4.dp
 internal val pinchZooms = MutableSharedFlow<Float>(extraBufferCapacity = Int.MAX_VALUE)
 
 @Composable
-actual fun FullScreenImageView(modifier: Modifier, file: CryptoFile, animated: Boolean, imageBitmap: ImageBitmap) {
+actual fun FullScreenImageView(modifier: Modifier, file: CryptoFile, animated: Boolean, imageBitmap: ImageBitmap, onZoom: (Float) -> Unit) {
   val image = if (animated) rememberAnimatedImage(file, imageBitmap) else imageBitmap
   Image(
     image,
     contentDescription = stringResource(MR.strings.image_descr),
     contentScale = ContentScale.Fit,
-    modifier = modifier.zoomable(image),
+    modifier = modifier.zoomable(image, onZoom),
   )
 }
 
@@ -97,7 +97,7 @@ private fun BoxScope.Controls(player: VideoPlayer) {
 }
 
 @Composable
-private fun Modifier.zoomable(content: ImageBitmap): Modifier {
+private fun Modifier.zoomable(content: ImageBitmap, onZoom: (Float) -> Unit = {}): Modifier {
   var scale by remember { mutableStateOf(1f) }
   var translation by remember { mutableStateOf(Offset.Zero) }
   var viewSize by remember { mutableStateOf(IntSize.Zero) }
@@ -113,6 +113,7 @@ private fun Modifier.zoomable(content: ImageBitmap): Modifier {
     val pointer = position - Offset(viewSize.width / 2f, viewSize.height / 2f) - translation
     val shift = pointer * (1 - zoomed / scale)
     scale = zoomed
+    onZoom(zoomed)
     panBy(shift)
   }
   LaunchedEffect(contentSize) { panBy(Offset.Zero) }

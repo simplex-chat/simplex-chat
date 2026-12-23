@@ -172,7 +172,8 @@ public let MAX_VOICE_MESSAGE_LENGTH = TimeInterval(300) // 5 minutes (300 second
   (`pictureBox`), or of the square of the chat list, as the preview's aspect ratio gives them, fitted to them; the preview of a
   picture is opened for its size only (`previewSize`), and its frame is decoded only while the picture is not shown
 - Tapping opens `FullScreenMediaView` with zoom/pan/share capabilities, with the picture decoded for the pixels of the
-  screen, and decoded whole once a zoom shows more than one screen pixel per pixel of that frame (`loadWholeWhenZoomedPast`)
+  screen, again for a screen it does not cover, as after a rotation, and decoded whole once a zoom shows more than one
+  screen pixel per pixel of that frame (`loadWholeWhenZoomedPast`)
 - Previews are decoded in the box their view shows them in (`previewRequest` with a box): a profile picture, a quote
   (68 pt) and a chat list's square in the box that covers their side (`previewCoverBox`), compose previews within
   80 × 60 pt; a bubble and the full screen decode them whole

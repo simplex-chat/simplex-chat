@@ -120,6 +120,7 @@ fun ImageFullScreenView(imageProvider: () -> ImageGalleryProvider, close: () -> 
         var translationY by remember { mutableStateOf(0f) }
         var viewWidth by remember { mutableStateOf(0) }
         var viewSize by remember { mutableStateOf(IntSize.Zero) }
+        var viewZoom by remember { mutableStateOf(1f) }
         var allowTranslate by remember { mutableStateOf(true) }
         LaunchedEffect(settledCurrentPage) {
           scale = 1f
@@ -157,9 +158,9 @@ fun ImageFullScreenView(imageProvider: () -> ImageGalleryProvider, close: () -> 
         if (media is ProviderMedia.Image) {
           val (file: CryptoFile, ciFile: CIFile?, preview: String, ciMedia: CIMedia?) = media
           val shown = remember(file) { cachedLoadedImage(ciFile) }
-          val picture = rememberFullPicture(file, ciFile, ciMedia, shown, viewSize, scale) { if (shown == null) failedFile.value = file }
+          val picture = rememberFullPicture(file, ciFile, ciMedia, shown, viewSize, scale * viewZoom) { if (shown == null) failedFile.value = file }
           val placeholder = if (picture == null && shown == null) rememberPreview(preview) else null
-          FullScreenImageView(modifier, file, picture?.second == true, picture?.first ?: shown?.first ?: placeholder ?: emptyPicture)
+          FullScreenImageView(modifier, file, picture?.second == true, picture?.first ?: shown?.first ?: placeholder ?: emptyPicture) { viewZoom = it }
         } else if (media is ProviderMedia.Video) {
           val preview = rememberPreview(media.preview)
           val uriDecrypted = remember(media.uri.path) { mutableStateOf(if (media.fileSource?.cryptoArgs == null) media.uri else media.fileSource.decryptedGet()) }
@@ -187,7 +188,7 @@ fun ImageFullScreenView(imageProvider: () -> ImageGalleryProvider, close: () -> 
 }
 
 @Composable
-expect fun FullScreenImageView(modifier: Modifier, file: CryptoFile, animated: Boolean, imageBitmap: ImageBitmap)
+expect fun FullScreenImageView(modifier: Modifier, file: CryptoFile, animated: Boolean, imageBitmap: ImageBitmap, onZoom: (Float) -> Unit)
 
 @Composable
 private fun rememberFullPicture(file: CryptoFile, ciFile: CIFile?, media: CIMedia?, shown: Pair<ImageBitmap, Boolean>?, screen: IntSize, zoom: Float, onFailed: () -> Unit): Pair<ImageBitmap, Boolean>? {
@@ -200,15 +201,19 @@ private fun rememberFullPicture(file: CryptoFile, ciFile: CIFile?, media: CIMedi
       shown?.takeIf { pictureCovers(it.first, screen) || filePictureSize(media, file.filePath, file.cryptoArgs) == IntSize(it.first.width, it.first.height) }
         ?: decodeReceivedPicture(file.filePath, file.filePath, file.cryptoArgs, PictureOrigin.Others, screen, pictureScope)
     }
-    if (decoded != null) picture.value = CachedChatPicture(decoded, screen) else if (picture.value == null) onFailed()
+    if (decoded == null) {
+      if (picture.value == null) onFailed()
+    } else if (picture.value?.covers(screen) != true) {
+      picture.value = CachedChatPicture(decoded, screen)
+    }
   }
   val frame = picture.value?.picture?.first
   val zoomedPastFrame = frame != null && zoom * minOf(screen.width.toFloat(), screen.height.toFloat() * frame.width / frame.height) > frame.width
   LaunchedEffect(file, zoomedPastFrame) {
-    val whole = if (zoomedPastFrame) filePictureSize(media, file.filePath, file.cryptoArgs) else return@LaunchedEffect
-    if (frame != null && whole != null && frame.width >= whole.width) return@LaunchedEffect
+    if (!zoomedPastFrame || frame == null) return@LaunchedEffect
     val decoded = PictureDecoder.decoded(PictureDecoder.pictures, "full ${file.filePath}", scope) { pictureScope ->
-      decodeReceivedPicture(file.filePath, file.filePath, file.cryptoArgs, PictureOrigin.Others, sourceBox, pictureScope)
+      if (filePictureSize(media, file.filePath, file.cryptoArgs) == IntSize(frame.width, frame.height)) null
+      else decodeReceivedPicture(file.filePath, file.filePath, file.cryptoArgs, PictureOrigin.Others, sourceBox, pictureScope)
     }
     if (decoded != null) picture.value = CachedChatPicture(decoded, sourceBox)
   }
