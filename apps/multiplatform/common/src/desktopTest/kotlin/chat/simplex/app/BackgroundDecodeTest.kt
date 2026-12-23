@@ -283,15 +283,15 @@ class BackgroundDecodeTest {
           scene.renderDecoded(0)
         }
         scene.renderDecoded(0)
-        assertEquals(1, decoded.size)
+        assertEquals(2, decoded.size)
         showAgain()
-        assertEquals(1, decoded.size, "opened again while its chat stays open")
+        assertEquals(2, decoded.size, "opened again while its chat stays open")
         chat.value = "B"
         showAgain()
-        assertEquals(2, decoded.size, "not opened in another chat")
+        assertEquals(4, decoded.size, "not opened in another chat")
         chat.value = "A"
         showAgain()
-        assertEquals(3, decoded.size, "not opened when its chat opens again")
+        assertEquals(6, decoded.size, "not opened when its chat opens again")
       }
     } finally {
       pictures.close()
@@ -327,15 +327,15 @@ class BackgroundDecodeTest {
           scene.renderDecoded(0)
         }
         scene.renderDecoded(0)
-        assertEquals(1, decoded.size)
+        assertEquals(2, decoded.size)
         showAgain()
-        assertEquals(1, decoded.size, "opened again under the same profile")
+        assertEquals(2, decoded.size, "opened again under the same profile")
         chatModel.currentUser.value = User.sampleData.copy(userId = 2)
         showAgain()
-        assertEquals(2, decoded.size, "not opened under another profile")
+        assertEquals(4, decoded.size, "not opened under another profile")
         chatModel.currentUser.value = User.sampleData.copy(userId = 1)
         showAgain()
-        assertEquals(3, decoded.size, "not opened after the switch back")
+        assertEquals(6, decoded.size, "not opened after the switch back")
       }
     } finally {
       chatModel.currentUser.value = user
@@ -371,14 +371,14 @@ class BackgroundDecodeTest {
         until { synchronized(PictureDecoder) { PictureDecoder.previews.requests.values.sumOf { it.requesters } == 2 } }
         requested.countDown()
         scene.renderDecoded(0)
-        assertEquals(2, decoded.size, "not opened once for each screen")
+        assertEquals(4, decoded.size, "not opened once for each screen")
         shown.value = false
         Snapshot.sendApplyNotifications()
         scene.renderDecoded(0)
         shown.value = true
         Snapshot.sendApplyNotifications()
         scene.renderDecoded(0)
-        assertEquals(2, decoded.size, "opened again while both screens stay open")
+        assertEquals(4, decoded.size, "opened again while both screens stay open")
       }
     } finally {
       requested.countDown()
@@ -531,7 +531,7 @@ class BackgroundDecodeTest {
       assertEquals(1, opens.size, "a decoded icon decoded again")
       assertNull(runBlocking { notificationIcon(refused, scope) })
       assertNull(runBlocking { notificationIcon(refused, scope) })
-      assertEquals(1, opens.count { it.first == refused }, "opened again after its refusal")
+      assertEquals(2, opens.count { it.first == refused }, "opened again after its refusal")
       base64ToBitmap(cached, scope)
       val opened = opens.size
       assertNotNull(runBlocking { notificationIcon(cached, scope) })

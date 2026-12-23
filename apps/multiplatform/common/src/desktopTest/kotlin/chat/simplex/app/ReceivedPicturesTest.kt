@@ -73,10 +73,19 @@ class ReceivedPicturesTest {
     val uri = dataUri()
     assertEquals(64, base64ToBitmap(uri, scope).width)
     assertEquals(64, base64ToBitmap(uri, scope).width)
-    assertEquals(listOf(uri), opened)
+    assertEquals(List(2) { uri }, opened)
     clearRefusedPictures()
     base64ToBitmap(uri, scope)
-    assertEquals(listOf(uri, uri), opened)
+    assertEquals(List(4) { uri }, opened)
+  }
+
+  @Test
+  fun aPreviewRefusedOnceIsDecodedOnceMore() {
+    var opens = 0
+    status = { if (opens++ == 0) 2 else 0 }
+    val uri = dataUri()
+    assertEquals(Color.Magenta, base64ToBitmap(uri, scope).toPixelMap()[1, 0])
+    assertEquals(List(2) { uri }, opened)
   }
 
   @Test
@@ -85,14 +94,14 @@ class ReceivedPicturesTest {
     val uri = dataUri()
     base64ToBitmap(uri, scope)
     base64ToBitmap(uri, scope)
-    assertEquals(listOf(uri), opened)
+    assertEquals(List(2) { uri }, opened)
     base64ToBitmap(uri, PictureScope())
-    assertEquals(listOf(uri, uri), opened)
+    assertEquals(List(4) { uri }, opened)
     base64ToBitmap(uri, scope)
-    assertEquals(listOf(uri, uri), opened)
+    assertEquals(List(4) { uri }, opened)
     clearRefusedPictures()
     base64ToBitmap(uri, scope)
-    assertEquals(listOf(uri, uri, uri), opened)
+    assertEquals(List(6) { uri }, opened)
   }
 
   @Test
@@ -119,7 +128,7 @@ class ReceivedPicturesTest {
     val uri = dataUri()
     assertEquals(64, base64ToBitmap(uri, scope).width)
     base64ToBitmap(uri, scope)
-    assertEquals(listOf(uri), opened)
+    assertEquals(List(2) { uri }, opened)
   }
 
   @Test
@@ -137,7 +146,7 @@ class ReceivedPicturesTest {
     val uri = dataUri()
     base64ToBitmap(uri, scope)
     base64ToBitmap(uri, scope)
-    assertEquals(listOf(uri, uri), opened)
+    assertEquals(List(4) { uri }, opened)
   }
 
   @Test

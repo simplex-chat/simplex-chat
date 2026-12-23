@@ -151,6 +151,11 @@ private fun readPictureSize(source: String, cryptoArgs: CryptoFileArgs?, origin:
   }
 
 fun decodePicture(source: String, cryptoArgs: CryptoFileArgs?, origin: PictureOrigin, box: IntSize): PictureResult<Pair<ImageBitmap, Boolean>> =
+  decodeOnce(source, cryptoArgs, origin, box).let { picture ->
+    if (picture === PictureResult.Refused && origin == PictureOrigin.OthersPreview) decodeOnce(source, cryptoArgs, origin, box) else picture
+  }
+
+private fun decodeOnce(source: String, cryptoArgs: CryptoFileArgs?, origin: PictureOrigin, box: IntSize): PictureResult<Pair<ImageBitmap, Boolean>> =
   openPicture(source, cryptoArgs, origin, box).flatMap { frames ->
     frames.use {
       val frame = it.newFrame()
