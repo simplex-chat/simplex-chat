@@ -29,7 +29,8 @@ struct FullScreenMediaView: View {
     @State private var scrolling = false
     @State private var offset: CGFloat = 0
     @State private var nextOffset: CGFloat = 0
-    @State private var wholeRequested: ChatItem.ID?
+    @State private var zoom: CGFloat = 1
+    @State private var wholeLoading: ChatItem.ID?
 
     private struct ScreenRequest: Equatable {
         let item: ChatItem.ID
@@ -58,7 +59,10 @@ struct FullScreenMediaView: View {
                 }
                 videoView(nextPlayer, nextURL).offset(x: offset + nextOffset)
             } else {
-                ZoomableScrollView(onZoom: { loadWholeWhenZoomedPast($0, screenBox(g)) }) {
+                ZoomableScrollView(onZoom: {
+                    zoom = $0
+                    loadWholeWhenZoomedPast(screenBox(g))
+                }) {
                     if let image = image {
                         imageView(image)
                     } else if let player = player, let url = url {
@@ -83,6 +87,7 @@ struct FullScreenMediaView: View {
                     nextImage = full
                 } else {
                     image = full
+                    loadWholeWhenZoomedPast(screen)
                 }
             }
         }
@@ -130,6 +135,7 @@ struct FullScreenMediaView: View {
                                 }
                                 showNext = false
                                 offset = 0
+                                zoom = 1
                             }
                         }
                     }
@@ -171,13 +177,17 @@ struct FullScreenMediaView: View {
         return frame.height > 0 && frame.width >= fitted(frame, screen).rounded(.down)
     }
 
-    private func loadWholeWhenZoomedPast(_ zoom: CGFloat, _ screen: CGSize) {
-        guard wholeRequested != chatItem.id, !showNext, let image, !image.animated, covers(image, screen), zoom * fitted(image.image.size, screen) > image.image.size.width,
-              case .image = chatItem.content.msgContent else { return }
+    private func loadWholeWhenZoomedPast(_ screen: CGSize) {
+        guard wholeLoading != chatItem.id, !showNext, let image, !image.animated, covers(image, screen), zoom * fitted(image.image.size, screen) > image.image.size.width,
+              case .image = chatItem.content.msgContent, let request = pictureRequest(chatItem.file), cachedPicture(request)?.image !== image.image else { return }
         let id = chatItem.id
-        wholeRequested = id
+        wholeLoading = id
         Task { @MainActor in
-            if let request = pictureRequest(chatItem.file), let whole = await loadPicture(request, in: pictureScope), chatItem.id == id, !showNext {
+            let whole = await loadPicture(request, in: pictureScope)
+            if wholeLoading == id {
+                wholeLoading = nil
+            }
+            if let whole, chatItem.id == id, !showNext {
                 self.image = whole
             }
         }
@@ -203,7 +213,7 @@ struct FullScreenMediaView: View {
     private static func chatItemImage(_ ci: ChatItem, _ box: CGSize?) -> (ChatItem, LoadedPicture?, URL?)? {
         if case let .image(_, preview) = ci.content.msgContent,
            let request = pictureRequest(ci.file, box: box) {
-            return (ci, cachedPicture(request) ?? pictureRequest(ci.file).flatMap(cachedPicture) ?? previewRequest(preview).flatMap(cachedPicture), nil)
+            return (ci, pictureRequest(ci.file).flatMap(cachedPicture) ?? cachedPicture(request) ?? previewRequest(preview).flatMap(cachedPicture), nil)
         }
         // Currently, video support in gallery is not enabled
          /*else if case .video = ci.content.msgContent,

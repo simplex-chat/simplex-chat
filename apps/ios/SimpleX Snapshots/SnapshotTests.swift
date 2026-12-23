@@ -3296,6 +3296,84 @@ final class PictureSandboxTests: XCTestCase {
     }
 
     @MainActor
+    func testFullScreenZoomedBeforeItsScreenSizeFrameDecodesTheWholePictureOnceTheFrameShows() throws {
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        let name = "zoom-early-\(UUID().uuidString).jpg"
+        try XCTUnwrap(picture(CGSize(width: 3000, height: 2000), .red).jpegData(compressionQuality: 0.9)).write(to: getAppFilePath(name))
+        defer { removeFile(name) }
+        let file = CIFile.getSample(fileId: 9504, fileName: name, filePath: name)
+        let item = ChatItem(chatDir: .directRcv, meta: CIMeta.getSample(1, .now, "", .rcvRead), content: .rcvMsgContent(msgContent: .image(text: "", image: try previewUri(picture(CGSize(width: 30, height: 20), .red)))), file: file)
+        let row = try XCTUnwrap(getLoadedPicture(file, box: CGSize(width: 300, height: 300)))
+        let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let screenWidth = Int32((390 * windowScene.screen.scale).rounded(.up))
+        var boxes: [Int32] = []
+        let lock = NSLock()
+        func opened() -> [Int32] {
+            lock.lock()
+            defer { lock.unlock() }
+            return boxes
+        }
+        let release = DispatchSemaphore(value: 0)
+        let open = chatImageOpen
+        chatImageOpen = { source, key, nonce, origin, width, height, info in
+            if let source, !String(cString: source).hasPrefix("data:"), width != 0 {
+                lock.lock()
+                boxes.append(width)
+                lock.unlock()
+                if width == screenWidth { release.wait() }
+            }
+            return open(source, key, nonce, origin, width, height, info)
+        }
+        defer { chatImageOpen = open }
+        defer { release.signal() }
+        let window = UIWindow(windowScene: windowScene)
+        window.rootViewController = UIHostingController(rootView: FullScreenMediaView(chatItem: item, image: row, showView: .constant(true)).environmentObject(ChatModel.shared))
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        XCTAssertTrue(runLoopUntil(5) { opened() == [screenWidth] })
+        func scrollView(_ view: UIView) -> UIScrollView? {
+            view as? UIScrollView ?? view.subviews.lazy.compactMap(scrollView).first
+        }
+        let scroll = try XCTUnwrap(scrollView(window))
+        scroll.setZoomScale(4, animated: false)
+        RunLoop.main.run(until: Date.now.addingTimeInterval(0.3))
+        XCTAssertEqual(opened(), [screenWidth])
+        release.signal()
+        XCTAssertTrue(runLoopUntil(5) { opened() == [screenWidth, 65535] })
+    }
+
+    @MainActor
+    func testGallerySwipeShowsTheCachedWholePictureBeforeItsScreenSizeFrame() throws {
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        let name = "swipe-whole-\(UUID().uuidString).jpg"
+        try XCTUnwrap(picture(CGSize(width: 1600, height: 1200), .red).jpegData(compressionQuality: 0.9)).write(to: getAppFilePath(name))
+        defer { removeFile(name) }
+        let screen = CGSize(width: 390, height: 700)
+        let shown = ChatItem.getSample(1, .directRcv, .now, "")
+        let file = CIFile.getSample(fileId: 9505, fileName: name, filePath: name)
+        let next = ChatItem(chatDir: .directRcv, meta: CIMeta.getSample(2, .now, "", .rcvRead), content: .rcvMsgContent(msgContent: .image(text: "", image: try previewUri(picture(CGSize(width: 40, height: 30), .green)))), file: file)
+        XCTAssertLessThan(try XCTUnwrap(getLoadedPicture(file, box: screen)).image.size.width, 1600)
+        XCTAssertEqual(getLoadedPicture(file)?.image.size, CGSize(width: 1600, height: 1200))
+        let items = ItemsModel.shared.reversedChatItems
+        ItemsModel.shared.reversedChatItems = [next, shown]
+        defer { ItemsModel.shared.reversedChatItems = items }
+        var target: (ChatItem, LoadedPicture?, URL?)?
+        let swiped = expectation(description: "swiped")
+        Task {
+            target = await FullScreenMediaView.swipeTarget(ChatModel.shared, from: shown.id, previous: false, in: appPictureScope, box: screen)
+            swiped.fulfill()
+        }
+        wait(for: [swiped], timeout: 5)
+        let (item, image, _) = try XCTUnwrap(target)
+        XCTAssertEqual(item.id, next.id)
+        XCTAssertEqual(image?.image.size, CGSize(width: 1600, height: 1200))
+    }
+
+    @MainActor
     func testGallerySwipeShowsThePreviewThenThePicture() throws {
         try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
         let name = "swipe-\(UUID().uuidString).jpg"
