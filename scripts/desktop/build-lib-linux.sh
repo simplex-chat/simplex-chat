@@ -44,6 +44,13 @@ mv libHSsimplex-chat-*-inplace-ghc${GHC_VERSION}.so libsimplex.so 2> /dev/null |
 # but libffi.so.8 is shipped as an external library with other libs
 patchelf --replace-needed "libffi.so.7" "libffi.so.8" libsimplex.so
 
+internal=$(nm -D --defined-only libsimplex.so | awk '$NF ~ /^(host_|sandbox_|w2c_|wasm2c_|wasm_rt_|media_sandbox_)/ {print "  " $NF}')
+if [ -n "$internal" ]; then
+  echo "libsimplex.so exports symbols of the picture sandbox:"
+  echo "$internal"
+  exit 1
+fi
+
 mkdir deps 2> /dev/null || true
 ldd libsimplex.so | grep "ghc" | cut -d' ' -f 3 | xargs -I {} cp {} ./deps/
 

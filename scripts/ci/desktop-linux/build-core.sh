@@ -27,12 +27,6 @@ ls -la "$libs_dir"
 readelf -d "$libs_dir/libsimplex.so" | grep -E 'SONAME|RUNPATH|NEEDED'
 echo "Selected symbols defined in libsimplex.so:"
 nm -D --defined-only "$libs_dir/libsimplex.so" | awk '$NF ~ /^(chat_migrate_init_key|chat_send_cmd_retry|chat_recv_msg_wait)$/ {print "  " $NF}'
-internal=$(nm -D --defined-only "$libs_dir/libsimplex.so" | awk '$NF ~ /^(host_|sandbox_|w2c_|wasm2c_|wasm_rt_|media_sandbox_)/ {print "  " $NF}')
-if [ -n "$internal" ]; then
-  echo "libsimplex.so exports symbols of the picture sandbox:"
-  echo "$internal"
-  exit 1
-fi
 du -sh "$libs_dir"
 
 tar -C "$libs_dir" -czf "$out" .

@@ -56,7 +56,7 @@ RUN --mount=type=cache,target=/root/.cabal \
     cbits/media-sandbox/tools/prepare.sh; \
     cabal update; \
     cabal build lib:simplex-chat \
-      --ghc-options='-optl-Wl,-rpath,$ORIGIN -optl-Wl,-soname,libsimplex.so -flink-rts -threaded' \
+      --ghc-options='-optl-Wl,-rpath,$ORIGIN -optl-Wl,-soname,libsimplex.so -optl-Wl,--version-script=cbits/media-sandbox/hidden-symbols.map -flink-rts -threaded' \
       --constraint 'simplexmq +client_library' \
       --constraint 'simplex-chat +client_library'; \
     lib=$(ls -t /src/dist-newstyle/build/*/ghc-${GHC}/simplex-chat-*/build/libHSsimplex-chat-*-inplace-ghc${GHC}.so | head -1); \
