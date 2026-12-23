@@ -158,9 +158,12 @@ public let MAX_VOICE_MESSAGE_LENGTH = TimeInterval(300) // 5 minutes (300 second
 
 ### Display
 
-- Received pictures and data URIs are decoded in the core's picture sandbox: `getLoadedPicture` and `imageFromBase64`
-  (SimpleXChat/ImageUtils.swift) through `chat_image_open`; a picture the sandbox refuses is not decoded again until
-  the app returns to the foreground (`clearRefusedPictures`)
+- Received pictures and data URIs are decoded in the core's picture sandbox through `chat_image_open`: views show them
+  with `PictureView` (SimpleXChat/ImageUtils.swift), which reads the cache on the main thread and on a miss decodes
+  the picture off it (`loadPicture`); a picture the sandbox refuses is not decoded again in the `PictureScope` of its
+  screen: a chat's is new when the chat opens and the chat list's when the profile changes (`PictureScopes`), each
+  presented screen has its own (`NewPictureScope`), and every scope forgets its refusals when the app returns to the
+  foreground (`clearRefusedPictures`)
 - The website picture of a link preview is written to a temporary file and prepared in the sandbox as a picture from
   others, its preview only (`getLinkPreview`); a wallpaper file is decoded in the sandbox as a picked picture
   (`WallpaperType.uiImage`)

@@ -569,17 +569,15 @@ public func loadThemeImage(_ base64Encoded: String) -> UIImage? {
     return frames.nextFrame().map { UIImage(cgImage: $0.image) }
 }
 
-public enum ImageFileType: CaseIterable {
+public enum ImageFileType {
     case jpeg
     case png
-    case gif
     case webp
 
     var signatures: [[UInt8?]] {
         switch self {
         case .jpeg: [[0xFF, 0xD8, 0xFF]]
         case .png: [[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]]
-        case .gif: [ascii("GIF87a"), ascii("GIF89a")]
         case .webp: [ascii("RIFF") + [nil, nil, nil, nil] + ascii("WEBP")]
         }
     }
@@ -852,14 +850,6 @@ private func getTimestamp() -> String {
         tsFormatter = df
     }
     return df.string(from: Date())
-}
-
-public func dropImagePrefix(_ s: String) -> String {
-    dropPrefix(dropPrefix(s, "data:image/png;base64,"), "data:image/jpg;base64,")
-}
-
-private func dropPrefix(_ s: String, _ prefix: String) -> String {
-    s.hasPrefix(prefix) ? String(s.dropFirst(prefix.count)) : s
 }
 
 public func makeVideoQualityLower(_ input: URL, outputUrl: URL) async -> Bool {
