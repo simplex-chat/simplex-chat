@@ -42,6 +42,8 @@ fun FramedItemView(
   showMenu: MutableState<Boolean>,
   showTimestamp: Boolean,
   tailVisible: Boolean = false,
+  topSeparated: Boolean = true,
+  bottomSeparated: Boolean = true,
   receiveFile: (Long) -> Unit,
   onLinkLongClick: (link: String) -> Unit = {},
   scrollToItem: (Long) -> Unit = {},
@@ -55,11 +57,17 @@ fun FramedItemView(
   val chatTTL = chatInfo.timedMessagesTTL
   val layout = LocalChatLayout.current
   val cardTop = terminalCardTop(ci).toDp()
-  val mediaModifier = if (layout == ChatLayoutMode.Terminal) Modifier.padding(start = CHAT_ITEM_TEXT_PADDING, top = cardTop, end = CHAT_ITEM_TEXT_PADDING).messageCard().clipChatItem(ci, revealed = true) else Modifier
+  val mediaModifier = if (layout == ChatLayoutMode.Terminal) Modifier.padding(start = CHAT_ITEM_TEXT_PADDING, top = cardTop, end = CHAT_ITEM_TEXT_PADDING).messageCard().clipChatItem(ci, revealed = true, topSeparated = topSeparated, bottomSeparated = bottomSeparated) else Modifier
+  val sentBubble = sent && layout != ChatLayoutMode.Terminal
   val quoteColor = if (sent) MaterialTheme.appColors.sentQuote else MaterialTheme.appColors.receivedQuote
+  val bubbleTextColor = messageTextColor(sentBubble)
+  val bubbleSecondaryColor = messageSecondaryColor(sentBubble)
+  val cardTextColor = bubbleContentColor(quoteColor, MaterialTheme.colors.onSurface)
+  val cardSecondaryColor = bubbleContentColor(quoteColor, MaterialTheme.colors.secondary)
+  val cardLinkColor = bubbleContentColor(quoteColor, MaterialTheme.colors.primary)
   val cardModifier = mediaModifier.background(quoteColor)
   val thumbnailInset = if (layout == ChatLayoutMode.Terminal) Modifier.padding(end = CHAT_ITEM_TEXT_PADDING) else Modifier
-  val thumbnailClip = if (layout == ChatLayoutMode.Terminal) Modifier.clipChatItem(ci, revealed = true) else Modifier
+  val thumbnailClip = if (layout == ChatLayoutMode.Terminal) Modifier.clipChatItem(ci, revealed = true, topSeparated = topSeparated, bottomSeparated = bottomSeparated) else Modifier
   val quoteBaseStyle = MaterialTheme.typography.body1
 
   fun membership(): GroupMember? {
@@ -68,7 +76,7 @@ fun FramedItemView(
 
   @Composable
   fun ciQuotedMsgTextView(qi: CIQuote, lines: Int, showTimestamp: Boolean, stripLink: String? = null, prefix: AnnotatedString? = null) {
-    val color = if (layout == ChatLayoutMode.Terminal) MaterialTheme.colors.onSurface.copy(alpha = 0.7f) else MaterialTheme.colors.onSurface
+    val color = if (layout == ChatLayoutMode.Terminal) MaterialTheme.colors.onSurface.copy(alpha = 0.7f) else bubbleTextColor
     MarkdownText(
       qi.text,
       qi.formattedText,
@@ -82,6 +90,7 @@ fun FramedItemView(
       showTimestamp = showTimestamp,
       prefix = prefix,
       stripLink = stripLink,
+      isSentBubble = sentBubble
     )
   }
 
@@ -102,7 +111,7 @@ fun FramedItemView(
         ) {
           Text(
             sender,
-            style = quoteBaseStyle.copy(fontSize = 13.5.sp, color = if (qi.chatDir is CIDirection.GroupSnd) CurrentColors.value.colors.primary else CurrentColors.value.colors.secondary).merge(chatTextStyle(13.5.sp)),
+            style = quoteBaseStyle.copy(fontSize = 13.5.sp, color = if (sentBubble) bubbleTextColor else if (qi.chatDir is CIDirection.GroupSnd) CurrentColors.value.colors.primary else CurrentColors.value.colors.secondary).merge(chatTextStyle(13.5.sp)),
             maxLines = 1
           )
           ciQuotedMsgTextView(qi, lines = 2, showTimestamp = showTimestamp, stripLink = stripLink, prefix = prefix)
@@ -129,11 +138,11 @@ fun FramedItemView(
     Text(
       modifier = modifier,
       text = buildAnnotatedString {
-        withStyle(SpanStyle(fontSize = fontSize, fontStyle = if (italic) FontStyle.Italic else FontStyle.Normal, color = MaterialTheme.colors.secondary)) {
+        withStyle(SpanStyle(fontSize = fontSize, fontStyle = if (italic) FontStyle.Italic else FontStyle.Normal, color = bubbleSecondaryColor)) {
           append(caption)
         }
       },
-      style = MaterialTheme.typography.body1.copy(lineHeight = 22.sp).merge(chatTextStyle(fontSize, MaterialTheme.colors.secondary)),
+      style = MaterialTheme.typography.body1.copy(lineHeight = 22.sp).merge(chatTextStyle(fontSize, bubbleSecondaryColor)),
       maxLines = 1,
       overflow = TextOverflow.Ellipsis
     )
@@ -163,7 +172,7 @@ fun FramedItemView(
           icon,
           caption,
           Modifier.inlineIcon().size(18.dp),
-          tint = iconColor ?: if (isInDarkTheme()) FileDark else FileLight
+          tint = iconColor ?: if (sentBubble) bubbleSecondaryColor else if (isInDarkTheme()) FileDark else FileLight
         )
       }
       HeaderText(caption, italic)
@@ -214,7 +223,7 @@ fun FramedItemView(
             Modifier
               .padding(top = if (layout == ChatLayoutMode.Terminal) 0.dp else 6.dp, end = 4.dp)
               .size(22.dp),
-            tint = if (isInDarkTheme()) FileDark else FileLight
+            tint = if (sentBubble) bubbleSecondaryColor else if (isInDarkTheme()) FileDark else FileLight
           )
         }
         is MsgContent.MCChat -> {
@@ -228,7 +237,7 @@ fun FramedItemView(
             painterResource(qi.content.chatLink.smallIconRes),
             null,
             Modifier.padding(top = if (layout == ChatLayoutMode.Terminal) 0.dp else 6.dp, end = 4.dp).size(22.dp),
-            tint = if (isInDarkTheme()) FileDark else FileLight
+            tint = if (sentBubble) bubbleSecondaryColor else if (isInDarkTheme()) FileDark else FileLight
           )
         }
         else -> ciQuotedMsgView(qi)
@@ -238,7 +247,7 @@ fun FramedItemView(
 
   @Composable
   fun ciFileView(ci: ChatItem, text: String) {
-    CIFileView(ci.file, ci.meta, chatTTL, showViaProxy, showTimestamp, showMenu, false, cardTop, receiveFile)
+    CIFileView(ci.file, ci.meta, chatTTL, showViaProxy, showTimestamp, showMenu, false, cardTop, receiveFile, sent = sentBubble)
     if (text != "" || ci.meta.isLive) {
       CIMarkdownText(chatsCtx, ci, chat, chatTTL, linkMode = linkMode, uriHandler, showViaProxy = showViaProxy,  showTimestamp = showTimestamp)
     }
@@ -258,7 +267,7 @@ fun FramedItemView(
   Box(Modifier
     .then(
       when {
-        layout != ChatLayoutMode.Terminal -> Modifier.clipChatItem(ci, tailVisible, revealed = true)
+        layout != ChatLayoutMode.Terminal -> Modifier.clipChatItem(ci, tailVisible, revealed = true, topSeparated = topSeparated, bottomSeparated = bottomSeparated)
         else -> Modifier
       }
     )
@@ -269,7 +278,7 @@ fun FramedItemView(
         else -> receivedColor
       }
     )) {
-    var metaColor = MaterialTheme.colors.secondary
+    var metaColor = bubbleSecondaryColor
     val voiceSpeed = voicePlayback?.takeIf { (ci.content.msgContent as? MsgContent.MCVoice)?.text == "" }
     ItemWithMeta(
       meta = {
@@ -280,16 +289,16 @@ fun FramedItemView(
           } else {
             Row(verticalAlignment = Alignment.CenterVertically) {
               if (voiceSpeed.inProgress) {
-                PlaybackSpeedButton(voiceSpeed.speed, Alignment.CenterEnd, onSpeedChanged) { AllSpeeds() }
+                PlaybackSpeedButton(voiceSpeed.speed, Alignment.CenterEnd, onSpeedChanged, color = if (sentBubble) bubbleTextColor else MaterialTheme.colors.primary) { AllSpeeds() }
               }
-              CIMetaView(ci, chatTTL, metaColor, showViaProxy = showViaProxy, showTimestamp = showTimestamp, statusSpacer = !voiceSpeed.inProgress)
+              CIMetaView(ci, chatTTL, metaColor, showViaProxy = showViaProxy, showTimestamp = showTimestamp, statusSpacer = !voiceSpeed.inProgress, primaryColor = if (sentBubble) bubbleTextColor else MaterialTheme.colors.primary)
             }
           }
         } else {
-          CIMetaView(ci, chatTTL, metaColor, showViaProxy = showViaProxy, showTimestamp = showTimestamp)
+          CIMetaView(ci, chatTTL, metaColor, showViaProxy = showViaProxy, showTimestamp = showTimestamp, primaryColor = if (sentBubble) bubbleTextColor else MaterialTheme.colors.primary)
         }
       },
-      overlayMeta = if (captionlessMedia) { { Box(Modifier.padding(end = CHAT_ITEM_TEXT_PADDING)) { CIMetaView(ci, chatTTL, Color.White, showViaProxy = showViaProxy, showTimestamp = showTimestamp, lineHeightColor = messageTextColor()) } } } else null,
+      overlayMeta = if (captionlessMedia) { { Box(Modifier.padding(end = CHAT_ITEM_TEXT_PADDING)) { CIMetaView(ci, chatTTL, Color.White, showViaProxy = showViaProxy, showTimestamp = showTimestamp, lineHeightColor = messageTextColor(sentBubble)) } } } else null,
       metaReserved = metaReserved,
       gapBelowCard = terminalReactionsGap(ci).toDp(),
       endButton = endButton
@@ -310,7 +319,7 @@ fun FramedItemView(
                     stringResource(if (ci.chatDir.sent) MR.strings.report_item_visibility_submitter else MR.strings.report_item_visibility_moderators),
                     true,
                     painterResource(MR.images.ic_flag),
-                    iconColor = Color.Red
+                    iconColor = messageErrorColor(sentBubble)
                   )
                 } else {
                   val text = if (ci.meta.itemDeleted is CIDeleted.Moderated && ci.meta.itemDeleted.byGroupMember.groupMemberId != (chatInfo as ChatInfo.Group?)?.groupInfo?.membership?.groupMemberId) {
@@ -403,10 +412,10 @@ fun FramedItemView(
                   if (layout == ChatLayoutMode.Terminal) Modifier.messageLastLine() else Modifier.fillMaxWidth(),
                   horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                  EmojiText(ci.content.text)
+                  EmojiText(ci.content.text, messageTextColor(sentBubble))
                   if (layout != ChatLayoutMode.Terminal) {
                     Text(
-                      metaReserveCopy(ci.meta, chatTTL, encrypted = null, signedFileVerified = null, secondaryColor = MaterialTheme.colors.secondary, showViaProxy = showViaProxy, showTimestamp = showTimestamp),
+                      metaReserveCopy(ci.meta, chatTTL, encrypted = null, signedFileVerified = null, secondaryColor = bubbleSecondaryColor, showViaProxy = showViaProxy, showTimestamp = showTimestamp),
                       color = Color.Transparent,
                       style = MaterialTheme.typography.body1.merge(chatTextStyle(MaterialTheme.typography.body1.fontSize))
                     )
@@ -452,7 +461,11 @@ fun FramedItemView(
                   }
                 is MsgContent.MCLink -> {
                   Box(Modifier.layoutId(CHAT_IMAGE_LAYOUT_ID).then(if (layout == ChatLayoutMode.Terminal) cardModifier.padding(bottom = 8.dp) else Modifier)) {
-                    ChatItemLinkView(mc.preview, showMenu, onLongClick = { showMenu.value = true })
+                    ChatItemLinkView(
+                      mc.preview, showMenu, onLongClick = { showMenu.value = true },
+                      contentColor = if (layout == ChatLayoutMode.Terminal) cardTextColor else bubbleTextColor,
+                      secondaryColor = if (layout == ChatLayoutMode.Terminal) cardSecondaryColor else bubbleSecondaryColor,
+                    )
                   }
                   Box(if (layout == ChatLayoutMode.Terminal) Modifier else Modifier.widthIn(max = DEFAULT_MAX_IMAGE_WIDTH)) {
                     CIMarkdownText(chatsCtx, ci, chat, chatTTL, linkMode, uriHandler, onLinkLongClick, showViaProxy = showViaProxy, showTimestamp = showTimestamp)
@@ -468,14 +481,20 @@ fun FramedItemView(
                       onLongClick = { showMenu.value = true }
                     )
                   ) {
-                    CIChatLinkHeader(chatLink = mc.chatLink, ownerSig = mc.ownerSig, hasText = hasText)
+                    CIChatLinkHeader(
+                      chatLink = mc.chatLink, ownerSig = mc.ownerSig, hasText = hasText,
+                      contentColor = if (layout == ChatLayoutMode.Terminal) cardTextColor else bubbleTextColor,
+                      secondaryColor = if (layout == ChatLayoutMode.Terminal) cardSecondaryColor else bubbleSecondaryColor,
+                      primaryColor = if (layout == ChatLayoutMode.Terminal) cardLinkColor else if (sentBubble) bubbleTextColor else MaterialTheme.colors.primary,
+                      iconColor = if (layout == ChatLayoutMode.Terminal) cardSecondaryColor else if (sentBubble) bubbleSecondaryColor else if (isInDarkTheme()) FileDark else FileLight
+                    )
                   }
                   if (hasText) {
                     CIMarkdownText(chatsCtx, ci, chat, chatTTL, linkMode, uriHandler, showViaProxy = showViaProxy, showTimestamp = showTimestamp, stripLink = mc.chatLink.connLinkStr)
                   }
                 }
                 is MsgContent.MCReport -> {
-                  CIMarkdownText(chatsCtx, ci, chat, chatTTL, linkMode, uriHandler, onLinkLongClick, showViaProxy = showViaProxy, showTimestamp = showTimestamp, prefix = itemPrefix(ci))
+                  CIMarkdownText(chatsCtx, ci, chat, chatTTL, linkMode, uriHandler, onLinkLongClick, showViaProxy = showViaProxy, showTimestamp = showTimestamp, prefix = itemPrefix(ci, sentBubble))
                 }
                 else -> CIMarkdownText(chatsCtx, ci, chat, chatTTL, linkMode, uriHandler, onLinkLongClick, showViaProxy = showViaProxy, showTimestamp = showTimestamp)
               }
@@ -514,11 +533,12 @@ fun CIMarkdownText(
 ) {
   val chatInfo = chat.chatInfo
   val text = itemText(ci)
+  val layout = LocalChatLayout.current
+  val sentBubble = ci.chatDir.sent && layout != ChatLayoutMode.Terminal
   val ctx = LocalItemContext.current
   val bases = remember(ci, linkMode) { itemDisplay(ci, linkMode)?.bases ?: listOf(0) }
   val selection = setupItemSelection(LocalSelectionManager.current, ctx.selectionIndex, ci.meta.isLive == true, bases)
-  val layout = LocalChatLayout.current
-  val style = MaterialTheme.typography.body1.copy(color = messageTextColor(), lineHeight = 22.sp).merge(chatTextStyle(MaterialTheme.typography.body1.fontSize))
+  val style = MaterialTheme.typography.body1.copy(color = messageTextColor(sentBubble), lineHeight = 22.sp).merge(chatTextStyle(MaterialTheme.typography.body1.fontSize, messageTextColor(sentBubble)))
 
   Box(
     Modifier
@@ -542,7 +562,8 @@ fun CIMarkdownText(
         stripLink = stripLink,
         selection = selection,
         blockLayout = true,
-        cardColor = if (ci.chatDir.sent) MaterialTheme.appColors.sentQuote else MaterialTheme.appColors.receivedQuote
+        cardColor = if (sentBubble) MaterialTheme.appColors.sentQuote else MaterialTheme.appColors.receivedQuote,
+        isSentBubble = sentBubble
       )
     }
     if (ctx.longText != null) {
@@ -551,7 +572,7 @@ fun CIMarkdownText(
         MarkdownText(
           readMore, listOf(FormattedText(readMore, Format.Modal(Format.Modal.Message, ""))), toggleSecrets = false,
           meta = ci.meta, chatTTL = chatTTL, encrypted = ci.encryptedFile, signedFileVerified = ci.file?.loaded, linkMode = linkMode, style = style,
-          onLinkLongClick = onLinkLongClick, showViaProxy = showViaProxy, showTimestamp = showTimestamp, onReadMore = ctx.readMore
+          onLinkLongClick = onLinkLongClick, showViaProxy = showViaProxy, showTimestamp = showTimestamp, onReadMore = ctx.readMore, isSentBubble = sentBubble
         )
       }, content = message)
     } else {
@@ -597,8 +618,8 @@ val BUBBLE_SIDE_INSET = 14.dp
 val BUBBLE_TEXT_INSET = 11.dp
 val BUBBLE_LINE_ABOVE_CAPS = 6.sp
 val BUBBLE_LINE_BELOW_BASELINE = 4.375.sp
-val BUBBLE_CLOSE_GAP = 2.sp
-val BUBBLE_FAR_GAP = 8.sp
+val BUBBLE_CLOSE_GAP = 1.sp
+val BUBBLE_FAR_GAP = 6.sp
 
 @Composable
 fun Modifier.bubbleTextPadding(firstLineFontSize: TextUnit, bottom: Dp = BUBBLE_TEXT_INSET): Modifier =

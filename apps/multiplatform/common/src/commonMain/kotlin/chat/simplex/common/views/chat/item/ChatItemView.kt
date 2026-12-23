@@ -43,6 +43,7 @@ import kotlin.math.*
 // TODO refactor so that FramedItemView can show all CIContent items if they're deleted (see Swift code)
 
 private val msgRectMaxRadius = 18.dp
+private val msgClusterMinRadius = 4.dp
 private val msgBubbleMaxRadius = msgRectMaxRadius * 1.2f
 val msgTailWidthDp = 9.dp
 private val msgTailMinHeightDp = msgTailWidthDp * 1.254f // ~56deg
@@ -117,6 +118,7 @@ fun ChatItemView(
   preview: Boolean = false,
   swipeOffset: Float = 0f,
   bubbleInteractionSource: MutableInteractionSource = remember { MutableInteractionSource() },
+  bottomSeparated: Boolean = true,
 ) {
   val cInfo = chat.chatInfo
   val uriHandler = LocalUriHandler.current
@@ -159,7 +161,13 @@ fun ChatItemView(
             }
           }
 
-          var modifier = Modifier.padding(horizontal = REACTION_SPACING, vertical = 2.dp).clip(RoundedCornerShape(8.dp))
+          val reactionBackground = if (r.userReacted) surfaceContainerColor() else MaterialTheme.appColors.receivedMessage
+          var modifier = Modifier
+            .padding(horizontal = REACTION_SPACING, vertical = 2.dp)
+            .heightIn(min = 26.dp)
+            .clip(CircleShape)
+            .background(reactionBackground)
+            .border(1.dp, MaterialTheme.colors.surface, CircleShape)
           if (cInfo.featureEnabled(ChatFeature.Reactions)) {
             fun showReactionsMenu() {
               when (cInfo) {
@@ -212,7 +220,7 @@ fun ChatItemView(
               )
               .onRightClick { showReactionsMenu() }
           }
-          Row(modifier.padding(REACTION_PADDING), verticalAlignment = Alignment.CenterVertically) {
+          Row(modifier.padding(horizontal = 7.dp, vertical = REACTION_PADDING), verticalAlignment = Alignment.CenterVertically) {
             ReactionIcon(r.reaction.text, fontSize = 12.sp)
             DefaultDropdownMenu(showMenu = showReactionMenu) {
               reactionMenuItems.value.forEach { m ->
@@ -235,9 +243,9 @@ fun ChatItemView(
               Spacer(Modifier.width(4.dp))
               Text(
                 "${r.totalReacted}",
-                fontSize = 11.5.sp,
-                fontWeight = if (r.userReacted) FontWeight.Bold else FontWeight.Normal,
-                color = if (r.userReacted) MaterialTheme.colors.primary else MaterialTheme.colors.secondary,
+                fontSize = 12.sp,
+                fontWeight = if (r.userReacted) FontWeight.Medium else FontWeight.Normal,
+                color = bubbleContentColor(reactionBackground, if (r.userReacted) MaterialTheme.colors.onSurface else onSurfaceVariantColor()),
               )
             }
           }
@@ -328,7 +336,7 @@ fun ChatItemView(
           }
           Column(
             Modifier
-              .then(if (layout == ChatLayoutMode.Terminal) Modifier else Modifier.clipChatItem(cItem, itemSeparation.largeGap, revealed.value))
+              .then(if (layout == ChatLayoutMode.Terminal) Modifier else Modifier.clipChatItem(cItem, itemSeparation.largeGap, revealed.value, topSeparated = itemSeparation.largeGap, bottomSeparated = bottomSeparated))
               .hoverable(bubbleInteractionSource)
               .combinedClickable(
                 onLongClick = { showMenu.value = true },
@@ -343,7 +351,7 @@ fun ChatItemView(
             @Composable
             fun framedItemView() {
               val voice = cItem.content.msgContent as? MsgContent.MCVoice
-              FramedItemView(chatsCtx, chat, cItem, uriHandler, imageProvider, linkMode = linkMode, showViaProxy = showViaProxy, showMenu, showTimestamp = showTimestamp, tailVisible = itemSeparation.largeGap, receiveFile, onLinkLongClick, scrollToItem, scrollToItemId, scrollToQuotedItemFromItem, endButton = if (layout == ChatLayoutMode.Terminal && !searchIsNotBlank.value && cItem.meta.itemForwarded?.chatTypeApiIdMsgId != null) { { GoToItemButton(false, bubbleHovered) } } else null, voicePlayback = voice?.let { rememberVoicePlayback(cItem.file, it.duration) })
+              FramedItemView(chatsCtx, chat, cItem, uriHandler, imageProvider, linkMode = linkMode, showViaProxy = showViaProxy, showMenu, showTimestamp = showTimestamp, tailVisible = itemSeparation.largeGap, topSeparated = itemSeparation.largeGap, bottomSeparated = bottomSeparated, receiveFile, onLinkLongClick, scrollToItem, scrollToItemId, scrollToQuotedItemFromItem, endButton = if (layout == ChatLayoutMode.Terminal && !searchIsNotBlank.value && cItem.meta.itemForwarded?.chatTypeApiIdMsgId != null) { { GoToItemButton(false, bubbleHovered) } } else null, voicePlayback = voice?.let { rememberVoicePlayback(cItem.file, it.duration) })
             }
 
             fun deleteMessageQuestionText(): String {
@@ -1246,7 +1254,7 @@ fun Modifier.chatItemOffset(cItem: ChatItem, tailVisible: Boolean, inverted: Boo
 }
 
 @Composable
-fun Modifier.clipChatItem(chatItem: ChatItem? = null, tailVisible: Boolean = false, revealed: Boolean = false): Modifier {
+fun Modifier.clipChatItem(chatItem: ChatItem? = null, tailVisible: Boolean = false, revealed: Boolean = false, topSeparated: Boolean = true, bottomSeparated: Boolean = true): Modifier {
   val chatItemRoundness = remember { appPreferences.chatItemRoundness.state }
   val style = shapeStyle(chatItem, chatItemTailEnabled(), tailVisible, revealed)
   val cornerRoundness = chatItemRoundness.value.coerceIn(0f, 1f)
@@ -1257,7 +1265,11 @@ fun Modifier.clipChatItem(chatItem: ChatItem? = null, tailVisible: Boolean = fal
       // items, dropping long-press on the lower part of the bubble (issue #6991). Clip
       // in the draw pass instead — drawing is clipped identically (the press ripple
       // included), with no effect on hit-test.
-      val shape = chatItemShape(cornerRoundness, LocalDensity.current, style.tailVisible, chatItem?.chatDir?.sent == true)
+      val shape = if (style.tailVisible) {
+        chatItemShape(cornerRoundness, LocalDensity.current, true, chatItem?.chatDir?.sent == true)
+      } else {
+        bubbleClusterShape(cornerRoundness, topSeparated, bottomSeparated, chatItem?.chatDir?.sent == true)
+      }
       this.drawWithCache {
         val path = Path().apply {
           addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache))
@@ -1270,6 +1282,16 @@ fun Modifier.clipChatItem(chatItem: ChatItem? = null, tailVisible: Boolean = fal
     // RoundRect hit-tests correctly — no bug here, keep the antialiased Modifier.clip.
     is ShapeStyle.RoundRect -> this.clip(RoundedCornerShape(style.radius * cornerRoundness))
   }
+}
+
+private fun bubbleClusterShape(roundness: Float, topSeparated: Boolean, bottomSeparated: Boolean, sent: Boolean): Shape {
+  val big = msgRectMaxRadius * roundness
+  val small = msgClusterMinRadius * roundness
+  val topStart = if (topSeparated) big else if (sent) big else small
+  val topEnd = if (topSeparated) big else if (sent) small else big
+  val bottomEnd = if (bottomSeparated) big else if (sent) small else big
+  val bottomStart = if (bottomSeparated) big else if (sent) big else small
+  return RoundedCornerShape(topStart = topStart, topEnd = topEnd, bottomEnd = bottomEnd, bottomStart = bottomStart)
 }
 
 @Composable
@@ -1388,7 +1410,7 @@ fun shapeStyleWithTail(chatItem: ChatItem? = null, tailEnabled: Boolean, tailVis
       return if (tailEnabled) {
         ShapeStyle.Bubble(tail, !chatItem.chatDir.sent)
       } else {
-        ShapeStyle.RoundRect(msgRectMaxRadius)
+        ShapeStyle.Bubble(false, !chatItem.chatDir.sent)
       }
     }
 

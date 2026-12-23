@@ -19,7 +19,11 @@ import dev.icerock.moko.resources.compose.stringResource
 
 @Composable
 fun MarkedDeletedItemView(chatsCtx: ChatModel.ChatsContext, ci: ChatItem, chatInfo: ChatInfo, timedMessagesTTL: Int?, revealed: State<Boolean>, showViaProxy: Boolean, showTimestamp: Boolean) {
-  ItemWithMeta(meta = { CIMetaView(ci, timedMessagesTTL, showViaProxy = showViaProxy, showTimestamp = showTimestamp) }) { inlineMeta ->
+  val sent = ci.chatDir.sent
+  val secondaryColor = messageSecondaryColor(sent)
+  ItemWithMeta(meta = {
+    CIMetaView(ci, timedMessagesTTL, metaColor = secondaryColor, showViaProxy = showViaProxy, showTimestamp = showTimestamp, primaryColor = if (sent) messageTextColor(true) else MaterialTheme.colors.primary)
+  }) { inlineMeta ->
     ItemTextCard(ci, 12.sp, inlineMeta) {
       Box(Modifier.weight(1f, false).alignBy(LastBaseline)) {
         MergedMarkedDeletedText(chatsCtx, ci, chatInfo, revealed)
@@ -70,7 +74,7 @@ private fun MergedMarkedDeletedText(chatsCtx: ChatModel.ChatsContext, chatItem: 
 
   Text(
     buildAnnotatedString {
-      withStyle(SpanStyle(fontSize = 12.sp, fontStyle = FontStyle.Italic, color = MaterialTheme.colors.secondary)) { append(text) }
+      withStyle(SpanStyle(fontSize = 12.sp, fontStyle = FontStyle.Italic, color = messageSecondaryColor(chatItem.chatDir.sent))) { append(text) }
     },
     style = MaterialTheme.typography.body1.copy(lineHeight = 22.sp).merge(bubbleLineHeight(22.sp)),
     modifier = Modifier.padding(end = 8.dp),

@@ -69,8 +69,8 @@ fun MarkdownBlocks(
 ) {
   val roundness = remember { appPreferences.chatItemRoundness.state }.value.coerceIn(0f, 1f)
   val cardShape = RoundedCornerShape(12.dp * roundness)
-  val lineColor = MaterialTheme.colors.secondary.copy(alpha = 0.35f)
   val textColor = style.color.takeOrElse { MaterialTheme.colors.onSurface }
+  val lineColor = textColor.copy(alpha = 0.25f)
   val fontSize = style.fontSize.takeOrElse { 16.sp }
   val lineHeight = style.lineHeight.takeOrElse { 22.sp }
   val chatTypography = usesChatTypography()
@@ -131,7 +131,7 @@ fun MarkdownBlocks(
             }
           }
         }
-        is MarkdownBlock.CodeBlock -> CodeBlockCard(cardShape, cardColor, roundness, codeText(formattedText, block.content), cardMargins) { m ->
+        is MarkdownBlock.CodeBlock -> CodeBlockCard(cardShape, cardColor, textColor, roundness, codeText(formattedText, block.content), cardMargins) { m ->
           val codeFontSize = fontSize * 0.875f
           BlockText(start, block.content, style.copy(fontFamily = FontFamily.Monospace, fontSize = codeFontSize, lineHeight = lineHeight * 0.9f).merge(chatTextStyle(codeFontSize)), m, softWrap = false)
         }
@@ -140,7 +140,7 @@ fun MarkdownBlocks(
           val rowStarts = tableRows.runningFold(start) { n, row -> n + row.size }
           Box(cardMargins.horizontalScroll(rememberScrollState())) {
             TableGrid(
-              block.columns, tableRows.map { it.size }, cardColor, MaterialTheme.colors.secondary.copy(alpha = 0.1f), lineColor,
+              block.columns, tableRows.map { it.size }, cardColor, textColor.copy(alpha = 0.08f), lineColor,
               Modifier.clip(cardShape).border(1.dp, lineColor, cardShape)
             ) {
               tableRows.forEachIndexed { r, row ->
@@ -231,7 +231,7 @@ private fun codeText(fts: List<FormattedText>, r: SegmentRange): String =
   }
 
 @Composable
-private fun CodeBlockCard(shape: Shape, color: Color, roundness: Float, copyText: String, modifier: Modifier, content: @Composable (Modifier) -> Unit) {
+private fun CodeBlockCard(shape: Shape, color: Color, contentColor: Color, roundness: Float, copyText: String, modifier: Modifier, content: @Composable (Modifier) -> Unit) {
   var tapped by remember { mutableStateOf(false) }
   val interactionSource = remember { MutableInteractionSource() }
   val hovered by interactionSource.collectIsHoveredAsState()
@@ -264,7 +264,7 @@ private fun CodeBlockCard(shape: Shape, color: Color, roundness: Float, copyText
             },
           contentAlignment = Alignment.Center
         ) {
-          Icon(painterResource(MR.images.ic_content_copy), stringResource(MR.strings.copy_verb), Modifier.size(18.dp), tint = MaterialTheme.colors.primary)
+          Icon(painterResource(MR.images.ic_content_copy), stringResource(MR.strings.copy_verb), Modifier.size(18.dp), tint = contentColor)
         }
       }
     }

@@ -54,8 +54,9 @@ fun ChatItemInfoView(chatRh: Long?, ci: ChatItem, ciInfo: ChatItemInfo, devTools
   val extendedVersions = remember { mutableStateOf(setOf<Long>()) }
 
   @Composable
-  fun TextBubble(text: String, formattedText: List<FormattedText>?, markdownBlocks: List<MarkdownBlock>?, sender: String?, showMenu: MutableState<Boolean>, mentions: Map<String, CIMention>? = null, userMemberId: String? = null, ) {
+  fun TextBubble(text: String, formattedText: List<FormattedText>?, markdownBlocks: List<MarkdownBlock>?, sender: String?, showMenu: MutableState<Boolean>, mentions: Map<String, CIMention>? = null, userMemberId: String? = null, bubbleSent: Boolean = sent) {
     if (text != "") {
+      val textColor = messageTextColor(bubbleSent)
       MarkdownText(
         text, if (text.isEmpty()) emptyList() else formattedText, markdownBlocks,
         sender = sender,
@@ -65,13 +66,15 @@ fun ChatItemInfoView(chatRh: Long?, ci: ChatItem, ciInfo: ChatItemInfo, devTools
         toggleSecrets = true,
         linkMode = SimplexLinkMode.DESCRIPTION, uriHandler = uriHandler,
         onLinkLongClick = { showMenu.value = true },
+        style = MaterialTheme.typography.body1.copy(color = textColor, lineHeight = 22.sp),
         blockLayout = true,
-        cardColor = if (sent) appColors.sentQuote else appColors.receivedQuote
+        cardColor = if (bubbleSent) appColors.sentQuote else appColors.receivedQuote,
+        isSentBubble = bubbleSent
       )
     } else {
       Text(
         generalGetString(MR.strings.item_info_no_text),
-        style = MaterialTheme.typography.body1.copy(color = MaterialTheme.colors.secondary, lineHeight = 22.sp, fontStyle = FontStyle.Italic)
+        style = MaterialTheme.typography.body1.copy(color = messageSecondaryColor(bubbleSent), lineHeight = 22.sp, fontStyle = FontStyle.Italic)
       )
     }
   }
@@ -103,7 +106,9 @@ fun ChatItemInfoView(chatRh: Long?, ci: ChatItem, ciInfo: ChatItemInfo, devTools
               val readMoreText = stringResource(MR.strings.whats_new_read_more)
               MarkdownText(
                 readMoreText, listOf(FormattedText(readMoreText, Format.Modal(Format.Modal.Message, ""))), toggleSecrets = false,
-                linkMode = SimplexLinkMode.DESCRIPTION, onLinkLongClick = { showMenu.value = true }, onReadMore = readMore
+                style = MaterialTheme.typography.body1.copy(color = messageTextColor(sent), lineHeight = 22.sp),
+                linkMode = SimplexLinkMode.DESCRIPTION, onLinkLongClick = { showMenu.value = true }, onReadMore = readMore,
+                isSentBubble = sent
               )
             }, content = bubble)
           } else {
@@ -146,7 +151,8 @@ fun ChatItemInfoView(chatRh: Long?, ci: ChatItem, ciInfo: ChatItemInfo, devTools
   fun QuotedMsgView(qi: CIQuote) {
     val showMenu = remember { mutableStateOf(false) }
     val text = qi.text
-    val quoteColor = if (qi.chatDir?.sent == true) appColors.sentMessage else appColors.receivedMessage
+    val quoteSent = qi.chatDir?.sent == true
+    val quoteColor = if (quoteSent) appColors.sentMessage else appColors.receivedMessage
 
     Column {
       Box(
@@ -155,7 +161,7 @@ fun ChatItemInfoView(chatRh: Long?, ci: ChatItem, ciInfo: ChatItemInfo, devTools
           .onRightClick { showMenu.value = true }
       ) {
         Box(Modifier.padding(vertical = 6.dp, horizontal = 12.dp)) {
-          TextBubble(text, qi.formattedText, qi.markdownBlocks, sender = qi.sender(null), showMenu)
+          TextBubble(text, qi.formattedText, qi.markdownBlocks, sender = qi.sender(null), showMenu, bubbleSent = quoteSent)
         }
       }
       Row(Modifier.padding(start = 12.dp, top = 3.dp, bottom = 16.dp)) {

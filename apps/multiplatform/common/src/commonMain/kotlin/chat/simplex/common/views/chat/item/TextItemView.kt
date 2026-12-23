@@ -58,6 +58,7 @@ import chat.simplex.common.model.*
 import chat.simplex.common.platform.*
 import chat.simplex.common.model.ChatController.appPrefs
 import chat.simplex.common.ui.theme.CurrentColors
+import androidx.compose.ui.graphics.luminance
 import chat.simplex.common.ui.theme.DEFAULT_PADDING
 import chat.simplex.common.ui.theme.SimpleXThemeOverride
 import chat.simplex.common.ui.theme.ThemeManager
@@ -76,7 +77,48 @@ val reserveTimestampStyle = SpanStyle(color = Color.Transparent)
 val boldFont = SpanStyle(fontWeight = FontWeight.Medium)
 
 @Composable
-fun messageTextColor(): Color = MaterialTheme.colors.onSurface.copy(alpha = if (MaterialTheme.colors.isLight) 1f else 0.95f)
+fun messageTextColor(sent: Boolean = false): Color {
+  val base = MaterialTheme.colors.onSurface.copy(alpha = if (MaterialTheme.colors.isLight) 1f else 0.95f)
+  return if (sent) {
+    val bg = MaterialTheme.appColors.sentMessage
+    if (bg.luminance() > 0.5f) {
+      if (MaterialTheme.colors.isLight) MaterialTheme.colors.onSurface else Color(0xFF1B1D1D)
+    } else {
+      Color.White
+    }
+  } else {
+    base
+  }
+}
+
+fun bubbleContentColor(background: Color, fallback: Color): Color =
+  if (background.luminance() > 0.5f) fallback else Color.White
+
+@Composable
+fun messageSecondaryColor(sent: Boolean = false): Color =
+  if (sent) messageTextColor(true).copy(alpha = 0.78f) else MaterialTheme.colors.secondary
+
+@Composable
+fun messageLinkColor(sent: Boolean = false): Color =
+  if (sent) messageTextColor(true) else MaterialTheme.colors.primary
+
+@Composable
+fun messageErrorColor(sent: Boolean = false): Color =
+  if (!sent) {
+    MaterialTheme.colors.error
+  } else {
+    val bg = MaterialTheme.appColors.sentMessage
+    if (bg.luminance() > 0.5f) MaterialTheme.colors.error else Color(0xFFFFB4AB)
+  }
+
+@Composable
+fun messageFormattedColor(color: Color, sent: Boolean = false): Color {
+  if (!sent) return color
+  val bg = MaterialTheme.appColors.sentMessage.luminance()
+  val fg = color.luminance()
+  val contrast = if (bg > fg) (bg + 0.05f) / (fg + 0.05f) else (fg + 0.05f) / (bg + 0.05f)
+  return if (contrast < 3f) messageTextColor(true) else color
+}
 
 fun appendSender(b: AnnotatedString.Builder, sender: String?, senderBold: Boolean) {
   if (sender != null) {
@@ -155,7 +197,7 @@ fun showFullMessage(chatsCtx: ChatModel.ChatsContext, chat: Chat, ci: ChatItem) 
           prefix = itemPrefix(m.item),
           stripLink = (m.item.content.msgContent as? MsgContent.MCChat)?.chatLink?.connLinkStr,
           blockLayout = true,
-          cardColor = if (m.item.chatDir.sent) MaterialTheme.appColors.sentQuote else MaterialTheme.appColors.receivedQuote
+          cardColor = MaterialTheme.appColors.receivedQuote
         )
       }
     }
@@ -187,8 +229,8 @@ private val typingIndicators: List<AnnotatedString> = listOf(
 )
 
 
-private fun typingIndicator(recent: Boolean, typingIdx: Int): AnnotatedString = buildAnnotatedString {
-  pushStyle(SpanStyle(color = CurrentColors.value.colors.secondary, fontFamily = FontFamily.Monospace, letterSpacing = (-1).sp))
+private fun typingIndicator(recent: Boolean, typingIdx: Int, color: Color): AnnotatedString = buildAnnotatedString {
+  pushStyle(SpanStyle(color = color, fontFamily = FontFamily.Monospace, letterSpacing = (-1).sp))
   append(if (recent) typingIndicators[typingIdx] else noTyping)
 }
 
@@ -389,9 +431,10 @@ fun itemPrefixText(ci: ChatItem): String = when (val mc = ci.content.msgContent)
   else -> ""
 }
 
-fun itemPrefix(ci: ChatItem): AnnotatedString? =
+@Composable
+fun itemPrefix(ci: ChatItem, sentBubble: Boolean = false): AnnotatedString? =
   if (ci.content.msgContent is MsgContent.MCReport) buildAnnotatedString {
-    withStyle(SpanStyle(color = Color.Red, fontStyle = FontStyle.Italic)) { append(itemPrefixText(ci)) }
+    withStyle(SpanStyle(color = messageErrorColor(sentBubble), fontStyle = FontStyle.Italic)) { append(itemPrefixText(ci)) }
   } else null
 
 // Text transformations in MarkdownText must match segmentDisplayText above
@@ -430,7 +473,8 @@ fun MarkdownText (
   softWrap: Boolean = true,
   cardColor: Color? = null,
   parentDirection: LayoutDirection? = null,
-  onReadMore: (() -> Unit)? = null
+  onReadMore: (() -> Unit)? = null,
+  isSentBubble: Boolean = false,
 ) {
   val text = if (stripLink != null) stripTextLink(text.toString(), stripLink) else text
   val formattedText = if (stripLink != null) stripFormattedTextLink(formattedText, stripLink) else formattedText
@@ -438,14 +482,14 @@ fun MarkdownText (
     if (isRtl(text.subSequence(0, kotlin.math.min(50, text.length)))) LayoutDirection.Rtl else LayoutDirection.Ltr
   }
   val metaCopy = if (meta != null) {
-    metaReserveCopy(meta, chatTTL, encrypted, signedFileVerified, MaterialTheme.colors.secondary, showViaProxy = showViaProxy, showTimestamp = showTimestamp, breakBefore = range?.isEmpty() != true)
+    metaReserveCopy(meta, chatTTL, encrypted, signedFileVerified, messageSecondaryColor(isSentBubble), showViaProxy = showViaProxy, showTimestamp = showTimestamp, breakBefore = range?.isEmpty() != true)
   } else null
   if (blockLayout && formattedText != null && markdownBlocks != null && range == null && (prefix == null || blockTextRanges(markdownBlocks).isNotEmpty())) {
     val direction = LocalLayoutDirection.current
     val layout = LocalChatLayout.current
     val trailingEmptyLines = if (layout == ChatLayoutMode.Terminal) 0 else trailingEmptyLines(text, formattedText, markdownBlocks)
     val ruleMinWidth = if (layout == ChatLayoutMode.Terminal && meta != null && markdownBlocks.isNotEmpty() && markdownBlocks.all { it is MarkdownBlock.Rule }) {
-      val copy = metaReserveCopy(meta, chatTTL, encrypted, signedFileVerified, MaterialTheme.colors.secondary, showViaProxy = showViaProxy, showTimestamp = showTimestamp)
+      val copy = metaReserveCopy(meta, chatTTL, encrypted, signedFileVerified, messageSecondaryColor(isSentBubble), showViaProxy = showViaProxy, showTimestamp = showTimestamp)
       with(LocalDensity.current) { rememberTextMeasurer().measure(copy, style).size.width.toDp() }
     } else 0.dp
     CompositionLocalProvider(LocalLayoutDirection provides textLayoutDirection) {
@@ -458,14 +502,16 @@ fun MarkdownText (
             mentions = mentions, userMemberId = userMemberId, messageSigned = messageSigned, toggleSecrets = toggleSecrets, sendCommandMsg = sendCommandMsg, style = blockStyle,
             uriHandler = uriHandler, senderBold = senderBold, modifier = blockModifier, linkMode = linkMode, onLinkLongClick = onLinkLongClick,
             showViaProxy = showViaProxy, showTimestamp = showTimestamp, prefix = if (index == 0) prefix else null,
-            selection = selection, textIndex = index, range = r.from until r.to, softWrap = blockSoftWrap, parentDirection = direction
+            selection = selection, textIndex = index, range = r.from until r.to, softWrap = blockSoftWrap, parentDirection = direction,
+            isSentBubble = isSentBubble
           )
         },
         metaLine = if (layout == ChatLayoutMode.Terminal && meta?.isLive != true && trailingEmptyLines == 0) null else {
           {
             MarkdownText(
               text, formattedText, markdownBlocks, meta = meta, chatTTL = chatTTL, encrypted = encrypted, signedFileVerified = signedFileVerified, toggleSecrets = toggleSecrets, style = style,
-              linkMode = linkMode, showViaProxy = showViaProxy, showTimestamp = showTimestamp, range = IntRange.EMPTY, parentDirection = if (layout == ChatLayoutMode.Terminal) direction else null
+              linkMode = linkMode, showViaProxy = showViaProxy, showTimestamp = showTimestamp, range = IntRange.EMPTY, parentDirection = if (layout == ChatLayoutMode.Terminal) direction else null,
+              isSentBubble = isSentBubble
             )
           }
         },
@@ -528,7 +574,7 @@ fun MarkdownText (
         else if (text is AnnotatedString) append(text)
         selectableEnd = this.length
         if (meta?.isLive == true) {
-          append(typingIndicator(meta.recent, typingIdx))
+          append(typingIndicator(meta.recent, typingIdx, messageSecondaryColor(isSentBubble)))
         }
         if (reserve != null) withStyle(reserveTimestampStyle) { append(reserve) }
       }
@@ -566,8 +612,8 @@ fun MarkdownText (
             is Format.Italic -> withStyle(ft.format.style) { append(ft.text) }
             is Format.StrikeThrough -> withStyle(ft.format.style) { append(ft.text) }
             is Format.Snippet -> withStyle(ft.format.style) { append(ft.text) }
-            is Format.Small -> withStyle(ft.format.style) { append(ft.text) }
-            is Format.Colored -> withStyle(ft.format.style) { append(ft.text) }
+            is Format.Small -> withStyle(ft.format.style.copy(color = messageSecondaryColor(isSentBubble))) { append(ft.text) }
+            is Format.Colored -> withStyle(ft.format.style.copy(color = messageFormattedColor(ft.format.color.uiColor, isSentBubble))) { append(ft.text) }
             is Format.Secret -> {
               if (toggleSecrets) {
                 hasSecrets = true
@@ -590,7 +636,7 @@ fun MarkdownText (
                   } else {
                     "${mention.memberRef.localAlias} ($displayName)"
                   }
-                  val mentionStyle = if (mention.memberId == userMemberId) ftStyle.copy(color = MaterialTheme.colors.primary) else ftStyle
+                  val mentionStyle = if (mention.memberId == userMemberId) ftStyle.copy(color = messageLinkColor(isSentBubble)) else ftStyle
                   withStyle(mentionStyle) { append(mentionText(name)) }
                 } else {
                   withStyle(ftStyle) { append(mentionText(ft.format.memberName)) }
@@ -604,7 +650,7 @@ fun MarkdownText (
                 append(ft.text)
               } else {
                 hasCommands = true
-                val ftStyle = ft.format.style
+                val ftStyle = if (isSentBubble) ft.format.style.copy(color = messageLinkColor(true)) else ft.format.style
                 val cmd = ft.format.commandStr
                 withAnnotation(tag = "COMMAND", annotation = cmd) {
                   withStyle(ftStyle) { append("/$cmd") }
@@ -612,7 +658,7 @@ fun MarkdownText (
               }
             is Format.Uri -> {
               hasLinks = true
-              val ftStyle = Format.linkStyle
+              val ftStyle = Format.linkStyle.copy(color = messageLinkColor(isSentBubble))
               val s = ft.text
               val link = if (s.startsWith("http://") || s.startsWith("https://")) s else "https://$s"
               withAnnotation(tag = "WEB_URL", annotation = link) {
@@ -621,14 +667,14 @@ fun MarkdownText (
             }
             is Format.HyperLink -> {
               hasLinks = true
-              val ftStyle = Format.linkStyle
+              val ftStyle = Format.linkStyle.copy(color = messageLinkColor(isSentBubble))
               withAnnotation(tag = if (ft.format.isEmail) "OTHER_URL" else "WEB_URL", annotation = ft.format.linkUri) {
                 withStyle(ftStyle) { append(ft.format.showText ?: ft.text) }
               }
             }
             is Format.SimplexLink -> {
               hasLinks = true
-              val ftStyle = Format.linkStyle
+              val ftStyle = Format.linkStyle.copy(color = messageLinkColor(isSentBubble))
               val link =
                 if (linkMode == SimplexLinkMode.BROWSER && ft.format.showText == null && !ft.text.startsWith("[")) ft.text
                 else ft.format.simplexUri
@@ -644,7 +690,7 @@ fun MarkdownText (
             }
             is Format.SimplexName -> {
               hasLinks = true
-              val ftStyle = Format.linkStyle
+              val ftStyle = Format.linkStyle.copy(color = messageLinkColor(isSentBubble))
               withAnnotation(tag = "SIMPLEX_NAME", annotation = i.toString()) {
                 withStyle(ftStyle) { append(ft.text) }
               }
@@ -655,7 +701,7 @@ fun MarkdownText (
               } else {
                 hasLinks = true
                 val linkText = ft.format.linkText(messageSigned)
-                val ftStyle = if (linkText.warning != null) Format.linkStyle.copy(color = WarningOrange) else Format.linkStyle
+                val ftStyle = if (linkText.warning != null) Format.linkStyle.copy(color = WarningOrange) else Format.linkStyle.copy(color = messageLinkColor(isSentBubble))
                 withAnnotation(tag = "CHAIN_ADDRESS", annotation = i.toString()) {
                   if (linkText.label != null) withStyle(ftStyle) { append("${linkText.label} ") }
                   if (linkText.signs.isNotEmpty()) withStyle(ftStyle.copy(fontWeight = FontWeight.SemiBold, textDecoration = if (linkText.label == null) TextDecoration.None else ftStyle.textDecoration)) { linkText.signs.forEach { append("$it\u00A0") } }
@@ -666,21 +712,21 @@ fun MarkdownText (
               }
             is Format.Email -> {
               hasLinks = true
-              val ftStyle = Format.linkStyle
+              val ftStyle = Format.linkStyle.copy(color = messageLinkColor(isSentBubble))
               withAnnotation(tag = "OTHER_URL", annotation = "mailto:${ft.text}") {
                 withStyle(ftStyle) { append(ft.text) }
               }
             }
             is Format.Phone -> {
               hasLinks = true
-              val ftStyle = Format.linkStyle
+              val ftStyle = Format.linkStyle.copy(color = messageLinkColor(isSentBubble))
               withAnnotation(tag = "OTHER_URL", annotation = "tel:${ft.text.replace(" ", "")}") {
                 withStyle(ftStyle) { append(ft.text) }
               }
             }
             is Format.Modal -> {
               hasModals = true
-              val ftStyle = Format.linkStyle
+              val ftStyle = Format.linkStyle.copy(color = messageLinkColor(isSentBubble))
               withAnnotation(tag = "MODAL", annotation = i.toString()) {
                 withStyle(ftStyle) { append(ft.text) }
               }
@@ -697,7 +743,7 @@ fun MarkdownText (
         }
         selectableEnd = this.length
         if (meta?.isLive == true) {
-          append(typingIndicator(meta.recent, typingIdx))
+          append(typingIndicator(meta.recent, typingIdx, messageSecondaryColor(isSentBubble)))
         }
         // With RTL language set globally links looks bad sometimes, better to add a new line to bo sure everything looks good
         /*if (metaText != null && hasLinks && LocalLayoutDirection.current == LayoutDirection.Rtl)
