@@ -324,6 +324,7 @@ private fun markdownFileUriHandler(parentUriHandler: UriHandler, clipboard: Clip
 private class DataImageTransformer : ImageTransformer {
   private var pixels = MAX_MARKDOWN_IMAGE_PIXELS
   private val images = mutableMapOf<String, ImageBitmap?>()
+  private var paused = false
 
   @Composable
   override fun transform(link: String): ImageData? {
@@ -342,7 +343,7 @@ private class DataImageTransformer : ImageTransformer {
   private fun imageWithinBudget(link: String, width: Int): ImageBitmap? =
     link.takeIf { it.startsWith(DATA_IMAGE) }
       ?.takeIf { hasImageSignature(it.substringAfter("base64,")) }
-      ?.let { decodeBase64Image(it, width) }
+      ?.let { decodeBase64Image(it, width) { if (!paused) { paused = true; pauseBeforePreviewRetry() } } }
       ?.takeIf { it.width.toLong() * it.height <= pixels }
       ?.also { pixels -= it.width.toLong() * it.height }
 }

@@ -162,15 +162,17 @@ private fun readPictureSize(source: String, cryptoArgs: CryptoFileArgs?, origin:
     PictureResult.Failed
   }
 
-fun decodePicture(source: String, cryptoArgs: CryptoFileArgs?, origin: PictureOrigin, box: IntSize): PictureResult<Pair<ImageBitmap, Boolean>> {
+fun decodePicture(source: String, cryptoArgs: CryptoFileArgs?, origin: PictureOrigin, box: IntSize, pauseBeforeRetry: () -> Unit = ::pauseBeforePreviewRetry): PictureResult<Pair<ImageBitmap, Boolean>> {
   if (origin == PictureOrigin.OthersPreview) awaitPreviewWarmUp()
   return decodeOnce(source, cryptoArgs, origin, box).let { picture ->
     if (picture === PictureResult.Refused && origin == PictureOrigin.OthersPreview && dataUriBytes(source) <= MAX_PREVIEW_BYTES) {
-      Thread.sleep(PREVIEW_RETRY_PAUSE_MS)
+      pauseBeforeRetry()
       decodeOnce(source, cryptoArgs, origin, box)
     } else picture
   }
 }
+
+fun pauseBeforePreviewRetry() = Thread.sleep(PREVIEW_RETRY_PAUSE_MS)
 
 private fun dataUriBytes(dataUri: String): Long =
   dataUri.substringAfter(";base64,", "").let { it.length / 4 * 3L - it.takeLast(2).count { c -> c == '=' } }
@@ -245,8 +247,8 @@ fun decodeReceivedPicture(key: String, source: String, cryptoArgs: CryptoFileArg
   }
 }
 
-fun decodeBase64Image(dataUri: String, width: Int): ImageBitmap? =
-  (decodePicture(dataUri, null, PictureOrigin.OthersPreview, IntSize(width, MAX_PICTURE_SIDE)) as? PictureResult.Opened)?.value?.first
+fun decodeBase64Image(dataUri: String, width: Int, pauseBeforeRetry: () -> Unit = ::pauseBeforePreviewRetry): ImageBitmap? =
+  (decodePicture(dataUri, null, PictureOrigin.OthersPreview, IntSize(width, MAX_PICTURE_SIDE), pauseBeforeRetry) as? PictureResult.Opened)?.value?.first
 
 fun decodeThemeImage(dataUri: String): ImageBitmap? =
   (decodePicture(dataUri, null, PictureOrigin.Others, pictureBox) as? PictureResult.Opened)?.value?.first
