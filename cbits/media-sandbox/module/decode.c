@@ -88,8 +88,6 @@ static void add_weighted(uint64_t *sums, const uint32_t *row_sums, size_t sample
     wasm_v128_store(sums + i, wasm_i64x2_add(wasm_v128_load(sums + i), wasm_u64x2_extmul_low_u32x4(r, w)));
     wasm_v128_store(sums + i + 2, wasm_i64x2_add(wasm_v128_load(sums + i + 2), wasm_u64x2_extmul_high_u32x4(r, w)));
   }
-  for (; i < samples; i++)
-    sums[i] += (uint64_t)weight * row_sums[i];
 }
 
 void png_scaler_row(struct scaler *s, const unsigned char *row, uint32_t y)

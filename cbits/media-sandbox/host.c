@@ -146,7 +146,6 @@ static sandbox *current(void)
   return w ? w->session : NULL;
 }
 
-
 void host_leave_module(sandbox *session)
 {
   session->in_module = 0;
