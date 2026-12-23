@@ -2900,9 +2900,10 @@ final class PictureSandboxTests: XCTestCase {
             let source = CryptoFile(filePath: name, cryptoArgs: nil)
             var file = CIFile.getSample(fileId: Int64(9210 + i), fileName: name, filePath: name)
             file.fileSource = source
+            _ = await waitUntil(5) { getTopViewController().map { !$0.isBeingPresented && !$0.isBeingDismissed && !($0 is UIActivityViewController) } ?? false }
             await savePicture(file, source, in: PictureScope())
+            _ = await waitUntil(5) { (getTopViewController() as? UIActivityViewController).map { !$0.isBeingPresented } ?? false }
             let sheet = try XCTUnwrap(getTopViewController() as? UIActivityViewController)
-            _ = await waitUntil(5) { !sheet.isBeingPresented }
             await withCheckedContinuation { cont in sheet.dismiss(animated: false) { cont.resume() } }
         }
         XCTAssertEqual(added, 0)
