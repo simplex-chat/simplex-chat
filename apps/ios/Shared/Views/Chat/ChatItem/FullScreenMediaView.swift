@@ -67,7 +67,8 @@ struct FullScreenMediaView: View {
             player?.pause()
         }
         .task(id: chatItem.id) {
-            if case .image = chatItem.content.msgContent, let request = pictureRequest(chatItem.file), let full = await loadPicture(request, in: pictureScope) {
+            let id = chatItem.id
+            if case .image = chatItem.content.msgContent, let request = pictureRequest(chatItem.file), let full = await loadPicture(request, in: pictureScope), chatItem.id == id {
                 if showNext {
                     nextImage = full
                 } else {
