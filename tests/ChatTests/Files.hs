@@ -132,6 +132,7 @@ chatFileTests = do
     it "an image file received in SMP chunks has its size when its last chunk is saved" testMediaSizeSMPFile
     it "a size beyond the file's first 16 KB keeps the preview's size, and a bad preview has none" testMediaSizeKeptOrNone
     it "an edit that replaces a link preview gives the item the new preview's size" testMediaSizeEdited
+    it "the welcome message of an address has its preview's size" testMediaSizeWelcome
     it "nothing is measured without the opt-in, and loading a chat measures nothing" testMediaSizesOff
     it "the start command opts in to measuring" testMediaSizesOptIn
     it "a size read past its time limit has no size" $ const testMediaSizeTimeLimits
@@ -2130,6 +2131,23 @@ testMediaSizeEdited =
     bob <# "alice> [edited] https://simplex.chat"
     lastItemMedia alice 2 `shouldReturn` Just (CIMedia 9 16 CIMSPreview)
     lastItemMedia bob 2 `shouldReturn` Just (CIMedia 9 16 CIMSPreview)
+
+testMediaSizeWelcome :: HasCallStack => TestParams -> IO ()
+testMediaSizeWelcome =
+  testChat2 aliceProfile bobProfile $ \alice bob -> do
+    measureMedia bob
+    alice ##> "/ad"
+    (shortLink, fullLink) <- getContactLinks alice True
+    alice ##> ("/auto_accept on json " <> linkContentJSON (previewDataUri (16, 9)))
+    alice <## "auto_accept on"
+    alice <## "auto reply:"
+    alice <## "https://simplex.chat"
+    bob ##> ("/_connect plan 1 " <> shortLink)
+    bob <## "contact address: ok to connect"
+    contactSLinkData <- getTermLine bob
+    bob ##> ("/_prepare contact 1 " <> fullLink <> " " <> shortLink <> " " <> contactSLinkData)
+    bob <## "alice: contact is prepared"
+    lastItemMedia bob 2 `shouldReturn` Just (CIMedia 16 9 CIMSPreview)
 
 testMediaSizesOff :: HasCallStack => TestParams -> IO ()
 testMediaSizesOff =
