@@ -136,6 +136,37 @@ class BackgroundDecodeTest {
   }
 
   @Test
+  fun aRowNarrowerThanTheWindowsGuessShowsItsCachedPictureInItsFirstFrame() {
+    awaitDecodes()
+    val preview = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.RED))
+    val name = "narrow-${UUID.randomUUID()}.png"
+    val picture = File(getAppFilePath(name)).also { it.parentFile.mkdirs(); it.writeBytes(png(java.awt.Color.BLUE, 1000, 750)) }
+    val file = CIFile(fileId = 1, fileName = name, fileSize = 1, fileSource = CryptoFile(name, null), fileStatus = CIFileStatus.RcvComplete, fileProtocol = FileProtocol.XFTP)
+    val windowState = simplexWindowState.windowState
+    val blurRadius = appPrefs.privacyMediaBlurRadius.get()
+    val pictures = FakePictures()
+    try {
+      appPrefs.privacyMediaBlurRadius.set(0)
+      simplexWindowState.windowState = WindowState(size = DpSize(412.dp, 800.dp))
+      runBlocking { getLoadedImage(file, chatPictureBox(300), PictureScope()) }
+      assertEquals(300, cachedLoadedImage(file)?.first?.width)
+      ImageComposeScene(width = 412, height = 800, density = Density(1f), coroutineContext = Dispatchers.Unconfined) {
+        Box(Modifier.width(300.dp)) {
+          CIImageView(preview, file, media = CIMedia(1000, 750, CIMediaSize.File), imageProvider = { error("not opened") }, showMenu = mutableStateOf(false), smallView = false, receiveFile = {})
+        }
+      }.use { scene ->
+        assertEquals("blue", scene.shown(150, 100))
+      }
+    } finally {
+      simplexWindowState.windowState = windowState
+      appPrefs.privacyMediaBlurRadius.set(blurRadius)
+      pictures.close()
+      clearImageCaches()
+      picture.delete()
+    }
+  }
+
+  @Test
   fun aChatPictureIsDecodedAgainForAWiderBoxAndKeptForANarrowerOneOrWhenItIsWhole() {
     val name = "box-${UUID.randomUUID()}.png"
     val path = getAppFilePath(name)
