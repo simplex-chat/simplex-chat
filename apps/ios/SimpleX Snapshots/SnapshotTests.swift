@@ -3338,6 +3338,63 @@ final class PictureSandboxTests: XCTestCase {
     }
 
     @MainActor
+    func testFullScreenRetriesAFailedWholeDecodeOnlyAfterZoomingBelowTheFrame() throws {
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        let name = "zoom-failed-\(UUID().uuidString).jpg"
+        try XCTUnwrap(picture(CGSize(width: 3000, height: 2000), .red).jpegData(compressionQuality: 0.9)).write(to: getAppFilePath(name))
+        defer { removeFile(name) }
+        let file = CIFile.getSample(fileId: 9520, fileName: name, filePath: name)
+        let item = ChatItem(chatDir: .directRcv, meta: CIMeta.getSample(1, .now, "", .rcvRead), content: .rcvMsgContent(msgContent: .image(text: "", image: try previewUri(picture(CGSize(width: 30, height: 20), .red)))), file: file)
+        let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let screenWidth = Int32((390 * windowScene.screen.scale).rounded(.up))
+        let path = getAppFilePath(name).path
+        var boxes: [Int32] = []
+        let lock = NSLock()
+        func opened() -> [Int32] {
+            lock.lock()
+            defer { lock.unlock() }
+            return boxes
+        }
+        let open = chatImageOpen
+        chatImageOpen = { source, key, nonce, origin, width, height, info in
+            if let source, String(cString: source) == path, width != 0 {
+                lock.lock()
+                boxes.append(width)
+                lock.unlock()
+                if width == textureSide {
+                    info?.pointee.status = 5
+                    return nil
+                }
+            }
+            return open(source, key, nonce, origin, width, height, info)
+        }
+        defer { chatImageOpen = open }
+        let window = UIWindow(windowScene: windowScene)
+        window.rootViewController = UIHostingController(rootView: FullScreenMediaView(chatItem: item, image: nil, showView: .constant(true)).environmentObject(ChatModel.shared))
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        XCTAssertTrue(runLoopUntil(5) { opened() == [screenWidth] && !pictureDecodesPending })
+        RunLoop.main.run(until: Date.now.addingTimeInterval(0.3))
+        func scrollView(_ view: UIView) -> UIScrollView? {
+            view as? UIScrollView ?? view.subviews.lazy.compactMap(scrollView).first
+        }
+        let scroll = try XCTUnwrap(scrollView(window))
+        for zoom in [4, 4.5, 5] as [CGFloat] {
+            scroll.setZoomScale(zoom, animated: false)
+            RunLoop.main.run(until: Date.now.addingTimeInterval(0.5))
+        }
+        XCTAssertEqual(opened(), [screenWidth, textureSide])
+        scroll.setZoomScale(1, animated: false)
+        RunLoop.main.run(until: Date.now.addingTimeInterval(0.3))
+        scroll.setZoomScale(4, animated: false)
+        XCTAssertTrue(runLoopUntil(5) { opened() == [screenWidth, textureSide, textureSide] }, "\(opened())")
+    }
+
+    @MainActor
     func testFullScreenZoomedBeforeItsScreenSizeFrameDecodesTheWholePictureOnceTheFrameShows() throws {
         try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
         let name = "zoom-early-\(UUID().uuidString).jpg"
