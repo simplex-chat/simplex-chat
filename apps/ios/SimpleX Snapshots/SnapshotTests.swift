@@ -1172,7 +1172,7 @@ private func previewScenes() -> [SnapshotScene] {
         SnapshotScene(MigrateToGroupView_Previews.self),
         SnapshotScene(MsgContentView_Previews.self, allSizes: true),
         SnapshotScene(NativeTextEditor_Previews.self),
-        SnapshotScene(NetworkServersView_Previews.self, loads: ["/_servers 1"]),
+        SnapshotScene(NetworkServersView_Previews.self, loads: ["/_servers 1", "/_validate_servers 1 USER_SERVERS"]),
         SnapshotScene(NewChatMenuButton_Previews.self),
         SnapshotScene(NewFeaturesView_NamesOpen_Previews.self),
         SnapshotScene(NewFeaturesView_Previews.self),
