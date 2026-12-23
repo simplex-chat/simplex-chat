@@ -10,9 +10,11 @@ and a relay with 10,000 channels writes 10,000 files at every pass.
 The file's `members` contain the current owners and the authors of posts and quotes, without their roles,
 so the owners of a channel cannot be told apart in the file.
 
-At a start, the relay deletes the files of the channels whose own status is `acknowledged_roster`,
-as `getRelayPublishableGroups` (Store/Groups.hs) selects only `accepted` and `active`,
-and renders them again only after a profile update.
+The files follow the relay's own status only at a start:
+- at a start, the relay deletes the files of the channels whose own status is `acknowledged_roster`,
+  as `getRelayPublishableGroups` (Store/Groups.hs) selects only `accepted` and `active`,
+  and renders them again only after a profile update;
+- while it runs, the relay keeps the files of the channels it stops serving.
 
 ## Change
 
@@ -26,6 +28,15 @@ and renders them again only after a profile update.
   - the entry is replaced.
 - The entry is removed with the file, when the channel is deleted or stops being public.
 - `getRelayPublishableGroups`: own statuses `accepted`, `acknowledged_roster` and `active`.
+- Transitions of the relay's own status, and the call of Web.hs at each:
+
+  | Transition | Where | Web preview |
+  |---|---|---|
+  | to `active`, at the link check | `runRelayGroupLinkChecks` (Commands.hs) | `channelProfileUpdated`: the channel added and rendered |
+  | `active`, `link_blocked` or `link_auth` to `inactive`, at the link check | `runRelayGroupLinkChecks` | `channelRemoved`, when the status is changed |
+  | to `link_auth` or `link_blocked`, at the link check of an own server | `runRelayGroupLinkChecks` | `channelRemoved` |
+  | to `inactive`, the owner removes the relay | `xGrpMemDel` (Subscriber.hs) | `channelRemoved` |
+  | to `rejected`, the operator leaves the channel | `APILeaveGroup` (Commands.hs) | `channelRemoved` |
 - `WebMemberProfile`: field `memberRole`, the member's current role,
   in the JSON form of the chat protocol, such as `"owner"`.
   In the website's script, `members` are indexed only by `memberId`.
@@ -44,6 +55,15 @@ flowchart TD
   D["channel deleted or no longer public"] --> X["file and entry removed"]
 ```
 
+```mermaid
+stateDiagram-v2
+  served: accepted, acknowledged_roster, active - file rendered
+  stopped: inactive, link_auth, link_blocked, rejected - file deleted
+  served --> served: to active at the link check - channelProfileUpdated
+  stopped --> served: link_auth or link_blocked to active at the link check - channelProfileUpdated
+  served --> stopped: link check, removal by the owner, leave - channelRemoved
+```
+
 ## Tests
 
 `/SimpleX chat client/chat relay tests/web preview/unchanged preview is not rewritten/`,
@@ -56,3 +76,6 @@ with the refresh timer at 1 second:
 
 `/SimpleX chat client/chat relay tests/web preview/render messages and members/`:
 the members of the file are the channel's owner, with role `owner`.
+
+`/SimpleX chat client/chat relay tests/web preview/relay removal removes preview file/`:
+after the owner removes the relay from the channel, the channel's file is deleted.

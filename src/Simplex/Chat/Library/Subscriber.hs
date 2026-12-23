@@ -3862,6 +3862,8 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               withStore' $ \db -> do
                 updateGroupMemberStatus db userId membership GSMemRemoved
                 when (maybe False (/= RSRejected) (relayOwnStatus gInfo)) $ updateRelayOwnStatus_ db gInfo RSInactive
+              cc <- ask
+              atomically $ channelRemoved cc (groupId' gInfo)
               let membership' = membership {memberStatus = GSMemRemoved}
               when withMessages $ deleteMessages gInfo membership'
               deleteMemberItem msg gInfo RGEUserDeleted

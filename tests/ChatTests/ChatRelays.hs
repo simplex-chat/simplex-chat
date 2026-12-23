@@ -51,6 +51,7 @@ chatRelayTests = do
     it "non-public group produces no file" testWebPreviewNonPublic
     it "multiple channels produce multiple files" testWebPreviewMultipleChannels
     it "channel deletion removes preview file" testWebPreviewChannelDeleted
+    it "relay removal removes preview file" testWebPreviewRelayRemoved
     it "removeStaleFiles preserves non-base64url files" testWebPreviewStaleCleanup
     it "generate CORS config" testWebPreviewCors
     it "extractOrigin strips path from URL" testExtractOrigin
@@ -600,6 +601,20 @@ testWebPreviewChannelDeleted ps =
     alice <## "#del: you deleted the group (signed)"
     relay <## "#del: alice deleted the group (signed)"
     relay <## "use /d #del to delete the local copy of the group"
+    waitFileDeleted previewFile 50
+
+testWebPreviewRelayRemoved :: HasCallStack => TestParams -> IO ()
+testWebPreviewRelayRemoved ps =
+  withWebChannel ps "rem" $ \alice relay webDir -> do
+    alice #> "#rem hello"
+    relay <# "#rem> hello"
+    _ <- waitPreviewWith webDir (\p -> not (null (messages p)))
+    [jsonFile] <- filter (\f -> takeExtension f == ".json") <$> listDirectory webDir
+    let previewFile = webDir </> jsonFile
+    alice ##> "/rm #rem bob"
+    alice <## "#rem: you removed bob from the group (signed)"
+    relay <## "#rem: alice removed you from the group (signed)"
+    relay <## "use /d #rem to delete the group"
     waitFileDeleted previewFile 50
 
 testWebPreviewStaleCleanup :: HasCallStack => TestParams -> IO ()

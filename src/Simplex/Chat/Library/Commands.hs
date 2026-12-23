@@ -107,7 +107,7 @@ import Simplex.Chat.Types.Shared
 import Simplex.Chat.Types.UITheme (ChatLayout (..))
 import Simplex.Chat.Util (liftIOEither, zipWith3')
 import qualified Simplex.Chat.Util as U
-import Simplex.Chat.Web (webPreviewWorker)
+import Simplex.Chat.Web (channelProfileUpdated, channelRemoved, webPreviewWorker)
 import Simplex.FileTransfer.Description (FileDescriptionURI (..), maxFileSizeHard)
 import Simplex.Messaging.Agent
 import Simplex.Messaging.Agent.Client (getAgentWorker, waitForUserNetwork, waitForWork, waitWhileSuspended, withWork_)
@@ -3365,6 +3365,8 @@ processChatCommand cxt nm = \case
       withFastStore' $ \db -> do
         updateGroupMemberStatus db userId membership GSMemLeft
         when relayRejected $ updateRelayOwnStatus_ db gInfo RSRejected
+      cc <- ask
+      atomically $ channelRemoved cc groupId
       let relayOwnStatus' = if relayRejected then Just RSRejected else relayOwnStatus gInfo
       pure $ CRLeftMemberUser user gInfo' {membership = membership {memberStatus = GSMemLeft}, relayOwnStatus = relayOwnStatus'}
     where
@@ -6783,8 +6785,9 @@ runRelayGroupLinkChecks user = do
     checkRelayServedGroups = do
       cxt <- chatStoreCxt
       ChatConfig {ownServerDomains, relayChecksConcurrency} <- asks config
+      cc <- ask
       relayGroups <- withStore $ \db -> getRelayServedGroups db cxt user
-      pooledForConcurrentlyN_ relayChecksConcurrency relayGroups $ \g@(GIK gInfo@GroupInfo {groupProfile = gp, relayOwnStatus} _) -> flip catchAllErrors eToView $ do
+      pooledForConcurrentlyN_ relayChecksConcurrency relayGroups $ \g@(GIK gInfo@GroupInfo {groupId, groupProfile = gp, relayOwnStatus} _) -> flip catchAllErrors eToView $ do
         case publicGroup gp of
           Just PublicGroupProfile {groupLink = sLnk} ->
             tryAllErrors (getShortLinkConnReq' NRMBackground user sLnk) >>= \case
@@ -6796,11 +6799,17 @@ runRelayGroupLinkChecks user = do
                       then do
                         -- TODO [relays] emit event to UI when relay own status promoted to RSActive
                         -- CEvtGroupRelayUpdated requires GroupRelay (owner-side), not available on relay side
-                        unless (relayOwnStatus == Just RSActive) $ withStore' $ \db -> updateRelayOwnStatus_ db gInfo RSActive
-                      else void $ withStore' $ \db -> updateRelayOwnStatusFromTo db gInfo [RSActive, RSLinkBlocked, RSLinkAuth] RSInactive
+                        unless (relayOwnStatus == Just RSActive) $ do
+                          withStore' $ \db -> updateRelayOwnStatus_ db gInfo RSActive
+                          atomically $ channelProfileUpdated cc groupId gp
+                      else do
+                        GroupInfo {relayOwnStatus = status'} <- withStore' $ \db -> updateRelayOwnStatusFromTo db gInfo [RSActive, RSLinkBlocked, RSLinkAuth] RSInactive
+                        when (status' == Just RSInactive) $ atomically $ channelRemoved cc groupId
                   _ -> pure ()
               Left e -> case linkErrorStatus e of
-                Just status | ownServerLink ownServerDomains sLnk -> unless (relayOwnStatus == Just status) $ withStore' $ \db -> updateRelayOwnStatus_ db gInfo status
+                Just status | ownServerLink ownServerDomains sLnk -> unless (relayOwnStatus == Just status) $ do
+                  withStore' $ \db -> updateRelayOwnStatus_ db gInfo status
+                  atomically $ channelRemoved cc groupId
                 _ -> throwError e
           _ -> pure ()
         sendRelayCapIfNeeded user g
