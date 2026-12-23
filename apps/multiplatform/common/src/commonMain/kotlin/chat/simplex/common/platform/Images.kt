@@ -99,6 +99,7 @@ sealed class PictureResult<out T> {
   object Unsupported : PictureResult<Nothing>()
   object Refused : PictureResult<Nothing>()
   object Failed : PictureResult<Nothing>()
+  object Cancelled : PictureResult<Nothing>()
 }
 
 inline fun <T, R> PictureResult<T>.flatMap(f: (T) -> PictureResult<R>): PictureResult<R> = when (this) {
@@ -106,6 +107,7 @@ inline fun <T, R> PictureResult<T>.flatMap(f: (T) -> PictureResult<R>): PictureR
   PictureResult.Unsupported -> PictureResult.Unsupported
   PictureResult.Refused -> PictureResult.Refused
   PictureResult.Failed -> PictureResult.Failed
+  PictureResult.Cancelled -> PictureResult.Cancelled
 }
 
 class PictureFrames(private val image: Long, info: IntArray) : AutoCloseable {
@@ -169,8 +171,8 @@ private fun readPictureSize(source: String, cryptoArgs: CryptoFileArgs?, origin:
 fun decodePicture(source: String, cryptoArgs: CryptoFileArgs?, origin: PictureOrigin, box: IntSize, pauseBeforeRetry: () -> Boolean = ::pauseBeforePreviewRetry): PictureResult<Pair<ImageBitmap, Boolean>> {
   if (origin == PictureOrigin.OthersPreview) awaitPreviewWarmUp()
   return decodeOnce(source, cryptoArgs, origin, box).let { picture ->
-    if (picture === PictureResult.Refused && origin == PictureOrigin.OthersPreview && dataUriBytes(source) <= MAX_PREVIEW_BYTES && pauseBeforeRetry()) {
-      decodeOnce(source, cryptoArgs, origin, box)
+    if (picture === PictureResult.Refused && origin == PictureOrigin.OthersPreview && dataUriBytes(source) <= MAX_PREVIEW_BYTES) {
+      if (pauseBeforeRetry()) decodeOnce(source, cryptoArgs, origin, box) else PictureResult.Cancelled
     } else picture
   }
 }
@@ -253,7 +255,8 @@ fun decodeReceivedPicture(key: String, source: String, cryptoArgs: CryptoFileArg
   return when (val picture = decodePicture(source, cryptoArgs, origin, box)) {
     is PictureResult.Opened -> picture.value
     PictureResult.Failed -> null.also { scope.fail(refusal, wakes) }
-    else -> null.also { if (!pictureRequestCancelled()) scope.refuse(refusal, wakes) }
+    PictureResult.Cancelled -> null
+    else -> null.also { scope.refuse(refusal, wakes) }
   }
 }
 
@@ -416,7 +419,7 @@ fun previewSize(dataUri: String, scope: PictureScope): IntSize {
     is PictureResult.Opened -> size.value.also { previewSizes[dataUri] = it }
     PictureResult.Unsupported -> unknownPreviewSize.also { previewSizes[dataUri] = it }
     PictureResult.Refused -> unknownPreviewSize.also { scope.refuse(refusal, wakes) }
-    PictureResult.Failed -> unknownPreviewSize
+    PictureResult.Failed, PictureResult.Cancelled -> unknownPreviewSize
   }
 }
 

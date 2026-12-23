@@ -22,6 +22,8 @@ import kotlinx.coroutines.withTimeout
 import java.io.File
 import java.util.Base64
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
@@ -252,6 +254,23 @@ class ReceivedPicturesTest {
     assertNull(filePictureSize(null, path, null))
     assertEquals(listOf(path, path), opened)
     assertEquals(listOf(IntSize(0, 0), IntSize(0, 0)), boxes)
+  }
+
+  @Test
+  fun aChatPictureRefusedAfterItsRequestIsCancelledIsNotOpenedAgain() = withChatFile { file, path ->
+    val requestCancelled = CountDownLatch(1)
+    status = { requestCancelled.await(5, TimeUnit.SECONDS); 2 }
+    val row = "${file.fileId} $path $landscapeBox"
+    runBlocking {
+      val load = launch(Dispatchers.Default) { PictureDecoder.decoded(PictureDecoder.pictures, row, scope) { getLoadedImage(file, landscapeBox, it) } }
+      withTimeout(5_000) { while (synchronized(opened) { opened.isEmpty() }) delay(10) }
+      load.cancelAndJoin()
+      requestCancelled.countDown()
+      withTimeout(5_000) { while (synchronized(PictureDecoder) { PictureKey(row, scope) in PictureDecoder.pictures.requests }) delay(10) }
+    }
+    status = { 0 }
+    assertNull(runBlocking { PictureDecoder.decoded(PictureDecoder.pictures, row, scope) { getLoadedImage(file, landscapeBox, it) } })
+    assertEquals(listOf(path), opened)
   }
 
   @Test
