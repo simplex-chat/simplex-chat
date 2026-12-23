@@ -29,15 +29,15 @@ internal actual val errorPicture: ImageBitmap by lazy {
   ImageIO.read(ByteArrayInputStream(Base64.getMimeDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAAXNSR0IArs4c6QAAAKVJREFUeF7t1kENACEUQ0FQhnVQ9lfGO+xggITQdvbMzArPey+8fa3tAfwAEdABZQspQStgBssEcgAIkSAJkiAJljtEgiRIgmUCSZAESZAESZAEyx0iQRIkwTKBJEiCv5fgvTd1wDmn7QAP4AeIgA4oW0gJWgEzWCZwbQ7gAA7ggLKFOIADOKBMIAeAEAmSIAmSYLlDJEiCJFgmkARJkARJ8N8S/ADTZUewBvnTOQAAAABJRU5ErkJggg=="))).toComposeImageBitmap()
 }
 
-internal class BitmapCache<V>(private val maxBytes: Long, private val bitmap: (V) -> ImageBitmap) {
-  private val entries = LinkedHashMap<String, V>(16, 0.75f, true)
+internal class BitmapCache<K, V>(private val maxBytes: Long, private val bitmap: (V) -> ImageBitmap) {
+  private val entries = LinkedHashMap<K, V>(16, 0.75f, true)
   private var bytes = 0L
 
   @Synchronized
-  operator fun get(key: String): V? = entries[key]
+  operator fun get(key: K): V? = entries[key]
 
   @Synchronized
-  operator fun set(key: String, value: V) {
+  operator fun set(key: K, value: V) {
     entries.put(key, value)?.let { bytes -= bytesOf(it) }
     bytes += bytesOf(value)
     val eldest = entries.values.iterator()
@@ -58,15 +58,16 @@ internal class BitmapCache<V>(private val maxBytes: Long, private val bitmap: (V
 
 internal actual val transientFailuresRecur: Boolean = false
 
-private val base64BitmapCache = BitmapCache<ImageBitmap>(64L shl 20) { it }
+private val base64BitmapCache = BitmapCache<PreviewKey, ImageBitmap>(64L shl 20) { it }
 
-actual fun cachedBase64Bitmap(base64ImageString: String): ImageBitmap? = base64BitmapCache[base64ImageString]
+actual fun cachedBase64Bitmap(base64ImageString: String, box: IntSize): ImageBitmap? = base64BitmapCache[PreviewKey(base64ImageString, box)]
 
-actual fun base64ToBitmap(base64ImageString: String, scope: PictureScope): ImageBitmap {
-  base64BitmapCache[base64ImageString]?.let { return it }
+actual fun base64ToBitmap(base64ImageString: String, scope: PictureScope, box: IntSize): ImageBitmap {
+  val key = PreviewKey(base64ImageString, box)
+  base64BitmapCache[key]?.let { return it }
   return try {
-    decodeReceivedPicture(base64ImageString, base64ImageString, null, PictureOrigin.OthersPreview, pictureBox, scope)?.first?.also {
-      base64BitmapCache[base64ImageString] = it
+    decodeReceivedPicture(base64ImageString, base64ImageString, null, PictureOrigin.OthersPreview, box, scope)?.first?.also {
+      base64BitmapCache[key] = it
     } ?: errorPicture
   } catch (e: Throwable) {
     Log.e(TAG, "base64ToBitmap error: $e")

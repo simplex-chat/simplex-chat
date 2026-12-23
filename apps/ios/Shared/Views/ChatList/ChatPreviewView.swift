@@ -14,6 +14,8 @@ struct ChatPreviewView: View {
     @EnvironmentObject var chatModel: ChatModel
     @EnvironmentObject var theme: AppTheme
     @Environment(\.dynamicTypeSize) private var userFont: DynamicTypeSize
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.pictureScope) private var pictureScope
     @ObservedObject var chat: Chat
     @Binding var progressByTimeout: Bool
     @State var deleting: Bool = false
@@ -410,7 +412,7 @@ struct ChatPreviewView: View {
         case let .link(_, preview):
             smallContentPreview(size: dynamicMediaSize) {
                 ZStack(alignment: .topTrailing) {
-                    PictureView(previewRequest(preview.image)) { picture in
+                    PictureView(previewRequest(preview.image, box: previewCoverBox(dynamicMediaSize, preview.image, scale: displayScale, in: pictureScope))) { picture in
                         Image(uiImage: picture.image)
                             .resizable()
                             .aspectRatio(contentMode: .fill)
@@ -441,7 +443,7 @@ struct ChatPreviewView: View {
             }
         case let .video(_,image, duration):
             smallContentPreview(size: dynamicMediaSize) {
-                PictureView(previewRequest(image)) { picture in
+                PictureView(previewRequest(image, box: previewCoverBox(dynamicMediaSize, image, scale: displayScale, in: pictureScope))) { picture in
                     CIVideoView(chatItem: ci, preview: picture.image, duration: duration, maxWidth: dynamicMediaSize, videoWidth: nil, smallView: true, showFullscreenPlayer: $showFullscreenGallery)
                 } placeholder: {
                     CIVideoView(chatItem: ci, preview: nil, duration: duration, maxWidth: dynamicMediaSize, videoWidth: nil, smallView: true, showFullscreenPlayer: $showFullscreenGallery)

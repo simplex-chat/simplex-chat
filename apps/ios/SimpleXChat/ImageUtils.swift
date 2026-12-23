@@ -54,8 +54,20 @@ public func pictureRequest(_ file: CIFile?, box: CGSize? = nil) -> PictureReques
     return PictureRequest(key: "\(file.fileId) \(path) \(width)x\(height)", source: .file(path, fileSource.cryptoArgs), box: box)
 }
 
-public func previewRequest(_ base64Encoded: String?) -> PictureRequest? {
-    base64Encoded.map { PictureRequest(key: $0, source: previewSource($0), box: nil) }
+public func previewRequest(_ base64Encoded: String?, box: CGSize? = nil) -> PictureRequest? {
+    base64Encoded.map { uri in
+        let box = box.map(PictureBox.view)
+        let key = box.map { box in
+            let (width, height) = pictureBox(box)
+            return "\(width)x\(height) \(uri)"
+        } ?? uri
+        return PictureRequest(key: key, source: previewSource(uri), box: box)
+    }
+}
+
+public func previewCoverBox(_ side: CGFloat, _ base64Encoded: String?, scale: CGFloat, in scope: PictureScope) -> CGSize {
+    let ratio = previewSize(base64Encoded, in: scope).map { $0.width > 0 ? $0.height / $0.width : 1 } ?? 1
+    return CGSize(width: side * scale * max(1, 1 / ratio), height: side * scale * max(1, ratio))
 }
 
 public func cachedPicture(_ request: PictureRequest) -> LoadedPicture? {

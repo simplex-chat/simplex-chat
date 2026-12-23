@@ -112,7 +112,7 @@ actual fun getAppFileUri(fileName: String): URI {
   }
 }
 
-private val loadedImageCache = BitmapCache<CachedChatPicture>(128L shl 20) { it.picture.first }
+private val loadedImageCache = BitmapCache<String, CachedChatPicture>(128L shl 20) { it.picture.first }
 
 actual fun clearImageCaches() {
   loadedImageCache.clear()

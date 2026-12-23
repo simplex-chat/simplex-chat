@@ -6,6 +6,7 @@ import android.graphics.Bitmap
 import android.util.LruCache
 import android.webkit.MimeTypeMap
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.unit.IntSize
 import androidx.core.graphics.applyCanvas
 import androidx.core.graphics.drawable.toBitmap
 import androidx.core.graphics.scale
@@ -25,18 +26,19 @@ internal actual val errorPicture: ImageBitmap by lazy { errorBitmap.asImageBitma
 
 private val base64BitmapCache by lazy {
   val memoryClassMB = (androidAppContext.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).memoryClass
-  object : LruCache<String, ImageBitmap>(memoryClassMB * 1024 * 1024 / 8) {
-    override fun sizeOf(key: String, value: ImageBitmap): Int = value.asAndroidBitmap().allocationByteCount
+  object : LruCache<PreviewKey, ImageBitmap>(memoryClassMB * 1024 * 1024 / 8) {
+    override fun sizeOf(key: PreviewKey, value: ImageBitmap): Int = value.asAndroidBitmap().allocationByteCount
   }
 }
 
-actual fun cachedBase64Bitmap(base64ImageString: String): ImageBitmap? = base64BitmapCache[base64ImageString]
+actual fun cachedBase64Bitmap(base64ImageString: String, box: IntSize): ImageBitmap? = base64BitmapCache[PreviewKey(base64ImageString, box)]
 
-actual fun base64ToBitmap(base64ImageString: String, scope: PictureScope): ImageBitmap {
-  base64BitmapCache[base64ImageString]?.let { return it }
+actual fun base64ToBitmap(base64ImageString: String, scope: PictureScope, box: IntSize): ImageBitmap {
+  val key = PreviewKey(base64ImageString, box)
+  base64BitmapCache[key]?.let { return it }
   return try {
-    decodeReceivedPicture(base64ImageString, base64ImageString, null, PictureOrigin.OthersPreview, pictureBox, scope)?.first?.also {
-      if (it.asAndroidBitmap().allocationByteCount <= base64BitmapCache.maxSize() / 8) base64BitmapCache.put(base64ImageString, it)
+    decodeReceivedPicture(base64ImageString, base64ImageString, null, PictureOrigin.OthersPreview, box, scope)?.first?.also {
+      if (it.asAndroidBitmap().allocationByteCount <= base64BitmapCache.maxSize() / 8) base64BitmapCache.put(key, it)
     } ?: errorPicture
   } catch (e: Exception) {
     Log.e(TAG, "base64ToBitmap error: $e")

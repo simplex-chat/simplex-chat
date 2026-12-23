@@ -44,7 +44,7 @@ struct CIImageView: View {
                     showFullScreenImage = false
                 }
             } placeholder: {
-                PictureView(previewRequest(preview)) { previewPicture in
+                PictureView(previewRequest(preview, box: smallView ? pictureBox(displayScale) : nil)) { previewPicture in
                     let preview = previewPicture.image
                     Group {
                         if smallView {

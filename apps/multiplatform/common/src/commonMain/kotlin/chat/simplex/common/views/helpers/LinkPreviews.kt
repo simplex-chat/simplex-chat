@@ -183,7 +183,7 @@ fun ComposeLinkView(linkPreview: LinkPreview?, cancelPreview: () -> Unit, cancel
         )
       }
     } else {
-      val imageBitmap = rememberPreview(linkPreview.image) ?: emptyPicture
+      val imageBitmap = rememberPreview(linkPreview.image, previewFitBox(80.dp, 60.dp)) ?: emptyPicture
       Image(
         imageBitmap,
         stringResource(MR.strings.image_descr_link_preview),

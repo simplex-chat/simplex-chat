@@ -11,6 +11,7 @@ import SimpleXChat
 
 struct ComposeImageView: View {
     @EnvironmentObject var theme: AppTheme
+    @Environment(\.displayScale) private var displayScale
     let images: [String]
     let cancelImage: (() -> Void)
     let cancelEnabled: Bool
@@ -25,7 +26,7 @@ struct ComposeImageView: View {
                 ScrollView(.horizontal) {
                     HStack {
                         ForEach(Array(images.enumerated()), id: \.offset) { _, image in
-                            PictureView(previewRequest(image)) { picture in
+                            PictureView(previewRequest(image, box: CGSize(width: 80 * displayScale, height: 60 * displayScale))) { picture in
                                 Image(uiImage: picture.image)
                                     .resizable()
                                     .scaledToFit()

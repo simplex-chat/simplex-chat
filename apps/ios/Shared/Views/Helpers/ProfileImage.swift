@@ -11,6 +11,8 @@ import SimpleXChat
 
 struct ProfileImage: View {
     @EnvironmentObject var theme: AppTheme
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.pictureScope) private var pictureScope
     var imageStr: String? = nil
     var icon: Image = Image(systemName: "person.crop.circle.fill")
     var size: CGFloat
@@ -20,7 +22,7 @@ struct ProfileImage: View {
     @AppStorage(DEFAULT_PROFILE_IMAGE_CORNER_RADIUS) private var radius = defaultProfileImageCorner
 
     var body: some View {
-        PictureView(previewRequest(imageStr)) { picture in
+        PictureView(previewRequest(imageStr, box: previewCoverBox(size, imageStr, scale: displayScale, in: pictureScope))) { picture in
             clipProfileImage(Image(uiImage: picture.image), size: size, radius: radius, blurred: blurred)
         } placeholder: {
             let c = color.asAnotherColorFromSecondaryVariant(theme)

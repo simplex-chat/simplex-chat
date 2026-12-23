@@ -81,7 +81,7 @@ fun ProfileImage(
   modifier: Modifier = Modifier
 ) {
   Box(modifier.size(size)) {
-    val imageBitmap = if (image == null) null else rememberPreview(image)
+    val imageBitmap = if (image == null) null else rememberPreview(image, previewCoverBox(size, image))
     if (imageBitmap == null) {
       val iconToReplace = when (icon) {
         MR.images.ic_account_circle_filled -> AccountCircleFilled

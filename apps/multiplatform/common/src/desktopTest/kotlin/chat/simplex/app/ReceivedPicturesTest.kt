@@ -150,6 +150,20 @@ class ReceivedPicturesTest {
   }
 
   @Test
+  fun aPreviewIsOpenedInTheBoxItIsShownInAndCachedPerBox() {
+    val uri = dataUri()
+    val square = IntSize(108, 108)
+    base64ToBitmap(uri, scope, square)
+    base64ToBitmap(uri, scope, square)
+    assertNotNull(cachedBase64Bitmap(uri, square))
+    assertNull(cachedBase64Bitmap(uri))
+    base64ToBitmap(uri, scope)
+    assertNotNull(cachedBase64Bitmap(uri))
+    assertEquals(listOf(uri, uri), opened)
+    assertEquals(listOf(square, pictureBox), boxes)
+  }
+
+  @Test
   fun aChatFileIsDrawnFromTheCoreAndARefusedOneIsNotOpenedAgain() = withChatFile { file, path ->
     val (bitmap, animated) = assertNotNull(runBlocking { getLoadedImage(file, landscapeBox, scope) })
     assertEquals(Color.Magenta, bitmap.toPixelMap()[0, 0])

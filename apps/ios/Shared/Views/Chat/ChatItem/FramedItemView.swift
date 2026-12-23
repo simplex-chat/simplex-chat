@@ -17,6 +17,8 @@ struct FramedItemView: View {
     @EnvironmentObject var m: ChatModel
     @EnvironmentObject var theme: AppTheme
     @Environment(\.chatLayout) private var chatLayout
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.pictureScope) private var pictureScope
     @AppStorage(DEFAULT_CHAT_ITEM_ROUNDNESS) private var roundness = defaultChatItemRoundness
     @ObservedObject var chat: Chat
     @ObservedObject var im: ItemsModel
@@ -308,7 +310,7 @@ struct FramedItemView: View {
         let v = ZStack(alignment: .topTrailing) {
             switch (qi.content) {
             case let .image(_, image), let .video(_, image, _):
-                PictureView(previewRequest(image)) { picture in
+                PictureView(previewRequest(image, box: previewCoverBox(68, image, scale: displayScale, in: pictureScope))) { picture in
                     ZStack(alignment: .topTrailing) {
                         quotedMsgOrGap(qi)
                             .padding(.trailing, chatLayout == .terminal ? 68 + chatItemTextPadding : 70).frame(minWidth: quoteMinWidth, alignment: .leading)

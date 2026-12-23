@@ -14,6 +14,7 @@ import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
 import androidx.compose.ui.unit.dp
 import chat.simplex.common.platform.emptyPicture
+import chat.simplex.common.platform.previewFitBox
 import chat.simplex.common.platform.rememberPreview
 import chat.simplex.res.*
 import chat.simplex.common.ui.theme.*
@@ -37,7 +38,7 @@ fun ComposeImageView(media: ComposePreview.MediaPreview, cancelImages: () -> Uni
         val content = media.content[index]
         if (content is UploadContent.Video) {
           Box(contentAlignment = Alignment.Center) {
-            val imageBitmap = rememberPreview(item) ?: emptyPicture
+            val imageBitmap = rememberPreview(item, previewFitBox(80.dp, 60.dp)) ?: emptyPicture
             Image(
               imageBitmap,
               "preview video",
@@ -52,7 +53,7 @@ fun ComposeImageView(media: ComposePreview.MediaPreview, cancelImages: () -> Uni
             )
           }
         } else {
-          val imageBitmap = rememberPreview(item) ?: emptyPicture
+          val imageBitmap = rememberPreview(item, previewFitBox(80.dp, 60.dp)) ?: emptyPicture
           Image(
             imageBitmap,
             "preview image",

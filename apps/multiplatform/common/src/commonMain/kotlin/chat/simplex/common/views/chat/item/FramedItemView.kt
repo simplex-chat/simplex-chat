@@ -186,7 +186,7 @@ fun FramedItemView(
       when (qi.content) {
         is MsgContent.MCImage -> {
           QuotedMsgOrGap(qi)
-          val imageBitmap = rememberPreview(qi.content.image) ?: emptyPicture
+          val imageBitmap = rememberPreview(qi.content.image, previewCoverBox(68.dp, qi.content.image)) ?: emptyPicture
           Image(
             imageBitmap,
             contentDescription = stringResource(MR.strings.image_descr),
@@ -196,7 +196,7 @@ fun FramedItemView(
         }
         is MsgContent.MCVideo -> {
           QuotedMsgOrGap(qi)
-          val imageBitmap = rememberPreview(qi.content.image) ?: emptyPicture
+          val imageBitmap = rememberPreview(qi.content.image, previewCoverBox(68.dp, qi.content.image)) ?: emptyPicture
           Image(
             imageBitmap,
             contentDescription = stringResource(MR.strings.video_descr),

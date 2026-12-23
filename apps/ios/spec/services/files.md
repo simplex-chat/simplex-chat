@@ -173,7 +173,10 @@ public let MAX_VOICE_MESSAGE_LENGTH = TimeInterval(300) // 5 minutes (300 second
   that cover them, up to twice their size; the preview of a
   picture is opened for its size only (`previewSize`), and its frame is decoded only while the picture is not shown
 - Tapping opens `FullScreenMediaView` with zoom/pan/share capabilities, with the picture decoded at full size
-- Decoded pictures are cached by file and box in at most 128 MiB, previews in at most 64 MiB
+- Previews are decoded in the box their view shows them in (`previewRequest` with a box): a profile picture, a quote
+  (68 pt) and a chat list's square in the box that covers their side (`previewCoverBox`), compose previews within
+  80 × 60 pt; a bubble and the full screen decode them whole
+- Decoded pictures are cached by file and box in at most 128 MiB, previews by data URI and box in at most 64 MiB
 - Thumbnail is displayed immediately; full-size loaded on demand for XFTP images
 
 ### Animated Images

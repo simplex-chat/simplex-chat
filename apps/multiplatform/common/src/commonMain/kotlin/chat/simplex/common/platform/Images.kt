@@ -7,6 +7,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.colorspace.ColorSpaces
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import boofcv.struct.image.GrayU8
 import chat.simplex.common.model.CIMedia
@@ -31,8 +33,8 @@ import java.util.Collections
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.resume
 
-expect fun base64ToBitmap(base64ImageString: String, scope: PictureScope): ImageBitmap
-expect fun cachedBase64Bitmap(base64ImageString: String): ImageBitmap?
+expect fun base64ToBitmap(base64ImageString: String, scope: PictureScope, box: IntSize = pictureBox): ImageBitmap
+expect fun cachedBase64Bitmap(base64ImageString: String, box: IntSize = pictureBox): ImageBitmap?
 expect fun cropToSquare(image: ImageBitmap): ImageBitmap
 expect fun compressImageData(bitmap: ImageBitmap, usePng: Boolean): ByteArrayOutputStream
 
@@ -232,7 +234,9 @@ fun decodeBase64Image(dataUri: String, width: Int): ImageBitmap? =
 fun decodeThemeImage(dataUri: String): ImageBitmap? =
   (decodePicture(dataUri, null, PictureOrigin.Others, pictureBox) as? PictureResult.Opened)?.value?.first
 
-data class PictureKey(val picture: String, val scope: PictureScope)
+data class PictureKey(val picture: Any, val scope: PictureScope)
+
+data class PreviewKey(val dataUri: String, val box: IntSize)
 
 class PictureLane<T> {
   internal val waiting = ArrayDeque<PictureRequest<T>>()
@@ -274,7 +278,7 @@ object PictureDecoder {
     }
   }
 
-  suspend fun <T> decoded(lane: PictureLane<T>, picture: String, scope: PictureScope, decode: suspend (PictureScope) -> T): T {
+  suspend fun <T> decoded(lane: PictureLane<T>, picture: Any, scope: PictureScope, decode: suspend (PictureScope) -> T): T {
     val key = PictureKey(picture, scope)
     val request = synchronized(this) {
       lane.requests[key]?.also { it.requesters++ } ?: PictureRequest(key, decode).also {
@@ -304,21 +308,32 @@ val emptyPicture: ImageBitmap by lazy { ImageBitmap(1, 1) }
 internal expect val errorPicture: ImageBitmap
 
 @Composable
-fun rememberPreview(dataUri: String): ImageBitmap? {
-  val preview = remember(dataUri) { mutableStateOf(cachedBase64Bitmap(dataUri)) }
+fun rememberPreview(dataUri: String, box: IntSize = pictureBox): ImageBitmap? {
+  val preview = remember(dataUri, box) { mutableStateOf(cachedBase64Bitmap(dataUri, box)) }
   if (preview.value == null) {
     val scope = LocalPictureScope.current
-    LaunchedEffect(dataUri) {
-      preview.value = PictureDecoder.decoded(PictureDecoder.previews, dataUri, scope) { base64ToBitmap(dataUri, it) }
+    LaunchedEffect(dataUri, box) {
+      preview.value = PictureDecoder.decoded(PictureDecoder.previews, PreviewKey(dataUri, box), scope) { base64ToBitmap(dataUri, it, box) }
     }
   }
   return preview.value
 }
 
+@Composable
+fun previewCoverBox(side: Dp, dataUri: String): IntSize {
+  val scope = LocalPictureScope.current
+  val pixels = with(LocalDensity.current) { side.roundToPx() }
+  return remember(dataUri, pixels) { squarePictureBox(pixels, previewSize(dataUri, scope)) }
+}
+
+@Composable
+fun previewFitBox(width: Dp, height: Dp): IntSize =
+  with(LocalDensity.current) { IntSize(width.roundToPx().coerceIn(1, MAX_PICTURE_SIDE), height.roundToPx().coerceIn(1, MAX_PICTURE_SIDE)) }
+
 fun cachedPreviewOrDecode(dataUri: String, scope: PictureScope, onDecoded: () -> Unit): ImageBitmap? =
   cachedBase64Bitmap(dataUri) ?: null.also {
     withApi {
-      PictureDecoder.decoded(PictureDecoder.previews, dataUri, scope) { base64ToBitmap(dataUri, it) }
+      PictureDecoder.decoded(PictureDecoder.previews, PreviewKey(dataUri, pictureBox), scope) { base64ToBitmap(dataUri, it) }
       if (cachedBase64Bitmap(dataUri) != null) onDecoded()
     }
   }

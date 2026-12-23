@@ -2813,6 +2813,20 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertEqual(full?.image.size, CGSize(width: 8000, height: 2000))
     }
 
+    func testPreviewInTheBoxItIsShownInAndCachedPerBox() async throws {
+        let preview = try previewUri(picture(CGSize(width: 404, height: 303), .brown))
+        let square = previewCoverBox(36, preview, scale: 3, in: PictureScope())
+        XCTAssertEqual(square, CGSize(width: 144, height: 108))
+        let shown = try XCTUnwrap(previewRequest(preview, box: square))
+        let whole = try XCTUnwrap(previewRequest(preview))
+        XCTAssertNotEqual(shown, whole)
+        let small = await loadPicture(shown, in: PictureScope())
+        XCTAssertEqual(small?.image.size, CGSize(width: 144, height: 108))
+        XCTAssertNil(cachedPicture(whole))
+        let full = await loadPicture(whole, in: PictureScope())
+        XCTAssertEqual(full?.image.size, CGSize(width: 404, height: 303))
+    }
+
     func testChatListSquareOfAPanoramaWithin4320PerSide() throws {
         try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
         let name = "wide-\(UUID().uuidString).jpg"
