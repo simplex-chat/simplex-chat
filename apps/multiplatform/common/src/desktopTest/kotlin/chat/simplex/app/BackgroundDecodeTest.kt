@@ -46,6 +46,7 @@ import chat.simplex.common.views.chat.item.CIImageView
 import chat.simplex.common.views.chat.item.ImageFullScreenView
 import chat.simplex.common.views.chat.item.ImageGalleryProvider
 import chat.simplex.common.views.chat.item.LocalChatLayout
+import chat.simplex.common.views.helpers.CachedChatPicture
 import chat.simplex.common.views.helpers.ChatItemLinkView
 import chat.simplex.common.views.helpers.ProfileImage
 import chat.simplex.common.views.helpers.cachedLoadedImage
@@ -164,6 +165,13 @@ class BackgroundDecodeTest {
       clearImageCaches()
       picture.delete()
     }
+  }
+
+  @Test
+  fun aFrameDecodedForTheWholePicturesBoxIsWholeThoughItFillsThatBox() {
+    val frame = ImageBitmap(sourceBox.width, 1) to false
+    assertTrue(CachedChatPicture(frame, sourceBox).whole)
+    assertFalse(CachedChatPicture(frame, IntSize(sourceBox.width, 2)).whole)
   }
 
   @Test
