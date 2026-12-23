@@ -52,6 +52,7 @@ import chat.simplex.common.platform.getWallpaperFilePath
 import chat.simplex.common.platform.isAppOnForeground
 import chat.simplex.common.platform.pictureSize
 import chat.simplex.common.platform.previewSize
+import chat.simplex.common.platform.previewWarmUpInputs
 import chat.simplex.common.ui.theme.ThemeWallpaper
 import chat.simplex.common.views.call.CallCapabilities
 import chat.simplex.common.views.call.CallMediaType
@@ -152,6 +153,11 @@ class PictureSandboxTest {
     } finally {
       chatImageOpen = open
     }
+  }
+
+  @Test
+  fun stillsOfTheSixPreviewFormatsWarmUpTheirDecoders() {
+    assertEquals(List(6) { 0 }, previewWarmUpInputs().map { firstFrame(it) })
   }
 
   @Test

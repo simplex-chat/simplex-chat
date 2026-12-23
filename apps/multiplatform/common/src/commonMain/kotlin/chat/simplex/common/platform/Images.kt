@@ -155,10 +155,12 @@ private fun readPictureSize(source: String, cryptoArgs: CryptoFileArgs?, origin:
     PictureResult.Failed
   }
 
-fun decodePicture(source: String, cryptoArgs: CryptoFileArgs?, origin: PictureOrigin, box: IntSize): PictureResult<Pair<ImageBitmap, Boolean>> =
-  decodeOnce(source, cryptoArgs, origin, box).let { picture ->
+fun decodePicture(source: String, cryptoArgs: CryptoFileArgs?, origin: PictureOrigin, box: IntSize): PictureResult<Pair<ImageBitmap, Boolean>> {
+  if (origin == PictureOrigin.OthersPreview) awaitPreviewWarmUp()
+  return decodeOnce(source, cryptoArgs, origin, box).let { picture ->
     if (picture === PictureResult.Refused && origin == PictureOrigin.OthersPreview) decodeOnce(source, cryptoArgs, origin, box) else picture
   }
+}
 
 private fun decodeOnce(source: String, cryptoArgs: CryptoFileArgs?, origin: PictureOrigin, box: IntSize): PictureResult<Pair<ImageBitmap, Boolean>> =
   openPicture(source, cryptoArgs, origin, box).flatMap { frames ->
@@ -175,6 +177,8 @@ private fun decodeOnce(source: String, cryptoArgs: CryptoFileArgs?, origin: Pict
 private val pictureWakes = AtomicInteger()
 
 internal expect val transientFailuresRecur: Boolean
+
+internal expect fun awaitPreviewWarmUp()
 
 class PictureScope(private val failuresRecur: Boolean = transientFailuresRecur) {
   private val refused = HashSet<String>()

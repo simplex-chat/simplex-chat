@@ -75,6 +75,7 @@ class SimplexApp: Application(), LifecycleEventObserver {
     context = this
     initHaskell(packageName)
     chatSetTempDirectory(cacheDir.absolutePath)
+    startPreviewWarmUp()
     initMultiplatform()
     reconfigureBroadcastReceivers()
     runMigrations()

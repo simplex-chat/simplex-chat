@@ -140,6 +140,10 @@ A still preview from others that the sandbox refuses, at its open or its frame, 
 An animation's playback keeps its own key (its data URI or file) in the same set when the sandbox refuses its open or
 a frame, or the picture is not animated; the picture then shows its first frame without opening again.
 On 32-bit Android, a key that fails transiently twice in a set is kept in it as refused.
+A 32-bit Android process, from its start, decodes in the background a still of each format of previews,
+built by the app: JPEG, PNG and WebP of 8 × 8 by Android's encoders, GIF, BMP and TIFF of 1 × 1,
+each with the limits of pictures from others until a decode ends within 20 ms, at most five times;
+the first decode of a preview waits for this warm-up.
 Each chat and screen has its own set, new when it opens: a chat's, each time the chat opens;
 the chat list's, new for each profile; each modal screen's, the full screen included;
 on Android also the ongoing call's notification's; notifications of messages and call invitations,
@@ -555,7 +559,7 @@ Host:
 
 | File | Change |
 |---|---|
-| `androidMain/.../platform/Images.android.kt`, `desktopMain/.../platform/Images.desktop.kt` | `base64ToBitmap` (:37) through `chatImageOpen` and the refused set, in a box of 4320 × 4320; `decodeBase64Image` (:58; :64) one function in `commonMain/.../platform/Images.kt`, through `chatImageOpen` of the data URI within the view's width, a Markdown picture with origin 2, within `previewLimits`; `loadImageBitmap` (:122; :180) removed with its two callers' changes below; `isAnimImage` (:115; :175) removed, as `chatPrepareImage` says whether a picked picture is an animation |
+| `androidMain/.../platform/Images.android.kt`, `desktopMain/.../platform/Images.desktop.kt` | `base64ToBitmap` (:37) through `chatImageOpen` and the refused set, in a box of 4320 × 4320; `decodeBase64Image` (:58; :64) one function in `commonMain/.../platform/Images.kt`, through `chatImageOpen` of the data URI within the view's width, a Markdown picture with origin 2, within `previewLimits`; `loadImageBitmap` (:122; :180) removed with its two callers' changes below; `isAnimImage` (:115; :175) removed, as `chatPrepareImage` says whether a picked picture is an animation; `startPreviewWarmUp`, called by `SimplexApp.onCreate` after `initHaskell`, starts the 32-bit warm-up of preview decodes, which `decodePicture` awaits for origin 2 |
 | `commonMain/.../platform/Images.kt`, `Core.kt` | `chatImageOpen`, `chatImageNextFrame` and `chatImageClose` as replaceable functions, for the app tests; a frame written into the bitmap's own pixels, with its row bytes and height: `AndroidBitmap_lockPixels` on Android, the Skia bitmap's address on desktop |
 | `androidMain/.../helpers/Utils.android.kt` | `getLoadedImage` (:209) through `chatImageOpen` in the box of `chatPictureBox`, returning whether the picture plays; `boundedImageSize` (:255), `getBitmapFromByteArray` and `getDrawableFromUri` (:330-358) removed, as no caller remains; `getBitmapFromUri` (:314) used only after status 1; Coil's `imageMemoryCache` (:180) removed and `loadedImageCache` (:187), of file bytes, made an `LruCache` of bitmaps |
 | `desktopMain/.../helpers/Utils.desktop.kt` | `getLoadedImage` (:136) through `chatImageOpen` in the box of `chatPictureBox`; `getBitmapFromByteArray` (:177) and the bounded ImageIO decode removed, as no caller remains; `getBitmapFromUri` (:163) used only after status 1 |
