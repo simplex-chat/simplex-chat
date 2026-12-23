@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import chat.simplex.common.ui.theme.surfaceContainerColor
 
 @Composable
 fun DefaultDropdownMenu(
@@ -21,14 +22,14 @@ fun DefaultDropdownMenu(
 ) {
   val uriHandler = LocalUriHandler.current
   MaterialTheme(
-    shapes = MaterialTheme.shapes.copy(medium = RoundedCornerShape(corner = CornerSize(25.dp)))
+    shapes = MaterialTheme.shapes.copy(medium = RoundedCornerShape(12.dp))
   ) {
     DropdownMenu(
       expanded = showMenu.value,
       onDismissRequest = { showMenu.value = false },
       modifier = modifier
         .widthIn(min = 250.dp)
-        .background(MaterialTheme.colors.surface)
+        .background(surfaceContainerColor())
         .padding(vertical = 4.dp),
       offset = offset,
     ) {
@@ -52,12 +53,12 @@ fun ExposedDropdownMenuBoxScope.DefaultExposedDropdownMenu(
 ) {
   val uriHandler = LocalUriHandler.current
   MaterialTheme(
-    shapes = MaterialTheme.shapes.copy(medium = RoundedCornerShape(corner = CornerSize(25.dp)))
+    shapes = MaterialTheme.shapes.copy(medium = RoundedCornerShape(12.dp))
   ) {
     ExposedDropdownMenu(
       modifier = Modifier
         .widthIn(min = 200.dp)
-        .background(MaterialTheme.colors.surface)
+        .background(surfaceContainerColor())
         .then(modifier),
       expanded = expanded.value,
       onDismissRequest = {

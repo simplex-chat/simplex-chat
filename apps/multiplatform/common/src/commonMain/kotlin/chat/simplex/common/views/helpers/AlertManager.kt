@@ -73,7 +73,7 @@ class AlertManager {
             buttons()
           }
         },
-        shape = RoundedCornerShape(corner = CornerSize(25.dp))
+        shape = ExtraLargeShape
       )
     }
   }
@@ -106,7 +106,7 @@ class AlertManager {
             }
           }
         },
-        shape = RoundedCornerShape(corner = CornerSize(25.dp))
+        shape = ExtraLargeShape
       )
     }
   }
@@ -127,7 +127,7 @@ class AlertManager {
             buttons()
           }
         },
-        shape = RoundedCornerShape(corner = CornerSize(25.dp))
+        shape = ExtraLargeShape
       )
     }
   }
@@ -178,7 +178,7 @@ class AlertManager {
             AlertContent(text?.let { AnnotatedString(it) }, hostDevice, true, onCopy = onCopy, content = buttonRow)
           }
         },
-        shape = RoundedCornerShape(corner = CornerSize(25.dp))
+        shape = ExtraLargeShape
       )
     }
   }
@@ -214,7 +214,7 @@ class AlertManager {
             }
           }
         },
-        shape = RoundedCornerShape(corner = CornerSize(25.dp))
+        shape = ExtraLargeShape
       )
     }
   }
@@ -263,7 +263,7 @@ class AlertManager {
             }
           }
         },
-        shape = RoundedCornerShape(corner = CornerSize(25.dp))
+        shape = ExtraLargeShape
       )
     }
   }
@@ -283,7 +283,7 @@ class AlertManager {
             }
           }
         },
-        shape = RoundedCornerShape(corner = CornerSize(25.dp))
+        shape = ExtraLargeShape
       )
     }
   }
@@ -434,7 +434,7 @@ class AlertManager {
             }
           }
         },
-        shape = RoundedCornerShape(corner = CornerSize(25.dp))
+        shape = ExtraLargeShape
       )
     }
   }
@@ -457,7 +457,9 @@ private fun AlertDialogWithUriHandler(onDismissRequest: () -> Unit, title: (@Com
     onDismissRequest = onDismissRequest,
     title = title,
     buttons = { CompositionLocalProvider(LocalUriHandler provides uriHandler, content = buttons) },
-    shape = shape
+    shape = shape,
+    backgroundColor = dialogContainerColor(),
+    contentColor = MaterialTheme.colors.onSurface
   )
 }
 
@@ -467,7 +469,8 @@ private fun alertTitle(title: String): (@Composable () -> Unit)? {
       title,
       Modifier.fillMaxWidth(),
       textAlign = TextAlign.Center,
-      fontSize = 20.sp
+      style = MaterialTheme.typography.h3,
+      color = MaterialTheme.colors.onSurface
     )
   }
 }
@@ -504,7 +507,7 @@ private fun AlertContent(
                 Modifier.fillMaxWidth(),
                 fontSize = 16.sp,
                 textAlign = textAlign,
-                color = MaterialTheme.colors.secondary,
+                color = onSurfaceVariantColor(),
                 inlineContent = copyIconContent(onCopy)
               )
             }
@@ -543,7 +546,7 @@ private fun AlertContent(text: AnnotatedString?, hostDevice: Pair<Long?, String>
                 Modifier.fillMaxWidth().padding(start = DEFAULT_PADDING, end = DEFAULT_PADDING, bottom = DEFAULT_PADDING * 1.5f),
                 fontSize = 16.sp,
                 textAlign = TextAlign.Center,
-                color = MaterialTheme.colors.secondary,
+                color = onSurfaceVariantColor(),
                 inlineContent = copyIconContent(onCopy)
               )
             }

@@ -40,7 +40,7 @@ fun DefaultAppBar(
   } else if (!onTop) Modifier.imePadding()
   else Modifier
 
-  val themeBackgroundMix = MaterialTheme.colors.background.mixWith(MaterialTheme.colors.onBackground, 0.97f)
+  val themeBackgroundMix = MaterialTheme.colors.background
   val prefAlpha = remember { appPrefs.inAppBarsAlpha.state }
   val handler = LocalAppBarHandler.current
   val connection = LocalAppBarHandler.current?.connection
@@ -93,7 +93,7 @@ fun DefaultAppBar(
             ) {
               Text(
                 titleText.value,
-                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.h3,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
               )
@@ -170,10 +170,9 @@ private fun BoxScope.AppBarDivider(onTop: Boolean, fixedAlpha: Boolean, connecti
         .align(if (onTop) Alignment.BottomStart else Alignment.TopStart)
         .graphicsLayer {
           alpha = if (!onTop || fixedAlpha) 1f else topTitleAlpha(false, connection, 1f)
-        }
+        },
+      color = outlineVariantColor().copy(alpha = 0.5f)
     )
-  } else {
-    Divider(Modifier.align(if (onTop) Alignment.BottomStart else Alignment.TopStart))
   }
 }
 

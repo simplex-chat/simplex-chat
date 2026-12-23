@@ -5,6 +5,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import chat.simplex.common.ui.theme.ExtraLargeShape
+import chat.simplex.common.ui.theme.dialogContainerColor
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.*
@@ -40,9 +43,10 @@ actual fun DefaultDialog(
     }
   ) {
     Surface(
-      Modifier
-        .border(border = BorderStroke(1.dp, MaterialTheme.colors.secondary.copy(alpha = 0.3F)), shape = RoundedCornerShape(8)),
-      contentColor = LocalContentColor.current
+      Modifier.clip(ExtraLargeShape),
+      shape = ExtraLargeShape,
+      color = dialogContainerColor(),
+      contentColor = MaterialTheme.colors.onSurface
     ) {
       content()
     }

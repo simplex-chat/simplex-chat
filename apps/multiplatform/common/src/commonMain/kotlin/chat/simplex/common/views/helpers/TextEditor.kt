@@ -31,7 +31,7 @@ fun TextEditor(
   modifier: Modifier,
   placeholder: String? = null,
   contentPadding: PaddingValues = PaddingValues(horizontal = DEFAULT_PADDING),
-  shape: Shape = RoundedCornerShape(14.dp),
+  shape: Shape = RoundedCornerShape(12.dp),
   isValid: (String) -> Boolean = { true },
   focusRequester: FocusRequester? = null,
   enabled: Boolean = true,
@@ -43,9 +43,9 @@ fun TextEditor(
     derivedStateOf {
       if (valid) {
         if (focused) {
-          CurrentColors.value.colors.secondary.copy(alpha = 0.6f)
+          CurrentColors.value.colors.primary
         } else {
-          CurrentColors.value.colors.secondary.copy(alpha = 0.3f)
+          outlineColor()
         }
       } else Color.Red
     }
