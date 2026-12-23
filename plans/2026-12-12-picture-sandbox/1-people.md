@@ -160,7 +160,7 @@ The Haskell API and the C exports: [3-spec.md](3-spec.md), sections 1 and 4.
 | Who | Master | With this change |
 |---|---|---|
 | A user shown a picture from others | decoded by the platform | the same picture, decoded in the sandbox |
-| A user shown a picture smaller than it is, such as in a chat row | decoded at its full size on Android and desktop, and at the size shown on iOS | decoded for the size shown, a JPEG at DCT scale 1/8, 1/4, 1/2 or 1, then resized exactly to the size shown in the sandbox (changed 22 and 23 Dec: ep's decisions of 22 and 23 Dec) |
+| A user shown a picture smaller than it is, such as in a chat row | decoded at its full size on Android and desktop, and at the size shown on iOS | decoded for the size shown, within the largest side the device draws, a JPEG at DCT scale 1/8, 1/4, 1/2 or 1, then resized exactly to the size shown in the sandbox (changed 22 and 23 Dec: ep's decisions of 22 and 23 Dec) |
 | A user opening a picture full screen | decoded at its full size | decoded at the screen's size, and decoded whole, within the largest side the device draws, once a zoom passes the screen's resolution, its extra sharpness shown after that decode (changed 23 Dec: ep's decision of 23 Dec) |
 | A user shown a picture from others that the sandbox refuses, that is in another format, or that has more pixels than 4320 × 4320 | the platform's behaviour | the error placeholder; decoded again after its chat or screen opens again, or the app returns to the foreground; on desktop, after the system wakes |
 | A user shown an animation | played by Coil (Android), Skia (desktop) or SwiftyGif (iOS, GIF only) | played from the sandbox's frames on every platform, by the timing of the desktop app (section 10) |

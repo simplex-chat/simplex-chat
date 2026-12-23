@@ -209,7 +209,7 @@ of the earlier plans on #8315 (plans/2026-11-22-core-webp-decoding.md, 2026-11-2
 - Decision: a picture opened full screen is decoded at the screen's size, and decoded whole, within the largest side
   the device draws, once a zoom passes the screen's resolution, on Android, desktop and iOS (Y30, option A, "screen
   size first, full decode on zoom") (changed 23 Dec: ep's decision of 23 Dec, Y42, option A: 4096 on Android 8.0–8.1,
-  8192 on A8 iPads, 16384 on iPhones from the A9 on, Android 9 and later and desktop).
+  8192 on A8 iPads, 16384 on iPhones from the A9 on, Android 9 and later and desktop; rows get the same limit).
 - Confirmed 23 Dec (Y36, option A) after the corrected figures: opening 1.08–1.25 times faster than the whole decode,
   not 2.2 times; memory 8–14 times smaller.
 - Words (23 Dec): "I accepted y32 and y30 recommendations."
