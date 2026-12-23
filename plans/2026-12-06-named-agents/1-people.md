@@ -112,14 +112,14 @@ What it takes without a core change, with the profiles as users of Claude's core
 
 | Step | Command | Acts as |
 |---|---|---|
-| Create the agent's profile | `CreateActiveUser`; it becomes the active user, and its display name must differ from every other user's of the core ([Commands.hs:474-497](../../src/Simplex/Chat/Library/Commands.hs#L474-L497)) | the new user |
+| Create the agent's profile | `CreateActiveUser`; it becomes the active user, and its display name must differ from every other user's of the core ([Commands.hs:476-499](../../src/Simplex/Chat/Library/Commands.hs#L476-L499)) | the new user |
 | Connect it with Claude | `APIAddContact`, `APIConnectPlan`, `APIConnect` take the user ([Commands.hs:2199](../../src/Simplex/Chat/Library/Commands.hs#L2199), [2260](../../src/Simplex/Chat/Library/Commands.hs#L2260), [2486](../../src/Simplex/Chat/Library/Commands.hs#L2486)) | the named user |
 | Add it to the group | `APIAddMember` ([Commands.hs:2914](../../src/Simplex/Chat/Library/Commands.hs#L2914)) | the active user, Claude |
 | Join | `APIJoinGroup` ([Commands.hs:2978](../../src/Simplex/Chat/Library/Commands.hs#L2978)); then the group connects it with each member | the active user, the agent |
-| Post and edit | `APISendMessages`, `APIUpdateChatItem` ([Commands.hs:773](../../src/Simplex/Chat/Library/Commands.hs#L773), [822](../../src/Simplex/Chat/Library/Commands.hs#L822)) | the active user, the agent |
+| Post and edit | `APISendMessages`, `APIUpdateChatItem` ([Commands.hs:775](../../src/Simplex/Chat/Library/Commands.hs#L775), [824](../../src/Simplex/Chat/Library/Commands.hs#L824)) | the active user, the agent |
 | Leave | `APILeaveGroup`, or Claude's `APIRemoveMembers` ([Commands.hs:3345](../../src/Simplex/Chat/Library/Commands.hs#L3345), [3230](../../src/Simplex/Chat/Library/Commands.hs#L3230)) | the active user |
-| Delete the profile | `APIDeleteUser`, refused for the active user while other users exist ([Commands.hs:608-612](../../src/Simplex/Chat/Library/Commands.hs#L608-L612), [4582-4586](../../src/Simplex/Chat/Library/Commands.hs#L4582-L4586)) | another active user |
-| Switch | `/_user ID` ([Commands.hs:529-536](../../src/Simplex/Chat/Library/Commands.hs#L529-L536)) | |
+| Delete the profile | `APIDeleteUser`, refused for the active user while other users exist ([Commands.hs:610-614](../../src/Simplex/Chat/Library/Commands.hs#L610-L614), [4582-4586](../../src/Simplex/Chat/Library/Commands.hs#L4582-L4586)) | another active user |
+| Switch | `/_user ID` ([Commands.hs:531-538](../../src/Simplex/Chat/Library/Commands.hs#L531-L538)) | |
 
 Costs:
 - Every command of Claude and of each agent is run in one queue, with a switch of the active user before it.
