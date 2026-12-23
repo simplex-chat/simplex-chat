@@ -84,8 +84,10 @@ struct FullScreenMediaView: View {
             if case .image = chatItem.content.msgContent, screen.width > 0, screen.height > 0, !(shown.map { covers($0, screen) } ?? false),
                let request = pictureRequest(chatItem.file, box: screen), let full = await loadPicture(request, in: pictureScope), chatItem.id == id {
                 if showNext {
-                    nextImage = full
-                } else {
+                    if !(nextImage.map { covers($0, screen) } ?? false) {
+                        nextImage = full
+                    }
+                } else if !(image.map { covers($0, screen) } ?? false) {
                     image = full
                     loadWholeWhenZoomedPast(screen)
                 }
