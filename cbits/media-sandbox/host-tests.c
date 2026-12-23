@@ -7,6 +7,9 @@
 #include "trunc-sat.h"
 #ifdef __linux__
 #include <dirent.h>
+#include <pthread.h>
+#include <sched.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <sys/resource.h>
 #include <sys/syscall.h>
@@ -354,6 +357,56 @@ uint32_t sandbox_signal_workers(uint32_t milliseconds)
 #else
   (void)milliseconds;
   return 0;
+#endif
+}
+
+#ifdef __linux__
+static atomic_int crowding;
+
+static void *crowd(void *argument)
+{
+  (void)argument;
+  while (atomic_load(&crowding))
+    ;
+  return NULL;
+}
+#endif
+
+int sandbox_crowd_one_cpu(uint32_t competitors)
+{
+#ifdef __linux__
+  DIR *tasks;
+  const struct dirent *task;
+  cpu_set_t one;
+  pthread_t thread;
+  const int cpu = sched_getcpu();
+  uint32_t i;
+
+  if (cpu < 0 || !(tasks = opendir("/proc/self/task")))
+    return -1;
+  CPU_ZERO(&one);
+  CPU_SET(cpu, &one);
+  while ((task = readdir(tasks)))
+    if (task->d_name[0] != '.')
+      sched_setaffinity(atoi(task->d_name), sizeof(one), &one);
+  closedir(tasks);
+  atomic_store(&crowding, 1);
+  for (i = 0; i < competitors; i++)
+    if (pthread_create(&thread, NULL, crowd, NULL) != 0 || pthread_detach(thread) != 0) {
+      atomic_store(&crowding, 0);
+      return -1;
+    }
+  return 0;
+#else
+  (void)competitors;
+  return -1;
+#endif
+}
+
+void sandbox_end_crowd(void)
+{
+#ifdef __linux__
+  atomic_store(&crowding, 0);
 #endif
 }
 

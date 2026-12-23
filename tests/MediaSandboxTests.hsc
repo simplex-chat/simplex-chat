@@ -89,7 +89,7 @@ mediaSandboxTests = do
     it "should refuse a frame larger than its box, except a WebP still within libwebp's 1/256 of the picture's side" testFrameBoxes
     it "should write a still's rows in its orientation, only in order, within its frame and module memory, during its frame" testStripChecks
     it "should stop an endless loop and a recursion at the deadline" $ alone "testNeverEnding"
-    it "should stop a header read of an input up to 64 KiB after 50 ms of CPU time in its module or at its deadline, and a larger one at its deadline" $ alone "testHeaderDeadline"
+    it "should stop a header read of an input up to 64 KiB after 50 ms of CPU time in its module, without its reads and on Linux also on a CPU shared with two busy threads, or at its deadline, and a larger one at its deadline" $ alone "testHeaderDeadline"
     it "should give each display call and prepare call the deadline of its kind and the picture's pixels, within its maximum" $ alone "testCallDeadlines"
     it "should stop concurrent calls each at its own deadline" $ alone "testDeadlinesOfConcurrentCalls"
     it "should run four calls at once, and a waiting call with its whole deadline" $ alone "testWaitingCalls"
@@ -636,9 +636,19 @@ testHeaderDeadline = do
   (stalled, t4) <- timed $ headerOf defaultLimits {displayTime = fixed 1000} $ readerInput bmp \offset p n -> threadDelay 1500000 >> bytesReader bmp offset p n
   stalled `shouldBe` Left (FRefused "deadline exceeded")
   t4 `shouldSatisfy` \t -> t >= 1.5 && t < 2.5
+  (busyRead, t5) <- timed $ headerOf defaultLimits $ readerInput bmp \offset p n -> busyFor 200000000 >> bytesReader bmp offset p n
+  busyRead `shouldBe` header
+  t5 `shouldSatisfy` (>= 0.2)
+  crowded <- sandboxCrowdOneCpu 2
+  when (crowded == 0) do
+    (starved, t6) <- timed $ headerSpin 65536
+    sandboxEndCrowd
+    starved `shouldBe` Left (FRefused "deadline exceeded")
+    t6 `shouldSatisfy` \t -> t >= 0.1 && t < 2.5
   where
     headerSpin size = testCallAs CallHeader defaultLimits {displayTime = fixed 2000} \l -> sandboxSpin l size
     bmp = BL.toStrict $ encodeBitmap $ photo (37, 23)
+    busyFor ns = sandboxNowNs >>= \start -> let spin = sandboxNowNs >>= \now -> when (now - start < ns) spin in spin
 
 testCallDeadlines :: IO ()
 testCallDeadlines = do
@@ -1778,6 +1788,10 @@ foreign import ccall safe "sandbox_load_replaced" sandboxLoadReplaced :: Ptr () 
 foreign import ccall unsafe "host_fail_next_worker_set" failNextWorkerSet :: IO ()
 
 foreign import ccall safe "sandbox_signal_workers" sandboxSignalWorkers :: Word32 -> IO Word32
+
+foreign import ccall unsafe "sandbox_crowd_one_cpu" sandboxCrowdOneCpu :: Word32 -> IO CInt
+
+foreign import ccall unsafe "sandbox_end_crowd" sandboxEndCrowd :: IO ()
 
 foreign import ccall safe "sandbox_call_priority" sandboxCallPriority :: Ptr () -> CInt -> Ptr CInt -> Ptr CInt -> Ptr CInt -> Ptr CInt -> CString -> IO CInt
 
