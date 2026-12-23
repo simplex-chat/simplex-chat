@@ -24,7 +24,7 @@ enum NSEChatCommand: ChatCmdProtocol {
     var cmdString: String {
         switch self {
         case .showActiveUser: return "/u"
-        case let .startChat(mainApp, enableSndFiles): return "/_start main=\(onOff(mainApp)) snd_files=\(onOff(enableSndFiles)) media_sizes=on"
+        case let .startChat(mainApp, enableSndFiles): return "/_start main=\(onOff(mainApp)) snd_files=\(onOff(enableSndFiles))"
         case let .apiActivateChat(restore): return "/_app activate restore=\(onOff(restore))"
         case let .apiSuspendChat(timeoutMicroseconds): return "/_app suspend \(timeoutMicroseconds)"
         case let .apiSetNetworkConfig(networkConfig): return "/_network \(encodeJSON(networkConfig))"

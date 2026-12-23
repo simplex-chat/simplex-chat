@@ -31,6 +31,18 @@ final class ExtensionMigrationTests: XCTestCase {
         XCTAssertEqual([ntf.title, ntf.body], ["Encrypted message: database migration error", ""])
     }
 
+    func testExtensionStartsChatWithoutReadingPictureSizes() {
+        let send = sendSimpleXCmdStr
+        defer { sendSimpleXCmdStr = send }
+        var sent: [String] = []
+        sendSimpleXCmdStr = { cmd, _, _ in
+            sent.append(cmd)
+            return nil
+        }
+        XCTAssertThrowsError(try apiStartChat())
+        XCTAssertEqual(sent, ["/_start main=off snd_files=off"])
+    }
+
     private func refusedStart(_ fixture: String) throws -> DBMigrationResult {
         let refusal = try JSONSerialization.data(withJSONObject: singleFieldJSON(try fixtureJSON(fixture)))
         var requests: [(confirm: MigrationConfirmation, backgroundMode: Bool)] = []

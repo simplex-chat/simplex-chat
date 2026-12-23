@@ -85,7 +85,8 @@ ChatItem {..., media :: Maybe CIMedia} -- omitted from JSON when Nothing
 
 Image, video and link items have their preview's size, measured when they are received, sent or edited, after the app
 opts in with `/_start ... media_sizes=on`; an image's file replaces it with the size from the file's first 16 KB, when
-the file is received or when the item is sent. Loading a chat measures nothing; an item without `media` keeps the
+the file is received or when the item is sent. The iOS notification extension does not opt in, as on master (ep, 23 Dec,
+Y33 A): an item it receives has no `media`. Loading a chat measures nothing; an item without `media` keeps the
 apps' preview size read. A WebP's header is read from a prefix with `WebPDemuxPartial`, once its canvas is parsed;
 a WebP whose EXIF chunk lies past the prefix keeps the preview's size. Decodes need the whole WebP (`WebPDemux`).
 
@@ -330,7 +331,8 @@ For example, a picked picture to send:
 Chat commands and items:
 
 - `/_start main=on|off[ snd_files=off][ service_requests=on][ media_sizes=on]`: `media_sizes=on` opts in to media
-  sizes; the three apps send it, the CLI, the Haskell bots and the Node.js and Python SDKs do not.
+  sizes; the iOS, Android and desktop apps and the iOS share extension send it, the iOS notification extension, the CLI,
+  the Haskell bots and the Node.js and Python SDKs do not.
 - A chat item's JSON has `"media": {"width": 3024, "height": 4032, "sizeFrom": "file"}` when its size is known.
 
 Why the new exports are necessary: master's exports return one encoded output per call and no pixels;
@@ -607,7 +609,7 @@ Host:
 | R13 | `/Image resize/` and the sandbox tests: JPEGs past warnings and cut off, PNGs cut off, a PNG's private chunk of 32 MiB skipped within 8 MiB of module memory, Adobe CMYK, colours of other profiles, TIFF codecs |
 | Without an iOS app test | a full-size picture whose item was swiped away during its decode is not shown (`chatItem.id` in the `.task` of `FullScreenMediaView`), as only the view's drag gesture changes its item; the large file alert for an animation (`withinMaxFileSize`) and an `animationFile` sent as a file (`mediaContent` in `sendMessageAsync`), as both run only in private methods of `ComposeView`, which read its compose state and environment objects; ShareView's Cancel of a picture too large to prepare and the share list's chats shown before their pictures are decoded, as ShareView.swift is not compiled into SimpleX Snapshots; `getLinkPreview`'s read of the website's picture, which needs the network |
 | App workflows | desktop-linux: picked, pasted and dropped pictures and an animation; android-emu: pictures picked in Google Photos, which answers the app's `ACTION_PICK`, the 32-bit core; ios-sim: picked pictures, with animations in PictureSandboxTests (R7) |
-| Media sizes | `/media sizes/`: the preview's size of image, video and link items; an image's file size when sent, forwarded, and received over XFTP and in SMP chunks, plain and encrypted, in its orientation; a size beyond the first 16 KB keeps the preview's, a bad preview has none; a WebP file over 16 KB has its size; an edit that replaces a link preview, sent and received; the welcome message of an address; note folder items, also after an edit; nothing measured without the opt-in, nor when a chat loads; a read past its time limit has no size; `/media sizes recorded for the apps/` writes tests/fixtures/api/media |
+| Media sizes | `/media sizes/`: the preview's size of image, video and link items; an image's file size when sent, forwarded, and received over XFTP and in SMP chunks, plain and encrypted, in its orientation; a size beyond the first 16 KB keeps the preview's, a bad preview has none; a WebP file over 16 KB has its size; an edit that replaces a link preview, sent and received; the welcome message of an address; note folder items, also after an edit; nothing measured without the opt-in, nor when a chat loads; a read past its time limit has no size; `/media sizes recorded for the apps/` writes tests/fixtures/api/media; the iOS notification extension starts the chat without `media_sizes` (`testExtensionStartsChatWithoutReadingPictureSizes` of SimpleX Unit Tests) |
 
 Before a release: a bitmap copied on Windows from another app, such as Paint, is pasted and sent.
 
