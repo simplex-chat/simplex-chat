@@ -298,8 +298,8 @@ func saveCryptoFile(_ fileSource: CryptoFile) {
     }
 }
 
-@MainActor func savePicture(_ picture: CIFile?, _ fileSource: CryptoFile, in scope: PictureScope) async {
-    if let request = pictureRequest(picture), let still = await loadPicture(request, in: scope), still.frameCount <= 1 {
+@MainActor func savePicture(_ file: CIFile?, _ fileSource: CryptoFile, in scope: PictureScope) async {
+    if let request = pictureRequest(file), let still = await loadPicture(request, in: scope), still.frameCount <= 1 {
         addToPhotos(still.image)
     } else {
         saveCryptoFile(fileSource)

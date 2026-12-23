@@ -2518,7 +2518,7 @@ struct ChatView: View {
                 }
                 if let fileSource = fileSource, fileExists {
                     if case .image = ci.content.msgContent {
-                        saveButton(picture: ci.file, file: fileSource)
+                        saveButton(file: ci.file, fileSource: fileSource)
                     } else {
                         saveButton(file: fileSource)
                     }
@@ -2721,9 +2721,9 @@ struct ChatView: View {
             }
         }
 
-        func saveButton(picture: CIFile?, file: CryptoFile) -> Button<some View> {
+        func saveButton(file: CIFile?, fileSource: CryptoFile) -> Button<some View> {
             Button {
-                Task { await savePicture(picture, file, in: pictureScope) }
+                Task { await savePicture(file, fileSource, in: pictureScope) }
             } label: {
                 Label(
                     NSLocalizedString("Save", comment: "chat item action"),

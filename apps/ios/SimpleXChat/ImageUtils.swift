@@ -196,7 +196,7 @@ public var pictureDecodesPending: Bool {
 
 private func decodePicture(_ request: PictureRequest, _ scope: PictureScope) -> LoadedPicture? {
     if let picture = cachedPicture(request) { return picture }
-    let picture = loadPicture(request.source, key: request.key, box: request.box, scope: scope)
+    let picture = decodeFirstFrame(request.source, key: request.key, box: request.box, scope: scope)
     if let picture, let frame = picture.image.cgImage {
         pictureCache(request).setObject(CachedPicture(picture), forKey: request.key as NSString, cost: frame.bytesPerRow * frame.height)
     }
@@ -526,13 +526,13 @@ private let loadedPictureCache: NSCache<NSString, CachedPicture> = {
     return cache
 }()
 
-private func loadPicture(_ source: PictureSource, key: String, box: PictureBox? = nil, scope: PictureScope) -> LoadedPicture? {
-    openedPicture(source, key: key, box: box, scope: scope) { frames in
+private func decodeFirstFrame(_ source: PictureSource, key: String, box: PictureBox? = nil, scope: PictureScope) -> LoadedPicture? {
+    withOpenedPicture(source, key: key, box: box, scope: scope) { frames in
         frames.nextFrame().map { LoadedPicture(image: UIImage(cgImage: $0.image), source: source, frameCount: frames.frameCount, animated: frames.animated) }
     }
 }
 
-private func openedPicture<T>(_ source: PictureSource, key: String, box: PictureBox? = nil, scope: PictureScope, _ use: (PictureFrames) -> T?) -> T? {
+private func withOpenedPicture<T>(_ source: PictureSource, key: String, box: PictureBox? = nil, scope: PictureScope, _ use: (PictureFrames) -> T?) -> T? {
     let wakes = currentPictureWakes()
     if scope.isRefused(key) { return nil }
     switch openPicture(source, origin: source.requestOrigin, box: box) {
@@ -554,7 +554,7 @@ public func openAnimation(_ source: PictureSource, in scope: PictureScope) -> Pi
     case let .file(path, _): "animation \(path)"
     }
     let wakes = currentPictureWakes()
-    let frames = openedPicture(source, key: key, scope: scope) { $0.animated ? $0 : nil }
+    let frames = withOpenedPicture(source, key: key, scope: scope) { $0.animated ? $0 : nil }
     frames?.refused = { scope.refuse(key, wakesBefore: wakes) }
     return frames
 }
@@ -628,7 +628,7 @@ public func saveImage(_ uiImage: UIImage) -> CryptoFile? {
 }
 
 public func savePreparedImage(_ data: Data) -> CryptoFile? {
-    let ext = data.starts(with: [0x89, 0x50, 0x4E, 0x47]) ? "png" : "jpg"
+    let ext = ImageFileType.png.matches(data) ? "png" : "jpg"
     return saveFile(data, generateNewFileName("IMG", ext), encrypted: privacyEncryptLocalFilesGroupDefault.get())
 }
 
