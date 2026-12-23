@@ -96,11 +96,11 @@ sequenceDiagram
 | R3 (U4, U5, U7, U11) | A sent picture and its preview are at least the quality of master's at the same byte size, measured with SSIMULACRA 2, from one sandbox call that decodes, resizes, sharpens, searches the size and quality, and encodes. A sent PNG and a PNG preview are compressed at zlib level 8 (ep, Y14). |
 | R4 (U5) | The share extension passes the memory it has left; a picture that does not fit is refused, and the extension offers to send it as a file. |
 | R5 (U6) | Each sandbox call has a memory limit and a deadline by its kind of call and the picture's pixels (section 9); a call over either is refused. |
-| R6 (U6) | A refused picture is not decoded again at the same size while its chat or screen stays open; it is decoded again after the chat or screen opens again, or the app returns to the foreground (on desktop, after the system wakes). |
+| R6 (U6) | A refused picture is not decoded again at the same size while its chat or screen stays open; it is decoded again after the chat or screen opens again, or the app returns to the foreground (on desktop, after the system wakes). A still preview from others that the sandbox refuses is decoded once more before its refusal is kept (changed 22 Dec: ep's decision of 22 Dec). |
 | R7 (U3) | At most five animations play at once. |
 | R8 (U1–U11) | Pictures are prepared and shown at least as fast as before this change, and the app uses less memory than master to prepare them. |
 | R9 | The change is the smallest that meets these rules: no duplication, master's code and APIs kept wherever they serve, code changed where it is. |
-| R10 | Third-party code is included only as git submodules, and our changes to it as patch files; nothing generated is stored in git. |
+| R10 | Third-party code is included only as git submodules, and our changes to it as commits on its fork in simplex-chat (changed 22 Dec: ep's decisions of 19 and 20 Dec); nothing generated is stored in git. |
 | R11 (U1–U11) | Pictures from others and pictures the user picks have separate limits (section 9). |
 | R12 (U8) | A picked file in a format the sandbox does not decode, such as HEIC or a camera RAW file, is converted by the platform, as today; a picture from others in such a format shows the error placeholder. |
 | R13 (U9) | The sandbox shows what browsers show: JPEGs past the warnings of libjpeg-turbo, what was received of a cut-off picture, Adobe CMYK JPEGs in their colours, and other colour profiles converted to sRGB, or to Display P3 when the picture's gamut is wider. |
@@ -110,7 +110,7 @@ sequenceDiagram
 ```mermaid
 flowchart LR
   subgraph Apps
-    FN["Display funnels<br>iOS imageFromBase64, getLoadedImage<br>Kotlin base64ToBitmap, decodeBase64Image,<br>getLoadedImage, loadImageBitmap"]
+    FN["Display funnels<br>iOS PictureView, loadPicture<br>Kotlin base64ToBitmap, decodeBase64Image,<br>getLoadedImage"]
     AV["Animation views"]
     EP["Sending entry points<br>pick, paste, drop, camera"]
     SE["iOS share extension"]
@@ -130,6 +130,9 @@ flowchart LR
   SE --> EX
   EX --> IM --> API --> H --> M
 ```
+
+The display funnels are named as built (changed 22 Dec: iOS imageFromBase64 and getLoadedImage, and Kotlin
+loadImageBitmap, were replaced as the apps' code was written).
 
 The module is the only place where the bytes of pictures from others or from other apps are parsed. What leaves it is
 data that the host checks: pixels and frames with their sizes, and the encoded sent picture and preview.
@@ -157,6 +160,7 @@ The Haskell API and the C exports: [3-spec.md](3-spec.md), sections 1 and 4.
 | Who | Master | With this change |
 |---|---|---|
 | A user shown a picture from others | decoded by the platform | the same picture, decoded in the sandbox |
+| A user shown a picture smaller than it is, such as in a chat row | decoded at its full size on Android and desktop, and at the size shown on iOS | decoded at the nearest size above the one shown, a JPEG at the nearest eighth of its size, and shrunk the rest of the way by the graphics chip (changed 22 Dec: ep's decision of 22 Dec) |
 | A user shown a picture from others that the sandbox refuses, that is in another format, or that has more pixels than 4320 × 4320 | the platform's behaviour | the error placeholder; decoded again after its chat or screen opens again, or the app returns to the foreground; on desktop, after the system wakes |
 | A user shown an animation | played by Coil (Android), Skia (desktop) or SwiftyGif (iOS, GIF only) | played from the sandbox's frames on every platform, by the timing of the desktop app (section 10) |
 | A user shown more than 5 animations at once | each played | at most 5 play; the others show their first frame until a playing one leaves the screen, in the order they wait; a hidden or covered animation stops at once |

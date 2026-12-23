@@ -1,6 +1,7 @@
 # Pictures decoded in a sandbox: decisions
 
-The user's decisions, made in the conversation of this work from 2026-11-24 to 2026-12-13. D20–D29 are the decisions
+The user's decisions, made in the conversation of this work from 2026-11-24 to 2026-12-22 (changed 22 Dec: the end
+date of D31–D38). D20–D29 are the decisions
 of the earlier plans on #8315 (plans/2026-11-22-core-webp-decoding.md, 2026-11-28-core-image-sandbox.md and
 2026-11-29-image-sandbox-apps.md), with their identifiers there.
 
@@ -103,7 +104,8 @@ of the earlier plans on #8315 (plans/2026-11-22-core-webp-decoding.md, 2026-11-2
 - Shapes: none in this plan
 
 ### D19 (Q1). The module generated in each build
-- Decision: the module's C is generated during each build of the core, from the submodules and patch files,
+- Decision: the module's C is generated during each build of the core, from the submodules, our changes being
+  commits on their forks (changed 22 Dec: ep's decisions of 19 and 20 Dec, D36),
   without a cache: the generation took 32–102 s in CI.
 - Shapes: R10
 
@@ -184,3 +186,20 @@ of the earlier plans on #8315 (plans/2026-11-22-core-webp-decoding.md, 2026-11-2
 - Decision: a size read gets at most 5 ms for a preview and 20 ms for a file's first 16 KB, measured from when a sandbox
   thread takes the call (7.5 and 30 in code).
 - Shapes: R5, R8
+
+## Later decisions (added 22 Dec)
+
+### D36 (ep, 19 and 20 Dec). Library changes as fork commits
+- Decision: our changes to a third-party library are commits on its fork in simplex-chat, pinned as the submodule;
+  a pull request to a fork carries only our commits, and ep moves a fork to newer upstream code.
+- Words (20 Dec): "PRs exist ONLY for your code, not to merge code of other people that exists upstream."
+- Shapes: R10
+
+### D37 (ep, 22 Dec). Pictures decoded at the size shown
+- Decision: a picture shown smaller than it is is decoded at the nearest size above the one shown: a JPEG at the
+  nearest eighth of its size, shrunk the rest of the way by the graphics chip (Y29, option A).
+- Shapes: R8
+
+### D38 (ep, 22 Dec). A refused preview decoded once more
+- Decision: a still preview from others that the sandbox refuses is decoded once more before its refusal is kept.
+- Shapes: R6
