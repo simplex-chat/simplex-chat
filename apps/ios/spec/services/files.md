@@ -182,7 +182,8 @@ public let MAX_VOICE_MESSAGE_LENGTH = TimeInterval(300) // 5 minutes (300 second
 - Previews are decoded in the box their view shows them in (`previewRequest` with a box): a profile picture, a quote
   (68 pt), a chat list's square, a reaction menu's avatar and a share extension chat's avatar in the box that covers
   their side (`previewCoverBox`), compose previews within 80 × 60 pt, also in the share extension, whose picture
-  preview is decoded within 60 pt of height and that texture side of width; a bubble and the full screen decode them whole
+  preview is decoded within 60 pt of height and 4320 pixels of width, so that the extension creates no Metal device; a
+  bubble and the full screen decode them whole
 - Decoded pictures are cached by file and box in at most 128 MiB, previews by data URI and box in at most 64 MiB; for
   a new box, `PictureView` keeps showing the frame of the same picture, without a decode when it covers that box and
   after that box's decode fails

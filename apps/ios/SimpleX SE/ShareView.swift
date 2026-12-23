@@ -156,7 +156,7 @@ struct ShareView: View {
     }
 
     @ViewBuilder private func imagePreview(_ imgStr: String) -> some View {
-        PictureView(previewRequest(imgStr, box: CGSize(width: .infinity, height: 60 * displayScale))) { picture in
+        PictureView(previewRequest(imgStr, box: CGSize(width: 4320, height: 60 * displayScale))) { picture in
             previewArea {
                 Image(uiImage: picture.image)
                     .resizable()
