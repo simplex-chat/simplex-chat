@@ -639,13 +639,12 @@ testHeaderDeadline = do
   (busyRead, t5) <- timed $ headerOf defaultLimits $ readerInput bmp \offset p n -> busyFor 200000000 >> bytesReader bmp offset p n
   busyRead `shouldBe` header
   t5 `shouldSatisfy` (>= 0.2)
-  crowded <- sandboxCrowdOneCpu 2
-  when (os == "linux") $ crowded `shouldBe` 0
-  when (crowded == 0) do
+  when (os == "linux") do
+    sandboxCrowdOneCpu 2 `shouldReturn` 0
     (starved, t6) <- timed $ headerSpin 65536
     sandboxEndCrowd
     starved `shouldBe` Left (FRefused "deadline exceeded")
-    t6 `shouldSatisfy` \t -> t >= 0.1 && t < 2.5
+    t6 `shouldSatisfy` \t -> t >= 0.1 && t < 1
   where
     headerSpin size = testCallAs CallHeader defaultLimits {displayTime = fixed 2000} \l -> sandboxSpin l size
     bmp = BL.toStrict $ encodeBitmap $ photo (37, 23)
