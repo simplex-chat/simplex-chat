@@ -260,7 +260,7 @@ fun decodeReceivedPicture(key: String, source: String, cryptoArgs: CryptoFileArg
   }
 }
 
-fun decodeBase64Image(dataUri: String, width: Int, pauseBeforeRetry: () -> Boolean = ::pauseBeforePreviewRetry): ImageBitmap? =
+fun decodeBase64Image(dataUri: String, width: Int, pauseBeforeRetry: () -> Boolean): ImageBitmap? =
   (decodePicture(dataUri, null, PictureOrigin.OthersPreview, IntSize(width, MAX_PICTURE_SIDE), pauseBeforeRetry) as? PictureResult.Opened)?.value?.first
 
 fun decodeThemeImage(dataUri: String): ImageBitmap? =

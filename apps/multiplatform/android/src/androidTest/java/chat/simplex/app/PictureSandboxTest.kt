@@ -50,6 +50,7 @@ import chat.simplex.common.platform.decodeReceivedPicture
 import chat.simplex.common.platform.getAppFilePath
 import chat.simplex.common.platform.getWallpaperFilePath
 import chat.simplex.common.platform.isAppOnForeground
+import chat.simplex.common.platform.pauseBeforePreviewRetry
 import chat.simplex.common.platform.pictureSize
 import chat.simplex.common.platform.previewSize
 import chat.simplex.common.platform.previewWarmUpInputs
@@ -136,7 +137,7 @@ class PictureSandboxTest {
   fun aPreviewRefusedOnceIsDecodedOnceMore() {
     val width = Random.nextInt(41, 400)
     val preview = "data:image/png;base64," + Base64.encodeToString(solid(android.graphics.Color.RED, width, 29), Base64.NO_WRAP)
-    assertNotNull(decodeBase64Image(preview, 4320))
+    assertNotNull(decodeBase64Image(preview, 4320, ::pauseBeforePreviewRetry))
     val open = chatImageOpen
     var opens = 0
     try {
@@ -170,8 +171,8 @@ class PictureSandboxTest {
     assertEquals(IntSize(64, 32), base64ToBitmap(uri(65536), scope).let { IntSize(it.width, it.height) })
     assertSame(errorBitmap, base64ToBitmap(uri(65537), scope).asAndroidBitmap())
     assertEquals(IntSize(16, 9), previewSize(uri(65537), scope))
-    assertEquals(IntSize(64, 32), decodeBase64Image(uri(65536), 4320)?.let { IntSize(it.width, it.height) })
-    assertNull(decodeBase64Image(uri(65537), 4320))
+    assertEquals(IntSize(64, 32), decodeBase64Image(uri(65536), 4320, ::pauseBeforePreviewRetry)?.let { IntSize(it.width, it.height) })
+    assertNull(decodeBase64Image(uri(65537), 4320, ::pauseBeforePreviewRetry))
     File(getWallpaperFilePath("")).mkdirs()
     val imported = ThemeWallpaper(image = uri(65537)).importFromString().imageFile
     assertNotNull("a theme's picture over 64 KiB is not imported", imported)
