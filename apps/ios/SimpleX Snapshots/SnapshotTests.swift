@@ -3859,9 +3859,9 @@ final class PictureSandboxTests: XCTestCase {
         try XCTUnwrap(picture(CGSize(width: 1200, height: 900), .blue).jpegData(compressionQuality: 0.9)).write(to: getAppFilePath(name))
         defer { removeFile(name) }
         let file = CIFile.getSample(fileId: 9208, fileName: name, filePath: name)
-        let narrow = try XCTUnwrap(pictureRequest(file, box: CGSize(width: 300, height: .infinity)))
-        let wide = try XCTUnwrap(pictureRequest(file, box: CGSize(width: 600, height: .infinity)))
-        XCTAssertNotNil(decodedPicture(file, box: CGSize(width: 300, height: .infinity)))
+        let narrow = try XCTUnwrap(pictureRequest(file, box: CGSize(width: 300, height: CGFloat.infinity)))
+        let wide = try XCTUnwrap(pictureRequest(file, box: CGSize(width: 600, height: CGFloat.infinity)))
+        XCTAssertNotNil(decodedPicture(file, box: CGSize(width: 300, height: CGFloat.infinity)))
         let lock = NSLock()
         var started = false
         let release = DispatchSemaphore(value: 0)
