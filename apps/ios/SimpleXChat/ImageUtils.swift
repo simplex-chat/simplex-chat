@@ -119,7 +119,7 @@ public struct PictureView<Content: View, Placeholder: View, Failure: View>: View
             return (picture, true)
         }
         if let loaded, loaded.request.source == request.source, failed != request {
-            return (loaded.picture, false)
+            return (loaded.picture, covers(loaded.picture, request.box))
         }
         return nil
     }
@@ -128,8 +128,18 @@ public struct PictureView<Content: View, Placeholder: View, Failure: View>: View
         if let picture = await loadPicture(request, in: scope), !Task.isCancelled {
             loaded = (request, picture)
         } else if !Task.isCancelled {
-            failed = request
+            if let loaded, loaded.request.source == request.source {
+                self.loaded = (request, loaded.picture)
+            } else {
+                failed = request
+            }
         }
+    }
+
+    private func covers(_ picture: LoadedPicture, _ box: PictureBox?) -> Bool {
+        let (width, height) = pictureBox(box)
+        let size = picture.image.size
+        return size.height > 0 && size.width >= min(CGFloat(width), CGFloat(height) * size.width / size.height).rounded(.down)
     }
 }
 
