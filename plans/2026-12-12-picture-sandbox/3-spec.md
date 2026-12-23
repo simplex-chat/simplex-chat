@@ -14,6 +14,8 @@ The core's API over the sandbox, the module `Simplex.Chat.Picture` over the host
 data Input
   = InputBytes ByteString
   | InputHandle Handle -- a descriptor is read through fdToHandle
+  | InputFile FilePath -- a chat file, opened and closed by the module
+  | InputEncrypted FilePath CryptoFileArgs -- an encrypted chat file, decrypted as it is read
   | InputReader Word64 (Word64 -> Ptr Word8 -> Int -> IO Bool) -- the size, and a read of n bytes at an offset
   | InputDIB Input -- a DIB of the Windows clipboard; the module writes the 14 bytes of its BMP file header
 
@@ -39,9 +41,10 @@ data Failure = FUnsupported | FTooLarge | FRefused String | FTransient String --
 open :: Limits -> Input -> (Int, Int) -> IO (Either Failure (Opened, Frames))
 framesSize :: Frames -> (Int, Int) -- after the EXIF orientation; the decode size that the sandbox computes from the box (§6.1, readers)
 framesHeader :: Frames -> ImageHeader -- format, size, frame count, loop count (0 for an endless animation), orientation
+uprightSize :: ImageHeader -> (Int, Int) -- the size after the EXIF orientation: the stored media size, and chat_image_open's with a box of 0 × 0
 framesAlpha :: Frames -> Bool
 framesProfile :: Frames -> ColourProfile -- of the pixels after the colour conversion
-nextFrame :: Frames -> PixelFormat -> Ptr Word8 -> Int -> IO (Either String Int) -- the frame's duration in ms
+nextFrame :: Frames -> PixelFormat -> Ptr Word8 -> Int -> Int -> IO (Either Failure Int) -- row bytes and rows of the buffer; the frame's duration in ms
 closeFrames :: Frames -> IO ()
 prepare :: Limits -> Input -> PrepareBox -> Bool -> (Opened -> [PrepareOutput]) -> IO (Either Failure (Opened, [Either String ByteString])) -- Bool: square
 ```
@@ -77,7 +80,7 @@ data CIMediaSize = CIMSPreview | CIMSFile -- JSON "preview" | "file"
 ChatItem {..., media :: Maybe CIMedia} -- omitted from JSON when Nothing
 ```
 
-Image, video and link items have their preview's size, measured once when they are received or sent, after the app
+Image, video and link items have their preview's size, measured when they are received, sent or edited, after the app
 opts in with `/_start ... media_sizes=on`; an image's file replaces it with the size from the file's first 16 KB, when
 the file is received or when the item is sent. Loading a chat measures nothing; an item without `media` keeps the
 apps' preview size read.
@@ -257,7 +260,10 @@ sequenceDiagram
 ```
 
 A sent item (saveSndChatItems, createLocalChatItems) is measured from its image file, else from its preview, before
-it is inserted; a forward is measured from its file in the same way.
+it is inserted; a forward is measured from its file in the same way. An item made without a message (createChatItems:
+a welcome message, a contact request message, an address auto-reply) is measured from its preview. A sent or received
+edit measures its new content in the same way before the item is updated; an edit while measuring is off leaves the
+item without a size.
 
 The CLI and bots: `loadImageData` (Commands.hs:208) and `SendImage` (Commands.hs:3640) call `prepare` with
 `pickedLimits`; `ForwardImage` (Commands.hs:3650), with `othersLimits`, and `fixedImagePreview` (Commands.hs:229)
@@ -337,8 +343,8 @@ chat_items
   media_from_file  INTEGER   -- SMALLINT in Postgres; 0 the preview's size, 1 the file's
 ```
 
-The columns are written when an item is inserted and when its image file is measured, and read by the three item
-SELECTs of Store/Messages.hs.
+The columns are written when an item is inserted or updated and when its image file is measured, and read by the
+three item SELECTs of Store/Messages.hs.
 
 ## 6. Changes by module
 
@@ -505,7 +511,7 @@ Host:
 | `src/Simplex/Chat/Mobile.hs` | the exports of section 4 |
 | `src/Simplex/Chat/Library/Commands.hs` | `loadImageData` (:208) and `SendImage` (:3640) with `pickedLimits`; `loadImageData` also accepts `.webp`; `ForwardImage` (:3650) with `othersLimits` |
 | `src/Simplex/Chat/Messages.hs` | `CIMedia`, `CIMediaSize`, `ChatItem`'s `media` |
-| `src/Simplex/Chat/Library/Internal.hs` | `itemMedia` before the inserts of `saveRcvChatItem'`, `saveSndChatItems` and `createLocalChatItems`; `updateFileMedia` for a received image file; the reads over `openHeader`: a data URI, or a file's first 16 KB through `CF.withFile` and `CF.hGet` |
+| `src/Simplex/Chat/Library/Internal.hs` | `itemMedia` before the inserts of `saveRcvChatItem'`, `saveSndChatItems`, `createLocalChatItems` and `createChatItems`, and before the updates of edits in Commands.hs and Subscriber.hs; `updateFileMedia` for a received image file; the reads over `openHeader`: a data URI, or a file's first 16 KB through `CF.withFile` and `CF.hGet` |
 | `src/Simplex/Chat/Library/Subscriber.hs` | `updateFileMedia` before `CEvtRcvFileComplete`, after XFTP `RFDONE` and the last SMP chunk |
 | `src/Simplex/Chat/Store/Messages.hs` | the media columns in the item insert, the three item SELECTs and `updateChatItemMedia` |
 | `src/Simplex/Chat/Controller.hs`, `Library/Commands.hs` | `StartChat`'s `mediaSizes` and `measureMediaSizes`, set by `startChatController` as `serviceRequests` |
@@ -593,7 +599,7 @@ Host:
 | R12 | `/Mobile API Tests/` and app tests: HEIC, a DNG and a NEF return status 1 and are converted by the platform; a picked wallpaper is stored as JPEG or PNG, also when the platform converts it, and a wallpaper file of a format the sandbox does not read is not shown; an imported theme's wallpaper names only a file of the wallpapers, and a stored path such as `../x` resolves inside the wallpaper directory, and one whose last component is empty, `.` or `..` names no file |
 | R13 | `/Image resize/` and the sandbox tests: JPEGs past warnings and cut off, PNGs cut off, a PNG's private chunk of 32 MiB skipped within 8 MiB of module memory, Adobe CMYK, colours of other profiles, TIFF codecs |
 | App workflows | desktop-linux: picked, pasted and dropped pictures and an animation; android-emu: pictures picked in Google Photos, which answers the app's `ACTION_PICK`, the 32-bit core; ios-sim: picked pictures and an animation |
-| Media sizes | `/media sizes/`: the preview's size of image, video and link items; an image's file size when sent, forwarded, and received over XFTP and in SMP chunks, plain and encrypted, in its orientation; a size beyond the first 16 KB keeps the preview's, a bad preview has none; nothing measured without the opt-in, nor when a chat loads; a read past its time limit has no size; `/media sizes recorded for the apps/` writes tests/fixtures/api/media |
+| Media sizes | `/media sizes/`: the preview's size of image, video and link items; an image's file size when sent, forwarded, and received over XFTP and in SMP chunks, plain and encrypted, in its orientation; a size beyond the first 16 KB keeps the preview's, a bad preview has none; an edit that replaces a link preview, sent and received; the welcome message of an address; note folder items, also after an edit; nothing measured without the opt-in, nor when a chat loads; a read past its time limit has no size; `/media sizes recorded for the apps/` writes tests/fixtures/api/media |
 
 Before a release: a bitmap copied on Windows from another app, such as Paint, is pasted and sent.
 
