@@ -446,8 +446,13 @@ final class ChatPositionTests: XCTestCase {
 
     @MainActor
     private func settle() async throws {
-        try await Task.sleep(nanoseconds: 700_000_000)
+        try await Task.sleep(nanoseconds: 50_000_000)
+        let start = Date(), offset = scrollView.contentOffset.y
+        let busy = (animatingOffset: scrollView.animatingOffset, animatedScrolling: scrollView.listState.isAnimatedScrolling)
         try await waitFor { !self.scrollView.animatingOffset && !self.scrollView.listState.isAnimatedScrolling }
+        if busy.animatingOffset || busy.animatedScrolling {
+            print("experiment \(name) settle at 0.05 s: \(busy), at rest after \(Date().timeIntervalSince(start)) s more, moved \(scrollView.contentOffset.y - offset)")
+        }
     }
 
     @MainActor
