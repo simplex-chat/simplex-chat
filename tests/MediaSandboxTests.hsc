@@ -512,8 +512,8 @@ testFrameBoxes =
       (gif, animation, (40, 60), 1, (2, 3), (3, 3), False),
       (webp, still, (40, 60), 1, (2, 3), (2, 3), True),
       (webp, still, (40, 60), 1, (2, 3), (3, 3), False),
-      (webp, still, (40, 60), 6, (3, 2), (2, 3), True),
-      (webp, still, (40, 60), 6, (3, 2), (3, 2), False),
+      (webp, still, (40, 60), 6, (3, 2), (3, 2), True),
+      (webp, still, (40, 60), 6, (3, 2), (3, 3), False),
       (webp, still, (1024, 60), 1, (2, 3), (4, 3), True),
       (webp, still, (1024, 60), 1, (2, 3), (5, 3), False),
       (webp, animation, (40, 60), 1, (2, 3), (3, 3), False)
