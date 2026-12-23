@@ -2886,6 +2886,28 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertEqual(added, [CGSize(width: 5000, height: 1000)])
     }
 
+    @MainActor
+    func testSaveSharesTheFileOfAnAnimationOrOfAPictureNotDecoded() async throws {
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        let add = addToPhotos
+        defer { addToPhotos = add }
+        var added = 0
+        addToPhotos = { _ in added += 1 }
+        for (i, data) in [try animatedGif(), Data([0xFF, 0xD8, 0xFF, 0xD9])].enumerated() {
+            let name = "save-\(UUID().uuidString)"
+            try data.write(to: getAppFilePath(name))
+            defer { removeFile(name) }
+            let source = CryptoFile(filePath: name, cryptoArgs: nil)
+            var file = CIFile.getSample(fileId: Int64(9210 + i), fileName: name, filePath: name)
+            file.fileSource = source
+            await savePicture(file, source, in: PictureScope())
+            let sheet = try XCTUnwrap(getTopViewController() as? UIActivityViewController)
+            _ = await waitUntil(5) { !sheet.isBeingPresented }
+            await withCheckedContinuation { cont in sheet.dismiss(animated: false) { cont.resume() } }
+        }
+        XCTAssertEqual(added, 0)
+    }
+
     func testPreviewSizeWithoutKeepingItsFrame() throws {
         let size = CGSize(width: Int.random(in: 40...400), height: 42)
         let preview = try previewUri(picture(size, UIColor(hue: .random(in: 0...1), saturation: 1, brightness: 1, alpha: 1)))
@@ -3592,6 +3614,46 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertEqual(try temporary(), before.union([url.lastPathComponent]))
     }
 
+    func testPickedAnimationBeyondOthersLimitsIsAFileAttachment() throws {
+        let gif = twoFrameGif(loops: 0, side: 4400)
+        guard case let .animationFile(url, preview)? = UploadContent.loadImageFileFromURL(url: try file("compose-beyond.gif", gif)) else { return XCTFail("not a file attachment") }
+        defer { removeFile(url) }
+        XCTAssertEqual(try Data(contentsOf: url), gif)
+        XCTAssertEqual(imageFromBase64(preview)?.size.width, imageFromBase64(preview)?.size.height)
+    }
+
+    func testPastedProfilePictureIsASquarePreview() async throws {
+        let png = try XCTUnwrap(picture(CGSize(width: 640, height: 480), .purple).pngData())
+        UIPasteboard.general.setData(png, forPasteboardType: UTType.png.identifier)
+        let preview = try XCTUnwrap(await pastedProfileImage())
+        XCTAssertLessThanOrEqual(preview.count, 12500)
+        let image = try XCTUnwrap(imageFromBase64(preview))
+        XCTAssertEqual(image.size.width, image.size.height)
+        UIPasteboard.general.setData(Data([0xFF, 0xD8, 0xFF, 0xD9]), forPasteboardType: UTType.jpeg.identifier)
+        let broken = await pastedProfileImage()
+        XCTAssertNil(broken)
+    }
+
+    func testLinkPicturePreparedAsAPreviewFromItsData() throws {
+        let jpeg = try XCTUnwrap(picture(CGSize(width: 1600, height: 900), .cyan).jpegData(compressionQuality: 0.9))
+        let preview = try XCTUnwrap(linkPicturePreview(jpeg))
+        XCTAssertLessThanOrEqual(preview.count, 14000)
+        let size = try XCTUnwrap(imageFromBase64(preview)?.size)
+        XCTAssertEqual(size.width / size.height, 16 / 9, accuracy: 0.05)
+        XCTAssertNil(linkPicturePreview(Data([0xFF, 0xD8, 0xFF, 0xD9])))
+    }
+
+    func testSendAsFileSharesTheOfferedPictureFile() {
+        let model = ShareModel()
+        let file = CryptoFile(filePath: "large.jpg", cryptoArgs: nil)
+        model.tooLargePicture = file
+        model.sendAsFile(file)
+        XCTAssertNil(model.tooLargePicture)
+        guard case let .data(sent)? = model.sharedContent else { return XCTFail("not sent as a file") }
+        XCTAssertEqual(sent.filePath, "large.jpg")
+        XCTAssertFalse(model.bottomBar.isLoading)
+    }
+
     func testWallpaperOfPreparedBytesAndOfAnAnimationsFirstFrame() throws {
         try FileManager.default.createDirectory(at: getWallpaperDirectory(), withIntermediateDirectories: true)
         let jpeg = try file("wallpaper.jpg", XCTUnwrap(picture(CGSize(width: 640, height: 480), .green).jpegData(compressionQuality: 0.9)))
@@ -4168,8 +4230,9 @@ final class PictureSandboxTests: XCTestCase {
         return data as Data
     }
 
-    private func twoFrameGif(loops: UInt8) -> Data {
-        let header: [UInt8] = Array("GIF89a".utf8) + [0x01, 0x00, 0x01, 0x00, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF]
+    private func twoFrameGif(loops: UInt8, side: UInt16 = 1) -> Data {
+        let size = [UInt8(side & 0xFF), UInt8(side >> 8)]
+        let header: [UInt8] = Array("GIF89a".utf8) + size + size + [0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0xFF, 0xFF, 0xFF]
         let netscape: [UInt8] = [0x21, 0xFF, 0x0B] + Array("NETSCAPE2.0".utf8) + [0x03, 0x01, loops, 0x00, 0x00]
         let frame: [UInt8] = [0x21, 0xF9, 0x04, 0x00, 0x05, 0x00, 0x00, 0x00, 0x2C, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00, 0x02, 0x02, 0x44, 0x01, 0x00]
         return Data(header + netscape + frame + frame + [0x3B])

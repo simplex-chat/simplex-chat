@@ -1017,7 +1017,7 @@ public func getLinkPreview(url: URL, cb: @escaping (LinkPreview?) -> Void) {
     }
 }
 
-private func linkPicturePreview(_ data: Data) -> String? {
+func linkPicturePreview(_ data: Data) -> String? {
     let url = URL(fileURLWithPath: generateNewFileName(getTempFilesDirectory().path + "/" + "link", "data", fullPath: true))
     do {
         try data.write(to: url)
