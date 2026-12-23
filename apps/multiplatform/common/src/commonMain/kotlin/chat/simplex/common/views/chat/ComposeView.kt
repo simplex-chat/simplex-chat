@@ -600,27 +600,24 @@ fun ComposeView(
   }
 
   fun deleteUnusedFiles() {
-    val shared = chatModel.sharedContent.value
-    if (shared == null) {
-      chatModel.filesToDelete.forEach { it.delete() }
-      chatModel.filesToDelete.clear()
-    } else {
-      val sharedPaths = when (shared) {
-        is SharedContent.Media -> shared.uris.map { it.toString() }
-        is SharedContent.File -> listOf(shared.uri.toString())
-        is SharedContent.Text -> emptyList()
-        is SharedContent.Forward -> emptyList()
-        is SharedContent.ChatLink -> emptyList()
-        is SharedContent.MyAddress -> emptyList()
-      }
-      // When sharing a file and pasting it in SimpleX itself, the file shouldn't be deleted before sending or before leaving the chat after sharing
-      chatModel.filesToDelete.removeAll { file ->
-        if (sharedPaths.any { it.endsWith(file.name) }) {
-          false
-        } else {
-          file.delete()
-          true
-        }
+    val sharedPaths = when (val shared = chatModel.sharedContent.value) {
+      null -> emptyList()
+      is SharedContent.Media -> shared.uris.map { it.toString() }
+      is SharedContent.File -> listOf(shared.uri.toString())
+      is SharedContent.Text -> emptyList()
+      is SharedContent.Forward -> emptyList()
+      is SharedContent.ChatLink -> emptyList()
+      is SharedContent.MyAddress -> emptyList()
+    }
+    val draftPaths = listOfNotNull((chatModel.draft.value?.preview as? ComposePreview.VoicePreview)?.voice)
+    val keptPaths = sharedPaths + draftPaths
+    // When sharing a file and pasting it in SimpleX itself, the file shouldn't be deleted before sending or before leaving the chat after sharing
+    chatModel.filesToDelete.removeAll { file ->
+      if (keptPaths.any { it.endsWith(file.name) }) {
+        false
+      } else {
+        file.delete()
+        true
       }
     }
   }
