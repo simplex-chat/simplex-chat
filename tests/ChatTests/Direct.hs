@@ -183,6 +183,14 @@ chatDirectTests = do
       sameVerificationCode "123 456 789" "12345 6789" `shouldBe` True
     it "mark contact verified" testMarkContactVerified
     it "mark group member verified" testMarkGroupMemberVerified
+    it "version 4 connection shows the transcript code" testTranscriptCode
+    it "version 4 on one side shows the current code" $ testCurrentCodeOneSide testCfg
+    it "version 4 on one side shows the current code, previous version" $ testCurrentCodeOneSide testCfgVPrev
+    it "group member transcript code" testGroupMemberTranscriptCode
+    it "codes kept when version 4 is turned off and on" testCodesKeptVersion4OffOn
+    it "upgrade security code" testUpgradeSecurityCode
+    it "renegotiated with version 4 off" testRenegotiatedVersion4Off
+    it "security code recorded for the apps" testSecurityCodeFixtures
 #if !defined(dbPostgres)
   -- TODO [postgres] restore from outdated db backup (same as in agent)
   describe "message errors" $ do
@@ -3488,6 +3496,144 @@ testMarkGroupMemberVerified =
         connVerified
           | verified = "connection verified"
           | otherwise = "connection not verified, use /code command to see security code"
+
+testTranscriptCode :: HasCallStack => TestParams -> IO ()
+testTranscriptCode =
+  testChat2 aliceProfile bobProfile $ \alice bob -> do
+    setE2EVersion4 alice True
+    setE2EVersion4 bob True
+    connectUsers alice bob
+    code <- contactCodes alice "bob" bob "alice"
+    transcriptCodes alice `shouldReturn` [Just code]
+    transcriptCodes bob `shouldReturn` [Just code]
+    alice ##> ("/verify bob " <> code)
+    alice <## "connection verified"
+
+testCurrentCodeOneSide :: HasCallStack => ChatConfig -> TestParams -> IO ()
+testCurrentCodeOneSide bobCfg =
+  runTestCfg2 testCfg bobCfg $ \alice bob -> do
+    setE2EVersion4 alice True
+    connectUsers alice bob
+    void $ contactCodes alice "bob" bob "alice"
+    transcriptCodes alice `shouldReturn` [Nothing]
+    transcriptCodes bob `shouldReturn` [Nothing]
+
+testGroupMemberTranscriptCode :: HasCallStack => TestParams -> IO ()
+testGroupMemberTranscriptCode =
+  testChat2 aliceProfile bobProfile $ \alice bob -> do
+    setE2EVersion4 alice True
+    setE2EVersion4 bob True
+    createGroup2 "team" alice bob
+    code <- contactCodes alice "#team bob" bob "#team alice"
+    transcriptCodes alice >>= (`shouldContain` [Just code])
+    transcriptCodes bob >>= (`shouldContain` [Just code])
+
+testCodesKeptVersion4OffOn :: HasCallStack => TestParams -> IO ()
+testCodesKeptVersion4OffOn =
+  testChat3 aliceProfile bobProfile cathProfile $ \alice bob cath -> do
+    connectUsers alice cath
+    cCode <- contactCodes alice "cath" cath "alice"
+    alice ##> ("/verify cath " <> cCode)
+    alice <## "connection verified"
+    setE2EVersion4 alice True
+    setE2EVersion4 bob True
+    connectUsers alice bob
+    bCode <- contactCodes alice "bob" bob "alice"
+    alice ##> ("/verify bob " <> bCode)
+    alice <## "connection verified"
+    setE2EVersion4 alice False
+    contactCodes alice "bob" bob "alice" `shouldReturn` bCode
+    contactVerified alice "bob" 3 True
+    setE2EVersion4 alice True
+    setE2EVersion4 cath True
+    contactCodes alice "cath" cath "alice" `shouldReturn` cCode
+    contactVerified alice "cath" 2 True
+
+testUpgradeSecurityCode :: HasCallStack => TestParams -> IO ()
+testUpgradeSecurityCode =
+  testChat2 aliceProfile bobProfile $ \alice bob -> do
+    connectUsers alice bob
+    code <- contactCodes alice "bob" bob "alice"
+    alice ##> ("/verify bob " <> code)
+    alice <## "connection verified"
+    bob ##> ("/verify alice " <> code)
+    bob <## "connection verified"
+    setE2EVersion4 alice True
+    setE2EVersion4 bob True
+    alice <##> bob
+    alice ##> "/sync bob force=on"
+    alice <## "connection synchronization started"
+    concurrentlyN_
+      [ do
+          alice <## "bob: connection synchronization agreed"
+          alice <## "bob: security code changed"
+          alice <## "bob: connection synchronized",
+        do
+          bob <## "alice: connection synchronization agreed"
+          bob <## "alice: security code changed"
+          bob <## "alice: connection synchronized"
+      ]
+    code' <- contactCodes alice "bob" bob "alice"
+    code' `shouldNotBe` code
+    transcriptCodes alice `shouldReturn` [Just code']
+    transcriptCodes bob `shouldReturn` [Just code']
+    contactVerified alice "bob" 2 False
+
+testRenegotiatedVersion4Off :: HasCallStack => TestParams -> IO ()
+testRenegotiatedVersion4Off =
+  testChat2 aliceProfile bobProfile $ \alice bob -> do
+    setE2EVersion4 alice True
+    setE2EVersion4 bob True
+    connectUsers alice bob
+    void $ contactCodes alice "bob" bob "alice"
+    setE2EVersion4 bob False
+    alice ##> "/sync bob force=on"
+    alice <## "connection synchronization started"
+    concurrentlyN_
+      [ do
+          alice <## "bob: connection synchronization agreed"
+          alice <## "bob: connection synchronized",
+        do
+          bob <## "alice: connection synchronization agreed"
+          bob <## "alice: connection synchronized"
+      ]
+    transcriptCodes alice `shouldReturn` [Nothing]
+    transcriptCodes bob `shouldReturn` [Nothing]
+    void $ contactCodes alice "bob" bob "alice"
+
+testSecurityCodeFixtures :: HasCallStack => TestParams -> IO ()
+testSecurityCodeFixtures ps = do
+  testChat2 aliceProfile bobProfile upgradeCodes ps
+  withNewTestChat ps "cath" cathProfile $ \cath ->
+    withNewTestChat ps "dan" danProfile $ \dan -> do
+      apiFixture "codes/e2e-version4" cath [] $ codeRequests ["/_e2e_v4 on"]
+      setE2EVersion4 dan True
+      connectUsers cath dan
+      apiFixture "codes/contact-version4" cath [] $ codeRequests ["/_get code @2"]
+  where
+    codeRequests cmds = FixtureRequests {frMarkdown = [], frUris = [], frCommands = cmds}
+    upgradeCodes alice bob = do
+      createGroup2 "team" alice bob
+      setE2EVersion4 alice True
+      setE2EVersion4 bob True
+      alice <##> bob
+      alice #> "#team hello"
+      bob <# "#team alice> hello"
+      bob #> "#team hi"
+      alice <# "#team bob> hi"
+      apiFixture "codes/contact-upgrade" alice [] $ codeRequests ["/_get code @2"]
+      apiFixture "codes/member-upgrade" alice [] $ codeRequests ["/_get code #1 2"]
+
+contactVerified :: HasCallStack => TestCC -> String -> Int -> Bool -> IO ()
+contactVerified cc name ctId verified = do
+  cc ##> ("/i " <> name)
+  cc <## ("contact ID: " <> show ctId)
+  cc <## "receiving messages via: localhost"
+  cc <## "sending messages via: localhost"
+  cc <## "you've shared main profile with this contact"
+  cc <## if verified then "connection verified" else "connection not verified, use /code command to see security code"
+  cc <## "quantum resistant end-to-end encryption"
+  cc <## currentChatVRangeInfo
 
 #if !defined(dbPostgres)
 testMsgDecryptError :: HasCallStack => TestParams -> IO ()

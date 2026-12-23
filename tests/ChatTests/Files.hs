@@ -112,7 +112,8 @@ chatFileTests = do
     it "removes sent file from server" testXFTPStandaloneCancelSnd
     it "removes received temporary files" testXFTPStandaloneCancelRcv
   describe "send larger files with badges" $ do
-    it "send and receive file with badge proof" testXFTPFileBadgeProof
+    it "send and receive file with badge proof" $ testXFTPFileBadgeProof testOpts
+    it "send and receive file with badge proof with encryption version 4" $ testXFTPFileBadgeProof e2eVersion4TestOpts
     it "send and receive file with badge proof in group" testXFTPGroupFileBadgeProof
     it "file above the limit without badge proof is not accepted" testXFTPFileNoBadgeProof
     it "file above the limit the badge allows is not accepted" testXFTPFileBadgeAboveLimit
@@ -949,10 +950,10 @@ badgeFileCfg pk = badgeFileCfgLimits pk FileSizeLimits {noBadge = 100000, suppor
 badgeFileCfgLimits :: BBSPublicKey -> FileSizeLimits -> ChatConfig
 badgeFileCfgLimits pk lims = testCfg {badgePublicKeys = testBadgeKeys pk, fileSizeLimits = lims}
 
-testXFTPFileBadgeProof :: HasCallStack => TestParams -> IO ()
-testXFTPFileBadgeProof ps = do
+testXFTPFileBadgeProof :: HasCallStack => ChatOpts -> TestParams -> IO ()
+testXFTPFileBadgeProof opts ps = do
   Right (pk, sk) <- bbsKeyGen
-  testChatCfg2 (badgeFileCfg pk) aliceProfile bobProfile (test sk) ps
+  testChatCfgOpts2 (badgeFileCfg pk) opts aliceProfile bobProfile (test sk) ps
   where
     test sk alice bob = withXFTPServer ps $ do
       connectUsers alice bob

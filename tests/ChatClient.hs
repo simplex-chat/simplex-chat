@@ -254,7 +254,8 @@ testCoreOpts =
       highlyAvailable = False,
       yesToUpMigrations = False,
       migrationBackupPath = Nothing,
-      maintenance = False      
+      maintenance = False,
+      e2eVersion4 = False
     }
 
 relayTestOpts :: ChatOpts
@@ -265,6 +266,9 @@ relayOwnServerTestOpts = testOpts {coreOptions = testCoreOpts {chatRelay = True,
 
 testOptsNoFullLinks :: ChatOpts
 testOptsNoFullLinks = testOpts {showFullLinks = False}
+
+e2eVersion4TestOpts :: ChatOpts
+e2eVersion4TestOpts = testOpts {coreOptions = testCoreOpts {e2eVersion4 = True}}
 
 relayTestOptsNoFullLinks :: ChatOpts
 relayTestOptsNoFullLinks = relayTestOpts {showFullLinks = False}

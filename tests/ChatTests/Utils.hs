@@ -689,6 +689,24 @@ checkPendingInvitations :: HasCallStack => TestCC -> Int -> IO ()
 checkPendingInvitations cc n =
   withCCAgentTransaction cc (\db -> DB.query_ db "SELECT count(1) FROM conn_invitations WHERE accepted = 0") `shouldReturn` [[n]]
 
+transcriptCodes :: TestCC -> IO [Maybe String]
+transcriptCodes cc =
+  map (\(Only code) -> T.unpack . verificationCode . DB.fromBinary <$> code)
+    <$> withCCAgentTransaction cc (\db -> DB.query_ db "SELECT rc_verify_code_transcript FROM ratchets" :: IO [Only (Maybe (DB.Binary ByteString))])
+
+addressKeySets :: TestCC -> IO [(Maybe Int, Maybe Int, Bool)]
+addressKeySets cc =
+  withCCAgentTransaction cc $ \db ->
+    DB.query_ db "SELECT e2e_min_version, e2e_max_version, published_at IS NOT NULL FROM address_ratchet_keys ORDER BY address_ratchet_key_id"
+
+contactCodes :: HasCallStack => TestCC -> String -> TestCC -> String -> IO String
+contactCodes cc1 name2 cc2 name1 = do
+  cc1 ##> ("/code " <> name2)
+  code <- getTermLine cc1
+  cc2 ##> ("/code " <> name1)
+  getTermLine cc2 `shouldReturn` code
+  pure code
+
 createCCNoteFolder :: TestCC -> IO ()
 createCCNoteFolder cc =
   withCCTransaction cc $ \db ->
@@ -839,6 +857,11 @@ showName :: TestCC -> IO String
 showName TestCC {chatController = ChatController {currentUser}} = do
   Just User {localDisplayName, profile = LocalProfile {fullName, shortDescr}} <- readTVarIO currentUser
   pure . T.unpack $ viewName localDisplayName <> optionalFullName localDisplayName fullName shortDescr
+
+setE2EVersion4 :: HasCallStack => TestCC -> Bool -> IO ()
+setE2EVersion4 cc v4On = do
+  cc ##> ("/_e2e_v4 " <> if v4On then "on" else "off")
+  cc <## "ok"
 
 createGroup2 :: HasCallStack => String -> TestCC -> TestCC -> IO ()
 createGroup2 gName cc1 cc2 = createGroup2' gName cc1 (cc2, GRAdmin) True
@@ -1108,7 +1131,7 @@ stableJSON value = stable value
       | k `elem` ["createdAt", "updatedAt", "chatTs", "userMemberProfileSentAt", "deletedTs", "fileExpires", "acceptedAt"] = J.String "1970-01-01T00:00:00Z"
       | k == "expiresAt", J.String _ <- v = J.String "2099-01-01T12:00:00Z"
       | k `elem` memberIdKeys, J.String s <- v = J.String $ maybe (JK.toText k) (\i -> "memberId" <> T.pack (show i)) (elemIndex s memberIds)
-      | k `elem` ["agentConnId", "xContactId", "connFullLink", "connShortLink", "contactLink", "groupLink", "viaGroupLinkUri", "viaShortLink", "simplexUri", "memberPubKey", "publicGroupId", "groupLinkId", "relayLink", "itemSharedMsgId", "fileDescrText"], J.String _ <- v = J.String $ JK.toText k
+      | k `elem` ["agentConnId", "xContactId", "connFullLink", "connShortLink", "contactLink", "groupLink", "viaGroupLinkUri", "viaShortLink", "simplexUri", "memberPubKey", "publicGroupId", "groupLinkId", "relayLink", "itemSharedMsgId", "fileDescrText", "connectionCode"], J.String _ <- v = J.String $ JK.toText k
       | k `elem` ["agentSndFileId", "privateSndFileDescr", "errorMessage", "dbFile", "upName"] = J.String $ JK.toText k
       | k == "groupRelays", J.Array a <- v = J.Array $ J.String "groupRelay" <$ a
       | k == "authErrCounter", J.Number _ <- v = J.Number 0
