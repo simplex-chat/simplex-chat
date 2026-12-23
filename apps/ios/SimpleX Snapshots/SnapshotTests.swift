@@ -3347,6 +3347,47 @@ final class PictureSandboxTests: XCTestCase {
     }
 
     @MainActor
+    func testFullScreenOfAPlayedAnimationDecodesNoScreenSizeFrame() throws {
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        let name = "full-gif-\(UUID().uuidString).gif"
+        try animatedGif().write(to: getAppFilePath(name))
+        defer { removeFile(name) }
+        let file = CIFile.getSample(fileId: 9506, fileName: name, filePath: name)
+        let item = ChatItem(chatDir: .directRcv, meta: CIMeta.getSample(1, .now, "", .rcvRead), content: .rcvMsgContent(msgContent: .image(text: "", image: try previewUri(picture(CGSize(width: 30, height: 30), .red)))), file: file)
+        let row = try XCTUnwrap(getLoadedPicture(file, box: CGSize(width: 300, height: 300)))
+        XCTAssertTrue(row.animated)
+        let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let screenWidth = Int32((390 * windowScene.screen.scale).rounded(.up))
+        var boxes: [Int32] = []
+        let lock = NSLock()
+        func opened() -> [Int32] {
+            lock.lock()
+            defer { lock.unlock() }
+            return boxes
+        }
+        let open = chatImageOpen
+        chatImageOpen = { source, key, nonce, origin, width, height, info in
+            if let source, !String(cString: source).hasPrefix("data:"), width != 0 {
+                lock.lock()
+                boxes.append(width)
+                lock.unlock()
+            }
+            return open(source, key, nonce, origin, width, height, info)
+        }
+        defer { chatImageOpen = open }
+        let window = UIWindow(windowScene: windowScene)
+        window.rootViewController = UIHostingController(rootView: FullScreenMediaView(chatItem: item, image: row, showView: .constant(true)).environmentObject(ChatModel.shared))
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        RunLoop.main.run(until: Date.now.addingTimeInterval(1.5))
+        XCTAssertFalse(opened().contains(screenWidth), "\(opened())")
+    }
+
+    @MainActor
     func testGallerySwipeShowsTheCachedWholePictureBeforeItsScreenSizeFrame() throws {
         try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
         let name = "swipe-whole-\(UUID().uuidString).jpg"

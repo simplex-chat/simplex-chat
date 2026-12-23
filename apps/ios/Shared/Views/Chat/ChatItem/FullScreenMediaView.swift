@@ -81,7 +81,7 @@ struct FullScreenMediaView: View {
             let id = chatItem.id
             let screen = screenBox(g)
             let shown = showNext ? nextImage : image
-            if case .image = chatItem.content.msgContent, screen.width > 0, screen.height > 0, !(shown.map { covers($0, screen) } ?? false),
+            if case .image = chatItem.content.msgContent, screen.width > 0, screen.height > 0, !(shown?.animated ?? false), !(shown.map { covers($0, screen) } ?? false),
                let request = pictureRequest(chatItem.file, box: screen), let full = await loadPicture(request, in: pictureScope), chatItem.id == id {
                 if showNext {
                     if !(nextImage.map { covers($0, screen) } ?? false) {
