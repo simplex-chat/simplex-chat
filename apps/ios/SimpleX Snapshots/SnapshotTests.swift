@@ -1028,13 +1028,15 @@ private struct SnapshotScene {
     var allSizes: Bool
     var device: Bool
     var alert: Bool
+    var loads: [String]
     var view: AnyView
 
-    init<P: PreviewProvider>(_ preview: P.Type, allSizes: Bool = false, device: Bool = false, alert: Bool = false, fitting: Bool = false) {
+    init<P: PreviewProvider>(_ preview: P.Type, allSizes: Bool = false, device: Bool = false, alert: Bool = false, fitting: Bool = false, loads: [String] = []) {
         name = String(describing: preview).replacingOccurrences(of: "_Previews", with: "")
         self.allSizes = allSizes
         self.device = device
         self.alert = alert
+        self.loads = loads
         view = fitting ? AnyView(preview.previews.fixedSize(horizontal: false, vertical: true)) : AnyView(preview.previews)
     }
 }
@@ -1042,7 +1044,7 @@ private struct SnapshotScene {
 private func previewScenes() -> [SnapshotScene] {
     [
         SnapshotScene(ActiveCallOverlay_Previews.self),
-        SnapshotScene(AddChannelView_Previews.self, device: true),
+        SnapshotScene(AddChannelView_Previews.self, device: true, loads: ["/_servers 1"]),
         SnapshotScene(AddContactLearnMore_Previews.self),
         SnapshotScene(AddGroupMembersView_Previews.self),
         SnapshotScene(AddGroupView_Previews.self, device: true),
@@ -1170,7 +1172,7 @@ private func previewScenes() -> [SnapshotScene] {
         SnapshotScene(MigrateToGroupView_Previews.self),
         SnapshotScene(MsgContentView_Previews.self, allSizes: true),
         SnapshotScene(NativeTextEditor_Previews.self),
-        SnapshotScene(NetworkServersView_Previews.self),
+        SnapshotScene(NetworkServersView_Previews.self, loads: ["/_servers 1"]),
         SnapshotScene(NewChatMenuButton_Previews.self),
         SnapshotScene(NewFeaturesView_NamesOpen_Previews.self),
         SnapshotScene(NewFeaturesView_Previews.self),
@@ -1269,8 +1271,10 @@ private func renderScene(_ scene: SnapshotScene, _ theme: AppTheme, dark: Bool, 
     window.overrideUserInterfaceStyle = dark ? .dark : .light
     window.rootViewController = host
     window.frame = CGRect(x: 0, y: 0, width: width, height: scene.height ?? screen.bounds.height)
+    let loadsFrom = commands.finishedCount()
     window.isHidden = false
     settle()
+    awaitLoads(commands, scene, since: loadsFrom)
     awaitCoreCommands(commands, scene: scene.name)
     if scene.height == nil && !scene.device {
         for _ in 0..<2 {
@@ -1353,6 +1357,13 @@ private func awaitCoreCommands(_ commands: CoreCommands, scene: String) {
     }
 }
 
+@MainActor
+private func awaitLoads(_ commands: CoreCommands, _ scene: SnapshotScene, since start: Int) {
+    if !runLoopUntil(10, { Set(commands.finished(since: start)).isSuperset(of: scene.loads) }) {
+        XCTFail("\(scene.name): the loads \(scene.loads) did not finish within 10 s, finished: \(commands.finished(since: start))")
+    }
+}
+
 private func previewRequestKey(_ cmd: String) -> String {
     if cmd.hasPrefix("/set device name ") {
         "/set device name DEVICE_NAME"
@@ -1408,10 +1419,11 @@ private final class CoreCommands: @unchecked Sendable {
     private var pending: [Int: String] = [:]
     private var count = 0
     private var changed = Date.distantPast
+    private var finishedKeys: [String] = []
 
     func track(_ cmd: String, _ send: () -> Data?) -> Data? {
         let id = started(String(cmd.prefix { $0 != " " }))
-        defer { finished(id) }
+        defer { finished(id, previewRequestKey(cmd)) }
         return send()
     }
 
@@ -1419,6 +1431,18 @@ private final class CoreCommands: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return (Array(pending.values), changed)
+    }
+
+    func finishedCount() -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return finishedKeys.count
+    }
+
+    func finished(since start: Int) -> [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        return Array(finishedKeys[start...])
     }
 
     private func started(_ name: String) -> Int {
@@ -1430,10 +1454,11 @@ private final class CoreCommands: @unchecked Sendable {
         return count
     }
 
-    private func finished(_ id: Int) {
+    private func finished(_ id: Int, _ key: String) {
         lock.lock()
         defer { lock.unlock() }
         pending[id] = nil
+        finishedKeys.append(key)
         changed = Date()
     }
 }
