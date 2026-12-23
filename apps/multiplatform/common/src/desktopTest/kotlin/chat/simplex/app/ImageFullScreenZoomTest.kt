@@ -50,6 +50,7 @@ import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.Base64
+import java.util.Collections
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -172,12 +173,12 @@ class ImageFullScreenZoomTest {
     simplexWindowState.windowState = WindowState(size = DpSize(800.dp, 600.dp))
     try {
       FakePictures().use {
-        runBlocking { getLoadedImage(ciFile, chatPictureBox(2000), PictureScope()) }
-        assertEquals(2000 to 1000, cachedLoadedImage(ciFile)?.first?.let { it.width to it.height })
+        runBlocking { getLoadedImage(ciFile, chatPictureBox(400), PictureScope()) }
+        assertEquals(400 to 200, cachedLoadedImage(ciFile)?.first?.let { it.width to it.height })
         picture.writeBytes(quadrants(2400, 1200, listOf(java.awt.Color.BLUE, java.awt.Color.RED, java.awt.Color.YELLOW, java.awt.Color.GREEN)))
         val open = chatImageOpen
         chatImageOpen = { source, key, nonce, origin, maxWidth, maxHeight, info ->
-          if (source == path && IntSize(maxWidth, maxHeight) == sourceBox) {
+          if (source == path && IntSize(maxWidth, maxHeight) == IntSize(800, 600)) {
             started.countDown()
             full.await(10, TimeUnit.SECONDS)
           }
@@ -212,6 +213,25 @@ class ImageFullScreenZoomTest {
     wheel(400f, -3f)
     wheel(400f, 10f)
     assertFits(Shown.BLUE, Shown.GREEN)
+  }
+
+  @Test
+  fun testAPictureOpensAtTheScreensSizeAndAZoomPastItsResolutionDecodesItWhole() = fullScreen(gallery(quadrants(2400, 1200))) { _ ->
+    val open = chatImageOpen
+    val boxes = Collections.synchronizedList(mutableListOf<IntSize>())
+    chatImageOpen = { source, key, nonce, origin, maxWidth, maxHeight, info ->
+      boxes += IntSize(maxWidth, maxHeight)
+      open(source, key, nonce, origin, maxWidth, maxHeight, info)
+    }
+    try {
+      assertFits(Shown.RED, Shown.YELLOW)
+      assertEquals(emptyList(), boxes.filter { it == sourceBox })
+      wheel(400f, -3f)
+      renderDecoded(0)
+      assertEquals(listOf(sourceBox), boxes.filter { it == sourceBox })
+    } finally {
+      chatImageOpen = open
+    }
   }
 
   @Test

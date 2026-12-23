@@ -15,6 +15,7 @@ import AVKit
 struct FullScreenMediaView: View {
     @EnvironmentObject var m: ChatModel
     @Environment(\.pictureScope) private var pictureScope
+    @Environment(\.displayScale) private var displayScale
     @State var chatItem: ChatItem
     var scrollToItem: ((ChatItem.ID) -> Void)?
     @State var image: LoadedPicture?
@@ -28,6 +29,7 @@ struct FullScreenMediaView: View {
     @State private var scrolling = false
     @State private var offset: CGFloat = 0
     @State private var nextOffset: CGFloat = 0
+    @State private var wholeRequested = false
 
     var body: some View {
         GeometryReader(content: mediaScrollView)
@@ -51,7 +53,7 @@ struct FullScreenMediaView: View {
                 }
                 videoView(nextPlayer, nextURL).offset(x: offset + nextOffset)
             } else {
-                ZoomableScrollView {
+                ZoomableScrollView(onZoom: { loadWholeWhenZoomedPast($0, screenBox(g)) }) {
                     if let image = image {
                         imageView(image)
                     } else if let player = player, let url = url {
@@ -68,7 +70,8 @@ struct FullScreenMediaView: View {
         }
         .task(id: chatItem.id) {
             let id = chatItem.id
-            if case .image = chatItem.content.msgContent, let request = pictureRequest(chatItem.file), let full = await loadPicture(request, in: pictureScope), chatItem.id == id {
+            wholeRequested = false
+            if case .image = chatItem.content.msgContent, let request = pictureRequest(chatItem.file, box: screenBox(g)), let full = await loadPicture(request, in: pictureScope), chatItem.id == id {
                 if showNext {
                     nextImage = full
                 } else {
@@ -90,7 +93,7 @@ struct FullScreenMediaView: View {
                     let id = chatItem.id
                     scrolling = true
                     Task { @MainActor in
-                        if let item = await FullScreenMediaView.swipeTarget(m, from: id, previous: previous, in: pictureScope), chatItem.id == id {
+                        if let item = await FullScreenMediaView.swipeTarget(m, from: id, previous: previous, in: pictureScope, box: screenBox(g)), chatItem.id == id {
                             var img: LoadedPicture?
                             var url: URL?
                             (chatItem, img, url) = item
@@ -148,14 +151,33 @@ struct FullScreenMediaView: View {
         VideoPlayerView(player: player, url: url, showControls: true)
     }
 
-    @MainActor static func swipeTarget(_ m: ChatModel, from id: ChatItem.ID, previous: Bool, in scope: PictureScope) async -> (ChatItem, LoadedPicture?, URL?)? {
+    private func screenBox(_ g: GeometryProxy) -> CGSize {
+        CGSize(width: g.size.width * displayScale, height: g.size.height * displayScale)
+    }
+
+    private func loadWholeWhenZoomedPast(_ zoom: CGFloat, _ screen: CGSize) {
+        guard !wholeRequested, !showNext, let image, !image.animated, case .image = chatItem.content.msgContent else { return }
+        let frame = image.image.size
+        guard frame.width > 0, frame.height > 0 else { return }
+        let fitted = min(screen.width, screen.height * frame.width / frame.height)
+        guard frame.width >= fitted.rounded(.down), zoom * fitted > frame.width else { return }
+        wholeRequested = true
+        let id = chatItem.id
+        Task { @MainActor in
+            if let request = pictureRequest(chatItem.file), let whole = await loadPicture(request, in: pictureScope), chatItem.id == id, !showNext {
+                self.image = whole
+            }
+        }
+    }
+
+    @MainActor static func swipeTarget(_ m: ChatModel, from id: ChatItem.ID, previous: Bool, in scope: PictureScope, box: CGSize? = nil) async -> (ChatItem, LoadedPicture?, URL?)? {
         var id = id
-        while var item = m.nextChatItemData(id, previous: previous, map: chatItemImage) {
+        while var item = m.nextChatItemData(id, previous: previous, map: { chatItemImage($0, box) }) {
             if item.1 == nil, case let .image(_, preview) = item.0.content.msgContent {
                 if let request = previewRequest(preview) {
                     item.1 = await loadPicture(request, in: scope)
                 }
-                if item.1 == nil, let request = pictureRequest(item.0.file) {
+                if item.1 == nil, let request = pictureRequest(item.0.file, box: box) {
                     item.1 = await loadPicture(request, in: scope)
                 }
             }
@@ -165,10 +187,10 @@ struct FullScreenMediaView: View {
         return nil
     }
 
-    private static func chatItemImage(_ ci: ChatItem) -> (ChatItem, LoadedPicture?, URL?)? {
+    private static func chatItemImage(_ ci: ChatItem, _ box: CGSize?) -> (ChatItem, LoadedPicture?, URL?)? {
         if case let .image(_, preview) = ci.content.msgContent,
-           let request = pictureRequest(ci.file) {
-            return (ci, cachedPicture(request) ?? previewRequest(preview).flatMap(cachedPicture), nil)
+           let request = pictureRequest(ci.file, box: box) {
+            return (ci, cachedPicture(request) ?? pictureRequest(ci.file).flatMap(cachedPicture) ?? previewRequest(preview).flatMap(cachedPicture), nil)
         }
         // Currently, video support in gallery is not enabled
          /*else if case .video = ci.content.msgContent,

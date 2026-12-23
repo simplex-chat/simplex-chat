@@ -10,8 +10,10 @@ import SwiftUI
 
 struct ZoomableScrollView<Content: View>: UIViewRepresentable {
     private var content: Content
+    private var onZoom: (CGFloat) -> Void
 
-    init(@ViewBuilder content: () -> Content) {
+    init(onZoom: @escaping (CGFloat) -> Void = { _ in }, @ViewBuilder content: () -> Content) {
+        self.onZoom = onZoom
         self.content = content()
     }
 
@@ -36,25 +38,32 @@ struct ZoomableScrollView<Content: View>: UIViewRepresentable {
     }
 
     func makeCoordinator() -> Coordinator {
-        Coordinator(hostingController: UIHostingController(rootView: self.content))
+        Coordinator(hostingController: UIHostingController(rootView: self.content), onZoom: onZoom)
     }
 
     func updateUIView(_ uiView: UIScrollView, context: Context) {
         // update the hosting controller's SwiftUI content
         context.coordinator.hostingController.rootView = self.content
+        context.coordinator.onZoom = onZoom
         assert(context.coordinator.hostingController.view.superview == uiView)
     }
 
     // MARK: - Coordinator
     class Coordinator: NSObject, UIScrollViewDelegate {
         var hostingController: UIHostingController<Content>
+        var onZoom: (CGFloat) -> Void
 
-        init(hostingController: UIHostingController<Content>) {
+        init(hostingController: UIHostingController<Content>, onZoom: @escaping (CGFloat) -> Void) {
             self.hostingController = hostingController
+            self.onZoom = onZoom
         }
 
         func viewForZooming(in scrollView: UIScrollView) -> UIView? {
             hostingController.view
+        }
+
+        func scrollViewDidZoom(_ scrollView: UIScrollView) {
+            onZoom(scrollView.zoomScale)
         }
     }
 }

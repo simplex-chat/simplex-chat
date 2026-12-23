@@ -3219,9 +3219,10 @@ final class PictureSandboxTests: XCTestCase {
         defer { chatImageOpen = open }
         let rendered = try renderedOffTheMainThread(FullScreenMediaView(chatItem: item, image: bubble, showView: .constant(true)))
         XCTAssertEqual(rendered.decodesOnMainThread, [])
+        let screen = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first).screen
         lock.lock()
         defer { lock.unlock() }
-        XCTAssertEqual(boxes, [65535])
+        XCTAssertEqual(boxes, [Int32((screen.bounds.width * screen.scale).rounded(.up))])
     }
 
     @MainActor

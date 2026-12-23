@@ -119,6 +119,7 @@ fun ImageFullScreenView(imageProvider: () -> ImageGalleryProvider, close: () -> 
         var translationX by remember { mutableStateOf(0f) }
         var translationY by remember { mutableStateOf(0f) }
         var viewWidth by remember { mutableStateOf(0) }
+        var viewSize by remember { mutableStateOf(IntSize.Zero) }
         var allowTranslate by remember { mutableStateOf(true) }
         LaunchedEffect(settledCurrentPage) {
           scale = 1f
@@ -128,6 +129,7 @@ fun ImageFullScreenView(imageProvider: () -> ImageGalleryProvider, close: () -> 
         val modifier = Modifier
           .onGloballyPositioned {
             viewWidth = it.size.width
+            viewSize = it.size
           }
           .graphicsLayer(
             scaleX = scale,
@@ -155,7 +157,7 @@ fun ImageFullScreenView(imageProvider: () -> ImageGalleryProvider, close: () -> 
         if (media is ProviderMedia.Image) {
           val (file: CryptoFile, ciFile: CIFile?, preview: String, ciMedia: CIMedia?) = media
           val shown = remember(file) { cachedLoadedImage(ciFile) }
-          val picture = rememberFullPicture(file, ciFile, ciMedia, shown) { if (shown == null) failedFile.value = file }
+          val picture = rememberFullPicture(file, ciFile, ciMedia, shown, viewSize, scale) { if (shown == null) failedFile.value = file }
           val placeholder = if (picture == null && shown == null) rememberPreview(preview) else null
           FullScreenImageView(modifier, file, picture?.second == true, picture?.first ?: shown?.first ?: placeholder ?: emptyPicture)
         } else if (media is ProviderMedia.Video) {
@@ -188,18 +190,29 @@ fun ImageFullScreenView(imageProvider: () -> ImageGalleryProvider, close: () -> 
 expect fun FullScreenImageView(modifier: Modifier, file: CryptoFile, animated: Boolean, imageBitmap: ImageBitmap)
 
 @Composable
-private fun rememberFullPicture(file: CryptoFile, ciFile: CIFile?, media: CIMedia?, shown: Pair<ImageBitmap, Boolean>?, onFailed: () -> Unit): Pair<ImageBitmap, Boolean>? {
-  val picture = remember(file) { mutableStateOf<Pair<ImageBitmap, Boolean>?>(null) }
+private fun rememberFullPicture(file: CryptoFile, ciFile: CIFile?, media: CIMedia?, shown: Pair<ImageBitmap, Boolean>?, screen: IntSize, zoom: Float, onFailed: () -> Unit): Pair<ImageBitmap, Boolean>? {
+  val picture = remember(file) { mutableStateOf<CachedChatPicture?>(null) }
   val scope = LocalPictureScope.current
-  LaunchedEffect(file) {
+  LaunchedEffect(file, screen) {
+    if (screen.width <= 0 || screen.height <= 0 || picture.value?.covers(screen) == true) return@LaunchedEffect
     ciFile?.loadRemoteFile(false)
-    val decoded = PictureDecoder.decoded(PictureDecoder.pictures, "full ${file.filePath}", scope) { pictureScope ->
-      shown?.takeIf { filePictureSize(media, file.filePath, file.cryptoArgs) == IntSize(it.first.width, it.first.height) }
-        ?: decodeReceivedPicture(file.filePath, file.filePath, file.cryptoArgs, PictureOrigin.Others, sourceBox, pictureScope)
+    val decoded = PictureDecoder.decoded(PictureDecoder.pictures, "full ${file.filePath} $screen", scope) { pictureScope ->
+      shown?.takeIf { pictureCovers(it.first, screen) || filePictureSize(media, file.filePath, file.cryptoArgs) == IntSize(it.first.width, it.first.height) }
+        ?: decodeReceivedPicture(file.filePath, file.filePath, file.cryptoArgs, PictureOrigin.Others, screen, pictureScope)
     }
-    if (decoded != null) picture.value = decoded else onFailed()
+    if (decoded != null) picture.value = CachedChatPicture(decoded, screen) else if (picture.value == null) onFailed()
   }
-  return picture.value
+  val frame = picture.value?.picture?.first
+  val zoomedPastFrame = frame != null && zoom * minOf(screen.width.toFloat(), screen.height.toFloat() * frame.width / frame.height) > frame.width
+  LaunchedEffect(file, zoomedPastFrame) {
+    val whole = if (zoomedPastFrame) filePictureSize(media, file.filePath, file.cryptoArgs) else return@LaunchedEffect
+    if (frame != null && whole != null && frame.width >= whole.width) return@LaunchedEffect
+    val decoded = PictureDecoder.decoded(PictureDecoder.pictures, "full ${file.filePath}", scope) { pictureScope ->
+      decodeReceivedPicture(file.filePath, file.filePath, file.cryptoArgs, PictureOrigin.Others, sourceBox, pictureScope)
+    }
+    if (decoded != null) picture.value = CachedChatPicture(decoded, sourceBox)
+  }
+  return picture.value?.picture
 }
 
 @Composable
