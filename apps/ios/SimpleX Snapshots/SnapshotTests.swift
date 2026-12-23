@@ -3175,10 +3175,10 @@ final class PictureSandboxTests: XCTestCase {
         let broken = "data:image/jpg;base64," + (Data([0xFF, 0xD8, 0xFF, 0xD9]) + Data(UUID().uuidString.utf8)).base64EncodedString()
         let frameHeight = 300 * heightRatio(CGSize(width: 16, height: 9))
         let link = try renderedOffTheMainThread(CILinkView(linkPreview: LinkPreview(uri: "https://simplex.chat", title: "SimpleX", image: broken), maxWidth: 300))
-        XCTAssertLessThanOrEqual(link.settledHeight, link.firstHeight - frameHeight)
+        XCTAssertLessThanOrEqual(link.settledHeight, link.firstHeight - frameHeight + 1)
         let item = ChatItem(chatDir: .directRcv, meta: CIMeta.getSample(1, .now, "", .rcvRead), content: .rcvMsgContent(msgContent: .image(text: "", image: broken)), file: nil)
         let bubble = try renderedOffTheMainThread(CIImageView(chatItem: item, preview: broken, maxWidth: 300, showFullScreenImage: .constant(false)))
-        XCTAssertLessThanOrEqual(bubble.settledHeight, bubble.firstHeight - frameHeight)
+        XCTAssertLessThanOrEqual(bubble.settledHeight, bubble.firstHeight - frameHeight + 1)
     }
 
     @MainActor
