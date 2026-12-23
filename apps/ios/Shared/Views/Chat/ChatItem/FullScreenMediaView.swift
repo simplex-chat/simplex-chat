@@ -191,7 +191,8 @@ struct FullScreenMediaView: View {
     }
 
     private func isWhole(_ picture: LoadedPicture) -> Bool {
-        fileSize?.item == chatItem.id && fileSize?.size == picture.image.size
+        guard case .file = picture.source else { return false }
+        return fileSize?.item == chatItem.id && fileSize?.size == picture.image.size
     }
 
     private func playsFileAnimation(_ picture: LoadedPicture?) -> Bool {

@@ -3471,6 +3471,71 @@ final class PictureSandboxTests: XCTestCase {
     }
 
     @MainActor
+    func testGallerySwipeToAPreviewOfTheFilesSizeDecodesTheFile() throws {
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let scale = windowScene.screen.scale
+        let screenWidth = Int32((390 * scale).rounded(.up))
+        let shown = ChatItem.getSample(1, .directRcv, .now, "")
+        let still = try XCTUnwrap(picture(CGSize(width: 40, height: 30), .red).jpegData(compressionQuality: 0.9))
+        for (i, (data, size)) in [(still, CGSize(width: 40, height: 30)), (try animatedGif(), CGSize(width: 32, height: 32))].enumerated() {
+            let name = "same-size-\(UUID().uuidString)"
+            try data.write(to: getAppFilePath(name))
+            defer { removeFile(name) }
+            let file = CIFile.getSample(fileId: Int64(9510 + i), fileName: name, filePath: name)
+            let next = ChatItem(chatDir: .directRcv, meta: CIMeta.getSample(2, .now, "", .rcvRead), content: .rcvMsgContent(msgContent: .image(text: "", image: try previewUri(picture(size, .green)))), file: file)
+            let items = ItemsModel.shared.reversedChatItems
+            ItemsModel.shared.reversedChatItems = [next, shown]
+            defer { ItemsModel.shared.reversedChatItems = items }
+            var target: (ChatItem, LoadedPicture?, URL?)?
+            let swiped = expectation(description: "swiped")
+            Task {
+                target = await FullScreenMediaView.swipeTarget(ChatModel.shared, from: shown.id, previous: false, in: appPictureScope, box: CGSize(width: 390 * scale, height: 700 * scale))
+                swiped.fulfill()
+            }
+            wait(for: [swiped], timeout: 5)
+            let (item, image, _) = try XCTUnwrap(target)
+            let preview = try XCTUnwrap(image)
+            XCTAssertEqual(preview.image.size, size)
+            guard case .dataUri = preview.source else {
+                XCTFail("not the preview: \(preview.source)")
+                continue
+            }
+            let path = getAppFilePath(name).path
+            var boxes: [[Int32]] = []
+            let lock = NSLock()
+            func opened() -> [[Int32]] {
+                lock.lock()
+                defer { lock.unlock() }
+                return boxes
+            }
+            let open = chatImageOpen
+            chatImageOpen = { source, key, nonce, origin, width, height, info in
+                if let source, String(cString: source) == path, width != 0 {
+                    lock.lock()
+                    boxes.append([width, height])
+                    lock.unlock()
+                }
+                return open(source, key, nonce, origin, width, height, info)
+            }
+            defer { chatImageOpen = open }
+            let window = UIWindow(windowScene: windowScene)
+            window.rootViewController = UIHostingController(rootView: FullScreenMediaView(chatItem: item, image: preview, showView: .constant(true)).environmentObject(ChatModel.shared))
+            window.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
+            window.isHidden = false
+            defer {
+                window.isHidden = true
+                window.rootViewController = nil
+            }
+            XCTAssertTrue(runLoopUntil(5) { opened().first?.first == screenWidth }, "\(opened())")
+            settlePictures()
+            let box = try XCTUnwrap(opened().first)
+            let frame = pictureRequest(file, box: CGSize(width: CGFloat(box[0]), height: CGFloat(box[1]))).flatMap(cachedPicture)
+            XCTAssertEqual(frame?.animated, i == 1)
+        }
+    }
+
+    @MainActor
     func testFullScreenOfAPictureWholeInItsBubbleDecodesItNoMore() throws {
         try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
         let name = "whole-\(UUID().uuidString).jpg"
