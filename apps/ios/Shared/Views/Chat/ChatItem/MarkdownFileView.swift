@@ -114,6 +114,7 @@ private func escapedHTML(_ s: Substring) -> String {
 private func imagesWithinBudget() -> Modifier {
     var pixels = MAX_MARKDOWN_IMAGE_PIXELS
     var images = MAX_MARKDOWN_IMAGES
+    var paused = false
     return Modifier(target: .images) { image in
         let src = image.html.dropFirst("<img src=\"".count).prefix(while: { $0 != "\"" })
         guard src.hasPrefix("data:image/") else { return escapedHTML(image.markdown) }
@@ -128,7 +129,10 @@ private func imagesWithinBudget() -> Modifier {
         var counted = false
         let source = PictureSource.dataUri(String(src))
         for attempt in 1...(previewWithinLimit(source) ? 2 : 1) {
-            if attempt > 1 && !pauseBeforePreviewRetry() { return "" }
+            if attempt > 1 && !paused {
+                paused = true
+                if !pauseBeforePreviewRetry() { return "" }
+            }
             switch openPicture(source, origin: .othersPreview) {
             case let .opened(frames):
                 if !counted {

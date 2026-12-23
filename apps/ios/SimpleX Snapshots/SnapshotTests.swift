@@ -4164,13 +4164,10 @@ final class PictureSandboxTests: XCTestCase {
         var frames = 0
         let open = chatImageOpen
         let next = chatImageNextFrame
-        let pause = previewRetryPauseMs
         defer {
             chatImageOpen = open
             chatImageNextFrame = next
-            previewRetryPauseMs = pause
         }
-        previewRetryPauseMs = 0
         chatImageOpen = { source, key, nonce, origin, width, height, info in
             opens += 1
             return open(source, key, nonce, origin, width, height, info)
@@ -4189,6 +4186,25 @@ final class PictureSandboxTests: XCTestCase {
         }
         _ = htmlShowingTagsAsText(markdown(small, 150))
         XCTAssertEqual(opens, 200)
+    }
+
+    func testMarkdownFileWaitsOnePauseForItsRefusedPictures() throws {
+        let jpeg = try XCTUnwrap(picture(CGSize(width: 8, height: 8), .orange).jpegData(compressionQuality: 0.5))
+        let markdown = String(repeating: "![p](data:image/jpeg;base64,\(jpeg.base64EncodedString()))\n\n", count: 5)
+        var opens = 0
+        let open = chatImageOpen
+        defer { chatImageOpen = open }
+        chatImageOpen = { _, _, _, _, _, _, info in
+            opens += 1
+            info?.pointee.status = 2
+            return nil
+        }
+        let start = Date.now
+        _ = htmlShowingTagsAsText(markdown)
+        let elapsed = Date.now.timeIntervalSince(start)
+        XCTAssertEqual(opens, 10)
+        XCTAssertGreaterThanOrEqual(elapsed, 0.3)
+        XCTAssertLessThan(elapsed, 0.6)
     }
 
     func testReplacedSignalHandler() throws {

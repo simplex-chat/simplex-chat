@@ -512,7 +512,7 @@ private let FRAME_ROW_ALIGNMENT = 64
 
 private let MAX_PREVIEW_BYTES = 65536
 
-var previewRetryPauseMs = 300
+private let PREVIEW_RETRY_PAUSE_MS = 300
 
 private func pictureBox(_ box: PictureBox?) -> (Int32, Int32) {
     func side(_ points: CGFloat) -> Int32 { Int32(min(CGFloat(MAX_PICTURE_SIDE), max(1, points.rounded(.up)))) }
@@ -560,7 +560,7 @@ public func previewWithinLimit(_ source: PictureSource) -> Bool {
 }
 
 public func pauseBeforePreviewRetry() -> Bool {
-    let end = Date.now.addingTimeInterval(Double(previewRetryPauseMs) / 1000)
+    let end = Date.now.addingTimeInterval(Double(PREVIEW_RETRY_PAUSE_MS) / 1000)
     while Date.now < end {
         if Task.isCancelled { return false }
         Thread.sleep(forTimeInterval: 0.01)
