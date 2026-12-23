@@ -290,6 +290,7 @@ Renders link preview cards with OpenGraph metadata (title, description, image).
 
 Plays GIF and WebP animations from the frames of the core's picture sandbox (`openAnimation` of SimpleXChat/ImageUtils.swift),
 with at most five playing at once; the others show their first frame until a playing one leaves the window.
+Animations stop when the app enters the background and play again when it returns to the foreground.
 An animation that the sandbox refuses, at its open or at a frame, or that is not animated, is kept in the screen's
 `PictureScope` and shows its first frame without opening again, until the scope forgets its refusals.
 

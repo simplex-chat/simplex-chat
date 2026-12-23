@@ -51,7 +51,7 @@ class AnimatedImageView: UIView {
         super.didMoveToWindow()
         if window == nil {
             stop()
-        } else {
+        } else if !AnimatedImageView.appInBackground() {
             start()
         }
     }
@@ -63,12 +63,14 @@ class AnimatedImageView: UIView {
             stop()
             self.picture = picture
             imageView.image = picture.image
-            start()
+            if !AnimatedImageView.appInBackground() {
+                start()
+            }
         }
     }
 
     private func start() {
-        if window != nil && playback == nil && !AnimatedImageView.appInBackground() {
+        if window != nil && playback == nil {
             AnimationSlots.shared.request(self)
         }
     }
