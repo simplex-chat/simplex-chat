@@ -186,13 +186,10 @@ chatDecryptFile fromPath keyStr nonceStr toPath = fromLeft "" <$> runCatchExcept
       when (size' > 0) $ decryptChunks r w size'
 
 cChatResizeImageUri :: Ptr Word8 -> CInt -> CInt -> IO CString
-cChatResizeImageUri ptr len = cResizeImageUri $ readBytes ptr len
+cChatResizeImageUri ptr len = cResizeImageUri $ getByteString ptr len
 
 cChatResizeImage :: Ptr Word8 -> CInt -> CInt -> CInt -> IO CString
-cChatResizeImage ptr len = cResizeImageData $ readBytes ptr len
-
-readBytes :: Ptr Word8 -> CInt -> (Input -> IO a) -> IO a
-readBytes ptr len action = action . InputBytes =<< getByteString ptr len
+cChatResizeImage ptr len = cResizeImageData $ getByteString ptr len
 
 readFilePath :: CString -> (Input -> IO a) -> IO a
 readFilePath cPath action = do
@@ -202,10 +199,10 @@ readFilePath cPath action = do
 readFd :: CInt -> (Input -> IO a) -> IO a
 readFd fd action = bracket (fdToHandle fd `onException` c_close fd) hClose $ action . InputHandle
 
-cResizeImageUri :: ((Input -> IO (Either String ByteString)) -> IO (Either String ByteString)) -> CInt -> IO CString
+cResizeImageUri :: IO ByteString -> CInt -> IO CString
 cResizeImageUri input maxSize = cResizeImage id (PrepareDataUri $ fromIntegral maxSize) input
 
-cResizeImageData :: ((Input -> IO (Either String ByteString)) -> IO (Either String ByteString)) -> CInt -> CInt -> IO CString
+cResizeImageData :: IO ByteString -> CInt -> CInt -> IO CString
 cResizeImageData input maxSize png = cResizeImage B64.encode (PrepareFile (prepareFormat png) $ fromIntegral maxSize) input
 
 prepareFormat :: CInt -> PrepareFormat
@@ -214,9 +211,9 @@ prepareFormat png = case compare png 0 of
   EQ -> PrepareJPEG
   GT -> PreparePNG
 
-cResizeImage :: (ByteString -> ByteString) -> PrepareOutput -> ((Input -> IO (Either String ByteString)) -> IO (Either String ByteString)) -> IO CString
+cResizeImage :: (ByteString -> ByteString) -> PrepareOutput -> IO ByteString -> IO CString
 cResizeImage encode output input = do
-  r <- runCatchExceptT $ ExceptT $ input $ \i -> prepareOne pickedLimits i False output
+  r <- runCatchExceptT $ ExceptT $ input >>= \bytes -> prepareOne pickedLimits (InputBytes bytes) False output
   newCStringFromBS $ either (const "") encode r
 
 cChatPrepareImage :: CString -> CInt -> CString -> IO CJSONString
