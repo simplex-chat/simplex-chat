@@ -93,7 +93,7 @@ If you start receiving too many requests via this address it is always safe to r
 </table>
 
 <sup>**</sup> Connection security code is the cryptographic hash (SHA256) of combined public keys of both sides &mdash; there are 2<sup>256</sup> possible security codes (1 with 77 zeros – about [1000 times smaller](https://www.wolframalpha.com/input?i=2%5E256) than the estimated number of atoms in the visible universe).
-With encryption version 4, the code is the SHA3-256 hash of the whole setup:
+For a connection made with encryption version 4, the code is the SHA3-256 hash of the whole setup:
 keys, versions, the queues of the offer, and the post-quantum key and ciphertext when the setup has them.
 
 ## Connect via a link or a name
