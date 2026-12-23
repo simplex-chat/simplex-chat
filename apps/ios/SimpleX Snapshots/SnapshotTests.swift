@@ -3451,7 +3451,7 @@ final class PictureSandboxTests: XCTestCase {
         var target: (ChatItem, LoadedPicture?, URL?)?
         let swiped = expectation(description: "swiped")
         Task {
-            target = await FullScreenMediaView.swipeTarget(ChatModel.shared, from: shown.id, previous: false, in: appPictureScope)
+            target = await FullScreenMediaView.swipeTarget(ChatModel.shared, from: shown.id, previous: false, in: appPictureScope, box: CGSize(width: 390 * UIScreen.main.scale, height: 700 * UIScreen.main.scale))
             swiped.fulfill()
         }
         wait(for: [swiped], timeout: 5)

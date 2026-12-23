@@ -12,7 +12,7 @@ struct ZoomableScrollView<Content: View>: UIViewRepresentable {
     private var content: Content
     private var onZoom: (CGFloat) -> Void
 
-    init(onZoom: @escaping (CGFloat) -> Void = { _ in }, @ViewBuilder content: () -> Content) {
+    init(onZoom: @escaping (CGFloat) -> Void, @ViewBuilder content: () -> Content) {
         self.onZoom = onZoom
         self.content = content()
     }

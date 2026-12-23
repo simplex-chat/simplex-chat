@@ -195,7 +195,7 @@ struct FullScreenMediaView: View {
         }
     }
 
-    @MainActor static func swipeTarget(_ m: ChatModel, from id: ChatItem.ID, previous: Bool, in scope: PictureScope, box: CGSize? = nil) async -> (ChatItem, LoadedPicture?, URL?)? {
+    @MainActor static func swipeTarget(_ m: ChatModel, from id: ChatItem.ID, previous: Bool, in scope: PictureScope, box: CGSize) async -> (ChatItem, LoadedPicture?, URL?)? {
         var id = id
         while var item = m.nextChatItemData(id, previous: previous, map: { chatItemImage($0, box) }) {
             if item.1 == nil, case let .image(_, preview) = item.0.content.msgContent {
@@ -212,7 +212,7 @@ struct FullScreenMediaView: View {
         return nil
     }
 
-    private static func chatItemImage(_ ci: ChatItem, _ box: CGSize?) -> (ChatItem, LoadedPicture?, URL?)? {
+    private static func chatItemImage(_ ci: ChatItem, _ box: CGSize) -> (ChatItem, LoadedPicture?, URL?)? {
         if case let .image(_, preview) = ci.content.msgContent,
            let request = pictureRequest(ci.file, box: box) {
             return (ci, pictureRequest(ci.file).flatMap(cachedPicture) ?? cachedPicture(request) ?? previewRequest(preview).flatMap(cachedPicture), nil)
