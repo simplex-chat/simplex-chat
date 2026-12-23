@@ -55,7 +55,7 @@ import Simplex.Messaging.Crypto.File (CryptoFile (..), CryptoFileArgs (..), Cryp
 import qualified Simplex.Messaging.Crypto.File as CF
 import Simplex.Messaging.Encoding.String
 import Simplex.Messaging.Parsers (defaultJSON, dropPrefix, sumTypeJSON)
-import Simplex.Messaging.Util (catchAll)
+import Simplex.Messaging.Util (catchAll, catchAll_)
 import System.Environment (setEnv)
 import System.Posix.Internals (c_close)
 import UnliftIO (Handle, IOMode (..), atomically, bracket, hClose, onException, withBinaryFile, withFile)
@@ -309,7 +309,10 @@ imageOpen origin cSource cKey cNonce maxWidth maxHeight info
 cChatImageNextFrame :: Ptr () -> Ptr Word8 -> CInt -> CInt -> CInt -> IO CInt
 cChatImageNextFrame image pixels rowBytes height bgra = do
   frames <- deRefStablePtr $ castPtrToStablePtr image
-  either failureCode fromIntegral <$> nextFrame frames (if bgra /= 0 then PremultipliedBGRA else PremultipliedRGBA) pixels (fromIntegral rowBytes) (fromIntegral height)
+  r <-
+    nextFrame frames (if bgra /= 0 then PremultipliedBGRA else PremultipliedRGBA) pixels (fromIntegral rowBytes) (fromIntegral height)
+      `catchAll` (pure . Left . FTransient . show)
+  pure $ either failureCode fromIntegral r
   where
     failureCode = \case
       FTransient _ -> -2
@@ -318,7 +321,7 @@ cChatImageNextFrame image pixels rowBytes height bgra = do
 cChatImageClose :: Ptr () -> IO ()
 cChatImageClose image = do
   let frames = castPtrToStablePtr image
-  closeFrames =<< deRefStablePtr frames
+  (closeFrames =<< deRefStablePtr frames) `catchAll_` pure ()
   freeStablePtr frames
 
 cChatSetTempDirectory :: CString -> IO ()
