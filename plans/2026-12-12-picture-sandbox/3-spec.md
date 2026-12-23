@@ -88,8 +88,9 @@ opts in with `/_start ... media_sizes=on`, from a data URI of type jpg or png wh
 signature; an image's file replaces it with the size from the file's first 16 KB, when
 the file is received or when the item is sent. The iOS notification extension does not opt in, as on master (ep, 23 Dec,
 Y33 A): an item it receives has no `media`. Loading a chat measures nothing; an item without `media` keeps the
-apps' preview size read. A WebP's header is read from a prefix with `WebPDemuxPartial`, once its canvas is parsed;
-a WebP whose EXIF chunk lies past the prefix keeps the preview's size. Decodes need the whole WebP (`WebPDemux`).
+apps' preview size read. A WebP's header is read from a prefix with `WebPDemuxPartial`, once its canvas is parsed,
+with one frame when the prefix ends before its first image; a WebP whose EXIF chunk lies past the prefix keeps the
+preview's size. Decodes need the whole WebP (`WebPDemux`).
 
 Animations within these bounds are played: sides of at most 4096, at most 1920 × 1920 pixels, a file of at most
 32 MiB, 2 to 1,000 frames.

@@ -76,6 +76,8 @@ const char *webp_header(const uint8_t *data, size_t size, uint32_t *width, uint3
   }
   if (!error) {
     *frames = WebPDemuxGetI(demux, WEBP_FF_FRAME_COUNT);
+    if (*frames < 1)
+      *frames = 1;
     *loops = WebPDemuxGetI(demux, WEBP_FF_FORMAT_FLAGS) & ANIMATION_FLAG ? WebPDemuxGetI(demux, WEBP_FF_LOOP_COUNT) : 1;
     *orientation = (uint32_t)exif_orientation(exif, exif_size);
     memory->held = held_bytes(demux, *width, *height);

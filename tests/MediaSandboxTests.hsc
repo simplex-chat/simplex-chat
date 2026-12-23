@@ -68,6 +68,7 @@ mediaSandboxTests = do
     it "should refuse malformed JPEG, PNG, TIFF, BMP, GIF and WebP pictures" testMalformed
     it "should report camera RAW, BigTIFF and HEIC as unsupported" testUnsupported
     it "should read the EXIF orientation of JPEG, TIFF and WebP" testOrientations
+    it "should read a WebP's canvas from a prefix that ends before its image, and refuse a prefix that ends before its EXIF chunk" testWebpPrefixes
     it "should show CMYK JPEGs inverted, with and without Adobe's marker" testCmyk
     it "should convert the colours of other ICC profiles to sRGB or Display P3" testOtherProfiles
     it "should convert every colour of each v4 RGB profile of Compact-ICC-Profiles through tables within one level of skcms" testColourTables
@@ -306,6 +307,16 @@ testOrientations = do
   fmap headerOrientation <$> headerOf defaultLimits (InputBytes webp) `shouldReturn` Right 1
   where
     headerOrientation ImageHeader {orientation} = orientation
+
+testWebpPrefixes :: IO ()
+testWebpPrefixes = do
+  webp <- B.readFile "cbits/media-sandbox/libwebp/examples/test.webp"
+  lossless <- B.readFile "cbits/media-sandbox/libwebp/webp_js/test_webp_wasm.webp"
+  let chunks = "VP8X" <> le 4 10 <> B.pack [0x20, 0, 0, 0] <> le 3 299 <> le 3 199 <> "ICCP" <> le 4 20000 <> B.replicate 20000 0 <> B.drop 12 webp
+      iccp = "RIFF" <> le 4 (4 + B.length chunks) <> "WEBP" <> chunks
+  headerOf defaultLimits (InputBytes $ B.take 16384 iccp) `shouldReturn` Right (ImageHeader WebP 300 200 1 1 1)
+  headerOf defaultLimits (InputBytes $ B.take 16384 $ webpWithExif 6 lossless) `shouldReturn` Left (FRefused "WebP orientation past the input")
+  fmap (\ImageHeader {orientation} -> orientation) <$> headerOf defaultLimits (InputBytes $ webpWithExif 6 lossless) `shouldReturn` Right 6
 
 testCmyk :: IO ()
 testCmyk = do
