@@ -2157,7 +2157,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
         updateRcvChatItem = do
           cci <- withStore $ \db -> getDirectChatItemBySharedMsgId db user contactId sharedMsgId
           case cci of
-            CChatItem SMDRcv ci@ChatItem {meta = meta@CIMeta {itemTs, itemForwarded, itemLive, priority}, content = CIRcvMsgContent oldMC, file}
+            CChatItem SMDRcv ci@ChatItem {meta = meta@CIMeta {itemTs, itemForwarded, itemLive, priority}, content = CIRcvMsgContent oldMC, file, media = oldMedia}
               | not (withinEditTimeLimit (receiverEditTimeLimit $ contactMsgEditTimeLimit ct sharedMsgId) itemTs brokerTs) ->
                   messageError "x.msg.update: edit too late"
               | isNothing itemForwarded && allowedContentUpdate oldMC mc file -> do
@@ -2165,7 +2165,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                       priority' = allowedPriority False priority_
                   if changed || fromMaybe False itemLive || priority' /= priority
                     then do
-                      media <- lift $ itemMedia content file
+                      media <- if changed then lift $ itemMedia content file else pure oldMedia
                       (ciR, ci') <- withStore' $ \db -> do
                         when changed $
                           addInitialAndNewCIVersions db (chatItemId' ci) (chatItemTs' ci, oldMC) (brokerTs, mc)
@@ -2453,7 +2453,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                     Nothing -> createInternalChatItem user cd (CIRcvGroupEvent RGEMsgBadSignature) (Just brokerTs) $> Nothing
               | otherwise = action
         updateCI :: ChatDirection 'CTGroup 'MDRcv -> ChatItem 'CTGroup 'MDRcv -> MsgContent -> Maybe Bool -> CM (Maybe DeliveryTaskContext)
-        updateCI cd ci@ChatItem {meta = meta@CIMeta {itemTs, itemDeleted, priority}, file} oldMC itemLive
+        updateCI cd ci@ChatItem {meta = meta@CIMeta {itemTs, itemDeleted, priority}, file, media = oldMedia} oldMC itemLive
           | not (withinEditTimeLimit (receiverEditTimeLimit $ memberMsgEditTimeLimit gInfo (maybe GROwner memberRole' itemMember_) sharedMsgId) itemTs brokerTs) =
               messageError "x.msg.update: edit too late" $> Nothing
           | not (allowedContentUpdate oldMC mc file) =
@@ -2465,7 +2465,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                   newTs_ = if asNew_ == Just True && isNothing scopeInfo && shown then asNewItemTs (chatItemTs' ci) brokerTs else Nothing
               if changed || fromMaybe False itemLive || priority' /= priority || isJust newTs_
                 then do
-                  media <- lift $ itemMedia content file
+                  media <- if changed then lift $ itemMedia content file else pure oldMedia
                   (cInfo, ci') <- withStore' $ \db -> do
                     when changed $
                       addInitialAndNewCIVersions db (chatItemId' ci) (chatItemTs' ci, oldMC) (brokerTs, mc)

@@ -133,7 +133,7 @@ chatFileTests = do
     it "a size beyond the file's first 16 KB keeps the preview's size, and a bad preview or one whose bytes are not of its data URI's type has none" testMediaSizeKeptOrNone
     it "a WebP file over 16 KB has its size from its first 16 KB" testMediaSizeWebP
     it "an edit that replaces a link preview gives the item the new preview's size" testMediaSizeEdited
-    it "a group edit that replaces a link preview gives the item the new preview's size for its sender and members" testMediaSizeGroupEdited
+    it "a group edit that replaces a link preview gives the item the new preview's size for its sender and members, and a priority update without measuring keeps it" testMediaSizeGroupEdited
     it "a caption edit of an image with its file keeps the file's size on both sides" testMediaSizeCaptionEdited
     it "a contact request whose message is replaced gives its item the new preview's size" testMediaSizeRequestUpdated
     it "the welcome message of an address has its preview's size" testMediaSizeWelcome
@@ -2169,6 +2169,13 @@ testMediaSizeGroupEdited =
       (cath <# "#team alice> https://simplex.chat")
     linkItemId <- lastItemId alice
     alice ##> ("/_update item #1 " <> linkItemId <> " json {\"msgContent\": " <> linkContentJSON (previewDataUri (9, 16)) <> ", \"mentions\": {}}")
+    alice <# "#team [edited] https://simplex.chat"
+    concurrently_
+      (bob <# "#team alice> [edited] https://simplex.chat")
+      (cath <# "#team alice> [edited] https://simplex.chat")
+    forM_ [alice, bob, cath] $ \cc -> chatLastItemMedia cc (ChatRef CTGroup 1 Nothing) `shouldReturn` Just (CIMedia 9 16 CIMSPreview)
+    forM_ [alice, bob, cath] $ \TestCC {chatController = cc} -> atomically $ writeTVar (measureMediaSizes cc) False
+    alice ##> ("/_update item #1 " <> linkItemId <> " json {\"msgContent\": " <> linkContentJSON (previewDataUri (9, 16)) <> ", \"mentions\": {}, \"priority\": -1}")
     alice <# "#team [edited] https://simplex.chat"
     concurrently_
       (bob <# "#team alice> [edited] https://simplex.chat")
