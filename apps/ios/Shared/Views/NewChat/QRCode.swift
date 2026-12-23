@@ -95,7 +95,6 @@ struct QRCode: View {
                             onShare?()
                         }
                     }
-                    .onChange(of: w) { width = $0 }
                     .frame(width: g.size.width, height: g.size.height)
                 }
             } else {
