@@ -3352,7 +3352,7 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertNil(imageFromBase64(broken))
         XCTAssertNil(imageFromBase64(broken))
         XCTAssertEqual(opens, 2)
-        clearRefusedPictures()
+        NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: nil)
         XCTAssertNil(imageFromBase64(broken))
         XCTAssertNil(imageFromBase64(broken))
         XCTAssertEqual(opens, 4)
