@@ -264,8 +264,9 @@ imageOpen :: PictureOrigin -> CString -> CString -> CString -> CInt -> CInt -> P
 imageOpen origin cSource cKey cNonce maxWidth maxHeight info
   | maxWidth == 0 && maxHeight == 0 =
       openSource openHeader >>= \case
-        Right (opened, ImageHeader {width, height, frameCount, loopCount, orientation}) ->
-          nullPtr <$ pokeInfo [openedStatus opened, if orientation >= 5 then height else width, if orientation >= 5 then width else height, frameCount, loopCount, 0, 0]
+        Right (opened, header@ImageHeader {frameCount, loopCount}) -> do
+          let (width, height) = uprightSize header
+          nullPtr <$ pokeInfo [openedStatus opened, width, height, frameCount, loopCount, 0, 0]
         Left e -> nullPtr <$ pokeInfo [failureStatus e, 0, 0, 0, 0, 0, 0]
   | otherwise =
       openSource (\limits' input -> open limits' input box) >>= \case

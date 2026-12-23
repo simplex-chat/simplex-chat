@@ -19,6 +19,7 @@ module Simplex.Chat.Picture
     Failure (..),
     ImageFormat (..),
     ImageHeader (..),
+    uprightSize,
     Opened (..),
     ColourProfile (..),
     PixelFormat (..),
@@ -135,6 +136,11 @@ data ImageHeader = ImageHeader
     orientation :: Int
   }
   deriving (Eq, Show)
+
+uprightSize :: ImageHeader -> (Int, Int)
+uprightSize ImageHeader {width, height, orientation}
+  | orientation >= 5 = (height, width)
+  | otherwise = (width, height)
 
 data Opened = OpenedStill | OpenedAnimation | OpenedFirstFrame | OpenedBeyondOthers
   deriving (Eq, Show)

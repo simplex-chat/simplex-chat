@@ -66,7 +66,7 @@ import Simplex.Chat.Messages.Batch (BatchMode (..), MsgBatch (..), batchElements
 import Simplex.Chat.Messages.CIContent
 import Simplex.Chat.Messages.CIContent.Events
 import Simplex.Chat.Operators
-import Simplex.Chat.Picture (ImageHeader (..), Input (..), Limits (..), TimeLimit (..), openHeader, othersLimits)
+import Simplex.Chat.Picture (Input (..), Limits (..), TimeLimit (..), openHeader, othersLimits, uprightSize)
 import Simplex.Chat.ProfileGenerator (generateRandomProfile)
 import Simplex.Chat.Protocol
 import Simplex.Chat.Store
@@ -3208,11 +3208,9 @@ previewMedia (ImageData uri) = case T.stripPrefix "data:image/jpg;base64," uri <
   _ -> pure Nothing
 
 pictureMedia :: Limits -> CIMediaSize -> Input -> IO (Maybe CIMedia)
-pictureMedia limits sizeFrom input = either (\_ -> Nothing) upright <$> openHeader limits input
+pictureMedia limits sizeFrom input = either (\_ -> Nothing) (media . uprightSize . snd) <$> openHeader limits input
   where
-    upright (_, ImageHeader {width, height, orientation})
-      | orientation >= 5 = Just CIMedia {width = height, height = width, sizeFrom}
-      | otherwise = Just CIMedia {width, height, sizeFrom}
+    media (width, height) = Just CIMedia {width, height, sizeFrom}
 
 mediaPrefixBytes :: Integer
 mediaPrefixBytes = 16384
