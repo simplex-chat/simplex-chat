@@ -139,7 +139,7 @@ The threat model is the one of the library plan (D7). In it, the whole setup of 
 | R13 (U6, U8) | **Addresses published at a start.** At each start of the main app, and when the option of version 4 is changed, a link is published once more with a new key set when the version range of its newest key set differs from the range that the agent offers, and otherwise with its newest key set when that key set has no record of publication. A failed update is thus repeated at the next start, with the same key set while the range that the agent offers is unchanged. A new key set has a KEM key when the newest key set before it has one (library plan R15). In this change, the links are the addresses with the bundle; the link, the published profile, settings and welcome message are kept. A request made with an earlier key set, also through a full link, is answered while that key set is kept with the address: each key set is kept until three newer ones are recorded as published (library plan R15), and the key sets of full links as decided in the library plan's Q7. It is answered while that key set has, up to the requesting app's maximum version, the versions of the newest key set recorded as published, and a KEM key when the newest has one (library plan R4). |
 | R14 (U6) | **Where addresses are published.** R13 is applied in the iOS, Android and desktop apps, the terminal app and bots. Nothing is published by the iOS notification and share extensions. |
 | R15 (U3, U7) | **Verified code as text.** The verified code of a connection is stored and compared as the text of the code shown, as today. |
-| R16 (U8) | **The option in Developer tools.** In the first release, version 4 is turned on in this app with an option in Developer tools, for testing (D8), as decided in Q5. When the option is changed, the new maximum is used at once in new offers, replies and renegotiations, and addresses with the bundle are published once more (R13). When it is turned off, every connection and its code are kept (R11, R12). The iOS notification extension uses the same setting as the app. |
+| R16 (U8) | **The option in Developer tools.** In the first release, version 4 is turned on in this app with an option in Developer tools, for testing (D8), as decided in Q5. When the option is changed, the new maximum is used at once in new offers, replies and renegotiations, and addresses with the bundle are published once more (R13). When it is turned off, every connection and its code are kept (R11, R12). The iOS notification and share extensions use the same setting as the app, from their next start or activation. The terminal app and bots get it as an option at start, kept across restarts. |
 
 Earlier releases are not changed. After a return to one (U7), the app shows the current code of a version-4 connection, and clears its verification, without an item in the conversation, when the code is read: when contact or member info is opened, or with `/code`. Renegotiation is needed for the connection at its next ratchet step (library plan Q1).
 
@@ -231,12 +231,16 @@ Links to other changes:
 ## 7. Core types
 
 ```haskell
--- simplexmq agent: the codes of a connection, returned by getConnectionVerifyCodes
-data ConnVerifyCodes = ConnVerifyCodes
+-- simplexmq agent: the codes of a connection, returned by getConnectionVerifyCodes with the flag of R8
+data ConnVerifyCodesInfo = ConnVerifyCodesInfo
+  { verifyCodes :: ConnVerifyCodes,
+    upgradeVersion4 :: Bool -- a version-3 connection that can be upgraded (library plan R12; R8)
+  }
+
+data ConnVerifyCodes = ConnVerifyCodes -- also the binding of badges in address requests, as on master
   { codeAD :: ByteString, -- current code, every connection
     codePQ :: Maybe ByteString, -- as on master
-    codeTranscript :: Maybe ByteString, -- transcript code, encryption created with version 4 only (library plan)
-    upgradeVersion4 :: Bool -- a version-3 connection that can be upgraded (library plan R12; R8)
+    codeTranscript :: Maybe ByteString -- transcript code, encryption created with version 4 only (library plan)
   }
 
 -- simplex-chat core to the apps: the shown code as text, unchanged under Q2 a, and the action of R8 under Q1 b
@@ -266,6 +270,12 @@ data SecurityCode = SecurityCode
 data ChatCommand
   = ...
   | APISetE2EVersion4 {on :: Bool}
+
+-- simplex-chat terminal app and bots: the option of R16 at start
+data CoreChatOpts = CoreChatOpts
+  { ...,
+    e2eVersion4 :: Bool -- --e2e-version-4
+  }
 ```
 
 The app shows `codeTranscript` when present, else `codeAD`. Each binding is kept on its code of today (R9). The names are illustrative; the agent's type is fixed in the library plan.

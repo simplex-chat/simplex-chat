@@ -7,21 +7,23 @@ The library part is simplexmq#2169 (the library plan, its RFC and its 3-spec.md)
 
 Paths: `C` is `src/Simplex/Chat/`, `L` is `src/Simplex/Chat/Library/`, `I` is `apps/ios/`,
 `K` is `apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/`.
-Line numbers are of simplex-chat master at `5aa41bca95`, and of simplexmq at the head of `ep/e2e-v4-code` (`5bef7f4a7`).
+Line numbers are of simplex-chat master at `5aa41bca95`, and of simplexmq at the head of `ep/e2e-v4-code` (`ad446b796`).
 
 Scope:
 - the shown code of a contact and of a member of a group without chat relays (R1, R2, R11);
 - the flag of "Upgrade security code" with the code, the action on the security code screen and its renegotiation (R8);
-- the option of version 4: a command of the core, a setting of the apps, Developer tools (R16);
+- the option of version 4: a command of the core, a startup option of the terminal app and bots, a setting of the
+  apps, Developer tools (R16);
 - addresses with the bundle published once more at a start of the main app and at a change of the option (R13, R14);
 - tests, app fixtures, previews, the user guide.
 
-Unchanged, as Q4 a and R9 state: the four functions in which `codeAD` is read for the bindings of badges, link owner
-signatures and badges of large files: `directPresHeader`, with the codes of `connsPresHeaders`
-(`L/Internal.hs:2341-2355`), `directChatBinding` (`L/Internal.hs:2438-2441`), `shareChatBinding`
-(`L/Commands.hs:4998-5003`) and the check of a received owner signature in `newContentMessage`
-(`L/Subscriber.hs:1989-1995`). The agent computes `codeAD` for every connection, of either version
-(`ratchetVerifyCodes`, simplexmq `AgentStore.hs:1503-1505`). The terminal output of `/code` and `/verify` is unchanged.
+The bindings' values are unchanged, as Q4 a and R9 state: in the four functions in which `codeAD` is read for the
+bindings of badges, link owner signatures and badges of large files, it is taken from `verifyCodes` of the agent's new
+result type (section 4): `directPresHeader`, with the codes of `connsPresHeaders` (`L/Internal.hs:2341-2355`),
+`directChatBinding` (`L/Internal.hs:2438-2441`), `shareChatBinding` (`L/Commands.hs:4998-5003`) and the check of a
+received owner signature in `newContentMessage` (`L/Subscriber.hs:1989-1995`). The agent computes `codeAD` for every
+connection, of either version (`ratchetVerifyCodes`, simplexmq `AgentStore.hs:1504-1506`). The terminal output of
+`/code` and `/verify` is unchanged.
 
 ## 1. Types
 
@@ -36,12 +38,24 @@ Core, new and changed:
   | CRContactCode {user :: User, contact :: Contact, connectionCode :: Text, codeUpgrade :: BoolDef}
   | CRGroupMemberCode {user :: User, groupInfo :: GroupInfo, member :: GroupMember, connectionCode :: Text, codeUpgrade :: BoolDef}
 
+-- C/Controller.hs, ChatController; new, after subscriptionMode (:324): set by startChatController
+    mainAppStarted :: TVar Bool,
+
+-- C/Options.hs, CoreChatOpts (:60-82); new, after maintenance: --e2e-version-4
+    e2eVersion4 :: Bool
+
 -- L/Commands.hs, in processChatCommand; the result of master's version is the code alone (:3939-3940)
 getConnectionCode :: ConnId -> CM (Text, Bool) -- the shown code and upgradeVersion4
 
 -- L/Commands.hs, top level; new
 startUpdateAddressKeySets :: CM' ()
 ```
+
+`e2eVersion4` is applied in `newChatController` (`src/Simplex/Chat.hs:160-178`), before the chat starts:
+`setE2EVersionSwitches smpAgent E2EVersionSwitches {version4On = e2eVersion4, refuseVersion3 = False}`, so that the
+setting of a tester's terminal app or bot is kept across restarts, and the start step of R13 is run with it. The
+option's help: "for testing: offer and choose end-to-end encryption version 4". The apps set `False` (`C/Mobile.hs:293`)
+and send the command of section 4.
 
 `codeUpgrade` is a `BoolDef` (`C/Types.hs:2329-2334`), read as `False` when omitted: the core of a linked desktop of
 the first release decodes the responses of a mobile of an earlier release with the derived `FromJSON`
@@ -107,8 +121,8 @@ earlier release skips `codeUpgrade` in the responses of a mobile of the first re
 
 ## 2. State machines
 
-The shown code and the action, by the codes the agent returns (`getConnectionVerifyCodes`, simplexmq
-`Agent.hs:2936-2943`; `upgradeVersion4` is set only without `codeTranscript`, library R12):
+The shown code and the action, by the result of `getConnectionVerifyCodes` (simplexmq `Agent.hs:631-637`):
+`codeTranscript` of its `verifyCodes`, and its `upgradeVersion4`, set only without `codeTranscript` (library R12):
 
 | Connection | `codeTranscript` | `upgradeVersion4` | Shown code (R1) | `codeUpgrade` (R8) |
 |---|---|---|---|---|
@@ -141,8 +155,10 @@ startUpdateAddressKeySets:                               -- in a new thread
   processChatCommand cxt NRMBackground APIUpdateAddressKeySets
 
 triggers:
-  startChatController with mainApp                       -> startUpdateAddressKeySets (R13, R14)
-  APISetE2EVersion4 on                                   -> setE2EVersionSwitches; when chatStarted: startUpdateAddressKeySets
+  startChatController mainApp                            -> mainAppStarted := mainApp;
+                                                            with mainApp: startUpdateAddressKeySets (R13, R14)
+  APISetE2EVersion4 on                                   -> setE2EVersionSwitches;
+                                                            when chatStarted && mainAppStarted: startUpdateAddressKeySets
 ```
 
 `setMyAddressData` (`L/Commands.hs:4265-4280`) is a function of `processChatCommand`, with `contactShortLinkData` and
@@ -150,10 +166,13 @@ triggers:
 `APIAddMyAddressShortLink` is limited to the active user (`withUserId'`, `L/Internal.hs:3525-3528`), while the step
 is run for every user. The profile lock, taken by profile updates (`L/Commands.hs:1680`), is held for the step, so link
 data of a profile update and of the step are published in order.
-The extensions send the setting before they start the chat, and they start it with `main=off`,
-so the step is run by the main app only (R14): the notification extension before `/_start main=off`
-(`I/SimpleX NSE/NotificationService.swift:923-929`), the share extension before its first `/_start main=off`
-(`I/SimpleX SE/ShareModel.swift:190-195`).
+The extensions send the setting before each start and each activation of the chat, so that a change in the app is
+used by them from their next activation (R16): the notification extension before `/_start main=off`
+(`I/SimpleX NSE/NotificationService.swift:923-929`) and before `apiActivateChat` (`:952-963`), the share extension
+before `apiStartChat` and before `apiActivateChat` (`I/SimpleX SE/ShareModel.swift:182-195`). The extensions start the
+chat with `main=off`, so `mainAppStarted` is false in them, and the step is run by the main app only (R14);
+`chatStarted` alone is true in a suspended extension (`L/Internal.hs:3538-3539`; `APISuspendChat`,
+`L/Commands.hs:639-644`, keeps `agentAsync`).
 
 ## 3. Flows
 
@@ -194,7 +213,7 @@ sequenceDiagram
   participant C as Core
   participant G as Agent
   participant S as SMP router
-  A->>C: /_e2e_v4 on|off (apps: before /_start, and from Developer tools)
+  A->>C: /_e2e_v4 on|off (apps: before each start and activation, and from Developer tools; terminal and bots: --e2e-version-4 at start)
   C->>G: setE2EVersionSwitches
   A->>C: /_start main=on (terminal and bots: startChatController)
   C->>C: new thread: waitChatStartedAndActivated
@@ -215,7 +234,7 @@ The chat protocol is unchanged. Core API:
 
 | Command or response | Change |
 |---|---|
-| `/_e2e_v4 on\|off`, `APISetE2EVersion4` | new: the agent's switches are set to `E2EVersionSwitches {version4On, refuseVersion3 = False}` (Q5 a); while the chat runs, the step of R13 is started; `ok`; refused from a linked desktop (`allowRemoteCommand`, as `APISetEncryptLocalFiles`, `C/Controller.hs:763`) |
+| `/_e2e_v4 on\|off`, `APISetE2EVersion4` | new: the agent's switches are set to `E2EVersionSwitches {version4On, refuseVersion3 = False}` (Q5 a); while a chat started as the main app runs, the step of R13 is started; `ok`; refused from a linked desktop (`allowRemoteCommand`, as `APISetEncryptLocalFiles`, `C/Controller.hs:763`) |
 | `/_update_address_keys`, `APIUpdateAddressKeySets` | new: the step of R13, for all users; `ok`; refused from a linked desktop |
 | `/_get code @<id>`, `/_get code #<g> <m>` | `contactCode`, `groupMemberCode`: `connectionCode` is the transcript code of a version-4 connection; `codeUpgrade` new |
 | `/_verify code ...`, `/code`, `/verify` | compared with the shown code; output unchanged |
@@ -229,7 +248,7 @@ Library interfaces used, from the commits of simplexmq#2169:
 
 | Interface | Commit | Use |
 |---|---|---|
-| `getConnectionVerifyCodes :: AgentClient -> ConnId -> AE ConnVerifyCodes`; `codeTranscript`, `upgradeVersion4` | 2 | the shown code and `codeUpgrade` |
+| `getConnectionVerifyCodes :: AgentClient -> ConnId -> AE ConnVerifyCodesInfo` and `getConnectionsVerifyCodes :: AgentClient -> [ConnId] -> AE (Map ConnId ConnVerifyCodesInfo)` (`Agent.hs:631-637`); `ConnVerifyCodesInfo {verifyCodes :: ConnVerifyCodes, upgradeVersion4 :: Bool}`, `ConnVerifyCodes {codeAD, codePQ, codeTranscript}` (`Agent/Protocol.hs:1425-1435`) | 2; the flag beside the codes since 9fdd793ff | the shown code, `codeUpgrade`, and `codeAD` for the bindings |
 | `setE2EVersionSwitches :: AgentClient -> E2EVersionSwitches -> IO ()` (`Agent.hs:664-665`) | 3; `refuseVersion3` in 6 | the option |
 | `synchronizeRatchet`, unchanged signature | 4: renegotiation at the lower maximum | "Upgrade security code" |
 | `addressKeySetOutdated :: AgentClient -> ConnId -> AE Bool` | 5 | the step of R13 |
@@ -249,15 +268,22 @@ migration is the library's (library section 5).
 
 | File | Function | Change |
 |---|---|---|
-| `C/Controller.hs` | `ChatCommand`, `ChatResponse`, `allowRemoteCommand` (:753) | section 1; both commands `False` in `allowRemoteCommand` |
-| `L/Commands.hs` | `getConnectionCode` (:3939-3940) | section 1: `(verificationCode $ fromMaybe codeAD codeTranscript, upgradeVersion4)` of one `getConnectionVerifyCodes` call |
+| `C/Controller.hs` | `ChatCommand`, `ChatResponse`, `ChatController`, `allowRemoteCommand` (:753) | section 1; both commands `False` in `allowRemoteCommand` |
+| `src/Simplex/Chat.hs` | `newChatController` (:160-178), `mkChatController` (:180-) | `mainAppStarted <- newTVarIO False`, beside `subscriptionMode` (:188); the switches of `e2eVersion4` set on `smpAgent` (section 1) |
+| `C/Options.hs` | `CoreChatOpts` (:60-82), `coreChatOptsP` (:101-) | `e2eVersion4`, a `switch` with `long "e2e-version-4"`, after `maintenance` (:344-349), and in the record (:350-) |
+| `C/Mobile.hs` | `CoreChatOpts` (:293-314) | `e2eVersion4 = False` |
+| `L/Commands.hs` | `getConnectionCode` (:3939-3940) | section 1: `(verificationCode $ fromMaybe codeAD codeTranscript, upgradeVersion4)` of one `getConnectionVerifyCodes` call, from `ConnVerifyCodesInfo {verifyCodes = ConnVerifyCodes {codeAD, codeTranscript}, upgradeVersion4}` |
+| | `shareChatBinding` (:5003) | `(CBDirect,) . codeAD . verifyCodes <$> ...`; the binding unchanged |
+| `L/Subscriber.hs` | `newContentMessage` (:1993) | `codeAD . verifyCodes <$> ...`; the binding unchanged |
+| `L/Internal.hs` | `directChatBinding` (:2441) | `encodeChatBinding CBDirect . codeAD . verifyCodes <$> ...`; the binding unchanged |
+| | `connsPresHeaders` (:2355) | `M.map (directPresHeader . CRBRatchet . verifyCodes)`; the binding unchanged |
 | | `APIGetContactCode` (:2105-2118) | `(code, upgrade) <- getConnectionCode ...`; `CRContactCode user ct' code (BoolDef upgrade)` |
 | | `APIGetGroupMemberCode` (:2119-2143) | connections: as `APIGetContactCode`; groups with chat relays: `BoolDef False` |
 | | `verifyConnectionCode` (:3946-3955) | the code of the pair |
-| | `APISetE2EVersion4` | new, after `APISetEncryptLocalFiles` (:676): `lift $ withAgent' (`setE2EVersionSwitches` E2EVersionSwitches {version4On = on, refuseVersion3 = False})`, then `whenM (lift chatStarted) $ lift startUpdateAddressKeySets`, then `ok_` |
+| | `APISetE2EVersion4` | new, after `APISetEncryptLocalFiles` (:676): `lift $ withAgent' (`setE2EVersionSwitches` E2EVersionSwitches {version4On = on, refuseVersion3 = False})`, then `whenM (lift $ (&&) <$> chatStarted <*> chatReadVar' mainAppStarted) $ lift startUpdateAddressKeySets`, then `ok_` |
 | | `APIUpdateAddressKeySets` | new, after `APIRotateAddressRatchetKeys` (:2611-2612): section 2 |
 | | `startUpdateAddressKeySets` | new, top level, section 2: `void . forkIO . void . runExceptT`, as the thread of `startFilesToReceive` (:282) |
-| | `startChatController` (:251-292) | `startUpdateAddressKeySets` in the `mainApp` branch (:279-290) |
+| | `startChatController` (:251-292) | `chatWriteVar' mainAppStarted mainApp` beside `subscriptionMode` (:256); `startUpdateAddressKeySets` in the `mainApp` branch (:279-290) |
 | | `chatCommandP` | `"/_e2e_v4 " *> (APISetE2EVersion4 <$> onOffP)` after `/_files_encrypt` (:6939); `"/_update_address_keys" $> APIUpdateAddressKeySets` after `/_rotate_address_keys` (:7234) |
 | `C/View.hs` | `CRContactCode`, `CRGroupMemberCode` (:160-161) | the new field matched with `_` |
 | `bots/src/API/Docs/Commands.hs` | `undocumentedCommands` | `"APISetE2EVersion4"`, `"APIUpdateAddressKeySets"`, in alphabetical order |
@@ -279,11 +305,10 @@ migration is the library's (library section 5).
 | | `verifyCodeButton` (:446-474) | `upgrade: codeUpgrade ? syncContactConnectionForce : nil` |
 | `I/Shared/Views/Chat/Group/GroupMemberInfoView.swift` | state (:24-26), `task` (:300-309) | `@State private var codeUpgrade = false`, set from the third value of `apiGetGroupMemberCode`; `(member, nil, false)` without a code |
 | | `verifyCodeButton` (:580-614) | `upgrade: codeUpgrade ? { syncMemberConnection(force: true) } : nil` (:812-828) |
-| `I/Shared/Views/UserSettings/DeveloperView.swift` | `body` (:55-70) | with `developerTools`, a section after "Developer options": `E2EVersion4Section` |
-| | `E2EVersion4Section`, `E2EVersion4Section_Previews` | new view in the file: `Toggle("Use encryption version 4", isOn:)` in `settingsRow("lock.shield", ...)` of `@AppStorage(GROUP_DEFAULT_E2E_VERSION_4, store: groupDefaults)`, the note of Q5 a as its footer; on change, `apiSetE2EVersion4`, an error shown as in `setEncryptLocalFiles` (`PrivacySettings.swift:348-356`) |
-| `I/SimpleX NSE/NSEAPITypes.swift`, `NotificationService.swift` | `doStartChat` (:906-949) | section 1; `try apiSetE2EVersion4(e2eVersion4GroupDefault.get())` after `apiSetEncryptLocalFiles` (:923), before `apiStartChat` (:929) |
-| `I/SimpleX SE/ShareAPI.swift`, `ShareModel.swift` | `initChat` (:180-202) | section 1; `try apiSetE2EVersion4(e2eVersion4GroupDefault.get())` before `apiStartChat` (:195), as the share extension encrypts the messages it sends |
-| `I/SimpleX Snapshots/SnapshotTests.swift` | `previewScenes()` (:1090-1225) | `VerifyCodeView_Upgrade_Previews` with `device: true`, `E2EVersion4Section_Previews` |
+| `I/Shared/Views/UserSettings/DeveloperView.swift` | `body`, the section "Developer options" (:56-69) | the last row of the section: `Toggle("Use encryption version 4", isOn: $e2eVersion4)` in `settingsRow("lock.shield", ...)`, of `@AppStorage(GROUP_DEFAULT_E2E_VERSION_4, store: groupDefaults)`; the note of Q5 a as the section's footer; on change, `apiSetE2EVersion4`, an error shown as in `setEncryptLocalFiles` (`PrivacySettings.swift:348-356`) |
+| `I/SimpleX NSE/NSEAPITypes.swift`, `NotificationService.swift` | `doStartChat` (:906-949), `activateChat` (:952-963) | section 1; `try apiSetE2EVersion4(e2eVersion4GroupDefault.get())` after `apiSetEncryptLocalFiles` (:923), before `apiStartChat` (:929); before `apiActivateChat` (:956), its error logged |
+| `I/SimpleX SE/ShareAPI.swift`, `ShareModel.swift` | `initChat` (:180-202) | section 1; `try apiSetE2EVersion4(e2eVersion4GroupDefault.get())` before `apiActivateChat` (:183) and before `apiStartChat` (:195), as the share extension encrypts the messages it sends |
+| `I/SimpleX Snapshots/SnapshotTests.swift` | `previewScenes()` (:1028-1226) | `VerifyCodeView_Upgrade_Previews` with `device: true`; `DeveloperView_DeveloperOptions_Previews`, new: `DeveloperView` with `.defaultAppStorage` of a `UserDefaults` suite in which `DEFAULT_DEVELOPER_TOOLS` is true, as `TerminalDeletedRoundness_Previews` (:1442-1449) |
 
 ### Kotlin
 
@@ -299,10 +324,9 @@ migration is the library's (library section 5).
 | `K/views/chat/group/GroupMemberInfoView.kt` | `syncMemberConnection` (:75-89) | a parameter `force`; called with `true` by the forced action (:203-219), whose body it replaces, and by `upgrade` |
 | | `verifyClicked` (:220-250) | `upgrade = if (codeUpgrade.value) ({ close(); syncMemberConnection(force = true) }) else null` |
 | `K/views/chat/group/GroupChatInfoView.kt`, `MemberSupportChatView.kt` | `showMemberInfo` (:128-151), `onTitleClick` (:78-101) | a `codeUpgrade` state beside `connectionCode`, set from the triple, passed to `GroupMemberInfoView` |
-| `K/views/usersettings/DeveloperView.kt` | `DeveloperView` (:40-65) | with developer options shown, `E2EVersion4Option` after their section |
-| | `E2EVersion4Option`, `PreviewE2EVersion4Option` | new: `SettingsPreferenceItem(ic_security, use_e2e_version_4, appPrefs.e2eVersion4, onChange = { withBGApi { apiSetE2EVersion4(it) } })` and `SectionTextFooter(use_e2e_version_4_desc)`, as the encryption of local files (`PrivacySettings.kt:167-169`) |
+| `K/views/usersettings/DeveloperView.kt` | `DeveloperView`, the section "Developer options" (:42-64) | the last item of the section: `SettingsPreferenceItem(ic_security, use_e2e_version_4, appPrefs.e2eVersion4, onChange = { withBGApi { apiSetE2EVersion4(it) } })`, as the encryption of local files (`PrivacySettings.kt:167-169`); after the section, `SectionTextFooter(use_e2e_version_4_desc)` |
 | `common/src/commonMain/moko-resources/base/strings.xml` | strings | `upgrade_security_code`, `upgrade_security_code_question`, `upgrade_security_code_desc`, `upgrade_security_code_confirm`, `use_e2e_version_4`, `use_e2e_version_4_desc` |
-| `common/src/desktopTest/.../SnapshotTest.kt` | `previewScenes` (:67) | both previews |
+| `common/src/desktopTest/.../SnapshotTest.kt` | `previewScenes` (:67) | `PreviewVerifyCodeLayoutUpgrade` |
 | `common/src/desktopTest/.../QRCodeTest.kt`, `ModerationTest.kt` | `ChatInfoView` (:82), `GroupMemberInfoView` (:1100-1110) | `codeUpgrade = false`, `codeUpgrade = remember { mutableStateOf(false) }` |
 
 Texts, for the owner's confirmation with Q1 ("text to be decided"): "Upgrade security code"; "Upgrade security code?";
@@ -314,15 +338,16 @@ iOS README states.
 
 | File | Change |
 |---|---|
-| `tests/ProtocolTests.hs` (:147-148) | `testE2ERatchetParams = E2ERatchetParamsUri (mkVersionRange (VersionE2E 3) (VersionE2E 3)) testDhPubKey testDhPubKey Nothing`, as `crAgentVRange` (:139). The fixture is built from `supportedE2EEncryptVRange`, which is 3..4 since library commit 3, while the test's JSON has `e2e=v%3D3` (:360, :369, :399, :402, :435, :438, :486, :489), parsed as 3..3 and checked in both directions by `#==#` (:199-202); it is the only use of the range in simplex-chat. |
+| `tests/ProtocolTests.hs` (:147-148) | `testE2ERatchetParams = E2ERatchetParamsUri (mkVersionRange (VersionE2E 3) (VersionE2E 3)) testDhPubKey testDhPubKey Nothing`, as `crAgentVRange` (:139). The fixture is built from `supportedE2EEncryptVRange`, which is 3..4 since library commit 3, while the test's JSON has `e2e=v%3D3` (:360, :369, :399, :402, :435, :438, :486, :489), parsed as 3..3 and checked in both directions by `#==#` (:199-202); it is the only use of `supportedE2EEncryptVRange` in compiled code of simplex-chat. |
 | `tests/ChatClient.hs` (:343-350) | `testAgentCfgVPrev`: the commented `e2eEncryptVRange = prevRange supportedE2EEncryptVRange` (:348) restored, so that clients of the previous version accept 3..3, as earlier releases do |
+| `tests/ChatClient.hs` (:217-) | `testCoreOpts`: `e2eVersion4 = False`; tests that start with version 4 on use `testCoreOpts {e2eVersion4 = True}` |
 | `tests/ChatTests/Utils.hs` | `stableJSON` (:1111): `"connectionCode"` among the strings replaced by their key; `e2eVersion4 :: HasCallStack => TestCC -> Bool -> IO ()`, the command and its `ok` |
 | `tests/ChatTests/Direct.hs`, `Profiles.hs`, `Files.hs` | section 7 |
 | `src/Simplex/Chat/Store/SQLite/Migrations/agent_query_plans.txt` | the queries of the library's agent, from the artifact `generated-files-<job>` |
 | `tests/fixtures/api/codes/*.json` | written by the recording test in CI, committed from the run's patch |
 | `scripts/ci/README.md` | `/security code recorded for the apps/` to tests/fixtures/api/codes, in the list of app fixtures |
 | `docs/guide/privacy-security.md` | "Security code verification" (:26-52): the code of a connection made when both apps use encryption version 4 is computed over the whole setup, and the code of other connections is kept; with "Upgrade security code", when it is shown, the encryption is renegotiated, and both of you compare the new code |
-| `docs/guide/making-connections.md` | the note on the code (:95): with encryption version 4, the code is the SHA3-256 hash of the whole setup: keys, versions, the queues of the offer, and the post-quantum key and ciphertext when the setup has them |
+| `docs/guide/making-connections.md` | "Active attacks on connection links" (:91): "doing so proves that the keys were not substituted, and, for a connection made with encryption version 4, that the whole setup, the link included, was not substituted"; the note on the code (:95): with encryption version 4, the code is the SHA3-256 hash of the whole setup: keys, versions, the queues of the offer, and the post-quantum key and ciphertext when the setup has them |
 | `I/spec/api.md`, `apps/multiplatform/spec/api.md` | `apiSetE2EVersion4` beside `apiSetEncryptLocalFiles`; the results of `apiGetContactCode`, `apiGetGroupMemberCode` |
 | `apps/multiplatform/spec/client/chat-view.md` | the preload of `apiGetContactCode` (:437): the code and its flag |
 
@@ -340,16 +365,17 @@ iOS README states.
 | R13, R16 | "address with the bundle published again when version 4 is turned on and off": `/ad pq_ratchet=on`; one key set, 3..3, published; `/_e2e_v4 on`; eventually a newest key set 3..4, published, the link of `/sa` unchanged; bob, on, connects by the short link: transcript codes; `/_e2e_v4 off`: a newest key set 3..3; cath, on, connects: current codes | core, `Profiles.hs`, "address key sets" |
 | R13 | "address with the bundle published at a start without a record of publication": `published_at` set to NULL in the agent's database; after a restart, `published_at` set, the key sets' count unchanged | core |
 | R13 | "address without the bundle unchanged by the option": `/ad`; `/_e2e_v4 on`; no key set in the agent's database | core |
-| R14 | "extension does not publish": as `testSubscribeAppNSE` (`Direct.hs:2096-2128`): `published_at` NULL; the maintenance client sends `/_e2e_v4 on` and `/_start main=off`; `published_at` NULL after 1 s; the main app's start sets it | core |
+| R14 | "extension does not publish": as `testSubscribeAppNSE` (`Direct.hs:2096-2128`): `published_at` NULL; the maintenance client sends `/_e2e_v4 on`, `/_start main=off`, then `/_app suspend 1`, `/_e2e_v4 off` and `/_app activate`, as a suspended extension; `published_at` NULL after 1 s; the main app's start sets it | core |
+| R13, R16 | "startup option keeps version 4 on across restarts": alice with `testCoreOpts {e2eVersion4 = True}`, `/ad pq_ratchet=on`; after a restart with the option, the key sets' count is unchanged; bob, on, connects: transcript codes | core |
 | R8, R16 | "security code recorded for the apps": `apiFixture` of `codes/contact-upgrade` (`/_get code @2` with `codeUpgrade` true: a version-3 connection, both on, a message each way), `codes/member-upgrade` (`/_get code #1 2`), `codes/contact-version4` (`/_get code @2` of a version-4 connection), `codes/e2e-version4` (`/_e2e_v4 on`) | core |
 | R8 | `SecurityCodeTest`: on `codes/contact-upgrade`, the third value of `apiGetContactCode` is `true`; the row is shown in `VerifyCodeView` with `upgrade`; after a click and the alert's confirmation, `/_sync @2 force=on` is requested, left unanswered and checked with `assertRequested`; on `codes/contact-version4`, `false`, and the row is hidden | Kotlin desktopTest |
-| R16 | `SecurityCodeTest`: on `codes/e2e-version4`, after a click on the option's switch, `/_e2e_v4 on` is requested and `appPrefs.e2eVersion4` is true | Kotlin desktopTest |
+| R16 | `SecurityCodeTest`: on `codes/e2e-version4`, `DeveloperView` with `appPrefs.developerTools` set, restored in `@AfterTest`: the option's switch is in the section "Developer options"; after a click on it, `/_e2e_v4 on` is requested and `appPrefs.e2eVersion4` is true | Kotlin desktopTest |
 | R8, R16 | `SecurityCodeTests` (new, added to project.pbxproj): `apiGetContactCode` and `apiGetGroupMemberCode` on the recordings; `/_sync @2 force=on` requested by `syncContactConnection(contact, force: true)`; after the option's change, `/_e2e_v4 on` requested and `e2eVersion4GroupDefault` true | iOS SimpleX Unit Tests |
 | R8, R16 | previews of section 6, recorded by `scripts/ci/snapshots-remote.py desktop record` and `ios record`; the references of master unchanged | both |
 | - | `/SimpleX chat protocol/` with the fixture of section 6 | core |
 
-The NSE and the share extension send one command more before they start; the extensions' start is checked by the core
-test of R14 and by the `ios-sim` smoke test.
+The NSE and the share extension send one command more before each start and activation; the extensions' start is
+checked by the core test of R14 and by the `ios-sim` smoke test.
 
 ## 8. Order of work
 
