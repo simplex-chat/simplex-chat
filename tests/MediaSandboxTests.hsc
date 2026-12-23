@@ -78,6 +78,7 @@ mediaSandboxTests = do
     it "should convert TIFF floating-point samples of a linear sRGB profile to sRGB" testTiffFloatLinearSrgb
     it "should convert TIFF floating-point samples of a linear Display P3 profile to Display P3" testTiffFloatDisplayP3
     it "should convert the colours of a TIFF shown smaller after its reduction" testTiffConvertedAfterReduction
+    it "should convert the colours of a JPEG resized from its DCT eighths after its reduction" testJpegConvertedAfterReduction
     it "should refuse a progressive JPEG of more than 500 scans" testScanLimit
   describe "host" $ do
     it "should refuse a decode over the memory limit or the pixel limit" testLimits
@@ -411,6 +412,13 @@ testTiffConvertedAfterReduction = do
   scRgb <- B.readFile "cbits/media-sandbox/compact-icc-profiles/profiles/scRGB-v2.icc"
   let tiff = rgbTiff scRgb 2 [0, 0, 0, 255, 255, 255, 0, 0, 0, 255, 255, 255]
   Right (_, size, pixels) <- framesOf defaultLimits (1, 1) (InputBytes tiff)
+  (size, near [188, 188, 188, 255] pixels) `shouldBe` ((1, 1), True)
+
+testJpegConvertedAfterReduction :: IO ()
+testJpegConvertedAfterReduction = do
+  scRgb <- B.readFile "cbits/media-sandbox/compact-icc-profiles/profiles/scRGB-v2.icc"
+  jpeg <- encodeRGB 100 Nothing $ generateImage (\x y -> if even (x `div` 8 + y `div` 8) then PixelRGB8 0 0 0 else PixelRGB8 255 255 255) 64 64
+  Right (_, size, pixels) <- framesOf defaultLimits (1, 1) (InputBytes $ jpegWithIcc scRgb jpeg)
   (size, near [188, 188, 188, 255] pixels) `shouldBe` ((1, 1), True)
 
 floatColours :: ByteString -> IO (ColourProfile, Bool)

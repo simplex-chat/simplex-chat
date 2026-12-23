@@ -218,22 +218,34 @@ void still_rows(uint8_t *rows, uint32_t count, uint32_t layout)
   emit(rows, count);
 }
 
+static void emit_pending(void)
+{
+  if (frames.converted)
+    colour_apply(frames.pixels, (size_t)frames.width * frames.pending);
+  emit(frames.pixels, frames.pending);
+}
+
 uint8_t *still_row(void)
 {
   if (frames.pending == STRIP_ROWS) {
-    emit(frames.pixels, frames.pending);
+    emit_pending();
     frames.pending = 0;
   }
   return frames.pixels + (size_t)frames.pending++ * frames.width * 4;
 }
 
-const char *still_source(uint32_t width, uint32_t height, RowSource source, void *context)
+int still_reduced(uint32_t width, uint32_t height)
+{
+  return width != frames.width || height != frames.height;
+}
+
+const char *still_source(uint32_t width, uint32_t height, RowSource source, void *context, int converted)
 {
   const uint8_t *rows;
   uint32_t y, count;
   const char *error;
 
-  if (width == frames.width && height == frames.height) {
+  if (!still_reduced(width, height)) {
     for (y = 0; y < height; y += count) {
       rows = source(context, y, &count);
       emit(rows, count);
@@ -242,9 +254,10 @@ const char *still_source(uint32_t width, uint32_t height, RowSource source, void
   }
   if (!(frames.pixels = malloc((size_t)frames.width * STRIP_ROWS * 4)))
     return "image is too large";
+  frames.converted = converted;
   if ((error = resize_rows(width, height, frames.width, frames.height, LAYOUT_RGBA8_PREMULTIPLIED, NULL, source, context)))
     return error;
-  emit(frames.pixels, frames.pending);
+  emit_pending();
   return NULL;
 }
 

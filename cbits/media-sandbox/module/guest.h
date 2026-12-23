@@ -160,7 +160,9 @@ void still_rows(uint8_t *rows, uint32_t count, uint32_t layout);
 
 uint8_t *still_row(void);
 
-const char *still_source(uint32_t width, uint32_t height, RowSource source, void *context);
+int still_reduced(uint32_t width, uint32_t height);
+
+const char *still_source(uint32_t width, uint32_t height, RowSource source, void *context, int converted);
 
 const char *frames_animate(const uint8_t *data, size_t size, uint32_t format, uint32_t width, uint32_t height, uint32_t length, uint32_t orientation,
                            Image *metadata);
