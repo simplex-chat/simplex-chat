@@ -209,15 +209,15 @@ testLibraryImages = do
 testJpegScales :: IO ()
 testJpegScales = forM_ [(37, 23), (1001, 999), (65500, 1)] \(w, h) -> do
   jpeg <- encodeRGB 100 Nothing (generateImage (\_ _ -> PixelRGB8 200 100 50) w h)
-  forM_ [1, 2, 3, 4, 6, 8] \eighths -> do
-    let size = ((w * eighths + 7) `div` 8, (h * eighths + 7) `div` 8)
+  forM_ (map (\eighths -> (scaled w eighths, scaled h eighths)) [1, 2, 3, 4, 6, 8] <> [(50, 50)]) \size ->
     framesOf defaultLimits size (InputBytes jpeg) >>= \case
       Right (_, frameSize, pixels) -> do
-        frameSize `shouldBe` fittedTo size (w, h)
+        (size, frameSize) `shouldBe` (size, fittedTo size (w, h))
         and (zipWith closeEnough (V.toList pixels) (cycle [200, 100, 50, 255])) `shouldBe` True
       Left e -> expectationFailure $ show e
   where
     closeEnough a b = abs (fromIntegral a - b :: Int) <= 2
+    scaled side eighths = (side * eighths + 7) `div` 8
     fittedTo (bw, bh) (pw, ph) =
       let scale = minimum [1, fromIntegral bw / fromIntegral pw, fromIntegral bh / fromIntegral ph] :: Double
           side v = max 1 (floor (fromIntegral v * scale + 0.5))
