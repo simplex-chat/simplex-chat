@@ -31,11 +31,11 @@ static const char *status_error(VP8StatusCode status)
   }
 }
 
-static const char *open_demuxer(const uint8_t *data, size_t size, WebPDemuxer **demux, uint32_t *width, uint32_t *height)
+static const char *open_demuxer(const uint8_t *data, size_t size, WebPDemuxState *state, WebPDemuxer **demux, uint32_t *width, uint32_t *height)
 {
   WebPData input = {data, size};
 
-  if (!(*demux = WebPDemux(&input)))
+  if (!(*demux = state ? WebPDemuxPartial(&input, state) : WebPDemux(&input)) || (state && *state < WEBP_DEMUX_PARSED_HEADER))
     return "invalid WebP container";
   *width = WebPDemuxGetI(*demux, WEBP_FF_CANVAS_WIDTH);
   *height = WebPDemuxGetI(*demux, WEBP_FF_CANVAS_HEIGHT);
@@ -64,14 +64,19 @@ const char *webp_header(const uint8_t *data, size_t size, uint32_t *width, uint3
                         DecodeMemory *memory)
 {
   WebPDemuxer *demux;
+  WebPDemuxState state;
   const uint8_t *exif = NULL;
   size_t exif_size = 0;
-  const char *error = open_demuxer(data, size, &demux, width, height);
+  const char *error = open_demuxer(data, size, &state, &demux, width, height);
 
+  if (!error) {
+    read_chunk(demux, "EXIF", &exif, &exif_size);
+    if (!exif && state != WEBP_DEMUX_DONE && WebPDemuxGetI(demux, WEBP_FF_FORMAT_FLAGS) & EXIF_FLAG)
+      error = "WebP orientation past the input";
+  }
   if (!error) {
     *frames = WebPDemuxGetI(demux, WEBP_FF_FRAME_COUNT);
     *loops = WebPDemuxGetI(demux, WEBP_FF_FORMAT_FLAGS) & ANIMATION_FLAG ? WebPDemuxGetI(demux, WEBP_FF_LOOP_COUNT) : 1;
-    read_chunk(demux, "EXIF", &exif, &exif_size);
     *orientation = (uint32_t)exif_orientation(exif, exif_size);
     memory->held = held_bytes(demux, *width, *height);
     memory->layout = LAYOUT_RGBA8;
@@ -144,7 +149,7 @@ const char *webp_colour(const uint8_t *data, size_t size, Image *image)
   WebPBitstreamFeatures features;
   VP8StatusCode status;
   uint32_t canvas_width, canvas_height;
-  const char *error = open_demuxer(data, size, &demux, &canvas_width, &canvas_height);
+  const char *error = open_demuxer(data, size, NULL, &demux, &canvas_width, &canvas_height);
 
   if (!error && !WebPDemuxGetFrame(demux, 1, &iter))
     error = "invalid WebP container";
@@ -251,7 +256,7 @@ const char *webp_decode(const uint8_t *data, size_t size, uint32_t width, uint32
   WebPIterator iter;
   uint32_t canvas_width, canvas_height;
   int animated;
-  const char *error = open_demuxer(data, size, &demux, &canvas_width, &canvas_height);
+  const char *error = open_demuxer(data, size, NULL, &demux, &canvas_width, &canvas_height);
 
   if (!error && ((uint64_t)width * MAX_SCALE_DOWN < canvas_width || width > canvas_width || (uint64_t)height * MAX_SCALE_DOWN < canvas_height ||
                  height > canvas_height))

@@ -84,7 +84,8 @@ ChatItem {..., media :: Maybe CIMedia} -- omitted from JSON when Nothing
 Image, video and link items have their preview's size, measured when they are received, sent or edited, after the app
 opts in with `/_start ... media_sizes=on`; an image's file replaces it with the size from the file's first 16 KB, when
 the file is received or when the item is sent. Loading a chat measures nothing; an item without `media` keeps the
-apps' preview size read.
+apps' preview size read. A WebP's header is read from a prefix with `WebPDemuxPartial`, once its canvas is parsed;
+a WebP whose EXIF chunk lies past the prefix keeps the preview's size. Decodes need the whole WebP (`WebPDemux`).
 
 Animations within these bounds are played: sides of at most 4096, at most 1920 × 1920 pixels, a file of at most
 32 MiB, 2 to 1,000 frames.
@@ -601,7 +602,7 @@ Host:
 | R12 | `/Mobile API Tests/` and app tests: HEIC, a DNG and a NEF return status 1 and are converted by the platform; a picked wallpaper is stored as JPEG or PNG, also when the platform converts it, and a wallpaper file of a format the sandbox does not read is not shown; an imported theme's wallpaper names only a file of the wallpapers, and a stored path such as `../x` resolves inside the wallpaper directory, and one whose last component is empty, `.` or `..` names no file |
 | R13 | `/Image resize/` and the sandbox tests: JPEGs past warnings and cut off, PNGs cut off, a PNG's private chunk of 32 MiB skipped within 8 MiB of module memory, Adobe CMYK, colours of other profiles, TIFF codecs |
 | App workflows | desktop-linux: picked, pasted and dropped pictures and an animation; android-emu: pictures picked in Google Photos, which answers the app's `ACTION_PICK`, the 32-bit core; ios-sim: picked pictures and an animation |
-| Media sizes | `/media sizes/`: the preview's size of image, video and link items; an image's file size when sent, forwarded, and received over XFTP and in SMP chunks, plain and encrypted, in its orientation; a size beyond the first 16 KB keeps the preview's, a bad preview has none; an edit that replaces a link preview, sent and received; the welcome message of an address; note folder items, also after an edit; nothing measured without the opt-in, nor when a chat loads; a read past its time limit has no size; `/media sizes recorded for the apps/` writes tests/fixtures/api/media |
+| Media sizes | `/media sizes/`: the preview's size of image, video and link items; an image's file size when sent, forwarded, and received over XFTP and in SMP chunks, plain and encrypted, in its orientation; a size beyond the first 16 KB keeps the preview's, a bad preview has none; a WebP file over 16 KB has its size; an edit that replaces a link preview, sent and received; the welcome message of an address; note folder items, also after an edit; nothing measured without the opt-in, nor when a chat loads; a read past its time limit has no size; `/media sizes recorded for the apps/` writes tests/fixtures/api/media |
 
 Before a release: a bitmap copied on Windows from another app, such as Paint, is pasted and sent.
 

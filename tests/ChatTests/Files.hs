@@ -131,6 +131,7 @@ chatFileTests = do
     it "encrypted image files have their size from their first 16 KB, in their orientation" testMediaSizesEncrypted
     it "an image file received in SMP chunks has its size when its last chunk is saved" testMediaSizeSMPFile
     it "a size beyond the file's first 16 KB keeps the preview's size, and a bad preview has none" testMediaSizeKeptOrNone
+    it "a WebP file over 16 KB has its size from its first 16 KB" testMediaSizeWebP
     it "an edit that replaces a link preview gives the item the new preview's size" testMediaSizeEdited
     it "the welcome message of an address has its preview's size" testMediaSizeWelcome
     it "note folder items have their picture's size, also after an edit" testMediaSizesNotes
@@ -2117,6 +2118,20 @@ testMediaSizeKeptOrNone =
     lastItemMedia bob 2 `shouldReturn` fromPreview
   where
     jpegWithComment size jpeg = B.take 2 jpeg <> "\xFF\xFE" <> be 2 (size + 2) <> B.replicate size ' ' <> B.drop 2 jpeg
+
+testMediaSizeWebP :: HasCallStack => TestParams -> IO ()
+testMediaSizeWebP =
+  testChat2 aliceProfile bobProfile $ \alice bob -> withXFTPServer alice $ do
+    connectUsers alice bob
+    measureMedia alice
+    let webp = "./cbits/media-sandbox/libwebp/webp_js/test_webp_wasm.webp"
+    alice ##> ("/_send @2 json [" <> imageJSON webp "" (previewDataUri (16, 3)) <> "]")
+    alice <# ("/f @bob " <> webp)
+    alice <## "use /fc 1 to cancel sending"
+    bob <# "alice> sends file test_webp_wasm.webp (1.3 MiB / 1321542 bytes)"
+    bob <## "use /fr 1 [<dir>/ | <path>] to receive it"
+    alice <## "completed uploading file 1 (test_webp_wasm.webp) for bob"
+    lastItemMedia alice 2 `shouldReturn` Just (CIMedia 2048 396 CIMSFile)
 
 testMediaSizeEdited :: HasCallStack => TestParams -> IO ()
 testMediaSizeEdited =
