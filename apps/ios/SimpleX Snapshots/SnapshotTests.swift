@@ -1119,6 +1119,7 @@ private func previewScenes() -> [SnapshotScene] {
         SnapshotScene(DeleteGroupKeepDialog_Previews.self),
         SnapshotScene(DetermineWidth_Previews.self),
         SnapshotScene(DeveloperView_Previews.self),
+        SnapshotScene(DeveloperView_DeveloperOptions_Previews.self),
         SnapshotScene(EmojiItemView_Previews.self, allSizes: true),
         SnapshotScene(FramedCIVoiceView_Previews.self, allSizes: true),
         SnapshotScene(FramedItemView_Deleted_Previews.self, allSizes: true),
@@ -1218,6 +1219,7 @@ private func previewScenes() -> [SnapshotScene] {
         SnapshotScene(UserPicker_Previews.self, fitting: true),
         SnapshotScene(UserPickerUnread_Previews.self, fitting: true),
         SnapshotScene(VerifyCodeView_Previews.self, device: true),
+        SnapshotScene(VerifyCodeView_Upgrade_Previews.self, device: true),
         SnapshotScene(VersionView_Previews.self),
         SnapshotScene(VoicePlayback_Previews.self, allSizes: true),
         SnapshotScene(WhySimpleX_Previews.self),
@@ -1445,6 +1447,15 @@ struct TerminalDeletedRoundness_Previews: PreviewProvider {
         defaults.register(defaults: appDefaults)
         defaults.set(0.3, forKey: DEFAULT_CHAT_ITEM_ROUNDNESS)
         return SnapshotFixtures().deleted(terminal: true).defaultAppStorage(defaults)
+    }
+}
+
+struct DeveloperView_DeveloperOptions_Previews: PreviewProvider {
+    static var previews: some View {
+        let defaults = UserDefaults(suiteName: "snapshots.developer")!
+        defaults.register(defaults: appDefaults)
+        defaults.set(true, forKey: DEFAULT_DEVELOPER_TOOLS)
+        return DeveloperView().defaultAppStorage(defaults)
     }
 }
 

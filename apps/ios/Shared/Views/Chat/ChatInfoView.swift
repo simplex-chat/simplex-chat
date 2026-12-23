@@ -103,6 +103,7 @@ struct ChatInfoView: View {
     @State private var connectionStats: ConnectionStats? = nil
     @State private var customUserProfile: Profile? = nil
     @State private var connectionCode: String? = nil
+    @State private var codeUpgrade = false
     @FocusState private var aliasTextFieldFocused: Bool
     @State private var alert: ChatInfoViewAlert? = nil
     @State private var actionSheet: SomeActionSheet? = nil
@@ -313,11 +314,12 @@ struct ChatInfoView: View {
             Task {
                 do {
                     let (stats, profile) = try await apiContactInfo(chat.chatInfo.apiId)
-                    let (ct, code) = try await apiGetContactCode(chat.chatInfo.apiId)
+                    let (ct, code, upgrade) = try await apiGetContactCode(chat.chatInfo.apiId)
                     await MainActor.run {
                         connectionStats = stats
                         customUserProfile = profile
                         connectionCode = code
+                        codeUpgrade = upgrade
                         if contact.activeConn?.connectionCode != ct.activeConn?.connectionCode {
                             chat.chatInfo = .direct(contact: ct)
                         }
@@ -334,14 +336,7 @@ struct ChatInfoView: View {
             case .switchAddressAlert: return switchAddressAlert(switchContactAddress)
             case .abortSwitchAddressAlert: return abortSwitchAddressAlert(abortSwitchContactAddress)
             case .syncConnectionForceAlert:
-                return syncConnectionForceAlert({
-                    Task {
-                        if let stats = await syncContactConnection(contact, force: true) {
-                            connectionStats = stats
-                            dismiss()
-                        }
-                    }
-                })
+                return syncConnectionForceAlert(syncContactConnectionForce)
             case let .queueInfo(info): return queueInfoAlert(info)
             case let .someAlert(a): return a.alert
             case let .error(title, error): return mkAlert(title: title, message: error)
@@ -460,7 +455,8 @@ struct ChatInfoView: View {
                         return r
                     }
                     return nil
-                }
+                },
+                upgrade: codeUpgrade ? syncContactConnectionForce : nil
             )
             .navigationBarTitleDisplayMode(.inline)
             .navigationTitle("Security code")
@@ -599,6 +595,15 @@ struct ChatInfoView: View {
                 await MainActor.run {
                     showErrorAlert(error, NSLocalizedString("Error changing address", comment: ""))
                 }
+            }
+        }
+    }
+
+    private func syncContactConnectionForce() {
+        Task {
+            if let stats = await syncContactConnection(contact, force: true) {
+                connectionStats = stats
+                dismiss()
             }
         }
     }

@@ -810,6 +810,9 @@
   <string name="sync_connection_force_question">Renegotiate encryption?</string>
   <string name="sync_connection_force_desc">The encryption is working and the new encryption agreement is not required. It may result in connection errors!</string>
   <string name="sync_connection_force_confirm">Renegotiate</string>
+  <string name="upgrade_security_code_question">Upgrade security code?</string>
+  <string name="upgrade_security_code_desc">The encryption of this connection will be renegotiated with version 4. You and your contact will get a new security code to compare.</string>
+  <string name="upgrade_security_code_confirm">Upgrade</string>
   <string name="sync_connection_question">Fix connection?</string>
   <string name="sync_connection_desc">Connection requires encryption renegotiation.</string>
   <string name="sync_connection_confirm">Fix</string>
@@ -1072,6 +1075,7 @@
   <!-- VerifyCodeView.kt -->
   <string name="security_code">Security code</string>
   <string name="mark_code_verified">Mark verified</string>
+  <string name="upgrade_security_code">Upgrade security code</string>
   <string name="clear_verification">Clear verification</string>
   <string name="to_verify_compare">To verify end-to-end encryption with your contact compare (or scan) the code on your devices.</string>
   <string name="to_verify_channel_member_key">To verify keys with this subscriber, compare (or scan) the code on your devices.</string>
@@ -1799,6 +1803,8 @@
   <string name="database_downgrade">Database downgrade</string>
   <string name="incompatible_database_version">Incompatible database version</string>
   <string name="confirm_database_upgrades">Confirm database upgrades</string>
+  <string name="use_e2e_version_4">Use encryption version 4</string>
+  <string name="use_e2e_version_4_desc">For testing. New connections and repairs with apps that also use it are made with version 4 and its security code. All connections are kept when it is turned off.</string>
   <string name="one_hand_ui">Reachable app toolbars</string>
   <string name="chat_bottom_bar">Reachable chat toolbar</string>
   <string name="one_hand_ui_bottom_bar">Bottom bar</string>

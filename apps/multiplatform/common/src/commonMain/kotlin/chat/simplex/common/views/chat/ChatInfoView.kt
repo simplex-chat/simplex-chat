@@ -67,6 +67,7 @@ fun ChatInfoView(
   customUserProfile: Profile?,
   localAlias: String,
   connectionCode: String?,
+  codeUpgrade: Boolean,
   close: () -> Unit,
   onSearchClicked: () -> Unit
 ) {
@@ -80,7 +81,14 @@ fun ChatInfoView(
     val chatRh = chat.remoteHostId
     val sendReceipts = remember(contact.id, contact.chatSettings.sendRcpts, currentUser.sendRcptsContacts) { mutableStateOf(SendReceipts.fromBool(contact.chatSettings.sendRcpts, currentUser.sendRcptsContacts)) }
     val chatItemTTL = remember(contact.id) { mutableStateOf(if (contact.chatItemTTL != null) ChatItemTTL.fromSeconds(contact.chatItemTTL) else null) }
-    val deletingItems = rememberSaveable(contact.id) { mutableStateOf(false) } 
+    val deletingItems = rememberSaveable(contact.id) { mutableStateOf(false) }
+
+    fun syncContactConnectionForce() {
+      withBGApi {
+        syncContactConnection(chatRh, contact, connStats, force = true)
+        close.invoke()
+      }
+    }
 
     ChatInfoLayout(
       chat,
@@ -156,12 +164,7 @@ fun ChatInfoView(
         }
       },
       syncContactConnectionForce = {
-        showSyncConnectionForceAlert(syncConnectionForce = {
-          withBGApi {
-            syncContactConnection(chatRh, contact, connStats, force = true)
-            close.invoke()
-          }
-        })
+        showSyncConnectionForceAlert(syncConnectionForce = { syncContactConnectionForce() })
       },
       verifyClicked = {
         ModalManager.end.showModalCloseable { close ->
@@ -187,6 +190,7 @@ fun ChatInfoView(
                 }
               },
               close,
+              upgrade = if (codeUpgrade) ({ close(); syncContactConnectionForce() }) else null
             )
           }
         }
@@ -1430,6 +1434,15 @@ fun showSyncConnectionForceAlert(syncConnectionForce: () -> Unit) {
     confirmText = generalGetString(MR.strings.sync_connection_force_confirm),
     onConfirm = syncConnectionForce,
     destructive = true,
+  )
+}
+
+fun showUpgradeSecurityCodeAlert(upgrade: () -> Unit) {
+  AlertManager.shared.showAlertDialog(
+    title = generalGetString(MR.strings.upgrade_security_code_question),
+    text = generalGetString(MR.strings.upgrade_security_code_desc),
+    confirmText = generalGetString(MR.strings.upgrade_security_code_confirm),
+    onConfirm = upgrade,
   )
 }
 

@@ -48,6 +48,12 @@ func apiSetEncryptLocalFiles(_ enable: Bool) throws {
     throw r.unexpected
 }
 
+func apiSetE2EVersion4(_ on: Bool) throws {
+    let r: APIResult<SEChatResponse> = sendSimpleXCmd(SEChatCommand.apiSetE2EVersion4(on: on))
+    if case .result(.cmdOk) = r { return }
+    throw r.unexpected
+}
+
 func apiGetChats(userId: User.ID) throws -> Array<SEChatData> {
     let r: APIResult<SEChatResponse> = sendSimpleXCmd(SEChatCommand.apiGetChats(userId: userId))
     if case let .result(.apiChats(user: _, chats: chats)) = r { return chats }
@@ -123,6 +129,7 @@ enum SEChatCommand: ChatCmdProtocol {
     case apiSetNetworkConfig(networkConfig: NetCfg)
     case apiSetAppFilePaths(filesFolder: String, tempFolder: String, assetsFolder: String)
     case apiSetEncryptLocalFiles(enable: Bool)
+    case apiSetE2EVersion4(on: Bool)
     case apiGetChats(userId: Int64)
     case apiCreateChatItems(noteFolderId: Int64, composedMessages: [ComposedMessage])
     case apiSendMessages(type: ChatType, id: Int64, scope: GroupChatScope?, sendAsGroup: Bool, live: Bool, ttl: Int?, composedMessages: [ComposedMessage])
@@ -137,6 +144,7 @@ enum SEChatCommand: ChatCmdProtocol {
         case let .apiSetAppFilePaths(filesFolder, tempFolder, assetsFolder):
             return "/set file paths \(encodeJSON(AppFilePaths(appFilesFolder: filesFolder, appTempFolder: tempFolder, appAssetsFolder: assetsFolder)))"
         case let .apiSetEncryptLocalFiles(enable): return "/_files_encrypt \(onOff(enable))"
+        case let .apiSetE2EVersion4(on): return "/_e2e_v4 \(onOff(on))"
         case let .apiGetChats(userId): return "/_get chats \(userId) pcc=on"
         case let .apiCreateChatItems(noteFolderId, composedMessages):
             let msgs = encodeJSON(composedMessages)

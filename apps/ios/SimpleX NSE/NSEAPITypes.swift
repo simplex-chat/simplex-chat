@@ -16,6 +16,7 @@ enum NSEChatCommand: ChatCmdProtocol {
     case apiSetNetworkConfig(networkConfig: NetCfg)
     case apiSetAppFilePaths(filesFolder: String, tempFolder: String, assetsFolder: String)
     case apiSetEncryptLocalFiles(enable: Bool)
+    case apiSetE2EVersion4(on: Bool)
     case apiGetNtfConns(nonce: String, encNtfInfo: String)
     case apiGetConnNtfMessages(connMsgReqs: [ConnMsgReq])
     case receiveFile(fileId: Int64, userApprovedRelays: Bool, encrypted: Bool?, inline: Bool?)
@@ -31,6 +32,7 @@ enum NSEChatCommand: ChatCmdProtocol {
         case let .apiSetAppFilePaths(filesFolder, tempFolder, assetsFolder):
             return "/set file paths \(encodeJSON(AppFilePaths(appFilesFolder: filesFolder, appTempFolder: tempFolder, appAssetsFolder: assetsFolder)))"
         case let .apiSetEncryptLocalFiles(enable): return "/_files_encrypt \(onOff(enable))"
+        case let .apiSetE2EVersion4(on): return "/_e2e_v4 \(onOff(on))"
         case let .apiGetNtfConns(nonce, encNtfInfo): return "/_ntf conns \(nonce) \(encNtfInfo)"
         case let .apiGetConnNtfMessages(connMsgReqs): return "/_ntf conn messages \(connMsgReqs.map { $0.cmdString }.joined(separator: ","))"
         case let .receiveFile(fileId, userApprovedRelays, encrypt, inline): return "/freceive \(fileId)\(onOffParam("approved_relays", userApprovedRelays))\(onOffParam("encrypt", encrypt))\(onOffParam("inline", inline))"

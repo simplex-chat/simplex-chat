@@ -180,6 +180,7 @@ class ShareModel: ObservableObject {
     private func initChat(with dbKey: String? = nil) -> ErrorAlert? {
         do {
             if hasChatCtrl() && dbKey == nil {
+                try apiSetE2EVersion4(e2eVersion4GroupDefault.get())
                 try apiActivateChat()
             } else {
                 resetChatCtrl() // Clears retained migration result
@@ -192,6 +193,7 @@ class ShareModel: ObservableObject {
                     tempFolder: getTempFilesDirectory().path,
                     assetsFolder: getWallpaperDirectory().deletingLastPathComponent().path
                 )
+                try apiSetE2EVersion4(e2eVersion4GroupDefault.get())
                 let isRunning = try apiStartChat()
                 logger.log(level: .debug, "chat started, running: \(isRunning)")
             }

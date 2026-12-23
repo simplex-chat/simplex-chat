@@ -2,6 +2,7 @@ package chat.simplex.common.views.chat
 
 import SectionBottomSpacer
 import SectionView
+import androidx.compose.desktop.ui.tooling.preview.Preview
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -31,6 +32,7 @@ fun VerifyCodeView(
   verify: suspend (String?) -> Pair<Boolean, String>?,
   close: () -> Unit,
   verifyDescription: StringResource = MR.strings.to_verify_compare,
+  upgrade: (() -> Unit)? = null,
 ) {
   if (connectionCode != null) {
     VerifyCodeLayout(
@@ -47,7 +49,8 @@ fun VerifyCodeView(
         } else {
           false
         }
-      }
+      },
+      upgrade
     )
   }
 }
@@ -59,6 +62,7 @@ private fun VerifyCodeLayout(
   connectionVerified: Boolean,
   verifyDescription: StringResource,
   verifyCode: suspend (String?) -> Boolean,
+  upgrade: (() -> Unit)?,
 ) {
   ColumnWithScrollBar(Modifier.padding(horizontal = DEFAULT_PADDING)) {
     AppBarTitle(stringResource(MR.strings.security_code), withPadding = false)
@@ -98,6 +102,14 @@ private fun VerifyCodeLayout(
       Modifier.padding(bottom = DEFAULT_PADDING)
     )
 
+    if (upgrade != null) {
+      Row(Modifier.padding(bottom = DEFAULT_PADDING).align(Alignment.CenterHorizontally)) {
+        SimpleButton(generalGetString(MR.strings.upgrade_security_code), painterResource(MR.images.ic_upgrade)) {
+          showUpgradeSecurityCodeAlert(upgrade)
+        }
+      }
+    }
+
     Row(
       Modifier.padding(bottom = DEFAULT_PADDING).align(Alignment.CenterHorizontally),
       horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -127,6 +139,21 @@ private fun VerifyCodeLayout(
       }
     }
     SectionBottomSpacer()
+  }
+}
+
+@Preview
+@Composable
+fun PreviewVerifyCodeLayoutUpgrade() {
+  SimpleXTheme {
+    VerifyCodeLayout(
+      displayName = "alice",
+      connectionCode = "12345 67890 12345 67890 12345 67890 12345 67890 12345 67890 12345 67890",
+      connectionVerified = false,
+      verifyDescription = MR.strings.to_verify_compare,
+      verifyCode = { false },
+      upgrade = {}
+    )
   }
 }
 

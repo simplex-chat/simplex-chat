@@ -152,6 +152,7 @@ suspend fun initChatController(useKey: String? = null, confirmMigrations: Migrat
       ctrl
     )
     controller.apiSetEncryptLocalFiles(controller.appPrefs.privacyEncryptLocalFiles.get())
+    controller.apiSetE2EVersion4(controller.appPrefs.e2eVersion4.get())
     // If we migrated successfully means previous re-encryption process on database level finished successfully too
     if (appPreferences.encryptionStartedAt.get() != null) appPreferences.encryptionStartedAt.set(null)
     val user = chatController.apiGetActiveUser(null)

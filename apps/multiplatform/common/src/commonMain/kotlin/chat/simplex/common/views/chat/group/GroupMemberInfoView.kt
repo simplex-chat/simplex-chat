@@ -52,6 +52,7 @@ fun GroupMemberInfoView(
   scrollToItemId: MutableState<Long?>,
   connStats: MutableState<ConnectionStats?>,
   connectionCode: State<String?>,
+  codeUpgrade: State<Boolean>,
   connectionLoaded: State<Boolean>,
   chatModel: ChatModel,
   openedFromSupportChat: Boolean,
@@ -72,9 +73,9 @@ fun GroupMemberInfoView(
   var progressIndicator by remember { mutableStateOf(false) }
   val scope = rememberCoroutineScope()
 
-  fun syncMemberConnection() {
+  fun syncMemberConnection(force: Boolean) {
     withBGApi {
-      val r = chatModel.controller.apiSyncGroupMemberRatchet(rhId, groupInfo.apiId, member.groupMemberId, force = false)
+      val r = chatModel.controller.apiSyncGroupMemberRatchet(rhId, groupInfo.apiId, member.groupMemberId, force = force)
       if (r != null) {
         connStats.value = r.second
         withContext(Dispatchers.Main) {
@@ -126,7 +127,7 @@ fun GroupMemberInfoView(
           }
         } else if (connectionStats != null) {
           if (connectionStats.ratchetSyncAllowed) {
-            showFixConnectionAlert(syncConnection = { syncMemberConnection() })
+            showFixConnectionAlert(syncConnection = { syncMemberConnection(force = false) })
           } else if (connectionStats.ratchetSyncInProgress) {
             AlertManager.shared.showAlertMsg(
               generalGetString(MR.strings.cant_send_message_to_member_alert_title),
@@ -198,24 +199,10 @@ fun GroupMemberInfoView(
         })
       },
       syncMemberConnection = {
-        syncMemberConnection()
+        syncMemberConnection(force = false)
       },
       syncMemberConnectionForce = {
-        showSyncConnectionForceAlert(syncConnectionForce = {
-          withBGApi {
-            val r = chatModel.controller.apiSyncGroupMemberRatchet(rhId, groupInfo.apiId, member.groupMemberId, force = true)
-            if (r != null) {
-              connStats.value = r.second
-              withContext(Dispatchers.Main) {
-                chatModel.chatsContext.updateGroupMemberConnectionStats(rhId, groupInfo, r.first, r.second)
-              }
-              withContext(Dispatchers.Main) {
-                chatModel.secondaryChatsContext.value?.updateGroupMemberConnectionStats(rhId, groupInfo, r.first, r.second)
-              }
-              close.invoke()
-            }
-          }
-        })
+        showSyncConnectionForceAlert(syncConnectionForce = { syncMemberConnection(force = true) })
       },
       verifyClicked = {
         ModalManager.end.showModalCloseable { close ->
@@ -244,6 +231,7 @@ fun GroupMemberInfoView(
               },
               close,
               verifyDescription = if (groupInfo.useRelays) MR.strings.to_verify_channel_member_key else MR.strings.to_verify_compare,
+              upgrade = if (codeUpgrade.value) ({ close(); syncMemberConnection(force = true) }) else null
             )
           }
         }
