@@ -1552,6 +1552,27 @@ jobs:
       cancel-in-progress: ${{ github.event_name != 'push' }}
     uses: ./.github/workflows/android-armv7a.yml
 
+  sandbox-sanitizers:
+    name: "Sandbox under ASan and UBSan"
+    needs: maybe-release
+    if: needs.maybe-release.outputs.core_changed == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}-sandbox-sanitizers
+      cancel-in-progress: ${{ github.event_name != 'push' }}
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v3
+
+      - name: Checkout submodules
+        run: scripts/ci/submodules.sh --depth 1
+
+      - name: Build the sandbox with ASan and UBSan and replay the test images
+        run: cbits/media-sandbox/tools/sanitize.sh 0
+
 # =========================
 #      Windows Build
 # =========================
@@ -2089,7 +2110,7 @@ jobs:
             --types "$TYPES" --nodejs "$NODEJS" --mcp "$MCP" --python "$PYTHON"
 
   all-ok:
-    needs: [maybe-release, build-linux, picture-bench-arm, build-linux-postgres, test-postgres, build-macos, ios, linux-apps, android-armv7a, build-windows, releases, publish, record]
+    needs: [maybe-release, build-linux, picture-bench-arm, build-linux-postgres, test-postgres, build-macos, ios, linux-apps, android-armv7a, sandbox-sanitizers, build-windows, releases, publish, record]
     if: always()
     runs-on: ubuntu-latest
     steps:
