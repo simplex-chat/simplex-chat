@@ -447,7 +447,7 @@ Theme overrides are persisted in `themes.yaml` (located in `preferencesDir`).
 
 ### readThemeOverrides
 
-[`Files.kt` line 125](../../common/src/commonMain/kotlin/chat/simplex/common/platform/Files.kt#L125):
+[`Files.kt` line 128](../../common/src/commonMain/kotlin/chat/simplex/common/platform/Files.kt#L128):
 
 ```kotlin
 fun readThemeOverrides(): List<ThemeOverrides>
@@ -461,7 +461,7 @@ fun readThemeOverrides(): List<ThemeOverrides>
 
 ### writeThemeOverrides
 
-[`Files.kt` line 151](../../common/src/commonMain/kotlin/chat/simplex/common/platform/Files.kt#L151):
+[`Files.kt` line 154](../../common/src/commonMain/kotlin/chat/simplex/common/platform/Files.kt#L154):
 
 ```kotlin
 fun writeThemeOverrides(overrides: List<ThemeOverrides>): Boolean

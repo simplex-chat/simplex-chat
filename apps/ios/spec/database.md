@@ -54,7 +54,7 @@ func getAppDatabasePath() -> URL {
 // Agent: {container}/simplex_v1_agent.db
 ```
 
-### [File Constants](../SimpleXChat/FileUtils.swift#L38-L44)
+### [File Constants](../SimpleXChat/FileUtils.swift#L40-L46)
 
 ```swift
 let CHAT_DB: String = "_chat.db"
@@ -65,7 +65,7 @@ private let AGENT_DB_BAK: String = "_agent.db.bak"
 
 ### Container Locations
 
-See [`getDocumentsDirectory()`](../SimpleXChat/FileUtils.swift#L47) and [`getGroupContainerDirectory()`](../SimpleXChat/FileUtils.swift#L52).
+See [`getDocumentsDirectory()`](../SimpleXChat/FileUtils.swift#L49) and [`getGroupContainerDirectory()`](../SimpleXChat/FileUtils.swift#L54).
 
 | Container | Path | Used When |
 |-----------|------|-----------|
@@ -76,7 +76,7 @@ The container choice is stored in `dbContainerGroupDefault` (`GroupDefaults`).
 
 ### Backup Exclusion
 
-`isExcludedFromBackup` is set on both containers by [`excludeAppDataFromBackup()`](../SimpleXChat/FileUtils.swift#L69-L79), which is called from [`prepareForLaunch()`](../Shared/AppDelegate.swift#L124-L127) on each app launch. Files that the app, NSE and SE create or replace in these directories later are excluded as well.
+`isExcludedFromBackup` is set on both containers by [`excludeAppDataFromBackup()`](../SimpleXChat/FileUtils.swift#L71-L81), which is called from [`prepareForLaunch()`](../Shared/AppDelegate.swift#L127-L130) on each app launch. Files that the app, NSE and SE create or replace in these directories later are excluded as well.
 
 ---
 
@@ -189,7 +189,7 @@ The encryption key is stored in the iOS Keychain via `kcDatabasePassword`:
 │   └── ...
 ```
 
-### [File Size Constants](../SimpleXChat/FileUtils.swift#L18-L36) (FileUtils.swift)
+### [File Size Constants](../SimpleXChat/FileUtils.swift#L18-L38) (FileUtils.swift)
 
 ```swift
 public let MAX_IMAGE_SIZE: Int64 = 261_120        // 255 KB -- inline image compression target
@@ -210,7 +210,7 @@ When `apiSetEncryptLocalFiles(enable: true)` is set, files stored on device are 
 - Each file gets a unique key and nonce stored alongside the file reference
 - The `CryptoFile` type wraps `(filePath: String, cryptoArgs: CryptoFileArgs?)` where `CryptoFileArgs` contains `(fileKey: String, fileNonce: String)`
 
-### [File Path Helpers](../SimpleXChat/FileUtils.swift#L219-L221)
+### [File Path Helpers](../SimpleXChat/FileUtils.swift#L221-L223)
 
 ```swift
 public func getDocumentsDirectory() -> URL      // Standard documents dir
@@ -220,14 +220,14 @@ func getTempFilesDirectory() -> URL             // {appDir}/temp_files/
 func getWallpaperDirectory() -> URL             // {appDir}/assets/wallpapers/
 ```
 
-See also [`saveFile()`](../SimpleXChat/FileUtils.swift#L226), [`removeFile()`](../SimpleXChat/FileUtils.swift#L243), and [`getMaxFileSize()`](../SimpleXChat/FileUtils.swift#L276).
+See also [`saveFile()`](../SimpleXChat/FileUtils.swift#L228), [`removeFile()`](../SimpleXChat/FileUtils.swift#L245), and [`getMaxFileSize()`](../SimpleXChat/FileUtils.swift#L278).
 
-### [Cleanup](../SimpleXChat/FileUtils.swift#L86-L116)
+### [Cleanup](../SimpleXChat/FileUtils.swift#L88-L118)
 
-- Files are deleted when their associated `ChatItem` is deleted. See [`cleanupFile()`](../SimpleXChat/FileUtils.swift#L267) and [`cleanupDirectFile()`](../SimpleXChat/FileUtils.swift#L260).
+- Files are deleted when their associated `ChatItem` is deleted. See [`cleanupFile()`](../SimpleXChat/FileUtils.swift#L269) and [`cleanupDirectFile()`](../SimpleXChat/FileUtils.swift#L262).
 - Timed message expiry triggers file deletion
-- [`deleteAppDatabaseAndFiles()`](../SimpleXChat/FileUtils.swift#L86) removes all databases, files, temp files, and wallpapers
-- [`deleteAppFiles()`](../SimpleXChat/FileUtils.swift#L108) removes only the files directory (preserving databases)
+- [`deleteAppDatabaseAndFiles()`](../SimpleXChat/FileUtils.swift#L88) removes all databases, files, temp files, and wallpapers
+- [`deleteAppFiles()`](../SimpleXChat/FileUtils.swift#L110) removes only the files directory (preserving databases)
 
 ---
 

@@ -68,21 +68,21 @@ struct ActiveTheme: Equatable {
 
 | Method | Purpose | Line |
 |--------|---------|------|
-| [`applyTheme(_:)`](../../Shared/Theme/ThemeManager.swift#L124) | Apply a theme by name, updates `AppTheme.shared` | [L124](../../Shared/Theme/ThemeManager.swift#L124) |
+| [`applyTheme(_:)`](../../Shared/Theme/ThemeManager.swift#L129) | Apply a theme by name, updates `AppTheme.shared` | [L129](../../Shared/Theme/ThemeManager.swift#L129) |
 | [`currentColors(...)`](../../Shared/Theme/ThemeManager.swift#L64) | Resolve full theme from all layers | [L64](../../Shared/Theme/ThemeManager.swift#L64) |
 | [`defaultActiveTheme(_:)`](../../Shared/Theme/ThemeManager.swift#L48) | Get default theme override from app settings | [L48](../../Shared/Theme/ThemeManager.swift#L48) |
-| [`currentThemeOverridesForExport(...)`](../../Shared/Theme/ThemeManager.swift#L105) | Get current overrides for YAML export | [L105](../../Shared/Theme/ThemeManager.swift#L105) |
-| [`adjustWindowStyle()`](../../Shared/Theme/ThemeManager.swift#L136) | Adjust window style after theme change | [L136](../../Shared/Theme/ThemeManager.swift#L136) |
-| [`changeDarkTheme(_:)`](../../Shared/Theme/ThemeManager.swift#L166) | Change the dark theme variant | [L166](../../Shared/Theme/ThemeManager.swift#L166) |
-| [`saveAndApplyThemeColor(...)`](../../Shared/Theme/ThemeManager.swift#L173) | Save and apply a theme color override | [L173](../../Shared/Theme/ThemeManager.swift#L173) |
-| [`applyThemeColor(...)`](../../Shared/Theme/ThemeManager.swift#L186) | Apply a theme color to a binding | [L186](../../Shared/Theme/ThemeManager.swift#L186) |
-| [`saveAndApplyWallpaper(...)`](../../Shared/Theme/ThemeManager.swift#L191) | Save and apply a wallpaper change | [L191](../../Shared/Theme/ThemeManager.swift#L191) |
-| [`copyFromSameThemeOverrides(...)`](../../Shared/Theme/ThemeManager.swift#L213) | Copy overrides from matching theme | [L213](../../Shared/Theme/ThemeManager.swift#L213) |
-| [`applyWallpaper(...)`](../../Shared/Theme/ThemeManager.swift#L256) | Apply wallpaper to a binding | [L256](../../Shared/Theme/ThemeManager.swift#L256) |
-| [`saveAndApplyThemeOverrides(...)`](../../Shared/Theme/ThemeManager.swift#L267) | Save and apply full theme overrides | [L267](../../Shared/Theme/ThemeManager.swift#L267) |
-| [`resetAllThemeColors(_:)`](../../Shared/Theme/ThemeManager.swift#L288) | Reset all color overrides (CodableDefault) | [L288](../../Shared/Theme/ThemeManager.swift#L288) |
-| [`resetAllThemeColors(_:)`](../../Shared/Theme/ThemeManager.swift#L302) | Reset all color overrides (Binding) | [L302](../../Shared/Theme/ThemeManager.swift#L302) |
-| [`removeTheme(_:)`](../../Shared/Theme/ThemeManager.swift#L311) | Remove a saved theme by ID | [L311](../../Shared/Theme/ThemeManager.swift#L311) |
+| [`currentThemeOverridesForExport(...)`](../../Shared/Theme/ThemeManager.swift#L106) | Get current overrides for YAML export | [L106](../../Shared/Theme/ThemeManager.swift#L106) |
+| [`adjustWindowStyle()`](../../Shared/Theme/ThemeManager.swift#L141) | Adjust window style after theme change | [L141](../../Shared/Theme/ThemeManager.swift#L141) |
+| [`changeDarkTheme(_:)`](../../Shared/Theme/ThemeManager.swift#L171) | Change the dark theme variant | [L171](../../Shared/Theme/ThemeManager.swift#L171) |
+| [`saveAndApplyThemeColor(...)`](../../Shared/Theme/ThemeManager.swift#L178) | Save and apply a theme color override | [L178](../../Shared/Theme/ThemeManager.swift#L178) |
+| [`applyThemeColor(...)`](../../Shared/Theme/ThemeManager.swift#L191) | Apply a theme color to a binding | [L191](../../Shared/Theme/ThemeManager.swift#L191) |
+| [`saveAndApplyWallpaper(...)`](../../Shared/Theme/ThemeManager.swift#L196) | Save and apply a wallpaper change | [L196](../../Shared/Theme/ThemeManager.swift#L196) |
+| [`copyFromSameThemeOverrides(...)`](../../Shared/Theme/ThemeManager.swift#L218) | Copy overrides from matching theme | [L218](../../Shared/Theme/ThemeManager.swift#L218) |
+| [`applyWallpaper(...)`](../../Shared/Theme/ThemeManager.swift#L261) | Apply wallpaper to a binding | [L261](../../Shared/Theme/ThemeManager.swift#L261) |
+| [`saveAndApplyThemeOverrides(...)`](../../Shared/Theme/ThemeManager.swift#L272) | Save and apply full theme overrides | [L272](../../Shared/Theme/ThemeManager.swift#L272) |
+| [`resetAllThemeColors(_:)`](../../Shared/Theme/ThemeManager.swift#L292) | Reset all color overrides (CodableDefault) | [L292](../../Shared/Theme/ThemeManager.swift#L292) |
+| [`resetAllThemeColors(_:)`](../../Shared/Theme/ThemeManager.swift#L306) | Reset all color overrides (Binding) | [L306](../../Shared/Theme/ThemeManager.swift#L306) |
+| [`removeTheme(_:)`](../../Shared/Theme/ThemeManager.swift#L315) | Remove a saved theme by ID | [L315](../../Shared/Theme/ThemeManager.swift#L315) |
 
 ### Theme Resolution Algorithm
 
@@ -364,7 +364,7 @@ var systemInDarkThemeCurrently: Bool {
 }
 ```
 
-`ChatModel.currentUser` setter triggers [`ThemeManager.applyTheme()`](../../Shared/Theme/ThemeManager.swift#L124) to handle per-user theme overrides when switching users.
+`ChatModel.currentUser` setter triggers [`ThemeManager.applyTheme()`](../../Shared/Theme/ThemeManager.swift#L129) to handle per-user theme overrides when switching users.
 
 ---
 
@@ -374,7 +374,7 @@ Theme configurations can be exported as YAML for sharing:
 
 ### Export
 
-[`ThemeManager.currentThemeOverridesForExport()`](../../Shared/Theme/ThemeManager.swift#L105) generates a `ThemeOverrides` representing the current resolved theme, which is then serialized to YAML using the Yams library.
+[`ThemeManager.currentThemeOverridesForExport()`](../../Shared/Theme/ThemeManager.swift#L106) generates a `ThemeOverrides` representing the current resolved theme, which is then serialized to YAML using the Yams library.
 
 ### Import
 
@@ -384,14 +384,14 @@ Key functions in [`AppearanceSettings.swift`](../../Shared/Views/UserSettings/Ap
 
 | Function | Purpose | Line |
 |----------|---------|------|
-| [`ImportExportThemeSection`](../../Shared/Views/UserSettings/AppearanceSettings.swift#L603) | UI section for import/export controls | [L603](../../Shared/Views/UserSettings/AppearanceSettings.swift#L603) |
-| [`ThemeImporter`](../../Shared/Views/UserSettings/AppearanceSettings.swift#L640) | ViewModifier for YAML file import | [L640](../../Shared/Views/UserSettings/AppearanceSettings.swift#L640) |
-| [`decodeYAML(_:)`](../../Shared/Views/UserSettings/AppearanceSettings.swift#L1150) | Parse YAML string into Decodable type | [L1150](../../Shared/Views/UserSettings/AppearanceSettings.swift#L1150) |
-| [`encodeThemeOverrides(_:)`](../../Shared/Views/UserSettings/AppearanceSettings.swift#L1160) | Encode ThemeOverrides to YAML string | [L1160](../../Shared/Views/UserSettings/AppearanceSettings.swift#L1160) |
+| [`ImportExportThemeSection`](../../Shared/Views/UserSettings/AppearanceSettings.swift#L601) | UI section for import/export controls | [L601](../../Shared/Views/UserSettings/AppearanceSettings.swift#L601) |
+| [`ThemeImporter`](../../Shared/Views/UserSettings/AppearanceSettings.swift#L641) | ViewModifier for YAML file import | [L641](../../Shared/Views/UserSettings/AppearanceSettings.swift#L641) |
+| [`decodeYAML(_:)`](../../Shared/Views/UserSettings/AppearanceSettings.swift#L1153) | Parse YAML string into Decodable type | [L1153](../../Shared/Views/UserSettings/AppearanceSettings.swift#L1153) |
+| [`encodeThemeOverrides(_:)`](../../Shared/Views/UserSettings/AppearanceSettings.swift#L1174) | Encode ThemeOverrides to YAML string | [L1174](../../Shared/Views/UserSettings/AppearanceSettings.swift#L1174) |
 
 ### Toolbar Material
 
-[`ToolbarMaterial`](../../Shared/Views/UserSettings/AppearanceSettings.swift#L319) controls the navigation bar appearance:
+[`ToolbarMaterial`](../../Shared/Views/UserSettings/AppearanceSettings.swift#L317) controls the navigation bar appearance:
 - Configurable opacity/material (translucent, opaque)
 - Stored in app settings
 

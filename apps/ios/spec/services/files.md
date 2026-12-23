@@ -75,7 +75,7 @@ For files exceeding the inline threshold (up to [`MAX_FILE_SIZE_XFTP`](../../Sim
 
 ### SMP Transfer (legacy)
 
-[`MAX_FILE_SIZE_SMP`](../../SimpleXChat/FileUtils.swift#L34) (8MB) exists as a constant for larger inline transfers through SMP, used in specific scenarios.
+[`MAX_FILE_SIZE_SMP`](../../SimpleXChat/FileUtils.swift#L36) (8MB) exists as a constant for larger inline transfers through SMP, used in specific scenarios.
 
 ---
 
@@ -115,9 +115,9 @@ Defined in [`SimpleXChat/FileUtils.swift`](../../SimpleXChat/FileUtils.swift):
 | `MAX_VOICE_SIZE_AUTO_RCV` | 522,240 (510 KB) | [L26](../../SimpleXChat/FileUtils.swift#L26) |
 | `MAX_VIDEO_SIZE_AUTO_RCV` | 1,047,552 (1023 KB) | [L29](../../SimpleXChat/FileUtils.swift#L29) |
 | `MAX_FILE_SIZE_XFTP` | 1,073,741,824 (1 GB) | [L32](../../SimpleXChat/FileUtils.swift#L32) |
-| `MAX_FILE_SIZE_LOCAL` | Int64.max (no limit) | [L32](../../SimpleXChat/FileUtils.swift#L32) |
-| `MAX_FILE_SIZE_SMP` | 8,000,000 (~7.6 MB) | [L34](../../SimpleXChat/FileUtils.swift#L34) |
-| `MAX_VOICE_MESSAGE_LENGTH` | 300 s (5 min) | [L36](../../SimpleXChat/FileUtils.swift#L36) |
+| `MAX_FILE_SIZE_LOCAL` | Int64.max (no limit) | [L34](../../SimpleXChat/FileUtils.swift#L34) |
+| `MAX_FILE_SIZE_SMP` | 8,000,000 (~7.6 MB) | [L36](../../SimpleXChat/FileUtils.swift#L36) |
+| `MAX_VOICE_MESSAGE_LENGTH` | 300 s (5 min) | [L38](../../SimpleXChat/FileUtils.swift#L38) |
 
 ```swift
 // Image compression target for inline transfer
@@ -206,7 +206,7 @@ public let MAX_VOICE_MESSAGE_LENGTH = TimeInterval(300) // 5 minutes (300 second
 1. `ComposeVoiceView` manages the recording UI
 2. `AudioRecPlay` handles `AVAudioRecorder` lifecycle
 3. Recorded in compressed audio format
-4. Maximum duration: [`MAX_VOICE_MESSAGE_LENGTH`](../../SimpleXChat/FileUtils.swift#L36) = 300 seconds (5 minutes)
+4. Maximum duration: [`MAX_VOICE_MESSAGE_LENGTH`](../../SimpleXChat/FileUtils.swift#L38) = 300 seconds (5 minutes)
 5. Waveform data extracted for visualization
 
 ### Transfer
@@ -243,11 +243,11 @@ public let MAX_VOICE_MESSAGE_LENGTH = TimeInterval(300) // 5 minutes (300 second
 
 ---
 
-## [7. CryptoFile -- At-Rest Encryption](../../SimpleXChat/ChatTypes.swift#L4241)
+## [7. CryptoFile -- At-Rest Encryption](../../SimpleXChat/ChatTypes.swift#L4243)
 
 When [`apiSetEncryptLocalFiles(enable: true)`](../../Shared/Model/SimpleXAPI.swift#L384) is configured, files stored on the device are AES-encrypted.
 
-### [`CryptoFile`](../../SimpleXChat/ChatTypes.swift#L4241) Type
+### [`CryptoFile`](../../SimpleXChat/ChatTypes.swift#L4243) Type
 
 ```swift
 struct CryptoFile {
@@ -261,7 +261,7 @@ struct CryptoFileArgs {
 }
 ```
 
-> Defined in [`ChatTypes.swift` L4241](../../SimpleXChat/ChatTypes.swift#L4241) (`CryptoFile`) and [L4289](../../SimpleXChat/ChatTypes.swift#L4289) (`CryptoFileArgs`).
+> Defined in [`ChatTypes.swift` L4243](../../SimpleXChat/ChatTypes.swift#L4243) (`CryptoFile`) and [L4291](../../SimpleXChat/ChatTypes.swift#L4291) (`CryptoFileArgs`).
 
 ### Encryption Operations (C FFI)
 
@@ -282,17 +282,17 @@ Implemented in [`CryptoFile.swift`](../../SimpleXChat/CryptoFile.swift):
 
 ---
 
-## [8. File Storage Paths](../../SimpleXChat/FileUtils.swift#L199)
+## [8. File Storage Paths](../../SimpleXChat/FileUtils.swift#L201)
 
 ### Directory Structure
 
 | Function | Path | Line |
 |----------|------|------|
-| [`getAppFilesDirectory()`](../../SimpleXChat/FileUtils.swift#L208) | `Documents/files/` | [L208](../../SimpleXChat/FileUtils.swift#L208) |
-| [`getTempFilesDirectory()`](../../SimpleXChat/FileUtils.swift#L199) | `Documents/temp_files/` | [L199](../../SimpleXChat/FileUtils.swift#L199) |
-| [`getWallpaperDirectory()`](../../SimpleXChat/FileUtils.swift#L217) | `Documents/wallpapers/` | [L217](../../SimpleXChat/FileUtils.swift#L217) |
-| [`getAppFilePath(_:)`](../../SimpleXChat/FileUtils.swift#L212) | `Documents/files/{filename}` | [L212](../../SimpleXChat/FileUtils.swift#L212) |
-| [`getWallpaperFilePath(_:)`](../../SimpleXChat/FileUtils.swift#L221) | `Documents/wallpapers/{filename}` | [L221](../../SimpleXChat/FileUtils.swift#L221) |
+| [`getAppFilesDirectory()`](../../SimpleXChat/FileUtils.swift#L210) | `Documents/files/` | [L210](../../SimpleXChat/FileUtils.swift#L210) |
+| [`getTempFilesDirectory()`](../../SimpleXChat/FileUtils.swift#L201) | `Documents/temp_files/` | [L201](../../SimpleXChat/FileUtils.swift#L201) |
+| [`getWallpaperDirectory()`](../../SimpleXChat/FileUtils.swift#L219) | `Documents/wallpapers/` | [L219](../../SimpleXChat/FileUtils.swift#L219) |
+| [`getAppFilePath(_:)`](../../SimpleXChat/FileUtils.swift#L214) | `Documents/files/{filename}` | [L214](../../SimpleXChat/FileUtils.swift#L214) |
+| [`getWallpaperFilePath(_:)`](../../SimpleXChat/FileUtils.swift#L223) | `Documents/wallpapers/{filename}` | [L223](../../SimpleXChat/FileUtils.swift#L223) |
 
 ```swift
 func getAppFilesDirectory() -> URL    // Documents/files/
@@ -359,18 +359,18 @@ Cancels an in-progress upload or download. For XFTP transfers, also requests chu
 
 | Function | Purpose | Line |
 |----------|---------|------|
-| [`cleanupFile(_:)`](../../SimpleXChat/FileUtils.swift#L267) | Remove file associated with a chat item | [L267](../../SimpleXChat/FileUtils.swift#L267) |
-| [`cleanupDirectFile(_:)`](../../SimpleXChat/FileUtils.swift#L260) | Remove file only for direct chats | [L260](../../SimpleXChat/FileUtils.swift#L260) |
-| [`removeFile(_:)`](../../SimpleXChat/FileUtils.swift#L243) | Delete file at URL | [L243](../../SimpleXChat/FileUtils.swift#L243) |
-| [`removeFile(_:)`](../../SimpleXChat/FileUtils.swift#L251) | Delete file by name | [L251](../../SimpleXChat/FileUtils.swift#L251) |
-| [`deleteAppFiles()`](../../SimpleXChat/FileUtils.swift#L108) | Remove all app files (preserving databases) | [L108](../../SimpleXChat/FileUtils.swift#L108) |
-| [`deleteAppDatabaseAndFiles()`](../../SimpleXChat/FileUtils.swift#L86) | Remove everything | [L86](../../SimpleXChat/FileUtils.swift#L86) |
+| [`cleanupFile(_:)`](../../SimpleXChat/FileUtils.swift#L269) | Remove file associated with a chat item | [L269](../../SimpleXChat/FileUtils.swift#L269) |
+| [`cleanupDirectFile(_:)`](../../SimpleXChat/FileUtils.swift#L262) | Remove file only for direct chats | [L262](../../SimpleXChat/FileUtils.swift#L262) |
+| [`removeFile(_:)`](../../SimpleXChat/FileUtils.swift#L245) | Delete file at URL | [L245](../../SimpleXChat/FileUtils.swift#L245) |
+| [`removeFile(_:)`](../../SimpleXChat/FileUtils.swift#L253) | Delete file by name | [L253](../../SimpleXChat/FileUtils.swift#L253) |
+| [`deleteAppFiles()`](../../SimpleXChat/FileUtils.swift#L110) | Remove all app files (preserving databases) | [L110](../../SimpleXChat/FileUtils.swift#L110) |
+| [`deleteAppDatabaseAndFiles()`](../../SimpleXChat/FileUtils.swift#L88) | Remove everything | [L88](../../SimpleXChat/FileUtils.swift#L88) |
 
 - When a `ChatItem` is deleted, its associated file is deleted from disk
 - When a timed message expires, its file is deleted
 - `ChatModel.filesToDelete` queues files for deferred deletion
-- [`deleteAppFiles()`](../../SimpleXChat/FileUtils.swift#L108) removes all files (preserving databases)
-- [`deleteAppDatabaseAndFiles()`](../../SimpleXChat/FileUtils.swift#L86) removes everything
+- [`deleteAppFiles()`](../../SimpleXChat/FileUtils.swift#L110) removes all files (preserving databases)
+- [`deleteAppDatabaseAndFiles()`](../../SimpleXChat/FileUtils.swift#L88) removes everything
 
 ---
 
