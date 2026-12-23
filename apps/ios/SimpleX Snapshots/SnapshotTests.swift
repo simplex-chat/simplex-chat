@@ -2852,6 +2852,18 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertEqual(full?.image.size, CGSize(width: 404, height: 303))
     }
 
+    func testPictureTallerThanItsBoxSideIsDecodedAtItsBubblesWidth() throws {
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        let name = "tall-\(UUID().uuidString).jpg"
+        try XCTUnwrap(picture(CGSize(width: 1000, height: 10000), .green).jpegData(compressionQuality: 0.9)).write(to: getAppFilePath(name))
+        defer { removeFile(name) }
+        let file = CIFile.getSample(fileId: 9207, fileName: name, filePath: name)
+        let preview = try previewUri(picture(CGSize(width: 10, height: 100), .green))
+        let bubble = CIImageView(chatItem: ChatItem.getSample(1, .directRcv, .now, "", file: file), preview: preview, maxWidth: 310, showFullScreenImage: .constant(false))
+        let frame = try XCTUnwrap(getLoadedPicture(file, box: bubble.pictureBox(3)))
+        XCTAssertEqual(frame.image.size.width, 698, accuracy: 1)
+    }
+
     func testChatListSquareOfAPanoramaWithin4320PerSide() throws {
         try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
         let name = "wide-\(UUID().uuidString).jpg"

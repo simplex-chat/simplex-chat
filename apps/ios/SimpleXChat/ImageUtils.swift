@@ -506,6 +506,8 @@ public func clearRefusedPictures() {
 
 private let MAX_PICTURE_SIDE: Int32 = 4320
 
+private let MAX_MODULE_SIDE: Int32 = 16384
+
 private let FULL_SIZE_SIDE: Int32 = 65535
 
 private let FRAME_ROW_ALIGNMENT = 64
@@ -515,7 +517,7 @@ private let MAX_PREVIEW_BYTES = 65536
 private let PREVIEW_RETRY_PAUSE_MS = 300
 
 private func pictureBox(_ box: PictureBox?) -> (Int32, Int32) {
-    func side(_ points: CGFloat) -> Int32 { Int32(min(CGFloat(MAX_PICTURE_SIDE), max(1, points.rounded(.up)))) }
+    func side(_ points: CGFloat) -> Int32 { points.isInfinite ? MAX_MODULE_SIDE : Int32(min(CGFloat(MAX_PICTURE_SIDE), max(1, points.rounded(.up)))) }
     return switch box {
     case let .view(size): (side(size.width), side(size.height))
     case .fullSize: (FULL_SIZE_SIDE, FULL_SIZE_SIDE)
