@@ -50,7 +50,7 @@ import qualified GHC.IO.FD as FD
 import GHC.IO.Handle.FD (fdToHandle)
 import ImageTests (blankPng, pngShortImageData, pngSideAbove16384, pngWithSides)
 import JSONFixtures
-import MediaSandboxTests (bytesReader, jpegOfSize, jpegWithExif, jpegWithIcc, readerInput, tiffWith, webpWithCanvas)
+import MediaSandboxTests (bytesReader, jpegOfSize, jpegWithExif, jpegWithIcc, le, readerInput, tiffWith, webpWithCanvas)
 import Simplex.Chat
 import Simplex.Chat.Badges (BadgeInfo (..), BadgeRequest (..), BadgeType (..), generateMasterKey, verifyCredential)
 import Simplex.Chat.Controller (ChatCommand (APIAcceptConditions, APIGetServerOperators, APIGetUserServers), ChatConfig (..), ChatController (..), ChatDatabase (..), ChatResponse (CRServerOperatorConditions, CRUserServers), PresetServers (..))
@@ -680,8 +680,8 @@ testOthersPixelLimitCApi ps = do
       large =
         [ ("large.jpg", jpegOfSize (4321, 4320) jpeg),
           ("large.png", pngWithSides 4321 4320 $ blankPng 2 2),
-          ("large.gif", B.take 6 gif <> le16 4321 <> le16 4320 <> B.drop 10 gif),
-          ("large.bmp", B.take 18 bmp <> le32 4321 <> le32 4320 <> B.drop 26 bmp),
+          ("large.gif", B.take 6 gif <> le 2 4321 <> le 2 4320 <> B.drop 10 gif),
+          ("large.bmp", B.take 18 bmp <> le 4 4321 <> le 4 4320 <> B.drop 26 bmp),
           ("large.tif", tiffWith [(256, 3, 4321), (257, 3, 4320), (258, 3, 8), (259, 3, 1), (262, 3, 1), (273, 4, 8), (277, 3, 1), (278, 3, 4320), (279, 4, 4321 * 4320)]),
           ("large.webp", webp)
         ]
@@ -691,9 +691,6 @@ testOthersPixelLimitCApi ps = do
     (name, r) `shouldBe` (name, PPTooLarge)
   PPPrepared _ _ <- prepareImageC (Just $ tmpPath ps </> "large.webp") True Nothing
   pure ()
-  where
-    le16 v = B.pack [fromIntegral v, fromIntegral (v `div` 256 :: Int)]
-    le32 v = le16 v <> le16 (v `div` 65536)
 
 testImageOpenCApi :: TestParams -> IO ()
 testImageOpenCApi ps = do
@@ -748,17 +745,14 @@ testPreviewMemoryCApi ps = do
   fst <$> nextImageFrame fileImage (2048, 2048) 0 `shouldReturn` 0
   cChatImageClose fileImage
   where
-    tiledTiff = "II*\0" <> tiffLe 4 tileIfdAt <> tiffTile <> B.replicate (tileBitsAt - tileEnd) 0 <> B.concat (replicate 4 $ tiffLe 2 16) <> tiffIfd
+    tiledTiff = "II*\0" <> le 4 tileIfdAt <> tiffTile <> B.replicate (tileBitsAt - tileEnd) 0 <> B.concat (replicate 4 $ le 2 16) <> tiffIfd
     tiffTile = LB.toStrict $ Z.compressWith Z.defaultCompressParams {Z.compressLevel = Z.bestCompression} $ LB.replicate (2048 * 2048 * 8) '\0'
     tileEnd = 8 + B.length tiffTile
     tileBitsAt = tileEnd + tileEnd `mod` 2
     tileIfdAt = tileBitsAt + 8
-    tiffIfd = tiffLe 2 (length tiffEntries) <> foldMap tiffEntry tiffEntries <> tiffLe 4 0
-    tiffEntry (entryTag, entryKind, entryCount, entryValue) =
-      tiffLe 2 entryTag <> tiffLe 2 entryKind <> tiffLe 4 entryCount <> if entryKind == 3 && entryCount == 1 then tiffLe 2 entryValue <> tiffLe 2 0 else tiffLe 4 entryValue
+    tiffIfd = le 2 (length tiffEntries) <> foldMap tiffEntry tiffEntries <> le 4 0
+    tiffEntry (entryTag, entryKind, entryCount, entryValue) = le 2 entryTag <> le 2 entryKind <> le 4 entryCount <> le 4 entryValue
     tiffEntries = [(256, 4, 1, 2048), (257, 4, 1, 2048), (258, 3, 4, tileBitsAt), (259, 3, 1, 8), (262, 3, 1, 2), (277, 3, 1, 4), (284, 3, 1, 1), (322, 4, 1, 2048), (323, 4, 1, 2048), (324, 4, 1, 8), (325, 4, 1, B.length tiffTile), (338, 3, 1, 2)]
-    tiffLe :: Int -> Int -> ByteString
-    tiffLe n v = B.pack [fromIntegral (v `div` (256 ^ i)) | i <- [0 .. n - 1]]
 
 testImageHeaderCApi :: TestParams -> IO ()
 testImageHeaderCApi ps = do
