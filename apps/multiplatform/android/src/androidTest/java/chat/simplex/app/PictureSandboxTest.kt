@@ -156,7 +156,7 @@ class PictureSandboxTest {
   }
 
   @Test
-  fun stillsOfTheSixPreviewFormatsWarmUpTheirDecoders() {
+  fun theSixWarmUpInputsDecodeAsStills() {
     assertEquals(List(6) { 0 }, previewWarmUpInputs().map { firstFrame(it) })
   }
 
