@@ -273,7 +273,7 @@ object ChatModel {
   // working with external intents or internal forwarding of chat items
   val sharedContent = mutableStateOf(null as SharedContent?)
 
-  val filesToDelete = mutableSetOf<File>()
+  val filesToDelete: MutableSet<File> = ConcurrentHashMap.newKeySet()
   val simplexLinkMode by lazy { mutableStateOf(ChatController.appPrefs.simplexLinkMode.get()) }
 
   val networkInfo = mutableStateOf(UserNetworkInfo(networkType = UserNetworkType.OTHER, online = true))

@@ -22,6 +22,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.*
 
 enum class PresetWallpaper(
@@ -352,7 +353,7 @@ sealed class WallpaperType {
     }
 
   companion object {
-    var cachedImages: MutableMap<String, ImageBitmap> = mutableMapOf()
+    var cachedImages: MutableMap<String, ImageBitmap> = ConcurrentHashMap()
 
     fun from(wallpaper: ThemeWallpaper?): WallpaperType? {
       return if (wallpaper == null) {
