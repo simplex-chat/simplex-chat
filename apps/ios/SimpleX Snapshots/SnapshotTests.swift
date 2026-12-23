@@ -3595,18 +3595,20 @@ final class PictureSandboxTests: XCTestCase {
     @MainActor
     func testFullScreenOfAPictureWholeInItsBubbleDecodesItNoMore() throws {
         try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
-        let name = "whole-\(UUID().uuidString).jpg"
-        try XCTUnwrap(picture(CGSize(width: 800, height: 600), .red).jpegData(compressionQuality: 0.9)).write(to: getAppFilePath(name))
-        defer { removeFile(name) }
-        let file = CIFile.getSample(fileId: 9508, fileName: name, filePath: name)
-        let row = try XCTUnwrap(decodedPicture(file, box: CGSize(width: 930, height: CGFloat.infinity)))
-        XCTAssertEqual(row.image.size, CGSize(width: 800, height: 600))
-        let path = getAppFilePath(name).path
         let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         func scrollView(_ view: UIView) -> UIScrollView? {
             view as? UIScrollView ?? view.subviews.lazy.compactMap(scrollView).first
         }
-        for media in [nil, CIMedia(width: 800, height: 600, sizeFrom: .file)] {
+        let cases: [(Int64, CGSize, Bool)] = [(9508, CGSize(width: 800, height: 600), false), (9521, CGSize(width: 800, height: 600), true), (9522, CGSize(width: 600, height: 3000), false), (9523, CGSize(width: 600, height: 3000), true)]
+        for (fileId, size, withMedia) in cases {
+            let name = "whole-\(UUID().uuidString).jpg"
+            try XCTUnwrap(picture(size, .red).jpegData(compressionQuality: 0.9)).write(to: getAppFilePath(name))
+            defer { removeFile(name) }
+            let file = CIFile.getSample(fileId: fileId, fileName: name, filePath: name)
+            let row = try XCTUnwrap(decodedPicture(file, box: CGSize(width: 930, height: CGFloat.infinity)))
+            XCTAssertEqual(row.image.size, size)
+            let path = getAppFilePath(name).path
+            let media = withMedia ? CIMedia(width: Int(size.width), height: Int(size.height), sizeFrom: .file) : nil
             let item = ChatItem(chatDir: .directRcv, meta: CIMeta.getSample(1, .now, "", .rcvRead), content: .rcvMsgContent(msgContent: .image(text: "", image: try previewUri(picture(CGSize(width: 40, height: 30), .red)))), file: file, media: media)
             var boxes: [[Int32]] = []
             let lock = NSLock()
@@ -3636,7 +3638,7 @@ final class PictureSandboxTests: XCTestCase {
             RunLoop.main.run(until: Date.now.addingTimeInterval(1))
             try XCTUnwrap(scrollView(window)).setZoomScale(4, animated: false)
             RunLoop.main.run(until: Date.now.addingTimeInterval(1))
-            XCTAssertEqual(opened(), media == nil ? [[0, 0]] : [])
+            XCTAssertEqual(opened(), media == nil ? [[0, 0]] : [], "\(size)")
         }
     }
 
@@ -3840,8 +3842,11 @@ final class PictureSandboxTests: XCTestCase {
         _ = await waitUntil(30) { getTopViewController().map { $0 !== before && !$0.isBeingPresented } ?? false }
         let sheet = try XCTUnwrap(getTopViewController())
         XCTAssertFalse(sheet === before)
-        let html = (sheet as? HostedRootView).flatMap { reflectedValue($0.hostedRootView, "html") } as? String
+        let root = (sheet as? HostedRootView)?.hostedRootView
+        let lines = root.flatMap { reflectedValue($0, "lines") }
+        let html = root.flatMap { reflectedValue($0, "html") } as? String
         await withCheckedContinuation { cont in sheet.dismiss(animated: false) { cont.resume() } }
+        XCTAssertNotNil(lines, "the sheet is not MarkdownFileView")
         return html
     }
 
