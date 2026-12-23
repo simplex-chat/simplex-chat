@@ -3387,7 +3387,7 @@ struct ReactionContextMenu: View {
 func profileMenuItem(_ nameText: Text, _ image: String?, peerType: ChatPeerType? = nil, radius: CGFloat) -> some View {
     HStack {
         nameText
-        PictureView(previewRequest(image)) { picture in
+        PictureView(previewRequest(image, box: previewCoverBox(30, image, scale: UIScreen.main.scale, in: appPictureScope))) { picture in
             Image(uiImage: maskToCustomShape(picture.image, size: 30, radius: radius))
         } placeholder: {
             peerTypeIcon(peerType, person: Image(systemName: "person.crop.circle"))

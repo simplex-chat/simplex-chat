@@ -12,6 +12,8 @@ import SimpleXChat
 struct ShareView: View {
     @ObservedObject var model: ShareModel
     @Environment(\.colorScheme) var colorScheme
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.pictureScope) private var pictureScope
     @State private var password = String()
     @AppStorage(GROUP_DEFAULT_PROFILE_IMAGE_CORNER_RADIUS, store: groupDefaults) private var radius = defaultProfileImageCorner
 
@@ -154,7 +156,7 @@ struct ShareView: View {
     }
 
     @ViewBuilder private func imagePreview(_ imgStr: String) -> some View {
-        PictureView(previewRequest(imgStr)) { picture in
+        PictureView(previewRequest(imgStr, box: CGSize(width: .infinity, height: 60 * displayScale))) { picture in
             previewArea {
                 Image(uiImage: picture.image)
                     .resizable()
@@ -176,7 +178,7 @@ struct ShareView: View {
     private func linkPreview(_ linkPreview: LinkPreview) -> some View {
         previewArea {
             HStack(alignment: .center, spacing: 8) {
-                PictureView(previewRequest(linkPreview.image)) { picture in
+                PictureView(previewRequest(linkPreview.image, box: CGSize(width: 80 * displayScale, height: 60 * displayScale))) { picture in
                     Image(uiImage: picture.image)
                         .resizable()
                         .aspectRatio(contentMode: .fit)
@@ -228,7 +230,7 @@ struct ShareView: View {
     }
 
     @ViewBuilder private func profileImage(image: String?, icon: Image, size: Double) -> some View {
-        PictureView(previewRequest(image)) { picture in
+        PictureView(previewRequest(image, box: previewCoverBox(size, image, scale: displayScale, in: pictureScope))) { picture in
             clipProfileImage(Image(uiImage: picture.image), size: size, radius: radius)
         } placeholder: {
             icon
