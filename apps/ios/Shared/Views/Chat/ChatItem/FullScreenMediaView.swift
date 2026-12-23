@@ -178,7 +178,7 @@ struct FullScreenMediaView: View {
         wholeRequested = id
         Task { @MainActor in
             if let request = pictureRequest(chatItem.file), let whole = await loadPicture(request, in: pictureScope), chatItem.id == id, !showNext {
-                image = whole
+                self.image = whole
             }
         }
     }
