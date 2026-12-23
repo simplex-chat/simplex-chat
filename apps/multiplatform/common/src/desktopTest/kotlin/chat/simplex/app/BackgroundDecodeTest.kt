@@ -246,6 +246,7 @@ class BackgroundDecodeTest {
           ImageFullScreenView({ gallery(path, file, preview, CIMedia(80, 60, CIMediaSize.File)) }) {}
         }.use { scene ->
           assertEquals("red", scene.shown(200, 150))
+          assertEquals("red", scene.shown(200, 150))
           until { decodes.isNotEmpty() }
           fullDecode.countDown()
           awaitDecodes()
@@ -900,8 +901,7 @@ class BackgroundDecodeTest {
       ImageComposeScene(400, 300, Density(1f), coroutineContext = Dispatchers.Unconfined) {
         ImageFullScreenView({ gallery(path, file, preview, media) }) { closed = true }
       }.use { scene ->
-        scene.shown(200, 150)
-        awaitDecodes()
+        scene.renderDecoded(0)
         scene.shown(200, 150) to closed
       }
     }
