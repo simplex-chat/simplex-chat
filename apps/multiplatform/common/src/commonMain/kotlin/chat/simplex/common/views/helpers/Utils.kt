@@ -213,8 +213,6 @@ fun savePreparedImage(uri: URI): CryptoFile? {
   } catch (e: Exception) {
     Log.e(TAG, "Util.kt savePreparedImage error: ${e.stackTraceToString()}")
     null
-  } finally {
-    file.delete()
   }
 }
 

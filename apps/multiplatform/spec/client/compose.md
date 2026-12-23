@@ -169,7 +169,7 @@ sealed class ComposePreview {
 Used within `MediaPreview` to track the source type:
 
 - `SimpleImage(uri: URI)` -- still image in a format the core does not decode, converted by the platform
-- `PreparedImage(uri: URI)` -- still image prepared by the core, in a temporary file
+- `PreparedImage(uri: URI)` -- still image prepared by the core, in a temporary file that a send keeps for a retry and that `deleteUnusedFiles` keeps while the draft references it
 - `AnimatedImage(uri: URI)` -- GIF or animated WebP
 - `Video(uri: URI, duration: Int)` -- video with duration in seconds
 - `File(uri: URI)` -- animation beyond the limits of pictures from others, sent as a file attachment
