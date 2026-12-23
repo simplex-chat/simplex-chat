@@ -45,7 +45,7 @@ run() {
   echo "|---|---|---|---|"
   run -e case header
   echo
-  echo "### A preview decoded, as base64ToBitmap decodes it in composition, while the core's host threads are busy"
+  echo "### A preview decoded, as PictureDecoder's workers decode it, while the core's host threads are busy"
   echo
   echo "| Load | Median, ms | 95th percentile, ms | Max, ms |"
   echo "|---|---|---|---|"

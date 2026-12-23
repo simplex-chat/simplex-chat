@@ -52,7 +52,7 @@ class PictureBenchTest {
       lines += "|---|---|"
       for (variant in listOf("master", "core")) lines += "| $variant | ${child(dir, "display", variant)} |"
       lines += ""
-      lines += "### A preview decoded, as base64ToBitmap decodes it in composition, while the core's host threads are busy"
+      lines += "### A preview decoded, as PictureDecoder's workers decode it, while the core's host threads are busy"
       lines += ""
       lines += "| Load | Median, ms | 95th percentile, ms | Max, ms |"
       lines += "|---|---|---|---|"
