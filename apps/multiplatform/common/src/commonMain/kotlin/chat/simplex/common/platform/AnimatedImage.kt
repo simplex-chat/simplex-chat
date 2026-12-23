@@ -83,7 +83,7 @@ private suspend fun playFrames(frames: PictureFrames, hidden: () -> Boolean, com
           Log.d(TAG, "Animation too expensive to decode, stopping on this frame")
           return PictureResult.Opened(true)
         }
-        delay(frameWait(frameDuration(duration), decodedIn))
+        if (unseenWithin(frameWait(frameDuration(duration), decodedIn), hidden)) return PictureResult.Opened(false)
       }
       loops++
       if (frames.loopCount in 1..loops) return PictureResult.Opened(true)
@@ -107,6 +107,9 @@ private fun framesAreSeen(hidden: () -> Boolean): Boolean = isAppVisible() && !h
 private suspend fun awaitComposedOrUnseen(last: ImageBitmap, composed: () -> ImageBitmap?, hidden: () -> Boolean) {
   snapshotFlow { composed() === last || !framesAreSeen(hidden) }.first { it }
 }
+
+private suspend fun unseenWithin(timeMs: Long, hidden: () -> Boolean): Boolean =
+  withTimeoutOrNull(timeMs) { snapshotFlow { framesAreSeen(hidden) }.first { !it } } != null
 
 // Waiting out the cost as well as the delay leaves an animation about half a decoder thread. The cost is
 // wall time, so a stall is only waited out so far.

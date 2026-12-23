@@ -56,6 +56,24 @@ class AnimationPlayerTest {
   }
 
   @Test
+  fun aHiddenAnimationGivesItsPlaceAtOnceDuringALongFrame() = runComposeUiTest {
+    FakePictures().use {
+      val fakeFrame = chatImageNextFrame
+      chatImageNextFrame = { image, frame -> fakeFrame(image, frame).let { if (it < 0) it else 60_000 } }
+      val stills = List(MAX_PLAYING_ANIMATIONS + 1) { ImageBitmap(1, 1) }
+      val shown = arrayOfNulls<ImageBitmap>(stills.size)
+      val hidden = mutableStateOf(-1)
+      setContent {
+        for (i in stills.indices) key(i) { shown[i] = rememberAnimatedImage(gif, stills[i]) { hidden.value == i } }
+      }
+      waitUntil(timeoutMillis = 10_000) { stills.indices.count { shown[it] !== stills[it] } == MAX_PLAYING_ANIMATIONS }
+      val waiting = stills.indices.single { shown[it] === stills[it] }
+      hidden.value = stills.indices.first { it != waiting }
+      waitUntil(timeoutMillis = 5_000) { shown[waiting] !== stills[waiting] }
+    }
+  }
+
+  @Test
   fun anAnimationStopsAfterAFrameDecodedInMoreThanASecond() = runComposeUiTest {
     FakePictures().use { pictures ->
       pictures.frameDelayMs = 1_100
