@@ -36,6 +36,8 @@ struct CILinkView: View {
                         }
                 } placeholder: {
                     Color.clear.frame(width: maxWidth, height: maxWidth * heightRatio(size))
+                } failure: {
+                    EmptyView()
                 }
             }
             VStack(alignment: .leading, spacing: 6) {

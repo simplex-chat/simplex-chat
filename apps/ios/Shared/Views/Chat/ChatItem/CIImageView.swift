@@ -101,6 +101,8 @@ struct CIImageView: View {
                         let w = smallView ? maxWidth : size.width <= size.height ? maxWidth * 0.75 : maxWidth
                         Color.clear.frame(width: w, height: smallView ? maxWidth : w * heightRatio(size))
                     }
+                } failure: {
+                    EmptyView()
                 }
             }
         }
