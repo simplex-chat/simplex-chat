@@ -1,6 +1,6 @@
 {
-  "hs-jpeg-turbo": {"url": "https://github.com/simplex-chat/hs-jpeg-turbo", "rev": "71a1e9fe14e7f221ba2db883f0364c44f387e660", "hash": "sha256-tRIuYSI9KTmoWpZh0syf0kGhpPZMXSuYgm8MjZ4Cs94="},
-  "hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg": {"url": "https://github.com/simplex-chat/mozjpeg", "rev": "adc4256ed1389004a7b301869a5927297ec46b3f", "hash": "sha256-qK8Z61aWYxmmYLtcd0TXbZERFSRMQY4r2cEbNTXqTBE="},
+  "hs-jpeg-turbo": {"url": "https://github.com/simplex-chat/hs-jpeg-turbo", "rev": "fb0fd98637f4313cf651ee781839cf0737a16381", "hash": "sha256-tRIuYSI9KTmoWpZh0syf0kGhpPZMXSuYgm8MjZ4Cs94="},
+  "hs-jpeg-turbo/jpeg-turbo/cbits/mozjpeg": {"url": "https://github.com/simplex-chat/mozjpeg", "rev": "8b697f8d4c08ccc78d07d22daf22caac22ec17f0", "hash": "sha256-1CWjOaYg+almtm0h8OpV6amqhAik5URSYeDCRsHDyIE="},
   "libpng": {"url": "https://github.com/pnggroup/libpng", "rev": "cd952f49f95bb27154ae77dbb103032d95f6e580", "hash": "sha256-3+wFnGvQxPbK5DepBu0EWqnjEy1UBOUtEsq6+jphHKk="},
   "stb_image_resize": {"url": "https://github.com/nothings/stb_image_resize", "rev": "a4f303e34a92d1410d510cbe85a1781ce4b8c9fd", "hash": "sha256-wXHYmk/Bk1N4Q2RiW747JOU9GlUFrx6secWqE5SwCYw="},
   "libwebp": {"url": "https://github.com/simplex-chat/libwebp", "rev": "e8985531af72eb7d70cf157e9ff4f75d2dd2f874", "hash": "sha256-O0W1PclBvkdYeK/258SPv0C+X7hv7fO1Jy/Sn4HyKlg="},
