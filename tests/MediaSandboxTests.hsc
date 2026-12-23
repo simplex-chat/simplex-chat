@@ -640,6 +640,7 @@ testHeaderDeadline = do
   busyRead `shouldBe` header
   t5 `shouldSatisfy` (>= 0.2)
   crowded <- sandboxCrowdOneCpu 2
+  when (os == "linux") $ crowded `shouldBe` 0
   when (crowded == 0) do
     (starved, t6) <- timed $ headerSpin 65536
     sandboxEndCrowd
