@@ -10,6 +10,10 @@ and a relay with 10,000 channels writes 10,000 files at every pass.
 The file's `members` contain the current owners and the authors of posts and quotes, without their roles,
 so the owners of a channel cannot be told apart in the file.
 
+At a start, the relay deletes the files of the channels whose own status is `acknowledged_roster`,
+as `getRelayPublishableGroups` (Store/Groups.hs) selects only `accepted` and `active`,
+and renders them again only after a profile update.
+
 ## Change
 
 - `webPreviewWorker` keeps, per file name, the `updatedAt` and the SHA-256 hash of the file
@@ -21,6 +25,7 @@ so the owners of a channel cannot be told apart in the file.
     the file is written with `updatedAt` of the current time;
   - the entry is replaced.
 - The entry is removed with the file, when the channel is deleted or stops being public.
+- `getRelayPublishableGroups`: own statuses `accepted`, `acknowledged_roster` and `active`.
 - `WebMemberProfile`: field `memberRole`, the member's current role,
   in the JSON form of the chat protocol, such as `"owner"`.
   In the website's script, `members` are indexed only by `memberId`.

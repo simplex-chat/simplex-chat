@@ -138,7 +138,7 @@ A relay started with a web domain and a directory for web previews
 writes a JSON file for each channel it serves, named by the public group ID of the channel, base64url-encoded.
 The file contains:
 - the channel profile, with the short description and the welcome message parsed as markdown;
-- the member ID, role, name and image of the owners, and of the members whose messages are included or quoted;
+- the member ID, name and image of the owners, and of the members whose messages are included or quoted;
 - the number of subscribers;
 - the last messages, 50 by default, without disappearing messages and reports;
 - the time of the update.

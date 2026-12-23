@@ -7,7 +7,7 @@ module ChatTests.ChatRelays where
 
 import ChatClient
 import ChatTests.DBUtils
-import ChatTests.Groups (memberJoinChannel, memberJoinChannel', prepareChannel, prepareChannel', prepareChannel1Relay, listRelayOwnStatuses, setupRelay)
+import ChatTests.Groups (memberJoinChannel, memberJoinChannel', prepareChannel, prepareChannel', prepareChannel1Relay, setupRelay)
 import ChatTests.Profiles (addTestBadge, futureDate, issueTestBadge, testBadgeKeys)
 import ChatTests.Utils
 import Control.Concurrent (threadDelay)
@@ -438,7 +438,7 @@ waitPreviewWith :: HasCallStack => FilePath -> (WebChannelPreview -> Bool) -> IO
 waitPreviewWith webDir check = go 50
   where
     go :: Int -> IO WebChannelPreview
-    go 0 = listDirectory webDir >>= \files -> error ("waitPreview: timed out waiting for matching JSON file, files: " <> show files)
+    go 0 = error "waitPreview: timed out waiting for matching JSON file"
     go n = do
       files <- filter (\f -> takeExtension f == ".json") <$> listDirectory webDir
       case files of
@@ -511,13 +511,10 @@ testWebPreviewUnchanged ps = do
       createChannelWithRelayWeb "other" alice relay
       (length . filter (\f -> takeExtension f == ".json") <$> listDirectory webDir) `shouldEventuallyReturn` 2
       [otherJsonFile] <- filter (\f -> takeExtension f == ".json" && f /= jsonFile) <$> listDirectory webDir
-      listRelayOwnStatuses relay >>= \s -> putStrLn ("unchanged preview test, relay status before restart: " <> show s)
       pure (p1, previewFile, t1, webDir </> otherJsonFile)
     removeFile otherFile
     withTestChatOpts ps opts "bob" $ \relay -> do
       relay <## "subscribed 5 connections on server localhost"
-      listRelayOwnStatuses relay >>= \s -> putStrLn ("unchanged preview test, relay status after restart: " <> show s)
-      listDirectory webDir >>= \files -> putStrLn ("unchanged preview test, files after restart: " <> show files)
       doesFileExist otherFile `shouldEventuallyReturn` True
       (updatedAt <$> readPreview previewFile) `shouldReturn` updatedAt p1
       getModificationTime previewFile `shouldReturn` t1
