@@ -420,6 +420,7 @@ suspend fun savePickedWallpaper(uri: URI): String? = withContext(Dispatchers.IO)
 }
 
 fun removeWallpaperFile(fileName: String? = null) {
+  if (fileName == null) return
   File(getWallpaperFilePath("_")).parentFile.listFiles()?.forEach {
     if (it.name == fileName) it.delete()
   }
