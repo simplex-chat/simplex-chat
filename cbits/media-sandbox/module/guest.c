@@ -258,8 +258,7 @@ static const char *decode_size(uint32_t box_width, uint32_t box_height, uint32_t
   *decode_width = *width;
   *decode_height = *height;
   if (playback == PLAYBACK_STILL && header.format == FORMAT_JPEG) {
-    for (scale = 8; scale > 1 && (ceil_div(header.width, scale) < *width || ceil_div(header.height, scale) < *height); scale /= 2)
-      ;
+    scale = (uint32_t)covering_scale(header.width, header.height, *width, *height);
     *decode_width = (uint32_t)ceil_div(header.width, scale);
     *decode_height = (uint32_t)ceil_div(header.height, scale);
   } else if (playback == PLAYBACK_STILL && header.format == FORMAT_WEBP) {

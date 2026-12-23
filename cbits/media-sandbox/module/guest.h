@@ -142,6 +142,8 @@ uint8_t *orient(const uint8_t *pixels, uint32_t *width, uint32_t *height, size_t
 
 int display_p3(const uint8_t *icc, size_t icc_size);
 
+int64_t covering_scale(int64_t width, int64_t height, int64_t covered_width, int64_t covered_height);
+
 const char *prepare_size(uint32_t format, uint32_t width, uint32_t height, const DecodeMemory *memory, uint32_t max_side, int fitted, uint32_t memory_mb,
                          uint32_t *decode_width, uint32_t *decode_height, uint32_t *display_width, uint32_t *display_height);
 

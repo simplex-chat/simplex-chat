@@ -100,11 +100,11 @@ static Size fitted_size(int64_t width, int64_t height, int64_t max_side)
   return size;
 }
 
-static int64_t covering_scale(int64_t width, int64_t height, Size size)
+int64_t covering_scale(int64_t width, int64_t height, int64_t covered_width, int64_t covered_height)
 {
   int64_t scale = 1;
 
-  while (scale < 8 && ceil_div(width, scale * 2) >= size.width && ceil_div(height, scale * 2) >= size.height)
+  while (scale < 8 && ceil_div(width, scale * 2) >= covered_width && ceil_div(height, scale * 2) >= covered_height)
     scale *= 2;
   return scale;
 }
@@ -151,11 +151,11 @@ const char *prepare_size(uint32_t format, uint32_t width, uint32_t height, const
     size = fitted_size(width, height, max_side);
     decoded = fitted_size(width, height, 2 * (int64_t)max_side);
     if (format == FORMAT_JPEG) {
-      scale = covering_scale(width, height, decoded);
-      while (scale < covering_scale(width, height, size) && !decodes_within(ceil_div(width, scale), ceil_div(height, scale), size, memory, memory_mb))
+      scale = covering_scale(width, height, decoded.width, decoded.height);
+      while (scale < covering_scale(width, height, size.width, size.height) && !decodes_within(ceil_div(width, scale), ceil_div(height, scale), size, memory, memory_mb))
         scale *= 2;
       eighths = 8 / scale;
-      if (scale > covering_scale(width, height, decoded) && near_box(ceil_div(width, scale), ceil_div(height, scale), size))
+      if (scale > covering_scale(width, height, decoded.width, decoded.height) && near_box(ceil_div(width, scale), ceil_div(height, scale), size))
         for (eighths = 16 / scale;
              eighths > 8 / scale && !decode_phases_within(eighths_scaled(width, eighths), eighths_scaled(height, eighths), size, memory, memory_mb);
              eighths--)
