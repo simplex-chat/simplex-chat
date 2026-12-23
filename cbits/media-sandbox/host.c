@@ -629,28 +629,39 @@ static DWORD WINAPI watch(LPVOID argument)
   return 0;
 }
 
-static BOOL CALLBACK start_watchdog(PINIT_ONCE once, PVOID parameter, PVOID *context)
+static BOOL CALLBACK add_deadline_handler(PINIT_ONCE once, PVOID parameter, PVOID *context)
 {
-  HANDLE thread;
-
   (void)once;
   (void)parameter;
   (void)context;
-  watchdog.changed = CreateEventW(NULL, FALSE, FALSE, NULL);
-  watchdog.timer = CreateWaitableTimerExW(NULL, NULL, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
-  if (!watchdog.timer)
+  return AddVectoredExceptionHandler(1, deadline_exception) != NULL;
+}
+
+static int start_watchdog(void)
+{
+  HANDLE thread;
+
+  if (!watchdog.changed)
+    watchdog.changed = CreateEventW(NULL, FALSE, FALSE, NULL);
+  if (!watchdog.timer && !(watchdog.timer = CreateWaitableTimerExW(NULL, NULL, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS)))
     watchdog.timer = CreateWaitableTimerW(NULL, FALSE, NULL);
-  if (watchdog.changed && watchdog.timer && AddVectoredExceptionHandler(1, deadline_exception) &&
-      (thread = CreateThread(NULL, 0, watch, NULL, 0, NULL))) {
-    CloseHandle(thread);
-    watchdog.started = 1;
-  }
-  return TRUE;
+  if (!watchdog.changed || !watchdog.timer || !(thread = CreateThread(NULL, 0, watch, NULL, 0, NULL)))
+    return 0;
+  CloseHandle(thread);
+  watchdog.started = 1;
+  return 1;
 }
 
 int host_run_watchdog(void)
 {
-  return InitOnceExecuteOnce(&watchdog_once, start_watchdog, NULL, NULL) && watchdog.started;
+  int started;
+
+  if (!InitOnceExecuteOnce(&watchdog_once, add_deadline_handler, NULL, NULL))
+    return 0;
+  lock_watchdog();
+  started = watchdog.started || start_watchdog();
+  unlock_watchdog();
+  return started;
 }
 
 static SRWLOCK pool_lock = SRWLOCK_INIT;
@@ -732,6 +743,8 @@ static struct {
 #endif
   sandbox *armed;
   uint64_t wake_ns;
+  int handled;
+  int prepared;
   int started;
 } watchdog = {.lock = PTHREAD_MUTEX_INITIALIZER, .wake_ns = UINT64_MAX};
 
@@ -755,7 +768,12 @@ static int prepare_wait(void)
   struct kevent wake;
 
   EV_SET(&wake, 0, EVFILT_USER, EV_ADD | EV_CLEAR, 0, 0, NULL);
-  return (watchdog.queue = kqueue()) >= 0 && kevent(watchdog.queue, &wake, 1, NULL, 0, NULL) == 0;
+  if ((watchdog.queue = kqueue()) < 0)
+    return 0;
+  if (kevent(watchdog.queue, &wake, 1, NULL, 0, NULL) == 0)
+    return 1;
+  close(watchdog.queue);
+  return 0;
 }
 
 static void wake_watchdog(void)
@@ -959,19 +977,27 @@ static void unblock_signals(void)
 }
 #endif
 
-static void start_watchdog(void)
+static void install_deadline_handler(void)
 {
-  pthread_attr_t attributes;
   struct sigaction action;
-  Mask mask;
-  pthread_t thread;
 
   memset(&action, 0, sizeof(action));
   action.sa_sigaction = deadline_signal;
   action.sa_flags = SA_SIGINFO | SA_RESTART;
   sigemptyset(&action.sa_mask);
-  if (!prepare_wait() || sigaction(DEADLINE_SIGNAL, &action, &previous_deadline) != 0 || pthread_attr_init(&attributes) != 0)
-    return;
+  watchdog.handled = sigaction(DEADLINE_SIGNAL, &action, &previous_deadline) == 0;
+}
+
+static int start_watchdog(void)
+{
+  pthread_attr_t attributes;
+  Mask mask;
+  pthread_t thread;
+
+  if (!watchdog.prepared && !(watchdog.prepared = prepare_wait()))
+    return 0;
+  if (pthread_attr_init(&attributes) != 0)
+    return 0;
 #ifdef __APPLE__
   pthread_attr_set_qos_class_np(&attributes, QOS_CLASS_USER_INTERACTIVE, 0);
 #endif
@@ -979,11 +1005,19 @@ static void start_watchdog(void)
   watchdog.started = pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED) == 0 && pthread_create(&thread, &attributes, watch, NULL) == 0;
   restore_signals(&mask);
   pthread_attr_destroy(&attributes);
+  return watchdog.started;
 }
 
 int host_run_watchdog(void)
 {
-  return pthread_once(&watchdog_once, start_watchdog) == 0 && watchdog.started;
+  int started;
+
+  if (pthread_once(&watchdog_once, install_deadline_handler) != 0 || !watchdog.handled)
+    return 0;
+  lock_watchdog();
+  started = watchdog.started || start_watchdog();
+  unlock_watchdog();
+  return started;
 }
 
 static pthread_mutex_t pool_lock = PTHREAD_MUTEX_INITIALIZER;
