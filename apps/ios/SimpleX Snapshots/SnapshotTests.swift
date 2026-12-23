@@ -4581,11 +4581,12 @@ final class PictureSandboxTests: XCTestCase {
 
     @MainActor
     func testMarkdownPicturesCountAttempts() async throws {
-        let large = "data:image/png;base64," + (try XCTUnwrap(picture(CGSize(width: 2000, height: 1000), .orange).pngData())).base64EncodedString()
+        let large = "data:image/png;base64," + (try grayPng(width: 2000, height: 1000)).base64EncodedString()
         let small = "data:image/jpeg;base64," + (try XCTUnwrap(picture(CGSize(width: 8, height: 8), .orange).jpegData(compressionQuality: 0.5))).base64EncodedString()
         func markdown(_ uri: String, _ count: Int) -> String {
             String(repeating: "![p](\(uri))\n\n", count: count)
         }
+        XCTAssertLessThan("![p](\(large))".count, 15_000)
         let lock = NSLock()
         var opens = 0
         var frames = 0
@@ -4931,6 +4932,17 @@ final class PictureSandboxTests: XCTestCase {
             color.setFill()
             ctx.fill(CGRect(origin: .zero, size: size))
         }
+    }
+
+    private func grayPng(width: Int, height: Int) throws -> Data {
+        let context = try XCTUnwrap(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
+        context.setFillColor(gray: 0.5, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        let data = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(data, "public.png" as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, try XCTUnwrap(context.makeImage()), nil)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        return data as Data
     }
 
     private func noise(_ size: CGSize) -> UIImage {
