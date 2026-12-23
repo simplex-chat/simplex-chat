@@ -16,6 +16,7 @@ import chat.simplex.common.model.User
 import chat.simplex.common.platform.chatParseMarkdown
 import chat.simplex.common.platform.chatSendCmdRetry
 import chat.simplex.common.platform.toFile
+import chat.simplex.common.platform.transferredPictureFile
 import chat.simplex.common.ui.theme.SimpleXTheme
 import chat.simplex.common.views.chat.ComposeMessage
 import chat.simplex.common.views.chat.ComposePreview
@@ -27,8 +28,12 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import java.awt.datatransfer.DataFlavor
+import java.awt.datatransfer.Transferable
 import java.awt.image.BufferedImage
+import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.net.URI
 import java.util.Base64
 import java.util.Collections
@@ -78,11 +83,8 @@ class ComposedPicturesTest {
   @Test
   fun aPictureOfADraftIsSentAfterTwoOtherChatsAreOpened() = runComposeUiTest {
     val picture = preparedPicture()
-    val composeState = showCompose(picture)
-    for (chatId in listOf("@2", "@3", chat.id)) {
-      runOnIdle { ChatModel.chatId.value = chatId }
-      waitForIdle()
-    }
+    val composeState = showCompose(UploadContent.PreparedImage(picture))
+    openTwoOtherChatsAndReturn()
     assertTrue(picture.toFile().exists())
     assertEquals(listOf<UploadContent>(UploadContent.PreparedImage(picture)), (composeState.value.preview as ComposePreview.MediaPreview).content)
     send(requested = 1)
@@ -90,9 +92,19 @@ class ComposedPicturesTest {
   }
 
   @Test
+  fun aPastedAnimationOfADraftIsSentAfterTwoOtherChatsAreOpened() = runComposeUiTest {
+    val animation = pastedAnimation()
+    showCompose(UploadContent.AnimatedImage(animation))
+    openTwoOtherChatsAndReturn()
+    assertTrue(animation.toFile().exists())
+    send(requested = 1)
+    assertSentPicture(requests.single())
+  }
+
+  @Test
   fun aPictureOfAFailedSendIsSentAgain() = runComposeUiTest {
     val picture = preparedPicture()
-    val composeState = showCompose(picture)
+    val composeState = showCompose(UploadContent.PreparedImage(picture))
     send(requested = 1)
     waitUntil(timeoutMillis = 5_000) { !composeState.value.inProgress }
     assertTrue(picture.toFile().exists())
@@ -102,12 +114,30 @@ class ComposedPicturesTest {
 
   private fun preparedPicture(): URI = assertNotNull(savePreparedImageInTmp(Base64.getEncoder().encodeToString(png())))
 
-  private fun ComposeUiTest.showCompose(picture: URI): MutableState<ComposeState> {
+  private fun pastedAnimation(): URI {
+    val gif = File("../../../tests/fixtures/gif/animated.gif").readBytes()
+    val flavor = DataFlavor("image/gif; class=java.io.InputStream")
+    val pasted = object : Transferable {
+      override fun getTransferDataFlavors(): Array<DataFlavor> = arrayOf(flavor)
+      override fun isDataFlavorSupported(offered: DataFlavor): Boolean = offered == flavor
+      override fun getTransferData(offered: DataFlavor): Any = ByteArrayInputStream(gif)
+    }
+    return assertNotNull(transferredPictureFile(pasted)).toURI()
+  }
+
+  private fun ComposeUiTest.openTwoOtherChatsAndReturn() {
+    for (chatId in listOf("@2", "@3", chat.id)) {
+      runOnIdle { ChatModel.chatId.value = chatId }
+      waitForIdle()
+    }
+  }
+
+  private fun ComposeUiTest.showCompose(content: UploadContent): MutableState<ComposeState> {
     val preview = "data:image/png;base64," + Base64.getEncoder().encodeToString(png())
     val composeState = mutableStateOf(
       ComposeState(
         message = ComposeMessage("caption"),
-        preview = ComposePreview.MediaPreview(listOf(preview), listOf(UploadContent.PreparedImage(picture))),
+        preview = ComposePreview.MediaPreview(listOf(preview), listOf(content)),
         useLinkPreviews = false
       )
     )

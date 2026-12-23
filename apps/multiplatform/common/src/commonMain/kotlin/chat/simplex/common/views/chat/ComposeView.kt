@@ -623,9 +623,8 @@ fun ComposeView(
       is SharedContent.ChatLink -> emptyList()
       is SharedContent.MyAddress -> emptyList()
     }
-    val draftPicturePaths = (chatModel.draft.value?.preview as? ComposePreview.MediaPreview)?.content.orEmpty()
-      .mapNotNull { (it as? UploadContent.PreparedImage)?.uri?.toString() }
-    val keptPaths = sharedPaths + draftPicturePaths
+    val draftPaths = (chatModel.draft.value?.preview as? ComposePreview.MediaPreview)?.content.orEmpty().map { it.uri.toString() }
+    val keptPaths = sharedPaths + draftPaths
     // When sharing a file and pasting it in SimpleX itself, the file shouldn't be deleted before sending or before leaving the chat after sharing
     chatModel.filesToDelete.removeAll { file ->
       if (keptPaths.any { it.endsWith(file.name) }) {
