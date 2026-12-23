@@ -77,7 +77,9 @@ def main():
     os.makedirs(f"{WEB_ROOT}/channel", exist_ok=True)
     os.makedirs("/out", exist_ok=True)
 
-    common = [BIN, "--relay", "--headless", "--user-display-name", name]
+    common = [BIN, "--relay", "--headless", "--yes-migrate", "--user-display-name", name]
+    if own_server_domains:
+        common += ["--own-server-domains", own_server_domains]
 
     # Only applied when the address is created, which the one-shot below does.
     address_server = os.environ.get("RELAY_ADDRESS_SERVER")
@@ -98,7 +100,7 @@ def main():
         "--create-schema",
         "--pool-size", os.environ.get("RELAY_POOL_SIZE") or DEFAULT_POOL_SIZE,
         "--queue-size", os.environ.get("RELAY_QUEUE_SIZE") or DEFAULT_QUEUE_SIZE,
-    ] + (["--own-server-domains", own_server_domains] if own_server_domains else []) + rts_args()
+    ] + rts_args()
     os.execvp(relay[0], relay)
 
 

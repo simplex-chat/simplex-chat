@@ -432,6 +432,7 @@ chatGroupTests = do
       it "should preserve working link after profile update" testChannelLinkAfterProfileUpdate
       it "should preserve working link after welcome message update" testChannelLinkAfterWelcomeUpdate
       it "should set chat layout of channel joined via relays from link data" testChannelChatLayout
+      it "should deliver channel web page to subscribers" testChannelWebPage
       it "should preserve owner key in link data after profile update" testChannelOwnerKeyAfterLinkUpdate
       it "should keep channel profile from link data when joining" testChannelJoinKeepsLinkProfile
       it "should apply channel profile from link data when joining" testChannelJoinAppliesLinkProfile
@@ -439,6 +440,7 @@ chatGroupTests = do
       it "should check entity ID of channel link on refresh" testChannelLinkDataOtherChannel
       it "should validate type of channel link" testChannelLinkAsOtherTypes
       it "relay link checks should skip invalid channel link data" testRelayLinkChecksInvalidData
+      it "relay link checks should read links of several channels at once" testRelayLinkChecksSeveralChannels
       it "relay should stop delivery when channel link on own server is deleted" testRelayLinkAuthOwnServer
       it "relay should keep delivery when channel link is deleted without own server domains" testRelayLinkAuthNoOwnServers
       it "relay should stop serving while channel link on own server is blocked" testRelayLinkBlockedOwnServer
@@ -13018,6 +13020,28 @@ testChannelChatLayout ps =
         groupChatLayout bob "team" `shouldReturn` Just CLTerminal
         groupChatLayout cath "team" `shouldReturn` Just CLTerminal
 
+testChannelWebPage :: HasCallStack => TestParams -> IO ()
+testChannelWebPage ps =
+  withNewTestChat ps "alice" aliceProfile $ \alice ->
+    withNewTestChatOpts ps relayTestOpts "bob" bobProfile $ \bob ->
+      withNewTestChat ps "cath" cathProfile $ \cath -> do
+        (shortLink, fullLink) <- prepareChannel1Relay "team" alice bob
+        memberJoinChannel "team" [bob] [alice] shortLink fullLink cath
+        waitQueuedLinkUpdates alice
+        alice ##> ("/public group access #team web=" <> webPage)
+        alice <## ("updated public group access: web=" <> webPage)
+        concurrentlyN_
+          [ do
+              bob <## "alice updated group #team: (signed)"
+              bob <## ("updated public group access: web=" <> webPage),
+            do
+              cath <## "alice updated group #team: (signed)"
+              cath <## ("updated public group access: web=" <> webPage)
+          ]
+        apiFixture "links/channel-web-page" cath [] FixtureRequests {frMarkdown = [], frUris = [webPage], frCommands = ["/_get chat #1 count=0"]}
+  where
+    webPage = "https://example.com/news"
+
 testChannelOwnerKeyAfterLinkUpdate :: HasCallStack => TestParams -> IO ()
 testChannelOwnerKeyAfterLinkUpdate ps =
   withNewTestChat ps "alice" aliceProfile $ \alice ->
@@ -13169,6 +13193,18 @@ testRelayLinkChecksInvalidData ps =
       bob ##> "/_stop"
       bob <## "chat stopped"
 
+testRelayLinkChecksSeveralChannels :: HasCallStack => TestParams -> IO ()
+testRelayLinkChecksSeveralChannels ps =
+  withNewTestChat ps "alice" aliceProfile $ \alice ->
+    withNewTestChatCfgOpts ps testCfg {relayChecksInterval = 1} relayOwnServerTestOpts "bob" bobProfile $ \bob -> do
+      _ <- prepareChannel1Relay "team" alice bob
+      _ <- prepareChannel' 2 "club" alice bob
+      relayOwnStatusesShouldBe bob ["active", "active"]
+      alice ##> "/delete link #team"
+      alice <## "Group link is deleted - joined members will remain connected."
+      alice <## "To create a new group link use /create link #team"
+      relayOwnStatusesShouldBe bob ["link_auth", "active"]
+
 testRelayLinkAuthOwnServer :: HasCallStack => TestParams -> IO ()
 testRelayLinkAuthOwnServer ps =
   withNewTestChat ps "alice" aliceProfile $ \alice ->
@@ -13256,8 +13292,11 @@ testRelayLinkBlockedOwnServer ps =
       (replicateM_ 2 (hGetLine h) >> forM cmds (\cmd -> hPutStrLn h cmd >> hGetLine h)) `finally` hClose h
 
 relayOwnStatusShouldBe :: HasCallStack => TestCC -> T.Text -> IO ()
-relayOwnStatusShouldBe relay status =
-  withCCTransaction relay (\db -> DB.query_ db "SELECT relay_own_status FROM groups") `shouldEventuallyReturn` [Only status]
+relayOwnStatusShouldBe relay status = relayOwnStatusesShouldBe relay [status]
+
+relayOwnStatusesShouldBe :: HasCallStack => TestCC -> [T.Text] -> IO ()
+relayOwnStatusesShouldBe relay statuses =
+  withCCTransaction relay (\db -> DB.query_ db "SELECT relay_own_status FROM groups ORDER BY group_id") `shouldEventuallyReturn` map Only statuses
 
 testChannelUpdatePrefsSigned :: HasCallStack => TestParams -> IO ()
 testChannelUpdatePrefsSigned ps =
@@ -16547,6 +16586,18 @@ relayConnIdToMember cc name = do
   case rows of
     (Only connId : _) -> pure connId
     _ -> fail $ "no relay connection to member " <> T.unpack name
+
+contactAgentConnId :: TestCC -> T.Text -> IO ConnId
+contactAgentConnId cc name = do
+  rows <- withCCTransaction cc $ \db ->
+    DB.query
+      db
+      "SELECT c.agent_conn_id FROM connections c JOIN contacts ct ON ct.contact_id = c.contact_id WHERE ct.local_display_name = ?"
+      (Only name) ::
+      IO [Only ConnId]
+  case rows of
+    (Only connId : _) -> pure connId
+    _ -> fail $ "no connection to contact " <> T.unpack name
 
 agentSendBody :: TestCC -> ConnId -> ByteString -> IO ()
 agentSendBody cc connId body = do
