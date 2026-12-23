@@ -1627,7 +1627,6 @@ int host_read_prepared(sandbox *session, uint32_t address, uint32_t count, const
     } else if ((output->format != FORMAT_JPEG && output->format != FORMAT_PNG) || output->size == 0 ||
                output_length(&requests[i], output->size) > requests[i].max_size || !guest_bytes(session, output->bytes, output->size, &prepared[i].bytes) ||
                !encoded_as(output->format, prepared[i].bytes, output->size)) {
-      memset(prepared, 0, sizeof(*prepared) * count);
       return failure(session, SANDBOX_INVALID_OUTPUT);
     } else {
       prepared[i].format = output->format;
