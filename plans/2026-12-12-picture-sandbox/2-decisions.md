@@ -1,7 +1,7 @@
 # Pictures decoded in a sandbox: decisions
 
 The user's decisions, made in the conversation of this work from 2026-11-24 to 2026-12-22 (changed 22 Dec: the end
-date of D31–D38). D20–D29 are the decisions
+date of D31–D37). D20–D29 are the decisions
 of the earlier plans on #8315 (plans/2026-11-22-core-webp-decoding.md, 2026-11-28-core-image-sandbox.md and
 2026-11-29-image-sandbox-apps.md), with their identifiers there.
 
@@ -197,9 +197,7 @@ of the earlier plans on #8315 (plans/2026-11-22-core-webp-decoding.md, 2026-11-2
 
 ### D37 (ep, 22 Dec). Pictures decoded at the size shown
 - Decision: a picture shown smaller than it is is decoded at the nearest size above the one shown: a JPEG at the
-  nearest eighth of its size, shrunk the rest of the way by the graphics chip (Y29, option A).
+  nearest eighth of its size, shrunk the rest of the way by the graphics chip (Y29, option A). ep's answer to the
+  open question of the rows' sharpness (Y32) may refine how rows reach that size.
+- Words (22 Dec): "yes, good spot, decoding to larger size than needed was silly, and no reason to replicate it."
 - Shapes: R8
-
-### D38 (ep, 22 Dec). A refused preview decoded once more
-- Decision: a still preview from others that the sandbox refuses is decoded once more before its refusal is kept.
-- Shapes: R6

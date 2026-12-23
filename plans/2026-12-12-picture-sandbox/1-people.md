@@ -96,7 +96,7 @@ sequenceDiagram
 | R3 (U4, U5, U7, U11) | A sent picture and its preview are at least the quality of master's at the same byte size, measured with SSIMULACRA 2, from one sandbox call that decodes, resizes, sharpens, searches the size and quality, and encodes. A sent PNG and a PNG preview are compressed at zlib level 8 (ep, Y14). |
 | R4 (U5) | The share extension passes the memory it has left; a picture that does not fit is refused, and the extension offers to send it as a file. |
 | R5 (U6) | Each sandbox call has a memory limit and a deadline by its kind of call and the picture's pixels (section 9); a call over either is refused. |
-| R6 (U6) | A refused picture is not decoded again at the same size while its chat or screen stays open; it is decoded again after the chat or screen opens again, or the app returns to the foreground (on desktop, after the system wakes). A still preview from others that the sandbox refuses is decoded once more before its refusal is kept (changed 22 Dec: ep's decision of 22 Dec). |
+| R6 (U6) | A refused picture is not decoded again at the same size while its chat or screen stays open; it is decoded again after the chat or screen opens again, or the app returns to the foreground (on desktop, after the system wakes). |
 | R7 (U3) | At most five animations play at once. |
 | R8 (U1–U11) | Pictures are prepared and shown at least as fast as before this change, and the app uses less memory than master to prepare them. |
 | R9 | The change is the smallest that meets these rules: no duplication, master's code and APIs kept wherever they serve, code changed where it is. |
