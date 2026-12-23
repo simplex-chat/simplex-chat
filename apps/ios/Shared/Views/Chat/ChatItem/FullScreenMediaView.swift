@@ -181,7 +181,7 @@ struct FullScreenMediaView: View {
 
     private func loadWholeWhenZoomedPast(_ screen: CGSize) {
         guard wholeLoading != chatItem.id, !showNext, let image, !image.animated, covers(image, screen), zoom * fitted(image.image.size, screen) > image.image.size.width,
-              case .image = chatItem.content.msgContent, let request = pictureRequest(chatItem.file), cachedPicture(request)?.image !== image.image else { return }
+              case .image = chatItem.content.msgContent, let request = Self.wholePictureRequest(chatItem.file), cachedPicture(request)?.image !== image.image else { return }
         let id = chatItem.id
         wholeLoading = id
         Task { @MainActor in
@@ -215,7 +215,7 @@ struct FullScreenMediaView: View {
     private static func chatItemImage(_ ci: ChatItem, _ box: CGSize) -> (ChatItem, LoadedPicture?, URL?)? {
         if case let .image(_, preview) = ci.content.msgContent,
            let request = pictureRequest(ci.file, box: box) {
-            return (ci, pictureRequest(ci.file).flatMap(cachedPicture) ?? cachedPicture(request) ?? previewRequest(preview).flatMap(cachedPicture), nil)
+            return (ci, wholePictureRequest(ci.file).flatMap(cachedPicture) ?? cachedPicture(request) ?? previewRequest(preview).flatMap(cachedPicture), nil)
         }
         // Currently, video support in gallery is not enabled
          /*else if case .video = ci.content.msgContent,
@@ -223,6 +223,10 @@ struct FullScreenMediaView: View {
             return (ci, nil, url)
         }*/
         return nil
+    }
+
+    private static func wholePictureRequest(_ file: CIFile?) -> PictureRequest? {
+        pictureRequest(file, box: CGSize(width: CGFloat.infinity, height: CGFloat.infinity))
     }
 
     private func startPlayerAndNotify() {

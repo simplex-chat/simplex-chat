@@ -2864,6 +2864,19 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertEqual(frame.image.size.width, 698, accuracy: 1)
     }
 
+    func testShownPictureIsWithinTheSmallestMaxTextureSideAndSavedAtItsOwnSize() throws {
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        let name = "taller-\(UUID().uuidString).jpg"
+        try XCTUnwrap(picture(CGSize(width: 600, height: 12000), .green).jpegData(compressionQuality: 0.9)).write(to: getAppFilePath(name))
+        defer { removeFile(name) }
+        let file = CIFile.getSample(fileId: 9209, fileName: name, filePath: name)
+        let preview = try previewUri(picture(CGSize(width: 5, height: 100), .green))
+        let bubble = CIImageView(chatItem: ChatItem.getSample(1, .directRcv, .now, "", file: file), preview: preview, maxWidth: 310, showFullScreenImage: .constant(false))
+        XCTAssertEqual(decodedPicture(file, box: bubble.pictureBox(3))?.image.size, CGSize(width: 410, height: 8192))
+        XCTAssertEqual(decodedPicture(file, box: CGSize(width: CGFloat.infinity, height: CGFloat.infinity))?.image.size, CGSize(width: 410, height: 8192))
+        XCTAssertEqual(decodedPicture(file)?.image.size, CGSize(width: 600, height: 12000))
+    }
+
     func testChatListSquareOfAPanoramaWithin4320PerSide() throws {
         try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
         let name = "wide-\(UUID().uuidString).jpg"
@@ -3304,7 +3317,7 @@ final class PictureSandboxTests: XCTestCase {
         }
         let scroll = try XCTUnwrap(scrollView(window))
         scroll.setZoomScale(4, animated: false)
-        XCTAssertTrue(runLoopUntil(5) { opened() == [screenWidth, 65535] })
+        XCTAssertTrue(runLoopUntil(5) { opened() == [screenWidth, 8192] })
     }
 
     @MainActor
@@ -3355,7 +3368,7 @@ final class PictureSandboxTests: XCTestCase {
         RunLoop.main.run(until: Date.now.addingTimeInterval(0.3))
         XCTAssertEqual(opened(), [screenWidth])
         release.signal()
-        XCTAssertTrue(runLoopUntil(5) { opened() == [screenWidth, 65535] })
+        XCTAssertTrue(runLoopUntil(5) { opened() == [screenWidth, 8192] })
     }
 
     @MainActor
@@ -3410,7 +3423,7 @@ final class PictureSandboxTests: XCTestCase {
         let file = CIFile.getSample(fileId: 9505, fileName: name, filePath: name)
         let next = ChatItem(chatDir: .directRcv, meta: CIMeta.getSample(2, .now, "", .rcvRead), content: .rcvMsgContent(msgContent: .image(text: "", image: try previewUri(picture(CGSize(width: 40, height: 30), .green)))), file: file)
         XCTAssertLessThan(try XCTUnwrap(decodedPicture(file, box: screen)).image.size.width, 1600)
-        XCTAssertEqual(decodedPicture(file)?.image.size, CGSize(width: 1600, height: 1200))
+        XCTAssertEqual(decodedPicture(file, box: CGSize(width: CGFloat.infinity, height: CGFloat.infinity))?.image.size, CGSize(width: 1600, height: 1200))
         let items = ItemsModel.shared.reversedChatItems
         ItemsModel.shared.reversedChatItems = [next, shown]
         defer { ItemsModel.shared.reversedChatItems = items }
@@ -3437,7 +3450,7 @@ final class PictureSandboxTests: XCTestCase {
         let shown = ChatItem.getSample(1, .directRcv, .now, "")
         let next = ChatItem(chatDir: .directRcv, meta: CIMeta.getSample(2, .now, "", .rcvRead), content: .rcvMsgContent(msgContent: .image(text: "", image: preview)), file: CIFile.getSample(fileId: 9503, fileName: name, filePath: name))
         XCTAssertNil(previewRequest(preview).flatMap(cachedPicture))
-        XCTAssertNil(pictureRequest(next.file).flatMap(cachedPicture))
+        XCTAssertNil(pictureRequest(next.file, box: CGSize(width: CGFloat.infinity, height: CGFloat.infinity)).flatMap(cachedPicture))
         let items = ItemsModel.shared.reversedChatItems
         ItemsModel.shared.reversedChatItems = [next, shown]
         defer { ItemsModel.shared.reversedChatItems = items }
