@@ -2987,7 +2987,7 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertEqual(shown.settledHeight - shown.firstHeight, 240 - 180, accuracy: 1)
         let refused = try bubble(failed)
         XCTAssertEqual(refused.firstHeight, shown.firstHeight, accuracy: 1)
-        XCTAssertEqual(refused.settledHeight, shown.firstHeight, accuracy: 1)
+        XCTAssertEqual(refused.settledHeight, shown.firstHeight - 180, accuracy: 1)
     }
 
     @MainActor
