@@ -1006,6 +1006,28 @@ public func mediaSize(_ media: CIMedia?, preview base64Encoded: String?, in scop
     media?.size ?? previewSize(base64Encoded, in: scope)
 }
 
+public func filePictureSize(_ media: CIMedia?, _ file: CIFile?) async -> CGSize? {
+    if let media { return media.sizeFrom == .file ? media.size : nil }
+    guard let fileSource = getLoadedFileSource(file) else { return nil }
+    let path = getAppFilePath(fileSource.filePath).path
+    let cryptoArgs = fileSource.cryptoArgs
+    return await Task.detached { pictureHeaderSize(path, cryptoArgs) }.value
+}
+
+private func pictureHeaderSize(_ path: String, _ cryptoArgs: CryptoFileArgs?) -> CGSize? {
+    var cPath = path.cString(using: .utf8)!
+    var info = chat_image_info()
+    if let cryptoArgs, var cKey = cryptoArgs.fileKey.cString(using: .utf8), var cNonce = cryptoArgs.fileNonce.cString(using: .utf8) {
+        _ = chatImageOpen(&cPath, &cKey, &cNonce, PictureOrigin.others.rawValue, 0, 0, &info)
+    } else {
+        _ = chatImageOpen(&cPath, nil, nil, PictureOrigin.others.rawValue, 0, 0, &info)
+    }
+    return switch info.status {
+    case 0, 3, 4: CGSize(width: Int(info.width), height: Int(info.height))
+    default: nil
+    }
+}
+
 public func previewSize(_ base64Encoded: String?, in scope: PictureScope) -> CGSize? {
     guard let base64Encoded else { return nil }
     if let img = imageCache.object(forKey: base64Encoded as NSString) {

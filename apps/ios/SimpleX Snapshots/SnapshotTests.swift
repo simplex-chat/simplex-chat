@@ -3068,7 +3068,7 @@ final class PictureSandboxTests: XCTestCase {
             }
             return try XCTUnwrap(item, "not an item: \(decoded.responseType)")
         }
-        XCTAssertEqual(items.map { $0.media }, [CIMedia(width: 40, height: 30), CIMedia(width: 40, height: 30), CIMedia(width: 40, height: 30), CIMedia(width: 720, height: 1280)])
+        XCTAssertEqual(items.map { $0.media }, [CIMedia(width: 40, height: 30, sizeFrom: .preview), CIMedia(width: 40, height: 30, sizeFrom: .preview), CIMedia(width: 40, height: 30, sizeFrom: .preview), CIMedia(width: 720, height: 1280, sizeFrom: .file)])
         let (video, link, completed) = (items[1], items[2], items[3])
         var sizeReads = 0
         var decodes = false
@@ -3454,6 +3454,54 @@ final class PictureSandboxTests: XCTestCase {
             window.rootViewController = nil
         }
         XCTAssertTrue(runLoopUntil(5) { opened() == [screenWidth] }, "\(opened())")
+    }
+
+    @MainActor
+    func testFullScreenOfAPictureWholeInItsBubbleDecodesItNoMore() throws {
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        let name = "whole-\(UUID().uuidString).jpg"
+        try XCTUnwrap(picture(CGSize(width: 800, height: 600), .red).jpegData(compressionQuality: 0.9)).write(to: getAppFilePath(name))
+        defer { removeFile(name) }
+        let file = CIFile.getSample(fileId: 9508, fileName: name, filePath: name)
+        let row = try XCTUnwrap(decodedPicture(file, box: CGSize(width: 930, height: CGFloat.infinity)))
+        XCTAssertEqual(row.image.size, CGSize(width: 800, height: 600))
+        let path = getAppFilePath(name).path
+        let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        func scrollView(_ view: UIView) -> UIScrollView? {
+            view as? UIScrollView ?? view.subviews.lazy.compactMap(scrollView).first
+        }
+        for media in [nil, CIMedia(width: 800, height: 600, sizeFrom: .file)] {
+            let item = ChatItem(chatDir: .directRcv, meta: CIMeta.getSample(1, .now, "", .rcvRead), content: .rcvMsgContent(msgContent: .image(text: "", image: try previewUri(picture(CGSize(width: 40, height: 30), .red)))), file: file, media: media)
+            var boxes: [[Int32]] = []
+            let lock = NSLock()
+            func opened() -> [[Int32]] {
+                lock.lock()
+                defer { lock.unlock() }
+                return boxes
+            }
+            let open = chatImageOpen
+            chatImageOpen = { source, key, nonce, origin, width, height, info in
+                if let source, String(cString: source) == path {
+                    lock.lock()
+                    boxes.append([width, height])
+                    lock.unlock()
+                }
+                return open(source, key, nonce, origin, width, height, info)
+            }
+            defer { chatImageOpen = open }
+            let window = UIWindow(windowScene: windowScene)
+            window.rootViewController = UIHostingController(rootView: FullScreenMediaView(chatItem: item, image: row, showView: .constant(true)).environmentObject(ChatModel.shared))
+            window.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
+            window.isHidden = false
+            defer {
+                window.isHidden = true
+                window.rootViewController = nil
+            }
+            RunLoop.main.run(until: Date.now.addingTimeInterval(1))
+            try XCTUnwrap(scrollView(window)).setZoomScale(4, animated: false)
+            RunLoop.main.run(until: Date.now.addingTimeInterval(1))
+            XCTAssertEqual(opened(), media == nil ? [[0, 0]] : [])
+        }
     }
 
     @MainActor

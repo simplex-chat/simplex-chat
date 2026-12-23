@@ -31,6 +31,7 @@ struct FullScreenMediaView: View {
     @State private var nextOffset: CGFloat = 0
     @State private var zoom: CGFloat = 1
     @State private var wholeLoading: ChatItem.ID?
+    @State private var fileSize: (item: ChatItem.ID, size: CGSize?)?
 
     private struct ScreenRequest: Equatable {
         let item: ChatItem.ID
@@ -80,14 +81,20 @@ struct FullScreenMediaView: View {
         .task(id: ScreenRequest(item: chatItem.id, screen: screenBox(g))) {
             let id = chatItem.id
             let screen = screenBox(g)
+            guard case .image = chatItem.content.msgContent else { return }
+            if fileSize?.item != id {
+                let size = await filePictureSize(chatItem.media, chatItem.file)
+                guard chatItem.id == id else { return }
+                fileSize = (id, size)
+            }
             let shown = showNext ? nextImage : image
-            if case .image = chatItem.content.msgContent, screen.width > 0, screen.height > 0, !playsFileAnimation(shown), !(shown.map { covers($0, screen) } ?? false),
+            if screen.width > 0, screen.height > 0, !playsFileAnimation(shown), !(shown.map { fills($0, screen) } ?? false),
                let request = pictureRequest(chatItem.file, box: screen), let full = await loadPicture(request, in: pictureScope), chatItem.id == id {
                 if showNext {
-                    if !(nextImage.map { covers($0, screen) } ?? false) {
+                    if !(nextImage.map { fills($0, screen) } ?? false) {
                         nextImage = full
                     }
-                } else if !(image.map { covers($0, screen) } ?? false) {
+                } else if !(image.map { fills($0, screen) } ?? false) {
                     image = full
                     loadWholeWhenZoomedPast(screen)
                 }
@@ -179,13 +186,21 @@ struct FullScreenMediaView: View {
         return frame.height > 0 && frame.width >= fitted(frame, screen).rounded(.down)
     }
 
+    private func fills(_ picture: LoadedPicture, _ screen: CGSize) -> Bool {
+        covers(picture, screen) || isWhole(picture)
+    }
+
+    private func isWhole(_ picture: LoadedPicture) -> Bool {
+        fileSize?.item == chatItem.id && fileSize?.size == picture.image.size
+    }
+
     private func playsFileAnimation(_ picture: LoadedPicture?) -> Bool {
         guard let picture, picture.animated, case .file = picture.source else { return false }
         return true
     }
 
     private func loadWholeWhenZoomedPast(_ screen: CGSize) {
-        guard wholeLoading != chatItem.id, !showNext, let image, !playsFileAnimation(image), covers(image, screen), zoom * fitted(image.image.size, screen) > image.image.size.width,
+        guard wholeLoading != chatItem.id, !showNext, let image, !playsFileAnimation(image), !isWhole(image), covers(image, screen), zoom * fitted(image.image.size, screen) > image.image.size.width,
               case .image = chatItem.content.msgContent, let request = Self.wholePictureRequest(chatItem.file), cachedPicture(request)?.image !== image.image else { return }
         let id = chatItem.id
         wholeLoading = id

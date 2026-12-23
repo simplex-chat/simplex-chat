@@ -5283,8 +5283,14 @@ public struct FileProhibited: Decodable, Hashable {
 public struct CIMedia: Decodable, Hashable {
     public var width: Int
     public var height: Int
+    public var sizeFrom: CIMediaSize
 
     public var size: CGSize { CGSize(width: width, height: height) }
+}
+
+public enum CIMediaSize: String, Decodable, Hashable {
+    case preview
+    case file
 }
 
 public struct CIFile: Decodable, Hashable {
