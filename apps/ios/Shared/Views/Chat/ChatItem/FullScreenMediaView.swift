@@ -182,13 +182,8 @@ struct FullScreenMediaView: View {
         min(screen.width, screen.height * frame.width / frame.height)
     }
 
-    private func covers(_ picture: LoadedPicture, _ screen: CGSize) -> Bool {
-        let frame = picture.image.size
-        return frame.height > 0 && frame.width >= fitted(frame, screen).rounded(.down)
-    }
-
     private func fills(_ picture: LoadedPicture, _ screen: CGSize) -> Bool {
-        covers(picture, screen) || isWhole(picture)
+        pictureCovers(picture.image.size, screen) || isWhole(picture)
     }
 
     private func isWhole(_ picture: LoadedPicture) -> Bool {
@@ -209,7 +204,7 @@ struct FullScreenMediaView: View {
             }
             return
         }
-        guard wholeLoading != chatItem.id, wholeFailed != chatItem.id, !showNext, !playsFileAnimation(image), !isWhole(image), covers(image, screen),
+        guard wholeLoading != chatItem.id, wholeFailed != chatItem.id, !showNext, !playsFileAnimation(image), !isWhole(image), pictureCovers(image.image.size, screen),
               case .image = chatItem.content.msgContent, let request = Self.wholePictureRequest(chatItem.file), cachedPicture(request)?.image !== image.image else { return }
         let id = chatItem.id
         wholeLoading = id

@@ -67,6 +67,10 @@ public func previewCoverBox(_ side: CGFloat, _ base64Encoded: String?, scale: CG
     return CGSize(width: side * scale * max(1, 1 / ratio), height: side * scale * max(1, ratio))
 }
 
+public func pictureCovers(_ size: CGSize, _ box: CGSize) -> Bool {
+    size.height > 0 && size.width >= min(box.width, box.height * size.width / size.height).rounded(.down)
+}
+
 public func cachedPicture(_ request: PictureRequest) -> LoadedPicture? {
     pictureCache(request).object(forKey: request.key as NSString)?.picture
 }
@@ -119,7 +123,7 @@ public struct PictureView<Content: View, Placeholder: View, Failure: View>: View
             return (picture, true)
         }
         if let loaded, loaded.request.source == request.source, failed != request {
-            return (loaded.picture, covers(loaded.picture, request.box))
+            return (loaded.picture, pictureCovers(loaded.picture.image.size, pictureBoxSize(request.box)))
         }
         return nil
     }
@@ -134,12 +138,6 @@ public struct PictureView<Content: View, Placeholder: View, Failure: View>: View
                 failed = request
             }
         }
-    }
-
-    private func covers(_ picture: LoadedPicture, _ box: PictureBox?) -> Bool {
-        let (width, height) = pictureBox(box)
-        let size = picture.image.size
-        return size.height > 0 && size.width >= min(CGFloat(width), CGFloat(height) * size.width / size.height).rounded(.down)
     }
 }
 
@@ -455,27 +453,37 @@ public final class PictureFrames {
 
 public func openPicture(_ source: PictureSource, origin: PictureOrigin = .others, box: PictureBox? = nil) -> OpenedPicture {
     var info = chat_image_info()
-    let handle: UnsafeMutableRawPointer?
     let (width, height) = pictureBox(box)
-    switch source {
-    case let .dataUri(uri):
-        var cUri = uri.cString(using: .utf8)!
-        handle = chatImageOpen(&cUri, nil, nil, origin.rawValue, width, height, &info)
-    case let .file(path, cryptoArgs):
-        var cPath = path.cString(using: .utf8)!
-        if let cryptoArgs, var cKey = cryptoArgs.fileKey.cString(using: .utf8), var cNonce = cryptoArgs.fileNonce.cString(using: .utf8) {
-            handle = chatImageOpen(&cPath, &cKey, &cNonce, origin.rawValue, width, height, &info)
-        } else {
-            handle = chatImageOpen(&cPath, nil, nil, origin.rawValue, width, height, &info)
-        }
-    }
-    if let handle {
+    if let handle = openSource(source, origin, width, height, &info) {
         return .opened(PictureFrames(handle, info))
     }
     return switch info.status {
     case 1: .unsupported
     case 2: .refused
     default: .failed
+    }
+}
+
+private func pictureHeader(_ source: PictureSource, _ origin: PictureOrigin) -> (status: Int32, size: CGSize?) {
+    var info = chat_image_info()
+    _ = openSource(source, origin, 0, 0, &info)
+    return switch info.status {
+    case 0, 3, 4: (info.status, CGSize(width: Int(info.width), height: Int(info.height)))
+    default: (info.status, nil)
+    }
+}
+
+private func openSource(_ source: PictureSource, _ origin: PictureOrigin, _ width: Int32, _ height: Int32, _ info: inout chat_image_info) -> UnsafeMutableRawPointer? {
+    switch source {
+    case let .dataUri(uri):
+        var cUri = uri.cString(using: .utf8)!
+        return chatImageOpen(&cUri, nil, nil, origin.rawValue, width, height, &info)
+    case let .file(path, cryptoArgs):
+        var cPath = path.cString(using: .utf8)!
+        if let cryptoArgs, var cKey = cryptoArgs.fileKey.cString(using: .utf8), var cNonce = cryptoArgs.fileNonce.cString(using: .utf8) {
+            return chatImageOpen(&cPath, &cKey, &cNonce, origin.rawValue, width, height, &info)
+        }
+        return chatImageOpen(&cPath, nil, nil, origin.rawValue, width, height, &info)
     }
 }
 
@@ -546,6 +554,11 @@ private func pictureBox(_ box: PictureBox?) -> (Int32, Int32) {
     case .fullSize: (FULL_SIZE_SIDE, FULL_SIZE_SIDE)
     case nil: (MAX_PICTURE_SIDE, MAX_PICTURE_SIDE)
     }
+}
+
+private func pictureBoxSize(_ box: PictureBox?) -> CGSize {
+    let (width, height) = pictureBox(box)
+    return CGSize(width: CGFloat(width), height: CGFloat(height))
 }
 
 private let pictureWakesLock = NSLock()
@@ -1021,21 +1034,7 @@ public func filePictureSize(_ media: CIMedia?, _ file: CIFile?) async -> CGSize?
     guard let fileSource = getLoadedFileSource(file) else { return nil }
     let path = getAppFilePath(fileSource.filePath).path
     let cryptoArgs = fileSource.cryptoArgs
-    return await Task.detached { pictureHeaderSize(path, cryptoArgs) }.value
-}
-
-private func pictureHeaderSize(_ path: String, _ cryptoArgs: CryptoFileArgs?) -> CGSize? {
-    var cPath = path.cString(using: .utf8)!
-    var info = chat_image_info()
-    if let cryptoArgs, var cKey = cryptoArgs.fileKey.cString(using: .utf8), var cNonce = cryptoArgs.fileNonce.cString(using: .utf8) {
-        _ = chatImageOpen(&cPath, &cKey, &cNonce, PictureOrigin.others.rawValue, 0, 0, &info)
-    } else {
-        _ = chatImageOpen(&cPath, nil, nil, PictureOrigin.others.rawValue, 0, 0, &info)
-    }
-    return switch info.status {
-    case 0, 3, 4: CGSize(width: Int(info.width), height: Int(info.height))
-    default: nil
-    }
+    return await Task.detached { pictureHeader(.file(path, cryptoArgs), .others).size }.value
 }
 
 public func previewSize(_ base64Encoded: String?, in scope: PictureScope) -> CGSize? {
@@ -1049,14 +1048,12 @@ public func previewSize(_ base64Encoded: String?, in scope: PictureScope) -> CGS
     let key = "size \(base64Encoded)"
     let wakes = currentPictureWakes()
     if scope.isRefused(key) { return unknownPreviewSize }
-    guard case let .dataUri(uri) = previewSource(base64Encoded), var cUri = uri.cString(using: .utf8) else { return nil }
-    var info = chat_image_info()
-    _ = chatImageOpen(&cUri, nil, nil, PictureOrigin.othersPreview.rawValue, 0, 0, &info)
-    switch info.status {
-    case 0, 3, 4:
-        let size = CGSize(width: Int(info.width), height: Int(info.height))
+    let header = pictureHeader(previewSource(base64Encoded), .othersPreview)
+    if let size = header.size {
         previewSizes.setObject(NSValue(cgSize: size), forKey: base64Encoded as NSString)
         return size
+    }
+    switch header.status {
     case 1:
         previewSizes.setObject(NSValue(cgSize: unknownPreviewSize), forKey: base64Encoded as NSString)
     case 2:
