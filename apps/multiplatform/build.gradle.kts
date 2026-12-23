@@ -22,7 +22,7 @@ buildscript {
     // Ending part of package name.
     // Provide, for example, `application_id.suffix=.debug` in local.properties
     // to allow debug & release versions to coexist
-    extra.set("application_id.suffix", prop["application_id.suffix"] ?: "")
+    extra.set("application_id.suffix", prop["application_id.suffix"] ?: ".molly")
     // Compression level for debug AND release apk. 0 = disable compression. Max is 9
     extra.set("compression.level", (prop["compression.level"] as String?)?.toIntOrNull() ?: 0)
     if (prop["simplex.assets.dir"] != null) {
