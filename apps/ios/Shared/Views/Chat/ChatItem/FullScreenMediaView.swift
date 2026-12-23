@@ -193,7 +193,7 @@ struct FullScreenMediaView: View {
     }
 
     private func isWhole(_ frame: LoadedPicture) -> Bool {
-        frame.animated || (fileSize?.item == chatItem.id && fileSize?.size == frame.image.size)
+        frame.animated || frame.decodedWhole || (fileSize?.item == chatItem.id && fileSize?.size == frame.image.size)
     }
 
     private func loadWholeWhenZoomedPast(_ screen: CGSize) {
@@ -205,7 +205,7 @@ struct FullScreenMediaView: View {
             return
         }
         guard wholeLoading != chatItem.id, wholeFailed != chatItem.id, !showNext, !isWhole(image), pictureCovers(image.image.size, screen),
-              case .image = chatItem.content.msgContent, let request = Self.wholePictureRequest(chatItem.file), cachedPicture(request)?.image !== image.image else { return }
+              case .image = chatItem.content.msgContent, let request = Self.wholePictureRequest(chatItem.file) else { return }
         let id = chatItem.id
         wholeLoading = id
         Task { @MainActor in

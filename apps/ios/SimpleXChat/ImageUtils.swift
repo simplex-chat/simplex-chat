@@ -375,6 +375,14 @@ public struct LoadedPicture {
     fileprivate var whole: Bool {
         !pictureCovers(image.size, pictureBoxSize(box))
     }
+
+    public var decodedWhole: Bool {
+        switch box {
+        case .fullSize: true
+        case let .view(size): size.width.isInfinite && size.height.isInfinite
+        case nil: false
+        }
+    }
 }
 
 public enum OpenedPicture {

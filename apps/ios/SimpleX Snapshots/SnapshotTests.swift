@@ -3667,6 +3667,59 @@ final class PictureSandboxTests: XCTestCase {
     }
 
     @MainActor
+    func testFullScreenFrameDecodedForTheWholeBoxIsNotDecodedAgain() throws {
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        let data = try XCTUnwrap(picture(CGSize(width: Int(textureSide) + 800, height: 300), .red).jpegData(compressionQuality: 0.9))
+        let decodedName = "panorama-a-\(UUID().uuidString).jpg"
+        let shownName = "panorama-b-\(UUID().uuidString).jpg"
+        try data.write(to: getAppFilePath(decodedName))
+        try data.write(to: getAppFilePath(shownName))
+        defer {
+            removeFile(decodedName)
+            removeFile(shownName)
+        }
+        let decoded = CIFile.getSample(fileId: 9526, fileName: decodedName, filePath: decodedName)
+        let whole = try XCTUnwrap(decodedPicture(decoded, box: CGSize(width: CGFloat.infinity, height: CGFloat.infinity)))
+        XCTAssertEqual(whole.image.size.width, CGFloat(textureSide))
+        let file = CIFile.getSample(fileId: 9527, fileName: shownName, filePath: shownName)
+        let item = ChatItem(chatDir: .directRcv, meta: CIMeta.getSample(1, .now, "", .rcvRead), content: .rcvMsgContent(msgContent: .image(text: "", image: try previewUri(picture(CGSize(width: 90, height: 3), .red)))), file: file)
+        let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let path = getAppFilePath(shownName).path
+        var boxes: [Int32] = []
+        let lock = NSLock()
+        func opened() -> [Int32] {
+            lock.lock()
+            defer { lock.unlock() }
+            return boxes
+        }
+        let open = chatImageOpen
+        chatImageOpen = { source, key, nonce, origin, width, height, info in
+            if let source, String(cString: source) == path, width != 0 {
+                lock.lock()
+                boxes.append(width)
+                lock.unlock()
+            }
+            return open(source, key, nonce, origin, width, height, info)
+        }
+        defer { chatImageOpen = open }
+        let window = UIWindow(windowScene: windowScene)
+        window.rootViewController = UIHostingController(rootView: FullScreenMediaView(chatItem: item, image: whole, showView: .constant(true)).environmentObject(ChatModel.shared))
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        RunLoop.main.run(until: Date.now.addingTimeInterval(1))
+        func scrollView(_ view: UIView) -> UIScrollView? {
+            view as? UIScrollView ?? view.subviews.lazy.compactMap(scrollView).first
+        }
+        try XCTUnwrap(scrollView(window)).setZoomScale(20, animated: false)
+        RunLoop.main.run(until: Date.now.addingTimeInterval(1))
+        XCTAssertEqual(opened(), [])
+    }
+
+    @MainActor
     func testFullScreenOfAPictureWholeInItsBubbleDecodesItNoMore() throws {
         try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
         let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
