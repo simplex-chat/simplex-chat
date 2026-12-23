@@ -62,7 +62,7 @@ mediaSandboxTests = do
   describe "readers" $ do
     it "should decode JPEG, PNG, GIF, BMP and TIFF as JuicyPixels does" testSameAsJuicyPixels
     it "should decode or refuse every test image of mozjpeg, libspng, libpng and libtiff" testLibraryImages
-    it "should decode JPEG at the DCT scale, 1/8 to 1, that covers the box, then fit it to the box" testJpegScales
+    it "should fit a JPEG decoded at a DCT scale to each box" testJpegScales
     it "should decode JPEG with the pixels of hs-jpeg-turbo at each DCT scale whose frame fits its box unresized" testSameAsJpegTurbo
     it "should decode what was received of a cut-off JPEG and PNG" testCutOff
     it "should refuse malformed JPEG, PNG, TIFF, BMP, GIF and WebP pictures" testMalformed
