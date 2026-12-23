@@ -145,6 +145,7 @@ struct FullScreenMediaView: View {
                                 showNext = false
                                 offset = 0
                                 zoom = 1
+                                wholeFailed = nil
                             }
                         }
                     }
