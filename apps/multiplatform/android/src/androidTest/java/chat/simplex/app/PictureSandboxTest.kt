@@ -14,6 +14,7 @@ import android.system.OsConstants
 import android.util.Base64
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -60,6 +61,7 @@ import chat.simplex.common.views.chat.ProviderMedia
 import chat.simplex.common.views.chat.item.CIImageView
 import chat.simplex.common.views.chat.item.ImageFullScreenView
 import chat.simplex.common.views.chat.item.ImageGalleryProvider
+import chat.simplex.common.views.chatlist.LocalChatListHidden
 import chat.simplex.common.views.helpers.clearImageCaches
 import chat.simplex.common.views.helpers.errorBitmap
 import chat.simplex.common.views.helpers.getLoadedImage
@@ -88,6 +90,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 import kotlin.random.Random
 
@@ -451,6 +454,46 @@ class PictureSandboxTest {
   }
 
   @Test
+  fun aChatListAnimationPlaysOnlyWhileTheListIsShown() {
+    val preview = "data:image/png;base64," + Base64.encodeToString(solid(android.graphics.Color.RED), Base64.NO_WRAP)
+    val name = "list-${UUID.randomUUID()}.gif"
+    val animation = File(getAppFilePath(name)).also { it.parentFile?.mkdirs(); it.writeBytes(testAssets.open("animated.gif").use { gif -> gif.readBytes() }) }
+    val file = CIFile(fileId = 1, fileName = name, fileSize = 1, fileSource = CryptoFile(name, null), fileStatus = CIFileStatus.RcvComplete, fileProtocol = FileProtocol.XFTP)
+    val listHidden = mutableStateOf(false)
+    val frames = AtomicInteger()
+    val nextFrame = chatImageNextFrame
+    val blurRadius = appPrefs.privacyMediaBlurRadius.get()
+    val foreground = isAppOnForeground
+    try {
+      appPrefs.privacyMediaBlurRadius.set(0)
+      chatImageNextFrame = { image, frame -> frames.incrementAndGet(); nextFrame(image, frame) }
+      ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
+        scenario.onActivity {
+          isAppOnForeground = true
+          it.setContent {
+            CompositionLocalProvider(LocalChatListHidden provides listHidden.value) {
+              CIImageView(preview, file, media = null, imageProvider = { error("not opened") }, showMenu = mutableStateOf(false), smallView = true, receiveFile = {})
+            }
+          }
+        }
+        compose.waitUntil(DECODE_WAIT_MILLIS) { frames.get() >= 3 }
+        listHidden.value = true
+        runFramesFor(1_000)
+        val stopped = frames.get()
+        runFramesFor(2_000)
+        assertEquals("frames decoded while the list is hidden", stopped, frames.get())
+        listHidden.value = false
+        compose.waitUntil(DECODE_WAIT_MILLIS) { frames.get() > stopped }
+      }
+    } finally {
+      chatImageNextFrame = nextFrame
+      appPrefs.privacyMediaBlurRadius.set(blurRadius)
+      isAppOnForeground = foreground
+      animation.delete()
+    }
+  }
+
+  @Test
   fun theFullScreenShowsTheChatsPictureThenItsOwnDecodedOffTheMainThread() {
     val name = "full-${UUID.randomUUID()}.png"
     val path = getAppFilePath(name)
@@ -628,6 +671,11 @@ class PictureSandboxTest {
       nextFrame(image, frame)
     }
     return decodes
+  }
+
+  private fun runFramesFor(millis: Long) {
+    val end = System.nanoTime() + millis * 1_000_000
+    compose.waitUntil(millis + DECODE_WAIT_MILLIS) { System.nanoTime() >= end }
   }
 
   private fun shown(at: (width: Int, height: Int) -> Pair<Int, Int>): String {
