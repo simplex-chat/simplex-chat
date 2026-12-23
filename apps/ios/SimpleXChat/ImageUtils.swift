@@ -19,10 +19,6 @@ public func getLoadedFileSource(_ file: CIFile?) -> CryptoFile? {
     return nil
 }
 
-public func getLoadedPicture(_ file: CIFile?, box: CGSize? = nil) -> LoadedPicture? {
-    pictureRequest(file, box: box).flatMap { decodePicture($0, appPictureScope) }
-}
-
 public struct PictureRequest: Hashable {
     fileprivate let key: String
     fileprivate let source: PictureSource
@@ -1003,10 +999,6 @@ extension UIImage {
 // Max image height/width ratio for chat item display, taller images are cropped
 public func heightRatio(_ size: CGSize) -> CGFloat {
     size.width > 0 ? min(size.height / size.width, 2.33) : 1
-}
-
-public func imageFromBase64(_ base64Encoded: String?) -> UIImage? {
-    previewRequest(base64Encoded).flatMap { decodePicture($0, appPictureScope) }?.image
 }
 
 public func mediaSize(_ media: CIMedia?, preview base64Encoded: String?, in scope: PictureScope) -> CGSize? {

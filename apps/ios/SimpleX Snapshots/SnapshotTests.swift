@@ -2717,8 +2717,8 @@ final class PictureSandboxTests: XCTestCase {
             "data:image/jpg;base64," + (jpeg + Data(count: size - jpeg.count)).base64EncodedString()
         }
         defer { clearRefusedPictures() }
-        XCTAssertEqual(imageFromBase64(uri(65536))?.size, CGSize(width: 64, height: 32))
-        XCTAssertNil(imageFromBase64(uri(65537)))
+        XCTAssertEqual(decodedPreview(uri(65536))?.size, CGSize(width: 64, height: 32))
+        XCTAssertNil(decodedPreview(uri(65537)))
         XCTAssertEqual(previewSize(uri(65537), in: PictureScope()), CGSize(width: 16, height: 9))
         XCTAssertTrue(htmlShowingTagsAsText("![a](\(uri(65536)))").contains("<img src=\"data:image/jpeg;base64,"))
         XCTAssertFalse(htmlShowingTagsAsText("![a](\(uri(65537)))").contains("<img"))
@@ -2759,27 +2759,27 @@ final class PictureSandboxTests: XCTestCase {
     func testDisplayFunnels() throws {
         let png = try XCTUnwrap(picture(CGSize(width: 24, height: 12), .blue).pngData())
         let uri = "data:image/png;base64," + png.base64EncodedString()
-        let image = try XCTUnwrap(imageFromBase64(uri))
+        let image = try XCTUnwrap(decodedPreview(uri))
         XCTAssertEqual(image.size, CGSize(width: 24, height: 12))
-        XCTAssertEqual(imageFromBase64(png.base64EncodedString())?.size, CGSize(width: 24, height: 12))
+        XCTAssertEqual(decodedPreview(png.base64EncodedString())?.size, CGSize(width: 24, height: 12))
         let broken = "data:image/jpg;base64," + Data([0xFF, 0xD8, 0xFF, 0xD9]).base64EncodedString()
-        XCTAssertNil(imageFromBase64(broken))
-        XCTAssertNil(imageFromBase64(broken))
+        XCTAssertNil(decodedPreview(broken))
+        XCTAssertNil(decodedPreview(broken))
         clearRefusedPictures()
         let gifName = "funnel-\(UUID().uuidString).gif"
         try FileManager.default.createDirectory(at: getAppFilePath(gifName).deletingLastPathComponent(), withIntermediateDirectories: true)
         try animatedGif().write(to: getAppFilePath(gifName))
         defer { removeFile(gifName) }
-        let gif = try XCTUnwrap(getLoadedPicture(CIFile.getSample(fileId: 9001, fileName: gifName, filePath: gifName)))
+        let gif = try XCTUnwrap(decodedPicture(CIFile.getSample(fileId: 9001, fileName: gifName, filePath: gifName)))
         XCTAssertEqual([gif.frameCount, Int(gif.image.size.width)], [3, 32])
         XCTAssertTrue(gif.animated)
         let jpegName = "funnel-\(UUID().uuidString).jpg"
         try XCTUnwrap(picture(CGSize(width: 40, height: 30), .red).jpegData(compressionQuality: 0.9)).write(to: getAppFilePath(jpegName))
         defer { removeFile(jpegName) }
-        let still = try XCTUnwrap(getLoadedPicture(CIFile.getSample(fileId: 9002, fileName: jpegName, filePath: jpegName)))
+        let still = try XCTUnwrap(decodedPicture(CIFile.getSample(fileId: 9002, fileName: jpegName, filePath: jpegName)))
         XCTAssertEqual([still.frameCount, Int(still.image.size.width), Int(still.image.size.height)], [1, 40, 30])
         XCTAssertFalse(still.animated)
-        XCTAssertNil(getLoadedPicture(CIFile.getSample(fileId: 9003, fileName: "missing.jpg", filePath: "missing-\(UUID().uuidString).jpg")))
+        XCTAssertNil(decodedPicture(CIFile.getSample(fileId: 9003, fileName: "missing.jpg", filePath: "missing-\(UUID().uuidString).jpg")))
     }
 
     func testFrameRowsAlignedTo64Bytes() throws {
@@ -2797,7 +2797,7 @@ final class PictureSandboxTests: XCTestCase {
         let name = "rows-\(UUID().uuidString).png"
         try png.write(to: getAppFilePath(name))
         defer { removeFile(name) }
-        let frame = try XCTUnwrap(getLoadedPicture(CIFile.getSample(fileId: 9004, fileName: name, filePath: name))?.image.cgImage)
+        let frame = try XCTUnwrap(decodedPicture(CIFile.getSample(fileId: 9004, fileName: name, filePath: name))?.image.cgImage)
         XCTAssertEqual(frame.bytesPerRow, 192)
         var pixel = [UInt8](repeating: 0, count: 4)
         pixel.withUnsafeMutableBytes { buffer in
@@ -2822,9 +2822,9 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertEqual(landscape.pictureBox(3), CGSize(width: 930, height: CGFloat.infinity))
         XCTAssertEqual(portrait.pictureBox(3), CGSize(width: 697.5, height: CGFloat.infinity))
         XCTAssertEqual(small.pictureBox(3), CGSize(width: 176, height: 132))
-        let chat = try XCTUnwrap(getLoadedPicture(file, box: landscape.pictureBox(3)))
+        let chat = try XCTUnwrap(decodedPicture(file, box: landscape.pictureBox(3)))
         XCTAssertEqual(chat.image.size, CGSize(width: 930, height: 698))
-        let full = try XCTUnwrap(getLoadedPicture(file))
+        let full = try XCTUnwrap(decodedPicture(file))
         XCTAssertEqual(full.image.size, CGSize(width: 1744, height: 1308))
     }
 
@@ -2860,7 +2860,7 @@ final class PictureSandboxTests: XCTestCase {
         let file = CIFile.getSample(fileId: 9207, fileName: name, filePath: name)
         let preview = try previewUri(picture(CGSize(width: 10, height: 100), .green))
         let bubble = CIImageView(chatItem: ChatItem.getSample(1, .directRcv, .now, "", file: file), preview: preview, maxWidth: 310, showFullScreenImage: .constant(false))
-        let frame = try XCTUnwrap(getLoadedPicture(file, box: bubble.pictureBox(3)))
+        let frame = try XCTUnwrap(decodedPicture(file, box: bubble.pictureBox(3)))
         XCTAssertEqual(frame.image.size.width, 698, accuracy: 1)
     }
 
@@ -2881,8 +2881,8 @@ final class PictureSandboxTests: XCTestCase {
             return open(source, key, nonce, origin, width, height, info)
         }
         defer { chatImageOpen = open }
-        XCTAssertEqual(getLoadedPicture(file, box: square.pictureBox(3))?.image.size, CGSize(width: 4320, height: 43))
-        XCTAssertEqual(getLoadedPicture(file)?.image.size, CGSize(width: 8000, height: 80))
+        XCTAssertEqual(decodedPicture(file, box: square.pictureBox(3))?.image.size, CGSize(width: 4320, height: 43))
+        XCTAssertEqual(decodedPicture(file)?.image.size, CGSize(width: 8000, height: 80))
         XCTAssertEqual(boxes, [[4320, 132], [65535, 65535]])
     }
 
@@ -2973,7 +2973,7 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertEqual(previewSize(preview, in: PictureScope()), size)
         XCTAssertEqual(previewSize(preview, in: PictureScope()), size)
         XCTAssertEqual(opens, 1)
-        XCTAssertEqual(imageFromBase64(preview)?.size, size)
+        XCTAssertEqual(decodedPreview(preview)?.size, size)
         XCTAssertEqual(opens, 2)
     }
 
@@ -3157,7 +3157,7 @@ final class PictureSandboxTests: XCTestCase {
         defer { removeFile(name) }
         let k = Int.random(in: 101...200)
         let preview = try previewUri(picture(CGSize(width: 4 * k, height: 3 * k), .green))
-        XCTAssertNotNil(imageFromBase64(preview))
+        XCTAssertNotNil(decodedPreview(preview))
         let item = ChatItem.getSample(1, .directRcv, .now, "", file: CIFile.getSample(fileId: 9500, fileName: name, filePath: name))
         let rendered = try renderedOffTheMainThread(CIImageView(chatItem: item, preview: preview, maxWidth: 300, showFullScreenImage: .constant(false))) {
             pixels($0, of: (255, 0, 0)) > 10_000
@@ -3241,7 +3241,7 @@ final class PictureSandboxTests: XCTestCase {
         defer { removeFile(name) }
         let file = CIFile.getSample(fileId: 9501, fileName: name, filePath: name)
         let item = ChatItem(chatDir: .directRcv, meta: CIMeta.getSample(1, .now, "", .rcvRead), content: .rcvMsgContent(msgContent: .image(text: "", image: try previewUri(picture(CGSize(width: 40, height: 30), .red)))), file: file)
-        let bubble = try XCTUnwrap(getLoadedPicture(file, box: CGSize(width: 300, height: 300)))
+        let bubble = try XCTUnwrap(decodedPicture(file, box: CGSize(width: 300, height: 300)))
         var boxes: [Int32] = []
         let lock = NSLock()
         let open = chatImageOpen
@@ -3315,7 +3315,7 @@ final class PictureSandboxTests: XCTestCase {
         defer { removeFile(name) }
         let file = CIFile.getSample(fileId: 9504, fileName: name, filePath: name)
         let item = ChatItem(chatDir: .directRcv, meta: CIMeta.getSample(1, .now, "", .rcvRead), content: .rcvMsgContent(msgContent: .image(text: "", image: try previewUri(picture(CGSize(width: 30, height: 20), .red)))), file: file)
-        let row = try XCTUnwrap(getLoadedPicture(file, box: CGSize(width: 300, height: 300)))
+        let row = try XCTUnwrap(decodedPicture(file, box: CGSize(width: 300, height: 300)))
         let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let screenWidth = Int32((390 * windowScene.screen.scale).rounded(.up))
         var boxes: [Int32] = []
@@ -3366,7 +3366,7 @@ final class PictureSandboxTests: XCTestCase {
         defer { removeFile(name) }
         let file = CIFile.getSample(fileId: 9506, fileName: name, filePath: name)
         let item = ChatItem(chatDir: .directRcv, meta: CIMeta.getSample(1, .now, "", .rcvRead), content: .rcvMsgContent(msgContent: .image(text: "", image: try previewUri(picture(CGSize(width: 30, height: 30), .red)))), file: file)
-        let row = try XCTUnwrap(getLoadedPicture(file, box: CGSize(width: 300, height: 300)))
+        let row = try XCTUnwrap(decodedPicture(file, box: CGSize(width: 300, height: 300)))
         XCTAssertTrue(row.animated)
         let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let screenWidth = Int32((390 * windowScene.screen.scale).rounded(.up))
@@ -3409,8 +3409,8 @@ final class PictureSandboxTests: XCTestCase {
         let shown = ChatItem.getSample(1, .directRcv, .now, "")
         let file = CIFile.getSample(fileId: 9505, fileName: name, filePath: name)
         let next = ChatItem(chatDir: .directRcv, meta: CIMeta.getSample(2, .now, "", .rcvRead), content: .rcvMsgContent(msgContent: .image(text: "", image: try previewUri(picture(CGSize(width: 40, height: 30), .green)))), file: file)
-        XCTAssertLessThan(try XCTUnwrap(getLoadedPicture(file, box: screen)).image.size.width, 1600)
-        XCTAssertEqual(getLoadedPicture(file)?.image.size, CGSize(width: 1600, height: 1200))
+        XCTAssertLessThan(try XCTUnwrap(decodedPicture(file, box: screen)).image.size.width, 1600)
+        XCTAssertEqual(decodedPicture(file)?.image.size, CGSize(width: 1600, height: 1200))
         let items = ItemsModel.shared.reversedChatItems
         ItemsModel.shared.reversedChatItems = [next, shown]
         defer { ItemsModel.shared.reversedChatItems = items }
@@ -3565,12 +3565,12 @@ final class PictureSandboxTests: XCTestCase {
             return open(source, key, nonce, origin, width, height, info)
         }
         defer { chatImageOpen = open }
-        XCTAssertNil(imageFromBase64(broken))
-        XCTAssertNil(imageFromBase64(broken))
+        XCTAssertNil(decodedPreview(broken))
+        XCTAssertNil(decodedPreview(broken))
         XCTAssertEqual(opens, 2)
         NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: nil)
-        XCTAssertNil(imageFromBase64(broken))
-        XCTAssertNil(imageFromBase64(broken))
+        XCTAssertNil(decodedPreview(broken))
+        XCTAssertNil(decodedPreview(broken))
         XCTAssertEqual(opens, 4)
     }
 
@@ -3588,7 +3588,7 @@ final class PictureSandboxTests: XCTestCase {
             return open(source, key, nonce, origin, width, height, info)
         }
         defer { chatImageOpen = open }
-        XCTAssertEqual(imageFromBase64(preview)?.size, size)
+        XCTAssertEqual(decodedPreview(preview)?.size, size)
         XCTAssertEqual(opened.count, 2)
         XCTAssertGreaterThanOrEqual(try XCTUnwrap(opened.last).timeIntervalSince(try XCTUnwrap(opened.first)), 0.3)
     }
@@ -3612,7 +3612,7 @@ final class PictureSandboxTests: XCTestCase {
             frames += 1
             return frames == 1 ? -1 : next(image, pixels, rowBytes, height, bgra)
         }
-        XCTAssertEqual(imageFromBase64(preview)?.size, size)
+        XCTAssertEqual(decodedPreview(preview)?.size, size)
         XCTAssertEqual(opened.count, 2)
         XCTAssertGreaterThanOrEqual(try XCTUnwrap(opened.last).timeIntervalSince(try XCTUnwrap(opened.first)), 0.3)
     }
@@ -3628,7 +3628,7 @@ final class PictureSandboxTests: XCTestCase {
         }
         defer { chatImageOpen = open }
         let start = Date.now
-        XCTAssertNil(imageFromBase64(preview))
+        XCTAssertNil(decodedPreview(preview))
         XCTAssertLessThan(Date.now.timeIntervalSince(start), 0.3)
         XCTAssertEqual(opens, 1)
     }
@@ -3671,9 +3671,9 @@ final class PictureSandboxTests: XCTestCase {
             return open(source, key, nonce, origin, width, height, info)
         }
         defer { chatImageOpen = open }
-        XCTAssertNil(imageFromBase64(broken))
-        XCTAssertNil(imageFromBase64(broken))
-        XCTAssertNil(imageFromBase64(broken))
+        XCTAssertNil(decodedPreview(broken))
+        XCTAssertNil(decodedPreview(broken))
+        XCTAssertNil(decodedPreview(broken))
         XCTAssertEqual(opens, 4)
     }
 
@@ -3762,7 +3762,7 @@ final class PictureSandboxTests: XCTestCase {
         let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let uri = try previewUri(picture(CGSize(width: 40, height: 30), UIColor(hue: .random(in: 0...1), saturation: 1, brightness: 1, alpha: 1)))
         let request = try XCTUnwrap(previewRequest(uri))
-        XCTAssertNotNil(imageFromBase64(uri))
+        XCTAssertNotNil(decodedPreview(uri))
         var appearances = 0
         let renders = Renders()
         let window = UIWindow(windowScene: windowScene)
@@ -3798,7 +3798,7 @@ final class PictureSandboxTests: XCTestCase {
         let shown = try preview()
         let lateRequest = try XCTUnwrap(previewRequest(late))
         let shownRequest = try XCTUnwrap(previewRequest(shown))
-        XCTAssertNotNil(imageFromBase64(shown))
+        XCTAssertNotNil(decodedPreview(shown))
         let lock = NSLock()
         var started = false
         let release = DispatchSemaphore(value: 0)
@@ -3861,7 +3861,7 @@ final class PictureSandboxTests: XCTestCase {
         let file = CIFile.getSample(fileId: 9208, fileName: name, filePath: name)
         let narrow = try XCTUnwrap(pictureRequest(file, box: CGSize(width: 300, height: .infinity)))
         let wide = try XCTUnwrap(pictureRequest(file, box: CGSize(width: 600, height: .infinity)))
-        XCTAssertNotNil(getLoadedPicture(file, box: CGSize(width: 300, height: .infinity)))
+        XCTAssertNotNil(decodedPicture(file, box: CGSize(width: 300, height: .infinity)))
         let lock = NSLock()
         var started = false
         let release = DispatchSemaphore(value: 0)
@@ -3950,12 +3950,12 @@ final class PictureSandboxTests: XCTestCase {
             chatImageNextFrame = next
             clearRefusedPictures()
         }
-        XCTAssertNil(imageFromBase64(failed))
-        XCTAssertNil(imageFromBase64(failed))
+        XCTAssertNil(decodedPreview(failed))
+        XCTAssertNil(decodedPreview(failed))
         XCTAssertEqual(opens, 2)
         result = -1
-        XCTAssertNil(imageFromBase64(refused))
-        XCTAssertNil(imageFromBase64(refused))
+        XCTAssertNil(decodedPreview(refused))
+        XCTAssertNil(decodedPreview(refused))
         XCTAssertEqual(opens, 4)
     }
 
@@ -3967,7 +3967,7 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertEqual(data, Data(base64Encoded: sent))
         XCTAssertEqual(contentPreview, preview)
         guard case let .prepared(nil, square) = preparePicture(jpeg, square: true, maxSize: nil, previewMaxSize: 12500) else { return XCTFail("no square preview") }
-        XCTAssertEqual(imageFromBase64(square).map { $0.size.width == $0.size.height }, true)
+        XCTAssertEqual(decodedPreview(square).map { $0.size.width == $0.size.height }, true)
         XCTAssertEqual(UploadContent.loadImageFileFromURL(url: jpeg, maxSize: nil, square: true), .preparedImage(picture: nil, preview: square))
         let gif = try file("compose.gif", animatedGif())
         guard case .animation = preparePicture(gif, previewMaxSize: 14000) else { return XCTFail("not an animation") }
@@ -4047,7 +4047,7 @@ final class PictureSandboxTests: XCTestCase {
         guard case let .animationFile(url, preview)? = UploadContent.loadImageFileFromURL(url: try file("compose-beyond.gif", gif)) else { return XCTFail("not a file attachment") }
         defer { removeFile(url) }
         XCTAssertEqual(try Data(contentsOf: url), gif)
-        XCTAssertEqual(imageFromBase64(preview)?.size.width, imageFromBase64(preview)?.size.height)
+        XCTAssertEqual(decodedPreview(preview)?.size.width, decodedPreview(preview)?.size.height)
     }
 
     func testAnimationSavedForSendingKeepsItsTypeAndBytes() throws {
@@ -4074,7 +4074,9 @@ final class PictureSandboxTests: XCTestCase {
         let pasted = await pastedProfileImage()
         let preview = try XCTUnwrap(pasted)
         XCTAssertLessThanOrEqual(preview.count, 12500)
-        let image = try XCTUnwrap(imageFromBase64(preview))
+        let request = try XCTUnwrap(previewRequest(preview))
+        let decoded = await loadPicture(request)
+        let image = try XCTUnwrap(decoded?.image)
         XCTAssertEqual(image.size.width, image.size.height)
         UIPasteboard.general.setData(Data([0xFF, 0xD8, 0xFF, 0xD9]), forPasteboardType: UTType.jpeg.identifier)
         let broken = await pastedProfileImage()
@@ -4085,7 +4087,7 @@ final class PictureSandboxTests: XCTestCase {
         let jpeg = try XCTUnwrap(picture(CGSize(width: 1600, height: 900), .cyan).jpegData(compressionQuality: 0.9))
         let preview = try XCTUnwrap(linkPicturePreview(jpeg))
         XCTAssertLessThanOrEqual(preview.count, 14000)
-        let size = try XCTUnwrap(imageFromBase64(preview)?.size)
+        let size = try XCTUnwrap(decodedPreview(preview)?.size)
         XCTAssertEqual(size.width / size.height, 16 / 9, accuracy: 0.05)
         XCTAssertNil(linkPicturePreview(Data([0xFF, 0xD8, 0xFF, 0xD9])))
     }
@@ -4188,7 +4190,7 @@ final class PictureSandboxTests: XCTestCase {
         defer { names.forEach(removeFile) }
         let views = try names.enumerated().map { (i, name) -> AnimatedImageView in
             try gif.write(to: getAppFilePath(name))
-            let picture = try XCTUnwrap(getLoadedPicture(CIFile.getSample(fileId: Int64(9100 + i), fileName: name, filePath: name)))
+            let picture = try XCTUnwrap(decodedPicture(CIFile.getSample(fileId: Int64(9100 + i), fileName: name, filePath: name)))
             return AnimatedImageView(picture: picture, contentMode: .scaleAspectFit)
         }
         let window = UIWindow(windowScene: windowScene)
@@ -4227,7 +4229,7 @@ final class PictureSandboxTests: XCTestCase {
         let name = "closed-\(UUID().uuidString).gif"
         try gif.write(to: getAppFilePath(name))
         defer { removeFile(name) }
-        let picture = try XCTUnwrap(getLoadedPicture(CIFile.getSample(fileId: fileId, fileName: name, filePath: name)))
+        let picture = try XCTUnwrap(decodedPicture(CIFile.getSample(fileId: fileId, fileName: name, filePath: name)))
         let lock = NSLock()
         var closed = 0
         func closes() -> Int {
@@ -4280,7 +4282,7 @@ final class PictureSandboxTests: XCTestCase {
         let name = "refused-\(UUID().uuidString).gif"
         try animatedGif().write(to: getAppFilePath(name))
         defer { removeFile(name) }
-        let picture = try XCTUnwrap(getLoadedPicture(CIFile.getSample(fileId: fileId, fileName: name, filePath: name)))
+        let picture = try XCTUnwrap(decodedPicture(CIFile.getSample(fileId: fileId, fileName: name, filePath: name)))
         let lock = NSLock()
         var opens = 0
         func opened() -> Int {
@@ -4320,7 +4322,7 @@ final class PictureSandboxTests: XCTestCase {
         let name = "foreground-\(UUID().uuidString).gif"
         try animatedGif().write(to: getAppFilePath(name))
         defer { removeFile(name) }
-        let picture = try XCTUnwrap(getLoadedPicture(CIFile.getSample(fileId: 9305, fileName: name, filePath: name)))
+        let picture = try XCTUnwrap(decodedPicture(CIFile.getSample(fileId: 9305, fileName: name, filePath: name)))
         let appInBackground = AnimatedImageView.appInBackground
         var inBackground = false
         AnimatedImageView.appInBackground = { inBackground }
@@ -4472,7 +4474,9 @@ final class PictureSandboxTests: XCTestCase {
             guard case let .success(.image(_, sent)) = asArchive else { return XCTFail("not prepared from \(ext): \(sharedOutcome(asArchive))") }
             var sentFile = CIFile.getSample(fileId: 9700, fileName: sent.filePath, filePath: sent.filePath)
             sentFile.fileSource = sent
-            let frame = try XCTUnwrap(getLoadedPicture(sentFile)?.image.cgImage)
+            let sentRequest = try XCTUnwrap(pictureRequest(sentFile))
+            let decoded = await loadPicture(sentRequest)
+            let frame = try XCTUnwrap(decoded?.image.cgImage)
             let input = try XCTUnwrap(image.cgImage)
             XCTAssertEqual(frame.width, input.width, ext)
             XCTAssertEqual(frame.height, input.height, ext)
@@ -4725,4 +4729,28 @@ private struct Rerendered<Content: View>: View {
             content()
         }
     }
+}
+
+private func decodedPreview(_ base64Encoded: String?) -> UIImage? {
+    awaitedPicture(previewRequest(base64Encoded))?.image
+}
+
+private func decodedPicture(_ file: CIFile?, box: CGSize? = nil) -> LoadedPicture? {
+    awaitedPicture(pictureRequest(file, box: box))
+}
+
+private func awaitedPicture(_ request: PictureRequest?) -> LoadedPicture? {
+    guard let request else { return nil }
+    let result = DecodedPicture()
+    let done = DispatchSemaphore(value: 0)
+    Task.detached {
+        result.picture = await loadPicture(request)
+        done.signal()
+    }
+    _ = done.wait(timeout: .now() + 30)
+    return result.picture
+}
+
+private final class DecodedPicture: @unchecked Sendable {
+    var picture: LoadedPicture?
 }
