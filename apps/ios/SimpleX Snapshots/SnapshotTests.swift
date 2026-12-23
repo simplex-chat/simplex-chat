@@ -2712,7 +2712,7 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertEqual(info.status, 5)
     }
 
-    func testPreviewAndMarkdownPictureOver64KiBRefusedAndThemePictureImported() throws {
+    func testPreviewOver64KiBRefusedAndThemePictureImported() throws {
         let jpeg = try XCTUnwrap(picture(CGSize(width: 64, height: 32), UIColor(hue: .random(in: 0...1), saturation: 1, brightness: 1, alpha: 1)).jpegData(compressionQuality: 0.9))
         func uri(_ size: Int) -> String {
             "data:image/jpg;base64," + (jpeg + Data(count: size - jpeg.count)).base64EncodedString()
@@ -2721,12 +2721,20 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertEqual(decodedPreview(uri(65536))?.size, CGSize(width: 64, height: 32))
         XCTAssertNil(decodedPreview(uri(65537)))
         XCTAssertEqual(previewSize(uri(65537), in: PictureScope()), CGSize(width: 16, height: 9))
-        XCTAssertTrue(htmlShowingTagsAsText("![a](\(uri(65536)))").contains("<img src=\"data:image/jpeg;base64,"))
-        XCTAssertFalse(htmlShowingTagsAsText("![a](\(uri(65537)))").contains("<img"))
         try FileManager.default.createDirectory(at: getWallpaperDirectory(), withIntermediateDirectories: true)
         let imported = try XCTUnwrap(ThemeWallpaper(image: uri(65537)).importFromString().imageFile)
         defer { removeWallpaperFile(fileName: imported) }
         XCTAssertEqual(try loadPickedImage(XCTUnwrap(getWallpaperFilePath(imported)).path)?.size, CGSize(width: 64, height: 32))
+    }
+
+    @MainActor
+    func testMarkdownFileShowsItsPictureAndALinePastItsLimitAsText() async throws {
+        let jpeg = try XCTUnwrap(picture(CGSize(width: 64, height: 32), UIColor(hue: .random(in: 0...1), saturation: 1, brightness: 1, alpha: 1)).jpegData(compressionQuality: 0.9))
+        let shown = try await shownMarkdownHTML("![a](data:image/jpg;base64,\(jpeg.base64EncodedString()))")
+        XCTAssertTrue(try XCTUnwrap(shown).contains("<img src=\"data:image/jpeg;base64,"))
+        let padded = "data:image/jpg;base64," + (jpeg + Data(count: 65536 - jpeg.count)).base64EncodedString()
+        let overLine = try await shownMarkdownHTML("![a](\(padded))")
+        XCTAssertNil(overLine)
     }
 
     func testPrepare() throws {
@@ -2808,6 +2816,7 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertTrue(pixel[0] < 16 && pixel[1] < 16 && pixel[2] > 239, "\(pixel)")
     }
 
+    @MainActor
     func testChatPictureAtItsBoxAndWholeAtItsOwnSize() throws {
         try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
         let name = "box-\(UUID().uuidString).jpg"
@@ -2820,10 +2829,10 @@ final class PictureSandboxTests: XCTestCase {
         let landscape = CIImageView(chatItem: item, preview: landscapePreview, maxWidth: 310, showFullScreenImage: .constant(false))
         let portrait = CIImageView(chatItem: item, preview: portraitPreview, maxWidth: 310, showFullScreenImage: .constant(false))
         let small = CIImageView(chatItem: item, preview: landscapePreview, maxWidth: 44, smallView: true, showFullScreenImage: .constant(false))
-        XCTAssertEqual(landscape.pictureBox(3), CGSize(width: 930, height: CGFloat.infinity))
-        XCTAssertEqual(portrait.pictureBox(3), CGSize(width: 697.5, height: CGFloat.infinity))
-        XCTAssertEqual(small.pictureBox(3), CGSize(width: 176, height: 132))
-        let chat = try XCTUnwrap(decodedPicture(file, box: landscape.pictureBox(3)))
+        XCTAssertEqual(try openedBoxes(landscape, of: name), [[930, textureSide]])
+        XCTAssertEqual(try openedBoxes(portrait, of: name), [[698, textureSide]])
+        XCTAssertEqual(try openedBoxes(small, of: name), [[176, 132]])
+        let chat = try XCTUnwrap(decodedPicture(file, box: CGSize(width: 930, height: CGFloat.infinity)))
         XCTAssertEqual(chat.image.size, CGSize(width: 930, height: 698))
         let full = try XCTUnwrap(decodedPicture(file))
         XCTAssertEqual(full.image.size, CGSize(width: 1744, height: 1308))
@@ -2853,6 +2862,7 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertEqual(full?.image.size, CGSize(width: 404, height: 303))
     }
 
+    @MainActor
     func testPictureTallerThanItsBoxSideIsDecodedAtItsBubblesWidth() throws {
         try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
         let name = "tall-\(UUID().uuidString).jpg"
@@ -2861,10 +2871,12 @@ final class PictureSandboxTests: XCTestCase {
         let file = CIFile.getSample(fileId: 9207, fileName: name, filePath: name)
         let preview = try previewUri(picture(CGSize(width: 10, height: 100), .green))
         let bubble = CIImageView(chatItem: ChatItem.getSample(1, .directRcv, .now, "", file: file), preview: preview, maxWidth: 310, showFullScreenImage: .constant(false))
-        let frame = try XCTUnwrap(decodedPicture(file, box: bubble.pictureBox(3)))
+        XCTAssertEqual(try openedBoxes(bubble, of: name), [[698, textureSide]])
+        let frame = try XCTUnwrap(decodedPicture(file, box: CGSize(width: 697.5, height: CGFloat.infinity)))
         XCTAssertEqual(frame.image.size.width, 698, accuracy: 1)
     }
 
+    @MainActor
     func testShownPictureIsWithinTheDevicesMaxTextureSideAndSavedAtItsOwnSize() throws {
         print("Metal Apple3 family: \(textureSide == 16384)")
         try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
@@ -2875,11 +2887,13 @@ final class PictureSandboxTests: XCTestCase {
         let preview = try previewUri(picture(CGSize(width: 5, height: 100), .green))
         let bubble = CIImageView(chatItem: ChatItem.getSample(1, .directRcv, .now, "", file: file), preview: preview, maxWidth: 310, showFullScreenImage: .constant(false))
         let shown = textureSide < 12000 ? CGSize(width: 410, height: 8192) : CGSize(width: 600, height: 12000)
-        XCTAssertEqual(decodedPicture(file, box: bubble.pictureBox(3))?.image.size, shown)
+        XCTAssertEqual(try openedBoxes(bubble, of: name), [[698, textureSide]])
+        XCTAssertEqual(decodedPicture(file, box: CGSize(width: 697.5, height: CGFloat.infinity))?.image.size, shown)
         XCTAssertEqual(decodedPicture(file, box: CGSize(width: CGFloat.infinity, height: CGFloat.infinity))?.image.size, shown)
         XCTAssertEqual(decodedPicture(file)?.image.size, CGSize(width: 600, height: 12000))
     }
 
+    @MainActor
     func testChatListSquareOfAPanoramaWithin4320PerSide() throws {
         try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
         let name = "wide-\(UUID().uuidString).jpg"
@@ -2888,7 +2902,7 @@ final class PictureSandboxTests: XCTestCase {
         let file = CIFile.getSample(fileId: 9203, fileName: name, filePath: name)
         let preview = try previewUri(picture(CGSize(width: 1000, height: 10), .green))
         let square = CIImageView(chatItem: ChatItem.getSample(1, .directRcv, .now, "", file: file), preview: preview, maxWidth: 44, smallView: true, showFullScreenImage: .constant(false))
-        XCTAssertEqual(square.pictureBox(3), CGSize(width: 13200, height: 132))
+        XCTAssertEqual(try openedBoxes(square, of: name), [[4320, 132]])
         let path = getAppFilePath(name).path
         var boxes: [[Int32]] = []
         let open = chatImageOpen
@@ -2897,9 +2911,9 @@ final class PictureSandboxTests: XCTestCase {
             return open(source, key, nonce, origin, width, height, info)
         }
         defer { chatImageOpen = open }
-        XCTAssertEqual(decodedPicture(file, box: square.pictureBox(3))?.image.size, CGSize(width: 4320, height: 43))
+        XCTAssertEqual(decodedPicture(file, box: CGSize(width: 13200, height: 132))?.image.size, CGSize(width: 4320, height: 43))
         XCTAssertEqual(decodedPicture(file)?.image.size, CGSize(width: 8000, height: 80))
-        XCTAssertEqual(boxes, [[4320, 132], [65535, 65535]])
+        XCTAssertEqual(boxes, [[65535, 65535]])
     }
 
     @MainActor
@@ -3659,6 +3673,54 @@ final class PictureSandboxTests: XCTestCase {
 
     private func previewUri(_ image: UIImage) throws -> String {
         "data:image/png;base64," + (try XCTUnwrap(image.pngData())).base64EncodedString()
+    }
+
+    @MainActor
+    private func openedBoxes(_ view: CIImageView, of name: String) throws -> [[Int32]] {
+        let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let path = getAppFilePath(name).path
+        var boxes: [[Int32]] = []
+        let lock = NSLock()
+        let open = chatImageOpen
+        chatImageOpen = { source, key, nonce, origin, width, height, info in
+            if let source, String(cString: source) == path, width != 0 || height != 0 {
+                lock.lock()
+                boxes.append([width, height])
+                lock.unlock()
+            }
+            return open(source, key, nonce, origin, width, height, info)
+        }
+        defer { chatImageOpen = open }
+        let window = UIWindow(windowScene: windowScene)
+        window.rootViewController = UIHostingController(rootView: view.environment(\.displayScale, 3).environmentObject(ChatModel.shared).environmentObject(snapshotTheme(false).toAppTheme()))
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        settle()
+        settlePictures()
+        lock.lock()
+        defer { lock.unlock() }
+        return boxes
+    }
+
+    @MainActor
+    private func shownMarkdownHTML(_ markdown: String) async throws -> String? {
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        let name = "notes-\(UUID().uuidString).md"
+        try Data(markdown.utf8).write(to: getAppFilePath(name))
+        defer { removeFile(name) }
+        _ = await waitUntil(5) { getTopViewController().map { !$0.isBeingPresented && !$0.isBeingDismissed } ?? false }
+        let before = getTopViewController()
+        showMarkdownFile(CIFile.getSample(fileName: name, fileSize: Int64(markdown.utf8.count), filePath: name))
+        _ = await waitUntil(30) { getTopViewController().map { $0 !== before && !$0.isBeingPresented } ?? false }
+        let sheet = try XCTUnwrap(getTopViewController())
+        XCTAssertFalse(sheet === before)
+        let html = (sheet as? HostedRootView).flatMap { reflectedValue($0.hostedRootView, "html") } as? String
+        await withCheckedContinuation { cont in sheet.dismiss(animated: false) { cont.resume() } }
+        return html
     }
 
     func testRefusedPictureIsNotOpenedAgainUntilTheForeground() {
@@ -4517,14 +4579,21 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertTrue(runLoopUntil(10) { shownImage(view) !== stopped })
     }
 
-    func testMarkdownPicturesCountAttempts() throws {
-        let large = try XCTUnwrap(picture(CGSize(width: 2000, height: 1000), .orange).jpegData(compressionQuality: 0.5))
-        let small = try XCTUnwrap(picture(CGSize(width: 8, height: 8), .orange).jpegData(compressionQuality: 0.5))
-        func markdown(_ jpeg: Data, _ count: Int) -> String {
-            String(repeating: "![p](data:image/jpeg;base64,\(jpeg.base64EncodedString()))\n\n", count: count)
+    @MainActor
+    func testMarkdownPicturesCountAttempts() async throws {
+        let large = "data:image/png;base64," + (try XCTUnwrap(picture(CGSize(width: 2000, height: 1000), .orange).pngData())).base64EncodedString()
+        let small = "data:image/jpeg;base64," + (try XCTUnwrap(picture(CGSize(width: 8, height: 8), .orange).jpegData(compressionQuality: 0.5))).base64EncodedString()
+        func markdown(_ uri: String, _ count: Int) -> String {
+            String(repeating: "![p](\(uri))\n\n", count: count)
         }
+        let lock = NSLock()
         var opens = 0
         var frames = 0
+        func counts() -> [Int] {
+            lock.lock()
+            defer { lock.unlock() }
+            return [opens, frames]
+        }
         let open = chatImageOpen
         let next = chatImageNextFrame
         defer {
@@ -4532,40 +4601,62 @@ final class PictureSandboxTests: XCTestCase {
             chatImageNextFrame = next
         }
         chatImageOpen = { source, key, nonce, origin, width, height, info in
-            opens += 1
+            if let source, String(cString: source).hasPrefix("data:image/png;base64,") {
+                lock.lock()
+                opens += 1
+                lock.unlock()
+            }
             return open(source, key, nonce, origin, width, height, info)
         }
         chatImageNextFrame = { _, _, _, _, _ in
+            lock.lock()
             frames += 1
+            lock.unlock()
             return -1
         }
-        _ = htmlShowingTagsAsText(markdown(large, 8))
-        XCTAssertEqual([opens, frames], [12, 8])
+        _ = try await shownMarkdownHTML(markdown(large, 8))
+        XCTAssertEqual(counts(), [12, 8])
+        lock.lock()
         opens = 0
-        chatImageOpen = { _, _, _, _, _, _, info in
-            opens += 1
-            info?.pointee.status = 2
-            return nil
+        lock.unlock()
+        chatImageOpen = { source, key, nonce, origin, width, height, info in
+            if let source, String(cString: source).hasPrefix("data:image/jpeg;base64,") {
+                lock.lock()
+                opens += 1
+                lock.unlock()
+                info?.pointee.status = 2
+                return nil
+            }
+            return open(source, key, nonce, origin, width, height, info)
         }
-        _ = htmlShowingTagsAsText(markdown(small, 150))
-        XCTAssertEqual(opens, 200)
+        _ = try await shownMarkdownHTML(markdown(small, 150))
+        XCTAssertEqual(counts().first, 200)
     }
 
-    func testMarkdownFileWaitsOnePauseForItsRefusedPictures() throws {
-        let jpeg = try XCTUnwrap(picture(CGSize(width: 8, height: 8), .orange).jpegData(compressionQuality: 0.5))
-        let markdown = String(repeating: "![p](data:image/jpeg;base64,\(jpeg.base64EncodedString()))\n\n", count: 5)
-        var opens = 0
+    @MainActor
+    func testMarkdownFileWaitsOnePauseForItsRefusedPictures() async throws {
+        let uri = "data:image/jpeg;base64," + (try XCTUnwrap(picture(CGSize(width: 8, height: 8), .orange).jpegData(compressionQuality: 0.5))).base64EncodedString()
+        let markdown = String(repeating: "![p](\(uri))\n\n", count: 5)
+        let lock = NSLock()
+        var opens: [UInt64] = []
         let open = chatImageOpen
         defer { chatImageOpen = open }
-        chatImageOpen = { _, _, _, _, _, _, info in
-            opens += 1
-            info?.pointee.status = 2
-            return nil
+        chatImageOpen = { source, key, nonce, origin, width, height, info in
+            if let source, String(cString: source).hasPrefix("data:image/jpeg;base64,") {
+                lock.lock()
+                opens.append(DispatchTime.now().uptimeNanoseconds)
+                lock.unlock()
+                info?.pointee.status = 2
+                return nil
+            }
+            return open(source, key, nonce, origin, width, height, info)
         }
-        let start = Date.now
-        _ = htmlShowingTagsAsText(markdown)
-        let elapsed = Date.now.timeIntervalSince(start)
-        XCTAssertEqual(opens, 10)
+        _ = try await shownMarkdownHTML(markdown)
+        lock.lock()
+        let times = opens
+        lock.unlock()
+        XCTAssertEqual(times.count, 10)
+        let elapsed = Double((times.last ?? 0) - (times.first ?? 0)) / 1_000_000_000
         XCTAssertGreaterThanOrEqual(elapsed, 0.3)
         XCTAssertLessThan(elapsed, 0.6)
     }
@@ -4925,3 +5016,22 @@ private final class DecodedPicture: @unchecked Sendable {
 }
 
 private let textureSide: Int32 = MTLCreateSystemDefaultDevice()?.supportsFamily(.apple3) == true ? 16384 : 8192
+
+@MainActor
+private protocol HostedRootView {
+    var hostedRootView: Any { get }
+}
+
+extension UIHostingController: HostedRootView {
+    fileprivate var hostedRootView: Any { rootView }
+}
+
+private func reflectedValue(_ value: Any, _ label: String) -> Any? {
+    let mirror = Mirror(reflecting: value)
+    if mirror.displayStyle == .class { return nil }
+    for child in mirror.children {
+        if child.label == label { return child.value }
+        if let found = reflectedValue(child.value, label) { return found }
+    }
+    return nil
+}

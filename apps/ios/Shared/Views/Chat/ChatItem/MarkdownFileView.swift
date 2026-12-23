@@ -59,7 +59,7 @@ private func replacingControlChar(_ s: Unicode.Scalar) -> Unicode.Scalar {
 // decodedText replaces control characters, so the text has no U+0001 of its own
 private let lessThanStandIn = "\u{1}"
 
-func htmlShowingTagsAsText(_ text: String) -> String {
+private func htmlShowingTagsAsText(_ text: String) -> String {
     MarkdownParser(modifiers: [imagesWithinBudget()])
         .html(from: text.replacingOccurrences(of: "<", with: lessThanStandIn, options: .literal))
         .replacingOccurrences(of: lessThanStandIn, with: "&lt;", options: .literal)

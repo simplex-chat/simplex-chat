@@ -111,7 +111,7 @@ struct CIImageView: View {
         }
     }
 
-    func pictureBox(_ scale: CGFloat) -> CGSize {
+    private func pictureBox(_ scale: CGFloat) -> CGSize {
         let ratio = mediaSize(chatItem.media, preview: preview, in: pictureScope).map { $0.width > 0 ? $0.height / $0.width : 1 }
         if smallView {
             return CGSize(width: maxWidth * scale * max(1, 1 / (ratio ?? 1)), height: maxWidth * scale * max(1, ratio ?? 1))
