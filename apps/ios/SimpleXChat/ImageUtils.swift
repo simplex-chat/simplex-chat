@@ -575,8 +575,8 @@ public func previewWithinLimit(_ source: PictureSource) -> Bool {
 }
 
 public func pauseBeforePreviewRetry() -> Bool {
-    let end = Date.now.addingTimeInterval(Double(PREVIEW_RETRY_PAUSE_MS) / 1000)
-    while Date.now < end {
+    let end = DispatchTime.now() + .milliseconds(PREVIEW_RETRY_PAUSE_MS)
+    while DispatchTime.now() < end {
         if Task.isCancelled { return false }
         Thread.sleep(forTimeInterval: 0.01)
     }
