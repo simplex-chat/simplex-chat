@@ -146,7 +146,7 @@ class PictureSandboxTest {
   }
 
   @Test
-  fun chatPicturesAreDecodedFittedToTheirShownWidthAndFullScreenAtFullSize() = withTempDir { dir ->
+  fun chatPicturesAreDecodedFittedToTheirShownWidthAndWholeAfterAZoom() = withTempDir { dir ->
     fun picture(format: String, width: Int, height: Int) =
       File(dir.toFile(), "${width}x$height.$format").apply { ImageIO.write(BufferedImage(width, height, BufferedImage.TYPE_INT_RGB), format, this) }.path
     fun size(path: String, box: IntSize) = assertNotNull(decodeReceivedPicture(path, path, null, PictureOrigin.Others, box, PictureScope())).first.let { it.width to it.height }
