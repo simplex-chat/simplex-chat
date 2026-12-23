@@ -61,7 +61,8 @@ extern char *chat_prepare_image(char *path, int fd, char *options);
 // the frame count and the loop count in info
 extern void *chat_image_open(char *source, char *key, char *nonce, int origin, int maxWidth, int maxHeight, chat_image_info *info);
 
-// chat_image_next_frame writes the next frame's pixels into a buffer of height rows and returns its duration in ms, 0 for a still, or -1
+// chat_image_next_frame writes the next frame's pixels into a buffer of height rows and returns its duration in ms, 0 for a still,
+// -1 for an error of the picture, or -2 for another failure
 extern int chat_image_next_frame(void *image, uint8_t *pixels, int rowBytes, int height, int bgra);
 
 extern void chat_image_close(void *image);
