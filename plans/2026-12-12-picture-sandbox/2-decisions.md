@@ -1,7 +1,7 @@
 # Pictures decoded in a sandbox: decisions
 
 The user's decisions, made in the conversation of this work from 2026-11-24 to 2026-12-23 (changed 23 Dec: the end
-date of D31–D38). D20–D29 are the decisions
+date of D31–D39). D20–D29 are the decisions
 of the earlier plans on #8315 (plans/2026-11-22-core-webp-decoding.md, 2026-11-28-core-image-sandbox.md and
 2026-11-29-image-sandbox-apps.md), with their identifiers there.
 
@@ -179,7 +179,7 @@ of the earlier plans on #8315 (plans/2026-11-22-core-webp-decoding.md, 2026-11-2
 - Shapes: R8
 
 ### D34 (ep, 21 Dec). The notification extension
-- Decision: the iPhone notification extension opts in.
+- Decision: the iPhone notification extension opts in (changed 23 Dec by D39).
 - Shapes: R8
 
 ### D35 (ep, 21 Dec). Time of a size read
@@ -207,5 +207,13 @@ of the earlier plans on #8315 (plans/2026-11-22-core-webp-decoding.md, 2026-11-2
 ### D38 (ep, 23 Dec). Full screen at the screen's size
 - Decision: a picture opened full screen is decoded at the screen's size, and decoded whole once a zoom passes the
   screen's resolution, on Android, desktop and iOS (Y30, option A, "screen size first, full decode on zoom").
+- Confirmed 23 Dec (Y36, option A) after the corrected figures: opening 1.08–1.25 times faster than the whole decode,
+  not 2.2 times; memory 8–14 times smaller.
 - Words (23 Dec): "I accepted y32 and y30 recommendations."
+- Shapes: R8
+
+### D39 (ep, 23 Dec). The notification extension reads no picture sizes
+- Decision: the notification extension reads no picture sizes, as on master; messages received in the background get
+  their size when first shown in the app (Y33, option A).
+- Words (23 Dec): "answered all other questions".
 - Shapes: R8
