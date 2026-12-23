@@ -13,6 +13,7 @@ import chat.simplex.common.platform.*
 import chat.simplex.common.views.helpers.cachedLoadedImage
 import chat.simplex.common.views.helpers.clearImageCaches
 import chat.simplex.common.views.helpers.getLoadedImage
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
@@ -121,6 +122,19 @@ class ReceivedPicturesTest {
     assertEquals(listOf(uri), synchronized(opened) { opened.toList() })
     base64ToBitmap(uri, scope)
     assertEquals(List(3) { uri }, opened, "the refusal of the ended pause was kept")
+  }
+
+  @Test
+  fun aCallIconRefusedAfterItsWaitEndedIsDecodedOnceMoreAfterThePauseAndCached() {
+    val waitEnded = CountDownLatch(1)
+    status = { if (synchronized(opened) { opened.size } == 1) { waitEnded.await(5, TimeUnit.SECONDS); 2 } else 0 }
+    val uri = dataUri()
+    val shown = CompletableDeferred<ImageBitmap?>()
+    withNotificationIcon(uri, 250) { shown.complete(it) }
+    assertNull(runBlocking { withTimeout(5_000) { shown.await() } })
+    waitEnded.countDown()
+    runBlocking { withTimeout(5_000) { while (cachedNotificationIcon(uri) == null) delay(10) } }
+    assertEquals(List(2) { uri }, synchronized(opened) { opened.toList() })
   }
 
   @Test

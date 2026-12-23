@@ -21,6 +21,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asContextElement
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -399,7 +400,10 @@ fun withNotificationIcon(dataUri: String?, waitMs: Long, show: (ImageBitmap?) ->
   if (dataUri == null || cached != null) {
     show(cached)
   } else {
-    withLongRunningApi { show(withTimeoutOrNull(waitMs) { notificationIcon(dataUri, appPictureScope) }) }
+    withLongRunningApi {
+      val icon = async { notificationIcon(dataUri, appPictureScope) }
+      show(withTimeoutOrNull(waitMs) { icon.await() })
+    }
   }
 }
 
