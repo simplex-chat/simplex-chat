@@ -341,8 +341,8 @@ data class ThemeOverrides (
     )
   }
 
-  fun toColors(base: DefaultTheme, perChatTheme: ThemeColors?, perUserTheme: ThemeColors?, presetWallpaperTheme: ThemeColors?): Colors {
-    val baseColors = when (base) {
+  fun toColors(base: DefaultTheme, perChatTheme: ThemeColors?, perUserTheme: ThemeColors?, presetWallpaperTheme: ThemeColors?, baseColorsOverride: Colors? = null): Colors {
+    val baseColors = baseColorsOverride ?: when (base) {
       DefaultTheme.LIGHT -> LightColorPalette
       DefaultTheme.DARK -> DarkColorPalette
       DefaultTheme.SIMPLEX -> SimplexColorPalette
@@ -358,8 +358,8 @@ data class ThemeOverrides (
     )
   }
 
-  fun toAppColors(base: DefaultTheme, perChatTheme: ThemeColors?, perChatWallpaperType: WallpaperType?, perUserTheme: ThemeColors?, perUserWallpaperType: WallpaperType?, presetWallpaperTheme: ThemeColors?): AppColors {
-    val baseColors = when (base) {
+  fun toAppColors(base: DefaultTheme, perChatTheme: ThemeColors?, perChatWallpaperType: WallpaperType?, perUserTheme: ThemeColors?, perUserWallpaperType: WallpaperType?, presetWallpaperTheme: ThemeColors?, baseAppColorsOverride: AppColors? = null): AppColors {
+    val baseColors = baseAppColorsOverride ?: when (base) {
       DefaultTheme.LIGHT -> LightColorPaletteApp
       DefaultTheme.DARK -> DarkColorPaletteApp
       DefaultTheme.SIMPLEX -> SimplexColorPaletteApp
@@ -632,31 +632,40 @@ private fun tokenColor(light: Color, dark: Color, simplex: Color, black: Color):
   }
 
 fun surfaceContainerLowestColor(): Color =
-  tokenColor(MollySurfaceContainerLowestLight, MollySurfaceContainerLowestDark, Color(0xFF0D1322), Color(0xFF0C0C0D))
+  CurrentColors.value.dynamic?.containerLowest
+    ?: tokenColor(MollySurfaceContainerLowestLight, MollySurfaceContainerLowestDark, Color(0xFF0D1322), Color(0xFF0C0C0D))
 
 fun surfaceContainerLowColor(): Color =
-  tokenColor(MollySurfaceContainerLowLight, MollySurfaceContainerLowDark, Color(0xFF182238), Color(0xFF141416))
+  CurrentColors.value.dynamic?.containerLow
+    ?: tokenColor(MollySurfaceContainerLowLight, MollySurfaceContainerLowDark, Color(0xFF182238), Color(0xFF141416))
 
 fun surfaceContainerColor(): Color =
-  tokenColor(MollySurfaceContainerLight, MollySurfaceContainerDark, Color(0xFF1C2942), Color(0xFF1B1C1F))
+  CurrentColors.value.dynamic?.container
+    ?: tokenColor(MollySurfaceContainerLight, MollySurfaceContainerDark, Color(0xFF1C2942), Color(0xFF1B1C1F))
 
 fun surfaceContainerHighColor(): Color =
-  tokenColor(MollySurfaceContainerHighLight, MollySurfaceContainerHighDark, Color(0xFF21304D), Color(0xFF222327))
+  CurrentColors.value.dynamic?.containerHigh
+    ?: tokenColor(MollySurfaceContainerHighLight, MollySurfaceContainerHighDark, Color(0xFF21304D), Color(0xFF222327))
 
 fun surfaceContainerHighestColor(): Color =
-  tokenColor(MollySurfaceContainerHighestLight, MollySurfaceContainerHighestDark, Color(0xFF283A5C), Color(0xFF28292D))
+  CurrentColors.value.dynamic?.containerHighest
+    ?: tokenColor(MollySurfaceContainerHighestLight, MollySurfaceContainerHighestDark, Color(0xFF283A5C), Color(0xFF28292D))
 
 fun surfaceVariantColor(): Color =
-  tokenColor(MollySurfaceVariantLight, MollySurfaceVariantDark, Color(0xFF293449), Color(0xFF2C2D31))
+  CurrentColors.value.dynamic?.surfaceVariant
+    ?: tokenColor(MollySurfaceVariantLight, MollySurfaceVariantDark, Color(0xFF293449), Color(0xFF2C2D31))
 
 fun onSurfaceVariantColor(): Color =
-  tokenColor(MollyOnSurfaceVariantLight, MollyOnSurfaceVariantDark, Color(0xFFB9C5DC), Color(0xFFBEBFC5))
+  CurrentColors.value.dynamic?.onSurfaceVariant
+    ?: tokenColor(MollyOnSurfaceVariantLight, MollyOnSurfaceVariantDark, Color(0xFFB9C5DC), Color(0xFFBEBFC5))
 
 fun outlineColor(): Color =
-  tokenColor(MollyOutlineLight, MollyOutlineDark, Color(0xFF4D5C7A), Color(0xFF5C5E65))
+  CurrentColors.value.dynamic?.outline
+    ?: tokenColor(MollyOutlineLight, MollyOutlineDark, Color(0xFF4D5C7A), Color(0xFF5C5E65))
 
 fun outlineVariantColor(): Color =
-  tokenColor(MollyOutlineVariantLight, MollyOutlineVariantDark, Color(0xFF34425E), Color(0xFF4D5059))
+  CurrentColors.value.dynamic?.outlineVariant
+    ?: tokenColor(MollyOutlineVariantLight, MollyOutlineVariantDark, Color(0xFF34425E), Color(0xFF4D5059))
 
 fun dialogContainerColor(): Color = surfaceContainerLowColor()
 

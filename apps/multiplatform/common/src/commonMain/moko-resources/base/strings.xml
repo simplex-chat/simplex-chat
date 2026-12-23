@@ -2386,6 +2386,7 @@
   <string name="appearance_font_size">Font size</string>
   <string name="appearance_zoom">Zoom</string>
   <string name="appearance_app_toolbars">App toolbars</string>
+  <string name="appearance_dynamic_colors">Material You colors</string>
   <string name="appearance_in_app_bars_alpha">Transparency</string>
   <string name="appearance_bars_blur_radius">Blur</string>
   <string name="system_mode_toast">System mode</string>

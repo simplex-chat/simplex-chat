@@ -634,6 +634,17 @@ object AppearanceScope {
         }
         saveThemeToDatabase(null)
       }
+      if (isDynamicColorsAvailable()) {
+        SettingsPreferenceItem(
+          icon = null,
+          text = stringResource(MR.strings.appearance_dynamic_colors),
+          pref = appPrefs.dynamicColors,
+          onChange = {
+            ThemeManager.applyTheme(appPrefs.currentTheme.get()!!)
+            saveThemeToDatabase(null)
+          }
+        )
+      }
       SectionItemView(click = {
         val user = themeUserDestination.value
         if (user == null) {
