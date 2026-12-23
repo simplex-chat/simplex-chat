@@ -133,6 +133,7 @@ chatFileTests = do
     it "a size beyond the file's first 16 KB keeps the preview's size, and a bad preview has none" testMediaSizeKeptOrNone
     it "an edit that replaces a link preview gives the item the new preview's size" testMediaSizeEdited
     it "the welcome message of an address has its preview's size" testMediaSizeWelcome
+    it "note folder items have their picture's size, also after an edit" testMediaSizesNotes
     it "nothing is measured without the opt-in, and loading a chat measures nothing" testMediaSizesOff
     it "the start command opts in to measuring" testMediaSizesOptIn
     it "a size read past its time limit has no size" $ const testMediaSizeTimeLimits
@@ -2149,6 +2150,26 @@ testMediaSizeWelcome =
     bob <## "alice: contact is prepared"
     lastItemMedia bob 2 `shouldReturn` Just (CIMedia 16 9 CIMSPreview)
 
+testMediaSizesNotes :: HasCallStack => TestParams -> IO ()
+testMediaSizesNotes ps =
+  withNewTestChat ps "alice" aliceProfile $ \alice -> do
+    createCCNoteFolder alice
+    let files = tmpFile ps "app_files"
+        noteMedia = chatLastItemMedia alice $ ChatRef CTLocal 1 Nothing
+    alice ##> ("/_files_folder " <> files)
+    alice <## "ok"
+    measureMedia alice
+    copyFile "./tests/fixtures/test.jpg" (files </> "test.jpg")
+    alice ##> ("/_create *1 json [" <> imageJSON "test.jpg" "" (previewDataUri (16, 9)) <> "]")
+    alice <# "* file 1 (test.jpg)"
+    noteMedia `shouldReturn` Just (CIMedia 1280 720 CIMSFile)
+    alice ##> ("/_create *1 json [" <> linkJSON (previewDataUri (16, 9)) <> "]")
+    alice <# "* https://simplex.chat"
+    noteMedia `shouldReturn` Just (CIMedia 16 9 CIMSPreview)
+    linkItemId <- lastItemId alice
+    alice ##> ("/_update item *1 " <> linkItemId <> " json {\"msgContent\": " <> linkContentJSON (previewDataUri (9, 16)) <> ", \"mentions\": {}}")
+    noteMedia `shouldReturn` Just (CIMedia 9 16 CIMSPreview)
+
 testMediaSizesOff :: HasCallStack => TestParams -> IO ()
 testMediaSizesOff =
   testChat2 aliceProfile bobProfile $ \alice bob -> withXFTPServer alice $ do
@@ -2228,8 +2249,11 @@ measureMedia :: TestCC -> IO ()
 measureMedia TestCC {chatController = cc} = atomically $ writeTVar (measureMediaSizes cc) True
 
 lastItemMedia :: TestCC -> ContactId -> IO (Maybe CIMedia)
-lastItemMedia TestCC {chatController = cc} contactId = do
-  r <- execChatCommand' (APIGetChat (ChatRef CTDirect contactId Nothing) Nothing (CPLast 1) Nothing) 0 `runReaderT` cc
+lastItemMedia cc contactId = chatLastItemMedia cc $ ChatRef CTDirect contactId Nothing
+
+chatLastItemMedia :: TestCC -> ChatRef -> IO (Maybe CIMedia)
+chatLastItemMedia TestCC {chatController = cc} chatRef = do
+  r <- execChatCommand' (APIGetChat chatRef Nothing (CPLast 1) Nothing) 0 `runReaderT` cc
   case r of
     Right (CRApiChat _ (AChat _ Chat {chatItems = [CChatItem _ ChatItem {media}]}) _) -> pure media
     _ -> fail $ "no item: " <> show r
