@@ -35,6 +35,7 @@ import chat.simplex.common.model.NotificationPreviewMode
 import chat.simplex.common.model.User
 import chat.simplex.common.model.NtfManager as DesktopNtfManager
 import chat.simplex.common.platform.*
+import chat.simplex.common.WakeClock
 import chat.simplex.common.rememberUserPictureScope
 import chat.simplex.common.simplexWindowState
 import chat.simplex.common.views.call.CallCapabilities
@@ -165,6 +166,22 @@ class BackgroundDecodeTest {
       clearImageCaches()
       picture.delete()
     }
+  }
+
+  @Test
+  fun aWallClockAheadOfTheMonotonicClockByASuspendIsAWake() {
+    var wall = 1_000_000L
+    var monotonic = 0L
+    val clock = WakeClock({ wall }, { monotonic })
+    wall += 60_000
+    monotonic += 60_000_000_000
+    assertFalse(clock.awoke())
+    wall += 3_600_000
+    monotonic += 1_000_000_000
+    assertTrue(clock.awoke())
+    wall += 1_000
+    monotonic += 1_000_000_000
+    assertFalse(clock.awoke())
   }
 
   @Test

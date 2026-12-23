@@ -154,6 +154,8 @@ on Android also the ongoing call's notification's; notifications of messages and
 and other pictures, use the app's set.
 All sets are cleared when the app returns to the foreground (Android, iOS) and when the system wakes (desktop);
 a refusal during a decode across a sleep is not kept.
+Where Java reports no system sleep, as on Linux, whose desktop peer supports no `APP_EVENT_SYSTEM_SLEEP`, a wake is a wall clock
+ahead of the monotonic clock by 5 s or more since the last check, checked when the window gains focus or is shown (`WakeClock`).
 On Android and desktop, a set is a `PictureScope`, which a screen provides as `LocalPictureScope`.
 
 ## 3. Flows

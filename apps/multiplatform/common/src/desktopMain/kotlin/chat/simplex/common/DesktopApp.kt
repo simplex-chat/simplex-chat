@@ -35,6 +35,12 @@ import kotlin.system.exitProcess
 
 val simplexWindowState = SimplexWindowState()
 
+private var wakeClock: WakeClock? = null
+
+private fun clearRefusedPicturesAfterWake() {
+  if (wakeClock?.awoke() == true) clearRefusedPictures()
+}
+
 fun showApp() {
   // Probe SystemTray off the EDT — the lazy's first read would otherwise block the
   // EDT during composition; JDK-8322750's GNOME detection forks a subprocess.
@@ -44,6 +50,8 @@ fun showApp() {
       override fun systemAboutToSleep(e: SystemSleepEvent) {}
       override fun systemAwoke(e: SystemSleepEvent) = clearRefusedPictures()
     })
+  } else {
+    wakeClock = WakeClock()
   }
   mapPictureFormatsToBytes()
   while (true) {
@@ -209,6 +217,7 @@ private fun ApplicationScope.AppWindow(closedByError: MutableState<Boolean>) {
         window.addWindowFocusListener(object: WindowFocusListener {
           override fun windowGainedFocus(p0: WindowEvent?) {
             windowFocused = true
+            clearRefusedPicturesAfterWake()
             AppLock.recheckAuthState()
           }
 
@@ -272,6 +281,7 @@ private fun ApplicationScope.handleCloseRequest(closedByError: MutableState<Bool
 }
 
 fun showWindow() {
+  clearRefusedPicturesAfterWake()
   simplexWindowState.windowVisible.value = true
   simplexWindowState.window?.apply {
     // During a crash restart this is the disposed window, and showing it would bring it back.
@@ -284,6 +294,23 @@ fun showWindow() {
     toFront()
     requestFocus()
     if (desktopPlatform.isLinux()) requestX11Activation(this)
+  }
+}
+
+private const val MIN_SUSPEND_MS = 5_000L
+
+internal class WakeClock(private val wallMillis: () -> Long = System::currentTimeMillis, private val monotonicNanos: () -> Long = System::nanoTime) {
+  private var wall = wallMillis()
+  private var monotonic = monotonicNanos()
+
+  @Synchronized
+  fun awoke(): Boolean {
+    val nowWall = wallMillis()
+    val nowMonotonic = monotonicNanos()
+    val suspendedMs = (nowWall - wall) - (nowMonotonic - monotonic) / 1_000_000
+    wall = nowWall
+    monotonic = nowMonotonic
+    return suspendedMs >= MIN_SUSPEND_MS
   }
 }
 
