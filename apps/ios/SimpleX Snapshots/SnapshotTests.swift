@@ -1289,6 +1289,7 @@ private func renderScene(_ scene: SnapshotScene, _ theme: AppTheme, dark: Bool, 
     window.endEditing(true)
     if scene.alert {
         host.presentedViewController?.view.superview?.subviews.forEach { $0.isHidden = false }
+        awaitAlertImage(host.presentedViewController, scene: scene.name)
     }
     removeAnimations(window.layer)
     let format = UIGraphicsImageRendererFormat.default()
@@ -1329,6 +1330,19 @@ private func drawStatusBar(dark: Bool) {
 private func removeAnimations(_ layer: CALayer) {
     layer.removeAllAnimations()
     layer.sublayers?.forEach(removeAnimations)
+}
+
+@MainActor
+private func awaitAlertImage(_ alert: UIViewController?, scene: String) {
+    guard let profileImage = alert.flatMap({ Mirror(reflecting: $0).descendant("profileImage") as? UIView }) else { return }
+    let format = UIGraphicsImageRendererFormat.default()
+    format.scale = 1
+    let renderer = UIGraphicsImageRenderer(bounds: profileImage.bounds, format: format)
+    let blank = renderer.image { _ in }.pngData()
+    let drawn = { renderer.image { _ in _ = profileImage.drawHierarchy(in: profileImage.bounds, afterScreenUpdates: true) }.pngData() != blank }
+    if !runLoopUntil(10, drawn) {
+        XCTFail("\(scene): the alert image was not drawn within 10 s")
+    }
 }
 
 private func settle() {
