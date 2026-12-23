@@ -6,9 +6,17 @@
 #include "host.h"
 #include "trunc-sat.h"
 #ifdef __linux__
+#include <dirent.h>
+#include <stdio.h>
 #include <sys/resource.h>
 #include <sys/syscall.h>
+#include <time.h>
 #include <unistd.h>
+#endif
+#ifdef __APPLE__
+#include <mach/mach.h>
+#include <pthread.h>
+#include <time.h>
 #endif
 
 #if defined(SIMDE_X86_SSE2_NATIVE) && !defined(SIMDE_X86_AVX512VL_NATIVE)
@@ -283,6 +291,70 @@ int sandbox_read_prepared(const sandbox_limits *limits, uint32_t count, uint32_t
 uint64_t sandbox_memory_bytes(const sandbox *session)
 {
   return session->env.memory.size;
+}
+
+#ifdef __linux__
+static uint32_t signal_workers(void)
+{
+  DIR *tasks = opendir("/proc/self/task");
+  const struct dirent *task;
+  char path[64], name[32];
+  uint32_t sent = 0;
+  FILE *comm;
+
+  if (!tasks)
+    return 0;
+  while ((task = readdir(tasks))) {
+    if (task->d_name[0] == '.')
+      continue;
+    snprintf(path, sizeof(path), "/proc/self/task/%s/comm", task->d_name);
+    if (!(comm = fopen(path, "r")))
+      continue;
+    if (fgets(name, sizeof(name), comm) && !strcmp(name, "sandbox-worker\n") && syscall(SYS_tgkill, getpid(), atoi(task->d_name), DEADLINE_SIGNAL) == 0)
+      sent++;
+    fclose(comm);
+  }
+  closedir(tasks);
+  return sent;
+}
+#elif defined(__APPLE__)
+static uint32_t signal_workers(void)
+{
+  thread_act_array_t threads;
+  mach_msg_type_number_t count, i;
+  char name[32];
+  uint32_t sent = 0;
+  pthread_t thread;
+
+  if (task_threads(mach_task_self(), &threads, &count) != KERN_SUCCESS)
+    return 0;
+  for (i = 0; i < count; i++) {
+    if ((thread = pthread_from_mach_thread_np(threads[i])) && pthread_getname_np(thread, name, sizeof(name)) == 0 && !strcmp(name, "sandbox-worker") &&
+        pthread_kill(thread, DEADLINE_SIGNAL) == 0)
+      sent++;
+    mach_port_deallocate(mach_task_self(), threads[i]);
+  }
+  vm_deallocate(mach_task_self(), (vm_address_t)threads, count * sizeof(*threads));
+  return sent;
+}
+#endif
+
+uint32_t sandbox_signal_workers(uint32_t milliseconds)
+{
+#if defined(__linux__) || defined(__APPLE__)
+  const uint64_t end = sandbox_now_ns() + (uint64_t)milliseconds * 1000000;
+  const struct timespec pause = {0, 1000000};
+  uint32_t sent = 0;
+
+  while (sandbox_now_ns() < end) {
+    sent += signal_workers();
+    nanosleep(&pause, NULL);
+  }
+  return sent;
+#else
+  (void)milliseconds;
+  return 0;
+#endif
 }
 
 int sandbox_load_replaced(const sandbox_limits *limits, uint32_t replaced, char *message)

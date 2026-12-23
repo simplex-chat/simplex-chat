@@ -329,7 +329,7 @@ class PictureSandboxTest {
     assertArrayEquals(intArrayOf(3, 1, 1, frames), open(gif, PictureOrigin.Others, box = 0).first.copyOf(4))
   }
 
-  @Ignore
+  @Ignore("Android CI runs the app only under ARM translation, whose translator stops delivering signals to threads under a signal every millisecond; testDecodesUnderSignals of the core tests runs it natively on Linux and macOS")
   @Test
   fun decodesCompleteWhileTheirWorkersReceiveTheDeadlineSignalFromElsewhere() {
     val jpeg = file("signalled.jpg", compressed(Bitmap.CompressFormat.JPEG, 640, 480))

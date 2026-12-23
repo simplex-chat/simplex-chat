@@ -99,6 +99,8 @@ mediaSandboxTests = do
     it "should refuse calls without a deadline" testCallsWithoutDeadline
     it "should fail calls while another handler replaces a signal handler of the host" $
       if os == "mingw32" then pendingWith "the handlers of Windows are vectored exception handlers" else alone "testReplacedHandlers"
+    it "should complete decodes while their host threads receive the deadline signal from elsewhere every millisecond" $
+      if os == "mingw32" then pendingWith "the host stops calls on Windows by suspending their threads, without signals" else alone "testDecodesUnderSignals"
     it "should fail a call whose new host thread cannot store its worker, and start the next call on a new one" $ alone "testWorkerNotStored"
     it "should run each call at its caller's nice on the same host thread" $
       if os == "linux" then alone "testCallerPriority" else pendingWith "the host sets the nice of its threads on Linux and Android, and the QoS class on Apple platforms"
@@ -142,6 +144,7 @@ aloneTests =
     ("testHeaderBesideDecodes", testHeaderBesideDecodes),
     ("testDeadlineInReadCallback", testDeadlineInReadCallback),
     ("testReplacedHandlers", testReplacedHandlers),
+    ("testDecodesUnderSignals", testDecodesUnderSignals),
     ("testWorkerNotStored", testWorkerNotStored),
     ("testCallerPriority", testCallerPriority),
     ("testPipeInputs", testPipeInputs),
@@ -783,6 +786,31 @@ testReplacedHandlers = do
   loadSandboxByte small 0 `shouldReturn` Right 0
   where
     small = defaultLimits {memoryMB = 16}
+
+testDecodesUnderSignals :: IO ()
+testDecodesUnderSignals = do
+  jpeg <- B.readFile $ jpegDir </> "testorig.jpg"
+  expected <- pixelsOf jpeg
+  warm <- replicateM 4 do
+    done <- newEmptyMVar
+    _ <- forkIO $ putMVar done =<< pixelsOf jpeg
+    pure done
+  mapM_ takeMVar warm
+  sent <- newEmptyMVar
+  _ <- forkOS $ putMVar sent =<< sandboxSignalWorkers 2000
+  results <- replicateM 4 do
+    done <- newEmptyMVar
+    _ <- forkIO $ putMVar done =<< decodeWhileSending sent (pixelsOf jpeg) expected 0
+    pure done
+  decoded <- mapM takeMVar results
+  signals <- takeMVar sent
+  (all snd decoded, sum (map fst decoded) > 0, signals > 0) `shouldBe` (True, True, True)
+  where
+    decodeWhileSending sent decode expected n =
+      isEmptyMVar sent >>= \sending ->
+        if not sending
+          then pure (n :: Int, True)
+          else decode >>= \r -> if r == expected then decodeWhileSending sent decode expected (n + 1) else pure (n, False)
 
 testWorkerNotStored :: IO ()
 testWorkerNotStored = do
@@ -1710,6 +1738,8 @@ foreign import ccall safe "sandbox_load" sandboxLoad :: Ptr () -> Word32 -> Ptr 
 foreign import ccall safe "sandbox_load_replaced" sandboxLoadReplaced :: Ptr () -> Word32 -> CString -> IO CInt
 
 foreign import ccall unsafe "host_fail_next_worker_set" failNextWorkerSet :: IO ()
+
+foreign import ccall safe "sandbox_signal_workers" sandboxSignalWorkers :: Word32 -> IO Word32
 
 foreign import ccall safe "sandbox_call_priority" sandboxCallPriority :: Ptr () -> CInt -> Ptr CInt -> Ptr CInt -> Ptr CInt -> Ptr CInt -> CString -> IO CInt
 
