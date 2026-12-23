@@ -398,6 +398,7 @@ suspend fun MutableState<ComposeState>.processPickedMedia(uris: List<URI>, text:
           is PreparedPicture.Animation -> animation(picture.preview, UploadContent.AnimatedImage(uri))
           is PreparedPicture.AnimationBeyondOthers -> animation(picture.preview, UploadContent.File(uri))
           PreparedPicture.Unsupported -> {
+            Log.d(TAG, "processPickedMedia: core returned no image")
             preview = bitmapPreview()
             UploadContent.SimpleImage(uri)
           }
