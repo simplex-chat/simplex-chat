@@ -3,7 +3,7 @@
 Part 3 of the plan, for the agents who implement it and for code reviewers. Part 1:
 [1-people.md](1-people.md). Decisions: [2-decisions.md](2-decisions.md).
 
-Line numbers are of master e574221e16, the merge base.
+Line numbers are of master e574221e16.
 Kotlin paths start at `apps/multiplatform/common/src/`, iOS paths at `apps/ios/`.
 
 ## 1. Types
