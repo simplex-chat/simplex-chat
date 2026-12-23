@@ -28,7 +28,10 @@ import chat.simplex.common.views.chat.*
 import chat.simplex.common.views.helpers.*
 import chat.simplex.res.*
 import dev.icerock.moko.resources.StringResource
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.io.File
 import java.net.URI
 import java.util.*
@@ -168,7 +171,7 @@ actual fun PlatformTextField(
             } else {
               val picture = clipboardPictureFile()
               if (picture != null) {
-                withBGApi {
+                CoroutineScope(Dispatchers.IO).launch {
                   composeState.processPickedMedia(listOf(picture.toURI()), composeState.value.message.text, transferred = true)
                 }
                 true
