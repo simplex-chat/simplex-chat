@@ -1,11 +1,15 @@
 package chat.simplex.app
 
 import android.app.Instrumentation
+import android.app.Notification
+import android.app.NotificationManager
 import android.graphics.Bitmap
+import android.os.Build
 import android.os.Bundle
 import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.os.Process
+import android.service.notification.StatusBarNotification
 import android.system.OsConstants
 import android.util.Base64
 import androidx.activity.ComponentActivity
@@ -21,12 +25,18 @@ import androidx.compose.ui.unit.IntSize
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import chat.simplex.app.model.NtfManager
 import chat.simplex.common.model.CIFile
 import chat.simplex.common.model.CIFileStatus
 import chat.simplex.common.model.ChatController.appPrefs
+import chat.simplex.common.model.Contact
 import chat.simplex.common.model.CryptoFile
 import chat.simplex.common.model.FileProtocol
+import chat.simplex.common.model.NotificationPreviewMode
+import chat.simplex.common.model.User
+import chat.simplex.common.platform.NotificationAction
 import chat.simplex.common.platform.base64ToBitmap
+import chat.simplex.common.platform.cachedNotificationIcon
 import chat.simplex.common.platform.chatImageClose
 import chat.simplex.common.platform.chatImageNextFrame
 import chat.simplex.common.platform.chatImageOpen
@@ -38,9 +48,14 @@ import chat.simplex.common.platform.decodeBase64Image
 import chat.simplex.common.platform.decodeReceivedPicture
 import chat.simplex.common.platform.getAppFilePath
 import chat.simplex.common.platform.getWallpaperFilePath
+import chat.simplex.common.platform.isAppOnForeground
 import chat.simplex.common.platform.pictureSize
 import chat.simplex.common.platform.previewSize
 import chat.simplex.common.ui.theme.ThemeWallpaper
+import chat.simplex.common.views.call.CallCapabilities
+import chat.simplex.common.views.call.CallMediaType
+import chat.simplex.common.views.call.CallType
+import chat.simplex.common.views.call.RcvCallInvitation
 import chat.simplex.common.views.chat.ProviderMedia
 import chat.simplex.common.views.chat.item.CIImageView
 import chat.simplex.common.views.chat.item.ImageFullScreenView
@@ -52,6 +67,7 @@ import chat.simplex.common.views.helpers.removeWallpaperFile
 import chat.simplex.testjni.SignalHandlers
 import chat.simplex.testjni.ThreadClamps
 import kotlinx.coroutines.runBlocking
+import kotlinx.datetime.Clock
 import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -449,6 +465,129 @@ class PictureSandboxTest {
       chatImageNextFrame = nextFrame
       clearImageCaches()
       picture.delete()
+    }
+  }
+
+  @Test
+  fun aMessageNotificationIsPostedAgainWithItsDecodedPictureAndAlertsOnce() = withNotifications { manager ->
+    val chatId = "@${UUID.randomUUID()}"
+    val icon = uniqueIcon()
+    withDecodesHeld(listOf(icon)) { release ->
+      notifyMessage(chatId, "hello", icon)
+      waitFor { posted(manager, chatId.hashCode()) != null }
+      assertEquals(0, alertOnce(manager, chatId))
+      release()
+      waitFor { alertOnce(manager, chatId) != 0 }
+    }
+    NtfManager.cancelNotificationsForChat(chatId)
+  }
+
+  @Test
+  fun aMessageNotificationCancelledOrDismissedBeforeItsPictureIsNotPostedAgain() = withNotifications { manager ->
+    val removals = listOf<(String) -> Unit>({ NtfManager.cancelNotificationsForChat(it) }, { manager.cancel(it.hashCode()) })
+    for (remove in removals) {
+      val chatId = "@${UUID.randomUUID()}"
+      val icon = uniqueIcon()
+      withDecodesHeld(listOf(icon)) { release ->
+        notifyMessage(chatId, "hello", icon)
+        waitFor { posted(manager, chatId.hashCode()) != null }
+        remove(chatId)
+        waitFor { posted(manager, chatId.hashCode()) == null }
+        release()
+        waitFor { cachedNotificationIcon(icon) != null }
+        Thread.sleep(500)
+        assertNull(posted(manager, chatId.hashCode()))
+      }
+    }
+  }
+
+  @Test
+  fun aReplacedMessageNotificationIsPostedAgainOnlyAsTheNewOne() = withNotifications { manager ->
+    val chatId = "@${UUID.randomUUID()}"
+    val first = uniqueIcon()
+    val second = uniqueIcon()
+    withDecodesHeld(listOf(first, second)) { release ->
+      notifyMessage(chatId, "first", first)
+      notifyMessage(chatId, "second", second)
+      waitFor { text(manager, chatId) == "second" }
+      release()
+      waitFor { cachedNotificationIcon(first) != null && cachedNotificationIcon(second) != null && alertOnce(manager, chatId) != 0 }
+      Thread.sleep(500)
+      assertEquals("second", text(manager, chatId))
+    }
+    NtfManager.cancelNotificationsForChat(chatId)
+  }
+
+  @Test
+  fun aCallIsPostedOnceAtItsWaitWhenTheCallersPictureIsDecodedLater() = withNotifications { manager ->
+    val icon = uniqueIcon()
+    val foreground = isAppOnForeground
+    isAppOnForeground = false
+    try {
+      withDecodesHeld(listOf(icon)) { release ->
+        val contact = Contact.sampleData.copy(profile = Contact.sampleData.profile.copy(image = icon))
+        val invitation = RcvCallInvitation(null, User.sampleData, contact, CallType(CallMediaType.Audio, CallCapabilities(encryption = false)), callUUID = UUID.randomUUID().toString(), callTs = Clock.System.now())
+        assertTrue(NtfManager.notifyCallInvitation(invitation))
+        waitFor { posted(manager, NtfManager.CallNotificationId) != null }
+        val postTime = posted(manager, NtfManager.CallNotificationId)?.postTime
+        release()
+        waitFor { cachedNotificationIcon(icon) != null }
+        Thread.sleep(500)
+        assertEquals(postTime, posted(manager, NtfManager.CallNotificationId)?.postTime)
+      }
+    } finally {
+      isAppOnForeground = foreground
+      NtfManager.cancelCallNotification()
+    }
+  }
+
+  private fun withNotifications(test: (NotificationManager) -> Unit) {
+    if (Build.VERSION.SDK_INT >= 33) {
+      InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(context.packageName, "android.permission.POST_NOTIFICATIONS")
+    }
+    NtfManager.createNtfChannelsMaybeShowAlert()
+    val previewMode = appPrefs.notificationPreviewMode.get()
+    appPrefs.notificationPreviewMode.set(NotificationPreviewMode.MESSAGE.name)
+    try {
+      test(context.getSystemService(NotificationManager::class.java))
+    } finally {
+      appPrefs.notificationPreviewMode.set(previewMode)
+    }
+  }
+
+  private fun withDecodesHeld(sources: List<String>, test: (release: () -> Unit) -> Unit) {
+    val held = CountDownLatch(1)
+    val open = chatImageOpen
+    val nextFrame = chatImageNextFrame
+    try {
+      recordDecodes(sources.associateWith { held })
+      test { held.countDown() }
+    } finally {
+      held.countDown()
+      chatImageOpen = open
+      chatImageNextFrame = nextFrame
+    }
+  }
+
+  private fun notifyMessage(chatId: String, text: String, icon: String) =
+    NtfManager.displayNotification(User.sampleData, chatId, "alice", text, icon, listOf(NotificationAction.ACCEPT_CONTACT_REQUEST))
+
+  private fun posted(manager: NotificationManager, id: Int): StatusBarNotification? = manager.activeNotifications.firstOrNull { it.id == id }
+
+  private fun alertOnce(manager: NotificationManager, chatId: String): Int =
+    (posted(manager, chatId.hashCode())?.notification?.flags ?: 0) and Notification.FLAG_ONLY_ALERT_ONCE
+
+  private fun text(manager: NotificationManager, chatId: String): String? =
+    posted(manager, chatId.hashCode())?.notification?.extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()
+
+  private fun uniqueIcon(): String =
+    "data:image/png;base64," + Base64.encodeToString(solid(android.graphics.Color.rgb(Random.nextInt(256), Random.nextInt(256), Random.nextInt(256))), Base64.NO_WRAP)
+
+  private fun waitFor(condition: () -> Boolean) {
+    val deadline = System.currentTimeMillis() + DECODE_WAIT_MILLIS
+    while (!condition()) {
+      assertTrue("waited $DECODE_WAIT_MILLIS ms", System.currentTimeMillis() < deadline)
+      Thread.sleep(50)
     }
   }
 
