@@ -3542,19 +3542,27 @@ final class PictureSandboxTests: XCTestCase {
     }
 
     @MainActor
-    func testGallerySwipeToAPreviewOfTheFilesSizeDecodesTheFile() throws {
+    func testGallerySwipeToAPreviewDecodesTheFile() throws {
         try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
         let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let scale = windowScene.screen.scale
         let screenWidth = Int32((390 * scale).rounded(.up))
         let shown = ChatItem.getSample(1, .directRcv, .now, "")
         let still = try XCTUnwrap(picture(CGSize(width: 40, height: 30), .red).jpegData(compressionQuality: 0.9))
-        for (i, (data, size)) in [(still, CGSize(width: 40, height: 30)), (try animatedGif(), CGSize(width: 32, height: 32))].enumerated() {
-            let name = "same-size-\(UUID().uuidString)"
+        let wide = try XCTUnwrap(picture(CGSize(width: 3200, height: 800), .red).jpegData(compressionQuality: 0.9))
+        let wideSize = CGSize(width: 1600, height: 400)
+        let cases: [(Data, String, CGSize, Bool)] = [
+            (still, try previewUri(picture(CGSize(width: 40, height: 30), .green)), CGSize(width: 40, height: 30), false),
+            (try animatedGif(), try previewUri(picture(CGSize(width: 32, height: 32), .green)), CGSize(width: 32, height: 32), true),
+            (wide, "data:image/png;base64," + (try grayPng(width: 1600, height: 400)).base64EncodedString(), wideSize, false),
+            (wide, "data:image/gif;base64," + (try animatedGif(size: wideSize)).base64EncodedString(), wideSize, false)
+        ]
+        for (i, (data, uri, size, animatedFile)) in cases.enumerated() {
+            let name = "swiped-\(UUID().uuidString)"
             try data.write(to: getAppFilePath(name))
             defer { removeFile(name) }
             let file = CIFile.getSample(fileId: Int64(9510 + i), fileName: name, filePath: name)
-            let next = ChatItem(chatDir: .directRcv, meta: CIMeta.getSample(2, .now, "", .rcvRead), content: .rcvMsgContent(msgContent: .image(text: "", image: try previewUri(picture(size, .green)))), file: file)
+            let next = ChatItem(chatDir: .directRcv, meta: CIMeta.getSample(2, .now, "", .rcvRead), content: .rcvMsgContent(msgContent: .image(text: "", image: uri)), file: file)
             let items = ItemsModel.shared.reversedChatItems
             ItemsModel.shared.reversedChatItems = [next, shown]
             defer { ItemsModel.shared.reversedChatItems = items }
@@ -3602,8 +3610,60 @@ final class PictureSandboxTests: XCTestCase {
             settlePictures()
             let box = try XCTUnwrap(opened().first)
             let frame = pictureRequest(file, box: CGSize(width: CGFloat(box[0]), height: CGFloat(box[1]))).flatMap(cachedPicture)
-            XCTAssertEqual(frame?.animated, i == 1)
+            XCTAssertEqual(frame?.animated, animatedFile)
         }
+    }
+
+    @MainActor
+    func testFullScreenZoomedOverAPreviewDecodesTheWholePictureOnlyAfterTheFilesFrame() throws {
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        let name = "zoom-preview-\(UUID().uuidString).jpg"
+        try XCTUnwrap(picture(CGSize(width: 3200, height: 800), .red).jpegData(compressionQuality: 0.9)).write(to: getAppFilePath(name))
+        defer { removeFile(name) }
+        let uri = "data:image/png;base64," + (try grayPng(width: 1600, height: 400)).base64EncodedString()
+        let file = CIFile.getSample(fileId: 9525, fileName: name, filePath: name)
+        let item = ChatItem(chatDir: .directRcv, meta: CIMeta.getSample(1, .now, "", .rcvRead), content: .rcvMsgContent(msgContent: .image(text: "", image: uri)), file: file)
+        let preview = try XCTUnwrap(awaitedPicture(previewRequest(uri)))
+        let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let screenWidth = Int32((390 * windowScene.screen.scale).rounded(.up))
+        let path = getAppFilePath(name).path
+        var boxes: [Int32] = []
+        let lock = NSLock()
+        func opened() -> [Int32] {
+            lock.lock()
+            defer { lock.unlock() }
+            return boxes
+        }
+        let release = DispatchSemaphore(value: 0)
+        let open = chatImageOpen
+        chatImageOpen = { source, key, nonce, origin, width, height, info in
+            if let source, String(cString: source) == path, width != 0 {
+                lock.lock()
+                boxes.append(width)
+                lock.unlock()
+                if width == screenWidth { release.wait() }
+            }
+            return open(source, key, nonce, origin, width, height, info)
+        }
+        defer { chatImageOpen = open }
+        defer { release.signal() }
+        let window = UIWindow(windowScene: windowScene)
+        window.rootViewController = UIHostingController(rootView: FullScreenMediaView(chatItem: item, image: preview, showView: .constant(true)).environmentObject(ChatModel.shared))
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        XCTAssertTrue(runLoopUntil(5) { opened() == [screenWidth] }, "\(opened())")
+        func scrollView(_ view: UIView) -> UIScrollView? {
+            view as? UIScrollView ?? view.subviews.lazy.compactMap(scrollView).first
+        }
+        try XCTUnwrap(scrollView(window)).setZoomScale(4, animated: false)
+        RunLoop.main.run(until: Date.now.addingTimeInterval(0.5))
+        XCTAssertEqual(opened(), [screenWidth])
+        release.signal()
+        XCTAssertTrue(runLoopUntil(5) { opened() == [screenWidth, textureSide] }, "\(opened())")
     }
 
     @MainActor
@@ -5153,12 +5213,12 @@ final class PictureSandboxTests: XCTestCase {
         }
     }
 
-    private func animatedGif(delays: [Double] = [0.5, 0.5, 0.5]) throws -> Data {
+    private func animatedGif(delays: [Double] = [0.5, 0.5, 0.5], size: CGSize = CGSize(width: 32, height: 32)) throws -> Data {
         let data = NSMutableData()
         let destination = try XCTUnwrap(CGImageDestinationCreateWithData(data, "com.compuserve.gif" as CFString, delays.count, nil))
         CGImageDestinationSetProperties(destination, [kCGImagePropertyGIFDictionary as String: [kCGImagePropertyGIFLoopCount as String: 0]] as CFDictionary)
         for (color, delay) in zip([UIColor.red, .green, .blue], delays) {
-            let frame = try XCTUnwrap(picture(CGSize(width: 32, height: 32), color).cgImage)
+            let frame = try XCTUnwrap(picture(size, color).cgImage)
             CGImageDestinationAddImage(destination, frame, [kCGImagePropertyGIFDictionary as String: [kCGImagePropertyGIFDelayTime as String: delay]] as CFDictionary)
         }
         XCTAssertTrue(CGImageDestinationFinalize(destination))

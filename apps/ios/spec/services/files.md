@@ -177,7 +177,8 @@ public let MAX_VOICE_MESSAGE_LENGTH = TimeInterval(300) // 5 minutes (300 second
 - Tapping opens `FullScreenMediaView` with zoom/pan/share capabilities, with the picture decoded for the pixels of the
   screen, again for a screen it does not cover, as after a rotation, and decoded whole, within that texture side
   (`wholePictureRequest`), once a zoom shows more than one screen pixel per pixel of that frame
-  (`loadWholeWhenZoomedPast`), neither decode made for a frame of the file, not its preview, at the file's size (`filePictureSize`: the item's
+  (`loadWholeWhenZoomedPast`); only a frame decoded from the file stops either decode (`fileFrame`), so a preview is
+  shown only until the file's frame, and neither decode is made for a file frame at the file's size (`filePictureSize`: the item's
   `media` with `sizeFrom` `file`, else the file's header); Share, Copy and Save decode it at its own size
 - Previews are decoded in the box their view shows them in (`previewRequest` with a box): a profile picture, a quote
   (68 pt), a chat list's square, a reaction menu's avatar and a share extension chat's avatar in the box that covers
