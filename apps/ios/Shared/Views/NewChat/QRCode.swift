@@ -116,6 +116,7 @@ private func qrCodeImage(_ image: UIImage) -> some View {
 }
 
 func generateImage(_ uri: String, tintColor: UIColor, errorLevel: String) async -> UIImage? {
+    try? await Task.sleep(nanoseconds: 4_000_000_000)
     let context = CIContext()
     let filter = CIFilter.qrCodeGenerator()
     filter.message = Data(uri.utf8)

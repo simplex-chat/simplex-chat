@@ -1329,9 +1329,12 @@ private func awaitAlertImage(_ alert: UIViewController?, scene: String) {
     let renderer = UIGraphicsImageRenderer(bounds: profileImage.bounds, format: format)
     let blank = renderer.image { _ in }.pngData()
     let drawn = { renderer.image { _ in _ = profileImage.drawHierarchy(in: profileImage.bounds, afterScreenUpdates: true) }.pngData() != blank }
+    let start = Date()
+    let blankAtStart = !drawn()
     if !runLoopUntil(10, drawn) {
         XCTFail("\(scene): the alert image was not drawn within 10 s")
     }
+    print("experiment \(scene): blank at start \(blankAtStart), drawn after \(Date().timeIntervalSince(start)) s")
 }
 
 private func settle() {
