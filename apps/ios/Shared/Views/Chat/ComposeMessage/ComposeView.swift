@@ -389,7 +389,7 @@ enum UploadContent: Equatable {
             logger.error("UploadContent copyItem error: \(err.localizedDescription)")
             return nil
         }
-        _ = ChatModel.shared.filesToDelete.insert(tempUrl)
+        DispatchQueue.main.async { _ = ChatModel.shared.filesToDelete.insert(tempUrl) }
         return tempUrl
     }
 
