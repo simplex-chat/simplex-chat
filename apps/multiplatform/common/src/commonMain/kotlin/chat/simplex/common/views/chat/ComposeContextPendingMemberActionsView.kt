@@ -1,5 +1,6 @@
 package chat.simplex.common.views.chat
 
+import chat.simplex.common.ui.theme.*
 import SectionItemView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -31,7 +32,7 @@ fun ComposeContextPendingMemberActionsView(
   Column(
     Modifier
       .height(60.dp)
-      .background(MaterialTheme.colors.surface)
+      .background(surfaceContainerHighColor())
   ) {
     Divider()
 
@@ -51,7 +52,7 @@ fun ComposeContextPendingMemberActionsView(
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
       ) {
-        Text(stringResource(MR.strings.reject_pending_member_button), color = Color.Red)
+        Text(stringResource(MR.strings.reject_pending_member_button), color = MaterialTheme.colors.error)
       }
 
       Column(

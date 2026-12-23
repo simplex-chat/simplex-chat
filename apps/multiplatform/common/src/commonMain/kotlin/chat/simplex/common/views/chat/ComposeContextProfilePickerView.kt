@@ -226,7 +226,7 @@ fun ComposeContextProfilePickerView(
     LazyColumnWithScrollBarNoAppBar(
       Modifier
         .heightIn(max = MAX_USER_PICKER_HEIGHT)
-        .background(MaterialTheme.colors.surface),
+        .background(surfaceContainerHighColor()),
       reverseLayout = true,
       maxHeight = remember { mutableStateOf(MAX_USER_PICKER_HEIGHT) },
       containerAlignment = Alignment.BottomEnd
@@ -273,7 +273,7 @@ fun ComposeContextProfilePickerView(
   fun CurrentSelection() {
     Column(
       Modifier
-        .background(MaterialTheme.colors.surface),
+        .background(surfaceContainerHighColor()),
     ) {
       Text(
         generalGetString(MR.strings.context_user_picker_your_profile),

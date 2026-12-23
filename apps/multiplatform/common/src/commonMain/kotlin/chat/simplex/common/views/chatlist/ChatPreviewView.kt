@@ -10,6 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
@@ -242,7 +243,7 @@ fun ChatPreviewView(
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,
         style = TextStyle(
-          fontFamily = Inter,
+          fontFamily = MollyFontFamily,
           fontSize = 15.sp,
           color = onSurfaceVariantColor(),
           lineHeight = 21.sp
@@ -298,7 +299,7 @@ fun ChatPreviewView(
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,
         style = TextStyle(
-          fontFamily = Inter,
+          fontFamily = MollyFontFamily,
           fontSize = 15.sp,
           color = onSurfaceVariantColor(),
           lineHeight = 21.sp
@@ -476,10 +477,10 @@ fun ChatPreviewView(
                   disabled -> MaterialTheme.colors.secondary
                   cInfo is ChatInfo.Group -> {
                     val enableNtfs = cInfo.groupInfo.chatSettings.enableNtfs
-                    if (enableNtfs == MsgFilter.All || enableNtfs == MsgFilter.Mentions) MaterialTheme.colors.primaryVariant else MaterialTheme.colors.secondary
+                    if (enableNtfs == MsgFilter.All || enableNtfs == MsgFilter.Mentions) MaterialTheme.colors.primary else MaterialTheme.colors.secondary
                   }
 
-                  else -> if (showNtfsIcon) MaterialTheme.colors.secondary else MaterialTheme.colors.primaryVariant
+                  else -> if (showNtfsIcon) MaterialTheme.colors.secondary else MaterialTheme.colors.primary
                 }
                 if (unreadMentions > 0 && n > 1) {
                   Icon(
@@ -495,15 +496,15 @@ fun ChatPreviewView(
                     Icon(
                       painterResource(attentionIcon),
                       contentDescription = generalGetString(MR.strings.notifications),
-                      tint = Color.White,
+                      tint = MaterialTheme.colors.onPrimary,
                       modifier = Modifier.widthIn(max = 14.sp.toDp()).requiredSize(badgeIconSize.toDp())
                     )
                   }
                 } else {
                   val onlySilent = chat.chatStats.allUnreadSilent && !chat.chatStats.unreadChat
-                  val badgeColor = if (disabled || showNtfsIcon || onlySilent) MaterialTheme.colors.secondary else MaterialTheme.colors.primaryVariant
+                  val badgeColor = if (disabled || showNtfsIcon || onlySilent) MaterialTheme.colors.secondary else MaterialTheme.colors.primary
                   ChatPreviewBadge(badgeColor, outline = onlySilent) {
-                    Text(if (n > 0) unreadCountStr(n) else "", color = if (onlySilent) badgeColor else Color.White, fontSize = 12.sp)
+                    Text(if (n > 0) unreadCountStr(n) else "", color = if (onlySilent) badgeColor else MaterialTheme.colors.onPrimary, fontSize = 12.sp)
                   }
                 }
               }
@@ -542,7 +543,7 @@ fun ChatPreviewView(
 
 @Composable
 private fun SmallContentPreview(borderColor: Color = MaterialTheme.colors.onSurface.copy(alpha = 0.12f), content: @Composable BoxScope.() -> Unit) {
-  Box(Modifier.padding(top = 2.sp.toDp(), end = 8.sp.toDp()).size(36.sp.toDp()).border(0.5.dp, borderColor, RoundedCornerShape(22)).clip(RoundedCornerShape(22))) {
+  Box(Modifier.padding(top = 2.sp.toDp(), end = 8.sp.toDp()).size(36.sp.toDp()).border(0.5.dp, borderColor, RoundedCornerShape(12.dp)).clip(RoundedCornerShape(12.dp))) {
     content()
   }
 }
@@ -603,7 +604,7 @@ fun UnreadBadge(
 ) {
   Text(
     text,
-    color = Color.White,
+    color = if (backgroundColor.luminance() > 0.5f) Color(0xFF1B1B1D) else Color.White,
     fontSize = 10.sp,
     style = TextStyle(textAlign = TextAlign.Center),
     modifier = Modifier

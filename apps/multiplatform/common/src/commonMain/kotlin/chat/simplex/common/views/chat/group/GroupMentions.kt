@@ -215,7 +215,7 @@ fun GroupMentions(
     LazyColumnWithScrollBarNoAppBar(
       Modifier
         .heightIn(max = MAX_PICKER_HEIGHT)
-        .background(MaterialTheme.colors.surface),
+        .background(surfaceContainerHighColor()),
       maxHeight = remember { mutableStateOf(MAX_PICKER_HEIGHT) },
       containerAlignment = Alignment.BottomEnd
     ) {
@@ -265,7 +265,7 @@ fun GroupMentions(
 
 @Composable
 private fun MaxMentionsReached() {
-  Column(Modifier.background(MaterialTheme.colors.surface)) {
+  Column(Modifier.background(surfaceContainerHighColor())) {
     Divider()
     Row(
       Modifier.fillMaxWidth(),

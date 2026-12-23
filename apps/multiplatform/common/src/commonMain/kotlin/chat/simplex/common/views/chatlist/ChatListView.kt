@@ -627,7 +627,7 @@ private fun ChatListToolbar(userPickerState: MutableStateFlow<AnimatedViewState>
               painterResource(MR.images.ic_edit_filled),
               stringResource(MR.strings.add_contact_or_create_group),
               Modifier.size(sp16),
-              tint = Color.White
+              tint = MaterialTheme.colors.onPrimary
             )
           }
         }

@@ -142,8 +142,8 @@ fun UserPicker(
   }
 
   val oneHandUI = remember { appPrefs.oneHandUI.state }
-  val iconColor = MaterialTheme.colors.secondaryVariant
-  val background = if (appPlatform.isAndroid) MaterialTheme.colors.background.mixWith(MaterialTheme.colors.onBackground, alpha = 1 - userPickerAlpha()) else MaterialTheme.colors.surface
+  val iconColor = onSurfaceVariantColor()
+  val background = if (appPlatform.isAndroid) surfaceContainerLowColor().copy(alpha = userPickerAlpha()) else surfaceContainerLowColor()
   PlatformUserPicker(
     modifier = Modifier
       .height(IntrinsicSize.Min)
@@ -457,10 +457,10 @@ fun UserProfilePickerItem(
           ) {
             Text(
               unreadCountStr(unreadCount),
-              color = Color.White,
+              color = if (u.showNtfs) MaterialTheme.colors.onPrimary else MaterialTheme.colors.onSecondary,
               fontSize = 10.sp,
               modifier = Modifier
-                .background(if (u.showNtfs) MaterialTheme.colors.primaryVariant else MaterialTheme.colors.secondary, shape = CircleShape)
+                .background(if (u.showNtfs) MaterialTheme.colors.primary else MaterialTheme.colors.secondary, shape = CircleShape)
                 .padding(2.dp)
                 .badgeLayout()
             )
@@ -600,10 +600,10 @@ fun DevicePill(
     Modifier
       .clip(RoundedCornerShape(8.dp))
       .border(
-        BorderStroke(1.dp, MaterialTheme.colors.secondaryVariant),
+        BorderStroke(1.dp, if (active) MaterialTheme.colors.primary else outlineVariantColor()),
         shape = RoundedCornerShape(8.dp)
       )
-      .background(if (active) MaterialTheme.colors.secondaryVariant else Color.Transparent)
+      .background(if (active) MaterialTheme.appColors.primaryVariant2 else Color.Transparent)
       .clickable(
         enabled = !active,
         onClick = onClick,
@@ -666,12 +666,12 @@ fun HostDisconnectButton(onClick: (() -> Unit)?) {
 fun BoxScope.userUnreadBadge(unreadCount: Int, userMuted: Boolean, hasPadding: Boolean) {
   Text(
     if (unreadCount > 0) unreadCountStr(unreadCount) else "",
-    color = Color.White,
+    color = if (userMuted) MaterialTheme.colors.onPrimary else MaterialTheme.colors.onSecondary,
     fontSize = 10.sp,
     style = TextStyle(textAlign = TextAlign.Center),
     modifier = Modifier
       .offset(y = if (hasPadding) 3.sp.toDp() else -4.sp.toDp(), x = if (hasPadding) 0.dp else 4.sp.toDp())
-      .background(if (userMuted) MaterialTheme.colors.primaryVariant else MaterialTheme.colors.secondary, shape = CircleShape)
+      .background(if (userMuted) MaterialTheme.colors.primary else MaterialTheme.colors.secondary, shape = CircleShape)
       .badgeLayout()
       .padding(horizontal = 2.sp.toDp())
       .padding(vertical = 2.sp.toDp())

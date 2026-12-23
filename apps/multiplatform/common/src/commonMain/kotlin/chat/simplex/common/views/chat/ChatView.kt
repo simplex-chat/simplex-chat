@@ -2955,7 +2955,9 @@ private fun TopEndFloatingButton(
     FloatingActionButton(
       {}, // no action here
       modifier.size(48.dp).onRightClick(onLongClick),
-      backgroundColor = MaterialTheme.colors.secondaryVariant,
+      shape = RoundedCornerShape(18.dp),
+      backgroundColor = surfaceContainerHighColor(),
+      contentColor = MaterialTheme.colors.onSurface,
       elevation = FloatingActionButtonDefaults.elevation(0.dp, 0.dp),
       interactionSource = interactionSource,
     ) {
@@ -2964,7 +2966,7 @@ private fun TopEndFloatingButton(
       } else {
         Text(
           unreadCountStr(unreadCount.value),
-          color = if (onlySilentUnread.value) MaterialTheme.colors.secondary else MaterialTheme.colors.primary,
+          color = if (onlySilentUnread.value) onSurfaceVariantColor() else MaterialTheme.colors.onSurface,
           fontSize = 14.sp,
         )
       }
@@ -3080,15 +3082,14 @@ private fun FloatingDate(
         text = if (date != null) getTimestampDateText(date) else "",
         Modifier
           .background(
-            color = MaterialTheme.colors.secondaryVariant,
-            RoundedCornerShape(25.dp)
+            color = surfaceContainerLowColor(),
+            RoundedCornerShape(14.dp)
           )
-          .padding(vertical = 4.dp, horizontal = 8.dp)
-          .clip(RoundedCornerShape(25.dp)),
+          .padding(vertical = 4.dp, horizontal = 10.dp),
         fontSize = 14.sp,
         fontWeight = FontWeight.Medium,
         textAlign = TextAlign.Center,
-        color = MaterialTheme.colors.secondary
+        color = onSurfaceVariantColor()
       )
     }
   }
@@ -3164,14 +3165,21 @@ private fun ButtonRow(horizontalArrangement: Arrangement.Horizontal, content: @C
 
 @Composable
 private fun DateSeparator(date: Instant) {
-  Text(
-    text = getTimestampDateText(date),
-    Modifier.padding(vertical = DEFAULT_PADDING_HALF + 4.dp, horizontal = DEFAULT_PADDING_HALF).fillMaxWidth(),
-    fontSize = 14.sp,
-    fontWeight = FontWeight.Medium,
-    textAlign = TextAlign.Center,
-    color = MaterialTheme.colors.secondary
-  )
+  Box(
+    Modifier.fillMaxWidth().padding(vertical = DEFAULT_PADDING_HALF + 4.dp, horizontal = DEFAULT_PADDING_HALF),
+    contentAlignment = Alignment.Center
+  ) {
+    Text(
+      text = getTimestampDateText(date),
+      Modifier
+        .background(surfaceContainerLowColor(), RoundedCornerShape(14.dp))
+        .padding(vertical = 4.dp, horizontal = 10.dp),
+      fontSize = 14.sp,
+      fontWeight = FontWeight.Medium,
+      textAlign = TextAlign.Center,
+      color = onSurfaceVariantColor()
+    )
+  }
 }
 
 @Composable
@@ -3373,14 +3381,16 @@ private fun BoxScope.BottomEndFloatingButton(
         onClick = onClick,
         elevation = FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp),
         modifier = Modifier.padding(end = DEFAULT_PADDING, bottom = DEFAULT_PADDING + composeViewHeight.value).align(Alignment.BottomEnd).size(48.dp),
-        backgroundColor = MaterialTheme.colors.secondaryVariant,
+        shape = RoundedCornerShape(18.dp),
+        backgroundColor = surfaceContainerHighColor(),
+        contentColor = MaterialTheme.colors.onSurface,
       ) {
         if (requestedBottomScroll.value) {
           LoadingProgressIndicator()
         } else {
           Text(
             unreadCountStr(unreadCount.value),
-            color = if (onlySilentUnread.value) MaterialTheme.colors.secondary else MaterialTheme.colors.primary,
+            color = if (onlySilentUnread.value) onSurfaceVariantColor() else MaterialTheme.colors.onSurface,
             fontSize = 14.sp,
           )
         }
@@ -3391,7 +3401,9 @@ private fun BoxScope.BottomEndFloatingButton(
         onClick = onClick,
         elevation = FloatingActionButtonDefaults.elevation(0.dp, 0.dp, 0.dp, 0.dp),
         modifier = Modifier.padding(end = DEFAULT_PADDING, bottom = DEFAULT_PADDING + composeViewHeight.value).align(Alignment.BottomEnd).size(48.dp),
-        backgroundColor = MaterialTheme.colors.secondaryVariant,
+        shape = RoundedCornerShape(18.dp),
+        backgroundColor = surfaceContainerHighColor(),
+        contentColor = MaterialTheme.colors.onSurface,
       ) {
         if (requestedBottomScroll.value) {
           LoadingProgressIndicator()
@@ -3399,7 +3411,7 @@ private fun BoxScope.BottomEndFloatingButton(
           Icon(
             painter = painterResource(MR.images.ic_keyboard_arrow_down),
             contentDescription = null,
-            tint = MaterialTheme.colors.primary
+            tint = MaterialTheme.colors.onSurface
           )
         }
       }

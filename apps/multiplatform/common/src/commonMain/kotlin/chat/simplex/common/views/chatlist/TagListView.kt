@@ -298,7 +298,7 @@ fun ModalData.TagListEditor(
         Icon(
           painterResource(MR.images.ic_error),
           contentDescription = stringResource(MR.strings.error),
-          tint = if (showErrorMessage) Color.Red else Color.Transparent,
+          tint = if (showErrorMessage) MaterialTheme.colors.error else Color.Transparent,
           modifier = Modifier
             .size(19.sp.toDp())
             .offset(x = 2.sp.toDp())
@@ -333,7 +333,7 @@ private fun DeleteTagAction(rhId: Long?, tag: ChatTag, showMenu: MutableState<Bo
       deleteTagDialog(rhId, tag, saving)
       showMenu.value = false
     },
-    color = Color.Red
+    color = MaterialTheme.colors.error
   )
 }
 

@@ -1804,8 +1804,8 @@ fun ComposeView(
       }
     }
 
-    Surface(color = MaterialTheme.colors.background, contentColor = MaterialTheme.colors.onBackground) {
-      Divider()
+    Surface(color = surfaceContainerHighColor(), contentColor = MaterialTheme.colors.onSurface) {
+      Divider(color = outlineVariantColor())
       if (chat.chatInfo is ChatInfo.Group && chat.chatInfo.groupInfo.nextConnectPrepared) {
         if (chat.chatInfo.groupInfo.businessChat == null) {
           val isChannel = chat.chatInfo.groupInfo.useRelays
@@ -1975,7 +1975,7 @@ private fun OwnerChannelRelayBar(
   val allBroken = activeCount == 0 && (failedCount + removedCount) == total
   val members = chatModel.groupMembers.value.associateBy { it.groupMemberId }
   val sorted = relays.map { relay -> relay to members[relay.groupMemberId] }.sortedBy { relayDisplayName(it.first) }
-  Column(Modifier.background(MaterialTheme.colors.surface)) {
+  Column(Modifier.background(surfaceContainerHighColor())) {
     RelayBarHeader(relayListExpanded) {
       if (!allBroken && activeCount + failedCount + removedCount < total) {
         RelayProgressIndicator(active = activeCount, total = total)
@@ -2072,7 +2072,7 @@ private fun SubscriberChannelRelayBar(
 ) {
   val errorCount = removedCount + failedCount
   val allBroken = connectedCount == 0 && errorCount == total
-  Column(Modifier.background(MaterialTheme.colors.surface)) {
+  Column(Modifier.background(surfaceContainerHighColor())) {
     RelayBarHeader(relayListExpanded) {
       if (total == 0) {
         Text(generalGetString(MR.strings.relay_bar_no_relays), color = MaterialTheme.colors.secondary)
