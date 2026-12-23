@@ -67,6 +67,9 @@ private val iconBox = IntSize(NOTIFICATION_ICON_SIDE, NOTIFICATION_ICON_SIDE)
 
 fun chatPictureBox(shownWidth: Int): IntSize = IntSize(shownWidth.coerceIn(1, MAX_PICTURE_SIDE), MAX_PICTURE_SIDE)
 
+fun pictureCovers(picture: ImageBitmap, box: IntSize): Boolean =
+  picture.width >= minOf(box.width.toLong(), box.height.toLong() * picture.width / picture.height)
+
 fun squarePictureBox(side: Int, picture: IntSize): IntSize {
   fun covering(long: Int, short: Int): Int = ((side.toLong() * long + short - 1) / short).toInt()
   val width = if (picture.width > picture.height && picture.height > 0) covering(picture.width, picture.height) else side

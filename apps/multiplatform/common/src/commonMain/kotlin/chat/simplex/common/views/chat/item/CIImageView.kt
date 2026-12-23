@@ -189,7 +189,16 @@ fun CIImageView(
 
   suspend fun imageAndFilePath(file: CIFile?): Triple<ImageBitmap, Boolean, String>? {
     val filePath = getLoadedFilePath(file) ?: return null
-    return withFilePath(file, cachedLoadedImage(file, smallView) ?: PictureDecoder.decoded(PictureDecoder.pictures, "${file?.fileId} $filePath${if (smallView) " small" else ""}", pictureScope) { getLoadedImage(file, decodeBox, it, smallView) })
+    return withFilePath(file, cachedLoadedImage(file, smallView, decodeBox) ?: PictureDecoder.decoded(PictureDecoder.pictures, "${file?.fileId} $filePath${if (smallView) " small" else ""} $decodeBox", pictureScope) { getLoadedImage(file, decodeBox, it, smallView) })
+  }
+
+  suspend fun refresh(res: MutableState<Triple<ImageBitmap, Boolean, String>?>) {
+    val shown = res.value
+    if (shown == null || shown.third != getLoadedFilePath(file)) {
+      res.value = imageAndFilePath(file)
+    } else if (!pictureCovers(shown.first, decodeBox)) {
+      imageAndFilePath(file)?.let { res.value = it }
+    }
   }
 
   val view = LocalMultiplatformView()
@@ -220,24 +229,20 @@ fun CIImageView(
       .desktopModifyBlurredState(blurred, showMenu),
     contentAlignment = Alignment.TopEnd
   ) {
-    val res: MutableState<Triple<ImageBitmap, Boolean, String>?> = remember { mutableStateOf(withFilePath(file, cachedLoadedImage(file, smallView))) }
+    val res: MutableState<Triple<ImageBitmap, Boolean, String>?> = remember { mutableStateOf(withFilePath(file, cachedLoadedImage(file, smallView, decodeBox))) }
     // Hidden media is not worth reading, decoding at full size and caching.
     val revealed = !blurHidesMedia(!smallView, blurred)
     if (revealed) {
       if (chatModel.connectedToRemote()) {
-        LaunchedEffect(file, CIFile.cachedRemoteFileRequests.toList()) {
+        LaunchedEffect(file, decodeBox, CIFile.cachedRemoteFileRequests.toList()) {
           withBGApi {
             file?.loadRemoteFile(false)
-            if (res.value == null || res.value!!.third != getLoadedFilePath(file)) {
-              res.value = imageAndFilePath(file)
-            }
+            refresh(res)
           }
         }
       } else {
-        LaunchedEffect(file) {
-          if (res.value == null || res.value!!.third != getLoadedFilePath(file)) {
-            res.value = imageAndFilePath(file)
-          }
+        LaunchedEffect(file, decodeBox) {
+          refresh(res)
         }
       }
     }

@@ -133,6 +133,68 @@ class BackgroundDecodeTest {
   }
 
   @Test
+  fun aChatPictureIsDecodedAgainForAWiderBoxAndKeptForANarrowerOneOrWhenItIsWhole() {
+    val name = "box-${UUID.randomUUID()}.png"
+    val path = getAppFilePath(name)
+    val picture = File(path).also { it.parentFile.mkdirs(); it.writeBytes(png(java.awt.Color.BLUE, 1000, 750)) }
+    val file = CIFile(fileId = 1, fileName = name, fileSize = 1, fileSource = CryptoFile(name, null), fileStatus = CIFileStatus.RcvComplete, fileProtocol = FileProtocol.XFTP)
+    val pictures = FakePictures()
+    try {
+      fun loaded(width: Int) = runBlocking { getLoadedImage(file, chatPictureBox(width), PictureScope()) }?.first?.width
+      assertEquals(300, loaded(300))
+      assertNull(cachedLoadedImage(file, box = chatPictureBox(500)))
+      assertEquals(300, cachedLoadedImage(file)?.first?.width)
+      assertEquals(500, loaded(500))
+      assertEquals(500, loaded(400))
+      assertEquals(1000, loaded(2000))
+      assertEquals(1000, loaded(3000))
+      assertEquals(1000, cachedLoadedImage(file, box = chatPictureBox(4000))?.first?.width)
+      assertEquals(listOf(path, path, path), pictures.opened.toList())
+    } finally {
+      pictures.close()
+      clearImageCaches()
+      picture.delete()
+    }
+  }
+
+  @Test
+  fun aRowWidenedWithItsWindowDecodesItsPictureAgainAtTheWiderBox() {
+    awaitDecodes()
+    val preview = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.RED))
+    val name = "widened-${UUID.randomUUID()}.png"
+    val path = getAppFilePath(name)
+    val picture = File(path).also { it.parentFile.mkdirs(); it.writeBytes(png(java.awt.Color.BLUE, 1000, 750)) }
+    val file = CIFile(fileId = 1, fileName = name, fileSize = 1, fileSource = CryptoFile(name, null), fileStatus = CIFileStatus.RcvComplete, fileProtocol = FileProtocol.XFTP)
+    val windowState = simplexWindowState.windowState
+    val blurRadius = appPrefs.privacyMediaBlurRadius.get()
+    val pictures = FakePictures()
+    fun decodedWidth() = cachedLoadedImage(file)?.first?.width
+    try {
+      appPrefs.privacyMediaBlurRadius.set(0)
+      simplexWindowState.windowState = WindowState(size = DpSize(400.dp, 600.dp))
+      ImageComposeScene(width = 800, height = 600, density = Density(1f), coroutineContext = Dispatchers.Unconfined) {
+        CIImageView(preview, file, media = CIMedia(1000, 750, CIMediaSize.File), imageProvider = { error("not opened") }, showMenu = mutableStateOf(false), smallView = false, receiveFile = {})
+      }.use { scene ->
+        scene.shown()
+        until { decodedWidth() == 300 }
+        simplexWindowState.windowState.size = DpSize(800.dp, 600.dp)
+        until { scene.shown(); decodedWidth() == 500 }
+        simplexWindowState.windowState.size = DpSize(500.dp, 600.dp)
+        scene.shown()
+        awaitDecodes()
+        assertEquals(500, decodedWidth())
+      }
+      assertEquals(listOf(path, path), pictures.opened.filter { it == path })
+    } finally {
+      simplexWindowState.windowState = windowState
+      appPrefs.privacyMediaBlurRadius.set(blurRadius)
+      pictures.close()
+      clearImageCaches()
+      picture.delete()
+    }
+  }
+
+  @Test
   fun aChatListSquareDecodesItsPictureInTheBoxCoveringItsSideAndCachesItApartFromTheRow() {
     awaitDecodes()
     val preview = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.RED))

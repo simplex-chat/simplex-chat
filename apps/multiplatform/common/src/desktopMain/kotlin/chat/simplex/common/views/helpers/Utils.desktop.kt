@@ -112,7 +112,7 @@ actual fun getAppFileUri(fileName: String): URI {
   }
 }
 
-private val loadedImageCache = BitmapCache<Pair<ImageBitmap, Boolean>>(128L shl 20) { it.first }
+private val loadedImageCache = BitmapCache<CachedChatPicture>(128L shl 20) { it.picture.first }
 
 actual fun clearImageCaches() {
   loadedImageCache.clear()
@@ -124,13 +124,15 @@ actual suspend fun getLoadedImage(file: CIFile?, box: IntSize, scope: PictureSco
   val filePath = getLoadedFilePath(file)
   return if (filePath != null) {
     val key = loadedImageKey(filePath, smallView)
-    loadedImageCache[key] ?: decodeReceivedPicture(filePath, filePath, file?.fileSource?.cryptoArgs, PictureOrigin.Others, box, scope)?.also { loadedImageCache[key] = it }
+    loadedImageCache[key]?.takeIf { it.covers(box) }?.picture
+      ?: decodeReceivedPicture(filePath, filePath, file?.fileSource?.cryptoArgs, PictureOrigin.Others, box, scope)?.also { loadedImageCache[key] = CachedChatPicture(it, box) }
   } else {
     null
   }
 }
 
-actual fun cachedLoadedImage(file: CIFile?, smallView: Boolean): Pair<ImageBitmap, Boolean>? = getLoadedFilePath(file)?.let { loadedImageCache[loadedImageKey(it, smallView)] }
+actual fun cachedLoadedImage(file: CIFile?, smallView: Boolean, box: IntSize?): Pair<ImageBitmap, Boolean>? =
+  getLoadedFilePath(file)?.let { loadedImageCache[loadedImageKey(it, smallView)] }?.takeIf { box == null || it.covers(box) }?.picture
 
 actual fun getFileName(uri: URI): String? = uri.toFile().name
 

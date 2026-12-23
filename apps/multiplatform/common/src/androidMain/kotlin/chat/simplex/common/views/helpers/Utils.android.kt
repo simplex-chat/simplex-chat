@@ -174,8 +174,8 @@ internal fun loadedImageKey(file: CIFile, smallView: Boolean): String = "${file.
 
 private val loadedImageCache by lazy {
   val memoryClassMB = (androidAppContext.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).memoryClass
-  object : LruCache<String, Pair<ImageBitmap, Boolean>>(memoryClassMB * 1024 * 1024 / 8) {
-    override fun sizeOf(key: String, value: Pair<ImageBitmap, Boolean>): Int = value.first.asAndroidBitmap().allocationByteCount
+  object : LruCache<String, CachedChatPicture>(memoryClassMB * 1024 * 1024 / 8) {
+    override fun sizeOf(key: String, value: CachedChatPicture): Int = value.picture.first.asAndroidBitmap().allocationByteCount
   }.also { cache ->
     androidAppContext.registerComponentCallbacks(object : ComponentCallbacks2 {
       override fun onTrimMemory(level: Int) {
@@ -196,14 +196,15 @@ actual suspend fun getLoadedImage(file: CIFile?, box: IntSize, scope: PictureSco
   val filePath = getLoadedFilePath(file)
   return if (filePath != null && file != null) {
     val key = loadedImageKey(file, smallView)
-    loadedImageCache[key] ?: decodeReceivedPicture(key, filePath, file.fileSource?.cryptoArgs, PictureOrigin.Others, box, scope)?.also { loadedImageCache.put(key, it) }
+    loadedImageCache[key]?.takeIf { it.covers(box) }?.picture
+      ?: decodeReceivedPicture(key, filePath, file.fileSource?.cryptoArgs, PictureOrigin.Others, box, scope)?.also { loadedImageCache.put(key, CachedChatPicture(it, box)) }
   } else {
     null
   }
 }
 
-actual fun cachedLoadedImage(file: CIFile?, smallView: Boolean): Pair<ImageBitmap, Boolean>? =
-  if (file != null && getLoadedFilePath(file) != null) loadedImageCache[loadedImageKey(file, smallView)] else null
+actual fun cachedLoadedImage(file: CIFile?, smallView: Boolean, box: IntSize?): Pair<ImageBitmap, Boolean>? =
+  if (file != null && getLoadedFilePath(file) != null) loadedImageCache[loadedImageKey(file, smallView)]?.takeIf { box == null || it.covers(box) }?.picture else null
 
 actual fun getFileName(uri: URI): String? {
   return try {
