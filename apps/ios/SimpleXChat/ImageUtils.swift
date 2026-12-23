@@ -96,11 +96,13 @@ public struct PictureView<Content: View, Placeholder: View, Failure: View>: View
     }
 
     public var body: some View {
-        if let request, let picture = loaded.flatMap({ $0.request == request ? $0.picture : nil }) ?? cachedPicture(request) {
-            content(picture)
+        if let request, let shown = shownPicture(request) {
+            content(shown.picture)
                 .task(id: request) {
-                    if loaded?.request != request {
-                        loaded = (request, picture)
+                    if !shown.current {
+                        await load(request)
+                    } else if loaded?.request != request {
+                        loaded = (request, shown.picture)
                     }
                 }
         } else if let failure, failed == request {
@@ -109,13 +111,27 @@ public struct PictureView<Content: View, Placeholder: View, Failure: View>: View
             placeholder()
                 .task(id: request) {
                     if let request {
-                        if let picture = await loadPicture(request, in: scope), !Task.isCancelled {
-                            loaded = (request, picture)
-                        } else if !Task.isCancelled {
-                            failed = request
-                        }
+                        await load(request)
                     }
                 }
+        }
+    }
+
+    private func shownPicture(_ request: PictureRequest) -> (picture: LoadedPicture, current: Bool)? {
+        if let picture = loaded.flatMap({ $0.request == request ? $0.picture : nil }) ?? cachedPicture(request) {
+            return (picture, true)
+        }
+        if let loaded, loaded.request.source == request.source, failed != request {
+            return (loaded.picture, false)
+        }
+        return nil
+    }
+
+    private func load(_ request: PictureRequest) async {
+        if let picture = await loadPicture(request, in: scope), !Task.isCancelled {
+            loaded = (request, picture)
+        } else if !Task.isCancelled {
+            failed = request
         }
     }
 }

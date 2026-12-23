@@ -3851,6 +3851,67 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertEqual(appearances, 1)
     }
 
+    @MainActor
+    func testPictureViewKeepsItsFrameWhileANewWidthDecodes() throws {
+        let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        let name = "width-\(UUID().uuidString).jpg"
+        try XCTUnwrap(picture(CGSize(width: 1200, height: 900), .blue).jpegData(compressionQuality: 0.9)).write(to: getAppFilePath(name))
+        defer { removeFile(name) }
+        let file = CIFile.getSample(fileId: 9208, fileName: name, filePath: name)
+        let narrow = try XCTUnwrap(pictureRequest(file, box: CGSize(width: 300, height: .infinity)))
+        let wide = try XCTUnwrap(pictureRequest(file, box: CGSize(width: 600, height: .infinity)))
+        XCTAssertNotNil(getLoadedPicture(file, box: CGSize(width: 300, height: .infinity)))
+        let lock = NSLock()
+        var started = false
+        let release = DispatchSemaphore(value: 0)
+        let open = chatImageOpen
+        chatImageOpen = { source, key, nonce, origin, width, height, info in
+            if !Thread.isMainThread && width == 600 {
+                lock.lock()
+                started = true
+                lock.unlock()
+                release.wait()
+            }
+            return open(source, key, nonce, origin, width, height, info)
+        }
+        defer { chatImageOpen = open }
+        defer { release.signal() }
+        var request = narrow
+        var appearances = 0
+        var placeholders = 0
+        let renders = Renders()
+        let window = UIWindow(windowScene: windowScene)
+        window.rootViewController = UIHostingController(rootView: Rerendered(renders: renders) {
+            PictureView(request) { Image(uiImage: $0.image).onAppear { appearances += 1 } } placeholder: { Color.clear.frame(width: 40, height: 30).onAppear { placeholders += 1 } }
+        })
+        window.frame = CGRect(x: 0, y: 0, width: 100, height: 100)
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        XCTAssertTrue(runLoopUntil(5) { appearances == 1 })
+        request = wide
+        renders.count += 1
+        XCTAssertTrue(runLoopUntil(5) {
+            lock.lock()
+            defer { lock.unlock() }
+            return started
+        })
+        RunLoop.main.run(until: Date.now.addingTimeInterval(0.3))
+        XCTAssertEqual(placeholders, 0)
+        release.signal()
+        let deadline = Date.now.addingTimeInterval(5)
+        while pictureDecodesPending && Date.now < deadline {
+            RunLoop.main.run(until: Date.now.addingTimeInterval(0.02))
+        }
+        RunLoop.main.run(until: Date.now.addingTimeInterval(0.3))
+        XCTAssertEqual(placeholders, 0)
+        XCTAssertEqual(appearances, 1)
+        XCTAssertNotNil(cachedPicture(wide))
+    }
+
     private func refusedPreview() throws -> (request: PictureRequest, opens: () -> Int, restore: () -> Void) {
         let broken = "data:image/jpg;base64," + (Data([0xFF, 0xD8, 0xFF, 0xD9]) + Data(UUID().uuidString.utf8)).base64EncodedString()
         let lock = NSLock()
