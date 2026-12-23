@@ -130,7 +130,7 @@ chatFileTests = do
     it "image, video and link items have their preview's size; an image has its file's size when sent, forwarded or received" testMediaSizes
     it "encrypted image files have their size from their first 16 KB, in their orientation" testMediaSizesEncrypted
     it "an image file received in SMP chunks has its size when its last chunk is saved" testMediaSizeSMPFile
-    it "a size beyond the file's first 16 KB keeps the preview's size, and a bad preview has none" testMediaSizeKeptOrNone
+    it "a size beyond the file's first 16 KB keeps the preview's size, and a bad preview or one whose bytes are not of its data URI's type has none" testMediaSizeKeptOrNone
     it "a WebP file over 16 KB has its size from its first 16 KB" testMediaSizeWebP
     it "an edit that replaces a link preview gives the item the new preview's size" testMediaSizeEdited
     it "the welcome message of an address has its preview's size" testMediaSizeWelcome
@@ -2116,6 +2116,11 @@ testMediaSizeKeptOrNone =
            ]
     bob <## "completed receiving file 2 (commented.jpg) from alice"
     lastItemMedia bob 2 `shouldReturn` fromPreview
+    alice ##> ("/_send @2 json [" <> linkJSON ("data:image/jpg;base64," <> B.unpack (B64.encode $ previewPng (16, 9))) <> "]")
+    alice <# "@bob https://simplex.chat"
+    bob <# "alice> https://simplex.chat"
+    lastItemMedia alice 2 `shouldReturn` Nothing
+    lastItemMedia bob 2 `shouldReturn` Nothing
   where
     jpegWithComment size jpeg = B.take 2 jpeg <> "\xFF\xFE" <> be 2 (size + 2) <> B.replicate size ' ' <> B.drop 2 jpeg
 

@@ -3201,8 +3201,8 @@ filePictureMedia limits file = do
   either (\_ -> pure Nothing) (pictureMedia limits CIMSFile . InputBytes) prefix
 
 previewMedia :: ImageData -> CM' (Maybe CIMedia)
-previewMedia (ImageData uri) = case T.stripPrefix "data:image/jpg;base64," uri <|> T.stripPrefix "data:image/png;base64," uri of
-  Just encoded | Right bytes <- B64.decode (encodeUtf8 encoded) -> do
+previewMedia (ImageData uri) = case (,"\xFF\xD8\xFF") <$> T.stripPrefix "data:image/jpg;base64," uri <|> (,"\x89PNG\r\n\x1a\n") <$> T.stripPrefix "data:image/png;base64," uri of
+  Just (encoded, signature) | Right bytes <- B64.decode (encodeUtf8 encoded), signature `B.isPrefixOf` bytes -> do
     limits <- asks $ mediaLimits . previewMediaTimeoutMs . config
     liftIO $ pictureMedia limits CIMSPreview (InputBytes bytes) `catchOwn'` \_ -> pure Nothing
   _ -> pure Nothing

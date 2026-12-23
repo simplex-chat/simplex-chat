@@ -84,7 +84,8 @@ ChatItem {..., media :: Maybe CIMedia} -- omitted from JSON when Nothing
 ```
 
 Image, video and link items have their preview's size, measured when they are received, sent or edited, after the app
-opts in with `/_start ... media_sizes=on`; an image's file replaces it with the size from the file's first 16 KB, when
+opts in with `/_start ... media_sizes=on`, from a data URI of type jpg or png whose bytes start with that format's
+signature; an image's file replaces it with the size from the file's first 16 KB, when
 the file is received or when the item is sent. The iOS notification extension does not opt in, as on master (ep, 23 Dec,
 Y33 A): an item it receives has no `media`. Loading a chat measures nothing; an item without `media` keeps the
 apps' preview size read. A WebP's header is read from a prefix with `WebPDemuxPartial`, once its canvas is parsed;
