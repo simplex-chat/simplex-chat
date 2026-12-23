@@ -86,6 +86,11 @@ public struct PictureView<Content: View, Placeholder: View, Failure: View>: View
     public var body: some View {
         if let request, let picture = loaded.flatMap({ $0.request == request ? $0.picture : nil }) ?? cachedPicture(request) {
             content(picture)
+                .task(id: request) {
+                    if loaded?.request != request {
+                        loaded = (request, picture)
+                    }
+                }
         } else if let failure, failed == request {
             failure()
         } else {
@@ -507,7 +512,7 @@ private func currentPictureWakes() -> Int {
     return pictureWakes
 }
 
-private final class CachedPicture {
+final class CachedPicture {
     let picture: LoadedPicture
 
     init(_ picture: LoadedPicture) {
@@ -979,7 +984,7 @@ private func previewSource(_ base64Encoded: String) -> PictureSource {
     .dataUri(base64Encoded.hasPrefix("data:image/") ? base64Encoded : "data:image/jpg;base64,\(base64Encoded)")
 }
 
-private var imageCache: NSCache<NSString, CachedPicture> = {
+var imageCache: NSCache<NSString, CachedPicture> = {
     var cache = NSCache<NSString, CachedPicture>()
     cache.countLimit = 1000
     cache.totalCostLimit = 64 << 20

@@ -3420,6 +3420,37 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertEqual(opens(), 3)
     }
 
+    @MainActor
+    func testPictureViewKeepsItsContentWhenTheCacheDropsItsPicture() throws {
+        let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let uri = try previewUri(picture(CGSize(width: 40, height: 30), UIColor(hue: .random(in: 0...1), saturation: 1, brightness: 1, alpha: 1)))
+        let request = try XCTUnwrap(previewRequest(uri))
+        XCTAssertNotNil(imageFromBase64(uri))
+        var appearances = 0
+        let renders = Renders()
+        let window = UIWindow(windowScene: windowScene)
+        window.rootViewController = UIHostingController(rootView: Rerendered(renders: renders) {
+            PictureView(request) { Image(uiImage: $0.image).onAppear { appearances += 1 } } placeholder: { Color.clear.frame(width: 40, height: 30) }
+        })
+        window.frame = CGRect(x: 0, y: 0, width: 100, height: 100)
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        XCTAssertTrue(runLoopUntil(5) { appearances == 1 })
+        RunLoop.main.run(until: Date.now.addingTimeInterval(0.3))
+        imageCache.removeAllObjects()
+        renders.count += 1
+        RunLoop.main.run(until: Date.now.addingTimeInterval(0.3))
+        let deadline = Date.now.addingTimeInterval(5)
+        while pictureDecodesPending && Date.now < deadline {
+            RunLoop.main.run(until: Date.now.addingTimeInterval(0.02))
+        }
+        RunLoop.main.run(until: Date.now.addingTimeInterval(0.3))
+        XCTAssertEqual(appearances, 1)
+    }
+
     private func refusedPreview() throws -> (request: PictureRequest, opens: () -> Int, restore: () -> Void) {
         let broken = "data:image/jpg;base64," + (Data([0xFF, 0xD8, 0xFF, 0xD9]) + Data(UUID().uuidString.utf8)).base64EncodedString()
         let lock = NSLock()
@@ -4123,5 +4154,21 @@ final class PictureSandboxTests: XCTestCase {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
         try data.write(to: url)
         return url
+    }
+}
+
+private final class Renders: ObservableObject {
+    @Published var count = 0
+}
+
+private struct Rerendered<Content: View>: View {
+    @ObservedObject var renders: Renders
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack {
+            Text("\(renders.count)")
+            content()
+        }
     }
 }
