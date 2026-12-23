@@ -78,7 +78,6 @@ internal expect fun writeFrame(image: Long, frame: ImageBitmap): Int
 
 var chatImageNextFrame: (Long, ImageBitmap) -> Int = ::writeFrame
 
-
 sealed class PictureResult<out T> {
   class Opened<out T>(val value: T) : PictureResult<T>()
   object Unsupported : PictureResult<Nothing>()
