@@ -401,8 +401,8 @@ leaves the screen, in the order they wait. Decoding runs off the UI thread on tw
 animation stops and gives its place to a waiting one while the app is in the background or its window is minimized or
 hidden, while the image is behind the privacy blur, and while a full screen modal covers the chat. An animation whose
 frames cost too much to decode stops on the frame it reached. Frames alternate between two bitmaps, and a bitmap is
-written again only after the composition that shows the other one. The chat list preview (`smallView`) stays a still
-image.
+written again only after the composition that shows the other one. The chat list preview (`smallView`) plays on Android
+while the chat list is shown (`LocalChatListHidden`), as Coil played it before, and stays a still image on desktop.
 
 ---
 
