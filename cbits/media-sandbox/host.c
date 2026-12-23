@@ -50,7 +50,6 @@ _Static_assert(sizeof(sandbox_module_prepared) == 8 + 16 * SANDBOX_MAX_PREPARED,
 #define MAX_LARGE_INPUTS 3
 #define LARGE_INPUT ((uint32_t)64 << 10)
 #define HEADER_GROWTH_PAGES 256
-#define HEADER_DEADLINE_NS ((uint64_t)50000000)
 #if WASM_RT_MEMCHECK_GUARD_PAGES
 #define GUARDED_BYTES (((size_t)1 << 32) + ((size_t)2 << 20))
 #endif
@@ -1182,11 +1181,13 @@ static void set_interrupt(sandbox *session)
     wake_watchdog();
 }
 
+_Atomic uint32_t host_header_deadline_ms = 50;
+
 static void start_module_clock(sandbox *session)
 {
   host_leave_module(session);
   lock_watchdog();
-  session->module_deadline_ns = sandbox_now_ns() + HEADER_DEADLINE_NS;
+  session->module_deadline_ns = sandbox_now_ns() + (uint64_t)atomic_load(&host_header_deadline_ms) * 1000000;
   set_interrupt(session);
   unlock_watchdog();
   host_enter_module(session);

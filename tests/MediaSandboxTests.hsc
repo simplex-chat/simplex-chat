@@ -1746,6 +1746,8 @@ foreign import ccall safe "sandbox_load_replaced" sandboxLoadReplaced :: Ptr () 
 
 foreign import ccall unsafe "host_fail_next_worker_set" failNextWorkerSet :: IO ()
 
+foreign import ccall unsafe "sandbox_set_header_deadline" setHeaderDeadline :: Word32 -> IO ()
+
 foreign import ccall safe "sandbox_signal_workers" sandboxSignalWorkers :: Word32 -> IO Word32
 
 foreign import ccall safe "sandbox_call_priority" sandboxCallPriority :: Ptr () -> CInt -> Ptr CInt -> Ptr CInt -> Ptr CInt -> Ptr CInt -> CString -> IO CInt
