@@ -82,7 +82,7 @@ mediaSandboxTests = do
     it "should refuse a decode over the memory limit or the pixel limit" testLimits
     it "should refuse a module trap, an access out of bounds after a message and a recursion past the call depth limit" testTraps
     it "should refuse invalid outputs of the module" testModuleOutputChecks
-    it "should refuse a frame larger than its box, except a WebP still covering the box in either orientation and a JPEG still within twice the box and 4320 per side" testFrameBoxes
+    it "should refuse a frame larger than its box, except a WebP still within libwebp's 1/256 of the picture's side and a JPEG still within twice the box and 4320 per side" testFrameBoxes
     it "should write a still's rows in its orientation, only in order, within its frame and module memory, during its frame" testStripChecks
     it "should stop an endless loop and a recursion at the deadline" $ alone "testNeverEnding"
     it "should stop a header read of an input up to 64 KiB after 50 ms in its module or at its deadline, and a larger one at its deadline" $ alone "testHeaderDeadline"
@@ -510,9 +510,12 @@ testFrameBoxes =
       (jpeg, still, (9000, 9000), 1, (4000, 4000), (4321, 4000), False),
       (jpeg, animation, (40, 60), 1, (2, 3), (3, 3), False),
       (gif, animation, (40, 60), 1, (2, 3), (3, 3), False),
-      (webp, still, (40, 60), 1, (2, 3), (3, 3), True),
-      (webp, still, (40, 60), 1, (2, 3), (4, 3), False),
+      (webp, still, (40, 60), 1, (2, 3), (2, 3), True),
+      (webp, still, (40, 60), 1, (2, 3), (3, 3), False),
+      (webp, still, (40, 60), 6, (3, 2), (2, 3), True),
+      (webp, still, (40, 60), 6, (3, 2), (3, 2), False),
       (webp, still, (1024, 60), 1, (2, 3), (4, 3), True),
+      (webp, still, (1024, 60), 1, (2, 3), (5, 3), False),
       (webp, animation, (40, 60), 1, (2, 3), (3, 3), False)
     ]
     \(kind, playback, sides, rotation, box, (w, h), accepted) -> do
@@ -982,7 +985,7 @@ frameCases = do
       <> [("webp " <> b, webp, box) | (b, box) <- [("whole", wholeBox), ("scaled", (64, 64))]]
       <> [("webp orientation " <> show o, webpWithExif o webp, wholeBox) | o <- [1 .. 8]]
       <> [("webp first frame in a wide canvas " <> b, webpWithCanvas (4320, 4320) animated, box) | (b, box) <- [("fit", (100, 100)), ("larger", (300, 300))]]
-      <> [("webp lossless " <> b, lossless, box) | (b, box) <- [("whole", wholeBox), ("scaled", (512, 512))]]
+      <> [("webp lossless " <> b, lossless, box) | (b, box) <- [("whole", wholeBox), ("scaled", (512, 512)), ("row", (512, 4320))]]
       <> [("gif " <> b, gif, box) | (b, box) <- scaledBoxes]
       <> [("bmp " <> b, BL.toStrict $ encodeBitmap $ photo (37, 70), box) | (b, box) <- scaledBoxes]
       <> [("bmp alpha " <> b, BL.toStrict $ encodeBitmap $ gradient (37, 70), box) | (b, box) <- scaledBoxes]
@@ -1077,6 +1080,7 @@ frameDigestsBefore =
     ("webp first frame in a wide canvas larger", "300x300:CYvrCImRvbT3DDT6 300x300:D/mNdGrfOuQIhpbs"),
     ("webp lossless whole", "2048x396:uMlyWYLrEoZRrnqm 2048x396:+aJiRNXSPOrg3tDK"),
     ("webp lossless scaled", "512x99:nGo2aYmR0rW80WeN 512x99:zg+hjCZAaJmmWw1B"),
+    ("webp lossless row", "512x99:nGo2aYmR0rW80WeN 512x99:zg+hjCZAaJmmWw1B"),
     ("gif whole", "37x70:DD/zzkuT4hUv/7Kr 37x70:DD/zzkuT4hUv/7Kr"),
     ("gif scaled", "8x16:nmcHWOuQT39TN2HI 8x16:nmcHWOuQT39TN2HI"),
     ("bmp whole", "37x70:8f/NUOLfUF7CuoVL 37x70:2sZGo5NWN5gJYHkE"),

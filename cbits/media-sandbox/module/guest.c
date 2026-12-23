@@ -257,7 +257,7 @@ static const char *decode_size(uint32_t box_width, uint32_t box_height, uint32_t
                                uint32_t *decode_height)
 {
   const int swapped = header.orientation >= 5;
-  uint32_t other_width, other_height, eighths;
+  uint32_t eighths;
 
   fit_within(swapped ? box_height : box_width, swapped ? box_width : box_height, width, height);
   *decode_width = *width;
@@ -273,9 +273,8 @@ static const char *decode_size(uint32_t box_width, uint32_t box_height, uint32_t
       *height = *decode_height;
     }
   } else if (playback == PLAYBACK_STILL && header.format == FORMAT_WEBP) {
-    fit_within(swapped ? box_width : box_height, swapped ? box_height : box_width, &other_width, &other_height);
-    *width = *decode_width = maximum(maximum(*width, other_width), (uint32_t)ceil_div(header.width, 256));
-    *height = *decode_height = maximum(maximum(*height, other_height), (uint32_t)ceil_div(header.height, 256));
+    *width = *decode_width = maximum(*width, (uint32_t)ceil_div(header.width, 256));
+    *height = *decode_height = maximum(*height, (uint32_t)ceil_div(header.height, 256));
   }
   return (uint64_t)*decode_width * *decode_height > SANDBOX_MAX_PIXELS ? guest_too_large : NULL;
 }
