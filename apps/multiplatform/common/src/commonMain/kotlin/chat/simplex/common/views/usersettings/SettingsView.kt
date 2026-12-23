@@ -223,7 +223,7 @@ expect fun AppShutdownItem()
         Icon(
           painterResource(MR.images.ic_report_filled),
           contentDescription = stringResource(MR.strings.chat_is_stopped),
-          tint = Color.Red,
+          tint = MaterialTheme.colors.error,
           modifier = Modifier.padding(end = 6.dp)
         )
       }

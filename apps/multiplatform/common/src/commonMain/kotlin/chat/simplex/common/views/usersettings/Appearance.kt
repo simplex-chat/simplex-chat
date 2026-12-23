@@ -219,8 +219,8 @@ object AppearanceScope {
     SectionView(stringResource(MR.strings.appearance_font_size), contentPadding = PaddingValues(horizontal = CARD_PADDING)) {
       Row(Modifier.padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(50.dp)
-          .background(MaterialTheme.colors.surface, RoundedCornerShape(percent = 22))
-          .clip(RoundedCornerShape(percent = 22))
+          .background(surfaceContainerHighColor(), RoundedCornerShape(12.dp))
+          .clip(RoundedCornerShape(12.dp))
           .clickable {
             localFontScale.value = 1f
             appPrefs.fontScale.set(localFontScale.value)
@@ -375,7 +375,7 @@ object AppearanceScope {
           Modifier
             .size(width, height)
             .clip(RoundedCornerShape(percent = cornerRadius))
-            .border(1.dp, if (checked) MaterialTheme.colors.primary.copy(0.8f) else MaterialTheme.colors.onBackground.copy(if (isInDarkTheme()) 0.2f else 0.1f), RoundedCornerShape(percent = cornerRadius))
+            .border(1.dp, if (checked) MaterialTheme.colors.primary else outlineVariantColor(), RoundedCornerShape(percent = cornerRadius))
             .clickable { onChooseType(background?.toType(baseTheme)) },
           contentAlignment = Alignment.Center
         ) {
@@ -410,7 +410,7 @@ object AppearanceScope {
           Modifier
             .size(width, height)
             .clip(RoundedCornerShape(percent = cornerRadius))
-            .border(1.dp, if (type is WallpaperType.Image) MaterialTheme.colors.primary.copy(0.8f) else MaterialTheme.colors.onBackground.copy(0.1f), RoundedCornerShape(percent = cornerRadius))
+            .border(1.dp, if (type is WallpaperType.Image) MaterialTheme.colors.primary else outlineVariantColor(), RoundedCornerShape(percent = cornerRadius))
             .clickable { onChooseType(WallpaperType.Image("", null, null)) },
           contentAlignment = Alignment.Center
         ) {

@@ -54,7 +54,7 @@ fun IncomingCallAlertLayout(
   ignoreCall: () -> Unit,
   acceptCall: () -> Unit
 ) {
-  val color = if (isInDarkTheme()) MaterialTheme.colors.surface else IncomingCallLight
+  val color = if (isInDarkTheme()) surfaceContainerHighColor() else IncomingCallLight
   Column(Modifier.fillMaxWidth().background(color).statusBarsPadding().padding(top = DEFAULT_PADDING, bottom = DEFAULT_PADDING, start = DEFAULT_PADDING, end = 8.dp)) {
     IncomingCallInfo(invitation, chatModel)
     Spacer(Modifier.height(8.dp))
@@ -63,7 +63,7 @@ fun IncomingCallAlertLayout(
         ProfilePreview(profileOf = invitation.contact, size = 64.dp)
       }
       Row(verticalAlignment = Alignment.CenterVertically) {
-        CallButton(stringResource(MR.strings.reject), painterResource(MR.images.ic_call_end_filled), Color.Red, rejectCall)
+        CallButton(stringResource(MR.strings.reject), painterResource(MR.images.ic_call_end_filled), MaterialTheme.colors.error, rejectCall)
         CallButton(stringResource(MR.strings.ignore), painterResource(MR.images.ic_close), MaterialTheme.colors.primary, ignoreCall)
         CallButton(stringResource(MR.strings.accept), painterResource(MR.images.ic_check_filled), SimplexGreen, acceptCall)
       }
@@ -89,7 +89,7 @@ fun IncomingCallInfo(invitation: RcvCallInvitation, chatModel: ChatModel) {
 @Composable
 private fun CallButton(text: String, icon: Painter, color: Color, action: () -> Unit) {
   Surface(
-    shape = RoundedCornerShape(10.dp),
+    shape = RoundedCornerShape(12.dp),
     color = Color.Transparent,
     contentColor = LocalContentColor.current
   ) {

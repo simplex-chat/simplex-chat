@@ -424,7 +424,7 @@ fun ProfileNameField(name: MutableState<String>, placeholder: String = "", isVal
         } else {
           CurrentColors.value.colors.secondary.copy(alpha = 0.3f)
         }
-      } else Color.Red
+      } else CurrentColors.value.colors.error
     }
   }
   val modifier = Modifier

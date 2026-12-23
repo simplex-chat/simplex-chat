@@ -162,13 +162,12 @@ fun OnboardingCardView(
     }
   }
 
-  val labelBg = MaterialTheme.colors.background.mixWith(MaterialTheme.colors.onBackground, 0.97f)
-    .copy(alpha = appPrefs.inAppBarsAlpha.get())
+  val labelBg = surfaceContainerLowColor()
 
   Box(
     Modifier
       .fillMaxSize()
-      .clip(RoundedCornerShape(24.dp))
+      .clip(RoundedCornerShape(28.dp))
       .clickable(onClick = onClick)
   ) {
     Column(Modifier.fillMaxSize()) {

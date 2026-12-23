@@ -163,7 +163,7 @@ fun DatabaseLayout(
       ) {
         Text(
           stringResource(if (users.size > 1) MR.strings.delete_files_and_media_for_all_users else MR.strings.delete_files_and_media_all),
-          color = if (deleteFilesDisabled) MaterialTheme.colors.secondary else Color.Red
+          color = if (deleteFilesDisabled) MaterialTheme.colors.secondary else MaterialTheme.colors.error
         )
       }
     }
@@ -269,8 +269,8 @@ fun DatabaseManagementView() {
           painterResource(MR.images.ic_download),
           stringResource(MR.strings.import_database),
           { withLongRunningApi { importArchiveLauncher.launch("application/zip") } },
-          textColor = Color.Red,
-          iconColor = Color.Red,
+          textColor = MaterialTheme.colors.error,
+          iconColor = MaterialTheme.colors.error,
           disabled = operationsDisabled
         )
         SettingsActionItem(
@@ -284,8 +284,8 @@ fun DatabaseManagementView() {
               }
             }
           },
-          textColor = Color.Red,
-          iconColor = Color.Red,
+          textColor = MaterialTheme.colors.error,
+          iconColor = MaterialTheme.colors.error,
           disabled = operationsDisabled
         )
       }
@@ -305,7 +305,7 @@ fun DatabaseManagementView() {
           ) {
             Text(
               stringResource(MR.strings.delete_database_backup),
-              color = if (operationsDisabled) MaterialTheme.colors.secondary else Color.Red
+              color = if (operationsDisabled) MaterialTheme.colors.secondary else MaterialTheme.colors.error
             )
           }
         }
@@ -409,7 +409,7 @@ fun RunChatSetting(
   SettingsActionItemWithContent(
     icon = if (stopped) painterResource(MR.images.ic_report_filled) else painterResource(MR.images.ic_play_arrow_filled),
     text = chatRunningText,
-    iconColor = if (stopped) Color.Red else MaterialTheme.colors.primary,
+    iconColor = if (stopped) MaterialTheme.colors.error else MaterialTheme.colors.primary,
   ) {
     DefaultSwitch(
       checked = !stopped,

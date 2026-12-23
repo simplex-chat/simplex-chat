@@ -128,7 +128,7 @@ fun DatabaseErrorView(
               painterResource(MR.images.ic_warning_filled),
               contentDescription = null,
               Modifier.size(40.dp).align(Alignment.CenterHorizontally),
-              tint = Color.Red
+              tint = MaterialTheme.colors.error
             )
             Spacer(Modifier.height(12.dp))
             Text(generalGetString(MR.strings.database_downgrade_warning), fontWeight = FontWeight.Bold)

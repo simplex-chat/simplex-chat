@@ -857,7 +857,7 @@ fun ServersErrorFooter(errStr: String) {
     Icon(
       painterResource(MR.images.ic_error),
       contentDescription = stringResource(MR.strings.server_error),
-      tint = Color.Red,
+      tint = MaterialTheme.colors.error,
       modifier = Modifier
         .size(19.sp.toDp())
         .offset(x = 2.sp.toDp())

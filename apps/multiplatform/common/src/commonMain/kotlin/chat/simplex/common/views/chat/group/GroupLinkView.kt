@@ -281,8 +281,8 @@ fun GroupLinkLayout(
               painterResource(MR.images.ic_delete),
               stringResource(MR.strings.delete_link),
               click = deleteLink,
-              iconColor = Color.Red,
-              textColor = Color.Red,
+              iconColor = MaterialTheme.colors.error,
+              textColor = MaterialTheme.colors.error,
             )
           }
           if (creatingGroup && close != null) {

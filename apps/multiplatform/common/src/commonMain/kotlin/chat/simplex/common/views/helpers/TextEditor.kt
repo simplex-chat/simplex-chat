@@ -47,7 +47,7 @@ fun TextEditor(
         } else {
           outlineColor()
         }
-      } else Color.Red
+      } else CurrentColors.value.colors.error
     }
   }
   Box(

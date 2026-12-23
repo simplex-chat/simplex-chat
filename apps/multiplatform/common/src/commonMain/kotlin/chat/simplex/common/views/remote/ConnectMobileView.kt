@@ -130,7 +130,7 @@ fun ConnectMobileLayout(
                 showMenu.value = false
               }
             } else {
-              ItemAction(stringResource(MR.strings.delete_verb), painterResource(MR.images.ic_delete), color = Color.Red) {
+              ItemAction(stringResource(MR.strings.delete_verb), painterResource(MR.images.ic_delete), color = MaterialTheme.colors.error) {
                 deleteHost(host)
                 showMenu.value = false
               }

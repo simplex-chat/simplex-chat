@@ -85,7 +85,7 @@ fun SimplexNameView(
         }
       !verifiable -> Text(simplexName, style = nameStyle)
       verified == DomainVerification.Failed || verified == DomainVerification.Moved ->
-        SimplexNameWithIcon(simplexName, nameStyle, MR.images.ic_close, if (verified == DomainVerification.Failed) Color.Red else MaterialTheme.colors.secondary) { runVerify(manual = true) }
+        SimplexNameWithIcon(simplexName, nameStyle, MR.images.ic_close, if (verified == DomainVerification.Failed) MaterialTheme.colors.error else MaterialTheme.colors.secondary) { runVerify(manual = true) }
       else -> {
         Text(simplexName, style = nameStyle)
         Text(
