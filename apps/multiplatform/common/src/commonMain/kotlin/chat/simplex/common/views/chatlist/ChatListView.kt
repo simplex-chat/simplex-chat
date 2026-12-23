@@ -163,9 +163,8 @@ fun ToggleChatListCard() {
       text = generalGetString(MR.strings.one_hand_ui_change_instruction),
     )
   }
-  val activeBg = MaterialTheme.colors.background.mixWith(MaterialTheme.colors.onBackground, 0.97f)
-    .copy(alpha = appPrefs.inAppBarsAlpha.get())
-  val selectedBg = MaterialTheme.colors.background.mixWith(MaterialTheme.colors.onBackground, 0.92f)
+  val activeBg = surfaceContainerLowColor()
+  val selectedBg = surfaceContainerHighColor()
   Row(
     Modifier
       .padding(horizontal = 16.dp, vertical = 12.dp)
@@ -516,6 +515,7 @@ private fun BoxScope.NewChatSheetFloatingButton(oneHandUI: State<Boolean>, stopp
       .padding(end = DEFAULT_PADDING, bottom = DEFAULT_PADDING)
       .align(Alignment.BottomEnd)
       .size(AppBarHeight * fontSizeSqrtMultiplier),
+    shape = RoundedCornerShape(18.dp),
     elevation = FloatingActionButtonDefaults.elevation(
       defaultElevation = 0.dp,
       pressedElevation = 0.dp,
@@ -523,7 +523,7 @@ private fun BoxScope.NewChatSheetFloatingButton(oneHandUI: State<Boolean>, stopp
       focusedElevation = 0.dp,
     ),
     backgroundColor = if (!stopped) MaterialTheme.colors.primary else MaterialTheme.colors.secondary,
-    contentColor = Color.White
+    contentColor = if (!stopped) MaterialTheme.colors.onPrimary else MaterialTheme.colors.onSecondary
   ) {
     Icon(painterResource(MR.images.ic_edit_filled), stringResource(MR.strings.add_contact_or_create_group), Modifier.size(22.dp * fontSizeSqrtMultiplier))
   }
@@ -533,15 +533,16 @@ private fun BoxScope.NewChatSheetFloatingButton(oneHandUI: State<Boolean>, stopp
 private fun ConnectButton(text: String, onClick: () -> Unit) {
   Button(
     onClick,
-    shape = RoundedCornerShape(21.dp),
+    shape = CircleShape,
     colors = ButtonDefaults.textButtonColors(
-      backgroundColor = MaterialTheme.colors.primaryVariant
+      backgroundColor = MaterialTheme.colors.primary,
+      contentColor = MaterialTheme.colors.onPrimary,
     ),
     elevation = null,
-    contentPadding = PaddingValues(horizontal = DEFAULT_PADDING, vertical = DEFAULT_PADDING_HALF),
-    modifier = Modifier.height(42.dp)
+    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 10.dp),
+    modifier = Modifier.height(40.dp)
   ) {
-    Text(text, color = Color.White)
+    Text(text, color = MaterialTheme.colors.onPrimary)
   }
 }
 
@@ -581,7 +582,7 @@ private fun ChatListToolbar(userPickerState: MutableStateFlow<AnimatedViewState>
         Icon(
           painterResource(MR.images.ic_report_filled),
           generalGetString(MR.strings.chat_is_stopped_indication),
-          tint = Color.Red,
+          tint = MaterialTheme.colors.error,
         )
       }
     }
@@ -852,7 +853,7 @@ private fun ChatListSearchBar(listState: LazyListState, searchText: MutableState
         painterResource(MR.images.ic_search),
         contentDescription = null,
         Modifier.padding(start = DEFAULT_PADDING, end = DEFAULT_PADDING_HALF).size(22.dp * fontSizeSqrtMultiplier),
-        tint = MaterialTheme.colors.secondary
+        tint = onSurfaceVariantColor()
       )
       SearchTextField(
         Modifier.weight(1f).onFocusChanged { focused = it.hasFocus }.focusRequester(focusRequester),
@@ -1365,6 +1366,7 @@ private fun TagsView(searchText: MutableState<TextFieldValue>) {
         Row(
           rowSizeModifier
             .clip(shape = CircleShape)
+            .background(if (current) MaterialTheme.appColors.primaryVariant2 else Color.Transparent, CircleShape)
             .combinedClickable(
               onClick = {
                 if (chatModel.activeChatTagFilter.value == ActiveFilter.UserTag(tag)) {
@@ -1482,6 +1484,7 @@ private fun ExpandedTagFilterView(tag: PresetTagKind) {
     modifier = Modifier
       .sizeIn(minHeight = TAG_MIN_HEIGHT * fontSizeSqrtMultiplier)
       .clip(shape = CircleShape)
+      .background(if (active) MaterialTheme.appColors.primaryVariant2 else Color.Transparent, CircleShape)
       .clickable {
         if (activeFilter.value == ActiveFilter.PresetTag(tag)) {
           chatModel.activeChatTagFilter.value = null

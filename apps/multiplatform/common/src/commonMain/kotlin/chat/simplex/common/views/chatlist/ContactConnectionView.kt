@@ -45,7 +45,7 @@ fun ContactConnectionView(contactConnection: PendingContactConnection) {
         style = TextStyle(
           fontFamily = Inter,
           fontSize = 15.sp,
-          color = if (isInDarkTheme()) MessagePreviewDark else MessagePreviewLight,
+          color = onSurfaceVariantColor(),
           lineHeight = 21.sp
         )
       )

@@ -244,7 +244,7 @@ fun ChatPreviewView(
         style = TextStyle(
           fontFamily = Inter,
           fontSize = 15.sp,
-          color = if (isInDarkTheme()) MessagePreviewDark else MessagePreviewLight,
+          color = onSurfaceVariantColor(),
           lineHeight = 21.sp
         ),
         inlineContent = inlineTextContent,
@@ -270,7 +270,7 @@ fun ChatPreviewView(
       val prefix = when (ci.content.msgContent) {
         is MsgContent.MCReport ->
           buildAnnotatedString {
-            withStyle(SpanStyle(color = Color.Red, fontStyle = FontStyle.Italic)) {
+            withStyle(SpanStyle(color = MaterialTheme.colors.error, fontStyle = FontStyle.Italic)) {
               append(itemPrefixText(ci))
             }
           }
@@ -300,7 +300,7 @@ fun ChatPreviewView(
         style = TextStyle(
           fontFamily = Inter,
           fontSize = 15.sp,
-          color = if (isInDarkTheme()) MessagePreviewDark else MessagePreviewLight,
+          color = onSurfaceVariantColor(),
           lineHeight = 21.sp
         ),
         inlineContent = inlineTextContent,
@@ -644,7 +644,7 @@ fun unreadCountStr(n: Int): String {
     Text(
       ts,
       Modifier.padding(bottom = 5.sp.toDp()).offset(x = if (appPlatform.isDesktop) 1.5.sp.toDp() else 0.dp),
-      color = MaterialTheme.colors.secondary,
+      color = onSurfaceVariantColor(),
       style = MaterialTheme.typography.body2.copy(fontSize = 13.sp),
     )
   }
