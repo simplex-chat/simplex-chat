@@ -49,7 +49,7 @@ static char *preview_of(const char *path)
   return start;
 }
 
-static void measure(const char *name, const char *source, int count)
+static void measure(const char *name, const char *source, int origin, int count)
 {
   double *open_us = calloc(count, sizeof(double)), *frame_us = calloc(count, sizeof(double));
   double *close_us = calloc(count, sizeof(double)), *total_us = calloc(count, sizeof(double));
@@ -59,7 +59,7 @@ static void measure(const char *name, const char *source, int count)
 
   for (int i = -20; i < count; i++) {
     const double t0 = now_us();
-    void *image = chat_image_open(source, NULL, NULL, 0, 4320, 4320, info);
+    void *image = chat_image_open(source, NULL, NULL, origin, 4320, 4320, info);
     const double t1 = now_us();
     const size_t needed = (size_t)info[1] * info[2] * 4;
 
@@ -72,8 +72,12 @@ static void measure(const char *name, const char *source, int count)
       capacity = needed;
     }
     const double t2 = now_us();
-    chat_image_next_frame(image, pixels, info[1] * 4, info[2], 0);
+    const int duration = chat_image_next_frame(image, pixels, info[1] * 4, info[2], 0);
     const double t3 = now_us();
+    if (duration < 0) {
+      fprintf(stderr, "%s: frame status %d\n", name, duration);
+      exit(1);
+    }
     chat_image_close(image);
     const double t4 = now_us();
     if (i >= 0) {
@@ -94,7 +98,7 @@ static void measure(const char *name, const char *source, int count)
 int main(int argc, char **argv)
 {
   int rts_argc = 5;
-  char *rts_argv[] = {"simplex", "+RTS", "-A64m", "-H64m", "-xn", NULL};
+  char *rts_argv[] = {"simplex", "+RTS", "-A4m", "-kc4k", "-xn", NULL};
   char **rts = rts_argv;
 
   if (argc < 3) {
@@ -106,11 +110,11 @@ int main(int argc, char **argv)
   const char *which = argc > 3 ? argv[3] : "all";
   char *preview = preview_of(argv[1]);
   if (strcmp(which, "all") == 0 || strcmp(which, "preview") == 0)
-    measure("preview", preview, count);
+    measure("preview", preview, 2, count);
   if (strcmp(which, "all") == 0 || strcmp(which, "full") == 0)
-    measure("full size", argv[1], count);
+    measure("full size", argv[1], 0, count);
   if (strcmp(which, "all") == 0 || strcmp(which, "tiny") == 0)
-    measure("1 x 1 PNG", tiny_png, count);
+    measure("1 x 1 PNG", tiny_png, 2, count);
   fflush(stdout);
   _exit(0);
 }
