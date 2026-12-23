@@ -3561,6 +3561,54 @@ final class PictureSandboxTests: XCTestCase {
     }
 
     @MainActor
+    func testFullScreenDecodesForANewScreenItsFrameDoesNotCover() throws {
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        let name = "rotated-\(UUID().uuidString).jpg"
+        try XCTUnwrap(picture(CGSize(width: 3000, height: 1000), .red).jpegData(compressionQuality: 0.9)).write(to: getAppFilePath(name))
+        defer { removeFile(name) }
+        let file = CIFile.getSample(fileId: 9529, fileName: name, filePath: name)
+        let item = ChatItem(chatDir: .directRcv, meta: CIMeta.getSample(1, .now, "", .rcvRead), content: .rcvMsgContent(msgContent: .image(text: "", image: try previewUri(picture(CGSize(width: 30, height: 10), .red)))), file: file)
+        let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let scale = windowScene.screen.scale
+        let portrait = Int32((390 * scale).rounded(.up))
+        let landscape = Int32((700 * scale).rounded(.up))
+        let path = getAppFilePath(name).path
+        var boxes: [Int32] = []
+        let lock = NSLock()
+        func opened() -> [Int32] {
+            lock.lock()
+            defer { lock.unlock() }
+            return boxes
+        }
+        let open = chatImageOpen
+        chatImageOpen = { source, key, nonce, origin, width, height, info in
+            if let source, String(cString: source) == path, width != 0 {
+                lock.lock()
+                boxes.append(width)
+                lock.unlock()
+            }
+            return open(source, key, nonce, origin, width, height, info)
+        }
+        defer { chatImageOpen = open }
+        let window = UIWindow(windowScene: windowScene)
+        window.rootViewController = UIHostingController(rootView: FullScreenMediaView(chatItem: item, image: nil, showView: .constant(true)).environmentObject(ChatModel.shared))
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        XCTAssertTrue(runLoopUntil(5) { opened() == [portrait] && !pictureDecodesPending }, "\(opened())")
+        RunLoop.main.run(until: Date.now.addingTimeInterval(0.3))
+        window.frame = CGRect(x: 0, y: 0, width: 700, height: 390)
+        XCTAssertTrue(runLoopUntil(5) { opened() == [portrait, landscape] && !pictureDecodesPending }, "\(opened())")
+        RunLoop.main.run(until: Date.now.addingTimeInterval(0.3))
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
+        RunLoop.main.run(until: Date.now.addingTimeInterval(1))
+        XCTAssertEqual(opened(), [portrait, landscape])
+    }
+
+    @MainActor
     func testFullScreenOfAFileTheSandboxRefusesClosesWithoutAnotherItem() throws {
         try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
         let name = "refused-\(UUID().uuidString).jpg"
