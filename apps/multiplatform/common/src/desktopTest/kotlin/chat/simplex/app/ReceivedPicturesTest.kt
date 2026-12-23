@@ -202,11 +202,11 @@ class ReceivedPicturesTest {
   }
 
   @Test
-  fun aChatPictureIsOpenedInTheBoxOfItsShownWidthWithin4320PixelsPerSide() = withChatFile { file, _ ->
+  fun aChatPictureIsOpenedInTheBoxOfItsShownWidthWithin4320PixelsAndOfTheModulesLargestHeight() = withChatFile { file, _ ->
     runBlocking { getLoadedImage(file, chatPictureBox(816), scope) }
-    assertEquals(listOf(IntSize(816, 4320)), boxes)
-    assertEquals(IntSize(4320, 4320), chatPictureBox(9000))
-    assertEquals(IntSize(1, 4320), chatPictureBox(0))
+    assertEquals(listOf(IntSize(816, 16384)), boxes)
+    assertEquals(IntSize(4320, 16384), chatPictureBox(9000))
+    assertEquals(IntSize(1, 16384), chatPictureBox(0))
   }
 
   @Test

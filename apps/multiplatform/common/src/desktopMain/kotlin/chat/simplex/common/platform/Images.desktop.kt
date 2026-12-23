@@ -58,6 +58,8 @@ internal class BitmapCache<K, V>(private val maxBytes: Long, private val bitmap:
 
 internal actual val transientFailuresRecur: Boolean = false
 
+internal actual val maxDrawnSide: Int = MAX_SOURCE_SIDE
+
 internal actual fun awaitPreviewWarmUp() {}
 
 private val base64BitmapCache = BitmapCache<PreviewKey, ImageBitmap>(64L shl 20) { it }

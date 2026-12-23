@@ -235,6 +235,33 @@ class BackgroundDecodeTest {
   }
 
   @Test
+  fun aRowPictureTallerThan4320PixelsAtItsWidthIsDecodedAndShownAtThatWidth() {
+    awaitDecodes()
+    val preview = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.RED, 10, 200))
+    val name = "tall-${UUID.randomUUID()}.png"
+    val picture = File(getAppFilePath(name)).also { it.parentFile.mkdirs(); it.writeBytes(png(java.awt.Color.BLUE, 500, 10000)) }
+    val file = CIFile(fileId = 1, fileName = name, fileSize = 1, fileSource = CryptoFile(name, null), fileStatus = CIFileStatus.RcvComplete, fileProtocol = FileProtocol.XFTP)
+    val blurRadius = appPrefs.privacyMediaBlurRadius.get()
+    val pictures = FakePictures()
+    try {
+      appPrefs.privacyMediaBlurRadius.set(0)
+      ImageComposeScene(width = 698, height = 900, density = Density(1f), coroutineContext = Dispatchers.Unconfined) {
+        CompositionLocalProvider(LocalChatLayout provides ChatLayoutMode.Terminal) {
+          CIImageView(preview, file, media = CIMedia(500, 10000, CIMediaSize.File), imageProvider = { error("not opened") }, showMenu = mutableStateOf(false), smallView = false, receiveFile = {})
+        }
+      }.use { scene ->
+        until { scene.shown(187, 400) == "blue" }
+      }
+      assertEquals(375 to 7500, cachedLoadedImage(file)?.first?.let { it.width to it.height })
+    } finally {
+      appPrefs.privacyMediaBlurRadius.set(blurRadius)
+      pictures.close()
+      clearImageCaches()
+      picture.delete()
+    }
+  }
+
+  @Test
   fun aChatListSquareDecodesItsPictureInTheBoxCoveringItsSideAndCachesItApartFromTheRow() {
     awaitDecodes()
     val preview = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.RED))

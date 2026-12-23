@@ -193,6 +193,7 @@ class PictureSandboxTest {
     assertEquals(816 to 680, decoded("chat-2400x2000.jpg", 2400, 2000, 816))
     assertEquals(612 to 734, decoded("chat-2000x2400.jpg", 2000, 2400, 612))
     assertEquals(1600 to 1200, decoded("chat-1600x1200-wide.jpg", 1600, 1200, 1600))
+    assertEquals(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) 698 to 6980 else 410 to 4096, decoded("chat-1000x10000.jpg", 1000, 10000, 698))
   }
 
   @Test

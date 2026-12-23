@@ -27,6 +27,10 @@ import kotlin.math.min
 
 internal actual val transientFailuresRecur: Boolean = !android.os.Process.is64Bit()
 
+private const val MAX_OPENGL_PIPELINE_SIDE = 4096
+
+internal actual val maxDrawnSide: Int = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) MAX_SOURCE_SIDE else MAX_OPENGL_PIPELINE_SIDE
+
 private const val WARM_UP_DECODES = 5
 
 private const val WARM_DECODE_NANOS = 20_000_000L

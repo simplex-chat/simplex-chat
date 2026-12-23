@@ -156,6 +156,7 @@ class PictureSandboxTest {
     assertEquals(612 to 1327, size(picture("jpg", 1179, 2556), chatPictureBox(612)))
     assertEquals(612 to 816, size(picture("jpg", 3000, 4000), chatPictureBox(612)))
     assertEquals(816 to 816, size(picture("jpg", 4320, 4320), chatPictureBox(816)))
+    assertEquals(698 to 6980, size(picture("jpg", 1000, 10000), chatPictureBox(698)))
     assertEquals(816 to 612, size(picture("png", 4000, 3000), chatPictureBox(816)))
     assertEquals(4000 to 3000, size(photo, sourceBox))
   }
