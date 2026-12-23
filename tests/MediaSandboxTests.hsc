@@ -1024,6 +1024,7 @@ frameCases = do
       <> [("webp orientation " <> show o, webpWithExif o webp, wholeBox) | o <- [1 .. 8]]
       <> [("webp first frame in a wide canvas " <> b, webpWithCanvas (4320, 4320) animated, box) | (b, box) <- [("fit", (100, 100)), ("larger", (300, 300))]]
       <> [("webp lossless " <> b, lossless, box) | (b, box) <- [("whole", wholeBox), ("scaled", (512, 512)), ("row", (512, 4320))]]
+      <> [("webp lossless orientation " <> show o, webpWithExif o lossless, (100, 400)) | o <- [1, 6]]
       <> [("gif " <> b, gif, box) | (b, box) <- scaledBoxes]
       <> [("bmp " <> b, BL.toStrict $ encodeBitmap $ photo (37, 70), box) | (b, box) <- scaledBoxes]
       <> [("bmp alpha " <> b, BL.toStrict $ encodeBitmap $ gradient (37, 70), box) | (b, box) <- scaledBoxes]
@@ -1119,6 +1120,8 @@ frameDigestsBefore =
     ("webp lossless whole", "2048x396:uMlyWYLrEoZRrnqm 2048x396:+aJiRNXSPOrg3tDK"),
     ("webp lossless scaled", "512x99:nGo2aYmR0rW80WeN 512x99:zg+hjCZAaJmmWw1B"),
     ("webp lossless row", "512x99:nGo2aYmR0rW80WeN 512x99:zg+hjCZAaJmmWw1B"),
+    ("webp lossless orientation 1", "100x19:"),
+    ("webp lossless orientation 6", "77x400:"),
     ("gif whole", "37x70:DD/zzkuT4hUv/7Kr 37x70:DD/zzkuT4hUv/7Kr"),
     ("gif scaled", "8x16:nmcHWOuQT39TN2HI 8x16:nmcHWOuQT39TN2HI"),
     ("bmp whole", "37x70:8f/NUOLfUF7CuoVL 37x70:2sZGo5NWN5gJYHkE"),
@@ -1545,8 +1548,12 @@ webpWithExif orientation webp = "RIFF" <> le 4 (4 + B.length chunks) <> "WEBP" <
     chunks = "VP8X" <> le 4 10 <> B.pack [8, 0, 0, 0] <> le 3 (width - 1) <> le 3 (height - 1) <> B.drop 12 webp <> "EXIF" <> le 4 (B.length tiff) <> tiff
     tiff = exifTiff orientation
     frame = B.drop 20 webp
-    width = B.foldr (\b n -> n * 256 + fromIntegral b) 0 (B.take 2 $ B.drop 6 frame) `mod` 16384
-    height = B.foldr (\b n -> n * 256 + fromIntegral b) 0 (B.take 2 $ B.drop 8 frame) `mod` 16384
+    (width, height)
+      | B.take 4 (B.drop 12 webp) == "VP8L" = (lossless `mod` 16384 + 1, lossless `div` 16384 `mod` 16384 + 1)
+      | otherwise = (lossy 6, lossy 8)
+    lossy offset = littleEndian (B.take 2 $ B.drop offset frame) `mod` 16384
+    lossless = littleEndian (B.take 4 $ B.drop 1 frame)
+    littleEndian = B.foldr (\b n -> n * 256 + fromIntegral b) 0
 
 webpWithCanvas :: (Int, Int) -> ByteString -> ByteString
 webpWithCanvas (w, h) webp = B.take 24 webp <> le 3 (w - 1) <> le 3 (h - 1) <> B.drop 30 webp
