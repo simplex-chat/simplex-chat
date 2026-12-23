@@ -1161,10 +1161,12 @@ struct WallpaperImporter: ViewModifier {
 
 func saveWallpaper(_ content: UploadContent) -> String? {
     switch content {
-    case let .preparedImage(picture?, _): saveWallpaperFile(data: picture)
-    case let .animatedImage(url, _), let .animationFile(url, _): loadPickedImage(url.path).flatMap(saveWallpaperFile(image:))
-    case let .simpleImage(image): saveWallpaperFile(image: image)
-    case .preparedImage(nil, _), .video: nil
+    case let .preparedImage(picture?, _): return saveWallpaperFile(data: picture)
+    case let .animatedImage(url, _), let .animationFile(url, _):
+        defer { removeFile(url) }
+        return loadPickedImage(url.path).flatMap(saveWallpaperFile(image:))
+    case let .simpleImage(image): return saveWallpaperFile(image: image)
+    case .preparedImage(nil, _), .video: return nil
     }
 }
 

@@ -23,7 +23,10 @@ struct LibraryImagePicker: View {
         if mediaAdded { return }
         let picked: String?
         switch content {
-        case let .preparedImage(_, preview), let .animatedImage(_, preview), let .animationFile(_, preview): picked = preview
+        case let .preparedImage(_, preview): picked = preview
+        case let .animatedImage(url, preview), let .animationFile(url, preview):
+            removeFile(url)
+            picked = preview
         case let .simpleImage(image), let .video(image, _, _): picked = await resizeImageToStrSize(cropToSquare(image), maxDataSize: 12500)
         }
         await MainActor.run {

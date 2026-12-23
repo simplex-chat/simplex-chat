@@ -355,7 +355,7 @@ enum UploadContent: Equatable {
                 return .animationFile(url: tempUrl, preview: preview)
             }
         case .unsupported:
-            if let image = UIImage(contentsOfFile: url.path) {
+            if let data = try? Data(contentsOf: url), let image = UIImage(data: data) {
                 return .simpleImage(image: image)
             }
             return nil
@@ -377,7 +377,7 @@ enum UploadContent: Equatable {
             logger.error("UploadContent write error: \(err.localizedDescription)")
             return nil
         }
-        DispatchQueue.main.async { _ = ChatModel.shared.filesToDelete.insert(tempUrl) }
+        defer { try? FileManager.default.removeItem(at: tempUrl) }
         return loadImageFileFromURL(url: tempUrl)
     }
 

@@ -3577,7 +3577,19 @@ final class PictureSandboxTests: XCTestCase {
             RunLoop.main.run(until: Date.now.addingTimeInterval(0.05))
         }
         XCTAssertEqual(added, [0, 1])
-        XCTAssertTrue(ChatModel.shared.filesToDelete.contains { written.contains($0.lastPathComponent) })
+        XCTAssertEqual(try temporary(), before)
+    }
+
+    func testPastedPictureKeepsOnlyTheFileItSends() throws {
+        try FileManager.default.createDirectory(at: getTempFilesDirectory(), withIntermediateDirectories: true)
+        let temporary = { Set(try FileManager.default.contentsOfDirectory(atPath: getTempFilesDirectory().path).filter { $0.hasPrefix("image_") }) }
+        let before = try temporary()
+        let jpeg = try XCTUnwrap(picture(CGSize(width: 64, height: 48), .orange).jpegData(compressionQuality: 0.9))
+        guard case .preparedImage? = UploadContent.loadImageData(jpeg) else { return XCTFail("not prepared") }
+        XCTAssertEqual(try temporary(), before)
+        guard case let .animatedImage(url, _)? = UploadContent.loadImageData(try animatedGif()) else { return XCTFail("not an animation") }
+        defer { removeFile(url) }
+        XCTAssertEqual(try temporary(), before.union([url.lastPathComponent]))
     }
 
     func testWallpaperOfPreparedBytesAndOfAnAnimationsFirstFrame() throws {
@@ -3589,9 +3601,11 @@ final class PictureSandboxTests: XCTestCase {
         defer { removeWallpaperFile(fileName: saved) }
         XCTAssertEqual(try Data(contentsOf: XCTUnwrap(getWallpaperFilePath(saved))), data)
         let animation = try XCTUnwrap(UploadContent.loadImageFileFromURL(url: file("wallpaper.gif", animatedGif()), maxSize: MAX_WALLPAPER_SIZE))
+        guard case let .animatedImage(copy, _) = animation else { return XCTFail("not an animation") }
         let frame = try XCTUnwrap(saveWallpaper(animation))
         defer { removeWallpaperFile(fileName: frame) }
         XCTAssertEqual(try loadPickedImage(XCTUnwrap(getWallpaperFilePath(frame)).path)?.size, CGSize(width: 32, height: 32))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: copy.path))
     }
 
     func testWallpaperOfAPickedHeicIsShown() throws {
