@@ -137,7 +137,7 @@ stateDiagram-v2
 
 A refused picture in a funnel (R6): the funnel keeps the key (data URI, or file and box)
 in the set of the chat or screen that shows the picture; a key in the set returns the error placeholder without a call.
-A still preview from others that the sandbox refuses, at its open or its frame, is decoded once more before its key is kept, also in a received Markdown file.
+A still preview from others that the sandbox refuses, at its open or its frame, is decoded once more 300 ms later, on the same decoding thread, before its key is kept, also in a received Markdown file.
 An animation's playback keeps its own key (its data URI or file) in the same set when the sandbox refuses its open or
 a frame, or the picture is not animated; the picture then shows its first frame without opening again.
 On 32-bit Android, a key that fails transiently twice in a set is kept in it as refused.

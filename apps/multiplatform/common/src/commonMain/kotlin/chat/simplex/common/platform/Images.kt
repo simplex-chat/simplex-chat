@@ -61,6 +61,8 @@ private const val MAX_SOURCE_SIDE = 16384
 
 private const val NOTIFICATION_ICON_SIDE = 256
 
+internal const val PREVIEW_RETRY_PAUSE_MS = 300L
+
 val pictureBox = IntSize(MAX_PICTURE_SIDE, MAX_PICTURE_SIDE)
 
 val sourceBox = IntSize(MAX_SOURCE_SIDE, MAX_SOURCE_SIDE)
@@ -158,7 +160,10 @@ private fun readPictureSize(source: String, cryptoArgs: CryptoFileArgs?, origin:
 fun decodePicture(source: String, cryptoArgs: CryptoFileArgs?, origin: PictureOrigin, box: IntSize): PictureResult<Pair<ImageBitmap, Boolean>> {
   if (origin == PictureOrigin.OthersPreview) awaitPreviewWarmUp()
   return decodeOnce(source, cryptoArgs, origin, box).let { picture ->
-    if (picture === PictureResult.Refused && origin == PictureOrigin.OthersPreview) decodeOnce(source, cryptoArgs, origin, box) else picture
+    if (picture === PictureResult.Refused && origin == PictureOrigin.OthersPreview) {
+      Thread.sleep(PREVIEW_RETRY_PAUSE_MS)
+      decodeOnce(source, cryptoArgs, origin, box)
+    } else picture
   }
 }
 

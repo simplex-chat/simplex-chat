@@ -22,6 +22,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class ReceivedPicturesTest {
   private val open = chatImageOpen
@@ -80,12 +81,23 @@ class ReceivedPicturesTest {
   }
 
   @Test
-  fun aPreviewRefusedOnceIsDecodedOnceMore() {
-    var opens = 0
-    status = { if (opens++ == 0) 2 else 0 }
+  fun aPreviewRefusedOnceIsDecodedOnceMoreAfterThePause() {
+    val opens = mutableListOf<Long>()
+    status = { opens += System.nanoTime(); if (opens.size == 1) 2 else 0 }
     val uri = dataUri()
     assertEquals(Color.Magenta, base64ToBitmap(uri, scope).toPixelMap()[1, 0])
     assertEquals(List(2) { uri }, opened)
+    assertTrue(opens[1] - opens[0] >= PREVIEW_RETRY_PAUSE_MS * 1_000_000, "retried after ${(opens[1] - opens[0]) / 1_000_000} ms")
+  }
+
+  @Test
+  fun aPreviewWhoseFrameIsRefusedIsDecodedOnceMoreAfterThePause() {
+    val opens = mutableListOf<Long>()
+    status = { opens += System.nanoTime(); frameResult = if (opens.size == 1) -1 else 0; 0 }
+    val uri = dataUri()
+    assertEquals(Color.Magenta, base64ToBitmap(uri, scope).toPixelMap()[1, 0])
+    assertEquals(List(2) { uri }, opened)
+    assertTrue(opens[1] - opens[0] >= PREVIEW_RETRY_PAUSE_MS * 1_000_000, "retried after ${(opens[1] - opens[0]) / 1_000_000} ms")
   }
 
   @Test
