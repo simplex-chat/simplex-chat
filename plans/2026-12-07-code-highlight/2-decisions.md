@@ -77,8 +77,7 @@ its D1 to D7 in that order, and merged into this plan by D3.
   - R5;
   - the product surface and the flow of highlighting;
   - the core types;
-  - part 3, sections 2.1 and 7;
-  - the chart of tags, [1-05](images/1-05-languages.svg).
+  - part 3, sections 2.1 and 7.
 
 ## Look
 

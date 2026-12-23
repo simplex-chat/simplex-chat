@@ -37,19 +37,13 @@ Today: R11, D10 and D14 were planned for a long message of about 120 KB.
 Long messages (simplex-chat#8555) hold 16,000 characters in up to 4 blocks; the owner noted that this is much less.
 R11, D10 and D14 are planned again against that limit.
 
-Real use ([1-09](images/1-09-diffs-real-use.svg)), Claude's own edits from 2026-10-12 to 2026-12-07:
-- 379 of 16,122 (2.4%) are longer than one message, about 14,000 characters;
-- 4 are longer than 120,000 characters.
-
-So about 2.4% of the edits would be longer than a long message; the count at 16,000 characters is made then.
-
 The decisions around it:
 - D10: a diff is posted whole, as one long message;
 - D11: a new file is shown as all its lines added;
 - D14: a diff longer than a long message is cut, with the last line `… N more lines`.
 
-Options, to be confirmed with that count:
-- A (recommended). Cut at 16,000 characters, as D14 states: one message per edit; about 2.4% of the edits shown in part.
+Options:
+- A (recommended). Cut at 16,000 characters, as D14 states: one message per edit; the longest edits shown in part.
 - B. The whole diff as a file in the step's message when it is longer: complete, opened with one tap.
 - C. Several messages for one edit: complete in the chat; more posts for one step.
 

@@ -101,9 +101,6 @@ Diffs today:
 
 The plugin's steps changed on master after 32095e85f; this section is checked again before the diffs are built.
 
-Real use, from the Claude Code transcripts of the owner's agent machine:
-- Code blocks, five sessions: 684 fenced blocks in Claude's answers, 477 of them (70%) without a tag.
-  About 33,000 inline code spans. The tags by count: [1-05](images/1-05-languages.svg).
 - Tags when asked (D5): 12 prompts through `claude -p` (Claude Code 2.1.311, Opus), 4 of them with tool use.
   - Without an instruction, 21 of 31 blocks were tagged; the 10 others were output and plain text.
   - With one added sentence, 31 of 31:
@@ -112,9 +109,6 @@ Real use, from the Claude Code transcripts of the owner's agent machine:
     - `yaml`: 3;
     - `haskell`: 2;
     - `python`, `cabal`, `diff` and `json`: 1 each.
-- Edits, 2026-10-12 to 2026-12-07:
-
-![Real use of edits](images/1-09-diffs-real-use.svg)
 
 ## 2. User stories
 
