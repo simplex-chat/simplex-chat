@@ -206,7 +206,7 @@ iccPrimaries profile = do
     s15Fixed16 = toInteger . (fromInteger :: Integer -> Int32) . unsigned
 
 displayP3 :: ByteString
-displayP3 = $(embedFile "src/Simplex/Chat/Image/DisplayP3-v4.icc")
+displayP3 = $(embedFile "cbits/media-sandbox/compact-icc-profiles/profiles/DisplayP3-v4.icc")
 
 data ImageOutput = ImageBytes | ImageDataUri
 

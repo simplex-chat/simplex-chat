@@ -18,7 +18,6 @@ extra-source-files:
     README.md
     PRIVACY.md
     cabal.project
-    src/Simplex/Chat/Image/DisplayP3-v4.icc
     cbits/media-sandbox/generated/image-wasm.c
 
 flag swift

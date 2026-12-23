@@ -800,7 +800,7 @@ transparentGradient :: Image PixelRGBA8
 transparentGradient = generateImage (\x y -> PixelRGBA8 (fromIntegral $ x * 4) (fromIntegral $ y * 5) 128 (fromIntegral $ 255 - x)) 64 48
 
 displayP3File :: FilePath
-displayP3File = "src/Simplex/Chat/Image/DisplayP3-v4.icc"
+displayP3File = "cbits/media-sandbox/compact-icc-profiles/profiles/DisplayP3-v4.icc"
 
 p3Profile :: B.ByteString
 p3Profile = iccProfile "RGB " p3Primaries

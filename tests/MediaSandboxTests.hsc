@@ -923,7 +923,7 @@ testGifFrames = do
 testOrientedFrames :: IO ()
 testOrientedFrames = do
   jpeg <- encodeRGB 100 Nothing $ generateImage quadrant 64 32
-  displayP3 <- B.readFile "src/Simplex/Chat/Image/DisplayP3-v4.icc"
+  displayP3 <- B.readFile "cbits/media-sandbox/compact-icc-profiles/profiles/DisplayP3-v4.icc"
   forM_ orientedQuadrants \(orientation, size, colours) -> do
     frames <- openFrames $ jpegWithIcc displayP3 $ jpegWithExif orientation jpeg
     framesSize frames `shouldBe` size

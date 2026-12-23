@@ -728,7 +728,7 @@ testImageOpenCApi ps = do
   rotated <- writeTmp ps "rotated.jpg" $ jpegWithExif 6 quadrants
   ([0, 32, 64, 1, 1, 0, 0], rotatedImage) <- imageOpen rotated Nothing 1 (4320, 4320)
   cChatImageClose rotatedImage
-  displayP3 <- B.readFile "src/Simplex/Chat/Image/DisplayP3-v4.icc"
+  displayP3 <- B.readFile "cbits/media-sandbox/compact-icc-profiles/profiles/DisplayP3-v4.icc"
   p3 <- writeTmp ps "p3.jpg" $ jpegWithIcc displayP3 quadrants
   ([0, 64, 32, 1, 1, 0, 1], p3Image) <- imageOpen p3 Nothing 1 (4320, 4320)
   cChatImageClose p3Image
