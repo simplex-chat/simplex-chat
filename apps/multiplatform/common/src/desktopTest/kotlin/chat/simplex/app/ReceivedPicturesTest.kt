@@ -13,7 +13,12 @@ import chat.simplex.common.platform.*
 import chat.simplex.common.views.helpers.cachedLoadedImage
 import chat.simplex.common.views.helpers.clearImageCaches
 import chat.simplex.common.views.helpers.getLoadedImage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import java.io.File
 import java.util.Base64
 import java.util.UUID
@@ -99,6 +104,21 @@ class ReceivedPicturesTest {
     assertEquals(64, base64ToBitmap(uri, scope).width)
     assertEquals(listOf(uri), opened)
     assertTrue(System.nanoTime() - started < PREVIEW_RETRY_PAUSE_MS * 1_000_000)
+  }
+
+  @Test
+  fun aPreviewRetryPauseEndsWithItsRequest() {
+    status = { 2 }
+    val uri = dataUri()
+    runBlocking {
+      val load = launch(Dispatchers.Default) { PictureDecoder.decoded(PictureDecoder.previews, PreviewKey(uri, pictureBox), scope) { base64ToBitmap(uri, it) } }
+      withTimeout(5_000) { while (synchronized(opened) { opened.isEmpty() }) delay(10) }
+      load.cancelAndJoin()
+    }
+    Thread.sleep(500)
+    assertEquals(listOf(uri), synchronized(opened) { opened.toList() })
+    base64ToBitmap(uri, scope)
+    assertEquals(List(3) { uri }, opened, "the refusal of the ended pause was kept")
   }
 
   @Test

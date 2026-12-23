@@ -20,9 +20,11 @@ import chat.simplex.common.views.helpers.withLongRunningApi
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asContextElement
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -65,6 +67,8 @@ internal expect val maxDrawnSide: Int
 private const val NOTIFICATION_ICON_SIDE = 256
 
 internal const val PREVIEW_RETRY_PAUSE_MS = 300L
+
+private const val PREVIEW_RETRY_PAUSE_STEP_MS = 10L
 
 internal const val MAX_PREVIEW_BYTES = 65536
 
@@ -162,17 +166,23 @@ private fun readPictureSize(source: String, cryptoArgs: CryptoFileArgs?, origin:
     PictureResult.Failed
   }
 
-fun decodePicture(source: String, cryptoArgs: CryptoFileArgs?, origin: PictureOrigin, box: IntSize, pauseBeforeRetry: () -> Unit = ::pauseBeforePreviewRetry): PictureResult<Pair<ImageBitmap, Boolean>> {
+fun decodePicture(source: String, cryptoArgs: CryptoFileArgs?, origin: PictureOrigin, box: IntSize, pauseBeforeRetry: () -> Boolean = ::pauseBeforePreviewRetry): PictureResult<Pair<ImageBitmap, Boolean>> {
   if (origin == PictureOrigin.OthersPreview) awaitPreviewWarmUp()
   return decodeOnce(source, cryptoArgs, origin, box).let { picture ->
-    if (picture === PictureResult.Refused && origin == PictureOrigin.OthersPreview && dataUriBytes(source) <= MAX_PREVIEW_BYTES) {
-      pauseBeforeRetry()
+    if (picture === PictureResult.Refused && origin == PictureOrigin.OthersPreview && dataUriBytes(source) <= MAX_PREVIEW_BYTES && pauseBeforeRetry()) {
       decodeOnce(source, cryptoArgs, origin, box)
     } else picture
   }
 }
 
-fun pauseBeforePreviewRetry() = Thread.sleep(PREVIEW_RETRY_PAUSE_MS)
+fun pauseBeforePreviewRetry(): Boolean {
+  val end = System.nanoTime() + PREVIEW_RETRY_PAUSE_MS * 1_000_000
+  while (System.nanoTime() < end) {
+    if (pictureRequestCancelled()) return false
+    Thread.sleep(PREVIEW_RETRY_PAUSE_STEP_MS)
+  }
+  return true
+}
 
 private fun dataUriBytes(dataUri: String): Long =
   dataUri.substringAfter(";base64,", "").let { it.length / 4 * 3L - it.takeLast(2).count { c -> c == '=' } }
@@ -243,11 +253,11 @@ fun decodeReceivedPicture(key: String, source: String, cryptoArgs: CryptoFileArg
   return when (val picture = decodePicture(source, cryptoArgs, origin, box)) {
     is PictureResult.Opened -> picture.value
     PictureResult.Failed -> null.also { scope.fail(refusal, wakes) }
-    else -> null.also { scope.refuse(refusal, wakes) }
+    else -> null.also { if (!pictureRequestCancelled()) scope.refuse(refusal, wakes) }
   }
 }
 
-fun decodeBase64Image(dataUri: String, width: Int, pauseBeforeRetry: () -> Unit = ::pauseBeforePreviewRetry): ImageBitmap? =
+fun decodeBase64Image(dataUri: String, width: Int, pauseBeforeRetry: () -> Boolean = ::pauseBeforePreviewRetry): ImageBitmap? =
   (decodePicture(dataUri, null, PictureOrigin.OthersPreview, IntSize(width, MAX_PICTURE_SIDE), pauseBeforeRetry) as? PictureResult.Opened)?.value?.first
 
 fun decodeThemeImage(dataUri: String): ImageBitmap? =
@@ -269,12 +279,17 @@ class PictureRequest<T> internal constructor(internal val key: PictureKey, priva
 
   internal suspend fun run() {
     try {
-      result.complete(decode(key.scope))
+      result.complete(withContext(runningPictureRequest.asContextElement(this)) { decode(key.scope) })
     } catch (e: Throwable) {
       result.completeExceptionally(e)
     }
   }
 }
+
+private val runningPictureRequest = ThreadLocal<PictureRequest<*>?>()
+
+internal fun pictureRequestCancelled(): Boolean =
+  runningPictureRequest.get()?.let { synchronized(PictureDecoder) { it.requesters == 0 } } ?: false
 
 object PictureDecoder {
   private const val SLOTS = 2
