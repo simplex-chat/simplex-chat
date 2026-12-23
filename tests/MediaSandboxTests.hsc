@@ -82,6 +82,7 @@ mediaSandboxTests = do
     it "should refuse a progressive JPEG of more than 500 scans" testScanLimit
   describe "host" $ do
     it "should refuse a decode over the memory limit or the pixel limit" testLimits
+    it "should read the header of an input up to 64 KiB from an encoder within 320 KiB above the module's initial memory, and refuse one that needs more as too large" testHeaderMemory
     it "should refuse a module trap, an access out of bounds after a message and a recursion past the call depth limit" testTraps
     it "should refuse invalid outputs of the module" testModuleOutputChecks
     it "should refuse a frame larger than its box, except a WebP still within libwebp's 1/256 of the picture's side" testFrameBoxes
@@ -460,6 +461,22 @@ testLimits = do
   let gif = BL.toStrict $ encodeGifImage (generateImage (\_ _ -> 0) 2 2 :: Image Pixel8)
   headerOf defaultLimits (InputBytes $ B.take 6 gif <> le 2 16385 <> B.drop 8 gif) `shouldReturn` Left FTooLarge
   fmap (\(header, _, _) -> header) <$> framesOf defaultLimits wholeBox (InputBytes jpeg) `shouldReturn` Right (ImageHeader JPEG 227 149 1 1 1)
+
+testHeaderMemory :: IO ()
+testHeaderMemory = do
+  jpeg <- encodeRGB 20 Nothing $ photo (400, 300)
+  sent <- B.readFile "tests/fixtures/test.jpg"
+  logo <- B.readFile "tests/fixtures/logo-large-rgba.png"
+  lossless <- B.readFile "cbits/media-sandbox/libwebp/webp_js/test_webp_wasm.webp"
+  webp <- B.readFile "cbits/media-sandbox/libwebp/examples/test.webp"
+  let exif = B.take 2 jpeg <> "\xFF\xE1" <> be 2 (65534 - B.length jpeg) <> "Exif\0\0" <> B.replicate (65526 - B.length jpeg) 0 <> B.drop 2 jpeg
+      gifs = [g | side <- [400, 396 .. 8], let g = BL.toStrict $ encodeGifImage (pixelMap (\(PixelRGB8 r _ _) -> r) (noise (side, side))), B.length g <= 65536]
+      inputs = [exif, BL.toStrict $ encodeBitmap $ photo (128, 170), B.take 65536 lossless, webp, B.take 16384 sent, B.take 16384 logo] <> take 1 gifs
+      markers = B.take 2 jpeg <> B.concat (replicate 14000 "\xFF\xE1\0\2") <> B.drop 2 jpeg
+  (length inputs, all ((<= 65536) . B.length) inputs) `shouldBe` (7, True)
+  forM_ inputs \input -> headerOf defaultLimits (InputBytes input) >>= (`shouldSatisfy` isRight)
+  B.length markers `shouldSatisfy` (<= 65536)
+  headerOf defaultLimits (InputBytes markers) `shouldReturn` Left FTooLarge
 
 testTraps :: IO ()
 testTraps = do
