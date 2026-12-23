@@ -212,6 +212,11 @@ jobs:
                 hash: "sha256:68434214381cb38287104e629fe8ee720167dd98cbb36ab1cbbab342515fa6ab",
                 vlc_checks: (if $vlc then "check audio" else "" end)
               } else empty end,
+              if $reduced and $push then {
+                os: "24.04", os_underscore: "24_04", arch: "aarch64", runner: "ubuntu-24.04-arm",
+                should_run: true, ghc: $ghc,
+                hash: "sha256:68434214381cb38287104e629fe8ee720167dd98cbb36ab1cbbab342515fa6ab"
+              } else empty end,
               if ($push | not) and $haskell then {
                 os: "24.04", os_underscore: "24_04", arch: "aarch64", runner: "ubuntu-24.04-arm",
                 should_run: true, ghc: $ghc,

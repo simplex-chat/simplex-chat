@@ -19,7 +19,7 @@ The step "Linux matrix" of maybe-release chooses the environments of build-linux
 | ready pull request, merge queue | ubuntu-24.04 x86_64<br>for a core change: ubuntu-24.04-arm aarch64, the picture tests and the aeabi check | for a core change: the simulator core in the macOS job, armv7a |
 | push to master or stable in simplex-chat/simplex-chat | ubuntu-22.04 and 24.04, x86_64 and aarch64 | build-macos, the simulator core, the Nix iOS cores for ios-core |
 
-On a push to master or stable in a fork, the release steps and tests are skipped; build-linux saves the -O0 build caches, and on master the Docker image cache, that the fork's dispatches restore.
+On a push to master or stable in a fork, the release steps and tests are skipped; build-linux runs on ubuntu-22.04 x86_64 and on ubuntu-24.04-arm aarch64 and saves the -O0 build caches, and on master the Docker image caches, that the fork's dispatches restore.
 
 On a draft pull request, the tests are selected by a fenced block with the info string `ci-tests` in the description, one hspec match pattern per line; the block is read at each push. `/` runs the whole suite; without a block, the reduced build runs no tests.
 
@@ -118,8 +118,8 @@ and armv7a for android.
   - simplex-chat-test with the selected tests (step "Run tests"), 8 at once (`--jobs=8`), each attempt limited to 35 minutes by `timeout`; an attempt that reaches the limit fails, and "Attempt <n> timed out." is printed;
   - on ubuntu-24.04-arm (aarch64), in the runs for a pull request, the merge queue and a dispatch,
     in the reduced build and in the full matrix:
-    the same build, from the -O0 build directory that a push to master or stable in simplex-chat/simplex-chat saves
-    on that runner, then `/Media sandbox/` and `/Image resize/` (matrix field `tests`) in place of the `ci-tests` block.
+    the same build, from the -O0 build directory that a push to master or stable saves on that runner,
+    in simplex-chat/simplex-chat or, for a fork's dispatches, in the fork, then `/Media sandbox/` and `/Image resize/` (matrix field `tests`) in place of the `ci-tests` block.
     Each picture prepared through the sandbox must have the format, size, dimensions and SHA-256 digest
     of its row in `preparedDigestTable` of tests/ImageTests.hs, the same on every platform that runs these tests;
     master's pipeline is compared only on the pictures that both refuse (`testRefusedAsMaster`).
