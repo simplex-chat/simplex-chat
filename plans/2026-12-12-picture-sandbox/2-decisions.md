@@ -1,7 +1,7 @@
 # Pictures decoded in a sandbox: decisions
 
-The user's decisions, made in the conversation of this work from 2026-11-24 to 2026-12-22 (changed 22 Dec: the end
-date of D31–D37). D20–D29 are the decisions
+The user's decisions, made in the conversation of this work from 2026-11-24 to 2026-12-23 (changed 23 Dec: the end
+date of D31–D38). D20–D29 are the decisions
 of the earlier plans on #8315 (plans/2026-11-22-core-webp-decoding.md, 2026-11-28-core-image-sandbox.md and
 2026-11-29-image-sandbox-apps.md), with their identifiers there.
 
@@ -187,7 +187,7 @@ of the earlier plans on #8315 (plans/2026-11-22-core-webp-decoding.md, 2026-11-2
   thread takes the call (7.5 and 30 in code).
 - Shapes: R5, R8
 
-## Later decisions (added 22 Dec)
+## Later decisions (added 22 and 23 Dec)
 
 ### D36 (ep, 19 and 20 Dec). Library changes as fork commits
 - Decision: our changes to a third-party library are commits on its fork in simplex-chat, pinned as the submodule;
@@ -195,9 +195,17 @@ of the earlier plans on #8315 (plans/2026-11-22-core-webp-decoding.md, 2026-11-2
 - Words (20 Dec): "PRs exist ONLY for your code, not to merge code of other people that exists upstream."
 - Shapes: R10
 
-### D37 (ep, 22 Dec). Pictures decoded at the size shown
-- Decision: a picture shown smaller than it is is decoded at the nearest size above the one shown: a JPEG at the
-  nearest eighth of its size, shrunk the rest of the way by the graphics chip (Y29, option A). ep's answer to the
-  open question of the rows' sharpness (Y32) may refine how rows reach that size.
+### D37 (ep, 22 and 23 Dec). Pictures decoded at the size shown
+- Decision: a picture shown smaller than it is is decoded for the size shown (Y29, option A). A JPEG in a chat row is
+  decoded at DCT scale 1/8, 1/4, 1/2 or 1, then resized exactly to the row inside the module, on every platform
+  (changed 23 Dec: Y32, option A, "the sharpest, on every platform: decode larger, shrink exactly inside the decoder",
+  in place of the nearest eighth shrunk the rest of the way by the graphics chip).
 - Words (22 Dec): "yes, good spot, decoding to larger size than needed was silly, and no reason to replicate it."
+- Words (23 Dec): "I accepted y32 and y30 recommendations."
+- Shapes: R8
+
+### D38 (ep, 23 Dec). Full screen at the screen's size
+- Decision: a picture opened full screen is decoded at the screen's size, and decoded whole once a zoom passes the
+  screen's resolution, on Android, desktop and iOS (Y30, option A, "screen size first, full decode on zoom").
+- Words (23 Dec): "I accepted y32 and y30 recommendations."
 - Shapes: R8
