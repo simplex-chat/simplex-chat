@@ -128,9 +128,10 @@ fun ModalData.GroupChatInfoView(
       showMemberInfo = { member, groupRelay ->
         val connStats = mutableStateOf<ConnectionStats?>(null)
         val connectionCode = mutableStateOf<String?>(null)
+        val codeUpgrade = mutableStateOf(false)
         val connectionLoaded = mutableStateOf(false)
         ModalManager.end.showModalCloseable(showClose = true, cardScreen = true) { closeCurrent ->
-          GroupMemberInfoView(rhId, groupInfo, member, scrollToItemId, connStats, connectionCode, connectionLoaded, chatModel, openedFromSupportChat = false, groupRelay = groupRelay, close = closeCurrent) {
+          GroupMemberInfoView(rhId, groupInfo, member, scrollToItemId, connStats, connectionCode, codeUpgrade, connectionLoaded, chatModel, openedFromSupportChat = false, groupRelay = groupRelay, close = closeCurrent) {
             closeCurrent()
             close()
           }
@@ -138,14 +139,15 @@ fun ModalData.GroupChatInfoView(
         withBGApi {
           val r = chatModel.controller.apiGroupMemberInfo(rhId, groupInfo.groupId, member.groupMemberId)
           val stats = r?.second
-          val (_, code) = if ((member.memberActive || (groupInfo.useRelays && member.memberCurrent)) && member.memberRole != GroupMemberRole.Relay) {
+          val (_, code, upgrade) = if ((member.memberActive || (groupInfo.useRelays && member.memberCurrent)) && member.memberRole != GroupMemberRole.Relay) {
             val memCode = chatModel.controller.apiGetGroupMemberCode(rhId, groupInfo.apiId, member.groupMemberId)
-            member to memCode?.second
+            Triple(member, memCode?.second, memCode?.third ?: false)
           } else {
-            member to null
+            Triple(member, null, false)
           }
           connStats.value = stats
           connectionCode.value = code
+          codeUpgrade.value = upgrade
           connectionLoaded.value = true
         }
       },

@@ -1102,6 +1102,7 @@ class ModerationTest : RecordedApiTest() {
             scrollToItemId = remember { mutableStateOf(null) },
             connStats = remember { mutableStateOf(null) },
             connectionCode = remember { mutableStateOf(null) },
+            codeUpgrade = remember { mutableStateOf(false) },
             connectionLoaded = remember { mutableStateOf(true) },
             chatModel = ChatModel,
             openedFromSupportChat = false,

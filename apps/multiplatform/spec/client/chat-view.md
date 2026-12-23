@@ -434,7 +434,7 @@ Context menu actions are built dynamically in `ChatItemView` based on message ty
 
 Opened via the `info` callback when the user taps the toolbar title in a direct chat. Displayed in `ModalManager.end`.
 
-Preloads `apiContactInfo` (connection stats, server profile) and `apiGetContactCode` (verification code) before showing the modal.
+Preloads `apiContactInfo` (connection stats, server profile) and `apiGetContactCode` (verification code, and whether "Upgrade security code" is shown) before showing the modal.
 
 Key sections: contact profile, local alias, connection stats, shared media, disappearing messages preference, voice/call/file feature toggles, encryption verification, and contact deletion.
 

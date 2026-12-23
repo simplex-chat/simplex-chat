@@ -28,7 +28,7 @@ import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.Ratchet
 import Simplex.Messaging.Encoding (smpEncode)
 import Simplex.Messaging.Encoding.String (strDecode)
-import Simplex.Messaging.Protocol (EntityId (..), supportedSMPClientVRange)
+import Simplex.Messaging.Protocol (EntityId (..), pattern VersionSMPC)
 import Simplex.Messaging.ServiceScheme
 import Simplex.Messaging.Version
 import Test.Hspec
@@ -124,7 +124,7 @@ srv = SMPServer "smp.simplex.im" "5223" (C.KeyHash "\215m\248\251")
 queue :: SMPQueueUri
 queue =
   SMPQueueUri
-    supportedSMPClientVRange
+    (mkVersionRange (VersionSMPC 1) (VersionSMPC 4))
     SMPQueueAddress
       { smpServer = srv,
         senderId = EntityId "\223\142z\251",
@@ -145,7 +145,7 @@ testDhPubKey :: C.PublicKeyX448
 testDhPubKey = "MEIwBQYDK2VvAzkAmKuSYeQ/m0SixPDS8Wq8VBaTS1cW+Lp0n0h4Diu+kUpR+qXx4SDJ32YGEFoGFGSbGPry5Ychr6U="
 
 testE2ERatchetParams :: RcvE2ERatchetParamsUri 'C.X448
-testE2ERatchetParams = E2ERatchetParamsUri supportedE2EEncryptVRange testDhPubKey testDhPubKey Nothing
+testE2ERatchetParams = E2ERatchetParamsUri (mkVersionRange (VersionE2E 3) (VersionE2E 3)) testDhPubKey testDhPubKey Nothing
 
 testConnReq :: ConnectionRequestUri 'CMInvitation
 testConnReq = CRInvitationUri connReqData testE2ERatchetParams

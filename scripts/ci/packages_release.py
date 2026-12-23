@@ -11,7 +11,7 @@ check-pins        check the pins of the packages against the published releases
 download          download a release asset and check its digest
 download-pinned   download a pinned asset and check its pin
 changes           print whether the changes since a commit touch the chat core, the add-on, each build of build.yml and each scope of scope-tests.sh
-scopes            print every scope of scope-tests.sh
+scopes            print every scope of scope-tests.sh, except those tested only when changed
 build-plan        print the platforms to test the packages on, none when build.yml builds the core for the pull request
 prepare           update pins and versions of the packages
 publish-plan      print the package versions that are not published yet
@@ -126,7 +126,9 @@ SCOPE_CHANGES = {
     "support-bot-light": ["apps/simplex-support-bot-light/**", "packages/simplex-chat-python/**"],
     "names-page": ["apps/simplex-domains", "tests/fixtures/store-service/rest-api/**"],
     "names-e2e": ["apps/simplex-store-service/**", "tests/Bots/StoreService/**", "tests/fixtures/store-service/rest-api/**", "apps/simplex-domains", "scripts/store-service/**"],
+    "relay": ["scripts/relay/**"],
 }
+CHANGED_ONLY_SCOPES = {"relay"}
 CABAL_FILE = "simplex-chat.cabal"
 CABAL_VERSION = re.compile(r"^(version:\s*)(\S+)", re.M)
 TYPES_SOURCES = [f"{TYPES_DIR}/src"]
@@ -1089,7 +1091,7 @@ def main(argv: list[str]) -> None:
     elif args.command == "changes":
         changes(args.base)
     elif args.command == "scopes":
-        print(f"scopes={' '.join(SCOPE_CHANGES)}")
+        print(f"scopes={' '.join(scope for scope in SCOPE_CHANGES if scope not in CHANGED_ONLY_SCOPES)}")
     elif args.command == "build-plan":
         print_build_plan(args)
     elif args.command == "prepare":

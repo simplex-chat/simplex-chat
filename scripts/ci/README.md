@@ -78,7 +78,7 @@ and armv7a for android.
   - the store service web app, `npm ci` and `npm run build` in apps/simplex-store-service/web with Node.js 22, for the test "serves the built web app" (step "Build badge web app for tests");
   - simplex-chat-test with the selected tests (step "Run tests"), 8 at once (`--jobs=8`), each attempt limited to 35 minutes by `timeout`; an attempt that reaches the limit fails, and "Attempt <n> timed out." is printed;
   - step "Check generated files": it fails if a test changed a tracked file or wrote a new file in tests/fixtures, and uploads the change as artifact `generated-files-<job>`. The tests "verify and overwrite schema dump", "verify and overwrite query plans" and the "generate ..." tests of the API docs overwrite their files, so a stale file fails here even when the test passes on retry.
-- App test fixtures: core tests write the core's responses and events that the app tests use to tests/fixtures/api (`/names tests/` to tests/fixtures/api/names; `/contact via address/`, `/should validate link type/` and `/reject contact and notify the sender/` to tests/fixtures/api/connect; `/updated item event has the previous item/`, `/should send updated item with mentions added and removed by edit/`, `/mark call invitation missed when the caller ends the call/`, `/update as new shows the item last and unread/`, `/silent update as new/` and `/live message recorded for the apps/` to tests/fixtures/api/updates; `/record upload/`, `/send and receive small standalone file with extra information/` and `/cancel receiving file before accepting it/` to tests/fixtures/api/files; `/silent, high priority and raised messages recorded for the apps/` to tests/fixtures/api/priority; `/app fixtures:`, `/should prevent removed member with notice from re-joining/` and `/blocked pending member can't be accepted/` to tests/fixtures/api/bans; `/chain addresses in a received message/`, `/chain addresses in group messages are signed/` and `/should sign as-channel post with a chain address/` to tests/fixtures/api/chain-addresses; `/phone link/`, `/received links/` and `/should deliver channel web page to subscribers/` to tests/fixtures/api/links; `/should refuse pending migrations without applying them via C API/` to tests/fixtures/api/migrations; `/start chat recorded for the apps/` to tests/fixtures/api/database); every recording is written, and the run fails after all tests when one differs from the committed file, listing each one; hspec reports that failure under the last test of the run, such as "verify and overwrite query plans"; the rewritten files are committed, and the kotlin and ios scopes run for them.
+- App test fixtures: core tests write the core's responses and events that the app tests use to tests/fixtures/api (`/names tests/` to tests/fixtures/api/names; `/contact via address/`, `/should validate link type/` and `/reject contact and notify the sender/` to tests/fixtures/api/connect; `/updated item event has the previous item/`, `/should send updated item with mentions added and removed by edit/`, `/mark call invitation missed when the caller ends the call/`, `/update as new shows the item last and unread/`, `/silent update as new/` and `/live message recorded for the apps/` to tests/fixtures/api/updates; `/record upload/`, `/send and receive small standalone file with extra information/` and `/cancel receiving file before accepting it/` to tests/fixtures/api/files; `/silent, high priority and raised messages recorded for the apps/` to tests/fixtures/api/priority; `/app fixtures:`, `/should prevent removed member with notice from re-joining/` and `/blocked pending member can't be accepted/` to tests/fixtures/api/bans; `/chain addresses in a received message/`, `/chain addresses in group messages are signed/` and `/should sign as-channel post with a chain address/` to tests/fixtures/api/chain-addresses; `/phone link/`, `/received links/` and `/should deliver channel web page to subscribers/` to tests/fixtures/api/links; `/should refuse pending migrations without applying them via C API/` to tests/fixtures/api/migrations; `/start chat recorded for the apps/` to tests/fixtures/api/database; `/security code recorded for the apps/` to tests/fixtures/api/codes); every recording is written, and the run fails after all tests when one differs from the committed file, listing each one; hspec reports that failure under the last test of the run, such as "verify and overwrite query plans"; the rewritten files are committed, and the kotlin and ios scopes run for them.
   - `/read more recorded for the apps/` writes to tests/fixtures/api and tests/fixtures/api/updates.
   - `/previews recorded for the apps/` writes tests/fixtures/api/previews.json, for the iOS previews.
 - CI, in test-postgres, except on stable and v* tags: the steps of build-linux with the matrix parameter `postgres` and these job settings:
@@ -332,6 +332,31 @@ and armv7a for android.
   - scripts/store-service/dev/contract-run.sh with the job's simplex-chat-test: the page's end-to-end cases in Chromium against the service, with the fake BTCPay and Stripe of its tests (apps/simplex-store-service/README.md, "Running the webapp's cases against the service");
   - on a failure, the run's folder (logs, the service's database, Playwright's results and traces) uploaded as the artifact `names-e2e`, kept 14 days (step "Names page cases' results").
 - Local: `scripts/ci/scope-tests.sh names-e2e`, with Docker; or contract-run.sh with anvil and the compiled contracts, as the README states.
+
+#### relay
+
+- Globs: scripts/relay/**.
+- CI, in build-linux, for a change of these files,
+  and not at a push to master or stable (`CHANGED_ONLY_SCOPES` in packages_release.py):
+  `scope-tests.sh relay` (step "Test changed scopes"), the steps of docs/CHAT-RELAY.md, "Run with Docker":
+  - .env made from .env.example, with `RELAY_OWN_SERVER_DOMAINS` set;
+  - the image built by `docker compose build`, from the commit of `CHAT_REF` in the Dockerfile;
+  - the containers started by `docker compose up -d`; the relay creates its address on a preset SMP server.
+  The test passes when the address is written to out/relay-address.txt within 5 minutes,
+  and the relay container runs 30 seconds later without a restart.
+- Outside dependencies: the Docker Hub images docker/dockerfile (the Dockerfile's syntax line), ubuntu, debian,
+  postgres and burningalchemist/sql_exporter, the Ubuntu and Debian package archives, ghcup and its downloads, Hackage,
+  GitHub (simplex-chat and the repositories of its cabal.project) and a preset SMP server.
+- The image is built from the pinned commit, not from the branch:
+  a pull request that adds a relay option to both the core and entrypoint.py fails this test
+  when the test passes the option, so a `RELAY_*` variable that adds an option is also set in scope-tests.sh,
+  and the entrypoint change goes in the later pull request that moves the pin.
+- Local: `scripts/ci/scope-tests.sh relay`, with Docker and sudo;
+  it writes .env and out/ in scripts/relay, and /var/www/relay-web-channels.
+  With the Compose project relay-test (`COMPOSE_PROJECT_NAME`),
+  the test's volume and network are separate from a relay's;
+  the containers have the relay's fixed names, so `up` fails while a relay's containers exist on the machine,
+  and `docker compose build` replaces the image chat-relay:latest.
 
 #### Scopes lacking CI tests
 

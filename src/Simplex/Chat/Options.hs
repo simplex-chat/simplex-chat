@@ -73,12 +73,14 @@ data CoreChatOpts = CoreChatOpts
     chatRelay :: Bool,
     webPreviewConfig :: Maybe WebPreviewConfig,
     ownServerDomains :: [HostName],
+    relayChecksConcurrency :: Int,
     chatRelayServer :: Maybe SMPServerWithAuth,
     headless :: Bool,
     highlyAvailable :: Bool,
     yesToUpMigrations :: Bool,
     migrationBackupPath :: Maybe FilePath,
-    maintenance :: Bool    
+    maintenance :: Bool,
+    e2eVersion4 :: Bool
   }
 
 data CreateBotOpts = CreateBotOpts
@@ -306,6 +308,15 @@ coreChatOptsP appDir defaultDbName = do
           <> help "Comma-separated domains of own servers and their subdomains: the relay stops delivering messages of channels whose links on these servers are deleted or blocked (relay only)"
           <> value []
       )
+  relayChecksConcurrency <-
+    option
+      (auto >>= \n -> if n > 0 then pure n else readerError "COUNT must be positive")
+      ( long "relay-checks-concurrency"
+          <> metavar "COUNT"
+          <> help "Channel links the relay reads at once when it checks them (relay only)"
+          <> value 8
+          <> showDefault
+      )
   chatRelayServer <-
     optional $
       option
@@ -337,6 +348,11 @@ coreChatOptsP appDir defaultDbName = do
           <> short 'm'
           <> help "Run in maintenance mode (/_start to start chat)"
       )
+  e2eVersion4 <-
+    switch
+      ( long "e2e-version-4"
+          <> help "for testing: offer and choose end-to-end encryption version 4"
+      )
   pure
     CoreChatOpts
       { dbOptions,
@@ -365,6 +381,7 @@ coreChatOptsP appDir defaultDbName = do
         chatRelay,
         webPreviewConfig,
         ownServerDomains,
+        relayChecksConcurrency,
         chatRelayServer = case chatRelayServer of
           Just _ | not chatRelay -> errorWithoutStackTrace "--relay-address-server option requires --relay option"
           _ -> chatRelayServer,
@@ -374,7 +391,8 @@ coreChatOptsP appDir defaultDbName = do
         highlyAvailable,
         yesToUpMigrations,
         migrationBackupPath,
-        maintenance
+        maintenance,
+        e2eVersion4
       }
   where
     useTcpTimeout p t = 1000000 * if t > 0 then t else maybe 7 (const 15) p

@@ -306,12 +306,14 @@ mobileChatOpts dbOptions tbqSize =
             chatRelay = False,
             webPreviewConfig = Nothing,
             ownServerDomains = [],
+            relayChecksConcurrency = 8,
             chatRelayServer = Nothing,
             headless = False,
             highlyAvailable = False,
             yesToUpMigrations = False,
             migrationBackupPath = Just "",
-            maintenance = True
+            maintenance = True,
+            e2eVersion4 = False
           },
       chatCmd = "",
       chatCmdDelay = 3,

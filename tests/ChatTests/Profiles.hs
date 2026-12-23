@@ -78,7 +78,8 @@ chatProfileTests = do
     it "auto-accept group invitations" testAutoAcceptGroupInvitations
     it "auto-accept group invitations on a second profile" testAutoAcceptGroupInvitationsSecondProfile
     it "auto-accept group invitations on an inactive profile" testAutoAcceptGroupInvitationsInactiveProfile
-    it "present supporter badge to contacts" testUserBadgeBroadcast
+    it "present supporter badge to contacts" $ testUserBadgeBroadcast testOpts
+    it "present supporter badge to contacts with encryption version 4" $ testUserBadgeBroadcast e2eVersion4TestOpts
     it "supporter badge sent to contact connecting after attach" testUserBadgeOnConnect
     it "supporter badge sent to member joining via group link" testUserBadgeGroupLink
     it "supporter badge sent to member connecting in group" testUserBadgeGroupHandshake
@@ -191,7 +192,8 @@ chatProfileTests = do
     it "should connect via one-time invitation" testShortLinkInvitation
     it "should plan and connect via one-time invitation" testPlanShortLinkInvitation
     it "should connect via contact address" testShortLinkContactAddress
-    it "should share contact address via chat" testShareAddressViaChat
+    it "should share contact address via chat" $ testShareAddressViaChat testOpts
+    it "should share contact address via chat with encryption version 4" $ testShareAddressViaChat e2eVersion4TestOpts
     it "should join group" testShortLinkJoinGroup
     describe "should validate link type" $ do
       it "group link as address" $ testGroupLinkAsType "/a#" "connect/group-link-as-address"
@@ -208,6 +210,12 @@ chatProfileTests = do
   describe "client services" $ do
     it "should create user as a service, disable and re-enable" testClientService
     it "should create user without a service, enable and disable" testSwitchClientService
+  describe "address key sets" $ do
+    it "address with the bundle published again when version 4 is turned on and off" testAddressKeySetsVersion4
+    it "address with the bundle published at a start without a record of publication" testAddressKeySetPublishedAtStart
+    it "address without the bundle unchanged by the option" testAddressWithoutKeySets
+    it "extension does not publish" testAddressKeySetsExtension
+    it "startup option keeps version 4 on across restarts" testAddressKeySetsStartupOption
 
 shortLinkTests :: SpecWith TestParams
 shortLinkTests = do
@@ -490,10 +498,10 @@ addTestBadge cc cred = do
   cc ##> ("/badge add " <> T.unpack (encodeJSON cred))
   cc <## "ok"
 
-testUserBadgeBroadcast :: HasCallStack => TestParams -> IO ()
-testUserBadgeBroadcast ps = do
+testUserBadgeBroadcast :: HasCallStack => ChatOpts -> TestParams -> IO ()
+testUserBadgeBroadcast opts ps = do
   Right (pk, sk) <- bbsKeyGen
-  testChatCfg2 (testCfg {badgePublicKeys = testBadgeKeys pk}) aliceProfile bobProfile (test sk) ps
+  testChatCfgOpts2 (testCfg {badgePublicKeys = testBadgeKeys pk}) opts aliceProfile bobProfile (test sk) ps
   where
     test sk alice bob = do
       connectUsers alice bob
@@ -4430,9 +4438,9 @@ slSimplexScheme sl = T.unpack $ T.replace "https://localhost/" "simplex:/" (T.pa
 connViaShortLink :: Connection -> Maybe String
 connViaShortLink Connection {viaShortLink} = B.unpack . strEncode <$> viaShortLink
 
-testShareAddressViaChat :: HasCallStack => TestParams -> IO ()
-testShareAddressViaChat =
-  testChat3 aliceProfile bobProfile cathProfile $ \alice bob cath -> do
+testShareAddressViaChat :: HasCallStack => ChatOpts -> TestParams -> IO ()
+testShareAddressViaChat opts =
+  testChatOpts3 opts aliceProfile bobProfile cathProfile $ \alice bob cath -> do
     alice ##> "/ad"
     _ <- getContactLinks alice True
     connectUsers alice bob
@@ -6113,3 +6121,83 @@ subscribeClientService service n =
       [ ConsoleString $ "subscribed service (" <> show n <> " connections) on server localhost: ok",
         "received messages from service on server localhost"
       ]
+
+testAddressKeySetsVersion4 :: HasCallStack => TestParams -> IO ()
+testAddressKeySetsVersion4 =
+  testChat3 aliceProfile bobProfile cathProfile $ \alice bob cath -> do
+    alice ##> "/ad pq_ratchet=on"
+    (sLink, _) <- getContactLinks alice True
+    addressKeySets alice `shouldReturn` [(Just 3, Just 3, True)]
+    setE2EVersion4 alice True
+    newestKeySet alice `shouldEventuallyReturn` (Just 3, Just 4, True)
+    alice ##> "/sa"
+    (sLink', _) <- getContactLinks alice False
+    alice <## "auto_accept off"
+    sLink' `shouldBe` sLink
+    setE2EVersion4 bob True
+    connectViaLink alice bob sLink
+    code <- contactCodes alice "bob" bob "alice"
+    transcriptCodes bob `shouldReturn` [Just code]
+    setE2EVersion4 alice False
+    newestKeySet alice `shouldEventuallyReturn` (Just 3, Just 3, True)
+    setE2EVersion4 cath True
+    connectViaLink alice cath sLink
+    void $ contactCodes alice "cath" cath "alice"
+    transcriptCodes cath `shouldReturn` [Nothing]
+  where
+    newestKeySet cc = last <$> addressKeySets cc
+
+testAddressKeySetPublishedAtStart :: HasCallStack => TestParams -> IO ()
+testAddressKeySetPublishedAtStart ps = do
+  withNewTestChat ps "alice" aliceProfile $ \alice -> do
+    alice ##> "/ad pq_ratchet=on"
+    void $ getContactLinks alice True
+    addressKeySets alice `shouldReturn` [(Just 3, Just 3, True)]
+    withCCAgentTransaction alice $ \db -> DB.execute_ db "UPDATE address_ratchet_keys SET published_at = NULL"
+  withTestChat ps "alice" $ \alice -> do
+    alice <## "subscribed 1 connections on server localhost"
+    addressKeySets alice `shouldEventuallyReturn` [(Just 3, Just 3, True)]
+
+testAddressWithoutKeySets :: HasCallStack => TestParams -> IO ()
+testAddressWithoutKeySets =
+  testChat aliceProfile $ \alice -> do
+    alice ##> "/ad"
+    void $ getContactLinks alice True
+    setE2EVersion4 alice True
+    threadDelay 1000000
+    addressKeySets alice `shouldReturn` []
+
+testAddressKeySetsExtension :: HasCallStack => TestParams -> IO ()
+testAddressKeySetsExtension ps = do
+  withNewTestChat ps "alice" aliceProfile $ \alice -> do
+    alice ##> "/ad pq_ratchet=on"
+    void $ getContactLinks alice True
+    withCCAgentTransaction alice $ \db -> DB.execute_ db "UPDATE address_ratchet_keys SET published_at = NULL"
+  withTestChatOpts ps testOpts {coreOptions = testCoreOpts {maintenance = True}} "alice" $ \nseAlice -> do
+    setE2EVersion4 nseAlice True
+    nseAlice ##> "/_start main=off"
+    nseAlice <## "chat started"
+    nseAlice ##> "/_app suspend 1"
+    nseAlice <### ["ok", "chat suspended"]
+    setE2EVersion4 nseAlice False
+    nseAlice ##> "/_app activate restore=off"
+    nseAlice <## "ok"
+    threadDelay 1000000
+    addressKeySets nseAlice `shouldReturn` [(Just 3, Just 3, False)]
+  withTestChat ps "alice" $ \alice -> do
+    alice <## "subscribed 1 connections on server localhost"
+    addressKeySets alice `shouldEventuallyReturn` [(Just 3, Just 3, True)]
+
+testAddressKeySetsStartupOption :: HasCallStack => TestParams -> IO ()
+testAddressKeySetsStartupOption ps = do
+  sLink <- withNewTestChatOpts ps e2eVersion4TestOpts "alice" aliceProfile $ \alice -> do
+    alice ##> "/ad pq_ratchet=on"
+    fst <$> getContactLinks alice True
+  withTestChatOpts ps e2eVersion4TestOpts "alice" $ \alice -> do
+    alice <## "subscribed 1 connections on server localhost"
+    threadDelay 1000000
+    length <$> addressKeySets alice `shouldReturn` 1
+    withNewTestChatOpts ps e2eVersion4TestOpts "bob" bobProfile $ \bob -> do
+      connectViaLink alice bob sLink
+      code <- contactCodes alice "bob" bob "alice"
+      transcriptCodes bob `shouldReturn` [Just code]

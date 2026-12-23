@@ -135,9 +135,10 @@ defaultChatConfig =
       deliveryBucketSize = 10000,
       webPreviewConfig = Nothing,
       channelSubscriberRole = GRObserver,
-      relayChecksInterval = 15 * 60, -- 15 minutes
+      relayChecksInterval = 5 * 60, -- 5 minutes
       relayInactiveTTL = nominalDay,
       ownServerDomains = [],
+      relayChecksConcurrency = 8,
       relayRequestRetryInterval = RetryInterval {initialInterval = 5_000000, increaseAfter = 0, maxInterval = 600_000000},
       relayRequestExpiry = (10, nominalDay),
       deviceNameForRemote = "",
@@ -160,11 +161,11 @@ newChatController
   ChatDatabase {chatStore, agentStore}
   user
   cfg@ChatConfig {agentConfig = aCfg, presetServers, inlineFiles, deviceNameForRemote, confirmMigrations}
-  ChatOpts {coreOptions = CoreChatOpts {smpServers, xftpServers, simpleNetCfg, logLevel, logConnections, logServerHosts, logFile, tbqSize, maxChats, deviceName, webPreviewConfig, ownServerDomains, highlyAvailable, yesToUpMigrations}, optFilesFolder, optTempDirectory, showReactions, showFullLinks, allowInstantFiles, autoAcceptFileSize}
+  ChatOpts {coreOptions = CoreChatOpts {smpServers, xftpServers, simpleNetCfg, logLevel, logConnections, logServerHosts, logFile, tbqSize, maxChats, deviceName, webPreviewConfig, ownServerDomains, relayChecksConcurrency, highlyAvailable, yesToUpMigrations, e2eVersion4}, optFilesFolder, optTempDirectory, showReactions, showFullLinks, allowInstantFiles, autoAcceptFileSize}
   backgroundMode = do
     let inlineFiles' = if allowInstantFiles || autoAcceptFileSize > 0 then inlineFiles else inlineFiles {sendChunks = 0, receiveInstant = False}
         confirmMigrations' = if confirmMigrations == MCConsole && yesToUpMigrations then MCYesUp else confirmMigrations
-        config = cfg {logLevel, showReactions, showFullLinks, tbqSize, maxChats, subscriptionEvents = logConnections, hostEvents = logServerHosts, presetServers = presetServers', inlineFiles = inlineFiles', autoAcceptFileSize, webPreviewConfig, ownServerDomains, highlyAvailable, confirmMigrations = confirmMigrations'}
+        config = cfg {logLevel, showReactions, showFullLinks, tbqSize, maxChats, subscriptionEvents = logConnections, hostEvents = logServerHosts, presetServers = presetServers', inlineFiles = inlineFiles', autoAcceptFileSize, webPreviewConfig, ownServerDomains, relayChecksConcurrency, highlyAvailable, confirmMigrations = confirmMigrations'}
     randomPresetServers <- chooseRandomServers presetServers'
     let rndSrvs = L.toList randomPresetServers
         operatorWithId (i, op) = (\o -> o {operatorId = DBEntityId i}) <$> pOperator op
@@ -177,6 +178,7 @@ newChatController
       >>= mapM (mkChatController config randomPresetServers randomAgentServers)
     where
       mkChatController config randomPresetServers randomAgentServers smpAgent = do
+        setE2EVersionSwitches smpAgent E2EVersionSwitches {version4On = e2eVersion4, refuseVersion3 = False}
         currentUser <- newTVarIO user
         currentRemoteHost <- newTVarIO Nothing
         agentAsync <- newTVarIO Nothing
@@ -185,6 +187,7 @@ newChatController
         inputQ <- newTBQueueIO tbqSize
         outputQ <- newTBQueueIO tbqSize
         subscriptionMode <- newTVarIO SMSubscribe
+        mainAppStarted <- newTVarIO False
         processServiceRequests <- newTVarIO False
         chatLock <- newEmptyTMVarIO
         entityLocks <- TM.emptyIO
@@ -234,6 +237,7 @@ newChatController
               inputQ,
               outputQ,
               subscriptionMode,
+              mainAppStarted,
               processServiceRequests,
               chatLock,
               entityLocks,

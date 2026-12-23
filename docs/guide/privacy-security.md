@@ -49,6 +49,12 @@ This can be validated by one of the following:
 You can verify the security code of a group member in the same way, in the
 member's info.
 
+When both apps use encryption version 4, the security code of a new connection
+is computed over the whole setup, and the code of other connections is kept.
+When "Upgrade security code" is shown on the security code screen, tap it to
+renegotiate the encryption with version 4, and then compare the new code with
+your contact.
+
 Read more in [this post](../../blog/20230103-simplex-chat-v4.4-disappearing-messages.md#connection-security-verification)
 
 ## Database passphrase
