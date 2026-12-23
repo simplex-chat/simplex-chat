@@ -414,9 +414,10 @@ animation_plays() {
 }
 
 paste_file_path() {
-  local file=$UI_OUT/pasted.jpg sent
+  local file=$UI_OUT/pasted.jpg sent no_image
   cp "$fixtures/test.jpg" "$file"
   sent=$(sent_files jpg)
+  no_image=$(core_returned_no_image)
   "$ui" shot before-paste
   printf '%s' "$file" | DISPLAY=${UI_DISPLAY:-:99} xclip -selection clipboard
   "$ui" click "$message_x" "$compose_y"
@@ -428,11 +429,13 @@ paste_file_path() {
   "$ui" key Return
   check "pasted jpg: the image is sent as a .jpg file" sent_file jpg "$sent"
   "$ui" shot sent-paste
+  check "pasted jpg: the core resized the image" [ "$(core_returned_no_image)" -eq "$no_image" ]
 }
 
 paste_bitmap() {
-  local sent
+  local sent no_image
   sent=$(sent_files png)
+  no_image=$(core_returned_no_image)
   "$ui" shot before-paste-bitmap
   DISPLAY=${UI_DISPLAY:-:99} xclip -selection clipboard -t image/png -i "$fixtures/logo-large-rgba.png"
   "$ui" click "$message_x" "$compose_y"
@@ -444,6 +447,7 @@ paste_bitmap() {
   "$ui" key Return
   check "pasted png bitmap: the picture is sent as a .png file" sent_file png "$sent"
   "$ui" shot sent-paste-bitmap
+  check "pasted png bitmap: the core resized the picture" [ "$(core_returned_no_image)" -eq "$no_image" ]
 }
 
 drag_file() {
@@ -468,9 +472,10 @@ drag_file() {
 }
 
 drop_image() {
-  local file=$UI_OUT/dropped.jpg sent
+  local file=$UI_OUT/dropped.jpg sent no_image
   cp "$fixtures/test.jpg" "$file"
   sent=$(sent_files jpg)
+  no_image=$(core_returned_no_image)
   "$ui" shot before-drop
   check "dropped jpg: the drag ends on the chat" drag_file "$file" 878 400
   "$ui" shot preview-drop
@@ -479,6 +484,7 @@ drop_image() {
   "$ui" key Return
   check "dropped jpg: the image is sent as a .jpg file" sent_file jpg "$sent"
   "$ui" shot sent-drop
+  check "dropped jpg: the core resized the image" [ "$(core_returned_no_image)" -eq "$no_image" ]
 }
 
 send_images() {
