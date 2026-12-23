@@ -133,6 +133,8 @@ chatFileTests = do
     it "a size beyond the file's first 16 KB keeps the preview's size, and a bad preview or one whose bytes are not of its data URI's type has none" testMediaSizeKeptOrNone
     it "a WebP file over 16 KB has its size from its first 16 KB" testMediaSizeWebP
     it "an edit that replaces a link preview gives the item the new preview's size" testMediaSizeEdited
+    it "a group edit that replaces a link preview gives the item the new preview's size for its sender and members" testMediaSizeGroupEdited
+    it "a caption edit of an image with its file keeps the file's size on both sides" testMediaSizeCaptionEdited
     it "the welcome message of an address has its preview's size" testMediaSizeWelcome
     it "note folder items have their picture's size, also after an edit" testMediaSizesNotes
     it "nothing is measured without the opt-in, and loading a chat measures nothing" testMediaSizesOff
@@ -2152,6 +2154,53 @@ testMediaSizeEdited =
     bob <# "alice> [edited] https://simplex.chat"
     lastItemMedia alice 2 `shouldReturn` Just (CIMedia 9 16 CIMSPreview)
     lastItemMedia bob 2 `shouldReturn` Just (CIMedia 9 16 CIMSPreview)
+
+testMediaSizeGroupEdited :: HasCallStack => TestParams -> IO ()
+testMediaSizeGroupEdited =
+  testChat3 aliceProfile bobProfile cathProfile $ \alice bob cath -> do
+    createGroup3 "team" alice bob cath
+    threadDelay 1000000
+    mapM_ measureMedia [alice, bob, cath]
+    alice ##> ("/_send #1 json [" <> linkJSON (previewDataUri (16, 9)) <> "]")
+    alice <# "#team https://simplex.chat"
+    concurrently_
+      (bob <# "#team alice> https://simplex.chat")
+      (cath <# "#team alice> https://simplex.chat")
+    linkItemId <- lastItemId alice
+    alice ##> ("/_update item #1 " <> linkItemId <> " json {\"msgContent\": " <> linkContentJSON (previewDataUri (9, 16)) <> ", \"mentions\": {}}")
+    alice <# "#team [edited] https://simplex.chat"
+    concurrently_
+      (bob <# "#team alice> [edited] https://simplex.chat")
+      (cath <# "#team alice> [edited] https://simplex.chat")
+    forM_ [alice, bob, cath] $ \cc -> chatLastItemMedia cc (ChatRef CTGroup 1 Nothing) `shouldReturn` Just (CIMedia 9 16 CIMSPreview)
+
+testMediaSizeCaptionEdited :: HasCallStack => TestParams -> IO ()
+testMediaSizeCaptionEdited =
+  testChat2 aliceProfile bobProfile $ \alice bob -> withXFTPServer alice $ do
+    connectUsers alice bob
+    mapM_ measureMedia [alice, bob]
+    let preview = previewDataUri (16, 9)
+        fromFile = Just $ CIMedia 1280 720 CIMSFile
+    alice ##> ("/_send @2 json [" <> imageJSON "./tests/fixtures/test.jpg" "photo" preview <> "]")
+    alice <# "@bob photo"
+    alice <# "/f @bob ./tests/fixtures/test.jpg"
+    alice <## "use /fc 1 to cancel sending"
+    bob <# "alice> photo"
+    bob <# "alice> sends file test.jpg (136.5 KiB / 139737 bytes)"
+    bob <## "use /fr 1 [<dir>/ | <path>] to receive it"
+    alice <## "completed uploading file 1 (test.jpg) for bob"
+    bob ##> ("/fr 1 " <> tmpDir bob)
+    bob
+      <### [ ConsoleString $ "saving file 1 from alice to " <> tmpFile bob "test.jpg",
+             "started receiving file 1 (test.jpg) from alice"
+           ]
+    bob <## "completed receiving file 1 (test.jpg) from alice"
+    imageItemId <- lastItemId alice
+    alice ##> ("/_update item @2 " <> imageItemId <> " json {\"msgContent\": {\"type\": \"image\", \"text\": \"caption\", \"image\": \"" <> preview <> "\"}, \"mentions\": {}}")
+    alice <# "@bob [edited] caption"
+    bob <# "alice> [edited] caption"
+    lastItemMedia alice 2 `shouldReturn` fromFile
+    lastItemMedia bob 2 `shouldReturn` fromFile
 
 testMediaSizeWelcome :: HasCallStack => TestParams -> IO ()
 testMediaSizeWelcome =
