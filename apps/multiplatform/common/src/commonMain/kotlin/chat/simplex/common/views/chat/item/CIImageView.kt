@@ -20,6 +20,7 @@ import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.layoutId
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.*
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
@@ -52,10 +53,12 @@ fun CIImageView(
   val preview = rememberPreview(image, if (smallView) previewCoverBox(smallContentPreviewSide(), image) else pictureBox)
   val previewBitmap = preview ?: emptyPicture
   val shownSize = media?.size ?: rememberPreviewSize(image, preview)
+  var shownWidth by remember { mutableStateOf(0) }
   val decodeBox = with(LocalDensity.current) {
     if (smallView) squarePictureBox(smallContentPreviewSide().roundToPx(), shownSize)
-    else chatPictureBox((imageViewFullWidth() * if (isTallMedia(shownSize.width, shownSize.height)) 0.75f else 1f).roundToPx())
+    else chatPictureBox(shownWidth.takeIf { it > 0 } ?: (imageViewFullWidth() * if (isTallMedia(shownSize.width, shownSize.height)) 0.75f else 1f).roundToPx())
   }
+  val laidOut = smallView || shownWidth > 0
   val pictureScope = LocalPictureScope.current
   @Composable
   fun progressIndicator() {
@@ -223,7 +226,7 @@ fun CIImageView(
             val height = (width * (shownSize.height.toFloat() / shownSize.width.toFloat()).coerceAtMost(2.33f)).roundToInt().coerceAtMost(constraints.maxHeight)
             val placeable = measurable.measure(Constraints.fixed(width, height))
             layout(width, height) { placeable.place(0, 0) }
-          }
+          }.onSizeChanged { shownWidth = it.width }
         } else Modifier
       )
       .desktopModifyBlurredState(blurred, showMenu),
@@ -232,7 +235,7 @@ fun CIImageView(
     val res: MutableState<Triple<ImageBitmap, Boolean, String>?> = remember { mutableStateOf(withFilePath(file, cachedLoadedImage(file, smallView, decodeBox))) }
     // Hidden media is not worth reading, decoding at full size and caching.
     val revealed = !blurHidesMedia(!smallView, blurred)
-    if (revealed) {
+    if (revealed && laidOut) {
       if (chatModel.connectedToRemote()) {
         LaunchedEffect(file, decodeBox, CIFile.cachedRemoteFileRequests.toList()) {
           withBGApi {

@@ -2,6 +2,7 @@ package chat.simplex.app
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
@@ -25,6 +26,7 @@ import chat.simplex.common.model.CIFileStatus
 import chat.simplex.common.model.CIMedia
 import chat.simplex.common.model.CIMediaSize
 import chat.simplex.common.model.ChatController.appPrefs
+import chat.simplex.common.model.ChatLayoutMode
 import chat.simplex.common.model.Contact
 import chat.simplex.common.model.CryptoFile
 import chat.simplex.common.model.FileProtocol
@@ -43,6 +45,7 @@ import chat.simplex.common.views.chat.ProviderMedia
 import chat.simplex.common.views.chat.item.CIImageView
 import chat.simplex.common.views.chat.item.ImageFullScreenView
 import chat.simplex.common.views.chat.item.ImageGalleryProvider
+import chat.simplex.common.views.chat.item.LocalChatLayout
 import chat.simplex.common.views.helpers.ChatItemLinkView
 import chat.simplex.common.views.helpers.ProfileImage
 import chat.simplex.common.views.helpers.cachedLoadedImage
@@ -158,39 +161,76 @@ class BackgroundDecodeTest {
   }
 
   @Test
-  fun aRowWidenedWithItsWindowDecodesItsPictureAgainAtTheWiderBox() {
+  fun aRowWidenedInItsLayoutDecodesItsPictureAgainAtTheWiderBox() {
     awaitDecodes()
     val preview = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.RED))
     val name = "widened-${UUID.randomUUID()}.png"
     val path = getAppFilePath(name)
     val picture = File(path).also { it.parentFile.mkdirs(); it.writeBytes(png(java.awt.Color.BLUE, 1000, 750)) }
     val file = CIFile(fileId = 1, fileName = name, fileSize = 1, fileSource = CryptoFile(name, null), fileStatus = CIFileStatus.RcvComplete, fileProtocol = FileProtocol.XFTP)
-    val windowState = simplexWindowState.windowState
     val blurRadius = appPrefs.privacyMediaBlurRadius.get()
     val pictures = FakePictures()
+    val parentWidth = mutableStateOf(300.dp)
     fun decodedWidth() = cachedLoadedImage(file)?.first?.width
     try {
       appPrefs.privacyMediaBlurRadius.set(0)
-      simplexWindowState.windowState = WindowState(size = DpSize(400.dp, 600.dp))
       ImageComposeScene(width = 800, height = 600, density = Density(1f), coroutineContext = Dispatchers.Unconfined) {
-        CIImageView(preview, file, media = CIMedia(1000, 750, CIMediaSize.File), imageProvider = { error("not opened") }, showMenu = mutableStateOf(false), smallView = false, receiveFile = {})
+        Box(Modifier.width(parentWidth.value)) {
+          CIImageView(preview, file, media = CIMedia(1000, 750, CIMediaSize.File), imageProvider = { error("not opened") }, showMenu = mutableStateOf(false), smallView = false, receiveFile = {})
+        }
       }.use { scene ->
-        scene.shown()
-        until { decodedWidth() == 300 }
-        simplexWindowState.windowState.size = DpSize(800.dp, 600.dp)
+        until { scene.shown(); decodedWidth() == 300 }
+        parentWidth.value = 500.dp
         until { scene.shown(); decodedWidth() == 500 }
-        simplexWindowState.windowState.size = DpSize(500.dp, 600.dp)
+        parentWidth.value = 400.dp
         scene.shown()
         awaitDecodes()
         assertEquals(500, decodedWidth())
       }
       assertEquals(listOf(path, path), pictures.opened.filter { it == path })
     } finally {
-      simplexWindowState.windowState = windowState
       appPrefs.privacyMediaBlurRadius.set(blurRadius)
       pictures.close()
       clearImageCaches()
       picture.delete()
+    }
+  }
+
+  @Test
+  fun aRowPictureIsDecodedAtTheWidthItIsShownAtInAChannelAndInTheTerminalLayout() {
+    awaitDecodes()
+    val preview = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.RED))
+    val windowState = simplexWindowState.windowState
+    val blurRadius = appPrefs.privacyMediaBlurRadius.get()
+    val pictures = FakePictures()
+    try {
+      appPrefs.privacyMediaBlurRadius.set(0)
+      simplexWindowState.windowState = WindowState(size = DpSize(412.dp, 800.dp))
+      for (layout in listOf(ChatLayoutMode.Classic, ChatLayoutMode.Terminal)) {
+        val name = "channel-${UUID.randomUUID()}.png"
+        val picture = File(getAppFilePath(name)).also { it.parentFile.mkdirs(); it.writeBytes(png(java.awt.Color.BLUE, 1000, 750)) }
+        val file = CIFile(fileId = 1, fileName = name, fileSize = 1, fileSource = CryptoFile(name, null), fileStatus = CIFileStatus.RcvComplete, fileProtocol = FileProtocol.XFTP)
+        try {
+          ImageComposeScene(width = 412, height = 800, density = Density(1f), coroutineContext = Dispatchers.Unconfined) {
+            CompositionLocalProvider(LocalChatLayout provides layout) {
+              Box(Modifier.padding(horizontal = 12.dp)) {
+                CIImageView(preview, file, media = CIMedia(1000, 750, CIMediaSize.File), imageProvider = { error("not opened") }, showMenu = mutableStateOf(false), smallView = false, receiveFile = {})
+              }
+            }
+          }.use { scene ->
+            until { scene.shown(); cachedLoadedImage(file) != null }
+            awaitDecodes()
+          }
+          assertEquals(388 to 291, cachedLoadedImage(file)?.first?.let { it.width to it.height }, layout.text)
+        } finally {
+          clearImageCaches()
+          picture.delete()
+        }
+      }
+    } finally {
+      simplexWindowState.windowState = windowState
+      appPrefs.privacyMediaBlurRadius.set(blurRadius)
+      pictures.close()
     }
   }
 
