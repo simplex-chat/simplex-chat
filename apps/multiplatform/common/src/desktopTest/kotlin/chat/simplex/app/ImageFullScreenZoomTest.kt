@@ -30,6 +30,7 @@ import chat.simplex.common.platform.PictureScope
 import chat.simplex.common.platform.chatImageOpen
 import chat.simplex.common.platform.chatPictureBox
 import chat.simplex.common.platform.getAppFilePath
+import chat.simplex.common.platform.pictureBox
 import chat.simplex.common.platform.sourceBox
 import chat.simplex.common.simplexWindowState
 import chat.simplex.common.views.chat.ProviderMedia
@@ -284,6 +285,60 @@ class ImageFullScreenZoomTest {
       } finally {
         restore()
       }
+    }
+  }
+
+  @Test
+  fun testTheChatsAnimationPlaysWithoutAPageDecodeAlsoAfterItsPageWidens() {
+    val name = "animation-${UUID.randomUUID()}.gif"
+    val path = getAppFilePath(name)
+    val animation = File(path).also { it.parentFile.mkdirs(); it.writeBytes(File("../../../tests/fixtures/gif/animated.gif").readBytes()) }
+    val ciFile = CIFile(fileId = 1, fileName = name, fileSize = 1, fileSource = CryptoFile(name, null), fileStatus = CIFileStatus.RcvComplete, fileProtocol = FileProtocol.XFTP)
+    val preview = "data:image/png;base64," + Base64.getEncoder().encodeToString(quadrants(40, 32))
+    val provider = object : ImageGalleryProvider {
+      override val initialIndex = 0
+      override val totalMediaSize = mutableStateOf(1)
+      override fun getMedia(index: Int) = if (index == 0) ProviderMedia.Image(CryptoFile(path, null), ciFile, preview, null) else null
+      override fun currentPageChanged(index: Int) {}
+      override fun scrollToStart() {}
+      override fun onDismiss(index: Int) {}
+    }
+    val page = mutableStateOf(DpSize(120.dp, 96.dp))
+    simplexWindowState.windowState = WindowState(size = DpSize(800.dp, 600.dp))
+    try {
+      FakePictures().use {
+        runBlocking { getLoadedImage(ciFile, chatPictureBox(80), PictureScope()) }
+        assertEquals(true to (80 to 64), cachedLoadedImage(ciFile)?.let { it.second to (it.first.width to it.first.height) })
+        val (boxes, restore) = recordOpens()
+        try {
+          runBlocking(Dispatchers.Swing) {
+            ImageComposeScene(800, 600, Density(1f), coroutineContext = Dispatchers.Unconfined) {
+              Box(Modifier.size(page.value)) { ImageFullScreenView({ provider }) {} }
+            }.use { scene ->
+              fun played(): Boolean {
+                val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)
+                while (pictureBox !in boxes.toList() && System.nanoTime() < deadline) {
+                  scene.render()
+                  Thread.sleep(10)
+                }
+                return pictureBox in boxes.toList()
+              }
+              scene.renderDecoded(0)
+              assertTrue(played())
+              page.value = DpSize(150.dp, 120.dp)
+              scene.renderDecoded(0)
+              Thread.sleep(300)
+              scene.renderDecoded(0)
+            }
+          }
+          assertEquals(listOf(pictureBox), boxes.toList())
+        } finally {
+          restore()
+        }
+      }
+    } finally {
+      clearImageCaches()
+      animation.delete()
     }
   }
 

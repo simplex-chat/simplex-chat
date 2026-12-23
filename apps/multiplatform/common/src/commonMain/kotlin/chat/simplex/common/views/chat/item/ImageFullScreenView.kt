@@ -160,7 +160,7 @@ fun ImageFullScreenView(imageProvider: () -> ImageGalleryProvider, close: () -> 
           val shown = remember(file) { cachedLoadedImage(ciFile) }
           val picture = rememberFullPicture(file, ciFile, ciMedia, shown, viewSize, scale * viewZoom) { if (shown == null) failedFile.value = file }
           val placeholder = if (picture == null && shown == null) rememberPreview(preview) else null
-          FullScreenImageView(modifier, file, picture?.second == true, picture?.first ?: shown?.first ?: placeholder ?: emptyPicture) { viewZoom = it }
+          FullScreenImageView(modifier, file, (picture ?: shown)?.second == true, picture?.first ?: shown?.first ?: placeholder ?: emptyPicture) { viewZoom = it }
         } else if (media is ProviderMedia.Video) {
           val preview = rememberPreview(media.preview)
           val uriDecrypted = remember(media.uri.path) { mutableStateOf(if (media.fileSource?.cryptoArgs == null) media.uri else media.fileSource.decryptedGet()) }
@@ -195,7 +195,11 @@ private fun rememberFullPicture(file: CryptoFile, ciFile: CIFile?, media: CIMedi
   val picture = remember(file) { mutableStateOf<CachedChatPicture?>(null) }
   val scope = LocalPictureScope.current
   LaunchedEffect(file, screen) {
-    if (screen.width <= 0 || screen.height <= 0 || picture.value?.covers(screen) == true) return@LaunchedEffect
+    if (screen.width <= 0 || screen.height <= 0 || picture.value?.let { it.picture.second || it.covers(screen) } == true) return@LaunchedEffect
+    if (shown?.second == true) {
+      picture.value = CachedChatPicture(shown, screen)
+      return@LaunchedEffect
+    }
     ciFile?.loadRemoteFile(false)
     val decoded = PictureDecoder.decoded(PictureDecoder.pictures, "full ${file.filePath} $screen", scope) { pictureScope ->
       shown?.takeIf { pictureCovers(it.first, screen) || filePictureSize(media, file.filePath, file.cryptoArgs) == IntSize(it.first.width, it.first.height) }
