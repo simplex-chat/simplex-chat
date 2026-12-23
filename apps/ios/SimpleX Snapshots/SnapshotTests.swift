@@ -3625,7 +3625,8 @@ final class PictureSandboxTests: XCTestCase {
     func testPastedProfilePictureIsASquarePreview() async throws {
         let png = try XCTUnwrap(picture(CGSize(width: 640, height: 480), .purple).pngData())
         UIPasteboard.general.setData(png, forPasteboardType: UTType.png.identifier)
-        let preview = try XCTUnwrap(await pastedProfileImage())
+        let pasted = await pastedProfileImage()
+        let preview = try XCTUnwrap(pasted)
         XCTAssertLessThanOrEqual(preview.count, 12500)
         let image = try XCTUnwrap(imageFromBase64(preview))
         XCTAssertEqual(image.size.width, image.size.height)
