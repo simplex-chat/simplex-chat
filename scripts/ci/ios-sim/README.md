@@ -45,7 +45,7 @@ The previews are rendered only with the stub libraries: the step "Compare iOS sn
 whose first start and app installation are already done; `ios-sim.yml` runs it with the input `previews`.
 With the core, after the smoke test, `core-tests.sh <derived data>` runs `PictureSandboxTests`
 and the other tests of SnapshotTests on the smoke test's simulator, where the chat runs, without renders.
-It runs `testPreviewHeaderReadFootprint` first, alone in its own app process, so that no other test's picture calls precede its header reads;
+It runs `testPreviewHeaderReadsSucceedAndPrintTheirFootprint` first, alone in its own app process, so that no other test's picture calls precede its header reads;
 the test prints the process's physical footprint around them.
 
 `snapshots.sh` builds the unit-test target `SimpleX Snapshots` (`apps/ios/SimpleX Snapshots/SnapshotTests.swift`, hosted by the app) with `xcodebuild build-for-testing`, then runs it, or the tests that `SNAPSHOT_TESTS` names, after `xcrun simctl ui <udid> content_size` `large`, `extra-extra-extra-large` and `accessibility-medium`, and sets `large` back. With one simulator in `SIM_UDID`, it runs the three sizes there one after another.

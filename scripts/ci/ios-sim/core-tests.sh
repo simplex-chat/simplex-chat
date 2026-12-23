@@ -3,7 +3,7 @@
 set -euo pipefail
 
 derived=$1
-footprint="SimpleX Snapshots/PictureSandboxTests/testPreviewHeaderReadFootprint"
+footprint="SimpleX Snapshots/PictureSandboxTests/testPreviewHeaderReadsSucceedAndPrintTheirFootprint"
 tests=(-only-testing:"SimpleX Snapshots/SnapshotTests" -only-testing:"SimpleX Snapshots/PictureSandboxTests" -skip-testing:"SimpleX Snapshots/SnapshotTests/testPreviews")
 
 xcode=(

@@ -2803,7 +2803,7 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertEqual(full.image.size, CGSize(width: 1744, height: 1308))
     }
 
-    func testFullScreenShareAndCopyOpenAPanoramaAtItsOwnSize() async throws {
+    func testFullSizeRequestOpensAPanoramaAtItsOwnSize() async throws {
         try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
         let name = "panorama-\(UUID().uuidString).jpg"
         try XCTUnwrap(picture(CGSize(width: 8000, height: 2000), .green).jpegData(compressionQuality: 0.9)).write(to: getAppFilePath(name))
@@ -3016,7 +3016,7 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertEqual(decoded.settledHeight, decoded.firstHeight, accuracy: 1)
     }
 
-    func testPreviewHeaderReadFootprint() throws {
+    func testPreviewHeaderReadsSucceedAndPrintTheirFootprint() throws {
         let jpeg = try XCTUnwrap(stride(from: 320, through: 40, by: -8).lazy.compactMap { side in
             self.noise(CGSize(width: side, height: side * 3 / 4)).jpegData(compressionQuality: 0.8).flatMap { $0.count <= 11_000 ? $0 : nil }
         }.first)
