@@ -418,13 +418,14 @@ private func openWallet(_ walletUri: String) {
 }
 
 func noWalletAlert(_ walletUri: String) -> UIViewController {
-    let qrCode = UIHostingController(rootView: QRCode(uri: walletUri, withLogo: false)).view!
+    let size: CGFloat = 200
+    let qrCode = UIHostingController(rootView: QRCode(uri: walletUri, withLogo: false).frame(width: size, height: size)).view!
     qrCode.backgroundColor = .clear
     return OpenChatAlertViewController(
         profileName: NSLocalizedString("No wallet app", comment: "alert title"),
         profileFullName: "",
         profileImage: qrCode,
-        imageSize: 200,
+        imageSize: size,
         information: NSLocalizedString("Scan the QR code with a wallet on another device.", comment: "alert message"),
         cancelTitle: NSLocalizedString("Cancel", comment: "alert button"),
         confirmTitle: NSLocalizedString("Copy", comment: "alert button"),
