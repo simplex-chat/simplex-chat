@@ -119,13 +119,9 @@ and armv7a for android.
   - on ubuntu-24.04-arm (aarch64), in the runs for a pull request, the merge queue and a dispatch,
     in the reduced build and in the full matrix:
     the same build, then `/Media sandbox/` and `/Image resize/` (matrix field `tests`) in place of the `ci-tests` block.
-    Each picture prepared through the sandbox is compared there with master's,
-    printed as "Comparison on linux aarch64 of …"
-    with byte equality, sizes, dimensions and the pixel differences after decoding.
-    The bytes must equal master's, as on Linux x86_64,
-    except for the one measured difference named in `armException` of tests/ImageTests.hs,
-    which must be within 0.1% of master's size and 2 of 255 per pixel,
-    as each picture must be on other platforms, such as macOS aarch64 on a push to master or stable (`sameAsMaster`).
+    Each picture prepared through the sandbox must have the format, size, dimensions and SHA-256 digest
+    of its row in `preparedDigestTable` of tests/ImageTests.hs, the same on every platform that runs these tests;
+    master's pipeline is compared only on the pictures that both refuse (`testRefusedAsMaster`).
     Then the conversions of cbits/media-sandbox/aeabi.c are compared with GCC's for armv7 (matrix field `aeabi_check`):
     gcc-arm-linux-gnueabihf and qemu-user are installed in the build container,
     and cbits/media-sandbox/tools/aeabi-check.c is compiled for armv7 and run under qemu-arm.

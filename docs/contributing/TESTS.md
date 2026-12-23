@@ -61,7 +61,7 @@ The hspec suite `simplex-chat-test` of simplex-chat.cabal, with the entry point 
 | `/Random servers/` | RandomServers.hs | the random choice of preset servers |
 | `/Operators/` | OperatorTests.hs | server operators, usage conditions, validation of user servers |
 | `/Member relations/` | MemberRelationsTests.hs | member relation vectors |
-| `/Image resize/` | ImageTests.hs | master's image resizing, kept as the reference in tests/Simplex/Chat/Image.hs; pictures prepared through the sandbox with its bytes on Linux, on aarch64 with one measured exception, and elsewhere within 0.1% of its size and 2 of 255 per pixel; image previews of sent and forwarded pictures |
+| `/Image resize/` | ImageTests.hs | master's image resizing, kept as the reference in tests/Simplex/Chat/Image.hs; pictures prepared through the sandbox with the digests of `preparedDigestTable`, the same on every platform, and refused where master's pipeline refuses them; image previews of sent and forwarded pictures |
 | `/Media sandbox/` | MediaSandboxTests.hsc, with the host's test calls of cbits/media-sandbox/host-tests.c | the picture sandbox of cbits/media-sandbox: its readers on the test images of its libraries, its JPEG pixels equal to hs-jpeg-turbo's, which has no SIMD on x86-64, the limits and checks of its host, frames, and prepared pictures |
 | `/Supporter badges/` | BadgeTests.hs | badge credentials and proofs |
 | `/WebRTC encryption/` | WebRTCTests.hs | encryption of call media frames; SQLite only |
