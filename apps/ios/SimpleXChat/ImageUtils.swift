@@ -1082,8 +1082,8 @@ private func previewSource(_ base64Encoded: String) -> PictureSource {
     .dataUri(base64Encoded.hasPrefix("data:image/") ? base64Encoded : "data:image/jpg;base64,\(base64Encoded)")
 }
 
-var imageCache: NSCache<NSString, CachedPicture> = {
-    var cache = NSCache<NSString, CachedPicture>()
+let imageCache: NSCache<NSString, CachedPicture> = {
+    let cache = NSCache<NSString, CachedPicture>()
     cache.countLimit = 1000
     cache.totalCostLimit = 64 << 20
     return cache

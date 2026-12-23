@@ -4860,10 +4860,6 @@ final class PictureSandboxTests: XCTestCase {
         try animatedGif().write(to: getAppFilePath(name))
         defer { removeFile(name) }
         let picture = try XCTUnwrap(decodedPicture(CIFile.getSample(fileId: 9305, fileName: name, filePath: name)))
-        let appInBackground = AnimatedImageView.appInBackground
-        var inBackground = false
-        AnimatedImageView.appInBackground = { inBackground }
-        defer { AnimatedImageView.appInBackground = appInBackground }
         let view = AnimatedImageView(picture: picture, contentMode: .scaleAspectFit)
         let window = UIWindow(windowScene: windowScene)
         window.frame = CGRect(x: 0, y: 0, width: 64, height: 64)
@@ -4875,13 +4871,11 @@ final class PictureSandboxTests: XCTestCase {
         window.addSubview(view)
         let first = shownImage(view)
         XCTAssertTrue(runLoopUntil(10) { shownImage(view) !== first })
-        inBackground = true
         NotificationCenter.default.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
         let stopped = shownImage(view)
         RunLoop.main.run(until: Date.now.addingTimeInterval(1.5))
         XCTAssertTrue(shownImage(view) === stopped)
         NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: nil)
-        inBackground = false
         XCTAssertTrue(runLoopUntil(10) { shownImage(view) !== stopped })
     }
 

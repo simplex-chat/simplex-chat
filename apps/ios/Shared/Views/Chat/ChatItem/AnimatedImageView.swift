@@ -10,7 +10,6 @@ import SimpleXChat
 
 // Spec: spec/client/chat-view.md#AnimatedImageView
 class AnimatedImageView: UIView {
-    static var appInBackground: () -> Bool = { UIApplication.shared.applicationState == .background }
     private let imageView = UIImageView()
     private var picture: LoadedPicture
     private var scope: PictureScope
@@ -51,7 +50,7 @@ class AnimatedImageView: UIView {
         super.didMoveToWindow()
         if window == nil {
             stop()
-        } else if !AnimatedImageView.appInBackground() {
+        } else if UIApplication.shared.applicationState != .background {
             start()
         }
     }
@@ -63,7 +62,7 @@ class AnimatedImageView: UIView {
             stop()
             self.picture = picture
             imageView.image = picture.image
-            if !AnimatedImageView.appInBackground() {
+            if UIApplication.shared.applicationState != .background {
                 start()
             }
         }
