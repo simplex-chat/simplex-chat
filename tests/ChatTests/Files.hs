@@ -351,7 +351,7 @@ testGroupUpdateFileToImage =
 updateSender :: TestCC -> ConnId -> IO (MsgContent -> IO ())
 updateSender cc connId = do
   sharedId <- itemSharedMsgId cc
-  pure $ \mc -> agentSendBody cc connId $ chatMsgToBody $ ChatMessage supportedChatVRange Nothing (XMsgUpdate sharedId mc mempty Nothing Nothing Nothing Nothing MPNormal Nothing)
+  pure $ \mc -> agentSendBody cc connId $ chatMsgToBody $ ChatMessage supportedChatVRange Nothing (XMsgUpdate sharedId mc mempty Nothing Nothing Nothing Nothing MPNormal Nothing Nothing)
 
 testFilesFoldersImageSndDelete :: HasCallStack => TestParams -> IO ()
 testFilesFoldersImageSndDelete =
