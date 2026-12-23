@@ -35,6 +35,7 @@ import kotlin.coroutines.resume
 
 expect fun base64ToBitmap(base64ImageString: String, scope: PictureScope, box: IntSize = pictureBox): ImageBitmap
 expect fun cachedBase64Bitmap(base64ImageString: String, box: IntSize = pictureBox): ImageBitmap?
+expect fun cachedBase64Bitmaps(base64ImageString: String): List<Pair<IntSize, ImageBitmap>>
 expect fun cropToSquare(image: ImageBitmap): ImageBitmap
 expect fun compressImageData(bitmap: ImageBitmap, usePng: Boolean): ByteArrayOutputStream
 
@@ -346,8 +347,11 @@ fun previewCoverBox(side: Dp, dataUri: String): IntSize {
 fun previewFitBox(width: Dp, height: Dp): IntSize =
   with(LocalDensity.current) { IntSize(width.roundToPx().coerceIn(1, MAX_PICTURE_SIDE), height.roundToPx().coerceIn(1, MAX_PICTURE_SIDE)) }
 
+private fun cachedIconPreview(dataUri: String): ImageBitmap? =
+  cachedBase64Bitmaps(dataUri).firstOrNull { (box, preview) -> pictureCovers(preview, iconBox) || !pictureCovers(preview, box) }?.second
+
 fun cachedPreviewOrDecode(dataUri: String, scope: PictureScope, onDecoded: () -> Unit): ImageBitmap? =
-  cachedBase64Bitmap(dataUri) ?: null.also {
+  cachedIconPreview(dataUri) ?: null.also {
     withApi {
       PictureDecoder.decoded(PictureDecoder.previews, PreviewKey(dataUri, pictureBox), scope) { base64ToBitmap(dataUri, it) }
       if (cachedBase64Bitmap(dataUri) != null) onDecoded()
@@ -358,7 +362,7 @@ private val notificationIcons: MutableMap<String, ImageBitmap> = Collections.syn
   override fun removeEldestEntry(eldest: Map.Entry<String, ImageBitmap>): Boolean = size > 16
 })
 
-fun cachedNotificationIcon(dataUri: String): ImageBitmap? = cachedBase64Bitmap(dataUri) ?: notificationIcons[dataUri]
+fun cachedNotificationIcon(dataUri: String): ImageBitmap? = cachedIconPreview(dataUri) ?: notificationIcons[dataUri]
 
 suspend fun notificationIcon(dataUri: String, scope: PictureScope): ImageBitmap? =
   cachedNotificationIcon(dataUri) ?: PictureDecoder.decoded(PictureDecoder.pictures, "icon $dataUri", scope) {

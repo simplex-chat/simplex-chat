@@ -88,6 +88,9 @@ private val base64BitmapCache by lazy {
 
 actual fun cachedBase64Bitmap(base64ImageString: String, box: IntSize): ImageBitmap? = base64BitmapCache[PreviewKey(base64ImageString, box)]
 
+actual fun cachedBase64Bitmaps(base64ImageString: String): List<Pair<IntSize, ImageBitmap>> =
+  base64BitmapCache.snapshot().mapNotNull { (key, preview) -> if (key.dataUri == base64ImageString) key.box to preview else null }
+
 actual fun base64ToBitmap(base64ImageString: String, scope: PictureScope, box: IntSize): ImageBitmap {
   val key = PreviewKey(base64ImageString, box)
   base64BitmapCache[key]?.let { return it }

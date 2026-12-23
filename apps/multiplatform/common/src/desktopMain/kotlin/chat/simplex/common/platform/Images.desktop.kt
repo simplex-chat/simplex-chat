@@ -48,6 +48,9 @@ internal class BitmapCache<K, V>(private val maxBytes: Long, private val bitmap:
   }
 
   @Synchronized
+  fun <R> mapNotNull(transform: (K, V) -> R?): List<R> = entries.mapNotNull { (key, value) -> transform(key, value) }
+
+  @Synchronized
   fun clear() {
     entries.clear()
     bytes = 0
@@ -65,6 +68,9 @@ internal actual fun awaitPreviewWarmUp() {}
 private val base64BitmapCache = BitmapCache<PreviewKey, ImageBitmap>(64L shl 20) { it }
 
 actual fun cachedBase64Bitmap(base64ImageString: String, box: IntSize): ImageBitmap? = base64BitmapCache[PreviewKey(base64ImageString, box)]
+
+actual fun cachedBase64Bitmaps(base64ImageString: String): List<Pair<IntSize, ImageBitmap>> =
+  base64BitmapCache.mapNotNull { key, preview -> if (key.dataUri == base64ImageString) key.box to preview else null }
 
 actual fun base64ToBitmap(base64ImageString: String, scope: PictureScope, box: IntSize): ImageBitmap {
   val key = PreviewKey(base64ImageString, box)

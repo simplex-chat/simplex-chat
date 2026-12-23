@@ -665,10 +665,17 @@ class BackgroundDecodeTest {
       assertNull(runBlocking { notificationIcon(refused, scope) })
       assertNull(runBlocking { notificationIcon(refused, scope) })
       assertEquals(2, opens.count { it.first == refused }, "opened again after its refusal")
-      base64ToBitmap(cached, scope)
+      val large = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.GREEN, 600, 600))
+      val small = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.GREEN, 600, 600))
+      base64ToBitmap(cached, scope, IntSize(137, 137))
+      base64ToBitmap(large, scope, IntSize(400, 400))
+      base64ToBitmap(small, scope, IntSize(137, 137))
       val opened = opens.size
       assertNotNull(runBlocking { notificationIcon(cached, scope) })
-      assertEquals(opened, opens.size, "a cached preview decoded again")
+      assertNotNull(runBlocking { notificationIcon(large, scope) })
+      assertEquals(opened, opens.size, "a preview cached whole or covering the icon decoded again")
+      assertEquals(256 to 256, runBlocking { notificationIcon(small, scope) }?.let { it.width to it.height })
+      assertEquals(listOf(small to IntSize(256, 256)), opens.drop(opened), "a preview cached smaller than the icon used for it")
     } finally {
       pictures.close()
     }
