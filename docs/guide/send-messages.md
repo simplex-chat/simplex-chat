@@ -42,12 +42,19 @@ wallet app.
   "File" on desktop.
 - Once you have chosen what you wish to send, tap on "Send" button.
 
+GIF and WebP animations are sent as they are. An animation too large for your
+contacts' apps to show is sent as a file.
+
 On iOS you can also paste images from the clipboard.
 
 On iOS and Android, you can also share images, videos and files to a chat from
-other apps, with their share button.
+other apps, with their share button. On iOS, a picture that is too large to
+prepare in the share sheet shows "Picture is too large": tap "Send as file", or
+open SimpleX Chat and send it from there as a picture.
 
 On desktop, you can also paste images and files, or drag them into the chat.
+When the app can't add a pasted or dropped picture in its format, it shows "This
+picture format can't be added": save the picture as a file and attach it.
 
 Files can be up to 1 GB, or larger with a [supporter
 badge](./supporter-badges.md).
