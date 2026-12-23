@@ -106,7 +106,7 @@ With Docker, on Linux:
 git clone https://github.com/simplex-chat/simplex-chat.git
 cd simplex-chat
 git checkout stable
-scripts/ci/submodules.sh
+[ ! -e scripts/ci/submodules.sh ] || scripts/ci/submodules.sh
 DOCKER_BUILDKIT=1 docker build --output ~/.local/bin .
 ```
 
@@ -116,10 +116,10 @@ With GHC 9.6.3 and cabal 3.10.1.0 installed via [GHCup](https://www.haskell.org/
 git clone https://github.com/simplex-chat/simplex-chat.git
 cd simplex-chat
 git checkout stable
-scripts/ci/submodules.sh
+[ ! -e scripts/ci/submodules.sh ] || scripts/ci/submodules.sh
 apt-get update && apt-get install -y build-essential libgmp3-dev zlib1g-dev cmake curl python3
 cp scripts/cabal.project.local.linux cabal.project.local
-cbits/media-sandbox/tools/prepare.sh
+[ ! -e cbits/media-sandbox/tools/prepare.sh ] || cbits/media-sandbox/tools/prepare.sh
 cabal update
 cabal install simplex-chat
 ```

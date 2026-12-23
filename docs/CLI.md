@@ -104,7 +104,7 @@ On Linux, you can build the chat executable using [docker build with custom outp
 git clone git@github.com:simplex-chat/simplex-chat.git
 cd simplex-chat
 git checkout stable
-scripts/ci/submodules.sh
+[ ! -e scripts/ci/submodules.sh ] || scripts/ci/submodules.sh
 DOCKER_BUILDKIT=1 docker build --output ~/.local/bin .
 ```
 
@@ -126,7 +126,7 @@ cd simplex-chat
 git checkout stable
 # or to build a specific version:
 # git checkout v5.3.0-beta.8
-scripts/ci/submodules.sh
+[ ! -e scripts/ci/submodules.sh ] || scripts/ci/submodules.sh
 ```
 
 `master` is a development branch, it may contain unstable code.
@@ -152,14 +152,15 @@ You may need to amend cabal.project.local to point to the actual openssl locatio
 4. Build the app:
 
 ```shell
-cbits/media-sandbox/tools/prepare.sh
+[ ! -e cbits/media-sandbox/tools/prepare.sh ] || cbits/media-sandbox/tools/prepare.sh
 cabal update
 cabal install simplex-chat
 ```
 
-`prepare.sh` generates the sandboxed module that decodes and prepares pictures,
-from the submodules of `cbits/media-sandbox`; it downloads wasi-sdk and builds wasm2c.
-After checking out another version, run `scripts/ci/submodules.sh` and `prepare.sh` again.
+`submodules.sh` fetches the submodules of `cbits/media-sandbox`, and `prepare.sh` generates from them
+the sandboxed module that decodes and prepares pictures; it downloads wasi-sdk and builds wasm2c.
+Versions before the picture sandbox have neither script, so each line runs its script only where it exists.
+After checking out another version, run both lines again.
 
 ## Usage
 
