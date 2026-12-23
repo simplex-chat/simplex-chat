@@ -8,7 +8,6 @@ import androidx.compose.material.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
@@ -139,47 +138,21 @@ fun CIImageView(
 
   @Composable
   fun ImageView(painter: Painter, image: String, onClick: () -> Unit) {
-    // On my Android device Compose fails to display 6000x6000 px WebP image with exception:
-    // IllegalStateException: Recording currently in progress - missing #endRecording() call?
-    // but can display 5000px image. Using even lower value here just to feel safer.
-    // It happens to WebP because it's not compressed while sending since it can be animated.
-    if (painter.intrinsicSize != Size.Unspecified && painter.intrinsicSize.width <= maxDrawnSide && painter.intrinsicSize.height <= maxDrawnSide
-      && painter.intrinsicSize.width * painter.intrinsicSize.height <= MAX_PICTURE_SIDE.toFloat() * MAX_PICTURE_SIDE) {
-      Image(
-        painter,
-        contentDescription = stringResource(MR.strings.image_descr),
-        // .width(DEFAULT_MAX_IMAGE_WIDTH) is a hack for image to increase IntrinsicSize of FramedItemView
-        // if text is short and take all available width if text is long
-        modifier = Modifier
-          .mediaContentWidth(fixedMediaWidth(tall = isTallMedia(painter.intrinsicSize.width, painter.intrinsicSize.height)))
-          .combinedClickable(
-            onLongClick = { showMenu.value = true },
-            onClick = onClick
-          )
-          .onRightClick { showMenu.value = true }
-          .privacyBlur(!smallView, previewBitmap, blurred, scrollState = chatViewScrollState.collectAsState(), onLongClick = { showMenu.value = true }),
-        contentScale = if (smallView) ContentScale.Crop else ContentScale.FillWidth,
-      )
-    } else {
-      Box(Modifier
-        .mediaContentWidth(fixedMediaWidth(tall = painter.intrinsicSize != Size.Unspecified && isTallMedia(painter.intrinsicSize.width, painter.intrinsicSize.height)))
+    Image(
+      painter,
+      contentDescription = stringResource(MR.strings.image_descr),
+      // .width(DEFAULT_MAX_IMAGE_WIDTH) is a hack for image to increase IntrinsicSize of FramedItemView
+      // if text is short and take all available width if text is long
+      modifier = Modifier
+        .mediaContentWidth(fixedMediaWidth(tall = isTallMedia(painter.intrinsicSize.width, painter.intrinsicSize.height)))
         .combinedClickable(
           onLongClick = { showMenu.value = true },
-          onClick = {}
+          onClick = onClick
         )
         .onRightClick { showMenu.value = true }
         .privacyBlur(!smallView, previewBitmap, blurred, scrollState = chatViewScrollState.collectAsState(), onLongClick = { showMenu.value = true }),
-        contentAlignment = Alignment.Center
-      ) {
-        imageView(previewBitmap, onClick = onClick)
-        Icon(
-          painterResource(MR.images.ic_open_in_new),
-          contentDescription = stringResource(MR.strings.image_descr),
-          modifier = Modifier.size(30.dp),
-          tint = MaterialTheme.colors.primary,
-        )
-      }
-    }
+      contentScale = if (smallView) ContentScale.Crop else ContentScale.FillWidth,
+    )
   }
 
   fun withFilePath(file: CIFile?, res: Pair<ImageBitmap, Boolean>?): Triple<ImageBitmap, Boolean, String>? {
