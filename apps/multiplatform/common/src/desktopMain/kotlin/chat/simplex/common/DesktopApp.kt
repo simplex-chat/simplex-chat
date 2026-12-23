@@ -51,7 +51,9 @@ fun showApp() {
       override fun systemAwoke(e: SystemSleepEvent) = clearRefusedPictures()
     })
   } else {
-    wakeClock = WakeClock()
+    val clock = WakeClock()
+    wakeClock = clock
+    withLongRunningApi { clock.watch(WAKE_CHECK_MS) { clearRefusedPictures() } }
   }
   mapPictureFormatsToBytes()
   while (true) {
@@ -299,6 +301,8 @@ fun showWindow() {
 
 private const val MIN_SUSPEND_MS = 5_000L
 
+private const val WAKE_CHECK_MS = 10_000L
+
 internal class WakeClock(private val wallMillis: () -> Long = System::currentTimeMillis, private val monotonicNanos: () -> Long = System::nanoTime) {
   private var wall = wallMillis()
   private var monotonic = monotonicNanos()
@@ -311,6 +315,13 @@ internal class WakeClock(private val wallMillis: () -> Long = System::currentTim
     wall = nowWall
     monotonic = nowMonotonic
     return suspendedMs >= MIN_SUSPEND_MS
+  }
+
+  suspend fun watch(intervalMs: Long, onWake: () -> Unit) {
+    while (true) {
+      delay(intervalMs)
+      if (awoke()) onWake()
+    }
   }
 }
 

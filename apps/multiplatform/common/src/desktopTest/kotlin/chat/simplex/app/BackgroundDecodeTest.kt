@@ -66,6 +66,8 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.swing.Swing
 import kotlinx.coroutines.withTimeout
@@ -82,6 +84,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import javax.imageio.ImageIO
 import kotlin.random.Random
 import kotlin.test.Test
@@ -182,6 +185,21 @@ class BackgroundDecodeTest {
     wall += 1_000
     monotonic += 1_000_000_000
     assertFalse(clock.awoke())
+  }
+
+  @Test
+  fun aWatchedWakeClockReportsAWakeWithoutAWindowEvent() {
+    val wall = AtomicLong(1_000_000L)
+    val clock = WakeClock({ wall.get() }, { 0L })
+    val woke = CountDownLatch(1)
+    runBlocking {
+      val watch = launch(Dispatchers.Default) { clock.watch(10) { woke.countDown() } }
+      delay(100)
+      assertEquals(1, woke.count, "a wake reported while both clocks stood still")
+      wall.addAndGet(3_600_000)
+      assertTrue(woke.await(5, TimeUnit.SECONDS), "no wake reported after the wall clock jumped")
+      watch.cancel()
+    }
   }
 
   @Test
