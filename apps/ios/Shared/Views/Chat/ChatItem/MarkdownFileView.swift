@@ -126,8 +126,10 @@ private func imagesWithinBudget() -> Modifier {
         else { return "" }
         images -= 1
         var counted = false
-        for _ in 1...2 {
-            switch openPicture(.dataUri(String(src)), origin: .othersPreview) {
+        let source = PictureSource.dataUri(String(src))
+        for attempt in 1...(previewWithinLimit(source) ? 2 : 1) {
+            if attempt > 1 && !pauseBeforePreviewRetry() { return "" }
+            switch openPicture(source, origin: .othersPreview) {
             case let .opened(frames):
                 if !counted {
                     guard frames.width * frames.height <= pixels else { return "" }

@@ -3446,11 +3446,11 @@ final class PictureSandboxTests: XCTestCase {
     func testPreviewRefusedOnceIsDecodedOnceMore() throws {
         let size = CGSize(width: Int.random(in: 40...400), height: 44)
         let preview = try previewUri(picture(size, UIColor(hue: .random(in: 0...1), saturation: 1, brightness: 1, alpha: 1)))
-        var opens = 0
+        var opened: [Date] = []
         let open = chatImageOpen
         chatImageOpen = { source, key, nonce, origin, width, height, info in
-            opens += 1
-            if opens == 1 {
+            opened.append(Date.now)
+            if opened.count == 1 {
                 info?.pointee.status = 2
                 return nil
             }
@@ -3458,7 +3458,76 @@ final class PictureSandboxTests: XCTestCase {
         }
         defer { chatImageOpen = open }
         XCTAssertEqual(imageFromBase64(preview)?.size, size)
-        XCTAssertEqual(opens, 2)
+        XCTAssertEqual(opened.count, 2)
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(opened.last).timeIntervalSince(try XCTUnwrap(opened.first)), 0.3)
+    }
+
+    func testPreviewRefusedAtItsFrameIsDecodedOnceMoreAfterThePause() throws {
+        let size = CGSize(width: Int.random(in: 40...400), height: 44)
+        let preview = try previewUri(picture(size, UIColor(hue: .random(in: 0...1), saturation: 1, brightness: 1, alpha: 1)))
+        var opened: [Date] = []
+        var frames = 0
+        let open = chatImageOpen
+        let next = chatImageNextFrame
+        defer {
+            chatImageOpen = open
+            chatImageNextFrame = next
+        }
+        chatImageOpen = { source, key, nonce, origin, width, height, info in
+            opened.append(Date.now)
+            return open(source, key, nonce, origin, width, height, info)
+        }
+        chatImageNextFrame = { image, pixels, rowBytes, height, bgra in
+            frames += 1
+            return frames == 1 ? -1 : next(image, pixels, rowBytes, height, bgra)
+        }
+        XCTAssertEqual(imageFromBase64(preview)?.size, size)
+        XCTAssertEqual(opened.count, 2)
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(opened.last).timeIntervalSince(try XCTUnwrap(opened.first)), 0.3)
+    }
+
+    func testPreviewOverItsLimitIsNotDecodedAgain() {
+        let preview = "data:image/jpg;base64," + (Data(count: 65537 - 36) + Data(UUID().uuidString.utf8)).base64EncodedString()
+        var opens = 0
+        let open = chatImageOpen
+        chatImageOpen = { _, _, _, _, _, _, info in
+            opens += 1
+            info?.pointee.status = 2
+            return nil
+        }
+        defer { chatImageOpen = open }
+        let start = Date.now
+        XCTAssertNil(imageFromBase64(preview))
+        XCTAssertLessThan(Date.now.timeIntervalSince(start), 0.3)
+        XCTAssertEqual(opens, 1)
+    }
+
+    func testPreviewRetryPauseEndsWithItsRequest() async throws {
+        let preview = "data:image/jpg;base64," + (Data([0xFF, 0xD8, 0xFF, 0xD9]) + Data(UUID().uuidString.utf8)).base64EncodedString()
+        let request = try XCTUnwrap(previewRequest(preview))
+        let lock = NSLock()
+        var opens = 0
+        let opened = {
+            lock.lock()
+            defer { lock.unlock() }
+            return opens
+        }
+        let open = chatImageOpen
+        chatImageOpen = { _, _, _, _, _, _, info in
+            lock.lock()
+            opens += 1
+            lock.unlock()
+            info?.pointee.status = 2
+            return nil
+        }
+        defer { chatImageOpen = open }
+        let load = Task { await loadPicture(request, in: PictureScope()) }
+        _ = await waitUntil(5) { opened() == 1 }
+        load.cancel()
+        let picture = await load.value
+        XCTAssertNil(picture)
+        try await Task.sleep(nanoseconds: 500_000_000)
+        XCTAssertEqual(opened(), 1)
     }
 
     func testRefusalAcrossTheClearingIsNotKept() {
@@ -4095,10 +4164,13 @@ final class PictureSandboxTests: XCTestCase {
         var frames = 0
         let open = chatImageOpen
         let next = chatImageNextFrame
+        let pause = previewRetryPauseMs
         defer {
             chatImageOpen = open
             chatImageNextFrame = next
+            previewRetryPauseMs = pause
         }
+        previewRetryPauseMs = 0
         chatImageOpen = { source, key, nonce, origin, width, height, info in
             opens += 1
             return open(source, key, nonce, origin, width, height, info)

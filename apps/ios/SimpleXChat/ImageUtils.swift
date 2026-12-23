@@ -289,7 +289,12 @@ private actor PictureDecoder {
         await slot(preview: key.request.preview)
         var picture: LoadedPicture?
         if !Task.isCancelled {
-            picture = await Task.detached(priority: .userInitiated) { decodePicture(key.request, scope) }.value
+            let decodeTask = Task.detached(priority: .userInitiated) { decodePicture(key.request, scope) }
+            picture = await withTaskCancellationHandler {
+                await decodeTask.value
+            } onCancel: {
+                decodeTask.cancel()
+            }
         }
         release()
         if decodes[key]?.id == id {
@@ -505,6 +510,10 @@ private let FULL_SIZE_SIDE: Int32 = 65535
 
 private let FRAME_ROW_ALIGNMENT = 64
 
+private let MAX_PREVIEW_BYTES = 65536
+
+var previewRetryPauseMs = 300
+
 private func pictureBox(_ box: PictureBox?) -> (Int32, Int32) {
     func side(_ points: CGFloat) -> Int32 { Int32(min(CGFloat(MAX_PICTURE_SIDE), max(1, points.rounded(.up)))) }
     return switch box {
@@ -539,9 +548,24 @@ private let loadedPictureCache: NSCache<NSString, CachedPicture> = {
 }()
 
 private func decodeFirstFrame(_ source: PictureSource, key: String, box: PictureBox? = nil, scope: PictureScope) -> LoadedPicture? {
-    withOpenedPicture(source, key: key, box: box, scope: scope, attempts: source.requestOrigin == .othersPreview ? 2 : 1) { frames in
+    withOpenedPicture(source, key: key, box: box, scope: scope, attempts: previewWithinLimit(source) ? 2 : 1) { frames in
         frames.nextFrame().map { LoadedPicture(image: UIImage(cgImage: $0.image), source: source, frameCount: frames.frameCount, animated: frames.animated) }
     }
+}
+
+public func previewWithinLimit(_ source: PictureSource) -> Bool {
+    guard case let .dataUri(uri) = source else { return false }
+    let base64 = uri.range(of: ";base64,").map { uri[$0.upperBound...] } ?? ""
+    return base64.utf8.count / 4 * 3 - base64.utf8.suffix(2).filter { $0 == UInt8(ascii: "=") }.count <= MAX_PREVIEW_BYTES
+}
+
+public func pauseBeforePreviewRetry() -> Bool {
+    let end = Date.now.addingTimeInterval(Double(previewRetryPauseMs) / 1000)
+    while Date.now < end {
+        if Task.isCancelled { return false }
+        Thread.sleep(forTimeInterval: 0.01)
+    }
+    return !Task.isCancelled
 }
 
 private func withOpenedPicture<T>(_ source: PictureSource, key: String, box: PictureBox? = nil, scope: PictureScope, attempts: Int = 1, _ use: (PictureFrames) -> T?) -> T? {
@@ -560,6 +584,7 @@ private func withOpenedPicture<T>(_ source: PictureSource, key: String, box: Pic
         case .unsupported: left = 0
         case .failed: return nil
         }
+        if left > 0 && !pauseBeforePreviewRetry() { return nil }
     }
     scope.refuse(key, wakesBefore: wakes)
     return nil
