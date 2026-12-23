@@ -3350,10 +3350,28 @@ final class PictureSandboxTests: XCTestCase {
         defer { chatImageOpen = open }
         XCTAssertNil(imageFromBase64(broken))
         XCTAssertNil(imageFromBase64(broken))
-        XCTAssertEqual(opens, 1)
+        XCTAssertEqual(opens, 2)
         clearRefusedPictures()
         XCTAssertNil(imageFromBase64(broken))
         XCTAssertNil(imageFromBase64(broken))
+        XCTAssertEqual(opens, 4)
+    }
+
+    func testPreviewRefusedOnceIsDecodedOnceMore() throws {
+        let size = CGSize(width: Int.random(in: 40...400), height: 44)
+        let preview = try previewUri(picture(size, UIColor(hue: .random(in: 0...1), saturation: 1, brightness: 1, alpha: 1)))
+        var opens = 0
+        let open = chatImageOpen
+        chatImageOpen = { source, key, nonce, origin, width, height, info in
+            opens += 1
+            if opens == 1 {
+                info?.pointee.status = 2
+                return nil
+            }
+            return open(source, key, nonce, origin, width, height, info)
+        }
+        defer { chatImageOpen = open }
+        XCTAssertEqual(imageFromBase64(preview)?.size, size)
         XCTAssertEqual(opens, 2)
     }
 
@@ -3370,7 +3388,7 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertNil(imageFromBase64(broken))
         XCTAssertNil(imageFromBase64(broken))
         XCTAssertNil(imageFromBase64(broken))
-        XCTAssertEqual(opens, 2)
+        XCTAssertEqual(opens, 4)
     }
 
     func testRefusedPictureKeptPerChat() async throws {
@@ -3383,23 +3401,23 @@ final class PictureSandboxTests: XCTestCase {
             XCTAssertNil(picture)
         }
         XCTAssertTrue(chats.scope(for: "@1") === chat)
-        XCTAssertEqual(opens(), 1)
+        XCTAssertEqual(opens(), 2)
         let picture = await loadPicture(request, in: chats.scope(for: "#2"))
         XCTAssertNil(picture)
-        XCTAssertEqual(opens(), 2)
+        XCTAssertEqual(opens(), 4)
         let reopened = chats.scope(for: "@1")
         XCTAssertFalse(reopened === chat)
         for _ in 0..<2 {
             let picture = await loadPicture(request, in: reopened)
             XCTAssertNil(picture)
         }
-        XCTAssertEqual(opens(), 3)
+        XCTAssertEqual(opens(), 6)
         clearRefusedPictures()
         for _ in 0..<2 {
             let picture = await loadPicture(request, in: reopened)
             XCTAssertNil(picture)
         }
-        XCTAssertEqual(opens(), 4)
+        XCTAssertEqual(opens(), 8)
     }
 
     func testChatListRefusalsForgottenOnProfileSwitch() async throws {
@@ -3414,14 +3432,14 @@ final class PictureSandboxTests: XCTestCase {
             XCTAssertNil(picture)
         }
         XCTAssertTrue(chatList.scope(for: user) === first)
-        XCTAssertEqual(opens(), 1)
+        XCTAssertEqual(opens(), 2)
         let other = await loadPicture(request, in: chatList.scope(for: otherUser))
         XCTAssertNil(other)
-        XCTAssertEqual(opens(), 2)
+        XCTAssertEqual(opens(), 4)
         XCTAssertFalse(chatList.scope(for: user) === first)
         let back = await loadPicture(request, in: chatList.scope(for: user))
         XCTAssertNil(back)
-        XCTAssertEqual(opens(), 3)
+        XCTAssertEqual(opens(), 6)
     }
 
     @MainActor
@@ -3434,9 +3452,9 @@ final class PictureSandboxTests: XCTestCase {
                 .environment(\.pictureScope, scope)
         }
         _ = try renderedOffTheMainThread(VStack { scoped(chat); scoped(otherChat); scoped(chat) })
-        XCTAssertEqual(opens(), 2)
+        XCTAssertEqual(opens(), 4)
         _ = try renderedOffTheMainThread(VStack { scoped(chat); scoped(otherChat) })
-        XCTAssertEqual(opens(), 2)
+        XCTAssertEqual(opens(), 4)
     }
 
     @MainActor
@@ -3448,9 +3466,9 @@ final class PictureSandboxTests: XCTestCase {
                 .modifier(NewPictureScope())
         }
         _ = try renderedOffTheMainThread(VStack { screen(); screen() })
-        XCTAssertEqual(opens(), 2)
+        XCTAssertEqual(opens(), 4)
         _ = try renderedOffTheMainThread(screen())
-        XCTAssertEqual(opens(), 3)
+        XCTAssertEqual(opens(), 6)
     }
 
     @MainActor
@@ -3528,7 +3546,7 @@ final class PictureSandboxTests: XCTestCase {
         result = -1
         XCTAssertNil(imageFromBase64(refused))
         XCTAssertNil(imageFromBase64(refused))
-        XCTAssertEqual(opens, 3)
+        XCTAssertEqual(opens, 4)
     }
 
     func testComposedPictures() throws {
@@ -3923,7 +3941,7 @@ final class PictureSandboxTests: XCTestCase {
             return -1
         }
         _ = htmlShowingTagsAsText(markdown(large, 8))
-        XCTAssertEqual([opens, frames], [8, 4])
+        XCTAssertEqual([opens, frames], [12, 8])
         opens = 0
         chatImageOpen = { _, _, _, _, _, _, info in
             opens += 1
@@ -3931,7 +3949,7 @@ final class PictureSandboxTests: XCTestCase {
             return nil
         }
         _ = htmlShowingTagsAsText(markdown(small, 150))
-        XCTAssertEqual(opens, 100)
+        XCTAssertEqual(opens, 200)
     }
 
     func testReplacedSignalHandler() throws {

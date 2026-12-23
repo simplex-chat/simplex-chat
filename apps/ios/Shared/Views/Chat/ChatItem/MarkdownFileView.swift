@@ -125,14 +125,25 @@ private func imagesWithinBudget() -> Modifier {
               ImageFileType.jpeg.matches(data) || ImageFileType.png.matches(data)
         else { return "" }
         images -= 1
-        guard case let .opened(frames) = openPicture(.dataUri(String(src)), origin: .othersPreview),
-              frames.width * frames.height <= pixels
-        else { return "" }
-        pixels -= frames.width * frames.height
-        guard let frame = frames.nextFrame(),
-              let encoded = frames.hasAlpha ? UIImage(cgImage: frame.image).pngData() : UIImage(cgImage: frame.image).jpegData(compressionQuality: 0.85)
-        else { return "" }
-        return "<img src=\"data:image/\(frames.hasAlpha ? "png" : "jpeg");base64,\(encoded.base64EncodedString())\"/>"
+        var counted = false
+        for _ in 1...2 {
+            switch openPicture(.dataUri(String(src)), origin: .othersPreview) {
+            case let .opened(frames):
+                if !counted {
+                    guard frames.width * frames.height <= pixels else { return "" }
+                    pixels -= frames.width * frames.height
+                    counted = true
+                }
+                if let frame = frames.nextFrame() {
+                    guard let encoded = frames.hasAlpha ? UIImage(cgImage: frame.image).pngData() : UIImage(cgImage: frame.image).jpegData(compressionQuality: 0.85) else { return "" }
+                    return "<img src=\"data:image/\(frames.hasAlpha ? "png" : "jpeg");base64,\(encoded.base64EncodedString())\"/>"
+                }
+                if frames.failedTransiently { return "" }
+            case .refused: ()
+            case .unsupported, .failed: return ""
+            }
+        }
+        return ""
     }
 }
 

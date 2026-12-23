@@ -130,6 +130,29 @@ class PictureSandboxTest {
   }
 
   @Test
+  fun aPreviewRefusedOnceIsDecodedOnceMore() {
+    val width = Random.nextInt(41, 400)
+    val preview = "data:image/png;base64," + Base64.encodeToString(solid(android.graphics.Color.RED, width, 29), Base64.NO_WRAP)
+    assertNotNull(decodeBase64Image(preview, 4320))
+    val open = chatImageOpen
+    var opens = 0
+    try {
+      chatImageOpen = { source, key, nonce, origin, maxWidth, maxHeight, info ->
+        if (opens++ == 0) {
+          info[0] = 2
+          0L
+        } else {
+          open(source, key, nonce, origin, maxWidth, maxHeight, info)
+        }
+      }
+      assertEquals(IntSize(width, 29), base64ToBitmap(preview, PictureScope()).let { IntSize(it.width, it.height) })
+      assertEquals(2, opens)
+    } finally {
+      chatImageOpen = open
+    }
+  }
+
+  @Test
   fun aPreviewAndAMarkdownPictureOver64KiBAreRefusedAndAThemePictureImported() {
     val jpeg = ByteArrayOutputStream().also {
       Bitmap.createBitmap(64, 32, Bitmap.Config.ARGB_8888).apply { eraseColor(android.graphics.Color.HSVToColor(floatArrayOf(Random.nextFloat() * 360, 1f, 1f))) }.compress(Bitmap.CompressFormat.JPEG, 90, it)
