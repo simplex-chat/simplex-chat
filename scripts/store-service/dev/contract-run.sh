@@ -150,10 +150,6 @@ EXCLUDED=(
   "a waiting order is paid another way on its page" "$SALE"
   "a presale order waits in the queue, and its payment opens on its page when the sale opens" "$SALE"
   "the page shows neither the count of waiting orders nor an order's place in the queue" "$SALE"
-  "in the presale the window holds the home down to its invest note, with the countdown on one line in a short window" "$SALE"
-  "when the sale opens, the countdown leaves the home, and the headline and the search stay in place" "$SALE"
-  "before the presale a search is by code only, and a testing link opens the sale for its tester at its time" "$SALE"
-  "the home is the countdown before the presale, and the search from it" "$SALE"
 )
 
 RUN_DIR="$(mktemp -d "${TMPDIR:-/tmp}/names-contract-run.XXXXXX")"
