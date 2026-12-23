@@ -1751,6 +1751,7 @@ struct ChatView: View {
         @EnvironmentObject var theme: AppTheme
         @Environment(\.chatLayout) private var chatLayout
         @Environment(\.dynamicTypeSize) private var userFont
+        @Environment(\.displayScale) private var displayScale
         @Environment(\.pictureScope) private var pictureScope
         @AppStorage(DEFAULT_PROFILE_IMAGE_CORNER_RADIUS) private var profileRadius = defaultProfileImageCorner
         @Binding @ObservedObject var chat: Chat
@@ -3067,12 +3068,12 @@ struct ChatView: View {
         @ViewBuilder private func contactReactionMenu(_ contact: Contact, _ r: CIReactionCount) -> some View {
             if !r.userReacted || r.totalReacted > 1 {
                 Button { showChatInfoSheet = true } label: {
-                    profileMenuItem(Text(contact.displayName), contact.image, peerType: contact.profile.peerType, radius: profileRadius)
+                    profileMenuItem(Text(contact.displayName), contact.image, peerType: contact.profile.peerType, radius: profileRadius, scale: displayScale, in: pictureScope)
                 }
             }
             if r.userReacted {
                 Button {} label: {
-                    profileMenuItem(Text("you"), m.currentUser?.profile.image, radius: profileRadius)
+                    profileMenuItem(Text("you"), m.currentUser?.profile.image, radius: profileRadius, scale: displayScale, in: pictureScope)
                 }
                 .disabled(true)
             }
@@ -3328,6 +3329,8 @@ private func buildTheme() -> AppTheme {
 // Spec: spec/client/chat-view.md#ReactionContextMenu
 struct ReactionContextMenu: View {
     @EnvironmentObject var m: ChatModel
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.pictureScope) private var pictureScope
     let groupInfo: GroupInfo
     var itemId: Int64
     var reactionCount: CIReactionCount
@@ -3361,7 +3364,7 @@ struct ReactionContextMenu: View {
                         selectedMember = member
                     }
                 } label: {
-                    profileMenuItem(Text(mem.displayName), mem.image, peerType: mem.memberProfile.peerType, radius: profileRadius)
+                    profileMenuItem(Text(mem.displayName), mem.image, peerType: mem.memberProfile.peerType, radius: profileRadius, scale: displayScale, in: pictureScope)
                 }
                 .disabled(userMember)
             }
@@ -3384,10 +3387,10 @@ struct ReactionContextMenu: View {
     }
 }
 
-func profileMenuItem(_ nameText: Text, _ image: String?, peerType: ChatPeerType? = nil, radius: CGFloat) -> some View {
+func profileMenuItem(_ nameText: Text, _ image: String?, peerType: ChatPeerType? = nil, radius: CGFloat, scale: CGFloat, in scope: PictureScope) -> some View {
     HStack {
         nameText
-        PictureView(previewRequest(image, box: previewCoverBox(30, image, scale: UIScreen.main.scale, in: appPictureScope))) { picture in
+        PictureView(previewRequest(image, box: previewCoverBox(30, image, scale: scale, in: scope))) { picture in
             Image(uiImage: maskToCustomShape(picture.image, size: 30, radius: radius))
         } placeholder: {
             peerTypeIcon(peerType, person: Image(systemName: "person.crop.circle"))

@@ -79,7 +79,7 @@ struct PeerTypePlaceholders_Previews: PreviewProvider {
             row { ChatInfoImage(chat: Chat(chatInfo: .contactRequest(contactRequest: contactRequest($0))), size: 38) }
             row { ProfileImage(icon: contactLink($0).icon, size: 38) }
             row { contactLink($0).smallIcon().resizable().scaledToFit().frame(width: 38, height: 18) }
-            row { profileMenuItem(Text("alice"), nil, peerType: $0, radius: 50) }
+            row { profileMenuItem(Text("alice"), nil, peerType: $0, radius: 50, scale: UIScreen.main.scale, in: appPictureScope) }
             ForEach(peerTypes.indices, id: \.self) { i in
                 ContextItemView(chat: Chat.sampleData, contextItems: [linkItem(peerTypes[i])], contextIcon: "arrowshape.turn.up.left", cancelContextItem: {})
             }
