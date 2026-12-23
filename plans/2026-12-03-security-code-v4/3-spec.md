@@ -52,10 +52,10 @@ startUpdateAddressKeySets :: CM' ()
 ```
 
 `e2eVersion4` is applied in `newChatController` (`src/Simplex/Chat.hs:160-178`), before the chat starts:
-`setE2EVersionSwitches smpAgent E2EVersionSwitches {version4On = e2eVersion4, refuseVersion3 = False}`, so that the
-setting of a tester's terminal app or bot is kept across restarts, and the start step of R13 is run with it. The
-option's help: "for testing: offer and choose end-to-end encryption version 4". The apps set `False` (`C/Mobile.hs:293`)
-and send the command of section 4.
+`setE2EVersionSwitches smpAgent E2EVersionSwitches {version4On = e2eVersion4, refuseVersion3 = False}`;
+the start step of R13 is run with it.
+The option's help: "for testing: offer and choose end-to-end encryption version 4".
+The apps set `False` (`C/Mobile.hs:293`) and send the command of section 4.
 
 `codeUpgrade` is a `BoolDef` (`C/Types.hs:2329-2334`), read as `False` when omitted: the core of a linked desktop of
 the first release decodes the responses of a mobile of an earlier release with the derived `FromJSON`
@@ -270,8 +270,8 @@ migration is the library's (library section 5).
 |---|---|---|
 | `C/Controller.hs` | `ChatCommand`, `ChatResponse`, `ChatController`, `allowRemoteCommand` (:753) | section 1; both commands `False` in `allowRemoteCommand` |
 | `src/Simplex/Chat.hs` | `newChatController` (:160-178), `mkChatController` (:180-) | `mainAppStarted <- newTVarIO False`, beside `subscriptionMode` (:188); the switches of `e2eVersion4` set on `smpAgent` (section 1) |
-| `C/Options.hs` | `CoreChatOpts` (:60-82), `coreChatOptsP` (:101-) | `e2eVersion4`, a `switch` with `long "e2e-version-4"`, after `maintenance` (:344-349), and in the record (:350-) |
-| `C/Mobile.hs` | `CoreChatOpts` (:293-314) | `e2eVersion4 = False` |
+| `C/Options.hs` | `CoreChatOpts` (:60-82), `coreChatOptsP` (:102-) | `e2eVersion4`, a `switch` with `long "e2e-version-4"`, after `maintenance` (:344-349), and in the record (:350-) |
+| `C/Mobile.hs` | `CoreChatOpts` (:293-316) | `e2eVersion4 = False` |
 | `L/Commands.hs` | `getConnectionCode` (:3939-3940) | section 1: `(verificationCode $ fromMaybe codeAD codeTranscript, upgradeVersion4)` of one `getConnectionVerifyCodes` call, from `ConnVerifyCodesInfo {verifyCodes = ConnVerifyCodes {codeAD, codeTranscript}, upgradeVersion4}` |
 | | `shareChatBinding` (:5003) | `(CBDirect,) . codeAD . verifyCodes <$> ...`; the binding unchanged |
 | `L/Subscriber.hs` | `newContentMessage` (:1993) | `codeAD . verifyCodes <$> ...`; the binding unchanged |
