@@ -119,12 +119,13 @@ A message left out of `[messages]` keeps its built-in text. `{hours}` is replace
 | `LIBS` | libsimplex, Node.js add-on and npm packages | Build time |
 |---|---|---|
 | `release` (default) | the versions pinned by package-lock.json, downloaded and checked by SHA-256 at build time | minutes |
-| `source` | built from this checkout | hours on a cold cabal cache |
+| `source` | built from this checkout, with the submodules that `scripts/ci/submodules.sh` fetches | hours on a cold cabal cache |
 
 ```bash
 cd scripts/support-bot
 cp config/config.toml.example config/config.toml
 docker compose up --build
+../ci/submodules.sh
 LIBS=source docker compose build
 ```
 

@@ -725,11 +725,12 @@ limit bucket. Point Caddy's badges root at
 folder, so the new `store-service` project does not see the old `badge-service` container, which
 would keep running on the same port and database: stop it first, from `scripts/badge-service/` or
 anywhere with `-p`. The image builds the names site from the `apps/simplex-domains` submodule, a
-badge-only service included, so fetch it before the build:
+badge-only service included, and the core from the submodules of `cbits/media-sandbox`, so fetch
+them before the build:
 
 ```
 docker compose -p badge-service down
-git submodule update --init ../../apps/simplex-domains
+../ci/submodules.sh
 docker compose up -d --build
 ```
 
@@ -769,11 +770,11 @@ the defaults of `badges_static_dir` and `names_static_dir` for `serve_webapp = o
 image sets both. The `webapps` image includes the badges build alone, for Caddy, as GitHub Pages
 serves the names site. The image's names build comes from the `apps/simplex-domains` submodule, the
 simplex.domains repository, while simplex.domains is built from that repository's master by its own
-workflow. The names site is configured beside the badges site in `[listener]`. Fetch the submodule
-before building the image:
+workflow. The names site is configured beside the badges site in `[listener]`. Fetch the submodule,
+with the submodules of `cbits/media-sandbox` that the core's build reads, before building the image:
 
 ```
-git submodule update --init apps/simplex-domains
+scripts/ci/submodules.sh
 ```
 
 A new names site is built into the image by moving the submodule to its commit and committing that
@@ -821,7 +822,7 @@ From a fresh clone:
 
 ```
 git clone https://github.com/simplex-chat/simplex-chat && cd simplex-chat
-git submodule update --init apps/simplex-domains
+scripts/ci/submodules.sh
 cd scripts/store-service
 printf '%s\n' COMPOSE_FILE=compose.yml:compose.dev.yml BADGE_DB_CONN=postgresql://simplex@127.0.0.1:5433/store_service > .env
 install -d webapps data/store-service
