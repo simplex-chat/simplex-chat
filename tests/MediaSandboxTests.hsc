@@ -78,7 +78,7 @@ mediaSandboxTests = do
     it "should convert TIFF floating-point samples of a linear sRGB profile to sRGB" testTiffFloatLinearSrgb
     it "should convert TIFF floating-point samples of a linear Display P3 profile to Display P3" testTiffFloatDisplayP3
     it "should convert the colours of a TIFF shown smaller after its reduction" testTiffConvertedAfterReduction
-    it "should convert the colours of a JPEG resized from its DCT eighths after its reduction" testJpegConvertedAfterReduction
+    it "should convert the colours of a JPEG resized from its DCT scale after its reduction" testJpegConvertedAfterReduction
     it "should refuse a progressive JPEG of more than 500 scans" testScanLimit
   describe "host" $ do
     it "should refuse a decode over the memory limit or the pixel limit" testLimits
