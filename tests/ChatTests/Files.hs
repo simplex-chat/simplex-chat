@@ -132,7 +132,7 @@ chatFileTests = do
     it "an image file received in SMP chunks has its size when its last chunk is saved" testMediaSizeSMPFile
     it "a size beyond the file's first 16 KB keeps the preview's size, and a bad preview or one whose bytes are not of its data URI's type has none" testMediaSizeKeptOrNone
     it "a WebP file over 16 KB has its size from its first 16 KB" testMediaSizeWebP
-    it "an edit that replaces a link preview gives the item the new preview's size" testMediaSizeEdited
+    it "an edit that replaces a link preview gives the item the new preview's size, and a priority update without measuring keeps it" testMediaSizeEdited
     it "a group edit that replaces a link preview gives the item the new preview's size for its sender and members, and a priority update without measuring keeps it" testMediaSizeGroupEdited
     it "a caption edit of an image with its file keeps the file's size on both sides" testMediaSizeCaptionEdited
     it "a contact request whose message is replaced gives its item the new preview's size" testMediaSizeRequestUpdated
@@ -1982,7 +1982,7 @@ testMediaSizes =
   testChat3 aliceProfile bobProfile cathProfile $ \alice bob cath -> withXFTPServer alice $ do
     connectUsers alice bob
     connectUsers bob cath
-    mapM_ measureMedia [alice, bob, cath]
+    mapM_ (measureMedia True) [alice, bob, cath]
     let preview = previewDataUri (16, 9)
         fromPreview = Just $ CIMedia 16 9 CIMSPreview
         fromFile = Just $ CIMedia 1280 720 CIMSFile
@@ -2027,7 +2027,7 @@ testMediaSizes =
 testMediaSizesEncrypted :: HasCallStack => TestParams -> IO ()
 testMediaSizesEncrypted =
   testChat2 aliceProfile bobProfile $ \alice bob -> do
-    mapM_ measureMedia [alice, bob]
+    mapM_ (measureMedia True) [alice, bob]
     src <- jpegWithExif 6 <$> B.readFile "./tests/fixtures/test.jpg"
     let srcPath = tmpFile alice "alice/photo.jpg"
         bobDir = tmpFile bob "bob/"
@@ -2059,7 +2059,7 @@ testMediaSizeSMPFile :: HasCallStack => TestParams -> IO ()
 testMediaSizeSMPFile =
   testChatCfg2 cfg aliceProfile bobProfile $ \alice bob -> do
     connectUsers alice bob
-    measureMedia bob
+    measureMedia True bob
     logo <- B.readFile "./tests/fixtures/logo.jpg"
     let image = MCImage "" $ ImageData $ T.pack $ previewDataUri (16, 9)
         fileInv = FileInvitation "logo.jpg" (toInteger $ B.length logo) Nothing Nothing (Just IFMOffer) Nothing Nothing
@@ -2085,7 +2085,7 @@ testMediaSizeKeptOrNone :: HasCallStack => TestParams -> IO ()
 testMediaSizeKeptOrNone =
   testChat2 aliceProfile bobProfile $ \alice bob -> withXFTPServer alice $ do
     connectUsers alice bob
-    mapM_ measureMedia [alice, bob]
+    mapM_ (measureMedia True) [alice, bob]
     let fromPreview = Just $ CIMedia 16 9 CIMSPreview
     alice ##> ("/_send @2 json [" <> imageJSON "./tests/fixtures/test.jpg" "" "data:image/png;base64,AAAA" <> "]")
     alice <# "/f @bob ./tests/fixtures/test.jpg"
@@ -2131,7 +2131,7 @@ testMediaSizeWebP :: HasCallStack => TestParams -> IO ()
 testMediaSizeWebP =
   testChat2 aliceProfile bobProfile $ \alice bob -> withXFTPServer alice $ do
     connectUsers alice bob
-    measureMedia alice
+    measureMedia True alice
     let webp = "./cbits/media-sandbox/libwebp/webp_js/test_webp_wasm.webp"
     alice ##> ("/_send @2 json [" <> imageJSON webp "" (previewDataUri (16, 3)) <> "]")
     alice <# ("/f @bob " <> webp)
@@ -2145,12 +2145,18 @@ testMediaSizeEdited :: HasCallStack => TestParams -> IO ()
 testMediaSizeEdited =
   testChat2 aliceProfile bobProfile $ \alice bob -> do
     connectUsers alice bob
-    mapM_ measureMedia [alice, bob]
+    mapM_ (measureMedia True) [alice, bob]
     alice ##> ("/_send @2 json [" <> linkJSON (previewDataUri (16, 9)) <> "]")
     alice <# "@bob https://simplex.chat"
     bob <# "alice> https://simplex.chat"
     linkItemId <- lastItemId alice
     alice ##> ("/_update item @2 " <> linkItemId <> " json {\"msgContent\": " <> linkContentJSON (previewDataUri (9, 16)) <> ", \"mentions\": {}}")
+    alice <# "@bob [edited] https://simplex.chat"
+    bob <# "alice> [edited] https://simplex.chat"
+    lastItemMedia alice 2 `shouldReturn` Just (CIMedia 9 16 CIMSPreview)
+    lastItemMedia bob 2 `shouldReturn` Just (CIMedia 9 16 CIMSPreview)
+    mapM_ (measureMedia False) [alice, bob]
+    alice ##> ("/_update item @2 " <> linkItemId <> " json {\"msgContent\": " <> linkContentJSON (previewDataUri (9, 16)) <> ", \"mentions\": {}, \"priority\": -1}")
     alice <# "@bob [edited] https://simplex.chat"
     bob <# "alice> [edited] https://simplex.chat"
     lastItemMedia alice 2 `shouldReturn` Just (CIMedia 9 16 CIMSPreview)
@@ -2161,7 +2167,7 @@ testMediaSizeGroupEdited =
   testChat3 aliceProfile bobProfile cathProfile $ \alice bob cath -> do
     createGroup3 "team" alice bob cath
     threadDelay 1000000
-    mapM_ measureMedia [alice, bob, cath]
+    mapM_ (measureMedia True) [alice, bob, cath]
     alice ##> ("/_send #1 json [" <> linkJSON (previewDataUri (16, 9)) <> "]")
     alice <# "#team https://simplex.chat"
     concurrently_
@@ -2174,7 +2180,7 @@ testMediaSizeGroupEdited =
       (bob <# "#team alice> [edited] https://simplex.chat")
       (cath <# "#team alice> [edited] https://simplex.chat")
     forM_ [alice, bob, cath] $ \cc -> chatLastItemMedia cc (ChatRef CTGroup 1 Nothing) `shouldReturn` Just (CIMedia 9 16 CIMSPreview)
-    forM_ [alice, bob, cath] $ \TestCC {chatController = cc} -> atomically $ writeTVar (measureMediaSizes cc) False
+    mapM_ (measureMedia False) [alice, bob, cath]
     alice ##> ("/_update item #1 " <> linkItemId <> " json {\"msgContent\": " <> linkContentJSON (previewDataUri (9, 16)) <> ", \"mentions\": {}, \"priority\": -1}")
     alice <# "#team [edited] https://simplex.chat"
     concurrently_
@@ -2186,7 +2192,7 @@ testMediaSizeCaptionEdited :: HasCallStack => TestParams -> IO ()
 testMediaSizeCaptionEdited =
   testChat2 aliceProfile bobProfile $ \alice bob -> withXFTPServer alice $ do
     connectUsers alice bob
-    mapM_ measureMedia [alice, bob]
+    mapM_ (measureMedia True) [alice, bob]
     let preview = previewDataUri (16, 9)
         fromFile = Just $ CIMedia 1280 720 CIMSFile
     alice ##> ("/_send @2 json [" <> imageJSON "./tests/fixtures/test.jpg" "photo" preview <> "]")
@@ -2215,7 +2221,7 @@ testMediaSizeRequestUpdated =
   testChat2 aliceProfile bobProfile $ \alice bob -> do
     alice ##> "/ad"
     (sLink, _) <- getContactLinks alice True
-    measureMedia alice
+    measureMedia True alice
     let sendRequest previewSize = do
           mc <- either fail pure $ J.eitherDecode $ LB.pack $ linkContentJSON $ previewDataUri previewSize
           sendAddressRequest bob sLink $ encodeConnInfo $ XContact bobProfile Nothing (Just $ XContactId "media-request") Nothing (Just (SharedMsgId "media-request-msg", mc))
@@ -2235,7 +2241,7 @@ testMediaSizeRequestUpdated =
 testMediaSizeWelcome :: HasCallStack => TestParams -> IO ()
 testMediaSizeWelcome =
   testChat2 aliceProfile bobProfile $ \alice bob -> do
-    measureMedia bob
+    measureMedia True bob
     alice ##> "/ad"
     (shortLink, fullLink) <- getContactLinks alice True
     alice ##> ("/auto_accept on json " <> linkContentJSON (previewDataUri (16, 9)))
@@ -2257,7 +2263,7 @@ testMediaSizesNotes ps =
         noteMedia = chatLastItemMedia alice $ ChatRef CTLocal 1 Nothing
     alice ##> ("/_files_folder " <> files)
     alice <## "ok"
-    measureMedia alice
+    measureMedia True alice
     copyFile "./tests/fixtures/test.jpg" (files </> "test.jpg")
     alice ##> ("/_create *1 json [" <> imageJSON "test.jpg" "" (previewDataUri (16, 9)) <> "]")
     alice <# "* file 1 (test.jpg)"
@@ -2289,7 +2295,7 @@ testMediaSizesOff =
     bob <## "completed receiving file 1 (test.jpg) from alice"
     lastItemMedia alice 2 `shouldReturn` Nothing
     lastItemMedia bob 2 `shouldReturn` Nothing
-    mapM_ measureMedia [alice, bob]
+    mapM_ (measureMedia True) [alice, bob]
     lastItemMedia alice 2 `shouldReturn` Nothing
     lastItemMedia bob 2 `shouldReturn` Nothing
 
@@ -2322,7 +2328,7 @@ testMediaSizesFixtures ps = do
       setRelativePaths alice (tmpFile alice "alice_files") (tmpFile alice "alice_xftp")
       setRelativePaths bob (tmpFile bob "bob_files") (tmpFile bob "bob_xftp")
       connectUsers alice bob
-      mapM_ measureMedia [alice, bob]
+      mapM_ (measureMedia True) [alice, bob]
       B.writeFile (tmpFile alice "alice_files" </> "photo.jpg") . jpegWithExif 6 =<< B.readFile "./tests/fixtures/test.jpg"
       let preview = previewDataUri (40, 30)
       eventsFixture "media/receive" events $ do
@@ -2346,8 +2352,8 @@ testMediaSizesFixtures ps = do
       Right CEvtRcvFileComplete {} -> recordEvent events evt
       _ -> pure ()
 
-measureMedia :: TestCC -> IO ()
-measureMedia TestCC {chatController = cc} = atomically $ writeTVar (measureMediaSizes cc) True
+measureMedia :: Bool -> TestCC -> IO ()
+measureMedia measuring TestCC {chatController = cc} = atomically $ writeTVar (measureMediaSizes cc) measuring
 
 lastItemMedia :: TestCC -> ContactId -> IO (Maybe CIMedia)
 lastItemMedia cc contactId = chatLastItemMedia cc $ ChatRef CTDirect contactId Nothing
