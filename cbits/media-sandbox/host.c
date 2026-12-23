@@ -234,10 +234,10 @@ void w2c_env_read(struct w2c_env *env, u64 offset, u32 destination, u32 length)
   host_leave_module(session);
   if ((uint64_t)destination + length > env->memory.size || offset > session->size || length > session->size - offset)
     wasm_rt_trap(WASM_RT_TRAP_OOB);
-  if (session->module_deadline_ns)
+  if (session->module_cpu_deadline_ns)
     pause_module_clock(session);
   failed = length && (!session->reader || session->reader(session->context, offset, env->memory.data + destination, length));
-  if (session->module_deadline_ns)
+  if (session->module_cpu_deadline_ns)
     resume_module_clock(session);
   if (failed)
     stop(env, SANDBOX_INPUT);
@@ -1181,7 +1181,7 @@ static int faults_kept(void)
 
 static uint64_t next_interrupt(const sandbox *session, uint64_t now, uint64_t cpu_ns)
 {
-  const uint64_t left = session->module_deadline_ns > cpu_ns ? session->module_deadline_ns - cpu_ns : 0,
+  const uint64_t left = session->module_cpu_deadline_ns > cpu_ns ? session->module_cpu_deadline_ns - cpu_ns : 0,
                  module = now + (left > MODULE_CHECK_NS ? left : MODULE_CHECK_NS);
 
   return module < session->env.deadline_ns ? module : session->env.deadline_ns;
@@ -1191,8 +1191,8 @@ static int module_time_left(sandbox *session, uint64_t now)
 {
   uint64_t cpu_ns;
 
-  if (session->expired || !session->module_deadline_ns || now >= session->env.deadline_ns ||
-      (cpu_ns = thread_cpu_ns(session->worker)) >= session->module_deadline_ns)
+  if (session->expired || !session->module_cpu_deadline_ns || now >= session->env.deadline_ns ||
+      (cpu_ns = thread_cpu_ns(session->worker)) >= session->module_cpu_deadline_ns)
     return 0;
   session->interrupt_ns = next_interrupt(session, now, cpu_ns);
   return 1;
@@ -1235,7 +1235,7 @@ static void start_module_clock(sandbox *session)
   host_leave_module(session);
   cpu_ns = thread_cpu_ns(session->worker);
   lock_watchdog();
-  session->module_deadline_ns = cpu_ns + HEADER_DEADLINE_NS;
+  session->module_cpu_deadline_ns = cpu_ns + HEADER_DEADLINE_NS;
   set_interrupt(session, cpu_ns);
   unlock_watchdog();
   host_enter_module(session);
@@ -1246,7 +1246,7 @@ static void pause_module_clock(sandbox *session)
   const uint64_t cpu_ns = thread_cpu_ns(session->worker);
 
   lock_watchdog();
-  session->paused_ns = cpu_ns;
+  session->paused_cpu_ns = cpu_ns;
   session->interrupt_ns = session->env.deadline_ns;
   unlock_watchdog();
 }
@@ -1256,7 +1256,7 @@ static void resume_module_clock(sandbox *session)
   const uint64_t cpu_ns = thread_cpu_ns(session->worker);
 
   lock_watchdog();
-  session->module_deadline_ns += cpu_ns - session->paused_ns;
+  session->module_cpu_deadline_ns += cpu_ns - session->paused_cpu_ns;
   set_interrupt(session, cpu_ns);
   unlock_watchdog();
 }
@@ -1264,7 +1264,7 @@ static void resume_module_clock(sandbox *session)
 static int arm(sandbox *session, worker *w)
 {
   session->expired = 0;
-  session->module_deadline_ns = 0;
+  session->module_cpu_deadline_ns = 0;
   session->worker = w;
   if (!host_run_watchdog())
     return SANDBOX_OUT_OF_MEMORY;
