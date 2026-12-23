@@ -1,7 +1,6 @@
 #if defined(__linux__) && !defined(_GNU_SOURCE)
 #define _GNU_SOURCE
 #endif
-#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 #include "host.h"
@@ -292,11 +291,6 @@ int sandbox_read_prepared(const sandbox_limits *limits, uint32_t count, uint32_t
 uint64_t sandbox_memory_bytes(const sandbox *session)
 {
   return session->env.memory.size;
-}
-
-void sandbox_set_header_deadline(uint32_t milliseconds)
-{
-  atomic_store(&host_header_deadline_ms, milliseconds);
 }
 
 #ifdef __linux__

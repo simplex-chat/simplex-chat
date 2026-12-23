@@ -22,6 +22,7 @@
 #include <linux/sched.h>
 #endif
 #ifdef __APPLE__
+#include <mach/mach.h>
 #include <sys/event.h>
 #endif
 
@@ -50,6 +51,8 @@ _Static_assert(sizeof(sandbox_module_prepared) == 8 + 16 * SANDBOX_MAX_PREPARED,
 #define MAX_LARGE_INPUTS 3
 #define LARGE_INPUT ((uint32_t)64 << 10)
 #define HEADER_GROWTH_PAGES 5
+#define HEADER_DEADLINE_NS ((uint64_t)50000000)
+#define MODULE_CHECK_NS 1000000u
 #if WASM_RT_MEMCHECK_GUARD_PAGES
 #define GUARDED_BYTES (((size_t)1 << 32) + ((size_t)2 << 20))
 #endif
@@ -78,6 +81,7 @@ struct worker {
   atomic_int sending;
 #elif defined(__linux__)
   pid_t tid;
+  clockid_t clock;
   int nice;
 #endif
 };
@@ -499,6 +503,31 @@ uint64_t sandbox_now_ns(void)
   struct timespec t;
 
   clock_gettime(CLOCK_MONOTONIC, &t);
+  return (uint64_t)t.tv_sec * 1000000000u + (uint64_t)t.tv_nsec;
+#endif
+}
+
+static uint64_t thread_cpu_ns(const worker *w)
+{
+#ifdef _WIN32
+  FILETIME created, exited, kernel, user;
+
+  if (!GetThreadTimes(w->thread, &created, &exited, &kernel, &user))
+    return 0;
+  return ((((uint64_t)kernel.dwHighDateTime << 32) | kernel.dwLowDateTime) + (((uint64_t)user.dwHighDateTime << 32) | user.dwLowDateTime)) * 100;
+#elif defined(__APPLE__)
+  thread_basic_info_data_t info;
+  mach_msg_type_number_t count = THREAD_BASIC_INFO_COUNT;
+
+  if (thread_info(pthread_mach_thread_np(w->thread), THREAD_BASIC_INFO, (thread_info_t)&info, &count) != KERN_SUCCESS)
+    return 0;
+  return ((uint64_t)info.user_time.seconds + (uint64_t)info.system_time.seconds) * 1000000000u +
+         ((uint64_t)info.user_time.microseconds + (uint64_t)info.system_time.microseconds) * 1000u;
+#else
+  struct timespec t;
+
+  if (clock_gettime(w->clock, &t) != 0)
+    return 0;
   return (uint64_t)t.tv_sec * 1000000000u + (uint64_t)t.tv_nsec;
 #endif
 }
@@ -1150,6 +1179,25 @@ static int faults_kept(void)
 }
 #endif
 
+static uint64_t next_interrupt(const sandbox *session, uint64_t now, uint64_t cpu_ns)
+{
+  const uint64_t left = session->module_deadline_ns > cpu_ns ? session->module_deadline_ns - cpu_ns : 0,
+                 module = now + (left > MODULE_CHECK_NS ? left : MODULE_CHECK_NS);
+
+  return module < session->env.deadline_ns ? module : session->env.deadline_ns;
+}
+
+static int module_time_left(sandbox *session, uint64_t now)
+{
+  uint64_t cpu_ns;
+
+  if (session->expired || !session->module_deadline_ns || now >= session->env.deadline_ns ||
+      (cpu_ns = thread_cpu_ns(session->worker)) >= session->module_deadline_ns)
+    return 0;
+  session->interrupt_ns = next_interrupt(session, now, cpu_ns);
+  return 1;
+}
+
 static void watch_deadlines(void)
 {
   sandbox *session;
@@ -1160,7 +1208,7 @@ static void watch_deadlines(void)
     now = sandbox_now_ns();
     next = UINT64_MAX;
     for (session = watchdog.armed; session; session = session->next_armed) {
-      if (session->interrupt_ns <= now) {
+      if (session->interrupt_ns <= now && !module_time_left(session, now)) {
         session->expired = 1;
         interrupt(session);
         session->interrupt_ns = now + INTERRUPT_INTERVAL_NS;
@@ -1173,38 +1221,43 @@ static void watch_deadlines(void)
   }
 }
 
-static void set_interrupt(sandbox *session)
+static void set_interrupt(sandbox *session, uint64_t cpu_ns)
 {
-  session->interrupt_ns = session->module_deadline_ns < session->env.deadline_ns ? session->module_deadline_ns : session->env.deadline_ns;
+  session->interrupt_ns = next_interrupt(session, sandbox_now_ns(), cpu_ns);
   if (session->interrupt_ns < watchdog.wake_ns)
     wake_watchdog();
 }
 
-_Atomic uint32_t host_header_deadline_ms = 50;
-
 static void start_module_clock(sandbox *session)
 {
+  uint64_t cpu_ns;
+
   host_leave_module(session);
+  cpu_ns = thread_cpu_ns(session->worker);
   lock_watchdog();
-  session->module_deadline_ns = sandbox_now_ns() + (uint64_t)atomic_load(&host_header_deadline_ms) * 1000000;
-  set_interrupt(session);
+  session->module_deadline_ns = cpu_ns + HEADER_DEADLINE_NS;
+  set_interrupt(session, cpu_ns);
   unlock_watchdog();
   host_enter_module(session);
 }
 
 static void pause_module_clock(sandbox *session)
 {
+  const uint64_t cpu_ns = thread_cpu_ns(session->worker);
+
   lock_watchdog();
-  session->paused_ns = sandbox_now_ns();
+  session->paused_ns = cpu_ns;
   session->interrupt_ns = session->env.deadline_ns;
   unlock_watchdog();
 }
 
 static void resume_module_clock(sandbox *session)
 {
+  const uint64_t cpu_ns = thread_cpu_ns(session->worker);
+
   lock_watchdog();
-  session->module_deadline_ns += sandbox_now_ns() - session->paused_ns;
-  set_interrupt(session);
+  session->module_deadline_ns += cpu_ns - session->paused_ns;
+  set_interrupt(session, cpu_ns);
   unlock_watchdog();
 }
 
@@ -1296,6 +1349,8 @@ static void serve(worker *w)
 
 #if defined(__linux__)
   w->tid = (pid_t)syscall(SYS_gettid);
+  if (pthread_getcpuclockid(pthread_self(), &w->clock) != 0)
+    w->clock = CLOCK_MONOTONIC;
 #endif
   lock_worker(w);
   w->started = set ? 1 : -1;

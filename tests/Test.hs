@@ -81,7 +81,6 @@ import WebRTCTests
 main :: IO ()
 main = do
   lookupEnv aloneVariable >>= mapM_ runAlone
-  setHeaderDeadline 10000
   setLogLevel LogError
 #if !defined(dbPostgres)
   chatQueryStats <- TM.emptyIO

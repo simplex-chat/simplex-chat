@@ -89,7 +89,7 @@ mediaSandboxTests = do
     it "should refuse a frame larger than its box, except a WebP still within libwebp's 1/256 of the picture's side" testFrameBoxes
     it "should write a still's rows in its orientation, only in order, within its frame and module memory, during its frame" testStripChecks
     it "should stop an endless loop and a recursion at the deadline" $ alone "testNeverEnding"
-    it "should stop a header read of an input up to 64 KiB after 50 ms in its module or at its deadline, and a larger one at its deadline" $ alone "testHeaderDeadline"
+    it "should stop a header read of an input up to 64 KiB after 50 ms of CPU time in its module or at its deadline, and a larger one at its deadline" $ alone "testHeaderDeadline"
     it "should give each display call and prepare call the deadline of its kind and the picture's pixels, within its maximum" $ alone "testCallDeadlines"
     it "should stop concurrent calls each at its own deadline" $ alone "testDeadlinesOfConcurrentCalls"
     it "should run four calls at once, and a waiting call with its whole deadline" $ alone "testWaitingCalls"
@@ -1776,8 +1776,6 @@ foreign import ccall safe "sandbox_load" sandboxLoad :: Ptr () -> Word32 -> Ptr 
 foreign import ccall safe "sandbox_load_replaced" sandboxLoadReplaced :: Ptr () -> Word32 -> CString -> IO CInt
 
 foreign import ccall unsafe "host_fail_next_worker_set" failNextWorkerSet :: IO ()
-
-foreign import ccall unsafe "sandbox_set_header_deadline" setHeaderDeadline :: Word32 -> IO ()
 
 foreign import ccall safe "sandbox_signal_workers" sandboxSignalWorkers :: Word32 -> IO Word32
 

@@ -87,8 +87,6 @@ SANDBOX_HIDDEN int host_handle_faults(void);
 
 SANDBOX_HIDDEN void host_fail_next_worker_set(void);
 
-SANDBOX_HIDDEN extern _Atomic uint32_t host_header_deadline_ms;
-
 SANDBOX_HIDDEN int host_guarded(sandbox *session, Call call, void *argument);
 
 SANDBOX_HIDDEN int host_start(const sandbox_limits *limits, size_t size, sandbox_reader reader, void *context, Call call, void *argument,
