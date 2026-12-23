@@ -32,6 +32,7 @@ import chat.simplex.common.model.ChatController.appPrefs
 import chat.simplex.common.platform.*
 import chat.simplex.common.ui.theme.DEFAULT_MAX_IMAGE_WIDTH
 import chat.simplex.common.views.chat.chatViewScrollState
+import chat.simplex.common.views.chatlist.smallContentPreviewSide
 import chat.simplex.res.*
 import dev.icerock.moko.resources.StringResource
 import kotlinx.coroutines.*
@@ -51,7 +52,10 @@ fun CIImageView(
   val preview = rememberPreview(image)
   val previewBitmap = preview ?: emptyPicture
   val shownSize = media?.size ?: rememberPreviewSize(image, preview)
-  val rowBox = chatPictureBox(with(LocalDensity.current) { (imageViewFullWidth() * if (isTallMedia(shownSize.width, shownSize.height)) 0.75f else 1f).roundToPx() })
+  val decodeBox = with(LocalDensity.current) {
+    if (smallView) squarePictureBox(smallContentPreviewSide().roundToPx(), shownSize)
+    else chatPictureBox((imageViewFullWidth() * if (isTallMedia(shownSize.width, shownSize.height)) 0.75f else 1f).roundToPx())
+  }
   val pictureScope = LocalPictureScope.current
   @Composable
   fun progressIndicator() {
@@ -185,7 +189,7 @@ fun CIImageView(
 
   suspend fun imageAndFilePath(file: CIFile?): Triple<ImageBitmap, Boolean, String>? {
     val filePath = getLoadedFilePath(file) ?: return null
-    return withFilePath(file, cachedLoadedImage(file) ?: PictureDecoder.decoded(PictureDecoder.pictures, "${file?.fileId} $filePath", pictureScope) { getLoadedImage(file, rowBox, it) })
+    return withFilePath(file, cachedLoadedImage(file, smallView) ?: PictureDecoder.decoded(PictureDecoder.pictures, "${file?.fileId} $filePath${if (smallView) " small" else ""}", pictureScope) { getLoadedImage(file, decodeBox, it, smallView) })
   }
 
   val view = LocalMultiplatformView()
@@ -216,7 +220,7 @@ fun CIImageView(
       .desktopModifyBlurredState(blurred, showMenu),
     contentAlignment = Alignment.TopEnd
   ) {
-    val res: MutableState<Triple<ImageBitmap, Boolean, String>?> = remember { mutableStateOf(withFilePath(file, cachedLoadedImage(file))) }
+    val res: MutableState<Triple<ImageBitmap, Boolean, String>?> = remember { mutableStateOf(withFilePath(file, cachedLoadedImage(file, smallView))) }
     // Hidden media is not worth reading, decoding at full size and caching.
     val revealed = !blurHidesMedia(!smallView, blurred)
     if (revealed) {

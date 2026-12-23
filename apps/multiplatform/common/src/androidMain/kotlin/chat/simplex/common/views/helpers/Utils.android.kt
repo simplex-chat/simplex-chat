@@ -170,7 +170,7 @@ private fun spannableStringToAnnotatedString(
 actual fun getAppFileUri(fileName: String): URI =
   FileProvider.getUriForFile(androidAppContext, "$APPLICATION_ID.provider", if (File(fileName).isAbsolute) File(fileName) else File(getAppFilePath(fileName))).toURI()
 
-internal fun loadedImageKey(file: CIFile): String = "${file.fileId} ${file.fileSource?.filePath}"
+internal fun loadedImageKey(file: CIFile, smallView: Boolean): String = "${file.fileId} ${file.fileSource?.filePath}${if (smallView) " small" else ""}"
 
 private val loadedImageCache by lazy {
   val memoryClassMB = (androidAppContext.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager).memoryClass
@@ -192,18 +192,18 @@ actual fun clearImageCaches() {
   loadedImageCache.evictAll()
 }
 
-actual suspend fun getLoadedImage(file: CIFile?, box: IntSize, scope: PictureScope): Pair<ImageBitmap, Boolean>? {
+actual suspend fun getLoadedImage(file: CIFile?, box: IntSize, scope: PictureScope, smallView: Boolean): Pair<ImageBitmap, Boolean>? {
   val filePath = getLoadedFilePath(file)
   return if (filePath != null && file != null) {
-    val key = loadedImageKey(file)
+    val key = loadedImageKey(file, smallView)
     loadedImageCache[key] ?: decodeReceivedPicture(key, filePath, file.fileSource?.cryptoArgs, PictureOrigin.Others, box, scope)?.also { loadedImageCache.put(key, it) }
   } else {
     null
   }
 }
 
-actual fun cachedLoadedImage(file: CIFile?): Pair<ImageBitmap, Boolean>? =
-  if (file != null && getLoadedFilePath(file) != null) loadedImageCache[loadedImageKey(file)] else null
+actual fun cachedLoadedImage(file: CIFile?, smallView: Boolean): Pair<ImageBitmap, Boolean>? =
+  if (file != null && getLoadedFilePath(file) != null) loadedImageCache[loadedImageKey(file, smallView)] else null
 
 actual fun getFileName(uri: URI): String? {
   return try {

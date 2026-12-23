@@ -10,6 +10,7 @@ import chat.simplex.common.model.CIMediaSize
 import chat.simplex.common.model.CryptoFile
 import chat.simplex.common.model.FileProtocol
 import chat.simplex.common.platform.*
+import chat.simplex.common.views.helpers.cachedLoadedImage
 import chat.simplex.common.views.helpers.clearImageCaches
 import chat.simplex.common.views.helpers.getLoadedImage
 import kotlinx.coroutines.runBlocking
@@ -160,6 +161,19 @@ class ReceivedPicturesTest {
     assertEquals(listOf(IntSize(816, 4320)), boxes)
     assertEquals(IntSize(4320, 4320), chatPictureBox(9000))
     assertEquals(IntSize(1, 4320), chatPictureBox(0))
+  }
+
+  @Test
+  fun aChatListSquareIsOpenedInTheBoxCoveringItsSideAndCachedApartFromTheRow() = withChatFile { file, _ ->
+    runBlocking { getLoadedImage(file, squarePictureBox(108, IntSize(4032, 3024)), scope, smallView = true) }
+    assertNotNull(cachedLoadedImage(file, smallView = true))
+    assertNull(cachedLoadedImage(file))
+    runBlocking { getLoadedImage(file, landscapeBox, scope) }
+    assertNotNull(cachedLoadedImage(file))
+    assertEquals(listOf(IntSize(144, 108), landscapeBox), boxes)
+    assertEquals(IntSize(108, 144), squarePictureBox(108, IntSize(3024, 4032)))
+    assertEquals(IntSize(108, 108), squarePictureBox(108, IntSize(16, 16)))
+    assertEquals(IntSize(4320, 108), squarePictureBox(108, IntSize(100000, 1)))
   }
 
   @Test

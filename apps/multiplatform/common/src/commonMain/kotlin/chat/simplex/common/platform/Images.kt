@@ -67,6 +67,13 @@ private val iconBox = IntSize(NOTIFICATION_ICON_SIDE, NOTIFICATION_ICON_SIDE)
 
 fun chatPictureBox(shownWidth: Int): IntSize = IntSize(shownWidth.coerceIn(1, MAX_PICTURE_SIDE), MAX_PICTURE_SIDE)
 
+fun squarePictureBox(side: Int, picture: IntSize): IntSize {
+  fun covering(long: Int, short: Int): Int = ((side.toLong() * long + short - 1) / short).toInt()
+  val width = if (picture.width > picture.height && picture.height > 0) covering(picture.width, picture.height) else side
+  val height = if (picture.height > picture.width && picture.width > 0) covering(picture.height, picture.width) else side
+  return IntSize(width.coerceIn(1, MAX_PICTURE_SIDE), height.coerceIn(1, MAX_PICTURE_SIDE))
+}
+
 internal expect fun writeFrame(image: Long, frame: ImageBitmap): Int
 
 var chatImageNextFrame: (Long, ImageBitmap) -> Int = ::writeFrame

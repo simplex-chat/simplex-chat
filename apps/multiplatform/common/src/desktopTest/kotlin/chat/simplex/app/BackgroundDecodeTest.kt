@@ -2,6 +2,7 @@ package chat.simplex.app
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -124,6 +125,36 @@ class BackgroundDecodeTest {
     } finally {
       previewDecode.countDown()
       pictureDecode.countDown()
+      pictures.close()
+      appPrefs.privacyMediaBlurRadius.set(blurRadius)
+      clearImageCaches()
+      picture.delete()
+    }
+  }
+
+  @Test
+  fun aChatListSquareDecodesItsPictureInTheBoxCoveringItsSideAndCachesItApartFromTheRow() {
+    awaitDecodes()
+    val preview = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.RED))
+    val name = "square-${UUID.randomUUID()}.png"
+    val picture = File(getAppFilePath(name)).also { it.parentFile.mkdirs(); it.writeBytes(png(java.awt.Color.BLUE, 400, 300)) }
+    val file = CIFile(fileId = 1, fileName = name, fileSize = 1, fileSource = CryptoFile(name, null), fileStatus = CIFileStatus.RcvComplete, fileProtocol = FileProtocol.XFTP)
+    val blurRadius = appPrefs.privacyMediaBlurRadius.get()
+    val pictures = FakePictures()
+    try {
+      appPrefs.privacyMediaBlurRadius.set(0)
+      ImageComposeScene(width = 100, height = 100, density = Density(1f), coroutineContext = Dispatchers.Unconfined) {
+        Box(Modifier.size(36.dp)) {
+          CIImageView(preview, file, media = CIMedia(400, 300, CIMediaSize.File), imageProvider = { error("not opened") }, showMenu = mutableStateOf(false), smallView = true, receiveFile = {})
+        }
+      }.use { scene ->
+        scene.render(0)
+        until { cachedLoadedImage(file, smallView = true) != null }
+        awaitDecodes()
+      }
+      assertEquals(48 to 36, cachedLoadedImage(file, smallView = true)?.first?.let { it.width to it.height })
+      assertNull(cachedLoadedImage(file))
+    } finally {
       pictures.close()
       appPrefs.privacyMediaBlurRadius.set(blurRadius)
       clearImageCaches()

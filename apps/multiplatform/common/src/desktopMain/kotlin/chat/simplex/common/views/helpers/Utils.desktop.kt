@@ -118,16 +118,19 @@ actual fun clearImageCaches() {
   loadedImageCache.clear()
 }
 
-actual suspend fun getLoadedImage(file: CIFile?, box: IntSize, scope: PictureScope): Pair<ImageBitmap, Boolean>? {
+private fun loadedImageKey(filePath: String, smallView: Boolean): String = if (smallView) "$filePath small" else filePath
+
+actual suspend fun getLoadedImage(file: CIFile?, box: IntSize, scope: PictureScope, smallView: Boolean): Pair<ImageBitmap, Boolean>? {
   val filePath = getLoadedFilePath(file)
   return if (filePath != null) {
-    loadedImageCache[filePath] ?: decodeReceivedPicture(filePath, filePath, file?.fileSource?.cryptoArgs, PictureOrigin.Others, box, scope)?.also { loadedImageCache[filePath] = it }
+    val key = loadedImageKey(filePath, smallView)
+    loadedImageCache[key] ?: decodeReceivedPicture(filePath, filePath, file?.fileSource?.cryptoArgs, PictureOrigin.Others, box, scope)?.also { loadedImageCache[key] = it }
   } else {
     null
   }
 }
 
-actual fun cachedLoadedImage(file: CIFile?): Pair<ImageBitmap, Boolean>? = getLoadedFilePath(file)?.let { loadedImageCache[it] }
+actual fun cachedLoadedImage(file: CIFile?, smallView: Boolean): Pair<ImageBitmap, Boolean>? = getLoadedFilePath(file)?.let { loadedImageCache[loadedImageKey(it, smallView)] }
 
 actual fun getFileName(uri: URI): String? = uri.toFile().name
 
