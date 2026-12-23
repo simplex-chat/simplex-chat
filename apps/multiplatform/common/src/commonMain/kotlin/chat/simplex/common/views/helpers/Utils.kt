@@ -156,7 +156,8 @@ expect suspend fun getLoadedImage(file: CIFile?, box: IntSize, scope: PictureSco
 expect fun cachedLoadedImage(file: CIFile?, smallView: Boolean = false, box: IntSize? = null): Pair<ImageBitmap, Boolean>?
 
 class CachedChatPicture(val picture: Pair<ImageBitmap, Boolean>, private val decodedFor: IntSize) {
-  fun covers(box: IntSize): Boolean = pictureCovers(picture.first, box) || !pictureCovers(picture.first, decodedFor)
+  val whole: Boolean get() = !pictureCovers(picture.first, decodedFor)
+  fun covers(box: IntSize): Boolean = pictureCovers(picture.first, box) || whole
 }
 
 expect fun getFileName(uri: URI): String?

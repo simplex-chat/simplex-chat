@@ -207,7 +207,8 @@ private fun rememberFullPicture(file: CryptoFile, ciFile: CIFile?, media: CIMedi
       picture.value = CachedChatPicture(decoded, screen)
     }
   }
-  val frame = picture.value?.picture?.first
+  val partial = picture.value?.takeIf { !it.whole && !it.picture.second }
+  val frame = partial?.picture?.first
   val zoomedPastFrame = frame != null && zoom * minOf(screen.width.toFloat(), screen.height.toFloat() * frame.width / frame.height) > frame.width
   LaunchedEffect(file, zoomedPastFrame) {
     if (!zoomedPastFrame || frame == null) return@LaunchedEffect

@@ -321,8 +321,11 @@ class BackgroundDecodeTest {
       assertEquals(emptyList(), decodes)
       assertEquals("red" to false, fullScreen(path, file, preview, null))
       assertEquals(emptyList(), decodes, "decoded without media, though its header gives the chat picture's size")
+      val opened = pictures.opened.count { it == path }
       assertEquals("red" to false, fullScreen(path, file, preview, CIMedia(40, 30, CIMediaSize.Preview)))
       assertTrue(decodes.isNotEmpty())
+      awaitDecodes()
+      assertEquals(opened + 1, pictures.opened.count { it == path }, "decoded again after a decode in the page's box gave the whole picture")
     } finally {
       simplexWindowState.windowState = windowState
       pictures.close()

@@ -234,6 +234,59 @@ class ImageFullScreenZoomTest {
     }
   }
 
+  private fun recordOpens(): Pair<MutableList<IntSize>, () -> Unit> {
+    val open = chatImageOpen
+    val boxes = Collections.synchronizedList(mutableListOf<IntSize>())
+    chatImageOpen = { source, key, nonce, origin, maxWidth, maxHeight, info ->
+      if (!source.startsWith("data:") && (maxWidth != 0 || maxHeight != 0)) boxes += IntSize(maxWidth, maxHeight)
+      open(source, key, nonce, origin, maxWidth, maxHeight, info)
+    }
+    return boxes to { chatImageOpen = open }
+  }
+
+  @Test
+  fun testAPageItsPictureDoesNotCoverDecodesItAgainUnlikeACoveredPageOrAWholePicture() {
+    val page = mutableStateOf(DpSize(400.dp, 300.dp))
+    fullScreen(gallery(quadrants(2400, 1200)), wrapper = { content -> Box(Modifier.size(page.value)) { content() } }) { _ ->
+      val (boxes, restore) = recordOpens()
+      try {
+        page.value = DpSize(800.dp, 600.dp)
+        renderDecoded(0)
+        assertEquals(listOf(IntSize(800, 600)), boxes.toList())
+        page.value = DpSize(400.dp, 300.dp)
+        renderDecoded(0)
+        page.value = DpSize(800.dp, 600.dp)
+        renderDecoded(0)
+        assertEquals(listOf(IntSize(800, 600)), boxes.toList())
+        wheel(400f, -3f)
+        renderDecoded(0)
+        assertEquals(listOf(IntSize(800, 600), sourceBox), boxes.toList())
+        page.value = DpSize(400.dp, 300.dp)
+        renderDecoded(0)
+        page.value = DpSize(800.dp, 600.dp)
+        renderDecoded(0)
+        assertEquals(listOf(IntSize(800, 600), sourceBox), boxes.toList())
+      } finally {
+        restore()
+      }
+    }
+  }
+
+  @Test
+  fun testAZoomedAnimationIsNeitherDecodedWholeNorRestarted() {
+    val gif = File("../../../tests/fixtures/gif/animated.gif").readBytes()
+    fullScreen(gallery(quadrants(40, 32)) { gif }, wrapper = { content -> Box(Modifier.size(100.dp, 80.dp)) { content() } }) { _ ->
+      val (boxes, restore) = recordOpens()
+      try {
+        sendPointerEvent(PointerEventType.Scroll, Offset(50f, 40f), scrollDelta = Offset(0f, -3f))
+        renderDecoded(0)
+        assertEquals(emptyList(), boxes.toList())
+      } finally {
+        restore()
+      }
+    }
+  }
+
   @Test
   fun testAZoomOfTheChatsPictureResetAfterTheFullPictureArrivedFits() = chatPictureThenFull { arrive ->
     wheel(400f, -3f)
