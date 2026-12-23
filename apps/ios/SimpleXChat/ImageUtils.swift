@@ -123,7 +123,7 @@ public struct PictureView<Content: View, Placeholder: View, Failure: View>: View
             return (picture, true)
         }
         if let loaded, loaded.request.source == request.source, failed != request {
-            return (loaded.picture, pictureCovers(loaded.picture.image.size, pictureBoxSize(request.box)))
+            return (loaded.picture, loaded.picture.whole || pictureCovers(loaded.picture.image.size, pictureBoxSize(request.box)))
         }
         return nil
     }
@@ -370,6 +370,11 @@ public struct LoadedPicture {
     public let source: PictureSource
     public let frameCount: Int
     public let animated: Bool
+    fileprivate let box: PictureBox?
+
+    fileprivate var whole: Bool {
+        !pictureCovers(image.size, pictureBoxSize(box))
+    }
 }
 
 public enum OpenedPicture {
@@ -587,7 +592,7 @@ private let loadedPictureCache: NSCache<NSString, CachedPicture> = {
 
 private func decodeFirstFrame(_ source: PictureSource, key: String, box: PictureBox? = nil, scope: PictureScope) -> LoadedPicture? {
     withOpenedPicture(source, key: key, box: box, scope: scope, attempts: previewWithinLimit(source) ? 2 : 1) { frames in
-        frames.nextFrame().map { LoadedPicture(image: UIImage(cgImage: $0.image), source: source, frameCount: frames.frameCount, animated: frames.animated) }
+        frames.nextFrame().map { LoadedPicture(image: UIImage(cgImage: $0.image), source: source, frameCount: frames.frameCount, animated: frames.animated, box: box) }
     }
 }
 

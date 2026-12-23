@@ -4270,6 +4270,58 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertTrue(images.first === shown.image)
     }
 
+    @MainActor
+    func testPictureViewKeepsAWholeFrameForAnyBox() throws {
+        let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        let name = "whole-row-\(UUID().uuidString).jpg"
+        try XCTUnwrap(picture(CGSize(width: 800, height: 600), .blue).jpegData(compressionQuality: 0.9)).write(to: getAppFilePath(name))
+        defer { removeFile(name) }
+        let file = CIFile.getSample(fileId: 9524, fileName: name, filePath: name)
+        let shown = try XCTUnwrap(decodedPicture(file, box: CGSize(width: 1500, height: CGFloat.infinity)))
+        XCTAssertEqual(shown.image.size, CGSize(width: 800, height: 600))
+        let path = getAppFilePath(name).path
+        var widths: [Int32] = []
+        let lock = NSLock()
+        func opened() -> [Int32] {
+            lock.lock()
+            defer { lock.unlock() }
+            return widths
+        }
+        let open = chatImageOpen
+        chatImageOpen = { source, key, nonce, origin, width, height, info in
+            if let source, String(cString: source) == path {
+                lock.lock()
+                widths.append(width)
+                lock.unlock()
+            }
+            return open(source, key, nonce, origin, width, height, info)
+        }
+        defer { chatImageOpen = open }
+        var request = try XCTUnwrap(pictureRequest(file, box: CGSize(width: 1500, height: CGFloat.infinity)))
+        var images: [UIImage] = []
+        let renders = Renders()
+        let window = UIWindow(windowScene: windowScene)
+        window.rootViewController = UIHostingController(rootView: Rerendered(renders: renders) {
+            PictureView(request) { picture in Image(uiImage: picture.image).onAppear { images.append(picture.image) } } placeholder: { Color.clear.frame(width: 40, height: 30) }
+        })
+        window.frame = CGRect(x: 0, y: 0, width: 100, height: 100)
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        XCTAssertTrue(runLoopUntil(5) { images.count == 1 })
+        for width in [930, 2000] as [CGFloat] {
+            request = try XCTUnwrap(pictureRequest(file, box: CGSize(width: width, height: CGFloat.infinity)))
+            renders.count += 1
+            RunLoop.main.run(until: Date.now.addingTimeInterval(0.5))
+        }
+        XCTAssertEqual(opened(), [])
+        XCTAssertEqual(images.count, 1)
+        XCTAssertTrue(images.first === shown.image)
+    }
+
     private func refusedPreview() throws -> (request: PictureRequest, opens: () -> Int, restore: () -> Void) {
         let broken = "data:image/jpg;base64," + (Data([0xFF, 0xD8, 0xFF, 0xD9]) + Data(UUID().uuidString.utf8)).base64EncodedString()
         let lock = NSLock()

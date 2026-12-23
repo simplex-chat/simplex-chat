@@ -185,8 +185,9 @@ public let MAX_VOICE_MESSAGE_LENGTH = TimeInterval(300) // 5 minutes (300 second
   preview is decoded within 60 pt of height and 4320 pixels of width, so that the extension creates no Metal device; a
   bubble and the full screen decode them whole
 - Decoded pictures are cached by file and box in at most 128 MiB, previews by data URI and box in at most 64 MiB; for
-  a new box, `PictureView` keeps showing the frame of the same picture, without a decode when it covers that box and
-  after that box's decode fails
+  a new box, `PictureView` keeps showing the frame of the same picture, without a decode when it covers that box or is
+  the whole picture (`LoadedPicture.whole`: it does not cover the box it was decoded for), and after that box's decode
+  fails
 - Thumbnail is displayed immediately; full-size loaded on demand for XFTP images
 
 ### Animated Images
