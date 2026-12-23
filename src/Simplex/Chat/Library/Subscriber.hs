@@ -1591,9 +1591,10 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                         CChatItem SMDRcv ci@ChatItem {content = CIRcvMsgContent oldMC}
                           | mc /= oldMC -> do
                               currentTs <- liftIO getCurrentTime
+                              media <- lift $ itemMedia (CIRcvMsgContent mc) Nothing
                               ci' <- withStore' $ \db -> do
                                 addInitialAndNewCIVersions db (chatItemId' ci) (chatItemTs' ci, oldMC) (currentTs, mc)
-                                updateDirectChatItem' db user contactId ci (CIRcvMsgContent mc) True False Nothing Nothing
+                                updateDirectChatItem' db user contactId ci {media} (CIRcvMsgContent mc) True False Nothing Nothing
                               toView $ CEvtChatItemUpdated user (AChatItemUpdate SCTDirect SMDRcv (DirectChat ct) ci' ci)
                               pure $ Just $ aChatItem ci'
                           | otherwise -> pure $ Just $ aChatItem ci
@@ -1620,9 +1621,10 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                               if mc /= oldMC
                                 then do
                                   currentTs <- liftIO getCurrentTime
+                                  media <- lift $ itemMedia (CIRcvMsgContent mc) Nothing
                                   ci' <- withStore' $ \db -> do
                                     addInitialAndNewCIVersions db (chatItemId' ci) (chatItemTs' ci, oldMC) (currentTs, mc)
-                                    updateGroupChatItem db user groupId ci (CIRcvMsgContent mc) True False Nothing
+                                    updateGroupChatItem db user groupId ci {media} (CIRcvMsgContent mc) True False Nothing
                                   toView $ CEvtChatItemUpdated user (AChatItemUpdate SCTGroup SMDRcv (GroupChat gInfo Nothing) ci' ci)
                                   pure $ Just $ aChatItem ci'
                                 else pure $ Just $ aChatItem ci
@@ -2163,13 +2165,14 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                       priority' = allowedPriority False priority_
                   if changed || fromMaybe False itemLive || priority' /= priority
                     then do
+                      media <- lift $ itemMedia content file
                       (ciR, ci') <- withStore' $ \db -> do
                         when changed $
                           addInitialAndNewCIVersions db (chatItemId' ci) (chatItemTs' ci, oldMC) (brokerTs, mc)
                         reactions <- getDirectCIReactions db ct sharedMsgId
                         let ciR = (ci :: ChatItem 'CTDirect 'MDRcv) {reactions}
                             edited = changed && itemLive /= Just True
-                        (ciR,) <$> updateDirectChatItem' db user contactId ciR {meta = (meta :: CIMeta 'CTDirect 'MDRcv) {priority = priority'}} content edited live Nothing (Just msgId)
+                        (ciR,) <$> updateDirectChatItem' db user contactId ciR {meta = (meta :: CIMeta 'CTDirect 'MDRcv) {priority = priority'}, media} content edited live Nothing (Just msgId)
                       toView $ CEvtChatItemUpdated user (AChatItemUpdate SCTDirect SMDRcv (DirectChat ct) ci' ciR)
                       startUpdatedTimedItemThread user (ChatRef CTDirect contactId Nothing) ci ci'
                     else toView $ CEvtChatItemNotChanged user (AChatItem SCTDirect SMDRcv (DirectChat ct) ci)
@@ -2462,13 +2465,14 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                   newTs_ = if asNew_ == Just True && isNothing scopeInfo && shown then asNewItemTs (chatItemTs' ci) brokerTs else Nothing
               if changed || fromMaybe False itemLive || priority' /= priority || isJust newTs_
                 then do
+                  media <- lift $ itemMedia content file
                   (cInfo, ci') <- withStore' $ \db -> do
                     when changed $
                       addInitialAndNewCIVersions db (chatItemId' ci) (chatItemTs' ci, oldMC) (brokerTs, mc)
                     reactions <- getGroupCIReactions db gInfo (memberId' <$> itemMember_) sharedMsgId
                     let edited = changed && itemLive /= Just True
                     ciMentions <- getRcvCIMentions db user gInfo ft_ mentions
-                    ci' <- updateGroupChatItem db user groupId ci {meta = (meta :: CIMeta 'CTGroup 'MDRcv) {priority = priority', msgVerified = toMsgVerified (groupFeatureAllowed SGFSignMessages gInfo) msgSigned}, reactions} content edited live $ Just msgId
+                    ci' <- updateGroupChatItem db user groupId ci {meta = (meta :: CIMeta 'CTGroup 'MDRcv) {priority = priority', msgVerified = toMsgVerified (groupFeatureAllowed SGFSignMessages gInfo) msgSigned}, reactions, media} content edited live $ Just msgId
                     updateChatItemSignedMsg db (chatItemId' ci) signedMsg_ signedByGMId_
                     ci'' <- updateGroupCIMentions db gInfo ci' ciMentions >>= updateGroupCIUserMention db cxt user gInfo scopeInfo
                     case newTs_ of

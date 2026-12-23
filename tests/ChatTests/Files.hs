@@ -131,6 +131,7 @@ chatFileTests = do
     it "encrypted image files have their size from their first 16 KB, in their orientation" testMediaSizesEncrypted
     it "an image file received in SMP chunks has its size when its last chunk is saved" testMediaSizeSMPFile
     it "a size beyond the file's first 16 KB keeps the preview's size, and a bad preview has none" testMediaSizeKeptOrNone
+    it "an edit that replaces a link preview gives the item the new preview's size" testMediaSizeEdited
     it "nothing is measured without the opt-in, and loading a chat measures nothing" testMediaSizesOff
     it "the start command opts in to measuring" testMediaSizesOptIn
     it "a size read past its time limit has no size" $ const testMediaSizeTimeLimits
@@ -2115,6 +2116,21 @@ testMediaSizeKeptOrNone =
   where
     jpegWithComment size jpeg = B.take 2 jpeg <> "\xFF\xFE" <> be 2 (size + 2) <> B.replicate size ' ' <> B.drop 2 jpeg
 
+testMediaSizeEdited :: HasCallStack => TestParams -> IO ()
+testMediaSizeEdited =
+  testChat2 aliceProfile bobProfile $ \alice bob -> do
+    connectUsers alice bob
+    mapM_ measureMedia [alice, bob]
+    alice ##> ("/_send @2 json [" <> linkJSON (previewDataUri (16, 9)) <> "]")
+    alice <# "@bob https://simplex.chat"
+    bob <# "alice> https://simplex.chat"
+    linkItemId <- lastItemId alice
+    alice ##> ("/_update item @2 " <> linkItemId <> " json {\"msgContent\": " <> linkContentJSON (previewDataUri (9, 16)) <> ", \"mentions\": {}}")
+    alice <# "@bob [edited] https://simplex.chat"
+    bob <# "alice> [edited] https://simplex.chat"
+    lastItemMedia alice 2 `shouldReturn` Just (CIMedia 9 16 CIMSPreview)
+    lastItemMedia bob 2 `shouldReturn` Just (CIMedia 9 16 CIMSPreview)
+
 testMediaSizesOff :: HasCallStack => TestParams -> IO ()
 testMediaSizesOff =
   testChat2 aliceProfile bobProfile $ \alice bob -> withXFTPServer alice $ do
@@ -2213,7 +2229,10 @@ videoJSON :: String -> String
 videoJSON preview = "{\"msgContent\": {\"type\": \"video\", \"text\": \"video\", \"image\": \"" <> preview <> "\", \"duration\": 3}}"
 
 linkJSON :: String -> String
-linkJSON preview = "{\"msgContent\": {\"type\": \"link\", \"text\": \"https://simplex.chat\", \"preview\": {\"uri\": \"https://simplex.chat\", \"title\": \"SimpleX Chat\", \"description\": \"SimpleX Chat\", \"image\": \"" <> preview <> "\"}}}"
+linkJSON preview = "{\"msgContent\": " <> linkContentJSON preview <> "}"
+
+linkContentJSON :: String -> String
+linkContentJSON preview = "{\"type\": \"link\", \"text\": \"https://simplex.chat\", \"preview\": {\"uri\": \"https://simplex.chat\", \"title\": \"SimpleX Chat\", \"description\": \"SimpleX Chat\", \"image\": \"" <> preview <> "\"}}"
 
 sendRawMessage :: MsgEncodingI e => TestCC -> ContactId -> ChatMsgEvent e -> IO SharedMsgId
 sendRawMessage cc contactId event = withCCUser cc $ \user -> do
