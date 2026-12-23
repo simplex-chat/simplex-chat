@@ -77,6 +77,7 @@ mediaSandboxTests = do
     it "should read TIFF RGBA floating-point samples with associated alpha" testTiffFloatAlpha
     it "should convert TIFF floating-point samples of a linear sRGB profile to sRGB" testTiffFloatLinearSrgb
     it "should convert TIFF floating-point samples of a linear Display P3 profile to Display P3" testTiffFloatDisplayP3
+    it "should convert the colours of a TIFF shown smaller after its reduction" testTiffConvertedAfterReduction
     it "should refuse a progressive JPEG of more than 500 scans" testScanLimit
   describe "host" $ do
     it "should refuse a decode over the memory limit or the pixel limit" testLimits
@@ -404,6 +405,13 @@ testTiffFloatDisplayP3 = do
   displayP3 <- linearTrc <$> B.readFile "cbits/media-sandbox/compact-icc-profiles/profiles/DisplayP3-v4.icc"
   floatColours (rgbFloatTiff False (Just displayP3) [0.214, 1, 0]) `shouldReturn` (CPDisplayP3, True)
 
+testTiffConvertedAfterReduction :: IO ()
+testTiffConvertedAfterReduction = do
+  scRgb <- B.readFile "cbits/media-sandbox/compact-icc-profiles/profiles/scRGB-v2.icc"
+  let tiff = rgbTiff scRgb 2 [0, 0, 0, 255, 255, 255, 0, 0, 0, 255, 255, 255]
+  Right (_, size, pixels) <- framesOf defaultLimits (1, 1) (InputBytes tiff)
+  (size, near [188, 188, 188, 255] pixels) `shouldBe` ((1, 1), True)
+
 floatColours :: ByteString -> IO (ColourProfile, Bool)
 floatColours tiff = do
   frames <- openFrames tiff
@@ -470,7 +478,8 @@ testModuleOutputChecks = do
     frame size fields "\0" `shouldReturn` Left (FRefused "invalid sandbox output")
   prepared 1 [0, 1, 0, 1, out, 16, 0, 0, 0, 0] jpeg `shouldReturn` Right (16, "")
   prepared 1 [0, 1, 0, 2, out, 8, 0, 0, 0, 0] png `shouldReturn` Right (8, "")
-  prepared 2 [0, 2, 0, 1, out, 4, 0, 1, out, 3] jpeg `shouldReturn` Right (4, "")
+  uris [0, 2, 0, 1, out, 4, 0, 1, out, 6] `shouldReturn` Right (4, "")
+  uris [0, 2, 0, 1, out, 4, 0, 1, out, 7] `shouldReturn` Left (FRefused "invalid sandbox output")
   prepared 1 [0, 1, out, 0, 0, 0, 0, 0, 0, 0] "picture too large\0" `shouldReturn` Right (0, "picture too large")
   prepared 1 [out, 1, 0, 0, 0, 0, 0, 0, 0, 0] "no image in JPEG\0" `shouldReturn` Left (FRefused "no image in JPEG")
   forM_
@@ -495,6 +504,7 @@ testModuleOutputChecks = do
     start fields text = readSandboxStart small #{const FORMAT_JPEG} (2, 3) 1 (2, 3) #{const PLAYBACK_STILL} at (words32 fields <> text)
     frame size fields text = readSandboxFrame small size at (words32 fields <> text)
     prepared count fields bytes = readSandboxPrepared small count 16 at (words32 fields <> bytes)
+    uris fields = readSandboxPrepared small 2 30 at (words32 fields <> jpeg)
     words32 = foldMap (le 4 . fromIntegral)
 
 testFrameBoxes :: IO ()
@@ -1533,6 +1543,15 @@ rgbFloatTiff alpha icc values = "II*\0" <> le 4 8 <> le 2 (length entries) <> fo
         <> [(338, 3, 1, 1) | alpha]
         <> [(339, 3, 1, 3)]
         <> maybe [] (\p -> [(34675, 7, B.length p, start)]) icc
+    entry (tag, kind, count, value) = le 2 tag <> le 2 kind <> le 4 count <> le 4 value
+
+rgbTiff :: ByteString -> Int -> [Word8] -> ByteString
+rgbTiff icc w values = "II*\0" <> le 4 8 <> le 2 (length entries) <> foldMap entry entries <> le 4 0 <> icc <> B.pack values
+  where
+    h = length values `div` (3 * w)
+    start = 8 + 2 + 12 * length entries + 4
+    entries =
+      [(256, 3, 1, w), (257, 3, 1, h), (258, 3, 1, 8), (259, 3, 1, 1), (262, 3, 1, 2), (273, 4, 1, start + B.length icc), (277, 3, 1, 3), (278, 3, 1, h), (279, 4, 1, length values), (34675, 7, B.length icc, start)]
     entry (tag, kind, count, value) = le 2 tag <> le 2 kind <> le 4 count <> le 4 value
 
 linearTrc :: ByteString -> ByteString

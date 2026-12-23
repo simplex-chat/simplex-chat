@@ -18,14 +18,8 @@ typedef struct {
 } Source;
 
 typedef struct {
-  struct jpeg_error_mgr pub;
-  jmp_buf jump;
-  const char *message;
-} ErrorManager;
-
-typedef struct {
   struct jpeg_decompress_struct cinfo;
-  ErrorManager jerr;
+  struct jpeg_error_mgr jerr;
   struct jpeg_progress_mgr progress;
   Source source;
 } Decoder;
@@ -40,8 +34,8 @@ static void error_exit(j_common_ptr cinfo)
   char message[JMSG_LENGTH_MAX];
 
   (*cinfo->err->format_message)(cinfo, message);
-  ((ErrorManager *)cinfo->err)->message = guest_message(cinfo->err->msg_code == JERR_NO_BACKING_STORE ? guest_too_large : message);
-  longjmp(((ErrorManager *)cinfo->err)->jump, 1);
+  guest_message(cinfo->err->msg_code == JERR_NO_BACKING_STORE ? guest_too_large : message);
+  guest_longjmp();
 }
 
 static void emit_message(j_common_ptr cinfo, int level)
@@ -56,8 +50,8 @@ static void limit_scans(j_common_ptr cinfo)
 
   if (((j_decompress_ptr)cinfo)->input_scan_number > SCAN_LIMIT) {
     snprintf(message, sizeof(message), "Progressive JPEG image has more than %d scans", SCAN_LIMIT);
-    ((ErrorManager *)cinfo->err)->message = guest_message(message);
-    longjmp(((ErrorManager *)cinfo->err)->jump, 1);
+    guest_message(message);
+    guest_longjmp();
   }
 }
 
@@ -107,9 +101,9 @@ static void term_source(j_decompress_ptr cinfo)
 
 static void open_decoder(Decoder *d, size_t size)
 {
-  d->cinfo.err = jpeg_std_error(&d->jerr.pub);
-  d->jerr.pub.error_exit = error_exit;
-  d->jerr.pub.emit_message = emit_message;
+  d->cinfo.err = jpeg_std_error(&d->jerr);
+  d->jerr.error_exit = error_exit;
+  d->jerr.emit_message = emit_message;
   jpeg_create_decompress(&d->cinfo);
   if (size == 0)
     ERREXIT(&d->cinfo, JERR_INPUT_EMPTY);
@@ -181,11 +175,6 @@ const char *jpeg_header(size_t size, uint32_t *width, uint32_t *height, uint32_t
 
   if (!d)
     return "out of memory";
-  if (setjmp(d->jerr.jump)) {
-    error = d->jerr.message;
-    close_decoder(d);
-    return error;
-  }
   open_decoder(d, size);
   jpeg_save_markers(&d->cinfo, JPEG_APP0 + 1, 0xFFFF);
   error = read_header(d, FALSE);
@@ -245,11 +234,6 @@ const char *jpeg_colour(size_t size, Image *image)
 
   if (!d)
     return "out of memory";
-  if (setjmp(d->jerr.jump)) {
-    error = d->jerr.message;
-    close_decoder(d);
-    return error;
-  }
   open_decoder(d, size);
   jpeg_save_markers(&d->cinfo, JPEG_APP0 + 2, 0xFFFF);
   if (!(error = read_header(d, TRUE))) {
@@ -340,11 +324,6 @@ const char *jpeg_decode(size_t size, uint32_t width, uint32_t height, uint32_t m
 
   if (!d)
     return "out of memory";
-  if (setjmp(d->jerr.jump)) {
-    error = d->jerr.message;
-    close_decoder(d);
-    return error;
-  }
   open_decoder(d, size);
   cinfo = &d->cinfo;
   d->progress.progress_monitor = limit_scans;

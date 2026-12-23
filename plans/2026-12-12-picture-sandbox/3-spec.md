@@ -53,7 +53,8 @@ prepare :: Limits -> Input -> PrepareBox -> Bool -> (Opened -> [PrepareOutput]) 
 Master's Image.hs is renamed into the test suite as master's reference; it imports `ColourProfile`, `maxDisplaySide` and
 `maxDecodeMemoryMB` from `Simplex.Chat.Picture`, which defines them with master's values.
 The command `SendImage` carries its `Limits`: `pickedLimits` for `/img`, `othersLimits` when `ForwardImage` sends it.
-The host's test calls are compiled only into the test suite, from cbits/media-sandbox/host-tests.c.
+The host's test calls are compiled only into the test suite, from cbits/media-sandbox/host-tests.c, except `host_fail_next_worker_set` in host.c,
+which makes the next new worker fail to store itself.
 
 Deadlines, of each sandbox call from when a host thread takes it, by the call, the limits and the pixels of the header,
 at most `maxMs`; each `TimeLimit` is the number for a normal phone multiplied by 1.5 for slow phones:

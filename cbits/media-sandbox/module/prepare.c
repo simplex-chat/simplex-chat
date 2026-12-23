@@ -14,7 +14,6 @@ int jpeg_turbo_encode(const unsigned char *pixels, int width, int height, int pi
                       unsigned int iccSize, unsigned char **jpeg, size_t *jpegSize, char *error);
 
 #define MIN_FILL 0.97
-#define DATA_URI_PREFIX 22
 #define SHARPEN_TAPS 5
 #define SHARPEN_RADIUS 2
 #define SHARPEN_AMOUNT 0.5
@@ -697,7 +696,7 @@ static int64_t encoded_length(const Fit *fit, size_t size)
 
 static int64_t output_length(const Fit *fit, size_t size)
 {
-  return (fit->uri ? DATA_URI_PREFIX : 0) + encoded_length(fit, size);
+  return (fit->uri ? SANDBOX_DATA_URI_PREFIX : 0) + encoded_length(fit, size);
 }
 
 static const char *encode_jpeg(Fit *fit, const uint8_t *rgb, Size size, int quality, Encoded *encoded)
@@ -945,7 +944,7 @@ static const char *bisect(Fit *fit, int64_t max_size, Encoded *result, int bad)
 
 static double data_bytes(const Fit *fit, double target)
 {
-  return fit->uri ? 0.75 * (target - DATA_URI_PREFIX > 0 ? target - DATA_URI_PREFIX : 0) : target;
+  return fit->uri ? 0.75 * (target - SANDBOX_DATA_URI_PREFIX > 0 ? target - SANDBOX_DATA_URI_PREFIX : 0) : target;
 }
 
 static double pixels_for(const Fit *fit, double bits_per_pixel, double target)

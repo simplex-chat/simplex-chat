@@ -34,7 +34,7 @@ static const char *start_scaler(Scaler *scaler, uint32_t source_width, uint32_t 
   return NULL;
 }
 
-static void scale_rows(Scaler *scaler, const uint8_t *rows, uint32_t count, int streamed)
+static void scale_rows(Scaler *scaler, const uint8_t *rows, uint32_t count, int streamed, int convert)
 {
   const int stride = scaler->rescaler.src_width * 4;
   int y = 0;
@@ -43,6 +43,8 @@ static void scale_rows(Scaler *scaler, const uint8_t *rows, uint32_t count, int 
     y += WebPRescalerImport(&scaler->rescaler, (int)count - y, rows + (size_t)y * stride, stride);
     while (WebPRescalerHasPendingOutput(&scaler->rescaler)) {
       WebPRescalerExportRow(&scaler->rescaler);
+      if (convert)
+        colour_apply(scaler->rescaler.dst, (size_t)scaler->rescaler.dst_width);
       if (streamed)
         still_rows(scaler->rescaler.dst, 1, LAYOUT_RGBA8_PREMULTIPLIED);
     }
@@ -56,7 +58,7 @@ static const char *scale_pixels(const uint8_t *source, uint32_t source_width, ui
   const char *error = start_scaler(&scaler, source_width, source_height, destination, width, height, 0);
 
   if (!error)
-    scale_rows(&scaler, source, source_height, 0);
+    scale_rows(&scaler, source, source_height, 0, 0);
   free(scaler.work);
   return error;
 }
@@ -152,10 +154,13 @@ const char *tiff_decode(size_t size, uint32_t width, uint32_t height, int four_c
   Scaler scaler = {0};
   uint8_t *band = NULL, *rows;
   uint32_t canvas_width, canvas_height, band_height, y, count;
+  int reduced, converted;
   const char *error = tiff_open(size, &tiff, &canvas_width, &canvas_height, &band_height, image);
 
   if (!error)
     error = check_size(width, height, canvas_width, canvas_height);
+  reduced = !error && streamed && (width != canvas_width || height != canvas_height);
+  converted = !error && tiff_prepare_colour(tiff, image, reduced ? LAYOUT_RGBA8_PREMULTIPLIED : image->layout);
   if (!error && !(image->pixels = malloc((size_t)width * (streamed ? 1 : height) * 4)))
     error = "image is too large";
   if (!error && (width != canvas_width || height != canvas_height))
@@ -166,9 +171,11 @@ const char *tiff_decode(size_t size, uint32_t width, uint32_t height, int four_c
     count = canvas_height - y < band_height ? canvas_height - y : band_height;
     rows = band ? band : image->pixels + (size_t)y * canvas_width * 4;
     if (!(error = tiff_rows(tiff, rows, y, count))) {
+      if (converted && !reduced)
+        colour_apply(rows, (size_t)canvas_width * count);
       premultiply(rows, image->layout, (size_t)canvas_width * count);
       if (scaler.work)
-        scale_rows(&scaler, rows, count, streamed);
+        scale_rows(&scaler, rows, count, streamed, converted && reduced);
       else if (streamed)
         still_rows(rows, count, LAYOUT_RGBA8_PREMULTIPLIED);
     }

@@ -95,6 +95,8 @@ const char *tiff_decode(size_t size, uint32_t width, uint32_t height, int four_c
 
 const char *tiff_open(size_t size, Tiff **tiff, uint32_t *width, uint32_t *height, uint32_t *rows, Image *image);
 
+int tiff_prepare_colour(Tiff *tiff, Image *image, uint32_t layout);
+
 const char *tiff_rows(Tiff *tiff, uint8_t *pixels, uint32_t y, uint32_t count);
 
 void tiff_metadata(const Tiff *tiff, Image *image);

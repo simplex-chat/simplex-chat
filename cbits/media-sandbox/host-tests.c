@@ -280,6 +280,11 @@ int sandbox_read_prepared(const sandbox_limits *limits, uint32_t count, uint32_t
   return status ? status : placed.status;
 }
 
+uint64_t sandbox_memory_bytes(const sandbox *session)
+{
+  return session->env.memory.size;
+}
+
 int sandbox_load_replaced(const sandbox_limits *limits, uint32_t replaced, char *message)
 {
   Test test = {0, 0};

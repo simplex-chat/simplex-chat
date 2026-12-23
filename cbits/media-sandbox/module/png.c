@@ -325,7 +325,7 @@ static void decode_info(png_structp png, png_infop info)
     p->paused = 1;
     png_process_data_pause(png, 1);
   } else if (!(p->image->pixels = malloc((size_t)p->width * (p->streamed ? STRIP_ROWS : p->height) * channels)) ||
-             (!unscaled && !(p->scaler = png_scaler(width, height, channels, p->width, p->height, p->image->pixels, emit_strip, p))) ||
+             (!unscaled && !(p->scaler = png_scaler(width, height, p->width, p->height, p->image->pixels, emit_strip, p))) ||
              (interlaced && !(p->whole = unscaled && !p->streamed ? p->image->pixels : malloc(p->row_size * height)))) {
     png_error(png, guest_too_large);
   }

@@ -121,7 +121,7 @@ static int key_created;
 
 static void create_key(void)
 {
-  key_created = pthread_key_create(&key, free) == 0;
+  key_created = pthread_key_create(&key, NULL) == 0;
 }
 
 static int init_key(void)
@@ -893,11 +893,6 @@ static void block_signals(Mask *previous)
   syscall(__NR_rt_sigprocmask, SIG_SETMASK, &all, previous, sizeof(all));
 }
 
-static void save_signals(Mask *mask)
-{
-  syscall(__NR_rt_sigprocmask, SIG_BLOCK, NULL, mask, sizeof(*mask));
-}
-
 static void restore_signals(const Mask *previous)
 {
   syscall(__NR_rt_sigprocmask, SIG_SETMASK, previous, NULL, sizeof(*previous));
@@ -918,11 +913,6 @@ static void block_signals(Mask *previous)
 
   sigfillset(&all);
   pthread_sigmask(SIG_SETMASK, &all, previous);
-}
-
-static void save_signals(Mask *mask)
-{
-  pthread_sigmask(SIG_BLOCK, NULL, mask);
 }
 
 static void restore_signals(const Mask *previous)
@@ -1523,15 +1513,18 @@ int sandbox_open_reader(sandbox_reader reader, void *context, uint64_t size, con
   return 0;
 }
 
-static int guest_bytes(const sandbox *session, uint32_t address, uint64_t size, uint64_t limit, const uint8_t **bytes)
+static int guest_bytes(const sandbox *session, uint32_t address, uint64_t size, const uint8_t **bytes)
 {
   *bytes = NULL;
-  if (address == 0 && size == 0)
-    return 1;
-  if (size > limit || !host_in_memory(session, address, size))
+  if (!host_in_memory(session, address, size))
     return 0;
   *bytes = session->env.memory.data + address;
   return 1;
+}
+
+static uint64_t output_length(const sandbox_prepare_request *request, uint32_t size)
+{
+  return request->request & PREPARE_DATA_URI ? SANDBOX_DATA_URI_PREFIX + 4 * (((uint64_t)size + 2) / 3) : size;
 }
 
 static int within_header(const sandbox *session, uint32_t width, uint32_t height)
@@ -1576,8 +1569,8 @@ int host_read_prepared(sandbox *session, uint32_t address, uint32_t count, const
     if (output->message != 0) {
       if (!copy_guest_text(session, output->message, prepared[i].message))
         return failure(session, SANDBOX_INVALID_OUTPUT);
-    } else if ((output->format != FORMAT_JPEG && output->format != FORMAT_PNG) || output->size == 0 || output->size > requests[i].max_size ||
-               !guest_bytes(session, output->bytes, output->size, requests[i].max_size, &prepared[i].bytes) ||
+    } else if ((output->format != FORMAT_JPEG && output->format != FORMAT_PNG) || output->size == 0 ||
+               output_length(&requests[i], output->size) > requests[i].max_size || !guest_bytes(session, output->bytes, output->size, &prepared[i].bytes) ||
                !encoded_as(output->format, prepared[i].bytes, output->size)) {
       memset(prepared, 0, sizeof(*prepared) * count);
       return failure(session, SANDBOX_INVALID_OUTPUT);
@@ -1789,9 +1782,4 @@ const char *sandbox_message(const sandbox *session)
 uint64_t sandbox_initial_memory(void)
 {
   return (uint64_t)wasm2c_image_min_env_memory * WASM_DEFAULT_PAGE_SIZE;
-}
-
-uint64_t sandbox_memory_bytes(const sandbox *session)
-{
-  return session->env.memory.size;
 }

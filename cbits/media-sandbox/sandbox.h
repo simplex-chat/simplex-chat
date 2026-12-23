@@ -37,6 +37,8 @@ enum { PIXELS_RGBA = 0, PIXELS_BGRA = 1 };
 
 enum { PREPARE_AUTO = 0, PREPARE_JPEG = 1, PREPARE_PNG = 2, PREPARE_DATA_URI = 4 };
 
+#define SANDBOX_DATA_URI_PREFIX 22
+
 enum { PREPARE_SQUARE = 1, PREPARE_FITTED = 2 };
 
 enum { CALL_DISPLAY = 0, CALL_PREPARE = 1, CALL_HEADER = 2 };
@@ -138,7 +140,5 @@ SANDBOX_HIDDEN const char *sandbox_message(const sandbox *session);
 SANDBOX_HIDDEN const char *sandbox_status_message(int status);
 
 SANDBOX_HIDDEN uint64_t sandbox_initial_memory(void);
-
-SANDBOX_HIDDEN uint64_t sandbox_memory_bytes(const sandbox *session);
 
 #endif

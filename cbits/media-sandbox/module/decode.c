@@ -16,7 +16,6 @@ struct scaler {
   uint32_t height;
   uint32_t scaled_width;
   uint32_t scaled_height;
-  int channels;
   struct span *columns;
   uint32_t *row_sums;
   uint64_t *sums;
@@ -39,27 +38,26 @@ static struct span span_of(uint32_t i, uint32_t side, uint32_t scaled)
 
 static void write_row(struct scaler *s)
 {
-  size_t samples = (size_t)s->scaled_width * s->channels, i;
-  unsigned char *pixel = s->out + (size_t)(s->rows ? s->row % STRIP_ROWS : s->row) * samples;
+  size_t samples = (size_t)s->scaled_width * 4, i;
+  unsigned char *pixel = s->out + (size_t)(s->row % STRIP_ROWS) * samples;
   uint64_t area = (uint64_t)s->width * s->height;
   uint64_t *sums;
   int c;
 
-  for (i = 0; i < samples; i += s->channels, pixel += s->channels) {
+  for (i = 0; i < samples; i += 4, pixel += 4) {
     const uint64_t *sum = s->sums + i;
-    uint64_t total = s->channels == 4 ? sum[3] : area;
+    uint64_t total = sum[3];
 
     for (c = 0; c < 3; c++)
       pixel[c] = total ? (unsigned char)((sum[c] + total / 2) / total) : 0;
-    if (s->channels == 4)
-      pixel[3] = (unsigned char)((sum[3] + area / 2) / area);
+    pixel[3] = (unsigned char)((sum[3] + area / 2) / area);
   }
   memset(s->sums, 0, samples * sizeof(uint64_t));
   sums = s->sums;
   s->sums = s->next_sums;
   s->next_sums = sums;
   s->row++;
-  if (s->rows && (s->row % STRIP_ROWS == 0 || s->row == s->scaled_height))
+  if (s->row % STRIP_ROWS == 0 || s->row == s->scaled_height)
     s->rows(s->context, s->out, (s->row - 1) % STRIP_ROWS + 1);
 }
 
@@ -96,27 +94,11 @@ static void add_weighted(uint64_t *sums, const uint32_t *row_sums, size_t sample
 
 void png_scaler_row(struct scaler *s, const unsigned char *row, uint32_t y)
 {
-  size_t samples = (size_t)s->scaled_width * s->channels;
+  size_t samples = (size_t)s->scaled_width * 4;
   struct span rows = span_of(y, s->height, s->scaled_height);
-  uint32_t x;
-  int c;
 
   memset(s->row_sums, 0, samples * sizeof(uint32_t));
-  if (s->channels == 4)
-    add_pixels4(s, row);
-  for (x = 0; s->channels != 4 && x < s->width; x++) {
-    const unsigned char *pixel = row + (size_t)x * s->channels;
-    uint32_t *sum = s->row_sums + (size_t)s->columns[x].first * s->channels;
-    uint32_t weight = s->columns[x].weight, rest = s->scaled_width - weight;
-    uint32_t alpha = s->channels == 4 ? pixel[3] : 1;
-    uint32_t value[4] = {pixel[0] * alpha, pixel[1] * alpha, pixel[2] * alpha, alpha};
-
-    for (c = 0; c < s->channels; c++)
-      sum[c] += weight * value[c];
-    if (rest)
-      for (c = 0; c < s->channels; c++)
-        sum[s->channels + c] += rest * value[c];
-  }
+  add_pixels4(s, row);
   if (rows.first > s->row)
     write_row(s);
   add_weighted(s->sums, s->row_sums, samples, rows.weight);
@@ -140,8 +122,7 @@ void png_scaler_free(struct scaler *s)
   free(s);
 }
 
-struct scaler *png_scaler(uint32_t width, uint32_t height, int channels, uint32_t scaled_width, uint32_t scaled_height, unsigned char *out, PngRows rows,
-                          void *context)
+struct scaler *png_scaler(uint32_t width, uint32_t height, uint32_t scaled_width, uint32_t scaled_height, unsigned char *out, PngRows rows, void *context)
 {
   struct scaler *s;
   uint32_t x;
@@ -152,14 +133,13 @@ struct scaler *png_scaler(uint32_t width, uint32_t height, int channels, uint32_
   s->height = height;
   s->scaled_width = scaled_width;
   s->scaled_height = scaled_height;
-  s->channels = channels;
   s->out = out;
   s->rows = rows;
   s->context = context;
   s->columns = malloc((size_t)width * sizeof(struct span));
-  s->row_sums = malloc((size_t)scaled_width * channels * sizeof(uint32_t));
-  s->sums = calloc((size_t)scaled_width * channels, sizeof(uint64_t));
-  s->next_sums = calloc((size_t)scaled_width * channels, sizeof(uint64_t));
+  s->row_sums = malloc((size_t)scaled_width * 4 * sizeof(uint32_t));
+  s->sums = calloc((size_t)scaled_width * 4, sizeof(uint64_t));
+  s->next_sums = calloc((size_t)scaled_width * 4, sizeof(uint64_t));
   if (!s->columns || !s->row_sums || !s->sums || !s->next_sums) {
     png_scaler_free(s);
     return NULL;

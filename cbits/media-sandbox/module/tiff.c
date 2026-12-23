@@ -525,17 +525,18 @@ static const char *start_floats(Tiff *t, Image *image)
   return reserve_samples(t, t->chunk_size, layout->planes);
 }
 
-static void prepare_colour(Tiff *t, Image *image)
+int tiff_prepare_colour(Tiff *t, Image *image, uint32_t layout)
 {
   if (t->floats || !TIFFGetField(t->tif, TIFFTAG_ICCPROFILE, &t->profile_size, &t->profile) || !t->profile)
-    return;
+    return 0;
   image->icc = t->profile;
   image->icc_size = t->profile_size;
-  t->converted = colour_prepare(image, image->layout);
+  t->converted = colour_prepare(image, layout);
   if (!t->converted) {
     image->icc = NULL;
     image->icc_size = 0;
   }
+  return t->converted;
 }
 
 const char *tiff_open(size_t size, Tiff **tiff, uint32_t *width, uint32_t *height, uint32_t *rows, Image *image)
@@ -552,21 +553,14 @@ const char *tiff_open(size_t size, Tiff **tiff, uint32_t *width, uint32_t *heigh
   t->scanlines = reads_scanlines(t->tif);
   t->floats = has_float_samples(t->tif);
   *rows = t->scanlines ? 1 : chunk_rows(t->tif, *height);
-  if ((error = t->floats ? start_floats(t, image) : start_rgba(t, image)))
-    return error;
-  prepare_colour(t, image);
-  return NULL;
+  return t->floats ? start_floats(t, image) : start_rgba(t, image);
 }
 
 const char *tiff_rows(Tiff *tiff, uint8_t *pixels, uint32_t y, uint32_t count)
 {
-  const char *error = tiff->floats      ? float_rows(tiff, pixels, y, count)
-                      : tiff->scanlines ? rgba_scanlines(tiff, pixels, y, count)
-                                        : rgba_band(tiff, pixels, y, count);
-
-  if (!error && tiff->converted)
-    colour_apply(pixels, (size_t)tiff->width * count);
-  return error;
+  return tiff->floats      ? float_rows(tiff, pixels, y, count)
+         : tiff->scanlines ? rgba_scanlines(tiff, pixels, y, count)
+                           : rgba_band(tiff, pixels, y, count);
 }
 
 void tiff_metadata(const Tiff *tiff, Image *image)
@@ -586,8 +580,10 @@ const char *tiff_colour(size_t size, Image *image)
   uint32_t width, height, rows;
   const char *error = tiff_open(size, &tiff, &width, &height, &rows, image);
 
-  if (!error)
+  if (!error) {
+    tiff_prepare_colour(tiff, image, image->layout);
     tiff_metadata(tiff, image);
+  }
   tiff_close(tiff);
   image->layout = LAYOUT_RGBA8_PREMULTIPLIED;
   return error;
