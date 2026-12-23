@@ -28,8 +28,6 @@ private val playingAnimations = Semaphore(MAX_PLAYING_ANIMATIONS)
  */
 @Composable
 fun rememberAnimatedImage(file: CryptoFile, still: ImageBitmap, hidden: () -> Boolean = { false }): ImageBitmap {
-  // Keyed as the decoding is, so frames are not written into a replaced state, and hidden is not a key so it
-  // pauses instead of restarting. Every frame is a new wrapper, and only its identity says the image changed.
   val frame = remember(file, still) { mutableStateOf(still, neverEqualPolicy()) }
   val composed = remember(file, still) { mutableStateOf<ImageBitmap?>(null, referentialEqualityPolicy()) }
   val scope = LocalPictureScope.current
