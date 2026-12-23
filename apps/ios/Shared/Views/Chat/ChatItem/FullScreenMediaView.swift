@@ -81,7 +81,7 @@ struct FullScreenMediaView: View {
             let id = chatItem.id
             let screen = screenBox(g)
             let shown = showNext ? nextImage : image
-            if case .image = chatItem.content.msgContent, screen.width > 0, screen.height > 0, !(shown?.animated ?? false), !(shown.map { covers($0, screen) } ?? false),
+            if case .image = chatItem.content.msgContent, screen.width > 0, screen.height > 0, !playsFileAnimation(shown), !(shown.map { covers($0, screen) } ?? false),
                let request = pictureRequest(chatItem.file, box: screen), let full = await loadPicture(request, in: pictureScope), chatItem.id == id {
                 if showNext {
                     if !(nextImage.map { covers($0, screen) } ?? false) {
@@ -179,8 +179,13 @@ struct FullScreenMediaView: View {
         return frame.height > 0 && frame.width >= fitted(frame, screen).rounded(.down)
     }
 
+    private func playsFileAnimation(_ picture: LoadedPicture?) -> Bool {
+        guard let picture, picture.animated, case .file = picture.source else { return false }
+        return true
+    }
+
     private func loadWholeWhenZoomedPast(_ screen: CGSize) {
-        guard wholeLoading != chatItem.id, !showNext, let image, !image.animated, covers(image, screen), zoom * fitted(image.image.size, screen) > image.image.size.width,
+        guard wholeLoading != chatItem.id, !showNext, let image, !playsFileAnimation(image), covers(image, screen), zoom * fitted(image.image.size, screen) > image.image.size.width,
               case .image = chatItem.content.msgContent, let request = Self.wholePictureRequest(chatItem.file), cachedPicture(request)?.image !== image.image else { return }
         let id = chatItem.id
         wholeLoading = id
