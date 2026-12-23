@@ -104,6 +104,7 @@ On Linux, you can build the chat executable using [docker build with custom outp
 git clone git@github.com:simplex-chat/simplex-chat.git
 cd simplex-chat
 git checkout stable
+scripts/ci/submodules.sh
 DOCKER_BUILDKIT=1 docker build --output ~/.local/bin .
 ```
 
@@ -125,6 +126,7 @@ cd simplex-chat
 git checkout stable
 # or to build a specific version:
 # git checkout v5.3.0-beta.8
+scripts/ci/submodules.sh
 ```
 
 `master` is a development branch, it may contain unstable code.
@@ -134,14 +136,14 @@ git checkout stable
 On Linux:
 
 ```shell
-apt-get update && apt-get install -y build-essential libgmp3-dev zlib1g-dev
+apt-get update && apt-get install -y build-essential libgmp3-dev zlib1g-dev cmake curl python3
 cp scripts/cabal.project.local.linux cabal.project.local
 ```
 
 On Mac:
 
 ```
-brew install openssl@3.0
+brew install openssl@3.0 cmake
 cp scripts/cabal.project.local.mac cabal.project.local
 ```
 
@@ -150,9 +152,14 @@ You may need to amend cabal.project.local to point to the actual openssl locatio
 4. Build the app:
 
 ```shell
+cbits/media-sandbox/tools/prepare.sh
 cabal update
 cabal install simplex-chat
 ```
+
+`prepare.sh` generates the sandboxed module that decodes and prepares pictures,
+from the submodules of `cbits/media-sandbox`; it downloads wasi-sdk and builds wasm2c.
+After checking out another version, run `scripts/ci/submodules.sh` and `prepare.sh` again.
 
 ## Usage
 

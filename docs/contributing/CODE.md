@@ -84,6 +84,9 @@ Some files that use CPP language extension cannot be formatted as a whole, so in
 ## Build Commands
 
 ```bash
+# The submodules of the picture sandbox's libraries, after cloning and after checking out another commit
+scripts/ci/submodules.sh
+
 # The module of the picture sandbox (cbits/media-sandbox), generated before the first build and after a change of its
 # sources: it downloads wasi-sdk and builds wasm2c, with cmake, a C++ compiler, curl and python3;
 # it generates nothing when the committed sources and the tools are those of the last generation
