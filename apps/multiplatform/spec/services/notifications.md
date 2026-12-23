@@ -87,7 +87,7 @@ Channel creation happens in `createNtfChannelsMaybeShowAlert()` ([line 298](../.
 
 ### displayNotification (messages)
 
-[Line 102](../../android/src/main/java/chat/simplex/app/model/NtfManager.android.kt#L102):
+[Line 108](../../android/src/main/java/chat/simplex/app/model/NtfManager.android.kt#L108):
 
 - Uses `NotificationCompat.Builder` with `MessageChannel`.
 - Groups notifications using `MessageGroup` with `GROUP_ALERT_CHILDREN` behavior.
@@ -98,7 +98,7 @@ Channel creation happens in `createNtfChannelsMaybeShowAlert()` ([line 298](../.
 
 ### notifyCallInvitation
 
-[Line 160](../../android/src/main/java/chat/simplex/app/model/NtfManager.android.kt#L160):
+[Line 166](../../android/src/main/java/chat/simplex/app/model/NtfManager.android.kt#L166):
 
 - Returns `false` (no notification) if app is in foreground -- in-app alert is used instead.
 - **Lock screen / screen off**: Uses `setFullScreenIntent` with a `PendingIntent` to `CallActivity`.
@@ -111,13 +111,13 @@ Channel creation happens in `createNtfChannelsMaybeShowAlert()` ([line 298](../.
 | Method | Line | Description |
 |---|---|---|
 | `cancelNotificationsForChat` | [L75](../../android/src/main/java/chat/simplex/app/model/NtfManager.android.kt#L75) | Cancels by `chatId.hashCode()`, cleans up group summary if no children remain |
-| `cancelNotificationsForUser` | [L88](../../android/src/main/java/chat/simplex/app/model/NtfManager.android.kt#L88) | Iterates and cancels all notifications for a given `userId` |
+| `cancelNotificationsForUser` | [L93](../../android/src/main/java/chat/simplex/app/model/NtfManager.android.kt#L93) | Iterates and cancels all notifications for a given `userId` |
 | `cancelCallNotification` | [L261](../../android/src/main/java/chat/simplex/app/model/NtfManager.android.kt#L261) | Cancels the singleton call notification (`CallNotificationId = -1`) |
 | `cancelAllNotifications` | [L265](../../android/src/main/java/chat/simplex/app/model/NtfManager.android.kt#L265) | Cancels all via `NotificationManager.cancelAll()` |
 
 ### NtfActionReceiver
 
-[Line 311](../../android/src/main/java/chat/simplex/app/model/NtfManager.android.kt#L311): A `BroadcastReceiver` that handles notification action intents:
+[Line 328](../../android/src/main/java/chat/simplex/app/model/NtfManager.android.kt#L328): A `BroadcastReceiver` that handles notification action intents:
 - `ACCEPT_CONTACT_REQUEST` -- calls `ntfManager.acceptContactRequestAction()`
 - `RejectCallAction` -- calls `callManager.endCall()` on the invitation
 
@@ -141,7 +141,7 @@ Implemented as a Kotlin `object` using the [TwoSlices](https://github.com/sshtoo
 
 ### notifyCallInvitation
 
-[Line 22](../../common/src/desktopMain/kotlin/chat/simplex/common/model/NtfManager.desktop.kt#L22):
+[Line 25](../../common/src/desktopMain/kotlin/chat/simplex/common/model/NtfManager.desktop.kt#L25):
 
 - Returns `false` if the SimpleX window is focused (in-app alert used instead).
 - Creates a notification with Accept and Reject action buttons.

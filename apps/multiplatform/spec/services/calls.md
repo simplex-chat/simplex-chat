@@ -81,12 +81,12 @@ A dedicated `ComponentActivity` that hosts the call UI. Key responsibilities:
 
 An Android foreground `Service` that keeps the call alive when the app is backgrounded:
 
-- **Foreground notification** ([line 131](../../android/src/main/java/chat/simplex/app/CallService.kt#L131)): Shows contact name (respecting `NotificationPreviewMode`), call type (audio/video), a chronometer when connected, and an "End call" action button.
+- **Foreground notification** ([line 133](../../android/src/main/java/chat/simplex/app/CallService.kt#L133)): Shows contact name (respecting `NotificationPreviewMode`), call type (audio/video), a chronometer when connected, and an "End call" action button.
 - **WakeLock** ([line 66](../../android/src/main/java/chat/simplex/app/CallService.kt#L66)): Acquires `PARTIAL_WAKE_LOCK` to prevent CPU sleep during calls.
-- **Notification channel** ([line 121](../../android/src/main/java/chat/simplex/app/CallService.kt#L121)): Creates `CALL_NOTIFICATION_CHANNEL_ID` with `IMPORTANCE_DEFAULT`.
-- **Foreground service type** ([line 100](../../android/src/main/java/chat/simplex/app/CallService.kt#L100)): Uses `MEDIA_PLAYBACK | MICROPHONE` (+ `CAMERA` for video) on API 30+, `REMOTE_MESSAGING` on API 34+ when no active call.
-- **Binder** ([line 158](../../android/src/main/java/chat/simplex/app/CallService.kt#L158)): `CallServiceBinder` allows `CallActivity` to call `updateNotification()` when call state changes.
-- **CallActionReceiver** ([line 170](../../android/src/main/java/chat/simplex/app/CallService.kt#L170)): `BroadcastReceiver` that handles the `EndCallAction` from the notification.
+- **Notification channel** ([line 123](../../android/src/main/java/chat/simplex/app/CallService.kt#L123)): Creates `CALL_NOTIFICATION_CHANNEL_ID` with `IMPORTANCE_DEFAULT`.
+- **Foreground service type** ([line 102](../../android/src/main/java/chat/simplex/app/CallService.kt#L102)): Uses `MEDIA_PLAYBACK | MICROPHONE` (+ `CAMERA` for video) on API 30+, `REMOTE_MESSAGING` on API 34+ when no active call.
+- **Binder** ([line 160](../../android/src/main/java/chat/simplex/app/CallService.kt#L160)): `CallServiceBinder` allows `CallActivity` to call `updateNotification()` when call state changes.
+- **CallActionReceiver** ([line 172](../../android/src/main/java/chat/simplex/app/CallService.kt#L172)): `BroadcastReceiver` that handles the `EndCallAction` from the notification.
 
 ### 3.3 CallView.android.kt (891 lines)
 

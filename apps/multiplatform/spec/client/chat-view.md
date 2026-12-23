@@ -111,7 +111,7 @@ The outer [`when (chatInfo)`](../../common/src/commonMain/kotlin/chat/simplex/co
 
 ## 3. Message List
 
-**Location:** [`ChatView.kt#L1768`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L1768) (`ChatItemsList` composable)
+**Location:** [`ChatView.kt#L1769`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L1769) (`ChatItemsList` composable)
 
 The message list is a `LazyColumnWithScrollBar` with `reverseLayout = true`, meaning index 0 is the newest message at the bottom of the screen.
 
@@ -130,12 +130,12 @@ The message list is a `LazyColumnWithScrollBar` with `reverseLayout = true`, mea
 - **Pagination:** `PreloadItems` triggers `loadMessages` with `ChatPagination.Before` (older) or `ChatPagination.Last` (newer) when the user scrolls near list boundaries.
 - **Scroll To Item:** `scrollToItem` lambda supports animated scrolling to a specific item ID, used by search result taps and quoted message navigation.
 - **Position on changes:**
-  [`KeepChatPosition`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L2583) applies each
+  [`KeepChatPosition`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L2584) applies each
   change of the merged items, before the measure that shows it. At the bottom (`firstVisibleItemIndex == 0` before the
   change), the list follows new messages, messages moved down and the growth of the newest message (`scrollToItem(0)`,
   animated on Android). Otherwise, and at the bottom while text is being selected on desktop, the top message on the
   screen stays in place
-  ([`keepTopRowInPlace`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L2625),
+  ([`keepTopRowInPlace`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L2626),
   `requestScrollToItem`): a change of a message moves only the messages below it; a removed or moved top message gives
   its upper edge to the next message. When the selection stops, the list scrolls to the newest message if it was at the
   bottom when the selection changed and was not scrolled up. A new sent message scrolls the list by 39dp when it is not
@@ -630,10 +630,10 @@ row height         the lower of the item's bottom and the avatar's bottom
 ```
 
 `ChatItemsList` passes
-[`showAvatar`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L2469) =
+[`showAvatar`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L2470) =
 `terminalItemShowsSender(item, merged.oldest().nextItem)`, the nearest shown older item, and the row gets
 `chatItemSender(...)` when it is true, `null` otherwise; the [gap above the
-row](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L2470-L2475), with
+row](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L2471-L2476), with
 `terminalRowsSeparated` of the row of that item (`MergedItems.olderShownRow`), is passed to `ChatViewListItem` as
 `terminalGap`.
 
@@ -697,7 +697,7 @@ The selection checkbox (8dp start padding) and the full-row selection click over
 
 With `ChatLayoutMode.Terminal`:
 
-- the preview draws two terminal rows ("alice", then "bob" in the own colour) without gutter, the gap between them by `terminalRowGap`, as in the chat; [`PreviewInEitherLayout`](../../common/src/commonMain/kotlin/chat/simplex/common/views/usersettings/Appearance.kt#L337) measures both layouts and shows the active one centred in the larger height, so a layout switch keeps the preview height;
+- the preview draws two terminal rows ("alice", then "bob" in the own colour) without gutter, the gap between them by `terminalRowGap`, as in the chat; [`PreviewInEitherLayout`](../../common/src/commonMain/kotlin/chat/simplex/common/views/usersettings/Appearance.kt#L339) measures both layouts and shows the active one centred in the larger height, so a layout switch keeps the preview height;
 - the preview and the preset tiles show the wallpaper colour without the image;
 - the custom image tile, the image scale, the scale slider and the wallpaper accent row are hidden.
 
@@ -706,7 +706,7 @@ Layout controls:
 | Control | Values | Stored in |
 |---|---|---|
 | Chat theme screen, first section ([`ChatLayoutSection`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatInfoView.kt#L1316)) | the chat default, "(chat)" when the chat layout is the default, otherwise "(default)"; the other layout | chat theme record, by [`setChatLayout`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatInfoView.kt#L1385) and `apiSetChatUIThemes` |
-| Appearance › Themes, app theme destination ([`ChatLayoutRow`](../../common/src/commonMain/kotlin/chat/simplex/common/views/usersettings/Appearance.kt#L947)) | Classic, Terminal; the selection is `profileChatLayout(null)` | `appPrefs.chatLayout` |
+| Appearance › Themes, app theme destination ([`ChatLayoutRow`](../../common/src/commonMain/kotlin/chat/simplex/common/views/usersettings/Appearance.kt#L961)) | Classic, Terminal; the selection is `profileChatLayout(null)` | `appPrefs.chatLayout` |
 | Appearance › Themes, profile destination | `profileChatLayout(null)` "(default)"; the other layout | profile theme record, by `saveThemeToDatabase` and `apiSetUserUIThemes` |
 
 [terminalCardTop]: ../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/TerminalItemView.kt#L147-L148
