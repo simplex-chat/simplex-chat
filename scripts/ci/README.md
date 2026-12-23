@@ -118,7 +118,8 @@ and armv7a for android.
   - simplex-chat-test with the selected tests (step "Run tests"), 8 at once (`--jobs=8`), each attempt limited to 35 minutes by `timeout`; an attempt that reaches the limit fails, and "Attempt <n> timed out." is printed;
   - on ubuntu-24.04-arm (aarch64), in the runs for a pull request, the merge queue and a dispatch,
     in the reduced build and in the full matrix:
-    the same build, then `/Media sandbox/` and `/Image resize/` (matrix field `tests`) in place of the `ci-tests` block.
+    the same build, from the -O0 build directory that a push to master or stable in simplex-chat/simplex-chat saves
+    on that runner, then `/Media sandbox/` and `/Image resize/` (matrix field `tests`) in place of the `ci-tests` block.
     Each picture prepared through the sandbox must have the format, size, dimensions and SHA-256 digest
     of its row in `preparedDigestTable` of tests/ImageTests.hs, the same on every platform that runs these tests;
     master's pipeline is compared only on the pictures that both refuse (`testRefusedAsMaster`).

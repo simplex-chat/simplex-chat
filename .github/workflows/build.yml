@@ -893,7 +893,7 @@ jobs:
 
       - name: Remove -O2 build directory
         id: remove-o2
-        if: env.cache_o0 == 'true' && matrix.arch == 'x86_64' && !cancelled() && steps.build-cli.outcome == 'success'
+        if: env.cache_o0 == 'true' && (matrix.arch == 'x86_64' || matrix.runner == 'ubuntu-24.04-arm') && !cancelled() && steps.build-cli.outcome == 'success'
         shell: docker exec -t builder sh -eu {0}
         run: find dist-newstyle -mindepth 1 -maxdepth 1 ! -name src -exec rm -rf {} +
 
