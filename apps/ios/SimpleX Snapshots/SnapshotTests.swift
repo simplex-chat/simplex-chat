@@ -1014,13 +1014,15 @@ private struct SnapshotScene {
     var allSizes: Bool
     var device: Bool
     var alert: Bool
+    var awaitedCommand: String?
     var view: AnyView
 
-    init<P: PreviewProvider>(_ preview: P.Type, allSizes: Bool = false, device: Bool = false, alert: Bool = false, fitting: Bool = false) {
+    init<P: PreviewProvider>(_ preview: P.Type, allSizes: Bool = false, device: Bool = false, alert: Bool = false, fitting: Bool = false, awaiting awaitedCommand: String? = nil) {
         name = String(describing: preview).replacingOccurrences(of: "_Previews", with: "")
         self.allSizes = allSizes
         self.device = device
         self.alert = alert
+        self.awaitedCommand = awaitedCommand
         view = fitting ? AnyView(preview.previews.fixedSize(horizontal: false, vertical: true)) : AnyView(preview.previews)
     }
 }
@@ -1156,7 +1158,7 @@ private func previewScenes() -> [SnapshotScene] {
         SnapshotScene(MigrateToGroupView_Previews.self),
         SnapshotScene(MsgContentView_Previews.self, allSizes: true),
         SnapshotScene(NativeTextEditor_Previews.self),
-        SnapshotScene(NetworkServersView_Previews.self),
+        SnapshotScene(NetworkServersView_Previews.self, awaiting: "/_validate_servers"),
         SnapshotScene(NewChatMenuButton_Previews.self),
         SnapshotScene(NewFeaturesView_NamesOpen_Previews.self),
         SnapshotScene(NewFeaturesView_Previews.self),
@@ -1255,9 +1257,10 @@ private func renderScene(_ scene: SnapshotScene, _ theme: AppTheme, dark: Bool, 
     window.overrideUserInterfaceStyle = dark ? .dark : .light
     window.rootViewController = host
     window.frame = CGRect(x: 0, y: 0, width: width, height: scene.height ?? screen.bounds.height)
+    let shown = commands.last()
     window.isHidden = false
     settle()
-    awaitCoreCommands(commands, scene: scene.name)
+    awaitCoreCommands(commands, scene: scene.name, awaiting: scene.awaitedCommand, after: shown)
     if scene.height == nil && !scene.device {
         for _ in 0..<2 {
             let fit = host.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude))
@@ -1316,14 +1319,15 @@ private func settle() {
 }
 
 @MainActor
-private func awaitCoreCommands(_ commands: CoreCommands, scene: String) {
+private func awaitCoreCommands(_ commands: CoreCommands, scene: String, awaiting awaitedCommand: String?, after shown: Int) {
     let start = Date()
     while true {
         let (pending, changed) = commands.state()
+        let awaited = awaitedCommand.map { commands.hasFinished($0, after: shown) } ?? true
         let now = Date()
-        if pending.isEmpty && now.timeIntervalSince(max(start, changed)) >= 0.3 { return }
+        if pending.isEmpty && awaited && now.timeIntervalSince(max(start, changed)) >= 0.3 { return }
         if now.timeIntervalSince(start) >= 10 {
-            XCTFail("\(scene): the core was not idle for 0.3 s within 10 s, pending: \(pending)")
+            XCTFail(awaited ? "\(scene): the core was not idle for 0.3 s within 10 s, pending: \(pending)" : "\(scene): \(awaitedCommand ?? "") did not finish within 10 s")
             return
         }
         RunLoop.main.run(until: now.addingTimeInterval(0.1))
@@ -1383,6 +1387,7 @@ private func setOnboarded() -> () -> Void {
 private final class CoreCommands: @unchecked Sendable {
     private let lock = NSLock()
     private var pending: [Int: String] = [:]
+    private var lastFinished: [String: Int] = [:]
     private var count = 0
     private var changed = Date.distantPast
 
@@ -1398,6 +1403,18 @@ private final class CoreCommands: @unchecked Sendable {
         return (Array(pending.values), changed)
     }
 
+    func last() -> Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return count
+    }
+
+    func hasFinished(_ name: String, after id: Int) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return (lastFinished[name] ?? 0) > id
+    }
+
     private func started(_ name: String) -> Int {
         lock.lock()
         defer { lock.unlock() }
@@ -1410,6 +1427,9 @@ private final class CoreCommands: @unchecked Sendable {
     private func finished(_ id: Int) {
         lock.lock()
         defer { lock.unlock() }
+        if let name = pending[id] {
+            lastFinished[name] = id
+        }
         pending[id] = nil
         changed = Date()
     }
