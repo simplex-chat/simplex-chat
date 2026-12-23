@@ -378,7 +378,6 @@ suspend fun MutableState<ComposeState>.processPickedMedia(uris: List<URI>, text:
         // Image
         val dib = if (transferred && uri.path.endsWith(".$DIB_EXTENSION")) true else null
         val picture = prepareImageFile(uri, PrepareImageOptions(picked = true, square = false, picture = PictureOptions(MAX_IMAGE_SIZE.toInt(), "auto"), previewMaxSize = 14000, dib = dib))
-        // Do not show alert in case it's already shown from the function above
         fun bitmapPreview() = getBitmapFromUri(uri, withAlertOnException = !AlertManager.shared.hasAlertsShown())?.let { resizeImageToStrSize(it, maxDataSize = 14000) }
         fun animation(animationPreview: String, animation: UploadContent): UploadContent? {
           // It's a gif or webp
