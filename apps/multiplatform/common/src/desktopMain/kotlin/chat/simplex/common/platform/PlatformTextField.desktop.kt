@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import chat.simplex.common.ui.theme.onSurfaceVariantColor
 import chat.simplex.common.views.chat.*
 import chat.simplex.common.views.helpers.*
 import chat.simplex.res.*
@@ -89,9 +90,8 @@ actual fun PlatformTextField(
   val isLtrGlobally = LocalLayoutDirection.current == LayoutDirection.Ltr
   // Different padding here is for a text that is considered RTL with non-RTL locale set globally.
   // In this case padding from right side should be bigger
-  val startEndPadding = if (cs.message.text.isEmpty() && showVoiceButton && isRtlByCharacters && isLtrGlobally) 95.dp else 50.dp
-  val startPadding = 0.dp
-  val endPadding = startEndPadding
+  val startPadding = 12.dp
+  val endPadding = 12.dp
   val padding = PaddingValues(startPadding, 12.dp, endPadding, 0.dp)
   var textFieldValueState by remember { mutableStateOf(TextFieldValue(text = cs.message.text, selection = cs.message.selection)) }
   val textFieldValue = textFieldValueState.copy(text = cs.message.text, selection = cs.message.selection)
@@ -208,7 +208,7 @@ actual fun PlatformTextField(
           }
         else false
       },
-    cursorBrush = SolidColor(MaterialTheme.colors.secondary),
+    cursorBrush = SolidColor(MaterialTheme.colors.primary),
     decorationBox = { innerTextField ->
         CompositionLocalProvider(
           LocalLayoutDirection provides if (isRtlByCharacters) LayoutDirection.Rtl else LocalLayoutDirection.current
@@ -216,7 +216,7 @@ actual fun PlatformTextField(
           TextFieldDefaults.TextFieldDecorationBox(
             value = textFieldValue.text,
             innerTextField = { Box(Modifier.onGloballyPositioned { textCoordinates = it }, propagateMinConstraints = true) { innerTextField() } },
-            placeholder = { Text(placeholder, style = textStyle.value.copy(color = MaterialTheme.colors.secondary)) },
+            placeholder = { Text(placeholder, style = textStyle.value.copy(color = onSurfaceVariantColor())) },
             singleLine = false,
             enabled = true,
             isError = false,
@@ -251,7 +251,7 @@ private fun ComposeOverlay(text: String, textStyle: MutableState<TextStyle>, pad
   Text(
     text,
     Modifier.padding(padding),
-    color = MaterialTheme.colors.secondary,
+    color = onSurfaceVariantColor(),
     style = textStyle.value.copy(fontStyle = FontStyle.Italic)
   )
 }

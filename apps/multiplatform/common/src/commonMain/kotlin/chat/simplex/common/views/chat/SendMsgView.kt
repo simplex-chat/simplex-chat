@@ -76,49 +76,57 @@ fun SendMsgView(
         cs.endLiveDisabled ||
         !sendButtonEnabled
     val clicksOnTextFieldDisabled = !sendMsgEnabled || cs.preview is ComposePreview.VoicePreview || cs.inProgress
-    PlatformTextField(
-      composeState,
-      sendMsgEnabled,
-      disabledText = userCantSendReason?.first,
-      sendMsgButtonDisabled,
-      textStyle,
-      showDeleteTextButton,
-      if (clicksOnTextFieldDisabled) "" else placeholder,
-      showVoiceButton,
-      onMessageChange,
-      editPrevMessage,
-      onFilesPasted,
-      focusRequester
+    Box(
+      Modifier
+        .fillMaxWidth()
+        .padding(end = 44.dp)
+        .clip(RoundedCornerShape(20.dp))
+        .background(surfaceContainerHighColor())
     ) {
-      if (!cs.inProgress) {
-        if (sendToConnect != null) {
-          sendToConnect()
-        } else {
-          sendMessage(null)
+      PlatformTextField(
+        composeState,
+        sendMsgEnabled,
+        disabledText = userCantSendReason?.first,
+        sendMsgButtonDisabled,
+        textStyle,
+        showDeleteTextButton,
+        if (clicksOnTextFieldDisabled) "" else placeholder,
+        showVoiceButton,
+        onMessageChange,
+        editPrevMessage,
+        onFilesPasted,
+        focusRequester
+      ) {
+        if (!cs.inProgress) {
+          if (sendToConnect != null) {
+            sendToConnect()
+          } else {
+            sendMessage(null)
+          }
         }
       }
-    }
-    if (clicksOnTextFieldDisabled) {
-      if (userCantSendReason != null) {
-        Box(
-          Modifier
-            .matchParentSize()
-            .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }, onClick = {
-              AlertManager.shared.showAlertMsg(
-                title = generalGetString(MR.strings.cant_send_message_alert_title),
-                text = userCantSendReason.second
-              )
-            })
-        )
-      } else {
-        Box(
-          Modifier
-            .matchParentSize()
-        )
+      if (clicksOnTextFieldDisabled) {
+        if (userCantSendReason != null) {
+          Box(
+            Modifier
+              .matchParentSize()
+              .clickable(indication = null, interactionSource = remember { MutableInteractionSource() }, onClick = {
+                AlertManager.shared.showAlertMsg(
+                  title = generalGetString(MR.strings.cant_send_message_alert_title),
+                  text = userCantSendReason.second
+                )
+              })
+          )
+        } else {
+          Box(
+            Modifier
+              .matchParentSize()
+          )
+        }
       }
-    }
-    if (showDeleteTextButton.value) {
-      DeleteTextButton(composeState)
+      if (showDeleteTextButton.value) {
+        DeleteTextButton(composeState)
+      }
     }
     Box(Modifier.align(Alignment.BottomEnd).padding(bottom = if (appPlatform.isAndroid) 0.dp else 5.sp.toDp() * fontSizeSqrtMultiplier)) {
       val sendButtonSize = remember { Animatable(36f) }
