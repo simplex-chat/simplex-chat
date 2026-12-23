@@ -1794,8 +1794,8 @@ shortenCreatedLink (CCLink cReq sLnk) = CCLink cReq <$> mapM shortenShortLink' s
 deleteGroupLink' :: User -> GroupInfo -> CM ()
 deleteGroupLink' user gInfo = do
   cxt <- chatStoreCxt
-  conn@Connection {entityId} <- withStore $ \db -> getGroupLinkConnection db cxt user gInfo
-  maybe id (withUserContactLock "deleteGroupLink") entityId $ deleteGroupLink_ user gInfo conn
+  conn <- withStore $ \db -> getGroupLinkConnection db cxt user gInfo
+  deleteGroupLink_ user gInfo conn
 
 deleteGroupLinkIfExists :: User -> GroupInfo -> CM ()
 deleteGroupLinkIfExists user gInfo = do
@@ -1804,7 +1804,7 @@ deleteGroupLinkIfExists user gInfo = do
   mapM_ (deleteGroupLink_ user gInfo) conn_
 
 deleteGroupLink_ :: User -> GroupInfo -> Connection -> CM ()
-deleteGroupLink_ user gInfo conn = do
+deleteGroupLink_ user gInfo conn@Connection {entityId} = maybe id (withUserContactLock "deleteGroupLink") entityId $ do
   deleteAgentConnectionAsync $ aConnId conn
   withStore' $ \db -> deleteGroupLink db user gInfo
 
