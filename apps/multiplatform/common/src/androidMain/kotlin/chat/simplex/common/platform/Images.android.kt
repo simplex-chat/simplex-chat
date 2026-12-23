@@ -31,7 +31,7 @@ private const val WARM_UP_DECODES = 5
 
 private const val WARM_DECODE_NANOS = 20_000_000L
 
-private val warmsUpPreviews = !android.os.Process.is64Bit()
+private val warmsUpPreviews = !android.os.Process.is64Bit() && Build.SUPPORTED_ABIS.firstOrNull()?.startsWith("x86") == true
 
 private val previewWarmUp: Unit by lazy {
   if (warmsUpPreviews) {

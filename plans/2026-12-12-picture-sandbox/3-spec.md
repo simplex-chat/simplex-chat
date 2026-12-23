@@ -141,7 +141,11 @@ A still preview from others that the sandbox refuses, at its open or its frame, 
 An animation's playback keeps its own key (its data URI or file) in the same set when the sandbox refuses its open or
 a frame, or the picture is not animated; the picture then shows its first frame without opening again.
 On 32-bit Android, a key that fails transiently twice in a set is kept in it as refused.
-A 32-bit Android process, from its start, decodes in the background a still of each format of previews,
+A 32-bit Android process on a device whose primary ABI, the first of `Build.SUPPORTED_ABIS`, is x86 or x86_64,
+where the app's ARM code runs translated (`SUPPORTED_ABIS` is read from the device's `ro.product.cpu.abilist` in AOSP's
+Build.java, "an ordered list of ABIs supported by this device" in Android's `Build` reference, and the primary ABI is
+the one "corresponding to the machine code used in the system image itself" in the NDK's ABI guide),
+from its start, decodes in the background a still of each format of previews,
 built by the app: JPEG, PNG and WebP of 8 × 8 by Android's encoders, GIF, BMP and TIFF of 1 × 1,
 each with the limits of pictures from others until a decode ends within 20 ms, at most five times;
 the first decode of a preview waits for this warm-up.
