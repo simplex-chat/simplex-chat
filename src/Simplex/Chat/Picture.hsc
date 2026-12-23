@@ -48,7 +48,6 @@ module Simplex.Chat.Picture
     decrypting,
     peekHeader,
     statusFailure,
-    sandboxNowNs,
   )
 where
 
@@ -506,8 +505,6 @@ maxDecodeMemoryMB = 512
 #else
 maxDecodeMemoryMB = 1024
 #endif
-
-foreign import ccall unsafe "sandbox_now_ns" sandboxNowNs :: IO Word64
 
 foreign import ccall unsafe "sandbox_initial_memory" initialMemoryBytes :: Word64
 

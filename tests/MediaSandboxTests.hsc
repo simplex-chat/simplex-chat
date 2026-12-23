@@ -1800,4 +1800,6 @@ foreign import ccall unsafe "sandbox_memory_bytes" memoryBytes :: Ptr () -> IO W
 
 foreign import ccall unsafe "sandbox_initial_memory" sandboxInitialMemory :: IO Word64
 
+foreign import ccall unsafe "sandbox_now_ns" sandboxNowNs :: IO Word64
+
 foreign import ccall unsafe "sandbox_trunc_sat_lanes" truncSatLanes :: Ptr Float -> Ptr Word32 -> CSize -> IO ()
