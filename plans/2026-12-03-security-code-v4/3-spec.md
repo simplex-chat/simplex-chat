@@ -100,7 +100,7 @@ suspend fun apiGetContactCode(rh: Long?, contactId: Long): Triple<Contact, Strin
 suspend fun apiGetGroupMemberCode(rh: Long?, groupId: Long, groupMemberId: Long): Triple<GroupMember, String, Boolean>?
 class ApiSetE2EVersion4(val on: Boolean): CC() // "/_e2e_v4 ${onOff(on)}", cmdType "apiSetE2EVersion4"
 
-// K/model/SimpleXAPI.kt, CR (:6942-6943); codeUpgrade is new, false when omitted by the core of an earlier release
+// K/model/SimpleXAPI.kt, CR (:6942-6943); codeUpgrade is new, false when omitted
 class ContactCode(val user: UserRef, val contact: Contact, val connectionCode: String, val codeUpgrade: Boolean = false): CR()
 class GroupMemberCode(val user: UserRef, val groupInfo: GroupInfo, val member: GroupMember, val connectionCode: String, val codeUpgrade: Boolean = false): CR()
 
@@ -289,7 +289,7 @@ migration is the library's (library section 5).
 | | `connsPresHeaders` (:2355) | `M.map (directPresHeader . CRBRatchet . verifyCodes)`; the binding unchanged |
 | `C/View.hs` | `CRContactCode`, `CRGroupMemberCode` (:160-161) | the new field matched with `_` |
 | `bots/src/API/Docs/Commands.hs` | `undocumentedCommands` | `"APISetE2EVersion4"`, `"APIUpdateAddressKeySets"`, in alphabetical order |
-| `cabal.project`, `scripts/nix/sha256map.nix` | simplexmq | the head of #2169 while the pull request is a draft, from the fork's location; the merge commit of simplexmq#2169 before the merge; the Nix hash from the Nix job's mismatch report |
+| `cabal.project`, `scripts/nix/sha256map.nix` | simplexmq | the head of #2169 while the pull request is a draft, from the fork's location; the merge commit of simplexmq#2169 before the merge; the Nix hash from the Nix job's mismatch report; simplexmq master adopted before, in a separate change unless it is adopted on simplex-chat master by then (section 8, step 1) |
 
 ### iOS
 
@@ -385,6 +385,7 @@ checked by the core test of R14 and by the `ios-sim` smoke test.
 ```mermaid
 flowchart LR
   L["simplexmq#2169: library commits 1-7"] --> P["1 simplexmq pin, protocol test fixture, agent query plans"]
+  M["separate change: simplexmq master adopted"] --> P
   P --> K["2 core: codes, option, step of R13, tests, app fixtures"]
   K --> A["3 apps: iOS and Kotlin, unit tests, previews"]
   A --> D["4 snapshots, guide, app specs, CI guide"]
@@ -396,6 +397,11 @@ flowchart LR
    `L/Internal.hs:2355`, `:2441`; `L/Subscriber.hs:1993`), `getConnectionCode` still returning `codeAD`;
    `ProtocolTests.hs` and `testAgentCfgVPrev`; the reduced build by dispatch with `/`, as every connection is set up
    by the changed library; `agent_query_plans.txt` from the run's artifact.
+   Step 1 starts from simplex-chat with simplexmq master adopted, as simplexmq master is merged into simplexmq#2169.
+   Unless it is adopted on simplex-chat master by then, it is adopted first in a separate simplex-chat change:
+   the pin moved to simplexmq master; `queue` of `ProtocolTests.hs` (:125-127) with the range 1..4;
+   `testAgentCfgV1` (`ChatClient.hs:353-355`) at SMP client version 3, the lowest supported;
+   the tests adapted to the order of events of simplexmq#2162 and #2164.
 2. The core of sections 1, 2 and 6, `getConnectionCode` returning the pair of section 1, with the core tests of
    section 7; the fixtures of `codes/` from the run's patch.
 3. The apps of section 6 with the Kotlin and iOS tests.
