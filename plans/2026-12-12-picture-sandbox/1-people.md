@@ -93,7 +93,7 @@ sequenceDiagram
 |---|---|
 | R1 (U1–U11) | The bytes of a picture that the app did not make are parsed only inside the sandbox, except picked files in formats the sandbox does not decode (R12). |
 | R2 (U1, U2, U3, U6, U9) | The apps draw these pictures from the pixels and frames that the core returns. |
-| R3 (U4, U5, U7, U11) | A sent picture and its preview are at least the quality of master's at the same byte size, measured with SSIMULACRA 2, from one sandbox call that decodes, resizes, sharpens, searches the size and quality, and encodes. A sent PNG may be up to 3% larger than master's (compression level 5, for speed; ep, 20 Dec). |
+| R3 (U4, U5, U7, U11) | A sent picture and its preview are at least the quality of master's at the same byte size, measured with SSIMULACRA 2, from one sandbox call that decodes, resizes, sharpens, searches the size and quality, and encodes. A sent PNG and a PNG preview are compressed at zlib level 8 (ep, Y14). |
 | R4 (U5) | The share extension passes the memory it has left; a picture that does not fit is refused, and the extension offers to send it as a file. |
 | R5 (U6) | Each sandbox call has a memory limit and a deadline by its kind of call and the picture's pixels (section 9); a call over either is refused. |
 | R6 (U6) | A refused picture is not decoded again at the same size while its chat or screen stays open; it is decoded again after the chat or screen opens again, or the app returns to the foreground (on desktop, after the system wakes). |
@@ -189,16 +189,17 @@ sheet, are out of scope.
 
 ## 9. Limits
 
-| Limit | Pictures the user picks | Pictures from others |
-|---|---|---|
-| Pixels | 2^28 | 4320 × 4320, the largest picture the apps send |
-| File | the memory limit | 128 MiB |
-| Memory of a call, the input included | 512 MiB in the phone apps, 1024 MiB on desktop; in the iOS share extension, the memory it has left less 16 MiB | 128 MiB |
-| Deadline of reading the header | 10 s | 10 s |
-| Deadline of a decode and of each frame, on a normal phone | 2 s + 0.25 s per megapixel, at most 40 s | 1 s + 0.15 s per megapixel, at most 5 s |
-| Deadline of preparing a picture to send, on a normal phone | 4 s + 0.5 s per megapixel, at most 60 s | 2 s + 0.3 s per megapixel, at most 10 s |
+| Limit | Pictures the user picks | Pictures from others | Previews and Markdown pictures from others |
+|---|---|---|---|
+| Pixels | 2^28 | 4320 × 4320, the largest picture the apps send | 2048 × 2048 |
+| File | the memory limit | 128 MiB | 64 KiB |
+| Memory of a call, the input included | 512 MiB in the phone apps, 1024 MiB on desktop; in the iOS share extension, the memory it has left less 16 MiB | 128 MiB | 40 MiB |
+| Deadline of reading the header, on a normal phone | 2 s | 1 s | 50 ms |
+| Deadline of a decode and of each frame, on a normal phone | 2 s + 0.25 s per megapixel, at most 40 s | 1 s + 0.15 s per megapixel, at most 5 s | 50 ms |
+| Deadline of preparing a picture to send, on a normal phone | 4 s + 0.5 s per megapixel, at most 60 s | 2 s + 0.3 s per megapixel, at most 10 s | 50 ms |
 
-The apps apply 1.5 times the deadlines on a normal phone, for slow phones.
+The apps apply 1.5 times the deadlines on a normal phone, for slow phones. The sandbox also stops reading the header of
+a file of at most 64 KiB after 50 ms inside the sandbox, on every phone.
 
 Animations within these bounds are played: sides of at most 4096, at most 1920 × 1920 pixels, a file of at most 32 MiB,
 and 2 to 1,000 frames. Any other animation is shown as its first frame.
