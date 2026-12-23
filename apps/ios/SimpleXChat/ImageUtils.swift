@@ -97,7 +97,7 @@ public struct PictureView<Content: View, Placeholder: View, Failure: View>: View
             placeholder()
                 .task(id: request) {
                     if let request {
-                        if let picture = await loadPicture(request, in: scope) {
+                        if let picture = await loadPicture(request, in: scope), !Task.isCancelled {
                             loaded = (request, picture)
                         } else if !Task.isCancelled {
                             failed = request
