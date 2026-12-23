@@ -64,6 +64,15 @@ class PickedPicturesTest {
   }
 
   @Test
+  fun aPickedTiffOrBitmapIsSentAsThePictureThatTheCorePrepared() = withTempDir { dir ->
+    for (name in listOf("picked.tif", "picked.tiff", "picked.bmp")) {
+      val (images, content) = pickMedia(File(dir.toFile(), name).apply { writeBytes(png) })
+      assertEquals(listOf(preview), images)
+      assertContentEquals(png, (content.single() as UploadContent.PreparedImage).uri.toFile().readBytes())
+    }
+  }
+
+  @Test
   fun aPickedAnimationIsSentAsItsFile() = withPicked { picked ->
     prepared = """{"type": "animation", "preview": "$preview"}"""
     val (images, content) = pickMedia(picked)

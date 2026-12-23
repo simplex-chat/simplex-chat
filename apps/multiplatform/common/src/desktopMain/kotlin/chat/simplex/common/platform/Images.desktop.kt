@@ -174,7 +174,10 @@ actual fun isImage(uri: URI): Boolean {
       path.endsWith(".webp") ||
       path.endsWith(".png") ||
       path.endsWith(".jpg") ||
-      path.endsWith(".jpeg")
+      path.endsWith(".jpeg") ||
+      path.endsWith(".tif") ||
+      path.endsWith(".tiff") ||
+      path.endsWith(".bmp")
 }
 
 internal actual fun writeFrame(image: Long, frame: ImageBitmap): Int {
