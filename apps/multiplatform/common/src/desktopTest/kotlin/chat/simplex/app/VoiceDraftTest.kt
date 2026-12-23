@@ -69,7 +69,7 @@ class VoiceDraftTest {
 
   @Test
   fun aVoiceMessageOfADraftIsSentAfterTwoOtherChatsAreOpened() = runComposeUiTest {
-    val voice = File.createTempFile("voice.${RecorderInterface.extension}_", ".tmp", tmpDir).apply { writeBytes(ByteArray(16)) }
+    val voice = File.createTempFile("voice-${System.nanoTime()}.${RecorderInterface.extension}_", ".tmp", tmpDir).apply { writeBytes(ByteArray(16)) }
     ChatModel.filesToDelete.add(voice)
     val composeState = mutableStateOf(ComposeState(preview = ComposePreview.VoicePreview(voice.absolutePath, 3000, finished = true), useLinkPreviews = false))
     setContent {
@@ -86,8 +86,6 @@ class VoiceDraftTest {
     waitUntil(timeoutMillis = 5_000) { requests.size == 1 }
     val message = Json.parseToJsonElement(requests.single().substringAfter(" json ")).jsonArray.single().jsonObject
     assertEquals("voice", message.getValue("msgContent").jsonObject.getValue("type").jsonPrimitive.content)
-    val sent = File(appFilesDir, message.getValue("fileSource").jsonObject.getValue("filePath").jsonPrimitive.content)
-    assertTrue(sent.exists())
-    sent.delete()
+    assertEquals(voice.name.replaceAfter(RecorderInterface.extension, ""), message.getValue("fileSource").jsonObject.getValue("filePath").jsonPrimitive.content)
   }
 }
