@@ -15,6 +15,7 @@ import chat.simplex.common.views.helpers.clearImageCaches
 import chat.simplex.common.views.helpers.getLoadedImage
 import kotlinx.coroutines.runBlocking
 import java.io.File
+import java.util.Base64
 import java.util.UUID
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -88,6 +89,16 @@ class ReceivedPicturesTest {
     assertEquals(Color.Magenta, base64ToBitmap(uri, scope).toPixelMap()[1, 0])
     assertEquals(List(2) { uri }, opened)
     assertTrue(opens[1] - opens[0] >= PREVIEW_RETRY_PAUSE_MS * 1_000_000, "retried after ${(opens[1] - opens[0]) / 1_000_000} ms")
+  }
+
+  @Test
+  fun aPreviewOverItsByteLimitIsOpenedOnceWithoutThePause() {
+    status = { 2 }
+    val uri = "data:image/png;base64," + Base64.getEncoder().encodeToString(ByteArray(MAX_PREVIEW_BYTES + 1))
+    val started = System.nanoTime()
+    assertEquals(64, base64ToBitmap(uri, scope).width)
+    assertEquals(listOf(uri), opened)
+    assertTrue(System.nanoTime() - started < PREVIEW_RETRY_PAUSE_MS * 1_000_000)
   }
 
   @Test
