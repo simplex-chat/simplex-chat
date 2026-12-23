@@ -716,7 +716,7 @@ testImageOpenCApi ps = do
   let encrypted = tmpPath ps </> "encrypted.jpg"
   Right () <- runExceptT . CF.writeFile (CryptoFile encrypted $ Just args) . LB.fromStrict =<< B.readFile "./tests/fixtures/test.jpg"
   (info, plainImage) <- imageOpen "./tests/fixtures/test.jpg" Nothing 0 (100, 100)
-  info `shouldBe` [0, 160, 90, 1, 1, 0, 0]
+  info `shouldBe` [0, 100, 56, 1, 1, 0, 0]
   cChatImageClose plainImage
   let CFArgs key nonce = args
   (encryptedInfo, encryptedImage) <- imageOpen encrypted (Just (BS.unpack $ strEncode key, BS.unpack $ strEncode nonce)) 0 (100, 100)

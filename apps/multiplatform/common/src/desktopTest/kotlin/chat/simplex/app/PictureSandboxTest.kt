@@ -146,16 +146,16 @@ class PictureSandboxTest {
   }
 
   @Test
-  fun chatJpegsAreDecodedAtTheDctEighthsCoveringTheirShownWidthOtherPicturesAtItAndFullScreenAtFullSize() = withTempDir { dir ->
+  fun chatPicturesAreDecodedFittedToTheirShownWidthAndFullScreenAtFullSize() = withTempDir { dir ->
     fun picture(format: String, width: Int, height: Int) =
       File(dir.toFile(), "${width}x$height.$format").apply { ImageIO.write(BufferedImage(width, height, BufferedImage.TYPE_INT_RGB), format, this) }.path
     fun size(path: String, box: IntSize) = assertNotNull(decodeReceivedPicture(path, path, null, PictureOrigin.Others, box, PictureScope())).first.let { it.width to it.height }
     val photo = picture("jpg", 4000, 3000)
-    assertEquals(1000 to 750, size(photo, chatPictureBox(816)))
-    assertEquals(1008 to 756, size(picture("jpg", 4031, 3023), chatPictureBox(816)))
-    assertEquals(737 to 1598, size(picture("jpg", 1179, 2556), chatPictureBox(612)))
-    assertEquals(750 to 1000, size(picture("jpg", 3000, 4000), chatPictureBox(612)))
-    assertEquals(1080 to 1080, size(picture("jpg", 4320, 4320), chatPictureBox(816)))
+    assertEquals(816 to 612, size(photo, chatPictureBox(816)))
+    assertEquals(816 to 612, size(picture("jpg", 4031, 3023), chatPictureBox(816)))
+    assertEquals(612 to 1327, size(picture("jpg", 1179, 2556), chatPictureBox(612)))
+    assertEquals(612 to 816, size(picture("jpg", 3000, 4000), chatPictureBox(612)))
+    assertEquals(816 to 816, size(picture("jpg", 4320, 4320), chatPictureBox(816)))
     assertEquals(816 to 612, size(picture("png", 4000, 3000), chatPictureBox(816)))
     assertEquals(4000 to 3000, size(photo, sourceBox))
   }

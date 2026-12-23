@@ -169,8 +169,7 @@ public let MAX_VOICE_MESSAGE_LENGTH = TimeInterval(300) // 5 minutes (300 second
   others, its preview only (`getLinkPreview`); a wallpaper file is decoded in the sandbox as a picked picture
   (`WallpaperType.uiImage`)
 - `CIImageView` renders images in chat bubbles with aspect-fit sizing, decoded for the pixels of the bubble's width
-  (`pictureBox`), or of the square of the chat list, as the preview's aspect ratio gives them, a JPEG at the DCT eighths
-  that cover them, up to twice their size; the preview of a
+  (`pictureBox`), or of the square of the chat list, as the preview's aspect ratio gives them, fitted to them; the preview of a
   picture is opened for its size only (`previewSize`), and its frame is decoded only while the picture is not shown
 - Tapping opens `FullScreenMediaView` with zoom/pan/share capabilities, with the picture decoded at full size
 - Previews are decoded in the box their view shows them in (`previewRequest` with a box): a profile picture, a quote

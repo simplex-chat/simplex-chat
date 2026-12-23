@@ -2782,7 +2782,7 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertTrue(pixel[0] < 16 && pixel[1] < 16 && pixel[2] > 239, "\(pixel)")
     }
 
-    func testChatPictureAtTheDCTEighthsCoveringItsBoxAndFullScreenAtFullSize() throws {
+    func testChatPictureAtItsBoxAndFullScreenAtFullSize() throws {
         try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
         let name = "box-\(UUID().uuidString).jpg"
         try XCTUnwrap(picture(CGSize(width: 1744, height: 1308), .green).jpegData(compressionQuality: 0.9)).write(to: getAppFilePath(name))
@@ -2798,7 +2798,7 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertEqual(portrait.pictureBox(3), CGSize(width: 697.5, height: CGFloat.infinity))
         XCTAssertEqual(small.pictureBox(3), CGSize(width: 176, height: 132))
         let chat = try XCTUnwrap(getLoadedPicture(file, box: landscape.pictureBox(3)))
-        XCTAssertEqual(chat.image.size, CGSize(width: 1090, height: 818))
+        XCTAssertEqual(chat.image.size, CGSize(width: 930, height: 698))
         let full = try XCTUnwrap(getLoadedPicture(file))
         XCTAssertEqual(full.image.size, CGSize(width: 1744, height: 1308))
     }

@@ -248,30 +248,20 @@ static void fit_within(uint32_t box_width, uint32_t box_height, uint32_t *width,
   *height = (uint32_t)fmax(1, round(header.height * scale));
 }
 
-static int covering_side(uint32_t side, uint32_t fitted)
-{
-  return side <= 2 * (uint64_t)fitted && side <= SANDBOX_DISPLAY_SIDE;
-}
-
 static const char *decode_size(uint32_t box_width, uint32_t box_height, uint32_t playback, uint32_t *width, uint32_t *height, uint32_t *decode_width,
                                uint32_t *decode_height)
 {
   const int swapped = header.orientation >= 5;
-  uint32_t eighths;
+  uint32_t scale;
 
   fit_within(swapped ? box_height : box_width, swapped ? box_width : box_height, width, height);
   *decode_width = *width;
   *decode_height = *height;
   if (playback == PLAYBACK_STILL && header.format == FORMAT_JPEG) {
-    for (eighths = 1; eighths < 8 && (ceil_div((int64_t)header.width * eighths, 8) < *width || ceil_div((int64_t)header.height * eighths, 8) < *height);
-         eighths++)
+    for (scale = 8; scale > 1 && (ceil_div(header.width, scale) < *width || ceil_div(header.height, scale) < *height); scale /= 2)
       ;
-    *decode_width = (uint32_t)ceil_div((int64_t)header.width * eighths, 8);
-    *decode_height = (uint32_t)ceil_div((int64_t)header.height * eighths, 8);
-    if (covering_side(*decode_width, *width) && covering_side(*decode_height, *height)) {
-      *width = *decode_width;
-      *height = *decode_height;
-    }
+    *decode_width = (uint32_t)ceil_div(header.width, scale);
+    *decode_height = (uint32_t)ceil_div(header.height, scale);
   } else if (playback == PLAYBACK_STILL && header.format == FORMAT_WEBP) {
     *width = *decode_width = maximum(*width, (uint32_t)ceil_div(header.width, 256));
     *height = *decode_height = maximum(*height, (uint32_t)ceil_div(header.height, 256));

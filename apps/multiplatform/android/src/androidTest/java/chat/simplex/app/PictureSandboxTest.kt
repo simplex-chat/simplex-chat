@@ -177,15 +177,15 @@ class PictureSandboxTest {
   }
 
   @Test
-  fun aChatJpegIsDecodedAtTheDctEighthsCoveringItsShownWidth() {
+  fun aChatJpegIsDecodedFittedToItsShownWidth() {
     fun decoded(name: String, width: Int, height: Int, shownWidth: Int): Pair<Int, Int>? {
       val jpeg = ByteArrayOutputStream().also { Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
       val path = file(name, jpeg).path
       return decodeReceivedPicture(path, path, null, PictureOrigin.Others, chatPictureBox(shownWidth), PictureScope())?.first?.let { it.width to it.height }
     }
-    assertEquals(1000 to 750, decoded("chat-1600x1200.jpg", 1600, 1200, 816))
-    assertEquals(900 to 750, decoded("chat-2400x2000.jpg", 2400, 2000, 816))
-    assertEquals(750 to 900, decoded("chat-2000x2400.jpg", 2000, 2400, 612))
+    assertEquals(816 to 612, decoded("chat-1600x1200.jpg", 1600, 1200, 816))
+    assertEquals(816 to 680, decoded("chat-2400x2000.jpg", 2400, 2000, 816))
+    assertEquals(612 to 734, decoded("chat-2000x2400.jpg", 2000, 2400, 612))
     assertEquals(1600 to 1200, decoded("chat-1600x1200-wide.jpg", 1600, 1200, 1600))
   }
 

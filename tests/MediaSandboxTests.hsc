@@ -62,7 +62,7 @@ mediaSandboxTests = do
   describe "readers" $ do
     it "should decode JPEG, PNG, GIF, BMP and TIFF as JuicyPixels does" testSameAsJuicyPixels
     it "should decode or refuse every test image of mozjpeg, libspng, libpng and libtiff" testLibraryImages
-    it "should show JPEG at the DCT scale, 1/8 to 1, that covers the box, fitted to the box beyond twice its sides or 4320" testJpegScales
+    it "should decode JPEG at the DCT scale, 1/8 to 1, that covers the box, then fit it to the box" testJpegScales
     it "should decode JPEG with the pixels of hs-jpeg-turbo at each DCT scale whose frame fits its box unresized" testSameAsJpegTurbo
     it "should decode what was received of a cut-off JPEG and PNG" testCutOff
     it "should refuse malformed JPEG, PNG, TIFF, BMP, GIF and WebP pictures" testMalformed
@@ -83,7 +83,7 @@ mediaSandboxTests = do
     it "should refuse a decode over the memory limit or the pixel limit" testLimits
     it "should refuse a module trap, an access out of bounds after a message and a recursion past the call depth limit" testTraps
     it "should refuse invalid outputs of the module" testModuleOutputChecks
-    it "should refuse a frame larger than its box, except a WebP still within libwebp's 1/256 of the picture's side and a JPEG still within twice the box and 4320 per side" testFrameBoxes
+    it "should refuse a frame larger than its box, except a WebP still within libwebp's 1/256 of the picture's side" testFrameBoxes
     it "should write a still's rows in its orientation, only in order, within its frame and module memory, during its frame" testStripChecks
     it "should stop an endless loop and a recursion at the deadline" $ alone "testNeverEnding"
     it "should stop a header read of an input up to 64 KiB after 50 ms in its module or at its deadline, and a larger one at its deadline" $ alone "testHeaderDeadline"
@@ -114,7 +114,7 @@ mediaSandboxTests = do
     it "should write PNG stills of the benchmark's row lengths and fixtures, scaled within 1080 x 1920 and 4320 x 4320, as that average" testScaledBenchFrames
     it "should write the frames of a GIF animation as JuicyPixels decodes them" testGifFrames
     it "should write frames in the EXIF orientation with their colour profile" testOrientedFrames
-    it "should write the frames of each path and orientation with their digests: as before streaming, JPEGs at the DCT eighths covering the box, resized by stb_image_resize2 beyond twice its sides" testFramesAsBefore
+    it "should write the frames of each path and orientation with their digests: as before streaming, and resized JPEGs by stb_image_resize2" testFramesAsBefore
     it "should decode a still in strips of rows, without its whole frame in the module" testStillPeaks
     it "should read a still's input at its frame and an animation's only until its start" testInputLifetime
     it "should close a picture's file when its frames are closed, collected, or started as an animation" testInputFileClosed
@@ -212,13 +212,11 @@ testJpegScales = forM_ [(37, 23), (1001, 999), (65500, 1)] \(w, h) -> do
     let size = ((w * eighths + 7) `div` 8, (h * eighths + 7) `div` 8)
     framesOf defaultLimits size (InputBytes jpeg) >>= \case
       Right (_, frameSize, pixels) -> do
-        frameSize `shouldBe` shown size (fittedTo size (w, h))
+        frameSize `shouldBe` fittedTo size (w, h)
         and (zipWith closeEnough (V.toList pixels) (cycle [200, 100, 50, 255])) `shouldBe` True
       Left e -> expectationFailure $ show e
   where
     closeEnough a b = abs (fromIntegral a - b :: Int) <= 2
-    shown decoded@(dw, dh) fitted@(fw, fh) = if covering dw fw && covering dh fh then decoded else fitted
-    covering side fitted = side <= 2 * fitted && side <= 4320
     fittedTo (bw, bh) (pw, ph) =
       let scale = minimum [1, fromIntegral bw / fromIntegral pw, fromIntegral bh / fromIntegral ph] :: Double
           side v = max 1 (floor (fromIntegral v * scale + 0.5))
@@ -514,13 +512,10 @@ testFrameBoxes :: IO ()
 testFrameBoxes =
   forM_
     [ (jpeg, still, (40, 60), 1, (2, 3), (2, 3), True),
-      (jpeg, still, (40, 60), 1, (2, 3), (4, 6), True),
-      (jpeg, still, (40, 60), 1, (2, 3), (5, 6), False),
-      (jpeg, still, (40, 60), 1, (2, 3), (4, 7), False),
-      (jpeg, still, (40, 60), 6, (3, 2), (6, 4), True),
-      (jpeg, still, (40, 60), 6, (3, 2), (7, 4), False),
-      (jpeg, still, (9000, 9000), 1, (4000, 4000), (4320, 4320), True),
-      (jpeg, still, (9000, 9000), 1, (4000, 4000), (4321, 4000), False),
+      (jpeg, still, (40, 60), 1, (2, 3), (3, 3), False),
+      (jpeg, still, (40, 60), 1, (2, 3), (2, 4), False),
+      (jpeg, still, (40, 60), 6, (3, 2), (3, 2), True),
+      (jpeg, still, (40, 60), 6, (2, 3), (3, 2), False),
       (jpeg, animation, (40, 60), 1, (2, 3), (3, 3), False),
       (gif, animation, (40, 60), 1, (2, 3), (3, 3), False),
       (webp, still, (40, 60), 1, (2, 3), (2, 3), True),
@@ -1043,37 +1038,37 @@ frameDigestsBefore :: [(String, String)]
 frameDigestsBefore =
   [ ("jpeg whole", "136x72:BqPEUKhSvQaZUvjZ 136x72:Wq4Kfa9lat9rY+bC"),
     ("jpeg half", "68x36:BRuP8B0uOYyHvJkJ 68x36:LtQBtYQH9KGxkSr8"),
-    ("jpeg fit", "102x54:F4GNjfnpgmJoXMUM 102x54:5f34KJCM8azrjOhp"),
-    ("jpeg small", "51x27:etC77PsAP6jDV7dM 51x27:hXi8OVIwhhFEN4B7"),
+    ("jpeg fit", "100x53:Zlw+eVSTOO9Qf/rx 100x53:lVkDzeFiovkbj6lD"),
+    ("jpeg small", "50x26:7na8O4n6lM1qwHDC 50x26:+vWRF+nrVc8J/tBg"),
     ("jpeg tiny", "8x4:H9h+lJ95h5A1dkrw 8x4:7u2VnzaqcSmVjO+y"),
     ("baseline whole", "136x72:Dr+V5I+3YXEXKPdN 136x72:a65jt4U2q4BUSxrP"),
     ("baseline half", "68x36:PXVUGze6UxadtZ2v 68x36:PBIfMr6RJWLiGChk"),
-    ("baseline fit", "102x54:UUuo/O9mPgd0Qu8R 102x54:SF5BXEovA0ILm5/P"),
-    ("baseline small", "51x27:iKeMGq8hikBxBtbB 51x27:tf+2AvDxraQNWMWU"),
+    ("baseline fit", "100x53:jH6ndJqdmAxbKpPb 100x53:6UQ/6uBx+nbAjVZI"),
+    ("baseline small", "50x26:CuxH++B1TqWCocna 50x26:IO89sM/1dsQex1hI"),
     ("baseline tiny", "8x4:l9HYenT9+z+tPiMe 8x4:whmzaC2Ld52kyBVq"),
     ("jpeg orientation 1 whole", "136x72:BqPEUKhSvQaZUvjZ 136x72:Wq4Kfa9lat9rY+bC"),
-    ("jpeg orientation 1 fit", "102x54:F4GNjfnpgmJoXMUM 102x54:5f34KJCM8azrjOhp"),
+    ("jpeg orientation 1 fit", "100x53:Zlw+eVSTOO9Qf/rx 100x53:lVkDzeFiovkbj6lD"),
     ("jpeg orientation 2 whole", "136x72:vdmQXW4WgzHnFXwn 136x72:wPxjxToMe0Ccxc4i"),
-    ("jpeg orientation 2 fit", "102x54:Is7AIU4xWqcye4XD 102x54:VMAc9mRWvsRaPPY3"),
+    ("jpeg orientation 2 fit", "100x53:s878tm20qJoyPY0R 100x53:Cvk6K8ntEQzdqmAo"),
     ("jpeg orientation 3 whole", "136x72:TKbuacV4ATDazwZv 136x72:/2vV+VbAq/zpqwKo"),
-    ("jpeg orientation 3 fit", "102x54:VMZxJHE9h4DL5TU0 102x54:ZJec9LgsOPDGt1TH"),
+    ("jpeg orientation 3 fit", "100x53:5JoWa/YJZk3GJ89Z 100x53:w0+/WfeNL93tAbtI"),
     ("jpeg orientation 4 whole", "136x72:U46TlxEYSLOCbnHW 136x72:NcoEBT633abwKF0b"),
-    ("jpeg orientation 4 fit", "102x54:RwsVCGT1G9vIbk+T 102x54:BTpXSdh3kN9Waf6n"),
+    ("jpeg orientation 4 fit", "100x53:CORoIYzkozzsdNat 100x53:SxlQYvnC1PAwiZyj"),
     ("jpeg orientation 5 whole", "72x136:xV3bG3wGbqYoYdKx 72x136:PxV9IYwYUlJX4M6R"),
-    ("jpeg orientation 5 fit", "54x102:rbbo7ENja3lL5mEe 54x102:Tb18jyV4MV597SWQ"),
+    ("jpeg orientation 5 fit", "53x100:OhCMQ+Mnm+IlzkRP 53x100:uCCDDDpQRjUO8XHx"),
     ("jpeg orientation 6 whole", "72x136:XAeJB7mPqd+1dFgH 72x136:6UZ9tI/vB51rxD6y"),
-    ("jpeg orientation 6 fit", "54x102:1fxx+BtYs99Ch4aj 54x102:qNjapEVwn3b3tPSI"),
+    ("jpeg orientation 6 fit", "53x100:lAm1SXVMBouzzLx9 53x100:rdatvyYJTWtVIdF0"),
     ("jpeg orientation 7 whole", "72x136:iiXjDi3RPZ/vohEQ 72x136:9ZENhL3ObowRSXQd"),
-    ("jpeg orientation 7 fit", "54x102:rHgogEf1hbd6AIuu 54x102:SXusPWRu5ccuxnnW"),
+    ("jpeg orientation 7 fit", "53x100:rI0lyd2IhyNF0oSc 53x100:Huu3ReVTCzuTuFTB"),
     ("jpeg orientation 8 whole", "72x136:tz6c/XEkbKMIQruT 72x136:F7TUkHO5LTX40j58"),
-    ("jpeg orientation 8 fit", "54x102:ilvY/+IlLEoXTkrW 54x102:86K/BHqMgngICBBQ"),
+    ("jpeg orientation 8 fit", "53x100:2cSGfeLvgepCCEjp 53x100:jlxVhoZ+/Z9m2VJn"),
     ("jpeg rec709 whole", "136x72:tIFuTpHkjz+ObBna 136x72:OFVgsa74BGBewenK"),
     ("jpeg rec709 half", "68x36:+eW6xtg/AO9SYLpU 68x36:zwP/o2b8/oaxH7EL"),
-    ("jpeg rec709 fit", "102x54:O/DJ/kNB6qgzVgdz 102x54:5/LKmCnvMyRwn82v"),
-    ("jpeg rec709 small", "51x27:63VgjwzrckRIb9gS 51x27:50kzF7XUYCxzAapj"),
+    ("jpeg rec709 fit", "100x53:9iXbziYy3G6pZgZD 100x53:pvPC31NwlHCxLDzW"),
+    ("jpeg rec709 small", "50x26:5HUb8GAaDJPPGY6Z 50x26:/JuN3YLq/gGKU9pV"),
     ("jpeg rec709 tiny", "8x4:KJXabBiELhrhbctD 8x4:y+4l0wtrW514BbGc"),
     ("cmyk whole", "40x30:mkY0ODiSzOwkkKcq 40x30:1dn/AcYjcaKfadEU"),
-    ("cmyk fit", "30x23:ue0YSd4z2Av1SGV8 30x23:JRityJ2Dcsm/PKNJ"),
+    ("cmyk fit", "30x23:PRSsG/Cd5QGQ+m7k 30x23:DMKn7WkDRnJpHnts"),
     ("png gradient whole", "37x70:1l/JgP+859g7isim 37x70:aFU1oEXGrNVHAdv/"),
     ("png gradient scaled", "8x16:Tca8v/olo9K7uEO3 8x16:ktiYceuxNImdzVH0"),
     ("png photo whole", "37x70:8f/NUOLfUF7CuoVL 37x70:2sZGo5NWN5gJYHkE"),
