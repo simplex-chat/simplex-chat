@@ -92,8 +92,8 @@ fun ChatPreviewView(
       cInfo.chatViewName,
       maxLines = 1,
       overflow = TextOverflow.Ellipsis,
-      style = MaterialTheme.typography.h3,
-      fontWeight = FontWeight.Bold,
+      style = MaterialTheme.typography.h5,
+      fontWeight = FontWeight.Medium,
       color = color
     )
   }
@@ -162,8 +162,8 @@ fun ChatPreviewView(
             cInfo.nameBadge,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            style = MaterialTheme.typography.h3,
-            fontWeight = FontWeight.Bold,
+            style = MaterialTheme.typography.h5,
+            fontWeight = FontWeight.Medium,
             color = color
           )
         }
@@ -244,9 +244,9 @@ fun ChatPreviewView(
         overflow = TextOverflow.Ellipsis,
         style = TextStyle(
           fontFamily = MollyFontFamily,
-          fontSize = 15.sp,
+          fontSize = 14.sp,
           color = onSurfaceVariantColor(),
-          lineHeight = 21.sp
+          lineHeight = 20.sp
         ),
         inlineContent = inlineTextContent,
         modifier = Modifier.fillMaxWidth()
@@ -300,9 +300,9 @@ fun ChatPreviewView(
         overflow = TextOverflow.Ellipsis,
         style = TextStyle(
           fontFamily = MollyFontFamily,
-          fontSize = 15.sp,
+          fontSize = 14.sp,
           color = onSurfaceVariantColor(),
-          lineHeight = 21.sp
+          lineHeight = 20.sp
         ),
         inlineContent = inlineTextContent,
         modifier = Modifier.fillMaxWidth(),
@@ -408,14 +408,14 @@ fun ChatPreviewView(
   }
 
   Box(contentAlignment = Alignment.Center) {
-    Row {
+    Row(Modifier.defaultMinSize(minHeight = 64.dp), verticalAlignment = Alignment.CenterVertically) {
       Box(contentAlignment = Alignment.BottomEnd) {
-        ChatInfoImage(cInfo, size = 60.dp * fontSizeSqrtMultiplier, modifier = Modifier.centeredIn(72.dp * fontSizeSqrtMultiplier))
-        Box(Modifier.padding(end = 6.sp.toDp(), bottom = 6.sp.toDp())) {
+        ChatInfoImage(cInfo, size = 48.dp * fontSizeSqrtMultiplier, modifier = Modifier.size(48.dp * fontSizeSqrtMultiplier))
+        Box(Modifier.padding(end = 1.sp.toDp(), bottom = 1.sp.toDp())) {
           chatPreviewImageOverlayIcon()
         }
       }
-      Spacer(Modifier.width(8.dp))
+      Spacer(Modifier.width(20.dp))
       Column(Modifier.weight(1f)) {
         Row {
           Box(Modifier.weight(1f)) {
@@ -425,7 +425,7 @@ fun ChatPreviewView(
           val ts = getTimestampText(chat.chatItems.lastOrNull()?.takeIf { it.content !is CIContent.ChatBanner }?.meta?.itemTs ?: chat.chatInfo.chatTs)
           ChatListTimestampView(ts)
         }
-        Row(Modifier.heightIn(min = 46.sp.toDp()).fillMaxWidth()) {
+        Row(Modifier.heightIn(min = 40.dp).fillMaxWidth()) {
           Row(Modifier.padding(top = 3.sp.toDp()).weight(1f)) {
             val activeVoicePreview: MutableState<(ActiveVoicePreview)?> = remember(chat.id) { mutableStateOf(null) }
             val chat = activeVoicePreview.value?.chat ?: chat

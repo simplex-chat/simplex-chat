@@ -1369,11 +1369,17 @@ fun ComposeView(
   }
 
   @Composable
-  fun ComposeActionButtons() {
+  fun ComposeLeadingActions() {
+    ComposeEmojiButton(emojiPickerShown, emojiEnabled, ::onEmoji)
+  }
+
+  @Composable
+  fun ComposeTrailingActions() {
     val cInfo = chat.chatInfo
     Row(
-      Modifier.padding(start = 3.dp, end = 1.dp, bottom = if (appPlatform.isAndroid) 2.sp.toDp() else 5.sp.toDp() * fontSizeSqrtMultiplier),
-      horizontalArrangement = Arrangement.spacedBy((-8).dp)
+      Modifier.padding(end = 4.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy((-4).dp)
     ) {
       val msg = composeState.value.message.text.trim()
       val showAttachment = cInfo !is ChatInfo.Direct || cInfo.contact.profile.peerType != ChatPeerType.Bot || cInfo.featureEnabled(ChatFeature.Files)
@@ -1383,7 +1389,6 @@ fun ComposeView(
       if (showAttachment) {
         AttachmentButton()
       }
-      ComposeEmojiButton(emojiPickerShown, emojiEnabled, ::onEmoji)
     }
   }
 
@@ -1509,7 +1514,9 @@ fun ComposeView(
   fun SendMsgView_(
     disableSendButton: Boolean,
     placeholder: String? = null,
-    sendToConnect: (() -> Unit)? = null
+    sendToConnect: (() -> Unit)? = null,
+    leadingActions: (@Composable () -> Unit)? = null,
+    trailingActions: (@Composable () -> Unit)? = null,
   ) {
     val timedMessageAllowed = remember(chat.chatInfo) { chat.chatInfo.featureEnabled(ChatFeature.TimedMessages) }
     val sendButtonColor =
@@ -1559,6 +1566,8 @@ fun ComposeView(
       onMessageChange = ::onMessageChange,
       textStyle = textStyle,
       focusRequester = focusRequester,
+      leadingActions = leadingActions,
+      trailingActions = trailingActions,
     )
   }
 
@@ -1804,8 +1813,8 @@ fun ComposeView(
       }
     }
 
-    Surface(color = surfaceContainerHighColor(), contentColor = MaterialTheme.colors.onSurface) {
-      Divider(color = outlineVariantColor())
+    Surface(color = MaterialTheme.colors.background, contentColor = MaterialTheme.colors.onSurface) {
+      Divider(color = outlineVariantColor().copy(alpha = 0.5f))
       if (chat.chatInfo is ChatInfo.Group && chat.chatInfo.groupInfo.nextConnectPrepared) {
         if (chat.chatInfo.groupInfo.businessChat == null) {
           val isChannel = chat.chatInfo.groupInfo.useRelays
@@ -1825,11 +1834,12 @@ fun ComposeView(
         Column {
           ContextSendMessageToConnect(generalGetString(MR.strings.compose_send_direct_message_to_connect))
           Divider()
-          Row(Modifier.padding(end = 8.dp), verticalAlignment = Alignment.Bottom) {
-            ComposeActionButtons()
+          Row(verticalAlignment = Alignment.Bottom) {
             SendMsgView_(
               disableSendButton = disableSendButton,
-              sendToConnect = { withApi { sendMemberContactInvitation() } }
+              sendToConnect = { withApi { sendMemberContactInvitation() } },
+              leadingActions = { ComposeLeadingActions() },
+              trailingActions = { ComposeTrailingActions() },
             )
           }
         }
@@ -1880,13 +1890,17 @@ fun ComposeView(
           groupDirectInv = chat.chatInfo.contact.groupDirectInv
         )
       } else {
-        Row(Modifier.padding(end = 8.dp), verticalAlignment = Alignment.Bottom) {
-          ComposeActionButtons()
+        Row(verticalAlignment = Alignment.Bottom) {
           val broadcastPlaceholder = (chat.chatInfo as? ChatInfo.Group)?.groupInfo?.let { gi ->
             if (gi.useRelays && gi.membership.memberRole >= GroupMemberRole.Owner && chat.chatInfo.groupChatScope() == null) generalGetString(MR.strings.compose_view_broadcast)
             else null
           }
-          SendMsgView_(disableSendButton = disableSendButton, placeholder = broadcastPlaceholder)
+          SendMsgView_(
+            disableSendButton = disableSendButton,
+            placeholder = broadcastPlaceholder,
+            leadingActions = { ComposeLeadingActions() },
+            trailingActions = { ComposeTrailingActions() },
+          )
         }
       }
     }

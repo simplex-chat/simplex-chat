@@ -63,10 +63,12 @@ fun SendMsgView(
   onMessageChange: (ComposeMessage) -> Unit,
   textStyle: MutableState<TextStyle>,
   focusRequester: FocusRequester? = null,
+  leadingActions: (@Composable () -> Unit)? = null,
+  trailingActions: (@Composable () -> Unit)? = null,
   ) {
   val showCustomDisappearingMessageDialog = remember { mutableStateOf(false) }
-  val padding = if (appPlatform.isAndroid) PaddingValues(vertical = 8.dp) else PaddingValues(top = 3.dp, bottom = 4.dp)
-  Box(Modifier.padding(padding)) {
+  val outerPadding = PaddingValues(start = 12.dp, end = 14.dp, top = if (appPlatform.isAndroid) 8.dp else 4.dp, bottom = if (appPlatform.isAndroid) 8.dp else 5.dp)
+  Row(Modifier.fillMaxWidth().padding(outerPadding), verticalAlignment = Alignment.Bottom) {
     val cs = composeState.value
     val showVoiceButton = !nextConnect && cs.message.text.isEmpty() && showVoiceRecordIcon && !composeState.value.editing &&
         !composeState.value.forwarding && cs.liveMessage == null && (cs.preview is ComposePreview.NoPreview || recState.value is RecordingState.Started) && (cs.contextItem !is ComposeContextItem.ReportedItem)
@@ -76,13 +78,20 @@ fun SendMsgView(
         cs.endLiveDisabled ||
         !sendButtonEnabled
     val clicksOnTextFieldDisabled = !sendMsgEnabled || cs.preview is ComposePreview.VoicePreview || cs.inProgress
-    Box(
+    Row(
       Modifier
-        .fillMaxWidth()
-        .padding(end = 44.dp)
+        .weight(1f)
+        .defaultMinSize(minHeight = 44.dp)
         .clip(RoundedCornerShape(20.dp))
-        .background(surfaceContainerHighColor())
+        .background(surfaceContainerHighColor()),
+      verticalAlignment = Alignment.Bottom
     ) {
+      if (leadingActions != null) {
+        Box(Modifier.heightIn(min = 44.dp), contentAlignment = Alignment.Center) {
+          leadingActions()
+        }
+      }
+      Box(Modifier.weight(1f)) {
       PlatformTextField(
         composeState,
         sendMsgEnabled,
@@ -127,8 +136,15 @@ fun SendMsgView(
       if (showDeleteTextButton.value) {
         DeleteTextButton(composeState)
       }
+      }
+      if (trailingActions != null) {
+        Box(Modifier.heightIn(min = 44.dp), contentAlignment = Alignment.Center) {
+          trailingActions()
+        }
+      }
     }
-    Box(Modifier.align(Alignment.BottomEnd).padding(bottom = if (appPlatform.isAndroid) 0.dp else 5.sp.toDp() * fontSizeSqrtMultiplier)) {
+    Spacer(Modifier.width(12.dp))
+    Box(Modifier.padding(bottom = if (appPlatform.isAndroid) 0.dp else 5.sp.toDp() * fontSizeSqrtMultiplier)) {
       val sendButtonSize = remember { Animatable(36f) }
       val sendButtonAlpha = remember { Animatable(1f) }
       val scope = rememberCoroutineScope()

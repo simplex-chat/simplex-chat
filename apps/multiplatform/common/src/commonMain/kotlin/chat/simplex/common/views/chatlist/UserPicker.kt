@@ -143,13 +143,15 @@ fun UserPicker(
 
   val oneHandUI = remember { appPrefs.oneHandUI.state }
   val iconColor = onSurfaceVariantColor()
-  val background = if (appPlatform.isAndroid) surfaceContainerLowColor().copy(alpha = userPickerAlpha()) else surfaceContainerLowColor()
+  val background = surfaceContainerLowColor()
+  val pickerShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
   PlatformUserPicker(
     modifier = Modifier
       .height(IntrinsicSize.Min)
       .fillMaxWidth()
-      .then(if (newChat.isVisible()) Modifier.shadow(8.dp, clip = true, ambientColor = background) else Modifier)
+      .then(if (newChat.isVisible()) Modifier.shadow(8.dp, pickerShape, clip = true, ambientColor = background) else Modifier)
       .padding(top = if (appPlatform.isDesktop && oneHandUI.value) 7.dp else 0.dp)
+      .clip(pickerShape)
       .background(background)
       .padding(bottom = USER_PICKER_SECTION_SPACING - DEFAULT_MIN_SECTION_ITEM_PADDING_VERTICAL),
     pickerState = userPickerState
