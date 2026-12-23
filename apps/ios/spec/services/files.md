@@ -178,8 +178,9 @@ public let MAX_VOICE_MESSAGE_LENGTH = TimeInterval(300) // 5 minutes (300 second
   screen, again for a screen it does not cover, as after a rotation, and decoded whole, within that texture side
   (`wholePictureRequest`), once a zoom shows more than one screen pixel per pixel of that frame
   (`loadWholeWhenZoomedPast`); only a frame decoded from the file stops either decode (`fileFrame`), so a preview is
-  shown only until the file's frame, and neither decode is made for a file frame at the file's size (`filePictureSize`: the item's
-  `media` with `sizeFrom` `file`, else the file's header); Share, Copy and Save decode it at its own size
+  shown only until the file's frame, and neither decode is made for a file frame decoded for the whole-picture box
+  (`decodedWhole`) or at the file's size (`filePictureSize`: the item's `media` with `sizeFrom` `file`; for an item
+  without `media`, the file's header, read on each visit to the item); Share, Copy and Save decode it at its own size
 - Previews are decoded in the box their view shows them in (`previewRequest` with a box): a profile picture, a quote
   (68 pt), a chat list's square, a reaction menu's avatar and a share extension chat's avatar in the box that covers
   their side (`previewCoverBox`), compose previews within 80 × 60 pt, also in the share extension, whose picture
