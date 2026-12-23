@@ -9,7 +9,7 @@ module ChatTests.Files where
 import ChatClient
 import ChatTests.DBUtils
 import ChatTests.Groups (agentSendBody, contactAgentConnId, itemSharedMsgId, relayConnIdToMember)
-import ChatTests.Profiles (addTestBadge, futureDate, issueTestBadge, issueTestBadgeType, testBadgeKeys)
+import ChatTests.Profiles (addTestBadge, futureDate, issueTestBadge, issueTestBadgeType, sendAddressRequest, testBadgeKeys)
 import ChatTests.Utils
 import Codec.Picture.Png (encodePng)
 import Control.Concurrent (isEmptyMVar, newEmptyMVar, putMVar, readMVar, threadDelay, tryPutMVar)
@@ -34,14 +34,14 @@ import Simplex.Chat.Controller (ChatCommand (APIGetChat), ChatConfig (..), ChatC
 import Simplex.Chat.Core (sendChatCmdStr)
 import MediaSandboxTests (be, bytesReader, gradient, jpegOfSize, jpegWithExif, readerInput)
 import Simplex.Chat.Library.Commands (execChatCommand', fixedImagePreview)
-import Simplex.Chat.Library.Internal (badgeProofStatus, closeFileHandle, getFileHandle, mediaLimits, pictureMedia, roundedFDCount, sendDirectContactMessage)
+import Simplex.Chat.Library.Internal (badgeProofStatus, closeFileHandle, encodeConnInfo, getFileHandle, mediaLimits, pictureMedia, roundedFDCount, sendDirectContactMessage)
 import Simplex.Chat.Markdown (parseMaybeMarkdownList)
 import Simplex.Chat.Messages (AChat (..), AChatItem (..), AChatItemUpdate (..), CChatItem (..), CIFile (..), CIMedia (..), CIMediaSize (..), CIQuote (CIQuote, content, formattedText), Chat (..), ChatItem (..), ChatRef (..), ChatType (..), SndMessage (SndMessage, sharedMsgId))
 import Simplex.Chat.Messages.CIContent (MsgDirectionI, ciMsgContent)
 import Simplex.Chat.Mobile.File
 import Simplex.Chat.Options (ChatOpts (..), CoreChatOpts (maintenance))
-import Simplex.Chat.Protocol (ChatMessage (ChatMessage), ChatMsgEvent (BFileChunk, XMsgNew, XMsgUpdate), FileChunk (FileChunk), MsgContainer (file), MsgContent (MCFile, MCImage, MCText), MsgEncodingI, MsgPriority (MPNormal), chatMsgToBody, mcSimple, supportedChatVRange)
-import Simplex.Chat.Types (ContactId, FileInvitation (FileInvitation), ImageData (..), InlineFileMode (..), SharedMsgId)
+import Simplex.Chat.Protocol (ChatMessage (ChatMessage), ChatMsgEvent (BFileChunk, XContact, XMsgNew, XMsgUpdate), FileChunk (FileChunk), MsgContainer (file), MsgContent (MCFile, MCImage, MCText), MsgEncodingI, MsgPriority (MPNormal), chatMsgToBody, mcSimple, supportedChatVRange)
+import Simplex.Chat.Types (ContactId, FileInvitation (FileInvitation), ImageData (..), InlineFileMode (..), SharedMsgId (..), XContactId (..))
 import Simplex.FileTransfer.Server.Env (XFTPServerConfig (..), XFTPStoreConfig (..))
 import Simplex.Messaging.Agent.Env.SQLite (AgentConfig (..))
 import Simplex.Messaging.Agent.Protocol (ConnId)
@@ -135,6 +135,7 @@ chatFileTests = do
     it "an edit that replaces a link preview gives the item the new preview's size" testMediaSizeEdited
     it "a group edit that replaces a link preview gives the item the new preview's size for its sender and members" testMediaSizeGroupEdited
     it "a caption edit of an image with its file keeps the file's size on both sides" testMediaSizeCaptionEdited
+    it "a contact request whose message is replaced gives its item the new preview's size" testMediaSizeRequestUpdated
     it "the welcome message of an address has its preview's size" testMediaSizeWelcome
     it "note folder items have their picture's size, also after an edit" testMediaSizesNotes
     it "nothing is measured without the opt-in, and loading a chat measures nothing" testMediaSizesOff
@@ -2201,6 +2202,28 @@ testMediaSizeCaptionEdited =
     bob <# "alice> [edited] caption"
     lastItemMedia alice 2 `shouldReturn` fromFile
     lastItemMedia bob 2 `shouldReturn` fromFile
+
+testMediaSizeRequestUpdated :: HasCallStack => TestParams -> IO ()
+testMediaSizeRequestUpdated =
+  testChat2 aliceProfile bobProfile $ \alice bob -> do
+    alice ##> "/ad"
+    (sLink, _) <- getContactLinks alice True
+    measureMedia alice
+    let sendRequest previewSize = do
+          mc <- either fail pure $ J.eitherDecode $ LB.pack $ linkContentJSON $ previewDataUri previewSize
+          sendAddressRequest bob sLink $ encodeConnInfo $ XContact bobProfile Nothing (Just $ XContactId "media-request") Nothing (Just (SharedMsgId "media-request-msg", mc))
+        receiveRequest = do
+          alice <## "bob (Bob) wants to connect to you!"
+          alice <## "to accept: /ac bob"
+          alice <## "to reject: /rc bob (the sender will NOT be notified)"
+    sendRequest (16, 9)
+    alice <# "bob> https://simplex.chat"
+    receiveRequest
+    lastItemMedia alice 2 `shouldReturn` Just (CIMedia 16 9 CIMSPreview)
+    sendRequest (9, 16)
+    alice <# "bob> [edited] https://simplex.chat"
+    receiveRequest
+    lastItemMedia alice 2 `shouldReturn` Just (CIMedia 9 16 CIMSPreview)
 
 testMediaSizeWelcome :: HasCallStack => TestParams -> IO ()
 testMediaSizeWelcome =
