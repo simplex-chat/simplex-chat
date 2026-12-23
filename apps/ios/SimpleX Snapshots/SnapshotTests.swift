@@ -3289,7 +3289,7 @@ final class PictureSandboxTests: XCTestCase {
         let scale = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first).screen.scale
         lock.lock()
         defer { lock.unlock() }
-        XCTAssertEqual(boxes, [Int32((390 * scale).rounded(.up))])
+        XCTAssertEqual(boxes, [0, Int32((390 * scale).rounded(.up))])
     }
 
     @MainActor
