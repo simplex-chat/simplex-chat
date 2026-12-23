@@ -156,7 +156,8 @@ class MarkdownFileViewTest {
           MarkdownFileView("pictures.md", document)
         }
       }
-      waitUntil(timeoutMillis = 5_000) { opens.size == 10 }
+      runCatching { waitUntil(timeoutMillis = 5_000) { opens.size == 10 } }
+      assertEquals(10, opens.size, "opens of ${opens.map { it.first }.distinct().size} pictures")
       val elapsed = opens.last().second - opens.first().second
       assertTrue(elapsed >= PREVIEW_RETRY_PAUSE_MS * 1_000_000 && elapsed < 2 * PREVIEW_RETRY_PAUSE_MS * 1_000_000, "10 opens in ${elapsed / 1_000_000} ms")
     } finally {
