@@ -3748,6 +3748,39 @@ final class PictureSandboxTests: XCTestCase {
         return opened()
     }
 
+    @MainActor
+    func testAnimationRestartsWhenTheAppReturnsToTheForeground() throws {
+        let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        let name = "foreground-\(UUID().uuidString).gif"
+        try animatedGif().write(to: getAppFilePath(name))
+        defer { removeFile(name) }
+        let picture = try XCTUnwrap(getLoadedPicture(CIFile.getSample(fileId: 9305, fileName: name, filePath: name)))
+        let appInBackground = AnimatedImageView.appInBackground
+        var inBackground = false
+        AnimatedImageView.appInBackground = { inBackground }
+        defer { AnimatedImageView.appInBackground = appInBackground }
+        let view = AnimatedImageView(picture: picture, contentMode: .scaleAspectFit)
+        let window = UIWindow(windowScene: windowScene)
+        window.frame = CGRect(x: 0, y: 0, width: 64, height: 64)
+        window.isHidden = false
+        defer {
+            view.removeFromSuperview()
+            window.isHidden = true
+        }
+        window.addSubview(view)
+        let first = shownImage(view)
+        XCTAssertTrue(runLoopUntil(10) { shownImage(view) !== first })
+        inBackground = true
+        NotificationCenter.default.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+        let stopped = shownImage(view)
+        RunLoop.main.run(until: Date.now.addingTimeInterval(1.5))
+        XCTAssertTrue(shownImage(view) === stopped)
+        NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: nil)
+        inBackground = false
+        XCTAssertTrue(runLoopUntil(10) { shownImage(view) !== stopped })
+    }
+
     func testMarkdownPicturesCountAttempts() throws {
         let large = try XCTUnwrap(picture(CGSize(width: 2000, height: 1000), .orange).jpegData(compressionQuality: 0.5))
         let small = try XCTUnwrap(picture(CGSize(width: 8, height: 8), .orange).jpegData(compressionQuality: 0.5))

@@ -10,6 +10,7 @@ import SimpleXChat
 
 // Spec: spec/client/chat-view.md#AnimatedImageView
 class AnimatedImageView: UIView {
+    static var appInBackground: () -> Bool = { UIApplication.shared.applicationState == .background }
     private let imageView = UIImageView()
     private var picture: LoadedPicture
     private var scope: PictureScope
@@ -67,7 +68,7 @@ class AnimatedImageView: UIView {
     }
 
     private func start() {
-        if window != nil && playback == nil && UIApplication.shared.applicationState != .background {
+        if window != nil && playback == nil && !AnimatedImageView.appInBackground() {
             AnimationSlots.shared.request(self)
         }
     }
