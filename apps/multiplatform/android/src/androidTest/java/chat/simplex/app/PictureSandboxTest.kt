@@ -336,6 +336,15 @@ class PictureSandboxTest {
     assertArrayEquals(intArrayOf(3, 1, 1, frames), open(gif, PictureOrigin.Others, box = 0).first.copyOf(4))
   }
 
+  @Test
+  fun aStillDecodeOutlastingItsDeadlineIsStoppedInItsModule() {
+    val jpeg = "data:image/jpeg;base64," + Base64.encodeToString(progressiveJpeg(500), Base64.NO_WRAP)
+    val (_, wholeMillis) = timedFrame(jpeg, PictureOrigin.Own)
+    val (preview, previewMillis) = timedFrame(jpeg, PictureOrigin.OthersPreview)
+    assertEquals(-1, preview)
+    assertTrue("the preview's frame ended in $previewMillis ms, the picture's in $wholeMillis ms", previewMillis * 3 < wholeMillis)
+  }
+
   @Ignore("Android CI runs the app only under ARM translation, whose translator stops delivering signals to threads under a signal every millisecond; testDecodesUnderSignals of the core tests runs it natively on Linux and macOS")
   @Test
   fun decodesCompleteWhileTheirWorkersReceiveTheDeadlineSignalFromElsewhere() {
@@ -735,6 +744,22 @@ class PictureSandboxTest {
     val (info, image) = open(path, PictureOrigin.Others)
     assertNotEquals("open status ${info[0]}", 0L, image)
     return chatImageNextFrame(image, ImageBitmap(info[1], info[2])).also { chatImageClose(image) }
+  }
+
+  private fun timedFrame(source: String, origin: PictureOrigin): Pair<Int, Long> {
+    val (info, image) = open(source, origin, box = 256)
+    assertNotEquals("open status ${info[0]}", 0L, image)
+    val start = System.nanoTime()
+    val frame = chatImageNextFrame(image, ImageBitmap(info[1], info[2]))
+    val millis = (System.nanoTime() - start) / 1_000_000
+    chatImageClose(image)
+    return frame to millis
+  }
+
+  private fun progressiveJpeg(scans: Int): ByteArray {
+    val header = bytes(0xFF, 0xD8, 0xFF, 0xDB, 0, 67, 0) + ByteArray(64) { 1 } + bytes(0xFF, 0xC2, 0, 11, 8, 8, 0, 8, 0, 1, 1, 0x11, 0, 0xFF, 0xC4, 0, 20, 0x10, 1) + ByteArray(15) + bytes(0xE0)
+    val scan = bytes(0xFF, 0xDA, 0, 8, 1, 1, 0, 1, 63, 0) + ByteArray(7) + bytes(0x0F)
+    return header + ByteArray(scan.size * scans) { scan[it % scan.size] } + bytes(0xFF, 0xD9)
   }
 
   private fun gifOfFrames(count: Int): ByteArray {
