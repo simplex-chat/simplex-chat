@@ -10,6 +10,7 @@ import Foundation
 import SwiftUI
 import AVKit
 import LinkPresentation
+import Metal
 import UniformTypeIdentifiers
 
 public func getLoadedFileSource(_ file: CIFile?) -> CryptoFile? {
@@ -518,7 +519,7 @@ public func clearRefusedPictures() {
 
 private let MAX_PICTURE_SIDE: Int32 = 4320
 
-private let MAX_TEXTURE_SIDE: Int32 = 8192
+private let MAX_TEXTURE_SIDE: Int32 = MTLCreateSystemDefaultDevice()?.supportsFamily(.apple3) == true ? 16384 : 8192
 
 private let FULL_SIZE_SIDE: Int32 = 65535
 

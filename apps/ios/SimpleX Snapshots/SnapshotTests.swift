@@ -4,6 +4,7 @@ import UIKit
 import AVFoundation
 import CallKit
 import ImageIO
+import Metal
 import PushKit
 import UniformTypeIdentifiers
 import WebRTC
@@ -2864,7 +2865,8 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertEqual(frame.image.size.width, 698, accuracy: 1)
     }
 
-    func testShownPictureIsWithinTheSmallestMaxTextureSideAndSavedAtItsOwnSize() throws {
+    func testShownPictureIsWithinTheDevicesMaxTextureSideAndSavedAtItsOwnSize() throws {
+        print("Metal Apple3 family: \(textureSide == 16384)")
         try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
         let name = "taller-\(UUID().uuidString).jpg"
         try XCTUnwrap(picture(CGSize(width: 600, height: 12000), .green).jpegData(compressionQuality: 0.9)).write(to: getAppFilePath(name))
@@ -2872,8 +2874,9 @@ final class PictureSandboxTests: XCTestCase {
         let file = CIFile.getSample(fileId: 9209, fileName: name, filePath: name)
         let preview = try previewUri(picture(CGSize(width: 5, height: 100), .green))
         let bubble = CIImageView(chatItem: ChatItem.getSample(1, .directRcv, .now, "", file: file), preview: preview, maxWidth: 310, showFullScreenImage: .constant(false))
-        XCTAssertEqual(decodedPicture(file, box: bubble.pictureBox(3))?.image.size, CGSize(width: 410, height: 8192))
-        XCTAssertEqual(decodedPicture(file, box: CGSize(width: CGFloat.infinity, height: CGFloat.infinity))?.image.size, CGSize(width: 410, height: 8192))
+        let shown = textureSide < 12000 ? CGSize(width: 410, height: 8192) : CGSize(width: 600, height: 12000)
+        XCTAssertEqual(decodedPicture(file, box: bubble.pictureBox(3))?.image.size, shown)
+        XCTAssertEqual(decodedPicture(file, box: CGSize(width: CGFloat.infinity, height: CGFloat.infinity))?.image.size, shown)
         XCTAssertEqual(decodedPicture(file)?.image.size, CGSize(width: 600, height: 12000))
     }
 
@@ -3317,7 +3320,7 @@ final class PictureSandboxTests: XCTestCase {
         }
         let scroll = try XCTUnwrap(scrollView(window))
         scroll.setZoomScale(4, animated: false)
-        XCTAssertTrue(runLoopUntil(5) { opened() == [screenWidth, 8192] })
+        XCTAssertTrue(runLoopUntil(5) { opened() == [screenWidth, textureSide] })
     }
 
     @MainActor
@@ -3368,7 +3371,7 @@ final class PictureSandboxTests: XCTestCase {
         RunLoop.main.run(until: Date.now.addingTimeInterval(0.3))
         XCTAssertEqual(opened(), [screenWidth])
         release.signal()
-        XCTAssertTrue(runLoopUntil(5) { opened() == [screenWidth, 8192] })
+        XCTAssertTrue(runLoopUntil(5) { opened() == [screenWidth, textureSide] })
     }
 
     @MainActor
@@ -4767,3 +4770,5 @@ private func awaitedPicture(_ request: PictureRequest?) -> LoadedPicture? {
 private final class DecodedPicture: @unchecked Sendable {
     var picture: LoadedPicture?
 }
+
+private let textureSide: Int32 = MTLCreateSystemDefaultDevice()?.supportsFamily(.apple3) == true ? 16384 : 8192
