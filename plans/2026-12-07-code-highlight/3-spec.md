@@ -1,9 +1,9 @@
 # Code highlighting and diffs of Claude's edits: specification
 
 Part 3, for the agents who implement the work.
-- Highlighting (R1 to R6; D2, D15, D16, D17): sections 1 to 8.
+- Highlighting (R1 to R6; D2, D15, D16, D17): sections 1 to 8, except section 6.6.
 - R7: merged in simplex-chat#8534 (section 6.4).
-- The diffs (R8 to R13): written when long messages are merged (D12), after Q9 and Q10.
+- The diffs (R8 to R13; D18, D19): section 6.6, coded after long messages are merged (D12).
 
 Paths:
 - core: `src/Simplex/Chat/`;
@@ -11,7 +11,7 @@ Paths:
 - iOS: `apps/ios/`;
 - plugin: `packages/simplex-chat-mcp/`.
 
-Lines are of master 676efa9bc.
+Lines are of master 676efa9bc, except where a section names master d7fcafd7a.
 
 ## 1. Types
 
@@ -389,6 +389,11 @@ fun AnnotatedString.Builder.appendCode(text: String, spans: List<CodeSpan>?, lig
 - `segmentDisplayText` (`:117-140`), `codeText` (`views/chat/item/MarkdownBlocks.kt:224-231`) and
   `hideSecrets` (`platform/NtfManager.kt:134-144`) take the text of a `CodeLine` as of any other format.
 
+Unchanged: the card (R2), in the quote colour of a sent or received message of the theme (R4):
+- `views/chat/item/MarkdownBlocks.kt:71, 134-137, 233-272`;
+- `views/chat/item/FramedItemView.kt:546-547`;
+- `ui/theme/Theme.kt:683-758`.
+
 The snapshot scene of section 7, in desktopTest, where it reads the fixture, draws a chat with Claude's answer
 (a tagged block, a block without a tag, a diff, inline code) and a message with inline code only.
 
@@ -420,6 +425,10 @@ The chat list (`Shared/Views/ChatList/ChatPreviewView.swift:307`), quotes and th
 `codeText` (`:1053-1062`) and `hideSecrets` (`SimpleXChat/Notifications.swift:200-210`) take the text of a `.codeLine`
 as of any other format.
 
+Unchanged: the card (R2), in the quote colour of a sent or received message (R4):
+- `Shared/Views/Chat/ChatItem/MsgContentView.swift:962-966, 1123-1125, 1135-1170`;
+- `Shared/Views/Chat/ChatItem/FramedItemView.swift:452-453`.
+
 `.snippet` without spans becomes `.snippet()` where the code constructs it:
 - `SimpleX Snapshots/SnapshotTests.swift:473`;
 - `SimpleX Snapshots/SnapshotTests.swift:493`;
@@ -448,6 +457,49 @@ its PBXBuildFile, PBXFileReference, the target's group and Sources phase (`docs/
 ### 6.5. CI guide
 
 `scripts/ci/README.md:55`, "App test fixtures": `/code highlighting recorded for the apps/` to tests/fixtures/api/code.
+
+### 6.6. Plugin: the diffs (R8 to R13)
+
+The plugin on master d7fcafd7a, checked for D19:
+- A step of the main conversation: the hook sends it at the start and at the end of a tool use
+  (`src/hook.ts:359-366`, `:631-638`).
+  The service posts its line, silent, at its end, or live 10 s after its start and completed at its end
+  (`src/hub.ts:53`, `:1509-1536`, `:1794-1809`).
+- The line of an edit: `✏️ Edit PATH` for Edit and NotebookEdit, `✏️ Write PATH` for Write (`src/hook.ts:769-774`).
+  PATH is relative to the session's folder when inside it (`:799-803`).
+  The line is in small print and cut at 200 characters (`:633-637`; `src/messages.ts:20, 465-478`).
+- Its end: the duration, after ❌ for a failure or ⏹️ for an interruption (`src/hook.ts:636-637`).
+  A refused step has no end; its line is completed without an outcome at the turn's end (`REFERENCE.md:780-783`).
+- A subagent's steps have no line of their own; they are recorded on its card (`src/hook.ts:701-709`; `src/agents.ts:136-144`).
+  The card is edited when its state changes and after each answer of Claude (`src/hub.ts:737-771`, `:1494`).
+  While the subagent works, the card names its newest open step, or else its last ended step,
+  as `last: ✏️ Edit PATH`; a stalled card names its last ended step after `⚠️ no step since HH:MM UTC`.
+  At its end, the card shows its time, steps and tokens and the first line of its result (`src/agents.ts:318-334`).
+  [1-13](images/1-13-subagent-card.svg) draws these states.
+- The hook gets the tool's result as `tool_response` at PostToolUse.
+  It reads the result for Agent, Workflow, SendMessage and Monitor (`src/hook.ts:701-729`, `:749-752`).
+- Claude Code 2.1.311 returns `structuredPatch` in the results of Edit and Write:
+  the hunks of the change, with 3 unchanged lines around each change.
+  For a created file, `type` is `create`, `structuredPatch` is empty and `content` contains the file.
+- A message holds at most 15,602 bytes, its envelope included (`src/tools.ts:193-194`, `:2007-2010`).
+  A longer answer is posted in several messages (`src/hub.ts:1498-1506`, `:2282-2299`).
+
+The change, made after the plugin sends long messages (D12):
+- `stepOf` (`src/hook.ts:631-638`): at the PostToolUse of an Edit or a Write, the step's text is its line, as today,
+  then a line feed and the diff in a `diff` block (R8, R9).
+  - The hunks come from `structuredPatch`, each under `@@ -OLD,N +NEW,M @@`.
+  - A created file gives `@@ -0,0 +1,N @@` and the lines of `content`, each after `+` (R11).
+  - The line stays in small print; the `diff` block follows it.
+- These stay as today, without a diff (R8, R10):
+  - the end of a PostToolUseFailure;
+  - a step without an end;
+  - a subagent's steps.
+- `endStep` (`src/hub.ts:1794-1809`): a final text that fits a long message completes the step's message, as today.
+  A longer text is split at line ends of the diff into parts that each fit a long message (R11):
+  - the diff lines of each part are in its own `diff` block;
+  - the first part completes the step's message, and the others are posted after it, in order;
+  - a diff line longer than a part is split within it.
+- Each part is silent, as the lines of steps are (R12).
 
 ## 7. Tests
 
@@ -521,6 +573,15 @@ The pull request states:
 - the times that `parseTime` prints for its code texts, on master and on the branch;
 - the size of the fixture's parses, with the spans and without them.
 
+The plugin, for the diffs (section 6.6; lines of master d7fcafd7a):
+- `test/unit/hook.test.ts`, beside "send a step at the end of each tool use…" (`:791`):
+  - an Edit's PostToolUse with `structuredPatch` gives its line and the diff block (R8, R9);
+  - a Write of a new file gives `@@ -0,0 +1,N @@` and all its lines as added (R11);
+  - an Edit's PostToolUseFailure and a subagent's Edit give no diff (R8, R10).
+- `test/unit/sessions.test.ts`, beside "posts the line of a step once at its end…" (`:1444`):
+  a final text longer than a long message is posted in several silent messages, in order (R11, R12).
+  Each part has whole lines in its own `diff` block, and the first completes the step's message.
+
 | Rule | Tests |
 |---|---|
 | R1 | core "tokens of each language", "lines of a diff", "tags of the languages"; Kotlin and iOS colours |
@@ -530,6 +591,12 @@ The pull request states:
 | R5 | core "blocks in other languages…", "a text block…", "strings and comments…"; Kotlin and iOS "…have no colours" |
 | R6 | the same fixture in the Kotlin and the iOS tests |
 | R7 | plugin `test/unit/session.test.ts:301`, merged in simplex-chat#8534 |
+| R8 | plugin hook: the diff of an Edit; none for a subagent's Edit |
+| R9 | plugin hook: the hunks in git's form |
+| R10 | plugin hook: none for an Edit's PostToolUseFailure |
+| R11 | plugin hook: a new file; plugin service: several messages |
+| R12 | plugin service: the parts are silent |
+| R13 | the pull request of the diffs changes only `packages/simplex-chat-mcp/` |
 
 ## 8. Order of work
 
@@ -543,4 +610,4 @@ The pull request states:
 
    The reduced build runs the `ci-tests` patterns `/code highlighting/`, `/SimpleX chat markdown/`,
    `/API types/`, `/TypeScript/` and `/Python/`; the kotlin and ios scopes run for the fixture.
-3. The diffs, after long messages, Q9 and Q10.
+3. The diffs: section 6.6 and its tests, after the plugin sends long messages (D12).

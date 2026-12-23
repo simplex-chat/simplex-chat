@@ -39,11 +39,12 @@ its D1 to D7 in that order, and merged into this plan by D3.
 
 ### D13. Claude's own edits only
 - Decision: diffs are shown for the Edits and Writes of Claude's own steps, the main conversation.
-  A subagent's edits stay named in its one progress message, without their diffs, as Claude Code's terminal shows them.
+  A subagent's edits stay named on its card, its one live message, without their diffs,
+  as Claude Code's terminal shows them.
   NotebookEdit and commands that change files keep their line only.
 - Date: 2026-12-07
 - Place: the decision page of the diffs plan, Q1, answered at 18:59 UTC.
-- Shapes: R8, the subagent row of the product surface
+- Shapes: R8, the subagent row of the product surface, [1-10](images/1-10-diffs-whose.svg)
 
 ## Which code is coloured
 
@@ -75,7 +76,7 @@ its D1 to D7 in that order, and merged into this plan by D3.
 - Place: the cc open questions page, Q11 answered A at 21:20 UTC.
 - Shapes:
   - R5;
-  - the product surface and the flow of highlighting;
+  - the product surface;
   - the core types;
   - part 3, sections 2.1 and 7.
 
@@ -106,27 +107,26 @@ its D1 to D7 in that order, and merged into this plan by D3.
 - Place: the decision page of the diffs plan, Q2, answered between 18:47 and 18:49 UTC.
 - Shapes: R8, R9
 
-### D10. A long diff is posted whole, as one long message
+### D10. A long diff is posted whole, as a long message
 - Decision: a diff is posted whole in the step's message, also when it is longer than a message is today.
-  It is sent as one long message of the long messages plan, which contains at most about 120 KB.
-  Diffs longer than a long message are not expected.
+  Such a diff is sent as a long message of the long messages plan, of up to 16,000 characters (simplex-chat#8555).
 - Date: 2026-12-07
 - Place: the decision page of the diffs plan, Q3, answered between 18:47 and 18:49 UTC, with a note.
-- Shapes: R11, D14, the order of work
+- Shapes: R11, D18, the order of work
 
 ### D11. A new file is shown as all its lines added
 - Decision: the diff of a new file is all its lines, as added, under the hunk header `@@ -0,0 +1,N @@`,
-  as git shows a new file once it is added; a long one is posted whole, as D10 states.
+  as git shows a new file once it is added; a long one is posted as D10 and D18 state.
 - Date: 2026-12-07
 - Place: the decision page of the diffs plan, Q4, answered between 18:47 and 18:49 UTC.
 - Shapes: R11
 
-### D14 (Q8). A diff longer than a long message is cut
-- Decision: a diff longer than a long message is cut at a line end within the limit,
-  and its last line is `… N more lines`.
-- Date: 2026-12-11
-- Place: the decision page of this plan, Q8 answered A at 20:43 UTC.
-- Shapes: R11
+### D18 (Q9). A diff longer than a long message is posted in several messages
+- Decision: a diff longer than a long message is posted whole, in several messages, in order.
+  The chat holds the whole diff, and such a step has several posts.
+- Date: 2026-12-23
+- Place: the SimpleX group of this session, Q9 answered C.
+- Shapes: R11, the product surface, [1-11](images/1-11-diffs-long.svg), part 3, section 6.6
 
 ## Alerts
 
@@ -160,3 +160,10 @@ its D1 to D7 in that order, and merged into this plan by D3.
 - Date: 2026-12-07
 - Places: the decision page of the diffs plan, the note to its Q4; the SimpleX group of this session, item 42714.
 - Shapes: the order of work
+
+### D19 (Q10). The plugin's steps are checked against master now
+- Decision: the plan's account of the plugin's steps, and D13 with it, are checked against master now,
+  before long messages are merged.
+- Date: 2026-12-23
+- Place: the SimpleX group of this session, Q10 answered B.
+- Shapes: D13, part 3, section 6.6, [1-13](images/1-13-subagent-card.svg)
