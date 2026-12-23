@@ -150,7 +150,7 @@ class MarkdownFileViewTest {
       val pictures = List(5) { side ->
         "data:image/png;base64," + Base64.getEncoder().encodeToString(ByteArrayOutputStream().also { ImageIO.write(BufferedImage(side + 1, 1, BufferedImage.TYPE_INT_RGB), "png", it) }.toByteArray())
       }
-      val document = runBlocking { markdownDocument(pictures.joinToString("\n\n") { "![picture]($it)" }.toByteArray()) }
+      val document = runBlocking { markdownDocument(pictures.joinToString(" ") { "![picture]($it)" }.toByteArray()) }
       setContent {
         CompositionLocalProvider(LocalAppBarHandler provides rememberAppBarHandler()) {
           MarkdownFileView("pictures.md", document)
