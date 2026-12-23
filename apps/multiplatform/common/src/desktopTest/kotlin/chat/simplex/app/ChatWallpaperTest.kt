@@ -23,6 +23,7 @@ import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.unit.dp
 import chat.simplex.common.model.ChatController.appPrefs
 import chat.simplex.common.platform.chatPrepareImage
+import chat.simplex.common.platform.chatSendCmdRetry
 import chat.simplex.common.platform.wallpapersDir
 import chat.simplex.common.simplexWindowState
 import chat.simplex.common.ui.theme.AppWallpaper
@@ -40,6 +41,7 @@ import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.Base64
+import java.util.Collections
 import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -113,8 +115,10 @@ class ChatWallpaperTest {
   }
 
   @Test
-  fun aWallpaperPickedOverThePresetIsApplied() = runComposeUiTest {
+  fun aWallpaperPickedOverThePresetIsAppliedAndSaved() = runComposeUiTest {
     val prepare = chatPrepareImage
+    val sendCmd = chatSendCmdRetry
+    val requests: MutableList<String> = Collections.synchronizedList(mutableListOf())
     val overrides = appPrefs.themeOverrides.get()
     val themeIds = appPrefs.currentThemeIds.get()
     val colors = CurrentColors.value
@@ -123,6 +127,7 @@ class ChatWallpaperTest {
     FakePictures().use {
       try {
         chatPrepareImage = { _, _, _ -> """{"type": "prepared", "picture": "${Base64.getEncoder().encodeToString(png)}", "preview": "data:image/png;base64,AA=="}""" }
+        chatSendCmdRetry = { _, cmd, _ -> requests += cmd; """{"result": {"type": "cmdOk"}}""" }
         ThemeManager.saveAndApplyWallpaper(colors.base, PresetWallpaper.SCHOOL.toType(colors.base))
         setContent {
           SimpleXTheme {
@@ -133,8 +138,10 @@ class ChatWallpaperTest {
         waitUntil(timeoutMillis = 5_000) { simplexWindowState.openDialog.isAwaiting }
         simplexWindowState.openDialog.onResult(picked)
         waitUntil(timeoutMillis = 5_000) { CurrentColors.value.wallpaper.type is WallpaperType.Image }
+        waitUntil(timeoutMillis = 5_000) { requests.any { it.startsWith("/_save app settings ") } }
       } finally {
         chatPrepareImage = prepare
+        chatSendCmdRetry = sendCmd
         removeWallpaperFile((CurrentColors.value.wallpaper.type as? WallpaperType.Image)?.filename)
         appPrefs.themeOverrides.set(overrides)
         appPrefs.currentThemeIds.set(themeIds)
