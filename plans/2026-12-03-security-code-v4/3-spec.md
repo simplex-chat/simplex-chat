@@ -77,7 +77,7 @@ case groupMemberCode(user: UserRef, groupInfo: GroupInfo, member: GroupMember, c
 
 // I/Shared/Model/SimpleXAPI.swift; the results of master's versions are pairs (:1027-1037)
 func apiSetE2EVersion4(_ on: Bool) throws
-func setE2EVersion4(_ on: Bool) throws // new: apiSetE2EVersion4(on), then e2eVersion4GroupDefault.set(on)
+func setE2EVersion4(_ on: Bool) // new: apiSetE2EVersion4(on), then e2eVersion4GroupDefault.set(on); an error logged and shown
 func apiGetContactCode(_ contactId: Int64) async throws -> (Contact, String, Bool)
 func apiGetGroupMemberCode(_ groupId: Int64, _ groupMemberId: Int64) async throws -> (GroupMember, String, Bool)
 
@@ -299,7 +299,7 @@ migration is the library's (library section 5).
 | `I/SimpleXChat/AppGroup.swift` | defaults (:63-111, :280) | section 1 |
 | `I/Shared/Model/AppAPITypes.swift` | `ChatCommand` (:36, :240, :465), `ChatResponse0` (:808-809, :843-844, :882-883) | section 1; `details` with `codeUpgrade` |
 | `I/Shared/Model/SimpleXAPI.swift` | `apiSetE2EVersion4` | new, `sendCommandOkRespSync`, as `apiSetEncryptLocalFiles` (:393-395) |
-| | `setE2EVersion4` | new, after `apiSetE2EVersion4` (section 1) |
+| | `setE2EVersion4` | new, after `apiSetE2EVersion4` (section 1); the error shown by `showErrorAlert(error, ...)` (`ChatListNavLink.swift:779-787`) with the title "Error changing setting" of `DatabaseView.swift:619`; the switch keeps its value, as with `setEncryptLocalFiles` (`PrivacySettings.swift:348-356`) |
 | | `apiGetContactCode`, `apiGetGroupMemberCode` (:1027-1037) | section 1 |
 | | `initializeChat` (:2380-2422) | `try apiSetE2EVersion4(e2eVersion4GroupDefault.get())` after `apiSetEncryptLocalFiles` (:2393) |
 | `I/Shared/Views/Chat/VerifyCodeView.swift` | `verifyCodeView` (:27-92) | with `upgrade`, the first row of the actions section (:51-78), above "Clear verification" or "Scan code": `Label("Upgrade security code", systemImage: "arrow.up.circle")`; on a tap, `showUpgradeAlert` is set, for an alert on that row: "Upgrade security code?", its text, `.default(Text("Upgrade"), action: upgrade)` and `.cancel()` |
@@ -309,7 +309,7 @@ migration is the library's (library section 5).
 | | `verifyCodeButton` (:446-474) | `upgrade: codeUpgrade ? syncContactConnectionForce : nil` |
 | `I/Shared/Views/Chat/Group/GroupMemberInfoView.swift` | state (:24-26), `task` (:300-309) | `@State private var codeUpgrade = false`, set from the third value of `apiGetGroupMemberCode`; `(member, nil, false)` without a code |
 | | `verifyCodeButton` (:580-614) | `upgrade: codeUpgrade ? { syncMemberConnection(force: true) } : nil` (:812-828) |
-| `I/Shared/Views/UserSettings/DeveloperView.swift` | `body`, the section "Developer options" (:56-69) | the last row of the section: `Toggle("Use encryption version 4", isOn: $e2eVersion4)` in `settingsRow("lock.shield", ...)`, of `@AppStorage(GROUP_DEFAULT_E2E_VERSION_4, store: groupDefaults)`; the note of Q5 a as the section's footer; on change, `setE2EVersion4` (section 1), an error shown as in `setEncryptLocalFiles` (`PrivacySettings.swift:348-356`) |
+| `I/Shared/Views/UserSettings/DeveloperView.swift` | `body`, the section "Developer options" (:56-69) | the last row of the section: `Toggle("Use encryption version 4", isOn: $e2eVersion4)` in `settingsRow("lock.shield", ...)`, of `@AppStorage(GROUP_DEFAULT_E2E_VERSION_4, store: groupDefaults)`; the note of Q5 a as the section's footer; on change, `setE2EVersion4` (section 1); the view's state as on master (:13-17) |
 | `I/SimpleX NSE/NSEAPITypes.swift`, `NotificationService.swift` | `doStartChat` (:906-949), `activateChat` (:952-963) | section 1; `try apiSetE2EVersion4(e2eVersion4GroupDefault.get())` after `apiSetEncryptLocalFiles` (:923), before `apiStartChat` (:929); before `apiActivateChat` (:956), its error logged |
 | `I/SimpleX SE/ShareAPI.swift`, `ShareModel.swift` | `initChat` (:180-202) | section 1; `try apiSetE2EVersion4(e2eVersion4GroupDefault.get())` before `apiActivateChat` (:183) and before `apiStartChat` (:195), as the share extension encrypts the messages it sends |
 | `I/SimpleX Snapshots/SnapshotTests.swift` | `previewScenes()` (:1028-1226) | `VerifyCodeView_Upgrade_Previews` with `device: true`; `DeveloperView_DeveloperOptions_Previews`, new: `DeveloperView` with `.defaultAppStorage` of a `UserDefaults` suite in which `DEFAULT_DEVELOPER_TOOLS` is true, as `TerminalDeletedRoundness_Previews` (:1442-1449) |
@@ -374,8 +374,8 @@ iOS README states.
 | R13, R16 | "startup option keeps version 4 on across restarts": alice with `testCoreOpts {e2eVersion4 = True}`, `/ad pq_ratchet=on`; after a restart with the option, the key sets' count is unchanged; bob, on, connects: transcript codes | core |
 | R8, R16 | "security code recorded for the apps": `apiFixture` of `codes/contact-upgrade` (`/_get code @2` with `codeUpgrade` true: a version-3 connection, both on, a message each way), `codes/member-upgrade` (`/_get code #1 2`), `codes/contact-version4` (`/_get code @2` of a version-4 connection), `codes/e2e-version4` (`/_e2e_v4 on`) | core |
 | R8 | `SecurityCodeTest`: on `codes/contact-upgrade`, the third value of `apiGetContactCode` is `true`; the row is shown in `VerifyCodeView` with `upgrade`; after a click and the alert's confirmation, `/_sync @2 force=on` is requested, left unanswered and checked with `assertRequested`; on `codes/contact-version4`, `false`, and the row is hidden | Kotlin desktopTest |
-| R16 | `SecurityCodeTest`: on `codes/e2e-version4`, `DeveloperView` with `appPrefs.developerTools` set, restored in `@AfterTest` with `appPrefs.e2eVersion4`: the option's switch is in the section "Developer options"; after a click on it, `/_e2e_v4 on` is requested and `appPrefs.e2eVersion4` is true | Kotlin desktopTest |
-| R8, R16 | `SecurityCodeTests` (new, added to project.pbxproj): `apiGetContactCode` and `apiGetGroupMemberCode` on the recordings; `/_sync @2 force=on` requested by `syncContactConnection(contact, force: true)`; on `codes/e2e-version4`, `setE2EVersion4(true)`: `/_e2e_v4 on` requested and `e2eVersion4GroupDefault` true, restored in `tearDown`; the switch rendered by `DeveloperView_DeveloperOptions_Previews` (section 6) | iOS SimpleX Unit Tests |
+| R16 | `SecurityCodeTest`: on `codes/e2e-version4`, `DeveloperView` with `appPrefs.developerTools` set, restored in `@AfterTest` with `appPrefs.e2eVersion4`: the option's switch is in the section "Developer options"; after a click on it, `/_e2e_v4 on` is requested, left unanswered and checked with `assertRequested`, and `appPrefs.e2eVersion4` is true | Kotlin desktopTest |
+| R8, R16 | `SecurityCodeTests` (new, added to project.pbxproj): `apiGetContactCode` and `apiGetGroupMemberCode` on the recordings; `/_sync @2 force=on` requested by `syncContactConnection(contact, force: true)`; on `codes/e2e-version4`, `setE2EVersion4(true)`: `requests()` empty, as `/_e2e_v4 on` is answered from the recording, and `presented()` nil; `e2eVersion4GroupDefault` true, restored in `tearDown`; the switch rendered by `DeveloperView_DeveloperOptions_Previews` (section 6) | iOS SimpleX Unit Tests |
 | R8, R16 | previews of section 6, recorded by `scripts/ci/snapshots-remote.py desktop record` and `ios record`; the references of master unchanged | both |
 | - | `/SimpleX chat protocol/` with the fixture of section 6 | core |
 
