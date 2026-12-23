@@ -14,6 +14,7 @@ final class SnapshotTests: XCTestCase {
 
     override func setUp() async throws {
         fixedQRCode = await generateImage(previewQRLink, tintColor: UIColor(red: 0.023, green: 0.176, blue: 0.337, alpha: 1), errorLevel: "M")
+        previewWalletQRCode = await generateImage(previewWalletUri, tintColor: UIColor(red: 0.023, green: 0.176, blue: 0.337, alpha: 1), errorLevel: "L")
     }
 
     @MainActor
@@ -1742,6 +1743,8 @@ private func setVoiceItemState(_ ci: ChatItem, _ state: VoiceMessagePlaybackStat
 
 private let previewWalletUri = "bitcoin:bc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66505d4u?amount=0.0012"
 
+private var previewWalletQRCode: UIImage?
+
 private let previewInvoice = "lnbc2500u1pvjluezsp5zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygspp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypqdq5xysxxatsyp3k7enxv4jsxqzpu9qrsgquk0rl77nj30yxdy8j9vdx85fkpmdla2087ne0xh8nhedh8w27kyke0lp53ut353s06fv3qfegext0eh0ymjpf39tuven09sam30g4vgpfna3rh"
 
 struct OpenInWalletAlert_Previews: PreviewProvider {
@@ -1755,7 +1758,7 @@ struct OpenInWalletAlert_Previews: PreviewProvider {
 struct NoWalletAlert_Previews: PreviewProvider {
     static var previews: some View {
         Color.clear.background(AlertControllerPreview {
-            noWalletAlert(previewWalletUri)
+            noWalletAlert(previewWalletUri, fixedQRCode: previewWalletQRCode)
         })
     }
 }
