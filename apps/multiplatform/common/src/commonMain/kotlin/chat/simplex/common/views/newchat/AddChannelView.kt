@@ -640,16 +640,17 @@ fun RelayProgressIndicator(active: Int, total: Int) {
     )
   } else {
     val progress = active.toFloat() / total.coerceAtLeast(1).toFloat()
+    val progressColor = MaterialTheme.colors.primary
     Box(Modifier.size(20.dp)) {
       Canvas(Modifier.fillMaxSize()) {
         // Background circle
         drawCircle(
-          color = Color.Gray.copy(alpha = 0.3f),
+          color = outlineVariantColor(),
           style = Stroke(width = 2.5.dp.toPx())
         )
         // Progress arc
         drawArc(
-          color = Color(0xFF2196F3), // accent blue
+          color = progressColor,
           startAngle = -90f,
           sweepAngle = 360f * progress,
           useCenter = false,
