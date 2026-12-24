@@ -29,7 +29,7 @@ import chat.simplex.common.ui.theme.onSurfaceVariantColor
 import chat.simplex.common.ui.theme.outlineColor
 import chat.simplex.common.ui.theme.surfaceVariantColor
 
-// Material 3 switch matching Molly's SwitchDefaults styling.
+// Material 3 switch styling.
 @Composable
 fun DefaultSwitch(
   checked: Boolean,

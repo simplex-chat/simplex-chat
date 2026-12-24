@@ -46,8 +46,8 @@ actual fun dynamicColorPalette(isDark: Boolean): DynamicColorPalette? {
       outlineVariant = systemColor(android.R.color.system_neutral2_300)
       onPrimary = Color.White
       onSecondary = Color.White
-      error = MollyErrorLight
-      onError = MollyOnErrorLight
+      error = M3ErrorLight
+      onError = M3OnErrorLight
     } else {
       primary = systemColor(android.R.color.system_accent1_200)
       primaryContainer = systemColor(android.R.color.system_accent1_700)
@@ -63,8 +63,8 @@ actual fun dynamicColorPalette(isDark: Boolean): DynamicColorPalette? {
       outlineVariant = systemColor(android.R.color.system_neutral2_600)
       onPrimary = systemColor(android.R.color.system_accent1_800)
       onSecondary = systemColor(android.R.color.system_accent2_800)
-      error = MollyErrorDark
-      onError = MollyOnErrorDark
+      error = M3ErrorDark
+      onError = M3OnErrorDark
     }
 
     // Derive the five surface container levels from the dynamic neutral surface so

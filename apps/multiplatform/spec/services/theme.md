@@ -309,21 +309,21 @@ A single mode's override with colors and wallpaper. Has `withUpdatedColor()` and
 ## 5. Color System
 
 Four built-in color palettes, each consisting of a Material `Colors` and an `AppColors`.
-The visual language follows Molly's Material 3 tokens with SimpleX's blue accent palette.
+The visual language follows Material Design 3 tokens with SimpleX's blue accent palette.
 
 ### Palettes
 
 | Theme | `primary` | `background` | `surface` | `sentMessage` | `receivedMessage` |
 |---|---|---|---|---|---|
-| `LIGHT` | `MollyPrimaryLight` `#2C58C3` | `MollyBackgroundLight` `#FBFCFF` | `MollySurfaceLight` `#FBFCFF` | `MollySentBubbleLight` `#2C58C3` | `MollyReceivedBubbleLight` `#E8ECF4` |
-| `DARK` | `MollyPrimaryDark` `#B6C5FA` | `MollyBackgroundDark` `#1B1C1F` | `MollySurfaceDark` `#1B1C1F` | `MollySentBubbleDark` `#315FD1` | `MollyReceivedBubbleDark` `#2C2F37` |
+| `LIGHT` | `M3PrimaryLight` `#2C58C3` | `M3BackgroundLight` `#FBFCFF` | `M3SurfaceLight` `#FBFCFF` | `M3SentBubbleLight` `#2C58C3` | `M3ReceivedBubbleLight` `#E8ECF4` |
+| `DARK` | `M3PrimaryDark` `#B6C5FA` | `M3BackgroundDark` `#1B1C1F` | `M3SurfaceDark` `#1B1C1F` | `M3SentBubbleDark` `#315FD1` | `M3ReceivedBubbleDark` `#2C2F37` |
 | `SIMPLEX` | `#8FB8FF` | `#10182B` | `#17213B` | `#315FD1` | `#1E2A44` |
 | `BLACK` | `#9CBFFF` | `#070707` | `#161617` | `#2C58C3` | `#1B1B1D` |
 
 `AppColors` keeps the same six fields:
 
-- `title`: `MollyPrimaryLight` / `MollyPrimaryDark` (or SimpleX palette equivalents)
-- `primaryVariant2`: `MollyPrimaryContainerLight` / `MollySecondaryContainerDark` (selected chips and accents)
+- `title`: `M3PrimaryLight` / `M3PrimaryDark` (or SimpleX palette equivalents)
+- `primaryVariant2`: `M3PrimaryContainerLight` / `M3SecondaryContainerDark` (selected chips and accents)
 - `sentMessage`: outgoing bubble background
 - `sentQuote`: outgoing quote/card background
 - `receivedMessage`: incoming bubble/card background
@@ -333,7 +333,7 @@ The visual language follows Molly's Material 3 tokens with SimpleX's blue accent
 
 ### Surface and outline tokens
 
-Molly's Material 3 surface-container colors are exposed as non-composable helpers in
+Material 3 surface-container colors are exposed as non-composable helpers in
 [`Theme.kt`](../../common/src/commonMain/kotlin/chat/simplex/common/ui/theme/Theme.kt) that resolve against the active base theme:
 
 | Helper | Light | Dark |

@@ -620,7 +620,7 @@ fun canvasColorForCurrentTheme(): Color {
   }
 }
 
-// Card background color for SectionView, using Molly's M3 surface container tokens.
+// Card background color for SectionView, using Material 3 surface container tokens.
 fun sectionCardColor(): Color = surfaceContainerLowColor()
 
 private fun tokenColor(light: Color, dark: Color, simplex: Color, black: Color): Color =
@@ -633,39 +633,39 @@ private fun tokenColor(light: Color, dark: Color, simplex: Color, black: Color):
 
 fun surfaceContainerLowestColor(): Color =
   CurrentColors.value.dynamic?.containerLowest
-    ?: tokenColor(MollySurfaceContainerLowestLight, MollySurfaceContainerLowestDark, Color(0xFF0D1322), Color(0xFF0C0C0D))
+    ?: tokenColor(M3SurfaceContainerLowestLight, M3SurfaceContainerLowestDark, Color(0xFF0D1322), Color(0xFF0C0C0D))
 
 fun surfaceContainerLowColor(): Color =
   CurrentColors.value.dynamic?.containerLow
-    ?: tokenColor(MollySurfaceContainerLowLight, MollySurfaceContainerLowDark, Color(0xFF182238), Color(0xFF141416))
+    ?: tokenColor(M3SurfaceContainerLowLight, M3SurfaceContainerLowDark, Color(0xFF182238), Color(0xFF141416))
 
 fun surfaceContainerColor(): Color =
   CurrentColors.value.dynamic?.container
-    ?: tokenColor(MollySurfaceContainerLight, MollySurfaceContainerDark, Color(0xFF1C2942), Color(0xFF1B1C1F))
+    ?: tokenColor(M3SurfaceContainerLight, M3SurfaceContainerDark, Color(0xFF1C2942), Color(0xFF1B1C1F))
 
 fun surfaceContainerHighColor(): Color =
   CurrentColors.value.dynamic?.containerHigh
-    ?: tokenColor(MollySurfaceContainerHighLight, MollySurfaceContainerHighDark, Color(0xFF21304D), Color(0xFF222327))
+    ?: tokenColor(M3SurfaceContainerHighLight, M3SurfaceContainerHighDark, Color(0xFF21304D), Color(0xFF222327))
 
 fun surfaceContainerHighestColor(): Color =
   CurrentColors.value.dynamic?.containerHighest
-    ?: tokenColor(MollySurfaceContainerHighestLight, MollySurfaceContainerHighestDark, Color(0xFF283A5C), Color(0xFF28292D))
+    ?: tokenColor(M3SurfaceContainerHighestLight, M3SurfaceContainerHighestDark, Color(0xFF283A5C), Color(0xFF28292D))
 
 fun surfaceVariantColor(): Color =
   CurrentColors.value.dynamic?.surfaceVariant
-    ?: tokenColor(MollySurfaceVariantLight, MollySurfaceVariantDark, Color(0xFF293449), Color(0xFF2C2D31))
+    ?: tokenColor(M3SurfaceVariantLight, M3SurfaceVariantDark, Color(0xFF293449), Color(0xFF2C2D31))
 
 fun onSurfaceVariantColor(): Color =
   CurrentColors.value.dynamic?.onSurfaceVariant
-    ?: tokenColor(MollyOnSurfaceVariantLight, MollyOnSurfaceVariantDark, Color(0xFFB9C5DC), Color(0xFFBEBFC5))
+    ?: tokenColor(M3OnSurfaceVariantLight, M3OnSurfaceVariantDark, Color(0xFFB9C5DC), Color(0xFFBEBFC5))
 
 fun outlineColor(): Color =
   CurrentColors.value.dynamic?.outline
-    ?: tokenColor(MollyOutlineLight, MollyOutlineDark, Color(0xFF4D5C7A), Color(0xFF5C5E65))
+    ?: tokenColor(M3OutlineLight, M3OutlineDark, Color(0xFF4D5C7A), Color(0xFF5C5E65))
 
 fun outlineVariantColor(): Color =
   CurrentColors.value.dynamic?.outlineVariant
-    ?: tokenColor(MollyOutlineVariantLight, MollyOutlineVariantDark, Color(0xFF34425E), Color(0xFF4D5059))
+    ?: tokenColor(M3OutlineVariantLight, M3OutlineVariantDark, Color(0xFF34425E), Color(0xFF4D5059))
 
 fun dialogContainerColor(): Color = surfaceContainerLowColor()
 
@@ -708,49 +708,49 @@ val DEFAULT_END_MODAL_WIDTH = 388.dp
 val DEFAULT_MAX_IMAGE_WIDTH = 500.dp
 
 val DarkColorPalette = darkColors(
-  primary = MollyPrimaryDark,
-  primaryVariant = MollyPrimaryDark,
-  secondary = MollySecondaryDark,
-  secondaryVariant = MollySecondaryDark,
-  background = MollyBackgroundDark,
-  surface = MollySurfaceDark,
-  error = MollyErrorDark,
-  onPrimary = MollyOnPrimaryDark,
-  onSecondary = MollyOnSecondaryDark,
-  onBackground = MollyOnBackgroundDark,
-  onSurface = MollyOnSurfaceDark,
-  onError = MollyOnErrorDark,
+  primary = M3PrimaryDark,
+  primaryVariant = M3PrimaryDark,
+  secondary = M3SecondaryDark,
+  secondaryVariant = M3SecondaryDark,
+  background = M3BackgroundDark,
+  surface = M3SurfaceDark,
+  error = M3ErrorDark,
+  onPrimary = M3OnPrimaryDark,
+  onSecondary = M3OnSecondaryDark,
+  onBackground = M3OnBackgroundDark,
+  onSurface = M3OnSurfaceDark,
+  onError = M3OnErrorDark,
 )
 val DarkColorPaletteApp = AppColors(
-  title = MollyPrimaryDark,
-  primaryVariant2 = MollySecondaryContainerDark,
-  sentMessage = MollySentBubbleDark,
-  sentQuote = MollySentQuoteDark,
-  receivedMessage = MollyReceivedBubbleDark,
-  receivedQuote = MollyReceivedQuoteDark,
+  title = M3PrimaryDark,
+  primaryVariant2 = M3SecondaryContainerDark,
+  sentMessage = M3SentBubbleDark,
+  sentQuote = M3SentQuoteDark,
+  receivedMessage = M3ReceivedBubbleDark,
+  receivedQuote = M3ReceivedQuoteDark,
 )
 
 val LightColorPalette = lightColors(
-  primary = MollyPrimaryLight,
-  primaryVariant = MollyPrimaryLight,
-  secondary = MollySecondaryLight,
-  secondaryVariant = MollySecondaryLight,
-  background = MollyBackgroundLight,
-  surface = MollySurfaceLight,
-  error = MollyErrorLight,
-  onPrimary = MollyOnPrimaryLight,
-  onSecondary = MollyOnSecondaryLight,
-  onBackground = MollyOnBackgroundLight,
-  onSurface = MollyOnSurfaceLight,
-  onError = MollyOnErrorLight,
+  primary = M3PrimaryLight,
+  primaryVariant = M3PrimaryLight,
+  secondary = M3SecondaryLight,
+  secondaryVariant = M3SecondaryLight,
+  background = M3BackgroundLight,
+  surface = M3SurfaceLight,
+  error = M3ErrorLight,
+  onPrimary = M3OnPrimaryLight,
+  onSecondary = M3OnSecondaryLight,
+  onBackground = M3OnBackgroundLight,
+  onSurface = M3OnSurfaceLight,
+  onError = M3OnErrorLight,
 )
 val LightColorPaletteApp = AppColors(
-  title = MollyPrimaryLight,
-  primaryVariant2 = MollyPrimaryContainerLight,
-  sentMessage = MollySentBubbleLight,
-  sentQuote = MollySentQuoteLight,
-  receivedMessage = MollyReceivedBubbleLight,
-  receivedQuote = MollyReceivedQuoteLight,
+  title = M3PrimaryLight,
+  primaryVariant2 = M3PrimaryContainerLight,
+  sentMessage = M3SentBubbleLight,
+  sentQuote = M3SentQuoteLight,
+  receivedMessage = M3ReceivedBubbleLight,
+  receivedQuote = M3ReceivedQuoteLight,
 )
 
 val SimplexColorPalette = darkColors(

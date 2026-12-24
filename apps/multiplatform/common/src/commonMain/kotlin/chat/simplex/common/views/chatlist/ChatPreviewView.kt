@@ -243,7 +243,7 @@ fun ChatPreviewView(
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,
         style = TextStyle(
-          fontFamily = MollyFontFamily,
+          fontFamily = M3FontFamily,
           fontSize = 14.sp,
           color = onSurfaceVariantColor(),
           lineHeight = 20.sp
@@ -305,7 +305,7 @@ fun ChatPreviewView(
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,
         style = TextStyle(
-          fontFamily = MollyFontFamily,
+          fontFamily = M3FontFamily,
           fontSize = 14.sp,
           color = onSurfaceVariantColor(),
           lineHeight = 20.sp
