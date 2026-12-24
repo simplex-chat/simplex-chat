@@ -37,7 +37,7 @@ import Simplex.Chat.Controller (ChatController (..), ChatError (..), ChatErrorTy
 import Simplex.Chat.Protocol (ContactShortLinkData (..), GroupShortLinkData (..), PublicGroupData (..))
 import Simplex.Chat.Types (AgentConnId (..), B64UrlByteString (..), ChatPeerType (..), GroupProfile (..), GroupType (..), ImageData (..), Profile (..), PublicGroupProfile (..))
 import Simplex.Messaging.Agent.Protocol (AgentErrorType (BROKER, SMP), ConnShortLink (..), ConnectionMode (..), UserLinkData (..), simplexShortLink)
-import Simplex.Messaging.Encoding.String (strDecode, strEncode)
+import Simplex.Messaging.Encoding.String (buildBytes, strDecode, strEncode)
 import Simplex.Messaging.Protocol (BrokerErrorType (TIMEOUT), ErrorType (AUTH), SMPServer)
 import Simplex.Messaging.Transport.Client (TransportHost (..))
 import StoreService.Names.Profiles hiding (preview)
@@ -237,7 +237,7 @@ quietProfiles :: (Text -> IO (Either ChatError (Maybe LinkData))) -> HostResolve
 quietProfiles answer resolver = (\Fake {profiles} -> profiles) <$> newFake testLimits answer resolver
 
 linkText :: ConnShortLink 'CMContact -> Text
-linkText = decodeUtf8 . strEncode
+linkText = decodeUtf8 . buildBytes . strEncode
 
 -- | A contact address link with a distinct canonical key, so it round-trips through the chat core's parser.
 addressLink :: Int -> Text

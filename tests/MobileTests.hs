@@ -344,7 +344,7 @@ testMediaApi ps = do
   cc <- newStablePtr c
   key <- atomically $ C.randomBytes 32 g
   frame <- atomically $ C.randomBytes 100 g
-  let keyStr = strEncode key
+  let keyStr = buildBytes $ strEncode key
       reserved = B.replicate (C.authTagSize + C.gcmIVSize) 0
       frame' = frame <> reserved
   Right encrypted <- runExceptT $ chatEncryptMedia cc keyStr frame'
@@ -359,7 +359,7 @@ testMediaCApi ps = do
   cc <- newStablePtr c
   key <- atomically $ C.randomBytes 32 g
   frame <- atomically $ C.randomBytes 100 g
-  let keyStr = strEncode key
+  let keyStr = buildBytes $ strEncode key
       reserved = B.replicate (C.authTagSize + C.gcmIVSize) 0
       frame' = frame <> reserved
   encrypted <- test (cChatEncryptMedia cc) keyStr frame'
@@ -627,4 +627,4 @@ jDecode :: FromJSON a => String -> IO (Maybe a)
 jDecode = pure . J.decode . LB.pack
 
 encodedCString :: StrEncoding a => a -> IO CString
-encodedCString = newCAString . BS.unpack . strEncode
+encodedCString = newCAString . BS.unpack . buildBytes . strEncode

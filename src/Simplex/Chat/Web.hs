@@ -76,7 +76,7 @@ import Simplex.Chat.Types
     User (..),
   )
 import Simplex.Messaging.Agent.Store.Common (withTransaction)
-import Simplex.Messaging.Encoding.String (strEncode)
+import Simplex.Messaging.Encoding.String (buildBytes, strEncode)
 import Simplex.Messaging.Util (catchOwn, catchOwn', eitherToMaybe, safeDecodeUtf8, tshow)
 import Simplex.Messaging.Parsers (defaultJSON)
 import System.Directory (createDirectoryIfMissing, listDirectory, removeFile, renameFile)
@@ -433,7 +433,7 @@ removeStaleFiles dir activeFiles = do
       logError $ "web preview: error removing stale file " <> T.pack f <> ": " <> tshow e
 
 publicGroupIdFileName :: B64UrlByteString -> String
-publicGroupIdFileName = B.unpack . strEncode
+publicGroupIdFileName = B.unpack . buildBytes . strEncode
 
 hasPublicGroup :: GroupInfo -> Bool
 hasPublicGroup GroupInfo {groupProfile = GroupProfile {publicGroup}} = isJust publicGroup

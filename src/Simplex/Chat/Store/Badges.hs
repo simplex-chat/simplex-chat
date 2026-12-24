@@ -83,7 +83,7 @@ import Simplex.Messaging.Agent.Protocol (UserId)
 import Simplex.Messaging.Agent.Store.DB (Binary (..), BoolInt (..), fromTextField_)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import qualified Simplex.Messaging.Crypto as C
-import Simplex.Messaging.Encoding.String (TextEncoding (..), strEncode)
+import Simplex.Messaging.Encoding.String (TextEncoding (..), buildBytes, strEncode)
 import Simplex.Messaging.Util (decodeJSON, maybeFirstRow, maybeFirstRow', safeDecodeUtf8)
 
 #if defined(dbPostgres)
@@ -570,7 +570,7 @@ storeBadgeIssuance db g badgePurchaseId entryId credential now =
   getIssuedPeriod db badgePurchaseId entryId >>= \case
     Nothing -> pure False
     Just (periodStart, periodEnd) -> do
-      issuanceId <- safeDecodeUtf8 . strEncode <$> atomically (C.randomBytes 16 g)
+      issuanceId <- safeDecodeUtf8 . buildBytes . strEncode <$> atomically (C.randomBytes 16 g)
       DB.execute
         db
         [sql|

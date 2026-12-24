@@ -551,10 +551,10 @@ validateUserServers curr others = (currUserErrs <> concatMap otherUserErrs other
         p' = AProtocolType p
         srvs = filter (\(AUS _ UserServer {deleted}) -> not deleted) $ userServers p uss
         duplicateErr_ (AUS _ srv@UserServer {server}) =
-          USEDuplicateServer p' (safeDecodeUtf8 $ strEncode server)
+          USEDuplicateServer p' (safeDecodeUtf8 . buildBytes $ strEncode server)
             <$> find (`S.member` duplicateHosts) (srvHost srv)
         hostsErrs = case p of
-          SPSMP -> [USETooManyHosts p' (safeDecodeUtf8 $ strEncode server) | AUS _ srv@UserServer {server} <- srvs, L.length (srvHost srv) > 2]
+          SPSMP -> [USETooManyHosts p' (safeDecodeUtf8 . buildBytes $ strEncode server) | AUS _ srv@UserServer {server} <- srvs, L.length (srvHost srv) > 2]
           _ -> []
         duplicateHosts = snd $ foldl' addDuplicate (S.empty, S.empty) allHosts
         allHosts = concatMap (\(AUS _ srv) -> L.toList $ srvHost srv) srvs

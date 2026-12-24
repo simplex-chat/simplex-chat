@@ -71,7 +71,7 @@ import Simplex.Chat.Types.Preferences (GroupPreferences (..), emptyGroupPrefs)
 import Simplex.Chat.Types.Shared (GroupAcceptance (..), GroupMemberRole (..))
 import Simplex.Chat.View (simplexChatContact)
 import Simplex.Messaging.Agent.Protocol (CreatedConnLink (..), UserId)
-import Simplex.Messaging.Encoding.String (StrEncoding, strEncode)
+import Simplex.Messaging.Encoding.String (StrEncoding, buildBytes, strEncode)
 import Simplex.Messaging.Util (catchOwn', safeDecodeUtf8, tshow, ($>>=))
 import System.Exit (exitFailure)
 
@@ -196,7 +196,7 @@ groupLinkText :: CreatedLinkContact -> Text
 groupLinkText (CCLink cReq sLnk_) = maybe (strEncodeTxt (simplexChatContact cReq)) strEncodeTxt sLnk_
 
 strEncodeTxt :: StrEncoding a => a -> Text
-strEncodeTxt = safeDecodeUtf8 . strEncode
+strEncodeTxt = safeDecodeUtf8 . buildBytes . strEncode
 
 data GroupEvent
   = GEInGroup GroupId GroupAction

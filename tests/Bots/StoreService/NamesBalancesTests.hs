@@ -28,7 +28,7 @@ import Simplex.Chat.PaymentService.Types (CardProvider (..), CryptoCurrency (..)
 import Simplex.Messaging.Agent.Store.Common (DBStore, withTransaction)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import qualified Simplex.Messaging.Crypto as C
-import Simplex.Messaging.Encoding.String (StrEncoding (..))
+import Simplex.Messaging.Encoding.String (StrEncoding (..), buildBytes)
 import Simplex.Messaging.Names.Record (USDCents)
 import Simplex.Messaging.SimplexName (labelHash)
 import Simplex.Messaging.SystemTime (RoundedSystemTime (..))
@@ -673,7 +673,7 @@ testLockRegistration = withServiceStore $ \st -> do
   withTransaction st (`lockRegistration` r) `shouldReturn` False
 
 strText :: StrEncoding a => a -> Text
-strText = safeDecodeUtf8 . strEncode
+strText = safeDecodeUtf8 . buildBytes . strEncode
 
 #if defined(dbPostgres)
 -- | Both transactions begun before either writes, so the second writer waits for the first's row lock and re-reads its condition.

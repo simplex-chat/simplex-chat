@@ -9,7 +9,6 @@ module MessageBatching (batchingTests) where
 import Crypto.Number.Serialize (os2ip)
 import Data.ByteString (ByteString)
 import qualified Data.ByteString as B
-import Data.ByteString.Internal (c2w)
 import Data.Either (partitionEithers)
 import Data.Int (Int64)
 import Data.List.NonEmpty (NonEmpty (..))
@@ -39,7 +38,7 @@ import Simplex.Chat.Protocol
     mcSimple,
   )
 import Simplex.Chat.Types (SharedMsgId (..), chatInitialVRange)
-import Simplex.Messaging.Encoding (Large (..), smpEncodeList)
+import Simplex.Messaging.Encoding (Large (..), buildBytes, smpEncodeList)
 import Test.Hspec
 
 batchingTests :: Spec
@@ -138,7 +137,7 @@ testBinaryBatchingCorrectness = describe "Binary batching correctness tests" $ d
 
 -- Helper to construct expected binary batch output
 binaryBatch :: [ByteString] -> ByteString
-binaryBatch msgs = c2w '=' `B.cons` smpEncodeList (map Large msgs)
+binaryBatch msgs = buildBytes $ "=" <> smpEncodeList (map Large msgs)
 
 testImageFitsSingleBatch :: IO ()
 testImageFitsSingleBatch = do

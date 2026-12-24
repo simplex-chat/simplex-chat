@@ -1037,13 +1037,13 @@ data GroupRejectionReason
 
 instance FromField GroupRejectionReason where fromField = blobFieldDecoder strDecode
 
-instance ToField GroupRejectionReason where toField = toField . strEncode
+instance ToField GroupRejectionReason where toField = toField . buildBytes . strEncode
 
 instance StrEncoding GroupRejectionReason where
   strEncode = \case
     GRRLongName -> "long_name"
     GRRBlockedName -> "blocked_name"
-    GRRUnknown text -> encodeUtf8 text
+    GRRUnknown text -> strEncode text
   strP =
     "long_name" $> GRRLongName
     <|> "blocked_name" $> GRRBlockedName
@@ -1064,7 +1064,7 @@ data ContactRejectionReason
 instance StrEncoding ContactRejectionReason where
   strEncode = \case
     CRRUserRejected -> "user_rejected"
-    CRRUnknown text -> encodeUtf8 text
+    CRRUnknown text -> strEncode text
   strP =
     "user_rejected" $> CRRUserRejected
     <|> CRRUnknown . safeDecodeUtf8 <$> A.takeByteString
@@ -1084,7 +1084,7 @@ data RelayRejectionReason
 instance StrEncoding RelayRejectionReason where
   strEncode = \case
     RRRRejoinRejected -> "rejoin_rejected"
-    RRRUnknown text -> encodeUtf8 text
+    RRRUnknown text -> strEncode text
   strP =
     "rejoin_rejected" $> RRRRejoinRejected
     <|> RRRUnknown . safeDecodeUtf8 <$> A.takeByteString

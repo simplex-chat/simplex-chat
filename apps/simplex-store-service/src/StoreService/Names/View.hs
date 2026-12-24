@@ -37,7 +37,7 @@ import Data.Word (Word64)
 import Simplex.Chat.Badges.Ledger (addMonths)
 import Simplex.Chat.PaymentService.Types (InvoiceId)
 import Simplex.Messaging.Agent.Store.Common (DBStore, withTransaction)
-import Simplex.Messaging.Encoding.String (strEncode, textEncode)
+import Simplex.Messaging.Encoding.String (buildBytes, strEncode, textEncode)
 import Simplex.Messaging.Eth.Address (Address)
 import Simplex.Messaging.Names.Record (USDCents)
 import Simplex.Messaging.Parsers (defaultJSON, dropPrefix, taggedObjectJSON)
@@ -236,7 +236,7 @@ balanceView Balance {blAmount, blRefunded} = BalanceView {amount = blAmount, ref
 
 -- | EIP-55, as the page compares owners.
 addressText :: Address -> Text
-addressText = safeDecodeUtf8 . strEncode
+addressText = safeDecodeUtf8 . buildBytes . strEncode
 {-# INLINE addressText #-}
 
 -- | Versions start at 1, so a registration deleted during a hold reads as changed.

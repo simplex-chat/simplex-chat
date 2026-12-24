@@ -21,7 +21,6 @@ module Simplex.Chat.Messages.Batch
 where
 
 import Data.ByteString.Char8 (ByteString)
-import qualified Data.ByteString as BS
 import qualified Data.ByteString.Char8 as B
 import Data.Char (ord)
 import Data.Function (on)
@@ -29,14 +28,14 @@ import Data.List (sortBy)
 import Data.List.NonEmpty (NonEmpty (..))
 import qualified Data.List.NonEmpty as L
 import Data.Ord (Down (..))
-import Data.Word (Word8)
 import Simplex.Chat.Controller (ChatError (..), ChatErrorType (..))
 import Simplex.Chat.Delivery
 import Simplex.Chat.Messages
 import Simplex.Chat.Protocol
 import Data.Maybe (fromMaybe, isJust)
 import Simplex.Chat.Types (GroupMember (..), LocalProfile (..), VersionRangeChat)
-import Simplex.Messaging.Encoding (Large (..), smpEncode, smpEncodeList)
+import Simplex.Messaging.Encoding (Large (..), buildBytes, smpEncode, smpEncodeList)
+import Simplex.Messaging.Encoding.Builder (bytes, word8)
 
 data BatchMode = BMJson | BMBinary
   deriving (Eq, Show)
@@ -46,7 +45,7 @@ data BatchMode = BMJson | BMBinary
 encodeBatchElement :: Maybe SignedMsg -> ByteString -> ByteString
 encodeBatchElement Nothing body = body
 encodeBatchElement (Just SignedMsg {chatBinding, signatures}) body =
-  "/" <> smpEncode (chatBinding, signatures) <> body
+  buildBytes $ "/" <> smpEncode (chatBinding, signatures) <> bytes body
 
 data MsgBatch = MsgBatch ByteString [SndMessage]
 
@@ -125,7 +124,7 @@ batchElements maxLen = finish . foldl' addToBatch ([], [], 0, 0, 0)
 
 -- | Encode a batch element for relay groups: ><GrpMsgForward>[/<sigs>]<body>.
 encodeFwdElement :: GrpMsgForward -> VerifiedMsg 'Json -> ByteString
-encodeFwdElement fwd verifiedMsg = ">" <> smpEncode fwd <> encodeBatchElement signedMsg_ msgBody
+encodeFwdElement fwd verifiedMsg = buildBytes $ ">" <> smpEncode fwd <> bytes (encodeBatchElement signedMsg_ msgBody)
   where
     (_, signedMsg_, msgBody) = verifiedMsgParts verifiedMsg
 
@@ -133,12 +132,12 @@ encodeBatch :: BatchMode -> [ByteString] -> ByteString
 encodeBatch _ [] = mempty
 encodeBatch _ [msg] = msg
 encodeBatch BMJson msgs = B.concat ["[", B.intercalate "," msgs, "]"]
-encodeBatch BMBinary msgs = B.cons '=' $ smpEncodeList (map Large msgs)
+encodeBatch BMBinary msgs = buildBytes $ "=" <> smpEncodeList (map Large msgs)
 
 -- Always uses batch format (no single-element shortcut) since elements may have F prefix.
 encodeBinaryBatch :: [ByteString] -> ByteString
 encodeBinaryBatch [] = mempty
-encodeBinaryBatch msgs = B.cons '=' $ smpEncodeList (map Large msgs)
+encodeBinaryBatch msgs = buildBytes $ "=" <> smpEncodeList (map Large msgs)
 
 -- Returns length the batch would have if encoded.
 -- `len` - the total length of all `n` encoded elements (including signature prefixes)
@@ -199,10 +198,10 @@ batchProfilesWithBody maxLen body labeled =
     -- a refreshed count byte.
     buildBody [] = body
     buildBody acceptedPairs =
-      let prefixedNew = B.concat [smpEncode (Large e) | (_, e) <- acceptedPairs]
+      let prefixedNew = foldMap (smpEncode . Large . snd) acceptedPairs
           newCount = initCount + length acceptedPairs
           tail_ = if initEmpty then B.empty else B.drop 2 body
-       in B.concat [B.singleton '=', BS.singleton (fromIntegral newCount :: Word8), prefixedNew, tail_]
+       in buildBytes $ "=" <> word8 (fromIntegral newCount) <> prefixedNew <> bytes tail_
 
 -- | Pack labeled profile elements into one or more (batch, senders)
 -- pairs, each bounded by 'maxLen', plus a list of senders whose element

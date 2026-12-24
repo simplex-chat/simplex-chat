@@ -96,7 +96,7 @@ import Network.Wai
 import Numeric (showHex)
 import Simplex.Chat.PaymentService.Types (CardProvider (..), CurrencyAmount (..), InvoiceStatus (..), PaymentProvider (..), ServicePaymentDestination (..), ServicePaymentMethod (..))
 import Simplex.Messaging.Crypto (sha256Hash)
-import Simplex.Messaging.Encoding.String (strDecode, strEncode, textEncode)
+import Simplex.Messaging.Encoding.String (buildBytes, strDecode, strEncode, textEncode)
 import Simplex.Messaging.Transport.Client (TransportHost (..))
 import Simplex.Messaging.Util (safeDecodeUtf8, stateTVar', tshow)
 import StoreService.Config (BTCPayConfig (..), ListenerConfig (..), NamesConfig (..), ServiceConfig (..), SpeedPolicy (..), StripeConfig (..), defaultExpiryMinutes, defaultSessionMinutes)
@@ -317,7 +317,7 @@ clientKey prefix env@HttpEnv {heTrustForwardedFor} req = saltedKey env $ maybe p
       | name /= "x-forwarded-for" = []
       | otherwise = either (const []) (filter (not . T.null) . map T.strip . T.splitOn ",") (decodeUtf8' raw)
     forwardedHost ip = case strDecode s of
-      Right h@(THIPv4 _) | strEncode h == s -> Just h
+      Right h@(THIPv4 _) | buildBytes (strEncode h) == s -> Just h
       Right h@(THIPv6 _) -> Just h
       _ -> Nothing
       where
@@ -325,7 +325,7 @@ clientKey prefix env@HttpEnv {heTrustForwardedFor} req = saltedKey env $ maybe p
     peerKey = maybe (tshow $ remoteHost req) (hostKey prefix) $ sockHost $ remoteHost req
 
 saltedKey :: HttpEnv -> Text -> Text
-saltedKey HttpEnv {heClientSalt} key = safeDecodeUtf8 $ strEncode $ sha256Hash $ heClientSalt <> encodeUtf8 key
+saltedKey HttpEnv {heClientSalt} key = safeDecodeUtf8 . buildBytes . strEncode . sha256Hash $ heClientSalt <> encodeUtf8 key
 
 sockHost :: SockAddr -> Maybe TransportHost
 sockHost = \case
@@ -339,7 +339,7 @@ hostKey KeyPrefix {kpOctets, kpGroups} = \case
   THIPv4 (a, b, c, d) -> v4Key [a, b, c, d]
   THIPv6 (0, 0, 0xffff, w) -> v4Key [fromIntegral $ w `shiftR` n | n <- [24, 16, 8, 0]]
   THIPv6 (w0, w1, w2, w3) -> T.intercalate ":" (map (T.pack . (`showHex` "")) $ take kpGroups $ concatMap halves [w0, w1, w2, w3]) <> "::"
-  host -> safeDecodeUtf8 $ strEncode host
+  host -> safeDecodeUtf8 . buildBytes $ strEncode host
   where
     v4Key :: [Word8] -> Text
     v4Key = T.intercalate "." . map tshow . take kpOctets

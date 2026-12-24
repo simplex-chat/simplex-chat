@@ -48,7 +48,7 @@ import Data.Time.Clock (NominalDiffTime, UTCTime, addUTCTime)
 import Data.Word (Word64)
 import Simplex.Messaging.Agent.Store.Common (DBStore, withTransaction)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
-import Simplex.Messaging.Encoding.String (strEncode)
+import Simplex.Messaging.Encoding.String (buildBytes, strEncode)
 import Simplex.Messaging.Eth.Address (Address, addressFromPrivateKey)
 import Simplex.Messaging.Eth.Transaction (Eip1559Tx (..))
 import Simplex.Messaging.TMap (TMap)
@@ -316,7 +316,7 @@ replace s@Sender {snChain = c, snRandom, snStore} nonce InFlight {ifFor, ifReque
 settle :: Sender -> Word64 -> InFlight -> TxOutcome -> IO ()
 settle Sender {snStore, snInFlight} nonce InFlight {ifHashes, ifOutcome} outcome = do
   unrecorded <- withTransaction snStore $ \db -> filterM (\h -> not <$> recordTransactionOutcome db h TSPending (settlement h)) $ L.toList ifHashes
-  forM_ unrecorded $ \h -> logError $ "names sender: nonce " <> tshow nonce <> ": transaction " <> safeDecodeUtf8 (strEncode h) <> " was not pending when it settled"
+  forM_ unrecorded $ \h -> logError $ "names sender: nonce " <> tshow nonce <> ": transaction " <> safeDecodeUtf8 (buildBytes $ strEncode h) <> " was not pending when it settled"
   when (outcome == TONonceUsed) $
     logWarn $ "names sender: nonce " <> tshow nonce <> " used with no receipt for its transactions; its owner judges it from chain state"
   atomically $ do

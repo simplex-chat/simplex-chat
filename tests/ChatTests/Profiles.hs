@@ -47,7 +47,7 @@ import Simplex.Messaging.Agent.Protocol (SConnectionMode (..), UserConnLinkData 
 import Simplex.Messaging.Agent.RetryInterval
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import Simplex.Messaging.Client (data NRMInteractive)
-import Simplex.Messaging.Encoding.String (StrEncoding (..))
+import Simplex.Messaging.Encoding.String (StrEncoding (..), buildBytes)
 import Simplex.Messaging.Protocol (SubscriptionMode (..))
 import Simplex.Messaging.Server.Env.STM hiding (subscriptions)
 import Simplex.Messaging.Transport
@@ -911,7 +911,7 @@ testUserBadgeOtherBinding ps = do
         (alice <## "bob (Bob): contact is connected")
       contactBadgeHeader bob "alice" `shouldReturn` Just ("CD", BSActive)
       legend <- issueTestBadgeType sk BTLegend futureDate
-      Right otherProof <- badgeProof pk legend (PHChat $ encodeChatBinding CBGroup "other chat")
+      Right otherProof <- badgeProof pk legend (PHChat . buildBytes $ encodeChatBinding CBGroup "other chat")
       withCCUser alice $ \user -> do
         ct <- getTestCCContact alice 2
         let p = (userProfileDirect user Nothing (Just ct) True) {badge = Just otherProof}
@@ -1135,7 +1135,7 @@ testUserBadgeMemberOtherBinding ps = do
       cath <# "#team bob> hello"
       memberBadgeHeader cath "team" "bob" `shouldReturn` Just ("CG", BSActive)
       legend <- issueTestBadgeType sk BTLegend futureDate
-      Right otherProof <- badgeProof pk legend (PHChat $ encodeChatBinding CBGroup "other member")
+      Right otherProof <- badgeProof pk legend (PHChat . buildBytes $ encodeChatBinding CBGroup "other member")
       sendTestMemberProof bob 1 otherProof
       bob #> "#team hi"
       alice <# "#team bob> hi"
@@ -4428,7 +4428,7 @@ slSimplexScheme :: String -> String
 slSimplexScheme sl = T.unpack $ T.replace "https://localhost/" "simplex:/" (T.pack sl) <> "?h=localhost"
 
 connViaShortLink :: Connection -> Maybe String
-connViaShortLink Connection {viaShortLink} = B.unpack . strEncode <$> viaShortLink
+connViaShortLink Connection {viaShortLink} = B.unpack . buildBytes . strEncode <$> viaShortLink
 
 testShareAddressViaChat :: HasCallStack => TestParams -> IO ()
 testShareAddressViaChat =

@@ -598,7 +598,7 @@ markdownP = joinMarkdown <$> A.many' fragmentP
             CCTContact -> XLContact
             CCTRelay -> XLRelay
     strEncodeText :: StrEncoding a => a -> Text
-    strEncodeText = safeDecodeUtf8 . strEncode
+    strEncodeText = safeDecodeUtf8 . buildBytes . strEncode
 
 documentP :: Parser MarkdownList
 documentP = do

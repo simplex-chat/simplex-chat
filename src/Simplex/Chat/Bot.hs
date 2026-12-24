@@ -27,7 +27,7 @@ import Simplex.Chat.Store
 import Simplex.Chat.Types (Contact (..), ContactId, IsContact (..), User (..))
 import Simplex.Messaging.Agent.Protocol (CreatedConnLink (..))
 import Simplex.Messaging.Crypto.File (CryptoFile)
-import Simplex.Messaging.Encoding.String (strEncode)
+import Simplex.Messaging.Encoding.String (buildBytes, strEncode)
 import System.Exit (exitFailure)
 
 chatBotRepl :: String -> (Contact -> String -> IO String) -> User -> ChatController -> IO ()
@@ -64,8 +64,8 @@ initializeBotAddress' logAddress pqRatchet_ doAutoAccept cc = do
   where
     showBotAddress (CCLink uri shortUri) = do
       when logAddress $ do
-        putStrLn $ "Bot's contact address is: " <> B.unpack (maybe (strEncode uri) strEncode shortUri)
-        when (isJust shortUri) $ putStrLn $ "Full contact address for old clients: " <> B.unpack (strEncode uri)
+        putStrLn $ "Bot's contact address is: " <> B.unpack (buildBytes $ maybe (strEncode uri) strEncode shortUri)
+        when (isJust shortUri) $ putStrLn $ "Full contact address for old clients: " <> B.unpack (buildBytes $ strEncode uri)
       let aa = if doAutoAccept then Just AutoAccept {acceptIncognito = False} else Nothing
           settings = AddressSettings {businessAddress = False, autoAccept = aa, chatLayout = Nothing, autoReply = Nothing}
       void $ sendChatCmd cc $ SetAddressSettings Nothing settings Nothing

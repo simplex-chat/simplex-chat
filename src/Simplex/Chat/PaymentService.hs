@@ -30,7 +30,7 @@ import Data.Text.Encoding (encodeUtf8)
 import Data.Time.Clock (UTCTime)
 import Simplex.Chat.PaymentService.Types
 import qualified Simplex.Messaging.Crypto as C
-import Simplex.Messaging.Encoding.String (strEncode)
+import Simplex.Messaging.Encoding.String (buildBytes, strEncode)
 import Simplex.Messaging.Parsers (defaultJSON, dropPrefix, taggedObjectJSON)
 import Simplex.Messaging.Util (eitherToMaybe, safeDecodeUtf8)
 
@@ -103,7 +103,7 @@ applePayloadRef o = case JM.lookup "type" o of
 
 -- | A purchase token is a bearer secret, so a purchase is named by its hash.
 googlePurchaseRef :: Text -> Text
-googlePurchaseRef = safeDecodeUtf8 . strEncode . C.sha256Hash . encodeUtf8
+googlePurchaseRef = safeDecodeUtf8 . buildBytes . strEncode . C.sha256Hash . encodeUtf8
 
 $(JQ.deriveJSON defaultJSON ''ServiceInvoice)
 

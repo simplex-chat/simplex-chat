@@ -87,6 +87,7 @@ import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.BBS
 import Simplex.Messaging.Crypto.Entitlement (Entitlement (Entitlement), EntitlementCredential (EntitlementCredential), MasterKey (MasterKey), entitlementBBSHeader)
 import Simplex.Messaging.Encoding (Encoding (..))
+import Simplex.Messaging.Encoding.Builder (bytes, char)
 import Simplex.Messaging.Encoding.String
 import Simplex.Messaging.Parsers (defaultJSON, dropPrefix, enumJSON)
 #if defined(dbPostgres)
@@ -286,7 +287,7 @@ data ProofPresHeaderTag
   | PHUnknownTag Char -- tags of newer versions
 
 instance StrEncoding ProofPresHeaderTag where
-  strEncode = B.singleton . \case
+  strEncode = char . \case
     PHTestTag -> 'T'
     PHChatTag -> 'C'
     PHFileInvTag -> 'F'
@@ -316,23 +317,23 @@ data ProofPresHeader
   deriving (Eq, Show)
 
 instance ToJSON ProofPresHeader where
-  toJSON = toJSON . BBSPresHeader . strEncode
-  toEncoding = toEncoding . BBSPresHeader . strEncode
+  toJSON = toJSON . BBSPresHeader . buildBytes . strEncode
+  toEncoding = toEncoding . BBSPresHeader . buildBytes . strEncode
 
 instance FromJSON ProofPresHeader where
   parseJSON v = parseJSON v >>= \(BBSPresHeader ph) -> either fail pure $ strDecode ph
 
 instance StrEncoding ProofPresHeader where
   strEncode = \case
-    PHTest nonce -> strEncode PHTestTag <> nonce
-    PHChat binding -> strEncode PHChatTag <> binding
+    PHTest nonce -> strEncode PHTestTag <> bytes nonce
+    PHChat binding -> strEncode PHChatTag <> bytes binding
     PHFileInv {chatBinding, fileSize} ->
       strEncode PHFileInvTag <> smpEncode (chatBinding, fileSize)
     PHFileDescr {chatBinding, fileSize, descrHash, fileExpires} ->
       strEncode PHFileDescrTag <> smpEncode (chatBinding, fileSize, descrHash, utcToSystemTime <$> fileExpires)
-    PHRequest code -> strEncode PHRequestTag <> code
-    PHLink linkKey -> strEncode PHLinkTag <> linkKey
-    PHUnknown c b -> strEncode (PHUnknownTag c) <> b
+    PHRequest code -> strEncode PHRequestTag <> bytes code
+    PHLink linkKey -> strEncode PHLinkTag <> bytes linkKey
+    PHUnknown c b -> strEncode (PHUnknownTag c) <> bytes b
   strP =
     strP >>= \case
       PHTestTag -> PHTest <$> A.takeByteString
@@ -348,7 +349,7 @@ instance StrEncoding ProofPresHeader where
       PHUnknownTag c -> PHUnknown c <$> A.takeByteString
 
 acceptedProof :: Maybe ProofPresHeader -> BadgeProof -> Bool
-acceptedProof expected_ b@BadgeProof {presHeader = BBSPresHeader ph} = unboundProof b || any ((ph ==) . strEncode) expected_
+acceptedProof expected_ b@BadgeProof {presHeader = BBSPresHeader ph} = unboundProof b || any ((ph ==) . buildBytes . strEncode) expected_
 
 acceptedBadge :: Maybe ProofPresHeader -> Maybe BadgeProof -> Maybe BadgeProof -> Maybe BadgeProof
 acceptedBadge expected_ stored_ received_ = if all (acceptedProof expected_) received_ then received_ else stored_
@@ -416,7 +417,7 @@ badgeMessages (BadgeMasterKey ms) info = ms : badgeInfoMessages info
 
 badgeInfoMessages :: BadgeInfo -> [ByteString]
 badgeInfoMessages BadgeInfo {badgeType, badgeExpiry, badgeExtra} =
-  [strEncode badgeExpiry, encodeUtf8 (textEncode badgeType), encodeUtf8 badgeExtra]
+  [buildBytes $ strEncode badgeExpiry, encodeUtf8 (textEncode badgeType), encodeUtf8 badgeExtra]
 
 -- Payment verification (stub - always passes)
 
@@ -444,7 +445,7 @@ generateBadgeProof pk (BadgeCredential keyIdx masterKey signature badgeInfo) ph 
 
 -- application-level proof generation with a semantic presentation header
 badgeProof :: BBSPublicKey -> BadgeCredential -> ProofPresHeader -> IO (Either String BadgeProof)
-badgeProof pk cred ph = generateBadgeProof pk cred (BBSPresHeader $ strEncode ph)
+badgeProof pk cred ph = generateBadgeProof pk cred (BBSPresHeader . buildBytes $ strEncode ph)
 
 -- Recipient-side: verify a badge proof with the configured key its index points to.
 -- Nothing means the key index is not in the configured keys (this app version can't verify it).
@@ -462,7 +463,7 @@ verifyBadgeWith pk (BadgeProof _ ph proof badgeInfo) =
 
 instance FromField ProofPresHeader where fromField = blobFieldDecoder strDecode
 
-instance ToField ProofPresHeader where toField = toField . Binary . strEncode
+instance ToField ProofPresHeader where toField = toField . Binary . buildBytes . strEncode
 
 instance FromField BadgeType where fromField = fromTextField_ textDecode
 

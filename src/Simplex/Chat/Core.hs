@@ -197,7 +197,7 @@ askCreateRelayAddress cc@ChatController {chatStore} user@User {userId} server_ h
             putStrLn $ addressStr address
           r -> printResponseEvent (Nothing, Nothing) (config cc) r
     addressStr :: CreatedLinkContact -> String
-    addressStr (CCLink cReq shortLink) = B.unpack $ maybe cReqStr strEncode shortLink
+    addressStr (CCLink cReq shortLink) = B.unpack . buildBytes $ maybe cReqStr strEncode shortLink
       where
         cReqStr = strEncode $ simplexChatContact cReq
 

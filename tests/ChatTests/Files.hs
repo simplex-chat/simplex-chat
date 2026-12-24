@@ -875,7 +875,7 @@ testXFTPFileTransferEncrypted =
       alice <## "completed uploading file 1 (test.pdf) for bob"
       bob <## "completed receiving file 1 (test.pdf) from alice"
       Just (CFArgs key nonce) <- J.decode . LB.pack <$> getTermLine bob
-      Right dest <- chatReadFile (bobDir <> "test.pdf") (strEncode key) (strEncode nonce)
+      Right dest <- chatReadFile (bobDir <> "test.pdf") (buildBytes $ strEncode key) (buildBytes $ strEncode nonce)
       LB.length dest `shouldBe` fromIntegral srcLen
       LB.toStrict dest `shouldBe` src
 
@@ -1636,7 +1636,7 @@ testXFTPRcvRelaysNotApproved ps = do
           _ -> pure ()
         pure evt
       fileStatus' :: MsgDirectionI d => ChatItem c d -> Maybe B.ByteString
-      fileStatus' ChatItem {file} = (\CIFile {fileStatus} -> strEncode fileStatus) <$> file
+      fileStatus' ChatItem {file} = (\CIFile {fileStatus} -> buildBytes $ strEncode fileStatus) <$> file
   withNewTestChat ps "alice" aliceProfile $ \alice ->
     withNewTestChatCfg ps testCfg {chatHooks = defaultChatHooks {eventHook = Just hook}} "bob" bobProfile $ \bob -> withXFTPServer ps $ do
       connectUsers alice bob

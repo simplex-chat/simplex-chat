@@ -68,7 +68,7 @@ import Simplex.Chat.Badges.Code (NameLength, nameLength)
 import Simplex.Messaging.Agent.Store.Common (DBStore, withTransaction)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import Simplex.Messaging.Crypto.Secp256k1 (RecoverableSignature)
-import Simplex.Messaging.Encoding.String (StrEncoding (..))
+import Simplex.Messaging.Encoding.String (StrEncoding (..), buildBytes)
 import Simplex.Messaging.Eth.Address (Address, recoverAddress)
 import Simplex.Messaging.Names.Record (USDCents)
 import Simplex.Messaging.Parsers (defaultJSON, dropPrefix)
@@ -424,7 +424,7 @@ checkLanded st ct turns clock r@NameRegistrationOrder {nrId, nrOwner, nrLabelHas
       unless spent $ do
         PrepaidCode {pcCodeHash} <- withTransaction st (`getPrepaidCodeById` codeId)
         logError $
-          "names: registration " <> ridText nrId <> " turned out registered with prepaid code " <> safeDecodeUtf8 (strEncode pcCodeHash)
+          "names: registration " <> ridText nrId <> " turned out registered with prepaid code " <> safeDecodeUtf8 (buildBytes $ strEncode pcCodeHash)
             <> ", which was released and then spent, revoked or expired: the name was paid with it"
       pure v
     ridText (RegistrationId t) = t

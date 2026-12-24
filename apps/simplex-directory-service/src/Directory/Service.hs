@@ -1574,7 +1574,7 @@ unexpectedError :: Text -> Text
 unexpectedError err = "Unexpected error: " <> err <> ", please notify the developers."
 
 strEncodeTxt :: StrEncoding a => a -> Text
-strEncodeTxt = safeDecodeUtf8 . strEncode
+strEncodeTxt = safeDecodeUtf8 . buildBytes . strEncode
 
 simplexNameStr :: SimplexDomain -> Text
 simplexNameStr = shortNameInfoStr . SimplexNameInfo NTPublicGroup

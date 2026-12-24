@@ -32,7 +32,7 @@ import Simplex.Chat.Remote.Types
 import Simplex.Chat.Types (ImageData (..))
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.File (CryptoFileArgs (..))
-import Simplex.Messaging.Encoding (smpEncode)
+import Simplex.Messaging.Encoding (buildBytes, smpEncode)
 import Simplex.Messaging.Encoding.String (strEncode)
 import qualified Simplex.Messaging.TMap as TM
 import Simplex.Messaging.Transport (TSbChainKeys (..))
@@ -130,7 +130,7 @@ remoteTests = describe "Remote" $ do
   describe "body size limit" $ do
     it "rejects encrypted body above limit without reading it" $ \_ -> do
       rc <- testRemoteCrypto
-      chunks <- newIORef [smpEncode (1 :: Word32, 1025 :: Word32), "body"]
+      chunks <- newIORef [buildBytes $ smpEncode (1 :: Word32, 1025 :: Word32), "body"]
       r <- parseDecryptChunks 1024 rc chunks
       r `shouldSatisfy` \case
         Left RPEInvalidSize -> True
@@ -373,8 +373,8 @@ remoteStoreFileTest =
       desktop ##> "/store remote file 1 encrypt=on tests/fixtures/test.pdf"
       desktop <## "file test_2.pdf stored on remote host 1"
       Just cfArgs@(CFArgs key nonce) <- J.decode . LB.pack <$> getTermLine desktop
-      chatReadFile (mobileFiles </> "test_2.pdf") (strEncode key) (strEncode nonce) `shouldReturn` Right (LB.fromStrict src)
-      chatReadFile (desktopHostStore </> "test_2.pdf") (strEncode key) (strEncode nonce) `shouldReturn` Right (LB.fromStrict src)
+      chatReadFile (mobileFiles </> "test_2.pdf") (buildBytes $ strEncode key) (buildBytes $ strEncode nonce) `shouldReturn` Right (LB.fromStrict src)
+      chatReadFile (desktopHostStore </> "test_2.pdf") (buildBytes $ strEncode key) (buildBytes $ strEncode nonce) `shouldReturn` Right (LB.fromStrict src)
 
       -- the host rejects a traversal name before draining the attachment; only calling the protocol
       -- directly can put such a name on the wire, as /store remote file sanitizes it controller-side
@@ -467,7 +467,7 @@ remoteStoreFileTest =
       getCmd <- getTermLine desktop
       getCmd `shouldBe` ("/get remote file 1 {\"userId\":1,\"fileId\":3,\"sent\":false,\"fileSource\":{\"filePath\":\"test.jpg\",\"cryptoArgs\":" <> LB.unpack (J.encode cfArgs') <> "}}")
       src' <- B.readFile (bobFiles </> "test.jpg")
-      chatReadFile (mobileFiles </> "test.jpg") (strEncode key') (strEncode nonce') `shouldReturn` Right (LB.fromStrict src')
+      chatReadFile (mobileFiles </> "test.jpg") (buildBytes $ strEncode key') (buildBytes $ strEncode nonce') `shouldReturn` Right (LB.fromStrict src')
       doesFileExist (desktopHostStore </> "test.jpg") `shouldReturn` False
       -- returns error with incorrect key
       desktop ##> "/get remote file 1 {\"userId\": 1, \"fileId\": 3, \"sent\": false, \"fileSource\": {\"filePath\": \"test.jpg\", \"cryptoArgs\": null}}"
@@ -475,7 +475,7 @@ remoteStoreFileTest =
       doesFileExist (desktopHostStore </> "test.jpg") `shouldReturn` False
       desktop ##> getCmd
       desktop <## "ok"
-      chatReadFile (desktopHostStore </> "test.jpg") (strEncode key') (strEncode nonce') `shouldReturn` Right (LB.fromStrict src')
+      chatReadFile (desktopHostStore </> "test.jpg") (buildBytes $ strEncode key') (buildBytes $ strEncode nonce') `shouldReturn` Right (LB.fromStrict src')
 
       stopMobile mobile desktop
   where

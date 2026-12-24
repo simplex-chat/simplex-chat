@@ -44,7 +44,7 @@ import Simplex.Messaging.Agent.Store.DB (FromField (..), ToField (..), fromTextF
 import Simplex.Messaging.Crypto (keccak256, sha256Hash)
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.Secp256k1 (RecoverableSignature)
-import Simplex.Messaging.Encoding (EncList (..), Encoding (..), Large (..))
+import Simplex.Messaging.Encoding (EncList (..), Encoding (..), Large (..), buildBytes)
 import Simplex.Messaging.Encoding.String (StrEncoding (..), StrJSON (..), TextEncoding (..))
 import Simplex.Messaging.Eth.Address (Address, recoverAddress, unAddress)
 import Simplex.Messaging.Parsers (defaultJSON)
@@ -78,7 +78,7 @@ data AgreedTerms = AgreedTerms {communityName :: CommunityName, termsHash :: Ter
 
 -- | As the order signs it: the hash in 64 lowercase hex digits, after communityTermsPrefix for the community terms.
 instance TextEncoding AgreedTerms where
-  textEncode AgreedTerms {communityName, termsHash} = (if communityName then communityTermsPrefix else "") <> T.drop 2 (decodeLatin1 $ strEncode termsHash)
+  textEncode AgreedTerms {communityName, termsHash} = (if communityName then communityTermsPrefix else "") <> T.drop 2 (decodeLatin1 . buildBytes $ strEncode termsHash)
   textDecode = eitherToMaybe . parseText (AgreedTerms <$> (True <$ A.string (encodeUtf8 communityTermsPrefix) <|> pure False) <*> (Hex32 <$> lowerHexP abiWordSize))
 
 instance FromField AgreedTerms where fromField = fromTextField_ textDecode
@@ -114,12 +114,12 @@ orderWords :: OrderFields -> [Text]
 orderWords OrderFields {ofLabelHash = LabelHash lh, ofLength, ofDuration, ofCommitment, ofSealed, ofAgreedTerms} =
   [hexText $ Hex32 lh, tshow (nameLengthInt ofLength), tshow ofDuration, hexText ofCommitment, hexText $ Hex32 $ sha256Hash $ encodeUtf8 ofSealed, textEncode ofAgreedTerms]
   where
-    hexText = decodeLatin1 . strEncode
+    hexText = decodeLatin1 . buildBytes . strEncode
 
 parseChecksumAddress :: Text -> Either AddressError Address
 parseChecksumAddress t = do
   a <- parseAnyCaseAddress t
-  unless (decodeLatin1 (strEncode a) == t) $ Left ADChecksum
+  unless (decodeLatin1 (buildBytes $ strEncode a) == t) $ Left ADChecksum
   pure a
 
 parseAnyCaseAddress :: Text -> Either AddressError Address
@@ -183,7 +183,7 @@ instance Encoding RequestKeyBinding where
     pure RequestKeyBinding {owner, key, keyScope, expires = RoundedSystemTime expires, signature}
 
 instance StrEncoding RequestKeyBinding where
-  strEncode = strEncode . smpEncode
+  strEncode = strEncode . buildBytes . smpEncode
   strP = smpDecode <$?> strP
 
 maxBindingSeconds :: Integer
@@ -195,13 +195,13 @@ checkBinding now tag RequestKeyBinding {owner, key, keyScope, expires, signature
   | expiresAt > addUTCTime (fromInteger maxBindingSeconds) now = pure $ Left "the binding expires too far ahead"
   | not (null keyScope || tag `elem` keyScope) = pure $ Left "the binding's scope excludes the command"
   | otherwise =
-      recoverAddress signature (personalDigest $ "SimpleX names binding" <> smpEncode (owner, key, EncList keyScope, roundedSeconds expires)) >>= \case
+      recoverAddress signature (personalDigest . buildBytes $ "SimpleX names binding" <> smpEncode (owner, key, EncList keyScope, roundedSeconds expires)) >>= \case
         Right signer | signer == owner -> pure $ Right owner
         _ -> pure $ Left "the binding is not signed by its owner"
   where
     expiresAt = roundedToUTCTime expires
 
 requestMessage :: ByteString -> ByteString -> ByteString -> ByteString
-requestMessage session path body = "SimpleX names request" <> smpEncode (session, "POST" :: ByteString, path, Large body)
+requestMessage session path body = buildBytes $ "SimpleX names request" <> smpEncode (session, "POST" :: ByteString, path, Large body)
 
 $(JQ.deriveJSON defaultJSON ''AgreedTerms)

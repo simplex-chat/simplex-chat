@@ -25,7 +25,7 @@ import Data.Time.Clock (UTCTime)
 import Simplex.Chat.PaymentService.Types (CurrencyAmount (..))
 import Simplex.Messaging.Agent.Store.Common (DBStore, withTransaction)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
-import Simplex.Messaging.Encoding.String (StrEncoding (..), textEncode)
+import Simplex.Messaging.Encoding.String (StrEncoding (..), buildBytes, textEncode)
 import Simplex.Messaging.Names.Record (USDCents)
 import Simplex.Messaging.SystemTime (RoundedSystemTime (..))
 import Simplex.Messaging.Util (safeDecodeUtf8, tshow)
@@ -159,7 +159,7 @@ orderEvidence db InvoiceRow {irProviderRef, irAmount = CurrencyAmount amount, ir
       TxSettled (TSRevertedAt block) -> "reverted at block " <> tshow block
       TxSettled TSDroppedTx -> "dropped"
     encoded :: StrEncoding a => a -> Text
-    encoded = safeDecodeUtf8 . strEncode
+    encoded = safeDecodeUtf8 . buildBytes . strEncode
 
 idText :: RegistrationId -> Text
 idText (RegistrationId t) = t

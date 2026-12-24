@@ -426,7 +426,7 @@ chatParseServer = J.encode . toServerAddress . strDecode
          in ParsedServerAddress (Just ServerAddress {serverProtocol = AProtocolType protocol, hostnames = L.map enc host, port, keyHash = enc kh, basicAuth}) ""
       Left e -> ParsedServerAddress Nothing e
     enc :: StrEncoding a => a -> String
-    enc = B.unpack . strEncode
+    enc = B.unpack . buildBytes . strEncode
 
 chatParseUri :: Bool -> ByteString -> JSONByteString
 chatParseUri safe s = J.encode $ case parseUri s of
