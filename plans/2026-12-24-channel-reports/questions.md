@@ -62,7 +62,7 @@ Facts:
 
 Recommendation: A.
 
-## Q3. A stopped channel: its web page and new subscribers
+## Q3. A stopped channel: its web page, new subscribers and posts received while stopped
 
 Rules: each relay of the operator stops the delivery of the channel on `/stop` (R11),
 and owners and subscribers see the stop event (R13).
@@ -71,9 +71,11 @@ Facts:
 - A relay publishes the web pages of channels in the statuses `accepted` and `active` only
   (`getRelayPublishableGroups`); after a restart, a stopped channel has no page.
 - A relay accepts join requests in every status (`memberJoinRequestViaRelay`).
-- In a status that does not serve the channel, the relay does nothing when the subscriber's connection is established:
-  it sends neither introductions, history nor the capability (`CON` in `processGroupMessage`).
+- In a status in which the relay does not serve the channel, the relay does nothing when the subscriber's connection
+  is established: it sends neither introductions, history nor the capability (`CON` in `processGroupMessage`).
 - Posts are delivered to members with the status `accepted` too (`getGroupMembersByCursor`).
+- In a status in which the relay does not serve the channel, it stores the owners' posts and creates no delivery tasks
+  for them (Subscriber.hs:1036-1040); subscribers who join later receive them in the history when it is on.
 
 The web page:
 
@@ -89,8 +91,17 @@ New subscribers:
 | Option | Consequence |
 |---|---|
 | A. The relay completes the join without the history and sends `x.grp.relay.notice` of the type `stopped` to the new subscriber | the subscriber sees the stop event; posts after `/resume` are delivered to it |
-| B. As now for statuses that do not serve | the subscriber sees the relay connected and no event; it never receives introductions or history from this relay; posts after `/resume` are delivered to it |
+| B. As now for the statuses in which the relay does not serve | the subscriber sees the relay connected and no event; it never receives introductions or history from this relay; posts after `/resume` are delivered to it |
 | C. The relay drops join requests while stopped | the subscriber's connection to this relay is never established, also after `/resume` |
+
+Recommendation: A.
+
+Posts received while stopped:
+
+| Option | Consequence |
+|---|---|
+| A. Not delivered by this relay after `/resume`, as now for the statuses in which the relay does not serve | subscribers connected only through this relay miss them, except in the history of a later join |
+| B. Delivered after `/resume` | the relay keeps their delivery tasks while stopped and runs them after `/resume` |
 
 Recommendation: A.
 
@@ -119,12 +130,16 @@ Facts:
 - In a group with a command menu, the app sends a command at once on a tap (`TextItemView.kt`, `MsgContentView.swift`).
 - So, on a tap on the last line of the post, the app sends `/stop` alone, and relays ignore it.
 - The directory service sends `/approve …` as a separate message after the text of a registration.
+- A relay runs a whole-line command from a member with the right of Q1; the relay that creates the group is an owner,
+  and profiles have no relay mark (`ChatPeerType`, Types.hs:756). So a separate command line sent by one relay
+  is run by the other relays of the operator, under each option of Q1.
+- `CPTBot` of `ChatPeerType` marks bots in profiles (Core.hs:157).
 
 | Option | Consequence |
 |---|---|
-| A. One message, as in part 1 | operators copy the command line to send it |
-| B. The command line as a separate message after the post and after each reply that ends with a command | on a tap, the app sends the whole command at once; two messages per post |
-| C. Markdown: in a message of several lines, a line that starts with `/` is a command of the whole line | such lines are shown as commands in every chat with commands |
+| A. One message, as in part 1 | operators copy the command line to send it; no relay message is a whole command |
+| B. The command line as a separate message after the post and after each reply that ends with a command; relays have the profile type `bot` in the operators' group and run no command from a member with that type | on a tap, the app sends the whole command at once; two messages per post; a person with the type `bot` cannot give commands |
+| C. Markdown: in a message of several lines, a line that starts with `/` is a command of the whole line | such lines are shown as commands in every chat with commands; no relay message is a whole command |
 
 Recommendation: B.
 
@@ -134,6 +149,8 @@ Rules: with `--operators-group-delete`, the relay deletes the operators' group;
 the relay that creates the group is its owner (R15).
 
 Facts:
+- For a relay that owns the group, "the relay deletes the operators' group" of R15 reads as option B;
+  option A changes it.
 - When an owner deletes a group in full, the owner's client sends `x.grp.del`,
   and the group is deleted for every member (`APIDeleteChat`).
 - A relay leaves a group in any role (`APILeaveGroup`).
@@ -158,10 +175,62 @@ Proposed; ‹name› and ‹ID› are filled in:
 | a command for a channel that the relay does not have, or a message that is not a command | no reply |
 | the name of the operators' group | `Relay operators` |
 | the command menu | `Stop delivery`, `Resume delivery`, `Leave channel`, `Allow invitations`, `Delete channel`, each with the parameter `ID:'Name'` |
-| the welcome message in the post | its first 200 characters, then `…` |
-| the text of the report in the post | in full |
 | output of `--operators-group-create` | `Operators' group link, for the first owner, valid for 10 minutes:` and the link |
 | output of `--operators-group-join` | `Joining the operators' group` |
 | output of `--operators-group-delete` | `Operators' group deleted` |
+| a relay row of the report view before ✓ | the relay name without a tick |
+| the footer of R6 | in place of the legend of the ticks |
 
 Recommendation: as proposed.
+
+## Q9. The relay notice in the chat list
+
+Rules: owners and subscribers see "‹relay name› stopped delivering this channel." (R13).
+
+Facts:
+- An item with `ciRequiresAttention` True is unread, and the chat moves up in the chat list
+  (Messages.hs:1151; Internal.hs:3458-3464).
+- The item of a member that left is not unread: `RGEMemberLeft -> False` (CIContent.hs:235).
+
+| Option | Consequence |
+|---|---|
+| A. Not unread, as a member that left | the notice is shown in the channel; the channel keeps its place in the chat list |
+| B. Unread | on each `/stop`, every subscriber has an unread item, and the channel moves up in the chat list |
+
+Recommendation: A.
+
+## Q10. Long fields of the post
+
+Rules: the post holds the channel's name, full name, short description, welcome message and link,
+the reason with the text, and the reporter's fields (R10).
+
+Facts:
+- A message is at most 15602 bytes encoded (`maxEncodedMsgLength`, Protocol.hs:1024-1025).
+- A larger message is not created (`SELargeMsg`, Store/Messages.hs:248): the report is not posted,
+  and the reporter gets no blue ✓✓.
+- The report text is limited only by the size of the subscriber's message.
+
+| Option | Consequence |
+|---|---|
+| A. The welcome message cut to its first 200 characters, then `…`; the report text limited to 1000 characters in the apps and in `APIReportPublicGroup` | every post fits in one message; operators see the start of a long welcome message |
+| B. The report text limited to 1000 characters; the welcome message in full | a channel with a long welcome message gets no post |
+| C. No cut and no limit | a long welcome message or report text prevents the post |
+
+Recommendation: A.
+
+## Q11. The reporter's address in the post
+
+Rules: the reporter's address link is in the post when the profile has it (R10).
+
+Facts:
+- The profile that a subscriber sends to a channel has no address unless the channel allows the member
+  direct messages and SimpleX links (`redactedMemberProfile`, Internal.hs:1368-1375; `userProfileInGroup'`, :1351-1354).
+- Direct messages are off in the default group preferences (Types/Preferences.hs:605),
+  so in such channels the relay does not have the reporter's address.
+
+| Option | Consequence |
+|---|---|
+| A. As in R10: the address when the relay has it | in channels with default preferences, posts have no reporter's address |
+| B. The report carries the reporter's address, as a field of `x.grp.relay.report` | operators receive the address of each reporter that has one |
+
+Recommendation: A.

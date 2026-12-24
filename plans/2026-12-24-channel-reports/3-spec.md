@@ -70,17 +70,21 @@ data RelayStatus
 ```haskell
 data DeliveryJobSpec
   = DJDeliveryJob {includePending :: Bool}
-  | DJRelayRemoved {deleteGroup :: Bool}
+  | DJRelayRemoved
+  | DJRelayDeleted
   | DJRelayEvent
   | DJModerators
 
 data DeliveryJobSpecTag
   = DJSTDeliveryJob -- "delivery_job"
-  | DJSTRelayRemoved -- "relay_removed", deleteGroup = False
-  | DJSTRelayDeleted -- "relay_deleted", deleteGroup = True
+  | DJSTRelayRemoved -- "relay_removed"
+  | DJSTRelayDeleted -- "relay_deleted"
   | DJSTRelayEvent -- "relay_event"
   | DJSTModerators -- "moderators"
 ```
+
+`DJRelayDeleted`: as `DJRelayRemoved`, then the group is deleted with its jobs.
+The existing uses of `DJRelayRemoved` (Subscriber.hs:1130, :3869; Commands.hs:3379) are unchanged.
 
 `DJRelayEvent`: a job of one message of the relay itself, sent to all members whatever the relay's own status.
 `jobSpecImpliedPending DJRelayEvent = True`.
@@ -96,6 +100,7 @@ data RcvGroupEvent
 The item content is stored as JSON in `chat_items.item_content` (`DBRcvGroupEvent`);
 `CRNUnknown` keeps the received object, so an item of an unknown notice is parsed as the known notice after an upgrade.
 Item text: `CRNStopped` "stopped delivering this channel."; `CRNUnknown` "relay notice".
+`ciRequiresAttention` of `RGERelayNotice`: Q9.
 
 `src/Simplex/Chat/Types.hs`:
 
@@ -165,9 +170,7 @@ data ChatCommand
   | APIJoinOperatorsGroup {groupLink :: ShortLinkContact}
   | APIDeleteOperatorsGroup
   | APIStopRelayGroup {groupId :: GroupId}
-  | StopRelayGroup {groupName :: GroupName}
   | APIResumeRelayGroup {groupId :: GroupId}
-  | ResumeRelayGroup {groupName :: GroupName}
 
 data ChatResponse
   = ...
@@ -196,9 +199,12 @@ operatorsGroupProfile :: GroupProfile
 ```
 
 `reportPost`: the text of R10.
-Full names are shown when not empty and different from the names; the reason is `Spam`, `Content` or `Other`;
-`: ‹text›` is added for a text that is not empty; the reporter's address is `contactLink` of the member profile;
-the link is `groupLink` of `PublicGroupProfile`. Cut of long fields: Q7. Command line in the post or after it: Q5.
+The group name is `displayName` of the group profile, not `localDisplayName`,
+in the post, the replies and the comparison of a command;
+full names are shown when not empty and different from the names;
+the reason is `Spam`, `Content` or `Other`; `: ‹text›` is added for a text that is not empty;
+the reporter's address is `contactLink` of the member profile (Q11); the link is `groupLink` of `PublicGroupProfile`.
+Cut and limit of long fields: Q10. Command line in the post or after it: Q5.
 `reportPostSharedMsgId` has the form of the IDs of `encodedRandomBytes` (Store/Shared.hs:667-668).
 
 `src/Simplex/Chat/Library/Commands.hs`:
@@ -239,14 +245,14 @@ Rows of this plan; the other transitions are unchanged.
 
 | Event | From | To | Effect |
 |---|---|---|---|
-| `APIStopRelayGroup` | active | stopped | `sendRelayGroupEvent`: delivery tasks and jobs of the group deleted, `x.grp.relay.notice {"notice":{"type":"stopped"}}` in a relay event job; web preview: Q3 |
+| `APIStopRelayGroup` | accepted, acknowledged_roster, active | stopped | `groups.relay_resume_status` = the status before; `sendRelayGroupEvent`: delivery tasks and jobs of the group deleted, `x.grp.relay.notice {"notice":{"type":"stopped"}}` in a relay event job; web preview: Q3 |
 | `APIStopRelayGroup` | stopped | stopped | |
-| `APIResumeRelayGroup` | stopped | active | web preview: Q3; a notice: Q4 |
-| `APIResumeRelayGroup` | active | active | |
+| `APIResumeRelayGroup` | stopped | `relay_resume_status` | `relay_resume_status` = NULL; web preview: Q3; a notice: Q4 |
+| `APIResumeRelayGroup` | accepted, acknowledged_roster, active | unchanged | |
 | relay link check | stopped | stopped | not read by `getRelayServedGroups` |
 | the owner removes the relay, `xGrpMemDel` | stopped | inactive | as for every status except rejected |
 | `APILeaveGroup` | stopped | rejected | as for the other statuses |
-| `APIDeleteChat` full, membership current | any | inactive, then the row deleted | items and files deleted; in the job `DJRelayRemoved {deleteGroup = True}`, the relay sends `x.grp.leave`, then deletes the connections and the group with its jobs |
+| `APIDeleteChat` full, membership current | any | inactive, then the row deleted | items and files deleted; in the job `DJRelayDeleted`, the relay sends `x.grp.leave`, then deletes the connections and the group with its jobs |
 | `APIDeleteChat` full, membership not current | rejected, inactive | row deleted | unchanged |
 
 ```
@@ -256,8 +262,13 @@ relayServesGroup status:
 ```
 
 Stopped: owners' messages are received and stored; delivery tasks are created only for relay removal
-(`MSG` in Subscriber.hs:1036-1040); messages received while stopped are not delivered after `/resume`.
-New subscribers of a stopped group: Q3.
+(`MSG` in Subscriber.hs:1036-1040); their delivery after `/resume` and new subscribers of a stopped group: Q3.
+`/resume` restores the status before `/stop`, so the roster acknowledgement of `accepted` (Subscriber.hs:3695-3698)
+and the promotion by the link check (Commands.hs:6794-6800) work as before.
+
+Delivery workers: `runDeliveryTaskWorker` and `runDeliveryJobWorker` read the group for each operation,
+in place of once at their start (Subscriber.hs:4335-4347, :4429-4440, and its TODO at :4339-4340),
+so a worker started while the group is stopped delivers after `/resume`.
 
 ### A report on the subscriber, per relay
 
@@ -331,7 +342,7 @@ The wait is in a thread of the relay: a report accepted less than 10 s × k befo
 |---|---|---|---|
 | `APICreateOperatorsGroup` | none | owner | `APINewGroup` with `operatorsGroupProfile`, `users.operators_group_id` set, `APICreateGroupLink` with the role member, its deletion after `operatorsLinkTTL` |
 | `APICreateOperatorsGroup` | owner | owner | `APIDeleteGroupLink` when a link remains, `APICreateGroupLink`, its deletion after `operatorsLinkTTL` |
-| `APICreateOperatorsGroup` | member | member | error "the relay is not an owner of the operators' group" |
+| `APICreateOperatorsGroup` | member | member | error of `APICreateGroupLink`, which requires the role admin (Commands.hs:3467) |
 | start of the relay | owner, link | owner, no link | `APIDeleteGroupLink`, before the options |
 | a member connects via the relay's group link | owner, link | owner, no link | `ROEFirstOwner`: `APIMembersRole` owner, `APIDeleteGroupLink` |
 | a member connects via the relay's group link | owner, no link | owner, no link | none; the member keeps the role member |
@@ -360,7 +371,7 @@ runRelayOperators, a thread of the relay user, for each ROECommand:
   relayCommandP fails                                  -> no reply (Q7)
   rows    = public groups of the relay whose public group ID starts with c.publicGroupId
   targets = rows that the action fits:
-    stop: active, stopped; resume: stopped, active; leave: membership current, or rejected;
+    stop, resume: accepted, acknowledged_roster, active, stopped; leave: membership current, or rejected;
     allow: rejected; delete: every row
   targets empty                                        -> no reply (Q7)
   c.groupName /= name of the first target, not confirmed -> reply renamedGroupReply
@@ -444,8 +455,8 @@ The new messages are in neither `isForwardedGroupMsg`, `requiresSignature` nor `
 | `x.grp.relay.cap` | unchanged: a relay, to owners (`sendRelayCapIfNeeded`) | `relayCap` with `reports`: boolean, false when absent; relays send false now |
 
 ```json
-{"v":"9-24","msgId":"V2luZG93czEyMzQ=","event":"x.grp.relay.report","params":{"reason":"spam","text":"..."}}
-{"v":"9-24","msgId":"MTIzNDU2Nzg5MDEy","event":"x.grp.relay.report.ok","params":{"msgId":"V2luZG93czEyMzQ="}}
+{"v":"9-24","msgId":"V2luZG93czEyMzQ1","event":"x.grp.relay.report","params":{"reason":"spam","text":"..."}}
+{"v":"9-24","msgId":"MTIzNDU2Nzg5MDEy","event":"x.grp.relay.report.ok","params":{"msgId":"V2luZG93czEyMzQ1"}}
 {"v":"9-24","msgId":"QUJDREVGR0hJSktM","event":"x.grp.relay.notice","params":{"notice":{"type":"stopped"}}}
 ```
 
@@ -473,12 +484,10 @@ The post in the operators' group: `x.msg.new` with `MCText`, `msgId` = `reportPo
 | `APIJoinOperatorsGroup` | `/_operators group join <link>` | `CROperatorsGroupJoining` |
 | `APIDeleteOperatorsGroup` | `/_operators group delete` | `CROperatorsGroupDeleted` |
 | `APIStopRelayGroup` | `/_relay stop #<groupId>` | `CRRelayGroupStopped` |
-| `StopRelayGroup` | `/group stop #<name>` | `CRRelayGroupStopped` |
 | `APIResumeRelayGroup` | `/_relay resume #<groupId>` | `CRRelayGroupResumed` |
-| `ResumeRelayGroup` | `/group resume #<name>` | `CRRelayGroupResumed` |
 | `APIDeleteChat` of a relay's group with current membership | `/_delete #<groupId> full` | `CRGroupDeletedUser` |
 
-Relay commands follow `/_relay allow #` and `/group allow #` (Commands.hs:7056-7057).
+Relay commands follow `/_relay allow #` (Commands.hs:7056); forms by group name are not added.
 Operators' group, stop and resume commands: relay user only.
 `APIDeleteChat` of a relay's group with current membership: leave and delete, in place of the role error
 (Commands.hs:1443-1446).
@@ -494,11 +503,13 @@ Event: `CEvtPublicGroupReportUpdated`, on each status change of a stored report.
 | `--operators-group-delete` | `APIDeleteOperatorsGroup` |
 
 Mutually exclusive; valid only with `--relay`; run in `runSimplexChat` after `askCreateRelayAddress`,
-the response printed. Printed texts: Q7.
+in a condition of `chatRelay` alone, as `askCreateRelayAddress` runs only when `chatRelay && not testView`
+(Core.hs:99-101); the response printed with `putStrLn` unless `testView`. Printed texts: Q7.
+Core tests of R15 send the API commands and read their responses; test clients set `testView`.
 
 ## 5. Database
 
-Two migrations, SQLite and PostgreSQL, dated at implementation; the SQLite form:
+Three migrations, SQLite and PostgreSQL, dated at implementation, one per core pull request; the SQLite form:
 
 `M2026xxxx_relay_operators_group`:
 
@@ -535,10 +546,17 @@ CREATE TABLE public_group_report_relays(
 CREATE INDEX idx_public_group_report_relays_group_member_id ON public_group_report_relays(group_member_id);
 ```
 
+`M2026xxxx_relay_stop`:
+
+```sql
+ALTER TABLE groups ADD COLUMN relay_resume_status TEXT;
+```
+
 | Column | Side | Holds |
 |---|---|---|
 | `users.operators_group_id` | relay | the operators' group |
 | `groups.relay_link_position` | relay | the relay's place in the sorted relay link keys, written at each link check |
+| `groups.relay_resume_status` | relay | the own status before `/stop`, restored by `/resume` |
 | `group_members.relay_reports` | subscriber | `reports` of the relay member's `x.grp.relay.cap` |
 | `group_members.report_received_at` | relay | the time of the member's last accepted report |
 | `public_group_reports` | subscriber | the report of the group |
@@ -564,14 +582,14 @@ Core:
 | `src/Simplex/Chat/Protocol.hs` | version 24, `relayReportsVersion`; `reports` of `RelayCapabilities`; `ChatRelayNotice`; the three messages with tags, strings and JSON |
 | `src/Simplex/Chat/Types/Shared.hs` | `RSStopped` |
 | `src/Simplex/Chat/Types.hs` | `relayServesGroup`: `RSStopped`; `PublicGroupReport`, `PublicGroupReportRelay`, `ReportRelayStatus`, `PublicGroupShortId` |
-| `src/Simplex/Chat/Delivery.hs` | `DJRelayRemoved {deleteGroup}`, `DJRelayEvent`, their tags |
-| `src/Simplex/Chat/Messages/CIContent/Events.hs`, `CIContent.hs` | `RGERelayNotice`, its text; `ciRequiresAttention` True |
+| `src/Simplex/Chat/Delivery.hs` | `DJRelayDeleted`, `DJRelayEvent`, their tags |
+| `src/Simplex/Chat/Messages/CIContent/Events.hs`, `CIContent.hs` | `RGERelayNotice`, its text; `ciRequiresAttention`: Q9 |
 | `src/Simplex/Chat/Controller.hs` | relay command types, config, controller fields, commands, responses, the event |
 | `src/Simplex/Chat.hs` | config values in `defaultChatConfig`; the queue and the thread variable in `newChatController` |
 | `src/Simplex/Chat/Options.hs` | `operatorsGroup` |
 | `src/Simplex/Chat/Core.hs` | the option in `runSimplexChat` |
 | `src/Simplex/Chat/Library/Commands.hs` | handlers and parsers of section 4; `relayCommandP`, replies; `runRelayOperators`, started for the relay user with the link checks, stopped in `stopChatController`; link check writes `relay_link_position`; `leaveChannelRelay` replaced by `sendRelayGroupEvent` |
-| `src/Simplex/Chat/Library/Subscriber.hs` | `x.grp.relay.report`, `x.grp.relay.report.ok`, `x.grp.relay.notice`; `reports` of `x.grp.relay.cap` from relay members; `checkSendRcpt`; report statuses on `SENT` and `RCVD`; `ROECommand` and `ROEFirstOwner` to `relayOperatorsQ`; `DJRelayEvent` and `DJRelayRemoved {deleteGroup = True}` in the job worker; the delayed `postPublicGroupReport` |
+| `src/Simplex/Chat/Library/Subscriber.hs` | `x.grp.relay.report`, `x.grp.relay.report.ok`, `x.grp.relay.notice`; `reports` of `x.grp.relay.cap` from relay members; `checkSendRcpt`; report statuses on `SENT` and `RCVD`; `ROECommand` and `ROEFirstOwner` to `relayOperatorsQ`; `DJRelayEvent` and `DJRelayDeleted` in the job worker; the group read for each operation of the delivery workers; the delayed `postPublicGroupReport` |
 | `src/Simplex/Chat/Library/Internal.hs` | `sendRelayGroupEvent`: `leaveChannelRelay` of `APILeaveGroup` (Commands.hs:3372-3381) with the event, the job spec and the deletion of pending delivery as parameters, used by `/leave`, `/delete`, `/stop`; `relayTakesReports`; `reportPost`, `reportPostSharedMsgId`, `postPublicGroupReport`; the shared msg ID of `createSndMessages` and `sendGroupSignedMessages_` |
 | `src/Simplex/Chat/Store/Messages.hs` | the parameter `Maybe SharedMsgId` of `createNewSndMessage`; Nothing: a random ID, as now |
 | `src/Simplex/Chat/Store/Groups.hs` | the operators' group ID; the link position; `relay_reports` of relay members; acceptance of a member's report; the check of a shared msg ID in a group; relay groups by short ID; the stored report and its statuses |
@@ -629,9 +647,9 @@ and `relayChecksInterval`; unit tests in `tests/ProtocolTests.hs`.
 | R8 | for a second report within `relayReportInterval`, the relay sends a receipt, no post and no `x.grp.relay.report.ok`; after the interval, a report with another reason is posted, and a report with the same reason is not |
 | R9 | relays 1 and 2 of operator A and relay 3 of operator B: one post in each group; the post is by the relay at place 0; the relay at place 1 sends `x.grp.relay.report.ok` without posting |
 | R10 | the exact post text with and without each optional field |
-| R11 | `/stop` and `/resume` from an operator: the two relays of the group reply, a relay without the group stays silent |
+| R11 | `/stop` and `/resume` from an operator: the two relays of the group reply, a relay without the group stays silent; `/stop` of a relay in `accepted` and `/resume` restore `accepted` |
 | R12 | for a command with an old name, the relays send the rename reply and change nothing; with `confirm`, they run it |
-| R13 | owner and subscriber get the notice item; an owner's post is not delivered by the stopped relay; after `/resume` the next post is |
+| R13 | owner and subscriber get the notice item; an owner's post is not delivered by the stopped relay; after `/resume` the next post is; the same with a restart of the relay between the last post and `/stop` |
 | R14 | `/leave`: the reply, a new invitation is refused; `/allow`: the next invitation is accepted; `/delete`: subscribers see the relay leave, the relay has no group record, the owner adds it again |
 | R15 | the options: create prints a link; the link is deleted after `operatorsLinkTTL`; create with a group prints a new link; join; delete as owner and as member |
 | R16 | the command menu is in the group profile; the first member via the link gets the owner role, and the link is deleted |
@@ -652,7 +670,7 @@ Each pull request is testable alone and is stacked on the previous one; the core
 |---|---|---|
 | 1 | `core: operators' group of a chat relay`: the first migration, the options, the three commands, `runRelayOperators` with `ROEFirstOwner`, `docs/CHAT-RELAY.md` | R15, R16 |
 | 2 | `core: channel reports to chat relay operators`: version 24, the second migration, `reports` of `RelayCapabilities` stored by subscribers, the report messages, the receipts, the subscriber's commands and event, the post, the fixtures, protocol documents | R3 to R10 |
-| 3 | `core: operator commands for chat relays`: `RSStopped`, `x.grp.relay.notice`, `RGERelayNotice`, `sendRelayGroupEvent` with `DJRelayEvent`, `DJRelayRemoved {deleteGroup}`, `APIDeleteChat` of a relay's group, the commands, the replies | R11 to R14 |
+| 3 | `core: operator commands for chat relays`: `RSStopped`, `x.grp.relay.notice`, `RGERelayNotice`, `sendRelayGroupEvent` with `DJRelayEvent`, `DJRelayDeleted`, the third migration, the delivery workers, `APIDeleteChat` of a relay's group, the commands, the replies | R11 to R14 |
 | 4 | `android, desktop: report channel to operators`, with the user guide | R1, R2, R4 to R6, R13 |
 | 5 | `ios: report channel to operators` | R1, R2, R4 to R6, R13 |
 | 6 | `scripts/relay: operators' group options`, after the release with pull request 1 moves `CHAT_REF` | R15 |

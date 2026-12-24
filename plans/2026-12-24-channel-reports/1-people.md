@@ -66,7 +66,7 @@ Relay:
 | R12 (U5) | A relay runs a command when Name is the current name of the channel, or when ` confirm` is at the end of the command. Otherwise it replies with the current name and the command with ` confirm`. |
 | R13 (U5, U8) | On `/stop`, the relay sends the notice `x.grp.relay.notice` of the type `stopped` to the owners and subscribers of the channel; their apps show "‹relay name› stopped delivering this channel." |
 | R14 (U6) | `/leave`: the relay leaves the channel and refuses its later invitations; `/allow`: the relay lifts the refusal. `/delete` is accepted in every state: the relay leaves the channel and deletes its messages, its files and its record of the channel; then the owner can add the relay again while the channel link is valid. |
-| R15 (U7) | `--operators-group-create`: a relay without the group creates it, as its owner, with the command menu; it prints a one-time link for the first owner and deletes the link 10 minutes after the start. A relay with the group prints a new one-time link. `--operators-group-join LINK`: the relay joins the group as a member. `--operators-group-delete`: the relay deletes the group. |
+| R15 (U7) | `--operators-group-create`: a relay without the group creates it, as its owner, with the command menu; it prints a one-time link for the first owner and deletes the link 10 minutes after the start. A relay with the group prints a new one-time link; a relay that joined the group as a member gets an error, as only admins and owners create group links. `--operators-group-join LINK`: the relay joins the group as a member. `--operators-group-delete`: the relay deletes the group. |
 | R16 (U7) | The command menu has `/stop`, `/resume`, `/leave`, `/allow`, `/delete`. The person who joins first by the one-time link gets the owner role; the team is invited from the app. |
 
 The post (R10):
@@ -109,11 +109,15 @@ flowchart LR
   R1 -- "x.grp.relay.notice" --> M["Channel owners and subscribers"]
 ```
 
-The own status of a relay in a channel; `stopped` is new:
+The own status of a relay in a channel; `stopped` is new, and `/resume` restores the status before `/stop`:
 
 ```mermaid
 stateDiagram-v2
+  accepted --> stopped: /stop
+  acknowledged_roster --> stopped: /stop
   active --> stopped: /stop
+  stopped --> accepted: /resume
+  stopped --> acknowledged_roster: /resume
   stopped --> active: /resume
   active --> rejected: /leave
   stopped --> rejected: /leave
