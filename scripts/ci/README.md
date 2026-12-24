@@ -61,7 +61,7 @@ Endpoint: https://docs.github.com/en/rest/actions/workflows#create-a-workflow-di
 |---|---|---|
 | `tests` | empty | hspec match patterns, one per line (`\n` in JSON); `/` runs the whole suite, and an empty value builds without tests |
 | `base` | `master` | the branch that the changes are compared with:<br>`stable` for a branch cut from stable<br>the parent branch for a stacked branch |
-| `bench` | `false` | `true`: the build at -O2, then [picture-bench](#picture-benchmark) in build-linux on ubuntu-22.04 x86_64 and ubuntu-24.04-arm, without the iOS simulator |
+| `bench` | `false` | `true`: the build at -O2, then [picture-bench](#picture-benchmark) in build-linux on ubuntu-22.04 x86_64 and ubuntu-24.04-arm, without the iOS simulator and sandbox-sanitizers |
 | `bench_macos` | `false` | with `bench`: also picture-bench in build-macos on macos-latest aarch64, which uses paid minutes, without the macos-15-intel build and the macOS tests |
 | `bench_arm` | `false` | `true`: the job picture-bench-arm builds at -O2 and runs picture-bench on an ubuntu-24.04-arm runner; maybe-release skips the check of changes, so the dispatch runs no other build or test job |
 | `bench_quality` | false | with `bench_arm`: in place of the sends, picture-bench prepares the pictures of scripts/ci/picture-quality.tsv, downloaded from Wikimedia Commons and checked by SHA-1, with master's pipeline and the branch's: the largest picture without a size limit, the picture sent within 261120 bytes and the preview within 14000 characters; scripts/ci/picture-quality.py scores each against the source resized by Lanczos with SSIMULACRA 2 of libjxl v0.11.1, and writes the tables and the bytes to the job summary |
