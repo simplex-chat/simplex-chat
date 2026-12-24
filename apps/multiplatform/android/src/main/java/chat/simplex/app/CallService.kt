@@ -90,7 +90,7 @@ class CallService: Service() {
     val avatar = if (image == null || previewMode == NotificationPreviewMode.HIDDEN.name)
       null
     else
-      cachedPreviewOrDecode(image, pictureScope) { if (chatModel.activeCall.value?.contact?.image == image) updateNotification() }
+      cachedNotificationIconOrDecode(image, pictureScope) { if (chatModel.activeCall.value?.contact?.image == image) updateNotification() }
     val largeIcon = avatar?.asAndroidBitmap() ?: BitmapFactory.decodeResource(resources, R.drawable.icon)
 
     val ntf = createNotification(title, text, largeIcon, call?.connectedAt)

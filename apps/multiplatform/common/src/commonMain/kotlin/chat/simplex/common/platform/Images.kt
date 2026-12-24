@@ -371,11 +371,10 @@ fun previewFitBox(width: Dp, height: Dp): IntSize =
 private fun cachedIconPreview(dataUri: String): ImageBitmap? =
   cachedBase64Bitmaps(dataUri).firstOrNull { (box, preview) -> pictureCovers(preview, iconBox) || !pictureCovers(preview, box) }?.second
 
-fun cachedPreviewOrDecode(dataUri: String, scope: PictureScope, onDecoded: () -> Unit): ImageBitmap? =
-  cachedIconPreview(dataUri) ?: null.also {
+fun cachedNotificationIconOrDecode(dataUri: String, scope: PictureScope, onDecoded: () -> Unit): ImageBitmap? =
+  cachedNotificationIcon(dataUri) ?: null.also {
     withApi {
-      PictureDecoder.decoded(PictureDecoder.previews, PreviewKey(dataUri, pictureBox), scope) { base64ToBitmap(dataUri, it) }
-      if (cachedBase64Bitmap(dataUri) != null) onDecoded()
+      if (notificationIcon(dataUri, scope) != null) onDecoded()
     }
   }
 

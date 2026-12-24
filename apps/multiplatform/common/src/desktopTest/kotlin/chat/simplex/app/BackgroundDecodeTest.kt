@@ -848,19 +848,20 @@ class BackgroundDecodeTest {
   }
 
   @Test
-  fun aPreviewTheUiThreadMissesIsDecodedOffItAndReportedOnIt() {
+  fun aCallIconTheUiThreadMissesIsDecodedOffItAndReportedOnItWithoutThePreviewCache() {
     awaitDecodes()
-    val preview = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.RED))
+    val preview = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color(Random.nextInt(1 shl 24))))
     val pictures = FakePictures()
     try {
       val decodes = recordDecodes(emptyMap())
       val reported = CompletableDeferred<Thread>()
       val (shown, ui) = runBlocking(Dispatchers.Main) {
-        cachedPreviewOrDecode(preview, PictureScope()) { reported.complete(Thread.currentThread()) } to Thread.currentThread()
+        cachedNotificationIconOrDecode(preview, PictureScope()) { reported.complete(Thread.currentThread()) } to Thread.currentThread()
       }
       assertNull(shown)
       assertEquals(ui, runBlocking { withTimeout(TimeUnit.SECONDS.toMillis(DECODE_WAIT_SECONDS)) { reported.await() } })
-      assertNotNull(cachedPreviewOrDecode(preview, PictureScope()) { error("decoded again") })
+      assertNull(cachedBase64Bitmap(preview))
+      assertNotNull(cachedNotificationIconOrDecode(preview, PictureScope()) { error("decoded again") })
       assertTrue(decodes.isNotEmpty())
       assertTrue(decodes.none { it == ui }, "decoded on the UI thread")
     } finally {
