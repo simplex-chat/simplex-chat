@@ -28,14 +28,17 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import chat.simplex.app.model.NtfManager
+import chat.simplex.common.model.API
 import chat.simplex.common.model.CIFile
 import chat.simplex.common.model.CIFileStatus
+import chat.simplex.common.model.CR
 import chat.simplex.common.model.ChatController.appPrefs
 import chat.simplex.common.model.Contact
 import chat.simplex.common.model.CryptoFile
 import chat.simplex.common.model.FileProtocol
 import chat.simplex.common.model.NotificationPreviewMode
 import chat.simplex.common.model.User
+import chat.simplex.common.model.json
 import chat.simplex.common.platform.MAX_PICTURE_SIDE
 import chat.simplex.common.platform.NotificationAction
 import chat.simplex.common.platform.base64ToBitmap
@@ -75,6 +78,7 @@ import chat.simplex.testjni.SignalHandlers
 import chat.simplex.testjni.ThreadClamps
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.Clock
+import kotlinx.serialization.decodeFromString
 import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -662,6 +666,29 @@ class PictureSandboxTest {
     }
   }
 
+  @Test
+  fun aCallCancelledDuringItsWaitIsNotPosted() = withNotifications { manager ->
+    val foreground = isAppOnForeground
+    isAppOnForeground = false
+    try {
+      for (cancel in listOf(NtfManager::cancelCallNotification, NtfManager::cancelAllNotifications)) {
+        val icon = uniqueIcon()
+        withDecodesHeld(listOf(icon)) { release ->
+          assertTrue(NtfManager.notifyCallInvitation(recordedInvitation(icon)))
+          cancel()
+          Thread.sleep(500)
+          release()
+          waitFor { cachedNotificationIcon(icon) != null }
+          Thread.sleep(500)
+          assertNull(posted(manager, NtfManager.CallNotificationId))
+        }
+      }
+    } finally {
+      isAppOnForeground = foreground
+      NtfManager.cancelCallNotification()
+    }
+  }
+
   private fun withNotifications(test: (NotificationManager) -> Unit) {
     if (Build.VERSION.SDK_INT >= 33) {
       InstrumentationRegistry.getInstrumentation().uiAutomation.grantRuntimePermission(context.packageName, "android.permission.POST_NOTIFICATIONS")
@@ -692,6 +719,11 @@ class PictureSandboxTest {
 
   private fun notifyMessage(chatId: String, text: String, icon: String) =
     NtfManager.displayNotification(User.sampleData, chatId, "alice", text, icon, listOf(NotificationAction.ACCEPT_CONTACT_REQUEST))
+
+  private fun recordedInvitation(icon: String): RcvCallInvitation =
+    json.decodeFromString<List<API>>(testAssets.open("invitations.json").bufferedReader().use { it.readText() })
+      .firstNotNullOf { (it.result as? CR.CallInvitation)?.callInvitation }
+      .let { it.copy(contact = it.contact.copy(profile = it.contact.profile.copy(image = icon))) }
 
   private fun posted(manager: NotificationManager, id: Int): StatusBarNotification? = manager.activeNotifications.firstOrNull { it.id == id }
 

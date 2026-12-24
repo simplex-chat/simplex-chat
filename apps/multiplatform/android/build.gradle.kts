@@ -88,7 +88,7 @@ android {
         jniLibs.useLegacyPackaging = rootProject.extra["compression.level"] as Int != 0
     }
     android.sourceSets["main"].assets.setSrcDirs(listOf("../common/src/commonMain/resources/assets"))
-    android.sourceSets["androidTest"].assets.setSrcDirs(listOf("../../../tests/fixtures/gif"))
+    android.sourceSets["androidTest"].assets.setSrcDirs(listOf("../../../tests/fixtures/gif", "../../../tests/fixtures/api/calls"))
     android.sourceSets["androidTest"].java.srcDir("../common/src/benchTest/kotlin")
     val isRelease = gradle.startParameter.taskNames.find { it.lowercase().contains("release") } != null
     val isBundle = gradle.startParameter.taskNames.find { it.lowercase().contains("bundle") } != null
