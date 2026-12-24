@@ -4729,6 +4729,66 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertTrue(images.first === shown.image)
     }
 
+    @MainActor
+    func testVideoKeepsItsPlayerWhileItsPreviewDecodes() throws {
+        XCTAssertNil(try playerMadeWhenThePreviewDecodes { video in
+            ChatItemView(chat: Chat(chatInfo: .direct(contact: Contact.sampleData)), im: ItemsModel(secondaryIMFilter: nil), chatItem: video, scrollToItem: { _ in }, maxWidth: 300)
+        })
+        XCTAssertNil(try playerMadeWhenThePreviewDecodes { video in
+            ChatPreviewView(chat: Chat(chatInfo: .direct(contact: Contact.sampleData), chatItems: [video]), progressByTimeout: .constant(false))
+        })
+    }
+
+    @MainActor
+    private func playerMadeWhenThePreviewDecodes<V: View>(_ view: (ChatItem) -> V) throws -> AVPlayer? {
+        let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        let name = "video-\(UUID().uuidString).mp4"
+        try Data(count: 16).write(to: getAppFilePath(name))
+        defer { removeFile(name) }
+        let preview = try previewUri(picture(CGSize(width: 40, height: 30), UIColor(hue: .random(in: 0...1), saturation: 1, brightness: 1, alpha: 1)))
+        let video = ChatItem(
+            chatDir: .directRcv,
+            meta: CIMeta.getSample(1, .now, "", .rcvRead),
+            content: .rcvMsgContent(msgContent: .video(text: "", image: preview, duration: 5)),
+            file: CIFile.getSample(fileId: 9536, fileName: name, filePath: name)
+        )
+        let player = getAppFilePath(name).absoluteString + "false"
+        let lock = NSLock()
+        var started = false
+        let release = DispatchSemaphore(value: 0)
+        let open = chatImageOpen
+        chatImageOpen = { source, key, nonce, origin, width, height, info in
+            if !Thread.isMainThread && source.map({ String(cString: $0) }) == preview {
+                lock.lock()
+                started = true
+                lock.unlock()
+                release.wait()
+            }
+            return open(source, key, nonce, origin, width, height, info)
+        }
+        defer { chatImageOpen = open }
+        defer { release.signal() }
+        let window = UIWindow(windowScene: windowScene)
+        window.rootViewController = UIHostingController(rootView: view(video).environmentObject(ChatModel.shared).environmentObject(snapshotTheme(false).toAppTheme()))
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        XCTAssertTrue(runLoopUntil(5) {
+            lock.lock()
+            defer { lock.unlock() }
+            return started
+        })
+        XCTAssertNotNil(VideoPlayerView.players.removeValue(forKey: player))
+        release.signal()
+        settlePictures()
+        RunLoop.main.run(until: Date.now.addingTimeInterval(0.3))
+        return VideoPlayerView.players[player]
+    }
+
     private func refusedPreview() throws -> (request: PictureRequest, opens: () -> Int, restore: () -> Void) {
         let broken = "data:image/jpg;base64," + (Data([0xFF, 0xD8, 0xFF, 0xD9]) + Data(UUID().uuidString.utf8)).base64EncodedString()
         let lock = NSLock()
