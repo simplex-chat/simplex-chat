@@ -51,7 +51,7 @@ sources=("$root/host.c" "$root/module.c" "$root/wabt/wasm2c/wasm-rt-mem-impl.c")
 for memory in "${memories[@]}"; do
   defines=()
   options=detect_leaks=1
-  [ "$memory" = bounds ] && defines=(-DWASM_RT_MEMCHECK_BOUNDS_CHECK=1)
+  [ "$memory" = bounds ] && defines=(-DWASM_RT_USE_MMAP=0)
   [ "$memory" = guard ] && options=detect_leaks=1:handle_segv=0:handle_sigbus=0:allow_user_segv_handler=1
   objects=()
   start=$(date +%s)
