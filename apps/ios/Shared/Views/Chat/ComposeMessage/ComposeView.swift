@@ -680,8 +680,8 @@ struct ComposeView: View {
             if UIPasteboard.general.hasImages {
                 Button("Paste image") {
                     UIPasteboard.general.itemProviders.forEach { p in
-                        if p.hasItemConformingToTypeIdentifier(UTType.data.identifier) {
-                            p.loadFileRepresentation(forTypeIdentifier: UTType.data.identifier) { url, error in
+                        if p.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
+                            p.loadFileRepresentation(forTypeIdentifier: UTType.image.identifier) { url, error in
                                 if let url = url, let image = UploadContent.loadImageFileFromURL(url: url) {
                                     chosenMedia.append(image)
                                 }

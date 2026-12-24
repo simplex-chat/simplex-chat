@@ -197,9 +197,9 @@ class CustomUITextField: UITextView, UITextViewDelegate {
                         var totalImages = 0
                         var processed = 0
                         UIPasteboard.general.itemProviders.forEach { p in
-                            if p.hasItemConformingToTypeIdentifier(UTType.data.identifier) {
+                            if p.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
                                 totalImages += 1
-                                p.loadFileRepresentation(forTypeIdentifier: UTType.data.identifier) { url, error in
+                                p.loadFileRepresentation(forTypeIdentifier: UTType.image.identifier) { url, error in
                                     processed += 1
                                     if let url = url, let image = UploadContent.loadImageFileFromURL(url: url) {
                                         images.append(image)
@@ -235,8 +235,10 @@ class CustomUITextField: UITextView, UITextViewDelegate {
                 in: NSRange(location: 0, length: textView.attributedText.length),
                 options: [],
                 using: { value, range, _ in
-                    if let attachment = (value as? NSTextAttachment)?.fileWrapper?.regularFileContents {
-                        attachments.append(attachment)
+                    if let wrapper = (value as? NSTextAttachment)?.fileWrapper, let attachment = wrapper.regularFileContents {
+                        if let name = wrapper.preferredFilename, UTType(filenameExtension: (name as NSString).pathExtension)?.conforms(to: .image) == true {
+                            attachments.append(attachment)
+                        }
                         newAttributedText.replaceCharacters(in: NSMakeRange(range.location - rangeDiff, range.length), with: "")
                         rangeDiff += range.length
                     }

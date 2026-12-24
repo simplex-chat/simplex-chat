@@ -4859,21 +4859,23 @@ final class PictureSandboxTests: XCTestCase {
         AlertManager.shared.presentAlert = false
     }
 
-    func testPastedTextSkippedWithoutTheDecodingAlert() {
-        let text = NSItemProvider(object: "pasted text" as NSString)
-        XCTAssertTrue(text.hasItemConformingToTypeIdentifier(UTType.data.identifier))
+    @MainActor
+    func testPastedTextBesideAPictureSkippedWithoutTheDecodingAlert() throws {
+        let png = try XCTUnwrap(picture(CGSize(width: 64, height: 48), .orange).pngData())
+        defer { UIPasteboard.general.items = [] }
+        UIPasteboard.general.items = [[UTType.utf8PlainText.identifier: "pasted text"], [UTType.png.identifier: png]]
+        let field = CustomUITextField(parent: nil, height: .constant(0))
+        var added: [UploadContent] = []
+        field.setOnTextChangedListener { _, images in added = images }
+        let suggested = UIMenu(children: [UICommand(title: "Paste", action: #selector(UIResponderStandardEditActions.paste(_:)))])
+        let menu = field.textView(field, editMenuForTextIn: NSRange(), suggestedActions: [suggested])
+        let paste = try XCTUnwrap((menu?.children.first as? UIMenu)?.children.first as? UIAction)
+        let control = UIControl()
+        control.addAction(paste, for: .primaryActionTriggered)
         AlertManager.shared.presentAlert = false
-        let loaded = expectation(description: "file representation loaded")
-        var url: URL?
-        var content: UploadContent?
-        text.loadFileRepresentation(forTypeIdentifier: UTType.data.identifier) { fileUrl, _ in
-            url = fileUrl
-            content = fileUrl.flatMap { UploadContent.loadImageFileFromURL(url: $0) }
-            loaded.fulfill()
-        }
-        wait(for: [loaded], timeout: 5)
-        XCTAssertNotNil(url)
-        XCTAssertNil(content)
+        control.sendActions(for: .primaryActionTriggered)
+        XCTAssertTrue(runLoopUntil(10) { !added.isEmpty })
+        guard case .preparedImage? = added.first, added.count == 1 else { return XCTFail("not attached: \(added)") }
         XCTAssertFalse(runLoopUntil(1) { AlertManager.shared.presentAlert })
     }
 
@@ -4884,9 +4886,7 @@ final class PictureSandboxTests: XCTestCase {
         let field = CustomUITextField(parent: nil, height: .constant(0))
         var added: [Int] = []
         field.setOnTextChangedListener { _, images in added.append(images.count) }
-        let attachment = NSTextAttachment()
-        attachment.fileWrapper = FileWrapper(regularFileWithContents: jpeg)
-        field.attributedText = NSAttributedString(attachment: attachment)
+        field.attributedText = fileAttachment("picture.jpg", jpeg)
         let temporary = { Set(try FileManager.default.contentsOfDirectory(atPath: getTempFilesDirectory().path).filter { $0.hasPrefix("image_") }) }
         let before = try temporary()
         field.textViewDidChange(field)
@@ -4905,6 +4905,24 @@ final class PictureSandboxTests: XCTestCase {
         }
         XCTAssertEqual(added, [0, 1])
         XCTAssertEqual(try temporary(), before)
+    }
+
+    @MainActor
+    func testPastedTextAttachmentBesideAPictureSkippedWithoutTheDecodingAlert() throws {
+        try FileManager.default.createDirectory(at: getTempFilesDirectory(), withIntermediateDirectories: true)
+        let jpeg = try XCTUnwrap(picture(CGSize(width: 64, height: 48), .orange).jpegData(compressionQuality: 0.9))
+        let field = CustomUITextField(parent: nil, height: .constant(0))
+        var added: [Int] = []
+        field.setOnTextChangedListener { _, images in added.append(images.count) }
+        let pasted = NSMutableAttributedString(attributedString: fileAttachment("pasted.txt", Data("pasted text".utf8)))
+        pasted.append(fileAttachment("picture.jpg", jpeg))
+        field.attributedText = pasted
+        AlertManager.shared.presentAlert = false
+        field.textViewDidChange(field)
+        XCTAssertEqual(field.attributedText.length, 0)
+        XCTAssertTrue(runLoopUntil(10) { added.count == 2 })
+        XCTAssertEqual(added, [0, 1])
+        XCTAssertFalse(runLoopUntil(1) { AlertManager.shared.presentAlert })
     }
 
     func testPastedPictureKeepsOnlyTheFileItSends() throws {
@@ -5660,6 +5678,14 @@ final class PictureSandboxTests: XCTestCase {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
         try data.write(to: url)
         return url
+    }
+
+    private func fileAttachment(_ name: String, _ data: Data) -> NSAttributedString {
+        let wrapper = FileWrapper(regularFileWithContents: data)
+        wrapper.preferredFilename = name
+        let attachment = NSTextAttachment()
+        attachment.fileWrapper = wrapper
+        return NSAttributedString(attachment: attachment)
     }
 }
 
