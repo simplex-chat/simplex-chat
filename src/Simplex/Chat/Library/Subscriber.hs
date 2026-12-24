@@ -1841,7 +1841,9 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               action cmdData
           | otherwise -> err cmdId $ "not matching connection id or unexpected response, corrId = " <> show corrId
         Just CommandData {cmdId, cmdConnId = Nothing} -> err cmdId $ "no command connection id, corrId = " <> show corrId
-        Nothing -> throwChatError . CEAgentCommandError $ "command not found, corrId = " <> show corrId
+        Nothing -> do
+          void $ withStore $ \db -> getConnectionEntity db cxt user $ AgentConnId agentConnId
+          throwChatError . CEAgentCommandError $ "command not found, corrId = " <> show corrId
       where
         err cmdId msg = do
           withStore' $ \db -> updateCommandStatus db user cmdId CSError
