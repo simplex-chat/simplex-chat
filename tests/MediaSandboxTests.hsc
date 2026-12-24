@@ -66,7 +66,7 @@ mediaSandboxTests = do
     it "should decode JPEG with the pixels of hs-jpeg-turbo at each DCT scale whose frame fits its box unresized" testSameAsJpegTurbo
     it "should decode what was received of a cut-off JPEG and PNG" testCutOff
     it "should refuse malformed JPEG, PNG, TIFF, BMP, GIF and WebP pictures" testMalformed
-    it "should report camera RAW, BigTIFF and HEIC as unsupported" testUnsupported
+    it "should report HEIC and camera RAW as unsupported, and refuse AVIF, JPEG XL, ICO, PSD and BigTIFF" testUnsupported
     it "should read the EXIF orientation of JPEG, TIFF and WebP" testOrientations
     it "should read a WebP's canvas from a prefix that ends before its image, and refuse a prefix that ends before its EXIF chunk" testWebpPrefixes
     it "should show CMYK JPEGs inverted, with and without Adobe's marker" testCmyk
@@ -273,7 +273,7 @@ testMalformed = do
     pixelsOf input >>= (`shouldSatisfy` isLeft)
   pixelsOf "\xFF\xD8\xFF\xD9" `shouldReturn` Left (FRefused "no image in JPEG")
   headerOf defaultLimits (InputBytes $ withWidth 65500) `shouldReturn` Right (ImageHeader JPEG 65500 23 1 1 1)
-  pixelsOf "\0\0\1\0" `shouldReturn` Left FUnsupported
+  pixelsOf "\0\0\1\0" `shouldReturn` Left (FRefused "unsupported image format")
   forM_ inputs \input -> forM_ [0, 7 .. B.length input - 1] \i ->
     pixelsOf (flipByte i input) >>= \case
       Right _ -> pure ()
@@ -282,16 +282,32 @@ testMalformed = do
 testUnsupported :: IO ()
 testUnsupported = do
   let tiff = BL.toStrict $ encodeTiff $ photo (37, 23)
+      isoMedia brand = "\0\0\0\x18" <> "ftyp" <> brand <> B.replicate 12 0
+      padded signature = signature <> B.replicate 16 0
   headerOf defaultLimits (InputBytes tiff) >>= (`shouldSatisfy` isRight)
   forM_
-    [ tiffWith [(256, 3, 16), (50706, 1, 0x00040101)],
-      tiffWith [(254, 4, 1), (256, 3, 16), (330, 4, 64)],
-      tiffWith [(256, 3, 16), (262, 3, 32803)],
-      B.take 8 tiff <> "CR\2\0" <> B.drop 12 tiff,
-      "II+\0\8\0\0\0" <> B.replicate 16 0,
-      "\0\0\0\x18" <> "ftypheic" <> B.replicate 12 0
+    ( [ tiffWith [(256, 3, 16), (50706, 1, 0x00040101)],
+        tiffWith [(254, 4, 1), (256, 3, 16), (330, 4, 64)],
+        tiffWith [(256, 3, 16), (262, 3, 32803)],
+        B.take 8 tiff <> "CR\2\0" <> B.drop 12 tiff,
+        isoMedia "crx ",
+        padded "FUJIFILMCCD-RAW 0201"
+      ]
+        <> map padded ["IIRO", "IIRS", "MMOR", "MMSR", "IIU\0", "MM\0U"]
+        <> map isoMedia ["heic", "heix", "hevc", "hevx", "heim", "heis", "mif1", "msf1"]
+    )
+    \input -> (input,) <$> headerOf defaultLimits (InputBytes input) `shouldReturn` (input, Left FUnsupported)
+  forM_
+    [ isoMedia "avif",
+      isoMedia "avis",
+      padded "\xFF\x0A",
+      padded "\0\0\0\x0CJXL \r\n\x87\n",
+      padded "\0\0\1\0\1\0",
+      padded "8BPS\0\1",
+      padded "II+\0\8\0\0\0",
+      padded "MM\0+\0\8\0\0"
     ]
-    \input -> headerOf defaultLimits (InputBytes input) `shouldReturn` Left FUnsupported
+    \input -> (input,) <$> headerOf defaultLimits (InputBytes input) `shouldReturn` (input, Left (FRefused "unsupported image format"))
   let pyramid = tiffWith [(256, 3, 2), (257, 3, 1), (258, 3, 8), (259, 3, 1), (262, 3, 1), (273, 4, 134), (277, 3, 1), (278, 3, 1), (279, 4, 2), (330, 4, 8)] <> "\1\2"
   headerOf defaultLimits (InputBytes pyramid) `shouldReturn` Right (ImageHeader TIFF 2 1 1 1 1)
 

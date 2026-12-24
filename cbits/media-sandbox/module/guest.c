@@ -36,6 +36,8 @@ static struct {
 
 #define BMP_FILE_HEADER_SIZE 14
 
+#define FORMAT_UNKNOWN UINT32_MAX
+
 __attribute__((import_module("env"), import_name("read"))) void host_read(uint64_t offset, uint8_t *bytes, uint32_t size);
 
 __attribute__((import_module("env"), import_name("rows"))) void host_rows(const uint8_t *pixels, uint32_t y, uint32_t count);
@@ -58,6 +60,22 @@ const char *guest_message(const char *text)
   return message;
 }
 
+static int converted_by_platform(const uint8_t *data, size_t size)
+{
+  static const char brands[][5] = {"heic", "heix", "hevc", "hevx", "heim", "heis", "mif1", "msf1", "crx "};
+  size_t i;
+
+  if (size >= 12 && !memcmp(data + 4, "ftyp", 4))
+    for (i = 0; i < sizeof(brands) / sizeof(brands[0]); i++)
+      if (!memcmp(data + 8, brands[i], 4))
+        return 1;
+  if (size >= 8 && !memcmp(data, "FUJIFILM", 8))
+    return 1;
+  if (size >= 4 && (!memcmp(data, "IIRO", 4) || !memcmp(data, "IIRS", 4) || !memcmp(data, "MMOR", 4) || !memcmp(data, "MMSR", 4)))
+    return 1;
+  return size >= 4 && (!memcmp(data, "IIU\0", 4) || !memcmp(data, "MM\0U", 4));
+}
+
 static uint32_t image_format(const uint8_t *data, size_t size)
 {
   if (size >= 2 && !memcmp(data, "\xFF\xD8", 2))
@@ -72,7 +90,7 @@ static uint32_t image_format(const uint8_t *data, size_t size)
     return FORMAT_BMP;
   if (size >= 4 && (!memcmp(data, "II*\0", 4) || !memcmp(data, "MM\0*", 4)))
     return FORMAT_TIFF;
-  return 0;
+  return converted_by_platform(data, size) ? 0 : FORMAT_UNKNOWN;
 }
 
 static DecodeMemory canvas_memory(void)

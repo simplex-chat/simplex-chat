@@ -10,6 +10,7 @@ import chat.simplex.common.ui.theme.ThemeWallpaper
 import chat.simplex.common.views.chat.ComposePreview
 import chat.simplex.common.views.chat.ComposeState
 import chat.simplex.common.views.chat.processPickedMedia
+import chat.simplex.common.views.helpers.AlertManager
 import chat.simplex.common.views.helpers.MAX_IMAGE_SIZE
 import chat.simplex.common.views.helpers.UploadContent
 import chat.simplex.common.views.helpers.removeWallpaperFile
@@ -26,6 +27,8 @@ import org.junit.Assume.assumeTrue
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import java.util.Base64
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -178,18 +181,32 @@ class PictureSandboxTest {
   }
 
   @Test
-  fun aPickedPictureInAFormatTheCoreDoesNotDecodeIsConvertedByThePlatform() = withTempDir { dir ->
-    val wbmp = File(dir.toFile(), "picked.png").apply { ImageIO.write(BufferedImage(8, 8, BufferedImage.TYPE_BYTE_BINARY), "wbmp", this) }
-    val (images, content) = pickMedia(wbmp)
+  fun aPickedCameraRawFileIsConvertedByThePlatform() = withTempDir { dir ->
+    val raw = cameraRawTiff(File(dir.toFile(), "picked.tif"))
+    val (images, content) = pickMedia(raw)
     assertTrue(images.single().startsWith("data:image/"))
-    assertEquals(listOf<UploadContent>(UploadContent.SimpleImage(wbmp.toURI())), content)
+    assertEquals(listOf<UploadContent>(UploadContent.SimpleImage(raw.toURI())), content)
+  }
+
+  @Test
+  fun aPickedPictureInAnotherFormatTheCoreDoesNotDecodeShowsTheDecodingAlert() = withTempDir { dir ->
+    val wbmp = File(dir.toFile(), "picked.png").apply { ImageIO.write(BufferedImage(8, 8, BufferedImage.TYPE_BYTE_BINARY), "wbmp", this) }
+    val state = mutableStateOf(ComposeState(useLinkPreviews = false))
+    AlertManager.shared.hideAllAlerts()
+    try {
+      runBlocking { state.processPickedMedia(listOf(wbmp.toURI()), null) }
+      assertSame(ComposePreview.NoPreview, state.value.preview)
+      assertTrue(AlertManager.shared.hasAlertsShown())
+    } finally {
+      AlertManager.shared.hideAllAlerts()
+    }
   }
 
   @Test
   fun aPickedWallpaperIsStoredAsJpegOrPngAlsoWhenThePlatformConvertsIt() = withTempDir { dir ->
     val jpeg = File(dir.toFile(), "picked.jpg").apply { writeBytes(File(TEST_JPG).readBytes()) }
-    val wbmp = File(dir.toFile(), "picked.png").apply { ImageIO.write(BufferedImage(8, 8, BufferedImage.TYPE_BYTE_BINARY), "wbmp", this) }
-    for ((picked, size) in listOf(jpeg to IntSize(1280, 720), wbmp to IntSize(8, 8))) {
+    val raw = cameraRawTiff(File(dir.toFile(), "picked.tif"))
+    for ((picked, size) in listOf(jpeg to IntSize(1280, 720), raw to IntSize(8, 8))) {
       val saved = assertNotNull(runBlocking { savePickedWallpaper(picked.toURI()) })
       try {
         val stored = File(getWallpaperFilePath(saved)).readBytes()
@@ -254,6 +271,18 @@ class PictureSandboxTest {
     runBlocking { state.processPickedMedia(listOf(picked.toURI()), null, transferred) }
     val media = state.value.preview as ComposePreview.MediaPreview
     return media.images to media.content
+  }
+
+  private fun cameraRawTiff(file: File): File {
+    val entries = listOf(
+      listOf(256, 3, 1, 8), listOf(257, 3, 1, 8), listOf(258, 3, 1, 8), listOf(259, 3, 1, 1), listOf(262, 3, 1, 1),
+      listOf(273, 4, 1, 134), listOf(277, 3, 1, 1), listOf(278, 3, 1, 8), listOf(279, 4, 1, 64), listOf(50706, 1, 4, 0x0401)
+    )
+    val tiff = ByteBuffer.allocate(134 + 64).order(ByteOrder.LITTLE_ENDIAN)
+    tiff.put("II*\u0000".toByteArray()).putInt(8).putShort(entries.size.toShort())
+    for ((tag, type, count, value) in entries) tiff.putShort(tag.toShort()).putShort(type.toShort()).putInt(count).putInt(value)
+    tiff.putInt(0).put(ByteArray(64) { (it * 4).toByte() })
+    return file.apply { writeBytes(tiff.array()) }
   }
 
   private fun dataUri(path: String): String = "data:image/jpg;base64," + Base64.getEncoder().encodeToString(File(path).readBytes())

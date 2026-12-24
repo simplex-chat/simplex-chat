@@ -579,7 +579,7 @@ testPrepareImageFdCApi ps = do
   isOpen piped pipedFile `shouldReturn` False
   pdf <- openFd "./tests/fixtures/test.pdf"
   pdfFile <- fdStat pdf
-  preparedFd pdf `shouldReturn` PPUnsupported
+  preparedFd pdf `shouldReturn` PPRefused "unsupported image format"
   isOpen pdf pdfFile `shouldReturn` False
   dir <- withFilePath "./tests/fixtures" $ \path -> c_open path o_RDONLY 0
   dirFile <- fdStat dir
@@ -655,6 +655,10 @@ testPrepareImageStatusesCApi ps = do
     path <- writeTmp ps name bytes
     r <- prepareImageC (Just path) True Nothing
     (name, r) `shouldBe` (name, PPUnsupported)
+  forM_ refused $ \(name, bytes) -> do
+    path <- writeTmp ps name bytes
+    r <- prepareImageC (Just path) True Nothing
+    (name, r) `shouldBe` (name, PPRefused "unsupported image format")
   broken <- writeTmp ps "broken.jpg" "\xFF\xD8\xFF\xD9"
   PPRefused _ <- prepareImageC (Just broken) True Nothing
   PPTransient _ <- prepareImageC (Just "./tests/fixtures/missing.jpg") True Nothing
@@ -666,7 +670,10 @@ testPrepareImageStatusesCApi ps = do
     unsupported =
       [ ("photo.heic", "\0\0\0\x18" <> "ftypheic" <> B.replicate 12 0),
         ("photo.dng", tiffWith [(256, 3, 16), (50706, 1, 0x00040101)]),
-        ("photo.nef", tiffWith [(254, 4, 1), (256, 3, 16), (330, 4, 64)]),
+        ("photo.nef", tiffWith [(254, 4, 1), (256, 3, 16), (330, 4, 64)])
+      ]
+    refused =
+      [ ("photo.avif", "\0\0\0\x18" <> "ftypavif" <> B.replicate 12 0),
         ("big.tif", "II+\0\8\0\0\0" <> B.replicate 16 0),
         ("test.pdf", "%PDF-1.4" <> B.replicate 16 0)
       ]
@@ -730,8 +737,9 @@ testImageOpenCApi ps = do
   ([0, 64, 32, 1, 1, 0, 1], p3Image) <- imageOpen p3 Nothing 1 (4320, 4320)
   cChatImageClose p3Image
   heic <- writeTmp ps "photo.heic" $ "\0\0\0\x18" <> "ftypheic" <> B.replicate 12 0
+  icon <- writeTmp ps "favicon.ico" $ "\0\0\1\0\1\0" <> B.replicate 16 0
   broken <- writeTmp ps "broken.jpg" "\xFF\xD8\xFF\xD9"
-  forM_ [(heic, (4320, 4320), 1), (broken, (4320, 4320), 2), ("./tests/fixtures/missing.jpg", (4320, 4320), 5), ("./tests/fixtures/test.jpg", (0, 4320), 2), ("./tests/fixtures/test.jpg", (4320, 0), 2), ("data:image/jpg;base64,!", (4320, 4320), 2)] $ \(source, box, status) -> do
+  forM_ [(heic, (4320, 4320), 1), (icon, (4320, 4320), 2), (broken, (4320, 4320), 2), ("./tests/fixtures/missing.jpg", (4320, 4320), 5), ("./tests/fixtures/test.jpg", (0, 4320), 2), ("./tests/fixtures/test.jpg", (4320, 0), 2), ("data:image/jpg;base64,!", (4320, 4320), 2)] $ \(source, box, status) -> do
     (info', image') <- imageOpen source Nothing 1 box
     (source, take 1 info', image' == nullPtr) `shouldBe` (source, [status :: Int], True)
 
@@ -828,7 +836,7 @@ testPrepareDibCApi ps =
     dibPath <- writeTmp ps ("picture-" <> show i <> ".dib") $ B.drop 14 bmp
     fromBmp@PPPrepared {} <- prepareImageC (Just bmpPath) True Nothing
     preparedC (Just dibPath) (dibOptions $ prepareOptions True False (Just 261120) 14000 Nothing) `shouldReturn` fromBmp
-    prepareImageC (Just dibPath) True Nothing `shouldReturn` PPUnsupported
+    prepareImageC (Just dibPath) True Nothing `shouldReturn` PPRefused "unsupported image format"
   where
     dibOptions options = init options <> ",\"dib\":true}"
     bitmaps =
