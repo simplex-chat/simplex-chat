@@ -37,7 +37,7 @@ jobs:
       # artifacts are named after the sources they are built from, so a run uses one that an earlier run uploaded
       - name: Artifact names
         id: names
-        run: echo "core32=android-core-armeabi-v7a-${{ hashFiles('src/**', 'cbits/**', '.gitmodules', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'flake.nix', 'flake.lock', 'scripts/nix/**', 'scripts/ci/android/build-core.sh') }}" >> "$GITHUB_OUTPUT"
+        run: echo "core32=android-core-armeabi-v7a-${{ hashFiles('src/**', 'cbits/**', '.gitmodules', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'flake.nix', 'flake.lock', 'scripts/nix/**', 'scripts/ci/android/build-core.sh') }}-$(git rev-parse --short=12 HEAD:cbits)" >> "$GITHUB_OUTPUT"
 
       - name: Find core library
         id: core32

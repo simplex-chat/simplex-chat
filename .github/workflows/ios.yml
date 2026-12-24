@@ -416,7 +416,8 @@ jobs:
           trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= loony-tools:pr9m4BkM/5/eSTZlkQyRt57Jz7OMBxNSUiMC4FkcNfk= hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ=
           EOF
           sh "$RUNNER_TEMP/install" --daemon --yes --no-channel-add --nix-extra-conf-file "$RUNNER_TEMP/nix.conf"
-          /nix/var/nix/profiles/default/bin/nix build -L --out-link "$RUNNER_TEMP/result" '.#hydraJobs.aarch64-darwin."aarch64-darwin-ios:lib:simplex-chat"'
+          git submodule update --init --recursive --depth 1
+          /nix/var/nix/profiles/default/bin/nix build -L --out-link "$RUNNER_TEMP/result" '.?submodules=1#hydraJobs.aarch64-darwin."aarch64-darwin-ios:lib:simplex-chat"'
           mkdir "$RUNNER_TEMP/core"
           cp "$RUNNER_TEMP"/result/pkg-ios-aarch64-swift-json.zip "$RUNNER_TEMP/core"
 
@@ -434,7 +435,7 @@ jobs:
         if: ${{ !cancelled() && steps.ios-core.outcome == 'success' }}
         timeout-minutes: 120
         shell: bash
-        run: /nix/var/nix/profiles/default/bin/nix build -L --no-link '.#hydraJobs.aarch64-darwin."aarch64-darwin:lib:simplex-chat"'
+        run: /nix/var/nix/profiles/default/bin/nix build -L --no-link '.?submodules=1#hydraJobs.aarch64-darwin."aarch64-darwin:lib:simplex-chat"'
 
       - name: Run smoke test for Claude
         id: claude-smoke

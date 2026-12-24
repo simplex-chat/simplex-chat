@@ -2,14 +2,6 @@
 
 set -euo pipefail
 
-sha256() {
-  if command -v sha256sum > /dev/null; then
-    sha256sum "$@"
-  else
-    shasum -a 256 "$@"
-  fi
-}
-
 root=$(cd "$(dirname "$0")/.." && pwd)
 if [ ! -e "$root/wabt/third_party/picosha2/picosha2.h" ]; then
   echo "the submodules of cbits/media-sandbox are missing: scripts/ci/submodules.sh" >&2
@@ -21,7 +13,7 @@ if [ -z "${WASI_SDK:-}" ]; then
   [ -x "$WASI_SDK/bin/clang" ] || "$root/tools/wasi-sdk.sh" "$WASI_SDK"
 fi
 if [ -z "${WASM2C:-}" ]; then
-  wasm2c=$root/generated/wasm2c-$(grep '"wabt' "$root/tools/sources.json" | sha256 | cut -c1-16)-$host
+  wasm2c=$root/generated/wasm2c-$(git -C "$root/wabt" rev-parse --short=16 HEAD)-$host
   export WASM2C=$wasm2c/out/wasm2c
   [ -x "$WASM2C" ] || "$root/tools/wasm2c.sh" "$wasm2c"
 fi

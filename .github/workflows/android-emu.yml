@@ -61,7 +61,7 @@ jobs:
           CC: ${{ inputs.bench_cc }}
           CORE: android-core-${{ hashFiles('src/**', 'cbits/**', '.gitmodules', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'flake.nix', 'flake.lock', 'scripts/nix/**', 'scripts/ci/android/build-core.sh') }}
         run: |
-          hash=$(printf '%s' "$CC" | sha256sum | cut -c 1-12)
+          hash=$(printf '%s %s' "$(git rev-parse HEAD:cbits)" "$CC" | sha256sum | cut -c 1-12)
           variants=$(jq -c -n --arg cc "$CC" --arg label "C options $CC" --arg name "$CORE-$hash" '[{cc: $cc, label: $label, name: $name}]')
           echo "variants=$variants" | tee -a "$GITHUB_OUTPUT"
 

@@ -8,10 +8,10 @@
 
 set -euo pipefail
 
-nix_ver=nix-2.22.0
-nix_hash=4fed7db867186c01ce2a2077da4a6950ed16232efbf78d0cd19700cff80559f9
+nix_ver=nix-2.35.6
+nix_hash=6f7bf206efb54cd4941fb274930dbc74fdfc16fcb06757ef261c8d7d69cfd60e
 arch=${2:-aarch64}
-jobs=(".#hydraJobs.x86_64-linux.$arch-android:lib:simplex-chat")
+jobs=(".?submodules=1#hydraJobs.x86_64-linux.$arch-android:lib:simplex-chat")
 evaluation=()
 if [ -n "${SANDBOX_CC:-}" ]; then
   evaluation=(--impure)
@@ -49,6 +49,7 @@ EOF
 
 mkdir -p "$(dirname "$1")"
 out="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
+git submodule update --init --recursive --depth 1
 install_nix
 pkg=$(mktemp -d)
 for job in "${jobs[@]}"; do

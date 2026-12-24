@@ -8,9 +8,9 @@ u="$USER"
 tmp="$(mktemp -d -t)"
 folder="$tmp/simplex-chat"
 
-nix_ver="nix-2.22.0"
+nix_ver="nix-2.35.6"
 nix_url="https://releases.nixos.org/nix/$nix_ver/install"
-nix_hash="4fed7db867186c01ce2a2077da4a6950ed16232efbf78d0cd19700cff80559f9"
+nix_hash="6f7bf206efb54cd4941fb274930dbc74fdfc16fcb06757ef261c8d7d69cfd60e"
 nix_config="sandbox = true
 max-jobs = auto
 experimental-features = nix-command flakes"
@@ -50,6 +50,7 @@ git_setup() {
   if [ -z ${git_skip+x} ]; then 
     git -C "$folder" checkout "$commit"
   fi
+  git -C "$folder" submodule update --init --recursive
 }
 
 checks() {
@@ -105,7 +106,7 @@ build() {
   sed -i.bak "s/android.version_code=.*/android.version_code=${vercode}/" "$folder/apps/multiplatform/gradle.properties"
 
   for arch in $arches; do
-    android_simplex_lib="${folder}#hydraJobs.x86_64-linux.${arch}-android:lib:simplex-chat"
+    android_simplex_lib="${folder}?submodules=1#hydraJobs.x86_64-linux.${arch}-android:lib:simplex-chat"
 
     android_simplex_lib_output="${PWD}/result/pkg-${arch}-android-libsimplex.zip"
 

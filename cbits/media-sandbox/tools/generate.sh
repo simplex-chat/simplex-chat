@@ -30,7 +30,6 @@ sources() {
   done
 }
 
-python3 -I "$root/tools/sources.py" "$root"
 rm -rf "$work" "$gen/profiles.h"
 mkdir -p "$work/libpng"
 "$WASI_SDK/bin/clang" --version | sed -n 1p

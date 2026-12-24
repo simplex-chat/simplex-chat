@@ -1,16 +1,6 @@
 { pkgs }:
 let
   lib = pkgs.lib;
-  sources = builtins.fromJSON (builtins.readFile ../../cbits/media-sandbox/tools/sources.json);
-  fetch = name: pkgs.fetchgit { inherit (sources.${name}) url rev hash; fetchSubmodules = false; };
-  copyLibraries = dir: names: lib.concatMapStrings (name: ''
-    rm -rf ${dir}/${name}
-    mkdir -p $(dirname ${dir}/${name})
-    cp -R ${fetch name} ${dir}/${name}
-    chmod -R u+w ${dir}/${name}
-  '') names;
-  libraries = builtins.attrNames sources;
-  wabtLibraries = lib.filter (name: name == "wabt" || lib.hasPrefix "wabt/" name) libraries;
 
   wasiSdkLines = lib.filter (line: line != "") (lib.splitString "\n" (builtins.readFile ../../cbits/media-sandbox/tools/wasi-sdk.txt));
   wasiSdkVersion = builtins.head wasiSdkLines;
@@ -40,10 +30,7 @@ let
   wasm2c = pkgs.stdenv.mkDerivation {
     pname = "wasm2c";
     version = "1.0.42";
-    src = pkgs.runCommand "wabt-source" { } ''
-      mkdir -p $out
-      ${copyLibraries "$out" wabtLibraries}
-    '' + "/wabt";
+    src = ../../cbits/media-sandbox/wabt;
     nativeBuildInputs = [ pkgs.cmake pkgs.python3 ];
     cmakeFlags = [ "-DBUILD_TESTS=OFF" "-DBUILD_LIBWASM=OFF" "-DWITH_WASI=OFF" ];
     buildPhase = "cmake --build . --target wasm2c --parallel $NIX_BUILD_CORES";
@@ -53,7 +40,6 @@ let
   generated = pkgs.runCommand "media-sandbox-module" { nativeBuildInputs = [ pkgs.python3 ]; } ''
     cp -R ${../../cbits/media-sandbox} sandbox
     chmod -R u+w sandbox
-    ${copyLibraries "sandbox" libraries}
     WASI_SDK=${wasiSdk} WASM2C=${wasm2c}/bin/wasm2c bash sandbox/tools/generate.sh
     mkdir -p $out
     cp sandbox/generated/image-wasm.c sandbox/generated/image-wasm.h sandbox/generated/profiles.h $out/
@@ -61,7 +47,6 @@ let
 in
 {
   preConfigure = ''
-    ${copyLibraries "cbits/media-sandbox" libraries}
     mkdir -p cbits/media-sandbox/generated
     cp ${generated}/* cbits/media-sandbox/generated/
   '';

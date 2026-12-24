@@ -39,7 +39,7 @@ It runs on `pull_request_target` with `actions: write` and checks out no code;
 
 The jobs that build the core check out the submodules recursively with scripts/ci/submodules.sh,
 without wabt's testsuite, gtest, ply, wasm-c-api and uvwasi and simde's munit, which the module's build does not use,
-and the Nix builds fetch the same sources (cbits/media-sandbox/tools/sources.json) when the Nix store lacks them:
+and the Nix builds check out every submodule recursively and build the flake as `.?submodules=1`, which reads them from the checkout:
 libtiff from gitlab.com and skcms from skia.googlesource.com, the others from GitHub,
 libwebp, wabt and mozjpeg from their forks in simplex-chat, which hold our changes as commits,
 and mozjpeg as the submodule of hs-jpeg-turbo;
@@ -228,9 +228,10 @@ armv7a for android, and the two sanitizer jobs for sandbox-sanitizers.
   code outside the check: [plan](../../plans/2026-12-14-ios-core-cpu.md#decisions)).
   The core with Swift JSON is uploaded as the artifact `ios-core-nix` (14 days),
   the package that scripts/ios/prepare.sh takes for a build on a device.
-- Local, on an Apple-silicon Mac with Nix:
+- Local, on an Apple-silicon Mac with Nix 2.23 or later:
   ```sh
-  nix build '.#hydraJobs.aarch64-darwin."aarch64-darwin-ios:lib:simplex-chat"' '.#hydraJobs.aarch64-darwin."aarch64-darwin:lib:simplex-chat"'
+  git submodule update --init --recursive
+  nix build '.?submodules=1#hydraJobs.aarch64-darwin."aarch64-darwin-ios:lib:simplex-chat"' '.?submodules=1#hydraJobs.aarch64-darwin."aarch64-darwin:lib:simplex-chat"'
   ```
 
 #### app workflows
