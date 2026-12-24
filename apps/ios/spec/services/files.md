@@ -75,7 +75,7 @@ For files exceeding the inline threshold (up to [`MAX_FILE_SIZE_XFTP`](../../Sim
 
 ### SMP Transfer (legacy)
 
-[`MAX_FILE_SIZE_SMP`](../../SimpleXChat/FileUtils.swift#L36) (8MB) exists as a constant for larger inline transfers through SMP, used in specific scenarios.
+[`MAX_FILE_SIZE_SMP`](../../SimpleXChat/FileUtils.swift#L43) (8MB) exists as a constant for larger inline transfers through SMP, used in specific scenarios.
 
 ---
 
@@ -115,9 +115,9 @@ Defined in [`SimpleXChat/FileUtils.swift`](../../SimpleXChat/FileUtils.swift):
 | `MAX_VOICE_SIZE_AUTO_RCV` | 522,240 (510 KB) | [L26](../../SimpleXChat/FileUtils.swift#L26) |
 | `MAX_VIDEO_SIZE_AUTO_RCV` | 1,047,552 (1023 KB) | [L29](../../SimpleXChat/FileUtils.swift#L29) |
 | `MAX_FILE_SIZE_XFTP` | 1,073,741,824 (1 GB) | [L32](../../SimpleXChat/FileUtils.swift#L32) |
-| `MAX_FILE_SIZE_LOCAL` | Int64.max (no limit) | [L34](../../SimpleXChat/FileUtils.swift#L34) |
-| `MAX_FILE_SIZE_SMP` | 8,000,000 (~7.6 MB) | [L36](../../SimpleXChat/FileUtils.swift#L36) |
-| `MAX_VOICE_MESSAGE_LENGTH` | 300 s (5 min) | [L38](../../SimpleXChat/FileUtils.swift#L38) |
+| `MAX_FILE_SIZE_LOCAL` | Int64.max (no limit) | [L41](../../SimpleXChat/FileUtils.swift#L41) |
+| `MAX_FILE_SIZE_SMP` | 8,000,000 (~7.6 MB) | [L43](../../SimpleXChat/FileUtils.swift#L43) |
+| `MAX_VOICE_MESSAGE_LENGTH` | 300 s (5 min) | [L45](../../SimpleXChat/FileUtils.swift#L45) |
 
 ```swift
 // Image compression target for inline transfer
@@ -208,7 +208,7 @@ public let MAX_VOICE_MESSAGE_LENGTH = TimeInterval(300) // 5 minutes (300 second
 1. `ComposeVoiceView` manages the recording UI
 2. `AudioRecPlay` handles `AVAudioRecorder` lifecycle
 3. Recorded in compressed audio format
-4. Maximum duration: [`MAX_VOICE_MESSAGE_LENGTH`](../../SimpleXChat/FileUtils.swift#L38) = 300 seconds (5 minutes)
+4. Maximum duration: [`MAX_VOICE_MESSAGE_LENGTH`](../../SimpleXChat/FileUtils.swift#L45) = 300 seconds (5 minutes)
 5. Waveform data extracted for visualization
 
 ### Transfer

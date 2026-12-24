@@ -71,7 +71,7 @@ struct ActiveTheme: Equatable {
 | [`applyTheme(_:)`](../../Shared/Theme/ThemeManager.swift#L129) | Apply a theme by name, updates `AppTheme.shared` | [L129](../../Shared/Theme/ThemeManager.swift#L129) |
 | [`currentColors(...)`](../../Shared/Theme/ThemeManager.swift#L64) | Resolve full theme from all layers | [L64](../../Shared/Theme/ThemeManager.swift#L64) |
 | [`defaultActiveTheme(_:)`](../../Shared/Theme/ThemeManager.swift#L48) | Get default theme override from app settings | [L48](../../Shared/Theme/ThemeManager.swift#L48) |
-| [`currentThemeOverridesForExport(...)`](../../Shared/Theme/ThemeManager.swift#L106) | Get current overrides for YAML export | [L106](../../Shared/Theme/ThemeManager.swift#L106) |
+| [`currentThemeOverridesForExport(...)`](../../Shared/Theme/ThemeManager.swift#L105) | Get current overrides for YAML export | [L105](../../Shared/Theme/ThemeManager.swift#L105) |
 | [`adjustWindowStyle()`](../../Shared/Theme/ThemeManager.swift#L141) | Adjust window style after theme change | [L141](../../Shared/Theme/ThemeManager.swift#L141) |
 | [`changeDarkTheme(_:)`](../../Shared/Theme/ThemeManager.swift#L171) | Change the dark theme variant | [L171](../../Shared/Theme/ThemeManager.swift#L171) |
 | [`saveAndApplyThemeColor(...)`](../../Shared/Theme/ThemeManager.swift#L178) | Save and apply a theme color override | [L178](../../Shared/Theme/ThemeManager.swift#L178) |
@@ -374,7 +374,7 @@ Theme configurations can be exported as YAML for sharing:
 
 ### Export
 
-[`ThemeManager.currentThemeOverridesForExport()`](../../Shared/Theme/ThemeManager.swift#L106) generates a `ThemeOverrides` representing the current resolved theme, which is then serialized to YAML using the Yams library.
+[`ThemeManager.currentThemeOverridesForExport()`](../../Shared/Theme/ThemeManager.swift#L105) generates a `ThemeOverrides` representing the current resolved theme, which is then serialized to YAML using the Yams library.
 
 ### Import
 
@@ -385,7 +385,7 @@ Key functions in [`AppearanceSettings.swift`](../../Shared/Views/UserSettings/Ap
 | Function | Purpose | Line |
 |----------|---------|------|
 | [`ImportExportThemeSection`](../../Shared/Views/UserSettings/AppearanceSettings.swift#L601) | UI section for import/export controls | [L601](../../Shared/Views/UserSettings/AppearanceSettings.swift#L601) |
-| [`ThemeImporter`](../../Shared/Views/UserSettings/AppearanceSettings.swift#L641) | ViewModifier for YAML file import | [L641](../../Shared/Views/UserSettings/AppearanceSettings.swift#L641) |
+| [`ThemeImporter`](../../Shared/Views/UserSettings/AppearanceSettings.swift#L670) | ViewModifier for YAML file import | [L670](../../Shared/Views/UserSettings/AppearanceSettings.swift#L670) |
 | [`decodeYAML(_:)`](../../Shared/Views/UserSettings/AppearanceSettings.swift#L1153) | Parse YAML string into Decodable type | [L1153](../../Shared/Views/UserSettings/AppearanceSettings.swift#L1153) |
 | [`encodeThemeOverrides(_:)`](../../Shared/Views/UserSettings/AppearanceSettings.swift#L1174) | Encode ThemeOverrides to YAML string | [L1174](../../Shared/Views/UserSettings/AppearanceSettings.swift#L1174) |
 
