@@ -318,7 +318,7 @@ armv7a for android, and the two sanitizer jobs for sandbox-sanitizers.
   The harness's fuzzing runs only outside CI.
 - Local, on Linux with clang, or the compiler of `SANITIZE_CC`: `cbits/media-sandbox/tools/sanitize.sh 0 bounds`;
   without a memory argument it builds both, and a number of seconds in place of 0 also fuzzes from the test images
-  for that time in each build, writing the inputs that crash it to cbits/media-sandbox/generated/sanitize/crashes.
+  for that time in each build, writing each input that libFuzzer reports to cbits/media-sandbox/generated/sanitize/crashes.
 
 #### badge-web
 
