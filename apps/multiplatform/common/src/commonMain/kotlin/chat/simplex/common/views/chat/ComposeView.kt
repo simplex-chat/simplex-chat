@@ -1377,11 +1377,6 @@ fun ComposeView(
   }
 
   @Composable
-  fun ComposeLeadingActions() {
-    ComposeEmojiButton(emojiPickerShown, emojiEnabled, ::onEmoji)
-  }
-
-  @Composable
   fun ComposeTrailingActions(voiceControlsShown: Boolean) {
     val cInfo = chat.chatInfo
     Row(
@@ -1848,7 +1843,6 @@ fun ComposeView(
             SendMsgView_(
               disableSendButton = disableSendButton,
               sendToConnect = { withApi { sendMemberContactInvitation() } },
-              leadingActions = { ComposeLeadingActions() },
               trailingActions = { voiceControlsShown -> ComposeTrailingActions(voiceControlsShown) },
               attachmentAction = { AttachmentButton(outer = true) },
             )
@@ -1909,7 +1903,6 @@ fun ComposeView(
           SendMsgView_(
             disableSendButton = disableSendButton,
             placeholder = broadcastPlaceholder,
-            leadingActions = { ComposeLeadingActions() },
             trailingActions = { voiceControlsShown -> ComposeTrailingActions(voiceControlsShown) },
             attachmentAction = { AttachmentButton(outer = true) },
           )

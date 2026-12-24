@@ -131,6 +131,11 @@ fun SendMsgView(
         .background(surfaceContainerHighColor()),
       verticalAlignment = Alignment.Bottom
     ) {
+      if (voiceControlsShown) {
+        Box(Modifier.heightIn(min = 44.dp), contentAlignment = Alignment.Center) {
+          VoiceControls()
+        }
+      }
       if (leadingActions != null) {
         Box(Modifier.heightIn(min = 44.dp), contentAlignment = Alignment.Center) {
           leadingActions()
@@ -185,9 +190,6 @@ fun SendMsgView(
         Box(Modifier.heightIn(min = 44.dp), contentAlignment = Alignment.Center) {
           trailingActions(voiceControlsShown)
         }
-      }
-      if (voiceControlsShown) {
-        VoiceControls()
       }
     }
     Spacer(Modifier.width(12.dp))
