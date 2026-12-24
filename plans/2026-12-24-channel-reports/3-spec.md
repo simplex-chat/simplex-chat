@@ -4,7 +4,8 @@ Part 3 of the plan. People: [1-people.md](1-people.md).
 Open questions: [questions.md](questions.md); a point marked with a question is built after its answer.
 
 Base: origin/master d7fcafd7a, chat protocol version 23.
-Names: the protocol term is public group; "channel" is used only in UI strings and user documents.
+Names: core and protocol use the term public group, and app model types keep the core names;
+app view files follow the app's views (`ChannelRelaysView`, `ChannelMembersView`); UI strings and user documents say channel.
 
 ## 1. Types
 
@@ -612,8 +613,8 @@ Android and desktop, `apps/multiplatform/common/src/commonMain/kotlin/chat/simpl
 | `model/SimpleXAPI.kt` | `RELAY_REPORTS_VERSION`; `ApiGetPublicGroupReport`, `ApiReportPublicGroup`, `CR.PublicGroupReport`, the event `publicGroupReportUpdated` |
 | `model/ChatModel.kt` | `GroupMember.canReceiveReports`; `RcvGroupEvent.RelayNotice`, `ChatRelayNotice` with `Stopped` and `Unknown`; `PublicGroupReport`, `PublicGroupReportRelay`, `ReportRelayStatus` |
 | `views/chat/group/GroupChatInfoView.kt` | the row after `ChannelRelaysButton`, from `apiGetPublicGroupReport` and `canReceiveReports` |
-| `views/chat/group/ReportPublicGroupView.kt`, new | the report screen |
-| `views/chat/group/PublicGroupReportView.kt`, new | the report view, with "Report again" |
+| `views/chat/group/ReportChannelView.kt`, new | the report screen |
+| `views/chat/group/ChannelReportView.kt`, new | the report view, with "Report again" |
 | `commonMain/moko-resources/base/strings.xml` | the strings of part 1 |
 | `desktopTest`: `PublicGroupReportTest.kt`, new; `SnapshotTest.kt` | fixture replay; previews of the row states and the two views |
 | `apps/multiplatform/spec`, `product` | the views, the API and the impact map |
@@ -625,7 +626,7 @@ iOS, `apps/ios`:
 | `SimpleXChat/ChatTypes.swift` | `RELAY_REPORTS_VERSION`; `GroupMember.canReceiveReports`; `RcvGroupEvent.relayNotice`, `ChatRelayNotice`; the report types |
 | `Shared/Model/AppAPITypes.swift`, `Shared/Model/SimpleXAPI.swift` | the commands, the response, the event |
 | `Shared/Views/Chat/Group/GroupChatInfoView.swift` | the row after `channelRelaysButton()`, a `NavigationLink` |
-| `Shared/Views/Chat/Group/ReportPublicGroupView.swift`, `PublicGroupReportView.swift`, new | the two views; `project.pbxproj` |
+| `Shared/Views/Chat/Group/ReportChannelView.swift`, `ChannelReportView.swift`, new | the two views; `project.pbxproj` |
 | `SimpleX Localizations`, `en.lproj` | the strings of part 1 |
 | `SimpleX Unit Tests/PublicGroupReportTests.swift`, new; `SimpleX Snapshots` | fixture replay; previews |
 | `spec`, `product`, `CODE.md` document map | the views, the API and the impact map |
