@@ -237,6 +237,10 @@ jobs:
         if: ${{ !cancelled() && env.BUILD_CORE == 'true' }}
         run: brew install openssl@3 libffi gmp
 
+      - name: Remove source repositories cloned by cabal update
+        if: ${{ !cancelled() && env.BUILD_CORE == 'true' }}
+        run: rm -rf dist-newstyle/src
+
       - name: Restore core build from cache
         id: core-cache
         if: ${{ !cancelled() && env.BUILD_CORE == 'true' }}
