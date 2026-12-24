@@ -265,7 +265,7 @@ internal fun recordingNtfManager(record: (String) -> Unit): NtfManager = object 
   override fun hasNotificationsForChat(chatId: String): Boolean = false
   override fun cancelNotificationsForChat(chatId: String) {}
   override fun cancelNotificationsForUser(userId: Long) {}
-  override fun cancelCallNotification() {}
+  override fun cancelCallNotification(invitation: RcvCallInvitation) {}
   override fun cancelAllNotifications() {}
   override fun showMessage(title: String, text: String) {}
   override fun androidCreateNtfChannelsMaybeShowAlert() {}

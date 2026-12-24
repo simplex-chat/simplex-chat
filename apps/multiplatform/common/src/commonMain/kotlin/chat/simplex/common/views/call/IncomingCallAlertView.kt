@@ -40,7 +40,7 @@ fun IncomingCallAlertView(invitation: RcvCallInvitation, chatModel: ChatModel) {
     rejectCall = { cm.endCall(invitation = invitation) },
     ignoreCall = {
       chatModel.activeCallInvitation.value = null
-      ntfManager.cancelCallNotification()
+      ntfManager.cancelCallNotification(invitation)
     },
     acceptCall = { cm.acceptIncomingCall(invitation = invitation) }
   )

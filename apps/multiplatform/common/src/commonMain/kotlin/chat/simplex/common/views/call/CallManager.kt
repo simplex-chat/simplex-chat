@@ -68,7 +68,7 @@ class CallManager(val chatModel: ChatModel) {
       callInvitations.remove(invitation.contact.id)
       if (invitation.contact.id == activeCallInvitation.value?.contact?.id) {
         activeCallInvitation.value = null
-        ntfManager.cancelCallNotification()
+        ntfManager.cancelCallNotification(invitation)
       }
     }
   }
@@ -102,7 +102,7 @@ class CallManager(val chatModel: ChatModel) {
       callInvitations.remove(invitation.contact.id)
       if (invitation.contact.id == activeCallInvitation.value?.contact?.id) {
         activeCallInvitation.value = null
-        ntfManager.cancelCallNotification()
+        ntfManager.cancelCallNotification(invitation)
       }
       withBGApi {
         if (!controller.apiRejectCall(invitation.remoteHostId, invitation.contact)) {
@@ -115,7 +115,7 @@ class CallManager(val chatModel: ChatModel) {
   fun reportCallRemoteEnded(invitation: RcvCallInvitation) {
     if (chatModel.activeCallInvitation.value?.contact?.id == invitation.contact.id) {
       chatModel.activeCallInvitation.value = null
-      ntfManager.cancelCallNotification()
+      ntfManager.cancelCallNotification(invitation)
     }
   }
 }

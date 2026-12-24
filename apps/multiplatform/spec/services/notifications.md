@@ -55,7 +55,7 @@ The global `ntfManager` instance is declared at [line 18](../../common/src/commo
 |---|---|---|
 | `notifyCallInvitation` | [L98](../../common/src/commonMain/kotlin/chat/simplex/common/platform/NtfManager.kt#L98) | Show call notification; returns `true` if notification was shown |
 | `displayNotification` | [L102](../../common/src/commonMain/kotlin/chat/simplex/common/platform/NtfManager.kt#L102) | Display a message notification with optional image and action buttons |
-| `cancelCallNotification` | [L103](../../common/src/commonMain/kotlin/chat/simplex/common/platform/NtfManager.kt#L103) | Cancel the active call notification |
+| `cancelCallNotification` | [L103](../../common/src/commonMain/kotlin/chat/simplex/common/platform/NtfManager.kt#L103) | Cancel the notification of a call invitation |
 | `hasNotificationsForChat` | [L99](../../common/src/commonMain/kotlin/chat/simplex/common/platform/NtfManager.kt#L99) | Check if notifications exist for a given chat |
 | `cancelNotificationsForChat` | [L100](../../common/src/commonMain/kotlin/chat/simplex/common/platform/NtfManager.kt#L100) | Cancel all notifications for a specific chat |
 | `cancelNotificationsForUser` | [L101](../../common/src/commonMain/kotlin/chat/simplex/common/platform/NtfManager.kt#L101) | Cancel all notifications for a user profile |
@@ -149,7 +149,7 @@ Implemented as a Kotlin `object` using the [TwoSlices](https://github.com/sshtoo
 - Returns `false` if the SimpleX window is focused (in-app alert used instead).
 - Creates a notification with Accept and Reject action buttons.
 - Default click action opens the chat.
-- Shown with the caller's picture, or after at most `NOTIFICATION_ICON_WAIT_MS` (1 s) with the app icon (`withNotificationIcon`), unless `cancelCallNotification` or `cancelAllNotifications` cleared `ringingCall` meanwhile, as when the call ended. `cancelCallNotification` is called through `AppCommon.desktop.kt`'s `cancelCallNotification`.
+- Shown with the caller's picture, or after at most `NOTIFICATION_ICON_WAIT_MS` (1 s) with the app icon (`withNotificationIcon`), unless `cancelCallNotification` of that invitation or `cancelAllNotifications` ran meanwhile, as when the call ended. A waiting invitation is kept in `ringingCalls` under its contact's id, so another contact's call, ringing or ended meanwhile, does not prevent its notification. `cancelCallNotification` is called through `AppCommon.desktop.kt`'s `cancelCallNotification`.
 
 ### OS-native fallbacks
 

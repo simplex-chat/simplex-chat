@@ -802,7 +802,7 @@ class BackgroundDecodeTest {
   }
 
   @Test
-  fun aCallNotificationWaitingForItsIconIsNotShownAfterTheCallEnds() {
+  fun aCallNotificationWaitingForItsIconIsShownUnlessItsOwnCallEnds() {
     assumeFalse("macOS shows notifications through its own toaster", desktopPlatform.isMac())
     awaitDecodes()
     val icon = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.RED))
@@ -812,10 +812,10 @@ class BackgroundDecodeTest {
     val previewMode = appPrefs.notificationPreviewMode.get()
     val factory = ToasterFactory.getFactory()
     val pictures = FakePictures()
-    fun invitation(name: String) = RcvCallInvitation(
+    fun invitation(name: String, contactId: Long) = RcvCallInvitation(
       remoteHostId = null,
       user = User.sampleData,
-      contact = Contact.sampleData.copy(profile = Contact.sampleData.profile.copy(displayName = name, image = icon, localAlias = "")),
+      contact = Contact.sampleData.copy(contactId = contactId, profile = Contact.sampleData.profile.copy(displayName = name, image = icon, localAlias = "")),
       callType = CallType(media = CallMediaType.Audio, capabilities = CallCapabilities(encryption = false)),
       callUUID = name,
       callTs = Clock.System.now()
@@ -831,12 +831,13 @@ class BackgroundDecodeTest {
       }
       simplexWindowState.windowFocused.value = false
       appPrefs.notificationPreviewMode.set(NotificationPreviewMode.MESSAGE.name)
-      assertTrue(DesktopNtfManager.notifyCallInvitation(invitation("ended")))
-      DesktopNtfManager.cancelCallNotification()
-      assertNull(toasts.poll(2, TimeUnit.SECONDS), "shown after the call ended")
-      assertTrue(DesktopNtfManager.notifyCallInvitation(invitation("ringing")))
+      val ringing = invitation("ringing", 1)
+      val ended = invitation("ended", 2)
+      assertTrue(DesktopNtfManager.notifyCallInvitation(ringing))
+      assertTrue(DesktopNtfManager.notifyCallInvitation(ended))
+      DesktopNtfManager.cancelCallNotification(ended)
       assertEquals("ringing", toasts.poll(DECODE_WAIT_SECONDS, TimeUnit.SECONDS))
-      assertNull(toasts.poll(100, TimeUnit.MILLISECONDS), "shown again")
+      assertNull(toasts.poll(2, TimeUnit.SECONDS), "shown after its call ended, or shown again")
     } finally {
       iconDecode.countDown()
       awaitDecodes()

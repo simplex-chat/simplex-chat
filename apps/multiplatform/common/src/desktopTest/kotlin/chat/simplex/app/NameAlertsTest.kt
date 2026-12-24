@@ -73,7 +73,7 @@ abstract class RecordedApiTest {
       override fun cancelNotificationsForChat(chatId: String) {}
       override fun cancelNotificationsForUser(userId: Long) {}
       override fun displayNotification(user: UserLike, chatId: String, displayName: String, msgText: String, image: String?, actions: List<Pair<NotificationAction, () -> Unit>>) {}
-      override fun cancelCallNotification() {}
+      override fun cancelCallNotification(invitation: RcvCallInvitation) {}
       override fun cancelAllNotifications() {}
       override fun showMessage(title: String, text: String) {}
       override fun androidCreateNtfChannelsMaybeShowAlert() {}
