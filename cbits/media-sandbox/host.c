@@ -1128,7 +1128,6 @@ static int faults_kept(void)
 }
 #elif defined(_WIN32)
 static INIT_ONCE faults_once = INIT_ONCE_STATIC_INIT;
-static int faults_handled;
 
 static LONG CALLBACK fault_exception(PEXCEPTION_POINTERS exception)
 {
@@ -1150,13 +1149,12 @@ static BOOL CALLBACK install_fault_handler(PINIT_ONCE once, PVOID parameter, PVO
   (void)once;
   (void)parameter;
   (void)context;
-  faults_handled = AddVectoredExceptionHandler(1, fault_exception) != NULL;
-  return TRUE;
+  return AddVectoredExceptionHandler(1, fault_exception) != NULL;
 }
 
 int host_handle_faults(void)
 {
-  return InitOnceExecuteOnce(&faults_once, install_fault_handler, NULL, NULL) && faults_handled;
+  return InitOnceExecuteOnce(&faults_once, install_fault_handler, NULL, NULL);
 }
 
 static int faults_kept(void)
