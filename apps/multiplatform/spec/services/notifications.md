@@ -149,7 +149,7 @@ Implemented as a Kotlin `object` using the [TwoSlices](https://github.com/sshtoo
 - Returns `false` if the SimpleX window is focused (in-app alert used instead).
 - Creates a notification with Accept and Reject action buttons.
 - Default click action opens the chat.
-- Shown with the caller's picture, or after at most `NOTIFICATION_ICON_WAIT_MS` (1 s) with the app icon (`withNotificationIcon`), unless `cancelCallNotification` of that invitation or `cancelAllNotifications` ran meanwhile, as when the call ended. A waiting invitation is kept in `ringingCalls` under its contact's id, so another contact's call, ringing or ended meanwhile, does not prevent its notification. `cancelCallNotification` is called through `AppCommon.desktop.kt`'s `cancelCallNotification`.
+- Shown with the caller's picture, or after at most `NOTIFICATION_ICON_WAIT_MS` (1 s) with the app icon (`withNotificationIcon`), unless `cancelCallNotification` of that invitation or `cancelAllNotifications` ran meanwhile, as when the call ended. A waiting invitation is kept in `ringingCalls` under its contact's id, so its notification does not depend on other contacts' calls. `cancelCallNotification` is called through `AppCommon.desktop.kt`'s `cancelCallNotification`.
 
 ### OS-native fallbacks
 
