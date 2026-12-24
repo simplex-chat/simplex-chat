@@ -75,13 +75,13 @@ A dedicated `ComponentActivity` that hosts the call UI. Key responsibilities:
 - **Service binding** ([line 182](../../android/src/main/java/chat/simplex/app/views/call/CallActivity.kt#L182)): Binds to `CallService` as a workaround for Android 12 background activity launch restrictions.
 - **CallActivityView composable** ([line 209](../../android/src/main/java/chat/simplex/app/views/call/CallActivity.kt#L209)): Renders `ActiveCallView()` when permissions are granted and a call is active. Shows `CallPermissionsView` when permissions are needed. Shows `IncomingCallLockScreenAlert` for incoming calls on the lock screen.
 
-### 3.2 CallService.kt (207 lines)
+### 3.2 CallService.kt (209 lines)
 
 [`CallService.kt`](../../android/src/main/java/chat/simplex/app/CallService.kt)
 
 An Android foreground `Service` that keeps the call alive when the app is backgrounded:
 
-- **Foreground notification** ([line 133](../../android/src/main/java/chat/simplex/app/CallService.kt#L133)): Shows contact name (respecting `NotificationPreviewMode`), call type (audio/video), a chronometer when connected, and an "End call" action button.
+- **Foreground notification** ([line 133](../../android/src/main/java/chat/simplex/app/CallService.kt#L133)): Shows contact name (respecting `NotificationPreviewMode`), call type (audio/video), a chronometer when connected, and an "End call" action button. `updateNotification` ([line 81](../../android/src/main/java/chat/simplex/app/CallService.kt#L81)) takes as its large icon the contact's picture already decoded (`cachedNotificationIcon`: a cached preview that covers 256 × 256 or is the whole picture, else one of the last 16 notification icons), else the app icon, and the app icon in `HIDDEN` mode. When the picture is not yet decoded, `cachedNotificationIconOrDecode` starts `notificationIcon`, which decodes it off the main thread in a box of 256 × 256, with a refusal kept in the service's own `PictureScope`; once the icon is decoded, the notification is posted again if the active call's contact still has that picture.
 - **WakeLock** ([line 67](../../android/src/main/java/chat/simplex/app/CallService.kt#L67)): Acquires `PARTIAL_WAKE_LOCK` to prevent CPU sleep during calls.
 - **Notification channel** ([line 123](../../android/src/main/java/chat/simplex/app/CallService.kt#L123)): Creates `CALL_NOTIFICATION_CHANNEL_ID` with `IMPORTANCE_DEFAULT`.
 - **Foreground service type** ([line 102](../../android/src/main/java/chat/simplex/app/CallService.kt#L102)): Uses `MEDIA_PLAYBACK | MICROPHONE` (+ `CAMERA` for video) on API 30+, `REMOTE_MESSAGING` on API 34+ when no active call.
@@ -173,7 +173,7 @@ An in-app notification banner shown when a call invitation arrives while the app
 | `CallView.android.kt` | [`common/src/androidMain/.../views/call/CallView.android.kt`](../../common/src/androidMain/kotlin/chat/simplex/common/views/call/CallView.android.kt) | 891 | Android WebView WebRTC, overlay, permissions |
 | `CallView.desktop.kt` | [`common/src/desktopMain/.../views/call/CallView.desktop.kt`](../../common/src/desktopMain/kotlin/chat/simplex/common/views/call/CallView.desktop.kt) | 308 | Desktop browser WebRTC via NanoWSD |
 | `CallActivity.kt` | [`android/src/main/java/.../views/call/CallActivity.kt`](../../android/src/main/java/chat/simplex/app/views/call/CallActivity.kt) | 472 | Android call Activity, PiP, lock screen |
-| `CallService.kt` | [`android/src/main/java/.../CallService.kt`](../../android/src/main/java/chat/simplex/app/CallService.kt) | 207 | Android foreground service for calls |
+| `CallService.kt` | [`android/src/main/java/.../CallService.kt`](../../android/src/main/java/chat/simplex/app/CallService.kt) | 209 | Android foreground service for calls |
 | `CallManager.kt` | [`common/src/commonMain/.../views/call/CallManager.kt`](../../common/src/commonMain/kotlin/chat/simplex/common/views/call/CallManager.kt) | 119 | Call lifecycle management |
 | `WebRTC.kt` | [`common/src/commonMain/.../views/call/WebRTC.kt`](../../common/src/commonMain/kotlin/chat/simplex/common/views/call/WebRTC.kt) | -- | `CallState` enum, `WCallCommand`, `WCallResponse` types |
 | `IncomingCallAlertView.kt` | [`common/src/commonMain/.../views/call/IncomingCallAlertView.kt`](../../common/src/commonMain/kotlin/chat/simplex/common/views/call/IncomingCallAlertView.kt) | 128 | In-app incoming call notification banner |
