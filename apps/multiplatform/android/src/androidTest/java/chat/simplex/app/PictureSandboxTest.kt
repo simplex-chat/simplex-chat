@@ -78,7 +78,6 @@ import chat.simplex.testjni.SignalHandlers
 import chat.simplex.testjni.ThreadClamps
 import kotlinx.coroutines.runBlocking
 import kotlinx.datetime.Clock
-import kotlinx.serialization.decodeFromString
 import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
