@@ -147,7 +147,8 @@ public let MAX_VOICE_MESSAGE_LENGTH = TimeInterval(300) // 5 minutes (300 second
    - a picked, pasted or dropped file is prepared in the core's picture sandbox by one `chat_prepare_image` call
      (`preparePicture` of SimpleXChat/ImageUtils.swift), which returns the picture to send and its preview;
      an animation is sent as its file, and one beyond the limits of pictures from others as a file attachment;
-     a format the sandbox does not decode, such as HEIC, is decoded by UIImage and resized as below;
+     HEIC/HEIF and camera RAW, which the sandbox does not decode, are decoded by UIImage and resized as below,
+     and any other format the sandbox does not recognise is refused with the decoding alert;
      in the share extension, the picture is prepared within the memory the extension has left (`shareMemoryMB`),
      and a picture beyond it is offered to send as a file
 2. Image is compressed to fit within [`MAX_IMAGE_SIZE`](../../SimpleXChat/FileUtils.swift#L18) (255KB):
