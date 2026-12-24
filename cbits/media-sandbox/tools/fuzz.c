@@ -115,7 +115,7 @@ static uint8_t *read_file(const char *path, size_t *size)
   long length;
 
   if (file && fseek(file, 0, SEEK_END) == 0 && (length = ftell(file)) >= 0 && fseek(file, 0, SEEK_SET) == 0 &&
-      (data = malloc((size_t)length + 1)) && fread(data, 1, (size_t)length, file) == (size_t)length)
+      (data = malloc((size_t)length)) && fread(data, 1, (size_t)length, file) == (size_t)length)
     *size = (size_t)length;
   else {
     free(data);
