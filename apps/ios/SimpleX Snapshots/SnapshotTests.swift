@@ -3609,39 +3609,144 @@ final class PictureSandboxTests: XCTestCase {
     }
 
     @MainActor
-    func testFullScreenOfAFileTheSandboxRefusesClosesWithoutAnotherItem() throws {
+    func testFullScreenOfAFileTheSandboxRefusesMovesOnOrCloses() throws {
         try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
         let name = "refused-\(UUID().uuidString).jpg"
         try (Data([0xFF, 0xD8, 0xFF, 0xD9]) + Data(UUID().uuidString.utf8)).write(to: getAppFilePath(name))
         defer { removeFile(name) }
         defer { clearRefusedPictures() }
+        let goodName = "after-refused-\(UUID().uuidString).jpg"
+        try XCTUnwrap(picture(CGSize(width: 1600, height: 1200), .red).jpegData(compressionQuality: 0.9)).write(to: getAppFilePath(goodName))
+        defer { removeFile(goodName) }
         let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let scale = windowScene.screen.scale
+        let screenWidth = Int32((390 * scale).rounded(.up))
+        let goodPath = getAppFilePath(goodName).path
         let shown = ChatItem.getSample(1, .directRcv, .now, "")
-        let file = CIFile.getSample(fileId: 9528, fileName: name, filePath: name)
-        let next = ChatItem(chatDir: .directRcv, meta: CIMeta.getSample(2, .now, "", .rcvRead), content: .rcvMsgContent(msgContent: .image(text: "", image: try previewUri(picture(CGSize(width: 40, height: 30), .green)))), file: file)
-        let items = ItemsModel.shared.reversedChatItems
-        ItemsModel.shared.reversedChatItems = [next, shown]
-        defer { ItemsModel.shared.reversedChatItems = items }
-        var target: (ChatItem, LoadedPicture?, URL?)?
-        let swiped = expectation(description: "swiped")
-        Task {
-            target = await FullScreenMediaView.swipeTarget(ChatModel.shared, from: shown.id, previous: false, in: appPictureScope, box: CGSize(width: 390 * scale, height: 700 * scale))
-            swiped.fulfill()
+        let refused = ChatItem(chatDir: .directRcv, meta: CIMeta.getSample(2, .now, "", .rcvRead), content: .rcvMsgContent(msgContent: .image(text: "", image: try previewUri(picture(CGSize(width: 40, height: 30), .green)))), file: CIFile.getSample(fileId: 9528, fileName: name, filePath: name))
+        let newer = ChatItem(chatDir: .directRcv, meta: CIMeta.getSample(3, .now, "", .rcvRead), content: .rcvMsgContent(msgContent: .image(text: "", image: try previewUri(picture(CGSize(width: 40, height: 30), .blue)))), file: CIFile.getSample(fileId: 9530, fileName: goodName, filePath: goodName))
+        var widths: [Int32] = []
+        let lock = NSLock()
+        func opened() -> [Int32] {
+            lock.lock()
+            defer { lock.unlock() }
+            return widths
         }
-        wait(for: [swiped], timeout: 5)
-        let (item, image, _) = try XCTUnwrap(target)
-        XCTAssertEqual(item.id, next.id)
+        let open = chatImageOpen
+        chatImageOpen = { source, key, nonce, origin, width, height, info in
+            if let source, String(cString: source) == goodPath, width != 0 {
+                lock.lock()
+                widths.append(width)
+                lock.unlock()
+            }
+            return open(source, key, nonce, origin, width, height, info)
+        }
+        defer { chatImageOpen = open }
+        let items = ItemsModel.shared.reversedChatItems
+        defer { ItemsModel.shared.reversedChatItems = items }
+        for remaining in [[], [newer]] {
+            ItemsModel.shared.reversedChatItems = remaining + [refused, shown]
+            var target: (ChatItem, LoadedPicture?, URL?)?
+            let swiped = expectation(description: "swiped")
+            Task {
+                target = await FullScreenMediaView.swipeTarget(ChatModel.shared, from: shown.id, previous: false, in: appPictureScope, box: CGSize(width: 390 * scale, height: 700 * scale))
+                swiped.fulfill()
+            }
+            wait(for: [swiped], timeout: 5)
+            let (item, image, _) = try XCTUnwrap(target)
+            XCTAssertEqual(item.id, refused.id)
+            var visible = true
+            let window = UIWindow(windowScene: windowScene)
+            window.rootViewController = UIHostingController(rootView: FullScreenMediaView(chatItem: item, image: image, showView: Binding(get: { visible }, set: { visible = $0 })).environmentObject(ChatModel.shared))
+            window.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
+            window.isHidden = false
+            defer {
+                window.isHidden = true
+                window.rootViewController = nil
+            }
+            if remaining.isEmpty {
+                XCTAssertTrue(runLoopUntil(5) { !visible })
+            } else {
+                XCTAssertTrue(runLoopUntil(5) { opened() == [screenWidth] }, "\(opened())")
+                settlePictures()
+                XCTAssertTrue(visible)
+            }
+        }
+    }
+
+    @MainActor
+    func testFullScreenKeepsAnItemWhoseQueuedDecodeARotationCancels() throws {
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        let names = (0..<3).map { "queued-\($0)-\(UUID().uuidString).jpg" }
+        for (i, size) in [CGSize(width: 1600, height: 1200), CGSize(width: 1600, height: 1200), CGSize(width: 3000, height: 1000)].enumerated() {
+            try XCTUnwrap(picture(size, .red).jpegData(compressionQuality: 0.9)).write(to: getAppFilePath(names[i]))
+        }
+        defer { names.forEach(removeFile) }
+        let files = names.enumerated().map { CIFile.getSample(fileId: Int64(9531 + $0.offset), fileName: $0.element, filePath: $0.element) }
+        let uri = try previewUri(picture(CGSize(width: 30, height: 10), .green))
+        let preview = try XCTUnwrap(awaitedPicture(previewRequest(uri)))
+        let item = ChatItem(chatDir: .directRcv, meta: CIMeta.getSample(1, .now, "", .rcvRead), content: .rcvMsgContent(msgContent: .image(text: "", image: uri)), file: files[2])
+        let items = ItemsModel.shared.reversedChatItems
+        ItemsModel.shared.reversedChatItems = [item]
+        defer { ItemsModel.shared.reversedChatItems = items }
+        let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let rotatedWidth = Int32((380 * windowScene.screen.scale).rounded(.up))
+        let held = names[0...1].map { getAppFilePath($0).path }
+        let shownPath = getAppFilePath(names[2]).path
+        let hold = DispatchSemaphore(value: 0)
+        var holding = 0
+        var widths: [Int32] = []
+        let lock = NSLock()
+        func state() -> (holding: Int, widths: [Int32]) {
+            lock.lock()
+            defer { lock.unlock() }
+            return (holding, widths)
+        }
+        let open = chatImageOpen
+        chatImageOpen = { source, key, nonce, origin, width, height, info in
+            if let source, width != 0 {
+                let path = String(cString: source)
+                if held.contains(path) {
+                    lock.lock()
+                    holding += 1
+                    lock.unlock()
+                    hold.wait()
+                } else if path == shownPath {
+                    lock.lock()
+                    widths.append(width)
+                    lock.unlock()
+                }
+            }
+            return open(source, key, nonce, origin, width, height, info)
+        }
+        defer { chatImageOpen = open }
+        defer {
+            hold.signal()
+            hold.signal()
+        }
+        for file in files[0...1] {
+            let request = try XCTUnwrap(pictureRequest(file, box: CGSize(width: 300, height: 300)))
+            Task.detached { _ = await loadPicture(request) }
+        }
+        XCTAssertTrue(runLoopUntil(5) { state().holding == 2 })
         var visible = true
         let window = UIWindow(windowScene: windowScene)
-        window.rootViewController = UIHostingController(rootView: FullScreenMediaView(chatItem: item, image: image, showView: Binding(get: { visible }, set: { visible = $0 })).environmentObject(ChatModel.shared))
+        window.rootViewController = UIHostingController(rootView: FullScreenMediaView(chatItem: item, image: preview, showView: Binding(get: { visible }, set: { visible = $0 })).environmentObject(ChatModel.shared))
         window.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
         window.isHidden = false
         defer {
             window.isHidden = true
             window.rootViewController = nil
         }
-        XCTAssertTrue(runLoopUntil(5) { !visible })
+        RunLoop.main.run(until: Date.now.addingTimeInterval(0.5))
+        XCTAssertEqual(state().widths, [])
+        window.frame = CGRect(x: 0, y: 0, width: 380, height: 700)
+        RunLoop.main.run(until: Date.now.addingTimeInterval(0.5))
+        hold.signal()
+        hold.signal()
+        XCTAssertTrue(runLoopUntil(5) { state().widths == [rotatedWidth] && !pictureDecodesPending }, "\(state().widths)")
+        RunLoop.main.run(until: Date.now.addingTimeInterval(0.5))
+        XCTAssertTrue(visible)
     }
 
     @MainActor

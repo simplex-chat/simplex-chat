@@ -33,7 +33,7 @@ struct FullScreenMediaView: View {
     @State private var wholeLoading: ChatItem.ID?
     @State private var wholeFailed: ChatItem.ID?
     @State private var fileSize: (item: ChatItem.ID, size: CGSize?)?
-    @State private var swipedPrevious: Bool?
+    @State private var swipedPrevious = false
     @State private var undecodable: ChatItem.ID?
 
     private struct ScreenRequest: Equatable {
@@ -73,6 +73,7 @@ struct FullScreenMediaView: View {
                         videoView(player, url)
                     }
                 }
+                .id(chatItem.id)
             }
         }
         .onAppear {
@@ -95,6 +96,9 @@ struct FullScreenMediaView: View {
                 let full = await loadPicture(request, in: pictureScope)
                 guard chatItem.id == id else { return }
                 if let full {
+                    if undecodable == id {
+                        undecodable = nil
+                    }
                     if showNext {
                         if !fills(nextImage, screen) {
                             nextImage = full
@@ -103,7 +107,7 @@ struct FullScreenMediaView: View {
                         image = full
                         loadWholeWhenZoomedPast(screen)
                     }
-                } else if fileFrame(showNext ? nextImage : image) == nil {
+                } else if !Task.isCancelled, fileFrame(showNext ? nextImage : image) == nil {
                     undecodable = id
                     if !showNext {
                         skipUndecodable(screen)
@@ -130,6 +134,7 @@ struct FullScreenMediaView: View {
                             var url: URL?
                             (chatItem, img, url) = item
                             swipedPrevious = previous
+                            undecodable = nil
                             nextImage = img
                             nextPlayer?.pause()
                             if let url = url {
@@ -213,13 +218,12 @@ struct FullScreenMediaView: View {
 
     private func skipUndecodable(_ screen: CGSize) {
         let id = chatItem.id
-        guard let previous = swipedPrevious else {
-            showView = false
-            return
-        }
+        let previous = swipedPrevious
         Task { @MainActor in
             if let item = await FullScreenMediaView.swipeTarget(m, from: id, previous: previous, in: pictureScope, box: screen), chatItem.id == id {
                 (chatItem, image, url) = item
+                undecodable = nil
+                zoom = 1
             } else if chatItem.id == id {
                 showView = false
             }
