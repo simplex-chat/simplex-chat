@@ -10,8 +10,11 @@ and a relay with 10,000 channels writes 10,000 files at every pass.
 The file's `members` contain the current owners and the authors of posts and quotes, without their roles,
 so the owners of a channel cannot be told apart in the file.
 
-While it runs, the relay keeps the files of the channels it stops serving,
-and does not add a channel when its own status becomes `active`.
+The files follow the relay's own status only at a start:
+- at a start, the relay deletes the files of the channels whose own status is `acknowledged_roster`,
+  as `getRelayPublishableGroups` (Store/Groups.hs) selects only `accepted` and `active`,
+  and renders them again only after a profile update;
+- while it runs, the relay keeps the files of the channels it stops serving.
 
 An owner who deletes a channel soon after subscribers join can get `agent command error: command not found`:
 the reply to an update of the channel link is processed while the deletion removes the link's connection,
@@ -28,6 +31,7 @@ and its command records with it.
     the file is written with `updatedAt` of the current time;
   - the entry is replaced.
 - The entry is removed with the file, when the channel is deleted or stops being public.
+- `getRelayPublishableGroups`: own statuses `accepted`, `acknowledged_roster` and `active`.
 - Transitions of the relay's own status, and the call of Web.hs at each:
 
   | Transition | Where | Web preview |
@@ -60,17 +64,17 @@ flowchart TD
 
 ```mermaid
 stateDiagram-v2
-  published: channel published - file rendered
-  removed: channel removed - file deleted
-  published --> published: to active at the link check - channelProfileUpdated
-  removed --> published: link_auth or link_blocked to active at the link check - channelProfileUpdated
-  published --> removed: to inactive, link_auth, link_blocked or rejected - channelRemoved
+  served: accepted, acknowledged_roster, active - file rendered
+  stopped: inactive, link_auth, link_blocked, rejected - file deleted
+  served --> served: to active at the link check - channelProfileUpdated
+  stopped --> served: link_auth or link_blocked to active at the link check - channelProfileUpdated
+  served --> stopped: link check, removal by the owner, leave - channelRemoved
 ```
 
 ## Tests
 
 `/SimpleX chat client/chat relay tests/web preview/unchanged preview is not rewritten/`,
-with the refresh timer and the link check at 1 second, so that both channels are active before the restart:
+with the refresh timer at 1 second:
 
 - after a post and two seconds of passes, the file has the same modification time and `updatedAt`;
 - after a restart of the relay, when the start pass has written the file of a later channel,

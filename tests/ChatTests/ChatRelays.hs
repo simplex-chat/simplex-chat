@@ -7,7 +7,7 @@ module ChatTests.ChatRelays where
 
 import ChatClient
 import ChatTests.DBUtils
-import ChatTests.Groups (memberJoinChannel, memberJoinChannel', prepareChannel, prepareChannel', prepareChannel1Relay, relayOwnStatusesShouldBe, setupRelay)
+import ChatTests.Groups (memberJoinChannel, memberJoinChannel', prepareChannel, prepareChannel', prepareChannel1Relay, setupRelay)
 import ChatTests.Profiles (addTestBadge, futureDate, issueTestBadge, testBadgeKeys)
 import ChatTests.Utils
 import Control.Concurrent (threadDelay)
@@ -495,10 +495,9 @@ testWebPreviewIncremental ps =
 testWebPreviewUnchanged :: HasCallStack => TestParams -> IO ()
 testWebPreviewUnchanged ps = do
   let webDir = tmpPath ps </> "web_same"
-      cfg = testCfg {relayChecksInterval = 1}
       opts = relayWebIntervalTestOpts 1 "relay.example.com" webDir Nothing
   withNewTestChat ps "alice" aliceProfile $ \alice -> do
-    (p1, previewFile, t1, otherFile) <- withNewTestChatCfgOpts ps cfg opts "bob" bobProfile $ \relay -> do
+    (p1, previewFile, t1, otherFile) <- withNewTestChatOpts ps opts "bob" bobProfile $ \relay -> do
       _ <- setupRelay alice relay
       createChannelWithRelayWeb "same" alice relay
       alice #> "#same first"
@@ -513,10 +512,9 @@ testWebPreviewUnchanged ps = do
       createChannelWithRelayWeb "other" alice relay
       (length . filter (\f -> takeExtension f == ".json") <$> listDirectory webDir) `shouldEventuallyReturn` 2
       [otherJsonFile] <- filter (\f -> takeExtension f == ".json" && f /= jsonFile) <$> listDirectory webDir
-      relayOwnStatusesShouldBe relay ["active", "active"]
       pure (p1, previewFile, t1, webDir </> otherJsonFile)
     removeFile otherFile
-    withTestChatCfgOpts ps cfg opts "bob" $ \relay -> do
+    withTestChatOpts ps opts "bob" $ \relay -> do
       relay <## "subscribed 5 connections on server localhost"
       doesFileExist otherFile `shouldEventuallyReturn` True
       (updatedAt <$> readPreview previewFile) `shouldReturn` updatedAt p1
