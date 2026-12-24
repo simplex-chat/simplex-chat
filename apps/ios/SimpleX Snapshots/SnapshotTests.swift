@@ -1328,28 +1328,10 @@ private func awaitAlertImage(_ alert: UIViewController?, scene: String) {
     format.scale = 1
     let renderer = UIGraphicsImageRenderer(bounds: profileImage.bounds, format: format)
     let blank = renderer.image { _ in }.pngData()
-    let hierarchyImage = { renderer.image { _ in _ = profileImage.drawHierarchy(in: profileImage.bounds, afterScreenUpdates: true) } }
-    let layerDrawn = { renderer.image { profileImage.layer.render(in: $0.cgContext) }.pngData() != blank }
-    func contentLayers(_ layer: CALayer) -> Int { (layer.contents == nil ? 0 : 1) + (layer.sublayers ?? []).map(contentLayers).reduce(0, +) }
-    func average(_ image: UIImage) -> [UInt8] {
-        var rgba = [UInt8](repeating: 0, count: 4)
-        rgba.withUnsafeMutableBytes { buffer in
-            let context = CGContext(data: buffer.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
-            context?.interpolationQuality = .medium
-            if let cgImage = image.cgImage { context?.draw(cgImage, in: CGRect(x: 0, y: 0, width: 1, height: 1)) }
-        }
-        return rgba
-    }
-    func state() -> String {
-        let h = hierarchyImage()
-        return "layer drawn \(layerDrawn()), hierarchy drawn \(h.pngData() != blank), hierarchy average \(average(h)), content layers \(contentLayers(profileImage.layer)), class \(type(of: profileImage)), bounds \(profileImage.bounds)"
-    }
-    let start = Date()
-    print("experiment \(scene) start: \(state())")
-    if !runLoopUntil(10, layerDrawn) {
+    let drawn = { renderer.image { profileImage.layer.render(in: $0.cgContext) }.pngData() != blank }
+    if !runLoopUntil(10, drawn) {
         XCTFail("\(scene): the alert image was not drawn within 10 s")
     }
-    print("experiment \(scene) end after \(Date().timeIntervalSince(start)) s: \(state())")
 }
 
 private func settle() {
