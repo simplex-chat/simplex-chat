@@ -5,7 +5,8 @@ Open questions: [questions.md](questions.md); a point marked with a question is 
 
 Base: origin/master d7fcafd7a, chat protocol version 23.
 Names: core and protocol use the term public group, and app model types keep the core names;
-app view files follow the app's views (`ChannelRelaysView`, `ChannelMembersView`); UI strings and user documents say channel.
+app view files follow the app's views (`ChannelRelaysView`, `ChannelMembersView`);
+UI strings and user documents say channel.
 
 ## 1. Types
 
