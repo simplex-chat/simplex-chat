@@ -11,19 +11,25 @@ private let MAX_MARKDOWN_TABLE_ROWS = 200
 private let MAX_MARKDOWN_IMAGE_DIMENSION: CGFloat = 4320
 private let MAX_MARKDOWN_IMAGE_PIXELS: CGFloat = 2160 * 4320
 
-func isMarkdownFile(_ file: CIFile) -> Bool {
-    let ext = (file.fileName as NSString).pathExtension.lowercased()
-    return file.fileSize <= MAX_MARKDOWN_VIEW_SIZE && (ext == "md" || ext == "markdown")
+private let MARKDOWN_EXTENSIONS = ["md", "markdown"]
+private let PLAIN_TEXT_EXTENSIONS = ["txt", "log"]
+
+private func fileExtension(_ file: CIFile) -> String {
+    (file.fileName as NSString).pathExtension.lowercased()
 }
 
-func showMarkdownFile(_ file: CIFile) {
+func isTextFile(_ file: CIFile) -> Bool {
+    file.fileSize <= MAX_MARKDOWN_VIEW_SIZE && (MARKDOWN_EXTENSIONS + PLAIN_TEXT_EXTENSIONS).contains(fileExtension(file))
+}
+
+func showTextFile(_ file: CIFile) {
     guard let fileSource = getLoadedFileSource(file) else { return }
     Task {
         do {
             let data = try getFileData(getAppFilePath(fileSource.filePath), fileSource.cryptoArgs)
             let text = decodedText(data)
             let lines = text.components(separatedBy: "\n")
-            let html = withinMarkdownLimits(lines) ? htmlShowingTagsAsText(text) : nil
+            let html = MARKDOWN_EXTENSIONS.contains(fileExtension(file)) && withinMarkdownLimits(lines) ? htmlShowingTagsAsText(text) : nil
             let shownLines = lines.flatMap(chunkedLine)
             let hasBidiControls = text.unicodeScalars.contains(where: isBidiControl)
             await MainActor.run {

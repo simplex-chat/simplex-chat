@@ -4,6 +4,14 @@ import UIKit
 @testable import SimpleXChat
 
 final class MarkdownFileTests: XCTestCase {
+    func testTextAndLogFilesOpenInViewer() {
+        for name in ["notes.md", "notes.markdown", "notes.txt", "app.LOG"] {
+            XCTAssertTrue(isTextFile(CIFile.getSample(fileName: name)), name)
+        }
+        XCTAssertFalse(isTextFile(CIFile.getSample(fileName: "notes.pdf")))
+        XCTAssertFalse(isTextFile(CIFile.getSample(fileName: "notes.txt", fileSize: 1_048_577)))
+    }
+
     @MainActor
     func testCopyAsksAbove128KB() async throws {
         let text = "alpha\n\ngamma"
