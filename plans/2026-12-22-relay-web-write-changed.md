@@ -24,6 +24,8 @@ A render writes the file of any public channel in the relay's list:
 An owner who deletes a channel soon after subscribers join can get `agent command error: command not found`:
 the reply to an update of the channel link is processed while the deletion removes the link's connection,
 and its command records with it.
+When the link is deleted after the reply's command is found,
+the owner gets `no group link, to create: /create link #...`.
 
 ## Change
 
@@ -55,6 +57,8 @@ and its command records with it.
 - `withCompletedCommand` (Subscriber.hs): when the command of an agent reply is not found,
   the reply's connection is read again; a deleted connection is reported as any event of a deleted connection
   (`SEConnectionNotFound`, shown at the warning log level), and otherwise `command not found` is reported as before.
+- `LINK` handler (Subscriber.hs): when the group link is absent, the reply is ignored,
+  without the update of relay statuses and the event of updated link data.
 
 ```mermaid
 flowchart TD

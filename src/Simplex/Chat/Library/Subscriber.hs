@@ -1455,29 +1455,31 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             CFSetShortLink ->
               case (ucGroupId_, auData) of
                 (Just groupId, UserContactLinkData UserContactData {relays = relayLinks}) -> do
-                  (g@(GIK gInfo _), gLink, relays, relaysChanged, newlyActiveLinks) <- withStore $ \db -> do
+                  linkUpdate_ <- withStore $ \db -> do
                     g@(GIK gInfo _) <- getGroupInfoKeys db cxt user groupId
-                    gLink <- getGroupLink db user gInfo
-                    relays <- liftIO $ getGroupRelays db gInfo
-                    (relays', changed, newlyActiveLinks) <- liftIO $ foldrM (updateRelay db) ([], False, []) relays
-                    liftIO $ setGroupInProgressDone db gInfo
-                    pure (g, gLink, relays', changed, newlyActiveLinks)
-                  toView $ CEvtGroupLinkDataUpdated user gInfo gLink relays relaysChanged
-                  let GroupSummary {publicMemberCount} = groupSummary gInfo
-                  -- Owner is counted in publicMemberCount; > 1 means at least one subscriber.
-                  -- TODO [relays] multi-owner: with N owners, threshold should be > N (or use a
-                  -- dedicated subscriber count).
-                  when (fromMaybe 0 publicMemberCount > 1) $
-                    forM_ (L.nonEmpty newlyActiveLinks) $ \newlyActive -> do
-                      allRelayMembers <- withFastStore' $ \db -> getGroupRelayMembers db cxt user gInfo
-                      let recipients =
-                            filter
-                              (\GroupMember {memberStatus, relayLink} ->
-                                 memberStatus == GSMemConnected && relayLink `notElem` map Just newlyActiveLinks)
-                              allRelayMembers
-                          events = XGrpRelayNew <$> newlyActive
-                      unless (null recipients) $
-                        void $ sendGroupMessages user g Nothing False recipients False events
+                    gLink_ <- liftIO $ eitherToMaybe <$> runExceptT (getGroupLink db user gInfo)
+                    forM gLink_ $ \gLink -> liftIO $ do
+                      relays <- getGroupRelays db gInfo
+                      (relays', changed, newlyActiveLinks) <- foldrM (updateRelay db) ([], False, []) relays
+                      setGroupInProgressDone db gInfo
+                      pure (g, gLink, relays', changed, newlyActiveLinks)
+                  forM_ linkUpdate_ $ \(g@(GIK gInfo _), gLink, relays, relaysChanged, newlyActiveLinks) -> do
+                    toView $ CEvtGroupLinkDataUpdated user gInfo gLink relays relaysChanged
+                    let GroupSummary {publicMemberCount} = groupSummary gInfo
+                    -- Owner is counted in publicMemberCount; > 1 means at least one subscriber.
+                    -- TODO [relays] multi-owner: with N owners, threshold should be > N (or use a
+                    -- dedicated subscriber count).
+                    when (fromMaybe 0 publicMemberCount > 1) $
+                      forM_ (L.nonEmpty newlyActiveLinks) $ \newlyActive -> do
+                        allRelayMembers <- withFastStore' $ \db -> getGroupRelayMembers db cxt user gInfo
+                        let recipients =
+                              filter
+                                (\GroupMember {memberStatus, relayLink} ->
+                                   memberStatus == GSMemConnected && relayLink `notElem` map Just newlyActiveLinks)
+                                allRelayMembers
+                            events = XGrpRelayNew <$> newlyActive
+                        unless (null recipients) $
+                          void $ sendGroupMessages user g Nothing False recipients False events
                   where
                     updateRelay :: DB.Connection -> GroupRelay -> ([GroupRelay], Bool, [ShortLinkContact]) -> IO ([GroupRelay], Bool, [ShortLinkContact])
                     updateRelay db relay@GroupRelay {relayLink, relayStatus} (acc, changed, newlyActiveLinks) =
