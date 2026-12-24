@@ -3603,7 +3603,7 @@ final class PictureSandboxTests: XCTestCase {
         window.frame = CGRect(x: 0, y: 0, width: 700, height: 390)
         XCTAssertTrue(runLoopUntil(5) { opened() == [portrait, landscape] && !pictureDecodesPending }, "\(opened())")
         RunLoop.main.run(until: Date.now.addingTimeInterval(0.3))
-        window.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
+        window.frame = CGRect(x: 0, y: 0, width: 380, height: 700)
         RunLoop.main.run(until: Date.now.addingTimeInterval(1))
         XCTAssertEqual(opened(), [portrait, landscape])
     }
