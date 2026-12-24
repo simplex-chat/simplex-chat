@@ -1339,7 +1339,7 @@ private func awaitAlertImage(_ alert: UIViewController?, scene: String) {
     format.scale = 1
     let renderer = UIGraphicsImageRenderer(bounds: profileImage.bounds, format: format)
     let blank = renderer.image { _ in }.pngData()
-    let drawn = { renderer.image { _ in _ = profileImage.drawHierarchy(in: profileImage.bounds, afterScreenUpdates: true) }.pngData() != blank }
+    let drawn = { renderer.image { profileImage.layer.render(in: $0.cgContext) }.pngData() != blank }
     if !runLoopUntil(10, drawn) {
         XCTFail("\(scene): the alert image was not drawn within 10 s")
     }
