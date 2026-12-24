@@ -1,5 +1,6 @@
 package chat.simplex.app
 
+import android.app.ActivityManager
 import android.app.Instrumentation
 import android.app.Notification
 import android.app.NotificationManager
@@ -560,6 +561,7 @@ class PictureSandboxTest {
     }
     val cached = loadedFile(1)
     val large = loadedFile(2)
+    val cacheBytes = context.getSystemService(ActivityManager::class.java).memoryClass * 1024 * 1024 / 8
     val open = chatImageOpen
     val nextFrame = chatImageNextFrame
     val close = chatImageClose
@@ -567,8 +569,7 @@ class PictureSandboxTest {
       assertNotNull(runBlocking { getLoadedImage(cached, chatPictureBox(40), PictureScope()) })
       chatImageOpen = { source, key, nonce, origin, maxWidth, maxHeight, info ->
         if (source == getAppFilePath(large.fileName)) {
-          val side = minOf(MAX_PICTURE_SIDE, maxWidth, maxHeight)
-          intArrayOf(0, side, side, 1, 0, 0, 0).copyInto(info)
+          intArrayOf(0, maxWidth, cacheBytes * 3 / 4 / (maxWidth * 4), 1, 0, 0, 0).copyInto(info)
           0L
         } else {
           open(source, key, nonce, origin, maxWidth, maxHeight, info)
