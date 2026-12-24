@@ -1,12 +1,12 @@
 # Channel reports to chat relay operators: open questions
 
-Each question lists the decisions around it, the facts of the code, the options with their consequences,
+Each question lists the rules of part 1 around it, the facts of the code, the options with their consequences,
 and the recommendation. Part 3 marks the points that wait for an answer with the number of the question.
 
 ## Q1. Who may give commands in the operators' group
 
-Decided: each relay of the operator runs the commands of the operators' group (D13);
-the first person who joins by the one-time link becomes an owner and adds the team (D10).
+Rules: each relay of the operator runs the commands of the operators' group (R11);
+the first person who joins by the one-time link becomes an owner and adds the team (R16).
 
 Facts:
 - The relay that creates the group is its owner; relays that join it by `--operators-group-join` are members.
@@ -23,7 +23,7 @@ Recommendation: B.
 
 ## Q2. Who sees "Report channel to operators"
 
-Decided: the row is shown to subscribers when one or more relays take reports (D2).
+Rules: the row is shown to subscribers when one or more relays take reports (R1).
 
 Facts:
 - In a channel, the members other than the owners are subscribers with the observer role
@@ -39,8 +39,8 @@ Recommendation: A.
 
 ## Q3. A stopped channel: its web page and new subscribers
 
-Decided: `/stop` stops the delivery of the channel by each relay of the operator (D13),
-and owners and subscribers see the stop event (D15).
+Rules: each relay of the operator stops the delivery of the channel on `/stop` (R11),
+and owners and subscribers see the stop event (R13).
 
 Facts:
 - A relay publishes the web pages of channels in the statuses `accepted` and `active` only
@@ -71,7 +71,7 @@ Recommendation: A.
 
 ## Q4. An event on `/resume`
 
-Decided: owners and subscribers see "‹relay name› stopped delivering this channel." after `/stop` (D15).
+Rules: owners and subscribers see "‹relay name› stopped delivering this channel." after `/stop` (R13).
 
 Facts:
 - Without another event, the stop event is the last event of the relay in the channel after `/resume`.
@@ -85,8 +85,8 @@ Recommendation: B.
 
 ## Q5. Commands that a tap sends
 
-Decided: the post ends with the line `/stop ‹ID›:'‹name›'` (D12);
-the replies to `/stop`, `/leave` and to a command with another name end with a command line (D14, D16).
+Rules: the last line of the post is `/stop ‹ID›:'‹name›'` (R10);
+the last line of the replies to `/stop`, `/leave` and to a command with another name is a command (R11, R12, R14).
 
 Facts:
 - In a message of several lines, the markdown of a command is `/` and one word (`commandP` in `Markdown.hs`).
@@ -105,8 +105,8 @@ Recommendation: B.
 
 ## Q6. `--operators-group-delete` on the relay that owns the group
 
-Decided: `--operators-group-delete` deletes the operators' group of the relay;
-the relay that creates the group is its owner (D10).
+Rules: with `--operators-group-delete`, the relay deletes the operators' group;
+the relay that creates the group is its owner (R15).
 
 Facts:
 - When an owner deletes a group in full, the owner's client sends `x.grp.del`,
@@ -122,7 +122,7 @@ Recommendation: A.
 
 ## Q7. Texts outside part 1
 
-Decided: the texts of part 1 (D3, D4, D5, D12, D15, D16).
+Rules: the texts of part 1, section 2, and the post and the replies of R10 to R14.
 
 Proposed; ‹name› and ‹ID› are filled in:
 

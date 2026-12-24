@@ -1,6 +1,6 @@
 # Channel reports to chat relay operators: specification
 
-Part 3 of the plan. People: [1-people.md](1-people.md). Decisions: [2-decisions.md](2-decisions.md).
+Part 3 of the plan. People: [1-people.md](1-people.md).
 Open questions: [questions.md](questions.md); a point marked with a question is built after its answer.
 
 Base: origin/master d7fcafd7a, chat protocol version 23.

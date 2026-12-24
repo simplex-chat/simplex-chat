@@ -1,6 +1,6 @@
 # Channel reports to chat relay operators
 
-Part 1 of the plan, for people. Decisions: [2-decisions.md](2-decisions.md).
+Part 1 of the plan, for people.
 Specification: [3-spec.md](3-spec.md). Open questions: [questions.md](questions.md).
 
 ## 1. User stories
