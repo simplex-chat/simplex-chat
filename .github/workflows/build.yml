@@ -1151,6 +1151,10 @@ jobs:
         if: matrix.should_run == true && env.release != 'true' && steps.restore-deps.outputs.cache-matched-key == ''
         run: echo "::warning title=Cache miss::${{ steps.keys.outputs.deps }}-${{ env.branch }}"
 
+      - name: Remove source repositories cloned by cabal update
+        if: matrix.should_run == true && env.release != 'true'
+        run: rm -rf dist-newstyle/src
+
       - name: Restore source repositories from cache
         id: restore-src
         if: matrix.should_run == true && env.release != 'true'
