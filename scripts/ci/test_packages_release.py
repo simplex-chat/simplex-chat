@@ -492,7 +492,10 @@ class ChangesTest(GitRepoTest):
         self.assertEqual(self.builds("cbits/media-sandbox/host.c"), {"haskell", "ios-sim", "sandbox-sanitizers"})
 
     def test_sanitizer_test_image_or_checkout_change_builds_the_core_and_runs_the_sanitizers(self):
-        self.assertEqual(self.builds("tests/fixtures/test.jpg", "tests/fixtures/gif/animated.gif", "tests/fixtures/webp/animated.webp", "scripts/ci/submodules.sh"), {"haskell", "sandbox-sanitizers"})
+        for file in ["tests/fixtures/test.jpg", "tests/fixtures/preview-issue1.png", "tests/fixtures/gif/animated.gif", "tests/fixtures/webp/animated.webp", "scripts/ci/submodules.sh"]:
+            with self.subTest(file):
+                self.base = self.head()
+                self.assertEqual(self.builds(file), {"haskell", "sandbox-sanitizers"})
 
     def test_api_fixture_change_builds_the_core_and_both_apps(self):
         self.assertEqual(self.builds("tests/fixtures/api/names/plan-known-expired.json"), {"haskell", "kotlin", "ios"})
