@@ -2734,7 +2734,7 @@ final class PictureSandboxTests: XCTestCase {
         defer { clearRefusedPictures() }
         XCTAssertEqual(decodedPreview(uri(65536))?.size, CGSize(width: 64, height: 32))
         XCTAssertNil(decodedPreview(uri(65537)))
-        XCTAssertEqual(previewSize(uri(65537), in: PictureScope()), CGSize(width: 16, height: 9))
+        XCTAssertEqual(mediaSize(nil, preview: uri(65537), in: PictureScope()), CGSize(width: 16, height: 9))
         try FileManager.default.createDirectory(at: getWallpaperDirectory(), withIntermediateDirectories: true)
         let imported = try XCTUnwrap(ThemeWallpaper(image: uri(65537)).importFromString().imageFile)
         defer { removeWallpaperFile(fileName: imported) }
@@ -3014,8 +3014,8 @@ final class PictureSandboxTests: XCTestCase {
             return open(source, key, nonce, origin, width, height, info)
         }
         defer { chatImageOpen = open }
-        XCTAssertEqual(previewSize(preview, in: PictureScope()), size)
-        XCTAssertEqual(previewSize(preview, in: PictureScope()), size)
+        XCTAssertEqual(mediaSize(nil, preview: preview, in: PictureScope()), size)
+        XCTAssertEqual(mediaSize(nil, preview: preview, in: PictureScope()), size)
         XCTAssertEqual(opens, 1)
         XCTAssertEqual(decodedPreview(preview)?.size, size)
         XCTAssertEqual(opens, 2)
@@ -3040,17 +3040,17 @@ final class PictureSandboxTests: XCTestCase {
         defer { chatImageOpen = open }
         let chat = PictureScope()
         let unknown = CGSize(width: 16, height: 9)
-        XCTAssertEqual(previewSize(refused, in: chat), unknown)
-        XCTAssertEqual(previewSize(refused, in: chat), unknown)
+        XCTAssertEqual(mediaSize(nil, preview: refused, in: chat), unknown)
+        XCTAssertEqual(mediaSize(nil, preview: refused, in: chat), unknown)
         XCTAssertEqual(opens[refused], 1)
-        XCTAssertEqual(previewSize(refused, in: PictureScope()), unknown)
+        XCTAssertEqual(mediaSize(nil, preview: refused, in: PictureScope()), unknown)
         XCTAssertEqual(opens[refused], 2)
-        XCTAssertEqual(previewSize(failed, in: chat), unknown)
-        XCTAssertEqual(previewSize(failed, in: chat), unknown)
+        XCTAssertEqual(mediaSize(nil, preview: failed, in: chat), unknown)
+        XCTAssertEqual(mediaSize(nil, preview: failed, in: chat), unknown)
         XCTAssertEqual(opens[failed], 2)
         statuses = [:]
         clearRefusedPictures()
-        XCTAssertEqual(previewSize(refused, in: chat), size)
+        XCTAssertEqual(mediaSize(nil, preview: refused, in: chat), size)
         XCTAssertEqual(opens[refused], 3)
     }
 
