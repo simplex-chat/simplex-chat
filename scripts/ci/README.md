@@ -313,7 +313,7 @@ armv7a for android, and the two sanitizer jobs for sandbox-sanitizers.
   and the test images replayed through header reads, decodes and prepares, under othersLimits and previewLimits:
   - `bounds`: the memory of 32-bit builds, allocated by calloc, grown by realloc and checked by bounds (`WASM_RT_USE_MMAP=0`);
   - `guard`: the guard pages of 64-bit builds, with the host's SIGSEGV and SIGBUS handlers in place of ASan's,
-    from a checkout whose `.git` files and directories are removed first (step "Remove the git metadata, as four Dockerfiles copy cbits without it"),
+    from a checkout whose `.git` files and directories are removed first (step "Remove the git metadata"),
     as in the images of the store service, support-bot-light, the support bot and the calculator bot, which CI does not build:
     there prepare.sh's git commands fail, and it builds wasm2c and generates the module at each call.
 

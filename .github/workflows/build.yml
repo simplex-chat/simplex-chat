@@ -1575,7 +1575,7 @@ jobs:
       - name: Checkout submodules
         run: scripts/ci/submodules.sh --depth 1
 
-      - name: Remove the git metadata, as four Dockerfiles copy cbits without it
+      - name: Remove the git metadata
         if: matrix.memory == 'guard'
         run: find . -name .git -prune -exec rm -rf {} +
 
