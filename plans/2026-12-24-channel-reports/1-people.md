@@ -47,9 +47,9 @@ Subscriber's app:
 
 | | Rule |
 |---|---|
-| R1 (U1) | A subscriber sees the row "Report channel to operators", in default colors, when one or more relays of the channel take reports. |
+| R1 (U1) | A subscriber sees the row "Report channel to operators", in default colors, when one or more relays of the channel are preset relays of SimpleX Chat with a chat version that supports reports (Q8). |
 | R2 (U1) | The report screen shows the reasons, the optional text and "Send"; "Send" is enabled after a reason is selected. |
-| R3 (U1) | The app sends one message `x.grp.relay.report` to each relay that takes reports, has a chat version that supports the message, and has a connection with the subscriber. |
+| R3 (U1) | The app sends one message `x.grp.relay.report` to each relay of the channel that is a preset relay of SimpleX Chat (Q8), has a chat version that supports the message, and has a connection with the subscriber. Reports to other relays are a later step. |
 | R4 (U2) | After the report is sent, the app shows the row as "You reported this channel"; a tap on it opens a standard view with the reason, the time and the status of each relay. |
 | R5 (U2) | ✓: the subscriber's server accepted the report for the relay. ✓✓: the relay's delivery receipt was received; a relay sends it for every report. Blue ✓✓: the relay sent `x.grp.relay.report.ok`, once its operators' group has the post of the report. Relays send no reply text. |
 | R6 (U3) | The app keeps one report per channel. The button "Report again" is shown from 24 hours after the report while no relay has ✓✓. |
@@ -58,13 +58,13 @@ Relay:
 
 | | Rule |
 |---|---|
-| R7 (U4, U7) | A relay that is a member of an operators' group takes reports at every start, with no option; a relay outside such a group takes none. The apps offer reports only in channels with one or more relays that take them. |
+| R7 (U4, U7) | A relay that is a member of an operators' group takes reports at every start, with no option; a relay outside such a group sends the receipt of a report and nothing else. |
 | R8 (U4) | From one member ID in a channel, a relay accepts a report, and the next report no earlier than 12 hours after the accepted one. |
 | R9 (U4) | The relays of a channel are ordered by the sorted keys of the relay links in the channel link; a relay records the order at each read of the link data. The relay at place k, counted from 0, waits 10 s × k after it accepts a report, then posts it, unless its operators' group already has a post with the same channel, reporter and reason. |
 | R10 (U4) | The post is the template below. A line, or a part of a line, whose field is absent is left out. |
 | R11 (U5) | Commands: `/stop ID:'Name'`, `/resume ID:'Name'`, `/leave ID:'Name'`, `/allow ID:'Name'`, `/delete ID:'Name'`. ID is the first 12 characters of the channel's public ID, 72 bits. Each relay of the operator that serves the channel runs the command and replies; `/resume` restarts the delivery on each of them. |
 | R12 (U5) | A relay runs a command when Name is the current name of the channel, or when ` confirm` is at the end of the command. Otherwise it replies with the current name and the command with ` confirm`. |
-| R13 (U5, U8) | On `/stop`, the relay sends an event to the owners and subscribers of the channel; their apps show "‹relay name› stopped delivering this channel." |
+| R13 (U5, U8) | On `/stop`, the relay sends the notice `x.grp.relay.notice` of the type `stopped` to the owners and subscribers of the channel; their apps show "‹relay name› stopped delivering this channel." |
 | R14 (U6) | `/leave`: the relay leaves the channel and refuses its later invitations; `/allow`: the relay lifts the refusal. `/delete` is accepted in every state: the relay leaves the channel and deletes its messages, its files and its record of the channel; then the owner can add the relay again while the channel link is valid. |
 | R15 (U7) | `--operators-group-create`: a relay without the group creates it, as its owner, with the command menu; it prints a one-time link for the first owner and deletes the link 10 minutes after the start. A relay with the group prints a new one-time link. `--operators-group-join LINK`: the relay joins the group as a member. `--operators-group-delete`: the relay deletes the group. |
 | R16 (U7) | The command menu has `/stop`, `/resume`, `/leave`, `/allow`, `/delete`. The person who joins first by the one-time link gets the owner role; the team is invited from the app. |
@@ -106,7 +106,7 @@ flowchart LR
   R3 -- "post" --> GB["Operators' group of B"]
   GA -- "/stop, /resume, /leave, /allow, /delete" --> R1
   GA -- "commands" --> R2
-  R1 -- "x.grp.relay.cap, x.grp.relay.stop" --> M["Channel owners and subscribers"]
+  R1 -- "x.grp.relay.notice" --> M["Channel owners and subscribers"]
 ```
 
 The own status of a relay in a channel; `stopped` is new:
@@ -132,11 +132,14 @@ data RelayCapabilities = RelayCapabilities
     reports :: BoolDef
   }
 
+data ChatRelayNotice
+  = CRNStopped
+  | CRNUnknown {tag :: Text, json :: J.Object}
+
 XGrpRelayReport :: ReportReason -> Text -> ChatMsgEvent 'Json
 XGrpRelayReportOk :: SharedMsgId -> ChatMsgEvent 'Json
-XGrpRelayStop :: ChatMsgEvent 'Json
+XGrpRelayNotice :: ChatRelayNotice -> ChatMsgEvent 'Json
 
-data ChannelReportInfo
-  = CRIAvailable
-  | CRIReported {report :: ChannelReport}
+-- the stored report of a public group; Nothing before a report
+CRPublicGroupReport {user :: User, groupInfo :: GroupInfo, report :: Maybe PublicGroupReport}
 ```

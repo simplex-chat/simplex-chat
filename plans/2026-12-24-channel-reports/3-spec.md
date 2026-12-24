@@ -4,18 +4,19 @@ Part 3 of the plan. People: [1-people.md](1-people.md).
 Open questions: [questions.md](questions.md); a point marked with a question is built after its answer.
 
 Base: origin/master d7fcafd7a, chat protocol version 23.
+Names: the protocol term is public group; "channel" is used only in UI strings and user documents.
 
 ## 1. Types
 
 `src/Simplex/Chat/Protocol.hs`:
 
 ```haskell
--- 24 - channel reports to relay operators (2026-12-24)
+-- 24 - reports of public groups to relay operators, relay notices (2026-12-24)
 currentChatVersion :: VersionChat
 currentChatVersion = VersionChat 24
 
-channelReportsVersion :: VersionChat
-channelReportsVersion = VersionChat 24
+relayReportsVersion :: VersionChat
+relayReportsVersion = VersionChat 24
 
 data RelayCapabilities = RelayCapabilities
   { webDomain :: Maybe Text,
@@ -25,16 +26,25 @@ data RelayCapabilities = RelayCapabilities
 defaultRelayCapabilities :: RelayCapabilities
 defaultRelayCapabilities = RelayCapabilities {webDomain = Nothing, reports = BoolDef False}
 
+data ChatRelayNotice
+  = CRNStopped
+  | CRNUnknown {tag :: Text, json :: J.Object}
+
 data ChatMsgEvent (e :: MsgEncoding) where
   XGrpRelayReport :: ReportReason -> Text -> ChatMsgEvent 'Json
   XGrpRelayReportOk :: SharedMsgId -> ChatMsgEvent 'Json
-  XGrpRelayStop :: ChatMsgEvent 'Json
+  XGrpRelayNotice :: ChatRelayNotice -> ChatMsgEvent 'Json
 
 data CMEventTag (e :: MsgEncoding) where
   XGrpRelayReport_ :: CMEventTag 'Json
   XGrpRelayReportOk_ :: CMEventTag 'Json
-  XGrpRelayStop_ :: CMEventTag 'Json
+  XGrpRelayNotice_ :: CMEventTag 'Json
 ```
+
+`ChatRelayNotice` JSON: as `LinkContent` (Protocol.hs:270-282):
+`taggedObjectJSON $ dropPrefix "CRN"` for known tags, `CRNUnknown` with the `type` field and the whole object otherwise;
+`CRNUnknown` is encoded as its stored object.
+Q4, option B, adds the constructor `CRNResumed`.
 
 `ReportReason` is the type of message reports.
 A relay accepts `RRSpam`, `RRContent` and `RROther` in `x.grp.relay.report`; the apps offer these three.
@@ -72,7 +82,7 @@ data DeliveryJobSpecTag
   | DJSTModerators -- "moderators"
 ```
 
-`DJRelayEvent` is a job of one message of the relay itself, sent to all members whatever the relay's own status.
+`DJRelayEvent`: a job of one message of the relay itself, sent to all members whatever the relay's own status.
 `jobSpecImpliedPending DJRelayEvent = True`.
 
 `src/Simplex/Chat/Messages/CIContent/Events.hs`:
@@ -80,25 +90,25 @@ data DeliveryJobSpecTag
 ```haskell
 data RcvGroupEvent
   = ...
-  | RGERelayStopped -- "stopped delivering this channel."
+  | RGERelayNotice {notice :: ChatRelayNotice}
 ```
 
-`src/Simplex/Chat/ChannelReports.hs`, a new module of the area:
+The item content is stored as JSON in `chat_items.item_content` (`DBRcvGroupEvent`);
+`CRNUnknown` keeps the received object, so an item of an unknown notice is parsed as the known notice after an upgrade.
+Item text: `CRNStopped` "stopped delivering this channel."; `CRNUnknown` "relay notice".
+
+`src/Simplex/Chat/Types.hs`:
 
 ```haskell
-data ChannelReportInfo
-  = CRIAvailable
-  | CRIReported {report :: ChannelReport}
-
-data ChannelReport = ChannelReport
+data PublicGroupReport = PublicGroupReport
   { reason :: ReportReason,
     text :: Text,
     sentAt :: UTCTime,
-    relays :: [ChannelReportRelay],
+    relays :: [PublicGroupReportRelay],
     reportAgain :: Bool
   }
 
-data ChannelReportRelay = ChannelReportRelay
+data PublicGroupReportRelay = PublicGroupReportRelay
   { relayMember :: GroupMember,
     status :: ReportRelayStatus
   }
@@ -107,51 +117,102 @@ data ReportRelayStatus = RRSNew | RRSSent | RRSReceived | RRSPosted
   deriving (Eq, Ord, Show)
 
 -- the first 9 bytes of a public group ID; StrEncoding: 12 base64url characters
-newtype ChannelShortId = ChannelShortId ByteString
+newtype PublicGroupShortId = PublicGroupShortId ByteString
   deriving (Eq, Show)
 
+publicGroupShortId :: B64UrlByteString -> PublicGroupShortId
+```
+
+JSON: `PublicGroupReport` and `PublicGroupReportRelay` with `defaultJSON`,
+`ReportRelayStatus` with `enumJSON $ dropPrefix "RRS"`;
+the database form of `ReportRelayStatus` is its JSON text: `new`, `sent`, `received`, `posted`.
+
+`src/Simplex/Chat/Controller.hs`:
+
+```haskell
 data RelayCommand = RelayCommand
   { action :: RelayCommandAction,
-    channelId :: ChannelShortId,
-    channelName :: Text,
+    publicGroupId :: PublicGroupShortId,
+    groupName :: GroupName,
     confirmed :: Bool
   }
 
 data RelayCommandAction = RCAStop | RCAResume | RCALeave | RCAAllow | RCADelete
 
 data RelayOperatorsEvent
-  = ROECommand RelayCommand
-  | ROEFirstOwner GroupMemberId
+  = ROECommand {groupMemberId :: GroupMemberId, text :: Text}
+  | ROEFirstOwner {groupMemberId :: GroupMemberId}
 
-channelShortId :: B64UrlByteString -> ChannelShortId
-relayCommandP :: Parser RelayCommand
+data ChatConfig = ChatConfig
+  { ...,
+    relayReportDelay :: NominalDiffTime, -- 10 s
+    relayReportInterval :: NominalDiffTime, -- 12 h
+    reportAgainInterval :: NominalDiffTime, -- 24 h
+    operatorsLinkTTL :: NominalDiffTime -- 10 min
+  }
+
+data ChatController = ChatController
+  { ...,
+    relayOperatorsQ :: TBQueue RelayOperatorsEvent,
+    relayOperatorsAsync :: TVar (Maybe (Async ()))
+  }
+
+data ChatCommand
+  = ...
+  | APIGetPublicGroupReport {groupId :: GroupId}
+  | APIReportPublicGroup {groupId :: GroupId, reason :: ReportReason, text :: Text}
+  | APICreateOperatorsGroup
+  | APIJoinOperatorsGroup {groupLink :: ShortLinkContact}
+  | APIDeleteOperatorsGroup
+  | APIStopRelayGroup {groupId :: GroupId}
+  | StopRelayGroup {groupName :: GroupName}
+  | APIResumeRelayGroup {groupId :: GroupId}
+  | ResumeRelayGroup {groupName :: GroupName}
+
+data ChatResponse
+  = ...
+  | CRPublicGroupReport {user :: User, groupInfo :: GroupInfo, report :: Maybe PublicGroupReport}
+  | CROperatorsGroupLink {user :: User, groupInfo :: GroupInfo, groupLink :: GroupLink}
+  | CROperatorsGroupJoining {user :: User, groupInfo :: GroupInfo}
+  | CROperatorsGroupDeleted {user :: User}
+  | CRRelayGroupStopped {user :: User, groupInfo :: GroupInfo}
+  | CRRelayGroupResumed {user :: User, groupInfo :: GroupInfo}
+
+data ChatEvent
+  = ...
+  | CEvtPublicGroupReportUpdated {user :: User, groupInfo :: GroupInfo, report :: PublicGroupReport}
+```
+
+`src/Simplex/Chat/Library/Internal.hs`:
+
+```haskell
 reportPost :: GroupInfo -> GroupMember -> ReportReason -> Text -> Text
 reportPostSharedMsgId :: B64UrlByteString -> MemberId -> ReportReason -> SharedMsgId
-relayCommandReply :: RelayCommandAction -> ChannelShortId -> GroupName -> Text
-renamedChannelReply :: RelayCommandAction -> ChannelShortId -> GroupName -> Text
+reportPostSharedMsgId publicGroupId memberId reason =
+  SharedMsgId $ B64.encode $ B.take 12 $ C.sha256Hash $ smpEncode (publicGroupId, memberId, strEncode reason)
+postPublicGroupReport :: User -> GroupInfo -> GroupMember -> ReportReason -> Text -> SharedMsgId -> CM ()
+relayTakesReports :: User -> CM (Maybe GroupInfo)
 operatorsGroupProfile :: GroupProfile
 ```
 
-JSON: `ChannelReportInfo` with `taggedObjectJSON $ dropPrefix "CRI"`, `ChannelReport` and `ChannelReportRelay`
-with `defaultJSON`, `ReportRelayStatus` with `enumJSON $ dropPrefix "RRS"`;
-the database form of `ReportRelayStatus` is its JSON text: `new`, `sent`, `received`, `posted`.
+`reportPost`: the text of R10.
+Full names are shown when not empty and different from the names; the reason is `Spam`, `Content` or `Other`;
+`: ‹text›` is added for a text that is not empty; the reporter's address is `contactLink` of the member profile;
+the link is `groupLink` of `PublicGroupProfile`. Cut of long fields: Q7. Command line in the post or after it: Q5.
+`reportPostSharedMsgId` has the form of the IDs of `encodedRandomBytes` (Store/Shared.hs:667-668).
 
-`relayCommandP` is the parser of a whole message text: `/`, the keyword (`stop`, `resume`, `leave`, `allow`, `delete`),
-a space, 12 base64url characters, `:'`, then the rest of the line; the end of the rest is either `' confirm` (confirmed)
-or `'`, and the name is the text before that end, so a name may contain `'`.
-
-The text of R10 is the result of `reportPost`:
-the full names are shown when they are not empty and differ from the names, the reason is `Spam`, `Content` or `Other`,
-`: ‹text›` is added when the text is not empty, the reporter's address is `contactLink` of the member profile,
-the channel link is `groupLink` of `PublicGroupProfile`.
-The cut of long fields is Q7; the command line in the post or in a message after it is Q5.
-
-`reportPostSharedMsgId` has the form of the random IDs of `encodedRandomBytes`:
+`src/Simplex/Chat/Library/Commands.hs`:
 
 ```haskell
-reportPostSharedMsgId publicGroupId memberId reason =
-  SharedMsgId $ B64.encode $ B.take 12 $ C.sha256Hash $ smpEncode (publicGroupId, memberId, strEncode reason)
+relayCommandP :: Parser RelayCommand
+relayCommandReply :: RelayCommandAction -> PublicGroupShortId -> GroupName -> Text
+renamedGroupReply :: RelayCommandAction -> PublicGroupShortId -> GroupName -> Text
+runRelayOperators :: User -> CM ()
 ```
+
+`relayCommandP`, of a whole message text: `/`, the keyword (`stop`, `resume`, `leave`, `allow`, `delete`), a space,
+12 base64url characters, `:'`, the rest of the line; the end of the rest is `' confirm` (confirmed) or `'`;
+the name is the text before that end, so a name may contain `'`.
 
 `src/Simplex/Chat/Options.hs`:
 
@@ -164,63 +225,26 @@ data CoreChatOpts = CoreChatOpts
   }
 ```
 
-`src/Simplex/Chat/Controller.hs`:
-
-```haskell
-data ChatConfig = ChatConfig
-  { ...,
-    relayReportDelay :: NominalDiffTime, -- 10 s
-    relayReportInterval :: NominalDiffTime, -- 12 h
-    channelReportAgainAfter :: NominalDiffTime, -- 24 h
-    operatorsLinkTTL :: NominalDiffTime -- 10 min
-  }
-
-data ChatController = ChatController
-  { ...,
-    relayOperatorsQ :: TBQueue RelayOperatorsEvent,
-    relayOperatorsAsync :: TVar (Maybe (Async ()))
-  }
-
-data ChatCommand
-  = ...
-  | APIGetChannelReport {groupId :: GroupId}
-  | APIReportChannel {groupId :: GroupId, reason :: ReportReason, text :: Text}
-  | APICreateOperatorsGroup
-  | APIJoinOperatorsGroup {groupLink :: ShortLinkContact}
-  | APIDeleteOperatorsGroup
-  | APIStopRelayGroup {groupId :: GroupId}
-  | StopRelayGroup {groupName :: GroupName}
-  | APIResumeRelayGroup {groupId :: GroupId}
-  | ResumeRelayGroup {groupName :: GroupName}
-
-data ChatResponse
-  = ...
-  | CRChannelReport {user :: User, groupInfo :: GroupInfo, channelReport :: Maybe ChannelReportInfo}
-  | CROperatorsGroupLink {user :: User, groupInfo :: GroupInfo, groupLink :: GroupLink}
-  | CROperatorsGroupJoining {user :: User, groupInfo :: GroupInfo}
-  | CROperatorsGroupDeleted {user :: User}
-  | CRRelayGroupStopped {user :: User, groupInfo :: GroupInfo}
-  | CRRelayGroupResumed {user :: User, groupInfo :: GroupInfo}
-
-data ChatEvent
-  = ...
-  | CEvtChannelReportUpdated {user :: User, groupInfo :: GroupInfo, channelReport :: ChannelReport}
-```
+Apps: `RELAY_REPORTS_VERSION = 24` beside `LINK_NOTICE_VERSION`
+(`model/SimpleXAPI.kt:85`, `SimpleXChat/ChatTypes.swift:24`);
+`GroupMember.canReceiveReports`:
+`memberRole == Relay && memberCurrent && sndReady && versionRange.maxVersion >= RELAY_REPORTS_VERSION` and preset (Q8),
+as `supportsLinkNotice` (`model/ChatModel.kt:3269`).
 
 ## 2. State machines
 
-### The relay's own status in a channel
+### The relay's own status in a public group
 
 Rows of this plan; the other transitions are unchanged.
 
 | Event | From | To | Effect |
 |---|---|---|---|
-| `APIStopRelayGroup` | active | stopped | `sendRelayChannelEvent`: delivery tasks and jobs of the channel deleted, `x.grp.relay.stop` in a relay event job, as for `x.grp.leave`; web preview: Q3 |
+| `APIStopRelayGroup` | active | stopped | `sendRelayGroupEvent`: delivery tasks and jobs of the group deleted, `x.grp.relay.notice {"notice":{"type":"stopped"}}` in a relay event job; web preview: Q3 |
 | `APIStopRelayGroup` | stopped | stopped | |
-| `APIResumeRelayGroup` | stopped | active | web preview: Q3; an event: Q4 |
+| `APIResumeRelayGroup` | stopped | active | web preview: Q3; a notice: Q4 |
 | `APIResumeRelayGroup` | active | active | |
-| relay link check | stopped | stopped | stopped channels are not read by `getRelayServedGroups` |
-| the owner removes the relay, `xGrpMemDel` | stopped | inactive | as before for every status except rejected |
+| relay link check | stopped | stopped | not read by `getRelayServedGroups` |
+| the owner removes the relay, `xGrpMemDel` | stopped | inactive | as for every status except rejected |
 | `APILeaveGroup` | stopped | rejected | as for the other statuses |
 | `APIDeleteChat` full, membership current | any | inactive, then the row deleted | items and files deleted; in the job `DJRelayRemoved {deleteGroup = True}`, the relay sends `x.grp.leave`, then deletes the connections and the group with its jobs |
 | `APIDeleteChat` full, membership not current | rejected, inactive | row deleted | unchanged |
@@ -231,122 +255,124 @@ relayServesGroup status:
   inactive, rejected, link_blocked, link_auth, stopped    -> False
 ```
 
-A stopped channel: owners' messages are received and stored; delivery tasks are created only for relay removal
-(Subscriber, `MSG`), so messages received while stopped are not delivered after `/resume`.
-A new subscriber of a stopped channel: Q3.
+Stopped: owners' messages are received and stored; delivery tasks are created only for relay removal
+(`MSG` in Subscriber.hs:1036-1040); messages received while stopped are not delivered after `/resume`.
+New subscribers of a stopped group: Q3.
 
 ### A report on the subscriber, per relay
 
-`channel_report_relays.report_status`:
+`public_group_report_relays.report_status`:
 
 | Event | To |
 |---|---|
-| the report is sent to the relay by `APIReportChannel` | new |
+| the report is sent to the relay by `APIReportPublicGroup` | new |
 | `SENT` of the report's agent message on the relay's connection | sent |
 | `RCVD` of the report's agent message on the relay's connection | received |
 | `x.grp.relay.report.ok` from the relay with the report's `msgId` | posted |
 
-The status is set by an event only when the new status is above the stored one: new < sent < received < posted.
-The core emits `CEvtChannelReportUpdated` on each change.
+A status is set only above the stored one: new < sent < received < posted.
+`CEvtPublicGroupReportUpdated` on each change.
 
 ```
-APIGetChannelReport g:
-  not useRelays, membership not current or outside Q2     -> Nothing
-  a stored report r                                       -> CRIReported r
-  report relays (below) not empty                         -> CRIAvailable
-  otherwise                                               -> Nothing
-  where r.reportAgain = now >= r.sentAt + channelReportAgainAfter && all (< RRSReceived) r.relays
+APIGetPublicGroupReport g -> CRPublicGroupReport (the stored report of g, or Nothing)
+  reportAgain = now >= sentAt + reportAgainInterval && all (< RRSReceived) relays
 
 report relays g = relay members of g:
-  current, with a ready connection, supporting channelReportsVersion, relay_reports = 1
+  current, sndReady, version >= relayReportsVersion, preset (Q8)
 
-APIReportChannel g reason text:
-  reason not spam, content, other                         -> error
-  a stored report without reportAgain                     -> error "channel already reported"
-  report relays empty                                     -> error "no relays take reports"
+APIReportPublicGroup g reason text:
+  not useRelays, membership owner or not current (Q2)  -> error
+  reason not spam, content, other                      -> error
+  a stored report without reportAgain                  -> error "already reported"
+  report relays empty                                  -> error "no relays to report to"
   otherwise -> sendGroupMessage' to report relays: XGrpRelayReport reason text
                replace the stored report: shared msg id, reason, text, now, relays with status new
-               -> CRChannelReport (Just (CRIReported r))
+               -> CRPublicGroupReport (Just r)
 ```
 
-The app shows the latest report; on "Report again", the stored report is replaced.
+Apps: the row "Report channel to operators" when `useRelays`, the membership is not an owner's (Q2),
+no stored report, and `canReceiveReports` of one or more members of `ChatModel.groupMembers`;
+"You reported this channel" when a report is stored.
+
+`group_members.relay_reports`: `reports` of `x.grp.relay.cap` from a relay member, stored by subscribers;
+not read now (section 8, later step).
 
 ### A report on the relay
 
 ```
-on XGrpRelayReport reason text from member m of channel g, message with shared msg id s:
+on XGrpRelayReport reason text from member m of group g, message with shared msg id s:
   the agent message is acknowledged with a receipt (checkSendRcpt)
   g without relays, the user not its relay, m a relay -> messageError
   reason not spam, content, other                     -> messageError
-  the relay takes no reports                          -> ignored
+  relayTakesReports user = Nothing                    -> ignored
   m.report_received_at > now - relayReportInterval    -> ignored
   otherwise:
     m.report_received_at = now
     k = g.relay_link_position, 0 when absent
-    after relayReportDelay * k: postChannelReport g m reason text s
+    after relayReportDelay * k: postPublicGroupReport user g m reason text s
 
-postChannelReport g m reason text s:
-  og = the operators' group, members = its current members
+postPublicGroupReport:
+  og = relayTakesReports user, members = its current members
   p = reportPostSharedMsgId g.publicGroupId m.memberId reason
   og has a chat item with shared msg id p             -> no post
-  otherwise -> send XMsgNew (MCText (reportPost g m reason text)) with shared msg id p to members,
-               save the sent chat item
-  send XGrpRelayReportOk s to m
+  otherwise -> XMsgNew (MCText (reportPost g m reason text)) with shared msg id p to members,
+               the sent chat item saved
+  XGrpRelayReportOk s to m
 
-the relay takes reports = users.operators_group_id is set,
-                          the relay's membership in that group is current, with the role member or above
+relayTakesReports user = the group of users.operators_group_id
+                         when the relay's membership in it is current, with the role member or above
 ```
 
-The relay waits in a thread: a report accepted less than 10 s × k before a restart is not posted.
+The wait is in a thread of the relay: a report accepted less than 10 s × k before a restart is not posted.
 
 ### The operators' group on the relay
 
 | Event | From | To | Effect |
 |---|---|---|---|
 | `APICreateOperatorsGroup` | none | owner | `APINewGroup` with `operatorsGroupProfile`, `users.operators_group_id` set, `APICreateGroupLink` with the role member, its deletion after `operatorsLinkTTL` |
-| `APICreateOperatorsGroup` | owner | owner | `APIDeleteGroupLink` when a link remains, then `APICreateGroupLink` and its deletion after `operatorsLinkTTL` |
+| `APICreateOperatorsGroup` | owner | owner | `APIDeleteGroupLink` when a link remains, `APICreateGroupLink`, its deletion after `operatorsLinkTTL` |
 | `APICreateOperatorsGroup` | member | member | error "the relay is not an owner of the operators' group" |
-| start of the relay | owner, link | owner, no link | `APIDeleteGroupLink`, before the options run |
-| a member connects via the relay's group link | owner, link | owner, no link | `ROEFirstOwner`: `APIMembersRole` owner, then `APIDeleteGroupLink` |
-| a member connects via the relay's group link | owner, no link | owner, no link | none: a member of a later join by the same link has the role member |
+| start of the relay | owner, link | owner, no link | `APIDeleteGroupLink`, before the options |
+| a member connects via the relay's group link | owner, link | owner, no link | `ROEFirstOwner`: `APIMembersRole` owner, `APIDeleteGroupLink` |
+| a member connects via the relay's group link | owner, no link | owner, no link | none; the member keeps the role member |
 | `operatorsLinkTTL` after the link was created | owner, the same link | owner, no link | `APIDeleteGroupLink` |
 | `APIJoinOperatorsGroup` | none | member | `APIConnectPlan`, `APIPrepareGroup`, `users.operators_group_id` set, `APIConnectPreparedGroup` |
 | `APIJoinOperatorsGroup` | owner or member | unchanged | error "the relay has an operators' group" |
 | `APIDeleteOperatorsGroup` | owner or member | none | Q6 |
-| removal of the relay, or deletion of the group by an owner | owner or member | membership not current | the relay takes no reports |
+| removal of the relay, or deletion of the group by an owner | owner or member | membership not current | `relayTakesReports` = Nothing |
 
 `users.operators_group_id` references `groups` with `ON DELETE SET NULL`.
-The options create, join and delete call these commands at the start of a relay (section 4).
-The command menu is in `groupPreferences.commands` of `operatorsGroupProfile`:
-one `CBCCommand` per action, with the parameter `ID:'Name'` and the labels of Q7.
+Command menu: `groupPreferences.commands` of `operatorsGroupProfile`,
+one `CBCCommand` per action, parameter `ID:'Name'`, labels of Q7.
 
 ### Commands in the operators' group
 
 ```
 on XMsgNew from member m in group og of the relay user, og without relays:
   the chat item is created as for any message
-  og is the operators' group, m may give commands (Q1), the text is parsed by relayCommandP
-    -> write ROECommand to relayOperatorsQ
+  og = relayTakesReports user, m may give commands (Q1), the text starts with "/"
+    -> ROECommand m.groupMemberId text to relayOperatorsQ
 
 on CON of member m that joined og via the relay's group link (Connection viaUserContactLink):
-  og is the operators' group -> write ROEFirstOwner m.groupMemberId to relayOperatorsQ
+  og = the group of users.operators_group_id -> ROEFirstOwner m.groupMemberId to relayOperatorsQ
 
-runRelayOperators, a thread of the relay, for each ROECommand c:
-  rows    = channels of the relay whose public group ID starts with c.channelId
+runRelayOperators, a thread of the relay user, for each ROECommand:
+  relayCommandP fails                                  -> no reply (Q7)
+  rows    = public groups of the relay whose public group ID starts with c.publicGroupId
   targets = rows that the action fits:
     stop: active, stopped; resume: stopped, active; leave: membership current, or rejected;
     allow: rejected; delete: every row
   targets empty                                        -> no reply (Q7)
-  c.channelName /= name of the first target, not confirmed -> reply renamedChannelReply
+  c.groupName /= name of the first target, not confirmed -> reply renamedGroupReply
   otherwise -> for each target: APIStopRelayGroup | APIResumeRelayGroup
                | APILeaveGroup, none for a rejected row | APIAllowRelayGroup | APIDeleteChat full;
                then reply relayCommandReply
-replies are APISendMessages to og; a command line in a reply or in a message after it: Q5
+replies: APISendMessages to og; command line in a reply or after it: Q5
 ```
 
 ## 3. Flows
 
-The report, with relays 1 and 2 of one operator at places 0 and 1:
+The report, relays 1 and 2 of one operator at places 0 and 1:
 
 ```mermaid
 sequenceDiagram
@@ -366,22 +392,6 @@ sequenceDiagram
   R2->>A: x.grp.relay.report.ok {msgId}: blue ✓✓
 ```
 
-The capability:
-
-```mermaid
-sequenceDiagram
-  participant R as Relay
-  participant O as Owner
-  participant S as Subscriber
-  Note over R: link check: (webDomain, reports) differs from the values sent
-  R->>O: x.grp.relay.cap {relayCap}, relay event job
-  R->>S: x.grp.relay.cap {relayCap}, relay event job
-  Note over O: webDomain stored as now
-  Note over S: group_members.relay_reports of the relay member
-  S->>R: x.member, a new subscriber
-  R->>S: introductions, then x.grp.relay.cap when reports is true
-```
-
 The stop:
 
 ```mermaid
@@ -393,10 +403,10 @@ sequenceDiagram
   P->>R1: /stop ID:'Name' in the operators' group
   P->>R2: the same message
   R1->>R1: relayOperatorsQ, APIStopRelayGroup
-  R1->>M: x.grp.relay.stop, relay event job
+  R1->>M: x.grp.relay.notice stopped, relay event job
   R1->>P: Delivery stopped: Name
   R2->>R2: relayOperatorsQ, APIStopRelayGroup
-  R2->>M: x.grp.relay.stop, relay event job
+  R2->>M: x.grp.relay.notice stopped, relay event job
   R2->>P: Delivery stopped: Name
 ```
 
@@ -423,41 +433,42 @@ sequenceDiagram
 
 ### Messages
 
-Chat version 24, `channelReportsVersion`.
+Chat version 24, `relayReportsVersion`.
 The new messages are in neither `isForwardedGroupMsg`, `requiresSignature` nor `hasNotification`.
 
 | Message | From, to | `params` |
 |---|---|---|
-| `x.grp.relay.report` | a subscriber, to each relay of R3 | `reason`: `"spam"`, `"content"` or `"other"`; `text`: string, possibly empty |
+| `x.grp.relay.report` | a subscriber, to each report relay | `reason`: `"spam"`, `"content"` or `"other"`; `text`: string, possibly empty |
 | `x.grp.relay.report.ok` | a relay, to the reporter | `msgId`: the `msgId` of the report |
-| `x.grp.relay.stop` | a relay, to all members, in a relay event job; to a new subscriber: Q3 | none |
-| `x.grp.relay.cap` | a relay, to all members, in a relay event job; to a new subscriber after its introductions | `relayCap` with `reports`: boolean, false when absent |
-| `x.grp.relay.acpt` | a relay, to the owner | `relayCap` with `reports`, which owners do not store |
+| `x.grp.relay.notice` | a relay, to all members, in a relay event job; to a new subscriber: Q3 | `notice`: object with `type`; `"stopped"` now |
+| `x.grp.relay.cap` | unchanged: a relay, to owners (`sendRelayCapIfNeeded`) | `relayCap` with `reports`: boolean, false when absent; relays send false now |
 
 ```json
 {"v":"9-24","msgId":"V2luZG93czEyMzQ=","event":"x.grp.relay.report","params":{"reason":"spam","text":"..."}}
 {"v":"9-24","msgId":"MTIzNDU2Nzg5MDEy","event":"x.grp.relay.report.ok","params":{"msgId":"V2luZG93czEyMzQ="}}
-{"v":"9-24","msgId":"QUJDREVGR0hJSktM","event":"x.grp.relay.stop","params":{}}
-{"v":"9-24","msgId":"TU5PUFFSU1RVVldY","event":"x.grp.relay.cap","params":{"relayCap":{"webDomain":"relay.example.com","reports":true}}}
+{"v":"9-24","msgId":"QUJDREVGR0hJSktM","event":"x.grp.relay.notice","params":{"notice":{"type":"stopped"}}}
 ```
 
-Receipts: the result of `checkSendRcpt` is True for a batch with `x.grp.relay.report`, whatever the member count
-and the receipt settings; for other messages, the current rule is kept.
+Receiving:
 
-In `sendRelayCapIfNeeded`, the send to owners only is replaced by `x.grp.relay.cap` to all members:
-the relay creates one relay event job when `(webDomain, reports)` differs from the stored sent values,
-at the link checks, every `relayChecksInterval`, and on `x.grp.info` of an owner, as now.
-Owners process the message as now; a member other than an owner stores `reports` on the relay's member record.
-Members below version 18, and members of versions 18 to 23 other than owners, emit `CEvtMessageError` for the message.
+| Message | Receiver | Processing |
+|---|---|---|
+| `x.grp.relay.notice` | a member, from a relay member | `RGERelayNotice` item from the relay member; from a member that is not a relay: `messageError` |
+| `x.grp.relay.cap` | an owner | as now (Subscriber.hs:1115-1117) |
+| `x.grp.relay.cap` | another member, from a relay member | `reports` stored in `group_members.relay_reports`, in place of the warning of Subscriber.hs:1118 |
+| `x.grp.relay.report.ok` | the reporter | status posted of the relay, when `msgId` is the stored report's |
 
-The post in the operators' group is `x.msg.new` with `MCText`, and its `msgId` is `reportPostSharedMsgId`.
+Receipts: the result of `checkSendRcpt` (Subscriber.hs:1157-1167) is True for a batch with `x.grp.relay.report`,
+whatever the member count and the receipt settings; for other messages, the current rule is kept.
+
+The post in the operators' group: `x.msg.new` with `MCText`, `msgId` = `reportPostSharedMsgId`.
 
 ### Commands
 
 | Command | Syntax | Response |
 |---|---|---|
-| `APIGetChannelReport` | `/_get channel report #<groupId>` | `CRChannelReport` |
-| `APIReportChannel` | `/_report channel #<groupId> <reason> <text>` | `CRChannelReport` |
+| `APIGetPublicGroupReport` | `/_get public group report #<groupId>` | `CRPublicGroupReport` |
+| `APIReportPublicGroup` | `/_report public group #<groupId> <reason> <text>` | `CRPublicGroupReport` |
 | `APICreateOperatorsGroup` | `/_operators group create` | `CROperatorsGroupLink` |
 | `APIJoinOperatorsGroup` | `/_operators group join <link>` | `CROperatorsGroupJoining` |
 | `APIDeleteOperatorsGroup` | `/_operators group delete` | `CROperatorsGroupDeleted` |
@@ -465,24 +476,25 @@ The post in the operators' group is `x.msg.new` with `MCText`, and its `msgId` i
 | `StopRelayGroup` | `/group stop #<name>` | `CRRelayGroupStopped` |
 | `APIResumeRelayGroup` | `/_relay resume #<groupId>` | `CRRelayGroupResumed` |
 | `ResumeRelayGroup` | `/group resume #<name>` | `CRRelayGroupResumed` |
-| `APIDeleteChat` of a relay's channel with current membership | `/_delete #<groupId> full` | `CRGroupDeletedUser` |
+| `APIDeleteChat` of a relay's group with current membership | `/_delete #<groupId> full` | `CRGroupDeletedUser` |
 
-The operators' group commands and the relay stop and resume commands are valid only for the relay user.
-`APIDeleteChat` of a relay's channel with current membership no longer fails with the role error.
+Relay commands follow `/_relay allow #` and `/group allow #` (Commands.hs:7056-7057).
+Operators' group, stop and resume commands: relay user only.
+`APIDeleteChat` of a relay's group with current membership: leave and delete, in place of the role error
+(Commands.hs:1443-1446).
 
-Event: `CEvtChannelReportUpdated`, on each status change of a report on the subscriber.
+Event: `CEvtPublicGroupReportUpdated`, on each status change of a stored report.
 
 ### Relay options
 
-| Option | Effect at the start |
+| Option | At the start |
 |---|---|
-| `--operators-group-create` | `APICreateOperatorsGroup`; the link is printed |
+| `--operators-group-create` | `APICreateOperatorsGroup`; the link printed |
 | `--operators-group-join LINK` | `APIJoinOperatorsGroup LINK` |
 | `--operators-group-delete` | `APIDeleteOperatorsGroup` |
 
-The options are mutually exclusive and valid only with `--relay`.
-The command of the option is run in `runSimplexChat` after `askCreateRelayAddress`, and its response is printed.
-The printed texts are Q7.
+Mutually exclusive; valid only with `--relay`; run in `runSimplexChat` after `askCreateRelayAddress`,
+the response printed. Printed texts: Q7.
 
 ## 5. Database
 
@@ -495,15 +507,14 @@ ALTER TABLE users ADD COLUMN operators_group_id INTEGER REFERENCES groups ON DEL
 CREATE INDEX idx_users_operators_group_id ON users(operators_group_id);
 ```
 
-`M2026xxxx_channel_reports`:
+`M2026xxxx_public_group_reports`:
 
 ```sql
 ALTER TABLE groups ADD COLUMN relay_link_position INTEGER;
-ALTER TABLE groups ADD COLUMN relay_sent_reports INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE group_members ADD COLUMN relay_reports INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE group_members ADD COLUMN report_received_at TEXT;
 
-CREATE TABLE channel_reports(
+CREATE TABLE public_group_reports(
   group_id INTEGER PRIMARY KEY REFERENCES groups ON DELETE CASCADE,
   shared_msg_id BLOB NOT NULL,
   reason TEXT NOT NULL,
@@ -512,8 +523,8 @@ CREATE TABLE channel_reports(
   updated_at TEXT NOT NULL
 ) STRICT;
 
-CREATE TABLE channel_report_relays(
-  group_id INTEGER NOT NULL REFERENCES channel_reports ON DELETE CASCADE,
+CREATE TABLE public_group_report_relays(
+  group_id INTEGER NOT NULL REFERENCES public_group_reports ON DELETE CASCADE,
   group_member_id INTEGER NOT NULL REFERENCES group_members ON DELETE CASCADE,
   report_status TEXT NOT NULL,
   created_at TEXT NOT NULL,
@@ -521,28 +532,28 @@ CREATE TABLE channel_report_relays(
   PRIMARY KEY(group_id, group_member_id)
 ) STRICT;
 
-CREATE INDEX idx_channel_report_relays_group_member_id ON channel_report_relays(group_member_id);
+CREATE INDEX idx_public_group_report_relays_group_member_id ON public_group_report_relays(group_member_id);
 ```
 
 | Column | Side | Holds |
 |---|---|---|
 | `users.operators_group_id` | relay | the operators' group |
 | `groups.relay_link_position` | relay | the relay's place in the sorted relay link keys, written at each link check |
-| `groups.relay_sent_reports` | relay | `reports` last sent in `x.grp.relay.cap`, with `relay_sent_web_domain` |
-| `group_members.relay_reports` | subscriber | the relay member takes reports |
+| `group_members.relay_reports` | subscriber | `reports` of the relay member's `x.grp.relay.cap` |
 | `group_members.report_received_at` | relay | the time of the member's last accepted report |
-| `channel_reports` | subscriber | the report of the channel |
-| `channel_report_relays` | subscriber | the status of the report per relay member |
+| `public_group_reports` | subscriber | the report of the group |
+| `public_group_report_relays` | subscriber | the status of the report per relay member |
 
-In the PostgreSQL form, the types are `BIGINT`, `SMALLINT` for booleans, `BYTEA` and `TIMESTAMPTZ`, without `STRICT`.
-Down migrations drop the indexes, the tables and the columns in reverse order.
+PostgreSQL: `BIGINT`, `SMALLINT` for booleans, `BYTEA`, `TIMESTAMPTZ`, without `STRICT`.
+Down migrations: indexes, tables, columns, in reverse order.
 
-The relay reads the channels of a command by loading `group_id` and `public_group_id` of its channels
-and comparing the first 9 bytes in Haskell, as `getRelayPublishableGroups` loads them.
-The query of the check of a post is served by `idx_chat_items_group_id_shared_msg_id`.
-In the status update on `SENT` and `RCVD`, `msg_deliveries`, `messages` and `channel_reports` are joined
-by `connection_id`, `agent_msg_id`, then `group_id` and `shared_msg_id`;
-the update is made only for a subscriber's relay connections in a channel.
+Queries:
+- groups of a command: `group_id` and `public_group_id` of the relay's groups, prefix compared in Haskell,
+  as `getRelayPublishableGroups` (Store/Groups.hs:2089-2105) loads them;
+- check of a post: `idx_chat_items_group_id_shared_msg_id`;
+- status on `SENT` and `RCVD`: `msg_deliveries`, `messages`, `public_group_reports` joined
+  by `connection_id`, `agent_msg_id`, then `group_id` and `shared_msg_id`;
+  only for a subscriber's relay connections in a group with relays.
 
 ## 6. Changes by module
 
@@ -550,30 +561,29 @@ Core:
 
 | Module | Change |
 |---|---|
-| `src/Simplex/Chat/Protocol.hs` | version 24 and `channelReportsVersion`; `reports` of `RelayCapabilities`; the three messages with tags, strings and JSON |
+| `src/Simplex/Chat/Protocol.hs` | version 24, `relayReportsVersion`; `reports` of `RelayCapabilities`; `ChatRelayNotice`; the three messages with tags, strings and JSON |
 | `src/Simplex/Chat/Types/Shared.hs` | `RSStopped` |
-| `src/Simplex/Chat/Types.hs` | `relayServesGroup`: `RSStopped` |
+| `src/Simplex/Chat/Types.hs` | `relayServesGroup`: `RSStopped`; `PublicGroupReport`, `PublicGroupReportRelay`, `ReportRelayStatus`, `PublicGroupShortId` |
 | `src/Simplex/Chat/Delivery.hs` | `DJRelayRemoved {deleteGroup}`, `DJRelayEvent`, their tags |
-| `src/Simplex/Chat/ChannelReports.hs`, new | the types and functions of section 1 |
-| `src/Simplex/Chat/Messages/CIContent/Events.hs`, `CIContent.hs` | `RGERelayStopped`, its text; `ciRequiresAttention` True |
-| `src/Simplex/Chat/Controller.hs` | config, controller fields, commands, responses, the event |
-| `src/Simplex/Chat.hs` | the config values of section 1 in `defaultChatConfig`; the queue and the thread variable in `newChatController` |
+| `src/Simplex/Chat/Messages/CIContent/Events.hs`, `CIContent.hs` | `RGERelayNotice`, its text; `ciRequiresAttention` True |
+| `src/Simplex/Chat/Controller.hs` | relay command types, config, controller fields, commands, responses, the event |
+| `src/Simplex/Chat.hs` | config values in `defaultChatConfig`; the queue and the thread variable in `newChatController` |
 | `src/Simplex/Chat/Options.hs` | `operatorsGroup` |
 | `src/Simplex/Chat/Core.hs` | the option in `runSimplexChat` |
-| `src/Simplex/Chat/Library/Commands.hs` | handlers and parsers of section 4; `runRelayOperators`, started for the relay user with the link checks and stopped in `stopChatController`; relay link check writes `relay_link_position`; `leaveChannelRelay` replaced by `sendRelayChannelEvent` |
-| `src/Simplex/Chat/Library/Subscriber.hs` | the three messages and `reports` of `x.grp.relay.cap`; `checkSendRcpt`; report statuses on `SENT` and `RCVD`; `ROECommand` and `ROEFirstOwner` written to `relayOperatorsQ`; `DJRelayEvent` and the completion of `DJRelayRemoved {deleteGroup = True}` in the job worker; the delayed `postChannelReport` |
-| `src/Simplex/Chat/Library/Internal.hs` | `sendRelayChannelEvent`, which is `leaveChannelRelay` of `APILeaveGroup` with the event, the job spec and the deletion of pending delivery as parameters, used by `/leave`, `/delete`, `/stop` and `sendRelayCapIfNeeded`; `x.grp.relay.cap` in `introduceInChannel` and `reports` in `acceptRelayJoinRequestAsync`; `relayTakesReports`; `postChannelReport`; the shared msg ID of `createSndMessages` and `sendGroupSignedMessages_` |
-| `src/Simplex/Chat/Store/Messages.hs` | the parameter `Maybe SharedMsgId` of `createNewSndMessage`; with Nothing, the ID is random, as now |
-| `src/Simplex/Chat/Store/Groups.hs` | the operators' group ID; the link position; the sent capabilities in place of the sent web domain; `relay_reports` of relay members; acceptance of a member's report; the check of a shared msg ID in a group; relay channels by short ID; the stored report and its statuses |
+| `src/Simplex/Chat/Library/Commands.hs` | handlers and parsers of section 4; `relayCommandP`, replies; `runRelayOperators`, started for the relay user with the link checks, stopped in `stopChatController`; link check writes `relay_link_position`; `leaveChannelRelay` replaced by `sendRelayGroupEvent` |
+| `src/Simplex/Chat/Library/Subscriber.hs` | `x.grp.relay.report`, `x.grp.relay.report.ok`, `x.grp.relay.notice`; `reports` of `x.grp.relay.cap` from relay members; `checkSendRcpt`; report statuses on `SENT` and `RCVD`; `ROECommand` and `ROEFirstOwner` to `relayOperatorsQ`; `DJRelayEvent` and `DJRelayRemoved {deleteGroup = True}` in the job worker; the delayed `postPublicGroupReport` |
+| `src/Simplex/Chat/Library/Internal.hs` | `sendRelayGroupEvent`: `leaveChannelRelay` of `APILeaveGroup` (Commands.hs:3372-3381) with the event, the job spec and the deletion of pending delivery as parameters, used by `/leave`, `/delete`, `/stop`; `relayTakesReports`; `reportPost`, `reportPostSharedMsgId`, `postPublicGroupReport`; the shared msg ID of `createSndMessages` and `sendGroupSignedMessages_` |
+| `src/Simplex/Chat/Store/Messages.hs` | the parameter `Maybe SharedMsgId` of `createNewSndMessage`; Nothing: a random ID, as now |
+| `src/Simplex/Chat/Store/Groups.hs` | the operators' group ID; the link position; `relay_reports` of relay members; acceptance of a member's report; the check of a shared msg ID in a group; relay groups by short ID; the stored report and its statuses |
 | `src/Simplex/Chat/Store/Delivery.hs` | the tags of `DJRelayRemoved` and `DJRelayEvent` |
 | `src/Simplex/Chat/Store/{SQLite,Postgres}/Migrations*` | the migrations of section 5 |
-| `src/Simplex/Chat/View.hs` | the responses, the event, ` [stopped]` in `viewGroupsList`, as ` [rejected]` |
-| `src/Simplex/Chat/Web.hs` | the web preview of a stopped channel: Q3 |
-| `simplex-chat.cabal` | the new modules |
+| `src/Simplex/Chat/View.hs` | the responses, the event, ` [stopped]` in `viewGroupsList` as ` [rejected]` (View.hs:1523-1525) |
+| `src/Simplex/Chat/Web.hs` | the web preview of a stopped group: Q3 |
+| `simplex-chat.cabal` | the new migration modules |
 | `bots/src/API/Docs/*` | the commands, responses, event and types, or their entries in the undocumented lists; generated files |
 
 Documents: `docs/protocol/simplex-chat.md` (messages, version 24), `docs/protocol/simplex-chat.schema.json`,
-`docs/protocol/channels-protocol.md` (the report, the capability, the stop), `docs/CHAT-RELAY.md`
+`docs/protocol/channels-protocol.md` (the report, the notice), `docs/CHAT-RELAY.md`
 (options, the operators' group, the commands), `docs/guide/channels.md` (a channel report),
 `scripts/ci/README.md` (the new fixture tests).
 
@@ -581,56 +591,58 @@ Android and desktop, `apps/multiplatform/common/src/commonMain/kotlin/chat/simpl
 
 | File | Change |
 |---|---|
-| `model/ChatModel.kt` | `RcvGroupEvent.RelayStopped` and its text; `ChannelReportInfo`, `ChannelReport`, `ChannelReportRelay`, `ReportRelayStatus` |
-| `model/SimpleXAPI.kt` | `ApiGetChannelReport`, `ApiReportChannel`, `CR.ChannelReport`, the event `channelReportUpdated` |
-| `views/chat/group/GroupChatInfoView.kt` | the row after `ChannelRelaysButton`, for subscribers, from `apiGetChannelReport` |
-| `views/chat/group/ReportChannelView.kt`, new | the report screen |
-| `views/chat/group/ChannelReportView.kt`, new | the report view, with "Report again" |
+| `model/SimpleXAPI.kt` | `RELAY_REPORTS_VERSION`; `ApiGetPublicGroupReport`, `ApiReportPublicGroup`, `CR.PublicGroupReport`, the event `publicGroupReportUpdated` |
+| `model/ChatModel.kt` | `GroupMember.canReceiveReports`; `RcvGroupEvent.RelayNotice`, `ChatRelayNotice` with `Stopped` and `Unknown`; `PublicGroupReport`, `PublicGroupReportRelay`, `ReportRelayStatus` |
+| `views/chat/group/GroupChatInfoView.kt` | the row after `ChannelRelaysButton`, from `apiGetPublicGroupReport` and `canReceiveReports` |
+| `views/chat/group/ReportPublicGroupView.kt`, new | the report screen |
+| `views/chat/group/PublicGroupReportView.kt`, new | the report view, with "Report again" |
 | `commonMain/moko-resources/base/strings.xml` | the strings of part 1 |
-| `desktopTest`: `ChannelReportTest.kt`, new; `SnapshotTest.kt` | fixture replay; previews of the row states and the two views |
+| `desktopTest`: `PublicGroupReportTest.kt`, new; `SnapshotTest.kt` | fixture replay; previews of the row states and the two views |
 | `apps/multiplatform/spec`, `product` | the views, the API and the impact map |
 
 iOS, `apps/ios`:
 
 | File | Change |
 |---|---|
-| `SimpleXChat/ChatTypes.swift` | `RcvGroupEvent.relayStopped` and its text; the report types |
+| `SimpleXChat/ChatTypes.swift` | `RELAY_REPORTS_VERSION`; `GroupMember.canReceiveReports`; `RcvGroupEvent.relayNotice`, `ChatRelayNotice`; the report types |
 | `Shared/Model/AppAPITypes.swift`, `Shared/Model/SimpleXAPI.swift` | the commands, the response, the event |
 | `Shared/Views/Chat/Group/GroupChatInfoView.swift` | the row after `channelRelaysButton()`, a `NavigationLink` |
-| `Shared/Views/Chat/Group/ReportChannelView.swift`, `ChannelReportView.swift`, new | the two views; `project.pbxproj` |
+| `Shared/Views/Chat/Group/ReportPublicGroupView.swift`, `PublicGroupReportView.swift`, new | the two views; `project.pbxproj` |
 | `SimpleX Localizations`, `en.lproj` | the strings of part 1 |
-| `SimpleX Unit Tests/ChannelReportTests.swift`, new; `SimpleX Snapshots` | fixture replay; previews |
+| `SimpleX Unit Tests/PublicGroupReportTests.swift`, new; `SimpleX Snapshots` | fixture replay; previews |
 | `spec`, `product`, `CODE.md` document map | the views, the API and the impact map |
 
 ## 7. Tests
 
-Core chat tests in `tests/ChatTests/ChatRelays.hs`, `describe "channel reports"` and `describe "relay operators"`,
-with short `relayReportDelay`, `relayReportInterval`, `channelReportAgainAfter`, `operatorsLinkTTL`
+Core chat tests in `tests/ChatTests/ChatRelays.hs`, `describe "public group reports"` and `describe "relay operators"`,
+with short `relayReportDelay`, `relayReportInterval`, `reportAgainInterval`, `operatorsLinkTTL`
 and `relayChecksInterval`; unit tests in `tests/ProtocolTests.hs`.
 
 | Rule | Test |
 |---|---|
-| R1 | `/_get channel report`: none for a relay without the group, for an owner and for a relay of version 23; available once the relay takes reports |
+| R1 | Kotlin and iOS: the row with a preset relay of version 24; none with relays of version 23, with non-preset relays, for an owner |
 | R2 | Kotlin and iOS: "Send" disabled without a reason, enabled with one and an empty text |
-| R3 | the report is delivered once to each relay that takes reports; a relay without the group and a relay of version 23 receive nothing |
-| R4, R5 | statuses new, sent, received, posted, with `CEvtChannelReportUpdated`; a relay user with default receipt settings in a channel above 20 members sends the receipt for a report and none for a post |
-| R6 | a second `APIReportChannel` is refused before `channelReportAgainAfter`, and after it while a relay has the status received; after it without a receipt, the report is sent and the stored report replaced |
-| R7 | the capability is delivered to owners and subscribers after create and join, and withdrawn after delete; a new subscriber receives it after its introductions |
+| R3 | the report is delivered once to each report relay; a relay of version 23 and a non-preset relay receive nothing (Q8) |
+| R4, R5 | statuses new, sent, received, posted, with `CEvtPublicGroupReportUpdated`; a relay user with default receipt settings in a group above 20 members sends the receipt for a report and none for a post |
+| R6 | a second `APIReportPublicGroup` is refused before `reportAgainInterval`, and after it while a relay has the status received; after it without a receipt, the report is sent and the stored report replaced |
+| R7 | a relay without the operators' group sends a receipt, no post and no `x.grp.relay.report.ok`; with the group, it posts |
 | R8 | for a second report within `relayReportInterval`, the relay sends a receipt, no post and no `x.grp.relay.report.ok`; after the interval, a report with another reason is posted, and a report with the same reason is not |
 | R9 | relays 1 and 2 of operator A and relay 3 of operator B: one post in each group; the post is by the relay at place 0; the relay at place 1 sends `x.grp.relay.report.ok` without posting |
 | R10 | the exact post text with and without each optional field |
-| R11 | `/stop` and `/resume` from an operator: the two relays of the channel reply, a relay without the channel stays silent |
+| R11 | `/stop` and `/resume` from an operator: the two relays of the group reply, a relay without the group stays silent |
 | R12 | for a command with an old name, the relays send the rename reply and change nothing; with `confirm`, they run it |
-| R13 | owner and subscriber get the event item; an owner's post is not delivered by the stopped relay; after `/resume` the next post is |
+| R13 | owner and subscriber get the notice item; an owner's post is not delivered by the stopped relay; after `/resume` the next post is |
 | R14 | `/leave`: the reply, a new invitation is refused; `/allow`: the next invitation is accepted; `/delete`: subscribers see the relay leave, the relay has no group record, the owner adds it again |
 | R15 | the options: create prints a link; the link is deleted after `operatorsLinkTTL`; create with a group prints a new link; join; delete as owner and as member |
 | R16 | the command menu is in the group profile; the first member via the link gets the owner role, and the link is deleted |
-| | `ProtocolTests`: encodings of the three messages, `relayCap` with and without `reports`, `relayCommandP` with names containing `'` and with `confirm` |
+| | `x.grp.relay.cap` with `reports` from a relay member: stored by a subscriber, no warning |
+| | an unknown notice: item with `CRNUnknown`; the same item read as `CRNStopped` by a version with that tag |
+| | `ProtocolTests`: encodings of the three messages, `ChatRelayNotice` with a known and an unknown type, `relayCap` with and without `reports`, `relayCommandP` with names containing `'` and with `confirm` |
 | | Q1: for a command from a member without the right, the relays send no reply and change nothing |
 
-App fixtures: a core test `/channel report recorded for the apps/` writes `tests/fixtures/api/channel-reports`
-with the responses to `/_get channel report` and `/_report channel` and the events `channelReportUpdated`
-and the item of `RGERelayStopped`; `ChannelReportTest.kt` and `ChannelReportTests.swift` replay them.
+App fixtures: a core test `/public group report recorded for the apps/` writes `tests/fixtures/api/public-group-reports`
+with the responses to `/_get public group report` and `/_report public group`, the events `publicGroupReportUpdated`
+and the item of `RGERelayNotice`; `PublicGroupReportTest.kt` and `PublicGroupReportTests.swift` replay them.
 
 ## 8. Order of work
 
@@ -639,8 +651,14 @@ Each pull request is testable alone and is stacked on the previous one; the core
 | # | Pull request | Rules |
 |---|---|---|
 | 1 | `core: operators' group of a chat relay`: the first migration, the options, the three commands, `runRelayOperators` with `ROEFirstOwner`, `docs/CHAT-RELAY.md` | R15, R16 |
-| 2 | `core: channel reports to chat relay operators`: version 24, the second migration, `sendRelayChannelEvent` with `DJRelayEvent`, the capability, the report messages, the receipts, the subscriber's commands and event, the post, the fixtures, protocol documents | R1, R3 to R10 |
-| 3 | `core: operator commands for chat relays`: `RSStopped`, `x.grp.relay.stop`, `RGERelayStopped`, `DJRelayRemoved {deleteGroup}`, `APIDeleteChat` of a relay's channel, the commands, the replies | R11 to R14 |
+| 2 | `core: channel reports to chat relay operators`: version 24, the second migration, `reports` of `RelayCapabilities` stored by subscribers, the report messages, the receipts, the subscriber's commands and event, the post, the fixtures, protocol documents | R3 to R10 |
+| 3 | `core: operator commands for chat relays`: `RSStopped`, `x.grp.relay.notice`, `RGERelayNotice`, `sendRelayGroupEvent` with `DJRelayEvent`, `DJRelayRemoved {deleteGroup}`, `APIDeleteChat` of a relay's group, the commands, the replies | R11 to R14 |
 | 4 | `android, desktop: report channel to operators`, with the user guide | R1, R2, R4 to R6, R13 |
 | 5 | `ios: report channel to operators` | R1, R2, R4 to R6, R13 |
 | 6 | `scripts/relay: operators' group options`, after the release with pull request 1 moves `CHAT_REF` | R15 |
+
+Later step, outside these pull requests: reports to relays other than the preset ones.
+- Relays: `reports` = True in `x.grp.relay.cap` while `relayTakesReports`; the message sent to all members
+  in a `DJRelayEvent` job by `sendRelayCapIfNeeded` when the value differs from a new column
+  `groups.relay_sent_reports`, and to each new subscriber after its introductions (`introduceInChannel`).
+- Subscribers: report relays = relay members with the version and `relay_reports = 1`, in place of preset (Q8).

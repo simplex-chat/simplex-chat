@@ -3,6 +3,31 @@
 Each question lists the rules of part 1 around it, the facts of the code, the options with their consequences,
 and the recommendation. Part 3 marks the points that wait for an answer with the number of the question.
 
+## Q8. How a subscriber's app identifies a preset relay
+
+Rules: for now, reports are sent only to preset relays of SimpleX Chat with a chat version that supports them (R1, R3).
+
+Facts:
+- Of a relay member, a subscriber knows its member ID and member key, which are the entity ID and the root key
+  of the relay's link for the channel, the relay profile from that link's data, and the link itself
+  (`connectToRelay`, Commands.hs:4108-4123).
+- A relay creates the link of each channel with a new random key of its membership in that channel
+  (`createRelayRequestGroup`, Store/Groups.hs:1973; `createRelayLink`, Subscriber.hs:4743).
+- The preset relays in `simplexChatRelays` (Operators/Presets.hs:95-97) are relay addresses;
+  their keys are not the keys of the channel links.
+- Only the owner's client knows `preset` of a relay, in the `UserChatRelay` of its `GroupRelay` records;
+  the channel link data has only the relay links (`relays` of `UserContactData`).
+- A relay signs an owner's test challenge with the key of its address (`x.grp.relay.test`, Subscriber.hs:1700-1710).
+
+| Option | Consequence |
+|---|---|
+| A. Owners mark preset relays in the channel link data, from `preset` of their `GroupRelay` records | subscribers trust the owners' signed link data, and a modified owner client can mark any relay; reports are offered after owners update their apps and their link data |
+| B. The relay proves the key of a preset address: the subscriber sends a challenge over its connection with the relay member, the relay signs it with the key of its address, and the subscriber checks the signature with the root key of a preset address's link | owners are not trusted; one exchange per relay and one read of link data per preset address; `x.grp.relay.test` on member connections |
+| C. The relay profile or the server of the relay link compared with the preset list | any relay can use the same name, image and servers |
+| D. Chat version only, every relay | reports reach other relays from the first release |
+
+Recommendation: B.
+
 ## Q1. Who may give commands in the operators' group
 
 Rules: each relay of the operator runs the commands of the operators' group (R11);
@@ -23,7 +48,7 @@ Recommendation: B.
 
 ## Q2. Who sees "Report channel to operators"
 
-Rules: the row is shown to subscribers when one or more relays take reports (R1).
+Rules: the row is shown to subscribers of a channel with one or more report relays (R1).
 
 Facts:
 - In a channel, the members other than the owners are subscribers with the observer role
@@ -63,7 +88,7 @@ New subscribers:
 
 | Option | Consequence |
 |---|---|
-| A. The relay completes the join without the history and sends `x.grp.relay.stop` to the new subscriber | the subscriber sees the stop event; posts after `/resume` are delivered to it |
+| A. The relay completes the join without the history and sends `x.grp.relay.notice` of the type `stopped` to the new subscriber | the subscriber sees the stop event; posts after `/resume` are delivered to it |
 | B. As now for statuses that do not serve | the subscriber sees the relay connected and no event; it never receives introductions or history from this relay; posts after `/resume` are delivered to it |
 | C. The relay drops join requests while stopped | the subscriber's connection to this relay is never established, also after `/resume` |
 
@@ -79,7 +104,7 @@ Facts:
 | Option | Consequence |
 |---|---|
 | A. No event | owners and subscribers see only the stop; no code |
-| B. `x.grp.relay.resume` and the event "‹relay name› resumed delivering this channel." | one more message, one more event item, its string in both apps |
+| B. The notice `CRNResumed`, of the type `resumed`, shown as "‹relay name› resumed delivering this channel." | one more constructor of `ChatRelayNotice`; its string in both apps |
 
 Recommendation: B.
 
