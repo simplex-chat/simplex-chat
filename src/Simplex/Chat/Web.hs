@@ -76,6 +76,8 @@ import Simplex.Chat.Types
     PublicGroupAccess (..),
     PublicGroupProfile (..),
     User (..),
+    memberRemoved,
+    relayServesGroup,
   )
 import Simplex.Chat.Types.Shared (GroupMemberRole)
 import Simplex.Messaging.Agent.Store.Common (withTransaction)
@@ -215,7 +217,7 @@ webPreviewWorker cfg@WebPreviewConfig {webJsonDir, webCorsFile, webUpdateInterva
     seedRoutinePending WebPreviewState {publishableGroupIds, routinePending} =
       atomically $ M.keysSet <$> readTVar publishableGroupIds >>= writeTVar routinePending
 
-    renderOneGroup WebPreviewState {publishableGroupIds} previewFiles gId = do
+    renderOneGroup WebPreviewState {publishableGroupIds, corsNeeded} previewFiles gId = do
       publishable <- atomically $ M.member gId <$> readTVar publishableGroupIds
       when publishable $
         renderOrRemoveStale `catchOwn'` \(e :: SomeException) ->
@@ -225,12 +227,13 @@ webPreviewWorker cfg@WebPreviewConfig {webJsonDir, webCorsFile, webUpdateInterva
           r <- withTransaction (chatStore cc) $ \db ->
             findUser $ \u -> fmap (\g -> (u, g)) <$> runExceptT (getGroupInfo db cxt u gId)
           case r of
-            Just (u, gInfo) | hasPublicGroup gInfo ->
+            Just (u, gInfo@GroupInfo {membership}) | hasPublicGroup gInfo && relayServesGroup gInfo && not (memberRemoved membership) ->
               void $ renderGroupPreview cfg cc previewFiles u gInfo
             _ -> do
               fName <- atomically $ do
                 pg <- M.lookup gId <$> readTVar publishableGroupIds
                 modifyTVar' publishableGroupIds (M.delete gId)
+                writeTVar corsNeeded True
                 pure $ pgFileName <$> pg
               forM_ fName $ \f -> do
                 removeFile (webJsonDir </> f) `catchOwn'` \(_ :: SomeException) -> pure ()

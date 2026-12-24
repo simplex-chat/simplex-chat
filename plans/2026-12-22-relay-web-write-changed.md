@@ -16,6 +16,11 @@ The files follow the relay's own status only at a start:
   and renders them again only after a profile update;
 - while it runs, the relay keeps the files of the channels it stops serving.
 
+A render writes the file of any public channel in the relay's list:
+- a channel the owner deleted is written again after a restart,
+  as its own status is kept and only the relay's membership becomes `deleted` (`xGrpDel`, Subscriber.hs);
+- a profile update of the owner adds a channel the relay no longer serves (`XGrpInfo`, Subscriber.hs).
+
 An owner who deletes a channel soon after subscribers join can get `agent command error: command not found`:
 the reply to an update of the channel link is processed while the deletion removes the link's connection,
 and its command records with it.
@@ -31,12 +36,15 @@ and its command records with it.
     the file is written with `updatedAt` of the current time;
   - the entry is replaced.
 - The entry is removed with the file, when the channel is deleted or stops being public.
+- A channel is rendered when it is public, its own status is served (`relayServesGroup`, Types.hs)
+  and the relay's membership is not removed (`memberRemoved`, Types.hs);
+  otherwise the channel, its file and its entry are removed, and the CORS file is written again.
 - `getRelayPublishableGroups`: own statuses `accepted`, `acknowledged_roster` and `active`.
 - Transitions of the relay's own status, and the call of Web.hs at each:
 
   | Transition | Where | Web preview |
   |---|---|---|
-  | to `active`, at the link check | `runRelayGroupLinkChecks` (Commands.hs) | `channelProfileUpdated`: the channel added and rendered |
+  | to `active`, at the link check | `runRelayGroupLinkChecks` (Commands.hs) | `channelProfileUpdated` with the profile read with the status update: the channel added and rendered |
   | `active`, `link_blocked` or `link_auth` to `inactive`, at the link check | `runRelayGroupLinkChecks` | `channelRemoved`, when the status is changed |
   | to `link_auth` or `link_blocked`, at the link check of an own server | `runRelayGroupLinkChecks` | `channelRemoved` |
   | to `inactive`, the owner removes the relay | `xGrpMemDel` (Subscriber.hs) | `channelRemoved` |
@@ -59,7 +67,7 @@ flowchart TD
   C -->|"different"| W
   K --> M["entry replaced"]
   W --> M
-  D["channel deleted or no longer public"] --> X["file and entry removed"]
+  D["channel deleted, no longer public or served, or relay membership removed"] --> X["file and entry removed"]
 ```
 
 ```mermaid
@@ -86,3 +94,14 @@ the members of the file are the channel's owner, with role `owner`.
 
 `/SimpleX chat client/chat relay tests/web preview/relay removal removes preview file/`:
 after the owner removes the relay from the channel, the channel's file is deleted.
+
+`/SimpleX chat client/chat relay tests/web preview/relay leaving removes preview file/`:
+after the relay leaves the channel, the channel's file is deleted.
+
+`/SimpleX chat client/chat relay tests/web preview/deleted channel is not published after restart/`:
+after the owner deletes a channel and the relay restarts,
+the start pass writes the file of a later channel, and the deleted channel's file stays absent.
+
+`relay should stop serving while channel link on own server is blocked` (group tests, channel operations),
+with a web directory: the file is deleted at `link_blocked`, written again at `active`,
+deleted at `link_blocked` and stays absent at `inactive`.

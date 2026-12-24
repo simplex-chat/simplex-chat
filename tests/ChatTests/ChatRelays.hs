@@ -51,7 +51,9 @@ chatRelayTests = do
     it "non-public group produces no file" testWebPreviewNonPublic
     it "multiple channels produce multiple files" testWebPreviewMultipleChannels
     it "channel deletion removes preview file" testWebPreviewChannelDeleted
+    it "deleted channel is not published after restart" testWebPreviewDeletedRestart
     it "relay removal removes preview file" testWebPreviewRelayRemoved
+    it "relay leaving removes preview file" testWebPreviewRelayLeft
     it "removeStaleFiles preserves non-base64url files" testWebPreviewStaleCleanup
     it "generate CORS config" testWebPreviewCors
     it "extractOrigin strips path from URL" testExtractOrigin
@@ -603,6 +605,32 @@ testWebPreviewChannelDeleted ps =
     relay <## "use /d #del to delete the local copy of the group"
     waitFileDeleted previewFile 50
 
+testWebPreviewDeletedRestart :: HasCallStack => TestParams -> IO ()
+testWebPreviewDeletedRestart ps = do
+  let webDir = tmpPath ps </> "web_del_restart"
+      opts = relayWebTestOpts "relay.example.com" webDir Nothing
+      jsonFiles = filter (\f -> takeExtension f == ".json") <$> listDirectory webDir
+  withNewTestChat ps "alice" aliceProfile $ \alice -> do
+    (deletedFile, liveFile) <- withNewTestChatOpts ps opts "bob" bobProfile $ \relay -> do
+      _ <- setupRelay alice relay
+      createChannelWithRelayWeb "gone" alice relay
+      (length <$> jsonFiles) `shouldEventuallyReturn` 1
+      [goneFile] <- jsonFiles
+      alice ##> "/d #gone"
+      alice <## "#gone: you deleted the group (signed)"
+      relay <## "#gone: alice deleted the group (signed)"
+      relay <## "use /d #gone to delete the local copy of the group"
+      waitFileDeleted (webDir </> goneFile) 50
+      createChannelWithRelayWeb "live" alice relay
+      (length <$> jsonFiles) `shouldEventuallyReturn` 1
+      [liveFile] <- jsonFiles
+      pure (webDir </> goneFile, webDir </> liveFile)
+    removeFile liveFile
+    withTestChatOpts ps opts "bob" $ \relay -> do
+      relay <## "subscribed 3 connections on server localhost"
+      doesFileExist liveFile `shouldEventuallyReturn` True
+      doesFileExist deletedFile `shouldReturn` False
+
 testWebPreviewRelayRemoved :: HasCallStack => TestParams -> IO ()
 testWebPreviewRelayRemoved ps =
   withWebChannel ps "rem" $ \alice relay webDir -> do
@@ -615,6 +643,21 @@ testWebPreviewRelayRemoved ps =
     alice <## "#rem: you removed bob from the group (signed)"
     relay <## "#rem: alice removed you from the group (signed)"
     relay <## "use /d #rem to delete the group"
+    waitFileDeleted previewFile 50
+
+testWebPreviewRelayLeft :: HasCallStack => TestParams -> IO ()
+testWebPreviewRelayLeft ps =
+  withWebChannel ps "left" $ \alice relay webDir -> do
+    alice #> "#left hello"
+    relay <# "#left> hello"
+    _ <- waitPreviewWith webDir (\p -> not (null (messages p)))
+    [jsonFile] <- filter (\f -> takeExtension f == ".json") <$> listDirectory webDir
+    let previewFile = webDir </> jsonFile
+    relay ##> "/leave #left"
+    relay <## "#left: you left the group (future invitations will be rejected)"
+    relay <## "use /group allow #left to allow future invitations"
+    relay <## "use /d #left to delete the group (also clears the rejection)"
+    alice <## "#left: bob left the group (signed)"
     waitFileDeleted previewFile 50
 
 testWebPreviewStaleCleanup :: HasCallStack => TestParams -> IO ()

@@ -6800,8 +6800,8 @@ runRelayGroupLinkChecks user = do
                         -- TODO [relays] emit event to UI when relay own status promoted to RSActive
                         -- CEvtGroupRelayUpdated requires GroupRelay (owner-side), not available on relay side
                         unless (relayOwnStatus == Just RSActive) $ do
-                          withStore' $ \db -> updateRelayOwnStatus_ db gInfo RSActive
-                          atomically $ channelProfileUpdated cc groupId gp
+                          gp_ <- withStore' $ \db -> updateRelayOwnStatus_ db gInfo RSActive >> getGroupProfileById db groupId
+                          forM_ gp_ $ atomically . channelProfileUpdated cc groupId
                       else do
                         GroupInfo {relayOwnStatus = status'} <- withStore' $ \db -> updateRelayOwnStatusFromTo db gInfo [RSActive, RSLinkBlocked, RSLinkAuth] RSInactive
                         when (status' == Just RSInactive) $ atomically $ channelRemoved cc groupId
