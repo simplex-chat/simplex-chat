@@ -2064,7 +2064,7 @@ testGroupObserverLegacyFile =
       connId <- relayConnIdToMember bob "alice"
       let fInv = FileInvitation {fileName = "test.txt", fileSize = 1, fileDigest = Nothing, fileConnReq = Nothing, fileInline = Nothing, fileDescr = Nothing, fileBadge = Nothing}
       agentSendBody bob connId $ chatMsgToBody $ ChatMessage chatInitialVRange Nothing (XFile fInv)
-      alice <##. "error: unsupported message: XFile"
+      alice <## "error: x.file: rejected by group event rules"
       alice #$> ("/_get chat #1 count=1", chat, [(0, "connected")])
 
 testGroupDescription :: HasCallStack => TestParams -> IO ()

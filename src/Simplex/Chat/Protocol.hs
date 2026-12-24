@@ -41,7 +41,7 @@ import Data.List.NonEmpty (NonEmpty (..))
 import qualified Data.List.NonEmpty as L
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as M
-import Data.Maybe (fromMaybe, isJust, isNothing)
+import Data.Maybe (fromMaybe, isJust)
 import Data.String
 import Data.Text (Text)
 import qualified Data.Text as T
@@ -552,31 +552,6 @@ deriving instance Show (ChatMsgEvent e)
 data AChatMsgEvent = forall e. MsgEncodingI e => ACME (SMsgEncoding e) (ChatMsgEvent e)
 
 deriving instance Show AChatMsgEvent
-
--- when sending, used for deciding whether message will be forwarded by host or not (memberSendAction);
--- actual filtering on forwarding is done in processEvent
-isForwardedGroupMsg :: ChatMsgEvent e -> Bool
-isForwardedGroupMsg ev = case ev of
-  XMsgNew mc -> case mc of
-    MsgContainer {file = Just FileInvitation {fileInline = Just _}} -> False
-    _ -> True
-  XMsgFileDescr {} -> True
-  XMsgUpdate {} -> True
-  XMsgDel {} -> True
-  XMsgReact {} -> True
-  XFileCancel _ -> True
-  XInfo {} -> True
-  XGrpRelayNew _ -> True
-  XGrpMemNew {} -> True
-  XGrpMemRole {} -> True
-  XGrpMemRestrict {} -> True
-  XGrpMemDel {} -> True
-  XGrpLeave -> True
-  XGrpDel -> True
-  XGrpInfo _ -> True
-  XGrpPrefs _ -> True
-  XGrpRoster _ -> True
-  _ -> False
 
 data MsgReaction = MREmoji {emoji :: MREmojiChar} | MRUnknown {tag :: Text, json :: J.Object}
   deriving (Eq, Show)
@@ -1462,46 +1437,109 @@ hasDeliveryReceipt = \case
   XCallInv_ -> True
   _ -> False
 
--- | Events that must have a valid signature in relay groups.
-requiresSignature :: CMEventTag e -> Bool
-requiresSignature = \case
-  XGrpDel_ -> True
-  XGrpInfo_ -> True
-  XGrpPrefs_ -> True
-  XGrpMemDel_ -> True
-  XGrpMemRole_ -> True
-  XGrpMemRestrict_ -> True
-  XGrpLeave_ -> True
-  XGrpRelayNew_ -> True
-  XGrpRoster_ -> True
-  XInfo_ -> True
-  XGrpLinkMem_ -> True
-  XGrpRelayInv_ -> True
-  _ -> False
+data EventPolicy = EventPolicy
+  { eventAuthor :: EventAuthor,
+    eventRoute :: EventRoute,
+    eventSignature :: EventSignature
+  }
+  deriving (Eq, Show)
 
--- | Content events a member may sign (XMsgNew opt-in; XMsgUpdate/XMsgDel when the target was signed).
-signableContent :: CMEventTag e -> Bool
-signableContent = \case
-  XMsgNew_ -> True
-  XMsgUpdate_ -> True
-  XMsgDel_ -> True
-  _ -> False
+data EventAuthor
+  = AuthorMember
+  | AuthorMemberOrChannel
+  | AuthorOwner
+  | AuthorHost
+  | AuthorInvitee
+  | AuthorRelay
+  | AuthorRole GroupMemberRole
+  | AuthorRefused
+  deriving (Eq, Show)
 
--- TODO [relays] can be tightened — sender keys are now disseminated via
--- TODO   prepended XGrpMemNew before forwarded XInfo/XGrpLeave reach the recipient.
--- Allow signed but unverified XGrpLeave/XInfo between subscribers when sender's key is unknown.
--- Owner keys are always known, so subscribers are required to verify from owners.
--- Likewise, subscriber keys are always known to owners, so owners are required to verify from subscribers.
-unverifiedAllowed :: GroupMember -> GroupMember -> CMEventTag e -> Bool
-unverifiedAllowed membership member = \case
-  XGrpLeave_ -> membersNoKey
-  XInfo_ -> membersNoKey
-  _ -> False
+data EventRoute = RouteDirect | RouteDirectOrForwarded
+  deriving (Eq, Show)
+
+data EventSignature = SigRequired | SigRequiredKnownKey | SigSignable | SigNone
+  deriving (Eq, Show)
+
+eventPolicy :: GroupKind -> CMEventTag e -> EventPolicy
+eventPolicy kind = \case
+  XMsgNew_ -> EventPolicy AuthorMemberOrChannel RouteDirectOrForwarded SigSignable
+  XMsgFileDescr_ -> EventPolicy AuthorMemberOrChannel RouteDirectOrForwarded SigNone
+  XMsgUpdate_ -> EventPolicy AuthorMemberOrChannel RouteDirectOrForwarded SigSignable
+  XMsgDel_ -> EventPolicy AuthorMemberOrChannel RouteDirectOrForwarded SigSignable
+  XMsgDeleted_ -> refused
+  XMsgReact_ -> EventPolicy AuthorMember RouteDirectOrForwarded SigNone
+  XFile_ -> refused
+  XFileAcpt_ -> refused
+  XFileAcptInv_ -> direct AuthorMember
+  XFileCancel_ -> EventPolicy AuthorMemberOrChannel RouteDirectOrForwarded SigNone
+  XInfo_ -> EventPolicy AuthorMember RouteDirectOrForwarded SigRequiredKnownKey
+  XContact_ -> refused
+  XMember_ -> refused
+  XDirectDel_ -> refused
+  XGrpInv_ -> case kind of
+    GKPeer -> direct AuthorMember
+    GKRelays -> refused
+  XGrpAcpt_ -> refused
+  XGrpLinkInv_ -> refused
+  XGrpLinkReject_ -> refused
+  XGrpLinkMem_ -> EventPolicy AuthorMember RouteDirect SigRequired
+  XGrpLinkAcpt_ -> direct AuthorMember
+  XGrpRelayInv_ -> EventPolicy AuthorRefused RouteDirect SigRequired
+  XGrpRelayAcpt_ -> refused
+  XGrpRelayTest_ -> refused
+  XGrpRelayNew_ -> EventPolicy AuthorOwner RouteDirectOrForwarded SigRequired
+  XGrpRelayReject_ -> refused
+  XGrpRelayCap_ -> direct AuthorRelay
+  XGrpMemNew_ -> EventPolicy AuthorMember RouteDirectOrForwarded SigNone
+  XGrpMemIntro_ -> direct AuthorHost
+  XGrpMemInv_ -> direct AuthorInvitee
+  XGrpMemFwd_ -> direct AuthorMember
+  XGrpMemInfo_ -> refused
+  XGrpMemRole_ -> EventPolicy AuthorMember RouteDirectOrForwarded SigRequired
+  XGrpMemRestrict_ -> EventPolicy AuthorMember RouteDirectOrForwarded SigRequired
+  XGrpMemCon_ -> direct AuthorMember
+  XGrpMemConAll_ -> refused
+  XGrpMemDel_ -> EventPolicy AuthorMember RouteDirectOrForwarded SigRequired
+  XGrpLeave_ -> EventPolicy AuthorMember RouteDirectOrForwarded SigRequiredKnownKey
+  XGrpDel_ -> EventPolicy AuthorOwner RouteDirectOrForwarded SigRequired
+  XGrpInfo_ -> EventPolicy AuthorOwner RouteDirectOrForwarded SigRequired
+  XGrpPrefs_ -> EventPolicy AuthorOwner RouteDirectOrForwarded SigRequired
+  XGrpDirectInv_ -> direct AuthorMember
+  -- only an owner may sign a roster; otherwise a relay could route it as a member whose key it controls
+  XGrpRoster_ -> EventPolicy AuthorOwner RouteDirectOrForwarded SigRequired
+  XGrpRosterAck_ -> direct AuthorMember
+  XGrpRosterRequest_ -> direct AuthorMember
+  XGrpMsgForward_ -> case kind of
+    GKPeer -> direct $ AuthorRole GRAdmin
+    GKRelays -> direct AuthorRelay
+  XInfoProbe_ -> direct AuthorMember
+  XInfoProbeCheck_ -> direct AuthorMember
+  XInfoProbeOk_ -> direct AuthorMember
+  XCallInv_ -> refused
+  XCallOffer_ -> refused
+  XCallAnswer_ -> refused
+  XCallExtra_ -> refused
+  XCallEnd_ -> refused
+  XOk_ -> refused
+  XUnknown_ _ -> refused
+  BFileChunk_ -> direct AuthorMember
   where
-    membersNoKey =
-      memberRole' membership < GRModerator
-        && memberRole' member < GRModerator
-        && isNothing (memberPubKey member)
+    direct author = EventPolicy author RouteDirect SigNone
+    refused = direct AuthorRefused
+
+eventAuthorAllowed :: EventAuthor -> Maybe GroupMember -> Bool
+eventAuthorAllowed author = \case
+  Nothing -> author == AuthorMemberOrChannel
+  Just m -> case author of
+    AuthorMember -> True
+    AuthorMemberOrChannel -> True
+    AuthorOwner -> memberRole' m == GROwner
+    AuthorHost -> memberCategory m == GCHostMember
+    AuthorInvitee -> memberCategory m == GCInviteeMember
+    AuthorRelay -> isRelay m
+    AuthorRole minRole -> memberRole' m >= minRole
+    AuthorRefused -> False
 
 appBinaryToCM :: AppMessageBinary -> Either String (ChatMessage 'Binary)
 appBinaryToCM AppMessageBinary {msgId, tag, body} = do

@@ -546,6 +546,12 @@ data GroupInfo = GroupInfo
 useRelays' :: GroupInfo -> Bool
 useRelays' GroupInfo {useRelays} = isTrue useRelays
 
+data GroupKind = GKPeer | GKRelays
+  deriving (Eq, Show)
+
+groupKind :: GroupInfo -> GroupKind
+groupKind gInfo = if useRelays' gInfo then GKRelays else GKPeer
+
 publicGroup' :: GroupInfo -> Maybe PublicGroupProfile
 publicGroup' g@GroupInfo {groupProfile = GroupProfile {publicGroup}} = if useRelays' g then publicGroup else Nothing
 

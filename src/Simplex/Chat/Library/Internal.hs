@@ -2420,8 +2420,11 @@ groupMsgSigning sign (GIK gInfo@GroupInfo {membership = GroupMember {memberId}} 
   | otherwise = Nothing
   where
     memberPrivKey' = memberPrivKey gks
-    tag = toCMEventTag evt
-    shouldSign = requiresSignature tag || (sign && signableContent tag) || badgePresented
+    shouldSign = badgePresented || case eventSignature $ eventPolicy (groupKind gInfo) (toCMEventTag evt) of
+      SigRequired -> True
+      SigRequiredKnownKey -> True
+      SigSignable -> sign
+      SigNone -> False
     badgePresented = case evt of
       XGrpMemInfo _ Profile {badge} -> isJust badge
       XGrpAcpt _ _ (Just Profile {badge}) -> isJust badge
@@ -2929,7 +2932,7 @@ memberSendAction gInfo@GroupInfo {membership} events members m@GroupMember {memb
       GCPostMember -> forwardSupportedOrPending (invitedByGroupMemberId m)
       where
         forwardSupportedOrPending invitingMemberId_
-          | hasInvitingMember && all isForwardedGroupMsg events = Just MSAForwarded
+          | hasInvitingMember && all forwardable events = Just MSAForwarded
           | any isXGrpMsgForward events = Nothing
           | otherwise = Just MSAPending
           where
@@ -2941,6 +2944,9 @@ memberSendAction gInfo@GroupInfo {membership} events members m@GroupMember {memb
             isXGrpMsgForward event = case event of
               XGrpMsgForward {} -> True
               _ -> False
+            forwardable event = case event of
+              XMsgNew MsgContainer {file = Just FileInvitation {fileInline = Just _}} -> False
+              _ -> eventRoute (eventPolicy GKPeer $ toCMEventTag event) == RouteDirectOrForwarded
 
 -- Should match memberSendAction logic
 readyMemberConn :: GroupMember -> Maybe (GroupMemberId, Connection)
