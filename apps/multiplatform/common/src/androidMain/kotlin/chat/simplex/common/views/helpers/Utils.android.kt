@@ -197,7 +197,7 @@ actual suspend fun getLoadedImage(file: CIFile?, box: IntSize, scope: PictureSco
   return if (filePath != null && file != null) {
     val key = loadedImageKey(file, smallView)
     loadedImageCache[key]?.takeIf { it.covers(box) }?.picture
-      ?: decodeReceivedPicture(key, filePath, file.fileSource?.cryptoArgs, PictureOrigin.Others, box, scope)?.also { loadedImageCache.put(key, CachedChatPicture(it, box)) }
+      ?: decodeReceivedPicture(key, filePath, file.fileSource?.cryptoArgs, PictureOrigin.Others, box, scope)?.also { if (it.first.asAndroidBitmap().allocationByteCount <= loadedImageCache.maxSize() / 2) loadedImageCache.put(key, CachedChatPicture(it, box)) }
   } else {
     null
   }

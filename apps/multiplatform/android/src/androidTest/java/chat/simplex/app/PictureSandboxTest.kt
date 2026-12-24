@@ -35,6 +35,7 @@ import chat.simplex.common.model.CryptoFile
 import chat.simplex.common.model.FileProtocol
 import chat.simplex.common.model.NotificationPreviewMode
 import chat.simplex.common.model.User
+import chat.simplex.common.platform.MAX_PICTURE_SIDE
 import chat.simplex.common.platform.NotificationAction
 import chat.simplex.common.platform.base64ToBitmap
 import chat.simplex.common.platform.cachedNotificationIcon
@@ -64,6 +65,7 @@ import chat.simplex.common.views.chat.item.CIImageView
 import chat.simplex.common.views.chat.item.ImageFullScreenView
 import chat.simplex.common.views.chat.item.ImageGalleryProvider
 import chat.simplex.common.views.chatlist.LocalChatListHidden
+import chat.simplex.common.views.helpers.cachedLoadedImage
 import chat.simplex.common.views.helpers.clearImageCaches
 import chat.simplex.common.views.helpers.errorBitmap
 import chat.simplex.common.views.helpers.getLoadedImage
@@ -546,6 +548,43 @@ class PictureSandboxTest {
       chatImageNextFrame = nextFrame
       clearImageCaches()
       picture.delete()
+    }
+  }
+
+  @Test
+  fun aChatPictureOverHalfTheCacheIsNotCachedAndNoCachedPictureIsEvicted() {
+    fun loadedFile(fileId: Long): CIFile {
+      val name = "cache-${UUID.randomUUID()}.png"
+      File(getAppFilePath(name)).also { it.parentFile?.mkdirs(); it.writeBytes(solid(android.graphics.Color.RED)) }
+      return CIFile(fileId = fileId, fileName = name, fileSize = 1, fileSource = CryptoFile(name, null), fileStatus = CIFileStatus.RcvComplete, fileProtocol = FileProtocol.XFTP)
+    }
+    val cached = loadedFile(1)
+    val large = loadedFile(2)
+    val open = chatImageOpen
+    val nextFrame = chatImageNextFrame
+    val close = chatImageClose
+    try {
+      assertNotNull(runBlocking { getLoadedImage(cached, chatPictureBox(40), PictureScope()) })
+      chatImageOpen = { source, key, nonce, origin, maxWidth, maxHeight, info ->
+        if (source == getAppFilePath(large.fileName)) {
+          val side = minOf(MAX_PICTURE_SIDE, maxWidth, maxHeight)
+          intArrayOf(0, side, side, 1, 0, 0, 0).copyInto(info)
+          0L
+        } else {
+          open(source, key, nonce, origin, maxWidth, maxHeight, info)
+        }
+      }
+      chatImageNextFrame = { image, frame -> if (image == 0L) 0 else nextFrame(image, frame) }
+      chatImageClose = { if (it != 0L) close(it) }
+      assertNotNull(runBlocking { getLoadedImage(large, chatPictureBox(MAX_PICTURE_SIDE), PictureScope()) })
+      assertNull(cachedLoadedImage(large))
+      assertNotNull("a cached picture evicted", cachedLoadedImage(cached))
+    } finally {
+      chatImageOpen = open
+      chatImageNextFrame = nextFrame
+      chatImageClose = close
+      clearImageCaches()
+      listOf(cached, large).forEach { File(getAppFilePath(it.fileName)).delete() }
     }
   }
 
