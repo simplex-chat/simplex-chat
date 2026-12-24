@@ -567,6 +567,7 @@ Host:
 | `SimpleXChat/ImageUtils.swift`, test seam | `imageCache` and `CachedPicture` internal, where master's cache was private: two tests clear the cache to check that `PictureView` keeps its frame without a new decode when the cache drops the picture, as NSCache evicts in no fixed order (ep's decision of 23 Dec) |
 | `Shared/Views/Chat/ChatItem/CIFileView.swift`, test seam | `addToPhotos` replaceable: a test checks that Save writes the decoded still at its own size, as `UIImageWriteToSavedPhotosAlbum` returns nothing a test reads and asks for Photos access on the CI simulator (ep's decision of 23 Dec) |
 | `Shared/Views/Chat/ChatItem/FullScreenMediaView.swift`, test seam | `swipeTarget` static and internal: four gallery tests reach the swipe's choice of frame through it, as XCTest cannot drive the view's drag gesture (ep's decision of 23 Dec) |
+| `SimpleX SE/ShareModel.swift`, test seams | `getSharedContent` internal, where master's was fileprivate, and `archivedPictureData` internal, where its neighbours `archivedPicture` and `shareMemoryLeftMB` are fileprivate: PictureSandboxTests run the share extension's preparation of shared content and its reading of a `UIImage` archive on ShareModel.swift compiled into SimpleX Snapshots (R4) (awaiting ep's re-approval) |
 
 ### 6.4 Android and desktop
 
