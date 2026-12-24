@@ -104,4 +104,7 @@ the start pass writes the file of a later channel, and the deleted channel's fil
 
 `relay should stop serving while channel link on own server is blocked` (group tests, channel operations),
 with a web directory: the file is deleted at `link_blocked`, written again at `active`,
-deleted at `link_blocked` and stays absent at `inactive`.
+deleted at `link_blocked` and stays absent at `inactive`, also after a profile update of the owner.
+
+`relay should remove channel web page when its link is absent from channel link data` (group tests, channel operations):
+the file is deleted when the relay's own status changes from `active` to `inactive` at the link check.

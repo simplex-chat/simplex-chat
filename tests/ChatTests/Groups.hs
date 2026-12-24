@@ -438,6 +438,7 @@ chatGroupTests = do
       it "relay should stop delivery when channel link on own server is deleted" testRelayLinkAuthOwnServer
       it "relay should keep delivery when channel link is deleted without own server domains" testRelayLinkAuthNoOwnServers
       it "relay should stop serving while channel link on own server is blocked" testRelayLinkBlockedOwnServer
+      it "relay should remove channel web page when its link is absent from channel link data" testRelayLinkAbsentWebPage
       it "should update channel preferences (signed)" testChannelUpdatePrefsSigned
       it "should change member role (signed)" testChannelChangeRoleSigned
       it "acceptance from a channel moderator is refused" testChannelAcceptFromModeratorRefused
@@ -13164,11 +13165,19 @@ testRelayLinkBlockedOwnServer ps =
           relayOwnStatusShouldBe bob "inactive"
           previewFiles `shouldReturn` []
           skipBlockedErrors alice
+          alice ##> "/set welcome #team welcome to team"
+          alice <## "welcome message changed to:"
+          alice <## "welcome to team"
+          bob <## "alice updated group #team: (signed)"
+          bob <## "welcome message changed to:"
+          bob <## "welcome to team"
+          threadDelay 1000000
+          previewFiles `shouldReturn` []
   where
     webDir = tmpPath ps </> "web_blocked"
-    previewFiles = filter (".json" `isSuffixOf`) <$> listDirectory webDir
+    previewFiles = webPreviewFiles webDir
     webOpts = relayWebTestOpts "relay.example.com" webDir Nothing
-    relayOpts = webOpts {coreOptions = (coreOptions webOpts) {chatRelay = True, ownServerDomains = ["localhost"]}}
+    relayOpts = webOpts {coreOptions = (coreOptions webOpts :: CoreChatOpts) {ownServerDomains = ["localhost"]}}
     blockedError :: String
     blockedError = "error: connection blocked by server operator: spam"
     skipBlockedErrors cc =
@@ -13183,6 +13192,24 @@ testRelayLinkBlockedOwnServer ps =
       h <- N.socketToHandle sock ReadWriteMode
       hSetBuffering h LineBuffering
       (replicateM_ 2 (hGetLine h) >> forM cmds (\cmd -> hPutStrLn h cmd >> hGetLine h)) `finally` hClose h
+
+testRelayLinkAbsentWebPage :: HasCallStack => TestParams -> IO ()
+testRelayLinkAbsentWebPage ps =
+  withNewTestChat ps "alice" aliceProfile $ \alice ->
+    withNewTestChatCfgOpts ps testCfg {relayChecksInterval = 1} (relayWebTestOpts "relay.example.com" webDir Nothing) "bob" bobProfile $ \bob -> do
+      _ <- setupRelay alice bob
+      _ <- prepareChannel_ ", web: relay.example.com" 1 "team" alice bob
+      relayOwnStatusShouldBe bob "active"
+      (length <$> webPreviewFiles webDir) `shouldEventuallyReturn` 1
+      withCCTransaction bob $ \db ->
+        DB.execute_ db "UPDATE user_contact_links SET short_link_contact = (SELECT group_link FROM group_profiles WHERE group_link IS NOT NULL) WHERE group_id IS NOT NULL"
+      relayOwnStatusShouldBe bob "inactive"
+      webPreviewFiles webDir `shouldEventuallyReturn` []
+  where
+    webDir = tmpPath ps </> "web_absent"
+
+webPreviewFiles :: FilePath -> IO [FilePath]
+webPreviewFiles webDir = filter (".json" `isSuffixOf`) <$> listDirectory webDir
 
 relayOwnStatusShouldBe :: HasCallStack => TestCC -> T.Text -> IO ()
 relayOwnStatusShouldBe relay status = relayOwnStatusesShouldBe relay [status]
