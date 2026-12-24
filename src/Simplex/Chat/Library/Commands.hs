@@ -3365,8 +3365,7 @@ processChatCommand cxt nm = \case
       withFastStore' $ \db -> do
         updateGroupMemberStatus db userId membership GSMemLeft
         when relayRejected $ updateRelayOwnStatus_ db gInfo RSRejected
-      cc <- ask
-      atomically $ channelRemoved cc groupId
+      atomically . (`channelRemoved` groupId) =<< ask
       let relayOwnStatus' = if relayRejected then Just RSRejected else relayOwnStatus gInfo
       pure $ CRLeftMemberUser user gInfo' {membership = membership {memberStatus = GSMemLeft}, relayOwnStatus = relayOwnStatus'}
     where

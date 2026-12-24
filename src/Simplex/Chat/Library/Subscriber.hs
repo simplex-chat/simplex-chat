@@ -3846,7 +3846,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
       withStore $ \db -> setMemberVectorRelationConnected db refMem sendingMem MRReferencedConnected
 
     xGrpMemDel :: GroupInfoKeys -> Maybe GroupMember -> GroupMember -> MemberId -> Bool -> Maybe VersionRoster -> Bool -> Maybe LinkNotice -> VerifiedMsg 'Json -> RcvMessage -> UTCTime -> Bool -> CM (Maybe DeliveryJobScope)
-    xGrpMemDel g@(GIK gInfo@GroupInfo {membership} gks) fwdRelay_ m@GroupMember {memberRole = senderRole} memId withMessages rosterVer_ silent notice_ verifiedMsg msg@RcvMessage {msgSigned} brokerTs forwarded = do
+    xGrpMemDel g@(GIK gInfo@GroupInfo {groupId, membership} gks) fwdRelay_ m@GroupMember {memberRole = senderRole} memId withMessages rosterVer_ silent notice_ verifiedMsg msg@RcvMessage {msgSigned} brokerTs forwarded = do
       let GroupMember {memberId = membershipMemId} = membership
           trusted removed = not forwarded || (useRelays' gInfo && msgSigned == Just MSSVerified) || (not (useRelays' gInfo) && maybe False (trustedForwarder removed) fwdRelay_)
           silent' removed = trusted removed && silent
@@ -3866,8 +3866,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               withStore' $ \db -> do
                 updateGroupMemberStatus db userId membership GSMemRemoved
                 when (maybe False (/= RSRejected) (relayOwnStatus gInfo)) $ updateRelayOwnStatus_ db gInfo RSInactive
-              cc <- ask
-              atomically $ channelRemoved cc (groupId' gInfo)
+              atomically . (`channelRemoved` groupId) =<< ask
               let membership' = membership {memberStatus = GSMemRemoved}
               when withMessages $ deleteMessages gInfo membership'
               deleteMemberItem msg gInfo RGEUserDeleted
