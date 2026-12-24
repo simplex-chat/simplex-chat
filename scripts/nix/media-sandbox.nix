@@ -45,6 +45,8 @@ let
     cp sandbox/generated/image-wasm.c sandbox/generated/image-wasm.h sandbox/generated/profiles.h $out/
   '';
 in
+assert lib.assertMsg (builtins.pathExists ../../cbits/media-sandbox/wabt/third_party/picosha2/picosha2.h)
+  "the submodules of cbits/media-sandbox are missing: git submodule update --init --recursive, then nix build '.?submodules=1#<job>' with Nix 2.23 or later";
 {
   preConfigure = ''
     mkdir -p cbits/media-sandbox/generated
