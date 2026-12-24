@@ -1553,16 +1553,20 @@ jobs:
     uses: ./.github/workflows/android-armv7a.yml
 
   sandbox-sanitizers:
-    name: "Sandbox under ASan and UBSan"
+    name: "Sandbox under ASan and UBSan, ${{ matrix.memory }}"
     needs: maybe-release
     if: needs.maybe-release.outputs.core_changed == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 40
     permissions:
       contents: read
     concurrency:
-      group: ${{ github.workflow }}-${{ github.ref }}-sandbox-sanitizers
+      group: ${{ github.workflow }}-${{ github.ref }}-sandbox-sanitizers-${{ matrix.memory }}
       cancel-in-progress: ${{ github.event_name != 'push' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        memory: [bounds, guard]
     steps:
       - name: Checkout Code
         uses: actions/checkout@v3
@@ -1571,7 +1575,7 @@ jobs:
         run: scripts/ci/submodules.sh --depth 1
 
       - name: Build the sandbox with ASan and UBSan and replay the test images
-        run: cbits/media-sandbox/tools/sanitize.sh 0
+        run: cbits/media-sandbox/tools/sanitize.sh 0 ${{ matrix.memory }}
 
 # =========================
 #      Windows Build

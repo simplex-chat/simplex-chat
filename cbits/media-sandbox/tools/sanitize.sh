@@ -5,6 +5,8 @@ set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 repo=$(cd "$root/../.." && pwd)
 fuzz_seconds=${1:-0}
+memories=("${@:2}")
+[ "${#memories[@]}" -gt 0 ] || memories=(bounds guard)
 cc=${SANITIZE_CC:-clang}
 out=$root/generated/sanitize
 
@@ -46,7 +48,7 @@ flags=(-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize
   -I "$root" -I "$root/generated" -I "$root/wabt/wasm2c" -I "$root/wabt/third_party/simde")
 sources=("$root/host.c" "$root/module.c" "$root/wabt/wasm2c/wasm-rt-mem-impl.c")
 
-for memory in bounds guard; do
+for memory in "${memories[@]}"; do
   defines=()
   options=detect_leaks=1
   [ "$memory" = bounds ] && defines=(-DWASM_RT_MEMCHECK_BOUNDS_CHECK=1)
