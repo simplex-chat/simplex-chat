@@ -561,10 +561,11 @@ Host:
 | `SimpleX SE/SimpleX SE.entitlements` | `com.apple.developer.kernel.extended-virtual-addressing` (D7), in master since 3af314b54f; on an iPhone the extension made 15 reservations of 4 GiB and 2 MiB (measured by ep), so it checks memory with guard pages as the app does, without a bounds-checked build; its calls follow the host's rules of the app, and only the memory left, as `shareMemoryMB`, bounds a picture there |
 | `SimpleXChat/SimpleX.h`, `SimpleX.xcodeproj` | the exports; SwiftyGif removed |
 | `SimpleXChat/ImageUtils.swift`, test seams | `chatImageOpen`, `chatImageNextFrame` and `chatImageClose` as replaceable functions, for the app tests, as on Kotlin |
+| `SimpleXChat/ImageUtils.swift`, test seam | `chatPrepareImage` replaceable: testSharedPictureOverTheFileSizeLimit makes it return a prepared animation beyond the limits of others' pictures for a file over the size limit, so that the large file alert is checked for that result too, as Kotlin's `chatPrepareImage` (awaiting ep's re-approval) |
 | `SimpleXChat/ImageUtils.swift`, test seam | `pictureDecodesPending`, read only by the tests: every snapshot scene and the picture tests wait on it until the queued decodes end, as no test-side signal sees a decode waiting for a slot (ep's decision of 23 Dec) |
 | `SimpleXChat/ImageUtils.swift`, test seam | `imageCache` and `CachedPicture` internal, where master's cache was private: two tests clear the cache to check that `PictureView` keeps its frame without a new decode when the cache drops the picture, as NSCache evicts in no fixed order (ep's decision of 23 Dec) |
 | `Shared/Views/Chat/ChatItem/CIFileView.swift`, test seam | `addToPhotos` replaceable: a test checks that Save writes the decoded still at its own size, as `UIImageWriteToSavedPhotosAlbum` returns nothing a test reads and asks for Photos access on the CI simulator (ep's decision of 23 Dec) |
-| `Shared/Views/Chat/ChatItem/FullScreenMediaView.swift`, test seam | `swipeTarget` static and internal: three gallery tests reach the swipe's choice of frame through it, as XCTest cannot drive the view's drag gesture (ep's decision of 23 Dec) |
+| `Shared/Views/Chat/ChatItem/FullScreenMediaView.swift`, test seam | `swipeTarget` static and internal: four gallery tests reach the swipe's choice of frame through it, as XCTest cannot drive the view's drag gesture (ep's decision of 23 Dec) |
 
 ### 6.4 Android and desktop
 
