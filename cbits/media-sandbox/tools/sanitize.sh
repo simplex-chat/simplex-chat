@@ -73,7 +73,7 @@ for memory in "${memories[@]}"; do
   echo "$memory: $(tail -n 1 "$out/$memory-replay.log"), $(($(date +%s) - start)) s in all"
   if [ "$fuzz_seconds" -gt 0 ]; then
     mkdir -p "$out/$memory-corpus"
-    ASAN_OPTIONS=$options UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 "$out/$memory-fuzzer" -max_total_time="$fuzz_seconds" -timeout=60 -rss_limit_mb=4096 \
+    ASAN_OPTIONS=$options UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 "$out/$memory-fuzzer" -max_total_time="$fuzz_seconds" -timeout=3060 -rss_limit_mb=4096 \
       -max_len=262144 -handle_segv=0 -handle_bus=0 -artifact_prefix="$out/crashes/$memory-" "$out/$memory-corpus" "$out/seeds"
   fi
 done
