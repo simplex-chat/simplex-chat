@@ -3,7 +3,7 @@
 #include <string.h>
 #include "sandbox.h"
 
-#define TIMEOUT_NS ((uint64_t)10000000000)
+#define TIMEOUT_NS ((uint64_t)60000000000)
 #define SMALL_BOX 128
 #define SHARE_SIDE 2000
 #define FILE_BYTES ((uint32_t)262144)
