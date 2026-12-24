@@ -90,9 +90,9 @@ fun SendMsgView(
       }
     }
 
+    val stopRecOnNextClick = remember { mutableStateOf(false) }
     @Composable
-    fun VoiceControls() {
-      val stopRecOnNextClick = remember { mutableStateOf(false) }
+    fun RecordVoiceControl() {
       Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 4.dp)) {
         when {
           needToAllowVoiceToContact || !allowedVoiceByPrefs -> {
@@ -109,6 +109,12 @@ fun SendMsgView(
           else ->
             RecordVoiceView(recState, stopRecOnNextClick)
         }
+      }
+    }
+
+    @Composable
+    fun LiveMessageControl() {
+      Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 4.dp)) {
         if (sendLiveMessage != null
           && updateLiveMessage != null
           && (cs.preview !is ComposePreview.VoicePreview || !stopRecOnNextClick.value)
@@ -133,7 +139,7 @@ fun SendMsgView(
     ) {
       if (voiceControlsShown) {
         Box(Modifier.heightIn(min = 44.dp), contentAlignment = Alignment.Center) {
-          VoiceControls()
+          RecordVoiceControl()
         }
       }
       if (leadingActions != null) {
@@ -190,6 +196,9 @@ fun SendMsgView(
         Box(Modifier.heightIn(min = 44.dp), contentAlignment = Alignment.Center) {
           trailingActions(voiceControlsShown)
         }
+      }
+      if (voiceControlsShown) {
+        LiveMessageControl()
       }
     }
     Spacer(Modifier.width(12.dp))
