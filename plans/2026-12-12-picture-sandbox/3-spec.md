@@ -106,7 +106,7 @@ stateDiagram-v2
   Running --> Refused: watchdog at the deadline
   Running --> Refused: trap, guard-page fault, call depth limit
   Running --> Refused: invalid input
-  Running --> Refused: a signature of no decoded format, a BigTIFF included
+  Running --> Refused: another signature of no decoded format, a BigTIFF included
   Running --> Unsupported: a HEIC/HEIF or camera RAW signature, a TIFF matched as camera RAW (ep, 24 Dec, S1 b)
   Running --> Failed: the host's memory, a replaced signal handler, a read of the input
   Done --> [*]
