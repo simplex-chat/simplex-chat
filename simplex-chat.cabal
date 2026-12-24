@@ -23,6 +23,8 @@ extra-source-files:
     cbits/media-sandbox/generated/image-wasm.h
     cbits/media-sandbox/wabt/wasm2c/*.h
     cbits/media-sandbox/wabt/wasm2c/*.inc
+    cbits/media-sandbox/wabt/third_party/simde/simde/*.h
+    cbits/media-sandbox/wabt/third_party/simde/simde/wasm/*.h
 
 flag swift
   description: Enable swift JSON format
