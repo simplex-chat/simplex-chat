@@ -122,6 +122,7 @@ of the earlier plans on #8315 (plans/2026-11-22-core-webp-decoding.md, 2026-11-2
 
 ### D22 (R5, 4 Dec). Camera formats
 - Decision: picked HEIC and camera RAW files are converted by the platform after the core's "unsupported format".
+- Re-confirmed 24 Dec (S1, option b): other signatures the sandbox does not decode, a BigTIFF included, are refused.
 - Shapes: R12
 
 ### D23 (C3, 28 Nov; C3-TIFF, 1 Dec). Desktop bitmaps

@@ -91,7 +91,7 @@ sequenceDiagram
 
 | | Rule |
 |---|---|
-| R1 (U1–U11) | The bytes of a picture that the app did not make are parsed only inside the sandbox, except picked files in formats the sandbox does not decode (R12). |
+| R1 (U1–U11) | The bytes of a picture that the app did not make are parsed only inside the sandbox, except picked HEIC/HEIF and camera RAW files (R12; ep, 24 Dec, S1 b). |
 | R2 (U1, U2, U3, U6, U9) | The apps draw these pictures from the pixels and frames that the core returns. |
 | R3 (U4, U5, U7, U11) | A sent picture and its preview are at least the quality of master's at the same byte size, measured with SSIMULACRA 2, from one sandbox call that decodes, resizes, sharpens, searches the size and quality, and encodes. A sent PNG and a PNG preview are compressed at zlib level 8 (ep, Y14). |
 | R4 (U5) | The share extension passes the memory it has left; a picture that does not fit is refused, and the extension offers to send it as a file. |
@@ -102,7 +102,7 @@ sequenceDiagram
 | R9 | The change is the smallest that meets these rules: no duplication, master's code and APIs kept wherever they serve, code changed where it is. |
 | R10 | Third-party code is included only as git submodules, and our changes to it as commits on its fork in simplex-chat (changed 22 Dec: ep's decisions of 19 and 20 Dec); nothing generated is stored in git. |
 | R11 (U1–U11) | Pictures from others and pictures the user picks have separate limits (section 9). |
-| R12 (U8) | A picked file in a format the sandbox does not decode, such as HEIC or a camera RAW file, is converted by the platform, as today; a picture from others in such a format shows the error placeholder. |
+| R12 (U8) | A picked HEIC/HEIF or camera RAW file is converted by the platform, as today; a picked file in any other format the sandbox does not decode, a BigTIFF included, is refused as a damaged picture is, and the user can send it as a file; a picture from others in any of these formats shows the error placeholder (ep, 24 Dec, S1 b). |
 | R13 (U9) | The sandbox shows what browsers show: JPEGs past the warnings of libjpeg-turbo, what was received of a cut-off picture, Adobe CMYK JPEGs in their colours, and other colour profiles converted to sRGB, or to Display P3 when the picture's gamut is wider. |
 
 ## 6. System design
@@ -172,8 +172,9 @@ The Haskell API and the C exports: [3-spec.md](3-spec.md), sections 1 and 4.
 | A user shown or sending an Adobe CMYK JPEG, such as an Illustrator export | shown by the platform; sent nearly black | shown and sent in its colours; a CMYK JPEG of other encoders is shown inverted, as in Chrome |
 | A user shown a GIF, WebP, BMP or TIFF picture in a profile, a quote or a link preview | shown where the platform decodes the format | decoded in the sandbox on every platform |
 | A user who shares to SimpleX from another iOS app | the chats listed after the platform decoded the pictures of all of them | the chats listed at once; the picture of each chat decoded when its row is shown |
-| A user who picks HEIC or another format the sandbox does not decode, or a camera RAW file (DNG, NEF, ARW, CR2, PEF) | converted by the platform | converted by the platform after the core's "unsupported format" |
-| A user who picks a TIFF | decoded by the platform where it decodes TIFF | decoded in the sandbox; refused for LZMA or ZSTD compression and 24- or 64-bit floating-point samples; a BigTIFF is converted by the platform |
+| A user who picks a HEIC/HEIF photo or a camera RAW file (DNG, NEF, ARW, CR2, CR3, RAF, ORF, RW2, PEF) | converted by the platform | converted by the platform after the core's "unsupported format" |
+| A user who picks a picture in another format the sandbox does not decode, such as AVIF, JPEG XL, ICO or PSD | converted by the platform where it decodes the format | the alert "Decoding error", in the iOS share sheet "Error preparing message"; the user can send it as a file (ep, 24 Dec, S1 b) |
+| A user who picks a TIFF | decoded by the platform where it decodes TIFF | decoded in the sandbox; refused for LZMA or ZSTD compression and 24- or 64-bit floating-point samples; a BigTIFF is refused (ep, 24 Dec, S1 b) |
 | A user who picks a GIF or WebP animation outside the bounds of animations | sent as its file | sent as its file, shown as its first frame |
 | A user who picks a GIF or WebP animation beyond the limits of pictures from others | sent as its file | sent as a file attachment, shown as its first frame |
 | A user who opens a Markdown file with pictures on iOS | its JPEG and PNG pictures shown, within the pixel budget of a file | at most 100 shown, within the same budget, re-encoded from the sandbox's pixels: opaque ones as JPEG, others as PNG |
@@ -187,8 +188,8 @@ The Haskell API and the C exports: [3-spec.md](3-spec.md), sections 1 and 4.
 | A user who shares a still picture from another iOS app | decoded by ImageIO as a thumbnail within 2000 pixels | prepared in the sandbox, fitted within 2000 pixels as ImageIO's thumbnail, within the memory the extension has left less 16 MiB; beyond it, the alert of section 3 |
 | A desktop user who pastes or drops a picture that the source app offers only as a bitmap | decoded by Java | its clipboard bytes decoded in the sandbox: a Windows bitmap as BMP, a macOS one as TIFF; a floating-point TIFF of macOS converted to 8 bits from its profile, to sRGB or, for wider colours, Display P3 |
 
-Decoded by the platform, as in master: picked, pasted and shared files in formats the sandbox does not decode (R12),
-converted before they are sent; videos and their frames, until the video sandbox; icons and preset wallpapers that the
+Decoded by the platform, as in master: picked, pasted and shared HEIC/HEIF and camera RAW files (R12; ep, 24 Dec,
+S1 b), converted before they are sent; videos and their frames, until the video sandbox; icons and preset wallpapers that the
 apps ship; QR codes; photos that the iOS camera returns as pixels. Decodes in other processes, such as the system share
 sheet, are out of scope.
 
