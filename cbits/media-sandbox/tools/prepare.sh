@@ -13,9 +13,10 @@ if [ -z "${WASI_SDK:-}" ]; then
   [ -x "$WASI_SDK/bin/clang" ] || "$root/tools/wasi-sdk.sh" "$WASI_SDK"
 fi
 if [ -z "${WASM2C:-}" ]; then
-  wasm2c=$root/generated/wasm2c-$(git -C "$root/wabt" rev-parse --short=16 HEAD)-$host
+  commit=$(git -C "$root/wabt" rev-parse --short=16 HEAD 2> /dev/null) || commit=
+  wasm2c=$root/generated/wasm2c-$commit-$host
   export WASM2C=$wasm2c/out/wasm2c
-  [ -x "$WASM2C" ] || "$root/tools/wasm2c.sh" "$wasm2c"
+  [ -n "$commit" ] && [ -x "$WASM2C" ] || "$root/tools/wasm2c.sh" "$wasm2c"
 fi
 inputs=
 if tree=$(git -C "$root" rev-parse HEAD:./ 2> /dev/null) && changes=$(git -C "$root" status --porcelain --ignore-submodules=none -- . 2> /dev/null) &&

@@ -597,7 +597,8 @@ Host:
 - The module is generated before the core is compiled, in each build of each environment (D19), by
   `cbits/media-sandbox/tools/prepare.sh`: `flake.nix` (iOS, Android, macOS and Linux libraries) through
   `scripts/nix/media-sandbox.nix`; the Dockerfiles of the CLI, the relay, the store service, support-bot-light, the
-  support bot and the calculator bot; the desktop and iOS
+  support bot and the calculator bot, the last four copying cbits without `.git`, where prepare.sh builds wasm2c
+  in each build; the desktop and iOS
   build scripts, the Windows one included; the reproduction script; and CI, whose checkouts take the submodules
   through scripts/ci/submodules.sh, without the test submodules of wabt and simde.
   wasi-sdk and wabt are pinned in each.
