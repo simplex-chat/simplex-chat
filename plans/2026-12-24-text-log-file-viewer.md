@@ -44,6 +44,7 @@ flowchart TD
 - The text view is the one of Markdown files: decoding, "?" for invalid UTF-8 and control characters, split of long lines, bidi warning, format character markers, Copy, Save.
 - A file not yet received: reception starts on the tap, and the viewer is shown on completion, as for Markdown files.
 - Android: "Open with" of `SaveOrOpenFileMenu` is not shown for qualifying files; "Share" in the item menu stays.
+- Android: a tap on a sent qualifying file with a sending error or warning shows the error alert, as for Markdown files, instead of the open/save menu; "Save" in the item menu stays.
 
 ## 4. Code
 
@@ -61,7 +62,8 @@ iOS, `Shared/Views/Chat/ChatItem/MarkdownFileView.swift`:
 
 ```
 isTextFile(file)      replaces isMarkdownFile
-showTextFile(file)    replaces showMarkdownFile: html is nil for .txt and .log
+showTextFile(file)    replaces showMarkdownFile
+formattedHTML(...)    the HTML of .md and .markdown files within the limits; nil for .txt and .log
 ```
 
 `CIFileView.swift`: `openFile` uses the renamed functions.
@@ -69,5 +71,5 @@ showTextFile(file)    replaces showMarkdownFile: html is nil for .txt and .log
 ## 5. Checks
 
 1. Desktop test `CIFileViewTest.testTextAndLogFilesOpenAsText`: a click on notes.txt and on app.LOG shows the lines `# title` and `*text*` as written, without the view switch.
-2. iOS test `MarkdownFileTests.testTextAndLogFilesOpenInViewer`: .md, .markdown, .txt and .LOG qualify; .pdf and a .txt file over 1 MB do not.
+2. iOS tests `MarkdownFileTests.testTextAndLogFilesOpenInViewer`: .md, .markdown, .txt and .LOG qualify; .pdf and a .txt file over 1 MB do not; `testTextAndLogFilesAreNotFormatted`: HTML is made for .md, not for .txt and .LOG.
 3. Markdown files: views and switch unchanged.

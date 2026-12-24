@@ -12,6 +12,14 @@ final class MarkdownFileTests: XCTestCase {
         XCTAssertFalse(isTextFile(CIFile.getSample(fileName: "notes.txt", fileSize: 1_048_577)))
     }
 
+    func testTextAndLogFilesAreNotFormatted() {
+        let text = "# title"
+        XCTAssertNotNil(formattedHTML(CIFile.getSample(fileName: "notes.md"), text, [text]))
+        for name in ["notes.txt", "app.LOG"] {
+            XCTAssertNil(formattedHTML(CIFile.getSample(fileName: name), text, [text]), name)
+        }
+    }
+
     @MainActor
     func testCopyAsksAbove128KB() async throws {
         let text = "alpha\n\ngamma"

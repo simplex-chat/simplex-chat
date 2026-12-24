@@ -29,7 +29,7 @@ func showTextFile(_ file: CIFile) {
             let data = try getFileData(getAppFilePath(fileSource.filePath), fileSource.cryptoArgs)
             let text = decodedText(data)
             let lines = text.components(separatedBy: "\n")
-            let html = MARKDOWN_EXTENSIONS.contains(fileExtension(file)) && withinMarkdownLimits(lines) ? htmlShowingTagsAsText(text) : nil
+            let html = formattedHTML(file, text, lines)
             let shownLines = lines.flatMap(chunkedLine)
             let hasBidiControls = text.unicodeScalars.contains(where: isBidiControl)
             await MainActor.run {
@@ -43,6 +43,10 @@ func showTextFile(_ file: CIFile) {
             }
         }
     }
+}
+
+func formattedHTML(_ file: CIFile, _ text: String, _ lines: [String]) -> String? {
+    MARKDOWN_EXTENSIONS.contains(fileExtension(file)) && withinMarkdownLimits(lines) ? htmlShowingTagsAsText(text) : nil
 }
 
 private func decodedText(_ data: Data) -> String {
