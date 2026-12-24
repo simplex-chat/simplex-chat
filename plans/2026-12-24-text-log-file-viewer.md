@@ -46,7 +46,23 @@ flowchart TD
 - Android: "Open with" of `SaveOrOpenFileMenu` is not shown for qualifying files; "Share" in the item menu stays.
 - Android: a tap on a sent qualifying file with a sending error or warning shows the error alert, as for Markdown files, instead of the open/save menu; "Save" in the item menu stays.
 
-## 4. Code
+## 4. UTF-16
+
+A file that starts with a UTF-16 byte order mark is decoded as UTF-16, in both views and for Markdown files too; other files are decoded as UTF-8, as before.
+
+```
+FF FE    UTF-16, little-endian
+FE FF    UTF-16, big-endian
+```
+
+The mark is not part of the text. Invalid code units are replaced with "?", and control characters as in UTF-8 files.
+
+```
+Kotlin    decodedText: Charsets.UTF_16 decoder when hasUtf16Mark(bytes)
+iOS       decodedText: Unicode.UTF16.ForwardParser over utf16CodeUnits(data); decodedScalars is shared by both encodings
+```
+
+## 5. Code
 
 Kotlin, `views/chat/item/MarkdownFileView.kt`:
 
@@ -68,8 +84,9 @@ formattedHTML(...)    the HTML of .md and .markdown files within the limits; nil
 
 `CIFileView.swift`: `openFile` uses the renamed functions.
 
-## 5. Checks
+## 6. Checks
 
 1. Desktop test `CIFileViewTest.testTextAndLogFilesOpenAsText`: a click on notes.txt and on app.LOG shows the lines `# title` and `*text*` as written, without the view switch.
 2. iOS tests `MarkdownFileTests.testTextAndLogFilesOpenInViewer`: .md, .markdown, .txt and .LOG qualify; .pdf and a .txt file over 1 MB do not; `testTextAndLogFilesAreNotFormatted`: HTML is made for .md, not for .txt and .LOG.
 3. Markdown files: views and switch unchanged.
+4. Desktop test `MarkdownFileViewTest.utf16FilesWithByteOrderMarkAreDecoded` and iOS test `MarkdownFileTests.testUTF16FilesWithByteOrderMarkAreDecoded`: the text of little-endian and big-endian UTF-16 files with a byte order mark, and of a UTF-8 file.

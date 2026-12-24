@@ -20,6 +20,12 @@ final class MarkdownFileTests: XCTestCase {
         }
     }
 
+    func testUTF16FilesWithByteOrderMarkAreDecoded() {
+        XCTAssertEqual(decodedText(Data([0xFF, 0xFE, 0x61, 0x00, 0xB2, 0x03])), "a\u{3B2}")
+        XCTAssertEqual(decodedText(Data([0xFE, 0xFF, 0x00, 0x61, 0x03, 0xB2])), "a\u{3B2}")
+        XCTAssertEqual(decodedText(Data("a\u{3B2}".utf8)), "a\u{3B2}")
+    }
+
     @MainActor
     func testCopyAsksAbove128KB() async throws {
         let text = "alpha\n\ngamma"

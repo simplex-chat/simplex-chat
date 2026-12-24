@@ -136,8 +136,11 @@ private fun textDocument(text: String, formatted: State.Success?): MarkdownDocum
   )
 }
 
+private fun hasUtf16Mark(bytes: ByteArray): Boolean =
+  bytes.take(2).map { it.toInt() and 0xFF }.let { it == listOf(0xFF, 0xFE) || it == listOf(0xFE, 0xFF) }
+
 private fun decodedText(bytes: ByteArray): String =
-  Charsets.UTF_8.newDecoder()
+  (if (hasUtf16Mark(bytes)) Charsets.UTF_16 else Charsets.UTF_8).newDecoder()
     .onMalformedInput(CodingErrorAction.REPLACE)
     .onUnmappableCharacter(CodingErrorAction.REPLACE)
     .replaceWith("?")

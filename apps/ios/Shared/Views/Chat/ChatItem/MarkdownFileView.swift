@@ -49,16 +49,38 @@ func formattedHTML(_ file: CIFile, _ text: String, _ lines: [String]) -> String?
     MARKDOWN_EXTENSIONS.contains(fileExtension(file)) && withinMarkdownLimits(lines) ? htmlShowingTagsAsText(text) : nil
 }
 
-private func decodedText(_ data: Data) -> String {
+func decodedText(_ data: Data) -> String {
+    let text = if let units = utf16CodeUnits(data) {
+        decodedScalars(Unicode.UTF16.ForwardParser(), units.makeIterator())
+    } else {
+        decodedScalars(Unicode.UTF8.ForwardParser(), data.makeIterator())
+    }
+    return String(text).replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+}
+
+private func decodedScalars<P: Unicode.Parser, I: IteratorProtocol>(_ parser: P, _ units: I) -> String.UnicodeScalarView where I.Element == P.Encoding.CodeUnit {
     var text = String.UnicodeScalarView()
-    var parser = Unicode.UTF8.ForwardParser()
-    var bytes = data.makeIterator()
+    var parser = parser
+    var units = units
     while true {
-        switch parser.parseScalar(from: &bytes) {
-        case let .valid(encoded): text.append(replacingControlChar(Unicode.UTF8.decode(encoded)))
+        switch parser.parseScalar(from: &units) {
+        case let .valid(encoded): text.append(replacingControlChar(P.Encoding.decode(encoded)))
         case let .error(length): text.append(contentsOf: repeatElement("?" as Unicode.Scalar, count: length))
-        case .emptyInput: return String(text).replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+        case .emptyInput: return text
         }
+    }
+}
+
+private func utf16CodeUnits(_ data: Data) -> [UInt16]? {
+    let bytes = [UInt8](data)
+    let littleEndian: Bool
+    switch bytes.prefix(2) {
+    case [0xFF, 0xFE]: littleEndian = true
+    case [0xFE, 0xFF]: littleEndian = false
+    default: return nil
+    }
+    return stride(from: 2, to: bytes.count - 1, by: 2).map { i in
+        littleEndian ? UInt16(bytes[i]) | UInt16(bytes[i + 1]) << 8 : UInt16(bytes[i]) << 8 | UInt16(bytes[i + 1])
     }
 }
 
