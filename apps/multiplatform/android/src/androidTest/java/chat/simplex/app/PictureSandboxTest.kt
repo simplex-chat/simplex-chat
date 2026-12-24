@@ -33,7 +33,6 @@ import chat.simplex.common.model.CIFile
 import chat.simplex.common.model.CIFileStatus
 import chat.simplex.common.model.CR
 import chat.simplex.common.model.ChatController.appPrefs
-import chat.simplex.common.model.Contact
 import chat.simplex.common.model.CryptoFile
 import chat.simplex.common.model.FileProtocol
 import chat.simplex.common.model.NotificationPreviewMode
@@ -60,9 +59,6 @@ import chat.simplex.common.platform.pictureSize
 import chat.simplex.common.platform.previewSize
 import chat.simplex.common.platform.previewWarmUpInputs
 import chat.simplex.common.ui.theme.ThemeWallpaper
-import chat.simplex.common.views.call.CallCapabilities
-import chat.simplex.common.views.call.CallMediaType
-import chat.simplex.common.views.call.CallType
 import chat.simplex.common.views.call.RcvCallInvitation
 import chat.simplex.common.views.chat.ProviderMedia
 import chat.simplex.common.views.chat.item.CIImageView
@@ -77,7 +73,6 @@ import chat.simplex.common.views.helpers.removeWallpaperFile
 import chat.simplex.testjni.SignalHandlers
 import chat.simplex.testjni.ThreadClamps
 import kotlinx.coroutines.runBlocking
-import kotlinx.datetime.Clock
 import org.json.JSONObject
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -649,9 +644,7 @@ class PictureSandboxTest {
     isAppOnForeground = false
     try {
       withDecodesHeld(listOf(icon)) { release ->
-        val contact = Contact.sampleData.copy(profile = Contact.sampleData.profile.copy(image = icon))
-        val invitation = RcvCallInvitation(null, User.sampleData, contact, CallType(CallMediaType.Audio, CallCapabilities(encryption = false)), callUUID = UUID.randomUUID().toString(), callTs = Clock.System.now())
-        assertTrue(NtfManager.notifyCallInvitation(invitation))
+        assertTrue(NtfManager.notifyCallInvitation(recordedInvitation(icon)))
         waitFor { posted(manager, NtfManager.CallNotificationId) != null }
         val postTime = posted(manager, NtfManager.CallNotificationId)?.postTime
         release()
