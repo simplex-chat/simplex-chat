@@ -272,6 +272,7 @@ private actor PictureDecoder {
     }
 
     func decode(_ request: PictureRequest, _ scope: PictureScope) async -> LoadedPicture? {
+        guard !Task.isCancelled else { return nil }
         let key = DecodeKey(request: request, scope: ObjectIdentifier(scope))
         let task = join(key, scope)
         return await withTaskCancellationHandler {
