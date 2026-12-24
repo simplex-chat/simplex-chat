@@ -71,6 +71,7 @@ chatResponsesDocsData =
     ("CRGroupLink", ""),
     ("CRGroupLinkCreated", ""),
     ("CRGroupLinkDeleted", ""),
+    ("CRMemberLinkCreated", "Group member link created."),
     ("CRGroupCreated", ""),
     ("CRPublicGroupCreated", ""),
     ("CRPublicGroupCreationFailed", ""),

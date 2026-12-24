@@ -30,6 +30,7 @@ export type ChatResponse =
   | CR.GroupLink
   | CR.GroupLinkCreated
   | CR.GroupLinkDeleted
+  | CR.MemberLinkCreated
   | CR.GroupCreated
   | CR.PublicGroupCreated
   | CR.PublicGroupCreationFailed
@@ -106,6 +107,7 @@ export namespace CR {
     | "groupLink"
     | "groupLinkCreated"
     | "groupLinkDeleted"
+    | "memberLinkCreated"
     | "groupCreated"
     | "publicGroupCreated"
     | "publicGroupCreationFailed"
@@ -319,6 +321,14 @@ export namespace CR {
     type: "groupLinkDeleted"
     user: T.User
     groupInfo: T.GroupInfo
+  }
+
+  export interface MemberLinkCreated extends Interface {
+    type: "memberLinkCreated"
+    user: T.User
+    groupInfo: T.GroupInfo
+    member: T.GroupMember
+    connLinkInvitation: T.CreatedConnLink
   }
 
   export interface GroupCreated extends Interface {

@@ -3115,6 +3115,15 @@ export interface GroupInfo {
   groupDomainVerified?: DomainVerification
 }
 
+export interface GroupInvLinkData {
+  groupProfile: GroupProfile
+  hostMemberId: string
+  hostRole: GroupMemberRole
+  hostProfile: Profile
+  invitedMemberId: string
+  invitedRole: GroupMemberRole
+}
+
 export interface GroupLink {
   userContactLinkId: number // int64
   connLinkContact: CreatedConnLink
@@ -3268,6 +3277,7 @@ export enum GroupMemberStatus {
   Introduced = "introduced",
   Intro_inv = "intro-inv",
   Accepted = "accepted",
+  Joining = "joining",
   Announced = "announced",
   Connected = "connected",
   Complete = "complete",
@@ -3443,9 +3453,10 @@ export type InvitationLinkPlan =
   | InvitationLinkPlan.OwnLink
   | InvitationLinkPlan.Connecting
   | InvitationLinkPlan.Known
+  | InvitationLinkPlan.GroupMemberLink
 
 export namespace InvitationLinkPlan {
-  export type Tag = "ok" | "ownLink" | "connecting" | "known"
+  export type Tag = "ok" | "ownLink" | "connecting" | "known" | "groupMemberLink"
 
   interface Interface {
     type: Tag
@@ -3469,6 +3480,12 @@ export namespace InvitationLinkPlan {
   export interface Known extends Interface {
     type: "known"
     contact: Contact
+  }
+
+  export interface GroupMemberLink extends Interface {
+    type: "groupMemberLink"
+    groupInvLinkData: GroupInvLinkData
+    ownerVerification?: OwnerVerification
   }
 }
 
