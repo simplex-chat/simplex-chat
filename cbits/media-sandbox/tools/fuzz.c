@@ -24,6 +24,8 @@ static const Limits others = {128, (uint64_t)SANDBOX_DISPLAY_SIDE * SANDBOX_DISP
 
 static const Limits previews = {40, (uint64_t)2048 * 2048, 65536};
 
+static unsigned headers_read, pictures_decoded, pictures_prepared;
+
 static int open_input(const uint8_t *data, size_t size, const Limits *limits, uint32_t call, sandbox **session, sandbox_header *header)
 {
   const sandbox_limits call_limits = {limits->memory_mb << 20, TIMEOUT_NS, call, INPUT_FILE};
@@ -36,13 +38,14 @@ static int open_input(const uint8_t *data, size_t size, const Limits *limits, ui
   return status;
 }
 
-static void read_header(const uint8_t *data, size_t size, const Limits *limits)
+static int read_header(const uint8_t *data, size_t size, const Limits *limits)
 {
   sandbox *session;
   sandbox_header header;
+  const int status = open_input(data, size, limits, CALL_HEADER, &session, &header);
 
-  open_input(data, size, limits, CALL_HEADER, &session, &header);
   sandbox_close(session);
+  return status == 0;
 }
 
 static int animated(const sandbox_header *header, size_t size)
@@ -51,13 +54,13 @@ static int animated(const sandbox_header *header, size_t size)
          (uint64_t)header->width * header->height <= MAX_ANIMATION_PIXELS && size <= MAX_ANIMATION_BYTES;
 }
 
-static void decode(const uint8_t *data, size_t size, const Limits *limits, uint32_t box)
+static int decode(const uint8_t *data, size_t size, const Limits *limits, uint32_t box)
 {
   sandbox *session;
   sandbox_header header;
   sandbox_frames frames;
   uint8_t *pixels = NULL;
-  uint32_t playback = PLAYBACK_STILL, duration, frame, count = 0;
+  uint32_t playback = PLAYBACK_STILL, duration, frame = 0, count = 0;
 
   if (open_input(data, size, limits, CALL_DISPLAY, &session, &header) == 0) {
     playback = animated(&header, size) ? PLAYBACK_ANIMATION : PLAYBACK_STILL;
@@ -69,29 +72,32 @@ static void decode(const uint8_t *data, size_t size, const Limits *limits, uint3
   }
   free(pixels);
   sandbox_close(session);
+  return count > 0 && frame == count;
 }
 
-static void prepare(const uint8_t *data, size_t size, const Limits *limits, uint32_t max_side, uint32_t options)
+static int prepare(const uint8_t *data, size_t size, const Limits *limits, uint32_t max_side, uint32_t options)
 {
   static const sandbox_prepare_request requests[SANDBOX_MAX_PREPARED] = {{PREPARE_AUTO, FILE_BYTES}, {PREPARE_AUTO | PREPARE_DATA_URI, DATA_URI_BYTES}};
   sandbox *session;
   sandbox_header header;
   sandbox_prepared prepared[SANDBOX_MAX_PREPARED];
+  int status = open_input(data, size, limits, CALL_PREPARE, &session, &header);
 
-  if (open_input(data, size, limits, CALL_PREPARE, &session, &header) == 0)
-    sandbox_prepare(session, max_side, options, SANDBOX_MAX_PREPARED, requests, TIMEOUT_NS, prepared);
+  if (status == 0)
+    status = sandbox_prepare(session, max_side, options, SANDBOX_MAX_PREPARED, requests, TIMEOUT_NS, prepared);
   sandbox_close(session);
+  return status == 0;
 }
 
 static void run(const uint8_t *data, size_t size, const Limits *limits)
 {
   if (size > limits->max_file_bytes)
     return;
-  read_header(data, size, limits);
-  decode(data, size, limits, SANDBOX_DISPLAY_SIDE);
-  decode(data, size, limits, SMALL_BOX);
-  prepare(data, size, limits, SANDBOX_DISPLAY_SIDE, 0);
-  prepare(data, size, limits, SHARE_SIDE, PREPARE_FITTED | PREPARE_SQUARE);
+  headers_read += read_header(data, size, limits);
+  pictures_decoded += decode(data, size, limits, SANDBOX_DISPLAY_SIDE);
+  pictures_decoded += decode(data, size, limits, SMALL_BOX);
+  pictures_prepared += prepare(data, size, limits, SANDBOX_DISPLAY_SIDE, 0);
+  pictures_prepared += prepare(data, size, limits, SHARE_SIDE, PREPARE_FITTED | PREPARE_SQUARE);
 }
 
 #ifdef FUZZER
@@ -126,6 +132,7 @@ int main(int argc, char **argv)
   size_t size = 0;
   int i, read = 0;
   const uint64_t start = sandbox_now_ns();
+  const char *minimum;
 
   for (i = 1; i < argc; i++) {
     printf("%s\n", argv[i]);
@@ -139,7 +146,12 @@ int main(int argc, char **argv)
     free(data);
     read++;
   }
-  printf("%d inputs in %.1f s\n", read, (double)(sandbox_now_ns() - start) / 1e9);
+  printf("%d inputs in %.1f s: %u headers read, %u pictures decoded, %u prepared\n", read, (double)(sandbox_now_ns() - start) / 1e9, headers_read,
+         pictures_decoded, pictures_prepared);
+  if ((minimum = getenv("MIN_DECODED")) && pictures_decoded < strtoul(minimum, NULL, 10)) {
+    fprintf(stderr, "fewer than %s pictures decoded\n", minimum);
+    return 1;
+  }
   return 0;
 }
 #endif

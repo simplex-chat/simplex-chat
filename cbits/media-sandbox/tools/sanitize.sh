@@ -66,7 +66,7 @@ for memory in "${memories[@]}"; do
   $cc -fsanitize=fuzzer,address,undefined "${objects[@]}" "$out/$memory-fuzzer.o" -lpthread -lm -o "$out/$memory-fuzzer"
   echo "$memory: built in $(($(date +%s) - start)) s"
   start=$(date +%s)
-  if ! ASAN_OPTIONS=$options UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 "$out/$memory-replay" "${corpus[@]}" > "$out/$memory-replay.log"; then
+  if ! MIN_DECODED=1500 ASAN_OPTIONS=$options UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 "$out/$memory-replay" "${corpus[@]}" > "$out/$memory-replay.log"; then
     echo "$memory: the replay failed after $(tail -n 1 "$out/$memory-replay.log")"
     exit 1
   fi

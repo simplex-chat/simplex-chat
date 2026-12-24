@@ -313,7 +313,9 @@ armv7a for android, and the two sanitizer jobs for sandbox-sanitizers.
   - `bounds`: the memory of 32-bit builds, allocated by calloc, grown by realloc and checked by bounds (`WASM_RT_USE_MMAP=0`);
   - `guard`: the guard pages of 64-bit builds, with the host's SIGSEGV and SIGBUS handlers in place of ASan's.
 
-  A sanitizer report fails the job. The harness's fuzzing runs only outside CI.
+  The replay prints how many header reads, decodes and prepares succeeded.
+  A sanitizer report fails the job, and so do fewer decodes than `MIN_DECODED` of sanitize.sh, the decodes of these images.
+  The harness's fuzzing runs only outside CI.
 - Local, on Linux with clang, or the compiler of `SANITIZE_CC`: `cbits/media-sandbox/tools/sanitize.sh 0 bounds`;
   without a memory argument it builds both, and a number of seconds in place of 0 also fuzzes from the test images
   for that time in each build, writing the inputs that crash it to cbits/media-sandbox/generated/sanitize/crashes.

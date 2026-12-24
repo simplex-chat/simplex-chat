@@ -43,7 +43,8 @@ The hspec suite `simplex-chat-test` of simplex-chat.cabal, with the entry point 
   the two jobs `sandbox-sanitizers` of build.yml build the sandbox's host and module without GHC,
   with clang's ASan and UBSan, one with the memory of 32-bit builds, allocated by malloc and checked by bounds,
   and one with the guard pages of 64-bit builds, and replay the test images on disk of
-  `/Media sandbox/` through them: `cbits/media-sandbox/tools/sanitize.sh 0 bounds` and `… 0 guard`; without a
+  `/Media sandbox/` through them, failing on a sanitizer report and on fewer decodes than these images give:
+  `cbits/media-sandbox/tools/sanitize.sh 0 bounds` and `… 0 guard`; without a
   memory argument it builds both, and a number of seconds in place of 0 also runs its libFuzzer target from those
   images for that time in each build, outside CI.
 - Coverage: `-fhpc` added to `ghc-options` of the test suite in simplex-chat.cabal.
