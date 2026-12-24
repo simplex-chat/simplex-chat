@@ -125,6 +125,7 @@ chatDirectTests = do
     it "negotiate call between current and v1 clients" testNegotiateCallV1
     it "mark expired call invitation missed on restore" testExpireCallInvitation
     it "mark call invitation missed when the caller ends the call" testMissedCall
+    it "call invitations recorded for the apps" testCallInvitationsFixture
   describe "maintenance mode" $ do
     it "stop chat stops all threads, start chat restarts them" testStopStartChat
     it "start chat recorded for the apps" testStartChatFixture
@@ -1662,9 +1663,10 @@ callRowCount cc = do
 
 inviteToCall :: HasCallStack => TestCC -> TestCC -> IO ()
 inviteToCall alice bob = do
+  name <- userName alice
   alice ##> ("/_call invite @2 " <> serialize testCallType)
   alice <## "ok"
-  bob <## "alice wants to connect with you via WebRTC video call (e2e encrypted)"
+  bob <## (name <> " wants to connect with you via WebRTC video call (e2e encrypted)")
   repeatM_ 3 $ getTermLine bob
 
 testNegotiateCallV1 :: TestParams -> IO ()
@@ -1722,6 +1724,30 @@ testMissedCall ps = do
         bob <## "call with alice ended"
         (length <$> readTVarIO events) `shouldEventuallyReturn` 2
       bob #$> ("/_get chat @2 count=100", chat, chatFeatures <> [(0, "incoming call: missed")])
+
+testCallInvitationsFixture :: HasCallStack => TestParams -> IO ()
+testCallInvitationsFixture ps = do
+  events <- newTVarIO []
+  withNewTestChatCfgOpts ps testCfg {chatHooks = defaultChatHooks {eventHook = Just $ \_ evt -> evt <$ recordCallEvent events evt}} testOpts "alice" aliceProfile $ \alice ->
+    withNewTestChat ps "bob" bobProfile $ \bob ->
+      withNewTestChat ps "cath" cathProfile $ \cath ->
+        withNewTestChat ps "dan" danProfile $ \dan ->
+          withNewTestChat ps "eve" eveProfile $ \eve -> do
+            forM_ [bob, cath, dan, eve] $ \cc -> do
+              cc ##> ("/set profile image " <> picture)
+              cc <## "profile image updated"
+              connectUsers cc alice
+            eventsFixture "calls/invitations" events $ do
+              forM_ [bob, cath, dan] (`inviteToCall` alice)
+              forM_ [bob, dan] $ \cc -> do
+                name <- userName cc
+                cc ##> "/_call end @2"
+                cc <## "ok"
+                alice <## ("call with " <> name <> " ended")
+              inviteToCall eve alice
+              (length <$> readTVarIO events) `shouldEventuallyReturn` 6
+  where
+    picture = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAIAQMAAAD+wSzIAAAABlBMVEX///+/v7+jQ3Y5AAAADklEQVQI12P4AIX8EAgALgAD/aNpbtEAAAAASUVORK5CYII="
 
 testStopStartChat :: HasCallStack => TestParams -> IO ()
 testStopStartChat ps =
