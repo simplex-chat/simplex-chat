@@ -133,6 +133,27 @@ class AppUpdaterTest {
     assertEquals(listOf(), offered(DesktopPlatform.WINDOWS_X86_64, "postgres"))
   }
 
+  @Test
+  fun macUpdateStartsEveryProcessBeforeTheRunningAppIsReplaced() {
+    val applications = testRoot.resolve("Applications")
+    val volume = testRoot.resolve("Volumes/SimpleX")
+    applications.resolve("SimpleX.app").apply { mkdirs() }.resolve("version").writeText("old")
+    volume.resolve("SimpleX.app").apply { mkdirs() }.resolve("version").writeText("new")
+    val dmg = testRoot.resolve("simplex-desktop-macos-aarch64.dmg").apply { writeText("dmg") }
+    val started = mutableListOf<String>()
+    installMacApp(dmg, applications) { command ->
+      val running = applications.resolve("SimpleX.app/version")
+      assertEquals("old", if (running.exists()) running.readText() else null, "${command.joinToString(" ")} is started by the Java runtime of the running app")
+      started += command.take(2).joinToString(" ")
+      Runtime.getRuntime().exec(if (command[0] == "hdiutil") arrayOf("printf", "/dev/disk4\tApple_HFS\t%s\n", volume.path) else command)
+    }
+    assertEquals(listOf("hdiutil mount", "cp -R", "hdiutil unmount"), started)
+    assertEquals(listOf("SimpleX.app"), applications.list()?.toList())
+    assertEquals("new", applications.resolve("SimpleX.app/version").readText())
+    assertFalse(dmg.exists())
+    assertTrue(AlertManager.shared.hasAlertsShown())
+  }
+
   private val keys = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
   private val otherKeys = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()
   private val base = uiBase("core-1", listOf("a-2.jar"), listOf("JAVA_VERSION=\"17\""), emptyList())

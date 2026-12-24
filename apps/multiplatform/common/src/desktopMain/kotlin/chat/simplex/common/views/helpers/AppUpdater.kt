@@ -29,6 +29,8 @@ import java.net.InetSocketAddress
 import java.net.Proxy
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
+import kotlin.io.path.ExperimentalPathApi
+import kotlin.io.path.deleteRecursively
 import kotlin.math.min
 import kotlin.system.exitProcess
 
@@ -517,52 +519,62 @@ private suspend fun installAppUpdate(file: File) = withContext(Dispatchers.IO) {
       Runtime.getRuntime().exec(arrayOf("msiexec", "/i", file.absolutePath))
       exitProcess(0)
     }
-    desktopPlatform.isMac() -> {
-      // Default mount point if no other DMGs were mounted before
-      var volume = "/Volumes/SimpleX"
-      try {
-        val process = Runtime.getRuntime().exec("hdiutil mount ${file.absolutePath}").onExit().join()
-        val startedInstallation = process.exitValue() == 0
-        val lines = process.inputReader().use { it.readLines() }
-        // This is needed for situations when mount point has non-default path. 
-        // For example, when a user already had mounted SimpleX.dmg before and default mount point is not available.
-        // Mac will make volume like /Volumes/SimpleX 1
-        val lastLine = lines.lastOrNull()?.substringAfterLast('\t')
-        if (!startedInstallation || lastLine == null || !lastLine.lowercase().contains("/volumes/")) {
-          Log.e(TAG, "Error starting installation: ${process.inputReader().use { it.readLines().joinToString("\n") }}${process.errorStream.use { String(it.readAllBytes()) }}")
-          // Failed to start installation. show directory with the file for manual installation
-          desktopOpenDir(file.parentFile)
-          return@withContext
-        }
-        volume = lastLine
-        File("/Applications/SimpleX.app").renameTo(File("/Applications/SimpleX-old.app"))
-        val process2 = Runtime.getRuntime().exec(arrayOf("cp", "-R", "${volume}/SimpleX.app", "/Applications")).onExit().join()
-        val copiedSuccessfully = process2.exitValue() == 0
-        if (!copiedSuccessfully) {
-          Log.e(TAG, "Error copying the app: ${process2.inputReader().use { it.readLines().joinToString("\n") }}${process2.errorStream.use { String(it.readAllBytes()) }}")
-          // Failed to start installation. show directory with the file for manual installation
-          desktopOpenDir(file.parentFile)
-        } else {
-          AlertManager.shared.showAlertMsg(
-            title = generalGetString(MR.strings.app_check_for_updates_installed_successfully_title),
-            text = generalGetString(MR.strings.app_check_for_updates_installed_successfully_desc)
-          )
-          file.delete()
-        }
-      } finally {
-        try {
-          Runtime.getRuntime().exec(arrayOf("hdiutil", "unmount", volume)).onExit().join()
-        } finally {
-          if (!File("/Applications/SimpleX.app").exists()) {
-            File("/Applications/SimpleX-old.app").renameTo(File("/Applications/SimpleX.app"))
-          } else {
-            Runtime.getRuntime().exec("rm -rf /Applications/SimpleX-old.app").onExit().join()
-          }
-        }
-      }
-    }
+    desktopPlatform.isMac() -> installMacApp(file)
   }
   Unit
+}
+
+@OptIn(ExperimentalPathApi::class)
+internal fun installMacApp(file: File, applicationsDir: File = File("/Applications"), exec: (Array<String>) -> Process = { Runtime.getRuntime().exec(it) }) {
+  // Default mount point if no other DMGs were mounted before
+  var volume = "/Volumes/SimpleX"
+  val app = File(applicationsDir, "SimpleX.app")
+  val newApp = File(applicationsDir, "SimpleX-new.app")
+  val oldApp = File(applicationsDir, "SimpleX-old.app")
+  var copiedSuccessfully = false
+  try {
+    val process = exec(arrayOf("hdiutil", "mount", file.absolutePath)).onExit().join()
+    val startedInstallation = process.exitValue() == 0
+    val lines = process.inputReader().use { it.readLines() }
+    // This is needed for situations when mount point has non-default path.
+    // For example, when a user already had mounted SimpleX.dmg before and default mount point is not available.
+    // Mac will make volume like /Volumes/SimpleX 1
+    val lastLine = lines.lastOrNull()?.substringAfterLast('\t')
+    if (!startedInstallation || lastLine == null || !lastLine.lowercase().contains("/volumes/")) {
+      Log.e(TAG, "Error starting installation: ${process.inputReader().use { it.readLines().joinToString("\n") }}${process.errorStream.use { String(it.readAllBytes()) }}")
+      // Failed to start installation. show directory with the file for manual installation
+      desktopOpenDir(file.parentFile)
+      return
+    }
+    volume = lastLine
+    newApp.toPath().deleteRecursively()
+    val process2 = exec(arrayOf("cp", "-R", "${volume}/SimpleX.app", newApp.path)).onExit().join()
+    copiedSuccessfully = process2.exitValue() == 0
+    if (!copiedSuccessfully) {
+      Log.e(TAG, "Error copying the app: ${process2.inputReader().use { it.readLines().joinToString("\n") }}${process2.errorStream.use { String(it.readAllBytes()) }}")
+      // Failed to start installation. show directory with the file for manual installation
+      desktopOpenDir(file.parentFile)
+    }
+  } finally {
+    exec(arrayOf("hdiutil", "unmount", volume)).onExit().join()
+  }
+  if (copiedSuccessfully) {
+    oldApp.toPath().deleteRecursively()
+    app.renameTo(oldApp)
+    if (newApp.renameTo(app)) {
+      AlertManager.shared.showAlertMsg(
+        title = generalGetString(MR.strings.app_check_for_updates_installed_successfully_title),
+        text = generalGetString(MR.strings.app_check_for_updates_installed_successfully_desc)
+      )
+      file.delete()
+      oldApp.toPath().deleteRecursively()
+    } else {
+      Log.e(TAG, "Error replacing the app")
+      oldApp.renameTo(app)
+      desktopOpenDir(file.parentFile)
+    }
+  }
+  newApp.toPath().deleteRecursively()
 }
 
 private const val UI_UPDATE_ASSET_PREFIX = "simplex-desktop-ui-"
