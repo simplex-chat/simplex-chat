@@ -1575,6 +1575,10 @@ jobs:
       - name: Checkout submodules
         run: scripts/ci/submodules.sh --depth 1
 
+      - name: Remove the git metadata, as four Dockerfiles copy cbits without it
+        if: matrix.memory == 'guard'
+        run: find . -name .git -prune -exec rm -rf {} +
+
       - name: Build the sandbox with ASan and UBSan and replay the test images
         run: cbits/media-sandbox/tools/sanitize.sh 0 ${{ matrix.memory }}
 
