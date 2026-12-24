@@ -61,7 +61,7 @@ static void decode(const uint8_t *data, size_t size, const Limits *limits, uint3
 
   if (open_input(data, size, limits, CALL_DISPLAY, &session, &header) == 0) {
     playback = animated(&header, size) ? PLAYBACK_ANIMATION : PLAYBACK_STILL;
-    if (sandbox_start(session, box, box, playback, TIMEOUT_NS, &frames) == 0 && (pixels = malloc((size_t)frames.width * frames.height * 4 + 4)))
+    if (sandbox_start(session, box, box, playback, TIMEOUT_NS, &frames) == 0 && (pixels = malloc((size_t)frames.width * frames.height * 4)))
       count = playback == PLAYBACK_ANIMATION ? PLAYED_FRAMES : 1;
     for (frame = 0; frame < count && sandbox_next(session, TIMEOUT_NS, PIXELS_RGBA, pixels, (size_t)frames.width * 4, frames.height, &duration) == 0;
          frame++)
