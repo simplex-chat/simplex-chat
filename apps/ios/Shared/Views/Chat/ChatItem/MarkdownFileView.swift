@@ -55,7 +55,8 @@ func decodedText(_ data: Data) -> String {
     } else {
         decodedScalars(Unicode.UTF8.ForwardParser(), data.makeIterator())
     }
-    return String(text).replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+    let shown = text.first == "\u{FEFF}" ? String.UnicodeScalarView(text.dropFirst()) : text
+    return String(shown).replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
 }
 
 private func decodedScalars<P: Unicode.Parser, I: IteratorProtocol>(_ parser: P, _ units: I) -> String.UnicodeScalarView where I.Element == P.Encoding.CodeUnit {

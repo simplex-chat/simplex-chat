@@ -46,7 +46,7 @@ flowchart TD
 - Android: "Open with" of `SaveOrOpenFileMenu` is not shown for qualifying files; "Share" in the item menu stays.
 - Android: a tap on a sent qualifying file with a sending error or warning shows the error alert, as for Markdown files, instead of the open/save menu; "Save" in the item menu stays.
 
-## 4. UTF-16
+## 4. UTF-16 and byte order marks
 
 A file that starts with a UTF-16 byte order mark is decoded as UTF-16, in both views and for Markdown files too; other files are decoded as UTF-8, as before.
 
@@ -57,9 +57,11 @@ FE FF    UTF-16, big-endian
 
 The mark is not part of the text. Invalid code units are replaced with "?", and control characters as in UTF-8 files.
 
+A UTF-8 file that starts with the byte order mark (EF BB BF, U+FEFF): the mark is not part of the text either, for Markdown files too. Before, the text view showed it as the marker `[U+FEFF]`, and the formatted view parsed the first line with the mark before it. Copy omits the mark; Save writes the original bytes.
+
 ```
-Kotlin    decodedText: Charsets.UTF_16 decoder when hasUtf16Mark(bytes)
-iOS       decodedText: Unicode.UTF16.ForwardParser over utf16CodeUnits(data); decodedScalars is shared by both encodings
+Kotlin    decodedText: Charsets.UTF_16 decoder when hasUtf16Mark(bytes); a leading U+FEFF removed
+iOS       decodedText: Unicode.UTF16.ForwardParser over utf16CodeUnits(data); decodedScalars is shared by both encodings; a leading U+FEFF removed
 ```
 
 ## 5. Code
@@ -90,3 +92,4 @@ formattedHTML(...)    the HTML of .md and .markdown files within the limits; nil
 2. iOS tests `MarkdownFileTests.testTextAndLogFilesOpenInViewer`: .md, .markdown, .txt and .LOG qualify; .pdf and a .txt file over 1 MB do not; `testTextAndLogFilesAreNotFormatted`: HTML is made for .md, not for .txt and .LOG.
 3. Markdown files: views and switch unchanged.
 4. Desktop test `MarkdownFileViewTest.utf16FilesWithByteOrderMarkAreDecoded` and iOS test `MarkdownFileTests.testUTF16FilesWithByteOrderMarkAreDecoded`: the text of little-endian and big-endian UTF-16 files with a byte order mark, and of a UTF-8 file.
+5. Desktop test `MarkdownFileViewTest.leadingByteOrderMarkIsNotPartOfTheText` and iOS test `MarkdownFileTests.testLeadingByteOrderMarkIsNotPartOfTheText`: a UTF-8 Markdown file with the mark before `# title` has the text `# title`, and its first block is a level 1 heading.

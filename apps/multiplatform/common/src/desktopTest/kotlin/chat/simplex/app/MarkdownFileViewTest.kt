@@ -32,6 +32,7 @@ import chat.simplex.common.views.helpers.AlertManager
 import chat.simplex.common.views.helpers.LocalAppBarHandler
 import chat.simplex.common.views.helpers.rememberAppBarHandler
 import kotlinx.coroutines.runBlocking
+import org.intellij.markdown.MarkdownElementTypes
 import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.Transferable
 import kotlin.test.Test
@@ -76,6 +77,13 @@ class MarkdownFileViewTest {
       assertEquals(text, plainTextDocument(bytes).text, "$charset")
     }
     assertEquals(text, plainTextDocument(text.toByteArray()).text)
+  }
+
+  @Test
+  fun leadingByteOrderMarkIsNotPartOfTheText() {
+    val document = runBlocking { markdownDocument("\uFEFF# title".toByteArray()) }
+    assertEquals("# title", document.text)
+    assertEquals(MarkdownElementTypes.ATX_1, document.formatted?.node?.children?.first()?.type)
   }
 
   @Test

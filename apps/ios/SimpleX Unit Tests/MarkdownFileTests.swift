@@ -26,6 +26,13 @@ final class MarkdownFileTests: XCTestCase {
         XCTAssertEqual(decodedText(Data("a\u{3B2}".utf8)), "a\u{3B2}")
     }
 
+    func testLeadingByteOrderMarkIsNotPartOfTheText() throws {
+        let text = decodedText(Data("\u{FEFF}# title".utf8))
+        XCTAssertEqual(Array(text.unicodeScalars), Array("# title".unicodeScalars))
+        let html = try XCTUnwrap(formattedHTML(CIFile.getSample(fileName: "notes.md"), text, [text]))
+        XCTAssertTrue(html.hasPrefix("<h1>"), html)
+    }
+
     @MainActor
     func testCopyAsksAbove128KB() async throws {
         let text = "alpha\n\ngamma"

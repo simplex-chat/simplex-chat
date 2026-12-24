@@ -146,6 +146,7 @@ private fun decodedText(bytes: ByteArray): String =
     .replaceWith("?")
     .decode(ByteBuffer.wrap(bytes))
     .toString()
+    .removePrefix("\uFEFF")
     .replace(controlChar, "?")
 
 private suspend fun formattedWithinLimits(text: String): State.Success? =
