@@ -696,6 +696,10 @@ public enum ImageFileType: CaseIterable {
             data.count >= signature.count && zip(signature, data).allSatisfy { b, d in b == nil || b == d }
         }
     }
+
+    public static func from(_ data: Data) -> ImageFileType? {
+        allCases.first { $0.matches(data) }
+    }
 }
 
 private func ascii(_ s: String) -> [UInt8?] {
@@ -725,7 +729,7 @@ public func saveAnimImage(_ url: URL) -> CryptoFile? {
     let header = try? file.read(upToCount: 12)
     try? file.close()
     guard let header else { return nil }
-    let fileName = generateNewFileName("IMG", ImageFileType.webp.matches(header) ? "webp" : "gif")
+    let fileName = generateNewFileName("IMG", ImageFileType.from(header)?.fileExtension ?? "gif")
     do {
         if privacyEncryptLocalFilesGroupDefault.get() {
             let cfArgs = try encryptCryptoFile(fromPath: url.path, toPath: getAppFilePath(fileName).path)
@@ -750,7 +754,7 @@ public func saveImage(_ uiImage: UIImage) -> CryptoFile? {
 }
 
 public func savePreparedImage(_ data: Data) -> CryptoFile? {
-    let ext = ImageFileType.png.matches(data) ? "png" : "jpg"
+    let ext = ImageFileType.from(data)?.fileExtension ?? "jpg"
     return saveFile(data, generateNewFileName("IMG", ext), encrypted: privacyEncryptLocalFilesGroupDefault.get())
 }
 
@@ -910,7 +914,7 @@ public func saveWallpaperFile(image: UIImage) -> String? {
 }
 
 public func saveWallpaperFile(data: Data) -> String? {
-    let destFile = URL(fileURLWithPath: generateNewFileName(getWallpaperDirectory().path + "/" + "wallpaper", ImageFileType.png.matches(data) ? "png" : "jpg", fullPath: true))
+    let destFile = URL(fileURLWithPath: generateNewFileName(getWallpaperDirectory().path + "/" + "wallpaper", ImageFileType.from(data)?.fileExtension ?? "jpg", fullPath: true))
     do {
         try data.write(to: destFile)
         return destFile.lastPathComponent

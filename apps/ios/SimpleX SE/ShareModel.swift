@@ -598,7 +598,7 @@ fileprivate func archivedPicture(_ url: URL, shareMemoryMB: Int?) -> URL? {
 }
 
 fileprivate func temporaryPictureFile(_ picture: Data) -> URL? {
-    let ext = ImageFileType.allCases.first { $0.matches(picture) }?.fileExtension ?? "data"
+    let ext = ImageFileType.from(picture)?.fileExtension ?? "data"
     let url = URL(fileURLWithPath: generateNewFileName(getTempFilesDirectory().path + "/" + "IMG", ext, fullPath: true))
     return (try? picture.write(to: url)) != nil ? url : nil
 }

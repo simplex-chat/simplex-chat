@@ -4885,6 +4885,25 @@ final class PictureSandboxTests: XCTestCase {
         }
     }
 
+    func testPreparedPictureSavedUnderTheExtensionOfItsFormat() throws {
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: getWallpaperDirectory(), withIntermediateDirectories: true)
+        let encrypted = privacyEncryptLocalFilesGroupDefault.get()
+        defer { privacyEncryptLocalFilesGroupDefault.set(encrypted) }
+        privacyEncryptLocalFilesGroupDefault.set(false)
+        let image = picture(CGSize(width: 64, height: 48), .green)
+        let jpeg = try XCTUnwrap(image.jpegData(compressionQuality: 0.9))
+        let png = try XCTUnwrap(image.pngData())
+        for (data, ext) in [(jpeg, "jpg"), (png, "png")] {
+            let saved = try XCTUnwrap(savePreparedImage(data))
+            defer { removeFile(saved.filePath) }
+            let wallpaper = try XCTUnwrap(saveWallpaperFile(data: data))
+            defer { removeWallpaperFile(fileName: wallpaper) }
+            XCTAssertEqual((saved.filePath as NSString).pathExtension, ext)
+            XCTAssertEqual((wallpaper as NSString).pathExtension, ext)
+        }
+    }
+
     func testPastedProfilePictureIsASquarePreview() async throws {
         let png = try XCTUnwrap(picture(CGSize(width: 640, height: 480), .purple).pngData())
         UIPasteboard.general.setData(png, forPasteboardType: UTType.png.identifier)
