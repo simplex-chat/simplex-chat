@@ -96,6 +96,13 @@ public struct PictureView<Content: View, Placeholder: View, Failure: View>: View
         self.failure = failure
     }
 
+    public init(_ request: PictureRequest?, @ViewBuilder content: @escaping (LoadedPicture) -> Content, @ViewBuilder placeholder: @escaping () -> Placeholder) where Failure == EmptyView {
+        self.request = request
+        self.content = content
+        self.placeholder = placeholder
+        failure = nil
+    }
+
     public var body: some View {
         if let request, let shown = shownPicture(request) {
             content(shown.picture)
@@ -138,15 +145,6 @@ public struct PictureView<Content: View, Placeholder: View, Failure: View>: View
                 failed = request
             }
         }
-    }
-}
-
-extension PictureView where Failure == EmptyView {
-    public init(_ request: PictureRequest?, @ViewBuilder content: @escaping (LoadedPicture) -> Content, @ViewBuilder placeholder: @escaping () -> Placeholder) {
-        self.request = request
-        self.content = content
-        self.placeholder = placeholder
-        failure = nil
     }
 }
 
