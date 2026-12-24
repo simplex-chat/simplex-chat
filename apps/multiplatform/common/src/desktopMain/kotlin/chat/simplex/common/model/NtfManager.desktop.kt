@@ -48,7 +48,7 @@ object NtfManager {
     )
     ringingCalls[contactId] = invitation
     withNotificationIcon(image.takeIf { previewMode != NotificationPreviewMode.HIDDEN.name }, NOTIFICATION_ICON_WAIT_MS) { icon ->
-      if (!ringingCalls.remove(contactId, invitation)) return@withNotificationIcon
+      if (!ringingCalls.remove(contactId, invitation) || ChatModel.callInvitations[contactId] != invitation) return@withNotificationIcon
       val largeIcon = icon ?: MR.images.icon_foreground_common.image.toComposeImageBitmap()
       displayNotificationViaLib(invitation.user.userId, contactId, title, text, prepareIconPath(largeIcon), actions) {
         ntfManager.openChatAction(invitation.user.userId, contactId)

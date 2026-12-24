@@ -21,10 +21,12 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.use
 import androidx.compose.ui.window.WindowState
+import chat.simplex.common.model.API
 import chat.simplex.common.model.CIFile
 import chat.simplex.common.model.CIFileStatus
 import chat.simplex.common.model.CIMedia
 import chat.simplex.common.model.CIMediaSize
+import chat.simplex.common.model.CR
 import chat.simplex.common.model.ChatController.appPrefs
 import chat.simplex.common.model.ChatLayoutMode
 import chat.simplex.common.model.Contact
@@ -33,6 +35,8 @@ import chat.simplex.common.model.FileProtocol
 import chat.simplex.common.model.LinkPreview
 import chat.simplex.common.model.NotificationPreviewMode
 import chat.simplex.common.model.User
+import chat.simplex.common.model.UserLike
+import chat.simplex.common.model.UserRef
 import chat.simplex.common.model.NtfManager as DesktopNtfManager
 import chat.simplex.common.platform.*
 import chat.simplex.common.WakeClock
@@ -829,18 +833,37 @@ class BackgroundDecodeTest {
           override fun toast(builder: ToastBuilder): Slice = Slice.defaultSlice().also { toasts.add(builder.title()) }
         }
       }
+      ntfManager = object : NtfManager() {
+        override fun notifyCallInvitation(invitation: RcvCallInvitation): Boolean = DesktopNtfManager.notifyCallInvitation(invitation)
+        override fun cancelCallNotification(invitation: RcvCallInvitation) = DesktopNtfManager.cancelCallNotification(invitation)
+        override fun displayNotification(user: UserLike, chatId: String, displayName: String, msgText: String, image: String?, actions: List<Pair<NotificationAction, () -> Unit>>) {}
+        override fun hasNotificationsForChat(chatId: String): Boolean = false
+        override fun cancelNotificationsForChat(chatId: String) {}
+        override fun cancelNotificationsForUser(userId: Long) {}
+        override fun cancelAllNotifications() {}
+        override fun showMessage(title: String, text: String) {}
+        override fun androidCreateNtfChannelsMaybeShowAlert() {}
+      }
       simplexWindowState.windowFocused.value = false
       appPrefs.notificationPreviewMode.set(NotificationPreviewMode.MESSAGE.name)
       val ringing = invitation("ringing", 1)
       val ended = invitation("ended", 2)
-      assertTrue(DesktopNtfManager.notifyCallInvitation(ringing))
-      assertTrue(DesktopNtfManager.notifyCallInvitation(ended))
-      DesktopNtfManager.cancelCallNotification(ended)
+      val endedLast = invitation("ended last", 3)
+      val user = UserRef(userId = 1, localDisplayName = "alice", activeUser = true, showNtfs = true)
+      runBlocking {
+        chatController.processReceivedMsg(API.Result(null, CR.CallInvitation(ended)))
+        chatController.processReceivedMsg(API.Result(null, CR.CallInvitation(ringing)))
+        chatController.processReceivedMsg(API.Result(null, CR.CallInvitation(endedLast)))
+        chatController.processReceivedMsg(API.Result(null, CR.CallEnded(user, ended.contact)))
+        chatController.processReceivedMsg(API.Result(null, CR.CallEnded(user, endedLast.contact)))
+      }
       assertEquals("ringing", toasts.poll(DECODE_WAIT_SECONDS, TimeUnit.SECONDS))
       assertNull(toasts.poll(2, TimeUnit.SECONDS), "shown after its call ended, or shown again")
     } finally {
       iconDecode.countDown()
       awaitDecodes()
+      chatModel.callInvitations.clear()
+      chatModel.activeCallInvitation.value = null
       simplexWindowState.windowFocused.value = focused
       appPrefs.notificationPreviewMode.set(previewMode)
       ToasterFactory.setFactory(factory)
