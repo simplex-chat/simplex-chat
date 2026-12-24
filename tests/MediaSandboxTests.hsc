@@ -34,7 +34,7 @@ import Data.Maybe (fromMaybe)
 import qualified Data.Vector.Storable as V
 import qualified Data.Vector.Storable.Mutable as VM
 import Data.Word (Word32, Word64, Word8)
-import Foreign (Ptr, allocaArray, allocaBytes, castPtr, copyBytes, finalizeForeignPtr, nullPtr, peek, peekArray, peekByteOff, with, withArrayLen, withForeignPtr)
+import Foreign (Ptr, allocaArray, allocaBytes, castPtr, copyBytes, finalizeForeignPtr, freeStablePtr, newStablePtr, nullPtr, peek, peekArray, peekByteOff, with, withArrayLen, withForeignPtr)
 import Foreign.C (CInt (..), CSize (..), CString, peekCAString)
 import GHC.Float (castFloatToWord32)
 import Simplex.Chat.Picture
@@ -1253,8 +1253,9 @@ testInputFileClosed = do
     isOpen still `shouldReturn` True
     closeFrames frames
     isOpen still `shouldReturn` False
-    void $ either (fail . show) pure =<< open defaultLimits (InputFile still) wholeBox
+    collected <- newStablePtr =<< either (fail . show) pure =<< open defaultLimits (InputFile still) wholeBox
     isOpen still `shouldReturn` True
+    freeStablePtr collected
     closedAfterCollection still (50 :: Int)
     (_, played) <- either (fail . show) pure =<< open defaultLimits (InputFile animation) wholeBox
     isOpen animation `shouldReturn` False
