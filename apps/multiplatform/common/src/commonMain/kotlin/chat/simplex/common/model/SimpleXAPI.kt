@@ -287,9 +287,9 @@ class AppPreferences {
   val iosCallKitEnabled = mkBoolPreference(SHARED_PREFS_IOS_CALL_KIT_ENABLED, true)
   val iosCallKitCallsInRecents = mkBoolPreference(SHARED_PREFS_IOS_CALL_KIT_CALLS_IN_RECENTS, false)
 
-  val oneHandUI = mkBoolPreference(SHARED_PREFS_ONE_HAND_UI, true)
-  val dynamicColors = mkBoolPreference(SHARED_PREFS_DYNAMIC_COLORS, false)
-  val chatBottomBar = mkBoolPreference(SHARED_PREFS_CHAT_BOTTOM_BAR, true)
+  val oneHandUI = mkBoolPreference(SHARED_PREFS_ONE_HAND_UI, false)
+  val dynamicColors = mkBoolPreference(SHARED_PREFS_DYNAMIC_COLORS, true)
+  val chatBottomBar = mkBoolPreference(SHARED_PREFS_CHAT_BOTTOM_BAR, false)
   val chatLayout = SharedPreference(
     get = fun() = ChatLayoutMode.fromText(settings.getString(SHARED_PREFS_CHAT_LAYOUT, ChatLayoutMode.Classic.text)),
     set = fun(value: ChatLayoutMode) = settings.putString(SHARED_PREFS_CHAT_LAYOUT, value.text)
@@ -517,9 +517,9 @@ class AppPreferences {
     private const val SHARED_PREFS_NEW_DATABASE_INITIALIZED = "NewDatabaseInitialized"
     private const val SHARED_PREFS_SHOULD_IMPORT_APP_SETTINGS = "ShouldImportAppSettings"
     private const val SHARED_PREFS_CONFIRM_DB_UPGRADES = "ConfirmDBUpgrades"
-    private const val SHARED_PREFS_ONE_HAND_UI = "OneHandUI"
-    private const val SHARED_PREFS_DYNAMIC_COLORS = "DynamicColors"
-    private const val SHARED_PREFS_CHAT_BOTTOM_BAR = "ChatBottomBar"
+    private const val SHARED_PREFS_ONE_HAND_UI = "OneHandUIMolly"
+    private const val SHARED_PREFS_DYNAMIC_COLORS = "DynamicColorsMolly"
+    private const val SHARED_PREFS_CHAT_BOTTOM_BAR = "ChatBottomBarMolly"
     private const val SHARED_PREFS_CHAT_LAYOUT = "ChatLayout"
     private const val SHARED_PREFS_SELF_DESTRUCT = "LocalAuthenticationSelfDestruct"
     private const val SHARED_PREFS_SELF_DESTRUCT_DISPLAY_NAME = "LocalAuthenticationSelfDestructDisplayName"
@@ -9071,8 +9071,8 @@ data class AppSettings(
         uiDarkColorScheme = DefaultTheme.SIMPLEX.themeName,
         uiCurrentThemeIds = null,
         uiThemes = null,
-        oneHandUI = true,
-        chatBottomBar = true,
+        oneHandUI = false,
+        chatBottomBar = false,
         uiChatLayout = ChatLayoutMode.Classic,
       )
 

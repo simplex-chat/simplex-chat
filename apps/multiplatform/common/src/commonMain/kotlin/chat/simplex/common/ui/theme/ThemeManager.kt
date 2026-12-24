@@ -50,7 +50,7 @@ object ThemeManager {
     val defaultTheme = defaultActiveTheme(appSettingsTheme)
     return ThemeModeOverride(colors = defaultTheme?.colors ?: ThemeColors(), wallpaper = defaultTheme?.wallpaper
       // Situation when user didn't change global theme at all (it is not saved yet). Using defaults
-      ?: ThemeWallpaper.from(PresetWallpaper.SCHOOL.toType(CurrentColors.value.base), null, null))
+      ?: ThemeWallpaper())
   }
 
   // Spec: spec/services/theme.md#currentColors
@@ -67,11 +67,11 @@ object ThemeManager {
       null
     }
     val baseTheme = when (nonSystemThemeName) {
-      DefaultTheme.LIGHT.themeName -> ActiveTheme(DefaultTheme.LIGHT.themeName, DefaultTheme.LIGHT, dynamicPalette?.colors ?: LightColorPalette, dynamicPalette?.appColors ?: LightColorPaletteApp, AppWallpaper(type = PresetWallpaper.SCHOOL.toType(DefaultTheme.LIGHT)), dynamicPalette?.surfaces)
-      DefaultTheme.DARK.themeName -> ActiveTheme(DefaultTheme.DARK.themeName, DefaultTheme.DARK, dynamicPalette?.colors ?: DarkColorPalette, dynamicPalette?.appColors ?: DarkColorPaletteApp, AppWallpaper(type = PresetWallpaper.SCHOOL.toType(DefaultTheme.DARK)), dynamicPalette?.surfaces)
-      DefaultTheme.SIMPLEX.themeName -> ActiveTheme(DefaultTheme.SIMPLEX.themeName, DefaultTheme.SIMPLEX, dynamicPalette?.colors ?: SimplexColorPalette, dynamicPalette?.appColors ?: SimplexColorPaletteApp, AppWallpaper(type = PresetWallpaper.SCHOOL.toType(DefaultTheme.SIMPLEX)), dynamicPalette?.surfaces)
-      DefaultTheme.BLACK.themeName -> ActiveTheme(DefaultTheme.BLACK.themeName, DefaultTheme.BLACK, dynamicPalette?.colors ?: BlackColorPalette, dynamicPalette?.appColors ?: BlackColorPaletteApp, AppWallpaper(type = PresetWallpaper.SCHOOL.toType(DefaultTheme.BLACK)), dynamicPalette?.surfaces)
-      else -> ActiveTheme(DefaultTheme.LIGHT.themeName, DefaultTheme.LIGHT, dynamicPalette?.colors ?: LightColorPalette, dynamicPalette?.appColors ?: LightColorPaletteApp, AppWallpaper(type = PresetWallpaper.SCHOOL.toType(DefaultTheme.LIGHT)), dynamicPalette?.surfaces)
+      DefaultTheme.LIGHT.themeName -> ActiveTheme(DefaultTheme.LIGHT.themeName, DefaultTheme.LIGHT, dynamicPalette?.colors ?: LightColorPalette, dynamicPalette?.appColors ?: LightColorPaletteApp, AppWallpaper(), dynamicPalette?.surfaces)
+      DefaultTheme.DARK.themeName -> ActiveTheme(DefaultTheme.DARK.themeName, DefaultTheme.DARK, dynamicPalette?.colors ?: DarkColorPalette, dynamicPalette?.appColors ?: DarkColorPaletteApp, AppWallpaper(), dynamicPalette?.surfaces)
+      DefaultTheme.SIMPLEX.themeName -> ActiveTheme(DefaultTheme.SIMPLEX.themeName, DefaultTheme.SIMPLEX, dynamicPalette?.colors ?: SimplexColorPalette, dynamicPalette?.appColors ?: SimplexColorPaletteApp, AppWallpaper(), dynamicPalette?.surfaces)
+      DefaultTheme.BLACK.themeName -> ActiveTheme(DefaultTheme.BLACK.themeName, DefaultTheme.BLACK, dynamicPalette?.colors ?: BlackColorPalette, dynamicPalette?.appColors ?: BlackColorPaletteApp, AppWallpaper(), dynamicPalette?.surfaces)
+      else -> ActiveTheme(DefaultTheme.LIGHT.themeName, DefaultTheme.LIGHT, dynamicPalette?.colors ?: LightColorPalette, dynamicPalette?.appColors ?: LightColorPaletteApp, AppWallpaper(), dynamicPalette?.surfaces)
     }
 
     val perUserTheme = if (baseTheme.colors.isLight) perUserTheme?.light else perUserTheme?.dark

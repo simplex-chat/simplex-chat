@@ -722,7 +722,7 @@ private fun ChatListToolbar(
           painterResource(MR.images.ic_label),
           onClick = {
             showMenu.value = false
-            ModalManager.start.showCustomModal { close ->
+            ModalManager.start.showModalCloseable { close ->
               ChatListsModal(searchText, close)
             }
           }
