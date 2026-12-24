@@ -25,7 +25,6 @@ struct FramedItemView: View {
     var chatItem: ChatItem
     var scrollToItem: (ChatItem.ID) -> Void
     @Binding var scrollToItemId: ChatItem.ID?
-    var preview: UIImage?
     var maxWidth: CGFloat = .infinity
     @State var msgWidth: CGFloat = 0
     var imgWidth: CGFloat? = nil
@@ -214,8 +213,8 @@ struct FramedItemView: View {
                 } else {
                     ciMsgContentView(chatItem)
                 }
-            case let .video(text, _, duration):
-                CIVideoView(chatItem: chatItem, preview: preview, duration: duration, maxWidth: maxWidth, videoWidth: videoWidth, showFullscreenPlayer: $showFullscreenGallery)
+            case let .video(text, image, duration):
+                CIVideoView(chatItem: chatItem, preview: image, duration: duration, maxWidth: maxWidth, videoWidth: videoWidth, showFullscreenPlayer: $showFullscreenGallery)
                 .overlay(DetermineWidth())
                 .if(chatLayout == .terminal) { terminalBlock($0) }
                 if text == "" && !chatItem.meta.isLive {

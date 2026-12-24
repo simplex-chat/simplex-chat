@@ -443,11 +443,7 @@ struct ChatPreviewView: View {
             }
         case let .video(_,image, duration):
             smallContentPreview(size: dynamicMediaSize) {
-                PictureView(previewRequest(image, box: previewCoverBox(dynamicMediaSize, image, scale: displayScale, in: pictureScope))) { picture in
-                    CIVideoView(chatItem: ci, preview: picture.image, duration: duration, maxWidth: dynamicMediaSize, videoWidth: nil, smallView: true, showFullscreenPlayer: $showFullscreenGallery)
-                } placeholder: {
-                    CIVideoView(chatItem: ci, preview: nil, duration: duration, maxWidth: dynamicMediaSize, videoWidth: nil, smallView: true, showFullscreenPlayer: $showFullscreenGallery)
-                }
+                CIVideoView(chatItem: ci, preview: image, duration: duration, maxWidth: dynamicMediaSize, videoWidth: nil, smallView: true, showFullscreenPlayer: $showFullscreenGallery)
             }
         case let .voice(_, duration):
             smallContentPreviewVoice(size: dynamicMediaSize) {

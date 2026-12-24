@@ -100,7 +100,6 @@ struct ChatItemView: View {
     }
 
     private func framedItemView() -> some View {
-        let videoPreview: String? = if case let .video(_, image, _) = chatItem.content.msgContent { image } else { nil }
         let size: CGSize? = switch chatItem.content.msgContent {
         case let .image(_, image), let .video(_, image, _): mediaSize(chatItem.media, preview: image, in: pictureScope)
         default: nil
@@ -112,24 +111,20 @@ struct ChatItemView: View {
                 maxWidth
             }
         }()
-        func framedItem(_ preview: UIImage?) -> some View {
-            FramedItemView(
-                chat: chat,
-                im: im,
-                chatItem: chatItem,
-                scrollToItem: scrollToItem,
-                scrollToItemId: $scrollToItemId,
-                preview: preview,
-                maxWidth: maxWidth,
-                imgWidth: adjustedMaxWidth,
-                videoWidth: adjustedMaxWidth,
-                allowMenu: $allowMenu,
-                endButton: endButton,
-                isFoldCandidate: isFoldCandidate,
-                readMore: readMore
-            )
-        }
-        return PictureView(previewRequest(videoPreview)) { framedItem($0.image) } placeholder: { framedItem(nil) }
+        return FramedItemView(
+            chat: chat,
+            im: im,
+            chatItem: chatItem,
+            scrollToItem: scrollToItem,
+            scrollToItemId: $scrollToItemId,
+            maxWidth: maxWidth,
+            imgWidth: adjustedMaxWidth,
+            videoWidth: adjustedMaxWidth,
+            allowMenu: $allowMenu,
+            endButton: endButton,
+            isFoldCandidate: isFoldCandidate,
+            readMore: readMore
+        )
     }
 }
 

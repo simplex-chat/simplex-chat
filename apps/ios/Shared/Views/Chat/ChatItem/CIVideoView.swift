@@ -15,9 +15,10 @@ import Combine
 // Spec: spec/client/chat-view.md#CIVideoView
 struct CIVideoView: View {
     @EnvironmentObject var m: ChatModel
+    @Environment(\.displayScale) private var displayScale
     @Environment(\.pictureScope) private var pictureScope
     private let chatItem: ChatItem
-    private let preview: UIImage?
+    private let preview: String
     @State private var duration: Int
     @State private var progress: Int = 0
     @State private var videoPlaying: Bool = false
@@ -36,7 +37,7 @@ struct CIVideoView: View {
     private var sizeMultiplier: CGFloat { smallView ? 0.38 : 1 }
     @State private var blurred: Bool = UserDefaults.standard.integer(forKey: DEFAULT_PRIVACY_MEDIA_BLUR_RADIUS) > 0
 
-    init(chatItem: ChatItem, preview: UIImage?, duration: Int, maxWidth: CGFloat, videoWidth: CGFloat?, smallView: Bool = false, showFullscreenPlayer: Binding<Bool>) {
+    init(chatItem: ChatItem, preview: String, duration: Int, maxWidth: CGFloat, videoWidth: CGFloat?, smallView: Bool = false, showFullscreenPlayer: Binding<Bool>) {
         self.chatItem = chatItem
         self.preview = preview
         self._duration = State(initialValue: duration)
@@ -50,49 +51,54 @@ struct CIVideoView: View {
         let file = chatItem.file
         ZStack(alignment: smallView ? .topLeading : .center) {
             ZStack(alignment: .topLeading) {
-                if let file, let preview {
-                    if let urlDecrypted {
-                        if smallView {
-                            smallVideoView(urlDecrypted, file, preview)
-                        } else if let player {
-                            videoView(player, urlDecrypted, file, preview, duration)
-                        }
-                    } else if file.loaded {
-                        if smallView {
-                            smallVideoViewEncrypted(file, preview)
+                PictureView(previewRequest(preview, box: smallView ? previewCoverBox(maxWidth, preview, scale: displayScale, in: pictureScope) : nil)) { previewPicture in
+                    let preview = previewPicture.image
+                    if let file {
+                        if let urlDecrypted {
+                            if smallView {
+                                smallVideoView(urlDecrypted, file, preview)
+                            } else if let player {
+                                videoView(player, urlDecrypted, file, preview, duration)
+                            }
+                        } else if file.loaded {
+                            if smallView {
+                                smallVideoViewEncrypted(file, preview)
+                            } else {
+                                videoViewEncrypted(file, preview, duration)
+                            }
                         } else {
-                            videoViewEncrypted(file, preview, duration)
-                        }
-                    } else {
-                        Group { if smallView { smallViewImageView(preview, file) } else { imageView(preview) } }
-                            .simultaneousGesture(TapGesture().onEnded {
-                                switch file.fileStatus {
-                                case .rcvInvitation, .rcvAborted:
-                                    receiveFileIfValidSize(file: file, receiveFile: receiveFile)
-                                case .rcvAccepted:
-                                    switch file.fileProtocol {
-                                    case .xftp:
-                                        AlertManager.shared.showAlertMsg(
-                                            title: "Waiting for video",
-                                            message: "Video will be received when your contact completes uploading it."
-                                        )
-                                    case .smp:
-                                        AlertManager.shared.showAlertMsg(
-                                            title: "Waiting for video",
-                                            message: "Video will be received when your contact is online, please wait or check later!"
-                                        )
-                                    case .local: ()
+                            Group { if smallView { smallViewImageView(preview, file) } else { imageView(preview) } }
+                                .simultaneousGesture(TapGesture().onEnded {
+                                    switch file.fileStatus {
+                                    case .rcvInvitation, .rcvAborted:
+                                        receiveFileIfValidSize(file: file, receiveFile: receiveFile)
+                                    case .rcvAccepted:
+                                        switch file.fileProtocol {
+                                        case .xftp:
+                                            AlertManager.shared.showAlertMsg(
+                                                title: "Waiting for video",
+                                                message: "Video will be received when your contact completes uploading it."
+                                            )
+                                        case .smp:
+                                            AlertManager.shared.showAlertMsg(
+                                                title: "Waiting for video",
+                                                message: "Video will be received when your contact is online, please wait or check later!"
+                                            )
+                                        case .local: ()
+                                        }
+                                    case .rcvTransfer: () // ?
+                                    case .rcvComplete: () // ?
+                                    case .rcvCancelled: () // TODO
+                                    default: ()
                                     }
-                                case .rcvTransfer: () // ?
-                                case .rcvComplete: () // ?
-                                case .rcvCancelled: () // TODO
-                                default: ()
-                                }
-                            })
+                                })
+                        }
                     }
-                } else if preview == nil, case let .video(_, image, _) = chatItem.content.msgContent, let size = mediaSize(chatItem.media, preview: image, in: pictureScope) {
-                    let w = smallView ? maxWidth : size.width <= size.height ? maxWidth * 0.75 : maxWidth
-                    Color.clear.frame(width: w, height: smallView ? maxWidth : w * heightRatio(size))
+                } placeholder: {
+                    if let size = mediaSize(chatItem.media, preview: preview, in: pictureScope) {
+                        let w = smallView ? maxWidth : size.width <= size.height ? maxWidth * 0.75 : maxWidth
+                        Color.clear.frame(width: w, height: smallView ? maxWidth : w * heightRatio(size))
+                    }
                 }
                 if !smallView {
                     durationProgress()
