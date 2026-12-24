@@ -60,6 +60,7 @@ import java.util.Base64
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.TimeUnit
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 import kotlin.test.AfterTest
@@ -141,17 +142,45 @@ class AppUpdaterTest {
     volume.resolve("SimpleX.app").apply { mkdirs() }.resolve("version").writeText("new")
     val dmg = testRoot.resolve("simplex-desktop-macos-aarch64.dmg").apply { writeText("dmg") }
     val started = mutableListOf<String>()
+    var relaunched: List<String>? = null
     installMacApp(dmg, applications) { command ->
       val running = applications.resolve("SimpleX.app/version")
       assertEquals("old", if (running.exists()) running.readText() else null, "${command.joinToString(" ")} is started by the Java runtime of the running app")
       started += command.take(2).joinToString(" ")
-      Runtime.getRuntime().exec(if (command[0] == "hdiutil") arrayOf("printf", "/dev/disk4\tApple_HFS\t%s\n", volume.path) else command)
+      when (command[0]) {
+        "hdiutil" -> Runtime.getRuntime().exec(arrayOf("printf", "/dev/disk4\tApple_HFS\t%s\n", volume.path))
+        "sh" -> Runtime.getRuntime().exec(arrayOf("true")).also { relaunched = command.drop(5) }
+        else -> Runtime.getRuntime().exec(command)
+      }
     }
-    assertEquals(listOf("hdiutil mount", "cp -R", "hdiutil unmount"), started)
+    assertEquals(listOf("hdiutil mount", "cp -R", "hdiutil unmount", "sh -c"), started)
+    assertEquals(listOf("open", applications.resolve("SimpleX.app").path), relaunched)
     assertEquals(listOf("SimpleX.app"), applications.list()?.toList())
     assertEquals("new", applications.resolve("SimpleX.app/version").readText())
     assertFalse(dmg.exists())
     assertTrue(AlertManager.shared.hasAlertsShown())
+  }
+
+  @Test
+  fun restartStartsTheAppAfterTheRunningOneExits() {
+    val restarted = testRoot.resolve("restarted")
+    val running = ProcessBuilder("cat").start()
+    val relaunch = assertNotNull(startRelaunch(arrayOf("touch", restarted.path), running.pid()))
+    assertTrue(answerRelaunch(relaunch, restart = true))
+    assertFalse(relaunch.waitFor(500, TimeUnit.MILLISECONDS), "the restart waits while the app runs")
+    assertFalse(restarted.exists())
+    running.outputStream.close()
+    assertTrue(relaunch.waitFor(10, TimeUnit.SECONDS))
+    assertTrue(restarted.exists())
+  }
+
+  @Test
+  fun okStartsNothing() {
+    val restarted = testRoot.resolve("restarted")
+    val relaunch = assertNotNull(startRelaunch(arrayOf("touch", restarted.path)))
+    assertTrue(answerRelaunch(relaunch, restart = false))
+    assertTrue(relaunch.waitFor(10, TimeUnit.SECONDS))
+    assertFalse(restarted.exists())
   }
 
   private val keys = KeyPairGenerator.getInstance("Ed25519").generateKeyPair()

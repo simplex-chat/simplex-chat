@@ -559,22 +559,62 @@ internal fun installMacApp(file: File, applicationsDir: File = File("/Applicatio
     exec(arrayOf("hdiutil", "unmount", volume)).onExit().join()
   }
   if (copiedSuccessfully) {
+    val relaunch = startRelaunch(arrayOf("open", app.path), exec = exec)
     oldApp.toPath().deleteRecursively()
     app.renameTo(oldApp)
     if (newApp.renameTo(app)) {
-      AlertManager.shared.showAlertMsg(
-        title = generalGetString(MR.strings.app_check_for_updates_installed_successfully_title),
-        text = generalGetString(MR.strings.app_check_for_updates_installed_successfully_desc)
-      )
+      showInstalledAlert(relaunch)
       file.delete()
       oldApp.toPath().deleteRecursively()
     } else {
       Log.e(TAG, "Error replacing the app")
+      relaunch?.let { answerRelaunch(it, restart = false) }
       oldApp.renameTo(app)
       desktopOpenDir(file.parentFile)
     }
   }
   newApp.toPath().deleteRecursively()
+}
+
+internal fun startRelaunch(command: Array<String>, pid: Long = ProcessHandle.current().pid(), exec: (Array<String>) -> Process = { Runtime.getRuntime().exec(it) }): Process? =
+  try {
+    exec(arrayOf("sh", "-c", "read a && [ \"\$a\" = restart ] || exit 0; while kill -0 \"\$1\" 2>/dev/null; do sleep 0.2; done; shift; exec \"\$@\" </dev/null >/dev/null 2>&1", "sh", pid.toString(), *command))
+  } catch (e: Exception) {
+    Log.e(TAG, "Failed to prepare the restart: ${e.stackTraceToString()}")
+    null
+  }
+
+internal fun answerRelaunch(relaunch: Process, restart: Boolean): Boolean =
+  try {
+    relaunch.outputStream.use { if (restart) it.write("restart\n".toByteArray()) }
+    true
+  } catch (e: Exception) {
+    Log.e(TAG, "Failed to answer the restart: ${e.stackTraceToString()}")
+    false
+  }
+
+private fun showInstalledAlert(relaunch: Process?) {
+  if (relaunch == null) {
+    AlertManager.shared.showAlertMsg(
+      title = generalGetString(MR.strings.app_check_for_updates_installed_successfully_title),
+      text = generalGetString(MR.strings.app_check_for_updates_installed_successfully_desc)
+    )
+    return
+  }
+  AlertManager.shared.showAlertDialog(
+    title = generalGetString(MR.strings.app_check_for_updates_installed_successfully_title),
+    text = generalGetString(MR.strings.app_check_for_updates_installed_successfully_desc),
+    confirmText = generalGetString(MR.strings.settings_restart_app),
+    onConfirm = {
+      if (answerRelaunch(relaunch, restart = true)) {
+        keepConfirmedUiUpdate()
+        exitProcess(0)
+      }
+    },
+    dismissText = generalGetString(MR.strings.ok),
+    onDismiss = { answerRelaunch(relaunch, restart = false) },
+    onDismissRequest = { answerRelaunch(relaunch, restart = false) }
+  )
 }
 
 private const val UI_UPDATE_ASSET_PREFIX = "simplex-desktop-ui-"
