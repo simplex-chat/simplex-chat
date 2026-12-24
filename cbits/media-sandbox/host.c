@@ -34,6 +34,10 @@
 #error "the host copies the module's little-endian records as they are"
 #endif
 
+#if WASM_RT_USE_MMAP && !WASM_RT_MEMCHECK_GUARD_PAGES
+#error "the host maps the module's memory only with guard pages"
+#endif
+
 _Static_assert(sizeof(sandbox_module_header) == 28, "the module's header record");
 _Static_assert(sizeof(sandbox_module_start) == 20, "the module's start record");
 _Static_assert(sizeof(sandbox_module_frame) == 20, "the module's frame record");
@@ -347,11 +351,7 @@ static int allocate_memory(wasm_rt_memory_t *memory, uint64_t initial_pages, uin
   if (!data)
     return 0;
 #else
-#if WASM_RT_MEMCHECK_GUARD_PAGES
   const size_t reserved = GUARDED_BYTES;
-#else
-  const size_t reserved = (size_t)max_pages * WASM_DEFAULT_PAGE_SIZE;
-#endif
   uint8_t *data;
 
 #ifdef _WIN32
