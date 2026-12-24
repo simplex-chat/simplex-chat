@@ -917,10 +917,20 @@ static void name_thread(const char *name)
 #endif
 }
 
+#ifdef __ANDROID__
+static void clamp_utilization(uint32_t minimum);
+#endif
+
 static void *watch(void *argument)
 {
   (void)argument;
   name_thread("sandbox-watch");
+#ifdef __linux__
+  setpriority(PRIO_PROCESS, 0, 0);
+#endif
+#ifdef __ANDROID__
+  clamp_utilization(0);
+#endif
   watch_deadlines();
   return NULL;
 }
