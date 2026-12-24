@@ -861,7 +861,7 @@ class BackgroundDecodeTest {
       }
       assertNull(shown)
       assertEquals(ui, runBlocking { withTimeout(TimeUnit.SECONDS.toMillis(DECODE_WAIT_SECONDS)) { reported.await() } })
-      assertNull(cachedBase64Bitmap(preview))
+      assertEquals(emptyList(), cachedBase64Bitmaps(preview))
       assertNotNull(cachedNotificationIconOrDecode(preview, PictureScope()) { error("decoded again") })
       assertTrue(decodes.isNotEmpty())
       assertTrue(decodes.none { it == ui }, "decoded on the UI thread")
