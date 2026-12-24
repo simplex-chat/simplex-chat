@@ -600,7 +600,8 @@ Host:
   support bot and the calculator bot, the last four copying cbits without `.git`, where prepare.sh builds wasm2c
   in each build; the desktop and iOS
   build scripts, the Windows one included; the reproduction script; and CI, whose checkouts take the submodules
-  through scripts/ci/submodules.sh, without the test submodules of wabt and simde.
+  through scripts/ci/submodules.sh, without the test submodules of wabt and simde, except the Nix steps, which check
+  out every submodule recursively.
   wasi-sdk and wabt are pinned in each.
 - `scripts/desktop/build-lib-linux.sh` links libsimplex.so with `cbits/media-sandbox/hidden-symbols.map` as its version script,
   and `scripts/desktop/build-lib-mac.sh` with `hidden-symbols.txt` as its `-unexported_symbols_list`.
