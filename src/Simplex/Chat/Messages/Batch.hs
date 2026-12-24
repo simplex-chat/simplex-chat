@@ -35,7 +35,7 @@ import Simplex.Chat.Messages
 import Simplex.Chat.Protocol
 import Data.Maybe (fromMaybe, isJust)
 import Simplex.Chat.Types (GroupMember (..), LocalProfile (..), VersionRangeChat)
-import Simplex.Messaging.Encoding (Large (..), SizedBuilder, TailBuilder (..), buildBytes, builderLength, largePrefixed, smpEncode, smpEncodeList)
+import Simplex.Messaging.Encoding (Large (..), LargeBuilder (..), SizedBuilder, buildBytes, builderLength, smpEncode, smpEncodeList)
 import Simplex.Messaging.Encoding.Builder (bytes, joinWith, word8)
 
 data BatchMode = BMJson | BMBinary
@@ -143,7 +143,7 @@ encodeBatch BMBinary msgs = encodeBinaryBatch $ map snd msgs
 -- Always uses batch format (no single-element shortcut) since elements may have F prefix.
 encodeBinaryBatch :: [SizedBuilder] -> ByteString
 encodeBinaryBatch [] = mempty
-encodeBinaryBatch msgs = buildBytes $ "=" <> smpEncodeList (map (TailBuilder . largePrefixed) msgs)
+encodeBinaryBatch msgs = buildBytes $ "=" <> smpEncodeList (map LargeBuilder msgs)
 
 -- Returns length the batch would have if encoded.
 -- `len` - the total length of all `n` encoded elements (including signature prefixes)
