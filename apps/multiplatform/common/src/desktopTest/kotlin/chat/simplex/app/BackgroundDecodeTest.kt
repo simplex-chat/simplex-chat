@@ -27,24 +27,21 @@ import chat.simplex.common.model.CIFileStatus
 import chat.simplex.common.model.CIMedia
 import chat.simplex.common.model.CIMediaSize
 import chat.simplex.common.model.CR
+import chat.simplex.common.model.ChatController
 import chat.simplex.common.model.ChatController.appPrefs
 import chat.simplex.common.model.ChatLayoutMode
-import chat.simplex.common.model.Contact
 import chat.simplex.common.model.CryptoFile
 import chat.simplex.common.model.FileProtocol
 import chat.simplex.common.model.LinkPreview
 import chat.simplex.common.model.NotificationPreviewMode
 import chat.simplex.common.model.User
 import chat.simplex.common.model.UserLike
-import chat.simplex.common.model.UserRef
+import chat.simplex.common.model.json
 import chat.simplex.common.model.NtfManager as DesktopNtfManager
 import chat.simplex.common.platform.*
 import chat.simplex.common.WakeClock
 import chat.simplex.common.rememberUserPictureScope
 import chat.simplex.common.simplexWindowState
-import chat.simplex.common.views.call.CallCapabilities
-import chat.simplex.common.views.call.CallMediaType
-import chat.simplex.common.views.call.CallType
 import chat.simplex.common.views.call.RcvCallInvitation
 import chat.simplex.common.views.chat.ProviderMedia
 import chat.simplex.common.views.chat.item.CIImageView
@@ -76,6 +73,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.swing.Swing
 import kotlinx.coroutines.withTimeout
 import kotlinx.datetime.Clock
+import kotlinx.serialization.decodeFromString
 import org.jetbrains.skia.Bitmap
 import org.junit.Assume.assumeFalse
 import java.awt.image.BufferedImage
@@ -806,26 +804,20 @@ class BackgroundDecodeTest {
   }
 
   @Test
-  fun aCallNotificationWaitingForItsIconIsShownUnlessItsOwnCallEnds() {
+  fun aCallNotificationWaitingForItsIconIsShownUnlessItsOwnCallEndsOrItIsCancelled() {
     assumeFalse("macOS shows notifications through its own toaster", desktopPlatform.isMac())
     awaitDecodes()
-    val icon = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.RED))
+    val events = json.decodeFromString<List<API>>(fixtureText("calls/invitations")).map(::ringingNow)
+    val invitations = events.mapNotNull { (it.result as? CR.CallInvitation)?.callInvitation }
+    val (_, ringing, _, ignored) = invitations
     val iconDecode = CountDownLatch(1)
     val toasts = LinkedBlockingQueue<String>()
     val focused = simplexWindowState.windowFocused.value
     val previewMode = appPrefs.notificationPreviewMode.get()
     val factory = ToasterFactory.getFactory()
     val pictures = FakePictures()
-    fun invitation(name: String, contactId: Long) = RcvCallInvitation(
-      remoteHostId = null,
-      user = User.sampleData,
-      contact = Contact.sampleData.copy(contactId = contactId, profile = Contact.sampleData.profile.copy(displayName = name, image = icon, localAlias = "")),
-      callType = CallType(media = CallMediaType.Audio, capabilities = CallCapabilities(encryption = false)),
-      callUUID = name,
-      callTs = Clock.System.now()
-    )
     try {
-      recordDecodes(mapOf(icon to iconDecode))
+      recordDecodes(invitations.associate { assertNotNull(it.contact.image) to iconDecode })
       ToasterFactory.setFactory(null)
       object : ToasterFactory() {
         override fun toaster(): Toaster = object : Toaster {
@@ -840,25 +832,20 @@ class BackgroundDecodeTest {
         override fun hasNotificationsForChat(chatId: String): Boolean = false
         override fun cancelNotificationsForChat(chatId: String) {}
         override fun cancelNotificationsForUser(userId: Long) {}
-        override fun cancelAllNotifications() {}
+        override fun cancelAllNotifications() = DesktopNtfManager.cancelAllNotifications()
         override fun showMessage(title: String, text: String) {}
         override fun androidCreateNtfChannelsMaybeShowAlert() {}
       }
       simplexWindowState.windowFocused.value = false
       appPrefs.notificationPreviewMode.set(NotificationPreviewMode.MESSAGE.name)
-      val ringing = invitation("ringing", 1)
-      val ended = invitation("ended", 2)
-      val endedLast = invitation("ended last", 3)
-      val user = UserRef(userId = 1, localDisplayName = "alice", activeUser = true, showNtfs = true)
-      runBlocking {
-        chatController.processReceivedMsg(API.Result(null, CR.CallInvitation(ended)))
-        chatController.processReceivedMsg(API.Result(null, CR.CallInvitation(ringing)))
-        chatController.processReceivedMsg(API.Result(null, CR.CallInvitation(endedLast)))
-        chatController.processReceivedMsg(API.Result(null, CR.CallEnded(user, ended.contact)))
-        chatController.processReceivedMsg(API.Result(null, CR.CallEnded(user, endedLast.contact)))
-      }
-      assertEquals("ringing", toasts.poll(DECODE_WAIT_SECONDS, TimeUnit.SECONDS))
-      assertNull(toasts.poll(2, TimeUnit.SECONDS), "shown after its call ended, or shown again")
+      runBlocking { events.forEach { ChatController.processReceivedMsg(it) } }
+      chatModel.activeCallInvitation.value = null
+      ntfManager.cancelCallNotification(ignored)
+      assertEquals(ringing.contact.displayName, toasts.poll(DECODE_WAIT_SECONDS, TimeUnit.SECONDS))
+      assertNull(toasts.poll(2, TimeUnit.SECONDS), "shown after its call ended or was ignored, or shown again")
+      chatModel.callManager.reportNewIncomingCall(ringing)
+      ntfManager.cancelAllNotifications()
+      assertNull(toasts.poll(2, TimeUnit.SECONDS), "shown after all notifications were cancelled")
     } finally {
       iconDecode.countDown()
       awaitDecodes()
@@ -1061,6 +1048,9 @@ class BackgroundDecodeTest {
     }
     return decodes
   }
+
+  private fun ringingNow(event: API): API =
+    (event.result as? CR.CallInvitation)?.let { API.Result(null, CR.CallInvitation(it.callInvitation.copy(callTs = Clock.System.now()))) } ?: event
 
   private fun gallery(path: String, file: CIFile, preview: String, media: CIMedia?) = object : ImageGalleryProvider {
     override val initialIndex = 0
