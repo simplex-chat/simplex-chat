@@ -79,9 +79,9 @@ private fun SimpleXInfoDesktop(chatModel: ChatModel) {
           Box(Modifier.align(Alignment.CenterHorizontally)) {
             AppBarTitle(stringResource(MR.strings.onboarding_be_free), bottomPadding = DEFAULT_PADDING, withPadding = false, overrideTitleColor = MaterialTheme.colors.onBackground, textAlign = TextAlign.Center, lineHeight = 42.sp)
           }
-          Text(stringResource(MR.strings.onboarding_private_and_secure), style = MaterialTheme.typography.h3, fontWeight = FontWeight.Medium, color = MaterialTheme.colors.secondary, lineHeight = 25.sp, textAlign = TextAlign.Center)
+          Text(stringResource(MR.strings.onboarding_private_and_secure), style = MaterialTheme.typography.h5, color = onSurfaceVariantColor(), lineHeight = 22.sp, textAlign = TextAlign.Center)
           Spacer(Modifier.height(DEFAULT_PADDING_HALF))
-          ReadableText(MR.strings.onboarding_first_network, TextAlign.Center, padding = PaddingValues(), style = MaterialTheme.typography.body2.copy(color = MaterialTheme.colors.secondary))
+          ReadableText(MR.strings.onboarding_first_network, TextAlign.Center, padding = PaddingValues(), style = MaterialTheme.typography.body2.copy(color = onSurfaceVariantColor()))
         }
         Spacer(Modifier.fillMaxHeight().weight(1f))
         Column(Modifier.widthIn(max = 1000.dp).align(Alignment.CenterHorizontally), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -110,7 +110,7 @@ fun SimpleXInfoLayout(
   val barHeight = AppBarHeight * fontSizeSqrtMultiplier
   val modifier = Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = DEFAULT_ONBOARDING_HORIZONTAL_PADDING)
   Column(modifier.padding(top = if (topBar) barHeight else 0.dp, bottom = if (bottomBar) barHeight else 0.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-    Box(Modifier.padding(top = DEFAULT_PADDING * 2).widthIn(max = if (appPlatform.isAndroid) 185.dp else 160.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.padding(top = DEFAULT_PADDING * 1.5f).widthIn(max = if (appPlatform.isAndroid) 150.dp else 140.dp), contentAlignment = Alignment.Center) {
       SimpleXLogo()
     }
     OnboardingShrinkingLayout(
@@ -127,28 +127,27 @@ fun SimpleXInfoLayout(
       Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
           stringResource(MR.strings.onboarding_be_free),
-          style = MaterialTheme.typography.h1,
-          fontWeight = FontWeight.Bold,
+          style = MaterialTheme.typography.h2,
+          color = MaterialTheme.colors.onSurface,
           textAlign = TextAlign.Center,
-          lineHeight = 42.sp,
+          lineHeight = 36.sp,
           modifier = Modifier.padding(top = DEFAULT_PADDING_HALF)
         )
         Text(
           stringResource(MR.strings.onboarding_private_and_secure),
-          style = MaterialTheme.typography.h3,
-          color = MaterialTheme.colors.secondary,
-          fontWeight = FontWeight.Medium,
-          lineHeight = 25.sp,
+          style = MaterialTheme.typography.h5,
+          color = onSurfaceVariantColor(),
+          lineHeight = 22.sp,
           textAlign = TextAlign.Center,
-          modifier = Modifier.padding(top = 14.dp)
+          modifier = Modifier.padding(top = 10.dp)
         )
         Text(
           stringResource(MR.strings.onboarding_first_network),
           style = MaterialTheme.typography.body2,
-          color = MaterialTheme.colors.secondary,
+          color = onSurfaceVariantColor(),
           textAlign = TextAlign.Center,
           lineHeight = 20.sp,
-          modifier = Modifier.padding(top = DEFAULT_PADDING_HALF)
+          modifier = Modifier.padding(top = 12.dp)
         )
       }
     },
@@ -209,7 +208,7 @@ fun OnboardingActionButton(
     shape = CircleShape,
     enabled = enabled,
 //    elevation = ButtonDefaults.elevation(defaultElevation = 0.dp, focusedElevation = 0.dp, pressedElevation = 0.dp, hoveredElevation = 0.dp),
-    contentPadding = PaddingValues(horizontal = if (icon == null) DEFAULT_PADDING * 2 else DEFAULT_PADDING * 1.5f, vertical = 17.dp),
+    contentPadding = PaddingValues(horizontal = if (icon == null) DEFAULT_PADDING * 1.5f else DEFAULT_PADDING, vertical = 16.dp),
     colors = ButtonDefaults.buttonColors(
       backgroundColor = MaterialTheme.colors.primary,
       contentColor = MaterialTheme.colors.onPrimary,
@@ -220,7 +219,7 @@ fun OnboardingActionButton(
     if (icon != null) {
       Icon(icon, label, Modifier.padding(end = DEFAULT_PADDING_HALF), tint = iconColor)
     }
-    Text(label, style = MaterialTheme.typography.h2, color = LocalContentColor.current, fontSize = 18.sp, fontWeight = FontWeight.Medium)
+    Text(label, style = MaterialTheme.typography.button, color = LocalContentColor.current, fontSize = 16.sp, fontWeight = FontWeight.Medium)
   }
 }
 

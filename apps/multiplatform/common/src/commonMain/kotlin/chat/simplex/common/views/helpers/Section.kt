@@ -92,15 +92,15 @@ private fun CardColumn(
 }
 
 @Composable
-fun SectionView(title: String? = null, contentPadding: PaddingValues = PaddingValues(), headerBottomPadding: Dp = DEFAULT_PADDING, cardShape: Shape = SectionCardShape, content: (@Composable ColumnScope.() -> Unit)) {
+fun SectionView(title: String? = null, contentPadding: PaddingValues = PaddingValues(), headerBottomPadding: Dp = 8.dp, cardShape: Shape = SectionCardShape, content: (@Composable ColumnScope.() -> Unit)) {
   val card = LocalCardScreen.current
   Column {
     if (title != null) {
       Text(
         title, color = onSurfaceVariantColor(), style = MaterialTheme.typography.body2,
-        modifier = Modifier.padding(start = DEFAULT_PADDING, bottom = if (card) 8.dp else headerBottomPadding),
-        fontSize = if (card) 14.sp else 12.sp,
-        fontWeight = FontWeight.Medium
+        modifier = Modifier.padding(start = DEFAULT_PADDING, top = 8.dp, bottom = if (card) 8.dp else headerBottomPadding),
+        fontSize = 14.sp,
+        fontWeight = FontWeight.Bold
       )
     }
     CardColumn(contentPadding, cardShape) { content() }
@@ -122,9 +122,9 @@ fun SectionView(
     val iconSize = with(LocalDensity.current) { 21.sp.toDp() }
     val interactionSource = remember { MutableInteractionSource() }
     val iconClickable = if (onIconClick != null) Modifier.clickable(interactionSource = interactionSource, indication = ripple(bounded = false, radius = iconSize * 0.75f), onClick = onIconClick) else Modifier
-    Row(Modifier.padding(start = DEFAULT_PADDING, bottom = 5.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.padding(start = DEFAULT_PADDING, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
       if (leadingIcon) Icon(icon, null, Modifier.padding(end = DEFAULT_PADDING_HALF).size(iconSize).then(iconClickable), tint = iconTint)
-      Text(title, color = onSurfaceVariantColor(), style = MaterialTheme.typography.body2, fontSize = if (card) 14.sp else 12.sp, fontWeight = FontWeight.Medium)
+      Text(title, color = onSurfaceVariantColor(), style = MaterialTheme.typography.body2, fontSize = 14.sp, fontWeight = FontWeight.Bold)
       if (!leadingIcon) Icon(icon, null, Modifier.padding(start = DEFAULT_PADDING_HALF).size(iconSize).then(iconClickable), tint = iconTint)
     }
     CardColumn(padding) { content() }
@@ -132,14 +132,14 @@ fun SectionView(
 }
 
 @Composable
-fun SectionViewWithButton(title: String? = null, titleButton: (@Composable () -> Unit)?, contentPadding: PaddingValues = PaddingValues(), headerBottomPadding: Dp = DEFAULT_PADDING, content: (@Composable ColumnScope.() -> Unit)) {
+fun SectionViewWithButton(title: String? = null, titleButton: (@Composable () -> Unit)?, contentPadding: PaddingValues = PaddingValues(), headerBottomPadding: Dp = 8.dp, content: (@Composable ColumnScope.() -> Unit)) {
   val card = LocalCardScreen.current
   Column {
     if (title != null || titleButton != null) {
       val hPadding = DEFAULT_PADDING
-      Row(modifier = Modifier.padding(start = hPadding, end = hPadding, bottom = if (card) 8.dp else headerBottomPadding).fillMaxWidth()) {
+      Row(modifier = Modifier.padding(start = hPadding, end = hPadding, top = 8.dp, bottom = if (card) 8.dp else headerBottomPadding).fillMaxWidth()) {
         if (title != null) {
-          Text(title, color = onSurfaceVariantColor(), style = MaterialTheme.typography.body2, fontSize = if (card) 14.sp else 12.sp, fontWeight = FontWeight.Medium)
+          Text(title, color = onSurfaceVariantColor(), style = MaterialTheme.typography.body2, fontSize = 14.sp, fontWeight = FontWeight.Bold)
         }
         if (titleButton != null) {
           Spacer(modifier = Modifier.weight(1f))

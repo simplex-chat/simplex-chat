@@ -66,8 +66,8 @@ data class ChatItemReactionMenuItem (
   val icon: ImageResource = MR.images.ic_account_circle_filled
 )
 
-private val REACTION_SPACING = 5.dp
-private val REACTION_PADDING = 2.dp
+private val REACTION_SPACING = 4.dp
+private val REACTION_PADDING = 0.dp
 
 // Spec: spec/client/chat-view.md#ChatItemView
 @Composable
@@ -161,10 +161,10 @@ fun ChatItemView(
             }
           }
 
-          val reactionBackground = if (r.userReacted) surfaceContainerColor() else MaterialTheme.appColors.receivedMessage
+          val reactionBackground = if (r.userReacted) surfaceContainerColor() else surfaceContainerHighColor()
           var modifier = Modifier
             .padding(horizontal = REACTION_SPACING, vertical = 2.dp)
-            .heightIn(min = 26.dp)
+            .height(26.dp)
             .clip(CircleShape)
             .background(reactionBackground)
             .border(1.dp, MaterialTheme.colors.surface, CircleShape)
@@ -221,12 +221,12 @@ fun ChatItemView(
               .onRightClick { showReactionsMenu() }
           }
           Row(modifier.padding(horizontal = 7.dp, vertical = REACTION_PADDING), verticalAlignment = Alignment.CenterVertically) {
-            ReactionIcon(r.reaction.text, fontSize = 12.sp)
+            ReactionIcon(r.reaction.text, fontSize = 17.sp)
             DefaultDropdownMenu(showMenu = showReactionMenu) {
               reactionMenuItems.value.forEach { m ->
                 ItemAction(
                   text = m.name,
-                  composable = { ProfileImage(37.dp, m.image, m.icon, modifier = Modifier.centeredIn(44.dp)) },
+                  trailing = { ProfileImage(37.dp, m.image, m.icon, modifier = Modifier.centeredIn(44.dp)) },
                   onClick = {
                     val click = m.onClick
                     if (click != null) {
@@ -235,7 +235,7 @@ fun ChatItemView(
                     }
                   },
                   lineLimit = 1,
-                  color = if (m.onClick == null) MaterialTheme.colors.secondary else MenuTextColor
+                  color = if (m.onClick == null) MaterialTheme.colors.secondary else MaterialTheme.colors.onSurface
                 )
               }
             }
@@ -244,8 +244,9 @@ fun ChatItemView(
               Text(
                 "${r.totalReacted}",
                 fontSize = 12.sp,
-                fontWeight = if (r.userReacted) FontWeight.Medium else FontWeight.Normal,
-                color = bubbleContentColor(reactionBackground, if (r.userReacted) MaterialTheme.colors.onSurface else onSurfaceVariantColor()),
+                lineHeight = 12.sp,
+                fontWeight = FontWeight.Medium,
+                color = if (r.userReacted) MaterialTheme.colors.onSurface else onSurfaceVariantColor(),
               )
             }
           }
@@ -372,16 +373,27 @@ fun ChatItemView(
                 }
               }
               if (rs.isNotEmpty()) {
-                Row(modifier = Modifier.padding(horizontal = DEFAULT_PADDING).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                  modifier = Modifier
+                    .padding(horizontal = 8.dp, vertical = 8.dp)
+                    .width(320.dp)
+                    .height(56.dp)
+                    .clip(RoundedCornerShape(30.dp))
+                    .background(surfaceContainerHighColor())
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 4.dp),
+                  horizontalArrangement = Arrangement.SpaceEvenly,
+                  verticalAlignment = Alignment.CenterVertically
+                ) {
                   rs.forEach() { r ->
                     Box(
-                      Modifier.size(36.dp).clip(CircleShape).clickable {
+                      Modifier.size(36.dp, 48.dp).clip(CircleShape).clickable {
                         setReaction(cInfo, cItem, true, r)
                         showMenu.value = false
                       },
                       contentAlignment = Alignment.Center
                     ) {
-                      ReactionIcon(r.text, 12.sp)
+                      ReactionIcon(r.text, 26.sp)
                     }
                   }
                 }
@@ -1129,19 +1141,22 @@ fun showArchiveReportsAlert(ids: List<Long>, allowForAll: Boolean, archiveReport
 @Composable
 fun ItemAction(text: String, icon: Painter, color: Color = Color.Unspecified, onClick: () -> Unit) {
   val finalColor = if (color == Color.Unspecified) {
-    MenuTextColor
+    MaterialTheme.colors.onSurface
   } else color
-  DropdownMenuItem(onClick, contentPadding = PaddingValues(horizontal = DEFAULT_PADDING * 1.5f)) {
+  DropdownMenuItem(onClick, contentPadding = PaddingValues(horizontal = 16.dp)) {
     Row(verticalAlignment = Alignment.CenterVertically) {
+      Icon(icon, null, Modifier.size(24.dp), tint = finalColor)
+      Spacer(Modifier.width(16.dp))
       Text(
         text,
         modifier = Modifier
           .fillMaxWidth()
-          .weight(1F)
-          .padding(end = 15.dp),
-        color = finalColor
+          .weight(1F),
+        color = finalColor,
+        style = MaterialTheme.typography.body1,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
       )
-      Icon(icon, text, tint = finalColor)
     }
   }
 }
@@ -1149,25 +1164,26 @@ fun ItemAction(text: String, icon: Painter, color: Color = Color.Unspecified, on
 @Composable
 fun ItemAction(text: String, icon: ImageBitmap, textColor: Color = Color.Unspecified, iconColor: Color = Color.Unspecified, onClick: () -> Unit) {
   val finalColor = if (textColor == Color.Unspecified) {
-    MenuTextColor
+    MaterialTheme.colors.onSurface
   } else textColor
-  DropdownMenuItem(onClick, contentPadding = PaddingValues(horizontal = DEFAULT_PADDING * 1.5f)) {
+  DropdownMenuItem(onClick, contentPadding = PaddingValues(horizontal = 16.dp)) {
     Row(verticalAlignment = Alignment.CenterVertically) {
+      if (iconColor == Color.Unspecified) {
+        Image(icon, null, Modifier.size(24.dp))
+      } else {
+        Icon(icon, null, Modifier.size(24.dp), tint = iconColor)
+      }
+      Spacer(Modifier.width(16.dp))
       Text(
         text,
         modifier = Modifier
           .fillMaxWidth()
-          .weight(1F)
-          .padding(end = 15.dp),
+          .weight(1F),
         color = finalColor,
+        style = MaterialTheme.typography.body1,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis
       )
-      if (iconColor == Color.Unspecified) {
-        Image(icon, text, Modifier.size(22.dp))
-      } else {
-        Icon(icon, text, Modifier.size(22.dp), tint = iconColor)
-      }
     }
   }
 }
@@ -1175,15 +1191,15 @@ fun ItemAction(text: String, icon: ImageBitmap, textColor: Color = Color.Unspeci
 @Composable
 fun ItemAction(
   text: String,
-  composable: @Composable () -> Unit,
+  trailing: @Composable () -> Unit,
   color: Color = Color.Unspecified,
   onClick: () -> Unit,
   lineLimit: Int = Int.MAX_VALUE
 ) {
   val finalColor = if (color == Color.Unspecified) {
-    MenuTextColor
+    MaterialTheme.colors.onSurface
   } else color
-  DropdownMenuItem(onClick, contentPadding = PaddingValues(horizontal = DEFAULT_PADDING * 1.5f)) {
+  DropdownMenuItem(onClick, contentPadding = PaddingValues(horizontal = 16.dp)) {
     Row(verticalAlignment = Alignment.CenterVertically) {
       Text(
         text,
@@ -1192,10 +1208,11 @@ fun ItemAction(
           .weight(1F)
           .padding(end = 15.dp),
         color = finalColor,
+        style = MaterialTheme.typography.body1,
         maxLines = lineLimit,
         overflow = TextOverflow.Ellipsis
       )
-      composable()
+      trailing()
     }
   }
 }
@@ -1203,19 +1220,22 @@ fun ItemAction(
 @Composable
 fun ItemAction(text: String, icon: ImageVector, onClick: () -> Unit, color: Color = Color.Unspecified) {
   val finalColor = if (color == Color.Unspecified) {
-    MenuTextColor
+    MaterialTheme.colors.onSurface
   } else color
-  DropdownMenuItem(onClick, contentPadding = PaddingValues(horizontal = DEFAULT_PADDING * 1.5f)) {
+  DropdownMenuItem(onClick, contentPadding = PaddingValues(horizontal = 16.dp)) {
     Row(verticalAlignment = Alignment.CenterVertically) {
+      Icon(icon, null, Modifier.size(24.dp), tint = finalColor)
+      Spacer(Modifier.width(16.dp))
       Text(
         text,
         modifier = Modifier
           .fillMaxWidth()
-          .weight(1F)
-          .padding(end = 15.dp),
-        color = finalColor
+          .weight(1F),
+        color = finalColor,
+        style = MaterialTheme.typography.body1,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
       )
-      Icon(icon, text, tint = finalColor)
     }
   }
 }
@@ -1223,16 +1243,18 @@ fun ItemAction(text: String, icon: ImageVector, onClick: () -> Unit, color: Colo
 @Composable
 fun ItemAction(text: String, color: Color = Color.Unspecified, onClick: () -> Unit) {
   val finalColor = if (color == Color.Unspecified) {
-    MenuTextColor
+    MaterialTheme.colors.onSurface
   } else color
-  DropdownMenuItem(onClick, contentPadding = PaddingValues(horizontal = DEFAULT_PADDING * 1.5f)) {
+  DropdownMenuItem(onClick, contentPadding = PaddingValues(horizontal = 16.dp)) {
     Text(
       text,
       modifier = Modifier
         .fillMaxWidth()
-        .weight(1F)
-        .padding(end = 15.dp),
-      color = finalColor
+        .weight(1F),
+      color = finalColor,
+      style = MaterialTheme.typography.body1,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis
     )
   }
 }

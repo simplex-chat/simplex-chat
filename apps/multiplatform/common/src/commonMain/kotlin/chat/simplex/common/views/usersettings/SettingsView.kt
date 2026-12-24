@@ -393,8 +393,8 @@ fun AppVersionItem(showVersion: () -> Unit, versionInfo: Pair<String, Int?> = ap
 fun SettingsActionItem(icon: Painter, text: String, click: (() -> Unit)? = null, textColor: Color = Color.Unspecified, iconColor: Color = MaterialTheme.colors.secondary, disabled: Boolean = false, extraPadding: Boolean = false) {
   SectionItemView(click, disabled = disabled, extraPadding = extraPadding) {
     Icon(icon, text, tint = if (disabled) MaterialTheme.colors.secondary else iconColor)
-    TextIconSpaced(extraPadding)
-    Text(text, color = if (disabled) MaterialTheme.colors.secondary else textColor)
+    Spacer(Modifier.width(if (extraPadding) 17.dp else 16.dp))
+    Text(text, style = MaterialTheme.typography.body1, color = if (disabled) MaterialTheme.colors.secondary else textColor)
   }
 }
 
@@ -411,11 +411,11 @@ fun SettingsActionItemWithContent(icon: Painter?, text: String? = null, click: (
   ) {
     if (icon != null) {
       Icon(icon, text, Modifier, tint = if (disabled) MaterialTheme.colors.secondary else iconColor)
-      TextIconSpaced(extraPadding)
+      Spacer(Modifier.width(if (extraPadding) 17.dp else 16.dp))
     }
     if (text != null) {
-      val padding = with(LocalDensity.current) { 6.sp.toDp() }
-      Text(text, Modifier.weight(1f).padding(vertical = padding), color = if (disabled) MaterialTheme.colors.secondary else textColor)
+      val padding = with(LocalDensity.current) { 4.sp.toDp() }
+      Text(text, Modifier.weight(1f).padding(vertical = padding), style = MaterialTheme.typography.body1, color = if (disabled) MaterialTheme.colors.secondary else textColor)
       Spacer(Modifier.width(DEFAULT_PADDING))
       Row(Modifier.widthIn(max = (windowWidth() - DEFAULT_PADDING * 2) / 2)) {
         content()

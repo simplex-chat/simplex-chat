@@ -102,7 +102,7 @@ fun DefaultAppBar(
         },
         navigationIcon = navigationButton,
         buttons = if (!showSearch) buttons else {{}},
-        centered = !showSearch && (title != null || !onTop),
+        centered = false,
         onTop = onTop,
       )
       AppBarDivider(onTop, title != null || fixedTitleText != null, connection)
@@ -125,19 +125,19 @@ fun CallAppBar(
 }
 
 @Composable
-fun NavigationButtonBack(onButtonClicked: (() -> Unit)?, tintColor: Color = if (onButtonClicked != null) MaterialTheme.colors.primary else MaterialTheme.colors.secondary, height: Dp = 24.dp) {
+fun NavigationButtonBack(onButtonClicked: (() -> Unit)?, tintColor: Color = if (onButtonClicked != null) MaterialTheme.colors.onSurface else onSurfaceVariantColor().copy(alpha = 0.38f), height: Dp = 24.dp) {
   IconButton(onButtonClicked ?: {}, enabled = onButtonClicked != null) {
     Icon(
-      painterResource(MR.images.ic_arrow_back_ios_new), stringResource(MR.strings.back), Modifier.height(height), tint = tintColor
+      painterResource(MR.images.ic_arrow_back_ios_new), stringResource(MR.strings.back), Modifier.size(height), tint = tintColor
     )
   }
 }
 
 @Composable
-fun NavigationButtonClose(onButtonClicked: (() -> Unit)?, tintColor: Color = if (onButtonClicked != null) MaterialTheme.colors.primary else MaterialTheme.colors.secondary, height: Dp = 24.dp) {
+fun NavigationButtonClose(onButtonClicked: (() -> Unit)?, tintColor: Color = if (onButtonClicked != null) MaterialTheme.colors.onSurface else onSurfaceVariantColor().copy(alpha = 0.38f), height: Dp = 24.dp) {
   IconButton(onButtonClicked ?: {}, enabled = onButtonClicked != null) {
     Icon(
-      painterResource(MR.images.ic_close), stringResource(MR.strings.back), Modifier.height(height), tint = tintColor
+      painterResource(MR.images.ic_close), stringResource(MR.strings.back), Modifier.size(height), tint = tintColor
     )
   }
 }
@@ -146,7 +146,7 @@ fun NavigationButtonClose(onButtonClicked: (() -> Unit)?, tintColor: Color = if 
 fun ShareButton(onButtonClicked: () -> Unit) {
   IconButton(onButtonClicked) {
     Icon(
-      painterResource(MR.images.ic_share), stringResource(MR.strings.share_verb), tint = MaterialTheme.colors.primary
+      painterResource(MR.images.ic_share), stringResource(MR.strings.share_verb), tint = MaterialTheme.colors.onSurface
     )
   }
 }
@@ -157,7 +157,7 @@ fun NavigationButtonMenu(onButtonClicked: () -> Unit) {
     Icon(
       painterResource(MR.images.ic_menu),
       stringResource(MR.strings.icon_descr_settings),
-      tint = MaterialTheme.colors.primary,
+      tint = MaterialTheme.colors.onSurface,
     )
   }
 }
@@ -265,5 +265,5 @@ private fun topTitleAlpha(text: Boolean, connection: CollapsingAppBarNestedScrol
   else if (connection.appBarOffset.absoluteValue < AppBarHandler.appBarMaxHeightPx / 3) 0f
   else ((-connection.appBarOffset * 1.5f) / (AppBarHandler.appBarMaxHeightPx)).coerceIn(0f, if (text) 1f else alpha)
 
-val AppBarHeight = 56.dp
+val AppBarHeight = 64.dp
 val AppBarHorizontalPadding = 2.dp

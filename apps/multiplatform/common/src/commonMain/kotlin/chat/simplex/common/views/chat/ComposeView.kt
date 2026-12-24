@@ -1333,7 +1333,7 @@ fun ComposeView(
   }
 
   @Composable
-  fun AttachmentButton() {
+  fun AttachmentButton(outer: Boolean = false) {
     val isGroupAndProhibitedFiles =
       chatsCtx.secondaryContextFilter == null
           && chat.chatInfo is ChatInfo.Group
@@ -1353,18 +1353,26 @@ fun ComposeView(
           && sendMsgEnabled.value
           && !isGroupAndProhibitedFiles
           && !nextSendGrpInv.value
-    IconButton(
-      attachmentClicked,
-      enabled = attachmentEnabled
-    ) {
-      Icon(
-        painterResource(MR.images.ic_attach_file_filled_500),
+    if (outer) {
+      ComposeOuterActionButton(
+        icon = painterResource(MR.images.ic_add),
         contentDescription = stringResource(MR.strings.attach),
-        tint = if (attachmentEnabled) MaterialTheme.colors.primary else MaterialTheme.colors.secondary,
-        modifier = Modifier
-          .size(28.dp)
-          .clip(CircleShape)
+        enabled = attachmentEnabled,
+        onClick = attachmentClicked
       )
+    } else {
+      IconButton(
+        attachmentClicked,
+        enabled = attachmentEnabled,
+        modifier = Modifier.size(44.dp)
+      ) {
+        Icon(
+          painterResource(MR.images.ic_add),
+          contentDescription = stringResource(MR.strings.attach),
+          tint = if (attachmentEnabled) MaterialTheme.colors.onSurface else MaterialTheme.colors.secondary,
+          modifier = Modifier.size(24.dp)
+        )
+      }
     }
   }
 
@@ -1374,7 +1382,7 @@ fun ComposeView(
   }
 
   @Composable
-  fun ComposeTrailingActions() {
+  fun ComposeTrailingActions(voiceControlsShown: Boolean) {
     val cInfo = chat.chatInfo
     Row(
       Modifier.padding(end = 4.dp),
@@ -1386,7 +1394,7 @@ fun ComposeView(
       if (cInfo.useCommands && (!showAttachment || msg.isEmpty() || msg.startsWith("/"))) {
         CommandsButton()
       }
-      if (showAttachment) {
+      if (showAttachment && !voiceControlsShown) {
         AttachmentButton()
       }
     }
@@ -1516,7 +1524,8 @@ fun ComposeView(
     placeholder: String? = null,
     sendToConnect: (() -> Unit)? = null,
     leadingActions: (@Composable () -> Unit)? = null,
-    trailingActions: (@Composable () -> Unit)? = null,
+    trailingActions: (@Composable (Boolean) -> Unit)? = null,
+    attachmentAction: (@Composable () -> Unit)? = null,
   ) {
     val timedMessageAllowed = remember(chat.chatInfo) { chat.chatInfo.featureEnabled(ChatFeature.TimedMessages) }
     val sendButtonColor =
@@ -1568,6 +1577,7 @@ fun ComposeView(
       focusRequester = focusRequester,
       leadingActions = leadingActions,
       trailingActions = trailingActions,
+      attachmentAction = attachmentAction,
     )
   }
 
@@ -1839,7 +1849,8 @@ fun ComposeView(
               disableSendButton = disableSendButton,
               sendToConnect = { withApi { sendMemberContactInvitation() } },
               leadingActions = { ComposeLeadingActions() },
-              trailingActions = { ComposeTrailingActions() },
+              trailingActions = { voiceControlsShown -> ComposeTrailingActions(voiceControlsShown) },
+              attachmentAction = { AttachmentButton(outer = true) },
             )
           }
         }
@@ -1899,7 +1910,8 @@ fun ComposeView(
             disableSendButton = disableSendButton,
             placeholder = broadcastPlaceholder,
             leadingActions = { ComposeLeadingActions() },
-            trailingActions = { ComposeTrailingActions() },
+            trailingActions = { voiceControlsShown -> ComposeTrailingActions(voiceControlsShown) },
+            attachmentAction = { AttachmentButton(outer = true) },
           )
         }
       }

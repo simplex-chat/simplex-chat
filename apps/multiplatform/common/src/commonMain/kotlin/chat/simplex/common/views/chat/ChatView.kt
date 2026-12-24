@@ -1267,7 +1267,8 @@ fun BoxScope.ChatInfoToolbar(
           Icon(
             painterResource(MR.images.ic_search),
             stringResource(MR.strings.search_verb).capitalize(Locale.current),
-            tint = if (chatInfo.noteFolder.ready) MaterialTheme.colors.primary else MaterialTheme.colors.secondary
+            Modifier.size(24.dp),
+            tint = if (chatInfo.noteFolder.ready) MaterialTheme.colors.onSurface else onSurfaceVariantColor().copy(alpha = 0.38f)
           )
         }
       }
@@ -1299,16 +1300,22 @@ fun BoxScope.ChatInfoToolbar(
             Icon(
               painterResource(MR.images.ic_call_end_filled),
               null,
+              Modifier.size(24.dp),
               tint = MaterialTheme.colors.error
             )
           }
         }
       }
-      // Call button always in toolbar; tap opens Audio/Video call submenu
+      // Call buttons in toolbar; tap opens Audio/Video call submenu
       if (canStartCall) {
         barButtons.add(0) {
           IconButton({ showCallMenu.value = true }) {
-            Icon(painterResource(MR.images.ic_call_500), null, tint = MaterialTheme.colors.primary)
+            Icon(painterResource(MR.images.ic_call_500), null, Modifier.size(24.dp), tint = MaterialTheme.colors.onSurface)
+          }
+        }
+        barButtons.add(0) {
+          IconButton({ showCallMenu.value = true }) {
+            Icon(painterResource(MR.images.ic_videocam), null, Modifier.size(24.dp), tint = MaterialTheme.colors.onSurface)
           }
         }
       }
@@ -1366,7 +1373,8 @@ fun BoxScope.ChatInfoToolbar(
         Icon(
           painterResource(MR.images.ic_photo_library),
           null,
-          tint = MaterialTheme.colors.primary
+          Modifier.size(24.dp),
+          tint = MaterialTheme.colors.onSurface
         )
       }
     }
@@ -1441,7 +1449,7 @@ fun BoxScope.ChatInfoToolbar(
   if (menuItems.isNotEmpty()) {
     barButtons.add {
       IconButton({ showMenu.value = true }) {
-        Icon(MoreVertFilled, stringResource(MR.strings.icon_descr_more_button), tint = MaterialTheme.colors.primary)
+        Icon(painterResource(MR.images.ic_more_vert), stringResource(MR.strings.icon_descr_more_button), Modifier.size(24.dp), tint = MaterialTheme.colors.onSurface)
       }
     }
   }
@@ -1452,8 +1460,8 @@ fun BoxScope.ChatInfoToolbar(
       Icon(
         painterResource(if (contentFilter.value == null) MR.images.ic_photo_library else MR.images.ic_photo_library_filled),
         null,
-        Modifier.padding(4.dp),
-        tint = MaterialTheme.colors.primary
+        Modifier.size(24.dp),
+        tint = MaterialTheme.colors.onSurface
       )
     }
   }} else null
@@ -1592,9 +1600,9 @@ fun ownersContributorsCountStr(count: Int, withContributors: Boolean): String =
   else String.format(generalGetString(MR.strings.channel_owner_count_plural), count)
 
 @Composable
-fun ChatInfoToolbarTitle(cInfo: ChatInfo, imageSize: Dp = 33.dp, imageBox: Dp = 40.dp, iconColor: Color = MaterialTheme.colors.secondaryVariant.mixWith(MaterialTheme.colors.onBackground, 0.97f)) {
+fun ChatInfoToolbarTitle(cInfo: ChatInfo, imageSize: Dp = 36.dp, imageBox: Dp = 36.dp, iconColor: Color = MaterialTheme.colors.secondaryVariant.mixWith(MaterialTheme.colors.onBackground, 0.97f)) {
   Row(
-    horizontalArrangement = Arrangement.Center,
+    horizontalArrangement = Arrangement.Start,
     verticalAlignment = Alignment.CenterVertically
   ) {
     if (cInfo.incognito) {
@@ -1602,21 +1610,26 @@ fun ChatInfoToolbarTitle(cInfo: ChatInfo, imageSize: Dp = 33.dp, imageBox: Dp = 
     }
     ChatInfoImage(cInfo, size = imageSize * fontSizeSqrtMultiplier, iconColor, modifier = Modifier.centeredIn(imageBox * fontSizeSqrtMultiplier))
     Column(
-      Modifier.padding(start = 8.dp),
-      horizontalAlignment = Alignment.CenterHorizontally
+      Modifier.padding(start = 16.dp),
+      horizontalAlignment = Alignment.Start
     ) {
       Row(verticalAlignment = Alignment.CenterVertically) {
         if ((cInfo as? ChatInfo.Direct)?.contact?.verified == true) {
           ContactVerifiedShield()
         }
         NameWithBadge(
-          cInfo.displayName, cInfo.nameBadge, fontWeight = FontWeight.SemiBold,
+          cInfo.displayName, cInfo.nameBadge,
+          style = MaterialTheme.typography.h4,
+          fontWeight = FontWeight.Normal,
+          color = MaterialTheme.colors.onSurface,
           maxLines = 1, overflow = TextOverflow.Ellipsis
         )
       }
       if (cInfo.fullName != "" && cInfo.fullName != cInfo.displayName && cInfo.localAlias.isEmpty()) {
         Text(
           cInfo.fullName,
+          style = MaterialTheme.typography.caption,
+          color = onSurfaceVariantColor(),
           maxLines = 1, overflow = TextOverflow.Ellipsis
         )
       }
@@ -1626,8 +1639,8 @@ fun ChatInfoToolbarTitle(cInfo: ChatInfo, imageSize: Dp = 33.dp, imageBox: Dp = 
       if (channelSubscriberCount != null) {
         Text(
           subscriberCountStr(channelSubscriberCount),
-          style = MaterialTheme.typography.body2,
-          color = MaterialTheme.colors.secondary,
+          style = MaterialTheme.typography.caption,
+          color = onSurfaceVariantColor(),
           maxLines = 1, overflow = TextOverflow.Ellipsis
         )
       }
