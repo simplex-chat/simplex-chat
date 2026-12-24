@@ -42,7 +42,7 @@ let
     chmod -R u+w sandbox
     WASI_SDK=${wasiSdk} WASM2C=${wasm2c}/bin/wasm2c bash sandbox/tools/generate.sh
     mkdir -p $out
-    cp sandbox/generated/image-wasm.c sandbox/generated/image-wasm.h sandbox/generated/profiles.h $out/
+    cp sandbox/generated/image-wasm.c sandbox/generated/image-wasm.h $out/
   '';
 in
 assert lib.assertMsg (builtins.pathExists ../../cbits/media-sandbox/wabt/third_party/picosha2/picosha2.h)
