@@ -117,6 +117,15 @@ BUILD_CHANGES = {
         "simplex-chat.cabal",
         ".github/workflows/build.yml",
     ],
+    "sandbox-sanitizers": [
+        "cbits/media-sandbox/**",
+        "tests/fixtures/*.jpg",
+        "tests/fixtures/*.png",
+        "tests/fixtures/gif/*.gif",
+        "tests/fixtures/webp/*.webp",
+        "scripts/ci/submodules.sh",
+        ".github/workflows/build.yml",
+    ],
 }
 SCOPE_CHANGES = {
     "badge-web": ["apps/simplex-store-service/web/**", "tests/fixtures/store-service/rest-api/**"],

@@ -90,9 +90,11 @@ For some complex features we create feature branches that will be merged once re
 ## Pull requests and CI
 
 1. Open a pull request to `master` as a draft. On a draft, CI runs the reduced build, one job per runner:
-   Linux for the changed scopes, PostgreSQL for a core change, macOS for iOS code,
+   Linux for the changed scopes, Linux on Arm for the picture tests of a core change,
+   PostgreSQL for a core change, macOS for iOS code and the picture sandbox,
    Linux apps for the core, the Kotlin apps or their CI files,
-   and armv7a for its CI files, the Nix files or cabal.project (CI guide: scripts/ci/README.md).
+   armv7a for its CI files, the Nix files or cabal.project,
+   and two sanitizer jobs for the picture sandbox (CI guide: scripts/ci/README.md).
    The Nix iOS cores are built after the merge, and before it by a dispatch of build.yml (CI guide: "Dispatch").
 2. Select the core tests in a `ci-tests` block in the description, one hspec match pattern per line. `/` runs all tests; without a block, the reduced build runs no core tests.
 3. Push further changes to the same branch; on a draft, each push runs the reduced build.

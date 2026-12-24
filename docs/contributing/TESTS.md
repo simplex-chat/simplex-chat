@@ -38,7 +38,9 @@ The hspec suite `simplex-chat-test` of simplex-chat.cabal, with the entry point 
   `PictureSandboxTests` in the iOS simulator (ios.yml, after the smoke test with the core),
   and `PictureSandboxTest` of desktopTest in Gradle's test JVM (linux-apps), when `PICTURE_SANDBOX_LIBS` names
   the directory of the built libapp-lib and core.
-  For a core change, the two jobs `sandbox-sanitizers` of build.yml build the sandbox's host and module without GHC,
+  For a change of the picture sandbox, of its test images in tests/fixtures or of the CI files that run them
+  ([CI guide, sandbox-sanitizers](../../scripts/ci/README.md#sandbox-sanitizers)),
+  the two jobs `sandbox-sanitizers` of build.yml build the sandbox's host and module without GHC,
   with clang's ASan and UBSan, one with the memory of 32-bit builds, allocated by malloc and checked by bounds,
   and one with the guard pages of 64-bit builds, and replay the test images on disk of
   `/Media sandbox/` through them: `cbits/media-sandbox/tools/sanitize.sh 0 bounds` and `… 0 guard`; without a

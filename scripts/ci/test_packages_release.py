@@ -488,8 +488,11 @@ class ChangesTest(GitRepoTest):
     def test_core_change_builds_only_the_core(self):
         self.assertEqual(self.builds("src/Simplex/Chat.hs"), {"haskell"})
 
-    def test_picture_sandbox_change_builds_the_core_and_runs_the_ios_workflow(self):
-        self.assertEqual(self.builds("cbits/media-sandbox/host.c"), {"haskell", "ios-sim"})
+    def test_picture_sandbox_change_builds_the_core_and_runs_the_ios_workflow_and_the_sanitizers(self):
+        self.assertEqual(self.builds("cbits/media-sandbox/host.c"), {"haskell", "ios-sim", "sandbox-sanitizers"})
+
+    def test_sanitizer_test_image_or_checkout_change_builds_the_core_and_runs_the_sanitizers(self):
+        self.assertEqual(self.builds("tests/fixtures/test.jpg", "tests/fixtures/gif/animated.gif", "tests/fixtures/webp/animated.webp", "scripts/ci/submodules.sh"), {"haskell", "sandbox-sanitizers"})
 
     def test_api_fixture_change_builds_the_core_and_both_apps(self):
         self.assertEqual(self.builds("tests/fixtures/api/names/plan-known-expired.json"), {"haskell", "kotlin", "ios"})
@@ -558,7 +561,7 @@ class ChangesTest(GitRepoTest):
         self.assertEqual(self.builds("Dockerfile.build"), {"haskell"})
 
     def test_workflow_change_builds_the_core_and_kotlin(self):
-        self.assertEqual(self.builds(".github/workflows/build.yml"), {"haskell", "kotlin", "store-service"})
+        self.assertEqual(self.builds(".github/workflows/build.yml"), {"haskell", "kotlin", "store-service", "sandbox-sanitizers"})
 
     def test_build_action_change_builds_the_core_and_kotlin(self):
         self.assertEqual(self.builds(".github/actions/prepare-build/action.yml"), {"haskell", "kotlin"})

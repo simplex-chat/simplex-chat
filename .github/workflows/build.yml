@@ -115,6 +115,7 @@ jobs:
       ios-sim: ${{ steps.changes.outputs.ios-sim }}
       vlc: ${{ steps.changes.outputs.vlc }}
       store-service: ${{ steps.changes.outputs.store-service }}
+      sandbox-sanitizers: ${{ steps.changes.outputs.sandbox-sanitizers }}
       addon_tag: ${{ steps.addon.outputs.tag }}
       addon_draft: ${{ steps.addon.outputs.draft }}
       libs_latest: ${{ steps.latest_libs.outputs.tag }}
@@ -1555,7 +1556,7 @@ jobs:
   sandbox-sanitizers:
     name: "Sandbox under ASan and UBSan, ${{ matrix.memory }}"
     needs: maybe-release
-    if: needs.maybe-release.outputs.core_changed == 'true'
+    if: needs.maybe-release.outputs.sandbox-sanitizers == 'true' && !inputs.bench
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     permissions:

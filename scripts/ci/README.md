@@ -15,8 +15,8 @@ The step "Linux matrix" of maybe-release chooses the environments of build-linux
 
 | Run | build-linux | Also |
 |---|---|---|
-| reduced build | ubuntu-22.04 x86_64<br>for a core change: ubuntu-24.04-arm aarch64, the picture tests and the aeabi check | |
-| ready pull request, merge queue | ubuntu-24.04 x86_64<br>for a core change: ubuntu-24.04-arm aarch64, the picture tests and the aeabi check | for a core change: the simulator core in the macOS job, armv7a |
+| reduced build | ubuntu-22.04 x86_64<br>for a core change: ubuntu-24.04-arm aarch64, the picture tests and the aeabi check | for a sandbox change: [sandbox-sanitizers](#sandbox-sanitizers) |
+| ready pull request, merge queue | ubuntu-24.04 x86_64<br>for a core change: ubuntu-24.04-arm aarch64, the picture tests and the aeabi check | for a core change: the simulator core in the macOS job, armv7a<br>for a sandbox change: [sandbox-sanitizers](#sandbox-sanitizers) |
 | push to master or stable in simplex-chat/simplex-chat | ubuntu-22.04 and 24.04, x86_64 and aarch64 | build-macos, the simulator core, the Nix iOS cores for ios-core |
 
 On a push to master or stable in a fork, the release steps and tests are skipped; build-linux runs on ubuntu-22.04 x86_64 and on ubuntu-24.04-arm aarch64 and saves the -O0 build caches, and on master the Docker image caches, that the fork's dispatches restore.
@@ -105,7 +105,7 @@ The reduced build runs build-linux for every scope except ios and ios-core,
 build-linux on ubuntu-24.04-arm (aarch64) and test-postgres for core,
 and the macOS job for ios, ios-sim and, on a dispatch, ios-core.
 Both builds run Linux apps for kotlin, android, desktop-linux and a core change (`CORE_SOURCES` of packages_release.py),
-and armv7a for android.
+armv7a for android, and the two sanitizer jobs for sandbox-sanitizers.
 
 #### core
 
@@ -296,6 +296,27 @@ and armv7a for android.
   python3 scripts/ci/vlc-test.py check apps/multiplatform/common/src/commonMain/cpp/desktop/libs/linux-x86_64/vlc tests/fixtures/vlc
   python3 scripts/ci/vlc-test.py audio apps/multiplatform/common/src/commonMain/cpp/desktop/libs/linux-x86_64/vlc tests/fixtures/vlc
   ```
+
+#### sandbox-sanitizers
+
+- Globs: `BUILD_CHANGES["sandbox-sanitizers"]` in packages_release.py:
+  - cbits/media-sandbox/**: the picture sandbox, its submodules with their test images, and the harness in tools;
+  - tests/fixtures/*.jpg, tests/fixtures/*.png, tests/fixtures/gif/*.gif and tests/fixtures/webp/*.webp: the other test images that the harness replays;
+  - scripts/ci/submodules.sh and .github/workflows/build.yml, which check out and run them.
+- CI: the two jobs `sandbox-sanitizers` of build.yml on ubuntu-24.04, one per memory mode (matrix field `memory`),
+  in the reduced build and in the full matrix, except on a dispatch with `bench`:
+  the submodules checked out by scripts/ci/submodules.sh,
+  then `cbits/media-sandbox/tools/sanitize.sh 0 <memory>` (step "Build the sandbox with ASan and UBSan and replay the test images"):
+  the module generated, the host and the module compiled by clang with ASan and UBSan
+  into the replay and the libFuzzer target of tools/fuzz.c,
+  and the test images replayed through header reads, decodes and prepares, under othersLimits and previewLimits:
+  - `bounds`: the memory of 32-bit builds, allocated by calloc, grown by realloc and checked by bounds (`WASM_RT_USE_MMAP=0`);
+  - `guard`: the guard pages of 64-bit builds, with the host's SIGSEGV and SIGBUS handlers in place of ASan's.
+
+  A sanitizer report fails the job. The harness's fuzzing runs only outside CI.
+- Local, on Linux with clang, or the compiler of `SANITIZE_CC`: `cbits/media-sandbox/tools/sanitize.sh 0 bounds`;
+  without a memory argument it builds both, and a number of seconds in place of 0 also fuzzes from the test images
+  for that time in each build, writing the inputs that crash it to cbits/media-sandbox/generated/sanitize/crashes.
 
 #### badge-web
 
