@@ -38,6 +38,10 @@ The hspec suite `simplex-chat-test` of simplex-chat.cabal, with the entry point 
   `PictureSandboxTests` in the iOS simulator (ios.yml, after the smoke test with the core),
   and `PictureSandboxTest` of desktopTest in Gradle's test JVM (linux-apps), when `PICTURE_SANDBOX_LIBS` names
   the directory of the built libapp-lib and core.
+  For a core change, the job `sandbox-sanitizers` of build.yml builds the sandbox's host and module without GHC,
+  with clang's ASan and UBSan, with bounds checks and with guard pages, and replays the test images on disk of
+  `/Media sandbox/` through them: `cbits/media-sandbox/tools/sanitize.sh 0`; a number of seconds in place of 0 also
+  runs its libFuzzer target from those images for that time in each build, outside CI.
 - Coverage: `-fhpc` added to `ghc-options` of the test suite in simplex-chat.cabal.
 - The whole suite runs under `parallel` (Test.hs). A test that changes process-wide state, such as signal handlers,
   or that times calls of the picture sandbox's pool runs alone in a child process of the test binary:
