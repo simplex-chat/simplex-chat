@@ -3675,6 +3675,78 @@ final class PictureSandboxTests: XCTestCase {
     }
 
     @MainActor
+    func testFullScreenMovesOnFromARefusedFileToAnUnzoomedItem() throws {
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        let name = "refused-zoomed-\(UUID().uuidString).jpg"
+        try (Data([0xFF, 0xD8, 0xFF, 0xD9]) + Data(UUID().uuidString.utf8)).write(to: getAppFilePath(name))
+        defer { removeFile(name) }
+        defer { clearRefusedPictures() }
+        let goodName = "after-zoomed-\(UUID().uuidString).jpg"
+        try XCTUnwrap(picture(CGSize(width: 1600, height: 1200), .red).jpegData(compressionQuality: 0.9)).write(to: getAppFilePath(goodName))
+        defer { removeFile(goodName) }
+        let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let screenWidth = Int32((390 * windowScene.screen.scale).rounded(.up))
+        let refusedPath = getAppFilePath(name).path
+        let goodPath = getAppFilePath(goodName).path
+        let uri = try previewUri(picture(CGSize(width: 40, height: 30), .green))
+        let preview = try XCTUnwrap(awaitedPicture(previewRequest(uri)))
+        let refused = ChatItem(chatDir: .directRcv, meta: CIMeta.getSample(2, .now, "", .rcvRead), content: .rcvMsgContent(msgContent: .image(text: "", image: uri)), file: CIFile.getSample(fileId: 9534, fileName: name, filePath: name))
+        let newer = ChatItem(chatDir: .directRcv, meta: CIMeta.getSample(3, .now, "", .rcvRead), content: .rcvMsgContent(msgContent: .image(text: "", image: try previewUri(picture(CGSize(width: 40, height: 30), .blue)))), file: CIFile.getSample(fileId: 9535, fileName: goodName, filePath: goodName))
+        let items = ItemsModel.shared.reversedChatItems
+        ItemsModel.shared.reversedChatItems = [newer, refused]
+        defer { ItemsModel.shared.reversedChatItems = items }
+        let release = DispatchSemaphore(value: 0)
+        var holding = false
+        var widths: [Int32] = []
+        let lock = NSLock()
+        func state() -> (holding: Bool, widths: [Int32]) {
+            lock.lock()
+            defer { lock.unlock() }
+            return (holding, widths)
+        }
+        let open = chatImageOpen
+        chatImageOpen = { source, key, nonce, origin, width, height, info in
+            if let source, width != 0 {
+                let path = String(cString: source)
+                if path == refusedPath {
+                    lock.lock()
+                    holding = true
+                    lock.unlock()
+                    release.wait()
+                } else if path == goodPath {
+                    lock.lock()
+                    widths.append(width)
+                    lock.unlock()
+                }
+            }
+            return open(source, key, nonce, origin, width, height, info)
+        }
+        defer { chatImageOpen = open }
+        defer { release.signal() }
+        var visible = true
+        let window = UIWindow(windowScene: windowScene)
+        window.rootViewController = UIHostingController(rootView: FullScreenMediaView(chatItem: refused, image: preview, showView: Binding(get: { visible }, set: { visible = $0 })).environmentObject(ChatModel.shared))
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        XCTAssertTrue(runLoopUntil(5) { state().holding })
+        func scrollView(_ view: UIView) -> UIScrollView? {
+            view as? UIScrollView ?? view.subviews.lazy.compactMap(scrollView).first
+        }
+        try XCTUnwrap(scrollView(window)).setZoomScale(4, animated: false)
+        RunLoop.main.run(until: Date.now.addingTimeInterval(0.3))
+        release.signal()
+        XCTAssertTrue(runLoopUntil(5) { state().widths == [screenWidth] && !pictureDecodesPending }, "\(state().widths)")
+        RunLoop.main.run(until: Date.now.addingTimeInterval(1))
+        XCTAssertEqual(state().widths, [screenWidth])
+        XCTAssertEqual(scrollView(window)?.zoomScale, 1)
+        XCTAssertTrue(visible)
+    }
+
+    @MainActor
     func testFullScreenKeepsAnItemWhoseQueuedDecodeARotationCancels() throws {
         try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
         let names = (0..<3).map { "queued-\($0)-\(UUID().uuidString).jpg" }
