@@ -577,12 +577,7 @@ func getSharedContent(_ ip: NSItemProvider, _ senderProfile: LocalProfile, share
             ?? type
         return await withCheckedContinuation { cont in
             let _ = ip.loadDataRepresentation(forTypeIdentifier: picture.identifier) { data, _ in
-                let url = URL(fileURLWithPath: generateNewFileName(getTempFilesDirectory().path + "/" + "shared", "data", fullPath: true))
-                if let data, (try? data.write(to: url)) != nil {
-                    cont.resume(returning: url)
-                } else {
-                    cont.resume(returning: nil)
-                }
+                cont.resume(returning: data.flatMap(temporaryPictureFile))
             }
         }
     }
@@ -599,8 +594,13 @@ fileprivate func archivedPicture(_ url: URL, shareMemoryMB: Int?) -> URL? {
           archive.starts(with: "bplist00".utf8),
           let picture = archivedPictureData(archive)
     else { return nil }
-    let pictureUrl = URL(fileURLWithPath: generateNewFileName(getTempFilesDirectory().path + "/" + "shared", "data", fullPath: true))
-    return (try? picture.write(to: pictureUrl)) != nil ? pictureUrl : nil
+    return temporaryPictureFile(picture)
+}
+
+fileprivate func temporaryPictureFile(_ picture: Data) -> URL? {
+    let ext = ImageFileType.allCases.first { $0.matches(picture) }?.fileExtension ?? "data"
+    let url = URL(fileURLWithPath: generateNewFileName(getTempFilesDirectory().path + "/" + "IMG", ext, fullPath: true))
+    return (try? picture.write(to: url)) != nil ? url : nil
 }
 
 func archivedPictureData(_ archive: Data) -> Data? {

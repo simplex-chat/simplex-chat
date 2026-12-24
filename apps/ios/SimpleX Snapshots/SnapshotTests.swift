@@ -5267,6 +5267,24 @@ final class PictureSandboxTests: XCTestCase {
         removeFile(sent.filePath)
     }
 
+    func testSharedPictureWithoutAFileOfferedUnderTheExtensionOfItsFormat() async throws {
+        try XCTSkipUnless(hasChatCtrl(), "chat controller not initialized")
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: getTempFilesDirectory(), withIntermediateDirectories: true)
+        let image = try XCTUnwrap(UIImage(data: XCTUnwrap(picture(CGSize(width: 1280, height: 960), .orange).pngData())))
+        for provider in [NSItemProvider(object: image), NSItemProvider(item: image, typeIdentifier: UTType.image.identifier)] {
+            var offered: CryptoFile?
+            let shared = await getSharedContent(provider, User.sampleData.profile, shareMemoryMB: 17) { offered = $0 }
+            guard case let .failure(alert) = shared else { return XCTFail("not refused: \(sharedOutcome(shared))") }
+            XCTAssertEqual(alert.title, "Picture is too large")
+            let name = try XCTUnwrap(offered).filePath
+            let bytes = try getFileData(getAppFilePath(name), offered?.cryptoArgs)
+            XCTAssertTrue(name.hasPrefix("IMG_"), name)
+            XCTAssertEqual((name as NSString).pathExtension, ["PNG": "png", "JPEG": "jpg"][pictureFormat(bytes)], name)
+            removeFile(name)
+        }
+    }
+
     func testSharedScreenshotWithoutAFile() async throws {
         try XCTSkipUnless(hasChatCtrl(), "chat controller not initialized")
         try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)

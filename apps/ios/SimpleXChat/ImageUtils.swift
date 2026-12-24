@@ -663,16 +663,33 @@ public func loadThemeImage(_ base64Encoded: String) -> UIImage? {
     return frames.nextFrame().map { UIImage(cgImage: $0.image) }
 }
 
-public enum ImageFileType {
+public enum ImageFileType: CaseIterable {
     case jpeg
     case png
+    case gif
     case webp
+    case bmp
+    case tiff
 
     var signatures: [[UInt8?]] {
         switch self {
         case .jpeg: [[0xFF, 0xD8, 0xFF]]
         case .png: [[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]]
+        case .gif: [ascii("GIF87a"), ascii("GIF89a")]
         case .webp: [ascii("RIFF") + [nil, nil, nil, nil] + ascii("WEBP")]
+        case .bmp: [ascii("BM")]
+        case .tiff: [ascii("II*\0"), ascii("MM\0*")]
+        }
+    }
+
+    public var fileExtension: String {
+        switch self {
+        case .jpeg: "jpg"
+        case .png: "png"
+        case .gif: "gif"
+        case .webp: "webp"
+        case .bmp: "bmp"
+        case .tiff: "tiff"
         }
     }
 
