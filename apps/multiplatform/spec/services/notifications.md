@@ -95,6 +95,7 @@ Channel creation happens in `createNtfChannelsMaybeShowAlert()` ([line 315](../.
 - Creates a group summary notification ([line 146](../../android/src/main/java/chat/simplex/app/model/NtfManager.android.kt#L146)) with `setGroupSummary(true)`.
 - Content intent uses `TaskStackBuilder` for proper back stack.
 - Supports `NotificationAction.ACCEPT_CONTACT_REQUEST` action buttons via `NtfActionReceiver` broadcast receiver.
+- A notification with actions takes as its large icon the sender's picture already decoded (`cachedNotificationIcon`), else the app icon, so it is posted without a decode on the posting thread. With the app icon, its builder is kept in `iconUpdates`, and `updateLargeIcon` ([line 232](../../android/src/main/java/chat/simplex/app/model/NtfManager.android.kt#L232)) decodes the picture off that thread (`notificationIcon`, 256 × 256) and posts the notification again with it and `setOnlyAlertOnce(true)`, only while it is still shown and was not cancelled or replaced since.
 
 ### notifyCallInvitation
 
@@ -105,6 +106,7 @@ Channel creation happens in `createNtfChannelsMaybeShowAlert()` ([line 315](../.
 - **Foreground / unlocked**: Uses regular notification with Accept/Reject action buttons and a custom ringtone (`ring_once` raw resource).
 - Notification flags include `FLAG_INSISTENT` for repeating sound and vibration.
 - Call notification channel vibration pattern: `[250, 250, 0, 2600]` ms.
+- Posted once, with the caller's picture as its large icon, or after `CALL_ICON_WAIT_MS` (250 ms) with the app icon while the picture is still being decoded (`withNotificationIcon`). It is not posted when `cancelCallNotification` or `cancelAllNotifications` ran meanwhile, as when the call ended.
 
 ### Cancel operations
 
@@ -112,8 +114,8 @@ Channel creation happens in `createNtfChannelsMaybeShowAlert()` ([line 315](../.
 |---|---|---|
 | `cancelNotificationsForChat` | [L79](../../android/src/main/java/chat/simplex/app/model/NtfManager.android.kt#L79) | Cancels by `chatId.hashCode()`, cleans up group summary if no children remain |
 | `cancelNotificationsForUser` | [L93](../../android/src/main/java/chat/simplex/app/model/NtfManager.android.kt#L93) | Iterates and cancels all notifications for a given `userId` |
-| `cancelCallNotification` | [L277](../../android/src/main/java/chat/simplex/app/model/NtfManager.android.kt#L277) | Cancels the singleton call notification (`CallNotificationId = -1`) |
-| `cancelAllNotifications` | [L282](../../android/src/main/java/chat/simplex/app/model/NtfManager.android.kt#L282) | Cancels all via `NotificationManager.cancelAll()` |
+| `cancelCallNotification` | [L277](../../android/src/main/java/chat/simplex/app/model/NtfManager.android.kt#L277) | Cancels the singleton call notification (`CallNotificationId = -1`) and its pending post with a picture |
+| `cancelAllNotifications` | [L282](../../android/src/main/java/chat/simplex/app/model/NtfManager.android.kt#L282) | Cancels all via `NotificationManager.cancelAll()`, and every pending post with a picture |
 
 ### NtfActionReceiver
 
@@ -138,6 +140,7 @@ Implemented as a Kotlin `object` using the [TwoSlices](https://github.com/sshtoo
 - Calls `displayNotificationViaLib()` ([line 120](../../common/src/desktopMain/kotlin/chat/simplex/common/model/NtfManager.desktop.kt#L120)) which builds a `Toast` with title, content, icon, action buttons, and default action.
 - Icon images are written to a temporary PNG file via `prepareIconPath()` ([line 156](../../common/src/desktopMain/kotlin/chat/simplex/common/model/NtfManager.desktop.kt#L156)).
 - Default action on click opens the relevant chat via `openChatAction()`.
+- A notification with actions waits for the sender's picture (`withNotificationIcon`): it is shown at once when the picture is already decoded, else when its decode ends, at most `NOTIFICATION_ICON_WAIT_MS` (1 s), then with the app icon.
 
 ### notifyCallInvitation
 
@@ -146,6 +149,7 @@ Implemented as a Kotlin `object` using the [TwoSlices](https://github.com/sshtoo
 - Returns `false` if the SimpleX window is focused (in-app alert used instead).
 - Creates a notification with Accept and Reject action buttons.
 - Default click action opens the chat.
+- Shown with the caller's picture, or after at most `NOTIFICATION_ICON_WAIT_MS` (1 s) with the app icon (`withNotificationIcon`), unless `cancelCallNotification` or `cancelAllNotifications` cleared `ringingCall` meanwhile, as when the call ended. `cancelCallNotification` is called through `AppCommon.desktop.kt`'s `cancelCallNotification`.
 
 ### OS-native fallbacks
 
