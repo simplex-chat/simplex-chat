@@ -18,7 +18,11 @@ extra-source-files:
     README.md
     PRIVACY.md
     cabal.project
+    cbits/media-sandbox/*.h
     cbits/media-sandbox/generated/image-wasm.c
+    cbits/media-sandbox/generated/image-wasm.h
+    cbits/media-sandbox/wabt/wasm2c/*.h
+    cbits/media-sandbox/wabt/wasm2c/*.inc
 
 flag swift
   description: Enable swift JSON format
