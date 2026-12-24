@@ -1142,9 +1142,9 @@ testIssueFailureEncoding = do
       BIFUnexpected {message = "several words and : punctuation"}
     ]
   -- the row the CLI prints, and what a reader of the database sees
-  strEncode BIFServiceError {code = STECodeUsed, retryable = False} `shouldBe` "service_error final code_used"
-  strEncode BIFServiceError {code = STERateLimited, retryable = True} `shouldBe` "service_error retry rate_limited"
-  strEncode BIFServiceTimeout `shouldBe` "service_timeout"
+  buildBytes (strEncode BIFServiceError {code = STECodeUsed, retryable = False}) `shouldBe` "service_error final code_used"
+  buildBytes (strEncode BIFServiceError {code = STERateLimited, retryable = True}) `shouldBe` "service_error retry rate_limited"
+  buildBytes (strEncode BIFServiceTimeout) `shouldBe` "service_timeout"
   -- a row a later version wrote, or one edited by hand, still reads - as the text it holds
   strDecode "future_failure with text" `shouldBe` Right BIFUnexpected {message = "future_failure with text"}
   strDecode "service_timeout trailing" `shouldBe` Right BIFUnexpected {message = "service_timeout trailing"}

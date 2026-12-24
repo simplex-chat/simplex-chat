@@ -38,7 +38,7 @@ import Simplex.Chat.Protocol
     mcSimple,
   )
 import Simplex.Chat.Types (SharedMsgId (..), chatInitialVRange)
-import Simplex.Messaging.Encoding (Large (..), buildBytes, smpEncodeList)
+import Simplex.Messaging.Encoding (Large (..), SizedBuilder, buildBytes, builderLength, smpEncodeList)
 import Test.Hspec
 
 batchingTests :: Spec
@@ -198,7 +198,7 @@ deliveryTask taskId text =
 testRelayBatchSingletonOverflow :: IO ()
 testRelayBatchSingletonOverflow = do
   let task = deliveryTask 1 "overflow"
-      elemLen = B.length $ fwdElement task
+      elemLen = builderLength $ fwdElement task
       (body_, accepted, large) = batchDeliveryTasks1 chatInitialVRange (elemLen + 2) (task :| [])
   body_ `shouldBe` Nothing
   map deliveryTaskId accepted `shouldBe` []
@@ -215,7 +215,7 @@ testRelayBatchKeepsOrder = do
   map deliveryTaskId large `shouldBe` []
   body_ `shouldBe` Just (encodeBinaryBatch [fwdElement task1])
 
-fwdElement :: MessageDeliveryTask -> ByteString
+fwdElement :: MessageDeliveryTask -> SizedBuilder
 fwdElement MessageDeliveryTask {fwdSender, brokerTs, verifiedMsg} = encodeFwdElement (GrpMsgForward fwdSender brokerTs) verifiedMsg
 
 testFwdMemberName :: IO ()

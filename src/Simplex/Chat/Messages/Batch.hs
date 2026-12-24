@@ -9,6 +9,7 @@ module Simplex.Chat.Messages.Batch
   ( MsgBatch (..),
     BatchMode (..),
     encodeBatchElement,
+    batchElement,
     encodeFwdElement,
     encodeBinaryBatch,
     batchMessages,
@@ -34,8 +35,8 @@ import Simplex.Chat.Messages
 import Simplex.Chat.Protocol
 import Data.Maybe (fromMaybe, isJust)
 import Simplex.Chat.Types (GroupMember (..), LocalProfile (..), VersionRangeChat)
-import Simplex.Messaging.Encoding (Large (..), buildBytes, smpEncode, smpEncodeList)
-import Simplex.Messaging.Encoding.Builder (bytes, word8)
+import Simplex.Messaging.Encoding (Large (..), SizedBuilder, TailBuilder (..), buildBytes, builderLength, largePrefixed, smpEncode, smpEncodeList)
+import Simplex.Messaging.Encoding.Builder (bytes, joinWith, word8)
 
 data BatchMode = BMJson | BMBinary
   deriving (Eq, Show)
@@ -44,8 +45,12 @@ data BatchMode = BMJson | BMBinary
 -- Dual of elementP's '/'/'{'cases.
 encodeBatchElement :: Maybe SignedMsg -> ByteString -> ByteString
 encodeBatchElement Nothing body = body
-encodeBatchElement (Just SignedMsg {chatBinding, signatures}) body =
-  buildBytes $ "/" <> smpEncode (chatBinding, signatures) <> bytes body
+encodeBatchElement signedMsg_ body = buildBytes $ batchElement signedMsg_ body
+
+batchElement :: Maybe SignedMsg -> ByteString -> SizedBuilder
+batchElement Nothing body = bytes body
+batchElement (Just SignedMsg {chatBinding, signatures}) body =
+  "/" <> smpEncode (chatBinding, signatures) <> bytes body
 
 data MsgBatch = MsgBatch ByteString [SndMessage]
 
@@ -60,19 +65,20 @@ batchMessages :: BatchMode -> Maybe Int -> [Either ChatError SndMessage] -> [Eit
 batchMessages mode maxLen_ = addBatch . foldr addToBatch ([], [], [], 0, 0)
   where
     maxLen = fromMaybe maxEncodedMsgLength maxLen_
-    addToBatch :: Either ChatError SndMessage -> ([Either ChatError MsgBatch], [ByteString], [SndMessage], Int, Int) -> ([Either ChatError MsgBatch], [ByteString], [SndMessage], Int, Int)
+    addToBatch :: Either ChatError SndMessage -> ([Either ChatError MsgBatch], [(ByteString, SizedBuilder)], [SndMessage], Int, Int) -> ([Either ChatError MsgBatch], [(ByteString, SizedBuilder)], [SndMessage], Int, Int)
     addToBatch (Left err) acc = (Left err : addBatch acc, [], [], 0, 0) -- step over original error
     addToBatch (Right msg@SndMessage {msgBody, signedMsg_}) acc@(batches, bodies, msgs, len, n)
       | n' <= maxBatchElementCount && batchLen mode len' n' <= maxLen = (batches, body : bodies, msg : msgs, len', n')
       | maybe True (msgLen <=) maxLen_ = (addBatch acc, [body], [msg], msgLen, 1)
       | otherwise = (errLarge msg : addBatch acc, [], [], 0, 0)
       where
-        body = encodeBatchElement (if mode == BMBinary then signedMsg_ else Nothing) msgBody
-        msgLen = B.length body
+        signedMsg' = if mode == BMBinary then signedMsg_ else Nothing
+        body = (encodeBatchElement signedMsg' msgBody, batchElement signedMsg' msgBody)
+        msgLen = builderLength $ snd body
         len' = len + msgLen
         n' = n + 1
         errLarge SndMessage {msgId} = Left $ ChatError $ CEInternalError ("large message " <> show msgId)
-    addBatch :: ([Either ChatError MsgBatch], [ByteString], [SndMessage], Int, Int) -> [Either ChatError MsgBatch]
+    addBatch :: ([Either ChatError MsgBatch], [(ByteString, SizedBuilder)], [SndMessage], Int, Int) -> [Either ChatError MsgBatch]
     addBatch (batches, bodies, msgs, _, n)
       | n == 0 = batches
       | otherwise =
@@ -84,7 +90,7 @@ batchMessages mode maxLen_ = addBatch . foldr addToBatch ([], [], [], 0, 0)
 batchDeliveryTasks1 :: VersionRangeChat -> Int -> NonEmpty MessageDeliveryTask -> (Maybe ByteString, [MessageDeliveryTask], [MessageDeliveryTask])
 batchDeliveryTasks1 _vr maxLen = toResult . addToBatch ([], [], [], 0, 0) . L.toList
   where
-    addToBatch :: ([ByteString], [MessageDeliveryTask], [MessageDeliveryTask], Int, Int) -> [MessageDeliveryTask] -> ([ByteString], [MessageDeliveryTask], [MessageDeliveryTask], Int, Int)
+    addToBatch :: ([SizedBuilder], [MessageDeliveryTask], [MessageDeliveryTask], Int, Int) -> [MessageDeliveryTask] -> ([SizedBuilder], [MessageDeliveryTask], [MessageDeliveryTask], Int, Int)
     addToBatch acc [] = acc
     addToBatch acc@(msgBodies, accepted, large, len, n) (task : tasks)
       -- element can't fit even a singleton batch (4-byte binary-batch framing)
@@ -97,18 +103,18 @@ batchDeliveryTasks1 _vr maxLen = toResult . addToBatch ([], [], [], 0, 0) . L.to
       where
         MessageDeliveryTask {fwdSender, brokerTs = fwdBrokerTs, verifiedMsg} = task
         msgBody = encodeFwdElement GrpMsgForward {fwdSender, fwdBrokerTs} verifiedMsg
-        msgLen = B.length msgBody
+        msgLen = builderLength msgBody
         len' = len + msgLen
-    toResult :: ([ByteString], [MessageDeliveryTask], [MessageDeliveryTask], Int, Int) -> (Maybe ByteString, [MessageDeliveryTask], [MessageDeliveryTask])
+    toResult :: ([SizedBuilder], [MessageDeliveryTask], [MessageDeliveryTask], Int, Int) -> (Maybe ByteString, [MessageDeliveryTask], [MessageDeliveryTask])
     toResult (msgBodies, accepted, large, _, _) =
       let encoded = encodeBinaryBatch (reverse msgBodies)
           body = if null accepted then Nothing else Just encoded
        in (body, reverse accepted, reverse large)
 
 -- | Pack pre-encoded elements into binary batches within maxLen, preserving order.
--- Elements may mix forward ('encodeFwdElement') and authored ('encodeBatchElement')
+-- Elements may mix forward ('encodeFwdElement') and authored ('batchElement')
 -- forms; the receiver parses each by prefix. Also returns the count dropped as too large.
-batchElements :: Int -> [ByteString] -> ([ByteString], Int)
+batchElements :: Int -> [SizedBuilder] -> ([ByteString], Int)
 batchElements maxLen = finish . foldl' addToBatch ([], [], 0, 0, 0)
   where
     addToBatch (batches, elems, len, n, dropped) el
@@ -116,28 +122,28 @@ batchElements maxLen = finish . foldl' addToBatch ([], [], 0, 0, 0)
       | n + 1 <= maxBatchElementCount && len + elLen + (n + 1) * 2 + 2 <= maxLen = (batches, el : elems, len + elLen, n + 1, dropped)
       | otherwise = (closeBatch elems : batches, [el], elLen, 1, dropped)
       where
-        elLen = B.length el
+        elLen = builderLength el
     closeBatch elems = encodeBinaryBatch (reverse elems)
     finish (batches, elems, _, n, dropped)
       | n == 0 = (reverse batches, dropped)
       | otherwise = (reverse (closeBatch elems : batches), dropped)
 
 -- | Encode a batch element for relay groups: ><GrpMsgForward>[/<sigs>]<body>.
-encodeFwdElement :: GrpMsgForward -> VerifiedMsg 'Json -> ByteString
-encodeFwdElement fwd verifiedMsg = buildBytes $ ">" <> smpEncode fwd <> bytes (encodeBatchElement signedMsg_ msgBody)
+encodeFwdElement :: GrpMsgForward -> VerifiedMsg 'Json -> SizedBuilder
+encodeFwdElement fwd verifiedMsg = ">" <> smpEncode fwd <> batchElement signedMsg_ msgBody
   where
     (_, signedMsg_, msgBody) = verifiedMsgParts verifiedMsg
 
-encodeBatch :: BatchMode -> [ByteString] -> ByteString
+encodeBatch :: BatchMode -> [(ByteString, SizedBuilder)] -> ByteString
 encodeBatch _ [] = mempty
-encodeBatch _ [msg] = msg
-encodeBatch BMJson msgs = B.concat ["[", B.intercalate "," msgs, "]"]
-encodeBatch BMBinary msgs = buildBytes $ "=" <> smpEncodeList (map Large msgs)
+encodeBatch _ [(msg, _)] = msg
+encodeBatch BMJson msgs = buildBytes $ "[" <> joinWith "," (map snd msgs) <> "]"
+encodeBatch BMBinary msgs = encodeBinaryBatch $ map snd msgs
 
 -- Always uses batch format (no single-element shortcut) since elements may have F prefix.
-encodeBinaryBatch :: [ByteString] -> ByteString
+encodeBinaryBatch :: [SizedBuilder] -> ByteString
 encodeBinaryBatch [] = mempty
-encodeBinaryBatch msgs = buildBytes $ "=" <> smpEncodeList (map Large msgs)
+encodeBinaryBatch msgs = buildBytes $ "=" <> smpEncodeList (map (TailBuilder . largePrefixed) msgs)
 
 -- Returns length the batch would have if encoded.
 -- `len` - the total length of all `n` encoded elements (including signature prefixes)
@@ -224,5 +230,5 @@ batchProfiles maxLen =
     flush :: ([(ByteString, [GroupMember])], [ByteString], [GroupMember], Int, Int, [GroupMember]) -> [(ByteString, [GroupMember])]
     flush (batches, _, _, _, 0, _) = batches
     flush (batches, elems, members, _, _, _) =
-      (encodeBinaryBatch elems, members) : batches
+      (encodeBinaryBatch $ map bytes elems, members) : batches
     finish acc@(_, _, _, _, _, large) = (flush acc, large)
