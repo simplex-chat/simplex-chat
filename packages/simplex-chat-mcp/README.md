@@ -60,18 +60,43 @@ You need Node.js 22 or later, Claude Code, and the [SimpleX Chat app](https://si
 
 [REFERENCE.md](https://github.com/simplex-chat/simplex-chat/blob/master/packages/simplex-chat-mcp/REFERENCE.md) covers the plugin without the channel, several machines or containers, the status line, options, recovery and security.
 
+## Start with opencode
+
+You need Node.js 22 or later, [opencode](https://opencode.ai), and the SimpleX Chat app 7.1 or later.
+
+1. Add the plugin to `~/.config/opencode/opencode.json`, with the tools that you want to approve. Without the `permission` line, opencode runs commands and edits files in the project without asking anyone.
+
+   ```json
+   {
+     "plugin": ["@simplex-chat/mcp"],
+     "permission": {"bash": "ask", "edit": "ask", "webfetch": "ask", "read": {"*": "allow", "*.env": "ask", "*.env.*": "ask", "*.env.example": "allow"}},
+     "agent": {"plan": {"permission": {"edit": "deny"}}, "explore": {"permission": {"edit": "deny"}}}
+   }
+   ```
+
+2. Start `opencode` in your project, then run this in another terminal, scan the QR code with the SimpleX app and tap Join:
+
+   ```
+   npx -y @simplex-chat/mcp link --opencode
+   ```
+
+3. Join the session's group from the invitation in "opencode Control", and send prompts there. With opencode 1, in a project with earlier sessions, the group opens at your first prompt in the terminal. The permissions that opencode asks for, and its questions, come to that group too.
+
+opencode 2 reads the same `opencode.json`. Its background service keeps the session's group connected after you close the terminal. [What differs from Claude Code](https://github.com/simplex-chat/simplex-chat/blob/master/packages/simplex-chat-mcp/REFERENCE.md#opencode-plugin), and [in opencode 2](https://github.com/simplex-chat/simplex-chat/blob/master/packages/simplex-chat-mcp/REFERENCE.md#opencode-2), is in the reference.
+
 ## Safety
 
-- Anyone in "Claude Control" can join your sessions as an admin, so only invite people you trust.
+- Anyone in "Claude Control" or "opencode Control" can join your sessions as an admin, so only invite people you trust.
 - In a session, admins and owners can prompt the agent and approve what it does. Other members can only prompt, and observers can only read.
+- With opencode, whoever can prompt can run every tool that its `permission` allows, without an approval. Its [security policy](https://github.com/anomalyco/opencode/blob/v1.19.5/SECURITY.md) says that the permission system "is not designed to provide security isolation". Run it in a container or a virtual machine when you need that.
 - A tool approved for the session runs without asking until the session ends or `/revoke`. Claude Code still asks where its own rules require it, such as before a change to `.git` or `.bashrc`.
-- Claude Code doesn't run `!` or `/` commands sent in the group.
-- Agents send files to the group only if the group allows them.
+- Claude Code and opencode don't run `!` or `/` commands sent in the group.
+- Agents send files to the group only if the group allows them, and then without an approval. opencode's `read` rules don't apply to these files; with `"simplex_reply": "ask"` in `permission`, each call of `reply` asks.
 - Agents have no SimpleX address, so nobody can contact them first.
 
-## Only Claude Code, for now
+## Claude Code and opencode, for now
 
-The agent is tested with Claude Code. Tell us which other apps and models you want to use in [an issue](https://github.com/simplex-chat/simplex-chat/issues), or contribute.
+The agent is tested with Claude Code and opencode. Tell us which other apps and models you want to use in [an issue](https://github.com/simplex-chat/simplex-chat/issues), or contribute.
 
 ## Own a part of SimpleX
 

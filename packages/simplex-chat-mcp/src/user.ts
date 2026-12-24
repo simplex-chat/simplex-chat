@@ -2,6 +2,7 @@ import {join} from "path"
 import {CC, ChatEvent, T} from "@simplex-chat/types"
 import {api} from "simplex-chat"
 import {openCore} from "./core"
+import {host} from "./host"
 import {logError} from "./log"
 
 const userName = "User"
@@ -46,7 +47,7 @@ export class User {
     const [, connLink] = await this.chat.apiConnectPlan(this.user.userId, connLinkInvitation.connShortLink || connLinkInvitation.connFullLink)
     await this.chat.apiConnect(this.user.userId, false, connLink)
     const event = await connected
-    if (event === undefined) throw new Error("The User profile did not connect to Claude.")
+    if (event === undefined) throw new Error(`The User profile did not connect to ${host.agent}.`)
     await hub.apiSetContactCustomData(event.contact.contactId, {[userKey]: true})
   }
 

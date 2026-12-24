@@ -52,8 +52,8 @@ describe("display hook", () => {
     expect(Date.now() - started).toBeLessThan(2_000)
   })
 
-  it("loads only Node modules, paths.ts and service-request.ts", () => {
-    const lean = ["display", "paths", "service-request"]
+  it("loads only Node modules, host.ts, paths.ts and service-request.ts", () => {
+    const lean = ["display", "host", "paths", "service-request"]
     for (const name of lean) {
       const source = readFileSync(join(__dirname, "../../src", `${name}.ts`), "utf8")
       const imports = [...source.matchAll(/^import .* from "([^"]+)"$/gm)].map(([, module]) => module)

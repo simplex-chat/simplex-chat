@@ -3,6 +3,7 @@ import {T} from "@simplex-chat/types"
 import {api, bot} from "simplex-chat"
 import {ServiceClient} from "../../src/client"
 import {createDataFolder, hubFolder} from "../../src/files"
+import {host} from "../../src/host"
 import {CallLine} from "../../src/protocol"
 import {ServeOptions} from "../../src/serve"
 
@@ -27,8 +28,8 @@ export async function profileWithServer(smpAddress: string, filePrefix: string, 
   await chat.close()
 }
 
-export async function prepareRoot(smpAddress: string, root: string, xftpAddress?: string): Promise<void> {
-  for (const [folder, displayName] of [[hubFolder(root), "Claude"], [join(root, "_user"), "User"]]) {
+export async function prepareRoot(smpAddress: string, root: string, xftpAddress?: string, {agent} = host): Promise<void> {
+  for (const [folder, displayName] of [[hubFolder(root), agent], [join(root, "_user"), "User"]]) {
     createDataFolder(folder)
     await profileWithServer(smpAddress, join(folder, "simplex"), {displayName, fullName: "", peerType: T.ChatPeerType.Agent}, xftpAddress)
   }
