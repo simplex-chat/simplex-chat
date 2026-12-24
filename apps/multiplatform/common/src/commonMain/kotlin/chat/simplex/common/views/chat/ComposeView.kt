@@ -1392,6 +1392,9 @@ fun ComposeView(
       if (showAttachment && !voiceControlsShown) {
         AttachmentButton()
       }
+      if (appPlatform.isDesktop) {
+        ComposeEmojiButton(emojiPickerShown, emojiEnabled, ::onEmoji)
+      }
     }
   }
 
@@ -1518,7 +1521,6 @@ fun ComposeView(
     disableSendButton: Boolean,
     placeholder: String? = null,
     sendToConnect: (() -> Unit)? = null,
-    leadingActions: (@Composable () -> Unit)? = null,
     trailingActions: (@Composable (Boolean) -> Unit)? = null,
     attachmentAction: (@Composable () -> Unit)? = null,
   ) {
@@ -1570,7 +1572,6 @@ fun ComposeView(
       onMessageChange = ::onMessageChange,
       textStyle = textStyle,
       focusRequester = focusRequester,
-      leadingActions = leadingActions,
       trailingActions = trailingActions,
       attachmentAction = attachmentAction,
     )

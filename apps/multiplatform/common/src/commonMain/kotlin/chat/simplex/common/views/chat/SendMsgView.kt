@@ -63,7 +63,6 @@ fun SendMsgView(
   onMessageChange: (ComposeMessage) -> Unit,
   textStyle: MutableState<TextStyle>,
   focusRequester: FocusRequester? = null,
-  leadingActions: (@Composable () -> Unit)? = null,
   trailingActions: (@Composable (voiceControlsShown: Boolean) -> Unit)? = null,
   attachmentAction: (@Composable () -> Unit)? = null,
   ) {
@@ -71,7 +70,7 @@ fun SendMsgView(
   val outerPadding = PaddingValues(start = 12.dp, end = 14.dp, top = if (appPlatform.isAndroid) 8.dp else 4.dp, bottom = if (appPlatform.isAndroid) 8.dp else 5.dp)
   Row(Modifier.fillMaxWidth().padding(outerPadding), verticalAlignment = Alignment.Bottom) {
     val cs = composeState.value
-    val showVoiceButton = !nextConnect && cs.message.text.isEmpty() && showVoiceRecordIcon && !composeState.value.editing &&
+    val showVoiceButton = !nextConnect && showVoiceRecordIcon && !composeState.value.editing &&
         !composeState.value.forwarding && cs.liveMessage == null && (cs.preview is ComposePreview.NoPreview || recState.value is RecordingState.Started) && (cs.contextItem !is ComposeContextItem.ReportedItem)
     val showDeleteTextButton = rememberSaveable { mutableStateOf(false) }
     val sendMsgButtonDisabled = !sendMsgEnabled || !cs.sendEnabled() ||
@@ -79,7 +78,8 @@ fun SendMsgView(
         cs.endLiveDisabled ||
         !sendButtonEnabled
     val clicksOnTextFieldDisabled = !sendMsgEnabled || cs.preview is ComposePreview.VoicePreview || cs.inProgress
-    val voiceControlsShown = showVoiceButton && sendMsgEnabled
+    val voiceRecordButtonShown = showVoiceButton && sendMsgEnabled
+    val voiceControlsShown = voiceRecordButtonShown && cs.message.text.isEmpty()
     val sendButtonSize = remember { Animatable(24f) }
     val sendButtonAlpha = remember { Animatable(1f) }
     val scope = rememberCoroutineScope()
@@ -137,14 +137,9 @@ fun SendMsgView(
         .background(surfaceContainerHighColor()),
       verticalAlignment = Alignment.Bottom
     ) {
-      if (voiceControlsShown) {
+      if (voiceRecordButtonShown) {
         Box(Modifier.heightIn(min = 44.dp), contentAlignment = Alignment.Center) {
           RecordVoiceControl()
-        }
-      }
-      if (leadingActions != null) {
-        Box(Modifier.heightIn(min = 44.dp), contentAlignment = Alignment.Center) {
-          leadingActions()
         }
       }
       Box(Modifier.weight(1f)) {
