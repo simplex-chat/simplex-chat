@@ -4869,7 +4869,7 @@ final class PictureSandboxTests: XCTestCase {
         field.setOnTextChangedListener { _, images in added = images }
         let suggested = UIMenu(children: [UICommand(title: "Paste", action: #selector(UIResponderStandardEditActions.paste(_:)))])
         let menu = field.textView(field, editMenuForTextIn: NSRange(), suggestedActions: [suggested])
-        let paste = try XCTUnwrap((menu?.children.first as? UIMenu)?.children.first as? UIAction)
+        let paste = try XCTUnwrap((menu?.children.first as? UIMenu)?.children.first as? UIAction, "hasImages \(UIPasteboard.general.hasImages), suggested \(suggested.children.map(\.debugDescription)), menu \(menu?.children.map { ($0 as? UIMenu)?.children.map(\.debugDescription) ?? [$0.debugDescription] } ?? [])")
         let control = UIControl()
         control.addAction(paste, for: .primaryActionTriggered)
         AlertManager.shared.presentAlert = false
