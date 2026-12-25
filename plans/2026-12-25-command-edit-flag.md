@@ -78,7 +78,6 @@ An older app parses the text with its own core.
 
 ## Pending decisions
 
-- The drawing of a command with `edit`: built as the command followed by ✎; the other option is the command alone.
 - The syntax of several flags: built as flags separated by commas.
 - A message of one line that is one quoted command: built as that command, so that a tap sends `/filter 1` for `/'filter 1'`.
 - A tap with a draft in the message box: built as the draft replaced by the command.
