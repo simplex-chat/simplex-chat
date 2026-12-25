@@ -4404,9 +4404,11 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertEqual(boxes, [[4320, 4320], [0, 0]])
     }
 
-    func testPreviewRetryPauseEndsWithItsRequest() async throws {
-        let preview = "data:image/jpg;base64," + (Data([0xFF, 0xD8, 0xFF, 0xD9]) + Data(UUID().uuidString.utf8)).base64EncodedString()
+    func testPreviewRequestedAgainAfterItsRetryPauseEndedWithItsRequestIsDecodedAgain() async throws {
+        let size = CGSize(width: Int.random(in: 40...400), height: 44)
+        let preview = try previewUri(picture(size, UIColor(hue: .random(in: 0...1), saturation: 1, brightness: 1, alpha: 1)))
         let request = try XCTUnwrap(previewRequest(preview))
+        let scope = PictureScope()
         let lock = NSLock()
         var opens = 0
         let opened = {
@@ -4415,21 +4417,28 @@ final class PictureSandboxTests: XCTestCase {
             return opens
         }
         let open = chatImageOpen
-        chatImageOpen = { _, _, _, _, _, _, info in
+        chatImageOpen = { source, key, nonce, origin, width, height, info in
             lock.lock()
             opens += 1
+            let first = opens == 1
             lock.unlock()
-            info?.pointee.status = 2
-            return nil
+            if first {
+                info?.pointee.status = 2
+                return nil
+            }
+            return open(source, key, nonce, origin, width, height, info)
         }
         defer { chatImageOpen = open }
-        let load = Task { await loadPicture(request, in: PictureScope()) }
+        let load = Task { await loadPicture(request, in: scope) }
         _ = await waitUntil(5) { opened() == 1 }
         load.cancel()
-        let picture = await load.value
-        XCTAssertNil(picture)
+        let cancelled = await load.value
+        XCTAssertNil(cancelled)
         try await Task.sleep(nanoseconds: 500_000_000)
         XCTAssertEqual(opened(), 1)
+        let decoded = await loadPicture(request, in: scope)
+        XCTAssertEqual(decoded?.image.size, size)
+        XCTAssertEqual(opened(), 2)
     }
 
     func testRefusalAcrossTheClearingIsNotKept() {
