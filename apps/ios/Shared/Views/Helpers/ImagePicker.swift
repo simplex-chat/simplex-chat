@@ -16,7 +16,7 @@ struct LibraryImagePicker: View {
     @State var mediaAdded = false
 
     var body: some View {
-        LibraryMediaListPicker(addMedia: addMedia, selectionLimit: 1, pictureMaxSize: nil, square: true, didFinishPicking: didFinishPicking)
+        LibraryMediaListPicker(addMedia: addMedia, selectionLimit: 1, pictureMaxSize: nil, square: true, unknownFormatAlert: mkAlert(title: "Decoding error", message: "The image cannot be decoded. Please, try a different image or contact developers."), didFinishPicking: didFinishPicking)
     }
 
     private func addMedia(_ content: UploadContent) async {
@@ -43,6 +43,7 @@ struct LibraryMediaListPicker: UIViewControllerRepresentable {
     var filter: PHPickerFilter = .any(of: [.images, .videos])
     var pictureMaxSize: Int64? = MAX_IMAGE_SIZE
     var square = false
+    var unknownFormatAlert = pictureFormatCannotBeAddedAlert()
     var finishedPreprocessing: () -> Void = {}
     var didFinishPicking: (_ didSelectItems: Bool) async -> Void
 
@@ -84,7 +85,7 @@ struct LibraryMediaListPicker: UIViewControllerRepresentable {
             await withCheckedContinuation { cont in
                 loadFileURL(p, type: imageFileType(p)) { url in
                     if let url = url {
-                        let img = UploadContent.loadImageFileFromURL(url: url, maxSize: self.parent.pictureMaxSize, square: self.parent.square)
+                        let img = UploadContent.loadImageFileFromURL(url: url, maxSize: self.parent.pictureMaxSize, square: self.parent.square, unknownFormatAlert: self.parent.unknownFormatAlert)
                         cont.resume(returning: img)
                     } else {
                         cont.resume(returning: nil)

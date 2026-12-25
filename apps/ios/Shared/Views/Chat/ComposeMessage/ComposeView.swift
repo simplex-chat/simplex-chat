@@ -339,7 +339,7 @@ enum UploadContent: Equatable {
         }
     }
 
-    static func loadImageFileFromURL(url: URL, maxSize: Int64? = MAX_IMAGE_SIZE, square: Bool = false) -> UploadContent? {
+    static func loadImageFileFromURL(url: URL, maxSize: Int64? = MAX_IMAGE_SIZE, square: Bool = false, unknownFormatAlert: Alert = pictureFormatCannotBeAddedAlert()) -> UploadContent? {
         switch preparePicture(url, square: square, maxSize: maxSize, previewMaxSize: square ? 12500 : 14000) {
         case let .prepared(picture, preview):
             let data = picture.flatMap { Data(base64Encoded: $0) }
@@ -359,11 +359,14 @@ enum UploadContent: Equatable {
                 return .simpleImage(image: image)
             }
             return nil
+        case .unknownFormat:
+            AlertManager.shared.showAlert(unknownFormatAlert)
+            return nil
         case let .refused(refusal):
             logger.error("UploadContent: picture refused: \(refusal)")
         case let .transient(failure):
             logger.error("UploadContent: picture not prepared: \(failure)")
-        case .unknownFormat, .tooLarge: ()
+        case .tooLarge: ()
         }
         AlertManager.shared.showAlertMsg(title: "Decoding error", message: "The image cannot be decoded. Please, try a different image or contact developers.")
         return nil
@@ -400,6 +403,13 @@ enum UploadContent: Equatable {
         }
         return nil
     }
+}
+
+func pictureFormatCannotBeAddedAlert() -> Alert {
+    mkAlert(
+        title: "This picture format can't be added",
+        message: "Save the picture as a file and attach it."
+    )
 }
 
 // A badge only helps below the largest badge's limit, and not in incognito chats, so outside that

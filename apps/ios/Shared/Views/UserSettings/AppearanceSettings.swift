@@ -1120,7 +1120,7 @@ struct WallpaperImporter: ViewModifier {
     func body(content: Content) -> some View {
         content.sheet(isPresented: $showImageImporter) {
             // LALAL TODO: limit by 5 mb
-            LibraryMediaListPicker(addMedia: { if let filename = saveWallpaper($0) { onChooseImage(filename) } }, selectionLimit: 1, filter: .images, pictureMaxSize: MAX_WALLPAPER_SIZE, finishedPreprocessing: { }) { itemsSelected in
+            LibraryMediaListPicker(addMedia: { if let filename = saveWallpaper($0) { onChooseImage(filename) } }, selectionLimit: 1, filter: .images, pictureMaxSize: MAX_WALLPAPER_SIZE, unknownFormatAlert: mkAlert(title: "Decoding error", message: "The image cannot be decoded. Please, try a different image or contact developers."), finishedPreprocessing: { }) { itemsSelected in
                 await MainActor.run {
                     showImageImporter = false
                 }

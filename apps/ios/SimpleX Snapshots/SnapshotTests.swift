@@ -5098,6 +5098,10 @@ final class PictureSandboxTests: XCTestCase {
         AlertManager.shared.presentAlert = false
         let ico = try file("compose.ico", Data([0, 0, 1, 0, 1, 0]) + Data(count: 16))
         guard case .unknownFormat = preparePicture(ico, previewMaxSize: 14000) else { return XCTFail("not an unknown format") }
+        AlertManager.shared.alertView = nil
+        XCTAssertNil(UploadContent.loadImageFileFromURL(url: ico))
+        XCTAssertTrue(runLoopUntil(10) { AlertManager.shared.alertView != nil }, "presentAlert \(AlertManager.shared.presentAlert)")
+        AlertManager.shared.presentAlert = false
     }
 
     @MainActor
