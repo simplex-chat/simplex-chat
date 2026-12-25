@@ -1263,7 +1263,7 @@ testLongMessage =
       bob <## "      all read"
       alice <# ("bob> > " <> replicate 120 'a' <> "...")
       alice <## "      all read"
-      bob #$> ("/_get chat @2 count=1", chat', [((1, "all read"), Just (0, replicate 999 'a' <> "\n"))])
+      bob #$> ("/_get chat @2 count=1", chat', [((1, "all read"), Just (0, concat $ replicate 14 $ replicate 999 'a' <> "\n"))])
       Right _ <- sendChatCmdStr (chatController alice) ("/_update item @2 " <> longMsgId <> " text " <> multilineText 'b' 16)
       receiveMultiline bob "alice> [edited] " 'b' 16 ""
 

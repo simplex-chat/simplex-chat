@@ -381,7 +381,7 @@ quoteContent mc qmc ciFile_
       -- MCVoice _ voice -> MCVoice qTextOrFile voice
       _ -> maybe qmc (\t -> qmc {text = T.take maxQuotedLength t} :: MsgContent) $ splittableText qmc
   where
-    maxQuotedLength = 1000
+    maxQuotedLength = 14000
     -- if the message we're quoting with is one of the "large" MsgContents
     -- we replace the quote's content with MCText
     replaceContent = case mc of
