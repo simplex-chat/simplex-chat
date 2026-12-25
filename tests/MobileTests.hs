@@ -739,7 +739,7 @@ testImageOpenCApi ps = do
   heic <- writeTmp ps "photo.heic" $ "\0\0\0\x18" <> "ftypheic" <> B.replicate 12 0
   icon <- writeTmp ps "favicon.ico" $ "\0\0\1\0\1\0" <> B.replicate 16 0
   broken <- writeTmp ps "broken.jpg" "\xFF\xD8\xFF\xD9"
-  forM_ [(heic, (4320, 4320), 1), (icon, (4320, 4320), 2), (broken, (4320, 4320), 2), ("./tests/fixtures/missing.jpg", (4320, 4320), 5), ("./tests/fixtures/test.jpg", (0, 4320), 2), ("./tests/fixtures/test.jpg", (4320, 0), 2), ("data:image/jpg;base64,!", (4320, 4320), 2)] $ \(source, box, status) -> do
+  forM_ [(heic, (4320, 4320), 1), (icon, (4320, 4320), 1), (broken, (4320, 4320), 2), ("./tests/fixtures/missing.jpg", (4320, 4320), 5), ("./tests/fixtures/test.jpg", (0, 4320), 2), ("./tests/fixtures/test.jpg", (4320, 0), 2), ("data:image/jpg;base64,!", (4320, 4320), 2)] $ \(source, box, status) -> do
     (info', image') <- imageOpen source Nothing 1 box
     (source, take 1 info', image' == nullPtr) `shouldBe` (source, [status :: Int], True)
 
@@ -790,8 +790,9 @@ testImageHeaderCApi ps = do
   imageOpen (padded 65537) Nothing 0 (0, 0) `shouldReturn` ([0, 64, 32, 1, 1, 0, 0], nullPtr)
   imageOpen (padded 65536) Nothing 3 (0, 0) `shouldReturn` ([2, 0, 0, 0, 0, 0, 0], nullPtr)
   heic <- writeTmp ps "photo.heic" $ "\0\0\0\x18" <> "ftypheic" <> B.replicate 12 0
+  avif <- writeTmp ps "photo.avif" $ "\0\0\0\x18" <> "ftypavif" <> B.replicate 12 0
   broken <- writeTmp ps "broken.jpg" "\xFF\xD8\xFF\xD9"
-  forM_ [(heic, 1), (broken, 2), ("./tests/fixtures/missing.jpg", 5), ("data:image/jpg;base64,!", 2)] $ \(source, status) ->
+  forM_ [(heic, 1), (avif, 1), (broken, 2), ("./tests/fixtures/missing.jpg", 5), ("data:image/jpg;base64,!", 2)] $ \(source, status) ->
     imageOpen source Nothing 1 (0, 0) `shouldReturn` ([status, 0, 0, 0, 0, 0, 0], nullPtr)
   where
     dataUri bytes = "data:image/jpg;base64," <> BS.unpack (B64.encode bytes)

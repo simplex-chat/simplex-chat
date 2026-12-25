@@ -120,7 +120,7 @@ previewLimits = Limits {maxPixels = 2048 * 2048, maxFileBytes = 65536, memoryMB 
 slowPhones :: TimeLimit -> TimeLimit
 slowPhones (TimeLimit base perMegapixel maxTime) = TimeLimit (base * 1.5) (perMegapixel * 1.5) (maxTime * 1.5)
 
-data Failure = FUnsupported | FTooLarge | FRefused String | FTransient String
+data Failure = FUnsupported | FUnknownFormat String | FTooLarge | FRefused String | FTransient String
   deriving (Eq, Show)
 
 data ImageFormat = JPEG | PNG | WebP | GIF | BMP | TIFF
@@ -308,6 +308,7 @@ prepareOne limits input square output =
 failureText :: Failure -> String
 failureText = \case
   FUnsupported -> "unsupported image format"
+  FUnknownFormat e -> e
   FTooLarge -> "image is too large"
   FRefused e -> e
   FTransient e -> e
@@ -478,6 +479,7 @@ checkStatus session status = when (status /= 0) $ liftIO (statusMessage session 
 statusFailure :: CInt -> String -> Failure
 statusFailure status message = case status of
   #{const SANDBOX_UNSUPPORTED} -> FUnsupported
+  #{const SANDBOX_UNKNOWN_FORMAT} -> FUnknownFormat message
   #{const SANDBOX_MEMORY_LIMIT} -> FTooLarge
   #{const SANDBOX_OUT_OF_MEMORY} -> FTransient message
   #{const SANDBOX_SIGNAL_HANDLER} -> FTransient message

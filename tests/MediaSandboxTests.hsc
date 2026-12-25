@@ -66,7 +66,7 @@ mediaSandboxTests = do
     it "should decode JPEG with the pixels of hs-jpeg-turbo at each DCT scale whose frame fits its box unresized" testSameAsJpegTurbo
     it "should decode what was received of a cut-off JPEG and PNG" testCutOff
     it "should refuse malformed JPEG, PNG, TIFF, BMP, GIF and WebP pictures" testMalformed
-    it "should report HEIC and camera RAW as unsupported, and refuse AVIF, JPEG XL, ICO, PSD and BigTIFF" testUnsupported
+    it "should report HEIC and camera RAW as unsupported, and AVIF, JPEG XL, ICO, PSD and BigTIFF as unknown formats" testUnsupported
     it "should read the EXIF orientation of JPEG, TIFF and WebP" testOrientations
     it "should read a WebP's canvas from a prefix that ends before its image, and refuse a prefix that ends before its EXIF chunk" testWebpPrefixes
     it "should show CMYK JPEGs inverted, with and without Adobe's marker" testCmyk
@@ -273,7 +273,7 @@ testMalformed = do
     pixelsOf input >>= (`shouldSatisfy` isLeft)
   pixelsOf "\xFF\xD8\xFF\xD9" `shouldReturn` Left (FRefused "no image in JPEG")
   headerOf defaultLimits (InputBytes $ withWidth 65500) `shouldReturn` Right (ImageHeader JPEG 65500 23 1 1 1)
-  pixelsOf "\0\0\1\0" `shouldReturn` Left (FRefused "unsupported image format")
+  pixelsOf "\0\0\1\0" `shouldReturn` Left (FUnknownFormat "unsupported image format")
   forM_ inputs \input -> forM_ [0, 7 .. B.length input - 1] \i ->
     pixelsOf (flipByte i input) >>= \case
       Right _ -> pure ()
@@ -307,7 +307,7 @@ testUnsupported = do
       padded "II+\0\8\0\0\0",
       padded "MM\0+\0\8\0\0"
     ]
-    \input -> (input,) <$> headerOf defaultLimits (InputBytes input) `shouldReturn` (input, Left (FRefused "unsupported image format"))
+    \input -> (input,) <$> headerOf defaultLimits (InputBytes input) `shouldReturn` (input, Left (FUnknownFormat "unsupported image format"))
   let pyramid = tiffWith [(256, 3, 2), (257, 3, 1), (258, 3, 8), (259, 3, 1), (262, 3, 1), (273, 4, 134), (277, 3, 1), (278, 3, 1), (279, 4, 2), (330, 4, 8)] <> "\1\2"
   headerOf defaultLimits (InputBytes pyramid) `shouldReturn` Right (ImageHeader TIFF 2 1 1 1 1)
 
@@ -520,7 +520,8 @@ testModuleOutputChecks = do
   header [0, 1, 100, 200, 1, 1, 1] "" `shouldReturn` Right (ImageHeader JPEG 100 200 1 1 1)
   header [0, 4, 100, 200, 3, 0, 1] "" `shouldReturn` Right (ImageHeader GIF 100 200 3 0 1)
   header [0, 6, 100, 200, 1, 1, 8] "" `shouldReturn` Right (ImageHeader TIFF 100 200 1 1 8)
-  header [at + 28, 0, 1, 1, 1, 1, 1] "unsupported image format\0" `shouldReturn` Left FUnsupported
+  header [at + 28, #{const FORMAT_UNSUPPORTED}, 1, 1, 1, 1, 1] "unsupported image format\0" `shouldReturn` Left FUnsupported
+  header [at + 28, #{const FORMAT_UNKNOWN}, 1, 1, 1, 1, 1] "unsupported image format\0" `shouldReturn` Left (FUnknownFormat "unsupported image format")
   header [at + 28, 1, 1, 1, 1, 1, 1] "no image in JPEG\0" `shouldReturn` Left (FRefused "no image in JPEG")
   forM_ [[0, 0, 1, 1, 1, 1, 1], [0, 7, 1, 1, 1, 1, 1], [0, 3, 0, 1, 1, 1, 1], [0, 3, 65536, 1, 1, 1, 1], [0, 4, 1, 1, 0, 1, 1], [0, 4, 1, 1, 3, 65537, 1], [0, 1, 1, 1, 1, 1, 0], [0, 1, 1, 1, 1, 1, 9], [maxBound, 1, 1, 1, 1, 1, 1], [at + 28, 1, 1, 1, 1, 1, 1], [at + 28, 0, 1, 1, 1, 1, 1]] \fields ->
     header fields "\0" `shouldReturn` Left (FRefused "invalid sandbox output")

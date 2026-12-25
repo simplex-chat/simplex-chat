@@ -36,8 +36,6 @@ static struct {
 
 #define BMP_FILE_HEADER_SIZE 14
 
-#define FORMAT_UNKNOWN UINT32_MAX
-
 __attribute__((import_module("env"), import_name("read"))) void host_read(uint64_t offset, uint8_t *bytes, uint32_t size);
 
 __attribute__((import_module("env"), import_name("rows"))) void host_rows(const uint8_t *pixels, uint32_t y, uint32_t count);
@@ -60,7 +58,7 @@ const char *guest_message(const char *text)
   return message;
 }
 
-static int converted_by_platform(const uint8_t *data, size_t size)
+static int heif_or_camera_raw(const uint8_t *data, size_t size)
 {
   static const char brands[][5] = {"heic", "heix", "hevc", "hevx", "heim", "heis", "mif1", "msf1", "crx "};
   size_t i;
@@ -90,7 +88,7 @@ static uint32_t image_format(const uint8_t *data, size_t size)
     return FORMAT_BMP;
   if (size >= 4 && (!memcmp(data, "II*\0", 4) || !memcmp(data, "MM\0*", 4)))
     return FORMAT_TIFF;
-  return converted_by_platform(data, size) ? 0 : FORMAT_UNKNOWN;
+  return heif_or_camera_raw(data, size) ? FORMAT_UNSUPPORTED : FORMAT_UNKNOWN;
 }
 
 static DecodeMemory canvas_memory(void)
@@ -174,7 +172,7 @@ __attribute__((export_name("probe"))) uint32_t guest_probe(uint32_t size, uint32
       input_read(0, signature, length);
     header.format = image_format(signature, length);
     if (header.format == FORMAT_TIFF && tiff_camera_raw(size))
-      header.format = 0;
+      header.format = FORMAT_UNSUPPORTED;
     if (header.format == FORMAT_WEBP || header.format == FORMAT_GIF || header.format == FORMAT_BMP)
       error = read_whole(size);
   }

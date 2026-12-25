@@ -470,10 +470,10 @@ static int decoder_failure(sandbox *session, uint32_t address)
   return failure(session, SANDBOX_INVALID_OUTPUT);
 }
 
-static int unsupported(sandbox *session, uint32_t address)
+static int unsupported(sandbox *session, int status, uint32_t address)
 {
   if (copy_guest_message(session, address))
-    return SANDBOX_UNSUPPORTED;
+    return status;
   return failure(session, SANDBOX_INVALID_OUTPUT);
 }
 
@@ -1574,7 +1574,9 @@ int host_read_header(sandbox *session, uint32_t address, sandbox_header *header)
   if (!read_record(session, address, &record, sizeof(record)))
     return failure(session, SANDBOX_INVALID_OUTPUT);
   if (record.message != 0)
-    return record.header.format == 0 ? unsupported(session, record.message) : decoder_failure(session, record.message);
+    return record.header.format == FORMAT_UNSUPPORTED ? unsupported(session, SANDBOX_UNSUPPORTED, record.message)
+           : record.header.format == FORMAT_UNKNOWN   ? unsupported(session, SANDBOX_UNKNOWN_FORMAT, record.message)
+                                                      : decoder_failure(session, record.message);
   *header = record.header;
   if (header->format < FORMAT_JPEG || header->format > FORMAT_TIFF || header->width < 1 || header->width > MAX_SIDE || header->height < 1 ||
       header->height > MAX_SIDE || header->frames < 1 || header->loops > MAX_LOOPS || header->orientation < 1 || header->orientation > 8)
