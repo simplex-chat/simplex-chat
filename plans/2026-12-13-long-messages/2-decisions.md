@@ -240,6 +240,9 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
   - otherwise the quote keeps the image of the quoted message.
 - The sender's item shows the quote as sent.
 - 500 bytes leave a text reply that quotes an image with a full preview room to split, so its quote does not yield.
+  - With 3 mentions of long non-Latin names, such as 50 CJK characters each, no room is left.
+    A reply that needs more than one block then fails as too large, as any reply over one block fails on master.
+    Kept as is, to be confirmed by the owner before the merge.
 - Date: 2026-12-25; changed 2026-12-25, from 1,000 to 500 bytes.
 - Place: the SimpleX group of the session, the owner's answers to item 1 of the behaviour changes of #8555:
   - option A, the fixed limits;
@@ -428,6 +431,9 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
 - "Sent" of a continuation clears only "sending" and a warning.
 - "Received" stays, except for an error, as on master.
 - In groups, the same holds for each member's status; the item's own icon is as on master.
+- A member's status follows these rules also after every member received the item.
+  The item's icon then stays received, as on master.
+  Built as recommended, to be confirmed by the owner before the merge.
 - Recipients do not track lost continuations, as before.
 - A failure at send time stays a chat error.
 - Date: 2026-12-25.

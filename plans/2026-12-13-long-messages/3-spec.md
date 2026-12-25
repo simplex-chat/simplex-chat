@@ -210,6 +210,8 @@ replacesMemberSndStatus :: Bool -> GroupSndStatus -> GroupSndStatus -> Bool
 | received, of heads only | sending, sent, warning |
 
 An equal status is no change. Statuses other than sent, received, warning and error count as sending.
+`updateGroupItemsStatus` updates a member's status also on an item received by all members;
+it then neither recounts the item's status nor writes `via_proxy`, as on master.
 
 ## 2. State machines
 
@@ -741,8 +743,9 @@ iOS `ComposeView.swift`, `SimpleXChat/ImageUtils.swift`:
   - mode mentions only: a head without the mention, then its continuation with it;
   - the same with the item read before its continuation;
   - mode all: the same.
-- "show the send error of a member's continuation in that member's status" (D40):
-  - both members received; a continuation to one of them fails: that member's status is an error, the other's is not.
+- "show the send error of a member's continuation in that member's status until an edit is sent" (D40):
+  - both members received; a continuation to one of them fails: that member's status is an error, the other's is not;
+  - an edit's head is sent: that member's status is sent, the other's stays received, and the item stays received.
 - "send signed message over one block only by its signature whole" (R1, D28):
   - a signed group message of about 15,560 bytes of JSON reaches a member without continuations.
 - "should send long channel post and its history" (R5, R6):
