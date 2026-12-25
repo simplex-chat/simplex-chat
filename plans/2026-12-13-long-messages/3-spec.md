@@ -123,8 +123,9 @@ const val MAX_MSG_TEXT_LENGTH = 16_000
 fun showSendTextAsFileAlert(sendAsFile: () -> Unit)
 // the composed message without its text, then textFile
 suspend fun sendMessageAsync(..., textFile: CryptoFile? = null): List<ChatItem>?
-// views/helpers/Utils.kt
-fun saveTextFile(text: String): CryptoFile?  // message.md: app files, encrypted as set; tmpDir for a remote host
+// views/helpers/Utils.kt: generateNewFileName("message", "md", dir), message_<yyyyMMdd_HHmmss>.md (D29);
+// dir: app files, encrypted as set; tmpDir for a remote host
+fun saveTextFile(text: String): CryptoFile?
 ```
 
 ```swift
@@ -133,8 +134,9 @@ let MAX_MSG_TEXT_LENGTH = 16_000
 // UIAlertController: Cancel, Send as file as preferredAction
 func showSendTextAsFileAlert(_ sendAsFile: @escaping () -> Void)
 private func sendMessageAsync(..., textFile: CryptoFile? = nil) async -> ChatItem?
-// SimpleXChat/ImageUtils.swift
-public func saveTextFile(_ text: String) -> CryptoFile?  // message.md, encrypted as set
+// SimpleXChat/ImageUtils.swift: generateNewFileName("message", "md"), message_<yyyyMMdd_HHmmss>.md (D29);
+// app files, encrypted as set
+public func saveTextFile(_ text: String) -> CryptoFile?
 ```
 
 ## 2. State machines
@@ -325,8 +327,8 @@ flowchart LR
   C -- no --> M["sendMessageAsync, as today"]
   C -- yes --> A["the alert"]
   A -- Cancel --> K["the composed message stays"]
-  A -- "Send as file" --> F["saveTextFile: message.md"]
-  F --> T["sendMessageAsync: the attachment without its text, then message.md"]
+  A -- "Send as file" --> F["saveTextFile: message_yyyyMMdd_HHmmss.md, UTC (D29)"]
+  F --> T["sendMessageAsync: the attachment without its text, then the text file"]
 ```
 
 ### 3.6. An element over its batch limit (D28)
@@ -554,7 +556,7 @@ Broadcast bot `apps/simplex-broadcast-bot/src/Broadcast/Bot.hs`:
 Kotlin `views/chat/ComposeView.kt`, `views/helpers/Utils.kt`:
 - `sendMessage`, `sendMessageAsync` (sections 1.5 and 2.4):
   - the check on Send;
-  - with `textFile`, no text message: the attachment without its text, then `MCFile("")` with message.md;
+  - with `textFile`, no text message: the attachment without its text, then `MCFile("")` with the text file;
   - a quote goes with the first message.
 
 iOS `ComposeView.swift`, `SimpleXChat/ImageUtils.swift`:
@@ -674,9 +676,10 @@ Apps:
 - R11, D15, D16: the same title, text and buttons in both apps; Send as file calls its action.
   - Kotlin `LongMessageAlertTest.textOverLimitAlert`.
   - iOS `LongMessageTests.testTextOverLimitAlert`.
-- R11, D15, D16: Kotlin `LongMessageAlertTest.imageWithTextOverLimitSentAsFile`, in `ComposeView`:
+- R11, D15, D16, D29: Kotlin `LongMessageAlertTest.imageWithTextOverLimitSentAsFile`, in `ComposeView`:
   - Send shows the alert, with the same text as without an image;
-  - Send as file sends the image without its text, then message.md, in this order.
+  - Send as file sends the image without its text, then the text file, in this order;
+  - the text file is named `message_<yyyyMMdd_HHmmss>.md`.
 - R11, D15: Kotlin `LongMessageAlertTest.imageWithTextOverLimitCancelled`, in `ComposeView`:
   - Cancel sends nothing and keeps the text and the image.
 
@@ -684,7 +687,7 @@ Device test plan, for what the unit tests do not reach:
 
 - R11, D15, on an iPhone: a text over 16,000 characters with an image.
   - Send shows the alert.
-  - Send as file sends the image without its text, then message.md.
+  - Send as file sends the image without its text, then the text file, named `message_<yyyyMMdd_HHmmss>.md`.
   - Cancel keeps the text and the image.
   - It is not a unit test:
     - the send button has no label of its own (`SendMessageView.swift`, `sendMessageButton`);

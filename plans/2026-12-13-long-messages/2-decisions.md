@@ -1,7 +1,7 @@
 # Long messages: decisions
 
 The owner's decisions.
-D1 to D4, D7 to D20 and D22 to D28 were made for this plan.
+D1 to D4, D7 to D20 and D22 to D29 were made for this plan.
 D5 was made for `plans/2026-12-05-message-parts/` of the branch `ep/message-parts`, as its D9.
 It covers a case that this plan has too: a channel relay of an older version.
 
@@ -149,7 +149,7 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
 
 ### D15 (Q10). An alert on Send
 - Decision: the offer is an alert on Send, with Cancel and Send as file.
-  - The file is message.md.
+  - The file is a markdown file named with the time of sending (D29).
   - An image or another attachment goes first, without a caption.
   - Cancel keeps the composed message.
 - Its texts are plain spoken English, of at most two lines: D16.
@@ -173,6 +173,18 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
 - Shapes:
   - R11;
   - images/1-09-file-alert-decided.svg.
+
+### D29. The text file named with the time
+- Decision: the text file is named as images and voice messages are, `message_<yyyyMMdd_HHmmss>.md`.
+  - The time is the time of sending, in UTC.
+  - A name that is already taken gets `_1`, `_2` and so on.
+- Both apps name it the same way.
+- Date: 2026-12-25.
+- Place: the SimpleX group of the session, the owner's review of #8555, option A.
+  - Its note: `message.md` with a number showed how many text files were sent before.
+- Shapes:
+  - R11;
+  - part 3, sections 1.5 and 3.5.
 
 ## What recipients see
 
