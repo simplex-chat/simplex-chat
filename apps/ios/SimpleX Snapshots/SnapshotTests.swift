@@ -5801,6 +5801,15 @@ final class PictureSandboxTests: XCTestCase {
         return largest
     }
 
+    func testSharedPictureInAnUnknownFormatShowsTheFormatAlert() async throws {
+        try XCTSkipUnless(hasChatCtrl(), "chat controller not initialized")
+        let ico = try file("shared.ico", Data([0, 0, 1, 0, 1, 0]) + Data(count: 16))
+        let shared = await getSharedContent(try XCTUnwrap(NSItemProvider(contentsOf: ico)), User.sampleData.profile, shareMemoryMB: 512) { _ in XCTFail("offered") }
+        guard case let .failure(alert) = shared else { return XCTFail("not refused: \(sharedOutcome(shared))") }
+        XCTAssertEqual(alert.title, "This picture format can't be added")
+        XCTAssertEqual(alert.message, "Save the picture as a file and attach it.")
+    }
+
     func testSharedPictureOverTheFileSizeLimit() async throws {
         try XCTSkipUnless(hasChatCtrl(), "chat controller not initialized")
         let large = FileManager.default.temporaryDirectory.appendingPathComponent("large-\(UUID().uuidString).gif")
