@@ -88,9 +88,9 @@ Image, video and link items have their preview's size, measured when they are re
 opts in with `/_start ... media_sizes=on`, from a data URI of type jpg or png whose bytes start with that format's
 signature; an image's file replaces it with the size from the file's first 16 KB, when
 the file is received or when the item is sent. The iOS notification extension does not opt in, as on master (ep, 23 Dec,
-Y33 A): an item it receives has no `media`. Loading a chat measures nothing; an item without `media` keeps the
-apps' size read when it is shown: of a picture whose file is received, the size in the file's first 16 KB, else the
-preview's (ep, 25 Dec). A WebP's header is read from a prefix with `WebPDemuxPartial`, once its canvas is parsed,
+Y33 A): an item it receives has no `media`. Loading a chat measures nothing; the apps size the box of a shown item
+without the file's size in `media` by the flow of section 3, the size of a picture's, a video's or a link preview's box
+(ep, 25 Dec). A WebP's header is read from a prefix with `WebPDemuxPartial`, once its canvas is parsed,
 with one frame when the prefix ends before its first image; a WebP whose EXIF chunk lies past the prefix keeps the
 preview's size. Decodes need the whole WebP (`WebPDemux`).
 
@@ -212,10 +212,10 @@ Kotlin and `mediaSize` on iOS (ep, 25 Dec):
 flowchart TD
   A{"media from the file?"} -->|yes| B["the saved file size"]
   A -->|no| C{"a picture whose file is received?"}
+  C -->|no| F{"media from the preview?"}
   C -->|yes| D["the file's first 16 KB, read off the UI thread; the next steps until it returns"]
   D -->|a size| E["the read size, kept per file"]
   D -->|none| F
-  C -->|no| F{"media from the preview?"}
   F -->|yes| G["the saved preview size"]
   F -->|no| H["the preview's size: decoded, else its header's"]
   H -->|none| I["16:9"]
