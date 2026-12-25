@@ -256,7 +256,8 @@ Source: D2, D3 and D7.
 ### R8 (U5)
 
 - The quoted text is cut at a character boundary, so that the reply fits in one message:
-  - to 1,000 bytes when the reply includes an image, its own or the quoted message's;
+  - to 1,000 bytes when the reply includes an image, its own or the quoted message's,
+    or its content type is unknown to the sender's app;
   - to 14,000 bytes otherwise.
 - A reply with a preview of its own that does not fit one block quotes less, down to an empty text.
   Its own text is not cut.

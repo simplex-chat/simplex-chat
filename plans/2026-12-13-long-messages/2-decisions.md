@@ -222,10 +222,13 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
   - the reply's link preview;
   - the profile image of the reply's chat link;
   - the image of the quoted message, which the quote keeps.
+- A reply of a content type unknown to the sender's app also quotes up to 1,000 bytes.
 - Any other reply quotes up to 14,000 bytes of text.
 - A reply with its own preview quotes less when it does not fit one block, down to an empty text:
   - when its own text fits one block beside an empty quote, the quote keeps the room left there;
-  - otherwise its own text is split, and the quote keeps the room that the split leaves in the first block.
+  - otherwise the quote is cut first, to the room of the first block without either text;
+    its own text fills what is left of the first block, and the continuations;
+  - when its own text does not fit there, the quote is empty, and its own text is split from the first block.
 - Its own preview is one of the first four images above.
 - The bytes are counted as the text is encoded in the message, as a message is counted.
   The cut is at a character boundary.
@@ -233,7 +236,7 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
   The owner confirms them before the merge.
 - A quote is not split: it is the start of the text.
 - The quote's content follows master:
-  - a reply with its own image, as listed above, quotes plain text;
+  - a reply with its own image, as listed above, or of an unknown content type quotes plain text;
   - otherwise the quote keeps the image of the quoted message.
 - The sender's item shows the quote as sent.
 - Date: 2026-12-25.

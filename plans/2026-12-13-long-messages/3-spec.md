@@ -83,7 +83,7 @@ data CIMeta c d = CIMeta {..., itemPartial :: Maybe Bool}
 data SndMessage = SndMessage {..., msgConts :: [SndMessage], sentQuote :: Maybe MsgContent}
 
 -- pending messages with their event tags, in order: each x.msg.cont joins the message before it (D17)
-groupMsgConts :: [(ACMEventTag, SndMessage)] -> [SndMessage]
+attachMsgConts :: [(ACMEventTag, SndMessage)] -> [SndMessage]
 ```
 
 `RcvMessage` is as on master.
@@ -155,7 +155,8 @@ StoreRemoteFile {remoteHostId :: RemoteHostId, storeEncrypted :: Maybe Bool, loc
 -- Remote/Types.hs: the phone's file encryption, for the alert (D30)
 RHSConnected {sessionCode :: Text, encryptFiles :: Bool}
 -- Remote.hs: an encrypted file to a phone that does not encrypt is decrypted in memory, uploaded with
--- remoteStoreData, and deleted; to a phone that encrypts, it is uploaded as it is and kept encrypted (D36)
+-- remoteStoreData, and deleted; to a phone that encrypts, it is uploaded as it is and kept encrypted (D36);
+-- CEFileSize for an encrypted file over maxInMemoryFileSize, 1 MB, to a phone that does not encrypt
 storeRemoteFile :: RemoteHostId -> Maybe Bool -> CryptoFile -> CM CryptoFile
 -- Remote/Protocol.hs: an upload from memory; Remote/Transport.hs: FileBody, the handle or the bytes
 remoteStoreData :: RemoteHostClient -> ByteString -> FilePath -> ExceptT RemoteProtocolError IO FilePath
@@ -258,7 +259,7 @@ createSndMessages: the event encoded once, as on master
       a continuation that fails is reported as a chat error; the item keeps its head's result
     rows pending for a member
       the rows of the continuations follow the head's row; they are sent in the order of the rows
-      read back, each x.msg.cont row joins the message before it as a continuation (groupMsgConts)
+      read back, each x.msg.cont row joins the message before it as a continuation (attachMsgConts)
       so only the head and the last continuation request a notification (D17)
     a message sent alone
       the head, then deliverMsgConts
@@ -562,7 +563,7 @@ Design choices of the build:
 `Library/Internal.hs`:
 - `createSndMessages`: on `SELargeMsg`, `fitLongMsg`, then the head and its continuations (D27);
   `sentQuote` is the head's quote;
-- `assertOneBlock`: `SELargeMsg` when the event's encode with a msgId of 12 bytes is over one block (D35);
+- `assertOneBlock`: `SELargeMsg` when `blockRoom` of the event is below 0, with a msgId of a real size (D35);
 - `batchSendConnMessagesB`:
   - requests by `msgBatchReq`;
   - the continuations that fail are reported as chat errors;
@@ -598,7 +599,7 @@ Design choices of the build:
   An edit of a partial item shows as an edit.
 
 `Store/Messages.hs` (section 1.3):
-- `getPendingGroupMessages`: also reads `chat_msg_event`, and returns the rows through `groupMsgConts`.
+- `getPendingGroupMessages`: also reads `chat_msg_event`, and returns the rows through `attachMsgConts`.
 
 Plugin `src/messages.ts`:
 - `isLive`: true for `itemPartial` (section 4).
@@ -627,6 +628,8 @@ iOS `ComposeView.swift`, `SimpleXChat/ImageUtils.swift`:
   - a message of one block not split.
   - In each: the head lists the length and hash of each continuation;
     every block fits `maxEncodedMsgLength`; the start and the continuations join into the text.
+- "counts the JSON size of each character as aeson encodes it" (D31):
+  `jsonCharSize` equals the encoded size for every ASCII character and a sample of others.
 - `moreParts` in `x.msg.new` and `x.msg.update`, and `x.msg.cont`, encode and parse.
 - "parses a signed forward element in a compressed batch" (D28): the forward and the signed body.
 - `updateChanged`: the whole text of the item is unchanged; an extension at a part boundary is a change.
@@ -664,7 +667,9 @@ iOS `ComposeView.swift`, `SimpleXChat/ImageUtils.swift`:
   - the long one arrives whole.
 - "forward long message" (R5): received whole after a forward.
 - "first message by invitation over one block fails as too large" (D35):
-  - `SELargeMsg` for the message, and the contacts still connect, as on master.
+  - `SELargeMsg` for a message 1 byte over one block, and the contacts still connect, as on master.
+- "feed post over one block fails as too large" (D35):
+  - `SELargeMsg` for a post 1 byte over one block; the contact receives nothing.
 - "edit of a message without parts does not write its parts" (D26), SQLite only:
   - the recipient's query stats have no write of `parts_expected` after the edit of an ordinary message.
 - "complete long message with its reactions and links" (R3, D20):
@@ -759,7 +764,8 @@ Apps:
   - Kotlin `LongMessageAlertTest.textOverLimitAlertLinkedPhoneUnencrypted`: the second line.
 - R11, D36: `RemoteTests` "stores a locally encrypted file without a plain copy on the desktop":
   - to a phone that does not encrypt: the phone has the plain text; the desktop has no file left;
-  - stored encrypted: the phone's file and the desktop's copy read with the same key.
+  - stored encrypted: the phone's file and the desktop's copy read with the same key;
+  - an encrypted file over 1 MB to a phone that does not encrypt: "file size exceeds the limit".
 - R3, D37: on the recorded events, Kotlin `ChatItemUpdateTest` and iOS `ChatItemUpdateTests`:
   - `mentionInContinuationNotifiesInModeMentions`: one notification with the whole text;
   - `mentionInContinuationOfReadItemDoesNotNotify`;
