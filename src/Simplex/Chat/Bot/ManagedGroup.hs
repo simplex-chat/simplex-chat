@@ -40,7 +40,7 @@ data ManagedGroupConfig e = ManagedGroupConfig
     onStart :: GroupId -> IO (),
     onCommand :: GroupId -> GroupMemberRole -> Text -> IO (),
     onEvent :: GroupId -> e -> IO (),
-    coalesce :: [ManagedGroupEvent e] -> [ManagedGroupEvent e]
+    dropSuperseded :: [ManagedGroupEvent e] -> [ManagedGroupEvent e]
   }
 
 data ManagedGroupEvent e

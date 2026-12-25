@@ -18,7 +18,7 @@ ALTER TABLE groups ADD COLUMN relay_report_send_order BIGINT;
 ALTER TABLE groups ADD COLUMN relay_delivery_suspended SMALLINT NOT NULL DEFAULT 0;
 ALTER TABLE groups ADD COLUMN public_group_reported_at TIMESTAMPTZ;
 
-ALTER TABLE group_members ADD COLUMN report_received_at TIMESTAMPTZ;
+ALTER TABLE group_members ADD COLUMN report_accepted_at TIMESTAMPTZ;
 
 ALTER TABLE group_relays ADD COLUMN delivery_suspended SMALLINT NOT NULL DEFAULT 0;
 
@@ -53,7 +53,7 @@ DROP TABLE public_group_reports;
 
 ALTER TABLE group_relays DROP COLUMN delivery_suspended;
 
-ALTER TABLE group_members DROP COLUMN report_received_at;
+ALTER TABLE group_members DROP COLUMN report_accepted_at;
 
 ALTER TABLE groups DROP COLUMN public_group_reported_at;
 ALTER TABLE groups DROP COLUMN relay_delivery_suspended;
