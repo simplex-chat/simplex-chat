@@ -49,7 +49,7 @@ import Foreign.Storable (poke, pokeByteOff, pokeElemOff)
 import GHC.IO.Handle.FD (fdToHandle)
 import Simplex.Chat (defaultChatConfig)
 import Simplex.Chat.Controller (ChatConfig (..), ChatController (..))
-import Simplex.Chat.Library.Internal (filePrefix)
+import Simplex.Chat.Library.Internal (filePrefix, mediaLimits)
 import Simplex.Chat.Mobile.Shared
 import Simplex.Chat.Picture
 import Simplex.Chat.Util (chunkSize, encryptFile)
@@ -287,9 +287,9 @@ imageOpen origin cSource cKey cNonce maxWidth maxHeight info
       OthersPicture -> othersLimits
       OwnPicture -> pickedLimits
       OthersPreview -> previewLimits
-    openFileHeader file = filePrefix file >>= either (pure . Left . FRefused . show) (openHeader limits {displayTime = TimeLimit ms 0 ms} . InputBytes)
+    openFileHeader file = filePrefix file >>= either (pure . Left . FRefused . show) (openHeader limits {displayTime = displayTime fileMediaLimits} . InputBytes)
       where
-        ms = fileMediaTimeoutMs defaultChatConfig
+        fileMediaLimits = mediaLimits $ fileMediaTimeoutMs defaultChatConfig
     openFrames input = open limits input box
     fileInput (CryptoFile path cfArgs) = maybe (InputFile path) (InputEncrypted path) cfArgs
     openSource :: (ByteString -> IO (Either Failure a)) -> (CryptoFile -> IO (Either Failure a)) -> IO (Either Failure a)
