@@ -1804,7 +1804,7 @@ deleteGroupLinkIfExists user gInfo = do
   mapM_ (deleteGroupLink_ user gInfo) conn_
 
 deleteGroupLink_ :: User -> GroupInfo -> Connection -> CM ()
-deleteGroupLink_ user gInfo conn = do
+deleteGroupLink_ user gInfo conn@Connection {entityId} = maybe id (withUserContactLock "deleteGroupLink") entityId $ do
   deleteAgentConnectionAsync $ aConnId conn
   withStore' $ \db -> deleteGroupLink db user gInfo
 
