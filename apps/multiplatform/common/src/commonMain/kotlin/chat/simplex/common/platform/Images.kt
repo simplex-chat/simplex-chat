@@ -73,13 +73,15 @@ private const val PREVIEW_RETRY_PAUSE_STEP_MS = 10L
 
 private const val MAX_PREVIEW_BYTES = 65536
 
-val pictureBox = IntSize(minOf(MAX_PICTURE_SIDE, maxDrawnSide), minOf(MAX_PICTURE_SIDE, maxDrawnSide))
+private val pictureBoxSide = minOf(MAX_PICTURE_SIDE, maxDrawnSide)
+
+val pictureBox = IntSize(pictureBoxSide, pictureBoxSide)
 
 val sourceBox = IntSize(maxDrawnSide, maxDrawnSide)
 
 private val iconBox = IntSize(NOTIFICATION_ICON_SIDE, NOTIFICATION_ICON_SIDE)
 
-fun chatPictureBox(shownWidth: Int): IntSize = IntSize(shownWidth.coerceIn(1, minOf(MAX_PICTURE_SIDE, maxDrawnSide)), maxDrawnSide)
+fun chatPictureBox(shownWidth: Int): IntSize = IntSize(shownWidth.coerceIn(1, pictureBoxSide), maxDrawnSide)
 
 fun pictureCovers(picture: ImageBitmap, box: IntSize): Boolean =
   picture.width >= minOf(box.width.toLong(), box.height.toLong() * picture.width / picture.height)
@@ -88,7 +90,7 @@ fun squarePictureBox(side: Int, picture: IntSize): IntSize {
   fun covering(long: Int, short: Int): Int = ((side.toLong() * long + short - 1) / short).toInt()
   val width = if (picture.width > picture.height && picture.height > 0) covering(picture.width, picture.height) else side
   val height = if (picture.height > picture.width && picture.width > 0) covering(picture.height, picture.width) else side
-  return IntSize(width.coerceIn(1, minOf(MAX_PICTURE_SIDE, maxDrawnSide)), height.coerceIn(1, minOf(MAX_PICTURE_SIDE, maxDrawnSide)))
+  return IntSize(width.coerceIn(1, pictureBoxSide), height.coerceIn(1, pictureBoxSide))
 }
 
 internal expect fun writeFrame(image: Long, frame: ImageBitmap): Int
@@ -262,7 +264,7 @@ fun decodeReceivedPicture(key: String, source: String, cryptoArgs: CryptoFileArg
 }
 
 fun decodeBase64Image(dataUri: String, width: Int, pauseBeforeRetry: () -> Boolean): ImageBitmap? =
-  (decodePicture(dataUri, null, PictureOrigin.OthersPreview, IntSize(minOf(width, maxDrawnSide), minOf(MAX_PICTURE_SIDE, maxDrawnSide)), pauseBeforeRetry) as? PictureResult.Opened)?.value?.first
+  (decodePicture(dataUri, null, PictureOrigin.OthersPreview, IntSize(minOf(width, maxDrawnSide), pictureBoxSide), pauseBeforeRetry) as? PictureResult.Opened)?.value?.first
 
 fun decodeThemeImage(dataUri: String): ImageBitmap? =
   (decodePicture(dataUri, null, PictureOrigin.Others, pictureBox) as? PictureResult.Opened)?.value?.first
