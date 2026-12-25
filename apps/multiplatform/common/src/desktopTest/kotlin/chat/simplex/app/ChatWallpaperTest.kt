@@ -88,7 +88,7 @@ class ChatWallpaperTest {
   }
 
   @Test
-  fun aPickedWallpaperIsDecodedOffTheUiThread() = runComposeUiTest {
+  fun anUncachedWallpaperShowsTheBackgroundColourUntilDecoded() = runComposeUiTest {
     val file = File(wallpapersDir, "test-wallpaper-${System.nanoTime()}.png").apply { ImageIO.write(BufferedImage(4, 3, BufferedImage.TYPE_INT_RGB), "png", this) }
     FakePictures().use {
       val type = WallpaperType.Image(file.name, null, null)
