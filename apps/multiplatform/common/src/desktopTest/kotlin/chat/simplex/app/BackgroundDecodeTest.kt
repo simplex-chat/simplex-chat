@@ -62,6 +62,7 @@ import com.sshtools.twoslices.Toaster
 import com.sshtools.twoslices.ToasterFactory
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
@@ -86,6 +87,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import javax.imageio.ImageIO
 import kotlin.random.Random
@@ -1028,6 +1030,41 @@ class BackgroundDecodeTest {
       requesterBlocked.countDown()
       slots.forEach { it.countDown() }
       requester.close()
+    }
+  }
+
+  @Test
+  fun aPreviewRequestedAgainAfterItsRetryPauseEndedWithItsRequestIsDecodedAgain() = runBlocking {
+    awaitDecodes()
+    val preview = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.RED))
+    val key = PreviewKey(preview, pictureBox)
+    val scope = PictureScope()
+    val opens = AtomicInteger()
+    val requestCancelled = CountDownLatch(1)
+    val pauseEnded = CountDownLatch(1)
+    val requestedAgain = CountDownLatch(1)
+    val pictures = FakePictures { if (opens.incrementAndGet() == 1) { requestCancelled.await(DECODE_WAIT_SECONDS, TimeUnit.SECONDS); 2 } else null }
+    try {
+      val first = launch(Dispatchers.Default) {
+        PictureDecoder.decoded(PictureDecoder.previews, key, scope) {
+          base64ToBitmap(preview, it).also {
+            pauseEnded.countDown()
+            requestedAgain.await(DECODE_WAIT_SECONDS, TimeUnit.SECONDS)
+          }
+        }
+      }
+      until { pictures.opened.isNotEmpty() }
+      first.cancelAndJoin()
+      requestCancelled.countDown()
+      assertTrue(pauseEnded.await(DECODE_WAIT_SECONDS, TimeUnit.SECONDS))
+      val second = async(start = CoroutineStart.UNDISPATCHED) { PictureDecoder.decoded(PictureDecoder.previews, key, scope) { base64ToBitmap(preview, it) } }
+      requestedAgain.countDown()
+      assertEquals(40 to 30, second.await().let { it.width to it.height }, "shown as the error picture of the ended decode")
+      assertEquals(listOf(preview, preview), pictures.opened.toList())
+    } finally {
+      requestCancelled.countDown()
+      requestedAgain.countDown()
+      pictures.close()
     }
   }
 
