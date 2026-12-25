@@ -22,10 +22,6 @@ function commandKeywords(commands: T.ChatBotCommand[]): Set<string> {
   return out
 }
 
-function itemPartial({meta}: T.ChatItem): boolean {
-  return (meta as T.CIMeta & {itemPartial?: boolean}).itemPartial === true
-}
-
 // True for any non-terminal status — invited but not yet accepted, through
 // connected. Used to decide whether a contact is already in the group so we
 // don't trigger a re-invite (the SimpleX API resends the invitation for a
@@ -61,7 +57,6 @@ export class SupportBot {
   private grokFullyConnected = new Set<number>()
   // Suppress per-message Grok responses while activateGrok sends the initial combined response
   private grokInitialResponsePending = new Set<number>()
-  private grokHeldItems = new Map<number, number>()
 
   // Pending DMs for team group members (contactId → message)
   private pendingTeamDMs = new Map<number, string>()
@@ -389,26 +384,12 @@ export class SupportBot {
       const bc = chatInfo.groupInfo.businessChat
       if (!bc) continue
       if (chatItem.chatDir.groupMember.memberId !== bc.customerId) continue
-      if (itemPartial(chatItem)) {
-        this.grokHeldItems.set(chatItem.meta.itemId, chatInfo.groupInfo.groupId)
-        continue
-      }
       lastPerGroup.set(chatInfo.groupInfo.groupId, ci)
-    }
-    for (const [itemId, groupId] of this.grokHeldItems) {
-      if (lastPerGroup.has(groupId)) this.grokHeldItems.delete(itemId)
     }
     // Groups are independent — avoid serializing one group's xAI latency across the others.
     await Promise.allSettled(
       [...lastPerGroup.values()].map((ci) => this.processGrokChatItem(ci)),
     )
-  }
-
-  async onGrokChatItemUpdated(evt: CEvt.ChatItemUpdated): Promise<void> {
-    if (evt.user.userId !== this.grokUserId) return
-    const ci = evt.chatItem
-    if (itemPartial(ci.chatItem) || !this.grokHeldItems.delete(ci.chatItem.meta.itemId)) return
-    await this.processGrokChatItem(ci)
   }
 
   // --- Main profile message routing ---

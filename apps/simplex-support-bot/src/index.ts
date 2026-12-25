@@ -355,7 +355,6 @@ async function main(): Promise<void> {
     chat.on("receivedGroupInvitation", (evt) => supportBot?.onGrokGroupInvitation(evt))
     chat.on("connectedToGroupMember", (evt) => supportBot?.onGrokMemberConnected(evt))
     chat.on("newChatItems", (evt) => supportBot?.onGrokNewChatItems(evt))
-    chat.on("chatItemUpdated", (evt) => supportBot?.onGrokChatItemUpdated(evt))
   }
 
   // Step 10b: Refresh stale cards from before restart

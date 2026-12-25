@@ -25,7 +25,6 @@ import System.FilePath ((</>))
 broadcastBotTests :: SpecWith TestParams
 broadcastBotTests = do
   it "should broadcast message" testBroadcastMessages
-  it "should broadcast long message whole" testBroadcastLongMessage
 
 withBroadcastBot :: TestParams -> BroadcastBotOpts -> IO () -> IO ()
 withBroadcastBot ps opts test =
@@ -87,30 +86,10 @@ testBroadcastMessages ps = do
           cath <# "broadcast_bot> hello all!"
           alice <# "broadcast_bot> > hello all!"
           alice <## "      Forwarded to 3 contact(s), 0 errors"
-
-testBroadcastLongMessage :: HasCallStack => TestParams -> IO ()
-testBroadcastLongMessage ps = do
-  botLink <-
-    withNewTestChat ps botDbPrefix broadcastBotProfile $ \bc_bot ->
-      withNewTestChat ps "alice" aliceProfile $ \alice -> do
-        connectUsers bc_bot alice
-        bc_bot ##> "/ad"
-        getContactLink bc_bot True
-  withBroadcastBot ps (mkBotOpts ps [KnownContact 2 "alice"]) $
-    withTestChat ps "alice" $ \alice ->
-      withNewTestChat ps "bob" bobProfile $ \bob -> do
-        alice <## "subscribed 1 connections on server localhost"
-        bob `connectVia` botLink
-        Right _ <- sendChatCmdStr (chatController alice) ("@broadcast_bot " <> multilineText 'a' 16)
-        receiveMultiline bob "broadcast_bot> " 'a' 16 ""
-        receiveMultiline alice "broadcast_bot> " 'a' 16 ""
-        alice <# ("broadcast_bot> > " <> replicate 120 'a' <> "...")
-        alice <## "      Forwarded to 2 contact(s), 0 errors"
-
-connectVia :: HasCallStack => TestCC -> String -> IO ()
-cc `connectVia` botLink = do
-  cc ##> ("/c " <> botLink)
-  cc <## "connection request sent!"
-  cc <## "broadcast_bot (Broadcast Bot): contact is connected"
-  cc <# "broadcast_bot> Hello! I am a broadcast bot."
-  cc <## "I broadcast messages to all connected users from @alice."
+  where
+    cc `connectVia` botLink = do
+      cc ##> ("/c " <> botLink)
+      cc <## "connection request sent!"
+      cc <## "broadcast_bot (Broadcast Bot): contact is connected"
+      cc <# "broadcast_bot> Hello! I am a broadcast bot."
+      cc <## "I broadcast messages to all connected users from @alice."

@@ -721,38 +721,6 @@ describe("Grok Conversation", () => {
     expectAnySent("To create a group, tap +, then New Group.")
   })
 
-  test("long message: Grok answers once, at the update with its whole text", async () => {
-    const text = "How do I create a group with many members?"
-    addCustomerMessageToHistory(text, GROK_LOCAL_GROUP_ID)
-    const evt = grokViewCustomerMessage("How do I create")
-    const start = evt.chatItems[0].chatItem
-    start.meta.itemPartial = true
-    await bot.onGrokNewChatItems(evt)
-    await bot.onGrokChatItemUpdated(updatedEvent(GROK_LOCAL_GROUP_ID, {...start, meta: {...start.meta, itemText: "How do I create a group"}}, GROK_USER_ID))
-    expect(grokApi.calls.length).toBe(0)
-    const whole = makeChatItem({dir: "groupRcv", text, memberId: CUSTOMER_ID})
-    whole.meta.itemId = start.meta.itemId
-    await bot.onGrokChatItemUpdated(updatedEvent(GROK_LOCAL_GROUP_ID, whole, GROK_USER_ID))
-    expect(grokApi.calls.map(c => c.message)).toEqual([text])
-  })
-
-  test("long message whose rest never comes: Grok answers the customer's next message with its start in history", async () => {
-    addCustomerMessageToHistory("How do I create", GROK_LOCAL_GROUP_ID)
-    const evt = grokViewCustomerMessage("How do I create")
-    const start = evt.chatItems[0].chatItem
-    start.meta.itemPartial = true
-    await bot.onGrokNewChatItems(evt)
-    expect(grokApi.calls.length).toBe(0)
-    addCustomerMessageToHistory("Hello?", GROK_LOCAL_GROUP_ID)
-    await bot.onGrokNewChatItems(grokViewCustomerMessage("Hello?"))
-    expect(grokApi.calls.map(c => c.message)).toEqual(["Hello?"])
-    expect(grokApi.calls[0].history).toContainEqual({role: "user", content: "How do I create"})
-    const whole = makeChatItem({dir: "groupRcv", text: "How do I create a group?", memberId: CUSTOMER_ID})
-    whole.meta.itemId = start.meta.itemId
-    await bot.onGrokChatItemUpdated(updatedEvent(GROK_LOCAL_GROUP_ID, whole, GROK_USER_ID))
-    expect(grokApi.calls.map(c => c.message)).toEqual(["Hello?"])
-  })
-
   test("customer non-text in GROK → no Grok API call", async () => {
     await bot.onGrokNewChatItems(grokViewCustomerMessage("", "image"))
     expect(grokApi.calls.length).toBe(0)
