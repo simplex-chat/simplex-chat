@@ -249,7 +249,10 @@ Source: D2, D3 and D7.
 - The quoted text is cut at a character boundary, so that the reply fits in one message:
   - to 1,000 bytes when the reply includes an image, its own or the quoted message's;
   - to 14,000 bytes otherwise.
+- A reply with a preview of its own that does not fit one block quotes less, down to an empty text.
+  Its own text is not cut.
 - The bytes are counted as the text is encoded in the message.
+- The sender's item shows the quote as sent.
 - A reply with its own image quotes plain text, as today.
   Otherwise the quote keeps the image of the quoted message, as today.
 - Source: D31.

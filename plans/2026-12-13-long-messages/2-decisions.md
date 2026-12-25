@@ -208,18 +208,27 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
   - the profile image of the reply's chat link;
   - the image of the quoted message, which the quote keeps.
 - Any other reply quotes up to 14,000 bytes of text.
-- The bytes are counted as the text is encoded in the message, as for splitting a long message.
+- A reply with its own preview quotes less when it does not fit one block, down to an empty text:
+  - when its own text fits one block beside an empty quote, the quote keeps the room left there;
+  - otherwise its own text is split, and the quote keeps the room that the split leaves in the first block.
+- Its own preview is one of the first three images above; a chat link keeps the fixed limit.
+- The bytes are counted as the text is encoded in the message, as a message is counted.
   The cut is at a character boundary.
-  This counting and the list of images were chosen under this decision; the owner confirms them before the merge.
+- The list of images and the handling of the edge cases were chosen under this decision.
+  The owner confirms them before the merge.
 - A quote is not split: it is the start of the text.
 - The quote's content follows master:
   - a reply with its own image, as listed above, quotes plain text;
   - otherwise the quote keeps the image of the quoted message.
+- The sender's item shows the quote as sent.
 - Date: 2026-12-25.
-- Place: the SimpleX group of the session, the owner's answer to item 1 of the behaviour changes of #8555, option A.
+- Place: the SimpleX group of the session, the owner's answers to item 1 of the behaviour changes of #8555:
+  - option A, the fixed limits;
+  - the bytes counted as encoded;
+  - option B, the quote of a reply with its own preview yields to it.
 - Shapes:
   - R8;
-  - part 3, sections 1.1, 6 and 7.
+  - part 3, sections 1.1, 1.2, 6 and 7.
 
 ## What recipients see
 

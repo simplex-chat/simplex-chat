@@ -49,10 +49,20 @@ headStart :: ChatMsgEvent e -> ChatMsgEvent e
 -- for an event that its encode found too large (D27): the head with the start of the text and moreParts,
 -- and the texts of the continuations; Nothing without text to split or over maxMoreParts continuations
 splitLongMsg :: VersionRangeChat -> ChatMsgEvent 'Json -> Maybe (ChatMsgEvent 'Json, NonEmpty Text)
+-- for an event that its encode found too large: the event to send and its continuations;
+-- a reply with its own preview has its quote's text cut first (D31), any other event is split
+fitLongMsg :: VersionRangeChat -> ChatMsgEvent 'Json -> Maybe (ChatMsgEvent 'Json, [Text])
+-- the bytes that the event leaves in one block, with a msgId of 16 bytes
+blockRoom :: VersionRangeChat -> ChatMsgEvent 'Json -> Int
 -- the longest start of the text within n bytes in a JSON string, and the rest
 splitAtJsonSize :: Int -> Text -> (Text, Text)
 splittableText :: MsgContent -> Maybe Text
 ```
+
+`fitLongMsg` for a reply with a quote and a preview of its own:
+1. When the reply fits one block with an empty quote text, the quote's text is cut to the room left; one block.
+2. Otherwise the quote's text is cut to the room in a head with an empty start, and the reply is split.
+3. When that split needs more than 4 blocks, the quote's text is empty, and the reply is split.
 
 `splitLongMsg` in one pass:
 - each block has `maxEncodedMsgLength` bytes, signed or not (D28);
@@ -67,8 +77,9 @@ splittableText :: MsgContent -> Maybe Text
 -- Just True while more parts of the text are expected; omitted otherwise (D20)
 data CIMeta c d = CIMeta {..., itemPartial :: Maybe Bool}
 
--- the continuations of a message that its encode found too large; empty for any other message
-data SndMessage = SndMessage {..., msgConts :: [SndMessage]}
+-- the continuations of a message that its encode found too large; empty for any other message;
+-- the quote as sent, for such a message (D31)
+data SndMessage = SndMessage {..., msgConts :: [SndMessage], sentQuote :: Maybe MsgContent}
 ```
 
 `RcvMessage` is as on master.
@@ -196,9 +207,12 @@ createSndMessages: the event encoded once, as on master
     a signed element over its batch limit by its signature
       a batch of its own; deliverMessagesB compresses its body to the connection's limit (3.6)
       the delivery fails with today's error when the compressed body does not fit
-  too large, splitLongMsg: Nothing
+  too large, a reply with its own preview and a quote (D31)
+    fitLongMsg cuts the quote's text: one block, or a head and continuations (1.1)
+    the item's quote is the quote as sent
+  too large, fitLongMsg: Nothing
     SELargeMsg, as on master
-  too large, splitLongMsg: a head and continuations
+  too large, fitLongMsg: a head and continuations
     the head and its continuations stored in the same transaction
     a channel with a relay below msgContVersion
       SELargeMsg for the whole send; the stored rows stay until the cleanup of messages after 30 days
@@ -255,13 +269,14 @@ sequenceDiagram
   C->>C: assertMsgTextLength: text up to 16,000 characters, except notes
   C->>I: the items in one call, as on master
   I->>I: createSndMessages: each event encoded once, as on master
-  I->>I: too large: splitLongMsg; the head and its continuations stored in one transaction
+  I->>I: too large: fitLongMsg; the head and its continuations stored in one transaction
+  I->>I: a reply with its own preview: its quote's text cut first (D31)
   I->>I: a channel with continuations and a relay below msgContVersion: SELargeMsg
   I->>B: batchMessages: the head ends its batch, each continuation in its own batch
   I->>B: batchMessages: a signed element over the limit by its signature in its own batch
   I->>I: deliverMessagesB: a body over the limit compressed to it, as on master
   I->>A: the batches in order; the last continuation with the message's notification
-  C->>C: saveSndChatItems: one item for each head, with the whole text
+  C->>C: saveSndChatItems: one item for each head, with the whole text and the quote as sent
 ```
 
 A message sent alone, such as an edit to a contact, is delivered as on master.
@@ -313,7 +328,7 @@ flowchart LR
   S -- no --> U["the current content as a new event, encoded once"]
   U --> F{"Over the batch limit?"}
   F -- no --> E["sent as on master"]
-  F -- yes --> L["splitLongMsg: a new head and its continuations"]
+  F -- yes --> L["fitLongMsg: a new head and its continuations, or one block with its quote cut"]
   H --> B["batchElements, then each batch over the limit compressed to it (3.6)"]
   P --> B
   E --> B
@@ -433,8 +448,9 @@ Design choices of the build:
    A continuation that matches a later entry arrived out of order and is dropped with a log.
 3. The JSON keys of `MsgPart` are derived from its fields, `partLength` and `partHash`.
    `len` and `hash` as field names would clash under `-Werror=name-shadowing` (`Types.hs` has `hash`).
-4. `splitLongMsg` runs only where an existing encode found the event too large (D27).
+4. `fitLongMsg` runs only where an existing encode found the event too large (D27).
    An event that needs over 4 blocks gets `Nothing`, so it is refused with `SELargeMsg`, as on master.
+   So the quote of a reply that fits costs nothing more (D31).
 5. A continuation that does not match is dropped with a log, as any other; no "bad signature" item is created.
 6. The mentions of a continuation are resolved with the mentions of the item's latest message, its head.
 7. Each continuation also updates the item's last version, so an edited item's history has the whole text.
@@ -498,9 +514,11 @@ Design choices of the build:
   - It does not apply to notes or forwards.
 - The send and edit call sites are as on master: the split is in `createSndMessages` (D27).
 - `SendMessageBroadcast`: `deliverMsgConts` for all continuations, after the items are created.
+- `prepareSndItemsData`: the item's quote is the message's `sentQuote` when the send cut it (D31).
 
 `Library/Internal.hs`:
-- `createSndMessages`: on `SELargeMsg`, `splitLongMsg`, then the head and its continuations (D27);
+- `createSndMessages`: on `SELargeMsg`, `fitLongMsg`, then the head and its continuations (D27);
+  `sentQuote` is the head's quote;
 - `batchSendConnMessagesB`:
   - requests by `msgBatchReq`;
   - the continuations that fail are reported as chat errors;
@@ -514,7 +532,7 @@ Design choices of the build:
 - `quoteContent`: the quoted text cut by `splitAtJsonSize` (D31):
   - to 1,000 bytes when the reply's content is replaced by plain text, or the quote keeps an image;
   - to 14,000 bytes otherwise;
-- `sendHistory`: section 3.4; each batch over the limit compressed to it (D28);
+- `sendHistory`: section 3.4, with `fitLongMsg`; each batch over the limit compressed to it (D28);
 - `saveRcvChatItem'`: `setItemParts` for an item created from a head.
 
 `Library/Subscriber.hs`:
@@ -566,6 +584,8 @@ iOS `ComposeView.swift`, `SimpleXChat/ImageUtils.swift`:
 - "parses a signed forward element in a compressed batch" (D28): the forward and the signed body.
 - `updateChanged`: the whole text of the item is unchanged; an extension at a part boundary is a change.
 - "quotes 1,000 bytes of JSON text in an image reply" (D31): 1,000 newlines quoted as 500.
+- "cuts the quote of an image reply with a long caption to the room its split leaves" (D31):
+  - every block fits; the caption joins whole; the quote is shorter and not empty.
 
 `MessageBatching.hs`:
 - "sends continuations right after their message, the last one with the notification" (D17 and D27):
@@ -582,10 +602,13 @@ iOS `ComposeView.swift`, `SimpleXChat/ImageUtils.swift`:
 
 `Direct.hs`:
 - "send, quote and edit long message" (R1, R3, R4, R8, R10):
-  - 15,999 characters received whole;
+  - 8 lines of 999 Cyrillic characters received whole, in 2 blocks;
   - 17,000 refused with `SELargeMsg`;
-  - a text reply to Cyrillic lines quotes 14,000 bytes of JSON: 7 lines, read from the API response (D31);
+  - a text reply quotes 14,000 bytes of JSON: 7 lines, read from the API response (D31);
   - an edit sends the whole new text.
+- "link reply quotes what fits beside its preview" (D31):
+  - a link reply with a full preview and a 521-character text quotes less than 1,000 characters;
+  - the sender's item and the recipient's item have the same quote.
 - "send long message in a batch of several" (R2 and D27):
   - three messages in one send arrive in order, the long one between two short ones;
   - the long one arrives whole.
