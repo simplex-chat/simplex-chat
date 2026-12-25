@@ -1,7 +1,7 @@
 # Long messages: decisions
 
 The owner's decisions.
-D1 to D4, D7 to D20 and D22 to D31 were made for this plan.
+D1 to D4, D7 to D20 and D22 to D34 were made for this plan.
 D5 was made for `plans/2026-12-05-message-parts/` of the branch `ep/message-parts`, as its D9.
 It covers a case that this plan has too: a channel relay of an older version.
 
@@ -257,12 +257,16 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
 ### D17 (Q12). Notifications with the first and the last block
 - Decision: the head and the last continuation of a message request a push notification.
 - This holds from the sender and from relays.
+- It holds for messages kept for a member until it connects too.
 - The continuations between them do not.
-- Date: 2026-12-13.
-- Place: the SimpleX group of the session, the answer to Q12 on R2.
+- Date: 2026-12-13; changed 2026-12-25.
+- Place:
+  - the SimpleX group of the session, the answer to Q12 on R2;
+  - the change: the owner's answer to item 4 of the behaviour changes of #8555.
 - Shapes:
   - R2;
-  - images/1-13-ios-notifications.svg.
+  - images/1-13-ios-notifications.svg;
+  - part 3, sections 3.1 and 6.
 
 ### D18 (Q12). Signed parts
 - Decision: a signed message whose rest was lost shows as signed, with the text received.
@@ -332,6 +336,25 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
   - R3, R7 and R9;
   - part 3, sections 2.1, 3.3, 3.4 and 6;
   - images/1-10-signed-lost.svg and images/1-11-r9-at-once.svg.
+
+### D32. The terminal app shows what a continuation adds
+- Decision: the terminal app shows each continuation as the text it adds to its item.
+- An edit of a partial item shows as an edit.
+- Date: 2026-12-25.
+- Place: the SimpleX group of the session, the owner's answer to item 5 of the behaviour changes of #8555.
+- Shapes: part 3, section 6.
+
+### D33. History with the text received
+- Decision: an item whose rest is still expected goes into a new member's history with the text received.
+- Date: 2026-12-25.
+- Place: the SimpleX group of the session, the owner's answer to item 8 of the behaviour changes of #8555.
+- Shapes: part 3, section 3.4.
+
+### D34. The API name of the mark
+- Decision: the mark of D20 in the API is `itemPartial` of `CIMeta`.
+- Date: 2026-12-25.
+- Place: the SimpleX group of the session, the owner's answer to item 9 of the behaviour changes of #8555.
+- Shapes: part 3, sections 1.2 and 6.
 
 ### D3. An update sends the whole message
 - Decision: an edit or another update sends the whole message.

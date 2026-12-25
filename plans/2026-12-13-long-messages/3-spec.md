@@ -81,6 +81,9 @@ data CIMeta c d = CIMeta {..., itemPartial :: Maybe Bool}
 -- the continuations of a message that its encode found too large; empty for any other message;
 -- the quote as sent, for such a message (D31)
 data SndMessage = SndMessage {..., msgConts :: [SndMessage], sentQuote :: Maybe MsgContent}
+
+-- pending messages with their event tags, in order: each x.msg.cont joins the message before it (D17)
+groupMsgConts :: [(ACMEventTag, SndMessage)] -> [SndMessage]
 ```
 
 `RcvMessage` is as on master.
@@ -222,7 +225,8 @@ createSndMessages: the event encoded once, as on master
       a continuation that fails is reported as a chat error; the item keeps its head's result
     rows pending for a member
       the rows of the continuations follow the head's row; they are sent in the order of the rows
-      the middle continuations then request a notification, as every pending message does
+      read back, each x.msg.cont row joins the message before it as a continuation (groupMsgConts)
+      so only the head and the last continuation request a notification (D17)
     a message sent alone
       the head, then deliverMsgConts
       a continuation that fails, or an exception, is reported as a chat error; nothing is thrown
@@ -529,6 +533,7 @@ Design choices of the build:
   - pending rows for the continuations, after their head;
   - the continuations that fail are reported as chat errors;
 - `sendDirectMessage_`: `deliverMsgConts` after the head;
+- `sendPendingGroupMessages`: the continuations batched after their head (D17); the rows of all of them deleted;
 - `sendGroupMessageFlags`: the error of the one message is thrown as it is;
 - `quoteContent`: the quoted text cut by `splitAtJsonSize` (D31):
   - to 1,000 bytes when the reply's content is replaced by plain text, or the quote keeps an image;
@@ -552,7 +557,8 @@ Design choices of the build:
 - `CEvtChatItemUpdated` of an item with `itemPartial`, whose new text extends the old: the added text only.
   An edit of a partial item shows as an edit.
 
-`Store/Messages.hs` (section 1.3).
+`Store/Messages.hs` (section 1.3):
+- `getPendingGroupMessages`: also reads `chat_msg_event`, and returns the rows through `groupMsgConts`.
 
 Plugin `src/messages.ts`:
 - `isLive`: true for `itemPartial` (section 4).
@@ -593,6 +599,8 @@ iOS `ComposeView.swift`, `SimpleXChat/ImageUtils.swift`:
 - "sends continuations right after their message, the last one with the notification" (D17 and D27):
   - a long message between two short ones, in JSON batches and in binary batches;
   - the head shares the first batch; each continuation is its own batch, only the last one notifies.
+- "sends pending continuations after their message, only the last one with the notification" (D17):
+  - pending rows with their event tags give the same batches as a message with its continuations.
 - "batches a task that fits raw but not as a framed singleton alone" (D28), master's test of a large task:
   - the task is the only element of the delivery body.
 - "does not create a relay delivery body when every task is oversized": its tasks are now over the raw limit.

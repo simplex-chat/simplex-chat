@@ -197,6 +197,7 @@ Source: D2, D3 and D7.
   - the next text.
 - The blocks are sent in order, each on its own.
 - The head and the last block of a message request a push notification, from the sender and from relays.
+  So do messages kept for a member until it connects.
   The blocks between them do not.
 - Source: D3, D7, D17 and D22.
 
