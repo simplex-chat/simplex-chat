@@ -51,6 +51,7 @@ enum { INPUT_FILE = 0, INPUT_DIB = 1 };
 typedef struct {
   uint64_t memory_limit;
   uint64_t timeout_ns;
+  uint64_t header_cpu_ns;
   uint32_t call;
   uint32_t input;
 } sandbox_limits;

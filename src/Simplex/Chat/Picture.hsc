@@ -445,6 +445,7 @@ withCallLimits call callLimits@Limits {memoryMB} action =
   allocaBytes #{size sandbox_limits} \limits -> do
     #{poke sandbox_limits, memory_limit} limits (fromIntegral memoryMB * 1048576 :: Word64)
     #{poke sandbox_limits, timeout_ns} limits (timeoutNs $ baseMs $ callTime call callLimits)
+    #{poke sandbox_limits, header_cpu_ns} limits (timeoutNs 50)
     #{poke sandbox_limits, call} limits $ case call of
       CallDisplay -> #{const CALL_DISPLAY} :: Word32
       CallPrepare -> #{const CALL_PREPARE}

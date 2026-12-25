@@ -103,7 +103,7 @@ mediaSandboxTests = do
     it "should stop a call at the deadline when the read callback returns" $ alone "testDeadlineInReadCallback"
     it "should stop the growth of memory at the deadline" testGrowthDeadline
     it "should refuse calls without a deadline" testCallsWithoutDeadline
-    it "should pass the host the deadlines of the limit sets for a normal phone, 1.5 times in 32-bit builds" testSlowPhoneFactor
+    it "should pass the host the deadlines of the limit sets and the CPU time of a header read for a normal phone, 1.5 times in 32-bit builds" testSlowPhoneFactor
     it "should fail calls while another handler replaces a signal handler of the host" $
       if os == "mingw32" then pendingWith "the handlers of Windows are vectored exception handlers" else alone "testReplacedHandlers"
     it "should complete decodes while their host threads receive the deadline signal from elsewhere every millisecond" $
@@ -707,7 +707,7 @@ testHeaderDeadline :: IO ()
 testHeaderDeadline = do
   (small, t1) <- timed $ headerSpin 65536
   small `shouldBe` Left (FRefused "deadline exceeded")
-  t1 `shouldSatisfy` \t -> t >= 0.05 && t < 1
+  t1 `shouldSatisfy` \t -> t >= 0.05 * deadlineFactor && t < 1
   (large, t2) <- timed $ headerSpin 65537
   large `shouldBe` Left (FRefused "deadline exceeded")
   t2 `shouldSatisfy` \t -> t >= 2 * deadlineFactor && t < 2 * deadlineFactor + 1
@@ -726,7 +726,7 @@ testHeaderDeadline = do
     (starved, t6) <- timed $ headerSpin 65536
     sandboxEndCrowd
     starved `shouldBe` Left (FRefused "deadline exceeded")
-    t6 `shouldSatisfy` \t -> t >= 0.1 && t < 1
+    t6 `shouldSatisfy` \t -> t >= 0.1 * deadlineFactor && t < 1
   where
     headerSpin size = testCallAs CallHeader defaultLimits {displayTime = fixed 2000} \l -> sandboxSpin l size
     bmp = BL.toStrict $ encodeBitmap $ photo (37, 23)
@@ -943,7 +943,10 @@ testCallsWithoutDeadline = do
 testSlowPhoneFactor :: IO ()
 testSlowPhoneFactor =
   forM_ [(CallHeader, previewLimits, 50), (CallHeader, othersLimits, 1000), (CallHeader, pickedLimits, 2000), (CallPrepare, previewLimits, 50), (CallPrepare, othersLimits, 2000), (CallPrepare, pickedLimits, 4000)] \(call, limits, ms) ->
-    (ms,) <$> withCallLimits call limits #{peek sandbox_limits, timeout_ns} `shouldReturn` (ms, round (ms * 1000000 * deadlineFactor) :: Word64)
+    (ms,) <$> withCallLimits call limits (\l -> (,) <$> #{peek sandbox_limits, timeout_ns} l <*> #{peek sandbox_limits, header_cpu_ns} l) `shouldReturn` (ms, (nanoseconds ms, nanoseconds 50))
+  where
+    nanoseconds :: Double -> Word64
+    nanoseconds ms = round $ ms * 1000000 * deadlineFactor
 
 testReplacedHandlers :: IO ()
 testReplacedHandlers = do

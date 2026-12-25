@@ -4,6 +4,7 @@
 #include "sandbox.h"
 
 #define TIMEOUT_NS ((uint64_t)60000000000)
+#define HEADER_CPU_NS ((uint64_t)50000000)
 #define SMALL_BOX 128
 #define SHARE_SIDE 2000
 #define FILE_BYTES ((uint32_t)262144)
@@ -28,7 +29,7 @@ static unsigned headers_read, pictures_decoded, pictures_prepared;
 
 static int open_input(const uint8_t *data, size_t size, const Limits *limits, uint32_t call, sandbox **session, sandbox_header *header)
 {
-  const sandbox_limits call_limits = {limits->memory_mb << 20, TIMEOUT_NS, call, INPUT_FILE};
+  const sandbox_limits call_limits = {limits->memory_mb << 20, TIMEOUT_NS, HEADER_CPU_NS, call, INPUT_FILE};
   int status;
 
   *session = NULL;

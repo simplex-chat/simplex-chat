@@ -55,7 +55,6 @@ _Static_assert(sizeof(sandbox_module_prepared) == 8 + 16 * SANDBOX_MAX_PREPARED,
 #define MAX_LARGE_INPUTS 3
 #define LARGE_INPUT ((uint32_t)64 << 10)
 #define HEADER_GROWTH_PAGES 5
-#define HEADER_DEADLINE_NS ((uint64_t)50000000)
 #define MODULE_CHECK_NS 1000000u
 #if WASM_RT_MEMCHECK_GUARD_PAGES
 #define GUARDED_BYTES (((size_t)1 << 32) + ((size_t)2 << 20))
@@ -1287,7 +1286,7 @@ static void start_module_clock(sandbox *session)
   host_leave_module(session);
   cpu_ns = thread_cpu_ns(session->worker);
   lock_watchdog();
-  session->module_cpu_deadline_ns = cpu_ns + HEADER_DEADLINE_NS;
+  session->module_cpu_deadline_ns = cpu_ns + session->header_cpu_ns;
   set_interrupt(session, cpu_ns);
   unlock_watchdog();
   host_enter_module(session);
@@ -1558,6 +1557,7 @@ int host_start(const sandbox_limits *limits, size_t size, sandbox_reader reader,
     return SANDBOX_OUT_OF_MEMORY;
   *result = session;
   session->timeout_ns = limits->timeout_ns;
+  session->header_cpu_ns = limits->header_cpu_ns;
   session->memory_mb = (uint32_t)(limits->memory_limit >> 20);
   session->call = limits->call;
   session->input = limits->input;
