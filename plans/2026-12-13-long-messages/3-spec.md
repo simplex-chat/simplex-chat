@@ -654,6 +654,11 @@ iOS `ComposeView.swift`, `SimpleXChat/ImageUtils.swift`:
 - "show an edit of a long message at once and complete it in place" (R3, R4, D24):
   - an edit of a partial item;
   - the edit's start is shown at once, and its continuation completes it.
+- "complete long messages of two members whose blocks are interleaved" (R3, R9):
+  - two heads with the same message ID from two members, then their continuations;
+  - each continuation completes the item of its author.
+- "complete long messages of two members whose blocks are interleaved by forwarding" (R3, R9):
+  - the same, with one member's blocks forwarded by the host.
 - "send signed message over one block only by its signature whole" (R1, D28):
   - a signed group message of about 15,560 bytes of JSON reaches a member without continuations.
 - "should send long channel post and its history" (R5, R6):
