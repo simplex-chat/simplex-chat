@@ -243,7 +243,7 @@ data class ThemeWallpaper(
 Key methods:
 - `toAppWallpaper()`: Converts to runtime `AppWallpaper`.
 - `withFilledWallpaperBase64()`: Embeds the image as base64 for export.
-- `importFromString()`: Saves a base64 image to disk and returns a copy with `imageFile` set.
+- `importFromString()`: With an `image` and no preset, decodes it as a picture from others (`decodeThemeImage`), saves it as a JPEG to a new wallpaper file (`saveWallpaperFile`) and returns a copy with `imageFile` set to that file and `image` cleared, or an empty `ThemeWallpaper()` when the image does not decode or is not saved; otherwise returns a copy whose `imageFile` is the last component of its stored path, or none when that component is empty, `.` or `..` (`wallpaperFileName`, Files.kt).
 - `from(type, background, tint)`: Factory from `WallpaperType`.
 
 <a id="ThemeOverrides"></a>
