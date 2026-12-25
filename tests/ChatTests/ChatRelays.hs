@@ -317,7 +317,7 @@ testReportPosted ps =
           dan <## "#news: report spam: test report"
           dan <## "relays: new"
           relayRecordsReport bob shortLink "Spam: test report" "spam: test report"
-          let post1 = reportPostText ["*news*", shortLink] "Spam: test report" "*dan* (Daniel)" shortLink
+          let post1 = reportPostText ["*news*", shortLink] "Spam: test report" "*dan*" shortLink
           receivedPosts cath `shouldEventuallyReturn` [("bob", post1)]
           dropOutputs [alice, bob, cath, dan]
           dan ##> "/ad"
@@ -380,7 +380,7 @@ testReportPostedInOrder ps = do
               frank ##> "/_report public group #1 spam test report"
               frank <## "#news: report spam: test report"
               frank <## "relays: new, new, new"
-              let post = reportPostText ["*news*", shortLink] "Spam: test report" "*frank* (Frank)" shortLink
+              let post = reportPostText ["*news*", shortLink] "Spam: test report" "*frank*" shortLink
               forM_ [bob, cath, dan] $ \relay -> notesTexts relay `shouldEventuallyReturn` [[post]]
               receivedPosts eve `shouldEventuallyReturn` [(firstInA, post)]
               receivedPosts alice `shouldEventuallyReturn` [("dan", post)]
@@ -417,7 +417,7 @@ testReportNotPosted ps =
             acceptOperator alice "cath"
             memberState (operatorsMembers cath) "cath" `shouldEventuallyReturn` Just ("member", "current")
             dropOutputs [alice, bob, cath, dan, eve]
-            let post = reportPostText ["*news*", shortLink] "Other" "*dan* (Daniel)" shortLink
+            let post = reportPostText ["*news*", shortLink] "Other" "*dan*" shortLink
             sendRelaysEvent dan 1 (XGrpRelayReport RROther "")
             receivedPosts alice `shouldEventuallyReturn` [("cath", post)]
             dropOutputs [alice, bob, cath, dan, eve]
@@ -504,10 +504,10 @@ relayReportLines shortLink reasonLine reportPart =
     shortLink,
     "",
     reasonLine,
-    "dan (Daniel)",
+    "dan",
     "",
     "/'suspend " <> shortLink <> "'edit",
-    "Report: news " <> shortLink <> " " <> reportPart <> " from dan (Daniel)"
+    "Report: news " <> shortLink <> " " <> reportPart <> " from dan"
   ]
 
 reportStatuses :: TestCC -> IO [[String]]
