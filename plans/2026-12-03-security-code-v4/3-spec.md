@@ -338,8 +338,8 @@ migration is the library's (library section 5).
 
 Texts, for the owner's confirmation with Q1 ("text to be decided"): "Upgrade security code"; "Upgrade security code?";
 "The encryption of this connection will be renegotiated with version 4. You and your contact will get a new security
-code to compare."; "Upgrade". The option's texts are those of Q5 a. iOS strings are exported to the localizations as the
-iOS README states.
+code to compare."; "Upgrade". The option's texts are those of Q5 a. The export of the iOS strings to the localizations
+is left to the maintainers, as for the features of master.
 
 ### Tests and docs
 
@@ -379,7 +379,7 @@ iOS README states.
 | R8 | `SecurityCodeTest`: on `codes/contact-upgrade`, the third value of `apiGetContactCode` is `true`; the row is shown in `VerifyCodeView` with `upgrade`; after a click and the alert's confirmation, `/_sync @2 force=on` is requested, left unanswered and checked with `assertRequested`; on `codes/contact-version4`, `false`, and the row is hidden | Kotlin desktopTest |
 | R16 | `SecurityCodeTest`: on `codes/e2e-version4`, `DeveloperView` with `appPrefs.developerTools` set, restored in `@AfterTest` with `appPrefs.e2eVersion4`: the option's switch is in the section "Developer options"; after a click on it, `/_e2e_v4 on` is left unanswered and checked with `assertRequested`, as in the R8 row, and `appPrefs.e2eVersion4` is true | Kotlin desktopTest |
 | R8, R16 | `SecurityCodeTests` (new, added to project.pbxproj): `apiGetContactCode` and `apiGetGroupMemberCode` on the recordings; `/_sync @2 force=on` requested by `syncContactConnection(contact, force: true)`; answered: on `codes/e2e-version4`, `setE2EVersion4(true)`: `requests()` empty, no alert shown, `e2eVersion4GroupDefault` true; unanswered: `recorded("codes/e2e-version4", unanswered: ["/_e2e_v4 on"])`, `setE2EVersion4(true)`: `assertRequested(["/_e2e_v4 on"])` (`NameAlertsTests.swift:324-328`), an alert shown, `e2eVersion4GroupDefault` false; each case a test, `e2eVersion4GroupDefault` restored in `tearDown`; the switch rendered by `DeveloperView_DeveloperOptions_Previews` (section 6) | iOS SimpleX Unit Tests |
-| R8, R16 | previews of section 6, recorded by `scripts/ci/snapshots-remote.py desktop record` and `ios record`; the references of master unchanged | both |
+| R8, R16 | previews of section 6, their references taken from the renders of the CI runs: `desktop-snapshots` of the Linux apps job, `ios-snapshots` of the macOS job; the references of master unchanged | both |
 | - | `/SimpleX chat protocol/` with the fixture of section 6 | core |
 
 The NSE and the share extension send one command more before each start and activation; the extensions' start is
