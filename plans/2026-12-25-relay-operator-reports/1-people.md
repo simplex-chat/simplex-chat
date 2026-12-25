@@ -10,10 +10,10 @@ Specification: [3-spec.md](3-spec.md). Open questions: [questions.md](questions.
 | U1 | A channel subscriber | Reports the channel to the operators of its chat relays, with a reason and an optional text |
 | U2 | A subscriber who reported a channel | Sees, for each relay, whether the report was sent, received and passed to its operators |
 | U3 | A subscriber whose report no relay received in 24 hours | Reports the channel again |
-| U4 | A relay operator | Receives each report once per operator, in the operators' group of their relays |
+| U4 | A relay operator | Receives each report once per operator in the operators' group of their relays, and in the reports file of each relay that has one |
 | U5 | A relay operator | Suspends and resumes the delivery of a channel by all their relays that serve it |
 | U6 | A relay operator | Leaves a channel and refuses its invitations, allows them again, or deletes the channel from a relay |
-| U7 | A relay operator | Creates the operators' group from a relay, joins more relays to it and invites the team |
+| U7 | A relay operator | Creates the operators' group from a relay, joins more relays to it and invites the team, or sets a reports file |
 | U8 | Channel owners | See that a relay suspended or resumed delivery of the channel, and the notices of its operator |
 | U9 | A relay operator | Sends a notice with a text to the owners of a channel |
 
@@ -58,7 +58,9 @@ Owner's app, the relay bar above the compose field and the compose field:
 
 Operators' group: the post of R10, the replies of R11 to R14 and R18, the command menu of R16.
 
-Relay command line: the options of R15.
+Relay command line: the options of R7 and R15.
+
+Reports file: one JSON object per line (R7).
 
 ## 3. Principles and rules
 
@@ -66,18 +68,18 @@ Subscriber's app:
 
 | | Rule |
 |---|---|
-| R1 (U1) | Every current member of the channel except its owners sees the row "Report channel to operators", in default colors, when one or more relays of the channel take reports. |
+| R1 (U1) | Every current member of a channel with relays, except its owners, sees the row "Report channel to operators", in default colors. |
 | R2 (U1) | The report screen shows the reasons, the optional text and "Send"; "Send" is enabled after a reason is selected. The text has at most 300 characters. |
-| R3 (U1) | The app sends one message `x.grp.relay.report` to each relay of the channel that takes reports and has a connection with the subscriber. |
+| R3 (U1) | The app sends one message `x.grp.relay.report` to each relay of the channel that has a connection with the subscriber. A relay of an earlier version ignores it and sends no receipt, so it stays at ✓. |
 | R4 (U2) | After the report is sent, the app shows the row as "You reported this channel"; a tap on it opens a standard view with the reason, the time and the status of each relay. |
-| R5 (U2) | ✓: the subscriber's server accepted the report for the relay. ✓✓: the relay's delivery receipt was received; a relay sends it for every report. Blue ✓✓: the relay sent `x.grp.relay.report.ok`, once its operators' group has the post of the report. Relays send no reply text. |
+| R5 (U2) | ✓: the subscriber's server accepted the report for the relay. ✓✓: the relay's delivery receipt was received; a relay sends it for every report. Blue ✓✓: the relay sent `x.grp.relay.report.ok`, once it wrote the report to its reports file, or once its operators' group has the post of the report. Relays send no reply text. |
 | R6 (U3) | The app keeps one report per channel. The button "Report again" is shown from 24 hours after the report while no relay has ✓✓. |
 
 Relay:
 
 | | Rule |
 |---|---|
-| R7 (U4, U7) | A relay that is a member of an operators' group takes reports at every start, with no option; a relay outside such a group takes none. The relay tells every subscriber of each change, and writes it in its link of the channel; a subscriber's app reads the link when it joins, and when it opens the channel after an update from an earlier version (Q13). |
+| R7 (U4, U7) | Every relay collects reports. A relay starts only with an operators' group, created or joined, or with `--reports-file FILE`, or with both; otherwise it prints the error below and exits. With the file, the relay appends each report it accepts to it, as one JSON object per line: the time, the reason, the text, the channel's profile and the reporter's profile. With a group, the relay posts the report (R9). Relays run with Docker write the file `/out/reports.jsonl` unless `RELAY_REPORTS_FILE` sets another. |
 | R8 (U4) | From one member ID in a channel, a relay accepts a report, and the next report no earlier than 12 hours after the accepted one. |
 | R9 (U4) | The relays of a channel are ordered by the sorted keys of the relay links in the channel link; a relay records the order at each read of the link data. The relay at place k, counted from 0, waits 10 s × k after it accepts a report, then posts it, unless its operators' group already has a post with the same channel, reporter and reason. |
 | R10 (U4) | The post is the template below, with every field in full; a line, or a part of a line, whose field is absent is left out. The reporter's address is in the post when the relay has it in the reporter's profile. |
@@ -127,19 +129,20 @@ Relay command line output:
 | `--operators-group-create` | `Operators' group link, for the first owner, valid for 10 minutes:` and the link |
 | `--operators-group-join` | `Joining the operators' group` |
 | `--operators-group-delete` | `Operators' group deleted` |
+| `--relay` without an operators' group and without `--reports-file` | `A relay needs an operators' group or a reports file: use --operators-group-create, --operators-group-join LINK or --reports-file FILE`, and the relay exits |
 
 ## 4. System design
 
 ```mermaid
 flowchart LR
-  R1["Relay 1, operator A"] -- "x.grp.relay.cap reports" --> S["Subscriber's app"]
-  S -- "x.grp.relay.report" --> R1
+  S["Subscriber's app"] -- "x.grp.relay.report" --> R1["Relay 1, operator A"]
   S -- "x.grp.relay.report" --> R2["Relay 2, operator A"]
   S -- "x.grp.relay.report" --> R3["Relay 3, operator B"]
   R1 -- "receipt, x.grp.relay.report.ok" --> S
   R1 -- "post" --> GA["Operators' group of A"]
   R2 -. "post when GA lacks it" .-> GA
   R3 -- "post" --> GB["Operators' group of B"]
+  R3 -- "one JSON line" --> F3["Reports file of relay 3"]
   GA -- "/suspend, /resume, /leave, /allow, /delete, /notice" --> R1
   GA -- "commands" --> R2
   R1 -- "x.grp.relay.notice" --> O["Channel owners"]
@@ -167,9 +170,12 @@ stateDiagram-v2
 ## 5. Core types
 
 ```haskell
-data RelayCapabilities = RelayCapabilities
-  { webDomain :: Maybe Text,
-    reports :: BoolDef
+data ReportsFileRecord = ReportsFileRecord
+  { ts :: UTCTime,
+    reason :: ReportReason,
+    text :: Text,
+    channel :: GroupProfile,
+    reporter :: Profile
   }
 
 data ChatRelayNotice

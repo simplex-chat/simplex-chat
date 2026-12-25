@@ -23,28 +23,6 @@ Proposed:
 
 Recommendation: as proposed.
 
-## Q13. The capability for subscribers who update after their relay
-
-Rules: the row is shown when a relay of the channel takes reports (R1); the relay tells the subscribers (R7).
-
-Facts:
-- A relay records a member's version only from that member's messages
-  (`updateMemberChatVRange`, Internal.hs:1909-1919, called in `saveGroupRcvMsg`, Internal.hs:3001),
-  and subscribers seldom send messages to their relays.
-- An app records a relay's version in the same way, from the relay's own messages.
-- Apps read the relay link data when they join (`connectToRelay`, Commands.hs:4114-4117;
-  `LDATA` of `CFGetRelayDataJoin`, Subscriber.hs:1269-1276), and the channel link data at each opening
-  of a channel by a subscriber (`APIGetUpdatedGroupLinkData`, Commands.hs:2037-2050; ChatView.kt:226-241).
-- Versions 18 to 23 process `x.grp.relay.cap` from a relay as non-owners, with a warning event
-  (Subscriber.hs:1118), which the apps do not decode.
-
-| | Option | Consequences |
-|---|---|---|
-| A | `reports` in the relay link data of the channel, read by the app at a join and at an opening of the channel while unknown; on a change, the relay rewrites that link data and sends `x.grp.relay.cap` to every non-owner member, of any version; no send at a new subscriber's connection, as the link data gives it | every subscriber learns it, also after a late update; one link read per relay until known |
-| B | `x.grp.relay.cap` to every non-owner member, of any version, and no link data | a subscriber who updates after the send learns nothing until the value changes again |
-
-Recommendation: A.
-
 ## Q14. The suspension for owners who update or become owners during it
 
 Rules: the relay tells the owners of each change (R13); the app blocks posting while every relay is suspended (R17).
