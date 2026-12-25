@@ -729,15 +729,18 @@ class BackgroundDecodeTest {
     val refusedPicture = File(refusedPath).also { it.writeBytes(png(java.awt.Color.BLUE, 30, 60)) }
     fun loaded(name: String) = CIFile(fileId = 1, fileName = name, fileSize = 1, fileSource = CryptoFile(name, null), fileStatus = CIFileStatus.RcvComplete, fileProtocol = FileProtocol.XFTP)
     val sizeReads = Collections.synchronizedList(mutableListOf<String>())
+    var fileRead = CountDownLatch(1)
     val pictures = FakePictures { source -> if (source == refusedPath || source == refusedPreview) 2 else null }
     try {
       val open = chatImageOpen
       chatImageOpen = { source, key, nonce, origin, maxWidth, maxHeight, info ->
+        if (maxWidth == 0 && maxHeight == 0 && source == path) fileRead.await(DECODE_WAIT_SECONDS, TimeUnit.SECONDS)
         open(source, key, nonce, origin, maxWidth, maxHeight, info).also { if (maxWidth == 0 && maxHeight == 0) sizeReads += source }
       }
       val chat = PictureScope()
       fun shape(media: CIMedia?, file: CIFile?, uri: String = preview, scope: PictureScope = chat, settled: (Float) -> Boolean = { true }): Pair<Float, Float> {
         var size = IntSize.Zero
+        fileRead = CountDownLatch(1)
         return ImageComposeScene(width = 402, height = 1000, density = Density(1f), coroutineContext = Dispatchers.Unconfined) {
           CompositionLocalProvider(LocalPictureScope provides scope) {
             Box(Modifier.width(402.dp)) {
@@ -749,6 +752,7 @@ class BackgroundDecodeTest {
         }.use { scene ->
           scene.render(0)
           val first = size.height.toFloat() / size.width
+          fileRead.countDown()
           until { scene.renderDecoded(0); settled(size.height.toFloat() / size.width) }
           first to size.height.toFloat() / size.width
         }
@@ -773,6 +777,7 @@ class BackgroundDecodeTest {
       assertEquals(30f / 40, shape(null, null).second, 0.01f, "not the preview's size without a file")
       assertEquals(9f / 16, shape(null, null, refusedPreview).second, 0.01f, "not 16:9 without the preview's size")
     } finally {
+      fileRead.countDown()
       pictures.close()
       clearImageCaches()
       clearRefusedPictures()
