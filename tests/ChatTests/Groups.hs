@@ -108,6 +108,8 @@ chatGroupTests = do
     it "drop continuations with SimpleX links where the group prohibits them, in the main scope only" testGroupLongMessageLinks
     it "drop continuations that do not match the next part of the long message" testGroupLongMessageDropped
     it "show an edit of a long message at once and complete it in place" testGroupLongMessageEdited
+    it "complete long messages of two members whose blocks are interleaved" testGroupLongMessagesInterleaved
+    it "complete long messages of two members whose blocks are interleaved by forwarding" testGroupLongMessagesInterleavedForwarded
     it "send signed message over one block only by its signature whole" testGroupSignedMessageAtBlockLimit
     it "chain addresses in group messages are signed" testGroupChainAddressSigned
     it "create group with incognito membership" testNewGroupIncognito
@@ -843,6 +845,46 @@ testGroupLongMessageEdited =
       sendBody "\1\2\3\6" $ XMsgCont (SharedMsgId "\1\2\3\4") " text"
       bob <## " text"
       bob #$> ("/_get chat #1 count=1", chat, [(0, "new text")])
+
+testGroupLongMessagesInterleaved :: HasCallStack => TestParams -> IO ()
+testGroupLongMessagesInterleaved =
+  testChat3 aliceProfile bobProfile cathProfile $
+    \alice bob cath -> do
+      createGroup3 "team" alice bob cath
+      aliceToCath <- relayConnIdToMember alice "cath"
+      bobToCath <- relayConnIdToMember bob "cath"
+      sendRawBody alice aliceToCath "\1\2\3\4" $ XMsgNew $ msgHead "alice start" [" alice rest"]
+      cath <# "#team alice> alice start"
+      sendRawBody bob bobToCath "\1\2\3\4" $ XMsgNew $ msgHead "bob start" [" bob rest"]
+      cath <# "#team bob> bob start"
+      sendRawBody alice aliceToCath "\1\2\3\5" $ XMsgCont (SharedMsgId "\1\2\3\4") " alice rest"
+      cath <## " alice rest"
+      sendRawBody bob bobToCath "\1\2\3\5" $ XMsgCont (SharedMsgId "\1\2\3\4") " bob rest"
+      cath <## " bob rest"
+      cath #$> ("/_get chat #1 count=2", chat, [(0, "alice start alice rest"), (0, "bob start bob rest")])
+
+testGroupLongMessagesInterleavedForwarded :: HasCallStack => TestParams -> IO ()
+testGroupLongMessagesInterleavedForwarded =
+  testChat3 aliceProfile bobProfile cathProfile $
+    \alice bob cath -> do
+      createGroup3 "team" alice bob cath
+      setupGroupForwarding alice bob cath
+      aliceToCath <- relayConnIdToMember alice "cath"
+      bobToAlice <- relayConnIdToMember bob "alice"
+      sendRawBody alice aliceToCath "\1\2\3\4" $ XMsgNew $ msgHead "alice start" [" alice rest"]
+      cath <# "#team alice> alice start"
+      sendRawBody bob bobToAlice "\1\2\3\4" $ XMsgNew $ msgHead "bob start" [" bob rest"]
+      alice <# "#team bob> bob start"
+      cath <# "#team bob> bob start [>>]"
+      sendRawBody alice aliceToCath "\1\2\3\5" $ XMsgCont (SharedMsgId "\1\2\3\4") " alice rest"
+      cath <## " alice rest"
+      sendRawBody bob bobToAlice "\1\2\3\5" $ XMsgCont (SharedMsgId "\1\2\3\4") " bob rest"
+      alice <## " bob rest"
+      cath <## " bob rest [>>]"
+      cath #$> ("/_get chat #1 count=2", chat, [(0, "alice start alice rest"), (0, "bob start bob rest")])
+
+sendRawBody :: MsgEncodingI e => TestCC -> ConnId -> ByteString -> ChatMsgEvent e -> IO ()
+sendRawBody cc connId sharedId evt = agentSendBody cc connId $ chatMsgToBody $ ChatMessage supportedChatVRange (Just $ SharedMsgId sharedId) evt
 
 testGroupSignedMessageAtBlockLimit :: HasCallStack => TestParams -> IO ()
 testGroupSignedMessageAtBlockLimit =
