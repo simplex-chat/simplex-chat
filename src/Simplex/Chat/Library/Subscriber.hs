@@ -4354,11 +4354,13 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
         gItem scopeInfo ci = AChatItem SCTGroup SMDSnd (GroupChat gInfo scopeInfo) ci
         updateItem :: CChatItem 'CTGroup -> Bool -> ExceptT StoreError IO (Maybe (ChatItem 'CTGroup 'MDSnd))
         updateItem cci msgCont = case cci of
-          CChatItem SMDSnd ChatItem {meta = CIMeta {itemStatus = CISSndRcvd _ SSPComplete}} -> pure Nothing
           CChatItem SMDSnd ChatItem {meta = CIMeta {itemId, itemStatus}} -> do
-            forM_ viaProxy_ $ \viaProxy -> liftIO $ setGroupSndViaProxy db itemId groupMemberId viaProxy
+            let rcvdByAll = case itemStatus of
+                  CISSndRcvd _ SSPComplete -> True
+                  _ -> False
+            unless rcvdByAll $ forM_ viaProxy_ $ \viaProxy -> liftIO $ setGroupSndViaProxy db itemId groupMemberId viaProxy
             memStatusChanged <- liftIO $ updateGroupMemSndStatus' db itemId msgCont groupMemberId newMemStatus
-            if memStatusChanged
+            if memStatusChanged && not rcvdByAll
               then do
                 memStatusCounts <- liftIO $ getGroupSndStatusCounts db itemId
                 let newStatus = membersGroupItemStatus memStatusCounts

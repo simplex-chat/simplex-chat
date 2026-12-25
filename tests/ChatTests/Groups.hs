@@ -111,7 +111,7 @@ chatGroupTests = do
     it "complete long messages of two members whose blocks are interleaved" testGroupLongMessagesInterleaved
     it "complete long messages of two members whose blocks are interleaved by forwarding" testGroupLongMessagesInterleavedForwarded
     it "mention the user in a continuation" testGroupLongMessageMention
-    it "show the send error of a member's continuation in that member's status" testGroupLongMessageSndError
+    it "show the send error of a member's continuation in that member's status until an edit is sent" testGroupLongMessageSndError
     it "send signed message over one block only by its signature whole" testGroupSignedMessageAtBlockLimit
     it "chain addresses in group messages are signed" testGroupChainAddressSigned
     it "create group with incognito membership" testNewGroupIncognito
@@ -930,6 +930,12 @@ testGroupLongMessageSndError =
       _ : cont : _ <- memberItemAgentMsgIds alice ciId "bob"
       agentMsgError alice bobConnId cont
       memberSndStatuses alice ciId `shouldReturn` ["snd_error", "snd_rcvd"]
+      Right _ <- sendChatCmdStr (chatController alice) ("/_update item #1 " <> ciId <> " text hello")
+      concurrently_
+        (bob <# "#team alice> [edited] hello")
+        (cath <# "#team alice> [edited] hello")
+      memberSndStatuses alice ciId `shouldEventuallyReturn` ["snd_sent", "snd_rcvd"]
+      sndItemStatus alice ciId `shouldReturn` "snd_rcvd"
 
 sndItemStatus :: TestCC -> String -> IO String
 sndItemStatus cc ciId = do
