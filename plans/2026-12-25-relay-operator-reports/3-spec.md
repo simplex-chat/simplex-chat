@@ -275,7 +275,8 @@ the store service and the relay call them, each with its own `ManagedGroupStore`
   a received `MCText` item outside a scope, not deleted and not live, is `MGECommand` with the sender's role
   (StoreService/Group.hs:215-221).
 - `runManagedGroup`, one thread: the group is read with `getManagedGroup` at the start and for each batch of the queue;
-  without it, the events are drained. At the start: the owner set up, then `onStart`.
+  without it, the events are drained. At the start: the profile restored with the stored flag,
+  as `ensureManagedGroup` restores it (StoreService/Group.hs:104), the owner set up, then `onStart`.
   Each batch, after `coalesce`: events of other groups skipped; `MGEJoined`: the owner set up;
   `MGEProfileUpdated`: `commands` and `memberAdmission.review` of the profile restored; `MGECommand`: `onCommand`;
   `MGEOther`: `onEvent` (StoreService/Group.hs:236-298).
@@ -283,7 +284,8 @@ the store service and the relay call them, each with its own `ManagedGroupStore`
   without one and with the flag not set, the flag set, then the earliest member that joined (connected or complete)
   gets the role owner by `APIMembersRole`; without one and with the flag set, an error is logged.
   With the flag set, the profile gets `memberAdmission.review` all (StoreService/Group.hs:255-298).
-- The owner set up and the restored profile need the membership's role owner; they are skipped otherwise.
+- The owner set up and the restored profile need the membership current with the role owner;
+  they are skipped otherwise.
 - The link stays: it is not deleted after the first owner joins.
 - Commands run with `execChatCommand'` in the given controller, as `sendChatCmd` runs them (Core.hs);
   Core.hs imports the module.
@@ -293,6 +295,8 @@ The module is in the library without the flag `client_library`, with `Simplex.Ch
 The store service keeps its table `sx_badge_service_group` (StoreService/Store.hs:152-192) as its `ManagedGroupStore`;
 its trackers and reports are `MGEOther` events; `onStart` reconciles the trackers,
 and `coalesce` is `coalesceTrackerRefreshes` (StoreService/Group.hs:223-231, :268-277).
+`ensureManagedGroup` stays in the store service (StoreService/Group.hs:92-119): the read of its row,
+the check of the membership, `inertGroupConfig`, and `createManagedGroup` of the module when the row is absent.
 
 `relayCommandP` has the shape of `directoryCmdP` (Directory/Events.hs:201-243): `/`, the keyword up to a space
 (`A.takeTill isSpace`): `suspend`, `resume`, `leave`, `allow`, `delete` or `notice`;
@@ -500,7 +504,7 @@ Store/Messages.hs:248), and the report stays in the notes chat.
 | `--relay-operators-group-create` | none, or membership ended | owner, no owner set up | `createManagedGroup` with `operatorsGroupProfile`: `APINewGroup`, `APICreateGroupLink` with the role member, `users.relay_operators_group_id` set and `users.relay_operators_group_owner_set_up` 0; the link printed |
 | `--relay-operators-group-create` | owner or member | unchanged | "the relay has an operators' group" printed |
 | a join request via the group's link | owner, no owner set up | unchanged | `managedGroupAcceptance`: accepted with the link's role |
-| `MGEJoined`, or the start of `runRelayOperatorsCommands` | owner, no owner set up | owner, owner set up | `runManagedGroup`: the flag set, the earliest joined member made owner, the review of members on |
+| `MGEJoined`, or the start of `runRelayOperatorsCommands` with a joined member | owner, no owner set up | owner, owner set up | `runManagedGroup`: the flag set, the earliest joined member made owner, the review of members on |
 | a join request via the group's link | owner, owner set up | unchanged | `managedGroupAcceptance`: held for the owners' review |
 | `--relay-operators-group-join` with a group link | none, or membership ended | member | `APIConnectPlan`, `APIPrepareGroup`, `users.relay_operators_group_id` set and `users.relay_operators_group_owner_set_up` 1, `APIConnectPreparedGroup` |
 | `--relay-operators-group-join` with another link | none, or membership ended | unchanged | the response of `APIConnectPlan` printed |
@@ -535,7 +539,8 @@ A join via a relay link is processed by `memberJoinRequestViaRelay` (Subscriber.
 
 ```
 relayOperatorsGroupStore = ManagedGroupStore of users.relay_operators_group_id
-                           and users.relay_operators_group_owner_set_up
+                           and users.relay_operators_group_owner_set_up,
+                           in the row of the active user (users.active_user = 1)
 
 relayChatHooks ccVar q hooks = hooks with:
   postStartHook: ccVar filled with the controller, then the given postStartHook,
@@ -876,7 +881,7 @@ and `groupRelayUpdated`, and the items of `RGERelayNotice`; `PublicGroupReportTe
 
 The work is one pull request, with this plan; each commit after the first is testable alone.
 
-The first commit has the types, the schema and the stubs:
+Commit 0 has the types, the schema and the stubs:
 - the two messages, `ChatRelayNotice`, `RGERelayNotice` with its texts;
 - the fields of `GroupInfo` and `GroupRelay`, read from the database;
 - `PublicGroupReport`;

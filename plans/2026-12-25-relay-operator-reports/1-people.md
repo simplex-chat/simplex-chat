@@ -144,6 +144,8 @@ Relay command line output:
 | `--relay-operators-group-create` | `Operators' group link, for the first owner: ‹link›` |
 | `--relay-operators-group-join` | `Joining the operators' group` |
 | `--relay-operators-group-delete` | `Operators' group deleted` |
+| `--relay-operators-group-create` or `--relay-operators-group-join`, a relay with a group | `the relay has an operators' group` |
+| `--relay-operators-group-delete`, a relay without a group | `the relay has no operators' group` |
 | a report received, one line | `Report: News Daily (News Daily International) https://… spam: ‹text› from alice (Alice Smith) https://…` |
 
 The line of a report has the fields of the post: the channel's name, full name and link, the reason, the text,
