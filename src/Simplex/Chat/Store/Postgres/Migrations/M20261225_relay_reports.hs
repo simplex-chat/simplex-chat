@@ -15,6 +15,7 @@ CREATE INDEX idx_users_relay_admin_group_id ON users(relay_admin_group_id);
 
 ALTER TABLE groups ADD COLUMN relay_link_position BIGINT;
 ALTER TABLE groups ADD COLUMN relay_delivery_suspended SMALLINT NOT NULL DEFAULT 0;
+ALTER TABLE groups ADD COLUMN public_group_reported_at TIMESTAMPTZ;
 
 ALTER TABLE group_members ADD COLUMN report_received_at TIMESTAMPTZ;
 
@@ -53,6 +54,7 @@ ALTER TABLE group_relays DROP COLUMN delivery_suspended;
 
 ALTER TABLE group_members DROP COLUMN report_received_at;
 
+ALTER TABLE groups DROP COLUMN public_group_reported_at;
 ALTER TABLE groups DROP COLUMN relay_delivery_suspended;
 ALTER TABLE groups DROP COLUMN relay_link_position;
 
