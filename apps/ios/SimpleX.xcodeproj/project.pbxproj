@@ -288,6 +288,7 @@
 		9C5E7A1B3D4F000000000002 /* PlaybackSpeedTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C5E7A1B3D4F000000000001 /* PlaybackSpeedTests.swift */; };
 		3E8D1F6A5B7C000000000002 /* ReadMoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E8D1F6A5B7C000000000001 /* ReadMoreTests.swift */; };
 		5D8B2E4C7A1F000000000002 /* DatabaseBackupsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D8B2E4C7A1F000000000001 /* DatabaseBackupsTests.swift */; };
+		C7E9A1B3D5F2000000000002 /* ImageFileTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7E9A1B3D5F2000000000001 /* ImageFileTests.swift */; };
 		B2C4D6E8F0A1000000000002 /* RecordedCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C4D6E8F0A1000000000001 /* RecordedCore.swift */; };
 		B2C4D6E8F0A1000000000003 /* RecordedCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C4D6E8F0A1000000000001 /* RecordedCore.swift */; };
 		E5AEC0AF2F91A73500270665 /* ComposeChatLinkView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5AEC0AE2F91A73500270665 /* ComposeChatLinkView.swift */; };
@@ -715,6 +716,7 @@
 		9C5E7A1B3D4F000000000001 /* PlaybackSpeedTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackSpeedTests.swift; sourceTree = "<group>"; };
 		3E8D1F6A5B7C000000000001 /* ReadMoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadMoreTests.swift; sourceTree = "<group>"; };
 		5D8B2E4C7A1F000000000001 /* DatabaseBackupsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DatabaseBackupsTests.swift; sourceTree = "<group>"; };
+		C7E9A1B3D5F2000000000001 /* ImageFileTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ImageFileTests.swift; sourceTree = "<group>"; };
 		B2C4D6E8F0A1000000000001 /* RecordedCore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordedCore.swift; sourceTree = "<group>"; };
 		4E57A1E70000000000000007 /* SimpleX Unit Tests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "SimpleX Unit Tests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
 		E5AEC0AE2F91A73500270665 /* ComposeChatLinkView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ComposeChatLinkView.swift; sourceTree = "<group>"; };
@@ -1081,6 +1083,7 @@
 				9C5E7A1B3D4F000000000001 /* PlaybackSpeedTests.swift */,
 				3E8D1F6A5B7C000000000001 /* ReadMoreTests.swift */,
 				5D8B2E4C7A1F000000000001 /* DatabaseBackupsTests.swift */,
+				C7E9A1B3D5F2000000000001 /* ImageFileTests.swift */,
 				B2C4D6E8F0A1000000000001 /* RecordedCore.swift */,
 			);
 			path = "SimpleX Unit Tests";
@@ -1986,6 +1989,7 @@
 				9C5E7A1B3D4F000000000002 /* PlaybackSpeedTests.swift in Sources */,
 				3E8D1F6A5B7C000000000002 /* ReadMoreTests.swift in Sources */,
 				5D8B2E4C7A1F000000000002 /* DatabaseBackupsTests.swift in Sources */,
+				C7E9A1B3D5F2000000000002 /* ImageFileTests.swift in Sources */,
 				B2C4D6E8F0A1000000000002 /* RecordedCore.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
