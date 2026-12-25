@@ -58,6 +58,7 @@ static size_t channels(uint32_t layout)
   case LAYOUT_RGB8:
     return 3;
   case LAYOUT_RGBA8:
+  case LAYOUT_RGBX8:
   case LAYOUT_CMYK8:
     return 4;
   default:
@@ -203,6 +204,7 @@ static uint8_t *to_rgb(const Image *image, uint32_t width, uint32_t height)
       memcpy(q, p + i * 3, 3);
       break;
     case LAYOUT_RGBA8:
+    case LAYOUT_RGBX8:
       memcpy(q, p + i * 4, 3);
       break;
     case LAYOUT_CMYK8:

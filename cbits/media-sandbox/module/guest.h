@@ -127,9 +127,9 @@ static inline uint8_t premultiplied(uint32_t value, uint32_t alpha)
   return (uint8_t)((value * alpha + 127) / 255);
 }
 
-static inline uint8_t cmyk_channel(uint32_t ink, uint32_t key)
+static inline uint8_t cmyk_channel(uint32_t inverse_ink, uint32_t inverse_key)
 {
-  return (uint8_t)((255 - ink) * (255 - key) / 255);
+  return (uint8_t)(inverse_ink * inverse_key / 255);
 }
 
 static inline int64_t ceil_div(int64_t side, int64_t divisor)

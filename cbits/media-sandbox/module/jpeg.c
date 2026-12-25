@@ -263,15 +263,6 @@ static int scale_of(j_decompress_ptr cinfo, uint32_t width, uint32_t height, uns
   return 0;
 }
 
-static void invert_cmyk(j_decompress_ptr cinfo, uint8_t *pixels, size_t bytes)
-{
-  size_t i;
-
-  if (cinfo->out_color_space == JCS_CMYK)
-    for (i = 0; i < bytes; i++)
-      pixels[i] = (uint8_t)~pixels[i];
-}
-
 typedef struct {
   j_decompress_ptr cinfo;
   Image *image;
@@ -293,10 +284,10 @@ static const uint8_t *strip_rows(void *context, uint32_t y, uint32_t *count)
     strip->first += strip->filled;
     for (strip->filled = 0; strip->filled < STRIP_ROWS && cinfo->output_scanline < cinfo->output_height;)
       strip->filled += jpeg_read_scanlines(cinfo, strip->rows + strip->filled, STRIP_ROWS - strip->filled);
-    invert_cmyk(cinfo, pixels, strip->row_bytes * strip->filled);
     if (strip->converted)
       colour_apply(pixels, (size_t)strip->width * strip->filled);
-    premultiply(pixels, strip->image->layout, (size_t)strip->width * strip->filled);
+    else
+      premultiply(pixels, strip->image->layout, (size_t)strip->width * strip->filled);
   }
   *count = strip->first + strip->filled - y;
   return pixels + (y - strip->first) * strip->row_bytes;
@@ -305,13 +296,13 @@ static const uint8_t *strip_rows(void *context, uint32_t y, uint32_t *count)
 static const char *stream_rows(j_decompress_ptr cinfo, Image *image, uint32_t width, uint32_t height, size_t channels)
 {
   const int converted = colour_prepare(image, image->layout), reduced = still_reduced(width, height);
-  Strip strip = {cinfo, image, {0}, (size_t)width * channels, width, 0, 0, converted && !reduced};
+  Strip strip = {cinfo, image, {0}, (size_t)width * channels, width, 0, 0, converted && (!reduced || image->layout == LAYOUT_CMYK8)};
   uint32_t i;
 
   colour_free_copy(image);
   for (i = 0; i < STRIP_ROWS; i++)
     strip.rows[i] = image->pixels + i * strip.row_bytes;
-  return still_source(width, height, strip_rows, &strip, converted && reduced);
+  return still_source(width, height, strip_rows, &strip, converted && !strip.converted);
 }
 
 const char *jpeg_decode(size_t size, uint32_t width, uint32_t height, uint32_t memory_mb, int four_channels, Image *image, int streamed)
@@ -355,8 +346,7 @@ const char *jpeg_decode(size_t size, uint32_t width, uint32_t height, uint32_t m
   }
   if (!error && streamed) {
     jpeg_start_decompress(cinfo);
-    if (image->layout != LAYOUT_CMYK8)
-      read_markers(cinfo, last, image);
+    read_markers(cinfo, last, image);
     error = cinfo->output_width != width || cinfo->output_height != height ? "invalid decode options" : stream_rows(cinfo, image, width, height, channels);
     if (!error)
       jpeg_finish_decompress(cinfo);
@@ -368,7 +358,6 @@ const char *jpeg_decode(size_t size, uint32_t width, uint32_t height, uint32_t m
     }
     read_markers(cinfo, last, image);
     jpeg_finish_decompress(cinfo);
-    invert_cmyk(cinfo, image->pixels, bytes);
   }
   close_decoder(d);
   if (!error && !streamed)

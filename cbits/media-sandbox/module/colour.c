@@ -40,6 +40,7 @@ static int pixel_format(uint32_t layout)
     colour.bytes = 3;
     return 1;
   case LAYOUT_RGBX8:
+  case LAYOUT_CMYK8:
     colour.format = skcms_PixelFormat_RGBA_8888;
     colour.alpha = skcms_AlphaFormat_Opaque;
     colour.bytes = 4;
@@ -78,11 +79,12 @@ static const uint8_t *target_profile(uint32_t layout, size_t *size)
 {
   skcms_ICCProfile srgb;
 
-  if (colour.source.data_color_space == skcms_Signature_Gray) {
+  if (colour.source.data_color_space == skcms_Signature_Gray && layout != LAYOUT_CMYK8) {
     *size = sizeof(srgb_grey_profile);
     return srgb_grey_profile;
   }
-  if (colour.source.data_color_space != skcms_Signature_RGB || layout == LAYOUT_Y8 || !skcms_Parse(srgb_profile, sizeof(srgb_profile), &srgb))
+  if (colour.source.data_color_space != (layout == LAYOUT_CMYK8 ? skcms_Signature_CMYK : skcms_Signature_RGB) || layout == LAYOUT_Y8 ||
+      !skcms_Parse(srgb_profile, sizeof(srgb_profile), &srgb))
     return NULL;
   if (wider_than_srgb(&srgb)) {
     *size = sizeof(display_p3_profile);
@@ -302,8 +304,11 @@ void colour_apply(uint8_t *pixels, size_t count)
 
 void colour_convert(Image *image, size_t count)
 {
-  if (colour_prepare(image, image->layout))
+  if (colour_prepare(image, image->layout)) {
     colour_apply(image->pixels, count);
+    if (image->layout == LAYOUT_CMYK8)
+      image->layout = LAYOUT_RGBX8;
+  }
 }
 
 uint32_t colour_table_error(void)

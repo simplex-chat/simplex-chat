@@ -525,18 +525,59 @@ static const char *start_floats(Tiff *t, Image *image)
   return reserve_samples(t, t->chunk_size, layout->planes);
 }
 
+static void put_ink_row(uint32_t *row, const uint8_t *cyan, const uint8_t *magenta, const uint8_t *yellow, const uint8_t *black, uint32_t width, size_t step)
+{
+  uint8_t *p = (uint8_t *)row;
+  size_t i;
+
+  for (i = 0; i < width; i++, p += 4) {
+    p[0] = (uint8_t)~cyan[i * step];
+    p[1] = (uint8_t)~magenta[i * step];
+    p[2] = (uint8_t)~yellow[i * step];
+    p[3] = (uint8_t)~black[i * step];
+  }
+  colour_apply((uint8_t *)row, width);
+}
+
+static void put_inks(TIFFRGBAImage *img, uint32_t *cp, uint32_t x, uint32_t y, uint32_t w, uint32_t h, int32_t fromskew, int32_t toskew, unsigned char *pp)
+{
+  (void)x;
+  (void)y;
+  for (; h > 0; h--, cp += (tmsize_t)w + toskew, pp += ((tmsize_t)w + fromskew) * img->samplesperpixel)
+    put_ink_row(cp, pp, pp + 1, pp + 2, pp + 3, w, img->samplesperpixel);
+}
+
+static void put_separate_inks(TIFFRGBAImage *img, uint32_t *cp, uint32_t x, uint32_t y, uint32_t w, uint32_t h, int32_t fromskew, int32_t toskew,
+                              unsigned char *cyan, unsigned char *magenta, unsigned char *yellow, unsigned char *black)
+{
+  const tmsize_t next = (tmsize_t)w + fromskew;
+
+  (void)img;
+  (void)x;
+  (void)y;
+  for (; h > 0; h--, cp += (tmsize_t)w + toskew, cyan += next, magenta += next, yellow += next, black += next)
+    put_ink_row(cp, cyan, magenta, yellow, black, w, 1);
+}
+
 int tiff_prepare_colour(Tiff *t, Image *image, uint32_t layout)
 {
+  int inks;
+
   if (t->floats || !TIFFGetField(t->tif, TIFFTAG_ICCPROFILE, &t->profile_size, &t->profile) || !t->profile)
     return 0;
   image->icc = t->profile;
   image->icc_size = t->profile_size;
-  t->converted = colour_prepare(image, layout);
+  inks = t->rgba.photometric == PHOTOMETRIC_SEPARATED && colour_prepare(image, LAYOUT_CMYK8);
+  t->converted = inks || colour_prepare(image, layout);
   if (!t->converted) {
     image->icc = NULL;
     image->icc_size = 0;
+  } else if (inks && t->rgba.isContig) {
+    t->rgba.put.contig = put_inks;
+  } else if (inks) {
+    t->rgba.put.separate = put_separate_inks;
   }
-  return t->converted;
+  return t->converted && !inks;
 }
 
 const char *tiff_open(size_t size, Tiff **tiff, uint32_t *width, uint32_t *height, uint32_t *rows, Image *image)

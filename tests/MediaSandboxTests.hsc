@@ -70,6 +70,7 @@ mediaSandboxTests = do
     it "should read the EXIF orientation of JPEG, TIFF and WebP" testOrientations
     it "should read a WebP's canvas from a prefix that ends before its image, and refuse a prefix that ends before its EXIF chunk" testWebpPrefixes
     it "should show CMYK JPEGs inverted, with and without Adobe's marker" testCmyk
+    it "should convert the colours of CMYK JPEGs and TIFFs by their CMYK profile to sRGB, or to Display P3 for inks beyond sRGB" testCmykProfiles
     it "should convert the colours of other ICC profiles to sRGB or Display P3" testOtherProfiles
     it "should convert every colour of each v4 RGB profile of Compact-ICC-Profiles through tables within one level of skcms" testColourTables
     it "should mix the channels of colour pixels whose grey profile holds a colour matrix, as skcms does" testGreyProfileOfColourMatrix
@@ -349,6 +350,24 @@ testCmyk = do
     closeFrames frames
     (name, near [255, 128, 0, 255] (V.take 4 pixels)) `shouldBe` (name, True)
 
+testCmykProfiles :: IO ()
+testCmykProfiles = do
+  let jpeg = BL.toStrict $ encodeDirectJpegAtQualityWithMetadata 100 mempty $ generateImage (\_ _ -> PixelCMYK8 255 128 0 128) 16 16
+      profiled = jpegWithIcc (cmykProfile 0.04) jpeg
+      tiffs = [cmykTiff planar (cmykProfile 0.04) [0, 127, 255, 127] | planar <- [False, True]]
+      plain = [s * 128 `div` 255 | s <- [255, 128, 0]] <> [255]
+      converted = [encodedSrgb (0.04 + 0.92 * fromIntegral (s * 128) / 65025) | s <- [255, 128, 0 :: Int]] <> [255]
+  forM_ ((jpeg, wholeBox, plain) : [(input, box, converted) | input <- profiled : tiffs, box <- [wholeBox, (3, 3)]]) \(input, box, expected) -> do
+    Right (_, _, pixels) <- framesOf defaultLimits box (InputBytes input)
+    (box, expected, V.take 4 pixels, near expected (V.take 4 pixels)) `shouldBe` (box, expected, V.take 4 pixels, True)
+  forM_ (profiled : tiffs) \input -> do
+    Right png <- prepareOne defaultLimits (InputBytes input) False (PrepareFile PreparePNG 1048576)
+    Right image <- pure $ decodePng png
+    (V.take 4 $ rgba8 image, near converted (V.take 4 $ rgba8 image)) `shouldBe` (V.take 4 $ rgba8 image, True)
+  shown <- mapM openFrames [profiled, jpegWithIcc (cmykProfile (-0.02)) jpeg]
+  map framesProfile shown `shouldBe` [CPNone, CPDisplayP3]
+  mapM_ closeFrames shown
+
 testOtherProfiles :: IO ()
 testOtherProfiles = do
   rec709 <- B.readFile "cbits/media-sandbox/compact-icc-profiles/profiles/Rec709-v4.icc"
@@ -416,6 +435,17 @@ greyProfileWithA2B = header <> be 4 2 <> tag "kTRC" kTrcAt kTrc <> tag "A2B0" a2
     a2bAt = kTrcAt + B.length kTrc
     size = a2bAt + B.length a2b
     tag name at bytes = name <> be 4 at <> be 4 (B.length bytes)
+
+cmykProfile :: Double -> ByteString
+cmykProfile cyanRed = header <> be 4 1 <> "A2B0" <> be 4 144 <> be 4 (B.length a2b) <> a2b
+  where
+    header = be 4 (144 + B.length a2b) <> be 4 0 <> be 4 0x02100000 <> "prtrCMYKXYZ " <> B.replicate 12 0 <> "acsp" <> B.replicate 28 0 <> foldMap (be 4) [0xF6D6, 0x10000, 0xD32D] <> B.replicate 48 0
+    a2b =
+      "mft2" <> be 4 0 <> B.pack [4, 3, 2, 0] <> foldMap (be 4) [0x10000, 0, 0, 0, 0x10000, 0, 0, 0, 0x10000] <> be 2 2 <> be 2 2
+        <> foldMap (be 2) (concat (replicate 4 [0, 65535]) <> concatMap xyz [(c, m, y, k) | c <- [0, 1], m <- [0, 1], y <- [0, 1], k <- [0, 1]] <> concat (replicate 3 [0, 65535]))
+    xyz (c, m, y, k) = [round $ 65535 * sum (zipWith (*) row [if (c, k) == (1, 0) then cyanRed else light c k, light m k, light y k]) | row <- srgbToXyzD50]
+    light ink key = 0.04 + 0.92 * (1 - ink) * (1 - key)
+    srgbToXyzD50 = [[0.4361, 0.3851, 0.1431], [0.2225, 0.7169, 0.0606], [0.0139, 0.0971, 0.7141]]
 
 encodedSrgb :: Double -> Int
 encodedSrgb y = round $ 255 * (if y <= 0.0031308 then 12.92 * y else 1.055 * y ** (1 / 2.4) - 0.055)
@@ -1691,6 +1721,16 @@ rgbTiff icc w values = "II*\0" <> le 4 8 <> le 2 (length entries) <> foldMap ent
     start = 8 + 2 + 12 * length entries + 4
     entries =
       [(256, 3, 1, w), (257, 3, 1, h), (258, 3, 1, 8), (259, 3, 1, 1), (262, 3, 1, 2), (273, 4, 1, start + B.length icc), (277, 3, 1, 3), (278, 3, 1, h), (279, 4, 1, length values), (34675, 7, B.length icc, start)]
+    entry (tag, kind, count, value) = le 2 tag <> le 2 kind <> le 4 count <> le 4 value
+
+cmykTiff :: Bool -> ByteString -> [Word8] -> ByteString
+cmykTiff planar icc inks = "II*\0" <> le 4 8 <> le 2 (length entries) <> foldMap entry entries <> le 4 0 <> foldMap (le 4) [pixelsAt + 16 * i | i <- [0 .. 3]] <> foldMap (le 4) (replicate 4 16) <> icc <> B.pack pixels
+  where
+    pixels = if planar then concatMap (replicate 16) inks else concat (replicate 16 inks)
+    offsetsAt = 8 + 2 + 12 * length entries + 4
+    pixelsAt = offsetsAt + 32 + B.length icc
+    entries =
+      [(256, 3, 1, 4), (257, 3, 1, 4), (258, 3, 1, 8), (259, 3, 1, 1), (262, 3, 1, 5), (273, 4, 4, offsetsAt), (277, 3, 1, 4), (278, 3, 1, if planar then 4 else 1), (279, 4, 4, offsetsAt + 16), (284, 3, 1, if planar then 2 else 1), (34675, 7, B.length icc, offsetsAt + 32)]
     entry (tag, kind, count, value) = le 2 tag <> le 2 kind <> le 4 count <> le 4 value
 
 linearTrc :: ByteString -> ByteString
