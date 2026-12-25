@@ -327,11 +327,9 @@ __attribute__((export_name("prepare"))) uint32_t guest_prepare(uint32_t size, ui
   const char *error;
 
   memset(&prepared, 0, sizeof(prepared));
-  if (count < 1 || count > SANDBOX_MAX_PREPARED)
-    error = "invalid prepare options";
-  else if (!(error = prepare_size(header.format, header.width, header.height, &decode_memory, max_side, (options & PREPARE_FITTED) != 0, memory_mb,
-                                  &decode_width, &decode_height, &display_width, &display_height)) &&
-           !(error = decode_image(size, decode_width, decode_height, memory_mb, 0, &image, 0))) {
+  if (!(error = prepare_size(header.format, header.width, header.height, &decode_memory, max_side, (options & PREPARE_FITTED) != 0, memory_mb,
+                             &decode_width, &decode_height, &display_width, &display_height)) &&
+      !(error = decode_image(size, decode_width, decode_height, memory_mb, 0, &image, 0))) {
     colour_close();
     error = prepare_image(&image, decode_width, decode_height, display_width, display_height, header.orientation, (options & PREPARE_SQUARE) != 0,
                           (options & PREPARE_FITTED) != 0,

@@ -1044,12 +1044,10 @@ const char *prepare_image(Image *image, uint32_t width, uint32_t height, uint32_
 
   p3 = display_p3(image->icc, image->icc_size);
   colour_free_copy(image);
-  if (!channels(image->layout))
-    return "unsupported pixel layout";
   if ((error = resize_to_size(image, &width, &height, display_width, display_height, fitted || resized ? STBIR_FILTER_CATMULLROM : STBIR_FILTER_DEFAULT)))
     return error;
   n = channels(image->layout);
-  if (orientation >= 2 && orientation <= 8) {
+  if (orientation >= 2) {
     if (!(pixels = orient(image->pixels, &width, &height, n, (int)orientation)))
       return "out of memory";
     free(image->pixels);
