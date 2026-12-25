@@ -1,7 +1,7 @@
 # Long messages: decisions
 
 The owner's decisions.
-D1 to D4, D7 to D20 and D22 to D39 were made for this plan.
+D1 to D4, D7 to D20 and D22 to D40 were made for this plan.
 D5 was made for `plans/2026-12-05-message-parts/` of the branch `ep/message-parts`, as its D9.
 It covers a case that this plan has too: a channel relay of an older version.
 
@@ -308,7 +308,7 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
 - Decision: the head of a new message is shown at once as an ordinary message.
   - It has no LIVE mark and no typing dots.
 - Each continuation completes the same item in place, with no "edited" mark and no notification.
-  - Exception: a continuation that adds a mention of the user (D37).
+  - Exception: an update that adds a mention of the user (D37).
 - When the rest never comes, the start stays as it is (D26).
 - Relays forward each block as it arrives.
 - While the rest is expected, the item carries a mark in the API, so that bots and Claude act on the whole text.
@@ -390,19 +390,20 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
   - R10;
   - part 3, sections 6 and 7.
 
-### D37. A mention in a continuation notifies
-- Decision: the apps notify once when a continuation adds a mention of the user.
+### D37. An added mention notifies
+- Decision: the apps notify once when an update adds a mention of the user, a continuation or an edit.
 - It applies only:
-  - to a continuation of an item whose rest is expected;
   - to an unread item;
-  - in a chat with notifications for mentions only, as set when the continuation arrives.
-- An edit that adds a mention does not notify, as on master.
+  - in a chat with notifications for mentions only, as set when the update arrives.
+- Muted chats and chats that notify of all messages get no further notification.
 - Accepted:
   - the notification shows the item's text from its start, so the mention may lie beyond the preview;
   - on iOS in the background, a middle block has no push of its own;
     its notification is shown at the next push, or when the app next receives messages.
-- Date: 2026-12-25.
-- Place: the SimpleX group of the session, the owner's answer to item 3 of the behaviour changes of #8555, option B.
+- Date: 2026-12-25; changed 2026-12-25, from continuations only to any update.
+- Place: the SimpleX group of the session, the owner's answers to item 3 of the behaviour changes of #8555:
+  - option B, continuations only;
+  - the change: any change of the mention notifies by the chat's setting, as better and simpler.
 - Shapes:
   - R3;
   - part 3, sections 1.6 and 7.
@@ -419,6 +420,22 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
 - Date: 2026-12-25.
 - Place: the SimpleX group of the session, the owner's answer to finding L7 of the review of #8555.
 - Shapes: R11.
+
+### D40. The send error of any part
+- Decision: a sent item shows the send error of any of its messages: the head, a continuation or an edit.
+- An error stays until a later head of the item is sent, its edit's head.
+- A warning shows unless the item shows an error.
+- "Sent" of a continuation clears only "sending" and a warning.
+- "Received" never replaces an error.
+- In groups, the same holds for each member's status; the item's own icon is as on master.
+- Recipients do not track lost continuations, as before.
+- A failure at send time stays a chat error.
+- Date: 2026-12-25.
+- Place: the SimpleX group of the session, the owner's answers to item 6 of the behaviour changes of #8555:
+  - the status map, confirmed;
+  - option A, continuation rows marked in `chat_item_messages`, without a reset at edit.
+- Shapes:
+  - part 3, sections 1.7, 2.2, 5 and 7.
 
 ### D3. An update sends the whole message
 - Decision: an edit or another update sends the whole message.
