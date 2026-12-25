@@ -30,7 +30,7 @@ if os(windows)
 source-repository-package
     type: git
     location: https://github.com/evgeny-simplex/simplexmq.git
-    tag: 71894512bb976a6f17a17b371747411d8c5fc904
+    tag: 48fd5d0cd1e1c0e81db8d4f8faf1922e96158131
 
 source-repository-package
     type: git
@@ -82,8 +82,8 @@ source-repository-package
 
 source-repository-package
     type: git
-    location: https://github.com/evgeny-simplex/base64-bytestring.git
-    tag: ae16ad397f2c585b6f6b73789394dc6b2a641365
+    location: https://github.com/simplex-chat/base64-bytestring.git
+    tag: 7d4eb383db1ff7876331e8cc568eee199717429f
 
 -- Hackage cborg 0.2.10.0 and serialise 0.2.6.1 support neither GHC 9.14 nor 32-bit targets, this commit does;
 -- the pin is removed when they are released with these fixes
