@@ -95,6 +95,7 @@ chatRelayTests = do
     it "relay removed from its group joins another, then deletes it" testOperatorsGroupAfterRemoval
     it "commands reach the relays of the channel, with the link in each form" testOperatorsCommands
     it "suspended delivery: owners get notices, posts and history are not delivered" testOperatorsSuspendDelivery
+    it "suspended delivery: an owner of the previous version gets the notice after an update, at the next post" testOperatorsSuspendOwnerUpdated
     it "leave, allow and delete a channel" testOperatorsLeaveDelete
     it "relay notices recorded for the apps" testRelayNoticesFixture
 
@@ -758,6 +759,29 @@ testOperatorsSuspendDelivery ps =
               channelPosts frank `shouldEventuallyReturn` [["after resume"]]
               noticeMessages alice `shouldReturn` [[6]]
               dropOutputs [alice, bob, cath, dan, eve, frank]
+
+testOperatorsSuspendOwnerUpdated :: HasCallStack => TestParams -> IO ()
+testOperatorsSuspendOwnerUpdated ps =
+  withOperatorsRelay ps "bob" bobProfile $ \bob ->
+    withNewTestChat ps "dan" danProfile $ \dan ->
+      withNewTestChat ps "eve" eveProfile $ \eve -> do
+        setupOperatorsGroup bob eve [] []
+        withNewTestChatCfgOpts ps testCfg {chatVRange = prevRange $ chatVRange testCfg} testOpts {markRead = False} "alice" aliceProfile $ \alice -> do
+          (shortLink, fullLink) <- prepareChannel1Relay "news" alice bob
+          memberJoinChannel "news" [bob] [alice] shortLink fullLink dan
+          dropOutputs [alice, bob, dan, eve]
+          operatorsCommand eve ("/suspend " <> shortLink)
+          relayDeliveryFlags bob `shouldEventuallyReturn` [[1]]
+          threadDelay 1000000
+          noticeMessages bob `shouldReturn` [[0]]
+          dropOutputs [alice, bob, dan, eve]
+        withTestChatOpts ps testOpts {markRead = False} "alice" $ \alice -> do
+          dropOutputs [alice, bob, dan, eve]
+          alice #> "#news after update"
+          relayNotices alice `shouldEventuallyReturn` [("bob", "Delivery suspended", "rcv_new")]
+          threadDelay 1000000
+          channelPosts dan `shouldReturn` []
+          dropOutputs [alice, bob, dan, eve]
 
 testOperatorsLeaveDelete :: HasCallStack => TestParams -> IO ()
 testOperatorsLeaveDelete ps =
