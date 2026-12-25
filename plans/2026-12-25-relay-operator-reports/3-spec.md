@@ -472,7 +472,7 @@ on XGrpRelayReport reason text from member m of group g:
     m.report_received_at = now
     recordPublicGroupReport user g m reason text
     getRelayOperatorsGroup user = Just og, the relay's membership in og current, with the role member or above:
-      k = g.relay_link_position, 0 when absent
+      k = g.relay_report_send_order, 0 when absent
       after relayReportDelay * k: postPublicGroupReport user g m reason text
 
 postPublicGroupReport user g m reason text:
@@ -710,7 +710,7 @@ ALTER TABLE users ADD COLUMN relay_operators_group_owner_set_up INTEGER NOT NULL
 
 CREATE INDEX idx_users_relay_operators_group_id ON users(relay_operators_group_id);
 
-ALTER TABLE groups ADD COLUMN relay_link_position INTEGER;
+ALTER TABLE groups ADD COLUMN relay_report_send_order INTEGER;
 ALTER TABLE groups ADD COLUMN relay_delivery_suspended INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE groups ADD COLUMN public_group_reported_at TEXT;
 
@@ -744,7 +744,7 @@ CREATE INDEX idx_public_group_report_relays_group_member_id ON public_group_repo
 |---|---|---|
 | `users.relay_operators_group_id` | relay | the operators' group |
 | `users.relay_operators_group_owner_set_up` | relay | `ownerSetUp` of the operators' group (section 1, `ManagedGroup`) |
-| `groups.relay_link_position` | relay | the relay's place in the sorted relay link keys, written at each link check |
+| `groups.relay_report_send_order` | relay | the relay's place in the order in which the channel's relays send a report to their operators' group: its place in the sorted relay link keys, written at each link check |
 | `groups.relay_delivery_suspended` | relay | the delivery of the group is suspended |
 | `groups.public_group_reported_at` | subscriber | the time of the stored report, read into `GroupInfo` for channel info |
 | `group_members.report_received_at` | relay | the time of the member's last accepted report |
@@ -791,7 +791,7 @@ Core:
 | `src/Simplex/Chat/Bot/ManagedGroup.hs`, new | the module of section 1 |
 | `src/Simplex/Chat/Core.hs` | `runRelayOperatorsGroupOption` in `runSimplexChat`; `relayChatHooks`, `runRelayOperatorsCommands` |
 | `src/Simplex/Chat/Terminal/Main.hs` | `simplexChatCLI` with `--relay`: `relayChatHooks` in the config, `runRelayOperatorsCommands` raced with the CLI; `runHeadless` prints `CEvtCustomChatEvent` |
-| `src/Simplex/Chat/Library/Commands.hs` | handlers and parsers of section 4; `setRelayDeliverySuspended`; `relayCommandP`, replies; link check writes `relay_link_position` |
+| `src/Simplex/Chat/Library/Commands.hs` | handlers and parsers of section 4; `setRelayDeliverySuspended`; `relayCommandP`, replies; link check writes `relay_report_send_order` |
 | `src/Simplex/Chat/Library/Subscriber.hs` | `x.grp.relay.report`, `x.grp.relay.notice`; the notice to an owner's post while suspended; `checkSendRcpt`; report statuses on `SENT` and `RCVD`; the suspension flag in `MSG` and in `sendHistory`; the delayed `postPublicGroupReport` |
 | `src/Simplex/Chat/Library/Internal.hs` | `sendRelayNotice` with its member parameter; `getRelayOperatorsGroup`, `operatorsGroupProfile`; `reportPost`, `reportLine`, `reportPostSharedMsgId`, `recordPublicGroupReport`, `postPublicGroupReport`; the shared msg ID of `createSndMessages` and `sendGroupSignedMessages_` |
 | `src/Simplex/Chat/Store/Messages.hs` | the parameter `Maybe SharedMsgId` of `createNewSndMessage`; Nothing: a random ID, as now |
