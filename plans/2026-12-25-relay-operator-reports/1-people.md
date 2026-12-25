@@ -118,6 +118,7 @@ Replies (R11 to R14, R18); ‹name› is the name of the channel:
 | `/delete`, a channel the relay has not left | `Leave the channel first: /'leave ‹link›'edit` |
 | `/delete`, a channel the relay is still leaving | `Still leaving ‹name›, try again later.` |
 | `/delete`, a channel the relay has left | `Left and deleted: ‹name›. The owner can add this relay again while the channel link works.` |
+| `/delete` from an admin who is not an owner | `Only owners of the admin group can delete a channel.` |
 | `/notice` | `Notice sent: ‹name›` |
 | a command for a channel that the relay does not have, or a message that is not a command | none |
 
