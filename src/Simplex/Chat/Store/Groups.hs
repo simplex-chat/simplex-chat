@@ -133,6 +133,10 @@ module Simplex.Chat.Store.Groups
     updateRelaySentWebDomain,
     isRelayGroupRejected,
     allowRelayGroup,
+    storePublicGroupReport,
+    getStoredPublicGroupReport,
+    updatePublicGroupReportStatus,
+    acceptMemberReport,
     getRelayServedGroups,
     getRelayPublishableGroups,
     getRelayInactiveGroups,
@@ -234,7 +238,7 @@ import Data.Maybe (catMaybes, fromMaybe, isJust, isNothing)
 import Data.Ord (Down (..))
 import Data.Text (Text)
 import qualified Data.Text as T
-import Data.Time.Clock (NominalDiffTime, UTCTime (..), addUTCTime, getCurrentTime)
+import Data.Time.Clock (NominalDiffTime, UTCTime (..), addUTCTime, diffUTCTime, getCurrentTime)
 import Simplex.Chat.Badges (BadgeProof, BadgeRow, ProofPresHeader, acceptedBadge, badgeProofToRow, badgeToRow, sameBadgeProof, verifyBadge)
 import Simplex.Chat.Names (SimplexDomainClaim (..), mkDomainClaim)
 import Simplex.Chat.Messages
@@ -247,7 +251,7 @@ import Simplex.Chat.Types.MemberRelations (IntroductionDirection (..), MemberRel
 import Simplex.Chat.Types.Preferences
 import Simplex.Chat.Types.Shared
 import Simplex.Chat.Types.UITheme
-import Simplex.Messaging.Agent.Protocol (ConfirmationId, ConnId, CreatedConnLink (..), InvitationId, OwnerAuth (..), SimplexDomain, SimplexNameInfo (..), SimplexNameType (..), UserId)
+import Simplex.Messaging.Agent.Protocol (AgentMsgId, ConfirmationId, ConnId, CreatedConnLink (..), InvitationId, OwnerAuth (..), SimplexDomain, SimplexNameInfo (..), SimplexNameType (..), UserId)
 import Simplex.Messaging.Agent.Store.AgentStore (firstRow, fromOnlyBI, maybeFirstRow)
 import qualified Simplex.FileTransfer.Description as FD
 import Simplex.Messaging.Encoding (smpDecode, smpEncode)
@@ -2060,6 +2064,71 @@ allowRelayGroup db cxt user@User {userId} groupId = do
       |]
       (RSInactive, currentTs, currentTs, userId, groupId, RSRejected)
   getGroupInfo db cxt user groupId
+
+storePublicGroupReport :: DB.Connection -> GroupInfo -> SharedMsgId -> ReportReason -> Text -> UTCTime -> [GroupMemberId] -> IO ()
+storePublicGroupReport db GroupInfo {groupId} sharedMsgId reportReason reportText sentAt relayIds = do
+  DB.execute
+    db
+    "UPDATE groups SET report_shared_msg_id = ?, report_reason = ?, report_text = ?, public_group_reported_at = ? WHERE group_id = ?"
+    (sharedMsgId, reportReason, reportText, sentAt, groupId)
+  DB.execute db "DELETE FROM public_group_report_relays WHERE group_id = ?" (Only groupId)
+  forM_ relayIds $ \relayId ->
+    DB.execute
+      db
+      "INSERT INTO public_group_report_relays (group_id, group_member_id, report_status, created_at, updated_at) VALUES (?,?,?,?,?)"
+      (groupId, relayId, GSSNew, sentAt, sentAt)
+
+getStoredPublicGroupReport :: DB.Connection -> GroupInfo -> IO (Maybe (ReportReason, Text, UTCTime, [MemberDeliveryStatus]))
+getStoredPublicGroupReport db GroupInfo {groupId} =
+  maybeFirstRow id (DB.query db "SELECT report_reason, report_text, public_group_reported_at FROM groups WHERE group_id = ?" (Only groupId)) >>= \case
+    Just (Just reportReason, Just reportText, Just sentAt) -> do
+      relayStatuses <-
+        map toStatus
+          <$> DB.query
+            db
+            "SELECT group_member_id, report_status, via_proxy FROM public_group_report_relays WHERE group_id = ? ORDER BY group_member_id"
+            (Only groupId)
+      pure $ Just (reportReason, reportText, sentAt, relayStatuses)
+    _ -> pure Nothing
+  where
+    toStatus (groupMemberId, memberDeliveryStatus, sentViaProxy) =
+      MemberDeliveryStatus {groupMemberId, memberDeliveryStatus, sentViaProxy = unBI <$> sentViaProxy}
+
+updatePublicGroupReportStatus :: DB.Connection -> GroupInfo -> GroupMemberId -> Int64 -> AgentMsgId -> GroupSndStatus -> Maybe Bool -> IO Bool
+updatePublicGroupReportStatus db GroupInfo {groupId} relayId connId agentMsgId newStatus viaProxy_ =
+  maybeFirstRow fromOnly getStatus >>= \case
+    Just (GSSRcvd _) -> pure False
+    Just currentStatus
+      | currentStatus == newStatus -> pure False
+      | otherwise -> do
+          currentTs <- getCurrentTime
+          DB.execute
+            db
+            "UPDATE public_group_report_relays SET report_status = ?, via_proxy = COALESCE(?, via_proxy), updated_at = ? WHERE group_id = ? AND group_member_id = ?"
+            (newStatus, BI <$> viaProxy_, currentTs, groupId, relayId)
+          pure True
+    Nothing -> pure False
+  where
+    getStatus =
+      DB.query
+        db
+        [sql|
+          SELECT r.report_status
+          FROM msg_deliveries d
+          JOIN messages m ON m.message_id = d.message_id
+          JOIN groups g ON g.group_id = m.group_id AND g.report_shared_msg_id = m.shared_msg_id
+          JOIN public_group_report_relays r ON r.group_id = g.group_id
+          WHERE d.connection_id = ? AND d.agent_msg_id = ? AND g.group_id = ? AND r.group_member_id = ?
+          LIMIT 1
+        |]
+        (connId, agentMsgId, groupId, relayId)
+
+acceptMemberReport :: DB.Connection -> GroupMember -> NominalDiffTime -> UTCTime -> IO Bool
+acceptMemberReport db GroupMember {groupMemberId} interval now = do
+  acceptedAt_ <- join <$> maybeFirstRow fromOnly (DB.query db "SELECT report_accepted_at FROM group_members WHERE group_member_id = ?" (Only groupMemberId))
+  if maybe True (\acceptedAt -> diffUTCTime now acceptedAt >= interval) acceptedAt_
+    then DB.execute db "UPDATE group_members SET report_accepted_at = ? WHERE group_member_id = ?" (now, groupMemberId) $> True
+    else pure False
 
 isRelayGroupRejected :: DB.Connection -> User -> ShortLinkContact -> IO Bool
 isRelayGroupRejected db User {userId} groupLink =

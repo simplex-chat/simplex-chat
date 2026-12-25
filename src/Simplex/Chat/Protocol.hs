@@ -92,12 +92,13 @@ import Simplex.Messaging.Version hiding (version)
 -- 21 - command keywords with any characters (2026-09-27)
 -- 22 - owner-signed relay invitations, group invitations via member connections (2026-10-10)
 -- 23 - link notices restricting reconnection via links, chain address links, message priority, updates as new, edit time limits (2026-10-20)
+-- 24 - reports of public groups to relay operators, relay notices (2026-12-24)
 
 -- This should not be used directly in code, instead use `maxVersion chatVRange` from ChatConfig.
 -- This indirection is needed for backward/forward compatibility testing.
 -- Testing with real app versions is still needed, as tests use the current code with different version ranges, not the old code.
 currentChatVersion :: VersionChat
-currentChatVersion = VersionChat 23
+currentChatVersion = VersionChat 24
 
 -- This should not be used directly in code, instead use `chatVRange` from ChatConfig (see comment above)
 supportedChatVRange :: VersionRangeChat
@@ -153,6 +154,9 @@ groupInvVersion = VersionChat 22
 
 linkNoticeVersion :: VersionChat
 linkNoticeVersion = VersionChat 23
+
+relayReportsVersion :: VersionChat
+relayReportsVersion = VersionChat 24
 
 data ConnectionEntity
   = RcvDirectMsgConnection {entityConnection :: Connection, contact :: Maybe Contact}
@@ -335,6 +339,10 @@ instance FromJSON ReportReason where
 instance ToJSON ReportReason where
   toJSON = strToJSON
   toEncoding = strToJEncoding
+
+instance FromField ReportReason where fromField = fromTextField_ $ eitherToMaybe . strDecode . encodeUtf8
+
+instance ToField ReportReason where toField = toField . safeDecodeUtf8 . strEncode
 
 data LinkNotice = LinkNotice
   { ttl :: Maybe Int64

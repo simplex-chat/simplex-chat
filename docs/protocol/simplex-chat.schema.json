@@ -1269,6 +1269,26 @@
         "msgId": {"ref": "base64url"}
       }
     },
+    "x.grp.relay.report": {
+      "properties": {
+        "params": {
+          "properties": {
+            "reason": {
+              "type": "string",
+              "metadata": {"format": "spam, content or other"}
+            },
+            "text": {
+              "type": "string",
+              "metadata": {"format": "at most 300 characters, possibly empty"}
+            }
+          }
+        }
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
+      }
+    },
     "x.grp.mem.new": {
       "properties": {
         "params": {

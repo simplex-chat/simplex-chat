@@ -50,6 +50,7 @@ simplexChatCLI' cfg opts@ChatOpts {chatCmd, chatCmdLog, chatCmdDelay, chatServer
       (rh, r) <- atomically $ readTBQueue $ outputQ cc
       case r of
         Left _ -> printResponseEvent (rh, Just user) cfg r
+        Right CEvtCustomChatEvent {} -> printResponseEvent (rh, Just user) cfg r
         Right _ -> pure ()
     runCommand user cc = do
       when (chatCmdLog /= CCLNone) . void . forkIO . forever $ do

@@ -1831,8 +1831,14 @@ processChatCommand cxt nm = \case
   APIAllowRelayGroup groupId -> withUser $ \user -> do
     gInfo' <- withStore $ \db -> allowRelayGroup db cxt user groupId
     pure $ CRRelayGroupAllowed user gInfo'
-  APIGetPublicGroupReport _ -> throwCmdError "not supported"
-  APIReportPublicGroup {} -> throwCmdError "not supported"
+  APIGetPublicGroupReport groupId -> withUser $ \user -> do
+    gInfo <- withFastStore $ \db -> getGroupInfo db cxt user groupId
+    CRPublicGroupReport user gInfo <$> getPublicGroupReport user gInfo
+  APIReportPublicGroup groupId reportReason reportText -> withUser $ \user ->
+    withGroupLock "reportPublicGroup" groupId $ do
+      g@(GIK gInfo _) <- withFastStore $ \db -> getGroupInfoKeys db cxt user groupId
+      report@PublicGroupReport {sentAt} <- sendPublicGroupReport user g reportReason reportText
+      pure $ CRPublicGroupReport user gInfo {publicGroupReportedAt = Just sentAt} (Just report)
   GetUserChatRelays -> withUser $ \user -> do
     srvs <- withFastStore (`getUserServers` user)
     liftIO $ CRUserServers user <$> groupByOperator (onlyRelays srvs)
@@ -6826,10 +6832,22 @@ setRelayDeliverySuspended :: User -> GroupInfoKeys -> Bool -> CM ()
 setRelayDeliverySuspended _ _ _ = throwCmdError "not supported"
 
 sendPublicGroupReport :: User -> GroupInfoKeys -> ReportReason -> Text -> CM PublicGroupReport
-sendPublicGroupReport _ _ _ _ = throwCmdError "not supported"
-
-getPublicGroupReport :: User -> GroupInfo -> CM (Maybe PublicGroupReport)
-getPublicGroupReport _ _ = throwCmdError "not supported"
+sendPublicGroupReport user g@(GIK gInfo@GroupInfo {membership} _) reportReason reportText = do
+  unless (useRelays' gInfo && memberCurrent membership && memberRole' membership /= GROwner) $
+    throwCmdError "only channel subscribers can report a channel"
+  unless (isRelayReportReason reportReason) $ throwCmdError "unsupported report reason"
+  when (T.length reportText > 300) $ throwCmdError "report text is longer than 300 characters"
+  getPublicGroupReport user gInfo >>= \case
+    Just PublicGroupReport {reportAgain = False} -> throwCmdError "already reported"
+    _ -> pure ()
+  cxt <- chatStoreCxt
+  relays <- filter (\m -> memberCurrent m && isJust (readyMemberConn m)) <$> withStore' (\db -> getGroupRelayMembers db cxt user gInfo)
+  when (null relays) $ throwCmdError "no relays to report to"
+  SndMessage {sharedMsgId} <- sendGroupMessage' user g relays (XGrpRelayReport reportReason reportText)
+  sentAt <- liftIO getCurrentTime
+  withStore' $ \db -> storePublicGroupReport db gInfo sharedMsgId reportReason reportText sentAt (map groupMemberId' relays)
+  let relayStatus m = MemberDeliveryStatus {groupMemberId = groupMemberId' m, memberDeliveryStatus = GSSNew, sentViaProxy = Nothing}
+  pure PublicGroupReport {reason = reportReason, text = reportText, sentAt, relays = map relayStatus relays, reportAgain = False}
 
 expireChatItems :: User -> Int64 -> Bool -> CM ()
 expireChatItems user@User {userId} globalTTL sync = do
@@ -7065,6 +7083,8 @@ chatCommandP =
       "/_relay test " *> (APITestChatRelay <$> A.decimal <* A.space <*> strP),
       "/relay test " *> (TestChatRelay <$> strP),
       "/_relay allow #" *> (APIAllowRelayGroup <$> A.decimal),
+      "/_get public group report #" *> (APIGetPublicGroupReport <$> A.decimal),
+      "/_report public group #" *> (APIReportPublicGroup <$> A.decimal <* A.space <*> strP <*> (A.space *> textP <|> pure "")),
       "/group allow #" *> (AllowRelayGroup <$> displayNameP),
       "/relays " *> (SetUserChatRelays <$> chatRelaysP),
       "/relays" $> GetUserChatRelays,

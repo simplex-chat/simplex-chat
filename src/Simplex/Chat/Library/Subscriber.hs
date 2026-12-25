@@ -1116,6 +1116,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                 | memberRole' membership == GROwner && isRelay m'' ->
                     Nothing <$ withStore' (\db -> updateRelayCapabilities db m'' relayCap)
                 | otherwise -> Nothing <$ messageWarning "x.grp.relay.cap: only owner should receive relay capabilities"
+              XGrpRelayReport reportReason reportText -> Nothing <$ xGrpRelayReport gInfo' m'' reportReason reportText
               XGrpMemNew memInfo msgScope memRestrictions_ -> fmap ctx <$> xGrpMemNew (GIK gInfo' gks) m'' memInfo msgScope memRestrictions_ msg brokerTs
               XGrpMemIntro memInfo memRestrictions_ -> Nothing <$ xGrpMemIntro gInfo' m'' memInfo memRestrictions_
               XGrpMemInv memId introInv -> Nothing <$ xGrpMemInv gInfo' m'' memId introInv
@@ -1159,12 +1160,18 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             let currentMemCount = fromIntegral $ currentMembers $ groupSummary gInfo
                 GroupInfo {chatSettings = ChatSettings {sendRcpts}} = gInfo
             pure $
-              fromMaybe (sendRcptsSmallGroups user) sendRcpts
-                && any aChatMsgHasReceipt aMsgs
-                && currentMemCount <= smallGroupsRcptsMemLimit
+              any aChatMsgIsRelayReport aMsgs
+                || ( fromMaybe (sendRcptsSmallGroups user) sendRcpts
+                       && any aChatMsgHasReceipt aMsgs
+                       && currentMemCount <= smallGroupsRcptsMemLimit
+                   )
             where
               aChatMsgHasReceipt (APMsg _ (ParsedMsg _ _ ChatMessage {chatMsgEvent})) =
                 hasDeliveryReceipt (toCMEventTag chatMsgEvent)
+              aChatMsgIsRelayReport :: AParsedMsg -> Bool
+              aChatMsgIsRelayReport (APMsg _ (ParsedMsg _ _ ChatMessage {chatMsgEvent})) = case chatMsgEvent of
+                XGrpRelayReport {} -> True
+                _ -> False
           relayRemovedNewTask :: NewMessageDeliveryTask -> Bool
           relayRemovedNewTask NewMessageDeliveryTask {taskContext = DeliveryTaskContext {jobScope}} = isRelayRemoved jobScope
           moderatorsTask :: NewMessageDeliveryTask -> Maybe NewMessageDeliveryTask
@@ -1215,6 +1222,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
           (fileEvent_,) <$> updateGroupItemsStatus db gInfo m conn msgId GSSSent (Just $ isJust proxy)
         mapM_ toView fileEvent_
         unless (null acis) $ toView $ CEvtChatItemsStatusesUpdated user acis
+        updateReportStatus gInfo m conn msgId GSSSent (Just $ isJust proxy)
         when continued $ do
           when (isUserGrpFwdRelay gInfo) $ serveRoster user g m -- roster ahead of the resumed backlog
           sendPendingGroupMessages user gInfo m conn
@@ -3936,6 +3944,22 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
       | useRelays' gInfo = asks $ channelSubscriberRole . config
       | otherwise = pure GRAuthor
 
+    xGrpRelayReport :: GroupInfo -> GroupMember -> ReportReason -> Text -> CM ()
+    xGrpRelayReport gInfo@GroupInfo {membership} m reportReason reportText
+      | not (useRelays' gInfo && isRelay membership) || isRelay m = messageError "x.grp.relay.report: report is not sent by a subscriber to a relay"
+      | not (isRelayReportReason reportReason) = messageError "x.grp.relay.report: unsupported reason"
+      | otherwise = do
+          interval <- asks $ relayReportInterval . config
+          now <- liftIO getCurrentTime
+          accepted <- withStore' $ \db -> acceptMemberReport db m interval now
+          when accepted $ recordPublicGroupReport user gInfo m reportReason reportText
+
+    updateReportStatus :: GroupInfo -> GroupMember -> Connection -> AgentMsgId -> GroupSndStatus -> Maybe Bool -> CM ()
+    updateReportStatus gInfo@GroupInfo {membership, publicGroupReportedAt} m Connection {connId} agentMsgId newStatus viaProxy_ =
+      when (isJust publicGroupReportedAt && useRelays' gInfo && isRelay m && not (isRelay membership)) $ do
+        changed <- withStore' $ \db -> updatePublicGroupReportStatus db gInfo (groupMemberId' m) connId agentMsgId newStatus viaProxy_
+        when changed $ getPublicGroupReport user gInfo >>= mapM_ (toView . CEvtPublicGroupReportUpdated user gInfo)
+
     xGrpLeave :: GroupInfoKeys -> GroupMember -> RcvMessage -> UTCTime -> CM (Maybe DeliveryJobScope)
     xGrpLeave (GIK gInfo gks) m msg@RcvMessage {msgSigned} brokerTs = do
       deleteMemberConnection m
@@ -4229,6 +4253,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
           liftIO $ updateSndMsgDeliveryStatus db connId agentMsgId $ MDSSndRcvd msgRcptStatus
           updateGroupItemsStatus db gInfo' m' conn agentMsgId (GSSRcvd msgRcptStatus) Nothing
         unless (null acis) $ toView $ CEvtChatItemsStatusesUpdated user acis
+        updateReportStatus gInfo' m' conn agentMsgId (GSSRcvd msgRcptStatus) Nothing
 
     -- Searches chat items for many agent message IDs and updates their status
     updateDirectItemsStatusMsgs :: Contact -> Connection -> [AgentMsgId] -> CIStatus 'MDSnd -> CM ()

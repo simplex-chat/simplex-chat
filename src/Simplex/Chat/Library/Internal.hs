@@ -73,6 +73,7 @@ import Simplex.Chat.Store.Direct
 import Simplex.Chat.Store.Files
 import Simplex.Chat.Store.Groups
 import Simplex.Chat.Store.Messages
+import Simplex.Chat.Store.NoteFolders
 import Simplex.Chat.Store.Profiles
 import Simplex.Chat.Store.Shared
 import Simplex.Chat.Types
@@ -1808,8 +1809,72 @@ deleteGroupLink_ user gInfo conn = do
   deleteAgentConnectionAsync $ aConnId conn
   withStore' $ \db -> deleteGroupLink db user gInfo
 
+isRelayReportReason :: ReportReason -> Bool
+isRelayReportReason = \case
+  RRSpam -> True
+  RRContent -> True
+  RROther -> True
+  _ -> False
+
+reportPost :: GroupInfo -> GroupMember -> ReportReason -> Text -> Text
+reportPost GroupInfo {groupProfile = GroupProfile {displayName, fullName, shortDescr, description, publicGroup}} m reportReason reportText =
+  T.intercalate "\n" $
+    catMaybes [Just $ "*" <> displayName <> "*" <> optionalFullName displayName fullName Nothing, shortDescr, description, channelLink]
+      <> ["", reasonName <> reportTextPart reportText, reporterText True m]
+      <> maybe [] (\l -> ["", "/'suspend " <> l <> "'edit"]) channelLink
+  where
+    channelLink = publicGroupLinkText <$> publicGroup
+    reasonName = case reportReason of
+      RRSpam -> "Spam"
+      RRContent -> "Content"
+      RROther -> "Other"
+      r -> safeDecodeUtf8 $ strEncode r
+
+reportLine :: GroupInfo -> GroupMember -> ReportReason -> Text -> Text
+reportLine GroupInfo {groupProfile = GroupProfile {displayName, fullName, publicGroup}} m reportReason reportText =
+  "Report: "
+    <> (displayName <> optionalFullName displayName fullName Nothing)
+    <> maybe "" ((" " <>) . publicGroupLinkText) publicGroup
+    <> (" " <> safeDecodeUtf8 (strEncode reportReason) <> reportTextPart reportText)
+    <> (" from " <> reporterText False m)
+
+reporterText :: Bool -> GroupMember -> Text
+reporterText bold GroupMember {memberProfile = LocalProfile {displayName, fullName, contactLink}} =
+  (if bold then "*" <> displayName <> "*" else displayName)
+    <> optionalFullName displayName fullName Nothing
+    <> maybe "" ((" " <>) . safeDecodeUtf8 . strEncode) contactLink
+
+reportTextPart :: Text -> Text
+reportTextPart reportText
+  | T.null reportText = ""
+  | otherwise = ": " <> T.take 300 reportText
+
+publicGroupLinkText :: PublicGroupProfile -> Text
+publicGroupLinkText PublicGroupProfile {groupLink} = safeDecodeUtf8 $ strEncode groupLink
+
 recordPublicGroupReport :: User -> GroupInfo -> GroupMember -> ReportReason -> Text -> CM ()
-recordPublicGroupReport _ _ _ _ _ = throwCmdError "not supported"
+recordPublicGroupReport user gInfo@GroupInfo {groupId = gId, groupProfile = GroupProfile {displayName, publicGroup}} m reportReason reportText = do
+  nf <- withStore $ \db -> getUserNoteFolderId db user >>= getNoteFolder db user
+  createdAt <- liftIO getCurrentTime
+  let mc = MCText $ reportPost gInfo m reportReason reportText
+      ciff = CIFFGroup {chatName = displayName, msgDir = MDRcv, groupId = Just gId, chatItemId = Nothing, memberId = Nothing, sharedMsgId_ = Nothing, groupType = (\PublicGroupProfile {groupType} -> groupType) <$> publicGroup}
+  cis <- createLocalChatItems user (CDLocalSnd nf) ((CISndMsgContent mc, Nothing, Just ciff, msgContentTexts mc) :| []) createdAt
+  toView $ CEvtNewChatItems user $ map (AChatItem SCTLocal SMDSnd (LocalChat nf)) cis
+  toView $ CEvtCustomChatEvent (Just user) (reportLine gInfo m reportReason reportText)
+
+getPublicGroupReport :: User -> GroupInfo -> CM (Maybe PublicGroupReport)
+getPublicGroupReport _user gInfo = do
+  againInterval <- asks $ reportAgainInterval . config
+  now <- liftIO getCurrentTime
+  withStore' (`getStoredPublicGroupReport` gInfo) >>= \case
+    Just (reportReason, reportText, sentAt, relayStatuses) -> do
+      let reportAgain = not (any relayReceived relayStatuses) && diffUTCTime now sentAt >= againInterval
+      pure $ Just PublicGroupReport {reason = reportReason, text = reportText, sentAt, relays = relayStatuses, reportAgain}
+    Nothing -> pure Nothing
+  where
+    relayReceived MemberDeliveryStatus {memberDeliveryStatus} = case memberDeliveryStatus of
+      GSSRcvd {} -> True
+      _ -> False
 
 postPublicGroupReport :: User -> GroupInfo -> GroupMember -> ReportReason -> Text -> CM ()
 postPublicGroupReport _ _ _ _ _ = throwCmdError "not supported"
