@@ -2,6 +2,7 @@ package chat.simplex.app
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -9,7 +10,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performMouseInput
 import androidx.compose.ui.test.runComposeUiTest
@@ -23,8 +26,10 @@ import chat.simplex.common.simplexWindowState
 import chat.simplex.common.ui.theme.SimpleXTheme
 import chat.simplex.common.views.chat.ComposeContextItem
 import chat.simplex.common.views.chat.ComposeMessage
+import chat.simplex.common.views.chat.ComposePreview
 import chat.simplex.common.views.chat.ComposeState
 import chat.simplex.common.views.chat.ComposeView
+import chat.simplex.common.views.chat.LiveMessage
 import chat.simplex.common.views.chat.item.PreviewChatItemView
 import chat.simplex.common.views.chat.item.itemDisplay
 import chat.simplex.common.views.chat.item.previewDate
@@ -70,6 +75,26 @@ class EditCommandTest {
   }
 
   @Test
+  fun editCommandKeepsALiveMessageAndAVoiceRecording() = runComposeUiTest {
+    val live = ComposeState(message = ComposeMessage("Which"), liveMessage = LiveMessage(recordedItem(), typedMsg = "Which", sentMsg = "Which", sent = true), useLinkPreviews = true)
+    val recording = ComposeState(preview = ComposePreview.VoicePreview("voice.m4a", durationMs = 1000, finished = false), useLinkPreviews = true)
+    val composeState = showChat(live)
+    tap("/filter 2")
+    assertEquals(live, composeState.value)
+    runOnIdle { composeState.value = recording }
+    tap("/filter 2")
+    assertEquals(recording, composeState.value)
+  }
+
+  @Test
+  fun editCommandFocusesTheMessageBox() = runComposeUiTest {
+    val composeState = showChat(ComposeState(useLinkPreviews = true), messageBox = true)
+    tap("/filter 2")
+    assertEquals("/filter 2", composeState.value.message.text)
+    onNode(hasSetTextAction()).assertIsFocused()
+  }
+
+  @Test
   fun selectionTextIsTheDrawnText() {
     val parts = itemDisplay(recordedItem(), SimplexLinkMode.DESCRIPTION, commands = true)!!.parts
     assertEquals(MESSAGE, parts.joinToString("") { it.first })
@@ -95,14 +120,19 @@ class EditCommandTest {
     }
   }
 
-  private fun ComposeUiTest.showChat(draft: ComposeState): MutableState<ComposeState> {
+  private fun ComposeUiTest.showChat(draft: ComposeState, messageBox: Boolean = false): MutableState<ComposeState> {
     simplexWindowState.windowState = WindowState(size = DpSize(1024.dp, 768.dp))
     val composeState = mutableStateOf(draft)
     setContent {
       SimpleXTheme {
         AppBarHandler.appBarMaxHeightPx = with(LocalDensity.current) { AppBarHeight.roundToPx() }
         CompositionLocalProvider(LocalAppBarHandler provides rememberAppBarHandler()) {
-          ChatWithItems(listOf(recordedItem()), remember { mutableStateOf(recordedChat()) }, composeState)
+          val chat = remember { recordedChat() }
+          ChatWithItems(listOf(recordedItem()), remember { mutableStateOf(chat) }, composeState) { focusRequester ->
+            if (messageBox) {
+              ComposeView(null, ChatModel, ChatModel.chatsContext, chat, composeState, remember { mutableStateOf(false) }, remember { mutableStateOf(null) }, showChooseAttachment = {}, focusRequester = focusRequester)
+            }
+          }
         }
       }
     }
@@ -137,12 +167,13 @@ fun EditCommandMessage() = SimpleXTheme {
 }
 
 @Composable
-fun EditCommandChat(draft: (ChatItem) -> ComposeState) {
+fun EditCommandChat(focused: Boolean = false, draft: (ChatItem) -> ComposeState) {
   val item = remember { recordedItem().let { it.copy(meta = it.meta.copy(itemTs = previewDate, itemStatus = CIStatus.RcvRead(), createdAt = previewDate, updatedAt = previewDate)) } }
   val chat = remember { recordedChat() }
   val composeState = remember { mutableStateOf(draft(item)) }
   ChatWithItems(listOf(item), remember { mutableStateOf(chat) }, composeState) { focusRequester ->
     ComposeView(null, ChatModel, ChatModel.chatsContext, chat, composeState, remember { mutableStateOf(false) }, remember { mutableStateOf(null) }, showChooseAttachment = {}, focusRequester = focusRequester)
+    if (focused) LaunchedEffect(Unit) { focusRequester?.requestFocus() }
   }
 }
 
@@ -150,7 +181,7 @@ fun EditCommandChat(draft: (ChatItem) -> ComposeState) {
 fun EditCommandChatEmpty() = EditCommandChat { ComposeState(useLinkPreviews = true) }
 
 @Composable
-fun EditCommandChatEdited() = EditCommandChat { editedDraft() }
+fun EditCommandChatEdited() = EditCommandChat(focused = true) { editedDraft() }
 
 @Composable
 fun EditCommandChatReply() = EditCommandChat(::replyDraft)

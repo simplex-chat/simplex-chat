@@ -1025,7 +1025,7 @@ fun ChatLayout(
         val chatInfo = chat?.chatInfo
         val oneHandUI = remember { appPrefs.oneHandUI.state }
         val chatBottomBar = remember { appPrefs.chatBottomBar.state }
-        val composeViewFocusRequester = remember { if (appPlatform.isDesktop) FocusRequester() else null }
+        val composeViewFocusRequester = remember { FocusRequester() }
         AdaptingBottomPaddingLayout(Modifier, CHAT_COMPOSE_LAYOUT_ID, composeViewHeight) {
           if (chat != null) {
             val selectionManager = LocalSelectionManager.current
@@ -1043,7 +1043,7 @@ fun ChatLayout(
                 }
               ) {
                 ChatItemsList(
-                  chatsCtx, remoteHostId, chat, unreadCount, composeState, composeViewHeight, searchValue,
+                  chatsCtx, remoteHostId, chat, unreadCount, composeState, composeViewFocusRequester, composeViewHeight, searchValue,
                   useLinkPreviews, linkMode, scrollToItemId, selectedChatItems, showMemberInfo, showChatInfo = info, loadMessages, deleteMessage, deleteMessages, archiveReports,
                   receiveFile, cancelFile, joinGroup, acceptCall, acceptFeature, openDirectChat, forwardItem,
                   updateContactStats, updateMemberStats, syncContactConnection, syncMemberConnection, findModelChat, findModelMember,
@@ -1060,7 +1060,7 @@ fun ChatLayout(
                     chatsCtx = chatsCtx,
                     rhId = remoteHostId,
                     composeState = composeState,
-                    composeViewFocusRequester = composeViewFocusRequester,
+                    composeViewFocusRequester = if (appPlatform.isDesktop) composeViewFocusRequester else null,
                     chatInfo = chatInfo,
                   )
                 }
@@ -1771,6 +1771,7 @@ fun BoxScope.ChatItemsList(
   chat: Chat,
   unreadCount: State<Int>,
   composeState: MutableState<ComposeState>,
+  composeViewFocusRequester: FocusRequester,
   composeViewHeight: State<Dp>,
   searchValue: State<String>,
   useLinkPreviews: Boolean,
@@ -1827,8 +1828,13 @@ fun BoxScope.ChatItemsList(
   val searchValueIsNotBlank = remember { derivedStateOf { searchValue.value.isNotBlank() || contentFilter.value != null } }
   val revealedItems = rememberSaveable(stateSaver = serializableSaver()) { mutableStateOf(setOf<Long>()) }
   val extendedItems = rememberSaveable(chatInfo.id, stateSaver = serializableSaver()) { mutableStateOf(setOf<Long>()) }
-  val editCommandMsg: (String) -> Unit = remember(composeState, useLinkPreviews) {
-    { cmd -> composeState.value = ComposeState(message = ComposeMessage(cmd), useLinkPreviews = useLinkPreviews, maxFileSize = composeState.value.maxFileSize) }
+  val editCommandMsg: (String) -> Unit = remember(composeState, useLinkPreviews, composeViewFocusRequester) {
+    { cmd ->
+      if (composeState.value.commandReplacesDraft) {
+        composeState.value = ComposeState(message = ComposeMessage(cmd), useLinkPreviews = useLinkPreviews, maxFileSize = composeState.value.maxFileSize)
+        try { composeViewFocusRequester.requestFocus() } catch (_: IllegalStateException) {}
+      }
+    }
   }
   // not using reversedChatItems inside to prevent possible derivedState bug in Compose when one derived state access can cause crash asking another derived state
   val mergedItems = remember(developerTools) {

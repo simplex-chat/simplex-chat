@@ -20,6 +20,15 @@ final class EditCommandTests: XCTestCase {
         XCTAssertEqual(measured, drawn, accuracy: 1)
     }
 
+    func testCommandReplacesDraftUnlessLiveOrRecording() throws {
+        let item = ChatItem.getSample(1, .directRcv, .now, "Which one is faster?")
+        let live = ComposeState(message: "Which", liveMessage: LiveMessage(chatItem: item, typedMsg: "Which", sentMsg: "Which"))
+        let recording = ComposeState(preview: .voicePreview(recordingFileName: "voice.m4a", duration: 1), voiceMessageRecordingState: .recording)
+        let recorded = ComposeState(preview: .voicePreview(recordingFileName: "voice.m4a", duration: 1), voiceMessageRecordingState: .finished)
+        let reply = ComposeState(message: "Which one is faster?", contextItem: .quotedItem(chatItem: item))
+        XCTAssertEqual([ComposeState(), reply, recorded, live, recording].map(\.commandReplacesDraft), [true, true, true, false, false])
+    }
+
     @MainActor
     func testSheetsTakeTheEditActionOfTheirView() async throws {
         let state = EditSheetState()

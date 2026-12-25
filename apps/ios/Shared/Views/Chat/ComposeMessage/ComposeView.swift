@@ -202,6 +202,10 @@ struct ComposeState {
         liveMessage != nil && message.isEmpty && noPreview && !quoting
     }
 
+    var commandReplacesDraft: Bool {
+        liveMessage == nil && voiceMessageRecordingState != .recording
+    }
+
     var linkPreviewAllowed: Bool {
         switch preview {
         case .chatLinkPreview: return false

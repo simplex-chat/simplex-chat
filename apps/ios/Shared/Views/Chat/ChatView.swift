@@ -897,8 +897,10 @@ struct ChatView: View {
     }
 
     private func editCommand(_ cmd: String) {
-        composeState = ComposeState(message: cmd)
-        selectedRange = NSRange(location: cmd.utf16.count, length: 0)
+        if composeState.commandReplacesDraft {
+            composeState = ComposeState(message: cmd)
+            selectedRange = NSRange(location: cmd.utf16.count, length: 0)
+        }
     }
 
     private func voiceWithoutFrame(_ ci: ChatItem) -> Bool {
