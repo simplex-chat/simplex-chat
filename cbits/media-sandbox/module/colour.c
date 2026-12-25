@@ -104,6 +104,16 @@ void colour_close(void)
   colour.parsed = NULL;
 }
 
+void colour_free_copy(Image *image)
+{
+  if (image->icc == image->icc_copy) {
+    image->icc = NULL;
+    image->icc_size = 0;
+  }
+  free(image->icc_copy);
+  image->icc_copy = NULL;
+}
+
 static uint8_t *parsed_source(const uint8_t *icc, size_t icc_size)
 {
   uint8_t *source;
@@ -218,8 +228,7 @@ int colour_prepare(Image *image, uint32_t layout)
   colour.tabled = tabled();
   colour.greyed = !colour.tabled && greyed();
   colour.parsed = source;
-  free(image->icc_copy);
-  image->icc_copy = NULL;
+  colour_free_copy(image);
   image->icc = target;
   image->icc_size = size;
   return 1;

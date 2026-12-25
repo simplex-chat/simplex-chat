@@ -308,7 +308,7 @@ static void decode_info(png_structp png, png_infop info)
   if (p->streamed || p->scaled)
     p->converted = colour_prepare(p->image, p->image->layout);
   if (p->streamed)
-    free(p->image->icc_copy);
+    colour_free_copy(p->image);
   png_set_expand(png);
   png_set_strip_16(png);
   png_set_gray_to_rgb(png);

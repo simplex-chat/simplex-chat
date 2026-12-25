@@ -308,7 +308,7 @@ static const char *stream_rows(j_decompress_ptr cinfo, Image *image, uint32_t wi
   Strip strip = {cinfo, image, {0}, (size_t)width * channels, width, 0, 0, converted && !reduced};
   uint32_t i;
 
-  free(image->icc_copy);
+  colour_free_copy(image);
   for (i = 0; i < STRIP_ROWS; i++)
     strip.rows[i] = image->pixels + i * strip.row_bytes;
   return still_source(width, height, strip_rows, &strip, converted && reduced);

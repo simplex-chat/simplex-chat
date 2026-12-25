@@ -108,6 +108,8 @@ int colour_prepare(Image *image, uint32_t layout);
 
 void colour_close(void);
 
+void colour_free_copy(Image *image);
+
 void colour_apply(uint8_t *pixels, size_t count);
 
 void colour_convert(Image *image, size_t count);
