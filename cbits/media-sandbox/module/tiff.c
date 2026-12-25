@@ -567,8 +567,8 @@ int tiff_prepare_colour(Tiff *t, Image *image, uint32_t layout)
     return 0;
   image->icc = t->profile;
   image->icc_size = t->profile_size;
-  inks = t->rgba.photometric == PHOTOMETRIC_SEPARATED && colour_prepare(image, LAYOUT_CMYK8);
-  t->converted = inks || colour_prepare(image, layout);
+  inks = t->rgba.photometric == PHOTOMETRIC_SEPARATED;
+  t->converted = colour_prepare(image, inks ? LAYOUT_CMYK8 : layout);
   if (!t->converted) {
     image->icc = NULL;
     image->icc_size = 0;
@@ -608,7 +608,7 @@ void tiff_metadata(const Tiff *tiff, Image *image)
 {
   uint8_t *copy;
 
-  if (tiff->profile && !tiff->converted && (copy = malloc(tiff->profile_size))) {
+  if (tiff->profile && !tiff->converted && tiff->rgba.photometric != PHOTOMETRIC_SEPARATED && (copy = malloc(tiff->profile_size))) {
     memcpy(copy, tiff->profile, tiff->profile_size);
     image->icc = image->icc_copy = copy;
     image->icc_size = tiff->profile_size;

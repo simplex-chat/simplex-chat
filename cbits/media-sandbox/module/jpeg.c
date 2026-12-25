@@ -239,7 +239,8 @@ const char *jpeg_colour(size_t size, Image *image)
   if (!(error = read_header(d, TRUE))) {
     image->layout = d->cinfo.jpeg_color_space == JCS_CMYK || d->cinfo.jpeg_color_space == JCS_YCCK ? LAYOUT_CMYK8 : LAYOUT_RGBX8;
     read_markers(&d->cinfo, last_marker(&d->cinfo), image);
-    colour_prepare(image, image->layout);
+    if (!colour_prepare(image, image->layout) && image->layout == LAYOUT_CMYK8)
+      colour_free_copy(image);
   }
   close_decoder(d);
   return error;

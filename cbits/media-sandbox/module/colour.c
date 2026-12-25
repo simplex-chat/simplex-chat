@@ -308,6 +308,8 @@ void colour_convert(Image *image, size_t count)
     colour_apply(image->pixels, count);
     if (image->layout == LAYOUT_CMYK8)
       image->layout = LAYOUT_RGBX8;
+  } else if (image->layout == LAYOUT_CMYK8) {
+    colour_free_copy(image);
   }
 }
 
