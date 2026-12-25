@@ -102,7 +102,7 @@ sequenceDiagram
 | R9 | The change is the smallest that meets these rules: no duplication, master's code and APIs kept wherever they serve, code changed where it is. |
 | R10 | Third-party code is included only as git submodules, and our changes to it as commits on its fork in simplex-chat (changed 22 Dec: ep's decisions of 19 and 20 Dec); nothing generated is stored in git. |
 | R11 (U1–U11) | Pictures from others and pictures the user picks have separate limits (section 9). |
-| R12 (U8) | A picked HEIC/HEIF or camera RAW file is converted by the platform, as today; a picked file in any other format the sandbox does not decode, a BigTIFF included, is refused as a damaged picture is, and the user can send it as a file; a picture from others in any of these formats shows the error placeholder (ep, 24 Dec, S1 b). |
+| R12 (U8) | A picked HEIC/HEIF or camera RAW file is converted by the platform, as today; a picked file in any other format the sandbox does not decode, a BigTIFF included, is refused, with the alert "This picture format can't be added" when it is picked to send (ep, 25 Dec, S61 b), and the user can send it as a file; a picture from others in any of these formats shows the error placeholder (ep, 24 Dec, S1 b). |
 | R13 (U9) | The sandbox shows what browsers show: JPEGs past the warnings of libjpeg-turbo, what was received of a cut-off picture, Adobe CMYK JPEGs in their colours, and other colour profiles converted to sRGB, or to Display P3 when the picture's gamut is wider. |
 
 ## 6. System design
@@ -173,7 +173,7 @@ The Haskell API and the C exports: [3-spec.md](3-spec.md), sections 1 and 4.
 | A user shown a GIF, WebP, BMP or TIFF picture in a profile, a quote or a link preview | shown where the platform decodes the format | decoded in the sandbox on every platform |
 | A user who shares to SimpleX from another iOS app | the chats listed after the platform decoded the pictures of all of them | the chats listed at once; the picture of each chat decoded when its row is shown |
 | A user who picks a HEIC/HEIF photo or a camera RAW file (DNG, NEF, ARW, CR2, CR3, RAF, ORF, RW2, PEF) | converted by the platform | converted by the platform after the core's "unsupported format" |
-| A user who picks a picture in another format the sandbox does not decode, such as AVIF, JPEG XL, ICO or PSD | converted by the platform where it decodes the format | the alert "Decoding error", in the iOS share sheet "Error preparing message"; the user can send it as a file (ep, 24 Dec, S1 b) |
+| A user who picks a picture in another format the sandbox does not decode, such as AVIF, JPEG XL, ICO or PSD | converted by the platform where it decodes the format | the alert "This picture format can't be added" (ep, 25 Dec, S61 b), in the iOS share sheet "Error preparing message"; the user can send it as a file (ep, 24 Dec, S1 b) |
 | A user who picks a TIFF | decoded by the platform where it decodes TIFF | decoded in the sandbox; refused for LZMA or ZSTD compression and 24- or 64-bit floating-point samples; a BigTIFF is refused (ep, 24 Dec, S1 b) |
 | A user who picks a GIF or WebP animation outside the bounds of animations | sent as its file | sent as its file, shown as its first frame |
 | A user who picks a GIF or WebP animation beyond the limits of pictures from others | sent as its file | sent as a file attachment, shown as its first frame |
