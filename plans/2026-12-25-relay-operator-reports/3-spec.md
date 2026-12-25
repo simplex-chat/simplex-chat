@@ -88,9 +88,6 @@ data GroupInfo = GroupInfo
 ```
 
 `publicGroupReportedAt` is set in the transaction that stores the report.
-A column of `groups` costs less than a join of `public_group_reports` in the queries of `GroupInfo`:
-both change the columns of these queries (Store/Shared.hs, Store/Connections.hs),
-the join also adds a table to each of them, and the column adds one `UPDATE` to the rare sending of a report.
 
 `src/Simplex/Chat/Messages.hs`:
 - `PublicGroupReport`: new.
@@ -129,8 +126,8 @@ the database form of `GroupSndStatus` is its existing text, as in `group_snd_ite
 - `RelayCommand`: new;
 - `RelayCommandAction`: new;
 - `ChatConfig`: four fields added;
-- `ChatCommand`: eight constructors added;
-- `ChatResponse`: seven constructors added;
+- `ChatCommand`: two constructors added;
+- `ChatResponse`: one constructor added;
 - `ChatEvent`: one constructor added.
 
 ```haskell
@@ -230,7 +227,7 @@ runRelayAdminGroupOption :: ChatController -> User -> RelayAdminGroupOption -> I
 The relay adds no commands.
 Its options and its thread call existing commands, as `askCreateRelayAddress` calls `APICreateMyAddress`
 (Core.hs:194): `runRelayAdminGroupOption` with `execChatCommand'` (Commands.hs:455-458),
-the thread with `processChatCommand` in the relay's controller.
+the thread with `processChatCommand` in the relay's controller and with the functions of this section.
 No code moves out of `processChatCommand`.
 
 `relayCommandP` has the shape of `directoryCmdP` (Directory/Events.hs:201-243): `/`, the keyword up to a space
@@ -745,7 +742,7 @@ Core:
 | Module | Change |
 |---|---|
 | `src/Simplex/Chat/Protocol.hs` | the types of section 1; tags, strings and JSON of the two messages added |
-| `src/Simplex/Chat/Types.hs` | the field of section 1 |
+| `src/Simplex/Chat/Types.hs` | the fields of section 1 |
 | `src/Simplex/Chat/Messages.hs` | `PublicGroupReport` |
 | `src/Simplex/Chat/Operators.hs` | the field of section 1 |
 | `src/Simplex/Chat/Messages/CIContent/Events.hs`, `CIContent.hs` | `RGERelayNotice` added, with its text; `ciRequiresAttention` True for it |
@@ -849,12 +846,17 @@ The first commit has the types, the schema and the stubs:
 - the two commands of the apps, refused with "not supported" until their commit;
 - their response and the event, without CLI output until their commit, in the undocumented lists of the API docs;
 - the migration of section 5;
-- the new functions of section 1 with their signatures,
-  refused with "not supported" or doing nothing until their commit.
+- the type `RelayAdminGroupOption`;
+- these functions of section 1 with their signatures, refused with "not supported" or doing nothing until their commit:
+  - `runRelayAdminGroupOption`;
+  - `relayChatHooks`, `runRelayAdminCommands`;
+  - `setRelayDeliverySuspended`, `sendRelayNotice`;
+  - `sendPublicGroupReport`, `getPublicGroupReport`;
+  - `recordPublicGroupReport`, `postPublicGroupReport`, `getRelayAdminGroup`.
 
 | # | Commit | Rules |
 |---|---|---|
-| 1 | `core: reports to chat relays`: version 24, the config fields of reports, the report message, the receipts, the subscriber's commands and event, `public_group_reported_at`, the notes chat item and the printed line, protocol documents | R3 to R8 |
+| 1 | `core: reports to chat relays`: version 24, the config fields of reports, the report message, the receipts, the subscriber's commands and event, the writing of `public_group_reported_at`, the notes chat item and the printed line, protocol documents | R3 to R8 |
 | 2 | `core: admin group of a chat relay`: `adminGroupLinkTTL`, the options, `relayChatHooks` with `acceptMember`, `runRelayAdminCommands`, `docs/CHAT-RELAY.md` | R15, R16 |
 | 3 | `core: reports posted to the admin group`: the post, its order across relays | R9, R10 |
 | 4 | `core: admin commands for chat relays`: `RelayCommand`, the suspension flag, `setRelayDeliverySuspended`, `x.grp.relay.notice`, the commands in the admin group, the replies | R11, R13, R14, R18 |
