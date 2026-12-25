@@ -11,6 +11,7 @@ module ProtocolTests where
 import qualified Data.Aeson as J
 import Data.ByteString.Char8 (ByteString)
 import qualified Data.ByteString.Char8 as B
+import qualified Data.ByteString.Lazy as LB
 import Data.List (isInfixOf)
 import qualified Data.List.NonEmpty as L
 import Data.Maybe (fromMaybe)
@@ -55,6 +56,8 @@ longMsgTests = describe "Long messages" $ do
     splitsInBlocks 4 $ MCText $ T.replicate 15000 "😀"
     let evt = XMsgNew $ mcSimple $ MCText $ T.replicate 16000 "😀"
     splitLongMsg supportedChatVRange evt `shouldBe` Nothing
+  it "counts the JSON size of each character as aeson encodes it" $
+    filter (\c -> jsonCharSize c /= encodedSize c) (['\0' .. '\x7f'] <> "\x80\x7ff\x800\xd800\xffff\x10000\x10ffff\x2028é中😀") `shouldBe` []
   it "does not split a message of one block" $ do
     let evt = XMsgNew $ mcSimple $ MCText "hello"
     splitLongMsg supportedChatVRange evt `shouldBe` Nothing
@@ -76,6 +79,7 @@ longMsgTests = describe "Long messages" $ do
       Just QuotedMsg {content = MCText quoted} <- pure $ cmToQuotedMsg $ ACME SJson headEvt
       T.length quoted `shouldSatisfy` (\n -> n > 0 && n < 2000)
     longCaption = T.replicate 3000 "c"
+    encodedSize c = fromIntegral (LB.length $ J.encode $ T.singleton c) - 2
     splitsInBlocks n mc = do
       Just (headEvt, conts) <- pure $ splitLongMsg supportedChatVRange (XMsgNew $ mcSimple mc)
       length conts + 1 `shouldBe` n

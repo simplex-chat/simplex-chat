@@ -1216,9 +1216,16 @@ placeholderMsgId = SharedMsgId $ B.replicate 16 '0'
 splitAtJsonSize :: Int -> Text -> (Text, Text)
 splitAtJsonSize n s
   | T.length s * 6 <= n = (s, "")
-  | otherwise = T.splitAt (length $ takeWhile (<= n) $ scanl1 (+) $ map charSize $ T.unpack s) s
-  where
-    charSize c = fromIntegral (LB.length $ J.encode $ T.singleton c) - 2
+  | otherwise = T.splitAt (length $ takeWhile (<= n) $ scanl1 (+) $ map jsonCharSize $ T.unpack s) s
+
+jsonCharSize :: Char -> Int
+jsonCharSize c
+  | c `elem` ['"', '\\', '\n', '\r', '\t'] = 2
+  | c < '\x20' = 6
+  | c < '\x80' = 1
+  | c < '\x800' = 2
+  | c < '\x10000' = 3
+  | otherwise = 4
 
 splittableText :: MsgContent -> Maybe Text
 splittableText = \case
