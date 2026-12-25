@@ -54,12 +54,13 @@ splitLongMsg :: VersionRangeChat -> ChatMsgEvent 'Json -> Maybe (ChatMsgEvent 'J
 fitLongMsg :: VersionRangeChat -> ChatMsgEvent 'Json -> Maybe (ChatMsgEvent 'Json, [Text])
 -- the bytes that the event leaves in one block, with a msgId of 16 bytes
 blockRoom :: VersionRangeChat -> ChatMsgEvent 'Json -> Int
--- the longest start of the text within n bytes in a JSON string, and the rest
+-- the longest start of the text within n bytes in a JSON string, and the rest;
+-- a text of up to n / 6 characters is whole without a scan, as a character takes at most 6 bytes in JSON
 splitAtJsonSize :: Int -> Text -> (Text, Text)
 splittableText :: MsgContent -> Maybe Text
 ```
 
-`fitLongMsg` for a reply with a quote and a preview of its own:
+`fitLongMsg` for a reply with a quote and a preview of its own, as D31 lists them:
 1. When the reply fits one block with an empty quote text, the quote's text is cut to the room left; one block.
 2. Otherwise the quote's text is cut to the room in a head with an empty start, and the reply is split.
 3. When that split needs more than 4 blocks, the quote's text is empty, and the reply is split.
@@ -584,7 +585,8 @@ iOS `ComposeView.swift`, `SimpleXChat/ImageUtils.swift`:
 - "parses a signed forward element in a compressed batch" (D28): the forward and the signed body.
 - `updateChanged`: the whole text of the item is unchanged; an extension at a part boundary is a change.
 - "quotes 1,000 bytes of JSON text in an image reply" (D31): 1,000 newlines quoted as 500.
-- "cuts the quote of an image reply with a long caption to the room its split leaves" (D31):
+- "cuts the quote of an image reply with a long caption to the room its split leaves" (D31),
+  and the same for a link reply:
   - every block fits; the caption joins whole; the quote is shorter and not empty.
 
 `MessageBatching.hs`:

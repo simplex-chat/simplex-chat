@@ -211,7 +211,7 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
 - A reply with its own preview quotes less when it does not fit one block, down to an empty text:
   - when its own text fits one block beside an empty quote, the quote keeps the room left there;
   - otherwise its own text is split, and the quote keeps the room that the split leaves in the first block.
-- Its own preview is one of the first three images above; a chat link keeps the fixed limit.
+- Its own preview is one of the first four images above.
 - The bytes are counted as the text is encoded in the message, as a message is counted.
   The cut is at a character boundary.
 - The list of images and the handling of the edge cases were chosen under this decision.
