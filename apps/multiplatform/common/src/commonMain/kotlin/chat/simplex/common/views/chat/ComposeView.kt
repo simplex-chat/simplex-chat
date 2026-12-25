@@ -427,7 +427,8 @@ suspend fun MutableState<ComposeState>.processPickedMedia(uris: List<URI>, text:
       // getBitmapFromVideo shows no alert. Skip it (other picked media still send) and tell
       // the user instead of dropping it silently. hasAlertsShown guards against stacking the
       // alert across multiple bad items and against duplicating the one already shown on the
-      // exception path. Image decode failures are already surfaced by getBitmapFromUri above.
+      // exception path. Image decode failures are already surfaced above, by
+      // showImageDecodingException, or by getBitmapFromUri for Unsupported.
       showVideoDecodingException()
     }
   }
