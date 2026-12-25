@@ -25,7 +25,7 @@ flag    = 1*("a".."z")
 - Flags follow only a quoted command: an unquoted command ends at white space.
 - A comma not followed by a flag, and any other character after the flags, is text after the command.
 - A message of one line that starts with `/` is one command of the whole line, as before,
-  except a line that is one quoted command, with or without flags: it is that command.
+  except a line that starts with `/'`: it is parsed as any text, so the text after a quoted command is not part of it.
 
 | Text | Command | `edit` | Text after the command |
 |---|---|---|---|
@@ -36,7 +36,10 @@ flag    = 1*("a".."z")
 | `send /'filter 1'Edit` | `filter 1` | false | `Edit` |
 | `send /filter edit` | `filter` | false | ` edit` |
 | `/'filter 1'edit` | `filter 1` | true | |
+| `/'filter 1'edit now` | `filter 1` | true | ` now` |
 | `/'filter 1'` | `filter 1` | false | |
+| `/'filter 1' and more` | `filter 1` | false | ` and more` |
+| `/'filter 1` | none: text | | |
 | `/filter 1` | `filter 1` | false | |
 
 ### Core
@@ -44,7 +47,7 @@ flag    = 1*("a".."z")
 - `Format` (Markdown.hs): `Command {commandStr :: Text, edit :: BoolDef}`.
 - `commandTextP` parses the flags after the command;
   `prefixedStringP` takes the text of the command from the parsed input, so that the text includes the flags.
-- `parsedMarkdown`: a line that starts with `/` and is parsed as one command is that command.
+- `parsedMarkdown`: the rule of one command of the whole line does not apply to a line that starts with `/'`.
 - JSON: `edit` is encoded always and decoded as false when absent, as `singleStar` of `Bold`.
 - Generated files: bot API types (bots/api/TYPES.md, TypeScript and Python types).
 - bots/README.md: the flag in the section on commands in messages.
@@ -55,7 +58,13 @@ flag    = 1*("a".."z")
 - A command with `edit`, in a chat where commands are tapped, is drawn as `/cmd args`, in the style of a command,
   followed by the pencil icon of edited messages, a quarter of the font size apart.
 - A tap on it replaces the draft with `/cmd args`, the cursor at its end.
+- Android and desktop: the tap also focuses the message box, and Android opens the keyboard, as a reply does.
+  iOS: a reply does not focus the box (NativeTextEditor.swift:74-84); pending decision.
+- While a live message or a voice recording is in progress, the tap does nothing
+  (`commandReplacesDraft` of `ComposeState`).
 - In the full-screen view of a message, the tap also closes the view.
+- Android and desktop: the chat view passes the focus requester of the message box to the items;
+  on Android the requester focuses the field and shows the keyboard, as a reply does.
 - Android and desktop: `MarkdownText` takes the action of the tap;
   the chat view passes it to the items in `ItemContext` and to the full-screen view.
 - iOS: the chat view passes the action to the items as an environment value; the full-screen view inherits it.
@@ -68,7 +77,10 @@ flag    = 1*("a".."z")
 flowchart LR
   T["tap on a command"] --> E{"edit"}
   E -- false --> S["the command is sent"]
-  E -- true --> M["the draft is replaced by the command"]
+  E -- true --> L{"live message or voice recording in progress"}
+  L -- yes --> N["nothing changes"]
+  L -- no --> M["the draft is replaced by the command"]
+  M --> B["the message box is focused"]
   M --> F{"full-screen view"}
   F -- yes --> C["the view is closed"]
 ```
@@ -82,12 +94,15 @@ An older app parses the text with its own core.
 | `send /'filter 1'edit` | `send /filter 1edit`: `/filter 1` drawn as a command, `edit` as text; a tap sends `/filter 1` | the text as written |
 | `/'filter 1'edit`, the whole message | `/'filter 1'edit` drawn as a command; a tap sends `/'filter 1'edit` | the text as written |
 
-## Pending decisions
+## Decisions
 
-- The syntax of several flags: built as flags separated by commas.
-- A message of one line that is one quoted command: built as that command,
-  so that a tap sends `/filter 1` for `/'filter 1'`.
-- A tap with a draft in the message box: built as the draft replaced by the command.
+ep, 2026-12-25:
+- the drawing: the command followed by the pencil icon, as rendered;
+- several flags: separated by commas; unknown flags parsed and not drawn;
+- a line that starts with `/'`: parsed as any text;
+- a tap while a live message or a voice recording is in progress: nothing; otherwise the draft is replaced;
+- after the tap: the message box focused and the keyboard opened, as for a reply;
+- the docs: no statement on older apps.
 
 ## Tests
 
@@ -98,8 +113,10 @@ An older app parses the text with its own core.
 - Desktop, on the recorded event, in the chat view:
   - the message is drawn as `Change /filter 2`, the pencil, ` or keep /filter 1`;
   - the text that selection maps to the message is the drawn text;
-  - a tap on `/filter 2` puts `/filter 2` in the message box and sends nothing;
+  - a tap on `/filter 2` puts `/filter 2` in the message box, focuses it and sends nothing;
+  - while a live message or a voice recording is in progress, the tap changes nothing;
   - in the full-screen view, the tap passes `/filter 2` to the message box and closes the view.
 - iOS, on the recorded event: the drawn text, the action of each command, and the text that each tap uses;
-  the width of the line that locates taps equals the drawn width.
+  the width of the line that locates taps equals the drawn width;
+  `commandReplacesDraft` is false only while a live message or a voice recording is in progress.
 - Snapshots of the message in a chat with a bot: desktop on the recorded event, iOS on the same markdown.
