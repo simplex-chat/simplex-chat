@@ -4681,6 +4681,18 @@ SEARCH m USING INTEGER PRIMARY KEY (rowid=?)
 USE TEMP B-TREE FOR ORDER BY
 
 Query: 
+        SELECT pgm.message_id, m.shared_msg_id, m.msg_body, m.msg_chat_binding, m.msg_signatures, m.chat_msg_event
+        FROM pending_group_messages pgm
+        JOIN messages m USING (message_id)
+        WHERE pgm.group_member_id = ?
+        ORDER BY pgm.created_at ASC, pgm.message_id ASC
+      
+Plan:
+SEARCH pgm USING INDEX idx_pending_group_messages_group_member_id (group_member_id=?)
+SEARCH m USING INTEGER PRIMARY KEY (rowid=?)
+USE TEMP B-TREE FOR ORDER BY
+
+Query: 
         SELECT proof_kind, badge_proof, badge_pres_header, badge_key_idx, badge_type, badge_expiry, badge_extra
         FROM file_badge_proofs
         WHERE file_id = ?
