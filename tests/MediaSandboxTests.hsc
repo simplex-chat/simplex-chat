@@ -30,7 +30,7 @@ import qualified Data.ByteString.Unsafe as BU
 import Data.Either (isLeft, isRight)
 import Data.IORef (atomicModifyIORef', modifyIORef', newIORef, readIORef)
 import Data.List (isPrefixOf, isSuffixOf, sort)
-import Data.Maybe (fromMaybe)
+import Data.Maybe (fromMaybe, isNothing)
 import qualified Data.Vector.Storable as V
 import qualified Data.Vector.Storable.Mutable as VM
 import Data.Word (Word32, Word64, Word8)
@@ -97,6 +97,7 @@ mediaSandboxTests = do
     it "should run two prepares at once, and display calls beside them" $ alone "testDisplayBesidePrepares"
     it "should run three calls of inputs over 64 KiB at once, and a small open beside them" $ alone "testSmallBesideLarge"
     it "should read a small header on the host thread kept for header reads, beside four decodes" $ alone "testHeaderBesideDecodes"
+    it "should run picked calls one at a time, a still's frame included, and other calls beside them" $ alone "testPickedCallsOneAtATime"
     it "should stop a call at the deadline when the read callback returns" $ alone "testDeadlineInReadCallback"
     it "should stop the growth of memory at the deadline" testGrowthDeadline
     it "should refuse calls without a deadline" testCallsWithoutDeadline
@@ -145,6 +146,7 @@ aloneTests =
     ("testDisplayBesidePrepares", testDisplayBesidePrepares),
     ("testSmallBesideLarge", testSmallBesideLarge),
     ("testHeaderBesideDecodes", testHeaderBesideDecodes),
+    ("testPickedCallsOneAtATime", testPickedCallsOneAtATime),
     ("testDeadlineInReadCallback", testDeadlineInReadCallback),
     ("testReplacedHandlers", testReplacedHandlers),
     ("testDecodesUnderSignals", testDecodesUnderSignals),
@@ -820,6 +822,38 @@ testHeaderBesideDecodes = do
   takeMVar fifth >>= (`shouldSatisfy` isRight)
   where
     ms s = show (fromIntegral (round (s * 10000) :: Int) / 10 :: Double)
+
+testPickedCallsOneAtATime :: IO ()
+testPickedCallsOneAtATime = do
+  jpeg <- B.readFile $ jpegDir </> "testorig.jpg"
+  (_, still) <- either (fail . show) pure =<< open pickedTest (InputBytes jpeg) wholeBox
+  entered <- newEmptyMVar
+  release <- newEmptyMVar
+  first <- newIORef True
+  let blocked = readerInput jpeg \offset p n -> do
+        isFirst <- atomicModifyIORef' first (False,)
+        when isFirst do
+          putMVar entered ()
+          readMVar release
+        bytesReader jpeg offset p n
+  held <- forked $ prepare pickedTest blocked displayBox False (const [PrepareFile PrepareAuto 261120])
+  T.timeout 10000000 (takeMVar entered) `shouldReturn` Just ()
+  opened <- forked $ framesOf pickedTest wholeBox (InputBytes jpeg)
+  frame <- forked $ readFrame still PremultipliedRGBA (framesSize still)
+  shown <- forked $ framesOf defaultLimits wholeBox (InputBytes jpeg)
+  beside <- T.timeout 10000000 $ takeMVar shown
+  openWaited <- isNothing <$> T.timeout 1000000 (readMVar opened)
+  frameWaited <- isEmptyMVar frame
+  putMVar release ()
+  done <- T.timeout 10000000 $ (,,) <$> takeMVar held <*> takeMVar opened <*> takeMVar frame
+  fmap isRight beside `shouldBe` Just True
+  (openWaited, frameWaited) `shouldBe` (True, True)
+  fmap (\(p, o, f) -> (isRight p, isRight o, snd <$> f)) done `shouldBe` Just (True, True, Right 0)
+  where
+    forked action = do
+      result <- newEmptyMVar
+      _ <- forkIO $ putMVar result =<< action
+      pure result
 
 testDeadlineInReadCallback :: IO ()
 testDeadlineInReadCallback = do
