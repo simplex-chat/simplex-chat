@@ -51,6 +51,8 @@ All commands in messages will be highlighted in the chats with the bot, and when
 
 Bots can also send highlighted commands with parameters. To do that, bots should surround both command and its parameters in single quotes: e.g., `/'role 2'`. Quotes won't show in the apps UI, and if the user taps this command, it will be sent as `/role 2`.
 
+Bots can add the flag `edit` right after the closing quote: e.g., `/'role 2 member'edit`. When the user taps this command, it is not sent: `/role 2 member` is put in the message box, so the user can check or change it before sending. Flags are lowercase words separated by commas; the apps ignore flags they don't know.
+
 Configured bot commands will be be offered to the users as a menu, and for quick lookup as the user types.
 
 Bot commands configuration is a property in `preferences` object in bot profile received by the user. These preferences can be configured both on the bot user profile level, to offer the same commands to all connected users, and as overrides for specific contacts, to offer different commands to different bot contacts.

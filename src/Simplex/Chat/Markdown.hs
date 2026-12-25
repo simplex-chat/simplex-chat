@@ -65,7 +65,7 @@ data Format
   | SimplexLink {showText :: Maybe Text, linkType :: SimplexLinkType, simplexUri :: AConnectionLink, smpHosts :: NonEmpty Text}
   | SimplexName {nameInfo :: SimplexNameInfo}
   | ChainAddressLink {showText :: Maybe Text, chainAddress :: ChainAddress, shortAddress :: Text, amount :: Maybe Text, walletUri :: Text}
-  | Command {commandStr :: Text}
+  | Command {commandStr :: Text, edit :: BoolDef}
   | Mention {memberName :: Text}
   | Email
   | Phone
@@ -197,11 +197,14 @@ parsedMarkdown s = case T.lines s of
   [] -> ParsedMarkdown Nothing Nothing
   [l]
     | T.null cmd -> ParsedMarkdown Nothing Nothing
-    | isCmd -> ParsedMarkdown (Just [FormattedText (Just $ Command cmd) l]) Nothing
+    | isCmd -> ParsedMarkdown (Just [FormattedText (Just lineCommand) l]) Nothing
     where
       (isCmd, cmd) = case T.uncons $ T.dropWhile (== ' ') l of
         Just (c, rest) -> (c == '/', rest)
         Nothing -> (False, "")
+      lineCommand = case parseMarkdownList ('/' `T.cons` cmd) of
+        [FormattedText (Just f@Command {}) _] -> f
+        _ -> Command cmd $ BoolDef False
   _
     | any isBlockSyntax tokens && length [f | FormattedText f _ <- tokens, isMarkup f] <= maxMarkupTokens, blocks@(Just _) <- L.nonEmpty (markdownBlocksOf tokens) -> ParsedMarkdown (Just tokens) blocks
     | all (isNothing . format) inline -> ParsedMarkdown Nothing Nothing
@@ -450,12 +453,11 @@ markdownP = joinMarkdown <$> A.many' fragmentP
         then fail "not styled"
         else pure $ markdown f s
     mentionP = prefixedStringP '@' displayNameTextP_ Mention
-    commandP = prefixedStringP '/' commandTextP Command
+    commandP = prefixedStringP '/' commandTextP (uncurry Command)
+    prefixedStringP :: Char -> Parser (a, Text) -> (a -> Format) -> Parser Markdown
     prefixedStringP pfx parser format = do
-      c <- A.char pfx *> A.peekChar'
-      (str, punct) <- parser
-      let origStr = if c == '\'' then '\'' `T.cons` str `T.snoc` '\'' else str
-          res = markdown (format str) (pfx `T.cons` origStr)
+      (s, (str, punct)) <- A.match $ A.char pfx *> parser
+      let res = markdown (format str) (T.dropEnd (T.length punct) s)
       pure $ if T.null punct then res else res :|: unmarked punct
     sowLinkP = do
       t <- enclosedP '[' ']' (\c -> c == '[' || c == '\n')
@@ -1012,7 +1014,7 @@ markdownText (FormattedText f_ t) = case f_ of
     SimplexName {} -> t
     ChainAddressLink {} -> t
     Mention _ -> t
-    Command _ -> t
+    Command {} -> t
     Email -> t
     Phone -> t
     Escape -> t
@@ -1051,8 +1053,11 @@ displayNameTextP_ = (,"") <$> quoted '\'' <|> splitPunctuation <$> takeNameTill 
     quoted c = A.char c *> takeNameTill (\x -> x == c || x == '\n') <* A.char c
     refChar c = c > ' ' && c /= '#' && c /= '@' && c /= '\''
 
-commandTextP :: Parser (Text, Text)
-commandTextP = commandText <$> displayNameTextP_
+commandTextP :: Parser ((Text, BoolDef), Text)
+commandTextP = do
+  (cmd, punct) <- commandText <$> displayNameTextP_
+  flags <- A.takeWhile1 isAsciiLower `A.sepBy` A.char ','
+  pure ((cmd, BoolDef $ "edit" `elem` flags), punct)
   where
     commandText (cmd, punct)
       | T.null cmd = (punct, "")
