@@ -14,7 +14,7 @@ import ChatTests.DBUtils
 import ChatTests.Utils
 import qualified Codec.Compression.Zlib as Z
 import Codec.Picture (Image, Pixel8, PixelRGB8 (..), PixelRGBA8 (..), encodeBitmap, encodeGifImage, encodePng, generateImage)
-import Codec.Picture.JPEGTurbo (encodeRGB)
+import Codec.Picture.JPEGTurbo (JpegHeader (..), encodeRGB, readJpegHeader)
 import Control.Concurrent (forkIO)
 import Control.Concurrent.STM
 import Control.Monad (forM_, when)
@@ -33,7 +33,7 @@ import qualified Data.ByteString.Lazy.Char8 as LB
 import Data.List (isPrefixOf)
 import qualified Data.List.NonEmpty as L
 import qualified Data.Text as T
-import Data.Text.Encoding (decodeLatin1)
+import Data.Text.Encoding (decodeLatin1, encodeUtf8)
 import Data.Time.Clock (getCurrentTime)
 import Data.Word (Word8, Word32)
 import Database.SQLite.Simple (Only (..))
@@ -132,6 +132,7 @@ mobileTests = do
       it "should refuse malformed PNG via C API" testResizeMalformedPngCApi
       it "should prepare a picture and its preview in one call via C API" testPrepareImageCApi
       it "should prepare only a preview, cropped to a square, via C API" testPreparePreviewCApi
+      it "should prepare a picture of the share extension within 2000 pixels and a picked one within 4320 via C API" testPrepareImageBoxesCApi
       it "should prepare animations, report HEIC and camera RAW as unsupported, and refuse other formats and too large pictures via C API" testPrepareImageStatusesCApi
       it "should refuse pictures from others above their pixel limit in every format via C API" testOthersPixelLimitCApi
       it "should open pictures and write their frames via C API" testImageOpenCApi
@@ -641,6 +642,14 @@ testPreparePreviewCApi _ = do
   forM_ [(False, 14000), (True, 12500)] $ \(square, previewMaxSize) -> do
     Right preview <- prepareOne pickedLimits (InputBytes jpeg) square (PrepareDataUri previewMaxSize)
     preparedC (Just "./tests/fixtures/test.jpg") (prepareOptions True square Nothing previewMaxSize Nothing) `shouldReturn` PPPrepared {picture = Nothing, preview = decodeLatin1 preview}
+
+testPrepareImageBoxesCApi :: TestParams -> IO ()
+testPrepareImageBoxesCApi ps = do
+  path <- writeTmp ps "wide.jpg" =<< encodeRGB 90 Nothing (generateImage (\_ _ -> PixelRGB8 128 128 128) 4000 1000)
+  forM_ [(Just 512, (2000, 500)), (Nothing, (4000, 1000))] $ \(shareMemoryMB, size) -> do
+    PPPrepared (Just picture) _ <- prepareImageC (Just path) True shareMemoryMB
+    Right JpegHeader {jpegWidth, jpegHeight} <- readJpegHeader =<< either fail pure (B64.decode $ encodeUtf8 picture)
+    (shareMemoryMB, (jpegWidth, jpegHeight)) `shouldBe` (shareMemoryMB, size)
 
 testPrepareImageStatusesCApi :: TestParams -> IO ()
 testPrepareImageStatusesCApi ps = do
