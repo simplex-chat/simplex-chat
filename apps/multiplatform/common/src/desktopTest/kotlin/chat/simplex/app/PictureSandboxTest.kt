@@ -13,6 +13,7 @@ import chat.simplex.common.views.chat.processPickedMedia
 import chat.simplex.common.views.helpers.AlertManager
 import chat.simplex.common.views.helpers.MAX_IMAGE_SIZE
 import chat.simplex.common.views.helpers.UploadContent
+import chat.simplex.common.views.helpers.profileImageFromUri
 import chat.simplex.common.views.helpers.removeWallpaperFile
 import chat.simplex.common.views.helpers.savePickedWallpaper
 import com.sun.jna.Memory
@@ -192,10 +193,18 @@ class PictureSandboxTest {
   fun aPickedPictureInAnotherFormatTheCoreDoesNotDecodeShowsTheDecodingAlert() = withTempDir { dir ->
     val wbmp = File(dir.toFile(), "picked.png").apply { ImageIO.write(BufferedImage(8, 8, BufferedImage.TYPE_BYTE_BINARY), "wbmp", this) }
     val state = mutableStateOf(ComposeState(useLinkPreviews = false))
+    val wallpapers = wallpapersDir.list()?.toSet()
     AlertManager.shared.hideAllAlerts()
     try {
       runBlocking { state.processPickedMedia(listOf(wbmp.toURI()), null) }
       assertSame(ComposePreview.NoPreview, state.value.preview)
+      assertTrue(AlertManager.shared.hasAlertsShown())
+      AlertManager.shared.hideAllAlerts()
+      assertNull(runBlocking { savePickedWallpaper(wbmp.toURI()) })
+      assertTrue(AlertManager.shared.hasAlertsShown())
+      assertEquals(wallpapers, wallpapersDir.list()?.toSet())
+      AlertManager.shared.hideAllAlerts()
+      assertNull(profileImageFromUri(wbmp.toURI()))
       assertTrue(AlertManager.shared.hasAlertsShown())
     } finally {
       AlertManager.shared.hideAllAlerts()
