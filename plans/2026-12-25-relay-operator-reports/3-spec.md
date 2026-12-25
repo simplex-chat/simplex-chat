@@ -199,7 +199,7 @@ reportPostSharedMsgId :: B64UrlByteString -> MemberId -> ReportReason -> SharedM
 reportPostSharedMsgId publicGroupId memberId reason =
   SharedMsgId $ B64.encode $ B.take 12 $ C.sha256Hash $ smpEncode (publicGroupId, memberId, strEncode reason)
 postPublicGroupReport :: User -> GroupInfo -> GroupMember -> ReportReason -> Text -> SharedMsgId -> Bool -> CM ()
-writeReportsFile :: GroupInfo -> GroupMember -> ReportReason -> Text -> CM Bool
+writeReportsFile :: GroupInfo -> GroupMember -> ReportReason -> Text -> CM (Maybe Bool)
 relayOperatorsGroup :: User -> CM (Maybe GroupInfo)
 relayCollectsReports :: User -> CM Bool
 sendRelayNotice :: User -> GroupInfoKeys -> Maybe GroupMemberId -> ChatRelayNotice -> CM ()
@@ -216,7 +216,8 @@ the last line is `/'suspend ‹link›'edit`.
 `reportPostSharedMsgId` has the form of the IDs of `encodedRandomBytes` (Store/Shared.hs:667-668).
 
 `writeReportsFile`: with `reportsFile` set, one `ReportsFileRecord` encoded as JSON and a newline appended to the file,
-under `reportsFileLock`; True when the line is written, False without the option or on an error, shown as an event.
+under `reportsFileLock`; Nothing without the option, Just True when the line is written,
+Just False on an error, which is shown as an event.
 `relayCollectsReports`: `reportsFile` set, or `users.operators_group_id` set.
 
 `sendRelayNotice`: `sendGroupMessage'` of `XGrpRelayNotice` to the current owners of the group
@@ -391,11 +392,12 @@ on XGrpRelayReport reason text from member m of group g, message with shared msg
   m.report_received_at > now - relayReportInterval    -> ignored
   otherwise:
     m.report_received_at = now
-    written <- writeReportsFile g m reason text
-    written -> XGrpRelayReportOk s to m
-    relayOperatorsGroup user = Just og:
-      k = g.relay_link_position, 0 when absent
-      after relayReportDelay * k: postPublicGroupReport user g m reason text s (not written)
+    file <- writeReportsFile g m reason text
+    relayOperatorsGroup user:
+      Nothing -> file = Just True -> XGrpRelayReportOk s to m
+      Just og ->
+        k = g.relay_link_position, 0 when absent
+        after relayReportDelay * k: postPublicGroupReport user g m reason text s (file /= Just False)
 
 postPublicGroupReport user g m reason text s sendOk:
   og = relayOperatorsGroup user, members = its current members
@@ -409,11 +411,13 @@ relayOperatorsGroup user = the group of users.operators_group_id
                            when the relay's membership in it is current, with the role member or above
 ```
 
-A relay that writes neither the file nor a post sends no `x.grp.relay.report.ok`: test relays without both,
-and a relay whose membership in the operators' group is not yet current.
+`x.grp.relay.report.ok` is sent once the report is in each place the relay keeps reports:
+with the file and a group, after the post, when the file line was also written; with one of them, after it.
+A relay without both sends none: test relays, and a relay whose membership in the operators' group
+is not yet current and that has no file.
 The wait is in a thread of the relay: a report accepted less than 10 s × k before a restart is not posted.
 A post longer than `maxEncodedMsgLength`, 15602 bytes (Protocol.hs:1024-1025), is not created (`SELargeMsg`,
-Store/Messages.hs:248): it is not posted, and without the file the reporter gets no `x.grp.relay.report.ok`.
+Store/Messages.hs:248): it is not posted, and the reporter gets no `x.grp.relay.report.ok`.
 
 ### The operators' group on the relay
 
@@ -478,11 +482,11 @@ sequenceDiagram
   R1-->>A: receipt: ✓✓
   R2-->>A: receipt: ✓✓
   R2->>F: one JSON line
-  R2->>A: x.grp.relay.report.ok {msgId}: blue ✓✓
   R1->>G: post with shared msg id p
   R1->>A: x.grp.relay.report.ok {msgId}: blue ✓✓
   Note over R2: 10 s after the report
   R2->>R2: G has an item with shared msg id p
+  R2->>A: x.grp.relay.report.ok {msgId}: blue ✓✓, the file line and the post are both there
 ```
 
 The suspension:
@@ -744,7 +748,7 @@ and `relayChecksInterval`; unit tests in `tests/ProtocolTests.hs`.
 | R3 | the report is delivered once to each current relay; a relay of version 23 (`testCfgVPrev`) sends no receipt, and its status stays sent; `APIReportPublicGroup` refuses a text of 301 characters |
 | R4, R5 | statuses new, sent, received, posted, with `CEvtPublicGroupReportUpdated`; a relay user with default receipt settings in a group above 20 members sends the receipt for a report and none for a post |
 | R6 | a second `APIReportPublicGroup` is refused before `reportAgainInterval`, and after it while a relay has the status received; after it without a receipt, the report is sent and the stored report replaced |
-| R7 | a relay with `reportsFile` appends one line per accepted report, which decodes as `ReportsFileRecord` with the report's fields, and sends `x.grp.relay.report.ok` after it; with the file and a group, both, and one `x.grp.relay.report.ok`; with neither, a receipt, no post, no line and no `x.grp.relay.report.ok`; `relayCollectsReports` False without both, True with either; `--reports-file` without `--relay` is refused |
+| R7 | a relay with `reportsFile` and no group appends one line per accepted report, which decodes as `ReportsFileRecord` with the report's fields, and sends `x.grp.relay.report.ok` after it; with the file and a group, the line, then the post, then one `x.grp.relay.report.ok`; with the file not writable and a group, the post and no `x.grp.relay.report.ok`; with neither, a receipt, no post, no line and no `x.grp.relay.report.ok`; `relayCollectsReports` False without both, True with either; `--reports-file` without `--relay` is refused |
 | R8 | for a second report within `relayReportInterval`, the relay sends a receipt, no post and no `x.grp.relay.report.ok`; after the interval, a report with another reason is posted, and a report with the same reason is not |
 | R9 | relays 1 and 2 of operator A and relay 3 of operator B: one post in each group; the post is by the relay at place 0; the relay at place 1 sends `x.grp.relay.report.ok` without posting |
 | R10 | the exact post text with and without each optional field; an `x.grp.relay.report` with a text of 400 characters, sent to the relays by `sendRelaysEvent` (tests/ChatTests/Groups.hs:14255-14263), is posted with its first 300 |

@@ -72,7 +72,7 @@ Subscriber's app:
 | R2 (U1) | The report screen shows the reasons, the optional text and "Send"; "Send" is enabled after a reason is selected. The text has at most 300 characters. |
 | R3 (U1) | The app sends one message `x.grp.relay.report` to each relay of the channel that has a connection with the subscriber. A relay of an earlier version ignores it and sends no receipt, so it stays at ✓. |
 | R4 (U2) | After the report is sent, the app shows the row as "You reported this channel"; a tap on it opens a standard view with the reason, the time and the status of each relay. |
-| R5 (U2) | ✓: the subscriber's server accepted the report for the relay. ✓✓: the relay's delivery receipt was received; a relay sends it for every report. Blue ✓✓: the relay sent `x.grp.relay.report.ok`, once it wrote the report to its reports file, or once its operators' group has the post of the report. Relays send no reply text. |
+| R5 (U2) | ✓: the subscriber's server accepted the report for the relay. ✓✓: the relay's delivery receipt was received; a relay sends it for every report. Blue ✓✓: the relay sent `x.grp.relay.report.ok`, once the report is in each place the relay keeps reports: its reports file and its operators' group, or the one of them it has. Relays send no reply text. |
 | R6 (U3) | The app keeps one report per channel. The button "Report again" is shown from 24 hours after the report while no relay has ✓✓. |
 
 Relay:
