@@ -1064,7 +1064,8 @@ CREATE TABLE test_chat_schema.group_members (
     roster_served_version bigint,
     member_security_code text,
     member_security_code_verified_at timestamp with time zone,
-    invited_via_group_member_id bigint
+    invited_via_group_member_id bigint,
+    report_received_at timestamp with time zone
 );
 
 
@@ -1128,7 +1129,8 @@ CREATE TABLE test_chat_schema.group_relays (
     conf_id bytea,
     created_at text DEFAULT now() NOT NULL,
     updated_at text DEFAULT now() NOT NULL,
-    base_web_url text
+    base_web_url text,
+    delivery_suspended smallint DEFAULT 0 NOT NULL
 );
 
 
@@ -1230,7 +1232,9 @@ CREATE TABLE test_chat_schema.groups (
     stored_roster_version bigint,
     applied_complete_roster_version bigint,
     relay_request_public_group_id bytea,
-    silently_removed smallint DEFAULT 0 NOT NULL
+    silently_removed smallint DEFAULT 0 NOT NULL,
+    relay_link_position bigint,
+    relay_delivery_suspended smallint DEFAULT 0 NOT NULL
 );
 
 
@@ -1486,6 +1490,28 @@ ALTER TABLE test_chat_schema.protocol_servers ALTER COLUMN smp_server_id ADD GEN
     NO MINVALUE
     NO MAXVALUE
     CACHE 1
+);
+
+
+
+CREATE TABLE test_chat_schema.public_group_report_relays (
+    group_id bigint NOT NULL,
+    group_member_id bigint NOT NULL,
+    report_status text NOT NULL,
+    via_proxy smallint,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL
+);
+
+
+
+CREATE TABLE test_chat_schema.public_group_reports (
+    group_id bigint NOT NULL,
+    shared_msg_id bytea NOT NULL,
+    reason text NOT NULL,
+    report_text text NOT NULL,
+    created_at timestamp with time zone NOT NULL,
+    updated_at timestamp with time zone NOT NULL
 );
 
 
@@ -1796,7 +1822,8 @@ CREATE TABLE test_chat_schema.users (
     is_user_chat_relay smallint DEFAULT 0 NOT NULL,
     client_service smallint DEFAULT 0 NOT NULL,
     auto_accept_group_invitations smallint DEFAULT 0 NOT NULL,
-    shown_badge_id bigint
+    shown_badge_id bigint,
+    relay_admin_group_id bigint
 );
 
 
@@ -2152,6 +2179,16 @@ ALTER TABLE ONLY test_chat_schema.protocol_servers
 
 ALTER TABLE ONLY test_chat_schema.protocol_servers
     ADD CONSTRAINT protocol_servers_user_id_host_port_key UNIQUE (user_id, host, port);
+
+
+
+ALTER TABLE ONLY test_chat_schema.public_group_report_relays
+    ADD CONSTRAINT public_group_report_relays_pkey PRIMARY KEY (group_id, group_member_id);
+
+
+
+ALTER TABLE ONLY test_chat_schema.public_group_reports
+    ADD CONSTRAINT public_group_reports_pkey PRIMARY KEY (group_id);
 
 
 
@@ -2947,6 +2984,10 @@ CREATE INDEX idx_pending_group_messages_message_id ON test_chat_schema.pending_g
 
 
 
+CREATE INDEX idx_public_group_report_relays_group_member_id ON test_chat_schema.public_group_report_relays USING btree (group_member_id);
+
+
+
 CREATE INDEX idx_rcv_file_chunks_file_id ON test_chat_schema.rcv_file_chunks USING btree (file_id);
 
 
@@ -3064,6 +3105,10 @@ CREATE UNIQUE INDEX idx_snd_files_last_inline_msg_delivery_id ON test_chat_schem
 
 
 CREATE UNIQUE INDEX idx_user_contact_links_group_id ON test_chat_schema.user_contact_links USING btree (group_id);
+
+
+
+CREATE INDEX idx_users_relay_admin_group_id ON test_chat_schema.users USING btree (relay_admin_group_id);
 
 
 
@@ -3711,6 +3756,21 @@ ALTER TABLE ONLY test_chat_schema.protocol_servers
 
 
 
+ALTER TABLE ONLY test_chat_schema.public_group_report_relays
+    ADD CONSTRAINT public_group_report_relays_group_id_fkey FOREIGN KEY (group_id) REFERENCES test_chat_schema.public_group_reports(group_id) ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY test_chat_schema.public_group_report_relays
+    ADD CONSTRAINT public_group_report_relays_group_member_id_fkey FOREIGN KEY (group_member_id) REFERENCES test_chat_schema.group_members(group_member_id) ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY test_chat_schema.public_group_reports
+    ADD CONSTRAINT public_group_reports_group_id_fkey FOREIGN KEY (group_id) REFERENCES test_chat_schema.groups(group_id) ON DELETE CASCADE;
+
+
+
 ALTER TABLE ONLY test_chat_schema.rcv_file_chunks
     ADD CONSTRAINT rcv_file_chunks_file_id_fkey FOREIGN KEY (file_id) REFERENCES test_chat_schema.rcv_files(file_id) ON DELETE CASCADE;
 
@@ -3808,6 +3868,11 @@ ALTER TABLE ONLY test_chat_schema.user_contact_links
 
 ALTER TABLE ONLY test_chat_schema.user_contact_links
     ADD CONSTRAINT user_contact_links_user_id_fkey FOREIGN KEY (user_id) REFERENCES test_chat_schema.users(user_id) ON DELETE CASCADE;
+
+
+
+ALTER TABLE ONLY test_chat_schema.users
+    ADD CONSTRAINT users_relay_admin_group_id_fkey FOREIGN KEY (relay_admin_group_id) REFERENCES test_chat_schema.groups(group_id) ON DELETE SET NULL;
 
 
 

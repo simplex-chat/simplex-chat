@@ -1436,6 +1436,30 @@ class ChatRef(TypedDict):
 def ChatRef_cmd_string(self: ChatRef) -> str:
     return ChatType_cmd_string(self['chatType']) + str(self['chatId']) + ((GroupChatScope_cmd_string(self.get('chatScope'))) if self.get('chatScope') is not None else '')
 
+class ChatRelayNotice_suspended(TypedDict):
+    type: Literal["suspended"]
+
+class ChatRelayNotice_resumed(TypedDict):
+    type: Literal["resumed"]
+
+class ChatRelayNotice_text(TypedDict):
+    type: Literal["text"]
+    text: str
+
+class ChatRelayNotice_unknown(TypedDict):
+    type: Literal["unknown"]
+    tag: str
+    json: dict[str, object]
+
+ChatRelayNotice = (
+    ChatRelayNotice_suspended
+    | ChatRelayNotice_resumed
+    | ChatRelayNotice_text
+    | ChatRelayNotice_unknown
+)
+
+ChatRelayNotice_Tag = Literal["suspended", "resumed", "text", "unknown"]
+
 class ChatSettings(TypedDict):
     enableNtfs: "MsgFilter"
     sendRcpts: NotRequired[bool]
@@ -2180,6 +2204,7 @@ class GroupInfo(TypedDict):
     groupId: int  # int64
     useRelays: bool
     relayOwnStatus: NotRequired["RelayStatus"]
+    relayDeliverySuspended: bool
     localDisplayName: str
     groupProfile: "GroupProfile"
     localAlias: str
@@ -2351,6 +2376,7 @@ class GroupRelay(TypedDict):
     relayStatus: "RelayStatus"
     relayLink: NotRequired[str]
     relayCap: "RelayCapabilities"
+    deliverySuspended: bool
 
 class GroupShortLinkData(TypedDict):
     groupProfile: "GroupProfile"
@@ -3218,6 +3244,10 @@ class RcvGroupEvent_newMemberPendingReview(TypedDict):
 class RcvGroupEvent_msgBadSignature(TypedDict):
     type: Literal["msgBadSignature"]
 
+class RcvGroupEvent_relayNotice(TypedDict):
+    type: Literal["relayNotice"]
+    notice: "ChatRelayNotice"
+
 RcvGroupEvent = (
     RcvGroupEvent_memberAdded
     | RcvGroupEvent_memberConnected
@@ -3236,9 +3266,10 @@ RcvGroupEvent = (
     | RcvGroupEvent_memberProfileUpdated
     | RcvGroupEvent_newMemberPendingReview
     | RcvGroupEvent_msgBadSignature
+    | RcvGroupEvent_relayNotice
 )
 
-RcvGroupEvent_Tag = Literal["memberAdded", "memberConnected", "memberAccepted", "userAccepted", "memberLeft", "memberRole", "memberBlocked", "userRole", "memberDeleted", "userDeleted", "groupDeleted", "groupUpdated", "invitedViaGroupLink", "memberCreatedContact", "memberProfileUpdated", "newMemberPendingReview", "msgBadSignature"]
+RcvGroupEvent_Tag = Literal["memberAdded", "memberConnected", "memberAccepted", "userAccepted", "memberLeft", "memberRole", "memberBlocked", "userRole", "memberDeleted", "userDeleted", "groupDeleted", "groupUpdated", "invitedViaGroupLink", "memberCreatedContact", "memberProfileUpdated", "newMemberPendingReview", "msgBadSignature", "relayNotice"]
 
 class RcvMsgError_dropped(TypedDict):
     type: Literal["dropped"]

@@ -176,6 +176,7 @@
             "memberStatus": "creator",
             "updatedAt": "1970-01-01T00:00:00Z"
           },
+          "relayDeliverySuspended": false,
           "updatedAt": "1970-01-01T00:00:00Z",
           "useRelays": false,
           "userMemberProfileSentAt": "1970-01-01T00:00:00Z"
@@ -430,6 +431,7 @@
             "memberStatus": "deleted",
             "updatedAt": "1970-01-01T00:00:00Z"
           },
+          "relayDeliverySuspended": false,
           "updatedAt": "1970-01-01T00:00:00Z",
           "useRelays": false,
           "userMemberProfileSentAt": "1970-01-01T00:00:00Z"
@@ -686,6 +688,7 @@
               "memberStatus": "creator",
               "updatedAt": "1970-01-01T00:00:00Z"
             },
+            "relayDeliverySuspended": false,
             "updatedAt": "1970-01-01T00:00:00Z",
             "useRelays": false,
             "userMemberProfileSentAt": "1970-01-01T00:00:00Z"
@@ -1024,6 +1027,7 @@
               "memberStatus": "creator",
               "updatedAt": "1970-01-01T00:00:00Z"
             },
+            "relayDeliverySuspended": false,
             "updatedAt": "1970-01-01T00:00:00Z",
             "useRelays": false,
             "userMemberProfileSentAt": "1970-01-01T00:00:00Z"
@@ -1361,6 +1365,7 @@
               "memberStatus": "creator",
               "updatedAt": "1970-01-01T00:00:00Z"
             },
+            "relayDeliverySuspended": false,
             "updatedAt": "1970-01-01T00:00:00Z",
             "useRelays": false,
             "userMemberProfileSentAt": "1970-01-01T00:00:00Z"

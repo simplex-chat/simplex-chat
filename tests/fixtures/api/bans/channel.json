@@ -146,6 +146,7 @@
             "memberStatus": "creator",
             "updatedAt": "1970-01-01T00:00:00Z"
           },
+          "relayDeliverySuspended": false,
           "rosterVersion": 0,
           "updatedAt": "1970-01-01T00:00:00Z",
           "useRelays": true,
@@ -406,6 +407,7 @@
             "memberStatus": "creator",
             "updatedAt": "1970-01-01T00:00:00Z"
           },
+          "relayDeliverySuspended": false,
           "rosterVersion": 0,
           "updatedAt": "1970-01-01T00:00:00Z",
           "useRelays": true,
@@ -665,6 +667,7 @@
             "memberStatus": "deleted",
             "updatedAt": "1970-01-01T00:00:00Z"
           },
+          "relayDeliverySuspended": false,
           "rosterVersion": 0,
           "updatedAt": "1970-01-01T00:00:00Z",
           "useRelays": true,
@@ -891,6 +894,7 @@
               "memberStatus": "creator",
               "updatedAt": "1970-01-01T00:00:00Z"
             },
+            "relayDeliverySuspended": false,
             "rosterVersion": 0,
             "updatedAt": "1970-01-01T00:00:00Z",
             "useRelays": true,
@@ -1241,6 +1245,7 @@
             "memberStatus": "creator",
             "updatedAt": "1970-01-01T00:00:00Z"
           },
+          "relayDeliverySuspended": false,
           "rosterVersion": 0,
           "updatedAt": "1970-01-01T00:00:00Z",
           "useRelays": true,

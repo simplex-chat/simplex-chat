@@ -58,6 +58,7 @@ This file is generated automatically.
 - [ChatPagination](#chatpagination)
 - [ChatPeerType](#chatpeertype)
 - [ChatRef](#chatref)
+- [ChatRelayNotice](#chatrelaynotice)
 - [ChatSettings](#chatsettings)
 - [ChatStats](#chatstats)
 - [ChatType](#chattype)
@@ -1780,6 +1781,28 @@ ChatType_cmd_string(chatType) + str(chatId) + ((GroupChatScope_cmd_string(chatSc
 
 ---
 
+## ChatRelayNotice
+
+**Discriminated union type**:
+
+Suspended:
+- type: "suspended"
+
+Resumed:
+- type: "resumed"
+
+Text:
+- type: "text"
+- text: string
+
+Unknown:
+- type: "unknown"
+- tag: string
+- json: JSONObject
+
+
+---
+
 ## ChatSettings
 
 **Record type**:
@@ -2768,6 +2791,7 @@ MemberSupport:
 - groupId: int64
 - useRelays: bool
 - relayOwnStatus: [RelayStatus](#relaystatus)?
+- relayDeliverySuspended: bool
 - localDisplayName: string
 - groupProfile: [GroupProfile](#groupprofile)
 - localAlias: string
@@ -3040,6 +3064,7 @@ contact=<contactId> owner=<memberId>
 - relayStatus: [RelayStatus](#relaystatus)
 - relayLink: string?
 - relayCap: [RelayCapabilities](#relaycapabilities)
+- deliverySuspended: bool
 
 
 ---
@@ -4183,6 +4208,10 @@ NewMemberPendingReview:
 
 MsgBadSignature:
 - type: "msgBadSignature"
+
+RelayNotice:
+- type: "relayNotice"
+- notice: [ChatRelayNotice](#chatrelaynotice)
 
 
 ---
