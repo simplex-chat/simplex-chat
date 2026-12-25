@@ -1161,7 +1161,7 @@ splitLongMsg :: VersionRangeChat -> ChatMsgEvent 'Json -> Maybe (ChatMsgEvent 'J
 splitLongMsg vr evt = do
   (t, _, setText) <- eventText evt
   let headRoom = maxEncodedMsgLength - eventSize (setText olderAppsLine $ Just maxParts)
-      (start, rest) = lineCut $ takeSize headRoom t
+      (start, rest) = lineCut $ splitAtJsonSize headRoom t
   guard $ headRoom >= 0
   conts <- L.nonEmpty =<< contTexts maxMoreParts rest
   pure (setText (start <> olderAppsLine) (Just $ L.map msgPart conts), conts)
@@ -1172,8 +1172,6 @@ splitLongMsg vr evt = do
     placeholderMsgId = SharedMsgId $ B.replicate 16 '0'
     eventSize e = case chatToAppMessage ChatMessage {chatVRange = vr, msgId = Just placeholderMsgId, chatMsgEvent = e} of
       AMJson m -> fromIntegral $ LB.length $ J.encode m
-    takeSize n s = T.splitAt (length $ takeWhile (<= n) $ scanl1 (+) $ map charSize $ T.unpack s) s
-    charSize c = fromIntegral (LB.length $ J.encode $ T.singleton c) - 2
     lineCut (start, rest) = case T.breakOnEnd "\n" start of
       (start', end) | not (T.null start') && T.length end <= 1000 -> (start', end <> rest)
       _ -> (start, rest)
@@ -1183,7 +1181,12 @@ splitLongMsg vr evt = do
       | n == 0 || T.null c = Nothing
       | otherwise = (c :) <$> contTexts (n - 1) r'
       where
-        (c, r') = takeSize contRoom r
+        (c, r') = splitAtJsonSize contRoom r
+
+splitAtJsonSize :: Int -> Text -> (Text, Text)
+splitAtJsonSize n s = T.splitAt (length $ takeWhile (<= n) $ scanl1 (+) $ map charSize $ T.unpack s) s
+  where
+    charSize c = fromIntegral (LB.length $ J.encode $ T.singleton c) - 2
 
 splittableText :: MsgContent -> Maybe Text
 splittableText = \case

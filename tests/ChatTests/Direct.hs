@@ -32,11 +32,11 @@ import GHC.Conc (ThreadStatus (..), threadStatus)
 import Simplex.Chat.AppSettings (defaultAppSettings)
 import qualified Simplex.Chat.AppSettings as AS
 import Simplex.Chat.Call
-import Simplex.Chat.Controller (ChatConfig (..), ChatController (..), ChatError (ChatErrorStore), ChatEvent (CEvtChatItemUpdated), ChatHooks (..), PresetServers (..), defaultChatHooks)
+import Simplex.Chat.Controller (ChatConfig (..), ChatController (..), ChatError (ChatErrorStore), ChatEvent (CEvtChatItemUpdated), ChatHooks (..), ChatResponse (CRApiChat), PresetServers (..), defaultChatHooks)
 import Simplex.Chat.Core (sendChatCmdStr)
-import Simplex.Chat.Messages (AChatItemUpdate (..), CIMeta (CIMeta, itemText), ChatItem (ChatItem, meta, reactions), ChatItemId)
+import Simplex.Chat.Messages (AChat (..), AChatItemUpdate (..), CChatItem (..), CIMeta (CIMeta, itemText), CIQuote (CIQuote, content), Chat (..), ChatItem (ChatItem, meta, quotedItem, reactions), ChatItemId)
 import Simplex.Chat.Options
-import Simplex.Chat.Protocol (ChatMessage (ChatMessage), ChatMsgEvent (XMsgCont, XMsgNew), MsgPriority (..), chatMsgToBody, supportedChatVRange)
+import Simplex.Chat.Protocol (ChatMessage (ChatMessage), ChatMsgEvent (XMsgCont, XMsgNew), MsgContent (MCText), MsgPriority (..), chatMsgToBody, supportedChatVRange)
 import Simplex.Chat.Store.Shared (StoreError (SELargeMsg))
 import Simplex.Chat.Terminal.Notification (hideException)
 import Simplex.Chat.Terminal.Output (ChatTerminal (ChatTerminal, activeTo))
@@ -1254,16 +1254,17 @@ testLongMessage =
   testChat2 aliceProfile bobProfile $
     \alice bob -> do
       connectUsers alice bob
-      Right _ <- sendChatCmdStr (chatController alice) ("@bob " <> multilineText 'a' 16)
-      receiveMultiline bob "alice> " 'a' 16 ""
+      Right _ <- sendChatCmdStr (chatController alice) ("@bob " <> multilineText 'й' 16)
+      receiveMultiline bob "alice> " 'й' 16 ""
       longMsgId <- lastItemId alice
       Left (ChatErrorStore SELargeMsg) <- sendChatCmdStr (chatController alice) ("@bob " <> multilineText 'a' 17)
-      bob `send` "> @alice (aaa) all read"
-      bob <# ("@alice > " <> replicate 120 'a' <> "...")
+      bob `send` "> @alice (ййй) all read"
+      bob <# ("@alice > " <> replicate 120 'й' <> "...")
       bob <## "      all read"
-      alice <# ("bob> > " <> replicate 120 'a' <> "...")
+      alice <# ("bob> > " <> replicate 120 'й' <> "...")
       alice <## "      all read"
-      bob #$> ("/_get chat @2 count=1", chat', [((1, "all read"), Just (0, concat $ replicate 14 $ replicate 999 'a' <> "\n"))])
+      Right (CRApiChat _ (AChat _ Chat {chatItems = [CChatItem _ ChatItem {quotedItem = Just CIQuote {content}}]}) _) <- sendChatCmdStr (chatController bob) "/_get chat @2 count=1"
+      content `shouldBe` MCText (T.pack $ concat $ replicate 7 $ replicate 999 'й' <> "\n")
       Right _ <- sendChatCmdStr (chatController alice) ("/_update item @2 " <> longMsgId <> " text " <> multilineText 'b' 16)
       receiveMultiline bob "alice> [edited] " 'b' 16 ""
 

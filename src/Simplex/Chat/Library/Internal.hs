@@ -379,9 +379,9 @@ quoteContent mc qmc ciFile_
       MCFile _ -> MCFile qTextOrFile
       -- consider same for voice messages
       -- MCVoice _ voice -> MCVoice qTextOrFile voice
-      _ -> maybe qmc (\t -> qmc {text = T.take maxQuotedLength t} :: MsgContent) $ splittableText qmc
+      _ -> maybe qmc (\t -> qmc {text = takeQuoted t} :: MsgContent) $ splittableText qmc
   where
-    maxQuotedLength = 14000
+    takeQuoted = fst . splitAtJsonSize (if replaceContent || quotedImage then 1000 else 14000)
     -- if the message we're quoting with is one of the "large" MsgContents
     -- we replace the quote's content with MCText
     replaceContent = case mc of
@@ -394,7 +394,13 @@ quoteContent mc qmc ciFile_
       MCReport {} -> False
       MCChat {} -> True
       MCUnknown {} -> True
-    qText = T.take maxQuotedLength $ msgContentText qmc
+    quotedImage = case qmc of
+      MCLink {} -> True
+      MCImage {} -> True
+      MCVideo {} -> True
+      MCChat {} -> True
+      _ -> False
+    qText = takeQuoted $ msgContentText qmc
     getFileName :: CIFile d -> String
     getFileName CIFile {fileName} = fileName
     qFileName = maybe qText (T.pack . getFileName) ciFile_
