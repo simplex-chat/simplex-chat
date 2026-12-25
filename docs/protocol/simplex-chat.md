@@ -571,7 +571,7 @@ Messages used in channels only:
   to add relays to channels.
 - `x.grp.relay.test` - to test a chat relay before adding it.
 - `x.grp.relay.report` - sent by a subscriber to each relay of a channel, to report the channel to the relay's operator,
-  with `reason` (`spam`, `content` or `other`) and `text` of at most 300 characters.
+  with `reason` (`spam`, `content` or `other`) and `text` of at most 300 characters and 8 lines.
   The relay sends a delivery receipt for every report, after processing it.
 - `x.grp.relay.notice` - sent by a relay to the current owners of a channel, with `notice`:
   an object with `type` `suspended`, `resumed`, or `text` with the field `text`.

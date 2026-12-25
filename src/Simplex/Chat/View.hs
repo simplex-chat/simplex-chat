@@ -1340,7 +1340,13 @@ viewPublicGroupReport g = \case
       "relays: " <> plain (T.intercalate ", " $ map relayStatus relayStatuses) <> (if reportAgain then ", can report again" else "")
     ]
   where
-    relayStatus MemberDeliveryStatus {memberDeliveryStatus} = safeDecodeUtf8 $ strEncode memberDeliveryStatus
+    relayStatus MemberDeliveryStatus {memberDeliveryStatus} = case memberDeliveryStatus of
+      GSSNew -> "new"
+      GSSSent -> "sent"
+      GSSRcvd {} -> "received"
+      GSSError {} -> "error"
+      GSSWarning {} -> "warning"
+      s -> safeDecodeUtf8 $ strEncode s
 
 viewGroupRelaysAddFailed :: [AddRelayResult] -> [StyledString]
 viewGroupRelaysAddFailed = viewRelayResults "relays not added, results:"

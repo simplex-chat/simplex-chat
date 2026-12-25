@@ -6876,6 +6876,7 @@ sendPublicGroupReport user g@(GIK gInfo@GroupInfo {membership} _) reportReason r
     throwCmdError "only channel subscribers can report a channel"
   unless (isRelayReportReason reportReason) $ throwCmdError "unsupported report reason"
   when (T.length reportText > 300) $ throwCmdError "report text is longer than 300 characters"
+  when (length (T.splitOn "\n" reportText) > 8) $ throwCmdError "report text has more than 8 lines"
   getPublicGroupReport user gInfo >>= \case
     Just PublicGroupReport {reportAgain = False} -> throwCmdError "already reported"
     _ -> pure ()

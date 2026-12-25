@@ -433,7 +433,8 @@ Support scope messages are visible only to the subscriber who initiated the supp
 ### Reports to relay operators
 
 A subscriber reports a channel with `x.grp.relay.report`, sent to each relay of the channel
-with a connection to the subscriber, with `reason` (`spam`, `content` or `other`) and `text` of at most 300 characters.
+with a connection to the subscriber, with `reason` (`spam`, `content` or `other`)
+and `text` of at most 300 characters and 8 lines.
 
 A relay of chat version 24 or later accepts one report from a member ID in 12 hours.
 It records each accepted report as an item in the notes chat of its user and prints it in its output,

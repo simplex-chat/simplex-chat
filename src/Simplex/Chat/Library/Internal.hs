@@ -1820,10 +1820,12 @@ isRelayReportReason = \case
 reportPost :: GroupInfo -> GroupMember -> ReportReason -> Text -> Text
 reportPost GroupInfo {groupProfile = GroupProfile {displayName, fullName, shortDescr, description, publicGroup}} m reportReason reportText =
   T.intercalate "\n" $
-    catMaybes [Just $ "*" <> displayName <> "*" <> optionalFullName displayName fullName Nothing, shortDescr, description, channelLink]
-      <> ["", reasonName <> reportTextPart reportText, reporterText True m]
-      <> maybe [] (\l -> ["", relayCommandLine "suspend" l]) channelLink
+    removeCommands (T.intercalate "\n" reportFields)
+      : maybe [] (\l -> ["", relayCommandLine "suspend" l]) channelLink
   where
+    reportFields =
+      catMaybes [Just $ "*" <> displayName <> "*" <> optionalFullName displayName fullName Nothing, shortDescr, description, channelLink]
+        <> ["", reasonName <> reportTextPart reportText, reporterText True m]
     channelLink = publicGroupLinkText <$> publicGroup
     reasonName = case reportReason of
       RRSpam -> "Spam"
@@ -1831,16 +1833,26 @@ reportPost GroupInfo {groupProfile = GroupProfile {displayName, fullName, shortD
       RROther -> "Other"
       r -> safeDecodeUtf8 $ strEncode r
 
+removeCommands :: Text -> Text
+removeCommands t = case parseMaybeMarkdownList t of
+  Just fts | any isCommand fts -> removeCommands $ T.concat $ map (\ft -> if isCommand ft then "<user command removed>" else markdownText ft) fts
+  _ -> t
+  where
+    isCommand = \case
+      FormattedText (Just Command {}) _ -> True
+      _ -> False
+
 relayCommandLine :: Text -> Text -> Text
 relayCommandLine keyword linkText = "/'" <> keyword <> " " <> linkText <> "'edit"
 
 reportLine :: GroupInfo -> GroupMember -> ReportReason -> Text -> Text
 reportLine GroupInfo {groupProfile = GroupProfile {displayName, fullName, publicGroup}} m reportReason reportText =
-  "Report: "
-    <> (displayName <> optionalFullName displayName fullName Nothing)
-    <> maybe "" ((" " <>) . publicGroupLinkText) publicGroup
-    <> (" " <> safeDecodeUtf8 (strEncode reportReason) <> reportTextPart reportText)
-    <> (" from " <> reporterText False m)
+  T.map (\c -> if c == '\n' || c == '\r' then ' ' else c) $
+    "Report: "
+      <> (displayName <> optionalFullName displayName fullName Nothing)
+      <> maybe "" ((" " <>) . publicGroupLinkText) publicGroup
+      <> (" " <> safeDecodeUtf8 (strEncode reportReason) <> reportTextPart reportText)
+      <> (" from " <> reporterText False m)
 
 reporterText :: Bool -> GroupMember -> Text
 reporterText bold GroupMember {memberProfile = LocalProfile {displayName, fullName, contactLink}} =
@@ -1851,7 +1863,12 @@ reporterText bold GroupMember {memberProfile = LocalProfile {displayName, fullNa
 reportTextPart :: Text -> Text
 reportTextPart reportText
   | T.null reportText = ""
-  | otherwise = ": " <> T.take 300 reportText
+  | otherwise = ": " <> T.take 300 (mergeReportLines reportText)
+
+mergeReportLines :: Text -> Text
+mergeReportLines t = case splitAt 7 (T.splitOn "\n" t) of
+  (ls, rest@(_ : _ : _)) -> T.intercalate "\n" $ ls <> [T.unwords rest]
+  _ -> t
 
 publicGroupLinkText :: PublicGroupProfile -> Text
 publicGroupLinkText PublicGroupProfile {groupLink} = safeDecodeUtf8 $ strEncode groupLink

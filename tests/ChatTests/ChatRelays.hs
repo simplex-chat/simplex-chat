@@ -12,7 +12,7 @@ import ChatTests.Profiles (addTestBadge, futureDate, issueTestBadge, testBadgeKe
 import ChatTests.Utils
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (withAsync)
-import Control.Concurrent.STM (atomically, modifyTVar', newEmptyTMVarIO, newTQueueIO, newTVarIO)
+import Control.Concurrent.STM (atomically, modifyTVar', newEmptyTMVarIO, newTQueueIO, newTVarIO, readTVarIO)
 import Control.Exception (evaluate)
 import Control.Monad (forM, forM_)
 import Control.Monad.Except (runExceptT)
@@ -28,9 +28,10 @@ import qualified Data.Text as T
 import Data.Time.Clock (UTCTime)
 import qualified Options.Applicative as O
 import ProtocolTests (testGroupProfile)
-import Simplex.Chat.Controller (ChatCommand (APIGroupInfo, APIUpdateGroupProfile), ChatConfig (..), ChatEvent (CEvtGroupRelayUpdated, CEvtPublicGroupReportUpdated), ChatHooks (..), ChatResponse (CRGroupInfo, CRGroupUpdated), defaultChatHooks, withStore)
+import Simplex.Chat.Controller (ChatCommand (APIGroupInfo, APIReportPublicGroup, APIUpdateGroupProfile), ChatConfig (..), ChatError (ChatError), ChatErrorType (CECommandError), ChatEvent (CEvtCustomChatEvent, CEvtGroupRelayUpdated, CEvtPublicGroupReportUpdated), ChatHooks (..), ChatResponse (CRGroupInfo, CRGroupUpdated), defaultChatHooks, withStore)
 import Simplex.Chat.Core (relayChatHooks, runRelayOperatorsCommands, runRelayOperatorsGroupOption, sendChatCmd)
 import Simplex.Chat.Library.Internal (chatStoreCxt, sendRelayNotice)
+import Simplex.Chat.Markdown (Format (Command), FormattedText (FormattedText), parseMaybeMarkdownList)
 import Simplex.Chat.Options (ChatOpts (coreOptions, markRead), CoreChatOpts (relayOperatorsGroup), RelayOperatorsGroupOption (..), chatOptsP)
 import Simplex.Chat.Protocol (ChatMsgEvent (XGrpRelayReport), ChatRelayNotice (CRNUnknown), LinkOwnerSig, MsgChatLink (..), MsgContent (..), ReportReason (..))
 import Simplex.Chat.Store.Shared (getGroupInfoKeys)
@@ -80,6 +81,7 @@ chatRelayTests = do
     it "report recorded by each relay, with statuses" testReportToRelays
     it "report again after the interval without a receipt" testReportAgain
     it "relay accepts one report from a member in the interval" testRelayReportInterval
+    it "commands in report fields are replaced, report text has up to 8 lines" testReportFields
     it "public group report recorded for the apps" testPublicGroupReportFixture
     it "report posted to the operators' group once per reason, with every field" testReportPosted
     it "relays of one operators' group post a report once, in their order" testReportPostedInOrder
@@ -140,27 +142,36 @@ testReportToRelays ps =
           bob <## "ok"
           dan ##> ("/_report public group #1 spam " <> replicate 301 'a')
           dan <## "bad chat command: report text is longer than 300 characters"
-          dan ##> "/_report public group #1 profile bad posts"
+          sendChatCmd (chatController dan) (APIReportPublicGroup 1 RRSpam $ T.intercalate "\n" $ replicate 9 "line") >>= \case
+            Left (ChatError (CECommandError e)) -> e `shouldBe` "report text has more than 8 lines"
+            r -> expectationFailure $ "unexpected response: " <> show r
+          dan ##> "/_report public group #1 profile test report"
           dan <## "bad chat command: unsupported report reason"
-          alice ##> "/_report public group #1 spam bad posts"
+          alice ##> "/_report public group #1 spam test report"
           alice <## "bad chat command: only channel subscribers can report a channel"
           dan ##> "/_get public group report #1"
           dan <## "#news: no report"
-          dan ##> "/_report public group #1 spam bad posts"
-          dan <## "#news: report spam: bad posts"
-          dan <## "relays: snd_new, snd_new"
+          dan ##> "/_report public group #1 spam test report"
+          dan <## "#news: report spam: test report"
+          dan <## "relays: new, new"
           concurrentlyN_
-            [ relayRecordsReport bob shortLink "Spam: bad posts" "spam: bad posts",
-              relayRecordsReport cath shortLink "Spam: bad posts" "spam: bad posts"
+            [ relayRecordsReport bob shortLink "Spam: test report" "spam: test report",
+              relayRecordsReport cath shortLink "Spam: test report" "spam: test report"
             ]
           reportStatuses dan `shouldEventuallyReturn` [["snd_rcvd ok complete"], ["snd_rcvd ok complete"]]
           dan ##> "/_get public group report #1"
-          dan <## "#news: report spam: bad posts"
-          dan <## "relays: snd_rcvd ok complete, snd_rcvd ok complete"
+          dan <## "#news: report spam: test report"
+          dan <## "relays: received, received"
           dan ##> "/_report public group #1 other again"
           dan <## "bad chat command: already reported"
           notesCount bob `shouldReturn` [[1]]
           notesCount cath `shouldReturn` [[1]]
+          alice #> "#news hi"
+          [bob, cath] *<# "#news> hi"
+          dan <# "#news> hi [>>]"
+          postReceipts alice `shouldEventuallyReturn` [("bob", "snd_sent"), ("cath", "snd_rcvd ok")]
+          threadDelay 1000000
+          postReceipts alice `shouldReturn` [("bob", "snd_sent"), ("cath", "snd_rcvd ok")]
 
 testReportAgain :: HasCallStack => TestParams -> IO ()
 testReportAgain ps =
@@ -171,30 +182,30 @@ testReportAgain ps =
         memberJoinChannel "news" [bob] [alice] shortLink fullLink dan
         createCCNoteFolder bob
         pure shortLink
-      dan ##> "/_report public group #1 spam bad posts"
-      dan <## "#news: report spam: bad posts"
-      dan <## "relays: snd_new"
-      dan ##> "/_report public group #1 spam bad posts"
+      dan ##> "/_report public group #1 spam test report"
+      dan <## "#news: report spam: test report"
+      dan <## "relays: new"
+      dan ##> "/_report public group #1 spam test report"
       dan <## "bad chat command: already reported"
       reportStatuses dan `shouldEventuallyReturn` [["snd_sent complete"]]
       threadDelay 3000000
       dan ##> "/_get public group report #1"
-      dan <## "#news: report spam: bad posts"
-      dan <## "relays: snd_sent complete, can report again"
-      dan ##> "/_report public group #1 content bad content"
-      dan <## "#news: report content: bad content"
-      dan <## "relays: snd_new"
+      dan <## "#news: report spam: test report"
+      dan <## "relays: sent, can report again"
+      dan ##> "/_report public group #1 content another report"
+      dan <## "#news: report content: another report"
+      dan <## "relays: new"
       withTestChatOpts ps relayTestOpts "bob" $ \bob -> do
         bob
           <### ( StartsWith "subscribed "
                    : WithTime "* <- #news"
-                   : map ConsoleString (relayReportLines shortLink "Spam: bad posts" "spam: bad posts")
+                   : map ConsoleString (relayReportLines shortLink "Spam: test report" "spam: test report")
                )
         reportStatuses dan `shouldEventuallyReturn` [["snd_rcvd ok complete"]]
         notesCount bob `shouldReturn` [[1]]
       dan ##> "/_get public group report #1"
-      dan <## "#news: report content: bad content"
-      dan <## "relays: snd_rcvd ok complete"
+      dan <## "#news: report content: another report"
+      dan <## "relays: received"
       threadDelay 3000000
       dan ##> "/_report public group #1 other again"
       dan <## "bad chat command: already reported"
@@ -207,10 +218,10 @@ testRelayReportInterval ps =
         (shortLink, fullLink) <- prepareChannel1Relay "news" alice bob
         memberJoinChannel "news" [bob] [alice] shortLink fullLink dan
         createCCNoteFolder bob
-        dan ##> "/_report public group #1 spam bad posts"
-        dan <## "#news: report spam: bad posts"
-        dan <## "relays: snd_new"
-        relayRecordsReport bob shortLink "Spam: bad posts" "spam: bad posts"
+        dan ##> "/_report public group #1 spam test report"
+        dan <## "#news: report spam: test report"
+        dan <## "relays: new"
+        relayRecordsReport bob shortLink "Spam: test report" "spam: test report"
         sendRelaysEvent dan 1 (XGrpRelayReport RRSpam "again")
         reportReceipts dan `shouldEventuallyReturn` [["snd_rcvd ok"], ["snd_rcvd ok"]]
         notesCount bob `shouldReturn` [[1]]
@@ -219,6 +230,44 @@ testRelayReportInterval ps =
         relayRecordsReport bob shortLink "Other: later" "other: later"
         reportReceipts dan `shouldEventuallyReturn` [["snd_rcvd ok"], ["snd_rcvd ok"], ["snd_rcvd ok"]]
         notesCount bob `shouldReturn` [[2]]
+
+testReportFields :: HasCallStack => TestParams -> IO ()
+testReportFields ps = do
+  printed <- newTVarIO []
+  let hook _ evt = do
+        case evt of
+          Right (CEvtCustomChatEvent _ line) -> atomically $ modifyTVar' printed (<> [line])
+          _ -> pure ()
+        pure evt
+  withNewTestChat ps "alice" aliceProfile $ \alice ->
+    withNewTestChatCfgOpts ps testCfg {chatHooks = defaultChatHooks {eventHook = Just hook}} relayTestOpts "bob" bobProfile $ \bob ->
+      withNewTestChat ps "dan" danProfile $ \dan -> do
+        (shortLink, fullLink) <- prepareChannel1Relay "news" alice bob
+        memberJoinChannel "news" [bob] [alice] shortLink fullLink dan
+        createCCNoteFolder bob
+        setReportFieldsWithCommands bob
+        sendRelaysEvent dan 1 (XGrpRelayReport RRSpam $ T.intercalate "\n" $ "text /c5" : map (("line " <>) . T.pack . show) [2 .. 10 :: Int])
+        notesCount bob `shouldEventuallyReturn` [[1]]
+        [[notesText]] <- notesTexts bob
+        let fts = fromMaybe [] $ parseMaybeMarkdownList $ T.pack notesText
+        [T.take 10 s | FormattedText (Just Command {}) s <- fts] `shouldBe` ["/'suspend "]
+        [s | FormattedText (Just _) s <- fts, "<user" `T.isPrefixOf` s] `shouldBe` []
+        T.count "<user command removed>" (T.pack notesText) `shouldBe` 8
+        lines notesText `shouldContain` (["", "Spam: text <user command removed>"] <> map (("line " <>) . show) [2 .. 7 :: Int] <> ["line 8 line 9 line 10"])
+        (length <$> readTVarIO printed) `shouldEventuallyReturn` 1
+        [line] <- readTVarIO printed
+        T.any (== '\n') line `shouldBe` False
+        ("spam: text /c5 line 2 line 3 line 4 line 5 line 6 line 7 line 8 line 9 line 10 from " `T.isInfixOf` line) `shouldBe` True
+        dropOutputs [alice, bob, dan]
+
+setReportFieldsWithCommands :: TestCC -> IO ()
+setReportFieldsWithCommands cc =
+  withCCTransaction cc $ \db -> do
+    DB.execute
+      db
+      "UPDATE group_profiles SET display_name = ?, full_name = ?, short_descr = ?, description = ? WHERE group_profile_id IN (SELECT group_profile_id FROM groups WHERE local_display_name = 'news')"
+      ("news* /c1 *x" :: String, "News /c2" :: String, "Daily /c3 `" :: String, "x`/c8 y /c4\nsecond line" :: String)
+    DB.execute db "UPDATE contact_profiles SET display_name = ?, full_name = ? WHERE display_name = 'dan'" ("dan* /c6 *x" :: String, "Daniel /c7" :: String)
 
 testPublicGroupReportFixture :: HasCallStack => TestParams -> IO ()
 testPublicGroupReportFixture ps = do
@@ -235,8 +284,8 @@ testPublicGroupReportFixture ps = do
         memberJoinChannel "news" [bob] [alice] shortLink fullLink dan
         createCCNoteFolder bob
         eventsFixture "public-group-reports/report-updated" events $ do
-          apiFixture "public-group-reports/report" dan [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_get public group report #1", "/_report public group #1 spam bad posts"]}
-          relayRecordsReport bob shortLink "Spam: bad posts" "spam: bad posts"
+          apiFixture "public-group-reports/report" dan [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_get public group report #1", "/_report public group #1 spam test report"]}
+          relayRecordsReport bob shortLink "Spam: test report" "spam: test report"
           reportStatuses dan `shouldEventuallyReturn` [["snd_rcvd ok complete"]]
         apiFixture "public-group-reports/received" dan [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_get public group report #1"]}
 
@@ -415,6 +464,11 @@ reportReceipts :: TestCC -> IO [[String]]
 reportReceipts cc =
   withCCTransaction cc $ \db ->
     DB.query_ db "SELECT d.delivery_status FROM msg_deliveries d JOIN messages m ON m.message_id = d.message_id WHERE m.chat_msg_event = 'x.grp.relay.report' ORDER BY d.msg_delivery_id"
+
+postReceipts :: TestCC -> IO [(String, String)]
+postReceipts cc =
+  withCCTransaction cc $ \db ->
+    DB.query_ db "SELECT gm.local_display_name, d.delivery_status FROM msg_deliveries d JOIN messages m ON m.message_id = d.message_id JOIN connections c ON c.connection_id = d.connection_id JOIN group_members gm ON gm.group_member_id = c.group_member_id WHERE m.msg_sent = 1 AND m.chat_msg_event = 'x.msg.new' ORDER BY gm.local_display_name"
 
 notesCount :: TestCC -> IO [[Int]]
 notesCount cc = withCCTransaction cc $ \db -> DB.query_ db "SELECT count(1) FROM chat_items WHERE note_folder_id IS NOT NULL"

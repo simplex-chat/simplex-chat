@@ -1297,7 +1297,7 @@
             },
             "text": {
               "type": "string",
-              "metadata": {"format": "at most 300 characters, possibly empty"}
+              "metadata": {"format": "at most 300 characters and 8 lines, possibly empty"}
             }
           }
         }

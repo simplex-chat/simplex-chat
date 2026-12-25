@@ -508,8 +508,8 @@ decodeChatMessageTest = describe "Chat message encoding/decoding" $ do
     "{\"v\":\"9\",\"event\":\"x.grp.del\",\"params\":{}}"
       ==# XGrpDel
   it "x.grp.relay.report" $
-    "{\"v\":\"9\",\"event\":\"x.grp.relay.report\",\"params\":{\"reason\":\"spam\",\"text\":\"bad posts\"}}"
-      #==# XGrpRelayReport RRSpam "bad posts"
+    "{\"v\":\"9\",\"event\":\"x.grp.relay.report\",\"params\":{\"reason\":\"spam\",\"text\":\"test report\"}}"
+      #==# XGrpRelayReport RRSpam "test report"
   it "x.grp.relay.report with empty text" $
     "{\"v\":\"9\",\"event\":\"x.grp.relay.report\",\"params\":{\"reason\":\"other\",\"text\":\"\"}}"
       #==# XGrpRelayReport RROther ""
