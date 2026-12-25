@@ -258,9 +258,9 @@ struct FullScreenMediaView: View {
     @MainActor static func swipeTarget(_ m: ChatModel, from id: ChatItem.ID, previous: Bool, in scope: PictureScope, box: CGSize) async -> (ChatItem, LoadedPicture?, URL?)? {
         var id = id
         while var item = m.nextChatItemData(id, previous: previous, map: { chatItemImage($0, box) }) {
-            if item.1 == nil, case let .image(_, preview) = item.0.content.msgContent {
+            if case let .image(_, preview) = item.0.content.msgContent, item.1.map({ $0.image.size.width < previewSize(preview, in: scope)?.width ?? 0 }) ?? true {
                 if let request = previewRequest(preview) {
-                    item.1 = await loadPicture(request, in: scope)
+                    item.1 = await loadPicture(request, in: scope) ?? item.1
                 }
                 if item.1 == nil, let request = pictureRequest(item.0.file, box: box) {
                     item.1 = await loadPicture(request, in: scope)

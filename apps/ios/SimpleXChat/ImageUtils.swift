@@ -1101,7 +1101,7 @@ public func filePictureSize(_ media: CIMedia?, _ file: CIFile?) async -> CGSize?
     return await Task.detached { pictureHeader(.file(path, cryptoArgs), .others).size }.value
 }
 
-private func previewSize(_ base64Encoded: String?, in scope: PictureScope) -> CGSize? {
+public func previewSize(_ base64Encoded: String?, in scope: PictureScope) -> CGSize? {
     guard let base64Encoded else { return nil }
     if let img = imageCache.object(forKey: base64Encoded as NSString) {
         return img.picture.image.size
