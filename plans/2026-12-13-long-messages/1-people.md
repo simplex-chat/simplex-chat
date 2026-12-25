@@ -68,7 +68,7 @@ Forward to another chat:
 
 Reply:
 - Today: the quote contains the whole quoted text (`Library/Internal.hs:374-400`).
-- After: the quote contains its first 1,000 characters.
+- After: the quote contains its first 14,000 characters (D31).
 
 The recipient:
 - Today: one message, one notification.
@@ -246,8 +246,11 @@ Source: D2, D3 and D7.
 
 ### R8 (U5)
 
-- A quote contains the first 1,000 characters of the quoted text.
-- Source: D2.
+- A quote contains the first 14,000 characters of the quoted text.
+- A reply that is an image, a video, a link or a chat link quotes plain text, as today.
+  Otherwise a quoted image keeps its preview, as today.
+- A text reply quoting an image whose caption and preview do not fit one block is refused as too large.
+- Source: D31.
 
 ### R9
 

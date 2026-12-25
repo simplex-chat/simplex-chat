@@ -1,7 +1,7 @@
 # Long messages: decisions
 
 The owner's decisions.
-D1 to D4, D7 to D20 and D22 to D30 were made for this plan.
+D1 to D4, D7 to D20 and D22 to D31 were made for this plan.
 D5 was made for `plans/2026-12-05-message-parts/` of the branch `ep/message-parts`, as its D9.
 It covers a case that this plan has too: a channel relay of an older version.
 
@@ -197,6 +197,19 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
   - R11;
   - images/1-09-file-alert-decided.svg;
   - part 3, sections 1.5, 2.4 and 3.5.
+
+### D31. Quotes of up to 14,000 characters
+- Decision: a quote contains the first 14,000 characters of the quoted text.
+- A quote is not split: it is the start of the text.
+- The quote's content follows master:
+  - a reply that is an image, a video, a link or a chat link quotes plain text;
+  - otherwise a quoted image keeps its preview.
+- A text reply quoting an image whose caption and preview do not fit one block is refused as too large.
+- Date: 2026-12-25.
+- Place: the SimpleX group of the session, the owner's answer to item 1 of the behaviour changes of #8555, option A.
+- Shapes:
+  - R8;
+  - part 3, sections 6 and 7.
 
 ## What recipients see
 

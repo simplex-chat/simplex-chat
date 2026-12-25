@@ -509,7 +509,7 @@ Design choices of the build:
   - the continuations that fail are reported as chat errors;
 - `sendDirectMessage_`: `deliverMsgConts` after the head;
 - `sendGroupMessageFlags`: the error of the one message is thrown as it is;
-- `quoteContent`: the quoted text cut to 1,000 characters;
+- `quoteContent`: the quoted text cut to 14,000 characters, `maxQuotedLength` (D31);
 - `sendHistory`: section 3.4; each batch over the limit compressed to it (D28);
 - `saveRcvChatItem'`: `setItemParts` for an item created from a head.
 
@@ -579,7 +579,7 @@ iOS `ComposeView.swift`, `SimpleXChat/ImageUtils.swift`:
 - "send, quote and edit long message" (R1, R3, R4, R8, R10):
   - 15,999 characters received whole;
   - 17,000 refused with `SELargeMsg`;
-  - a reply quotes 1,000 characters;
+  - a reply quotes 14,000 characters (D31);
   - an edit sends the whole new text.
 - "send long message in a batch of several" (R2 and D27):
   - three messages in one send arrive in order, the long one between two short ones;
