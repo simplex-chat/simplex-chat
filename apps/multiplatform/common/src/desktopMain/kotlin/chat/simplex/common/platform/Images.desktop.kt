@@ -223,7 +223,7 @@ fun clipboardOffersPictureWithoutText(): Boolean = offersPictureWithoutText(Tool
 
 fun offersPicture(transferable: Transferable?): Boolean = transferable?.transferDataFlavors?.any { it.primaryType == "image" } == true
 
-fun offersPictureWithoutText(transferable: Transferable?): Boolean =
+internal fun offersPictureWithoutText(transferable: Transferable?): Boolean =
   offersPicture(transferable) && transferable?.transferDataFlavors?.none { it.isFlavorTextType } == true
 
 fun showPictureFormatAlert() =
