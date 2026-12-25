@@ -1177,6 +1177,7 @@ fitLongMsg vr = \case
       MCLink {} -> True
       MCImage {} -> True
       MCVideo {} -> True
+      MCChat {} -> True
       _ -> False
 
 splitLongMsg :: VersionRangeChat -> ChatMsgEvent 'Json -> Maybe (ChatMsgEvent 'Json, L.NonEmpty Text)
@@ -1213,7 +1214,9 @@ placeholderMsgId :: SharedMsgId
 placeholderMsgId = SharedMsgId $ B.replicate 16 '0'
 
 splitAtJsonSize :: Int -> Text -> (Text, Text)
-splitAtJsonSize n s = T.splitAt (length $ takeWhile (<= n) $ scanl1 (+) $ map charSize $ T.unpack s) s
+splitAtJsonSize n s
+  | T.length s * 6 <= n = (s, "")
+  | otherwise = T.splitAt (length $ takeWhile (<= n) $ scanl1 (+) $ map charSize $ T.unpack s) s
   where
     charSize c = fromIntegral (LB.length $ J.encode $ T.singleton c) - 2
 

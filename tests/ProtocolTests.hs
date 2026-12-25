@@ -64,14 +64,18 @@ longMsgTests = describe "Long messages" $ do
     updateChanged (L.nonEmpty [msgPart " more"]) (MCText "start") (MCText "start") `shouldBe` True
   it "quotes 1,000 bytes of JSON text in an image reply" $
     quoteContent (MCImage "" $ ImageData "") (MCText $ T.replicate 1000 "\n") Nothing `shouldBe` MCText (T.replicate 500 "\n")
-  it "cuts the quote of an image reply with a long caption to the room its split leaves" $ do
-    let caption = T.replicate 3000 "c"
-    Just (headEvt, conts) <- pure $ fitLongMsg supportedChatVRange $ XMsgNew $ mcQuote (QuotedMsg quotedRef $ MCText $ T.replicate 2000 "q") $ MCImage caption fullPreview
-    all fits (headEvt : map (XMsgCont itemMsgId) conts) `shouldBe` True
-    (\(headText, _, _) -> headText <> T.concat conts) <$> eventText (headStart headEvt) `shouldBe` Just caption
-    Just QuotedMsg {content = MCText quoted} <- pure $ cmToQuotedMsg $ ACME SJson headEvt
-    T.length quoted `shouldSatisfy` (\n -> n > 0 && n < 2000)
+  it "cuts the quote of an image reply with a long caption to the room its split leaves" $
+    cutsQuoteInSplit $ MCImage longCaption fullPreview
+  it "cuts the quote of a link reply with a long caption to the room its split leaves" $
+    cutsQuoteInSplit $ MCLink longCaption LinkPreview {uri = "https://simplex.chat", title = "SimpleX Chat", description = "", image = fullPreview, content = Nothing}
   where
+    cutsQuoteInSplit mc = do
+      Just (headEvt, conts) <- pure $ fitLongMsg supportedChatVRange $ XMsgNew $ mcQuote (QuotedMsg quotedRef $ MCText $ T.replicate 2000 "q") mc
+      all fits (headEvt : map (XMsgCont itemMsgId) conts) `shouldBe` True
+      (\(headText, _, _) -> headText <> T.concat conts) <$> eventText (headStart headEvt) `shouldBe` Just (msgContentText mc)
+      Just QuotedMsg {content = MCText quoted} <- pure $ cmToQuotedMsg $ ACME SJson headEvt
+      T.length quoted `shouldSatisfy` (\n -> n > 0 && n < 2000)
+    longCaption = T.replicate 3000 "c"
     splitsInBlocks n mc = do
       Just (headEvt, conts) <- pure $ splitLongMsg supportedChatVRange (XMsgNew $ mcSimple mc)
       length conts + 1 `shouldBe` n
