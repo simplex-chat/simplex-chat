@@ -77,33 +77,33 @@ the item is created unread (`ciCreateStatus`, Messages.hs:1146-1152),
 and `chat_ts` of the group is updated (`saveRcvChatItem'`, Internal.hs:3129-3130).
 
 `src/Simplex/Chat/Types.hs`:
-- `GroupInfo`: one field added;
-- `PublicGroupReport`: new;
-- `PublicGroupReportRelay`: new;
-- `ReportRelayStatus`: new.
+- `GroupInfo`: one field added.
 
 ```haskell
 data GroupInfo = GroupInfo
   { ...,
     relayDeliverySuspended :: BoolDef -- groups.relay_delivery_suspended; the relay's own flag
   }
+```
 
+`src/Simplex/Chat/Messages.hs`:
+- `PublicGroupReport`: new.
+
+```haskell
 data PublicGroupReport = PublicGroupReport
   { reason :: ReportReason,
     text :: Text,
     sentAt :: UTCTime,
-    relays :: [PublicGroupReportRelay],
+    relays :: [MemberDeliveryStatus],
     reportAgain :: Bool
   }
-
-data PublicGroupReportRelay = PublicGroupReportRelay
-  { relayMember :: GroupMember,
-    status :: ReportRelayStatus
-  }
-
-data ReportRelayStatus = RRSNew | RRSSent | RRSReceived
-  deriving (Eq, Ord, Show)
 ```
+
+`PublicGroupReport` is beside `MemberDeliveryStatus` (Messages.hs:1447-1452), as `ReportReason` is in Protocol.hs,
+which Types.hs does not import.
+The status of the report for each relay is a `MemberDeliveryStatus` with a `GroupSndStatus` (Messages.hs:1184-1192),
+the type of the delivery statuses of a sent group item, shown by the delivery rows of the apps
+(`MemberDeliveryStatusView`, ChatItemInfoView.kt:395).
 
 `src/Simplex/Chat/Operators.hs`:
 - `GroupRelay`: one field added.
@@ -116,9 +116,8 @@ data GroupRelay = GroupRelay
 ```
 
 The new fields are optional in JSON, False when absent, for the compatibility of remote desktop sessions.
-JSON: `PublicGroupReport` and `PublicGroupReportRelay` with `defaultJSON`,
-`ReportRelayStatus` with `enumJSON $ dropPrefix "RRS"`;
-the database form of `ReportRelayStatus` is its JSON text: `new`, `sent`, `received`.
+JSON: `PublicGroupReport` with `defaultJSON`;
+the database form of `GroupSndStatus` is its existing text, as in `group_snd_item_statuses` (Messages.hs:1507-1509).
 
 `src/Simplex/Chat/Controller.hs`:
 - `RelayCommand`: new;
@@ -242,9 +241,8 @@ Apps, Kotlin `model/ChatModel.kt` and iOS `SimpleXChat/ChatTypes.swift`:
 - `GroupRelay`: one field added, `deliverySuspended`;
 - `RcvGroupEvent`: one case added, `RelayNotice`;
 - `ChatRelayNotice`: new;
-- `PublicGroupReport`: new;
-- `PublicGroupReportRelay`: new;
-- `ReportRelayStatus`: new.
+- `PublicGroupReport`: new, with the existing `MemberDeliveryStatus` and `GroupSndStatus`
+  (ChatModel.kt:4488, :6191; ChatTypes.swift:4832, :6875).
 
 A relay member that can receive a report: `memberRole == Relay && sendMsgEnabled`, with the existing
 `GroupMember.sendMsgEnabled` (ChatModel.kt:3165-3169; ChatTypes.swift:3503-3508).
@@ -339,22 +337,23 @@ Apps, the relay bar (ComposeView.kt:1965-2060, :2227-2251; ComposeView.swift:794
 
 ### A report on the subscriber, per relay
 
-`public_group_report_relays.report_status`:
+`public_group_report_relays.report_status`, a `GroupSndStatus`, and `via_proxy`:
 
 | Event | To |
 |---|---|
-| the report is sent to the relay by `APIReportPublicGroup` | new |
-| `SENT` of the report's agent message on the relay's connection | sent |
-| `RCVD` of the report's agent message on the relay's connection | received |
+| the report is sent to the relay by `APIReportPublicGroup` | `GSSNew` |
+| `SENT` of the report's agent message on the relay's connection (Subscriber.hs:1210) | `GSSSent`, `via_proxy` |
+| `RCVD` of the report's agent message on the relay's connection | `GSSRcvd` |
 
-A status is set only above the stored one: new < sent < received.
+A status is set as the statuses of a sent group item are set (`updateGroupMemSndStatus'`, Subscriber.hs:4263-4270):
+`GSSRcvd` is kept, and an equal status is not written.
 The relay acknowledges the message with its receipt after processing it (`withAckMessage`, Subscriber.hs:1027-1044),
-so received means that the relay has recorded the report (section 2, "A report on the relay").
+so `GSSRcvd` means that the relay has recorded the report (section 2, "A report on the relay").
 `CEvtPublicGroupReportUpdated` on each change.
 
 ```
 APIGetPublicGroupReport g -> CRPublicGroupReport (the stored report of g, or Nothing)
-  reportAgain = now >= sentAt + reportAgainInterval && all (< RRSReceived) relays
+  reportAgain = now >= sentAt + reportAgainInterval && no relay with GSSRcvd
 
 report relays g = relay members of g: current, sndReady
 
@@ -365,7 +364,7 @@ APIReportPublicGroup g reason text:
   a stored report without reportAgain                  -> error "already reported"
   report relays empty                                  -> error "no relays to report to"
   otherwise -> sendGroupMessage' to report relays: XGrpRelayReport reason text
-               replace the stored report: shared msg id, reason, text, now, relays with status new
+               replace the stored report: shared msg id, reason, text, now, relays with GSSNew
                -> CRPublicGroupReport (Just r)
 ```
 
@@ -645,20 +644,19 @@ Core tests of R15 send the API commands and read their responses; test clients s
 
 ## 5. Database
 
-Three migrations, SQLite and PostgreSQL, dated at implementation, in pull requests 1, 2 and 3; the SQLite form:
-
-`M2026xxxx_relay_admin_group`:
+One migration, SQLite and PostgreSQL, `M20261225_relay_reports`; the SQLite form:
 
 ```sql
 ALTER TABLE users ADD COLUMN relay_admin_group_id INTEGER REFERENCES groups ON DELETE SET NULL;
+
 CREATE INDEX idx_users_relay_admin_group_id ON users(relay_admin_group_id);
-```
 
-`M2026xxxx_public_group_reports`:
-
-```sql
 ALTER TABLE groups ADD COLUMN relay_link_position INTEGER;
+ALTER TABLE groups ADD COLUMN relay_delivery_suspended INTEGER NOT NULL DEFAULT 0;
+
 ALTER TABLE group_members ADD COLUMN report_received_at TEXT;
+
+ALTER TABLE group_relays ADD COLUMN delivery_suspended INTEGER NOT NULL DEFAULT 0;
 
 CREATE TABLE public_group_reports(
   group_id INTEGER PRIMARY KEY REFERENCES groups ON DELETE CASCADE,
@@ -673,19 +671,13 @@ CREATE TABLE public_group_report_relays(
   group_id INTEGER NOT NULL REFERENCES public_group_reports ON DELETE CASCADE,
   group_member_id INTEGER NOT NULL REFERENCES group_members ON DELETE CASCADE,
   report_status TEXT NOT NULL,
+  via_proxy INTEGER,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   PRIMARY KEY(group_id, group_member_id)
 ) STRICT;
 
 CREATE INDEX idx_public_group_report_relays_group_member_id ON public_group_report_relays(group_member_id);
-```
-
-`M2026xxxx_relay_delivery_suspended`:
-
-```sql
-ALTER TABLE groups ADD COLUMN relay_delivery_suspended INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE group_relays ADD COLUMN delivery_suspended INTEGER NOT NULL DEFAULT 0;
 ```
 
 | Column | Side | Holds |
@@ -696,7 +688,7 @@ ALTER TABLE group_relays ADD COLUMN delivery_suspended INTEGER NOT NULL DEFAULT 
 | `group_members.report_received_at` | relay | the time of the member's last accepted report |
 | `group_relays.delivery_suspended` | owner | the relay suspended delivery of the group |
 | `public_group_reports` | subscriber | the report of the group |
-| `public_group_report_relays` | subscriber | the status of the report per relay member |
+| `public_group_report_relays` | subscriber | the `GroupSndStatus` of the report per relay member, and its `via_proxy`, as `group_snd_item_statuses` |
 
 PostgreSQL: `BIGINT`, `SMALLINT` for booleans, `BYTEA`, `TIMESTAMPTZ`, without `STRICT`.
 Down migrations: indexes, tables, columns, in reverse order.
@@ -727,7 +719,8 @@ Core:
 | Module | Change |
 |---|---|
 | `src/Simplex/Chat/Protocol.hs` | the types of section 1; tags, strings and JSON of the two messages added |
-| `src/Simplex/Chat/Types.hs` | the types of section 1 |
+| `src/Simplex/Chat/Types.hs` | the field of section 1 |
+| `src/Simplex/Chat/Messages.hs` | `PublicGroupReport` |
 | `src/Simplex/Chat/Operators.hs` | the field of section 1 |
 | `src/Simplex/Chat/Messages/CIContent/Events.hs`, `CIContent.hs` | `RGERelayNotice` added, with its text; `ciRequiresAttention` True for it |
 | `src/Simplex/Chat/Controller.hs` | the types of section 1 |
@@ -739,6 +732,7 @@ Core:
 | `src/Simplex/Chat/Library/Subscriber.hs` | `x.grp.relay.report`, `x.grp.relay.notice`; the notice to an owner's post while suspended; `checkSendRcpt`; report statuses on `SENT` and `RCVD`; the suspension flag in `MSG` and in `sendHistory`; the delayed `postPublicGroupReport` |
 | `src/Simplex/Chat/Library/Internal.hs` | `sendRelayNotice` with its member parameter; `relayAdminGroup`; `reportPost`, `reportLine`, `reportPostSharedMsgId`, `recordPublicGroupReport`, `postPublicGroupReport`; the shared msg ID of `createSndMessages` and `sendGroupSignedMessages_` |
 | `src/Simplex/Chat/Store/Messages.hs` | the parameter `Maybe SharedMsgId` of `createNewSndMessage`; Nothing: a random ID, as now |
+| `src/Simplex/Chat/Store/Shared.hs`, `Store/Connections.hs` | `groups.relay_delivery_suspended` in the queries of `GroupInfo` |
 | `src/Simplex/Chat/Store/Groups.hs` | the admin group ID; the joiners by the group's link; the link position; the suspension flag; `delivery_suspended` of group relays; acceptance of a member's report; the check of a shared msg ID in a group; relay groups by `relay_request_group_link`; the stored report and its statuses |
 | `src/Simplex/Chat/Store/Delivery.hs` | the pending `relay_removed` job of a group |
 | `src/Simplex/Chat/Store/{SQLite,Postgres}/Migrations*` | the migrations of section 5 |
@@ -822,11 +816,20 @@ and `groupRelayUpdated`, and the items of `RGERelayNotice`; `PublicGroupReportTe
 
 Each pull request is testable alone and is stacked on the previous one; the core ones go into one release.
 
+The pull request of this plan also has the types and the schema:
+- the two messages, `ChatRelayNotice`, `RGERelayNotice` with its texts;
+- the fields of `GroupInfo` and `GroupRelay`, read from the database;
+- `PublicGroupReport`;
+- the eight commands, refused with "not supported" until their pull request;
+- the seven responses and the event, without CLI output until their pull request,
+  in the undocumented lists of the API docs;
+- the migration of section 5.
+
 | # | Pull request | Rules |
 |---|---|---|
-| 1 | `core: admin group of a chat relay`: the first migration, the options, the three commands, `relayChatHooks` with `acceptMember`, `runRelayAdminCommands`, `docs/CHAT-RELAY.md` | R15, R16 |
-| 2 | `core: channel reports to chat relay operators`: version 24, the second migration, the report message, the receipts, the subscriber's commands and event, the notes chat item and the printed line, the post, the fixtures, protocol documents | R3 to R10 |
-| 3 | `core: admin commands for chat relays`: the third migration, the suspension flag, `x.grp.relay.notice`, `RGERelayNotice`, the commands, the replies | R11, R13, R14, R18 |
+| 1 | `core: admin group of a chat relay`: `adminGroupLinkTTL`, the options, the three commands, `relayChatHooks` with `acceptMember`, `runRelayAdminCommands`, `docs/CHAT-RELAY.md` | R15, R16 |
+| 2 | `core: channel reports to chat relay operators`: version 24, the other config fields, the report message, the receipts, the subscriber's commands and event, the notes chat item and the printed line, the post, the fixtures, protocol documents | R3 to R10 |
+| 3 | `core: admin commands for chat relays`: `RelayCommand`, the suspension flag, `x.grp.relay.notice`, the commands, the replies | R11, R13, R14, R18 |
 | 4 | `android, desktop: report channel to operators`, with the user guide | R1, R2, R4 to R6, R13, R17 |
 | 5 | `ios: report channel to operators` | R1, R2, R4 to R6, R13, R17 |
 

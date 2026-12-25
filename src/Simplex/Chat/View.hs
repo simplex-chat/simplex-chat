@@ -204,6 +204,13 @@ chatResponseToView hu cfg@ChatConfig {logLevel, showReactions, showFullLinks, te
   CRGroupRelaysAdded u g _groupLink relays -> ttyUser u $ viewGroupRelays g relays
   CRGroupRelaysAddFailed u results -> ttyUser u $ viewGroupRelaysAddFailed results
   CRRelayGroupAllowed u g -> ttyUser u [ttyFullGroup g <> ": relay rejection cleared"]
+  CRPublicGroupReport {} -> []
+  CRRelayAdminGroupLink {} -> []
+  CRRelayAdminGroupJoining {} -> []
+  CRRelayAdminGroupDeleted {} -> []
+  CRRelayGroupSuspended {} -> []
+  CRRelayGroupResumed {} -> []
+  CRRelayNoticeSent {} -> []
   CRGroupMembers u g -> ttyUser u $ viewGroupMembers g
   CRMemberSupportChats u g ms -> ttyUser u $ viewMemberSupportChats g ms
   -- CRGroupConversationsArchived u _g _conversations -> ttyUser u []
@@ -528,6 +535,7 @@ chatEventToView hu ChatConfig {logLevel, showReactions, showReceipts, testView} 
     | relaysChanged -> ttyUser u $ viewGroupLinkRelaysUpdated g groupLink relays
     | otherwise -> []
   CEvtGroupRelayUpdated {} -> []
+  CEvtPublicGroupReportUpdated {} -> []
   CEvtJoinedGroupMember u g m -> ttyUser u $ viewJoinedGroupMember g m
   CEvtHostConnected p h -> [plain $ "connected to " <> viewHostEvent p h]
   CEvtHostDisconnected p h -> [plain $ "disconnected from " <> viewHostEvent p h]

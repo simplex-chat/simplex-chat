@@ -1831,6 +1831,14 @@ processChatCommand cxt nm = \case
   APIAllowRelayGroup groupId -> withUser $ \user -> do
     gInfo' <- withStore $ \db -> allowRelayGroup db cxt user groupId
     pure $ CRRelayGroupAllowed user gInfo'
+  APIGetPublicGroupReport _ -> throwCmdError "not supported"
+  APIReportPublicGroup {} -> throwCmdError "not supported"
+  APICreateRelayAdminGroup -> throwCmdError "not supported"
+  APIJoinRelayAdminGroup _ -> throwCmdError "not supported"
+  APIDeleteRelayAdminGroup -> throwCmdError "not supported"
+  APISuspendRelayGroup _ -> throwCmdError "not supported"
+  APIResumeRelayGroup _ -> throwCmdError "not supported"
+  APISendRelayNotice {} -> throwCmdError "not supported"
   GetUserChatRelays -> withUser $ \user -> do
     srvs <- withFastStore (`getUserServers` user)
     liftIO $ CRUserServers user <$> groupByOperator (onlyRelays srvs)

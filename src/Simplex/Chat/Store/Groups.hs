@@ -435,6 +435,7 @@ createNewGroup db cxt user@User {userId} groupProfile incognitoProfile memberId 
         { groupId,
           useRelays = BoolDef useRelays,
           relayOwnStatus = Nothing,
+          relayDeliverySuspended = BoolDef False,
           localDisplayName = ldn,
           groupProfile,
           localAlias = "",
@@ -532,6 +533,7 @@ createGroupInvitation db cxt user@User {userId} inviter peerChatVRange GroupInvi
                 { groupId,
                   useRelays = BoolDef False,
                   relayOwnStatus = Nothing,
+                  relayDeliverySuspended = BoolDef False,
                   localDisplayName,
                   groupProfile,
                   localAlias = "",
@@ -1562,16 +1564,16 @@ groupRelayQuery =
   [sql|
     SELECT gr.group_relay_id, gr.group_member_id,
            cr.chat_relay_id, cr.address, cr.display_name, cr.full_name, cr.short_descr, cr.image, cr.domains, cr.preset, cr.tested, cr.enabled, cr.deleted,
-           gr.relay_status, gr.relay_link, gr.base_web_url
+           gr.relay_status, gr.relay_link, gr.base_web_url, gr.delivery_suspended
     FROM group_relays gr
     JOIN chat_relays cr ON cr.chat_relay_id = gr.chat_relay_id
   |]
 
-toGroupRelay :: (Int64, GroupMemberId, DBEntityId, ShortLinkContact, Text, Text, Maybe Text, Maybe ImageData, Text, BoolInt) :. (Maybe BoolInt, BoolInt, BoolInt, RelayStatus, Maybe ShortLinkContact, Maybe Text) -> GroupRelay
-toGroupRelay ((groupRelayId, groupMemberId, chatRelayId, address, displayName, fullName, shortDescr, image, domains, BI preset) :. (tested, BI enabled, BI deleted, relayStatus, relayLink, webDomain)) =
+toGroupRelay :: (Int64, GroupMemberId, DBEntityId, ShortLinkContact, Text, Text, Maybe Text, Maybe ImageData, Text, BoolInt) :. (Maybe BoolInt, BoolInt, BoolInt, RelayStatus, Maybe ShortLinkContact, Maybe Text, BoolInt) -> GroupRelay
+toGroupRelay ((groupRelayId, groupMemberId, chatRelayId, address, displayName, fullName, shortDescr, image, domains, BI preset) :. (tested, BI enabled, BI deleted, relayStatus, relayLink, webDomain, BI deliverySuspended)) =
   let userChatRelay = UserChatRelay {chatRelayId, address, relayProfile = toRelayProfile (displayName, fullName, shortDescr, image), domains = T.splitOn "," domains, preset, tested = unBI <$> tested, enabled, deleted}
       relayCap = RelayCapabilities {webDomain}
-   in GroupRelay {groupRelayId, groupMemberId, userChatRelay, relayStatus, relayLink, relayCap}
+   in GroupRelay {groupRelayId, groupMemberId, userChatRelay, relayStatus, relayLink, relayCap, deliverySuspended = BoolDef deliverySuspended}
 
 setGroupRosterVersion :: DB.Connection -> GroupInfo -> VersionRoster -> IO ()
 setGroupRosterVersion db GroupInfo {groupId} v = do
