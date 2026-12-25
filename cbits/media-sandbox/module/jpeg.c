@@ -355,7 +355,8 @@ const char *jpeg_decode(size_t size, uint32_t width, uint32_t height, uint32_t m
   }
   if (!error && streamed) {
     jpeg_start_decompress(cinfo);
-    read_markers(cinfo, last, image);
+    if (image->layout != LAYOUT_CMYK8)
+      read_markers(cinfo, last, image);
     error = cinfo->output_width != width || cinfo->output_height != height ? "invalid decode options" : stream_rows(cinfo, image, width, height, channels);
     if (!error)
       jpeg_finish_decompress(cinfo);
