@@ -745,12 +745,17 @@ testDisplayBesidePrepares = do
     _ <- forkIO $ putMVar done =<< prepare defaultLimits blocked displayBox False (const [PrepareFile PrepareAuto 261120])
     pure done
   replicateM_ 2 $ takeMVar entered
-  frames <- openFrames jpeg
-  fmap snd <$> readFrame frames PremultipliedRGBA (framesSize frames) `shouldReturn` Right 0
-  closeFrames frames
-  readIORef count `shouldReturn` 2
+  shown <- newEmptyMVar
+  _ <- forkIO do
+    frames <- openFrames jpeg
+    putMVar shown =<< fmap snd <$> readFrame frames PremultipliedRGBA (framesSize frames)
+    closeFrames frames
+  beside <- T.timeout 10000000 $ takeMVar shown
+  running <- readIORef count
   putMVar release ()
   replicateM_ 2 $ takeMVar entered
+  beside `shouldBe` Just (Right 0)
+  running `shouldBe` 2
   mapM takeMVar results >>= (`shouldSatisfy` all isRight)
 
 testSmallBesideLarge :: IO ()
