@@ -463,7 +463,7 @@ public final class PictureFrames {
     }
 }
 
-public func openPicture(_ source: PictureSource, origin: PictureOrigin = .others, box: PictureBox? = nil) -> OpenedPicture {
+public func openPicture(_ source: PictureSource, origin: PictureOrigin, box: PictureBox? = nil) -> OpenedPicture {
     var info = chat_image_info()
     let (width, height) = pictureBox(box)
     if let handle = openSource(source, origin, width, height, &info) {
@@ -597,7 +597,7 @@ private let loadedPictureCache: NSCache<NSString, CachedPicture> = {
     return cache
 }()
 
-private func decodeFirstFrame(_ source: PictureSource, key: String, box: PictureBox? = nil, scope: PictureScope) -> LoadedPicture? {
+private func decodeFirstFrame(_ source: PictureSource, key: String, box: PictureBox?, scope: PictureScope) -> LoadedPicture? {
     withOpenedPicture(source, key: key, box: box, scope: scope, attempts: previewWithinLimit(source) ? 2 : 1) { frames in
         frames.nextFrame().map { LoadedPicture(image: UIImage(cgImage: $0.image), source: source, frameCount: frames.frameCount, animated: frames.animated, box: box) }
     }
