@@ -217,7 +217,10 @@ the last line is `/'suspend ‹link›'edit`.
 `writeReportsFile`: with `reportsFile` set, one `ReportsFileRecord` encoded as JSON and a newline appended to the file,
 under `reportsFileLock`; Nothing without the option, Just True when the line is written,
 Just False on an error, which is shown as an event.
-`relayCollectsReports`: `reportsFile` set, or `users.operators_group_id` set.
+`relayCollectsReports`: `reportsFile` set, or `users.operators_group_id` set and its group's membership not
+`memberRemoved` (Types.hs:1534-1550), which is True for a rejected join, a removal, a leave and a deleted group.
+A join in progress counts: its membership is `GSMemUnknown` after `APIPrepareGroup` (Store/Groups.hs:686),
+then `GSMemAccepted` or pending (Store/Groups.hs:810; Types.hs:1476-1481).
 
 `sendRelayNotice`: `sendGroupMessage'` of `XGrpRelayNotice` to the current owners of the group
 whose version supports `relayReportsVersion`, as `sendRelayCapIfNeeded` sends to owners (Internal.hs:2756-2767);
@@ -373,10 +376,15 @@ no stored report, and `canReceiveReports` of one or more members of `ChatModel.g
 ```
 runSimplexChat (Core.hs:93-108), after the operators' group option (section 4, "Relay options"),
 when chatRelay && not testView, as askCreateRelayAddress (Core.hs:99-101):
-  relayCollectsReports user -> as now
-  otherwise                 -> the error of part 1 printed; exitFailure, as Core.hs:81-82;
-                               stopChatController in finally (Core.hs:98, :110-113)
+  reportsFile = Just f, withFile f AppendMode fails -> the error of part 1 with f and the exception printed;
+                                                       exitFailure, as Core.hs:61-62
+  relayCollectsReports user                         -> as now
+  otherwise                                         -> the error of part 1 printed; exitFailure, as Core.hs:81-82
+stopChatController runs in finally (Core.hs:98, :110-113)
 ```
+
+`withFile f AppendMode (\_ -> pure ())` creates a missing file and appends nothing,
+as `logResponse` opens its file (Terminal/Output.hs:168).
 
 The block also runs for a command given with `-e` (Terminal/Main.hs:43; Core.hs:88),
 so the one-shot start of scripts/relay (entrypoint.py:47) is given the same options.
@@ -422,19 +430,21 @@ Store/Messages.hs:248): it is not posted, and the reporter gets no `x.grp.relay.
 
 | Event | From | To | Effect |
 |---|---|---|---|
-| `APICreateOperatorsGroup` | none | owner | `APINewGroup` with `operatorsGroupProfile`, `users.operators_group_id` set, `APICreateGroupLink` with the role member, its deletion after `operatorsLinkTTL` |
+| `APICreateOperatorsGroup` | none, or membership ended | owner | `APINewGroup` with `operatorsGroupProfile`, `users.operators_group_id` set, `APICreateGroupLink` with the role member, its deletion after `operatorsLinkTTL` |
 | `APICreateOperatorsGroup` | owner | owner | `APIDeleteGroupLink` when a link remains, `APICreateGroupLink`, its deletion after `operatorsLinkTTL` |
 | `APICreateOperatorsGroup` | member | member | error of `APICreateGroupLink`, which requires the role admin (Commands.hs:3467) |
 | start of the relay | owner, link | owner, no link | `APIDeleteGroupLink`, before the options |
 | a member connects via the relay's group link | owner, link | owner, no link | `ROEFirstOwner`: `APIMembersRole` owner, `APIDeleteGroupLink` |
 | a member connects via the relay's group link | owner, no link | owner, no link | none; the member keeps the role member |
 | `operatorsLinkTTL` after the link was created | owner, the same link | owner, no link | `APIDeleteGroupLink` |
-| `APIJoinOperatorsGroup` | none | member | `APIConnectPlan`, `APIPrepareGroup`, `users.operators_group_id` set, `APIConnectPreparedGroup` |
+| `APIJoinOperatorsGroup` | none, or membership ended | member | `APIConnectPlan`, `APIPrepareGroup`, `users.operators_group_id` set, `APIConnectPreparedGroup` |
 | `APIJoinOperatorsGroup` | owner or member | unchanged | error "the relay has an operators' group" |
 | `APIDeleteOperatorsGroup` | owner or member | none | `APILeaveGroup`, then `APIDeleteChat` full; the group stays for its other members |
-| removal of the relay, or deletion of the group by an owner | owner or member | membership not current | `relayOperatorsGroup` = Nothing; the relay starts while `users.operators_group_id` is set |
+| `APIDeleteOperatorsGroup` | membership ended | none | `APIDeleteChat` full, allowed for a membership that is not current (Commands.hs:1443-1446) |
+| removal of the relay (Subscriber.hs:3863), deletion of the group by an owner (Subscriber.hs:3956), rejection of the join (Store/Groups.hs:818), `APILeaveGroup` (Commands.hs:3366) | owner or member | membership ended | `relayOperatorsGroup` = Nothing; `relayCollectsReports` without the group; the group stays as a chat of the relay user |
 
 `users.operators_group_id` references `groups` with `ON DELETE SET NULL`.
+Membership ended: `memberRemoved` of the membership in the group of `users.operators_group_id`.
 `operatorsGroupProfile`: the name `Relay operators`; `groupPreferences.commands`, one `CBCCommand` per action,
 with the labels and the parameters of part 1 (`CBCCommand {keyword, label, params}`, Types/Preferences.hs:438-443).
 
@@ -747,14 +757,14 @@ and `relayChecksInterval`; unit tests in `tests/ProtocolTests.hs`.
 | R3 | the report is delivered once to each current relay; a relay of version 23 (`testCfgVPrev`) sends no receipt, and its status stays sent; `APIReportPublicGroup` refuses a text of 301 characters |
 | R4, R5 | statuses new, sent, received, posted, with `CEvtPublicGroupReportUpdated`; a relay user with default receipt settings in a group above 20 members sends the receipt for a report and none for a post |
 | R6 | a second `APIReportPublicGroup` is refused before `reportAgainInterval`, and after it while a relay has the status received; after it without a receipt, the report is sent and the stored report replaced |
-| R7 | a relay with `reportsFile` and no group appends one line per accepted report, which decodes as `ReportsFileRecord` with the report's fields, and sends `x.grp.relay.report.ok` after it; with the file and a group, the line, then the post, then one `x.grp.relay.report.ok`; with the file not writable and a group, the post and no `x.grp.relay.report.ok`; with neither, a receipt, no post, no line and no `x.grp.relay.report.ok`; `relayCollectsReports` False without both, True with either; `--reports-file` without `--relay` is refused |
+| R7 | a relay with `reportsFile` and no group appends one line per accepted report, which decodes as `ReportsFileRecord` with the report's fields, and sends `x.grp.relay.report.ok` after it; with the file and a group, the line, then the post, then one `x.grp.relay.report.ok`; with the file not writable and a group, the post and no `x.grp.relay.report.ok`; with neither, a receipt, no post, no line and no `x.grp.relay.report.ok`; `relayCollectsReports` False with neither and after the relay's removal from its group, True with a file, with a group, and after `APIJoinOperatorsGroup` before the join completes; `--reports-file` without `--relay` is refused |
 | R8 | for a second report within `relayReportInterval`, the relay sends a receipt, no post and no `x.grp.relay.report.ok`; after the interval, a report with another reason is posted, and a report with the same reason is not |
 | R9 | relays 1 and 2 of operator A and relay 3 of operator B: one post in each group; the post is by the relay at place 0; the relay at place 1 sends `x.grp.relay.report.ok` without posting |
 | R10 | the exact post text with and without each optional field; an `x.grp.relay.report` with a text of 400 characters, sent to the relays by `sendRelaysEvent` (tests/ChatTests/Groups.hs:14255-14263), is posted with its first 300 |
 | R11 | `/suspend ‹link›` in either link scheme: the two relays of the group reply, a relay without the group stays silent; a command from a member, from a relay member, and a command quoted in a post: no reply and no change |
 | R13 | owners get the notice items, unread, with `chat_ts` of the group updated; subscribers get none; an owner's post is not delivered by the relay with suspended delivery, also after `/resume`; after `/resume` the next post is; a subscriber who joins while delivery is suspended gets no history; the relay's status and its web page are unchanged; an owner of version 23 who updates during the suspension, and a member made owner during it, get the notice item after their next post; an owner with the item gets no second one after a post |
 | R14 | `/leave`: the reply, a new invitation is refused; `/allow`: the next invitation is accepted; `/delete`: subscribers see the relay leave, the relay has no group record, the owner adds it again |
-| R15 | the options: create prints a link; the link is deleted after `operatorsLinkTTL`; create with a group prints a new link; join; delete as owner and as member: the group stays for the other members |
+| R15 | the options: create prints a link; the link is deleted after `operatorsLinkTTL`; create with a group prints a new link; join; delete as owner and as member: the group stays for the other members; after the relay's removal from its group: join of another group, and delete |
 | R16 | the command menu is in the group profile; the first member via the link gets the owner role, and the link is deleted |
 | R17 | Kotlin and iOS: with every relay `deliverySuspended`, the bar "All relays suspended", its expanded text and "can't broadcast"; with one of two, "1 relays not active", the row "suspended" and posting allowed; with one suspended and one removed, "No active relays" and "can't broadcast" |
 | R18 | `/notice ‹link› ‹text›`: owners get the item with the text, its markdown parsed; Kotlin and iOS: the item in a frame with the header "Only owners see it", copy in its menu and no reply |
@@ -785,8 +795,9 @@ Pull request 6, in scripts/relay:
 - `entrypoint.py` adds `--reports-file` to `common` (entrypoint.py:80), so both starts get it: the one-shot start
   that creates the address (entrypoint.py:90-92) and the relay (entrypoint.py:94-104);
   the file is `RELAY_REPORTS_FILE`, or `/out/reports.jsonl` when it is empty;
-  `/out` is the host directory `./out` (docker-compose.yaml:26), as for the address file (entrypoint.py:14);
+  `/out` is the host directory `./out` (docker-compose.yaml:26), as for the address file (entrypoint.py:14),
+  owned by uid 1000, the container's user (Dockerfile:59, :65; docs/CHAT-RELAY.md:164; scope-tests.sh:66-67);
 - `docker-compose.yaml` passes `RELAY_REPORTS_FILE: ${RELAY_REPORTS_FILE:-}`,
   as `RELAY_POOL_SIZE` (docker-compose.yaml:19); `.env.example` has it commented, with the default;
 - the relay scope test (scripts/ci/scope-tests.sh:61-75) passes only when the relay runs 30 s after the start,
-  so it fails if the moved `CHAT_REF` starts a relay without the file.
+  so it fails if the moved `CHAT_REF` starts a relay without the file, or with a file it cannot open.
