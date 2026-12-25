@@ -607,7 +607,8 @@ Host:
   `scripts/nix/media-sandbox.nix`, with wasi-sdk and wasm2c as its derivations and its assertion that the submodules
   are present, CI's Nix steps checking out every submodule recursively; in the other builds through
   `cbits/media-sandbox/tools/prepare.sh`: the Dockerfiles of the CLI, the relay, the store service, support-bot-light, the
-  support bot and the calculator bot, the last four copying cbits without `.git`, where prepare.sh builds wasm2c
+  support bot and the calculator bot, the CLI's and the last four leaving `cbits/media-sandbox/generated` out of their build
+  context (the CLI's by `Dockerfile.dockerignore`) and the last four copying cbits without `.git`, where prepare.sh builds wasm2c
   in each build, as in the job `sandbox-sanitizers` with guard pages, whose checkout's `.git` is removed first; the desktop and iOS
   build scripts, the Windows one included; the reproduction script; and CI, whose checkouts take the submodules
   through scripts/ci/submodules.sh, without the test submodules of wabt and simde.
