@@ -71,6 +71,7 @@ mediaSandboxTests = do
     it "should read a WebP's canvas from a prefix that ends before its image, and refuse a prefix that ends before its EXIF chunk" testWebpPrefixes
     it "should show CMYK JPEGs inverted, with and without Adobe's marker" testCmyk
     it "should show and prepare CMYK and YCCK JPEGs and CMYK TIFFs in the colours of their CMYK profile, in sRGB or in Display P3 for inks beyond sRGB, and the JPEGs without a profile in their plain colours" testCmykProfiles
+    it "should show and prepare every pixel of contiguous and planar tiled CMYK TIFFs in the colours of their CMYK profile, a tile clipped at the right edge included" testCmykTiles
     it "should show and prepare CMYK JPEGs and TIFFs with an RGB Display P3 profile in their plain colours of sRGB, not Display P3" testCmykRgbProfiles
     it "should convert the colours of other ICC profiles to sRGB or Display P3" testOtherProfiles
     it "should convert every colour of each v4 RGB profile of Compact-ICC-Profiles through tables within one level of skcms" testColourTables
@@ -372,6 +373,19 @@ testCmykProfiles = do
   shown <- mapM openFrames $ profiled <> map (jpegWithIcc (cmykProfile (-0.02))) jpegs
   map framesProfile shown `shouldBe` [CPNone, CPNone, CPDisplayP3, CPDisplayP3]
   mapM_ closeFrames shown
+
+testCmykTiles :: IO ()
+testCmykTiles = forM_ [False, True] \planar -> do
+  let tiff = tiledCmykTiff planar (cmykProfile 0.04) (w, h) ink
+  Right (_, size, shown) <- framesOf defaultLimits wholeBox (InputBytes tiff)
+  Right png <- prepareOne defaultLimits (InputBytes tiff) False (PrepareFile PreparePNG 1048576)
+  Right prepared <- pure $ rgba8 <$> decodePng png
+  (planar, size, mismatched shown, mismatched prepared) `shouldBe` (planar, (w, h), [], [])
+  where
+    (w, h) = (20, 4)
+    ink x y c = [8 * x + 30 * y, 60 * y, 8 * (w - 1 - x) + 30 * y, 3 * x + 15 * y] !! c
+    colour x y = [encodedSrgb (0.04 + 0.92 * fromIntegral ((255 - ink x y c) * (255 - ink x y 3)) / 65025) | c <- [0 .. 2]] <> [255]
+    mismatched pixels = [(x, y) | y <- [0 .. h - 1], x <- [0 .. w - 1], not $ near (colour x y) (V.take 4 $ V.drop ((y * w + x) * 4) pixels)]
 
 testCmykRgbProfiles :: IO ()
 testCmykRgbProfiles = do
@@ -1775,6 +1789,21 @@ cmykTiff planar icc inks = "II*\0" <> le 4 8 <> le 2 (length entries) <> foldMap
     pixelsAt = offsetsAt + 32 + B.length icc
     entries =
       [(256, 3, 1, 4), (257, 3, 1, 4), (258, 3, 1, 8), (259, 3, 1, 1), (262, 3, 1, 5), (273, 4, 4, offsetsAt), (277, 3, 1, 4), (278, 3, 1, if planar then 4 else 1), (279, 4, 4, offsetsAt + 16), (284, 3, 1, if planar then 2 else 1), (34675, 7, B.length icc, offsetsAt + 32)]
+    entry (tag, kind, count, value) = le 2 tag <> le 2 kind <> le 4 count <> le 4 value
+
+tiledCmykTiff :: Bool -> ByteString -> (Int, Int) -> (Int -> Int -> Int -> Int) -> ByteString
+tiledCmykTiff planar icc (w, h) ink = "II*\0" <> le 4 8 <> le 2 (length entries) <> foldMap entry entries <> le 4 0 <> foldMap (le 4) [tilesAt + tileBytes * i | i <- [0 .. tiles - 1]] <> foldMap (le 4) (replicate tiles tileBytes) <> icc <> B.pack samples
+  where
+    planes = if planar then [[0], [1], [2], [3]] else [[0 .. 3]]
+    corners = [(x0, y0) | y0 <- [0, 16 .. h - 1], x0 <- [0, 16 .. w - 1]]
+    tiles = length planes * length corners
+    tileBytes = if planar then 256 else 1024
+    samples = [sample (x0 + x) (y0 + y) c | channels <- planes, (x0, y0) <- corners, y <- [0 .. 15], x <- [0 .. 15], c <- channels]
+    sample x y c = fromIntegral $ if x < w && y < h then ink x y c else 255
+    offsetsAt = 8 + 2 + 12 * length entries + 4
+    tilesAt = offsetsAt + 8 * tiles + B.length icc
+    entries =
+      [(256, 3, 1, w), (257, 3, 1, h), (258, 3, 1, 8), (259, 3, 1, 1), (262, 3, 1, 5), (277, 3, 1, 4), (284, 3, 1, if planar then 2 else 1), (322, 3, 1, 16), (323, 3, 1, 16), (324, 4, tiles, offsetsAt), (325, 4, tiles, offsetsAt + 4 * tiles), (34675, 7, B.length icc, offsetsAt + 8 * tiles)]
     entry (tag, kind, count, value) = le 2 tag <> le 2 kind <> le 4 count <> le 4 value
 
 linearTrc :: ByteString -> ByteString
