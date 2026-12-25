@@ -13,7 +13,7 @@ module ChatTests.Direct where
 
 import ChatClient
 import ChatTests.DBUtils
-import ChatTests.Groups (itemPriority, lastSndEventPriority, lastSndMsgPriority, msgHead, rcvItemPrioritiesCfg)
+import ChatTests.Groups (agentMsgError, agentMsgSent, contactAgentConnId, itemAgentMsgIds, itemPriority, lastSndEventPriority, lastSndMsgPriority, msgHead, pendingDeliveries, rcvItemPrioritiesCfg, sndItemStatus)
 import ChatTests.Utils
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (concurrently_, poll, wait)
@@ -107,6 +107,7 @@ chatDirectTests = do
     it "forward long message" testForwardLongMessage
     it "first message by invitation over one block fails as too large" testInvitationMessageTooLarge
     it "feed post over one block fails as too large" testFeedMessageTooLarge
+    it "show the send error of any part of a long message until an edit is sent" testLongMessageSndError
 #if !defined(dbPostgres)
     it "edit of a message without parts does not write its parts" testEditWithoutParts
 #endif
@@ -1351,6 +1352,39 @@ testFeedMessageTooLarge =
       let room = blockRoom supportedChatVRange $ XMsgNew $ mcSimple $ MCText ""
       Left (ChatErrorStore SELargeMsg) <- sendChatCmdStr (chatController alice) ("/feed " <> replicate (room + 1) 'a')
       alice <##> bob
+
+testLongMessageSndError :: HasCallStack => TestParams -> IO ()
+testLongMessageSndError =
+  testChat2 aliceProfile bobProfile $
+    \alice bob -> do
+      connectUsers alice bob
+      bobConnId <- contactAgentConnId alice "bob"
+      Right _ <- sendChatCmdStr (chatController alice) ("@bob " <> multilineText 'й' 16)
+      receiveMultiline bob "alice> " 'й' 16 ""
+      longId <- lastItemId alice
+      sndItemStatus alice longId `shouldEventuallyReturn` "snd_rcvd"
+      pendingDeliveries alice longId `shouldEventuallyReturn` 0
+      [_, cont1, cont2] <- itemAgentMsgIds alice longId
+      agentMsgError alice bobConnId cont1
+      alice <## "internal error: test"
+      sndItemStatus alice longId `shouldReturn` "snd_error"
+      agentMsgSent alice bobConnId cont2
+      sndItemStatus alice longId `shouldReturn` "snd_error"
+      Right _ <- sendChatCmdStr (chatController alice) ("/_update item @2 " <> longId <> " text hello")
+      bob <# "alice> [edited] hello"
+      sndItemStatus alice longId `shouldEventuallyReturn` "snd_sent"
+      alice #> "@bob hi"
+      bob <# "alice> hi"
+      shortId <- lastItemId alice
+      sndItemStatus alice shortId `shouldEventuallyReturn` "snd_rcvd"
+      Right _ <- sendChatCmdStr (chatController alice) ("/_update item @2 " <> shortId <> " text hi there")
+      bob <# "alice> [edited] hi there"
+      pendingDeliveries alice shortId `shouldEventuallyReturn` 0
+      sndItemStatus alice shortId `shouldReturn` "snd_rcvd"
+      editId <- last <$> itemAgentMsgIds alice shortId
+      agentMsgError alice bobConnId editId
+      alice <## "internal error: test"
+      sndItemStatus alice shortId `shouldReturn` "snd_error"
 
 testForwardLongMessage :: HasCallStack => TestParams -> IO ()
 testForwardLongMessage =

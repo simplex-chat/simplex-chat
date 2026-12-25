@@ -95,7 +95,7 @@ class ChatItemUpdateTest {
     assertEquals(1, ChatModel.users[0].unreadCount)
     receive(unmentioned)
     assertEquals(0, ChatModel.users[0].unreadCount)
-    assertNotified()
+    assertNotified("hello @alice")
   }
 
   @Test
@@ -123,11 +123,11 @@ class ChatItemUpdateTest {
   }
 
   @Test
-  fun mentionAddedByEditDoesNotNotify() = recorded("updates/group-mention") { (received, mentioned) ->
+  fun mentionAddedByEditNotifiesInModeMentions() = recorded("updates/group-mention") { (received, mentioned) ->
     listChat(received)
     receive(received)
     receive(mentioned)
-    assertNotified()
+    assertNotified("hello @alice")
   }
 
   @Test

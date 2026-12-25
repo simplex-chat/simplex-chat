@@ -1153,6 +1153,47 @@ ciCreateStatus content = case msgDirection @d of
     | ciRequiresAttention content -> ciStatusNew
     | otherwise -> CISRcvRead
 
+replacesSndStatus :: Bool -> CIStatus 'MDSnd -> CIStatus 'MDSnd -> Bool
+replacesSndStatus msgCont report status = case report of
+  CISSndError _ -> True
+  CISSndErrorAuth -> True
+  CISSndWarning _ -> not statusError
+  CISSndSent _
+    | msgCont -> case status of
+        CISSndNew -> True
+        CISSndWarning _ -> True
+        _ -> False
+  CISSndRcvd {} -> not statusError && not statusRcvd
+  _ -> not statusRcvd
+  where
+    statusError = case status of
+      CISSndError _ -> True
+      CISSndErrorAuth -> True
+      _ -> False
+    statusRcvd = case status of
+      CISSndRcvd {} -> True
+      _ -> False
+
+replacesMemberSndStatus :: Bool -> GroupSndStatus -> GroupSndStatus -> Bool
+replacesMemberSndStatus msgCont report status = case report of
+  GSSError _ -> True
+  GSSWarning _ -> not statusError
+  GSSSent
+    | msgCont -> case status of
+        GSSNew -> True
+        GSSInactive -> True
+        GSSWarning _ -> True
+        _ -> False
+  GSSRcvd _ -> not statusError && not statusRcvd
+  _ -> not statusRcvd
+  where
+    statusError = case status of
+      GSSError _ -> True
+      _ -> False
+    statusRcvd = case status of
+      GSSRcvd _ -> True
+      _ -> False
+
 membersGroupItemStatus :: [(GroupSndStatus, Int)] -> CIStatus 'MDSnd
 membersGroupItemStatus memStatusCounts
   | rcvdOk == total = CISSndRcvd MROk SSPComplete

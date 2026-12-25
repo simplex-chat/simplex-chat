@@ -1352,7 +1352,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
         updateGroupItemsErrorStatus :: DB.Connection -> AgentMsgId -> GroupMemberId -> GroupSndStatus -> IO ()
         updateGroupItemsErrorStatus db msgId groupMemberId newStatus = do
           itemIds <- getChatItemIdsByAgentMsgId db connId msgId
-          forM_ itemIds $ \itemId -> updateGroupMemSndStatus' db itemId groupMemberId newStatus
+          forM_ itemIds $ \(itemId, msgCont) -> updateGroupMemSndStatus' db itemId msgCont groupMemberId newStatus
         getAutoReplyMsg = do
           let GroupInfo {businessChat} = gInfo
               GroupMember {memberId = joiningMemberId} = m
@@ -4323,29 +4323,27 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
     updateDirectItemsStatus' :: DB.Connection -> Contact -> Connection -> AgentMsgId -> CIStatus 'MDSnd -> ExceptT StoreError IO [ChatItem 'CTDirect 'MDSnd]
     updateDirectItemsStatus' db ct@Contact {contactId} Connection {connId} msgId newStatus = do
       items <- liftIO $ getDirectChatItemsByAgentMsgId db user contactId connId msgId
-      catMaybes <$> mapM updateItem items
+      catMaybes <$> mapM (uncurry updateItem) items
       where
-        updateItem :: CChatItem 'CTDirect -> ExceptT StoreError IO (Maybe (ChatItem 'CTDirect 'MDSnd))
-        updateItem = \case
-          (CChatItem SMDSnd ChatItem {meta = CIMeta {itemStatus = CISSndRcvd _ _}}) -> pure Nothing
-          (CChatItem SMDSnd ChatItem {meta = CIMeta {itemId, itemStatus}})
-            | itemStatus == newStatus -> pure Nothing
+        updateItem :: CChatItem 'CTDirect -> Bool -> ExceptT StoreError IO (Maybe (ChatItem 'CTDirect 'MDSnd))
+        updateItem cci msgCont = case cci of
+          CChatItem SMDSnd ChatItem {meta = CIMeta {itemId, itemStatus}}
+            | itemStatus == newStatus || not (replacesSndStatus msgCont newStatus itemStatus) -> pure Nothing
             | otherwise -> Just <$> updateDirectChatItemStatus db user ct itemId newStatus
           _ -> pure Nothing
 
-    updateGroupMemSndStatus' :: DB.Connection -> ChatItemId -> GroupMemberId -> GroupSndStatus -> IO Bool
-    updateGroupMemSndStatus' db itemId groupMemberId newStatus =
+    updateGroupMemSndStatus' :: DB.Connection -> ChatItemId -> Bool -> GroupMemberId -> GroupSndStatus -> IO Bool
+    updateGroupMemSndStatus' db itemId msgCont groupMemberId newStatus =
       runExceptT (getGroupSndStatus db itemId groupMemberId) >>= \case
-        Right (GSSRcvd _) -> pure False
         Right memStatus
-          | memStatus == newStatus -> pure False
+          | memStatus == newStatus || not (replacesMemberSndStatus msgCont newStatus memStatus) -> pure False
           | otherwise -> updateGroupSndStatus db itemId groupMemberId newStatus $> True
         _ -> pure False
 
     updateGroupItemsStatus :: DB.Connection -> GroupInfo -> GroupMember -> Connection -> AgentMsgId -> GroupSndStatus -> Maybe Bool -> ExceptT StoreError IO [AChatItem]
     updateGroupItemsStatus db gInfo GroupMember {groupMemberId} Connection {connId} msgId newMemStatus viaProxy_ = do
       items <- liftIO $ getGroupChatItemsByAgentMsgId db user gInfo connId msgId
-      cis <- catMaybes <$> mapM updateItem items
+      cis <- catMaybes <$> mapM (uncurry updateItem) items
       -- SENT and RCVD events are received for messages that may be batched in single scope,
       -- so we can look up scope of first item
       scopeInfo <- case cis of
@@ -4354,12 +4352,12 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
       pure $ map (gItem scopeInfo) cis
       where
         gItem scopeInfo ci = AChatItem SCTGroup SMDSnd (GroupChat gInfo scopeInfo) ci
-        updateItem :: CChatItem 'CTGroup -> ExceptT StoreError IO (Maybe (ChatItem 'CTGroup 'MDSnd))
-        updateItem = \case
-          (CChatItem SMDSnd ChatItem {meta = CIMeta {itemStatus = CISSndRcvd _ SSPComplete}}) -> pure Nothing
-          (CChatItem SMDSnd ChatItem {meta = CIMeta {itemId, itemStatus}}) -> do
+        updateItem :: CChatItem 'CTGroup -> Bool -> ExceptT StoreError IO (Maybe (ChatItem 'CTGroup 'MDSnd))
+        updateItem cci msgCont = case cci of
+          CChatItem SMDSnd ChatItem {meta = CIMeta {itemStatus = CISSndRcvd _ SSPComplete}} -> pure Nothing
+          CChatItem SMDSnd ChatItem {meta = CIMeta {itemId, itemStatus}} -> do
             forM_ viaProxy_ $ \viaProxy -> liftIO $ setGroupSndViaProxy db itemId groupMemberId viaProxy
-            memStatusChanged <- liftIO $ updateGroupMemSndStatus' db itemId groupMemberId newMemStatus
+            memStatusChanged <- liftIO $ updateGroupMemSndStatus' db itemId msgCont groupMemberId newMemStatus
             if memStatusChanged
               then do
                 memStatusCounts <- liftIO $ getGroupSndStatusCounts db itemId

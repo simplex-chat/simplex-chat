@@ -56,6 +56,7 @@ module Simplex.Chat.Store.Messages
     getAChatItem,
     updateDirectChatItem,
     updateDirectChatItem',
+    insertChatItemConts,
     addInitialAndNewCIVersions,
     createChatItemVersion,
     deleteDirectChatItem,
@@ -563,8 +564,10 @@ setSupportChatMemberAttention db cxt user g m memberAttention = do
       pure $ either (const m) id m_ -- Left shouldn't happen, but types require it
 
 createNewSndChatItem :: DB.Connection -> User -> ChatDirection c 'MDSnd -> ShowGroupAsSender -> SndMessage -> CIContent 'MDSnd -> Maybe (CIQuote c) -> Maybe CIForwardedFrom -> Maybe CITimed -> Bool -> MsgPriority -> Bool -> UTCTime -> UTCTime -> IO ChatItemId
-createNewSndChatItem db user chatDirection showGroupAsSender SndMessage {msgId, sharedMsgId, signedMsg_} ciContent quotedItem itemForwarded timed live priority hasLink itemTs createdAt =
-  createNewChatItem_ db user chatDirection showGroupAsSender createdByMsgId (Just sharedMsgId) ciContent quoteRow itemForwarded timed live False priority hasLink itemTs Nothing (toMsgVerified (signMessagesRequired chatDirection) (MSSVerified <$ signedMsg_)) signedMsg_ Nothing createdAt
+createNewSndChatItem db user chatDirection showGroupAsSender SndMessage {msgId, sharedMsgId, signedMsg_, msgConts} ciContent quotedItem itemForwarded timed live priority hasLink itemTs createdAt = do
+  ciId <- createNewChatItem_ db user chatDirection showGroupAsSender createdByMsgId (Just sharedMsgId) ciContent quoteRow itemForwarded timed live False priority hasLink itemTs Nothing (toMsgVerified (signMessagesRequired chatDirection) (MSSVerified <$ signedMsg_)) signedMsg_ Nothing createdAt
+  insertChatItemConts db ciId msgConts createdAt
+  pure ciId
   where
     createdByMsgId = if msgId == 0 then Nothing else Just msgId
     quoteRow :: NewQuoteRow
@@ -685,6 +688,11 @@ ciTimedRow _ = (Nothing, Nothing)
 
 insertChatItemMessage_ :: DB.Connection -> ChatItemId -> MessageId -> UTCTime -> IO ()
 insertChatItemMessage_ db ciId msgId ts = DB.execute db "INSERT INTO chat_item_messages (chat_item_id, message_id, created_at, updated_at) VALUES (?,?,?,?)" (ciId, msgId, ts, ts)
+
+insertChatItemConts :: DB.Connection -> ChatItemId -> [SndMessage] -> UTCTime -> IO ()
+insertChatItemConts db ciId conts ts =
+  forM_ conts $ \SndMessage {msgId} ->
+    DB.execute db "INSERT INTO chat_item_messages (chat_item_id, message_id, msg_cont, created_at, updated_at) VALUES (?,?,?,?,?)" (ciId, msgId, BI True, ts, ts)
 
 getChatItemQuote_ :: ChatTypeQuotable c => DB.Connection -> User -> ChatDirection c 'MDRcv -> QuotedMsg -> IO (CIQuote c)
 getChatItemQuote_ db User {userId, userContactId} chatDirection QuotedMsg {msgRef = MsgRef {msgId, sentAt, sent, memberId}, content} = do
@@ -2570,13 +2578,13 @@ getAllChatItems db cxt user@User {userId} pagination search_ = do
           )
           (userId, CISRcvNew)
 
-getChatItemIdsByAgentMsgId :: DB.Connection -> Int64 -> AgentMsgId -> IO [ChatItemId]
+getChatItemIdsByAgentMsgId :: DB.Connection -> Int64 -> AgentMsgId -> IO [(ChatItemId, Bool)]
 getChatItemIdsByAgentMsgId db connId msgId =
-  map fromOnly
+  map (\(itemId, msgCont) -> (itemId, maybe False unBI msgCont))
     <$> DB.query
       db
       [sql|
-        SELECT chat_item_id
+        SELECT chat_item_id, msg_cont
         FROM chat_item_messages
         WHERE message_id IN (
           SELECT message_id
@@ -2726,10 +2734,10 @@ getDirectChatItemBySharedMsgId db user@User {userId} contactId sharedMsgId = do
   itemId <- getDirectChatItemIdBySharedMsgId_ db userId contactId sharedMsgId
   getDirectChatItem db user contactId itemId
 
-getDirectChatItemsByAgentMsgId :: DB.Connection -> User -> ContactId -> Int64 -> AgentMsgId -> IO [CChatItem 'CTDirect]
+getDirectChatItemsByAgentMsgId :: DB.Connection -> User -> ContactId -> Int64 -> AgentMsgId -> IO [(CChatItem 'CTDirect, Bool)]
 getDirectChatItemsByAgentMsgId db user contactId connId msgId = do
   itemIds <- getChatItemIdsByAgentMsgId db connId msgId
-  catMaybes <$> mapM (fmap eitherToMaybe . runExceptT . getDirectChatItem db user contactId) itemIds
+  catMaybes <$> mapM (\(itemId, msgCont) -> eitherToMaybe . fmap (,msgCont) <$> runExceptT (getDirectChatItem db user contactId itemId)) itemIds
 
 getDirectChatItemIdBySharedMsgId_ :: DB.Connection -> UserId -> Int64 -> SharedMsgId -> ExceptT StoreError IO Int64
 getDirectChatItemIdBySharedMsgId_ db userId contactId sharedMsgId =
@@ -3205,10 +3213,10 @@ getGroupMemberCIBySharedMsgId db user@User {userId} g@GroupInfo {groupId} member
         (GCUserMember, userId, groupId, memberId, sharedMsgId)
   getGroupCIWithReactions db user g itemId
 
-getGroupChatItemsByAgentMsgId :: DB.Connection -> User -> GroupInfo -> Int64 -> AgentMsgId -> IO [CChatItem 'CTGroup]
+getGroupChatItemsByAgentMsgId :: DB.Connection -> User -> GroupInfo -> Int64 -> AgentMsgId -> IO [(CChatItem 'CTGroup, Bool)]
 getGroupChatItemsByAgentMsgId db user g connId msgId = do
   itemIds <- getChatItemIdsByAgentMsgId db connId msgId
-  catMaybes <$> mapM (fmap eitherToMaybe . runExceptT . getGroupChatItem db user g) itemIds
+  catMaybes <$> mapM (\(itemId, msgCont) -> eitherToMaybe . fmap (,msgCont) <$> runExceptT (getGroupChatItem db user g itemId)) itemIds
 
 getGroupChatItem :: DB.Connection -> User -> GroupInfo -> ChatItemId -> ExceptT StoreError IO (CChatItem 'CTGroup)
 getGroupChatItem db User {userId, userContactId} g@GroupInfo {groupId} itemId = ExceptT $ do

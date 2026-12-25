@@ -42,6 +42,7 @@ import qualified Network.Socket as N
 import Simplex.Chat.Badges (FileSizeLimits (..))
 import Simplex.Chat.Controller (ChatController (ChatController, chatStore, smpAgent, subscriptionMode), ChatConfig (..), ChatError (ChatErrorStore), ChatEvent (CEvtChatItemUpdated, CEvtDuplicateGroupMessage, CEvtNewChatItems), ChatHooks (..), ChatLogLevel (..), ChatResponse (CRApiChat, CRApiChats), defaultChatHooks, withAgent, withStore, withStore')
 import Simplex.Chat.Core (sendChatCmdStr)
+import Simplex.Chat.Library.Subscriber (processAgentMessage)
 import Simplex.Chat.Library.Internal (chatStoreCxt, encodeConnInfo, encodeXMemberConnInfo, getShortLinkConnReq, getShortLinkConnReq', memberInfo, sendDirectMemberMessage, sendGroupMessage', sendGroupMessages_, uniqueMsgMentions, updatedMentionNames)
 import Simplex.Chat.Markdown (parseMaybeMarkdownList)
 import Simplex.Chat.Messages (AChat (..), AChatItem (..), AChatItemUpdate (..), CChatItem (..), CIMention (..), CIMentionMember (..), CIMeta (CIMeta, itemEdited, itemId, itemPartial, itemText, priority, userMention), Chat (Chat, chatInfo, chatItems, chatStats), ChatItem (ChatItem, content, mentions, meta), ChatItemId, ChatStats (..), ChatType (CTGroup), JSONChatInfo (JCInfoGroup), SndMessage (SndMessage), highPriority, isUserMention, jsonChatInfo, toChatType)
@@ -61,7 +62,7 @@ import Simplex.Chat.Types.UITheme (ChatLayout (..))
 import Simplex.Messaging.Agent (createConnection, joinConnection, prepareConnectionToJoin, sendMessages, vrValue)
 import Simplex.Messaging.Agent.Client (agentClientStore)
 import Simplex.Messaging.Agent.Env.SQLite
-import Simplex.Messaging.Agent.Protocol (ConnId, CreatedConnLink (..), SConnectionMode (..), UserLinkData (..))
+import Simplex.Messaging.Agent.Protocol (AEvent (MERR, SENT), AgentErrorType (INTERNAL), ConnId, CreatedConnLink (..), SConnectionMode (..), UserLinkData (..))
 import Simplex.Messaging.Agent.RetryInterval
 import Simplex.Messaging.Agent.Store.AgentStore (maybeFirstRow, withTransaction)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
@@ -87,8 +88,7 @@ import Control.Concurrent.Async (wait, withAsync)
 import Data.Maybe (isNothing)
 import Database.PostgreSQL.Simple (Only (..), Query)
 import Database.PostgreSQL.Simple.SqlQQ (sql)
-import Simplex.Chat.Library.Subscriber (processAgentMessage)
-import Simplex.Messaging.Agent.Protocol (AEvent (MERRS), AgentErrorType (INTERNAL))
+import Simplex.Messaging.Agent.Protocol (AEvent (MERRS))
 #else
 import Database.SQLite.Simple (Only (..), Query)
 import Database.SQLite.Simple.QQ (sql)
@@ -111,6 +111,7 @@ chatGroupTests = do
     it "complete long messages of two members whose blocks are interleaved" testGroupLongMessagesInterleaved
     it "complete long messages of two members whose blocks are interleaved by forwarding" testGroupLongMessagesInterleavedForwarded
     it "mention the user in a continuation" testGroupLongMessageMention
+    it "show the send error of a member's continuation in that member's status" testGroupLongMessageSndError
     it "send signed message over one block only by its signature whole" testGroupSignedMessageAtBlockLimit
     it "chain addresses in group messages are signed" testGroupChainAddressSigned
     it "create group with incognito membership" testNewGroupIncognito
@@ -912,6 +913,55 @@ testGroupLongMessageMention ps = do
         alice <# "#team bob> hey"
         sendRawBody bob bobToAlice "\1\2\3\9" $ XMsgCont (SharedMsgId "\1\2\3\8") " @alice"
         alice <## " @alice"
+
+testGroupLongMessageSndError :: HasCallStack => TestParams -> IO ()
+testGroupLongMessageSndError =
+  testChat3 aliceProfile bobProfile cathProfile $
+    \alice bob cath -> do
+      createGroup3 "team" alice bob cath
+      Right _ <- sendChatCmdStr (chatController alice) ("#team " <> multilineText 'й' 16)
+      concurrently_
+        (receiveMultiline bob "#team alice> " 'й' 16 "")
+        (receiveMultiline cath "#team alice> " 'й' 16 "")
+      ciId <- lastItemId alice
+      memberSndStatuses alice ciId `shouldEventuallyReturn` ["snd_rcvd", "snd_rcvd"]
+      pendingDeliveries alice ciId `shouldEventuallyReturn` 0
+      bobConnId <- relayConnIdToMember alice "bob"
+      _ : cont : _ <- memberItemAgentMsgIds alice ciId "bob"
+      agentMsgError alice bobConnId cont
+      memberSndStatuses alice ciId `shouldReturn` ["snd_error", "snd_rcvd"]
+
+sndItemStatus :: TestCC -> String -> IO String
+sndItemStatus cc ciId = do
+  [Only st] <- withCCTransaction cc $ \db -> DB.query db "SELECT item_status FROM chat_items WHERE chat_item_id = ?" (Only (read ciId :: Int64))
+  pure $ takeWhile (/= ' ') st
+
+memberSndStatuses :: TestCC -> String -> IO [String]
+memberSndStatuses cc ciId =
+  map (takeWhile (/= ' ') . fromOnly)
+    <$> withCCTransaction cc (\db -> DB.query db "SELECT group_snd_item_status FROM group_snd_item_statuses WHERE chat_item_id = ? ORDER BY group_member_id" (Only (read ciId :: Int64)))
+
+pendingDeliveries :: TestCC -> String -> IO Int
+pendingDeliveries cc ciId = do
+  [Only n] <- withCCTransaction cc $ \db ->
+    DB.query db "SELECT COUNT(1) FROM chat_item_messages i JOIN msg_deliveries d ON d.message_id = i.message_id WHERE i.chat_item_id = ? AND d.delivery_status = 'snd_agent'" (Only (read ciId :: Int64))
+  pure n
+
+itemAgentMsgIds :: TestCC -> String -> IO [Int64]
+itemAgentMsgIds cc ciId =
+  map fromOnly
+    <$> withCCTransaction cc (\db -> DB.query db "SELECT d.agent_msg_id FROM chat_item_messages i JOIN msg_deliveries d ON d.message_id = i.message_id WHERE i.chat_item_id = ? ORDER BY d.agent_msg_id" (Only (read ciId :: Int64)))
+
+memberItemAgentMsgIds :: TestCC -> String -> T.Text -> IO [Int64]
+memberItemAgentMsgIds cc ciId name =
+  map fromOnly
+    <$> withCCTransaction cc (\db -> DB.query db "SELECT d.agent_msg_id FROM chat_item_messages i JOIN msg_deliveries d ON d.message_id = i.message_id JOIN connections c ON c.connection_id = d.connection_id JOIN group_members m ON m.group_member_id = c.group_member_id WHERE i.chat_item_id = ? AND m.local_display_name = ? ORDER BY d.agent_msg_id" (read ciId :: Int64, name))
+
+agentMsgError :: TestCC -> ConnId -> Int64 -> IO ()
+agentMsgError cc connId msgId = runReaderT (runExceptT $ processAgentMessage "" connId $ MERR msgId $ INTERNAL "test") (chatController cc) >>= either (fail . show) pure
+
+agentMsgSent :: TestCC -> ConnId -> Int64 -> IO ()
+agentMsgSent cc connId msgId = runReaderT (runExceptT $ processAgentMessage "" connId $ SENT msgId Nothing) (chatController cc) >>= either (fail . show) pure
 
 sendRawBody :: MsgEncodingI e => TestCC -> ConnId -> ByteString -> ChatMsgEvent e -> IO ()
 sendRawBody cc connId sharedId evt = agentSendBody cc connId $ chatMsgToBody $ ChatMessage supportedChatVRange (Just $ SharedMsgId sharedId) evt

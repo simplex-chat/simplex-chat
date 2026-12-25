@@ -79,7 +79,7 @@ final class ChatItemUpdateTests: XCTestCase {
         XCTAssertEqual(ChatModel.shared.users.first?.unreadCount, 1)
         await processReceivedMsg(events[2])
         XCTAssertEqual(ChatModel.shared.users.first?.unreadCount, 0)
-        XCTAssertEqual(notified, [])
+        XCTAssertEqual(notified, ["hello @alice"])
     }
 
     @MainActor
@@ -110,12 +110,12 @@ final class ChatItemUpdateTests: XCTestCase {
     }
 
     @MainActor
-    func testMentionAddedByEditDoesNotNotify() async throws {
+    func testMentionAddedByEditNotifiesInModeMentions() async throws {
         let events = try recordedEvents("updates/group-mention")
         try listChat(events[0])
         await processReceivedMsg(events[0])
         await processReceivedMsg(events[1])
-        XCTAssertEqual(notified, [])
+        XCTAssertEqual(notified, ["hello @alice"])
     }
 
     @MainActor
@@ -235,9 +235,9 @@ final class ChatItemUpdateTests: XCTestCase {
         XCTAssertEqual(try updates("updates/direct-edit").map(\.showNotification), [false, false])
     }
 
-    func testExtensionShowsMentionInContinuationOnly() throws {
+    func testExtensionShowsAddedMention() throws {
         XCTAssertEqual(try updates("updates/group-continued-mention").map(\.showNotification), [true, false, false])
-        XCTAssertEqual(try updates("updates/group-mention").map(\.showNotification), [false, false])
+        XCTAssertEqual(try updates("updates/group-mention").map(\.showNotification), [true, false])
     }
 
     func testExtensionBadgeFollowsUnreadChangeOfRaise() throws {
