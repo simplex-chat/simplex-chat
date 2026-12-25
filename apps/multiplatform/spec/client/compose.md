@@ -168,7 +168,7 @@ sealed class ComposePreview {
 
 Used within `MediaPreview` to track the source type:
 
-- `SimpleImage(uri: URI)` -- still image in HEIC/HEIF or camera RAW, which the core does not decode, converted by the platform
+- `SimpleImage(uri: URI)` -- still image in HEIC/HEIF or camera RAW, which the core does not decode, converted by the platform; also the file of an image or video item being edited (`chatItemPreview`), which the edit does not send
 - `PreparedImage(uri: URI)` -- still image prepared by the core, in a temporary file that a send keeps for a retry and that `deleteUnusedFiles` keeps while the draft references it
 - `AnimatedImage(uri: URI)` -- GIF or animated WebP
 - `Video(uri: URI, duration: Int)` -- video with duration in seconds
