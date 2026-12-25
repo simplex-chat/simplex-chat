@@ -569,7 +569,7 @@ void tiff_metadata(const Tiff *tiff, Image *image)
 
   if (tiff->profile && !tiff->converted && (copy = malloc(tiff->profile_size))) {
     memcpy(copy, tiff->profile, tiff->profile_size);
-    image->icc = copy;
+    image->icc = image->icc_copy = copy;
     image->icc_size = tiff->profile_size;
   }
 }

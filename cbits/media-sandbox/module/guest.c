@@ -292,6 +292,7 @@ __attribute__((export_name("start"))) uint32_t guest_start(uint32_t size, uint32
   memset(&still, 0, sizeof(still));
   if (!error && playback == PLAYBACK_STILL) {
     error = still_colour(size, &image);
+    colour_close();
     if (!error) {
       still.size = size;
       still.memory_mb = memory_mb;
@@ -306,6 +307,7 @@ __attribute__((export_name("start"))) uint32_t guest_start(uint32_t size, uint32
   start.message = ADDRESS(error);
   start.frames.alpha = playback == PLAYBACK_ANIMATION || image.layout == LAYOUT_RGBA8 || image.layout == LAYOUT_RGBA8_PREMULTIPLIED;
   start.frames.profile = (uint32_t)display_p3(image.icc, image.icc_size);
+  free(image.icc_copy);
   frame.width = header.orientation >= 5 ? height : width;
   frame.height = header.orientation >= 5 ? width : height;
   start.frames.width = frame.width;

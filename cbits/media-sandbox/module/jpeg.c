@@ -214,7 +214,7 @@ static void read_markers(j_decompress_ptr cinfo, jpeg_saved_marker_ptr last, Ima
     return;
   for (at = 0, n = 1; n <= count; at += chunks[n]->data_length - 14, n++)
     memcpy(bytes + at, chunks[n]->data + 14, chunks[n]->data_length - 14);
-  image->icc = bytes;
+  image->icc = image->icc_copy = bytes;
   image->icc_size = total;
 }
 

@@ -85,6 +85,7 @@ imageTests = do
     it "should decode PNG as JuicyPixels does" testPngDecoding
     it "should refuse malformed PNG and other formats" testPngRefused
     it "should skip an ancillary chunk of 32 MiB without holding it, and refuse a critical chunk over 8 MB" testLargePngChunks
+    it "should show a PNG still with a converted 4 MiB colour profile in less than 16 MiB of module memory above the same PNG without it" testLargePngProfile
     it "should prepare a PNG fitted within a box from its rows by Catmull-Rom, also interlaced and with alpha" testPngFittedFromRows
     it "should prepare a 9000 x 1000 PNG at 128 MiB from its rows at its display size, as master's resize" testPngDisplaySizeFromRows
     it "should convert a grey PNG's gamma-1.8 profile before its rows are reduced" testPngRowsConvertedFirst
@@ -338,6 +339,20 @@ testLargePngChunks = do
   peak <- either (fail . show) (pure . snd) =<< stillPeak withPrivate wholeBox
   peak - initial `shouldSatisfy` (< 8 * 1048576)
   either Just (const Nothing) <$> framesOf defaultLimits wholeBox (InputBytes withCritical) `shouldReturn` Just (FRefused "PNG chunk is too large")
+
+testLargePngProfile :: IO ()
+testLargePngProfile = do
+  rec709 <- B.readFile "cbits/media-sandbox/compact-icc-profiles/profiles/Rec709-v4.icc"
+  let size = 4 * 1048576
+      profile = bigEndian 4 size <> B.drop 4 rec709 <> B.replicate (size - B.length rec709) 0
+      png = LB.toStrict $ encodePng $ generateImage (\x y -> PixelRGB8 (fromIntegral x) (fromIntegral y) 0) 64 48
+      profiled = B.take 33 png <> pngChunk "iCCP" ("test\0\0" <> LB.toStrict (Z.compress $ LB.fromStrict profile)) <> B.drop 33 png
+  Right shown <- pixelsOf png
+  Right converted <- pixelsOf profiled
+  converted `shouldNotBe` shown
+  plain <- either (fail . show) (pure . snd) =<< stillPeak png wholeBox
+  peak <- either (fail . show) (pure . snd) =<< stillPeak profiled wholeBox
+  peak - plain `shouldSatisfy` (< 4 * fromIntegral size)
 
 pngShortImageData :: B.ByteString
 pngShortImageData = pngWithSides 2048 2048 $ blankPng 2048 1

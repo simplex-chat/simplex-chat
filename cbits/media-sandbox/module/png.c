@@ -192,7 +192,7 @@ static void read_icc_profile(const Png *p, Image *image)
   if (!png_get_iCCP(p->png, p->info, &name, NULL, &profile, &length) || !(copy = malloc(length)))
     return;
   memcpy(copy, profile, length);
-  image->icc = copy;
+  image->icc = image->icc_copy = copy;
   image->icc_size = length;
 }
 

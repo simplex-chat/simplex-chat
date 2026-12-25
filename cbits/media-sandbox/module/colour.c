@@ -12,6 +12,7 @@
 
 static struct {
   skcms_ICCProfile source;
+  uint8_t *parsed;
   skcms_ICCProfile target;
   const skcms_ICCProfile *destination;
   skcms_PixelFormat format;
@@ -97,11 +98,18 @@ const uint8_t *colour_display_p3(size_t *size)
   return display_p3_profile;
 }
 
+void colour_close(void)
+{
+  free(colour.parsed);
+  colour.parsed = NULL;
+}
+
 static uint8_t *parsed_source(const uint8_t *icc, size_t icc_size)
 {
-  uint8_t *source = calloc(icc_size + 2, 1);
+  uint8_t *source;
 
-  if (!source)
+  colour_close();
+  if (!(source = calloc(icc_size + 2, 1)))
     return NULL;
   memcpy(source, icc, icc_size);
   if (skcms_Parse(source, icc_size + 2, &colour.source))
@@ -209,6 +217,9 @@ int colour_prepare(Image *image, uint32_t layout)
   }
   colour.tabled = tabled();
   colour.greyed = !colour.tabled && greyed();
+  colour.parsed = source;
+  free(image->icc_copy);
+  image->icc_copy = NULL;
   image->icc = target;
   image->icc_size = size;
   return 1;
@@ -342,7 +353,9 @@ int colour_prepare_floats(Image *image, const uint8_t *icc, size_t icc_size, int
                   : alpha ? skcms_PixelFormat_RGBA_ffff
                           : skcms_PixelFormat_RGB_fff;
   colour.alpha = !alpha ? skcms_AlphaFormat_Opaque : premultiplied ? skcms_AlphaFormat_PremulAsEncoded : skcms_AlphaFormat_Unpremul;
-  if (source && !(target = float_target(&size)))
+  if (source && (target = float_target(&size)))
+    colour.parsed = source;
+  else
     free(source);
   if (!target && (!skcms_Parse(srgb_profile, sizeof(srgb_profile), &colour.source) || !(target = float_target(&size))))
     return 0;

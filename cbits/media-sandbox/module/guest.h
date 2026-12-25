@@ -16,6 +16,7 @@ typedef struct {
   uint32_t layout;
   const uint8_t *icc;
   size_t icc_size;
+  uint8_t *icc_copy;
 } Image;
 
 typedef struct {
@@ -104,6 +105,8 @@ void tiff_metadata(const Tiff *tiff, Image *image);
 void tiff_close(Tiff *tiff);
 
 int colour_prepare(Image *image, uint32_t layout);
+
+void colour_close(void);
 
 void colour_apply(uint8_t *pixels, size_t count);
 
