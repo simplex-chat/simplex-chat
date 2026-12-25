@@ -1073,16 +1073,16 @@ testOwnDeletedGroupNotServed ps = do
 testReplacedGroupDropsTrackers :: HasCallStack => TestParams -> IO ()
 testReplacedGroupDropsTrackers ps = do
   svc <- prepareGroupService ps
-  runWithOwner svc $ \cc _ _ alice -> do
-    void $ issueTracked cc alice "supporter" 3
-    executeSql cc "DELETE FROM sx_badge_service_group"
+  runWithOwner svc $ \cc _ _ alice -> void $ issueTracked cc alice "supporter" 3
+  runGroupServiceAs svc Nothing $ \cc _ _ -> executeSql cc "DELETE FROM sx_badge_service_group"
   runGroupService svc $ \cc _ _ ->
     countRows cc "sx_badge_service_badge_codes WHERE group_item_id IS NOT NULL OR group_item_sent_at IS NOT NULL" () `shouldReturn` 0
 
 testGroupLookupFailureStops :: HasCallStack => TestParams -> IO ()
 testGroupLookupFailureStops ps = do
   svc@GroupSvc {gsCfg} <- prepareGroupService ps
-  runGroupService svc $ \cc _ _ ->
+  runGroupService svc $ \_ _ _ -> pure ()
+  runGroupServiceAs svc Nothing $ \cc _ _ ->
     executeSql cc "ALTER TABLE sx_badge_service_group RENAME TO sx_badge_service_group_hidden"
   (opts, serviceCfg, _) <- groupServiceOpts svc (Just testGroupConfig)
   env <- newServiceState
