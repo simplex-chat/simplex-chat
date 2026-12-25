@@ -1042,6 +1042,8 @@ const char *prepare_image(Image *image, uint32_t width, uint32_t height, uint32_
   const char *error;
   uint32_t i;
 
+  p3 = display_p3(image->icc, image->icc_size);
+  free(image->icc_copy);
   if (!channels(image->layout))
     return "unsupported pixel layout";
   if ((error = resize_to_size(image, &width, &height, display_width, display_height, fitted || resized ? STBIR_FILTER_CATMULLROM : STBIR_FILTER_DEFAULT)))
@@ -1053,8 +1055,6 @@ const char *prepare_image(Image *image, uint32_t width, uint32_t height, uint32_
     free(image->pixels);
     image->pixels = pixels;
   }
-  p3 = display_p3(image->icc, image->icc_size);
-  free(image->icc_copy);
   if (square && width != height) {
     if (!(pixels = crop_square(image->pixels, &width, &height, n)))
       return "out of memory";
