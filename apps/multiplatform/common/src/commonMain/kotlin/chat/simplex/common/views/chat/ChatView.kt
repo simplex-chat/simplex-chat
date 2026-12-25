@@ -4050,7 +4050,7 @@ fun PreviewChannelRelayNotices() {
     listOf(
       ChatItem.getSampleData(1, CIDirection.GroupSnd(), previewDate, "hello"),
       notice(2, ChatRelayNotice.Suspended),
-      notice(3, ChatRelayNotice.Text("Please review the channel rules.")),
+      notice(3, ChatRelayNotice.Text("Test notice.")),
       notice(4, ChatRelayNotice.Resumed)
     ),
     chat.chatInfo,

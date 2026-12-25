@@ -49,7 +49,7 @@ class PublicGroupReportTest {
   fun relayNoticesUpdateTheRelayForOwners() = runBlocking {
     val events = events("public-group-reports/relay-notices")
     val notices = events.mapNotNull { (it.result as? CR.NewChatItems)?.chatItems?.single()?.chatItem }
-    assertEquals(listOf("Delivery suspended", "Delivery resumed", "Notice: Posts are *checked*", "Relay notice"), notices.map { it.content.text })
+    assertEquals(listOf("Delivery suspended", "Delivery resumed", "Notice: Test *notice*", "Relay notice"), notices.map { it.content.text })
     assertTrue(notices.all { it.isRelayNotice })
     assertNotNull(notices[2].formattedText)
     val updates = events.filter { it.result is CR.GroupRelayUpdated }
