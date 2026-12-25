@@ -257,7 +257,7 @@ struct FullScreenMediaView: View {
 
     @MainActor static func swipeTarget(_ m: ChatModel, from id: ChatItem.ID, previous: Bool, in scope: PictureScope, box: CGSize) async -> (ChatItem, LoadedPicture?, URL?)? {
         var id = id
-        while var item = m.nextChatItemData(id, previous: previous, map: { chatItemImage($0, box) }) {
+        while var item = m.nextChatItemData(id, previous: previous, map: { chatItemImage($0) }) {
             if case let .image(_, preview) = item.0.content.msgContent, item.1.map({ $0.image.size.width < previewSize(preview, in: scope)?.width ?? 0 }) ?? true {
                 if let request = previewRequest(preview) {
                     item.1 = await loadPicture(request, in: scope) ?? item.1
@@ -272,10 +272,10 @@ struct FullScreenMediaView: View {
         return nil
     }
 
-    private static func chatItemImage(_ ci: ChatItem, _ box: CGSize) -> (ChatItem, LoadedPicture?, URL?)? {
+    private static func chatItemImage(_ ci: ChatItem) -> (ChatItem, LoadedPicture?, URL?)? {
         if case let .image(_, preview) = ci.content.msgContent,
-           let request = pictureRequest(ci.file, box: box) {
-            return (ci, wholePictureRequest(ci.file).flatMap(cachedPicture) ?? cachedPicture(request) ?? largestCachedPicture(ci.file) ?? previewRequest(preview).flatMap(cachedPicture), nil)
+           getLoadedFileSource(ci.file) != nil {
+            return (ci, largestCachedPicture(ci.file) ?? previewRequest(preview).flatMap(cachedPicture), nil)
         }
         // Currently, video support in gallery is not enabled
          /*else if case .video = ci.content.msgContent,
