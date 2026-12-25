@@ -1828,14 +1828,13 @@ fun BoxScope.ChatItemsList(
   val searchValueIsNotBlank = remember { derivedStateOf { searchValue.value.isNotBlank() || contentFilter.value != null } }
   val revealedItems = rememberSaveable(stateSaver = serializableSaver()) { mutableStateOf(setOf<Long>()) }
   val extendedItems = rememberSaveable(chatInfo.id, stateSaver = serializableSaver()) { mutableStateOf(setOf<Long>()) }
-  val editCommandMsg: (String) -> Unit = remember(composeState, useLinkPreviews, composeViewFocusRequester) {
+  val replaceDraftWithCommand: (String) -> Unit = remember(composeState, useLinkPreviews, composeViewFocusRequester) {
     { cmd ->
-      if (composeState.value.commandReplacesDraft) {
-        composeState.value = ComposeState(message = ComposeMessage(cmd), useLinkPreviews = useLinkPreviews, maxFileSize = composeState.value.maxFileSize)
-        try { composeViewFocusRequester.requestFocus() } catch (_: IllegalStateException) {}
-      }
+      composeState.value = ComposeState(message = ComposeMessage(cmd), useLinkPreviews = useLinkPreviews, maxFileSize = composeState.value.maxFileSize)
+      try { composeViewFocusRequester.requestFocus() } catch (_: IllegalStateException) {}
     }
   }
+  val editCommandMsg = if (remember(composeState) { derivedStateOf { composeState.value.commandReplacesDraft } }.value) replaceDraftWithCommand else null
   // not using reversedChatItems inside to prevent possible derivedState bug in Compose when one derived state access can cause crash asking another derived state
   val mergedItems = remember(developerTools) {
     derivedStateOf {
@@ -2430,7 +2429,7 @@ fun BoxScope.ChatItemsList(
   }
 
   val manager = LocalSelectionManager.current
-  val modifier = if (appPlatform.isDesktop && manager != null) SelectionHandler(manager, listState, mergedItems, revealedItems, linkMode, chatInfo.useCommands && chatInfo.sndReady) else Modifier
+  val modifier = if (appPlatform.isDesktop && manager != null) SelectionHandler(manager, listState, mergedItems, revealedItems, linkMode, chatInfo.commandsTappable) else Modifier
 
   LazyColumnWithScrollBar(
     modifier.align(Alignment.BottomCenter),

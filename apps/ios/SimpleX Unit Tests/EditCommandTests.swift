@@ -16,7 +16,7 @@ final class EditCommandTests: XCTestCase {
         let r = try recordedMessageText()
         let measured = CGFloat(CTLineGetTypographicBounds(CTLineCreateWithAttributedString(r.string), nil, nil, nil))
         let unbounded = CGSize(width: CGFloat.greatestFiniteMagnitude, height: .greatestFiniteMagnitude)
-        let drawn = UIHostingController(rootView: attributedText(r.string).fixedSize()).sizeThatFits(in: unbounded).width
+        let drawn = UIHostingController(rootView: textWithSymbols(r.string).fixedSize()).sizeThatFits(in: unbounded).width
         XCTAssertEqual(measured, drawn, accuracy: 1)
     }
 
@@ -33,7 +33,7 @@ final class EditCommandTests: XCTestCase {
     func testSheetsTakeTheEditActionOfTheirView() async throws {
         let state = EditSheetState()
         let window = UIWindow(windowScene: try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
-        window.rootViewController = UIHostingController(rootView: EditSheetHost(state: state).environment(\.editCommand, { state.edited.append($0) }))
+        window.rootViewController = UIHostingController(rootView: EditSheetHost(state: state).environment(\.editCommand, { state.edited.append($0); return true }))
         window.isHidden = false
         defer { window.isHidden = true }
         try await Task.sleep(nanoseconds: 100_000_000)
@@ -80,6 +80,6 @@ private struct EditProbe: View {
     @Environment(\.editCommand) private var editCommand
 
     var body: some View {
-        Color.clear.onAppear { editCommand?("/filter 2") }
+        Color.clear.onAppear { _ = editCommand?("/filter 2") }
     }
 }

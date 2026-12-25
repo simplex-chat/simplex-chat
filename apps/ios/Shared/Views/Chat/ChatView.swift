@@ -896,11 +896,14 @@ struct ChatView: View {
         updateItemsKeepingTop(of: id, scrollView, mergedItems.boxedValue.items)
     }
 
-    private func editCommand(_ cmd: String) {
-        if composeState.commandReplacesDraft {
-            composeState = ComposeState(message: cmd)
-            selectedRange = NSRange(location: cmd.utf16.count, length: 0)
+    private func editCommand(_ cmd: String) -> Bool {
+        if !composeState.commandReplacesDraft { return false }
+        if let fileName = composeState.voiceMessageRecordingFileName {
+            chatModel.filesToDelete.insert(getAppFilePath(fileName))
         }
+        composeState = ComposeState(message: cmd)
+        selectedRange = NSRange(location: cmd.utf16.count, length: 0)
+        return true
     }
 
     private func voiceWithoutFrame(_ ci: ChatItem) -> Bool {

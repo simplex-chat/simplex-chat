@@ -155,9 +155,9 @@ struct MsgContentView: View {
             if mt.isLive {
                 s.append(typingIndicator(mt.recent))
             }
-            t = attributedText(s) + reserveSpaceForMeta(mt)
+            t = textWithSymbols(s) + reserveSpaceForMeta(mt)
         } else {
-            t = attributedText(s)
+            t = textWithSymbols(s)
         }
         let bodyFont = UIFont.preferredFont(forTextStyle: textStyle)
         let box = chatLayout == .terminal ? terminalLineBox(font, messageColor.opacity(textAlpha), theme, capsOf: font.pointSize > bodyFont.pointSize ? bodyFont : nil) : nil
@@ -195,9 +195,9 @@ struct MsgContentView: View {
             if mt.isLive {
                 s.append(typingIndicator(mt.recent))
             }
-            t = attributedText(s) + reserveSpaceForMeta(mt)
+            t = textWithSymbols(s) + reserveSpaceForMeta(mt)
         } else {
-            t = attributedText(s)
+            t = textWithSymbols(s)
         }
         let box = chatLayout == .terminal ? terminalLineBox(UIFont.preferredFont(forTextStyle: textStyle), messageColor, theme) : nil
         return msgTextView(r, t, box)
@@ -247,7 +247,7 @@ func msgTextResultView(
     _ t: Text,
     showSecrets: Binding<Set<Int>>? = nil,
     sendCommand: ((String) -> Void)? = nil,
-    editCommand: ((String) -> Void)? = nil,
+    editCommand: ((String) -> Bool)? = nil,
     openModal: ((Format) -> Void)? = nil,
     centered: Bool = false,
     smallFont: Bool = false,
@@ -263,7 +263,7 @@ private func handleTextTaps(
     _ s: NSAttributedString,
     showSecrets: Binding<Set<Int>>? = nil,
     sendCommand: ((String) -> Void)? = nil,
-    editCommand: ((String) -> Void)? = nil,
+    editCommand: ((String) -> Bool)? = nil,
     openModal: ((Format) -> Void)? = nil,
     centered: Bool,
     smallFont: Bool,
@@ -344,7 +344,7 @@ private func handleTextTaps(
                 } else if let sendCommand, let cmd = attrs[commandAttrKey] as? String {
                     sendCommand(cmd)
                 } else if let editCommand, let cmd = attrs[editCommandAttrKey] as? String {
-                    editCommand(cmd)
+                    _ = editCommand(cmd)
                 } else if let openModal, let fmt = attrs[modalAttrKey] as? Format {
                     openModal(fmt)
                 }
@@ -363,7 +363,7 @@ func characterIndex(in line: CTLine, at point: CGPoint) -> CFIndex {
     return (min(start, end) ..< max(start, end)).contains(point.x) ? caret - 1 : caret
 }
 
-func attributedText(_ s: NSAttributedString) -> Text {
+func textWithSymbols(_ s: NSAttributedString) -> Text {
     var t = Text(verbatim: "")
     s.enumerateAttribute(symbolAttrKey, in: NSRange(location: 0, length: s.length)) { symbol, range, _ in
         let part = s.attributedSubstring(from: range)
@@ -567,7 +567,13 @@ struct FullMessageView: View {
                     cardColor: item.chatDir.sent ? theme.appColors.sentQuote : theme.appColors.receivedQuote
                 )
                 .environment(\.containerBackground, UIColor(theme.colors.background))
-                .environment(\.editCommand, editCommand.map { edit in { (cmd: String) in close(); edit(cmd) } })
+                .environment(\.editCommand, editCommand.map { edit in
+                    { (cmd: String) in
+                        let edited = edit(cmd)
+                        if edited { close() }
+                        return edited
+                    }
+                })
                 .multilineTextAlignment(rtl ? .trailing : .leading)
                 .frame(maxWidth: .infinity, alignment: rtl ? .trailing : .leading)
                 .padding()

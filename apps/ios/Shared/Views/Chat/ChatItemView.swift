@@ -23,7 +23,7 @@ extension EnvironmentValues {
     }
 
     struct EditCommand: EnvironmentKey {
-        static let defaultValue: ((String) -> Void)? = nil
+        static let defaultValue: ((String) -> Bool)? = nil
     }
 
     var showTimestamp: Bool {
@@ -41,7 +41,7 @@ extension EnvironmentValues {
         set { self[ContainerBackground.self] = newValue }
     }
 
-    var editCommand: ((String) -> Void)? {
+    var editCommand: ((String) -> Bool)? {
         get { self[EditCommand.self] }
         set { self[EditCommand.self] = newValue }
     }

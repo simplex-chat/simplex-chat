@@ -62,7 +62,8 @@ flag    = 1*("a".."z")
   iOS: the tap does not focus the box, as a reply does not (NativeTextEditor.swift:74-84).
 - While a live message or a voice recording is in progress, the tap does nothing
   (`commandReplacesDraft` of `ComposeState`).
-- In the full-screen view of a message, the tap also closes the view.
+- In the full-screen view of a message, a tap that replaces the draft also closes the view.
+- iOS: a tap on a finished voice draft queues its file for deletion, as Android and desktop do.
 - Android and desktop: the chat view passes the focus requester of the message box to the items;
   on Android the requester focuses the field and shows the keyboard, as a reply does.
 - Android and desktop: `MarkdownText` takes the action of the tap;

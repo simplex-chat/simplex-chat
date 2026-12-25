@@ -1992,6 +1992,8 @@ sealed class ChatInfo: SomeChat, NamedChat {
     else -> false
   }
 
+  val commandsTappable: Boolean get() = useCommands && sndReady
+
   val menuCommands: List<ChatBotCommand> get() = when(this) {
     is Direct ->
       if (contact.isBot) contact.profile.preferences?.commands ?: emptyList()

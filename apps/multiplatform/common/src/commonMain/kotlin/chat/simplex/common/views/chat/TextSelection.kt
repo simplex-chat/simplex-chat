@@ -327,6 +327,7 @@ fun BoxScope.SelectionHandler(
     val clipboard = LocalClipboardManager.current
     val focusRequester = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
+    val currentCommands = rememberUpdatedState(commands)
 
     // Re-evaluate focus index on scroll during active drag
     LaunchedEffect(manager) {
@@ -414,7 +415,7 @@ fun BoxScope.SelectionHandler(
                         SelectionState.Selecting -> {
                             if (!event.pressed) {
                                 manager.endSelection()
-                                manager.snapSelection(mergedItems.value.items, linkMode, commands)
+                                manager.snapSelection(mergedItems.value.items, linkMode, currentCommands.value)
                                 return@awaitEachGesture
                             }
                             val windowPos = event.position + manager.viewportPosition

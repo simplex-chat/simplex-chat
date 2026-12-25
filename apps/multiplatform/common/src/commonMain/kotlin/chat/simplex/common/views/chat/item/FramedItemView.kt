@@ -515,7 +515,7 @@ fun CIMarkdownText(
   val chatInfo = chat.chatInfo
   val text = itemText(ci)
   val ctx = LocalItemContext.current
-  val commands = chatInfo.useCommands && chatInfo.sndReady
+  val commands = chatInfo.commandsTappable
   val bases = remember(ci, linkMode, commands) { itemDisplay(ci, linkMode, commands)?.bases ?: listOf(0) }
   val selection = setupItemSelection(LocalSelectionManager.current, ctx.selectionIndex, ci.meta.isLive == true, bases)
   val layout = LocalChatLayout.current
