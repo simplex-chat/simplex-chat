@@ -292,7 +292,7 @@ sequenceDiagram
 sequenceDiagram
   participant N as Agent
   participant R as Library/Subscriber.hs
-  participant B as Plugin or support bot
+  participant B as Plugin
   N->>R: x.msg.new with moreParts [p1]
   R->>B: the item with the start of the text, itemPartial
   B->>B: the item held in memory
@@ -406,20 +406,9 @@ Bots:
     So a start whose rest never comes reaches Claude with the next message (D26).
   - The plugin builds against the published `@simplex-chat/types` (`package.json`).
     So `isLive` reads the field through a local type.
-- The support bot holds a customer's item with `itemPartial` in Grok's profile.
-  - Grok answers its `chatItemUpdated` without `itemPartial`, with the whole text.
-  - The customer's next message in that group drops the held item from memory.
-    Grok answers that message; the start is in the chat history that Grok gets (D26).
-  - Code: `apps/simplex-support-bot/src/bot.ts`, `onGrokNewChatItems` and `onGrokChatItemUpdated`.
-  - The field is read through a local type, as in the plugin.
 - The directory bot reads a new item as a command (`apps/simplex-directory-service/src/Directory/Events.hs`).
   - It ignores updates.
   - Its commands fit one block.
-- The broadcast bot holds a publisher's item with `itemPartial` in memory, by its item id and its content.
-  - It broadcasts the item at its `chatItemUpdated` without `itemPartial`, with the whole text.
-  - The publisher's next new message broadcasts the held item first, as it is (D26).
-  - An item without `itemPartial` is broadcast as before.
-  - Code: `apps/simplex-broadcast-bot/src/Broadcast/Bot.hs`, `broadcastBot`.
 
 ## 5. Database
 
@@ -545,14 +534,6 @@ Design choices of the build:
 Plugin `src/messages.ts`:
 - `isLive`: true for `itemPartial` (section 4).
 
-Support bot `src/bot.ts`, `src/index.ts`:
-- `onGrokNewChatItems`, `onGrokChatItemUpdated`: Grok's items with `itemPartial` held until their update without it;
-  the customer's next message in the group drops them (section 4).
-
-Broadcast bot `apps/simplex-broadcast-bot/src/Broadcast/Bot.hs`:
-- `broadcastBot`: a publisher's item with `itemPartial` held until its update without it (section 4).
-  The publisher's next new message broadcasts the held item first.
-
 `bots/src/API/Docs/Types.hs`:
 - `CIMeta`: the description of `itemPartial`.
 
@@ -604,6 +585,7 @@ iOS `ComposeView.swift`, `SimpleXChat/ImageUtils.swift`:
   - three messages in one send arrive in order, the long one between two short ones;
   - the long one arrives whole.
 - "forward long message" (R5): received whole after a forward.
+- "send long message to feed" (D27): a contact receives the 15,999 characters of `/feed` whole.
 - "edit of a message without parts does not write its parts" (D26), SQLite only:
   - the recipient's query stats have no write of `parts_expected` after the edit of an ordinary message.
 - "complete long message with its reactions and links" (R3, D20):
@@ -670,11 +652,6 @@ Bots (U4, D20, D26):
 - plugin `sessions.test.ts`:
   - "passes a long message once, with its whole text";
   - "passes the start of a member's long message whose rest never comes before that member's next message".
-- support bot `bot.test.ts`:
-  - "long message: Grok answers once, at the update with its whole text";
-  - "long message whose rest never comes: Grok answers the customer's next message with its start in history".
-- broadcast bot `tests/Bots/BroadcastTests.hs`:
-  - "should broadcast long message whole": a subscriber receives the publisher's 15,999 characters whole.
 
 Apps:
 - R11, D15, D16: the same title, text and buttons in both apps; Send as file calls its action.

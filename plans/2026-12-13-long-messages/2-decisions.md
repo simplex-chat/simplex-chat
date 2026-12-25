@@ -290,8 +290,9 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
   - Only its rest, or an edit of it, ends a partial item.
   - The item keeps the mark of D20 for as long as its rest has not arrived.
   - No line follows the text received, at the author's next message or at any other event.
-- Bots that wait for the whole text hold a partial item in memory.
-  They pass it as it is at its author's next message, or whole when it completes.
+- Claude's plugin holds a partial item in memory.
+  It passes it as it is at its author's next message, or whole when it completes.
+- Other bots are not changed by this decision.
 - Date: 2026-12-18.
 - Place: #8555, the owner's review of the cost of finding a partial item at each received message.
   - Its note: telling the two apart is worth little, and a lost rest is very rare.

@@ -209,7 +209,7 @@ Source: D2, D3 and D7.
 - While the rest is expected, the item carries the mark `itemPartial` in the API.
   So bots and Claude act on the whole text.
   The mark stays when the rest never comes (D26).
-  Claude's plugin and the support bot stop waiting for it at the author's next message.
+  Claude's plugin stops waiting for it at the author's next message.
 - An edit's start replaces the item's text at once, and its continuations complete it in place.
 - An update with the same whole text, such as a change of priority, is not marked "edited" and adds no version.
 - It accepts up to 4 blocks, as sent.
