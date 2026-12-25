@@ -25,7 +25,7 @@ import Simplex.Chat.Delivery
   )
 import Simplex.Chat.Messages.Batch
 import Simplex.Chat.Controller (ChatError (..), ChatErrorType (..))
-import Simplex.Chat.Messages (SndMessage (..), groupMsgConts)
+import Simplex.Chat.Messages (SndMessage (..), attachMsgConts)
 import Simplex.Chat.Protocol
   ( ACMEventTag (..),
     CMEventTag (XMsgCont_, XMsgNew_),
@@ -181,7 +181,7 @@ testBatchContinuations = do
 
 testPendingContinuations :: IO ()
 testPendingContinuations =
-  map batchView (rights $ batchMessages BMJson (Just 8) $ map Right $ groupMsgConts [(msgNew, "a"), (msgNew, "hhhh"), (msgCont, "c1"), (msgCont, "c2"), (msgNew, "b")])
+  map batchView (rights $ batchMessages BMJson (Just 8) $ map Right $ attachMsgConts [(msgNew, "a"), (msgNew, "hhhh"), (msgCont, "c1"), (msgCont, "c2"), (msgNew, "b")])
     `shouldBe` [("[a,hhhh]", Nothing), ("c1", Just False), ("c2", Just True), ("b", Nothing)]
   where
     msgNew = ACMEventTag SJson XMsgNew_

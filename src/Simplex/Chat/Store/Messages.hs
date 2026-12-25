@@ -382,7 +382,7 @@ createPendingGroupMessage db groupMemberId messageId = do
 
 getPendingGroupMessages :: DB.Connection -> Int64 -> IO [SndMessage]
 getPendingGroupMessages db groupMemberId =
-  groupMsgConts . map pendingGroupMessage
+  attachMsgConts . map pendingGroupMessage
     <$> DB.query
       db
       [sql|

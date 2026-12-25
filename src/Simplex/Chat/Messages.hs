@@ -1238,8 +1238,8 @@ data SndMessage = SndMessage
   }
   deriving (Show)
 
-groupMsgConts :: [(ACMEventTag, SndMessage)] -> [SndMessage]
-groupMsgConts = uncurry (<>) . foldr addMsg ([], [])
+attachMsgConts :: [(ACMEventTag, SndMessage)] -> [SndMessage]
+attachMsgConts = uncurry (<>) . foldr addMsg ([], [])
   where
     addMsg :: (ACMEventTag, SndMessage) -> ([SndMessage], [SndMessage]) -> ([SndMessage], [SndMessage])
     addMsg (ACMEventTag _ XMsgCont_, cont) (conts, msgs) = (cont : conts, msgs)
