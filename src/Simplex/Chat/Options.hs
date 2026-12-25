@@ -8,7 +8,7 @@
 module Simplex.Chat.Options
   ( ChatOpts (..),
     CoreChatOpts (..),
-    RelayAdminGroupOption (..),
+    RelayOperatorsGroupOption (..),
     CreateBotOpts (..),
     ChatCmdLog (..),
     chatOptsP,
@@ -84,7 +84,7 @@ data CoreChatOpts = CoreChatOpts
     maintenance :: Bool    
   }
 
-data RelayAdminGroupOption = RAGCreate | RAGJoin ShortLinkContact | RAGDelete
+data RelayOperatorsGroupOption = ROGCreate | ROGJoin ShortLinkContact | ROGDelete
 
 data CreateBotOpts = CreateBotOpts
   { botDisplayName :: Text,

@@ -376,9 +376,9 @@ rcvGroupEventToText = \case
   RGENewMemberPendingReview -> "new member wants to join the group"
   RGEMsgBadSignature -> "message rejected: bad signature"
   RGERelayNotice notice -> case notice of
-    CRNSuspended -> "Delivery of this channel is suspended."
-    CRNResumed -> "Delivery of this channel is resumed."
-    CRNText t -> t
+    CRNSuspended -> "Delivery suspended"
+    CRNResumed -> "Delivery resumed"
+    CRNText t -> "Notice: " <> t
     CRNUnknown {} -> "Relay notice"
 
 sndGroupEventToText :: SndGroupEvent -> Text

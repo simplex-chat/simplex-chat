@@ -6831,12 +6831,6 @@ sendPublicGroupReport _ _ _ _ = throwCmdError "not supported"
 getPublicGroupReport :: User -> GroupInfo -> CM (Maybe PublicGroupReport)
 getPublicGroupReport _ _ = throwCmdError "not supported"
 
-relayChatHooks :: TMVar ChatController -> TQueue ChatEvent -> ChatHooks -> ChatHooks
-relayChatHooks _ _ hooks = hooks
-
-runRelayAdminCommands :: TMVar ChatController -> TQueue ChatEvent -> IO ()
-runRelayAdminCommands _ _ = pure ()
-
 expireChatItems :: User -> Int64 -> Bool -> CM ()
 expireChatItems user@User {userId} globalTTL sync = do
   currentTs <- liftIO getCurrentTime

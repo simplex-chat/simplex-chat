@@ -1814,8 +1814,8 @@ recordPublicGroupReport _ _ _ _ _ = throwCmdError "not supported"
 postPublicGroupReport :: User -> GroupInfo -> GroupMember -> ReportReason -> Text -> CM ()
 postPublicGroupReport _ _ _ _ _ = throwCmdError "not supported"
 
-getRelayAdminGroup :: User -> CM (Maybe GroupInfo)
-getRelayAdminGroup _ = pure Nothing
+getRelayOperatorsGroup :: User -> CM (Maybe GroupInfo)
+getRelayOperatorsGroup _ = pure Nothing
 
 sendRelayNotice :: User -> GroupInfoKeys -> Maybe GroupMemberId -> ChatRelayNotice -> CM ()
 sendRelayNotice _ _ _ _ = throwCmdError "not supported"

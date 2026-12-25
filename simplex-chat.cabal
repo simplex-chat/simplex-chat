@@ -110,6 +110,7 @@ library
       exposed-modules:
           Simplex.Chat.Bot
           Simplex.Chat.Bot.KnownContacts
+          Simplex.Chat.Bot.ManagedGroup
           Simplex.Chat.Bot.Store
           Simplex.Chat.Core
           Simplex.Chat.Help

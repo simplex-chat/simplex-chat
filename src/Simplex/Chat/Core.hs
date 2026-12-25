@@ -10,11 +10,14 @@ module Simplex.Chat.Core
     sendChatCmdStr,
     sendChatCmd,
     printResponseEvent,
-    runRelayAdminGroupOption,
+    runRelayOperatorsGroupOption,
+    relayChatHooks,
+    runRelayOperatorsCommands,
   )
 where
 
 import Control.Concurrent (forkIO)
+import Control.Concurrent.STM (TMVar, TQueue)
 import Control.Exception (fromException, mask, onException, throwTo)
 import Control.Logger.Simple
 import Control.Monad
@@ -28,10 +31,12 @@ import qualified Data.Text as T
 import Data.Text.Encoding (encodeUtf8)
 import Data.Time.Clock (getCurrentTime)
 import Data.Time.LocalTime (getCurrentTimeZone)
+import Data.Void (Void)
 import Simplex.Chat
+import Simplex.Chat.Bot.ManagedGroup (ManagedGroupEvent)
 import Simplex.Chat.Controller
 import Simplex.Chat.Library.Commands
-import Simplex.Chat.Options (ChatOpts (..), CoreChatOpts (..), CreateBotOpts (..), RelayAdminGroupOption)
+import Simplex.Chat.Options (ChatOpts (..), CoreChatOpts (..), CreateBotOpts (..), RelayOperatorsGroupOption)
 import Simplex.Chat.Remote.Types (RemoteHostId)
 import Simplex.Chat.Store.Profiles
 import Simplex.Chat.Store.Shared (StoreError (..))
@@ -202,8 +207,14 @@ askCreateRelayAddress cc@ChatController {chatStore} user@User {userId} server_ h
       where
         cReqStr = strEncode $ simplexChatContact cReq
 
-runRelayAdminGroupOption :: ChatController -> User -> RelayAdminGroupOption -> IO ()
-runRelayAdminGroupOption _ _ _ = pure ()
+runRelayOperatorsGroupOption :: ChatController -> User -> RelayOperatorsGroupOption -> IO ()
+runRelayOperatorsGroupOption _ _ _ = pure ()
+
+relayChatHooks :: TMVar ChatController -> TQueue (ManagedGroupEvent Void) -> ChatHooks -> ChatHooks
+relayChatHooks _ _ hooks = hooks
+
+runRelayOperatorsCommands :: TMVar ChatController -> TQueue (ManagedGroupEvent Void) -> IO ()
+runRelayOperatorsCommands _ _ = pure ()
 
 printResponseEvent :: ChatResponseEvent r => (Maybe RemoteHostId, Maybe User) -> ChatConfig -> Either ChatError r -> IO ()
 printResponseEvent hu cfg = \case
