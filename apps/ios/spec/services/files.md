@@ -178,7 +178,10 @@ public let MAX_VOICE_MESSAGE_LENGTH = TimeInterval(300) // 5 minutes (300 second
 - Tapping opens `FullScreenMediaView` with zoom/pan/share capabilities, with the picture decoded for the pixels of the
   screen, again for a screen it does not cover, as after a rotation, and decoded whole, within that texture side
   (`wholePictureRequest`), once a zoom shows more than one screen pixel per pixel of that frame
-  (`loadWholeWhenZoomedPast`); a played animation is shown from its file frame without either decode; only a frame
+  (`loadWholeWhenZoomedPast`); after a swipe, the widest cached frame of the next picture's file, such as its
+  bubble's, is shown in place of its preview, and a narrower frame decoded later, such as the chat list's square,
+  does not replace it (`largestCachedPicture`); a played animation is shown from its file frame without either decode;
+  only a frame
   decoded from the file stops either decode (`fileFrame`), a preview is shown still, never played, an item whose file
   does not decode is skipped in the swipe's direction, or full screen closes when none remains (`skipUndecodable`), a
   decode ended by its task's cancellation counting as no failure, and a preview is

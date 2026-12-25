@@ -275,7 +275,7 @@ struct FullScreenMediaView: View {
     private static func chatItemImage(_ ci: ChatItem, _ box: CGSize) -> (ChatItem, LoadedPicture?, URL?)? {
         if case let .image(_, preview) = ci.content.msgContent,
            let request = pictureRequest(ci.file, box: box) {
-            return (ci, wholePictureRequest(ci.file).flatMap(cachedPicture) ?? cachedPicture(request) ?? previewRequest(preview).flatMap(cachedPicture), nil)
+            return (ci, wholePictureRequest(ci.file).flatMap(cachedPicture) ?? cachedPicture(request) ?? largestCachedPicture(ci.file) ?? previewRequest(preview).flatMap(cachedPicture), nil)
         }
         // Currently, video support in gallery is not enabled
          /*else if case .video = ci.content.msgContent,
