@@ -738,7 +738,7 @@ class BackgroundDecodeTest {
       val chat = PictureScope()
       fun shape(media: CIMedia?, file: CIFile?, uri: String = preview, scope: PictureScope = chat, settled: (Float) -> Boolean = { true }): Pair<Float, Float> {
         var size = IntSize.Zero
-        return ImageComposeScene(width = 402, height = 400, density = Density(1f), coroutineContext = Dispatchers.Unconfined) {
+        return ImageComposeScene(width = 402, height = 1000, density = Density(1f), coroutineContext = Dispatchers.Unconfined) {
           CompositionLocalProvider(LocalPictureScope provides scope) {
             Box(Modifier.width(402.dp)) {
               Box(Modifier.onSizeChanged { size = it }) {
@@ -793,7 +793,7 @@ class BackgroundDecodeTest {
     try {
       CIFile.cachedRemoteFileRequests[request] = false
       var size = IntSize.Zero
-      ImageComposeScene(width = 402, height = 400, density = Density(1f), coroutineContext = Dispatchers.Unconfined) {
+      ImageComposeScene(width = 402, height = 1000, density = Density(1f), coroutineContext = Dispatchers.Unconfined) {
         Box(Modifier.width(402.dp)) {
           Box(Modifier.onSizeChanged { size = it }) {
             CIImageView(preview, file, media = null, imageProvider = { error("not opened") }, showMenu = mutableStateOf(false), smallView = false, receiveFile = {})
