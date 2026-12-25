@@ -609,7 +609,7 @@ handleGetFile User {userId} RemoteFile {userId = commandUserId, fileId, sent, fi
     Right (fileSize, fileDigest) ->
       lift . withFile path ReadMode $ \h -> do
         reply RRFile {fileSize, fileDigest} $ \sfKN send -> void . runExceptT $ do
-          encFile <- prepareEncryptedFile sfKN (h, fileSize)
+          encFile <- prepareEncryptedFile sfKN (FBHandle h, fileSize)
           liftIO $ sendEncryptedFile encFile send
 
 listRemoteCtrls :: CM [RemoteCtrlInfo]
