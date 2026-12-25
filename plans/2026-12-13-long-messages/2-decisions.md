@@ -424,9 +424,9 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
 ### D40. The send error of any part
 - Decision: a sent item shows the send error of any of its messages: the head, a continuation or an edit.
 - An error stays until a later head of the item is sent, its edit's head.
-- A warning shows unless the item shows an error.
+- A warning replaces only "sending" and "sent".
 - "Sent" of a continuation clears only "sending" and a warning.
-- "Received" never replaces an error.
+- "Received" stays, except for an error, as on master.
 - In groups, the same holds for each member's status; the item's own icon is as on master.
 - Recipients do not track lost continuations, as before.
 - A failure at send time stays a chat error.

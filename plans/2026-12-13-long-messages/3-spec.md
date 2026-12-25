@@ -203,11 +203,13 @@ replacesMemberSndStatus :: Bool -> GroupSndStatus -> GroupSndStatus -> Bool
 
 | Report | Replaces |
 |---|---|
-| error | any status |
-| warning | any status but an error |
-| sent, of a head | any status but received, as on master |
-| sent, of a continuation | sending and a warning |
-| received | any status but an error and received |
+| error, of any part | any status |
+| warning, of any part | sending, sent |
+| sent, of a head: the message's or an edit's | sending, warning, error |
+| sent, of a continuation | sending, warning |
+| received, of heads only | sending, sent, warning |
+
+An equal status is no change. Statuses other than sent, received, warning and error count as sending.
 
 ## 2. State machines
 
@@ -696,9 +698,9 @@ iOS `ComposeView.swift`, `SimpleXChat/ImageUtils.swift`:
   - `SELargeMsg` for a post 1 byte over one block; the contact receives nothing.
 - "show the send error of any part of a long message until an edit is sent" (D40):
   - the agent's reports are injected with `processAgentMessage` for each part's agent message ID;
-  - received, then a continuation fails: error;
-  - a later continuation is sent: the error stays;
-  - an edit's head is sent: sent;
+  - without receipts: sent, then a continuation fails, then a later one is sent: error;
+  - then an edit's head is sent: sent;
+  - with receipts: received, then a continuation's warning: received; then its error: error;
   - another item, received, then its edit fails: error.
 - "edit of a message without parts does not write its parts" (D26), SQLite only:
   - the recipient's query stats have no write of `parts_expected` after the edit of an ordinary message.
