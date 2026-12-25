@@ -22,7 +22,7 @@ where
 
 import Control.Concurrent.STM (TMVar, TQueue, atomically, flushTQueue, readTMVar, readTQueue)
 import Control.Logger.Simple (logError, logNote)
-import Control.Monad (forM_, forever, unless, void)
+import Control.Monad (forM_, unless, void)
 import Control.Monad.Reader (runReaderT)
 import Data.Functor ((<&>))
 import Data.List (sortOn)
@@ -105,12 +105,14 @@ managedGroupEvent = \case
   _ -> Nothing
 
 runManagedGroup :: ChatController -> ManagedGroupConfig e -> TQueue (ManagedGroupEvent e) -> IO ()
-runManagedGroup cc cfg@ManagedGroupConfig {store = ManagedGroupStore {getManagedGroup}, onStart, onCommand, onEvent, dropSuperseded} q = do
-  readManagedGroup >>= mapM_ start
-  forever $ do
-    evs <- atomically $ (:) <$> readTQueue q <*> flushTQueue q
-    readManagedGroup >>= mapM_ (\ManagedGroup {groupId} -> mapM_ (logUncaught . handle groupId) (dropSuperseded evs))
+runManagedGroup cc cfg@ManagedGroupConfig {store = ManagedGroupStore {getManagedGroup}, onStart, onCommand, onEvent, dropSuperseded} q =
+  readManagedGroup >>= \g_ -> mapM_ start g_ >> serve g_
   where
+    serve g_ = do
+      evs <- atomically $ (:) <$> readTQueue q <*> flushTQueue q
+      g_' <- maybe readManagedGroup (pure . Just) g_
+      forM_ g_' $ \ManagedGroup {groupId} -> mapM_ (logUncaught . handle groupId) (dropSuperseded evs)
+      serve g_'
     readManagedGroup = either (const Nothing) id <$> withDB' "getManagedGroup" cc getManagedGroup
     start ManagedGroup {groupId} = do
       restoreProfile cc cfg groupId

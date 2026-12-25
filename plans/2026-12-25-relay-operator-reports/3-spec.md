@@ -285,8 +285,9 @@ the store service and the relay call them, each with its own `ManagedGroupStore`
 - `managedGroupEvent`: `CEvtJoinedGroupMember` is `MGEJoined`, `CEvtGroupUpdated` is `MGEProfileUpdated`,
   a received `MCText` item outside a scope, not deleted and not live, is `MGECommand` with the sender's role
   (StoreService/Group.hs:215-221).
-- `runManagedGroup`, one thread: the group is read with `getManagedGroup` at the start and for each batch of the queue;
-  without it, the events are drained. At the start: the profile restored with the stored flag,
+- `runManagedGroup`, one thread: the group is read with `getManagedGroup` at the start, and kept for the run,
+  as `runGroupLane` keeps it (StoreService/Group.hs:268-277); without it, the events are drained,
+  and the group is read again for each batch until it is read. At the start: the profile restored with the stored flag,
   as `ensureManagedGroup` restores it (StoreService/Group.hs:104), the owner set up, then `onStart`.
   Each batch, after `dropSuperseded`: events of other groups skipped; `MGEJoined`: the owner set up;
   `MGEProfileUpdated`: `commands` and `memberAdmission.review` of the profile restored; `MGECommand`: `onCommand`;
