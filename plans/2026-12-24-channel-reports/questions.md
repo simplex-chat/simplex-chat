@@ -10,8 +10,9 @@ Rules: reports are sent only to preset relays of SimpleX Chat with a chat versio
 Required: a proof that the relay member of the channel is a preset relay binds the root key of the relay's link
 for the channel and the public group ID to the key of a preset relay address,
 in a form that the relay test does not sign.
-The result is stored per relay member (`group_members.relay_preset`) and given to the apps
-as `presetRelay` of `GroupMember` (3-spec, section 1).
+The result is stored per relay member (`group_members.relay_preset`: NULL before the check, 0 or 1 after it)
+and given to the apps as `presetRelay` of `GroupMember` (3-spec, section 1).
+Subscribers who joined before the relay supported reports are checked too.
 
 Facts:
 - Of a relay member, a subscriber knows its member ID and member key, which are the entity ID and the root key
@@ -25,15 +26,19 @@ Facts:
   the channel link data has only the relay links (`relays` of `UserContactData`).
 - A relay signs the challenge of `x.grp.relay.test` with the key of its address (Subscriber.hs:1700-1710);
   an owner's test sends a challenge of 32 random bytes (Commands.hs:1810).
-- A subscriber reads the relay's link data for the channel, `RelayShortLinkData`, in `connectToRelay`.
+- A subscriber reads the relay's link data for the channel, `RelayShortLinkData`, when it joins
+  (`connectToRelay`, Commands.hs:4114-4118; `connectToRelayAsync`, `LDATA` in Subscriber.hs:1266-1275),
+  and later only for relay links that are new to it (`syncSubscriberRelays`, Commands.hs:4124-4133,
+  called by `APIGetUpdatedGroupLinkData` at each opening of a channel, Commands.hs:2037-2048).
+- The chat version of a relay member in the subscriber's records follows the messages received from the relay.
 
 | Option | Consequence |
 |---|---|
-| A. Owners mark preset relays in the channel link data, from `preset` of their `GroupRelay` records | subscribers trust the owners' signed link data, and a modified owner client can mark any relay; reports are offered after owners update their apps and their link data |
-| B. Signature in the relay's link data for the channel: `RelayShortLinkData` gets the relay's address link and the address key's signature of a statement with a fixed tag, the public group ID and the root key of the channel link; the relay test signs only challenges of 32 bytes; in `connectToRelay`, the subscriber checks that the address link is a preset address and verifies the signature with the root key of that address's link data | no new message; one field of link data, one check in the relay test, one read of each preset address's link data; the relay rewrites the data of its links created before, with the signature |
-| C. Interactive proof: the subscriber sends a challenge over its connection with the relay member; the relay signs a statement with a fixed tag, the challenge, the public group ID and the root key of the channel link with its address key; the relay test signs only challenges of 32 bytes | owners are not trusted; two new messages, one exchange per relay connection, one read of each preset address's link data |
-| D. The relay profile or the server of the relay link compared with the preset list | any relay can use the same name, image and servers |
-| E. Chat version only, every relay | reports reach other relays from the first release |
+| A. Owners mark preset relays in the channel link data, from `preset` of their `GroupRelay` records | the mark is trusted as far as the owners are; reports are offered after owners update their apps and their link data |
+| B. Signature in the relay's link data for the channel: `RelayShortLinkData` gets the public key of the relay's address and the address key's signature of a statement with a fixed tag, the public group ID and the root key of the channel link; the relay test signs only challenges of 32 bytes; the subscriber checks that the key is one of the preset addresses' root keys, kept in the preset list beside each address, and verifies the signature | no new message and no network read for the check; one field of link data, one key per preset entry, one check in the relay test; the relay rewrites the data of its links created before, with the signature, at its start; the subscriber checks a relay when it joins, and a relay member with `relay_preset` NULL and a version that supports reports once, at the next opening of the channel, with one read of that relay's link data |
+| C. Interactive proof: the subscriber sends a challenge over its connection with the relay member; the relay signs a statement with a fixed tag, the challenge, the public group ID and the root key of the channel link with its address key; the relay test signs only challenges of 32 bytes | two new messages, one exchange per relay connection; the preset root keys as in B |
+| D. The relay profile or the server of the relay link compared with the preset list | the name, image and servers are not unique to a relay |
+| E. Chat version only, every relay | reports are sent to every relay of a supporting version from the first release |
 
 Least new code among A to C: B. Recommendation: B.
 
@@ -142,8 +147,9 @@ Facts:
 - Required: relays run no command line that a relay sends. A relay runs a whole-line command from a member
   with the right of Q1; the relay that creates the group is an owner, and profiles have no relay mark
   (`ChatPeerType`, Types.hs:756).
-- The apps send a tapped command without a quote (`sendCommandMsg`: FramedItemView.kt:565-575,
-  CommandsMenuView.swift:164-171).
+- The apps send a tapped command without a quote (`sendCommandMsg`:
+  apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/FramedItemView.kt:565-575,
+  apps/ios/Shared/Views/Chat/CommandsMenuView.swift:164-171).
 
 | Option | Consequence |
 |---|---|
@@ -223,7 +229,7 @@ Facts:
 
 | Option | Consequence |
 |---|---|
-| A. Each name, full name, short description and the welcome message cut to its first 200 characters, then `…`; the report text limited to 1000 characters in the apps and in `APIReportPublicGroup` | every post fits in one message: at most 8 cut fields of 800 bytes, 4000 bytes of report text, and two links; operators see the start of long fields |
+| A. Each name, full name, short description and the welcome message cut to its first 200 characters, then `…`; the report text limited to 1000 characters in the apps and in `APIReportPublicGroup` | every post fits in one message: at most 6 cut fields of 1200 bytes and 6000 bytes of report text, as JSON escapes a character to at most 6 bytes, and two links, below 15602 bytes; operators see the start of long fields |
 | B. The report text limited to 1000 characters; the welcome message in full | a channel with a long welcome message gets no post |
 | C. No cut and no limit | a long welcome message or report text prevents the post |
 

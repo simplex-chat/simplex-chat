@@ -238,9 +238,14 @@ data CoreChatOpts = CoreChatOpts
 ```haskell
 data GroupMember = GroupMember
   { ...,
-    presetRelay :: BoolDef -- group_members.relay_preset, set by the check of Q8
+    presetRelay :: BoolDef -- group_members.relay_preset = 1
   }
 ```
+
+The check of Q8 runs where a subscriber reads a relay's link data: `connectToRelay` (Commands.hs:4114-4118)
+and `LDATA` of `connectToRelayAsync` (Subscriber.hs:1266-1275); under Q8 B also in `syncSubscriberRelays`
+(Commands.hs:4124-4133), once for each current relay member with `relay_preset` NULL
+and a version that supports reports.
 
 `presetRelay` is optional in JSON, False when absent, for the compatibility of remote desktop sessions.
 
@@ -537,7 +542,7 @@ CREATE INDEX idx_users_operators_group_id ON users(operators_group_id);
 ```sql
 ALTER TABLE groups ADD COLUMN relay_link_position INTEGER;
 ALTER TABLE group_members ADD COLUMN relay_reports INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE group_members ADD COLUMN relay_preset INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE group_members ADD COLUMN relay_preset INTEGER;
 ALTER TABLE group_members ADD COLUMN report_received_at TEXT;
 
 CREATE TABLE public_group_reports(
@@ -573,7 +578,7 @@ ALTER TABLE groups ADD COLUMN relay_resume_status TEXT;
 | `groups.relay_link_position` | relay | the relay's place in the sorted relay link keys, written at each link check |
 | `groups.relay_resume_status` | relay | the own status before `/stop`, restored by `/resume` |
 | `group_members.relay_reports` | subscriber | `reports` of the relay member's `x.grp.relay.cap` |
-| `group_members.relay_preset` | subscriber | the relay member is a preset relay, by the check of Q8 |
+| `group_members.relay_preset` | subscriber | NULL before the check of Q8; 1 for a preset relay, 0 otherwise |
 | `group_members.report_received_at` | relay | the time of the member's last accepted report |
 | `public_group_reports` | subscriber | the report of the group |
 | `public_group_report_relays` | subscriber | the status of the report per relay member |
@@ -644,7 +649,7 @@ iOS, `apps/ios`:
 | `Shared/Views/Chat/Group/ReportChannelView.swift`, `ChannelReportView.swift`, new | the two views; `project.pbxproj` |
 | `SimpleX Localizations`, `en.lproj` | the strings of part 1 |
 | `SimpleX Unit Tests/PublicGroupReportTests.swift`, new; `SimpleX Snapshots` | fixture replay; previews |
-| `SimpleX Unit Tests/RecordedCore.swift` | `singleFieldJSON` keeps the object of `notice` of `RGERelayNotice` with its `type`, as for `MsgContent` (RecordedCore.swift:84-97) |
+| `SimpleX Unit Tests/RecordedCore.swift` | `singleFieldJSON` keeps the value of the field `notice` of an object with the tag `relayNotice` unconverted, with its `type` (RecordedCore.swift:84-97 exempts by tag value; this rule exempts by field) |
 | `spec`, `product`, `CODE.md` document map | the views, the API and the impact map |
 
 ## 7. Tests
@@ -657,7 +662,7 @@ and `relayChecksInterval`; unit tests in `tests/ProtocolTests.hs`.
 |---|---|
 | R1 | Kotlin and iOS: the row with a preset relay of version 24; none with relays of version 23, with non-preset relays, for an owner |
 | R2 | Kotlin and iOS: "Send" disabled without a reason, enabled with one and an empty text |
-| R3 | the report is delivered once to each report relay; a relay of version 23 and a non-preset relay receive nothing (Q8) |
+| R3 | the report is delivered once to each report relay; a relay of version 23 and a non-preset relay receive nothing (Q8); a subscriber who joined while the relay had version 23 gets `presetRelay` after the relay's upgrade, a post from it and an opening of the channel (`APIGetUpdatedGroupLinkData`), and reports to it |
 | R4, R5 | statuses new, sent, received, posted, with `CEvtPublicGroupReportUpdated`; a relay user with default receipt settings in a group above 20 members sends the receipt for a report and none for a post |
 | R6 | a second `APIReportPublicGroup` is refused before `reportAgainInterval`, and after it while a relay has the status received; after it without a receipt, the report is sent and the stored report replaced |
 | R7 | a relay without the operators' group sends a receipt, no post and no `x.grp.relay.report.ok`; with the group, it posts |
