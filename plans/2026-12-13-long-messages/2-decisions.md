@@ -215,14 +215,14 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
 
 ### D31. Quotes cut to fit the reply in one message
 - Decision: the quoted text is cut so that the reply fits in one message.
-- A reply that includes an image quotes up to 1,000 bytes of text.
+- A reply that includes an image quotes up to 500 bytes of text.
   The image is one of these:
   - the reply's own image;
   - the reply's video thumbnail;
   - the reply's link preview;
   - the profile image of the reply's chat link;
   - the image of the quoted message, which the quote keeps.
-- A reply of a content type unknown to the sender's app also quotes up to 1,000 bytes.
+- A reply of a content type unknown to the sender's app also quotes up to 500 bytes.
 - Any other reply quotes up to 14,000 bytes of text.
 - A reply with its own preview quotes less when it does not fit one block, down to an empty text:
   - when its own text fits one block beside an empty quote, the quote keeps the room left there;
@@ -239,11 +239,13 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
   - a reply with its own image, as listed above, or of an unknown content type quotes plain text;
   - otherwise the quote keeps the image of the quoted message.
 - The sender's item shows the quote as sent.
-- Date: 2026-12-25.
+- 500 bytes leave a text reply that quotes an image with a full preview room to split, so its quote does not yield.
+- Date: 2026-12-25; changed 2026-12-25, from 1,000 to 500 bytes.
 - Place: the SimpleX group of the session, the owner's answers to item 1 of the behaviour changes of #8555:
   - option A, the fixed limits;
   - the bytes counted as encoded;
-  - option B, the quote of a reply with its own preview yields to it.
+  - option B, the quote of a reply with its own preview yields to it;
+  - the change: the owner's answer to finding L5 of the review of #8555, a correct size when an image is present.
 - Shapes:
   - R8;
   - part 3, sections 1.1, 1.2, 6 and 7.

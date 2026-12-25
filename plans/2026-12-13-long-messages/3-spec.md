@@ -576,7 +576,7 @@ Design choices of the build:
 - `sendPendingGroupMessages`: the continuations batched after their head (D17); the rows of all of them deleted;
 - `sendGroupMessageFlags`: the error of the one message is thrown as it is, "too large" for an edit over 4 blocks (D38);
 - `quoteContent`: the quoted text cut by `splitAtJsonSize` (D31):
-  - to 1,000 bytes when the reply's content is replaced by plain text, or the quote keeps an image;
+  - to 500 bytes when the reply's content is replaced by plain text, or the quote keeps an image;
   - to 14,000 bytes otherwise;
 - `sendHistory`: section 3.4, with `fitLongMsg`; each batch over the limit compressed to it (D28);
 - `saveRcvChatItem'`: `setItemParts` for an item created from a head.
@@ -633,7 +633,10 @@ iOS `ComposeView.swift`, `SimpleXChat/ImageUtils.swift`:
 - `moreParts` in `x.msg.new` and `x.msg.update`, and `x.msg.cont`, encode and parse.
 - "parses a signed forward element in a compressed batch" (D28): the forward and the signed body.
 - `updateChanged`: the whole text of the item is unchanged; an extension at a part boundary is a change.
-- "quotes 1,000 bytes of JSON text in an image reply" (D31): 1,000 newlines quoted as 500.
+- "quotes 500 bytes of JSON text in an image reply" (D31): 1,000 newlines quoted as 250.
+- "splits a group text reply with 3 mentions that quotes an image with a full preview" (D31):
+  - a 16,000-character reply, 3 mentions of 50-character names, a 500-byte quote and a 14,000-byte preview;
+  - the room left in the head is pinned in bytes; every block fits; the text joins whole.
 - "cuts the quote of an image reply with a long caption to the room its split leaves" (D31),
   and the same for a link reply:
   - every block fits; the caption joins whole; the quote is shorter and not empty.
@@ -660,7 +663,7 @@ iOS `ComposeView.swift`, `SimpleXChat/ImageUtils.swift`:
   - a text reply quotes 14,000 bytes of JSON: 7 lines, read from the API response (D31);
   - an edit sends the whole new text.
 - "link reply quotes what fits beside its preview" (D31):
-  - a link reply with a full preview and a 521-character text quotes less than 1,000 characters;
+  - a link reply with a full preview and a 900-character text quotes less than 500 characters;
   - the sender's item and the recipient's item have the same quote.
 - "send long message in a batch of several" (R2 and D27):
   - three messages in one send arrive in order, the long one between two short ones;
