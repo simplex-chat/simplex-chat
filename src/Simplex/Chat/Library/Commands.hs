@@ -76,7 +76,7 @@ import Simplex.Chat.Files
 import Simplex.Chat.Image (cropToSquare, decodeResizable, resizeImageDataUri)
 import Simplex.Chat.Markdown
 import Simplex.Chat.Messages
-import Simplex.Chat.Messages.Batch (encodeBatchElement, msgContBatches)
+import Simplex.Chat.Messages.Batch (encodeBatchElement)
 import Simplex.Chat.Messages.CIContent
 import Simplex.Chat.Messages.CIContent.Events
 import Simplex.Chat.Operators
@@ -1552,10 +1552,14 @@ processChatCommand cxt nm = \case
         pure (ct', sqSecured)
       sendWelcomeMsg user ct ucl UserContactRequest {welcomeSharedMsgId} =
         forM_ (autoReply $ addressSettings ucl) $ \mc -> case welcomeSharedMsgId of
-          Just smId ->
-            void $ sendDirectContactMessage user ct $ XMsgUpdate smId mc M.empty Nothing Nothing Nothing Nothing MPNormal Nothing Nothing
+          Just smId -> do
+            let evt = XMsgUpdate smId mc M.empty Nothing Nothing Nothing Nothing MPNormal Nothing Nothing
+            assertOneBlock evt
+            void $ sendDirectContactMessage user ct evt
           Nothing -> do
-            (msg, _) <- sendDirectContactMessage user ct $ XMsgNew $ mcSimple mc
+            let evt = XMsgNew $ mcSimple mc
+            assertOneBlock evt
+            (msg, _) <- sendDirectContactMessage user ct evt
             ci <- saveSndChatItem user (CDDirectSnd ct) msg (CISndMsgContent mc)
             toView $ CEvtNewChatItems user [AChatItem SCTDirect SMDSnd (DirectChat ct) ci]
   APIRejectContact connReqId notify -> withUser $ \user -> do
@@ -2354,7 +2358,6 @@ processChatCommand cxt nm = \case
     nameMovedToView newUser moved
     pure $ CRGroupUserChanged user gInfo newUser gInfo'
   APIConnectPreparedContact contactId incognito msgContent_ -> withUser $ \user -> do
-    mapM_ assertMsgTextLength msgContent_
     ct@Contact {preparedContact} <- withFastStore $ \db -> getContact db cxt user contactId
     case preparedContact of
       Nothing -> throwCmdError "contact doesn't have link to connect"
@@ -2371,6 +2374,7 @@ processChatCommand cxt nm = \case
         lift . when incognito $ createContactChangedFeatureItems user ct ct'
         forM_ msgContent_ $ \mc -> do
           let evt = XMsgNew $ mcSimple mc
+          assertOneBlock evt
           (msg, _) <- sendDirectContactMessage user ct' evt
           ci <- saveSndChatItem user (CDDirectSnd ct') msg (CISndMsgContent mc)
           toView $ CEvtNewChatItems user [AChatItem SCTDirect SMDSnd (DirectChat ct') ci]
@@ -2746,7 +2750,7 @@ processChatCommand cxt nm = \case
       let mc = MCText msg
       processChatCommand cxt nm $ APISendMessages sendRef True Nothing False [ComposedMessage Nothing Nothing mc mentions MPNormal]
   SendMessageBroadcast mc -> withUser $ \user -> do
-    assertMsgTextLength mc
+    assertOneBlock $ XMsgNew $ mcSimple mc
     contacts <- withFastStore' $ \db -> getUserContacts db cxt user
     withChatLock "sendMessageBroadcast" $ do
       let ctConns_ = L.nonEmpty $ foldr addContactConn [] contacts
@@ -2764,12 +2768,11 @@ processChatCommand cxt nm = \case
           -- Then all recipients could refer to broadcast message using same sharedMsgId.
           sndMsgs <- lift $ createSndMessages idsEvts
           let msgReqs_ :: NonEmpty (Either ChatError ChatMsgReq) = L.zipWith (fmap . ctMsgReq) ctConns sndMsgs
-          (errs, ctSndMsgs :: [((Contact, Connection), SndMessage)]) <-
+          (errs, ctSndMsgs :: [(Contact, SndMessage)]) <-
             partitionEithers . L.toList . zipWith3' combineResults ctConns sndMsgs <$> deliverMessagesB msgReqs_
           timestamp <- liftIO getCurrentTime
           let hasLink = msgContentHasLink mc $ parseMaybeMarkdownList $ msgContentText mc
           lift . void $ withStoreBatch' $ \db -> map (createCI db user hasLink timestamp) ctSndMsgs
-          forM_ (L.nonEmpty [msgBatchReq conn MsgFlags {notification = hasNotification XMsgNew_} vrValue b | ((_, conn), msg) <- ctSndMsgs, b <- msgContBatches msg]) deliverMsgConts
           pure CRBroadcastSent {user, msgContent = mc, successes = length ctSndMsgs, failures = length errs, timestamp}
     where
       addContactConn :: Contact -> [(Contact, Connection)] -> [(Contact, Connection)]
@@ -2780,12 +2783,12 @@ processChatCommand cxt nm = \case
       ctSndEvent (_, Connection {connId}) = (ConnectionId connId, Nothing, XMsgNew $ mcSimple mc)
       ctMsgReq :: (Contact, Connection) -> SndMessage -> ChatMsgReq
       ctMsgReq (_, conn) SndMessage {msgId, msgBody} = (conn, MsgFlags {notification = hasNotification XMsgNew_}, (vrValue msgBody, [msgId]))
-      combineResults :: (Contact, Connection) -> Either ChatError SndMessage -> Either ChatError ([Int64], PQEncryption) -> Either ChatError ((Contact, Connection), SndMessage)
-      combineResults ctConn (Right msg') (Right _) = Right (ctConn, msg')
+      combineResults :: (Contact, Connection) -> Either ChatError SndMessage -> Either ChatError ([Int64], PQEncryption) -> Either ChatError (Contact, SndMessage)
+      combineResults (ct, _) (Right msg') (Right _) = Right (ct, msg')
       combineResults _ (Left e) _ = Left e
       combineResults _ _ (Left e) = Left e
-      createCI :: DB.Connection -> User -> Bool -> UTCTime -> ((Contact, Connection), SndMessage) -> IO ()
-      createCI db user hasLink createdAt ((ct, _), sndMsg) =
+      createCI :: DB.Connection -> User -> Bool -> UTCTime -> (Contact, SndMessage) -> IO ()
+      createCI db user hasLink createdAt (ct, sndMsg) =
         void $ createNewSndChatItem db user (CDDirectSnd ct) False sndMsg (CISndMsgContent mc) Nothing Nothing Nothing False MPNormal hasLink (roundDownToSecond createdAt) createdAt
   SendMessageQuote cName (AMsgDirection msgDir) quotedMsg msg -> withUser $ \user@User {userId} -> do
     contactId <- withFastStore $ \db -> getContactIdByName db user cName

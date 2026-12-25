@@ -105,7 +105,7 @@ chatDirectTests = do
     it "send long message in a batch of several" testLongMessageInBatch
     it "complete long message with its reactions and links" testLongMessageContinued
     it "forward long message" testForwardLongMessage
-    it "send long message to feed" testFeedLongMessage
+    it "first message by invitation over one block fails as too large" testInvitationMessageTooLarge
 #if !defined(dbPostgres)
     it "edit of a message without parts does not write its parts" testEditWithoutParts
 #endif
@@ -1325,13 +1325,21 @@ testLongMessageContinued ps = do
       readTVarIO updates `shouldReturn` [("start https://simplex.chat", 1)]
       bob #$> ("/_get chat @2 content=link count=100", chat, [(0, "start https://simplex.chat")])
 
-testFeedLongMessage :: HasCallStack => TestParams -> IO ()
-testFeedLongMessage =
+testInvitationMessageTooLarge :: HasCallStack => TestParams -> IO ()
+testInvitationMessageTooLarge =
   testChat2 aliceProfile bobProfile $
     \alice bob -> do
-      connectUsers alice bob
-      Right _ <- sendChatCmdStr (chatController alice) ("/feed " <> multilineText 'a' 16)
-      receiveMultiline bob "alice> " 'a' 16 ""
+      alice ##> "/_connect 1"
+      (shortLink, fullLink) <- getInvitations alice
+      bob ##> ("/_connect plan 1 " <> shortLink)
+      bob <## "invitation link: ok to connect"
+      contactSLinkData <- getTermLine bob
+      bob ##> ("/_prepare contact 1 " <> fullLink <> " " <> shortLink <> " " <> contactSLinkData)
+      bob <## "alice: contact is prepared"
+      Left (ChatErrorStore SELargeMsg) <- sendChatCmdStr (chatController bob) ("/_connect contact @2 text " <> replicate 16000 'a')
+      concurrently_
+        (bob <## "alice (Alice): contact is connected")
+        (alice <## "bob (Bob): contact is connected")
 
 testForwardLongMessage :: HasCallStack => TestParams -> IO ()
 testForwardLongMessage =
