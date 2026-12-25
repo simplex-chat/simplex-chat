@@ -197,14 +197,11 @@ parsedMarkdown s = case T.lines s of
   [] -> ParsedMarkdown Nothing Nothing
   [l]
     | T.null cmd -> ParsedMarkdown Nothing Nothing
-    | isCmd -> ParsedMarkdown (Just [FormattedText (Just lineCommand) l]) Nothing
+    | isCmd && not ("'" `T.isPrefixOf` cmd) -> ParsedMarkdown (Just [FormattedText (Just $ Command cmd $ BoolDef False) l]) Nothing
     where
       (isCmd, cmd) = case T.uncons $ T.dropWhile (== ' ') l of
         Just (c, rest) -> (c == '/', rest)
         Nothing -> (False, "")
-      lineCommand = case parseMarkdownList ('/' `T.cons` cmd) of
-        [FormattedText (Just f@Command {}) _] -> f
-        _ -> Command cmd $ BoolDef False
   _
     | any isBlockSyntax tokens && length [f | FormattedText f _ <- tokens, isMarkup f] <= maxMarkupTokens, blocks@(Just _) <- L.nonEmpty (markdownBlocksOf tokens) -> ParsedMarkdown (Just tokens) blocks
     | all (isNothing . format) inline -> ParsedMarkdown Nothing Nothing

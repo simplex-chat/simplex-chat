@@ -778,11 +778,14 @@ multilineMarkdownList = describe "multiline markdown" do
     "*0*\n/7   /+" <<==>> [FormattedText (Just boldF) "0", "\n", command' "7" "/7", "   ", command' "+" "/+"]
   it "command markdown with the edit flag" do
     "/'link 1'edit" <<==>> [editCommand' "link 1" "/'link 1'edit"]
-    " /'link 1'edit" <<==>> [editCommand' "link 1" " /'link 1'edit"]
+    " /'link 1'edit" <<==>> [" ", editCommand' "link 1" "/'link 1'edit"]
     "/'link 1'later" <<==>> [command' "link 1" "/'link 1'later"]
     "/'link 1'" <<==>> [command' "link 1" "/'link 1'"]
-    "/'link 1'edit now" <<==>> [command' "'link 1'edit now" "/'link 1'edit now"]
+    "/'link 1'edit now" <<==>> [editCommand' "link 1" "/'link 1'edit", " now"]
     "*0*\n/'link 1'edit" <<==>> [FormattedText (Just boldF) "0", "\n", editCommand' "link 1" "/'link 1'edit"]
+  it "one line starting with a quote is not one command" do
+    "/'a' and more" <<==>> [command' "a" "/'a'", " and more"]
+    parseMaybeMarkdownList "/'abc def" `shouldBe` Nothing
 
 inlineMarkdownGFM :: Spec
 inlineMarkdownGFM = describe "inline markdown of GFM" do
