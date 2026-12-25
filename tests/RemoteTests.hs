@@ -688,6 +688,7 @@ remoteStoreEncryptedFileTest =
     chatReadFile (mobileFiles </> "message_1.md") (strEncode key) (strEncode nonce) `shouldReturn` Right (LB.fromStrict text)
     chatReadFile (desktopHostStore </> "message_1.md") (strEncode key) (strEncode nonce) `shouldReturn` Right (LB.fromStrict text)
     doesFileExist path2 `shouldReturn` False
+    stopMobile mobile desktop
 
 -- * Utils
 
