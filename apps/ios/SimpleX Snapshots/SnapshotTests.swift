@@ -4192,6 +4192,61 @@ final class PictureSandboxTests: XCTestCase {
     }
 
     @MainActor
+    func testGallerySwipeKeepsTheCachedFrameWhenAWiderPreviewDoesNotDecode() throws {
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        let name = "swipe-frame-\(UUID().uuidString).jpg"
+        try XCTUnwrap(picture(CGSize(width: 400, height: 300), .red).jpegData(compressionQuality: 0.9)).write(to: getAppFilePath(name))
+        defer { removeFile(name) }
+        let file = CIFile.getSample(fileId: 9543, fileName: name, filePath: name)
+        let frame = try XCTUnwrap(decodedPicture(file, box: CGSize(width: 20, height: 20)))
+        let preview = try previewUri(picture(CGSize(width: Int.random(in: 40...400), height: 44), UIColor(hue: .random(in: 0...1), saturation: 1, brightness: 1, alpha: 1)))
+        let shown = ChatItem.getSample(1, .directRcv, .now, "")
+        let next = ChatItem(chatDir: .directRcv, meta: CIMeta.getSample(2, .now, "", .rcvRead), content: .rcvMsgContent(msgContent: .image(text: "", image: preview)), file: file)
+        let items = ItemsModel.shared.reversedChatItems
+        ItemsModel.shared.reversedChatItems = [next, shown]
+        defer { ItemsModel.shared.reversedChatItems = items }
+        let path = getAppFilePath(name).path
+        var sources: [String] = []
+        let lock = NSLock()
+        func record(_ source: String) {
+            lock.lock()
+            sources.append(source)
+            lock.unlock()
+        }
+        func opened() -> [String] {
+            lock.lock()
+            defer { lock.unlock() }
+            return sources
+        }
+        let open = chatImageOpen
+        chatImageOpen = { source, key, nonce, origin, width, height, info in
+            guard let source, width != 0 else { return open(source, key, nonce, origin, width, height, info) }
+            switch String(cString: source) {
+            case preview:
+                record("preview")
+                info?.pointee.status = 2
+                return nil
+            case path:
+                record("file")
+            default: ()
+            }
+            return open(source, key, nonce, origin, width, height, info)
+        }
+        defer { chatImageOpen = open }
+        var target: (ChatItem, LoadedPicture?, URL?)?
+        let swiped = expectation(description: "swiped")
+        Task {
+            target = await FullScreenMediaView.swipeTarget(ChatModel.shared, from: shown.id, previous: false, in: PictureScope(), box: CGSize(width: 390, height: 700))
+            swiped.fulfill()
+        }
+        wait(for: [swiped], timeout: 5)
+        let (item, image, _) = try XCTUnwrap(target)
+        XCTAssertEqual(item.id, next.id)
+        XCTAssertTrue(image?.image === frame.image)
+        XCTAssertEqual(opened(), ["preview", "preview"])
+    }
+
+    @MainActor
     func testGallerySwipeShowsThePreviewThenThePicture() throws {
         try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
         let name = "swipe-\(UUID().uuidString).jpg"
