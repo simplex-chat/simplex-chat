@@ -1399,7 +1399,7 @@ testLongMessageSndError =
   where
     sendLong alice bob = do
       Right _ <- sendChatCmdStr (chatController alice) ("@bob " <> multilineText 'й' 16)
-      receiveMultiline bob "alice> " 'й' 16 ""
+      receiveLongText bob "alice> " "" $ multilineText 'й' 16
       lastItemId alice
 
 testForwardLongMessage :: HasCallStack => TestParams -> IO ()

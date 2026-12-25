@@ -921,8 +921,8 @@ testGroupLongMessageSndError =
       createGroup3 "team" alice bob cath
       Right _ <- sendChatCmdStr (chatController alice) ("#team " <> multilineText 'й' 16)
       concurrently_
-        (receiveMultiline bob "#team alice> " 'й' 16 "")
-        (receiveMultiline cath "#team alice> " 'й' 16 "")
+        (receiveLongText bob "#team alice> " "" $ multilineText 'й' 16)
+        (receiveLongText cath "#team alice> " "" $ multilineText 'й' 16)
       ciId <- lastItemId alice
       memberSndStatuses alice ciId `shouldEventuallyReturn` ["snd_rcvd", "snd_rcvd"]
       pendingDeliveries alice ciId `shouldEventuallyReturn` 0
