@@ -5,7 +5,13 @@ and the recommendation. Part 3 marks the points that wait for an answer with the
 
 ## Q8. How a subscriber's app identifies a preset relay
 
-Rules: for now, reports are sent only to preset relays of SimpleX Chat with a chat version that supports them (R1, R3).
+Rules: reports are sent only to preset relays of SimpleX Chat with a chat version that supports them (R1, R3).
+
+Required: a proof that the relay member of the channel is a preset relay binds the root key of the relay's link
+for the channel and the public group ID to the key of a preset relay address,
+in a form that the relay test does not sign.
+The result is stored per relay member (`group_members.relay_preset`) and given to the apps
+as `presetRelay` of `GroupMember` (3-spec, section 1).
 
 Facts:
 - Of a relay member, a subscriber knows its member ID and member key, which are the entity ID and the root key
@@ -17,16 +23,19 @@ Facts:
   their keys are not the keys of the channel links.
 - Only the owner's client knows `preset` of a relay, in the `UserChatRelay` of its `GroupRelay` records;
   the channel link data has only the relay links (`relays` of `UserContactData`).
-- A relay signs an owner's test challenge with the key of its address (`x.grp.relay.test`, Subscriber.hs:1700-1710).
+- A relay signs the challenge of `x.grp.relay.test` with the key of its address (Subscriber.hs:1700-1710);
+  an owner's test sends a challenge of 32 random bytes (Commands.hs:1810).
+- A subscriber reads the relay's link data for the channel, `RelayShortLinkData`, in `connectToRelay`.
 
 | Option | Consequence |
 |---|---|
 | A. Owners mark preset relays in the channel link data, from `preset` of their `GroupRelay` records | subscribers trust the owners' signed link data, and a modified owner client can mark any relay; reports are offered after owners update their apps and their link data |
-| B. The relay proves the key of a preset address: the subscriber sends a challenge over its connection with the relay member, the relay signs it with the key of its address, and the subscriber checks the signature with the root key of a preset address's link | owners are not trusted; one exchange per relay and one read of link data per preset address; `x.grp.relay.test` on member connections |
-| C. The relay profile or the server of the relay link compared with the preset list | any relay can use the same name, image and servers |
-| D. Chat version only, every relay | reports reach other relays from the first release |
+| B. Signature in the relay's link data for the channel: `RelayShortLinkData` gets the relay's address link and the address key's signature of a statement with a fixed tag, the public group ID and the root key of the channel link; the relay test signs only challenges of 32 bytes; in `connectToRelay`, the subscriber checks that the address link is a preset address and verifies the signature with the root key of that address's link data | no new message; one field of link data, one check in the relay test, one read of each preset address's link data; the relay rewrites the data of its links created before, with the signature |
+| C. Interactive proof: the subscriber sends a challenge over its connection with the relay member; the relay signs a statement with a fixed tag, the challenge, the public group ID and the root key of the channel link with its address key; the relay test signs only challenges of 32 bytes | owners are not trusted; two new messages, one exchange per relay connection, one read of each preset address's link data |
+| D. The relay profile or the server of the relay link compared with the preset list | any relay can use the same name, image and servers |
+| E. Chat version only, every relay | reports reach other relays from the first release |
 
-Recommendation: B.
+Least new code among A to C: B. Recommendation: B.
 
 ## Q1. Who may give commands in the operators' group
 
@@ -130,15 +139,16 @@ Facts:
 - In a group with a command menu, the app sends a command at once on a tap (`TextItemView.kt`, `MsgContentView.swift`).
 - So, on a tap on the last line of the post, the app sends `/stop` alone, and relays ignore it.
 - The directory service sends `/approve …` as a separate message after the text of a registration.
-- A relay runs a whole-line command from a member with the right of Q1; the relay that creates the group is an owner,
-  and profiles have no relay mark (`ChatPeerType`, Types.hs:756). So a separate command line sent by one relay
-  is run by the other relays of the operator, under each option of Q1.
-- `CPTBot` of `ChatPeerType` marks bots in profiles (Core.hs:157).
+- Required: relays run no command line that a relay sends. A relay runs a whole-line command from a member
+  with the right of Q1; the relay that creates the group is an owner, and profiles have no relay mark
+  (`ChatPeerType`, Types.hs:756).
+- The apps send a tapped command without a quote (`sendCommandMsg`: FramedItemView.kt:565-575,
+  CommandsMenuView.swift:164-171).
 
 | Option | Consequence |
 |---|---|
 | A. One message, as in part 1 | operators copy the command line to send it; no relay message is a whole command |
-| B. The command line as a separate message after the post and after each reply that ends with a command; relays have the profile type `bot` in the operators' group and run no command from a member with that type | on a tap, the app sends the whole command at once; two messages per post; a person with the type `bot` cannot give commands |
+| B. The command line as a separate one-line message, sent as a reply that quotes the post or the reply; relays run no command in a message that quotes another message | on a tap, the app sends the whole command at once, without a quote; two messages per post; a command typed as a reply to a message is not run |
 | C. Markdown: in a message of several lines, a line that starts with `/` is a command of the whole line | such lines are shown as commands in every chat with commands; no relay message is a whole command |
 
 Recommendation: B.
@@ -180,6 +190,7 @@ Proposed; ‹name› and ‹ID› are filled in:
 | output of `--operators-group-delete` | `Operators' group deleted` |
 | a relay row of the report view before ✓ | the relay name without a tick |
 | the footer of R6 | in place of the legend of the ticks |
+| the item of a relay notice of an unknown type (R13) | `‹relay name›: relay notice` |
 
 Recommendation: as proposed.
 
@@ -212,7 +223,7 @@ Facts:
 
 | Option | Consequence |
 |---|---|
-| A. The welcome message cut to its first 200 characters, then `…`; the report text limited to 1000 characters in the apps and in `APIReportPublicGroup` | every post fits in one message; operators see the start of a long welcome message |
+| A. Each name, full name, short description and the welcome message cut to its first 200 characters, then `…`; the report text limited to 1000 characters in the apps and in `APIReportPublicGroup` | every post fits in one message: at most 8 cut fields of 800 bytes, 4000 bytes of report text, and two links; operators see the start of long fields |
 | B. The report text limited to 1000 characters; the welcome message in full | a channel with a long welcome message gets no post |
 | C. No cut and no limit | a long welcome message or report text prevents the post |
 
