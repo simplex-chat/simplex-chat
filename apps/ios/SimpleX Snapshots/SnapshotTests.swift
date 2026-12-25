@@ -3501,6 +3501,53 @@ final class PictureSandboxTests: XCTestCase {
     }
 
     @MainActor
+    func testFullScreenKeepsTheRefusalOfItsAnimationInItsOwnScope() throws {
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        let name = "full-refused-gif-\(UUID().uuidString).gif"
+        try animatedGif().write(to: getAppFilePath(name))
+        defer { removeFile(name) }
+        defer { clearRefusedPictures() }
+        let file = CIFile.getSample(fileId: 9539, fileName: name, filePath: name)
+        let item = ChatItem(chatDir: .directRcv, meta: CIMeta.getSample(1, .now, "", .rcvRead), content: .rcvMsgContent(msgContent: .image(text: "", image: try previewUri(picture(CGSize(width: 30, height: 30), .red)))), file: file)
+        let row = try XCTUnwrap(decodedPicture(file, box: CGSize(width: 300, height: 300)))
+        XCTAssertTrue(row.animated)
+        let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let path = getAppFilePath(name).path
+        var opens = 0
+        let lock = NSLock()
+        func opened() -> Int {
+            lock.lock()
+            defer { lock.unlock() }
+            return opens
+        }
+        let open = chatImageOpen
+        chatImageOpen = { source, key, nonce, origin, width, height, info in
+            guard let source, String(cString: source) == path, width != 0 else { return open(source, key, nonce, origin, width, height, info) }
+            lock.lock()
+            opens += 1
+            lock.unlock()
+            info?.pointee.status = 2
+            return nil
+        }
+        defer { chatImageOpen = open }
+        let scope = PictureScope()
+        let window = UIWindow(windowScene: windowScene)
+        window.rootViewController = UIHostingController(rootView: FullScreenMediaView(chatItem: item, image: row, showView: .constant(true)).environment(\.pictureScope, scope).environmentObject(ChatModel.shared))
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        XCTAssertTrue(runLoopUntil(10) { opened() == 1 })
+        RunLoop.main.run(until: Date.now.addingTimeInterval(0.5))
+        XCTAssertNil(openAnimation(row.source, in: scope))
+        XCTAssertEqual(opened(), 1)
+        XCTAssertNil(openAnimation(row.source, in: appPictureScope))
+        XCTAssertEqual(opened(), 2)
+    }
+
+    @MainActor
     func testFullScreenShowingAnAnimatedPreviewDecodesItsStillPicture() throws {
         try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
         let name = "still-\(UUID().uuidString).jpg"
