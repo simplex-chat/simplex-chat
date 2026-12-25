@@ -241,7 +241,7 @@ public func saveFileFromURL(_ url: URL) -> CryptoFile? {
 }
 
 public func saveTextFile(_ text: String) -> CryptoFile? {
-    saveFile(Data(text.utf8), uniqueCombine("message.md"), encrypted: privacyEncryptLocalFilesGroupDefault.get())
+    saveFile(Data(text.utf8), generateNewFileName("message", "md"), encrypted: privacyEncryptLocalFilesGroupDefault.get())
 }
 
 public func moveTempFileFromURL(_ url: URL) -> CryptoFile? {

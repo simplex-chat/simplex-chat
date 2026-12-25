@@ -56,7 +56,7 @@ class LongMessageAlertTest : RecordedApiTest() {
     val contents = sent.map { it.getValue("msgContent").jsonObject }
     assertEquals(listOf("image", "file"), contents.map { it.getValue("type").jsonPrimitive.content })
     assertEquals(listOf("", ""), contents.map { it.getValue("text").jsonPrimitive.content })
-    assertTrue(sent[1].getValue("fileSource").jsonObject.getValue("filePath").jsonPrimitive.content.endsWith(".md"), sent[1].toString())
+    assertTrue(sent[1].getValue("fileSource").jsonObject.getValue("filePath").jsonPrimitive.content.matches(Regex("message_\\d{8}_\\d{6}(_\\d+)?\\.md")), sent[1].toString())
   }
 
   @Test

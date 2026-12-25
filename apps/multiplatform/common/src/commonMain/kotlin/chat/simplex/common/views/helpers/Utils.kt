@@ -214,11 +214,11 @@ fun saveTextFile(text: String): CryptoFile? {
   return try {
     val data = text.toByteArray()
     if (chatModel.currentRemoteHost.value != null) {
-      val destFile = File(tmpDir, uniqueCombine("message.md", tmpDir))
+      val destFile = File(tmpDir, generateNewFileName("message", "md", tmpDir))
       destFile.writeBytes(data)
       CryptoFile.plain(destFile.absolutePath)
     } else {
-      val destFileName = uniqueCombine("message.md", File(getAppFilePath("")))
+      val destFileName = generateNewFileName("message", "md", File(getAppFilePath("")))
       val destPath = getAppFilePath(destFileName)
       if (chatController.appPrefs.privacyEncryptLocalFiles.get()) {
         CryptoFile(destFileName, writeCryptoFile(destPath, data))
