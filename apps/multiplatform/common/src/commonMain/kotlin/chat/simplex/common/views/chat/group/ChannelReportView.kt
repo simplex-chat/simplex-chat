@@ -143,7 +143,7 @@ private fun previewRelayStatus(groupMemberId: Long, status: GroupSndStatus) = Me
 
 val previewChannelReport = PublicGroupReport(
   reason = ReportReason.Spam,
-  text = "Repeated advertising posts.",
+  text = "Test report.",
   sentAt = previewDate,
   relays = listOf(
     previewRelayStatus(previewChannelRelayMembers[0].groupMemberId, GroupSndStatus.Rcvd(MsgReceiptStatus.Ok)),

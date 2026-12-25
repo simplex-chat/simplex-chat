@@ -113,6 +113,7 @@ private val previewScenes = listOf(
   SnapshotScene("ChannelRelaysView.PreviewChannelRelaysLayout") { PreviewChannelRelaysLayout() },
   SnapshotScene("ReportChannelView.PreviewReportChannelView") { PreviewReportChannelView() },
   SnapshotScene("ReportChannelView.PreviewReportChannelViewFilled") { PreviewReportChannelViewFilled() },
+  SnapshotScene("ReportChannelView.PreviewReportChannelViewTooLarge") { PreviewReportChannelViewTooLarge() },
   SnapshotScene("ChannelReportView.PreviewChannelReportView") { PreviewChannelReportView() },
   SnapshotScene("ChannelReportView.PreviewChannelReportViewReportAgain") { PreviewChannelReportViewReportAgain() },
   SnapshotScene("GroupChatInfoView.PreviewDeleteAndBanCustomerDialog") { PreviewDeleteAndBanCustomerDialog() },

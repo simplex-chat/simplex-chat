@@ -31,10 +31,10 @@ class PublicGroupReportTest {
     replay("public-group-reports/report")
     val (_, noReport) = assertNotNull(ChatController.apiGetPublicGroupReport(null, 1))
     assertNull(noReport)
-    val (groupInfo, report) = assertNotNull(ChatController.apiReportPublicGroup(null, 1, ReportReason.Spam, "bad posts"))
+    val (groupInfo, report) = assertNotNull(ChatController.apiReportPublicGroup(null, 1, ReportReason.Spam, "test report"))
     assertNotNull(groupInfo.publicGroupReportedAt)
     assertEquals(ReportReason.Spam, report.reason)
-    assertEquals("bad posts", report.text)
+    assertEquals("test report", report.text)
     assertIs<GroupSndStatus.New>(report.relays.single().memberDeliveryStatus)
     PublicGroupReportModel.set(groupInfo.groupId, report)
     events("public-group-reports/report-updated").forEach { ChatController.processReceivedMsg(it) }

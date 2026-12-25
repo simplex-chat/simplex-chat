@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import chat.simplex.common.model.*
 import chat.simplex.common.platform.*
@@ -21,6 +22,9 @@ import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
 
 private const val MAX_REPORT_LENGTH = 300
+private const val MAX_REPORT_LINES = 8
+
+private fun reportTextFits(text: String): Boolean = text.length <= MAX_REPORT_LENGTH && text.split("\n").size <= MAX_REPORT_LINES
 
 private val channelReportReasons = listOf(ReportReason.Spam, ReportReason.Content, ReportReason.Other)
 
@@ -46,11 +50,14 @@ fun ReportChannelView(reason: MutableState<ReportReason?>, text: MutableState<St
         }
       }
       SectionDividerSpaced()
-      TextEditor(text, Modifier.height(140.dp), stringResource(MR.strings.channel_report_text_placeholder), isValid = { it.length <= MAX_REPORT_LENGTH })
+      TextEditor(text, Modifier.height(140.dp), stringResource(MR.strings.channel_report_text_placeholder), isValid = ::reportTextFits)
+      if (!reportTextFits(text.value)) {
+        SectionTextFooter(stringResource(MR.strings.message_too_large), color = Color.Red)
+      }
       SectionTextFooter(stringResource(MR.strings.channel_report_footer))
       SectionDividerSpaced(maxBottomPadding = false)
       SectionView {
-        val disabled = reason.value == null || text.value.length > MAX_REPORT_LENGTH
+        val disabled = reason.value == null || !reportTextFits(text.value)
         SectionItemView(send, disabled = disabled) {
           Text(stringResource(MR.strings.send_verb), color = if (disabled) MaterialTheme.colors.secondary else MaterialTheme.colors.primary)
         }
@@ -72,6 +79,14 @@ fun PreviewReportChannelView() {
 @Composable
 fun PreviewReportChannelViewFilled() {
   SimpleXTheme {
-    ReportChannelView(remember { mutableStateOf<ReportReason?>(ReportReason.Spam) }, remember { mutableStateOf("Repeated advertising posts.") }, send = {}, close = {})
+    ReportChannelView(remember { mutableStateOf<ReportReason?>(ReportReason.Spam) }, remember { mutableStateOf("Test report.") }, send = {}, close = {})
+  }
+}
+
+@Preview
+@Composable
+fun PreviewReportChannelViewTooLarge() {
+  SimpleXTheme {
+    ReportChannelView(remember { mutableStateOf<ReportReason?>(ReportReason.Other) }, remember { mutableStateOf((1..9).joinToString("\n") { "Line $it" }) }, send = {}, close = {})
   }
 }
