@@ -3195,10 +3195,12 @@ fileMedia (CryptoFile path cfArgs) = do
   liftIO $ filePictureMedia limits (CryptoFile fsPath cfArgs) `catchOwn'` \_ -> pure Nothing
 
 filePictureMedia :: Limits -> CryptoFile -> IO (Maybe CIMedia)
-filePictureMedia limits file = do
+filePictureMedia limits file = filePrefix file >>= either (\_ -> pure Nothing) (pictureMedia limits CIMSFile . InputBytes)
+
+filePrefix :: CryptoFile -> IO (Either CF.FTCryptoError ByteString)
+filePrefix file = do
   size <- CF.getFileContentsSize file
-  prefix <- runExceptT $ CF.withFile file ReadMode $ \h -> liftIO $ CF.hGet h $ fromInteger $ max 0 $ min mediaPrefixBytes size
-  either (\_ -> pure Nothing) (pictureMedia limits CIMSFile . InputBytes) prefix
+  runExceptT $ CF.withFile file ReadMode $ \h -> liftIO $ CF.hGet h $ fromInteger $ max 0 $ min mediaPrefixBytes size
 
 previewMedia :: ImageData -> CM' (Maybe CIMedia)
 previewMedia (ImageData uri) = case (,"\xFF\xD8\xFF") <$> T.stripPrefix "data:image/jpg;base64," uri <|> (,"\x89PNG\r\n\x1a\n") <$> T.stripPrefix "data:image/png;base64," uri of

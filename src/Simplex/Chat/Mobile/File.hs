@@ -47,7 +47,9 @@ import Foreign.Ptr
 import Foreign.StablePtr
 import Foreign.Storable (poke, pokeByteOff, pokeElemOff)
 import GHC.IO.Handle.FD (fdToHandle)
-import Simplex.Chat.Controller (ChatController (..))
+import Simplex.Chat (defaultChatConfig)
+import Simplex.Chat.Controller (ChatConfig (..), ChatController (..))
+import Simplex.Chat.Library.Internal (filePrefix)
 import Simplex.Chat.Mobile.Shared
 import Simplex.Chat.Picture
 import Simplex.Chat.Util (chunkSize, encryptFile)
@@ -265,13 +267,13 @@ cChatImageOpen cSource cKey cNonce cOrigin maxWidth maxHeight info = case pictur
 imageOpen :: PictureOrigin -> CString -> CString -> CString -> CInt -> CInt -> Ptr CInt -> IO (Ptr ())
 imageOpen origin cSource cKey cNonce maxWidth maxHeight info
   | maxWidth == 0 && maxHeight == 0 =
-      openSource openHeader >>= \case
+      openSource (openHeader limits . InputBytes) openFileHeader >>= \case
         Right (opened, header@ImageHeader {frameCount, loopCount}) -> do
           let (width, height) = uprightSize header
           nullPtr <$ pokeInfo [openedStatus opened, width, height, frameCount, loopCount, 0, 0]
         Left e -> nullPtr <$ pokeInfo [failureStatus e, 0, 0, 0, 0, 0, 0]
   | otherwise =
-      openSource (\limits' input -> open limits' input box) >>= \case
+      openSource (openFrames . InputBytes) (openFrames . fileInput) >>= \case
         Right (opened, frames) -> do
           let (width, height) = framesSize frames
               ImageHeader {frameCount, loopCount} = framesHeader frames
@@ -285,19 +287,24 @@ imageOpen origin cSource cKey cNonce maxWidth maxHeight info
       OthersPicture -> othersLimits
       OwnPicture -> pickedLimits
       OthersPreview -> previewLimits
-    openSource :: (Limits -> Input -> IO (Either Failure a)) -> IO (Either Failure a)
-    openSource opener = (openFrom opener =<< B.packCString cSource) `catchAll` (pure . Left . FTransient . show)
-    openFrom opener source
+    openFileHeader file = filePrefix file >>= either (pure . Left . FRefused . show) (openHeader limits {displayTime = TimeLimit ms 0 ms} . InputBytes)
+      where
+        ms = fileMediaTimeoutMs defaultChatConfig
+    openFrames input = open limits input box
+    fileInput (CryptoFile path cfArgs) = maybe (InputFile path) (InputEncrypted path) cfArgs
+    openSource :: (ByteString -> IO (Either Failure a)) -> (CryptoFile -> IO (Either Failure a)) -> IO (Either Failure a)
+    openSource openBytes openFile = (openFrom openBytes openFile =<< B.packCString cSource) `catchAll` (pure . Left . FTransient . show)
+    openFrom openBytes openFile source
       | "data:image/" `B.isPrefixOf` source = case B.breakSubstring ";base64," source of
-          (_, encoded) | not (B.null encoded) -> either (pure . Left . FRefused) (opener limits . InputBytes) $ B64.decode $ B.drop 8 encoded
+          (_, encoded) | not (B.null encoded) -> either (pure . Left . FRefused) openBytes $ B64.decode $ B.drop 8 encoded
           _ -> pure $ Left $ FRefused "invalid data URI"
-      | cKey == nullPtr && cNonce == nullPtr = opener limits . InputFile =<< peekCString cSource
+      | cKey == nullPtr && cNonce == nullPtr = openFile . CF.plain =<< peekCString cSource
       | cKey == nullPtr || cNonce == nullPtr = pure $ Left $ FRefused "invalid file key"
-      | otherwise = openEncrypted opener =<< peekCString cSource
-    openEncrypted opener path = do
+      | otherwise = openEncrypted openFile =<< peekCString cSource
+    openEncrypted openFile path = do
       key <- B.packCString cKey
       nonce <- B.packCString cNonce
-      either (pure . Left . FRefused) (opener limits . InputEncrypted path) $ CFArgs <$> strDecode key <*> strDecode nonce
+      either (pure . Left . FRefused) (openFile . CryptoFile path . Just) $ CFArgs <$> strDecode key <*> strDecode nonce
     openedStatus = \case
       OpenedStill -> 0
       OpenedAnimation -> 4

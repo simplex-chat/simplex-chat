@@ -50,7 +50,7 @@ import qualified GHC.IO.FD as FD
 import GHC.IO.Handle.FD (fdToHandle)
 import ImageTests (blankPng, pngShortImageData, pngSideAbove16384, pngWithSides)
 import JSONFixtures
-import MediaSandboxTests (bytesReader, jpegOfSize, jpegWithExif, jpegWithIcc, le, readerInput, tiffWith, webpWithCanvas)
+import MediaSandboxTests (be, bytesReader, jpegOfSize, jpegWithExif, jpegWithIcc, le, readerInput, tiffWith, webpWithCanvas)
 import Simplex.Chat
 import Simplex.Chat.Badges (BadgeInfo (..), BadgeRequest (..), BadgeType (..), generateMasterKey, verifyCredential)
 import Simplex.Chat.Controller (ChatCommand (APIAcceptConditions, APIGetServerOperators, APIGetUserServers), ChatConfig (..), ChatController (..), ChatDatabase (..), ChatResponse (CRServerOperatorConditions, CRUserServers), PresetServers (..))
@@ -140,6 +140,7 @@ mobileTests = do
       it "should return -2 for a frame whose input read failed via C API" testImageTransientFrameCApi
       it "should refuse the frame of a preview from others needing more than 40 MiB, and show the same picture from a file, via C API" testPreviewMemoryCApi
       it "should read only the header of a picture opened in a box of 0 x 0, of a preview or a Markdown picture within the preview limits, refusing one over 64 KiB unread, and of another data URI from others, such as a theme's picture, within others' limits, via C API" testImageHeaderCApi
+      it "should read the header of a file opened in a box of 0 x 0 only from its first 16 KB, plain and encrypted, via C API" testImageHeaderPrefixCApi
       it "should prepare a DIB as its BMP file via C API" testPrepareDibCApi
 
 noActiveUser :: LB.ByteString
@@ -805,6 +806,21 @@ testImageHeaderCApi ps = do
     imageOpen source Nothing 1 (0, 0) `shouldReturn` ([status, 0, 0, 0, 0, 0, 0], nullPtr)
   where
     dataUri bytes = "data:image/jpg;base64," <> BS.unpack (B64.encode bytes)
+
+testImageHeaderPrefixCApi :: TestParams -> IO ()
+testImageHeaderPrefixCApi ps = do
+  let chunks = "VP8X" <> le 4 10 <> B.pack [0x20, 0, 0, 0] <> le 3 299 <> le 3 199 <> "ICCP" <> le 4 20000 <> B.replicate 20008 0xFF
+      webp = "RIFF" <> le 4 (4 + B.length chunks) <> "WEBP" <> chunks
+  cut <- writeTmp ps "cut.webp" webp
+  imageOpen cut Nothing 0 (0, 0) `shouldReturn` ([0, 300, 200, 1, 1, 0, 0], nullPtr)
+  args <- atomically . CF.randomArgs =<< C.newRandom
+  let encrypted = tmpPath ps </> "cut-encrypted.webp"
+      CFArgs key nonce = args
+  Right () <- runExceptT $ CF.writeFile (CryptoFile encrypted $ Just args) $ LB.fromStrict webp
+  imageOpen encrypted (Just (BS.unpack $ strEncode key, BS.unpack $ strEncode nonce)) 0 (0, 0) `shouldReturn` ([0, 300, 200, 1, 1, 0, 0], nullPtr)
+  jpeg <- encodeRGB 100 Nothing $ generateImage (\x y -> PixelRGB8 (fromIntegral x) (fromIntegral y) 0) 64 32
+  lateSize <- writeTmp ps "late-size.jpg" $ B.take 2 jpeg <> "\xFF\xE1" <> be 2 20000 <> B.replicate 19998 0 <> B.drop 2 jpeg
+  imageOpen lateSize Nothing 0 (0, 0) `shouldReturn` ([2, 0, 0, 0, 0, 0, 0], nullPtr)
 
 testImageOpenAnimationsCApi :: TestParams -> IO ()
 testImageOpenAnimationsCApi ps = do
