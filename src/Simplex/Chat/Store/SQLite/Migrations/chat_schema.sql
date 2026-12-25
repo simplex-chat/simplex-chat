@@ -57,7 +57,8 @@ CREATE TABLE users(
   client_service INTEGER NOT NULL DEFAULT 0,
   auto_accept_group_invitations INTEGER NOT NULL DEFAULT 0,
   shown_badge_id INTEGER REFERENCES badge_purchases ON DELETE SET NULL,
-  relay_admin_group_id INTEGER REFERENCES groups ON DELETE SET NULL, -- 1 for active user
+  relay_operators_group_id INTEGER REFERENCES groups ON DELETE SET NULL,
+  relay_operators_group_owner_set_up INTEGER NOT NULL DEFAULT 0, -- 1 for active user
   FOREIGN KEY(user_id, local_display_name)
   REFERENCES display_names(user_id, local_display_name)
   ON DELETE RESTRICT
@@ -1637,7 +1638,9 @@ CREATE INDEX idx_chat_items_groups_item_viewed ON chat_items(
   item_viewed,
   item_ts
 );
-CREATE INDEX idx_users_relay_admin_group_id ON users(relay_admin_group_id);
+CREATE INDEX idx_users_relay_operators_group_id ON users(
+  relay_operators_group_id
+);
 CREATE INDEX idx_public_group_report_relays_group_member_id ON public_group_report_relays(
   group_member_id
 );

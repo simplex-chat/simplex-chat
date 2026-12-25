@@ -8559,7 +8559,7 @@ SEARCH user_contact_links USING COVERING INDEX idx_user_contact_links_group_id (
 SEARCH files USING COVERING INDEX idx_files_group_id (group_id=?)
 SEARCH group_members USING COVERING INDEX idx_group_members_group_id_index_in_group (group_id=?)
 SEARCH contacts USING COVERING INDEX idx_contacts_grp_direct_inv_from_group_id (grp_direct_inv_from_group_id=?)
-SEARCH users USING COVERING INDEX idx_users_relay_admin_group_id (relay_admin_group_id=?)
+SEARCH users USING COVERING INDEX idx_users_relay_operators_group_id (relay_operators_group_id=?)
 
 Query: DELETE FROM link_notices WHERE expires_at <= ?
 Plan:

@@ -1234,7 +1234,8 @@ CREATE TABLE test_chat_schema.groups (
     relay_request_public_group_id bytea,
     silently_removed smallint DEFAULT 0 NOT NULL,
     relay_link_position bigint,
-    relay_delivery_suspended smallint DEFAULT 0 NOT NULL
+    relay_delivery_suspended smallint DEFAULT 0 NOT NULL,
+    public_group_reported_at timestamp with time zone
 );
 
 
@@ -1823,7 +1824,8 @@ CREATE TABLE test_chat_schema.users (
     client_service smallint DEFAULT 0 NOT NULL,
     auto_accept_group_invitations smallint DEFAULT 0 NOT NULL,
     shown_badge_id bigint,
-    relay_admin_group_id bigint
+    relay_operators_group_id bigint,
+    relay_operators_group_owner_set_up smallint DEFAULT 0 NOT NULL
 );
 
 
@@ -3108,7 +3110,7 @@ CREATE UNIQUE INDEX idx_user_contact_links_group_id ON test_chat_schema.user_con
 
 
 
-CREATE INDEX idx_users_relay_admin_group_id ON test_chat_schema.users USING btree (relay_admin_group_id);
+CREATE INDEX idx_users_relay_operators_group_id ON test_chat_schema.users USING btree (relay_operators_group_id);
 
 
 
@@ -3872,7 +3874,7 @@ ALTER TABLE ONLY test_chat_schema.user_contact_links
 
 
 ALTER TABLE ONLY test_chat_schema.users
-    ADD CONSTRAINT users_relay_admin_group_id_fkey FOREIGN KEY (relay_admin_group_id) REFERENCES test_chat_schema.groups(group_id) ON DELETE SET NULL;
+    ADD CONSTRAINT users_relay_operators_group_id_fkey FOREIGN KEY (relay_operators_group_id) REFERENCES test_chat_schema.groups(group_id) ON DELETE SET NULL;
 
 
 
