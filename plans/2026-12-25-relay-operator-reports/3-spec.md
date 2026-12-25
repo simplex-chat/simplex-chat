@@ -140,7 +140,7 @@ data RelayCommandAction = RCASuspend | RCAResume | RCALeave | RCAAllow | RCADele
 
 data ChatConfig = ChatConfig
   { ...,
-    relayReportDelay :: NominalDiffTime, -- 10 s
+    reportSendDelay :: NominalDiffTime, -- 10 s
     relayReportInterval :: NominalDiffTime, -- 12 h
     reportAgainInterval :: NominalDiffTime -- 24 h
   }
@@ -249,7 +249,7 @@ data ManagedGroupConfig e = ManagedGroupConfig
     onStart :: GroupId -> IO (),
     onCommand :: GroupId -> GroupMemberRole -> Text -> IO (),
     onEvent :: GroupId -> e -> IO (),
-    coalesce :: [ManagedGroupEvent e] -> [ManagedGroupEvent e]
+    dropSuperseded :: [ManagedGroupEvent e] -> [ManagedGroupEvent e]
   }
 
 data ManagedGroupEvent e
@@ -277,7 +277,7 @@ the store service and the relay call them, each with its own `ManagedGroupStore`
 - `runManagedGroup`, one thread: the group is read with `getManagedGroup` at the start and for each batch of the queue;
   without it, the events are drained. At the start: the profile restored with the stored flag,
   as `ensureManagedGroup` restores it (StoreService/Group.hs:104), the owner set up, then `onStart`.
-  Each batch, after `coalesce`: events of other groups skipped; `MGEJoined`: the owner set up;
+  Each batch, after `dropSuperseded`: events of other groups skipped; `MGEJoined`: the owner set up;
   `MGEProfileUpdated`: `commands` and `memberAdmission.review` of the profile restored; `MGECommand`: `onCommand`;
   `MGEOther`: `onEvent` (StoreService/Group.hs:236-298).
 - The owner set up: with a current member owner, the flag set by `setOwnerSetUp` when it is not;
@@ -294,7 +294,7 @@ The module is in the library without the flag `client_library`, with `Simplex.Ch
 `relayChatHooks` and `runRelayOperatorsCommands` are in Core.hs.
 The store service keeps its table `sx_badge_service_group` (StoreService/Store.hs:152-192) as its `ManagedGroupStore`;
 its trackers and reports are `MGEOther` events; `onStart` reconciles the trackers,
-and `coalesce` is `coalesceTrackerRefreshes` (StoreService/Group.hs:223-231, :268-277).
+and `dropSuperseded` is `coalesceTrackerRefreshes` (StoreService/Group.hs:223-231, :268-277).
 `ensureManagedGroup` stays in the store service (StoreService/Group.hs:92-119): the read of its row,
 the check of the membership, `inertGroupConfig`, and `createManagedGroup` of the module when the row is absent.
 
@@ -467,13 +467,13 @@ on XGrpRelayReport reason text from member m of group g:
   the agent message is acknowledged with a receipt after this processing (checkSendRcpt)
   g without relays, the user not its relay, m a relay -> messageError
   reason not spam, content, other                     -> messageError
-  m.report_received_at > now - relayReportInterval    -> ignored
+  m.report_accepted_at > now - relayReportInterval    -> ignored
   otherwise:
-    m.report_received_at = now
+    m.report_accepted_at = now
     recordPublicGroupReport user g m reason text
     getRelayOperatorsGroup user = Just og, the relay's membership in og current, with the role member or above:
       k = g.relay_report_send_order, 0 when absent
-      after relayReportDelay * k: postPublicGroupReport user g m reason text
+      after reportSendDelay * k: postPublicGroupReport user g m reason text
 
 postPublicGroupReport user g m reason text:
   og = getRelayOperatorsGroup user, members = its current members
@@ -550,7 +550,7 @@ relayChatHooks ccVar q hooks = hooks with:
 
 runRelayOperatorsCommands ccVar q = runManagedGroup cc config q, cc = readTMVar ccVar:
   store = relayOperatorsGroupStore, commands = the command menu of part 1,
-  onStart and onEvent: none, coalesce: unchanged,
+  onStart and onEvent: none, dropSuperseded: unchanged,
   onCommand og role text:
     role below admin                                     -> no reply
     c = relayCommandP of the text
@@ -714,7 +714,7 @@ ALTER TABLE groups ADD COLUMN relay_report_send_order INTEGER;
 ALTER TABLE groups ADD COLUMN relay_delivery_suspended INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE groups ADD COLUMN public_group_reported_at TEXT;
 
-ALTER TABLE group_members ADD COLUMN report_received_at TEXT;
+ALTER TABLE group_members ADD COLUMN report_accepted_at TEXT;
 
 ALTER TABLE group_relays ADD COLUMN delivery_suspended INTEGER NOT NULL DEFAULT 0;
 
@@ -747,7 +747,7 @@ CREATE INDEX idx_public_group_report_relays_group_member_id ON public_group_repo
 | `groups.relay_report_send_order` | relay | the relay's place in the order in which the channel's relays send a report to their operators' group: its place in the sorted relay link keys, written at each link check |
 | `groups.relay_delivery_suspended` | relay | the delivery of the group is suspended |
 | `groups.public_group_reported_at` | subscriber | the time of the stored report, read into `GroupInfo` for channel info |
-| `group_members.report_received_at` | relay | the time of the member's last accepted report |
+| `group_members.report_accepted_at` | relay | the time of the member's last accepted report |
 | `group_relays.delivery_suspended` | owner | the relay suspended delivery of the group |
 | `public_group_reports` | subscriber | the report of the group |
 | `public_group_report_relays` | subscriber | the `GroupSndStatus` of the report per relay member, and its `via_proxy`, as `group_snd_item_statuses` |
@@ -845,7 +845,7 @@ iOS, `apps/ios`:
 ## 7. Tests
 
 Core chat tests in `tests/ChatTests/ChatRelays.hs`, `describe "public group reports"`
-and `describe "relay operators group"`, with short `relayReportDelay`, `relayReportInterval`, `reportAgainInterval`
+and `describe "relay operators group"`, with short `reportSendDelay`, `relayReportInterval`, `reportAgainInterval`
 and `relayChecksInterval`; unit tests in `tests/ProtocolTests.hs`.
 The store service's suites `/SimpleX store service/` and `/SimpleX store service e2e/` test it on the managed group.
 Relay clients of these tests run with `relayChatHooks` and `runRelayOperatorsCommands`
