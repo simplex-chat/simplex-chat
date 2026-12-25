@@ -153,7 +153,8 @@ public let MAX_VOICE_MESSAGE_LENGTH = TimeInterval(300) // 5 minutes (300 second
      and as a profile picture or a wallpaper with the alert "This picture format can't be used" /
      "Choose a picture in another format." (ep, 25 Dec, S73 c);
      in the share extension, the picture is prepared within the memory the extension has left (`shareMemoryMB`),
-     and a picture beyond it is offered to send as a file
+     a picture beyond it is offered to send as a file, and a picture in a format the sandbox does not recognise
+     shows the alert "This picture format can't be added" (ep, 25 Dec, S76 b)
 2. Image is compressed to fit within [`MAX_IMAGE_SIZE`](../../SimpleXChat/FileUtils.swift#L18) (255KB):
    - Progressive JPEG compression with decreasing quality
    - Resize if dimensions are too large

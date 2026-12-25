@@ -467,7 +467,9 @@ func getSharedContent(_ ip: NSItemProvider, _ senderProfile: LocalProfile, share
                     await tooLarge(cryptoFile)
                     return .failure(ErrorAlert(title: "Picture is too large", message: "It is too large to prepare here. You can send it as a picture from SimpleX."))
                 case .unsupported: ()
-                case .prepared(nil, _), .unknownFormat, .refused, .transient:
+                case .unknownFormat:
+                    return .failure(ErrorAlert(title: "This picture format can't be added", message: "Save the picture as a file and attach it."))
+                case .prepared(nil, _), .refused, .transient:
                     return .failure(ErrorAlert("Error preparing message"))
                 }
             }
