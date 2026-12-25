@@ -1043,6 +1043,7 @@ class BackgroundDecodeTest {
     val requestCancelled = CountDownLatch(1)
     val pauseEnded = CountDownLatch(1)
     val requestedAgain = CountDownLatch(1)
+    val requestedThirdTime = CountDownLatch(1)
     val pictures = FakePictures { if (opens.incrementAndGet() == 1) { requestCancelled.await(DECODE_WAIT_SECONDS, TimeUnit.SECONDS); 2 } else null }
     try {
       val first = launch(Dispatchers.Default) {
@@ -1057,13 +1058,18 @@ class BackgroundDecodeTest {
       first.cancelAndJoin()
       requestCancelled.countDown()
       assertTrue(pauseEnded.await(DECODE_WAIT_SECONDS, TimeUnit.SECONDS))
-      val second = async(start = CoroutineStart.UNDISPATCHED) { PictureDecoder.decoded(PictureDecoder.previews, key, scope) { base64ToBitmap(preview, it) } }
+      val second = async(start = CoroutineStart.UNDISPATCHED) { PictureDecoder.decoded(PictureDecoder.previews, key, scope) { base64ToBitmap(preview, it).also { requestedThirdTime.await(DECODE_WAIT_SECONDS, TimeUnit.SECONDS) } } }
       requestedAgain.countDown()
+      PictureDecoder.decoded(PictureDecoder.previews, "after", scope) { emptyPicture }
+      val third = async(start = CoroutineStart.UNDISPATCHED) { PictureDecoder.decoded(PictureDecoder.previews, key, scope) { error("decoded again") } }
+      requestedThirdTime.countDown()
       assertEquals(40 to 30, second.await().let { it.width to it.height }, "shown as the error picture of the ended decode")
+      assertEquals(second.await(), third.await())
       assertEquals(listOf(preview, preview), pictures.opened.toList())
     } finally {
       requestCancelled.countDown()
       requestedAgain.countDown()
+      requestedThirdTime.countDown()
       pictures.close()
     }
   }
