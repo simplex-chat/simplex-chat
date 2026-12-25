@@ -131,7 +131,7 @@ class BackgroundDecodeTest {
       val opened = pictures.opened.toList()
       row(preview, file).use { scene -> assertEquals("blue", scene.shown()) }
       assertEquals(opened, pictures.opened.toList())
-      assertEquals(listOf(preview, preview, path).sorted(), opened.sorted())
+      assertEquals(listOf(preview, preview, path, path).sorted(), opened.sorted())
       assertTrue(decodes.isNotEmpty())
       assertTrue(decodes.none { it == composition }, "decoded on the composition's thread")
     } finally {
@@ -713,6 +713,71 @@ class BackgroundDecodeTest {
       decode.countDown()
       pictures.close()
       clearRefusedPictures()
+    }
+  }
+
+  @Test
+  fun aRowTakesItsShapeFromTheFilesSavedSizeElseTheFilesFirstBytesElseThePreviewsSavedSizeElseThePreviewElse16To9() {
+    awaitDecodes()
+    val preview = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.RED))
+    val refusedPreview = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.RED))
+    val name = "shape-${UUID.randomUUID()}.png"
+    val refusedName = "shape-${UUID.randomUUID()}.png"
+    val path = getAppFilePath(name)
+    val refusedPath = getAppFilePath(refusedName)
+    val picture = File(path).also { it.parentFile.mkdirs(); it.writeBytes(png(java.awt.Color.BLUE, 30, 60)) }
+    val refusedPicture = File(refusedPath).also { it.writeBytes(png(java.awt.Color.BLUE, 30, 60)) }
+    fun loaded(name: String) = CIFile(fileId = 1, fileName = name, fileSize = 1, fileSource = CryptoFile(name, null), fileStatus = CIFileStatus.RcvComplete, fileProtocol = FileProtocol.XFTP)
+    val sizeReads = Collections.synchronizedList(mutableListOf<String>())
+    val pictures = FakePictures { source -> if (source == refusedPath || source == refusedPreview) 2 else null }
+    try {
+      val open = chatImageOpen
+      chatImageOpen = { source, key, nonce, origin, maxWidth, maxHeight, info ->
+        open(source, key, nonce, origin, maxWidth, maxHeight, info).also { if (maxWidth == 0 && maxHeight == 0) sizeReads += source }
+      }
+      val chat = PictureScope()
+      fun shape(media: CIMedia?, file: CIFile?, uri: String = preview, scope: PictureScope = chat, settled: (Float) -> Boolean = { true }): Pair<Float, Float> {
+        var size = IntSize.Zero
+        return ImageComposeScene(width = 402, height = 400, density = Density(1f), coroutineContext = Dispatchers.Unconfined) {
+          CompositionLocalProvider(LocalPictureScope provides scope) {
+            Box(Modifier.width(402.dp)) {
+              Box(Modifier.onSizeChanged { size = it }) {
+                CIImageView(uri, file, media = media, imageProvider = { error("not opened") }, showMenu = mutableStateOf(false), smallView = false, receiveFile = {})
+              }
+            }
+          }
+        }.use { scene ->
+          scene.render(0)
+          val first = size.height.toFloat() / size.width
+          until { scene.renderDecoded(0); settled(size.height.toFloat() / size.width) }
+          first to size.height.toFloat() / size.width
+        }
+      }
+      val (savedFile, savedFileKept) = shape(CIMedia(50, 40, CIMediaSize.File), loaded(name))
+      assertEquals(40f / 50, savedFile, 0.01f, "not the file's saved size")
+      assertEquals(40f / 50, savedFileKept, 0.01f, "changed after the file's saved size")
+      assertEquals(emptyList(), sizeReads.toList(), "a size read beside the file's saved size")
+      val (whileRead, fromFile) = shape(null, loaded(name)) { it > 1.9f }
+      assertEquals(30f / 40, whileRead, 0.01f, "not the preview's size while the file's first bytes are read")
+      assertEquals(60f / 30, fromFile, 0.01f, "not the size in the file's first bytes")
+      assertEquals(listOf(path), sizeReads.toList())
+      assertEquals(60f / 30, shape(null, loaded(name)).first, 0.01f, "not the size read before from the file")
+      assertEquals(listOf(path), sizeReads.toList(), "read again")
+      val savedPreview = CIMedia(41, 29, CIMediaSize.Preview)
+      val (fromSavedPreview, savedPreviewKept) = shape(savedPreview, loaded(refusedName)) { chat.isRefused("size $refusedPath") }
+      assertEquals(29f / 41, fromSavedPreview, 0.01f, "not the preview's saved size")
+      assertEquals(29f / 41, savedPreviewKept, 0.01f, "not the preview's saved size after the file's first bytes gave none")
+      assertEquals(29f / 41, shape(savedPreview, loaded(refusedName)).second, 0.01f)
+      assertEquals(1, sizeReads.count { it == refusedPath }, "read again in its scope")
+      shape(savedPreview, loaded(refusedName), scope = PictureScope()) { sizeReads.count { it == refusedPath } == 2 }
+      assertEquals(30f / 40, shape(null, null).second, 0.01f, "not the preview's size without a file")
+      assertEquals(9f / 16, shape(null, null, refusedPreview).second, 0.01f, "not 16:9 without the preview's size")
+    } finally {
+      pictures.close()
+      clearImageCaches()
+      clearRefusedPictures()
+      picture.delete()
+      refusedPicture.delete()
     }
   }
 

@@ -41,7 +41,7 @@ fun CIVideoView(
 ) {
   val blurred = remember { mutableStateOf(appPrefs.privacyMediaBlurRadius.get() > 0) }
   val preview = rememberPreview(image, if (smallView) previewCoverBox(smallContentPreviewSide(), image) else pictureBox)
-  val shownSize = media?.size ?: rememberPreviewSize(image, preview)
+  val shownSize = rememberMediaSize(media, null, image, preview).size
   Box(
     Modifier.layoutId(CHAT_IMAGE_LAYOUT_ID)
       .then(

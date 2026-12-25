@@ -219,7 +219,7 @@ fun ComposeLinkView(linkPreview: LinkPreview?, cancelPreview: () -> Unit, cancel
 fun ChatItemLinkView(linkPreview: LinkPreview, media: CIMedia?, showMenu: State<Boolean>, onLongClick: () -> Unit) {
   val preview = rememberPreview(linkPreview.image)
   val image = preview ?: emptyPicture
-  val shownSize = media?.size ?: rememberPreviewSize(linkPreview.image, preview)
+  val shownSize = rememberMediaSize(media, null, linkPreview.image, preview).size
   val tall = isTallMedia(shownSize.width, shownSize.height)
   Column(
     Modifier

@@ -11,6 +11,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import boofcv.struct.image.GrayU8
+import chat.simplex.common.model.CIFile
 import chat.simplex.common.model.CIMedia
 import chat.simplex.common.model.CIMediaSize
 import chat.simplex.common.model.CryptoFileArgs
@@ -434,6 +435,35 @@ fun rememberPreviewSize(dataUri: String, preview: ImageBitmap?): IntSize {
   val scope = LocalPictureScope.current
   val read = remember(dataUri) { previewSize(dataUri, scope) }
   return if (preview == null || preview === errorPicture) read else IntSize(preview.width, preview.height)
+}
+
+private val fileMediaCache: MutableMap<String, CIMedia> = Collections.synchronizedMap(object : LinkedHashMap<String, CIMedia>(1000, 0.75f, true) {
+  override fun removeEldestEntry(eldest: Map.Entry<String, CIMedia>): Boolean = size > 1000
+})
+
+private fun fileMedia(path: String, cryptoArgs: CryptoFileArgs?, scope: PictureScope): CIMedia? {
+  fileMediaCache[path]?.let { return it }
+  val refusal = "size $path"
+  if (scope.isRefused(refusal)) return null
+  val wakes = pictureWakes.get()
+  return when (val size = readPictureSize(path, cryptoArgs, PictureOrigin.Others)) {
+    is PictureResult.Opened -> CIMedia(size.value.width, size.value.height, CIMediaSize.File).also { fileMediaCache[path] = it }
+    PictureResult.Unsupported, PictureResult.Refused -> null.also { scope.refuse(refusal, wakes) }
+    PictureResult.Failed, PictureResult.Cancelled -> null
+  }
+}
+
+@Composable
+fun rememberMediaSize(media: CIMedia?, pictureFile: CIFile?, dataUri: String, preview: ImageBitmap?): CIMedia {
+  val scope = LocalPictureScope.current
+  val path = remember(pictureFile, media?.sizeFrom) { if (media?.sizeFrom == CIMediaSize.File) null else getLoadedFilePath(pictureFile) }
+  val loaded = remember(path) { mutableStateOf(path?.let { fileMediaCache[it] }) }
+  if (path != null && loaded.value == null) {
+    LaunchedEffect(path) {
+      loaded.value = withContext(Dispatchers.IO) { fileMedia(path, pictureFile?.fileSource?.cryptoArgs, scope) }
+    }
+  }
+  return media?.takeIf { it.sizeFrom == CIMediaSize.File } ?: loaded.value ?: media ?: rememberPreviewSize(dataUri, preview).let { CIMedia(it.width, it.height, CIMediaSize.Preview) }
 }
 
 const val DIB_EXTENSION = "dib"
