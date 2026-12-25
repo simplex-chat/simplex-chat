@@ -2196,7 +2196,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             (cci,) <$> liftIO (getItemParts db $ cChatItemId cci)
           case (cci, parts_) of
             (CChatItem SMDRcv ci@ChatItem {meta = CIMeta {itemLive}, content = CIRcvMsgContent mc}, Just (part :| parts))
-              | msgPart contText /= part -> messageError "x.msg.cont: continuation does not match the message"
+              | msgPart contText /= part -> logInfo "x.msg.cont: continuation does not match the message"
               | Just t <- splittableText mc -> do
                   let mc' = mc {text = t <> contText} :: MsgContent
                       (_, ParsedMarkdown ft_ _) = msgContentTexts mc'

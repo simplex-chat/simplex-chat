@@ -1322,6 +1322,7 @@ testLongMessageContinued ps = do
       bob <# "alice> start"
       bob ##> "+1 alice start"
       bob <## "added 👍"
+      sendBody "\1\2\3\6" $ XMsgCont (SharedMsgId "\1\2\3\4") " other text"
       sendBody "\1\2\3\5" $ XMsgCont (SharedMsgId "\1\2\3\4") " https://simplex.chat"
       bob <## " https://simplex.chat"
       readTVarIO updates `shouldReturn` [("start https://simplex.chat", 1)]
