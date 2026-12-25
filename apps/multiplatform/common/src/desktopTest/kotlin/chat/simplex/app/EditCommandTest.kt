@@ -26,6 +26,7 @@ import chat.simplex.common.views.chat.ComposeMessage
 import chat.simplex.common.views.chat.ComposeState
 import chat.simplex.common.views.chat.ComposeView
 import chat.simplex.common.views.chat.item.PreviewChatItemView
+import chat.simplex.common.views.chat.item.previewDate
 import chat.simplex.common.views.chat.item.showFullMessage
 import chat.simplex.common.views.helpers.AppBarHandler
 import chat.simplex.common.views.helpers.AppBarHeight
@@ -129,7 +130,7 @@ fun EditCommandMessage() = SimpleXTheme {
 
 @Composable
 fun EditCommandChat(draft: (ChatItem) -> ComposeState) {
-  val item = remember { recordedItem().let { it.copy(meta = it.meta.copy(itemStatus = CIStatus.RcvRead())) } }
+  val item = remember { recordedItem().let { it.copy(meta = it.meta.copy(itemTs = previewDate, itemStatus = CIStatus.RcvRead(), createdAt = previewDate, updatedAt = previewDate)) } }
   val chat = remember { recordedChat() }
   val composeState = remember { mutableStateOf(draft(item)) }
   ChatWithItems(listOf(item), remember { mutableStateOf(chat) }, composeState) { focusRequester ->
