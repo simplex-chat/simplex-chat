@@ -1603,6 +1603,7 @@ class Connection(TypedDict):
     viaUserContactLink: NotRequired[int]  # int64
     viaGroupLink: bool
     groupLinkId: NotRequired[str]
+    viaShortLink: NotRequired[str]
     xContactId: NotRequired[str]
     customUserProfileId: NotRequired[int]  # int64
     connType: "ConnType"
@@ -3273,7 +3274,7 @@ class RelayProfile(TypedDict):
     shortDescr: NotRequired[str]
     image: NotRequired[str]
 
-RelayStatus = Literal["new", "invited", "accepted", "acknowledgedRoster", "active", "inactive", "rejected"]
+RelayStatus = Literal["new", "invited", "accepted", "acknowledgedRoster", "active", "inactive", "rejected", "linkBlocked", "linkAuth"]
 
 class RemoteCtrlInfo(TypedDict):
     remoteCtrlId: int  # int64

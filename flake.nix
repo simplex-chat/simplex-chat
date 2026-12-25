@@ -148,6 +148,12 @@
               let
                   androidPkgs = pkgs.pkgsCross.aarch64-android-prebuilt;
                   android32Pkgs = pkgs.pkgsCross.armv7a-android-prebuilt;
+                  androidOpenSSL = (androidPkgs.openssl.override { static = true; }).overrideAttrs (_: {
+                      configureScript = "./Configure linux-aarch64";
+                  });
+                  android32OpenSSL = (android32Pkgs.openssl.override { static = true; enableKTLS = false; }).overrideAttrs (_: {
+                      configureScript = "./Configure linux-armv4";
+                  });
                   libsimplexExports = pkgs.writeText "libsimplex.map" "{ global: chat_*; hs_init*; local: *; };";
                   # For some reason building libiconv with nixpgks android setup produces
                   # LANGINFO_CODESET to be found, which is not compatible with android sdk 23;
@@ -294,7 +300,7 @@
                   packages.crypton.flags.support_aesni = false;
                   packages.direct-sqlcipher.flags.openssl = true;
                   packages.direct-sqlcipher.components.library.libs = pkgs.lib.mkForce [
-                    (android32Pkgs.openssl.override { static = true; enableKTLS = false; })
+                    android32OpenSSL
                   ];
                   packages.direct-sqlcipher.patches = [
                     ./scripts/nix/direct-sqlcipher-android-log.patch
@@ -302,7 +308,7 @@
                   packages.simplex-chat.flags.client_library = true;
                   packages.simplexmq.flags.client_library = true;
                   packages.simplexmq.components.library.libs = pkgs.lib.mkForce [
-                    (android32Pkgs.openssl.override { static = true; enableKTLS = false; })
+                    android32OpenSSL
                   ];
                   packages.process.configureFlags = [ "--configure-option=ac_cv_func_posix_spawnp=no" ];
                   packages.unix-time.configureFlags = [ "--configure-option=ac_cv_func_strptime_l=no" ];
@@ -376,7 +382,7 @@
                   packages.text.flags.simdutf = false;
                   packages.direct-sqlcipher.flags.openssl = true;
                   packages.direct-sqlcipher.components.library.libs = pkgs.lib.mkForce [
-                    (androidPkgs.openssl.override { static = true; })
+                    androidOpenSSL
                   ];
                   packages.direct-sqlcipher.patches = [
                     ./scripts/nix/direct-sqlcipher-android-log.patch
@@ -384,7 +390,7 @@
                   packages.simplex-chat.flags.client_library = true;
                   packages.simplexmq.flags.client_library = true;
                   packages.simplexmq.components.library.libs = pkgs.lib.mkForce [
-                    (androidPkgs.openssl.override { static = true; })
+                    androidOpenSSL
                   ];
                   packages.process.configureFlags = [ "--configure-option=ac_cv_func_posix_spawnp=no" ];
                   packages.unix-time.configureFlags = [ "--configure-option=ac_cv_func_strptime_l=no" ];

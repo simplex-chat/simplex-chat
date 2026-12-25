@@ -296,7 +296,7 @@ private func handleTextTaps(
                         let offsetX = centered ? (maxWidth - bounds.width) / 2 : 0
                         if bounds.offsetBy(dx: origins[i].x + offsetX, dy: origins[i].y).contains(point) {
                             let relativePoint = centered ? CGPoint(x: point.x - origins[i].x - offsetX, y: point.y - origins[i].y) : point
-                            index = CTLineGetStringIndexForPosition(lines[i], relativePoint)
+                            index = characterIndex(in: lines[i], at: relativePoint)
                             break
                         }
                     }
@@ -348,6 +348,14 @@ private func handleTextTaps(
         }
         return if let linkURL { (linkURL, browser, simplex) } else { nil }
     }
+}
+
+func characterIndex(in line: CTLine, at point: CGPoint) -> CFIndex {
+    let caret = CTLineGetStringIndexForPosition(line, point)
+    guard caret > CTLineGetStringRange(line).location else { return caret }
+    let start = CTLineGetOffsetForStringIndex(line, caret - 1, nil)
+    let end = CTLineGetOffsetForStringIndex(line, caret, nil)
+    return (min(start, end) ..< max(start, end)).contains(point.x) ? caret - 1 : caret
 }
 
 func hiddenSecretsView<V: View>(_ v: V) -> some View {
@@ -410,13 +418,14 @@ private func openWallet(_ walletUri: String) {
 }
 
 func noWalletAlert(_ walletUri: String) -> UIViewController {
-    let qrCode = UIHostingController(rootView: QRCode(uri: walletUri, withLogo: false)).view!
+    let size: CGFloat = 200
+    let qrCode = UIHostingController(rootView: QRCode(uri: walletUri, withLogo: false).frame(width: size, height: size)).view!
     qrCode.backgroundColor = .clear
     return OpenChatAlertViewController(
         profileName: NSLocalizedString("No wallet app", comment: "alert title"),
         profileFullName: "",
         profileImage: qrCode,
-        imageSize: 200,
+        imageSize: size,
         information: NSLocalizedString("Scan the QR code with a wallet on another device.", comment: "alert message"),
         cancelTitle: NSLocalizedString("Cancel", comment: "alert button"),
         confirmTitle: NSLocalizedString("Copy", comment: "alert button"),

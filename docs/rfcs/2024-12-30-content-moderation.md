@@ -86,7 +86,7 @@ While full blocking may be seen as draconian, for the people who repeatedly viol
 
 ### Implement ability to submit reports to group owners and moderators
 
-This is covered under a [separate RFC](./2024-12-28-reports.md) and is currently in progress. This would improve the ability of group owners to moderate their groups, and would also improve our ability to moderate all listed groups, both manually and automatically, as Directory Service has moderation rights.
+This is covered under a [separate RFC](./done/2024-12-28-reports.md) and is currently in progress. This would improve the ability of group owners to moderate their groups, and would also improve our ability to moderate all listed groups, both manually and automatically, as Directory Service has moderation rights.
 
 ### Implement ability to submit reports to 3rd party server operators
 
@@ -111,7 +111,7 @@ While both these measures are undesirable and would result in network fragmentat
 To summarize, the changes that are planned in the near future:
 
 - client-side notifications that files or group links were blocked (as opposed to show error, creating an impression that something is not working).
-- [content reports](./2024-12-28-reports.md) to group owners and moderators.
+- [content reports](./done/2024-12-28-reports.md) to group owners and moderators.
 - additional short notice about conditions of use that apply to file uploads prior to the first upload.
 
 Additional simple changes that are considered:

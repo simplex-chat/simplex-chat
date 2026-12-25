@@ -5,12 +5,7 @@ import UIKit
 @testable import SimpleXChat
 
 class RecordedAPITestCase: XCTestCase {
-    private let sendCmd = sendSimpleXCmdStr
-    private let parseMarkdown = parseSimpleXMarkdownText
-    private let parseUri = parseSanitizeUri
-    private let lock = NSLock()
-    private var unrecorded: [String] = []
-    private var commands: [String: Any] = [:]
+    private let core = RecordedCore()
     var shownLocalChats: [String] = []
     var opened = 0
 
@@ -28,9 +23,7 @@ class RecordedAPITestCase: XCTestCase {
         ChatModel.shared.chatId = nil
         ChatModel.shared.appOpenUrl = nil
         ChatModel.shared.currentUser = nil
-        sendSimpleXCmdStr = sendCmd
-        parseSimpleXMarkdownText = parseMarkdown
-        parseSanitizeUri = parseUri
+        core.restore()
         XCTAssertEqual(requests(), [], "requests without recorded responses")
     }
 }
@@ -299,44 +292,18 @@ final class NameAlertsTests: RecordedAPITestCase {
 
 extension RecordedAPITestCase {
     func recorded(_ fixture: String, recordedKey: @escaping (String) -> String = { $0 }, unanswered: Set<String> = []) throws {
-        let responses = try XCTUnwrap(try fixtureJSON(fixture) as? [String: [String: Any]])
-        let commands = responses["commands"] ?? [:]
-        let markdown = responses["markdown"] ?? [:]
-        let uris = responses["uris"] ?? [:]
-        self.commands = commands
-        sendSimpleXCmdStr = { [unowned self] cmd, _, _ in
-            guard !unanswered.contains(cmd), let response = commands[recordedKey(cmd)] else { self.unrecordedRequest(cmd); return nil }
-            return try? JSONSerialization.data(withJSONObject: singleFieldJSON(response))
-        }
-        parseSimpleXMarkdownText = { [unowned self] str in
-            guard let parsed = markdown[str] else { self.unrecordedRequest("markdown \(str)"); return nil }
-            return try? jsonDecoder.decode(ParsedMarkdown.self, from: JSONSerialization.data(withJSONObject: singleFieldJSON(parsed)))
-        }
-        parseSanitizeUri = { [unowned self] str, safe in
-            guard !safe, let parsed = uris[str] else { self.unrecordedRequest("uri \(str)"); return nil }
-            return try? jsonDecoder.decode(ParsedUri.self, from: JSONSerialization.data(withJSONObject: singleFieldJSON(parsed)))
-        }
+        try core.replay(fixture, recordedKey: recordedKey, unanswered: unanswered)
     }
 
     func recordedResult<R: ChatAPIResult>(_ cmd: String) throws -> R {
-        let response = try XCTUnwrap(commands[cmd], "no recorded response to \(cmd)")
+        let response = try XCTUnwrap(core.commands[cmd], "no recorded response to \(cmd)")
         let r: APIResult<R> = decodeAPIResult(try JSONSerialization.data(withJSONObject: singleFieldJSON(response)))
         guard case let .result(res) = r else { throw RecordedResponseError(cmd: cmd, responseType: r.responseType) }
         return res
     }
 
-    private func unrecordedRequest(_ request: String) {
-        locked { unrecorded.append(request) }
-    }
-
     func requests() -> [String] {
-        locked { unrecorded }
-    }
-
-    private func locked<T>(_ f: () -> T) -> T {
-        lock.lock()
-        defer { lock.unlock() }
-        return f()
+        core.requests()
     }
 
     @MainActor
@@ -350,14 +317,14 @@ extension RecordedAPITestCase {
         let shown = requests()
         XCTAssertEqual(shown.count, 1, "\(shown)", file: file, line: line)
         XCTAssertTrue(shown.allSatisfy(expected), "\(shown)", file: file, line: line)
-        locked { unrecorded.removeAll() }
+        core.clearRequests()
     }
 
     @MainActor
     func assertRequested(_ expected: [String], file: StaticString = #filePath, line: UInt = #line) async throws {
         try? await waitFor { self.requests().sorted() == expected.sorted() }
         XCTAssertEqual(requests().sorted(), expected.sorted(), file: file, line: line)
-        locked { unrecorded.removeAll() }
+        core.clearRequests()
     }
 
     @MainActor
@@ -460,26 +427,6 @@ private struct RecordedResponseError: Error {
     var cmd: String
     var responseType: String
 }
-
-func fixtureJSON(_ fixture: String) throws -> Any {
-    let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../tests/fixtures/api/\(fixture).json")
-    return try JSONSerialization.jsonObject(with: Data(contentsOf: url))
-}
-
-func singleFieldJSON(_ value: Any) -> Any {
-    if let object = value as? [String: Any] {
-        var fields = object.mapValues(singleFieldJSON)
-        guard let tag = object["type"] as? String, !msgContentTypes.contains(tag) else { return fields }
-        fields["type"] = nil
-        return ["_owsf": true, tag: fields]
-    } else if let array = value as? [Any] {
-        return array.map(singleFieldJSON)
-    } else {
-        return value
-    }
-}
-
-private let msgContentTypes: Set<String> = ["text", "link", "image", "video", "voice", "file", "report", "chat"]
 
 @MainActor
 func waitFor(_ condition: @escaping () -> Bool) async throws {
