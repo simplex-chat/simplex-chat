@@ -36,7 +36,7 @@ import Simplex.Chat.Controller (ChatConfig (..), ChatController (..), ChatError 
 import Simplex.Chat.Core (sendChatCmdStr)
 import Simplex.Chat.Messages (AChat (..), AChatItem (..), AChatItemUpdate (..), CChatItem (..), CIMeta (CIMeta, itemText), CIQuote (CIQuote, content), Chat (..), ChatItem (ChatItem, meta, quotedItem, reactions), ChatItemId)
 import Simplex.Chat.Options
-import Simplex.Chat.Protocol (ChatMessage (ChatMessage), ChatMsgEvent (XMsgCont, XMsgNew), MsgContent (MCText), MsgPriority (..), chatMsgToBody, msgContentText, supportedChatVRange)
+import Simplex.Chat.Protocol (ChatMessage (ChatMessage), ChatMsgEvent (XMsgCont, XMsgNew), MsgContent (MCText), MsgPriority (..), blockRoom, chatMsgToBody, mcSimple, msgContentText, supportedChatVRange)
 import Simplex.Chat.Store.Shared (StoreError (SELargeMsg))
 import Simplex.Chat.Terminal.Notification (hideException)
 import Simplex.Chat.Terminal.Output (ChatTerminal (ChatTerminal, activeTo))
@@ -106,6 +106,7 @@ chatDirectTests = do
     it "complete long message with its reactions and links" testLongMessageContinued
     it "forward long message" testForwardLongMessage
     it "first message by invitation over one block fails as too large" testInvitationMessageTooLarge
+    it "feed post over one block fails as too large" testFeedMessageTooLarge
 #if !defined(dbPostgres)
     it "edit of a message without parts does not write its parts" testEditWithoutParts
 #endif
@@ -1336,10 +1337,20 @@ testInvitationMessageTooLarge =
       contactSLinkData <- getTermLine bob
       bob ##> ("/_prepare contact 1 " <> fullLink <> " " <> shortLink <> " " <> contactSLinkData)
       bob <## "alice: contact is prepared"
-      Left (ChatErrorStore SELargeMsg) <- sendChatCmdStr (chatController bob) ("/_connect contact @2 text " <> replicate 16000 'a')
+      let room = blockRoom supportedChatVRange $ XMsgNew $ mcSimple $ MCText ""
+      Left (ChatErrorStore SELargeMsg) <- sendChatCmdStr (chatController bob) ("/_connect contact @2 text " <> replicate (room + 1) 'a')
       concurrently_
         (bob <## "alice (Alice): contact is connected")
         (alice <## "bob (Bob): contact is connected")
+
+testFeedMessageTooLarge :: HasCallStack => TestParams -> IO ()
+testFeedMessageTooLarge =
+  testChat2 aliceProfile bobProfile $
+    \alice bob -> do
+      connectUsers alice bob
+      let room = blockRoom supportedChatVRange $ XMsgNew $ mcSimple $ MCText ""
+      Left (ChatErrorStore SELargeMsg) <- sendChatCmdStr (chatController alice) ("/feed " <> replicate (room + 1) 'a')
+      alice <##> bob
 
 testForwardLongMessage :: HasCallStack => TestParams -> IO ()
 testForwardLongMessage =

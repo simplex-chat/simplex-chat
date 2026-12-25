@@ -2450,9 +2450,7 @@ createSndMessages idsEvents = do
 assertOneBlock :: ChatMsgEvent 'Json -> CM ()
 assertOneBlock evt = do
   vr <- chatVersionRange
-  case encodeChatMessage maxEncodedMsgLength ChatMessage {chatVRange = vr, msgId = Just $ SharedMsgId $ B.replicate 12 '0', chatMsgEvent = evt} of
-    ECMLarge -> throwError $ ChatErrorStore SELargeMsg
-    ECMEncoded _ -> pure ()
+  when (blockRoom vr evt < 0) $ throwError $ ChatErrorStore SELargeMsg
 
 groupMsgSigning :: Bool -> GroupInfoKeys -> ChatMsgEvent e -> Maybe MsgSigning
 groupMsgSigning sign (GIK gInfo@GroupInfo {membership = GroupMember {memberId}} gks) evt
