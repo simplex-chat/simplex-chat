@@ -8,6 +8,7 @@
 module Simplex.Chat.Options
   ( ChatOpts (..),
     CoreChatOpts (..),
+    RelayAdminGroupOption (..),
     CreateBotOpts (..),
     ChatCmdLog (..),
     chatOptsP,
@@ -30,6 +31,7 @@ import Network.Socket (HostName)
 import Numeric.Natural (Natural)
 import Options.Applicative
 import Simplex.Chat.Controller (ChatLogLevel (..), SimpleNetCfg (..), WebPreviewConfig (..), updateStr, versionNumber, versionString)
+import Simplex.Chat.Types (ShortLinkContact)
 import Simplex.FileTransfer.Description (mb)
 import Simplex.Messaging.Client (HostMode (..), SMPWebPortServers (..), SocksMode (..), textToHostMode)
 import Simplex.Messaging.Encoding.String
@@ -81,6 +83,8 @@ data CoreChatOpts = CoreChatOpts
     migrationBackupPath :: Maybe FilePath,
     maintenance :: Bool    
   }
+
+data RelayAdminGroupOption = RAGCreate | RAGJoin ShortLinkContact | RAGDelete
 
 data CreateBotOpts = CreateBotOpts
   { botDisplayName :: Text,

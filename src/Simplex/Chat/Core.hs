@@ -10,6 +10,7 @@ module Simplex.Chat.Core
     sendChatCmdStr,
     sendChatCmd,
     printResponseEvent,
+    runRelayAdminGroupOption,
   )
 where
 
@@ -30,7 +31,7 @@ import Data.Time.LocalTime (getCurrentTimeZone)
 import Simplex.Chat
 import Simplex.Chat.Controller
 import Simplex.Chat.Library.Commands
-import Simplex.Chat.Options (ChatOpts (..), CoreChatOpts (..), CreateBotOpts (..))
+import Simplex.Chat.Options (ChatOpts (..), CoreChatOpts (..), CreateBotOpts (..), RelayAdminGroupOption)
 import Simplex.Chat.Remote.Types (RemoteHostId)
 import Simplex.Chat.Store.Profiles
 import Simplex.Chat.Store.Shared (StoreError (..))
@@ -200,6 +201,9 @@ askCreateRelayAddress cc@ChatController {chatStore} user@User {userId} server_ h
     addressStr (CCLink cReq shortLink) = B.unpack $ maybe cReqStr strEncode shortLink
       where
         cReqStr = strEncode $ simplexChatContact cReq
+
+runRelayAdminGroupOption :: ChatController -> User -> RelayAdminGroupOption -> IO ()
+runRelayAdminGroupOption _ _ _ = pure ()
 
 printResponseEvent :: ChatResponseEvent r => (Maybe RemoteHostId, Maybe User) -> ChatConfig -> Either ChatError r -> IO ()
 printResponseEvent hu cfg = \case

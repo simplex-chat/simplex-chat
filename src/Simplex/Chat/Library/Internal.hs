@@ -1808,6 +1808,18 @@ deleteGroupLink_ user gInfo conn = do
   deleteAgentConnectionAsync $ aConnId conn
   withStore' $ \db -> deleteGroupLink db user gInfo
 
+recordPublicGroupReport :: User -> GroupInfo -> GroupMember -> ReportReason -> Text -> CM ()
+recordPublicGroupReport _ _ _ _ _ = throwCmdError "not supported"
+
+postPublicGroupReport :: User -> GroupInfo -> GroupMember -> ReportReason -> Text -> CM ()
+postPublicGroupReport _ _ _ _ _ = throwCmdError "not supported"
+
+getRelayAdminGroup :: User -> CM (Maybe GroupInfo)
+getRelayAdminGroup _ = pure Nothing
+
+sendRelayNotice :: User -> GroupInfoKeys -> Maybe GroupMemberId -> ChatRelayNotice -> CM ()
+sendRelayNotice _ _ _ _ = throwCmdError "not supported"
+
 startProximateTimedItemThread :: User -> (ChatRef, ChatItemId) -> UTCTime -> CM ()
 startProximateTimedItemThread user itemRef deleteAt = do
   interval <- asks (cleanupManagerInterval . config)
