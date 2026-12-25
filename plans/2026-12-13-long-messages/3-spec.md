@@ -235,7 +235,7 @@ state: partial {p : ps}
     a relay forwards it; the last one with the notification of D17
   event: x.msg.cont as above, in the main scope, the joined text against the group's rule on SimpleX links
     dropped with a warning, as such an edit
-  event: x.msg.cont as above, of an item without text, such as a rejected or moderated head
+  event: x.msg.cont as above, of an item without text, such as a rejected head, or one moderated with full deletion
     dropped with a log, not forwarded
   event: x.msg.cont whose text does not match p
     dropped with a log
@@ -533,7 +533,10 @@ Design choices of the build:
 14. A relay requests a notification for the last continuation only when its sender requested one.
     The relay's item does not show whether the head was an edit "as new" or one that raised the priority.
     The relay also requires the last block (D17).
-15. A continuation of an item without text, such as a rejected or moderated head, is dropped and not forwarded.
+15. A continuation of an item without text, such as a rejected head, or one moderated with full deletion,
+    is dropped and not forwarded.
+    A head moderated without full deletion keeps its content, so its continuations complete it and are forwarded,
+    as master applies an edit of such an item.
 16. The relay version check of D5 is in `sendGroupSignedMessages_`, where the recipients are known.
     It refuses the whole send before its messages are delivered.
     The rows of that send are already stored; the cleanup of messages deletes them after 30 days.
@@ -622,6 +625,8 @@ Design choices of the build:
 `View.hs`:
 - `CEvtChatItemUpdated` of an item with `itemPartial`, whose new text extends the old: the added text only.
   An edit of a partial item shows as an edit.
+  Except: an edit of an already edited partial item whose start begins with the text received shows as added text,
+  in the terminal app only.
 
 `Store/Messages.hs` (section 1.3):
 - `getPendingGroupMessages`: also reads `chat_msg_event`, and returns the rows through `attachMsgConts`.
@@ -698,7 +703,7 @@ iOS `ComposeView.swift`, `SimpleXChat/ImageUtils.swift`:
   - `SELargeMsg` for a message 1 byte over one block, and the contacts still connect, as on master.
 - "feed post over one block fails as too large" (D35):
   - `SELargeMsg` for a post 1 byte over one block; the contact receives nothing.
-- "show the send error of any part of a long message until an edit is sent" (D40):
+- "show the send error of any part of a long message until an edit is sent" (R12, D40):
   - the agent's reports are injected with `processAgentMessage` for each part's agent message ID;
   - without receipts: sent, then a continuation fails, then a later one is sent: error;
   - then an edit's head is sent: sent;
@@ -706,7 +711,8 @@ iOS `ComposeView.swift`, `SimpleXChat/ImageUtils.swift`:
   - another item, received, then its edit fails: error.
 - "edit of a message without parts does not write its parts" (D26), SQLite only:
   - the recipient's query stats have no write of `parts_expected` after the edit of an ordinary message.
-- "complete long message with its reactions and links" (R3, D20):
+- "complete long message with its reactions and links" (R3, D20, D22):
+  - a continuation that does not match is dropped without an error event;
   - the update of a continuation keeps the reaction to the start;
   - a link in the continuation is found by the link filter.
 
@@ -743,7 +749,7 @@ iOS `ComposeView.swift`, `SimpleXChat/ImageUtils.swift`:
   - mode mentions only: a head without the mention, then its continuation with it;
   - the same with the item read before its continuation;
   - mode all: the same.
-- "show the send error of a member's continuation in that member's status until an edit is sent" (D40):
+- "show the send error of a member's continuation in that member's status until an edit is sent" (R12, D40):
   - both members received; a continuation to one of them fails: that member's status is an error, the other's is not;
   - an edit's head is sent: that member's status is sent, the other's stays received, and the item stays received.
 - "send signed message over one block only by its signature whole" (R1, D28):

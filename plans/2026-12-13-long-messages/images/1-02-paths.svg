@@ -19,8 +19,9 @@
 <rect x="668" y="42" width="190" height="109" rx="8" fill="#ffffff" stroke="#9aa3ae"/>
 <text x="678" y="62" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#1b2330">Recipient's app</text>
 <text x="678" y="79" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">one message, completed</text>
-<text x="678" y="96" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">in place; bots and Claude</text>
-<text x="678" y="113" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">act on the whole text</text>
+<text x="678" y="96" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">in place; Claude acts on</text>
+<text x="678" y="113" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">the whole text; other bots</text>
+<text x="678" y="130" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">act on its start</text>
 <line x1="210" y1="96.5" x2="230" y2="96.5" stroke="#9aa3ae" stroke-width="1.5"/>
 <path d="M236 96.5 l-8 -4 v8 z" fill="#9aa3ae"/>
 <line x1="426" y1="96.5" x2="446" y2="96.5" stroke="#9aa3ae" stroke-width="1.5"/>

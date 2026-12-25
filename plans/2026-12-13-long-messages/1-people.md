@@ -38,7 +38,8 @@ An image with a long text is the main case (D4).
 - U4: a recipient.
   - Outcome: sees the message as soon as its first block arrives.
   - The message is completed as the rest arrives, with one notification.
-  - Bots and Claude act on the whole text.
+  - Claude acts on the whole text.
+  - Other bots are not changed: they act on its start, and its rest arrives as updates.
 - U5: anyone replying to a long message.
   - Outcome: the reply is sent.
 - U6: a channel owner whose relay has an older version.
@@ -82,7 +83,8 @@ The recipient:
   - one message, shown with its first block;
   - completed in place by the other blocks, without "edited" (D20);
   - one notification, with the start of the text;
-  - push notifications with the first and the last block; the last completes the message silently (D17).
+  - push notifications with the first and the last block; the last completes the message silently (D17);
+  - a block that adds a mention of the user notifies, in a chat with notifications for mentions only (D37).
 
 A lost continuation:
 - After: the text received, still marked as partial in the API (D9, D26).
@@ -221,7 +223,8 @@ Source: D2, D3 and D7.
 - It accepts a continuation only when it matches the next part that the head lists.
 - It accepts a continuation whenever it arrives, with no edit time limit.
 - While the rest is expected, the item carries the mark `itemPartial` in the API.
-  So bots and Claude act on the whole text.
+  So Claude's plugin acts on the whole text.
+  Other bots are not changed: they act on the start, and the rest arrives as updates.
   The mark stays when the rest never comes (D26).
   Claude's plugin stops waiting for it at the author's next message.
 - An edit's start replaces the item's text at once, and its continuations complete it in place.
@@ -245,7 +248,8 @@ Source: D2, D3 and D7.
 
 - Relays and admins forward each block of a new message or an edit as it arrives.
 - They forward only the continuations that match the head.
-- They check the text with each continuation by the group's rule on SimpleX links, as an edit's text.
+- They check the text with each continuation by the group's rule on SimpleX links in the main scope,
+  as a new message's text.
 - History sends a long item as its head and continuations.
 - A long post to a channel with a relay of an older version is refused as a message that is too large.
 - Source: D5, D20, D22 and D24.
@@ -347,7 +351,7 @@ flowchart LR
   N --> F["Relays and admins: forward each block as received; history"]
   N --> RC["Recipient's core: shows the head at once, adds each continuation in place"]
   F --> RC
-  RC --> RA["Apps: one message, completed in place. Bots and Claude: act on the whole text"]
+  RC --> RA["Apps: one message, completed in place. Claude: acts on the whole text. Other bots: act on its start"]
 ```
 
 The paths:
