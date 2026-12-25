@@ -101,6 +101,22 @@ char *chat_decrypt_file(char *fromPath, char *key, char *nonce, char *toPath);
 // Image resizing
 char *chat_resize_image(char *data, int len, int maxSize, int png);
 char *chat_resize_image_uri(char *data, int len, int maxSize);
+
+// Pictures in the core's sandbox; status: 0 a still; 1 unsupported format; 2 refused;
+// 3 the first frame of an animation that is not played; 4 an animation to play; 5 a failure other than the picture's
+typedef struct {
+    int32_t status;
+    int32_t width;
+    int32_t height;
+    int32_t frame_count;
+    int32_t loop_count;
+    int32_t has_alpha;
+    int32_t colour_profile;
+} chat_image_info;
+char *chat_prepare_image(char *path, int fd, char *options);
+void *chat_image_open(char *source, char *key, char *nonce, int origin, int maxWidth, int maxHeight, chat_image_info *info);
+int chat_image_next_frame(void *image, uint8_t *pixels, int rowBytes, int height, int bgra);
+void chat_image_close(void *image);
 ```
 
 ### [Swift Bridge Functions (SimpleXAPI.swift)](../Shared/Model/SimpleXAPI.swift#L93-L221)
