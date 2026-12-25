@@ -1,7 +1,6 @@
 # In-band reports to relay operators and notices to owners: specification
 
 Part 3 of the plan. People: [1-people.md](1-people.md).
-Open questions: [questions.md](questions.md); a point marked with a question is built after its answer.
 
 Base: origin/master d7fcafd7a, chat protocol version 23.
 Names: core and protocol use the term public group, and app model types keep the core names;
@@ -222,7 +221,7 @@ Just False on an error, which is shown as an event.
 
 `sendRelayNotice`: `sendGroupMessage'` of `XGrpRelayNotice` to the current owners of the group
 whose version supports `relayReportsVersion`, as `sendRelayCapIfNeeded` sends to owners (Internal.hs:2756-2767);
-with a member ID, only to that owner (Q14). The owners are read from the database at the call.
+with a member ID, only to that owner. The owners are read from the database at the call.
 
 `src/Simplex/Chat/Library/Commands.hs`:
 
@@ -277,7 +276,7 @@ While suspended:
 - owners' posts are received and stored; delivery tasks are created only for relay removal,
   as for a relay that does not serve the group (`MSG` in Subscriber.hs:1036-1040: the flag added to that condition);
   posts received while suspended are not delivered after `/resume`;
-- (Q14) a message of an owner that gives delivery tasks, before that filter, is answered with `sendRelayNotice`
+- a message of an owner that gives delivery tasks, before that filter, is answered with `sendRelayNotice`
   `CRNSuspended` to that owner; its version is recorded from the message before (`updateMemberChatVRange`
   in `saveGroupRcvMsg`, Internal.hs:1909-1919, :3001), so an owner who updated the app or became an owner
   during the suspension gets the notice at its next post;
@@ -303,9 +302,9 @@ the flag changes no field that they check, and the tasks of a group with suspend
 | Event | Effect |
 |---|---|
 | `x.grp.relay.notice` `suspended` from a relay member, `group_relays.delivery_suspended` = 0 | `delivery_suspended` = 1; `RGERelayNotice` item; `CEvtGroupRelayUpdated` (Controller.hs:1060) |
-| `x.grp.relay.notice` `suspended`, `delivery_suspended` = 1 | none (Q14) |
+| `x.grp.relay.notice` `suspended`, `delivery_suspended` = 1 | none |
 | `x.grp.relay.notice` `resumed`, `delivery_suspended` = 1 | `delivery_suspended` = 0; item; `CEvtGroupRelayUpdated` |
-| `x.grp.relay.notice` `resumed`, `delivery_suspended` = 0 | none (Q14) |
+| `x.grp.relay.notice` `resumed`, `delivery_suspended` = 0 | none |
 | `x.grp.relay.notice` with a text, or unknown | item |
 
 Apps, the notice item, a received message of the relay member:
@@ -393,11 +392,11 @@ on XGrpRelayReport reason text from member m of group g, message with shared msg
   otherwise:
     m.report_received_at = now
     file <- writeReportsFile g m reason text
-    relayOperatorsGroup user:
-      Nothing -> file = Just True -> XGrpRelayReportOk s to m
-      Just og ->
-        k = g.relay_link_position, 0 when absent
-        after relayReportDelay * k: postPublicGroupReport user g m reason text s (file /= Just False)
+    relayOperatorsGroup user = Nothing:
+      file = Just True -> XGrpRelayReportOk s to m
+    relayOperatorsGroup user = Just og:
+      k = g.relay_link_position, 0 when absent
+      after relayReportDelay * k: postPublicGroupReport user g m reason text s (file /= Just False)
 
 postPublicGroupReport user g m reason text s sendOk:
   og = relayOperatorsGroup user, members = its current members
@@ -413,7 +412,7 @@ relayOperatorsGroup user = the group of users.operators_group_id
 
 `x.grp.relay.report.ok` is sent once the report is in each place the relay keeps reports:
 with the file and a group, after the post, when the file line was also written; with one of them, after it.
-A relay without both sends none: test relays, and a relay whose membership in the operators' group
+A relay with neither sends none: test relays, and a relay whose membership in the operators' group
 is not yet current and that has no file.
 The wait is in a thread of the relay: a report accepted less than 10 s × k before a restart is not posted.
 A post longer than `maxEncodedMsgLength`, 15602 bytes (Protocol.hs:1024-1025), is not created (`SELargeMsg`,
@@ -437,7 +436,7 @@ Store/Messages.hs:248): it is not posted, and the reporter gets no `x.grp.relay.
 
 `users.operators_group_id` references `groups` with `ON DELETE SET NULL`.
 `operatorsGroupProfile`: the name `Relay operators`; `groupPreferences.commands`, one `CBCCommand` per action,
-with the labels of part 1 and the parameters of Q12.
+with the labels and the parameters of part 1 (`CBCCommand {keyword, label, params}`, Types/Preferences.hs:438-443).
 
 ### Commands in the operators' group
 
@@ -687,8 +686,8 @@ Core:
 | `src/Simplex/Chat/Options.hs` | `operatorsGroup`; `reportsFile` |
 | `src/Simplex/Chat/Core.hs` | the option and the start check in `runSimplexChat` |
 | `src/Simplex/Chat/Library/Commands.hs` | handlers and parsers of section 4; `relayCommandP`, replies; `runRelayOperators`, started for the relay user with the link checks, stopped in `stopChatController`; link check writes `relay_link_position`; the job spec parameter of `leaveChannelRelay` |
-| `src/Simplex/Chat/Library/Subscriber.hs` | `x.grp.relay.report`, `x.grp.relay.report.ok`, `x.grp.relay.notice`; the notice to an owner's post while suspended (Q14); `checkSendRcpt`; report statuses on `SENT` and `RCVD`; the suspension flag in `MSG` and in `sendHistory`; `ROECommand` and `ROEFirstOwner` to `relayOperatorsQ`; `DJRelayDeleted` in the job worker; the delayed `postPublicGroupReport` |
-| `src/Simplex/Chat/Library/Internal.hs` | `sendRelayNotice` with its member parameter (Q14); `relayOperatorsGroup`, `relayCollectsReports`, `writeReportsFile`; `reportPost`, `reportPostSharedMsgId`, `postPublicGroupReport`; the shared msg ID of `createSndMessages` and `sendGroupSignedMessages_` |
+| `src/Simplex/Chat/Library/Subscriber.hs` | `x.grp.relay.report`, `x.grp.relay.report.ok`, `x.grp.relay.notice`; the notice to an owner's post while suspended; `checkSendRcpt`; report statuses on `SENT` and `RCVD`; the suspension flag in `MSG` and in `sendHistory`; `ROECommand` and `ROEFirstOwner` to `relayOperatorsQ`; `DJRelayDeleted` in the job worker; the delayed `postPublicGroupReport` |
+| `src/Simplex/Chat/Library/Internal.hs` | `sendRelayNotice` with its member parameter; `relayOperatorsGroup`, `relayCollectsReports`, `writeReportsFile`; `reportPost`, `reportPostSharedMsgId`, `postPublicGroupReport`; the shared msg ID of `createSndMessages` and `sendGroupSignedMessages_` |
 | `src/Simplex/Chat/Store/Messages.hs` | the parameter `Maybe SharedMsgId` of `createNewSndMessage`; Nothing: a random ID, as now |
 | `src/Simplex/Chat/Store/Groups.hs` | the operators' group ID; the link position; the suspension flag; `delivery_suspended` of group relays; acceptance of a member's report; the check of a shared msg ID in a group; relay groups by link; the stored report and its statuses |
 | `src/Simplex/Chat/Store/Delivery.hs` | the tag of `DJRelayDeleted` |
@@ -753,7 +752,7 @@ and `relayChecksInterval`; unit tests in `tests/ProtocolTests.hs`.
 | R9 | relays 1 and 2 of operator A and relay 3 of operator B: one post in each group; the post is by the relay at place 0; the relay at place 1 sends `x.grp.relay.report.ok` without posting |
 | R10 | the exact post text with and without each optional field; an `x.grp.relay.report` with a text of 400 characters, sent to the relays by `sendRelaysEvent` (tests/ChatTests/Groups.hs:14255-14263), is posted with its first 300 |
 | R11 | `/suspend ‹link›` in either link scheme: the two relays of the group reply, a relay without the group stays silent; a command from a member, from a relay member, and a command quoted in a post: no reply and no change |
-| R13 | owners get the notice items, unread, with `chat_ts` of the group updated; subscribers get none; an owner's post is not delivered by the relay with suspended delivery, also after `/resume`; after `/resume` the next post is; a subscriber who joins while delivery is suspended gets no history; the relay's status and its web page are unchanged; an owner of version 23 who updates during the suspension, and a member made owner during it, get the notice item after their next post; an owner with the item gets no second one after a post (Q14) |
+| R13 | owners get the notice items, unread, with `chat_ts` of the group updated; subscribers get none; an owner's post is not delivered by the relay with suspended delivery, also after `/resume`; after `/resume` the next post is; a subscriber who joins while delivery is suspended gets no history; the relay's status and its web page are unchanged; an owner of version 23 who updates during the suspension, and a member made owner during it, get the notice item after their next post; an owner with the item gets no second one after a post |
 | R14 | `/leave`: the reply, a new invitation is refused; `/allow`: the next invitation is accepted; `/delete`: subscribers see the relay leave, the relay has no group record, the owner adds it again |
 | R15 | the options: create prints a link; the link is deleted after `operatorsLinkTTL`; create with a group prints a new link; join; delete as owner and as member: the group stays for the other members |
 | R16 | the command menu is in the group profile; the first member via the link gets the owner role, and the link is deleted |
