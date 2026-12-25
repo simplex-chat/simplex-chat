@@ -95,7 +95,7 @@
                 "localDisplayName": "bob",
                 "memberCategory": "user",
                 "memberChatVRange": {
-                  "maxVersion": 23,
+                  "maxVersion": 24,
                   "minVersion": 9
                 },
                 "memberContactId": 1,
@@ -154,7 +154,7 @@
                 "activeConn": {
                   "agentConnId": "agentConnId",
                   "authErrCounter": 0,
-                  "connChatVersion": 23,
+                  "connChatVersion": 24,
                   "connId": 2,
                   "connLevel": 0,
                   "connStatus": {
@@ -166,7 +166,7 @@
                   "entityId": 1,
                   "localAlias": "",
                   "peerChatVRange": {
-                    "maxVersion": 23,
+                    "maxVersion": 24,
                     "minVersion": 9
                   },
                   "pqEncryption": false,
@@ -185,7 +185,7 @@
                 "localDisplayName": "alice",
                 "memberCategory": "host",
                 "memberChatVRange": {
-                  "maxVersion": 23,
+                  "maxVersion": 24,
                   "minVersion": 9
                 },
                 "memberContactId": 2,
@@ -431,7 +431,7 @@
                 "localDisplayName": "bob",
                 "memberCategory": "user",
                 "memberChatVRange": {
-                  "maxVersion": 23,
+                  "maxVersion": 24,
                   "minVersion": 9
                 },
                 "memberContactId": 1,
@@ -490,7 +490,7 @@
                 "activeConn": {
                   "agentConnId": "agentConnId",
                   "authErrCounter": 0,
-                  "connChatVersion": 23,
+                  "connChatVersion": 24,
                   "connId": 2,
                   "connLevel": 0,
                   "connStatus": {
@@ -502,7 +502,7 @@
                   "entityId": 1,
                   "localAlias": "",
                   "peerChatVRange": {
-                    "maxVersion": 23,
+                    "maxVersion": 24,
                     "minVersion": 9
                   },
                   "pqEncryption": false,
@@ -521,7 +521,7 @@
                 "localDisplayName": "alice",
                 "memberCategory": "host",
                 "memberChatVRange": {
-                  "maxVersion": 23,
+                  "maxVersion": 24,
                   "minVersion": 9
                 },
                 "memberContactId": 2,
@@ -768,7 +768,7 @@
                 "localDisplayName": "bob",
                 "memberCategory": "user",
                 "memberChatVRange": {
-                  "maxVersion": 23,
+                  "maxVersion": 24,
                   "minVersion": 9
                 },
                 "memberContactId": 1,
@@ -827,7 +827,7 @@
                 "activeConn": {
                   "agentConnId": "agentConnId",
                   "authErrCounter": 0,
-                  "connChatVersion": 23,
+                  "connChatVersion": 24,
                   "connId": 2,
                   "connLevel": 0,
                   "connStatus": {
@@ -839,7 +839,7 @@
                   "entityId": 1,
                   "localAlias": "",
                   "peerChatVRange": {
-                    "maxVersion": 23,
+                    "maxVersion": 24,
                     "minVersion": 9
                   },
                   "pqEncryption": false,
@@ -858,7 +858,7 @@
                 "localDisplayName": "alice",
                 "memberCategory": "host",
                 "memberChatVRange": {
-                  "maxVersion": 23,
+                  "maxVersion": 24,
                   "minVersion": 9
                 },
                 "memberContactId": 2,
@@ -1105,7 +1105,7 @@
                 "localDisplayName": "bob",
                 "memberCategory": "user",
                 "memberChatVRange": {
-                  "maxVersion": 23,
+                  "maxVersion": 24,
                   "minVersion": 9
                 },
                 "memberContactId": 1,
@@ -1164,7 +1164,7 @@
                 "activeConn": {
                   "agentConnId": "agentConnId",
                   "authErrCounter": 0,
-                  "connChatVersion": 23,
+                  "connChatVersion": 24,
                   "connId": 2,
                   "connLevel": 0,
                   "connStatus": {
@@ -1176,7 +1176,7 @@
                   "entityId": 1,
                   "localAlias": "",
                   "peerChatVRange": {
-                    "maxVersion": 23,
+                    "maxVersion": 24,
                     "minVersion": 9
                   },
                   "pqEncryption": false,
@@ -1195,7 +1195,7 @@
                 "localDisplayName": "alice",
                 "memberCategory": "host",
                 "memberChatVRange": {
-                  "maxVersion": 23,
+                  "maxVersion": 24,
                   "minVersion": 9
                 },
                 "memberContactId": 2,
@@ -1442,7 +1442,7 @@
                 "localDisplayName": "bob",
                 "memberCategory": "user",
                 "memberChatVRange": {
-                  "maxVersion": 23,
+                  "maxVersion": 24,
                   "minVersion": 9
                 },
                 "memberContactId": 1,
@@ -1501,7 +1501,7 @@
                 "activeConn": {
                   "agentConnId": "agentConnId",
                   "authErrCounter": 0,
-                  "connChatVersion": 23,
+                  "connChatVersion": 24,
                   "connId": 2,
                   "connLevel": 0,
                   "connStatus": {
@@ -1513,7 +1513,7 @@
                   "entityId": 1,
                   "localAlias": "",
                   "peerChatVRange": {
-                    "maxVersion": 23,
+                    "maxVersion": 24,
                     "minVersion": 9
                   },
                   "pqEncryption": false,
@@ -1532,7 +1532,7 @@
                 "localDisplayName": "alice",
                 "memberCategory": "host",
                 "memberChatVRange": {
-                  "maxVersion": 23,
+                  "maxVersion": 24,
                   "minVersion": 9
                 },
                 "memberContactId": 2,
@@ -1778,7 +1778,7 @@
               "localDisplayName": "bob",
               "memberCategory": "user",
               "memberChatVRange": {
-                "maxVersion": 23,
+                "maxVersion": 24,
                 "minVersion": 9
               },
               "memberContactId": 1,
@@ -1845,7 +1845,7 @@
               "localDisplayName": "alice",
               "memberCategory": "host",
               "memberChatVRange": {
-                "maxVersion": 23,
+                "maxVersion": 24,
                 "minVersion": 9
               },
               "memberContactId": 2,
@@ -1934,7 +1934,7 @@
               "localDisplayName": "alice",
               "memberCategory": "host",
               "memberChatVRange": {
-                "maxVersion": 23,
+                "maxVersion": 24,
                 "minVersion": 9
               },
               "memberContactId": 2,
@@ -2179,7 +2179,7 @@
               "localDisplayName": "bob",
               "memberCategory": "user",
               "memberChatVRange": {
-                "maxVersion": 23,
+                "maxVersion": 24,
                 "minVersion": 9
               },
               "memberContactId": 1,
@@ -2246,7 +2246,7 @@
               "localDisplayName": "alice",
               "memberCategory": "host",
               "memberChatVRange": {
-                "maxVersion": 23,
+                "maxVersion": 24,
                 "minVersion": 9
               },
               "memberContactId": 2,
@@ -2335,7 +2335,7 @@
               "localDisplayName": "alice",
               "memberCategory": "host",
               "memberChatVRange": {
-                "maxVersion": 23,
+                "maxVersion": 24,
                 "minVersion": 9
               },
               "memberContactId": 2,
