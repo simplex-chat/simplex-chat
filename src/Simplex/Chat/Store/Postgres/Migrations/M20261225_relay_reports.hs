@@ -10,7 +10,7 @@ m20261225_relay_reports :: Text
 m20261225_relay_reports =
   [r|
 ALTER TABLE users ADD COLUMN relay_operators_group_id BIGINT REFERENCES groups ON DELETE SET NULL;
-ALTER TABLE users ADD COLUMN relay_operators_group_owner_set_up SMALLINT NOT NULL DEFAULT 0;
+ALTER TABLE users ADD COLUMN relay_owner_set SMALLINT NOT NULL DEFAULT 0;
 
 CREATE INDEX idx_users_relay_operators_group_id ON users(relay_operators_group_id);
 
@@ -60,6 +60,6 @@ ALTER TABLE groups DROP COLUMN relay_delivery_suspended;
 ALTER TABLE groups DROP COLUMN relay_report_send_order;
 
 DROP INDEX idx_users_relay_operators_group_id;
-ALTER TABLE users DROP COLUMN relay_operators_group_owner_set_up;
+ALTER TABLE users DROP COLUMN relay_owner_set;
 ALTER TABLE users DROP COLUMN relay_operators_group_id;
 |]

@@ -501,12 +501,12 @@ Store/Messages.hs:248), and the report stays in the notes chat.
 
 | Event | From | To | Effect |
 |---|---|---|---|
-| `--relay-operators-group-create` | none, or membership ended | owner, no owner set up | `createManagedGroup` with `operatorsGroupProfile`: `APINewGroup`, `APICreateGroupLink` with the role member, `users.relay_operators_group_id` set and `users.relay_operators_group_owner_set_up` 0; the link printed |
+| `--relay-operators-group-create` | none, or membership ended | owner, no owner set up | `createManagedGroup` with `operatorsGroupProfile`: `APINewGroup`, `APICreateGroupLink` with the role member, `users.relay_operators_group_id` set and `users.relay_owner_set` 0; the link printed |
 | `--relay-operators-group-create` | owner or member | unchanged | "the relay has an operators' group" printed |
 | a join request via the group's link | owner, no owner set up | unchanged | `managedGroupAcceptance`: accepted with the link's role |
 | `MGEJoined`, or the start of `runRelayOperatorsCommands` with a joined member | owner, no owner set up | owner, owner set up | `runManagedGroup`: the flag set, the earliest joined member made owner, the review of members on |
 | a join request via the group's link | owner, owner set up | unchanged | `managedGroupAcceptance`: held for the owners' review |
-| `--relay-operators-group-join` with a group link | none, or membership ended | member | `APIConnectPlan`, `APIPrepareGroup`, `users.relay_operators_group_id` set and `users.relay_operators_group_owner_set_up` 1, `APIConnectPreparedGroup` |
+| `--relay-operators-group-join` with a group link | none, or membership ended | member | `APIConnectPlan`, `APIPrepareGroup`, `users.relay_operators_group_id` set and `users.relay_owner_set` 1, `APIConnectPreparedGroup` |
 | `--relay-operators-group-join` with another link | none, or membership ended | unchanged | the response of `APIConnectPlan` printed |
 | `APIConnectPreparedGroup` fails | member | none | `APIDeleteChat` full of the prepared group, as `joinChannelViaRelays` deletes its prepared group (Commands.hs:4868-4882) |
 | `--relay-operators-group-join` | owner or member | unchanged | "the relay has an operators' group" printed |
@@ -539,7 +539,7 @@ A join via a relay link is processed by `memberJoinRequestViaRelay` (Subscriber.
 
 ```
 relayOperatorsGroupStore = ManagedGroupStore of users.relay_operators_group_id
-                           and users.relay_operators_group_owner_set_up,
+                           and users.relay_owner_set,
                            in the row of the active user (users.active_user = 1)
 
 relayChatHooks ccVar q hooks = hooks with:
@@ -706,7 +706,7 @@ One migration, SQLite and PostgreSQL, `M20261225_relay_reports`; the SQLite form
 
 ```sql
 ALTER TABLE users ADD COLUMN relay_operators_group_id INTEGER REFERENCES groups ON DELETE SET NULL;
-ALTER TABLE users ADD COLUMN relay_operators_group_owner_set_up INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE users ADD COLUMN relay_owner_set INTEGER NOT NULL DEFAULT 0;
 
 CREATE INDEX idx_users_relay_operators_group_id ON users(relay_operators_group_id);
 
@@ -743,7 +743,7 @@ CREATE INDEX idx_public_group_report_relays_group_member_id ON public_group_repo
 | Column | Side | Holds |
 |---|---|---|
 | `users.relay_operators_group_id` | relay | the operators' group |
-| `users.relay_operators_group_owner_set_up` | relay | `ownerSetUp` of the operators' group (section 1, `ManagedGroup`) |
+| `users.relay_owner_set` | relay | `ownerSetUp` of the operators' group (section 1, `ManagedGroup`) |
 | `groups.relay_report_send_order` | relay | the relay's place in the order in which the channel's relays send a report to their operators' group: its place in the sorted relay link keys, written at each link check |
 | `groups.relay_delivery_suspended` | relay | the delivery of the group is suspended |
 | `groups.public_group_reported_at` | subscriber | the time of the stored report, read into `GroupInfo` for channel info |
