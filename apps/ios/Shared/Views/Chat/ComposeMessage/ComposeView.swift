@@ -442,9 +442,9 @@ struct ComposeView: View {
     @AppStorage(GROUP_DEFAULT_PRIVACY_LINK_PREVIEWS, store: groupDefaults) private var useLinkPreviews = true
     @AppStorage(GROUP_DEFAULT_PRIVACY_LINK_PREVIEWS_SHOW_ALERT, store: groupDefaults) private var linkPreviewsShowAlert = true
     @State private var updatingCompose = false
-    @State private var relayListExpanded = false
+    @State var relayListExpanded = false
     @State private var liveAddressDeclined = false
-    @StateObject private var channelRelaysModel = ChannelRelaysModel.shared
+    @StateObject var channelRelaysModel = ChannelRelaysModel.shared
 
     // Spec: spec/client/compose.md#body
     var body: some View {
@@ -467,7 +467,7 @@ struct ComposeView: View {
                ![.memRejected, .memLeft, .memRemoved, .memGroupDeleted].contains(gInfo.membership.memberStatus) {
                 if gInfo.membership.memberRole == .owner {
                     if let s = ownerState, s.relays.isEmpty || s.activeCount < s.relays.count {
-                        ownerChannelRelayBar(relays: s.relays, activeCount: s.activeCount, failedCount: s.failedCount, removedCount: s.removedCount)
+                        ownerChannelRelayBar(relays: s.relays, activeCount: s.activeCount, failedCount: s.failedCount, removedCount: s.removedCount, suspendedCount: s.suspendedCount)
                     }
                 } else if let s = subscriberState {
                     let showProgress = !gInfo.nextConnectPrepared || composeState.inProgress
@@ -791,22 +791,23 @@ struct ComposeView: View {
         }
     }
 
-    private var ownerRelayState: (relays: [GroupRelay], activeCount: Int, failedCount: Int, removedCount: Int, noActiveRelays: Bool)? {
+    private var ownerRelayState: (relays: [GroupRelay], activeCount: Int, failedCount: Int, removedCount: Int, suspendedCount: Int, noActiveRelays: Bool)? {
         guard let gInfo = chat.chatInfo.groupInfo, gInfo.useRelays,
               gInfo.membership.memberRole == .owner,
               ![.memLeft, .memRemoved, .memGroupDeleted].contains(gInfo.membership.memberStatus)
         else { return nil }
         guard channelRelaysModel.groupId == gInfo.groupId else { return nil }
         let relays = channelRelaysModel.groupRelays
-        guard !relays.isEmpty else { return ([], 0, 0, 0, true) }
+        guard !relays.isEmpty else { return ([], 0, 0, 0, 0, true) }
         let relayMembers = relays.map { relay in
             (relay, chatModel.groupMembers.first(where: { $0.wrapped.groupMemberId == relay.groupMemberId })?.wrapped)
         }
         let removedCount = relayMembers.filter { (_, m) in relayMemberRemoved(m?.memberStatus) }.count
-        let activeCount = relayMembers.filter { (relay, m) in !relayMemberRemoved(m?.memberStatus) && relay.relayStatus == .active && m?.activeConn?.connFailedErr == nil }.count
+        let activeCount = relayMembers.filter { (relay, m) in !relayMemberRemoved(m?.memberStatus) && relay.relayStatus == .active && m?.activeConn?.connFailedErr == nil && !relay.deliverySuspended }.count
         let failedCount = relayMembers.filter { (_, m) in !relayMemberRemoved(m?.memberStatus) && m?.activeConn?.connFailedErr != nil }.count
-        let noActiveRelays = activeCount == 0 && (failedCount + removedCount) == relays.count
-        return (relays, activeCount, failedCount, removedCount, noActiveRelays)
+        let suspendedCount = relayMembers.filter { (relay, m) in !relayMemberRemoved(m?.memberStatus) && m?.activeConn?.connFailedErr == nil && relay.deliverySuspended }.count
+        let noActiveRelays = activeCount == 0 && (failedCount + removedCount + suspendedCount) == relays.count
+        return (relays, activeCount, failedCount, removedCount, suspendedCount, noActiveRelays)
     }
 
     private var subscriberRelayState: (hostnames: [String], relayMembers: [GMember], connectedCount: Int, removedCount: Int, failedCount: Int, total: Int, noActiveRelays: Bool)? {
@@ -831,15 +832,16 @@ struct ComposeView: View {
         chat.chatInfo.userCantSendReason(allRelaysBroken: (ownerRelayState?.noActiveRelays ?? subscriberRelayState?.noActiveRelays) ?? false)?.composeLabel
     }
 
-    @ViewBuilder private func ownerChannelRelayBar(relays: [GroupRelay], activeCount: Int, failedCount: Int, removedCount: Int) -> some View {
+    @ViewBuilder private func ownerChannelRelayBar(relays: [GroupRelay], activeCount: Int, failedCount: Int, removedCount: Int, suspendedCount: Int) -> some View {
         let total = relays.count
-        let allBroken = activeCount == 0 && (failedCount + removedCount) == total
+        let notActiveCount = failedCount + removedCount + suspendedCount
+        let allBroken = activeCount == 0 && notActiveCount == total
         let sorted = relays.map { relay in
             (relay, chatModel.groupMembers.first(where: { $0.wrapped.groupMemberId == relay.groupMemberId })?.wrapped)
         }.sorted { relayDisplayName($0.0) < relayDisplayName($1.0) }
         VStack(spacing: 0) {
             relayBarHeader {
-                if !allBroken && activeCount + failedCount + removedCount < total {
+                if !allBroken && activeCount + notActiveCount < total {
                     RelayProgressIndicator(active: activeCount, total: total)
                 }
                 if total == 0 {
@@ -847,7 +849,9 @@ struct ComposeView: View {
                     Image(systemName: "exclamationmark.triangle")
                         .foregroundColor(.orange)
                 } else if allBroken {
-                    if removedCount == total {
+                    if suspendedCount == total {
+                        Text("All relays suspended")
+                    } else if removedCount == total {
                         Text("All relays removed")
                     } else if failedCount == total {
                         Text("All relays failed")
@@ -856,16 +860,16 @@ struct ComposeView: View {
                     }
                     Image(systemName: "exclamationmark.triangle")
                         .foregroundColor(.orange)
-                } else if activeCount + failedCount + removedCount >= total {
-                    if failedCount > 0 && removedCount > 0 {
-                        Text(String.localizedStringWithFormat(NSLocalizedString("%d relays not active", comment: "channel relay bar"), failedCount + removedCount))
+                } else if activeCount + notActiveCount >= total {
+                    if (failedCount > 0 && removedCount > 0) || suspendedCount > 0 {
+                        Text(String.localizedStringWithFormat(NSLocalizedString("%d relays not active", comment: "channel relay bar"), notActiveCount))
                     } else if failedCount > 0 {
                         Text(String.localizedStringWithFormat(NSLocalizedString("%d relays failed", comment: "channel relay bar"), failedCount))
                     } else {
                         Text(String.localizedStringWithFormat(NSLocalizedString("%d relays removed", comment: "channel relay bar"), removedCount))
                     }
-                } else if failedCount > 0 && removedCount > 0 {
-                    Text(String.localizedStringWithFormat(NSLocalizedString("%d/%d relays active, %d errors", comment: "channel relay bar"), activeCount, total, failedCount + removedCount))
+                } else if (failedCount > 0 && removedCount > 0) || suspendedCount > 0 {
+                    Text(String.localizedStringWithFormat(NSLocalizedString("%d/%d relays active, %d errors", comment: "channel relay bar"), activeCount, total, notActiveCount))
                 } else if failedCount > 0 {
                     Text(String.localizedStringWithFormat(NSLocalizedString("%d/%d relays active, %d failed", comment: "channel relay bar"), activeCount, total, failedCount))
                 } else if removedCount > 0 {
@@ -876,7 +880,8 @@ struct ComposeView: View {
             }
             if relayListExpanded {
                 if allBroken {
-                    Text("Add relays to restore message delivery.")
+                    let brokenText: LocalizedStringKey = suspendedCount == total ? "Delivery suspended. Please add other relays." : "Add relays to restore message delivery."
+                    Text(brokenText)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .font(.caption)
                         .foregroundColor(theme.colors.secondary)
@@ -909,7 +914,7 @@ struct ComposeView: View {
         relayBarDetailRow {
             Text(relayDisplayName(relay)).foregroundColor(theme.colors.secondary)
             Spacer()
-            relayStatusIndicator(relay.relayStatus, connFailed: connFailed, memberStatus: memberStatus)
+            relayStatusIndicator(relay.relayStatus, connFailed: connFailed, memberStatus: memberStatus, suspended: relay.deliverySuspended)
         }
     }
 
@@ -2110,4 +2115,47 @@ func sanitizeMessage(
     }
     updatedMsg.append(contentsOf: text[copied...])
     return (message: updatedMsg, parsedMsg: updatedParsedMsg, sanitizedPos: sanitizedPos)
+}
+
+private func previewOwnerChannelCompose(suspended: Int, expanded: Bool) -> some View {
+    let groupInfo = previewGroup(.owner, channel: true)
+    let relaysModel = ChannelRelaysModel()
+    relaysModel.set(groupId: groupInfo.groupId, groupRelays: previewChannelRelayMembers.enumerated().map { i, m in
+        GroupRelay(
+            groupRelayId: m.groupMemberId,
+            groupMemberId: m.groupMemberId,
+            userChatRelay: UserChatRelay(chatRelayId: m.groupMemberId, address: "", name: m.displayName, domains: ["simplex.im"], preset: true, enabled: true, deleted: false),
+            relayStatus: .active,
+            deliverySuspended: i < suspended
+        )
+    })
+    let chatModel = ChatModel()
+    chatModel.groupMembers = previewChannelRelayMembers.map { GMember($0) }
+    return ComposeView(
+        chat: Chat(chatInfo: .group(groupInfo: groupInfo, groupChatScope: nil), chatItems: []),
+        im: ItemsModel.shared,
+        composeState: Binding.constant(ComposeState()),
+        showCommandsMenu: Binding.constant(false),
+        keyboardVisible: Binding.constant(false),
+        keyboardHiddenDate: Binding.constant(previewDate),
+        selectedRange: Binding.constant(NSRange()),
+        relayListExpanded: expanded,
+        channelRelaysModel: relaysModel
+    )
+    .environmentObject(chatModel)
+}
+
+struct ComposeView_RelaysSuspended_Previews: PreviewProvider {
+    static var previews: some View {
+        VStack(spacing: 0) {
+            previewOwnerChannelCompose(suspended: 3, expanded: false)
+            previewOwnerChannelCompose(suspended: 3, expanded: true)
+        }
+    }
+}
+
+struct ComposeView_RelaySuspended_Previews: PreviewProvider {
+    static var previews: some View {
+        previewOwnerChannelCompose(suspended: 2, expanded: true)
+    }
 }

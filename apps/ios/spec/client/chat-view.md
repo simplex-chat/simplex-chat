@@ -722,6 +722,24 @@ Navigates to relay list view with role-based branches:
 
 When a relay operator runs `/leave #channel`, the relay sends `x.grp.relay.reject` over the owner-relay direct contact channel. Owner-side handling: the corresponding `GroupRelay.relayStatus` transitions `RSInvited → RSRejected`; the relay's `GroupMember.memberStatus` is set to `.memLeft` so the owner UI renders the rejected relay identically to one that explicitly ran `/leave` (`.memRejected` is reserved for the knocking-admission flow). The transition surfaces through `CEvtGroupRelayUpdated`. In `GroupMemberInfoView`, an additional `Status: rejected by relay operator` info row appears when `groupRelay?.relayStatus == .rsRejected`. The status is final on the owner side — clearable only by the relay operator running `/group allow #<channel>`, which has no owner-facing event.
 
+### Relay Notices Surface
+
+A relay sends `x.grp.relay.notice` to the channel owners.
+The item is `RcvGroupEvent.relayNotice` with `ChatRelayNotice` `.suspended`, `.resumed`, `.text` or `.unknown`,
+shown by `framedItemView()` with the header "Only owners see it" (`ChatItem.isRelayNotice`), unread and notified;
+its menu has Copy, Delete and Select.
+`groupRelayUpdated` updates `GroupRelay.deliverySuspended` in `ChannelRelaysModel`.
+`ownerRelayState` counts suspended relays in `suspendedCount`:
+`ownerChannelRelayBar` shows "All relays suspended" when every relay suspended delivery,
+and `relayStatusIndicator` shows "suspended".
+
+### `ChannelReportNavLink` → `ReportChannelView`, `ChannelReportView`
+
+The row after `channelRelaysButton()`. On navigation, `apiGetPublicGroupReport` sets `PublicGroupReportModel`;
+the destination shows `ChannelReportView` for a stored report, or `ReportChannelView`,
+whose "Send" calls `apiReportPublicGroup`. `publicGroupReportUpdated` updates the model.
+`MemberDeliveryStatusView` shows the status of each relay, as the delivery rows of `ChatItemInfoView`.
+
 ### Leave Button Logic
 
 Sole channel owner cannot leave (only delete). Guard: `members.filter({ $0.wrapped.memberRole == .owner && $0.wrapped.groupMemberId != groupInfo.membership.groupMemberId }).count > 0`.
@@ -759,5 +777,7 @@ Sole channel owner cannot leave (only delete). Guard: `members.filter({ $0.wrapp
 | Terminal layout | [`Shared/Views/Chat/ChatItem/TerminalItemView.swift`](../../Shared/Views/Chat/ChatItem/TerminalItemView.swift) | [L4](../../Shared/Views/Chat/ChatItem/TerminalItemView.swift#L4) |
 | Channel members | [`Shared/Views/Chat/Group/ChannelMembersView.swift`](../../Shared/Views/Chat/Group/ChannelMembersView.swift) | [L12](../../Shared/Views/Chat/Group/ChannelMembersView.swift#L12) |
 | Channel relays | [`Shared/Views/Chat/Group/ChannelRelaysView.swift`](../../Shared/Views/Chat/Group/ChannelRelaysView.swift) | [L12](../../Shared/Views/Chat/Group/ChannelRelaysView.swift#L12) |
+| Channel report screen | [`Shared/Views/Chat/Group/ReportChannelView.swift`](../../Shared/Views/Chat/Group/ReportChannelView.swift) | [L16](../../Shared/Views/Chat/Group/ReportChannelView.swift#L16) |
+| Channel report view | [`Shared/Views/Chat/Group/ChannelReportView.swift`](../../Shared/Views/Chat/Group/ChannelReportView.swift) | [L4](../../Shared/Views/Chat/Group/ChannelReportView.swift#L4) |
 
 [router]: ../../Shared/Views/Chat/ChatItemView.swift#L42
