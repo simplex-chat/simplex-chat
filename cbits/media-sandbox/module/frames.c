@@ -182,7 +182,7 @@ const char *tiff_decode(size_t size, uint32_t width, uint32_t height, int four_c
   }
   free(band);
   free(scaler.work);
-  if (!error)
+  if (!error && !streamed)
     tiff_metadata(tiff, image);
   tiff_close(tiff);
   if (!error)

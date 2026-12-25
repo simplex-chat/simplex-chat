@@ -1054,6 +1054,7 @@ const char *prepare_image(Image *image, uint32_t width, uint32_t height, uint32_
     image->pixels = pixels;
   }
   p3 = display_p3(image->icc, image->icc_size);
+  free(image->icc_copy);
   if (square && width != height) {
     if (!(pixels = crop_square(image->pixels, &width, &height, n)))
       return "out of memory";

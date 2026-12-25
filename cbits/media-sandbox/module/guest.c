@@ -331,11 +331,13 @@ __attribute__((export_name("prepare"))) uint32_t guest_prepare(uint32_t size, ui
     error = "invalid prepare options";
   else if (!(error = prepare_size(header.format, header.width, header.height, &decode_memory, max_side, (options & PREPARE_FITTED) != 0, memory_mb,
                                   &decode_width, &decode_height, &display_width, &display_height)) &&
-           !(error = decode_image(size, decode_width, decode_height, memory_mb, 0, &image, 0)))
+           !(error = decode_image(size, decode_width, decode_height, memory_mb, 0, &image, 0))) {
+    colour_close();
     error = prepare_image(&image, decode_width, decode_height, display_width, display_height, header.orientation, (options & PREPARE_SQUARE) != 0,
                           (options & PREPARE_FITTED) != 0,
                           header.format == FORMAT_PNG && !(options & PREPARE_FITTED) && (display_width != header.width || display_height != header.height),
                           count, requests, max_sizes, images, errors);
+  }
   prepared.message = ADDRESS(error);
   prepared.count = count;
   for (i = 0; !error && i < count; i++) {
@@ -350,9 +352,12 @@ __attribute__((export_name("prepare"))) uint32_t guest_prepare(uint32_t size, ui
 static const char *decode_still(void)
 {
   Image image = {0};
+  const char *error;
 
   still_begin(still.width, still.height);
-  return decode_image(still.size, still.decode_width, still.decode_height, still.memory_mb, 1, &image, 1);
+  error = decode_image(still.size, still.decode_width, still.decode_height, still.memory_mb, 1, &image, 1);
+  colour_close();
+  return error;
 }
 
 __attribute__((export_name("next"))) uint32_t guest_next(void)
@@ -420,6 +425,7 @@ __attribute__((export_name("colour_error"))) uint32_t guest_colour_error(uint32_
   image.icc = icc;
   image.icc_size = size;
   error = colour_prepare(&image, LAYOUT_RGBX8) ? colour_table_error() : UINT32_MAX;
+  colour_close();
   free(icc);
   return error;
 }

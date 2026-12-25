@@ -1602,7 +1602,10 @@ jpegWithExif orientation jpeg = B.take 2 jpeg <> "\xFF\xE1" <> be 2 (8 + B.lengt
     tiff = exifTiff orientation
 
 jpegWithIcc :: ByteString -> ByteString -> ByteString
-jpegWithIcc icc jpeg = B.take 2 jpeg <> "\xFF\xE2" <> be 2 (16 + B.length icc) <> "ICC_PROFILE\0\1\1" <> icc <> B.drop 2 jpeg
+jpegWithIcc icc jpeg = B.take 2 jpeg <> foldMap chunk (zip [1 ..] parts) <> B.drop 2 jpeg
+  where
+    parts = takeWhile (not . B.null) [B.take 65519 $ B.drop at icc | at <- [0, 65519 ..]]
+    chunk (n, part) = "\xFF\xE2" <> be 2 (16 + B.length part) <> "ICC_PROFILE\0" <> B.pack [n, fromIntegral $ length parts] <> part
 
 webpWithExif :: Int -> ByteString -> ByteString
 webpWithExif orientation webp = "RIFF" <> le 4 (4 + B.length chunks) <> "WEBP" <> chunks

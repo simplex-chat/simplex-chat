@@ -26,7 +26,7 @@ import qualified Data.Sequence as Seq
 import qualified Data.Text as T
 import qualified Data.Vector.Storable as V
 import Data.Word (Word32, Word8)
-import MediaSandboxTests (defaultLimits, framesOf, jpegOfSize, jpegWithExif, pixelsOf, pngDir, premultipliedImage, premultipliedSamples, sandboxInitialMemory, stillPeak, wholeBox)
+import MediaSandboxTests (defaultLimits, framesOf, jpegOfSize, jpegWithExif, jpegWithIcc, pixelsOf, pngDir, premultipliedImage, premultipliedSamples, sandboxInitialMemory, stillPeak, wholeBox)
 import Simplex.Chat.Image
 import Simplex.Chat.Library.Commands (fixedImagePreview, imagePreview)
 import Simplex.Chat.Picture (Failure (..), Input (..), PrepareBox (..), PrepareFormat (..), PrepareOutput (..), displayBox, maxDisplaySide, othersLimits, pickedLimits, prepare, prepareOne)
@@ -81,6 +81,7 @@ imageTests = do
     it "should decode JPEG colour spaces" testJpegColourSpaces
     it "should refuse unsupported and malformed JPEG" testJpegRefused
     it "should apply EXIF orientation of JPEG" testJpegOrientation
+    it "should show a reduced CMYK JPEG still with a 768 KiB colour profile in APP2 chunks in less than 1152 KiB of module memory above the same JPEG without it" testLargeCmykJpegProfile
   describe "PNG decoding" $ do
     it "should decode PNG as JuicyPixels does" testPngDecoding
     it "should refuse malformed PNG and other formats" testPngRefused
@@ -353,6 +354,15 @@ testLargePngProfile = do
   plain <- either (fail . show) (pure . snd) =<< stillPeak png wholeBox
   peak <- either (fail . show) (pure . snd) =<< stillPeak profiled wholeBox
   peak - plain `shouldSatisfy` (< 4 * fromIntegral size)
+
+testLargeCmykJpegProfile :: IO ()
+testLargeCmykJpegProfile = do
+  let size = 786432
+      rgb = generateImage (\x y -> PixelRGB8 (fromIntegral x) (fromIntegral y) 0) 16384 64
+      cmyk = LB.toStrict $ encodeDirectJpegAtQualityWithMetadata 90 mempty (convertImage rgb :: Image PixelCMYK8)
+  plain <- either (fail . show) (pure . snd) =<< stillPeak cmyk (12288, 12288)
+  peak <- either (fail . show) (pure . snd) =<< stillPeak (jpegWithIcc (B.replicate size 0) cmyk) (12288, 12288)
+  peak - plain `shouldSatisfy` (< 3 * fromIntegral size `div` 2)
 
 pngShortImageData :: B.ByteString
 pngShortImageData = pngWithSides 2048 2048 $ blankPng 2048 1
