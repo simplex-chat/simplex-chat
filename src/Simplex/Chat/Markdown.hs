@@ -452,12 +452,12 @@ markdownP = joinMarkdown <$> A.many' fragmentP
       if T.null s || isSpace (T.last s)
         then fail "not styled"
         else pure $ markdown f s
-    mentionP = prefixedStringP '@' displayNameTextP_ Mention
-    commandP = prefixedStringP '/' commandTextP (uncurry Command)
-    prefixedStringP :: Char -> Parser (a, Text) -> (a -> Format) -> Parser Markdown
-    prefixedStringP pfx parser format = do
-      (s, (str, punct)) <- A.match $ A.char pfx *> parser
-      let res = markdown (format str) (T.dropEnd (T.length punct) s)
+    mentionP = prefixedStringP '@' $ first Mention <$> displayNameTextP_
+    commandP = prefixedStringP '/' commandTextP
+    prefixedStringP :: Char -> Parser (Format, Text) -> Parser Markdown
+    prefixedStringP pfx parser = do
+      (s, (f, punct)) <- A.match $ A.char pfx *> parser
+      let res = markdown f (T.dropEnd (T.length punct) s)
       pure $ if T.null punct then res else res :|: unmarked punct
     sowLinkP = do
       t <- enclosedP '[' ']' (\c -> c == '[' || c == '\n')
@@ -1053,11 +1053,11 @@ displayNameTextP_ = (,"") <$> quoted '\'' <|> splitPunctuation <$> takeNameTill 
     quoted c = A.char c *> takeNameTill (\x -> x == c || x == '\n') <* A.char c
     refChar c = c > ' ' && c /= '#' && c /= '@' && c /= '\''
 
-commandTextP :: Parser ((Text, BoolDef), Text)
+commandTextP :: Parser (Format, Text)
 commandTextP = do
   (cmd, punct) <- commandText <$> displayNameTextP_
   flags <- A.takeWhile1 isAsciiLower `A.sepBy` A.char ','
-  pure ((cmd, BoolDef $ "edit" `elem` flags), punct)
+  pure (Command cmd $ BoolDef $ "edit" `elem` flags, punct)
   where
     commandText (cmd, punct)
       | T.null cmd = (punct, "")
