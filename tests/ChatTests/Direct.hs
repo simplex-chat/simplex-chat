@@ -104,6 +104,7 @@ chatDirectTests = do
     it "send long message in a batch of several" testLongMessageInBatch
     it "complete long message with its reactions and links" testLongMessageContinued
     it "forward long message" testForwardLongMessage
+    it "send long message to feed" testFeedLongMessage
 #if !defined(dbPostgres)
     it "edit of a message without parts does not write its parts" testEditWithoutParts
 #endif
@@ -1301,6 +1302,14 @@ testLongMessageContinued ps = do
       bob <## " https://simplex.chat"
       readTVarIO updates `shouldReturn` [("start https://simplex.chat", 1)]
       bob #$> ("/_get chat @2 content=link count=100", chat, [(0, "start https://simplex.chat")])
+
+testFeedLongMessage :: HasCallStack => TestParams -> IO ()
+testFeedLongMessage =
+  testChat2 aliceProfile bobProfile $
+    \alice bob -> do
+      connectUsers alice bob
+      Right _ <- sendChatCmdStr (chatController alice) ("/feed " <> multilineText 'a' 16)
+      receiveMultiline bob "alice> " 'a' 16 ""
 
 testForwardLongMessage :: HasCallStack => TestParams -> IO ()
 testForwardLongMessage =
