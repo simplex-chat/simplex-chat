@@ -26,6 +26,7 @@ import chat.simplex.common.views.chat.ComposeMessage
 import chat.simplex.common.views.chat.ComposeState
 import chat.simplex.common.views.chat.ComposeView
 import chat.simplex.common.views.chat.item.PreviewChatItemView
+import chat.simplex.common.views.chat.item.itemDisplay
 import chat.simplex.common.views.chat.item.previewDate
 import chat.simplex.common.views.chat.item.showFullMessage
 import chat.simplex.common.views.helpers.AppBarHandler
@@ -36,7 +37,7 @@ import chat.simplex.common.views.helpers.ModalViewId
 import chat.simplex.common.views.helpers.rememberAppBarHandler
 import kotlin.test.*
 
-private const val MESSAGE = "Change /filter 2\u00A0✎ or keep /filter 1"
+private const val MESSAGE = "Change /filter 2\u2060✎ or keep /filter 1"
 
 @OptIn(ExperimentalTestApi::class)
 class EditCommandTest {
@@ -66,6 +67,13 @@ class EditCommandTest {
     val composeState = showChat(replyDraft(recordedItem()))
     tap("/filter 2")
     assertEquals(editedDraft(), composeState.value)
+  }
+
+  @Test
+  fun selectionTextIsTheDrawnText() {
+    val parts = itemDisplay(recordedItem(), SimplexLinkMode.DESCRIPTION, commands = true)!!.parts
+    assertEquals(MESSAGE, parts.joinToString("") { it.first })
+    assertEquals(recordedItem().text, parts.joinToString("") { it.second })
   }
 
   @Test

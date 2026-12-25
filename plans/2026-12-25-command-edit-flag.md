@@ -51,12 +51,17 @@ flag    = 1*("a".."z")
 ### Apps
 
 - Android, desktop and iOS decode `edit`.
-- A command with `edit`, in a chat where commands are tapped, is drawn as `/cmd args ✎`, in the style of a command.
+- A command with `edit`, in a chat where commands are tapped, is drawn as `/cmd args`, in the style of a command,
+  followed by the pencil icon of edited messages, a quarter of the font size apart.
 - A tap on it replaces the draft with `/cmd args`, the cursor at its end.
 - In the full-screen view of a message, the tap also closes the view.
 - Android and desktop: `MarkdownText` takes the action of the tap;
   the chat view passes it to the items in `ItemContext` and to the full-screen view.
 - iOS: the chat view passes the action to the items as an environment value; the full-screen view inherits it.
+- Android and desktop: the icon is inline content of the text, joined to the command by a word joiner;
+  the display text that selection uses includes both, in chats where commands are tapped.
+- iOS: the icon is an SF Symbol image in the text, joined to the command by a word joiner;
+  in the string that locates taps, the image is a character of the image's width.
 
 ```mermaid
 flowchart LR
@@ -89,8 +94,10 @@ An older app parses the text with its own core.
 - `/commands with the edit flag from a bot/`: a bot sends `Change /'filter 2'edit or keep /'filter 1'`;
   the event of the received message is recorded in tests/fixtures/api/commands/edit-flag.json.
 - Desktop, on the recorded event, in the chat view:
-  - the message is drawn as `Change /filter 2 ✎ or keep /filter 1`;
+  - the message is drawn as `Change /filter 2`, the pencil, ` or keep /filter 1`;
+  - the text that selection maps to the message is the drawn text;
   - a tap on `/filter 2` puts `/filter 2` in the message box and sends nothing;
   - in the full-screen view, the tap passes `/filter 2` to the message box and closes the view.
-- iOS, on the recorded event: the drawn text, the action of each command, and the text that each tap uses.
+- iOS, on the recorded event: the drawn text, the action of each command, and the text that each tap uses;
+  the width of the line that locates taps equals the drawn width.
 - Snapshots of the message in a chat with a bot: desktop on the recorded event, iOS on the same markdown.

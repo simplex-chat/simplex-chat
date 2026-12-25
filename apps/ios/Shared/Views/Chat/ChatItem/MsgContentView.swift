@@ -155,9 +155,9 @@ struct MsgContentView: View {
             if mt.isLive {
                 s.append(typingIndicator(mt.recent))
             }
-            t = Text(AttributedString(s)) + reserveSpaceForMeta(mt)
+            t = attributedText(s) + reserveSpaceForMeta(mt)
         } else {
-            t = Text(AttributedString(s))
+            t = attributedText(s)
         }
         let bodyFont = UIFont.preferredFont(forTextStyle: textStyle)
         let box = chatLayout == .terminal ? terminalLineBox(font, messageColor.opacity(textAlpha), theme, capsOf: font.pointSize > bodyFont.pointSize ? bodyFont : nil) : nil
@@ -195,9 +195,9 @@ struct MsgContentView: View {
             if mt.isLive {
                 s.append(typingIndicator(mt.recent))
             }
-            t = Text(AttributedString(s)) + reserveSpaceForMeta(mt)
+            t = attributedText(s) + reserveSpaceForMeta(mt)
         } else {
-            t = Text(AttributedString(s))
+            t = attributedText(s)
         }
         let box = chatLayout == .terminal ? terminalLineBox(UIFont.preferredFont(forTextStyle: textStyle), messageColor, theme) : nil
         return msgTextView(r, t, box)
@@ -363,6 +363,32 @@ func characterIndex(in line: CTLine, at point: CGPoint) -> CFIndex {
     return (min(start, end) ..< max(start, end)).contains(point.x) ? caret - 1 : caret
 }
 
+func attributedText(_ s: NSAttributedString) -> Text {
+    var t = Text(verbatim: "")
+    s.enumerateAttribute(symbolAttrKey, in: NSRange(location: 0, length: s.length)) { symbol, range, _ in
+        let part = s.attributedSubstring(from: range)
+        if let symbol = symbol as? String, let font = part.attribute(.font, at: 0, effectiveRange: nil) as? UIFont, let color = part.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? UIColor {
+            t = t + Text(Image(systemName: symbol)).font(Font(font as CTFont)).foregroundColor(Color(color))
+        } else {
+            t = t + Text(AttributedString(part))
+        }
+    }
+    return t
+}
+
+private func symbolRunDelegate(_ symbol: String, _ font: UIFont) -> CTRunDelegate? {
+    let width = UnsafeMutablePointer<CGFloat>.allocate(capacity: 1)
+    width.initialize(to: UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(font: font))?.size.width ?? 0)
+    var callbacks = CTRunDelegateCallbacks(
+        version: kCTRunDelegateVersion1,
+        dealloc: { $0.deallocate() },
+        getAscent: { _ in 0 },
+        getDescent: { _ in 0 },
+        getWidth: { $0.assumingMemoryBound(to: CGFloat.self).pointee }
+    )
+    return CTRunDelegateCreate(&callbacks, width)
+}
+
 func hiddenSecretsView<V: View>(_ v: V) -> some View {
     v.overlay(
         GeometryReader { g in
@@ -390,6 +416,8 @@ private let secretAttrKey = NSAttributedString.Key("chat.simplex.app.secret")
 
 private let commandAttrKey = NSAttributedString.Key("chat.simplex.app.command")
 private let editCommandAttrKey = NSAttributedString.Key("chat.simplex.app.editCommand")
+private let symbolAttrKey = NSAttributedString.Key("chat.simplex.app.symbol")
+private let runDelegateAttrKey = NSAttributedString.Key(kCTRunDelegateAttributeName as String)
 private let nameAttrKey = NSAttributedString.Key("chat.simplex.app.name")
 private let modalAttrKey = NSAttributedString.Key("chat.simplex.app.modal")
 let chainAddressAttrKey = NSAttributedString.Key("chat.simplex.app.chainAddress")
@@ -946,12 +974,23 @@ func messageText(
                 }
             case let .command(cmdStr, edit):
                 if !preview && commands {
-                    snippet = snippet ?? UIFont.monospacedSystemFont(ofSize: descr.pointSize, weight: .regular)
-                    attrs[.font] = snippet
+                    let mono = snippet ?? UIFont.monospacedSystemFont(ofSize: descr.pointSize, weight: .regular)
+                    snippet = mono
+                    attrs[.font] = mono
                     t = "/" + cmdStr
                     attrs[.foregroundColor] = uiLinkColor
-                    attrs[edit ? editCommandAttrKey : commandAttrKey] = t
-                    if edit { t += "\u{00A0}✎" }
+                    if edit {
+                        attrs[editCommandAttrKey] = t
+                        let cmd = NSMutableAttributedString(string: t + "\u{2060}", attributes: attrs)
+                        let s = t as NSString
+                        cmd.addAttribute(.kern, value: descr.pointSize / 4, range: s.rangeOfComposedCharacterSequence(at: s.length - 1))
+                        res.append(cmd)
+                        attrs[symbolAttrKey] = "pencil"
+                        attrs[runDelegateAttrKey] = symbolRunDelegate("pencil", mono)
+                        t = "\u{FFFC}"
+                    } else {
+                        attrs[commandAttrKey] = t
+                    }
                     handleTaps = true
                 }
             case let .mention(memberName):
