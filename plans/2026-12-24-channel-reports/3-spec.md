@@ -244,8 +244,10 @@ data GroupMember = GroupMember
 
 The check of Q8 runs where a subscriber reads a relay's link data: `connectToRelay` (Commands.hs:4114-4118)
 and `LDATA` of `connectToRelayAsync` (Subscriber.hs:1266-1275); under Q8 B also in `syncSubscriberRelays`
-(Commands.hs:4124-4133), once for each current relay member with `relay_preset` NULL
+(Commands.hs:4124-4133), for each current relay member with `relay_preset` NULL
 and a version that supports reports.
+Results: 1 for a verified signature by a preset key; 0 for a key outside the preset list or a failed verification;
+NULL kept for link data without the signature and for a failed read.
 
 `presetRelay` is optional in JSON, False when absent, for the compatibility of remote desktop sessions.
 
@@ -662,7 +664,7 @@ and `relayChecksInterval`; unit tests in `tests/ProtocolTests.hs`.
 |---|---|
 | R1 | Kotlin and iOS: the row with a preset relay of version 24; none with relays of version 23, with non-preset relays, for an owner |
 | R2 | Kotlin and iOS: "Send" disabled without a reason, enabled with one and an empty text |
-| R3 | the report is delivered once to each report relay; a relay of version 23 and a non-preset relay receive nothing (Q8); a subscriber who joined while the relay had version 23 gets `presetRelay` after the relay's upgrade, a post from it and an opening of the channel (`APIGetUpdatedGroupLinkData`), and reports to it |
+| R3 | the report is delivered once to each report relay; a relay of version 23 and a non-preset relay receive nothing (Q8); a subscriber who joined while the relay had version 23 gets `presetRelay` after the relay's upgrade, a post from it and an opening of the channel (`APIGetUpdatedGroupLinkData`), and reports to it; an opening before the relay rewrites its link data keeps `relay_preset` NULL, and the next opening after the rewrite sets 1; a signature by a key outside the preset list sets 0 |
 | R4, R5 | statuses new, sent, received, posted, with `CEvtPublicGroupReportUpdated`; a relay user with default receipt settings in a group above 20 members sends the receipt for a report and none for a post |
 | R6 | a second `APIReportPublicGroup` is refused before `reportAgainInterval`, and after it while a relay has the status received; after it without a receipt, the report is sent and the stored report replaced |
 | R7 | a relay without the operators' group sends a receipt, no post and no `x.grp.relay.report.ok`; with the group, it posts |
