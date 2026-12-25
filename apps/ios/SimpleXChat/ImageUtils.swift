@@ -888,12 +888,12 @@ public func downsampleImage(at url: URL, to size: Int64) -> UIImage? {
     }
 }
 
-public func saveFileFromURL(_ url: URL) -> CryptoFile? {
+public func saveFileFromURL(_ url: URL, _ name: String? = nil) -> CryptoFile? {
     let encrypted = privacyEncryptLocalFilesGroupDefault.get()
     let savedFile: CryptoFile?
     let scoped = url.startAccessingSecurityScopedResource()
     do {
-        let fileName = uniqueCombine(url.lastPathComponent)
+        let fileName = name ?? uniqueCombine(url.lastPathComponent)
         let toPath = getAppFilePath(fileName).path
         if encrypted {
             let cfArgs = try encryptCryptoFile(fromPath: url.path, toPath: toPath)

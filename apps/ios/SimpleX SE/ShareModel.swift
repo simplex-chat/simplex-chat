@@ -458,12 +458,12 @@ func getSharedContent(_ ip: NSItemProvider, _ senderProfile: LocalProfile, share
                     } else { .failure(ErrorAlert("Error preparing message")) }
                 case .animationBeyondOthers:
                     if let alert = largeFileAlert(url) { return .failure(alert) }
-                    return if let cryptoFile = saveFileFromURL(url) {
+                    return if let cryptoFile = saveFileFromURL(url, generateNewFileName("IMG", url.pathExtension)) {
                         .success(.data(cryptoFile: cryptoFile))
                     } else { .failure(ErrorAlert("Error preparing file")) }
                 case .tooLarge:
                     if let alert = largeFileAlert(url) { return .failure(alert) }
-                    guard let cryptoFile = saveFileFromURL(url) else { return .failure(ErrorAlert("Error preparing file")) }
+                    guard let cryptoFile = saveFileFromURL(url, generateNewFileName("IMG", url.pathExtension)) else { return .failure(ErrorAlert("Error preparing file")) }
                     await tooLarge(cryptoFile)
                     return .failure(ErrorAlert(title: "Picture is too large", message: "It is too large to prepare here. You can send it as a picture from SimpleX."))
                 case .unsupported: ()
