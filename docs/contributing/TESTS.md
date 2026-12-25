@@ -226,7 +226,7 @@ Stable recordings:
 - Pitfalls:
   - `singleFieldJSON` converts each object with a `type` field, except `MsgContent`, recognized by its tags. The core encodes other types with `type` in both JSON forms: the types of `taggedObjectJSON` in src, such as `MsgChatLink`, `LinkContent`, `MsgScope` and `ChatBotCommand`, and `MsgReaction`, by its own instance. A recording with them requires another conversion rule.
   - The tests use the app's singletons, such as `ChatModel` and `AlertManager`: each test restores what it changes.
-  - The core is reached only through the replaced seams: the Kotlin test JVM does not load the core library, and the iOS app host in CI is linked with stub libraries.
+  - The core is reached only through the replaced seams: the Kotlin test JVM loads the core library only in its picture tests ([Kotlin apps](#kotlin-apps)), and the iOS app host in CI is linked with stub libraries.
 
 ## Kotlin apps
 
@@ -245,7 +245,7 @@ In apps/multiplatform:
 - Pitfalls:
   - The working directory is apps/multiplatform/common: recordings are read from `../../../tests/fixtures/api`, sources from `src/`.
   - The tests use the app's singletons, such as `ChatModel`, `appPrefs` and `simplexWindowState`: they are restored in `@AfterTest`.
-  - The test JVM does not load the core library: code that calls it is tested with the replaced seams of [app fixtures](#replay).
+  - The test JVM loads the core library only in `PictureSandboxTest` and `PictureBenchTest`, with `PICTURE_SANDBOX_LIBS`, which CI sets only in the step that runs these two: other code that calls it is tested with the replaced seams of [app fixtures](#replay).
   - Previews and chat pictures are decoded by `PictureDecoder` off the composition:
     `renderScene` renders a frame again when decodes ended after it (`awaitDecodes` of LayoutRecorder.kt),
     and other scenes call `awaitDecodes` before a frame.
