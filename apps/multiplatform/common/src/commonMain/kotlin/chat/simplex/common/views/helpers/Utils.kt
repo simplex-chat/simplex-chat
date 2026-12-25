@@ -420,6 +420,7 @@ suspend fun savePickedWallpaper(uri: URI): String? = withContext(Dispatchers.IO)
       }
       is PreparedPicture.Animation, is PreparedPicture.AnimationBeyondOthers -> saveWallpaperFile(uri)
       PreparedPicture.Unsupported -> getBitmapFromUri(uri)?.let(::saveWallpaperFile)
+      PreparedPicture.UnknownFormat -> null.also { AlertManager.shared.showAlertMsg(MR.strings.picture_format_cannot_be_used, MR.strings.picture_format_cannot_be_used_desc) }
       else -> null.also { showImageDecodingException() }
     }
   } catch (e: Exception) {

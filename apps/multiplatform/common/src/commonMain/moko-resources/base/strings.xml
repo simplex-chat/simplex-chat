@@ -643,6 +643,8 @@
   <string name="video_decoding_exception_desc">The video cannot be decoded. Please, try a different video or contact developers.</string>
   <string name="picture_format_cannot_be_added">This picture format can\'t be added</string>
   <string name="picture_format_cannot_be_added_desc">Save the picture as a file and attach it.</string>
+  <string name="picture_format_cannot_be_used">This picture format can\'t be used</string>
+  <string name="picture_format_cannot_be_used_desc">Choose a picture in another format.</string>
   <string name="files_and_media_prohibited">Files and media prohibited!</string>
   <string name="only_owners_can_enable_files_and_media">Only group owners can enable files and media.</string>
   <string name="compose_send_direct_message_to_connect">Send direct message to connect</string>
