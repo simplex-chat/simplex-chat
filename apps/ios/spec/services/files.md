@@ -181,7 +181,8 @@ public let MAX_VOICE_MESSAGE_LENGTH = TimeInterval(300) // 5 minutes (300 second
   on iPadOS 15; the preview of a
   picture is opened for its size only (`previewSize`), and its frame is decoded only while the picture is not shown
 - Tapping opens `FullScreenMediaView` with zoom/pan/share capabilities, with the picture decoded for the pixels of the
-  screen, again for a screen it does not cover, as after a rotation, and decoded whole, within that texture side
+  screen unless the frame shown from the file covers the screen or is the whole picture (`fills`), again for a screen
+  it does not cover, as after a rotation, and decoded whole, within that texture side
   (`wholePictureRequest`), once a zoom shows more than one screen pixel per pixel of that frame
   (`loadWholeWhenZoomedPast`); after a swipe, the widest cached frame of the next picture's file, such as its
   bubble's, is shown in place of its preview, and a narrower frame decoded later, such as the chat list's square,
