@@ -327,7 +327,10 @@ func chatItemPreview(chatItem: ChatItem) -> ComposePreview {
 }
 
 func showSendTextAsFileAlert(_ sendAsFile: @escaping () -> Void) {
-    let message = NSLocalizedString("Over 16,000 characters. Send the text as a file?", comment: "alert message")
+    let sendText = NSLocalizedString("Over 16,000 characters. Send the text as a file?", comment: "alert message")
+    let message = privacyEncryptLocalFilesGroupDefault.get()
+        ? sendText
+        : sendText + "\n" + NSLocalizedString("It will be saved unencrypted: Encrypt local files is off.", comment: "alert message")
     let sendAction = UIAlertAction(title: NSLocalizedString("Send as file", comment: "alert action"), style: .default) { _ in sendAsFile() }
     let alert = alertController(NSLocalizedString("Message is too long", comment: "alert title"), message: message, actions: [cancelAlertAction, sendAction])
     alert.preferredAction = sendAction

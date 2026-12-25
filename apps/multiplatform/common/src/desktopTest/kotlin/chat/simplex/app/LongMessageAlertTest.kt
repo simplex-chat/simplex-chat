@@ -46,6 +46,20 @@ class LongMessageAlertTest : RecordedApiTest() {
   }
 
   @Test
+  fun textOverLimitAlertUnencrypted() = runComposeUiTest {
+    val encryptFiles = ChatController.appPrefs.privacyEncryptLocalFiles.get()
+    ChatController.appPrefs.privacyEncryptLocalFiles.set(false)
+    try {
+      setContent { AlertManager.shared.showInView() }
+      showSendTextAsFileAlert {}
+      assertTexts("Message is too long", "Over 16,000 characters. Send the text as a file?\nIt will be saved unencrypted: Encrypt local files is off.", "Cancel", "Send as file")
+      press("Send as file")
+    } finally {
+      ChatController.appPrefs.privacyEncryptLocalFiles.set(encryptFiles)
+    }
+  }
+
+  @Test
   fun imageWithTextOverLimitSentAsFile() = sendImageWithTextOverLimit {
     press("Send as file")
     runCatching { waitUntil(timeoutMillis = 5_000) { synchronized(unrecorded) { unrecorded.size == 2 } } }
@@ -86,7 +100,7 @@ class LongMessageAlertTest : RecordedApiTest() {
         }
       }
       onAllNodesWithContentDescription("Send Message").onFirst().performClick()
-      waitUntil(timeoutMillis = 5_000) { shownTexts().containsAll(listOf("Message is too long", "Over 16,000 characters. Send the text as a file?", "Send as file")) }
+      waitUntil(timeoutMillis = 5_000) { shownTexts().containsAll(listOf("Message is too long", "Over 16,000 characters. Send the text as a file?\nIt will be saved unencrypted: Encrypt local files is off.", "Send as file")) }
       test(composeState)
     } finally {
       ChatController.appPrefs.privacyEncryptLocalFiles.set(encryptFiles)
