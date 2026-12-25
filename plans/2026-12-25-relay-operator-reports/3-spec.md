@@ -547,19 +547,19 @@ runRelayOperatorsCommands ccVar q = runManagedGroup cc config q, cc = readTMVar 
   store = relayOperatorsGroupStore, commands = the command menu of part 1,
   onStart and onEvent: none, coalesce: unchanged,
   onCommand og role text:
-  role below admin                                     -> no reply
-  c = relayCommandP of the text
-  relayCommandP fails                                  -> no reply
-  rows    = the relay's groups with relay_request_group_link = the link as given, or converted (section 5)
-  targets = rows that the action fits:
-    suspend, resume, notice: relayServesGroup; leave: membership current, or rejected;
-    allow: rejected; delete: every row
-  targets empty                                        -> no reply
-  delete from an admin that is not an owner            -> reply "Only owners of the operators' group can delete a channel."
-  otherwise -> for each target: setRelayDeliverySuspended True | setRelayDeliverySuspended False
-               | sendRelayNotice with CRNText | APILeaveGroup, none for a rejected row | APIAllowRelayGroup
-               | the row of "/leave and /delete" that fits it;
-               then reply relayCommandReply, or the reply of that row
+    role below admin                                     -> no reply
+    c = relayCommandP of the text
+    relayCommandP fails                                  -> no reply
+    rows    = the relay's groups with relay_request_group_link = the link as given, or converted (section 5)
+    targets = rows that the action fits:
+      suspend, resume, notice: relayServesGroup; leave: membership current, or rejected;
+      allow: rejected; delete: every row
+    targets empty                                        -> no reply
+    delete from an admin that is not an owner            -> reply "Only owners of the operators' group can delete a channel."
+    otherwise -> for each target: setRelayDeliverySuspended True | setRelayDeliverySuspended False
+                 | sendRelayNotice with CRNText | APILeaveGroup, none for a rejected row | APIAllowRelayGroup
+                 | the row of "/leave and /delete" that fits it;
+                 then reply relayCommandReply, or the reply of that row
 functions and commands run in the controller of ccVar; replies: APISendMessages to og
 ```
 
