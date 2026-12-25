@@ -29,6 +29,7 @@ struct MsgContentView: View {
     @ObservedObject var chat: Chat
     @Environment(\.showTimestamp) var showTimestamp: Bool
     @Environment(\.containerBackground) var containerBackground: UIColor
+    @Environment(\.editCommand) private var editCommand
     @Environment(\.chatLayout) private var chatLayout
     @EnvironmentObject var theme: AppTheme
     var text: String
@@ -203,7 +204,7 @@ struct MsgContentView: View {
     }
 
     @ViewBuilder private func msgTextView(_ r: MsgTextResult, _ t: Text, _ box: TerminalLineBox?) -> some View {
-        let v = msgTextResultView(r, t, showSecrets: $showSecrets, sendCommand: { cmd in sendCommandMsg(chat, cmd) }, openModal: openModal, lineSpacing: box?.spacing ?? 0)
+        let v = msgTextResultView(r, t, showSecrets: $showSecrets, sendCommand: { cmd in sendCommandMsg(chat, cmd) }, editCommand: editCommand, openModal: openModal, lineSpacing: box?.spacing ?? 0)
         if let box {
             v.modifier(box)
         } else {
@@ -246,13 +247,14 @@ func msgTextResultView(
     _ t: Text,
     showSecrets: Binding<Set<Int>>? = nil,
     sendCommand: ((String) -> Void)? = nil,
+    editCommand: ((String) -> Void)? = nil,
     openModal: ((Format) -> Void)? = nil,
     centered: Bool = false,
     smallFont: Bool = false,
     lineSpacing: CGFloat = 0
 ) -> some View {
     t.if(r.hasSecrets, transform: hiddenSecretsView)
-        .if(r.handleTaps) { $0.overlay(handleTextTaps(r.string, showSecrets: showSecrets, sendCommand: sendCommand, openModal: openModal, centered: centered, smallFont: smallFont, lineSpacing: lineSpacing)) }
+        .if(r.handleTaps) { $0.overlay(handleTextTaps(r.string, showSecrets: showSecrets, sendCommand: sendCommand, editCommand: editCommand, openModal: openModal, centered: centered, smallFont: smallFont, lineSpacing: lineSpacing)) }
 }
 
 // smallFont parameter is used to pad height, otherwise CTFrameGetLines fails to see them as lines - it's needed if font is not .body
@@ -261,6 +263,7 @@ private func handleTextTaps(
     _ s: NSAttributedString,
     showSecrets: Binding<Set<Int>>? = nil,
     sendCommand: ((String) -> Void)? = nil,
+    editCommand: ((String) -> Void)? = nil,
     openModal: ((Format) -> Void)? = nil,
     centered: Bool,
     smallFont: Bool,
@@ -340,6 +343,8 @@ private func handleTextTaps(
                     }
                 } else if let sendCommand, let cmd = attrs[commandAttrKey] as? String {
                     sendCommand(cmd)
+                } else if let editCommand, let cmd = attrs[editCommandAttrKey] as? String {
+                    editCommand(cmd)
                 } else if let openModal, let fmt = attrs[modalAttrKey] as? Format {
                     openModal(fmt)
                 }
@@ -384,6 +389,7 @@ private let simplexLinkAttrKey = NSAttributedString.Key("chat.simplex.app.simple
 private let secretAttrKey = NSAttributedString.Key("chat.simplex.app.secret")
 
 private let commandAttrKey = NSAttributedString.Key("chat.simplex.app.command")
+private let editCommandAttrKey = NSAttributedString.Key("chat.simplex.app.editCommand")
 private let nameAttrKey = NSAttributedString.Key("chat.simplex.app.name")
 private let modalAttrKey = NSAttributedString.Key("chat.simplex.app.modal")
 let chainAddressAttrKey = NSAttributedString.Key("chat.simplex.app.chainAddress")
@@ -504,6 +510,7 @@ func fullMessage(_ items: [ChatItem], _ opened: ChatItem) -> FullMessage {
 
 struct FullMessageView: View {
     @EnvironmentObject var theme: AppTheme
+    @Environment(\.editCommand) private var editCommand
     @ObservedObject var chat: Chat
     @ObservedObject var im: ItemsModel
     let chatItem: ChatItem
@@ -532,6 +539,7 @@ struct FullMessageView: View {
                     cardColor: item.chatDir.sent ? theme.appColors.sentQuote : theme.appColors.receivedQuote
                 )
                 .environment(\.containerBackground, UIColor(theme.colors.background))
+                .environment(\.editCommand, editCommand.map { edit in { (cmd: String) in close(); edit(cmd) } })
                 .multilineTextAlignment(rtl ? .trailing : .leading)
                 .frame(maxWidth: .infinity, alignment: rtl ? .trailing : .leading)
                 .padding()
@@ -936,13 +944,14 @@ func messageText(
                     attrs[.font] = italic
                     t = viaHost(smpHosts)
                 }
-            case let .command(cmdStr):
+            case let .command(cmdStr, edit):
                 if !preview && commands {
                     snippet = snippet ?? UIFont.monospacedSystemFont(ofSize: descr.pointSize, weight: .regular)
                     attrs[.font] = snippet
                     t = "/" + cmdStr
                     attrs[.foregroundColor] = uiLinkColor
-                    attrs[commandAttrKey] = t
+                    attrs[edit ? editCommandAttrKey : commandAttrKey] = t
+                    if edit { t += "\u{00A0}✎" }
                     handleTaps = true
                 }
             case let .mention(memberName):

@@ -531,6 +531,7 @@ fun CIMarkdownText(
       MarkdownText(
         text, if (text.isEmpty()) emptyList() else ci.formattedText, if (text.isEmpty()) null else ci.markdownBlocks, toggleSecrets = true,
         sendCommandMsg = if (chatInfo.useCommands && chat.chatInfo.sndReady) { { msg -> sendCommandMsg(chatsCtx, chat, msg) } } else null,
+        editCommandMsg = ctx.editCommandMsg,
         meta = ci.meta, chatTTL = chatTTL, encrypted = ci.encryptedFile, signedFileVerified = ci.file?.loaded, linkMode = linkMode,
         style = style,
         mentions = ci.mentions, userMemberId = when {

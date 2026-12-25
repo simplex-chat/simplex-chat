@@ -49,7 +49,8 @@ val SelectionHighlightColor = Color(0x4D0066FF)
 data class ItemContext(
     val selectionIndex: Int = -1,
     val readMore: (() -> Unit)? = null,
-    val longText: MutableState<Boolean>? = null
+    val longText: MutableState<Boolean>? = null,
+    val editCommandMsg: ((String) -> Unit)? = null
 )
 
 val LocalItemContext = compositionLocalOf { ItemContext() }

@@ -127,7 +127,7 @@ fun fullMessage(items: List<ChatItem>, opened: ChatItem): FullMessage {
   else FullMessage.Text(item)
 }
 
-fun showFullMessage(chatsCtx: ChatModel.ChatsContext, chat: Chat, ci: ChatItem) {
+fun showFullMessage(chatsCtx: ChatModel.ChatsContext, chat: Chat, ci: ChatItem, editCommandMsg: ((String) -> Unit)?) {
   val current = { fullMessage(chatsCtx.chatItems.value, ci) }
   val layout = chat.chatInfo.activeChatLayout(chatModel.currentUser.value)
   if (appPlatform.isDesktop && ModalManager.center.isTopModalOpen(ModalViewId.FULL_MESSAGE)) ModalManager.center.closeModal()
@@ -148,6 +148,7 @@ fun showFullMessage(chatsCtx: ChatModel.ChatsContext, chat: Chat, ci: ChatItem) 
           messageSigned = m.item.messageSigned,
           toggleSecrets = true,
           sendCommandMsg = if (chatInfo.useCommands && chatInfo.sndReady) { { msg -> sendCommandMsg(chatsCtx, chat, msg) } } else null,
+          editCommandMsg = editCommandMsg?.let { edit -> { msg: String -> close(); edit(msg) } },
           style = MaterialTheme.typography.body1.copy(color = MaterialTheme.colors.onBackground, lineHeight = 22.sp),
           uriHandler = LocalUriHandler.current,
           linkMode = chatModel.simplexLinkMode.value,
@@ -410,6 +411,7 @@ fun MarkdownText (
   messageSigned: Boolean? = null,
   toggleSecrets: Boolean,
   sendCommandMsg: ((String) -> Unit)? = null,
+  editCommandMsg: ((String) -> Unit)? = null,
   style: TextStyle = MaterialTheme.typography.body1.copy(color = messageTextColor(), lineHeight = 22.sp),
   maxLines: Int = Int.MAX_VALUE,
   overflow: TextOverflow = TextOverflow.Clip,
@@ -455,7 +457,7 @@ fun MarkdownText (
           MarkdownText(
             text, formattedText, markdownBlocks, sender = if (index == 0) sender else null, meta = if (last) meta else null, chatTTL = chatTTL,
             encrypted = encrypted, signedFileVerified = signedFileVerified,
-            mentions = mentions, userMemberId = userMemberId, messageSigned = messageSigned, toggleSecrets = toggleSecrets, sendCommandMsg = sendCommandMsg, style = blockStyle,
+            mentions = mentions, userMemberId = userMemberId, messageSigned = messageSigned, toggleSecrets = toggleSecrets, sendCommandMsg = sendCommandMsg, editCommandMsg = editCommandMsg, style = blockStyle,
             uriHandler = uriHandler, senderBold = senderBold, modifier = blockModifier, linkMode = linkMode, onLinkLongClick = onLinkLongClick,
             showViaProxy = showViaProxy, showTimestamp = showTimestamp, prefix = if (index == 0) prefix else null,
             selection = selection, textIndex = index, range = r.from until r.to, softWrap = blockSoftWrap, parentDirection = direction
@@ -606,8 +608,8 @@ fun MarkdownText (
                 hasCommands = true
                 val ftStyle = ft.format.style
                 val cmd = ft.format.commandStr
-                withAnnotation(tag = "COMMAND", annotation = cmd) {
-                  withStyle(ftStyle) { append("/$cmd") }
+                withAnnotation(tag = if (ft.format.edit) "EDIT_COMMAND" else "COMMAND", annotation = cmd) {
+                  withStyle(ftStyle) { append(if (ft.format.edit) "/$cmd ✎" else "/$cmd") }
                 }
               }
             is Format.Uri -> {
@@ -758,6 +760,7 @@ fun MarkdownText (
             }
             if (hasCommands && sendCommandMsg != null) {
               withAnnotation("COMMAND") { a -> sendCommandMsg("/${a.item}") }
+              withAnnotation("EDIT_COMMAND") { a -> editCommandMsg?.invoke("/${a.item}") }
             }
             if (hasModals) {
               withAnnotation("MODAL") { a ->
@@ -769,7 +772,7 @@ fun MarkdownText (
           },
           onHover = { offset ->
             val hasAnnotation: (String) -> Boolean = { tag -> annotatedText.hasStringAnnotations(tag, start = offset, end = offset) }
-            val hand = hasAnnotation("WEB_URL") || hasAnnotation("SIMPLEX_URL") || hasAnnotation("OTHER_URL") || hasAnnotation("SIMPLEX_NAME") || hasAnnotation("SECRET") || hasAnnotation("COMMAND") || hasAnnotation("MODAL") || hasAnnotation("CHAIN_ADDRESS")
+            val hand = hasAnnotation("WEB_URL") || hasAnnotation("SIMPLEX_URL") || hasAnnotation("OTHER_URL") || hasAnnotation("SIMPLEX_NAME") || hasAnnotation("SECRET") || hasAnnotation("COMMAND") || hasAnnotation("EDIT_COMMAND") || hasAnnotation("MODAL") || hasAnnotation("CHAIN_ADDRESS")
             icon.value = if (hand) PointerIcon.Hand else PointerIcon.Text
           },
           onHoverExit = {

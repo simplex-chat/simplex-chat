@@ -393,7 +393,7 @@ class ReadMoreTest {
     runOnIdle { chatsCtx.chatItems.replaceAll(listOf(live)) }
     setContent { SimpleXTheme { CompositionLocalProvider(LocalClipboardManager provides clipboard) { ModalManager.center.showInView() } } }
     try {
-      runOnIdle { showFullMessage(chatsCtx, chat, live) }
+      runOnIdle { showFullMessage(chatsCtx, chat, live, editCommandMsg = null) }
       waitUntil(timeoutMillis = 5_000) { texts("live 10") == 1 }
       assertEquals(0, texts("live 11"))
       runOnIdle { chatsCtx.chatItems.replaceAll(listOf(updated)) }
@@ -517,7 +517,7 @@ private fun ItemViews(items: List<ChatItem>, layout: ChatLayoutMode, uriHandler:
 }
 
 @Composable
-private fun ChatWithItems(chatItems: List<ChatItem>, chat: State<Chat?>, composeState: MutableState<ComposeState> = remember { mutableStateOf(ComposeState(useLinkPreviews = true)) }) = BubblePreview {
+internal fun ChatWithItems(chatItems: List<ChatItem>, chat: State<Chat?>, composeState: MutableState<ComposeState> = remember { mutableStateOf(ComposeState(useLinkPreviews = true)) }) = BubblePreview {
   SimpleXTheme {
     ChatLayout(
       chatsCtx = remember { ChatModel.ChatsContext(secondaryContextFilter = null).also { it.chatItems.replaceAll(chatItems) } },

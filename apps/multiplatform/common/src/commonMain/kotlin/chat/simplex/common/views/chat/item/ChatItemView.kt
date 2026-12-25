@@ -393,9 +393,10 @@ fun ChatItemView(
 
             @Composable
             fun FullScreenItemAction() {
-              if (LocalItemContext.current.longText?.value == true) {
+              val ctx = LocalItemContext.current
+              if (ctx.longText?.value == true) {
                 ItemAction(stringResource(MR.strings.full_screen_view), painterResource(MR.images.ic_article), onClick = {
-                  showFullMessage(chatsCtx, chat, cItem)
+                  showFullMessage(chatsCtx, chat, cItem, ctx.editCommandMsg)
                   showMenu.value = false
                 })
               }

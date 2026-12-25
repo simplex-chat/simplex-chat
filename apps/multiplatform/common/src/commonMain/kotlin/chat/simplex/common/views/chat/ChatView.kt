@@ -1827,6 +1827,9 @@ fun BoxScope.ChatItemsList(
   val searchValueIsNotBlank = remember { derivedStateOf { searchValue.value.isNotBlank() || contentFilter.value != null } }
   val revealedItems = rememberSaveable(stateSaver = serializableSaver()) { mutableStateOf(setOf<Long>()) }
   val extendedItems = rememberSaveable(chatInfo.id, stateSaver = serializableSaver()) { mutableStateOf(setOf<Long>()) }
+  val editCommandMsg: (String) -> Unit = remember(useLinkPreviews) {
+    { cmd -> composeState.value = ComposeState(message = ComposeMessage(cmd), useLinkPreviews = useLinkPreviews, maxFileSize = composeState.value.maxFileSize) }
+  }
   // not using reversedChatItems inside to prevent possible derivedState bug in Compose when one derived state access can cause crash asking another derived state
   val mergedItems = remember(developerTools) {
     derivedStateOf {
@@ -2496,9 +2499,9 @@ fun BoxScope.ChatItemsList(
               if (top != null) scope.launch { listState.value.placeTopOfRow(item.id, top) }
             }
           }
-          ItemContext(selectionIndex = index, readMore = if (item.id in extendedItems.value) null else readMore, longText = remember(item.id) { mutableStateOf(false) })
+          ItemContext(selectionIndex = index, readMore = if (item.id in extendedItems.value) null else readMore, longText = remember(item.id) { mutableStateOf(false) }, editCommandMsg = editCommandMsg)
         } else {
-          ItemContext(selectionIndex = index)
+          ItemContext(selectionIndex = index, editCommandMsg = editCommandMsg)
         }
         CompositionLocalProvider(LocalItemContext provides itemContext) {
           ChatViewListItem(index == 0, rememberUpdatedState(range), showAvatar, item, itemSeparation, prevItemSeparationLargeGap, terminalGap, isRevealed) {

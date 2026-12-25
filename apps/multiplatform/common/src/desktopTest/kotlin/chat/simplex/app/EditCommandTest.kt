@@ -1,0 +1,114 @@
+package chat.simplex.app
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.DpSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.WindowState
+import chat.simplex.common.model.*
+import chat.simplex.common.platform.chatSendCmdRetry
+import chat.simplex.common.simplexWindowState
+import chat.simplex.common.ui.theme.SimpleXTheme
+import chat.simplex.common.views.chat.ComposeState
+import chat.simplex.common.views.chat.item.BubblePreview
+import chat.simplex.common.views.chat.item.FramedItemView
+import chat.simplex.common.views.chat.item.showFullMessage
+import chat.simplex.common.views.helpers.AppBarHandler
+import chat.simplex.common.views.helpers.AppBarHeight
+import chat.simplex.common.views.helpers.LocalAppBarHandler
+import chat.simplex.common.views.helpers.ModalManager
+import chat.simplex.common.views.helpers.ModalViewId
+import chat.simplex.common.views.helpers.rememberAppBarHandler
+import kotlin.test.*
+
+private const val MESSAGE = "Change /filter 2 ✎ or keep /filter 1"
+
+@OptIn(ExperimentalTestApi::class)
+class EditCommandTest {
+  private val sendCmd = chatSendCmdRetry
+  private val sent = mutableListOf<String>()
+
+  @BeforeTest
+  fun setUp() {
+    chatSendCmdRetry = { _, cmd, _ -> synchronized(sent) { sent += cmd }; "{}" }
+  }
+
+  @AfterTest
+  fun tearDown() {
+    chatSendCmdRetry = sendCmd
+  }
+
+  @Test
+  fun editCommandGoesToTheMessageBox() = runComposeUiTest {
+    simplexWindowState.windowState = WindowState(size = DpSize(1024.dp, 768.dp))
+    val composeState = mutableStateOf(ComposeState(useLinkPreviews = true))
+    setContent {
+      SimpleXTheme {
+        AppBarHandler.appBarMaxHeightPx = with(LocalDensity.current) { AppBarHeight.roundToPx() }
+        CompositionLocalProvider(LocalAppBarHandler provides rememberAppBarHandler()) {
+          ChatWithItems(listOf(recordedItem()), remember { mutableStateOf(recordedChat()) }, composeState)
+        }
+      }
+    }
+    tap("/filter 2")
+    assertEquals("/filter 2", composeState.value.message.text)
+    assertEquals(emptyList(), synchronized(sent) { sent.toList() })
+  }
+
+  @Test
+  fun editCommandClosesTheFullScreenView() = runComposeUiTest {
+    val item = recordedItem()
+    val chatsCtx = ChatModel.ChatsContext(secondaryContextFilter = null)
+    val edited = mutableListOf<String>()
+    runOnIdle { chatsCtx.chatItems.replaceAll(listOf(item)) }
+    setContent { SimpleXTheme { ModalManager.center.showInView() } }
+    try {
+      runOnIdle { showFullMessage(chatsCtx, recordedChat(), item, editCommandMsg = { edited += it }) }
+      waitUntil(timeoutMillis = 5_000) { onAllNodes(hasText(MESSAGE, substring = true), useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
+      tap("/filter 2")
+      assertEquals(listOf("/filter 2"), edited)
+      waitUntil(timeoutMillis = 5_000) { !ModalManager.center.isTopModalOpen(ModalViewId.FULL_MESSAGE) }
+      assertEquals(emptyList(), synchronized(sent) { sent.toList() })
+    } finally {
+      runOnIdle { ModalManager.center.closeModals() }
+    }
+  }
+
+  private fun ComposeUiTest.tap(command: String) {
+    val node = onNode(hasText(MESSAGE, substring = true), useUnmergedTree = true)
+    val layouts = mutableListOf<TextLayoutResult>()
+    node.fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
+    val layout = layouts.single()
+    val box = layout.getBoundingBox(layout.layoutInput.text.text.indexOf(command) + 1)
+    node.performMouseInput { click(box.center) }
+    waitForIdle()
+  }
+}
+
+private fun recordedEvent(): CR.NewChatItems = json.decodeFromString<List<API>>(fixtureText("commands/edit-flag")).single().result as CR.NewChatItems
+
+private fun recordedItem(): ChatItem = recordedEvent().chatItems.single().chatItem
+
+private fun recordedChat(): Chat = Chat.sampleData.copy(chatInfo = recordedEvent().chatItems.single().chatInfo)
+
+@Composable
+fun EditCommandMessage() = SimpleXTheme {
+  BubblePreview {
+    FramedItemView(
+      ChatModel.ChatsContext(secondaryContextFilter = null), recordedChat(), recordedItem(),
+      linkMode = SimplexLinkMode.DESCRIPTION, showViaProxy = false, showMenu = remember { mutableStateOf(false) }, showTimestamp = true,
+      receiveFile = {}, scrollToItemId = remember { mutableStateOf(null) }
+    )
+  }
+}
