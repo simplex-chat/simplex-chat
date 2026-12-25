@@ -668,26 +668,27 @@ remoteStoreEncryptedFileTest =
       Just (_, RHSessionConnected {storePath}) -> pure $ desktopHostFiles </> storePath </> remoteFilesFolder
       _ -> fail "Host session 1 should be started"
     let text = "a long message text"
-        writeEncrypted name = do
+        writeEncrypted name s = do
           let path = tmpFile desktop name
-          WFResult (CFArgs key nonce) <- chatWriteFile (chatController desktop) path text
+          WFResult (CFArgs key nonce) <- chatWriteFile (chatController desktop) path s
           pure (path, "key=" <> strString key <> " nonce=" <> strString nonce)
         strString x = LB.unpack $ LB.fromStrict $ strEncode x
-    -- a host that does not encrypt stores the text plain, and the desktop keeps no file
-    (path1, args1) <- writeEncrypted "message.md"
+    (path1, args1) <- writeEncrypted "message.md" text
     desktop ##> ("/store remote file 1 " <> args1 <> " " <> path1)
     desktop <## "file message.md stored on remote host 1"
     B.readFile (mobileFiles </> "message.md") `shouldReturn` text
     doesFileExist (desktopHostStore </> "message.md") `shouldReturn` False
     doesFileExist path1 `shouldReturn` False
-    -- an encrypting host stores the file as it is, and the desktop keeps it encrypted
-    (path2, args2) <- writeEncrypted "message_1.md"
+    (path2, args2) <- writeEncrypted "message_1.md" text
     desktop ##> ("/store remote file 1 encrypt=on " <> args2 <> " " <> path2)
     desktop <## "file message_1.md stored on remote host 1"
     Just (CFArgs key nonce) <- J.decode . LB.pack <$> getTermLine desktop
     chatReadFile (mobileFiles </> "message_1.md") (strEncode key) (strEncode nonce) `shouldReturn` Right (LB.fromStrict text)
     chatReadFile (desktopHostStore </> "message_1.md") (strEncode key) (strEncode nonce) `shouldReturn` Right (LB.fromStrict text)
     doesFileExist path2 `shouldReturn` False
+    (path3, args3) <- writeEncrypted "large.md" $ B.replicate (1024 * 1024) 0
+    desktop ##> ("/store remote file 1 " <> args3 <> " " <> path3)
+    desktop <## ("file size exceeds the limit: " <> path3)
     stopMobile mobile desktop
 
 -- * Utils

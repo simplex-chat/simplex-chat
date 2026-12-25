@@ -70,10 +70,13 @@ import Simplex.RemoteControl.Types
 import System.FilePath (takeDirectory, takeFileName, (</>))
 import UnliftIO
 import UnliftIO.Concurrent (forkIO)
-import UnliftIO.Directory (canonicalizePath, copyFile, createDirectoryIfMissing, doesDirectoryExist, removeDirectoryRecursive, removeFile, renameFile)
+import UnliftIO.Directory (canonicalizePath, copyFile, createDirectoryIfMissing, doesDirectoryExist, getFileSize, removeDirectoryRecursive, removeFile, renameFile)
 
 remoteFilesFolder :: String
 remoteFilesFolder = "simplex_v1_files"
+
+maxInMemoryFileSize :: Integer
+maxInMemoryFileSize = 1024 * 1024
 
 -- when acting as host
 minRemoteCtrlVersion :: AppVersion
@@ -351,6 +354,8 @@ storeRemoteFile rhId encrypted_ localFile@CryptoFile {filePath = localPath, cryp
   let encrypt = fromMaybe encryptHostFiles encrypted_
   case cryptoArgs of
     Just _ | not encrypt -> do
+      size <- getFileSize localPath
+      when (size > maxInMemoryFileSize) $ throwChatError $ CEFileSize localPath
       s <- liftError (ChatError . CEFileInternal . show) $ CF.readFile localFile
       filePath' <- liftRH rhId $ remoteStoreData c (LB.toStrict s) (takeFileName localPath)
       removeFile localPath
