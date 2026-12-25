@@ -30,6 +30,7 @@ import chat.simplex.common.platform.AppUpdatesChannel
 import chat.simplex.common.platform.DesktopPlatform
 import chat.simplex.common.platform.PlatformInterface
 import chat.simplex.common.platform.desktopPlatform
+import chat.simplex.common.platform.isUiUpdateRunning
 import chat.simplex.common.platform.platform
 import chat.simplex.common.platform.reloadedChatCtrl
 import chat.simplex.common.platform.tmpDir
@@ -670,6 +671,14 @@ class AppUpdaterTest {
     confirmUiUpdate()
     failRunningUiUpdate()
     assertEquals(UiUpdateState.STARTED, uiUpdateState(started))
+  }
+
+  @Test
+  fun theAppKnowsWhenItRunsAUiUpdate() {
+    System.clearProperty(RUNNING_UI_UPDATE)
+    assertFalse(isUiUpdateRunning())
+    runningUiUpdate(nextCode, UiUpdateState.STARTED)
+    assertTrue(isUiUpdateRunning())
   }
 
   @Test

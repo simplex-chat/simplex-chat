@@ -1203,6 +1203,7 @@
   <string name="app_version_title">App version</string>
   <string name="app_version_name">App version: v%s</string>
   <string name="app_version_code">App build: %s</string>
+  <string name="app_version_code_ui_update">App build: %s (UI update)</string>
   <string name="core_version">Core version: v%s</string>
   <string name="core_simplexmq_version">simplexmq: v%s (%2s)</string>
   <string name="app_check_for_updates">Check for updates</string>
