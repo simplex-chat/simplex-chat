@@ -34,7 +34,7 @@ import Data.Maybe (fromMaybe, isNothing)
 import qualified Data.Vector.Storable as V
 import qualified Data.Vector.Storable.Mutable as VM
 import Data.Word (Word32, Word64, Word8)
-import Foreign (Ptr, allocaArray, allocaBytes, castPtr, copyBytes, finalizeForeignPtr, freeStablePtr, newStablePtr, nullPtr, peek, peekArray, peekByteOff, with, withArrayLen, withForeignPtr)
+import Foreign (Ptr, allocaArray, allocaBytes, castPtr, copyBytes, finalizeForeignPtr, freeStablePtr, newStablePtr, nullPtr, peek, peekArray, peekByteOff, sizeOf, with, withArrayLen, withForeignPtr)
 import Foreign.C (CInt (..), CSize (..), CString, peekCAString)
 import GHC.Float (castFloatToWord32)
 import Simplex.Chat.Picture
@@ -103,6 +103,7 @@ mediaSandboxTests = do
     it "should stop a call at the deadline when the read callback returns" $ alone "testDeadlineInReadCallback"
     it "should stop the growth of memory at the deadline" testGrowthDeadline
     it "should refuse calls without a deadline" testCallsWithoutDeadline
+    it "should pass the host the deadlines of the limit sets for a normal phone, 1.5 times in 32-bit builds" testSlowPhoneFactor
     it "should fail calls while another handler replaces a signal handler of the host" $
       if os == "mingw32" then pendingWith "the handlers of Windows are vectored exception handlers" else alone "testReplacedHandlers"
     it "should complete decodes while their host threads receive the deadline signal from elsewhere every millisecond" $
@@ -939,6 +940,11 @@ testCallsWithoutDeadline = do
   void <$> open unlimited (InputBytes jpeg) wholeBox `shouldReturn` Left (FRefused "invalid argument")
   void <$> prepare unlimited (InputBytes jpeg) displayBox False (const [PrepareFile PrepareAuto 261120]) `shouldReturn` Left (FRefused "invalid argument")
 
+testSlowPhoneFactor :: IO ()
+testSlowPhoneFactor =
+  forM_ [(CallHeader, previewLimits, 50), (CallHeader, othersLimits, 1000), (CallHeader, pickedLimits, 2000), (CallPrepare, previewLimits, 50), (CallPrepare, othersLimits, 2000), (CallPrepare, pickedLimits, 4000)] \(call, limits, ms) ->
+    (ms,) <$> withCallLimits call limits #{peek sandbox_limits, timeout_ns} `shouldReturn` (ms, round (ms * 1000000 * deadlineFactor) :: Word64)
+
 testReplacedHandlers :: IO ()
 testReplacedHandlers = do
   forM_ [0, 1, 2] \replaced -> (replaced,) <$> loadSandboxReplaced small replaced `shouldReturn` (replaced, Left (FTransient "signal handler replaced"))
@@ -1595,6 +1601,9 @@ defaultLimits = Limits {maxPixels = maxImagePixels, maxFileBytes = 1024 * 104857
 
 fixed :: Double -> TimeLimit
 fixed ms = TimeLimit ms 0 ms
+
+deadlineFactor :: Double
+deadlineFactor = if sizeOf (nullPtr :: Ptr ()) == 4 then 1.5 else 1
 
 testFiles :: FilePath -> String -> IO [FilePath]
 testFiles dir ext = map (dir </>) . sort . filter (ext `isSuffixOf`) <$> listDirectory dir

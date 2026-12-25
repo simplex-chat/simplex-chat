@@ -2315,6 +2315,7 @@ testMediaSizeTimeLimits :: IO ()
 testMediaSizeTimeLimits = do
   let png = previewPng (16, 9)
       slow delay = readerInput png $ \offset p n -> threadDelay delay >> bytesReader png offset p n
+  (previewMediaTimeoutMs defaultChatConfig, fileMediaTimeoutMs defaultChatConfig) `shouldBe` (5, 20)
   pictureMedia (mediaLimits $ previewMediaTimeoutMs testCfg) CIMSPreview (slow 20000) `shouldReturn` Just (CIMedia 16 9 CIMSPreview)
   pictureMedia (mediaLimits $ fileMediaTimeoutMs testCfg) CIMSFile (slow 50000) `shouldReturn` Just (CIMedia 16 9 CIMSFile)
   pictureMedia (mediaLimits $ previewMediaTimeoutMs defaultChatConfig) CIMSPreview (slow 20000) `shouldReturn` Nothing
