@@ -48,7 +48,7 @@ import Simplex.Chat.Messages (AChat (..), AChatItem (..), AChatItemUpdate (..), 
 import Simplex.Chat.Messages.Batch (encodeBinaryBatch, encodeFwdElement)
 import Simplex.Chat.Messages.CIContent (MsgDirection (MDRcv), ciMsgContent, publicGroupNoE2EText, toMsgDirection)
 import Simplex.Chat.Options
-import Simplex.Chat.Protocol (ChatMessage (ChatMessage), ChatMsgEvent (BFileChunk, XFile, XGrpLinkAcpt, XGrpMemDel, XGrpMemFwd, XGrpMemIntro, XGrpMemNew, XGrpMemRestrict, XGrpRelayInv, XInfo, XMember, XMsgCont, XMsgFileDescr, XMsgUpdate, XMsgNew, XMsgDel), FileChunk (..), FwdSender (..), GrpMemDel (..), GrpMsgForward (..), LinkNotice (..), MsgContainer (..), MsgEncodingI, MsgMention (..), MsgContent (..), MsgPriority (..), MsgScope (MSMember), VerifiedMsg (..), chatMsgToBody, maxEncodedMsgLength, mcSimple, msgContentText, msgPart, olderAppsLine, supportedChatVRange)
+import Simplex.Chat.Protocol (ChatMessage (ChatMessage), ChatMsgEvent (BFileChunk, XFile, XGrpLinkAcpt, XGrpMemDel, XGrpMemFwd, XGrpMemIntro, XGrpMemNew, XGrpMemRestrict, XGrpRelayInv, XInfo, XMember, XMsgCont, XMsgFileDescr, XMsgUpdate, XMsgNew, XMsgDel), FileChunk (..), FwdSender (..), GrpMemDel (..), GrpMsgForward (..), LinkNotice (..), MsgContainer (..), MsgEncodingI, MsgMention (..), MsgMentions (..), MsgContent (..), MsgPriority (..), MsgScope (MSMember), VerifiedMsg (..), chatMsgToBody, maxEncodedMsgLength, mcSimple, msgContentText, msgPart, olderAppsLine, supportedChatVRange)
 import Simplex.Chat.Store.Groups (getGroupMembers, getGroupRelayMembers)
 import Simplex.Chat.Store.Shared (StoreError (SEFileIdNotFoundBySharedMsgId, SELargeMsg), capExpiry, getGroupInfoKeys, ttlEndTime)
 import Simplex.Chat.Terminal.Notification (Notification (Notification))
@@ -110,6 +110,7 @@ chatGroupTests = do
     it "show an edit of a long message at once and complete it in place" testGroupLongMessageEdited
     it "complete long messages of two members whose blocks are interleaved" testGroupLongMessagesInterleaved
     it "complete long messages of two members whose blocks are interleaved by forwarding" testGroupLongMessagesInterleavedForwarded
+    it "mention the user in a continuation" testGroupLongMessageMention
     it "send signed message over one block only by its signature whole" testGroupSignedMessageAtBlockLimit
     it "chain addresses in group messages are signed" testGroupChainAddressSigned
     it "create group with incognito membership" testNewGroupIncognito
@@ -883,7 +884,36 @@ testGroupLongMessagesInterleavedForwarded =
       cath <## " bob rest [>>]"
       cath #$> ("/_get chat #1 count=2", chat, [(0, "alice start alice rest"), (0, "bob start bob rest")])
 
-sendRawBody :: MsgEncodingI e => TestCC -> ConnId -> ByteString -> ChatMsgEvent e -> IO ()
+testGroupLongMessageMention :: HasCallStack => TestParams -> IO ()
+testGroupLongMessageMention ps = do
+  events <- newTVarIO []
+  let hook _ evt = evt <$ recordItemEvent events evt
+  withNewTestChatCfgOpts ps testCfg {chatHooks = defaultChatHooks {eventHook = Just hook}} testOpts {markRead = False} "alice" aliceProfile $ \alice ->
+    withNewTestChat ps "bob" bobProfile $ \bob -> do
+      createGroup2 "team" alice bob
+      alice ##> "/unmute mentions #team"
+      alice <## "ok"
+      bobToAlice <- relayConnIdToMember bob "alice"
+      aliceMemberId <- memberIdByName bob "alice"
+      let mentionHead start = XMsgNew (msgHead start [" @alice"] :: MsgContainer) {mentions = MsgMentions $ M.singleton "alice" $ MsgMention aliceMemberId}
+      eventsFixture "updates/group-continued-mention" events $ do
+        sendRawBody bob bobToAlice "\1\2\3\4" $ mentionHead "hello"
+        alice <# "#team bob> hello <muted>"
+        sendRawBody bob bobToAlice "\1\2\3\5" $ XMsgCont (SharedMsgId "\1\2\3\4") " @alice"
+        alice <## " @alice"
+        sendRawBody bob bobToAlice "\1\2\3\6" $ mentionHead "hi"
+        alice <# "#team bob> hi <muted>"
+        alice #$> ("/_read chat #1", id, "ok")
+        sendRawBody bob bobToAlice "\1\2\3\7" $ XMsgCont (SharedMsgId "\1\2\3\6") " @alice"
+        alice <## " @alice"
+        alice ##> "/unmute #team"
+        alice <## "ok"
+        sendRawBody bob bobToAlice "\1\2\3\8" $ mentionHead "hey"
+        alice <# "#team bob> hey"
+        sendRawBody bob bobToAlice "\1\2\3\9" $ XMsgCont (SharedMsgId "\1\2\3\8") " @alice"
+        alice <## " @alice"
+
+sendRawBody ::MsgEncodingI e => TestCC -> ConnId -> ByteString -> ChatMsgEvent e -> IO ()
 sendRawBody cc connId sharedId evt = agentSendBody cc connId $ chatMsgToBody $ ChatMessage supportedChatVRange (Just $ SharedMsgId sharedId) evt
 
 testGroupSignedMessageAtBlockLimit :: HasCallStack => TestParams -> IO ()

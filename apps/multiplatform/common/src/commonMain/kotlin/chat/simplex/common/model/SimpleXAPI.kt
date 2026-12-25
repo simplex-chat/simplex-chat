@@ -3899,7 +3899,7 @@ object ChatController {
     val cInfo = update.chatInfo
     val cItem = update.chatItem
     val prevItem = update.prevChatItem
-    val notify = cItem.meta.highPriority && !prevItem.meta.highPriority || cItem.isAsNew(prevItem)
+    val notify = cItem.meta.highPriority && !prevItem.meta.highPriority || cItem.isAsNew(prevItem) || cInfo.ntfsContinuationMention(prevItem, cItem)
     if (!activeUser(rh, user)) {
       val unreadChange = unreadCountChange(prevItem, cItem) { cInfo.ntfsEnabled(it) && cInfo.countedForUser(it) }
       if (unreadChange > 0) {

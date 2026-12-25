@@ -1949,6 +1949,9 @@ sealed class ChatInfo: SomeChat, NamedChat {
       else -> false
     }
 
+  fun ntfsContinuationMention(prevItem: ChatItem, ci: ChatItem): Boolean =
+    chatSettings?.enableNtfs == Mentions && prevItem.meta.itemPartial == true && !prevItem.meta.userMention && ci.meta.userMention && ci.isRcvNew
+
   private val silentNotCounted: Boolean
     get() = chatSettings?.enableNtfs == All
 
@@ -4215,6 +4218,7 @@ data class CIMeta (
   val itemEdited: Boolean,
   val itemTimed: CITimed?,
   val itemLive: Boolean?,
+  val itemPartial: Boolean? = null,
   val userMention: Boolean,
   val deletable: Boolean,
   val editable: Boolean,

@@ -99,6 +99,38 @@ class ChatItemUpdateTest {
   }
 
   @Test
+  fun mentionInContinuationNotifiesInModeMentions() = recorded("updates/group-continued-mention") { events ->
+    listChat(events[0])
+    receive(events[0])
+    receive(events[1])
+    assertNotified("hello @alice")
+  }
+
+  @Test
+  fun mentionInContinuationOfReadItemDoesNotNotify() = recorded("updates/group-continued-mention") { events ->
+    listChat(events[2])
+    receive(events[2])
+    receive(events[3])
+    assertNotified()
+  }
+
+  @Test
+  fun mentionInContinuationDoesNotNotifyAgainInModeAll() = recorded("updates/group-continued-mention") { events ->
+    listChat(events[4])
+    receive(events[4])
+    receive(events[5])
+    assertNotified("hey")
+  }
+
+  @Test
+  fun mentionAddedByEditDoesNotNotify() = recorded("updates/group-mention") { (received, mentioned) ->
+    listChat(received)
+    receive(received)
+    receive(mentioned)
+    assertNotified()
+  }
+
+  @Test
   fun updateOfChatNotListedAddsItAndNotifies() = recorded("updates/direct-edit") { (_, edited) ->
     receive(edited)
     assertEquals("hello there", previewText())

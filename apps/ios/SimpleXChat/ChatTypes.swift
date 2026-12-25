@@ -2423,6 +2423,10 @@ public enum ChatInfo: Identifiable, Decodable, NamedChat, Hashable {
         }
     }
 
+    public func ntfsContinuationMention(_ prevItem: ChatItem, _ chatItem: ChatItem) -> Bool {
+        chatSettings?.enableNtfs == .mentions && prevItem.meta.itemPartial == true && !prevItem.meta.userMention && chatItem.meta.userMention && chatItem.isRcvNew
+    }
+
     private var silentNotCounted: Bool {
         chatSettings?.enableNtfs == .all
     }
@@ -3974,7 +3978,7 @@ public struct AChatItemUpdate: Decodable, Hashable {
     public var prevChatItem: ChatItem
 
     public var showNotification: Bool {
-        (chatItem.isRaised(from: prevChatItem) || chatItem.isAsNew(from: prevChatItem)) && chatInfo.ntfsEnabled(chatItem: chatItem) && chatItem.showNotification
+        (chatItem.isRaised(from: prevChatItem) || chatItem.isAsNew(from: prevChatItem) || chatInfo.ntfsContinuationMention(prevChatItem, chatItem)) && chatInfo.ntfsEnabled(chatItem: chatItem) && chatItem.showNotification
     }
 
     public var userUnreadChange: Int {
@@ -4555,6 +4559,7 @@ public struct CIMeta: Decodable, Hashable {
     public var itemEdited: Bool
     public var itemTimed: CITimed?
     public var itemLive: Bool?
+    public var itemPartial: Bool?
     public var userMention: Bool
     public var deletable: Bool
     public var editable: Bool

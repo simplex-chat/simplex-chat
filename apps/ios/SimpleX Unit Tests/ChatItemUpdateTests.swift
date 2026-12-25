@@ -83,6 +83,42 @@ final class ChatItemUpdateTests: XCTestCase {
     }
 
     @MainActor
+    func testMentionInContinuationNotifiesInModeMentions() async throws {
+        let events = try recordedEvents("updates/group-continued-mention")
+        try listChat(events[0])
+        await processReceivedMsg(events[0])
+        await processReceivedMsg(events[1])
+        XCTAssertEqual(notified, ["hello @alice"])
+    }
+
+    @MainActor
+    func testMentionInContinuationOfReadItemDoesNotNotify() async throws {
+        let events = try recordedEvents("updates/group-continued-mention")
+        try listChat(events[2])
+        await processReceivedMsg(events[2])
+        await processReceivedMsg(events[3])
+        XCTAssertEqual(notified, [])
+    }
+
+    @MainActor
+    func testMentionInContinuationDoesNotNotifyAgainInModeAll() async throws {
+        let events = try recordedEvents("updates/group-continued-mention")
+        try listChat(events[4])
+        await processReceivedMsg(events[4])
+        await processReceivedMsg(events[5])
+        XCTAssertEqual(notified, ["hey"])
+    }
+
+    @MainActor
+    func testMentionAddedByEditDoesNotNotify() async throws {
+        let events = try recordedEvents("updates/group-mention")
+        try listChat(events[0])
+        await processReceivedMsg(events[0])
+        await processReceivedMsg(events[1])
+        XCTAssertEqual(notified, [])
+    }
+
+    @MainActor
     func testUpdateOfChatNotListedAddsItAndNotifies() async throws {
         let events = try recordedEvents("updates/direct-edit")
         await processReceivedMsg(events[1])
@@ -197,6 +233,11 @@ final class ChatItemUpdateTests: XCTestCase {
         XCTAssertEqual(try updates("updates/group-as-new").map(\.showNotification), [true])
         XCTAssertEqual(try updates("updates/group-as-new-silent").map(\.showNotification), [false])
         XCTAssertEqual(try updates("updates/direct-edit").map(\.showNotification), [false, false])
+    }
+
+    func testExtensionShowsMentionInContinuationOnly() throws {
+        XCTAssertEqual(try updates("updates/group-continued-mention").map(\.showNotification), [true, false, false])
+        XCTAssertEqual(try updates("updates/group-mention").map(\.showNotification), [false, false])
     }
 
     func testExtensionBadgeFollowsUnreadChangeOfRaise() throws {
