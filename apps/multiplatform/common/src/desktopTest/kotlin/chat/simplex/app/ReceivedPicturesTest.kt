@@ -224,6 +224,12 @@ class ReceivedPicturesTest {
   }
 
   @Test
+  fun aMarkdownPictureIsOpenedInTheWindowsWidthAnd4320PixelsHigh() {
+    assertNotNull(decodeBase64Image(dataUri(), 6016) { true })
+    assertEquals(listOf(IntSize(6016, 4320)), boxes)
+  }
+
+  @Test
   fun aChatFileIsDrawnFromTheCoreAndARefusedOneIsNotOpenedAgain() = withChatFile { file, path ->
     val (bitmap, animated) = assertNotNull(runBlocking { getLoadedImage(file, landscapeBox, scope, smallView = false) })
     assertEquals(Color.Magenta, bitmap.toPixelMap()[0, 0])

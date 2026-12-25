@@ -262,7 +262,7 @@ fun decodeReceivedPicture(key: String, source: String, cryptoArgs: CryptoFileArg
 }
 
 fun decodeBase64Image(dataUri: String, width: Int, pauseBeforeRetry: () -> Boolean): ImageBitmap? =
-  (decodePicture(dataUri, null, PictureOrigin.OthersPreview, IntSize(width, MAX_PICTURE_SIDE), pauseBeforeRetry) as? PictureResult.Opened)?.value?.first
+  (decodePicture(dataUri, null, PictureOrigin.OthersPreview, IntSize(minOf(width, maxDrawnSide), minOf(MAX_PICTURE_SIDE, maxDrawnSide)), pauseBeforeRetry) as? PictureResult.Opened)?.value?.first
 
 fun decodeThemeImage(dataUri: String): ImageBitmap? =
   (decodePicture(dataUri, null, PictureOrigin.Others, pictureBox) as? PictureResult.Opened)?.value?.first
