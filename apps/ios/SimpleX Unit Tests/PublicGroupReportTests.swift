@@ -39,7 +39,7 @@ final class PublicGroupReportTests: RecordedAPITestCase {
         let notices: [ChatItem] = events.compactMap {
             if case let .newChatItems(_, chatItems) = $0 { chatItems.first?.chatItem } else { nil }
         }
-        XCTAssertEqual(notices.map(\.content.text), ["Delivery suspended", "Delivery resumed", "Notice: Posts are *checked*", "Relay notice"])
+        XCTAssertEqual(notices.map(\.content.text), ["Delivery suspended", "Delivery resumed", "Notice: Test *notice*", "Relay notice"])
         XCTAssertTrue(notices.allSatisfy(\.isRelayNotice))
         XCTAssertNotNil(notices[2].formattedText)
         let updates = events.filter {

@@ -422,7 +422,7 @@ struct ChatItemView_NonMsgContentDeleted_Previews: PreviewProvider {
 struct ChatItemView_RelayNotice_Previews: PreviewProvider {
     static var previews: some View {
         let chat = Chat(chatInfo: .group(groupInfo: previewGroup(.owner, channel: true), groupChatScope: nil), chatItems: [])
-        let notices: [ChatRelayNotice] = [.suspended, .text(text: "Please review the channel rules."), .resumed]
+        let notices: [ChatRelayNotice] = [.suspended, .text(text: "Test notice."), .resumed]
         VStack(alignment: .leading, spacing: 8) {
             ForEach(Array(notices.enumerated()), id: \.offset) { i, notice in
                 let content = CIContent.rcvGroupEvent(rcvGroupEvent: .relayNotice(notice: notice))
