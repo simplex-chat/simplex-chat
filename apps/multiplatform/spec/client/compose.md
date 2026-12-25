@@ -168,7 +168,7 @@ sealed class ComposePreview {
 
 Used within `MediaPreview` to track the source type:
 
-- `SimpleImage(uri: URI)` -- still image in a format the core does not decode, converted by the platform
+- `SimpleImage(uri: URI)` -- still image in HEIC/HEIF or camera RAW, which the core does not decode, converted by the platform
 - `PreparedImage(uri: URI)` -- still image prepared by the core, in a temporary file that a send keeps for a retry and that `deleteUnusedFiles` keeps while the draft references it
 - `AnimatedImage(uri: URI)` -- GIF or animated WebP
 - `Video(uri: URI, duration: Int)` -- video with duration in seconds
@@ -304,7 +304,7 @@ Bottom sheet (`ModalBottomSheetLayout`) presenting attachment type options:
 
 | Option | Result |
 |---|---|
-| Camera (Android) | Launches camera intent; result processed as `SimpleImage` |
+| Camera (Android) | Launches camera intent; result processed via `processPickedMedia` |
 | Gallery | Launches media picker; results processed via `processPickedMedia` |
 | File | Launches file picker; result processed via `processPickedFile` |
 
@@ -317,7 +317,7 @@ Bottom sheet (`ModalBottomSheetLayout`) presenting attachment type options:
 
 **`processPickedMedia`** (line ~300):
 1. For each URI, determines type (image, animated image, video).
-2. Images: one `chat_prepare_image` call makes the sent picture and its preview (`PreparedImage`, the picture in a temporary file); an animation gets the preview of its first frame (`AnimatedImage`, or `File` beyond the limits of pictures from others); a format the core does not decode, such as HEIC, is decoded by the platform for the preview and resized at send (`SimpleImage`). On desktop, a picture pasted or dropped without a file comes as the bytes its source offers, written to a temporary file by `transferredPictureFile` (Images.desktop.kt), and `transferred` takes it as an image whatever its extension; a Windows bitmap (CF_DIB) is a `.dib` file, prepared with the option `dib`, for which the core writes its BMP file header. A picture offered only in other forms, such as Java's image object, ICO or AVIF, is neither pasted as text nor dropped: an alert says that its format can't be added (`offersPicture`).
+2. Images: one `chat_prepare_image` call makes the sent picture and its preview (`PreparedImage`, the picture in a temporary file); an animation gets the preview of its first frame (`AnimatedImage`, or `File` beyond the limits of pictures from others); HEIC/HEIF and camera RAW, which the core does not decode, are decoded by the platform for the preview and resized at send (`SimpleImage`), and any other format the core does not recognise is refused with the decoding alert (`showImageDecodingException`). On desktop, a picture pasted or dropped without a file comes as the bytes its source offers, written to a temporary file by `transferredPictureFile` (Images.desktop.kt), and `transferred` takes it as an image whatever its extension; a Windows bitmap (CF_DIB) is a `.dib` file, prepared with the option `dib`, for which the core writes its BMP file header. A picture offered only in other forms, such as Java's image object, ICO or AVIF, is neither pasted as text nor dropped: an alert says that its format can't be added (`offersPicture`).
 3. Videos: Extracts thumbnail and duration, creates `Video` upload content.
 4. Generates base64 preview thumbnails (max 14KB).
 5. Sets `ComposePreview.MediaPreview` with thumbnails and content list.
