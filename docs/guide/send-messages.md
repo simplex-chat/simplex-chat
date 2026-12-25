@@ -59,8 +59,13 @@ HEIC photos and camera RAW files that your device can open are converted and
 sent as pictures.
 
 On desktop, you can also paste images and files, or drag them into the chat.
-When the app can't add a pasted or dropped picture in its format, it shows "This
-picture format can't be added": save the picture as a file and attach it.
+The app shows "Decoding error" for a .gif, .webp, .png, .jpg, .jpeg, .tif,
+.tiff or .bmp file that it can't send as a picture, such as some TIFF files,
+whether you choose it with "Image", paste it or drop it: send it with "File"
+instead. Pasted or dropped files in other formats, such as AVIF, are attached
+as files. The app shows "This picture format can't be added" for a picture
+pasted or dropped without its file, in a format it can't add: save the picture
+as a file and attach it.
 
 Files can be up to 1 GB, or larger with a [supporter
 badge](./supporter-badges.md).
