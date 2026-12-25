@@ -2549,7 +2549,7 @@ NO_FILE:
 
 ## Format
 
-The format markup is a token of block Markdown syntax; its text is the syntax. The format escape is the backslash of a backslash escape. Bold singleStar: written with single stars.
+The format markup is a token of block Markdown syntax; its text is the syntax. The format escape is the backslash of a backslash escape. Bold singleStar: written with single stars. Command edit: written with the flag edit, `/'cmd args'edit`; a tap puts the command in the message box instead of sending it.
 
 **Discriminated union type**:
 
@@ -2606,6 +2606,7 @@ ChainAddressLink:
 Command:
 - type: "command"
 - commandStr: string
+- edit: bool
 
 Mention:
 - type: "mention"
