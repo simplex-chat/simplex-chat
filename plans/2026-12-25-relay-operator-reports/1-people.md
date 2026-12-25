@@ -85,7 +85,7 @@ Relay:
 | R10 (U4) | The post is the template below, with every field in full; a line, or a part of a line, whose field is absent is left out. The reporter's address is in the post when the relay has it in the reporter's profile. |
 | R11 (U5) | Commands: `/suspend ‹link›`, `/resume ‹link›`, `/leave ‹link›`, `/allow ‹link›`, `/delete ‹link›`, `/notice ‹link› ‹text›`, where ‹link› is the channel link. Each relay of the operator that serves the channel runs the command and replies. Owners and admins of the operators' group give commands; a relay runs only a message that is a whole command. |
 | R13 (U5, U8) | On `/suspend`, the relay suspends the delivery of the channel's posts: posts received while delivery is suspended are stored and not delivered, also after `/resume`; the relay's status, its web page of the channel and new subscribers' joins, without the history, are unchanged. On `/resume`, the relay delivers the posts received after it. The relay tells the owners of each change, and the owners' apps show the notice. While delivery is suspended, the relay tells it again to an owner whose post it does not deliver; the app shows a notice only when the state changes. |
-| R14 (U6) | `/leave`: the relay leaves the channel and refuses its later invitations; `/allow`: the relay lifts the refusal. `/delete` is accepted in every state: the relay leaves the channel and deletes its messages, its files and its record of the channel; then the owner can add the relay again while the channel link is valid. |
+| R14 (U6) | `/leave`: the relay leaves the channel and refuses its later invitations; `/allow`: the relay lifts the refusal. `/delete` is accepted in every state: the relay leaves the channel, deletes its messages and files, and lifts the refusal; it keeps the record of the left channel. Then the owner can add the relay again while the channel link is valid. |
 | R15 (U7) | `--operators-group-create`: a relay without the group creates it, as its owner, with the command menu; it prints a one-time link for the first owner and deletes the link 10 minutes after the start. A relay with the group prints a new one-time link; a relay that joined the group as a member gets an error, as only admins and owners create group links. `--operators-group-join LINK`: the relay joins the group as a member. A relay removed from its group, or whose group was deleted, creates or joins another one with these options. `--operators-group-delete`: the relay leaves the group and deletes its own copy; the group stays for the team and the other relays. |
 | R16 (U7) | The command menu has `/suspend`, `/resume`, `/leave`, `/allow`, `/delete`, `/notice`. The person who joins first by the one-time link gets the owner role; the team is invited from the app. |
 | R17 (U8) | The owner's app counts a relay that suspended delivery as not delivering, as a removed or failed relay. While every relay of the channel has suspended delivery, the app shows the texts of section 2 and blocks posting; while any relay delivers, the owner posts as before and sees the notices. |
@@ -174,12 +174,14 @@ The relay's own status:
 stateDiagram-v2
   active --> rejected: /leave
   rejected --> inactive: /allow
-  active --> [*]: /delete
-  rejected --> [*]: /delete
-  inactive --> [*]: /delete
+  active --> inactive: /delete
+  rejected --> inactive: /delete
+  inactive --> inactive: /delete
 ```
 
 ## 5. Core types
+
+New types, and the constructors added to `ChatMsgEvent` and `ChatResponse` (part 3, section 1):
 
 ```haskell
 data ReportsFileRecord = ReportsFileRecord
