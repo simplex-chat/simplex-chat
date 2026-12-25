@@ -71,6 +71,7 @@ mediaSandboxTests = do
     it "should read a WebP's canvas from a prefix that ends before its image, and refuse a prefix that ends before its EXIF chunk" testWebpPrefixes
     it "should show CMYK JPEGs inverted, with and without Adobe's marker" testCmyk
     it "should convert the colours of CMYK JPEGs and TIFFs by their CMYK profile to sRGB, or to Display P3 for inks beyond sRGB" testCmykProfiles
+    it "should show and prepare CMYK JPEGs and TIFFs with an RGB Display P3 profile in their plain colours of sRGB, not Display P3" testCmykRgbProfiles
     it "should convert the colours of other ICC profiles to sRGB or Display P3" testOtherProfiles
     it "should convert every colour of each v4 RGB profile of Compact-ICC-Profiles through tables within one level of skcms" testColourTables
     it "should mix the channels of colour pixels whose grey profile holds a colour matrix, as skcms does" testGreyProfileOfColourMatrix
@@ -367,6 +368,23 @@ testCmykProfiles = do
   shown <- mapM openFrames [profiled, jpegWithIcc (cmykProfile (-0.02)) jpeg]
   map framesProfile shown `shouldBe` [CPNone, CPDisplayP3]
   mapM_ closeFrames shown
+
+testCmykRgbProfiles :: IO ()
+testCmykRgbProfiles = do
+  displayP3 <- B.readFile "cbits/media-sandbox/compact-icc-profiles/profiles/DisplayP3-v4.icc"
+  let jpeg = BL.toStrict $ encodeDirectJpegAtQualityWithMetadata 100 mempty $ generateImage (\_ _ -> PixelCMYK8 255 128 0 128) 16 16
+      plain = [s * 128 `div` 255 | s <- [255, 128, 0]] <> [255]
+  forM_ [input | icc <- [displayP3, linearTrc displayP3], input <- jpegWithIcc icc jpeg : [cmykTiff planar icc [0, 127, 255, 127] | planar <- [False, True]]] \input -> do
+    forM_ [wholeBox, (3, 3)] \box -> do
+      Right (_, frames) <- open defaultLimits (InputBytes input) box
+      Right (pixels, _) <- readFrame frames PremultipliedRGBA (framesSize frames)
+      closeFrames frames
+      (box, framesProfile frames, V.take 4 pixels, near plain (V.take 4 pixels)) `shouldBe` (box, CPNone, V.take 4 pixels, True)
+    Right png <- prepareOne defaultLimits (InputBytes input) False (PrepareFile PreparePNG 1048576)
+    Right image <- pure $ decodePng png
+    prepared <- openFrames png
+    closeFrames prepared
+    (framesProfile prepared, V.take 4 $ rgba8 image, near plain (V.take 4 $ rgba8 image)) `shouldBe` (CPNone, V.take 4 $ rgba8 image, True)
 
 testOtherProfiles :: IO ()
 testOtherProfiles = do
