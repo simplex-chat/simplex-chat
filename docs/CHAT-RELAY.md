@@ -117,7 +117,7 @@ https://smp4.simplex.im/r#73iEnnvCqPTVGArCAWUcRaj5hxRb7TbPCSZ2JY2VjCQ
 | `--own-server-domains DOMAINS` | Comma-separated domains of the servers you trust, e.g. `simplex.im,example.com`, subdomains included. When a channel link on these servers is deleted or blocked, the relay stops delivering the channel's messages. It checks the link of each channel it serves, `--relay-checks-concurrency` at once, 5 minutes after it starts and 5 minutes after each previous check, and resumes delivery when the link lists the relay again; one day after the link is deleted, it deletes its connections of the channel and stops checking the link. Without this option, the relay prints a warning at start and keeps delivering. |
 | `--relay-checks-concurrency COUNT` | Channel links the relay reads at once when it checks them, 8 by default. |
 | `--relay-operators-group-create` | Create the [operators' group](#operators-group) and print its link for the first owner. Requires `--relay`. |
-| `--relay-operators-group-join LINK` | Join an operators' group via a group link, as a member. Requires `--relay`. |
+| `--relay-operators-group-join LINK` | Join an operators' group via a group link; an owner accepts the relay as a member. Requires `--relay`. |
 | `--relay-operators-group-delete` | Leave the operators' group and delete it on the relay. Requires `--relay`. |
 
 ### Get the relay address

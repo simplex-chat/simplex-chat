@@ -41,7 +41,7 @@ import Simplex.Chat
 import Simplex.Chat.Bot.ManagedGroup (ManagedGroup (ManagedGroup), ManagedGroupConfig (ManagedGroupConfig), ManagedGroupEvent, ManagedGroupStore (ManagedGroupStore), createManagedGroup, managedGroupAcceptance, managedGroupEvent, runManagedGroup)
 import Simplex.Chat.Controller
 import Simplex.Chat.Library.Commands
-import Simplex.Chat.Library.Internal (chatStoreCxt, getRelayOperatorsGroup, operatorsGroupCommands, operatorsGroupProfile, relayCommandLine, sendRelayNotice, shortenShortLink')
+import Simplex.Chat.Library.Internal (chatStoreCxt, getRelayOperatorsGroup, operatorsGroupCommands, operatorsGroupProfile, relayCommandLine, removeCommands, sendRelayNotice, shortenShortLink')
 import Simplex.Chat.Messages (AChat (AChat), Chat (Chat), ChatInfo (GroupChat), ChatRef (ChatRef), ChatType (CTGroup), SChatType (SCTGroup))
 import Simplex.Chat.Options (ChatOpts (..), CoreChatOpts (..), CreateBotOpts (..), RelayOperatorsGroupOption (..))
 import Simplex.Chat.Protocol (ChatRelayNotice (CRNText), MsgContent (MCText), MsgPriority (MPNormal))
@@ -320,7 +320,7 @@ runRelayOperatorsCommands ccVar q = do
                   | otherwise ->
                       ifM
                         (withStore' (`hasPendingRelayRemovedJob` g))
-                        (pure $ "Still leaving " <> displayName <> ", try again later.")
+                        (pure $ removeCommands $ "Still leaving " <> displayName <> ", try again later.")
                         (chatCmd (APIDeleteChat (ChatRef CTGroup groupId Nothing) (CDMFull True) Nothing) >> done)
         reply text = chatCmd $ APISendMessages (SRGroup ogId Nothing False) False Nothing False (ComposedMessage Nothing Nothing (MCText text) M.empty MPNormal :| [])
         chatCmd :: ChatCommand -> CM ()

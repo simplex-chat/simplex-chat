@@ -56,8 +56,8 @@ relayCommandTests = describe "relay commands" $ do
           link <- [serverLink, simplexLink]
       ]
   it "parses a notice with its text" $
-    relayCommand ("/notice " <> serverLink <> " Posts are *checked* daily")
-      `shouldBe` (RelayCommand (RCANotice "Posts are *checked* daily") <$> strDecode serverLink)
+    relayCommand ("/notice " <> serverLink <> " Test *notice* text")
+      `shouldBe` (RelayCommand (RCANotice "Test *notice* text") <$> strDecode serverLink)
   it "refuses other texts" $
     mapM_ (\s -> relayCommand s `shouldSatisfy` isLeft) invalidTexts
   where

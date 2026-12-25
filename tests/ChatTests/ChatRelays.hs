@@ -680,7 +680,7 @@ testOperatorsCommands ps =
                   notices1 = fromBoth ("Delivery suspended", "rcv_new")
                   notices2 = notices1 <> fromBoth ("Delivery resumed", "rcv_new")
                   notices3 = notices2 <> fromBoth ("Delivery suspended", "rcv_new")
-                  notices4 = notices3 <> fromBoth ("Notice: Posts are *checked*", "rcv_new")
+                  notices4 = notices3 <> fromBoth ("Notice: Test *notice*", "rcv_new")
               operatorsCommand eve ("/suspend " <> shortLink)
               relayReplies eve `shouldEventuallyReturn` sort replies1
               mapM relayDeliveryFlags [bob, cath, dan] `shouldReturn` [[[1]], [[1]], []]
@@ -705,9 +705,16 @@ testOperatorsCommands ps =
               threadDelay 2000000
               relayReplies eve `shouldReturn` sort replies3
               mapM relayDeliveryFlags [bob, cath] `shouldReturn` [[[1]], [[1]]]
-              operatorsCommand eve ("/notice " <> shortLink <> " Posts are *checked*")
+              operatorsCommand eve ("/notice " <> shortLink <> " Test *notice*")
               relayReplies eve `shouldEventuallyReturn` sort replies4
               relayNotices alice `shouldEventuallyReturn` sort (map flatten notices4)
+              forM_ [bob, cath] $ \relay ->
+                withCCTransaction relay $ \db ->
+                  DB.execute_ db "UPDATE group_profiles SET display_name = 'news /resume' WHERE group_profile_id IN (SELECT group_profile_id FROM groups WHERE local_display_name = 'news')"
+              let nameReply = "Delivery resumed: news <user command removed>\n/'suspend " <> shortLink <> "'edit"
+              operatorsCommand eve ("/resume " <> shortLink)
+              relayReplies eve `shouldEventuallyReturn` sort (replies4 <> fromBoth nameReply)
+              [s | FormattedText (Just Command {}) s <- fromMaybe [] $ parseMaybeMarkdownList $ T.pack nameReply] `shouldBe` [T.pack $ "/'suspend " <> shortLink <> "'"]
               dropOutputs [alice, bob, cath, dan, eve, frank]
   where
     flatten (n, (t, s)) = (n, t, s)
@@ -850,10 +857,10 @@ testRelayNoticesFixture ps = do
           relayNotices alice `shouldEventuallyReturn` [("bob", "Delivery suspended", "rcv_new")]
           operatorsCommand eve ("/resume " <> shortLink)
           relayNotices alice `shouldEventuallyReturn` [("bob", "Delivery resumed", "rcv_new"), ("bob", "Delivery suspended", "rcv_new")]
-          operatorsCommand eve ("/notice " <> shortLink <> " Posts are *checked*")
-          relayNotices alice `shouldEventuallyReturn` [("bob", "Delivery resumed", "rcv_new"), ("bob", "Delivery suspended", "rcv_new"), ("bob", "Notice: Posts are *checked*", "rcv_new")]
+          operatorsCommand eve ("/notice " <> shortLink <> " Test *notice*")
+          relayNotices alice `shouldEventuallyReturn` [("bob", "Delivery resumed", "rcv_new"), ("bob", "Delivery suspended", "rcv_new"), ("bob", "Notice: Test *notice*", "rcv_new")]
           sendOwnersNotice bob $ CRNUnknown "later" $ fromMaybe (error "not JSON") $ J.decodeStrict' "{\"type\":\"later\",\"days\":2}"
-          relayNotices alice `shouldEventuallyReturn` [("bob", "Delivery resumed", "rcv_new"), ("bob", "Delivery suspended", "rcv_new"), ("bob", "Notice: Posts are *checked*", "rcv_new"), ("bob", "Relay notice", "rcv_new")]
+          relayNotices alice `shouldEventuallyReturn` [("bob", "Delivery resumed", "rcv_new"), ("bob", "Delivery suspended", "rcv_new"), ("bob", "Notice: Test *notice*", "rcv_new"), ("bob", "Relay notice", "rcv_new")]
           atomically $ modifyTVar' events $ map withoutRelayAddress
         dropOutputs [alice, bob, eve]
   where

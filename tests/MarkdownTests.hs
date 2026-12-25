@@ -1271,6 +1271,7 @@ formatsAcrossLines = describe "formats across line breaks" do
     "> *a*\n> *b*" <===> (quoted, [Quote (rng 1 5)])
   it "not across blocks, blank lines and cells" do
     "*a\n\nb*" <===> (["*a", mk (ParagraphBreak 2) "\n\n", "b*"], [Paragraph (rng 0 1), Paragraph (rng 2 3)])
+    "_a\n\n/'b_c'edit" ==>> ["_a", mk (ParagraphBreak 2) "\n\n", FormattedText (Just $ Command "b_c") "/'b_c'", "edit"]
     "# *a\nb*" <===> ([heading1, "*a", lineBr, "b*"], [Heading 1 (rng 1 2), Paragraph (rng 3 4)])
     "- *a\n- b*" <===> ([bullet "- ", "*a", lineBr, bullet "- ", "b*"], [List [entry 1 2 [], entry 4 5 []]])
     "- *a\nb*" <===> ([bullet "- ", "*a", lineBr, "b*"], [List [entry 1 2 []], Paragraph (rng 3 4)])
