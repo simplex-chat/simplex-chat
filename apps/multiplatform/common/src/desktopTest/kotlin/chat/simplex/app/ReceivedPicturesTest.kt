@@ -224,9 +224,10 @@ class ReceivedPicturesTest {
   }
 
   @Test
-  fun aMarkdownPictureIsOpenedInTheWindowsWidthAnd4320PixelsHigh() {
+  fun aMarkdownPictureIsOpenedInTheWindowsWidthWithinTheModulesLargestSideAnd4320PixelsHigh() {
     assertNotNull(decodeBase64Image(dataUri(), 6016) { true })
-    assertEquals(listOf(IntSize(6016, 4320)), boxes)
+    assertNotNull(decodeBase64Image(dataUri(), 20000) { true })
+    assertEquals(listOf(IntSize(6016, 4320), IntSize(16384, 4320)), boxes)
   }
 
   @Test

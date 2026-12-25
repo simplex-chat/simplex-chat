@@ -186,6 +186,24 @@ class PictureSandboxTest {
   }
 
   @Test
+  fun aPreviewMarkdownAndThemePictureAreDecodedWithin4096PixelsPerSideOnlyOnAndroid8() {
+    val decodedSide = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) 4200 else 4096
+    val wide = "data:image/png;base64," + Base64.encodeToString(solid(android.graphics.Color.RED, 4200, 1), Base64.NO_WRAP)
+    val tall = "data:image/png;base64," + Base64.encodeToString(solid(android.graphics.Color.RED, 1, 4200), Base64.NO_WRAP)
+    assertEquals(IntSize(decodedSide, 1), base64ToBitmap(wide, PictureScope(), pictureBox).let { IntSize(it.width, it.height) })
+    assertEquals(IntSize(decodedSide, 1), decodeBase64Image(wide, 4320, ::pauseBeforePreviewRetry)?.let { IntSize(it.width, it.height) })
+    assertEquals(IntSize(1, decodedSide), decodeBase64Image(tall, 4320, ::pauseBeforePreviewRetry)?.let { IntSize(it.width, it.height) })
+    File(getWallpaperFilePath("")).mkdirs()
+    val imported = ThemeWallpaper(image = wide).importFromString().imageFile
+    assertNotNull("a theme's picture 4200 pixels wide is not imported", imported)
+    try {
+      assertEquals(IntSize(decodedSide, 1), pictureSize(getWallpaperFilePath(imported!!), null))
+    } finally {
+      removeWallpaperFile(imported)
+    }
+  }
+
+  @Test
   fun aChatJpegIsDecodedFittedToItsShownWidth() {
     fun decoded(name: String, width: Int, height: Int, shownWidth: Int): Pair<Int, Int>? {
       val jpeg = ByteArrayOutputStream().also { Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.JPEG, 90, it) }.toByteArray()
