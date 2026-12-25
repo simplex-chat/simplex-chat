@@ -10,17 +10,18 @@ import {Config} from "./config"
 import {Control, GoalCommand, canSend, codeSpan, controlDataOf, createGroup, isControlEvent, isGroupMessage, maxGoal, parseCommand, parseGoal, rightsText, safeName, sessionApproverRoles, sessionCommands} from "./control"
 import {openCore} from "./core"
 import {SessionFile, hubFolder, readSessionFile, sessionFolder, writeSessionFile} from "./files"
+import {host} from "./host"
 import {chatErrorOf, errorText, log, logError, oneLine} from "./log"
 import {BoardSession, MainGroup, SessionGroups, createMainGroup, findMainGroup} from "./main-group"
 import {Changes, ChatItemsWatch, ReplyTo, ToolCall, duration, firstLine, followedByOthers, getChat, isLive, liveLineMs, nextChange, quoteLine, shortened, small, storedName, teammateStopLine, toReplyTo, usageLimit, utcMinutes, validName, viewName} from "./messages"
-import {AgentEvent, AgentMessage, AskRequest, AttachLine, Decision, Failure, Limits, MonitorEvent, OwnerState, PermissionRequest, Prompt, ResetReply, Step, TaskEnd, TeammateFailure, TextBatch, TurnRequest, Waiting, WorkflowRun} from "./protocol"
+import {AgentEvent, AgentMessage, AskRequest, AttachLine, Decision, Failure, Limits, MonitorEvent, OwnerState, PermissionRequest, Prompt, ResetReply, Step, TaskEnd, TeammateFailure, TextBatch, TurnRequest, Waiting, WorkflowRun, escapedChannel} from "./protocol"
 import {waitForCancelledCards} from "./serve"
 import {Machine, machineParts, machineState, weekParts} from "./status-line"
 import {AgentTools, GoalReport, ToolName, featureOff, fitsMessage, maxMessageLength, ownerOf, refusedFeature, sessionKey} from "./tools"
 import {User, userContact} from "./user"
 
 // spec: spec/architecture.md#hub-constants
-const profileName = "Claude"
+const profileName = host.agent
 // spec: spec/architecture.md#hub-constants
 const firstAction = 1
 // spec: spec/architecture.md#hub-constants
@@ -45,7 +46,7 @@ const commandsApproversOnly = "Only admins and owners of this group can send / c
 const reactionEmoji = ["👍", "👎", "😀", "😂", "😢", "❤", "🚀", "✅"]
 // spec: spec/architecture.md#hub-constants
 const unsupportedReaction = "This reaction is not supported."
-const noteRefused = "Claude's note was not posted"
+const noteRefused = `${host.agent}'s note was not posted`
 const maxFinished = 100
 // spec: spec/api.md#session-groups
 const stepCheckMs = 60_000
@@ -77,7 +78,7 @@ const listCheckMs = 2_000
 const recordReadMs = 1_000
 // spec: spec/api.md#list-of-sessions
 const claudeStates = new Map<string, [string, string]>([
-  ["waiting", ["⛔️", "waiting for you in Claude Code"]],
+  ["waiting", ["⛔️", `waiting for you in ${host.app}`]],
   ["busy", ["🟢", "working"]],
   ["agents", ["🤖", "agents working"]],
   ["idle", ["🔴", "idle"]],
@@ -164,7 +165,7 @@ const limitTexts = {
 }
 
 // spec: spec/architecture.md#hub-hubtexts
-export const hubTexts: HostTexts = {lost: "The group of this session is lost. Start a new Claude Code session.", stopping: "The SimpleX service is stopping.", pending: `${maxPending} actions are pending; wait for the approvers' decisions.`}
+export const hubTexts: HostTexts = {lost: `The group of this session is lost. Start a new ${host.app} session.`, stopping: "The SimpleX service is stopping.", pending: `${maxPending} actions are pending; wait for the approvers' decisions.`}
 
 export interface StoredSession {
   id: string
@@ -263,8 +264,8 @@ interface LineKind {
 type PromptKind = "message" | "edit" | "reaction"
 
 const stepLines: LineKind = {refused: noteRefused, log: "steps"}
-const textLines: LineKind = {refused: "Claude's text was not posted", log: "texts"}
-const answerLines: LineKind = {refused: "Claude's answer was not posted", log: "answers"}
+const textLines: LineKind = {refused: `${host.agent}'s text was not posted`, log: "texts"}
+const answerLines: LineKind = {refused: `${host.agent}'s answer was not posted`, log: "answers"}
 
 // spec: spec/architecture.md#hub-session
 export class Session {
@@ -914,7 +915,7 @@ export class Session {
 
   // spec: spec/architecture.md#hub-session-ask
   async ask(request: AskRequest, signal: AbortSignal): Promise<Decision | undefined> {
-    if (request.kind === "tool" && request.agent === undefined && (await this.relayed(request.tool, request.at ?? Date.now(), signal))) return undefined
+    if (host.relaysPermissions && request.kind === "tool" && request.agent === undefined && (await this.relayed(request.tool, request.at ?? Date.now(), signal))) return undefined
     if (signal.aborted) return undefined
     const fields = await this.promptAction(request)
     let action: Action
@@ -945,8 +946,8 @@ export class Session {
   private async promptAction(prompt: Prompt): Promise<NewAction> {
     switch (prompt.kind) {
       case "tool": {
-        const {tool, description, preview, agent, terminalOnly} = prompt
-        return {tool: "permission", input: {toolName: tool, description, inputPreview: preview, agent, terminalOnly}, toolApproved: this.control.approvedTools().some(approved => approved.tool === tool)}
+        const {tool, description, preview, agent, terminalOnly, onceOnly} = prompt
+        return {tool: "permission", input: {toolName: tool, description, inputPreview: preview, agent, terminalOnly, onceOnly}, toolApproved: this.control.approvedTools().some(approved => approved.tool === tool)}
       }
       case "question":
         return {tool: "question", input: {questions: prompt.questions}}
@@ -1066,7 +1067,7 @@ export class Session {
 
   // spec: spec/architecture.md#hub-session-fail
   private async waits({kind, text}: Waiting, at: number): Promise<void> {
-    const line = kind === "quota_auto_resume_stale" ? limitResetLine : kind === "quota_auto_resume_disabled" ? noContinueLine : waitingKinds.includes(kind) && this.cardAt < at - cardQuietMs ? `⏸️ Claude Code waits in its terminal: ${text}` : undefined
+    const line = kind === "quota_auto_resume_stale" ? limitResetLine : kind === "quota_auto_resume_disabled" ? noContinueLine : waitingKinds.includes(kind) && this.cardAt < at - cardQuietMs ? `⏸️ ${host.app} waits in its terminal: ${text}` : undefined
     log(`${new Date().toISOString()} session ${this.number} waiting ${kind}: ${text} (${line === undefined ? "skipped" : "posted"})`)
     if (line !== undefined) await this.post([{text: line, priority: 1}]).catch(error => this.postRefusal(error, noteRefused, featureOff))
   }
@@ -1859,7 +1860,7 @@ export class Session {
     const tags = [...prompt.matchAll(channelPrompt)].map(([, item, content]) => ({item: Number(item), content: content.trim()}))
     const tagged: number[] = []
     for (const {item, content} of tags) {
-      const i = this.pushed.findIndex((entry, j) => !tagged.includes(j) && item === entry.item.meta.itemId && content === entry.text.trim())
+      const i = this.pushed.findIndex((entry, j) => !tagged.includes(j) && item === entry.item.meta.itemId && [entry.text, escapedChannel(entry.text)].some(text => content === text.trim()))
       if (i >= 0) tagged.push(i)
     }
     return this.pushed.filter((entry, i) => (entry.text === prompt && entry.at > recent) || tagged.includes(i))
@@ -2175,7 +2176,7 @@ function failureLine({error, text, autoContinue, menu}: Failure, usage: string):
   const next = error === usageLimit
     ? autoContinue ? limitTexts.autoContinue(usage) : menu ? `${lifted}\n${limitTexts.menu}` : lifted
     : error === "authentication_failed" ? limitTexts.signIn : "Send a message here to try again."
-  return `⛔ Claude Code stopped: ${text === "" ? error : text}\n${next}`
+  return `⛔ ${host.app} stopped: ${text === "" ? error : text}\n${next}`
 }
 
 // spec: spec/api.md#waiting-lines

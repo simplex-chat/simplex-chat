@@ -3,6 +3,7 @@ import {closeSync} from "fs"
 import {join} from "path"
 import {Readable} from "stream"
 import {createDataFolder, logFile, openLog, serviceToken, socketPath} from "./files"
+import {Host, claudeCode, host, hosts} from "./host"
 import {ExitError} from "./log"
 import {StatusReply, protocolVersion} from "./protocol"
 import {isNotRunning, requestJson, streamLines} from "./socket"
@@ -25,12 +26,12 @@ export type SpawnService = (root: string) => Promise<void>
 export class ProtocolError extends ExitError {}
 
 export class ServiceClient {
-  private constructor(readonly root: string, private readonly token: string, private readonly path: string) {}
+  private constructor(readonly root: string, private readonly token: string, private readonly path: string, private readonly host: Host) {}
 
   // spec: spec/architecture.md#client-serviceclient-forroot
-  static forRoot(root: string): ServiceClient {
+  static forRoot(root: string, clientHost = host): ServiceClient {
     createDataFolder(root)
-    return new ServiceClient(root, serviceToken(root), socketPath(root))
+    return new ServiceClient(root, serviceToken(root), socketPath(root), clientHost)
   }
 
   request<T>(method: "GET" | "POST", route: string, body?: unknown): Promise<T> {
@@ -44,6 +45,7 @@ export class ServiceClient {
   // spec: spec/architecture.md#client-serviceclient-ensureservice
   async ensureService(version: string, spawnIt: SpawnService = root => spawnService(root)): Promise<StatusReply> {
     let status = await this.status()
+    if (status !== undefined) this.checkHost(status)
     if (status !== undefined && compareVersions(status.version, version) < 0) {
       await this.stopService()
       status = undefined
@@ -51,9 +53,15 @@ export class ServiceClient {
     if (status === undefined) {
       await spawnIt(this.root)
       status = await this.request<StatusReply>("GET", "/status")
+      this.checkHost(status)
     }
-    if (status.protocol !== protocolVersion) throw new ProtocolError("Restart Claude Code to update the SimpleX plugin.", 1)
+    if (status.protocol !== protocolVersion) throw new ProtocolError(`Restart ${this.host.app} to update the SimpleX plugin.`, 1)
     return status
+  }
+
+  // spec: spec/architecture.md#client-serviceclient-ensureservice
+  private checkHost({host: served = claudeCode.id}: StatusReply): void {
+    if (served !== this.host.id) throw new ProtocolError(`The SimpleX service of ${this.root} belongs to ${hosts.find(({id}) => id === served)?.app ?? served}. Set another SIMPLEX_MCP_HOME for ${this.host.app}.`, 1)
   }
 
   private async stopService(): Promise<void> {
@@ -74,21 +82,26 @@ export class ServiceClient {
   }
 }
 
+// spec: spec/architecture.md#client-spawnservice
+const node = process.versions.bun === undefined ? process.execPath : "node"
+
 export function serviceCommand(): [string, string[]] {
-  return [process.execPath, [join(__dirname, "cli.js"), "service"]]
+  return [node, [join(__dirname, "cli.js"), "service"]]
 }
 
 // spec: spec/architecture.md#client-spawnservice
-export async function spawnService(root: string, [command, args]: [string, string[]] = serviceCommand()): Promise<void> {
+export async function spawnService(root: string, [command, args]: [string, string[]] = serviceCommand(), env: NodeJS.ProcessEnv = process.env): Promise<void> {
   const log = openLog(root)
   try {
-    const child = spawn(process.execPath, ["-e", launcher, command, ...args], {
+    const child = spawn(node, ["-e", launcher, command, ...args], {
       detached: true,
       windowsHide: true,
       stdio: ["ignore", log, log, "pipe"],
-      env: {...Object.fromEntries(Object.entries(process.env).filter(([name]) => serviceVariables.test(name))), SIMPLEX_MCP_HOME: root, SIMPLEX_MCP_READY_FD: String(readyFd)},
+      env: {...Object.fromEntries(Object.entries(env).filter(([name]) => serviceVariables.test(name))), SIMPLEX_MCP_HOME: root, SIMPLEX_MCP_READY_FD: String(readyFd)},
     })
-    const channel = child.stdio[readyFd] as Readable
+    child.on("error", () => undefined)
+    const channel = child.stdio[readyFd] as Readable | null
+    if (channel === null) throw new ExitError(`${node} did not start. Node.js 22 or later has to be on the PATH of ${process.execPath}.`, 1)
     try {
       const line = await firstLine(channel, child)
       if (line === "ready" || line === "running") return

@@ -6,7 +6,7 @@ import {interactive, interactiveEntrypoint, readConfig} from "./config"
 import {dataRoot} from "./files"
 import {errorText, logError, oneLine} from "./log"
 import {duration, firstLine, shortened, small, stopMark, teammateStopLine, usageLimit, viewName} from "./messages"
-import {AgentChange, AgentRole, AgentStart, AskLine, Decision, Failure, MonitorEvent, Prompt, Question, Step, TaskEnd, TaskStatus, TeammateFailure, TitleReply, TurnRequest} from "./protocol"
+import {AgentChange, AgentRole, AgentStart, AskLine, Decision, Failure, MonitorEvent, Prompt, Question, Step, TaskEnd, TaskStatus, TeammateFailure, TitleReply, TurnRequest, unknownSessionStatus} from "./protocol"
 import {qrCodeText} from "./qr"
 import {claudePid} from "./service-request"
 import {SocketError, isNotRunning} from "./socket"
@@ -14,7 +14,6 @@ import {version} from "./version"
 
 const minNodeMajor = 22
 const serviceStopped = "The SimpleX service stopped; it starts again with the next tool call."
-const unknownSession = 409
 const turnAttempts = 15
 const turnRetryMs = 1_000
 // spec: spec/api.md#plugin-commands
@@ -261,7 +260,7 @@ async function postTurn(client: HookDeps["client"], request: TurnRequest, retryM
       await client.request("POST", "/turn", request)
       return
     } catch (error) {
-      if (!(error instanceof SocketError && error.status === unknownSession) || attempt === turnAttempts) throw error
+      if (!(error instanceof SocketError && error.status === unknownSessionStatus) || attempt === turnAttempts) throw error
       await new Promise(resolve => setTimeout(resolve, retryMs))
     }
   }
@@ -449,7 +448,12 @@ function usageOf(tail: string, promptId: string, answer: AnswerUsage | undefined
   const written = [...output.values()].reduce((sum, tokens) => sum + tokens, 0)
   const {usage} = answer
   const context = count(usage.input_tokens) + count(usage.cache_creation_input_tokens) + count(usage.cache_read_input_tokens)
-  return {toolUses: toolUses.size, usage: `${duration(ms)} · ${tokenCount.format(written)} output tokens · ${tokenCount.format(context)} tokens in context`}
+  return {toolUses: toolUses.size, usage: usageText(ms, written, context)}
+}
+
+// spec: spec/architecture.md#hook-turnusage
+export function usageText(ms: number, written: number, context: number): string {
+  return `${duration(ms)} · ${tokenCount.format(written)} output tokens · ${tokenCount.format(context)} tokens in context`
 }
 
 // spec: spec/architecture.md#hook-turnusage
@@ -758,7 +762,7 @@ function runningMonitors(tasks: unknown): MonitorEvent | undefined {
 }
 
 // spec: spec/architecture.md#hook-stepof
-function stepText(tool: string, fields: {[field: string]: unknown}, cwd: string | undefined, recipient?: string): string {
+export function stepText(tool: string, fields: {[field: string]: unknown}, cwd: string | undefined, recipient?: string): string {
   const field = (name: string): string => firstLine(stringOf(fields[name]) ?? "")
   const path = (name: string): string => displayPath(field(name), cwd)
   switch (tool) {
@@ -808,7 +812,7 @@ function decoded(text: string): string {
 }
 
 // spec: spec/architecture.md#hook-noteof
-function stringOf(value: unknown): string | undefined {
+export function stringOf(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined
 }
 
@@ -835,8 +839,8 @@ function toolResultIds(content: unknown): unknown[] {
 }
 
 // spec: spec/api.md#plugin-commands
-function cut(text: string, max?: number): string
-function cut(text: string | undefined, max?: number): string | undefined
-function cut(text: string | undefined, max = maxText): string | undefined {
+export function cut(text: string, max?: number): string
+export function cut(text: string | undefined, max?: number): string | undefined
+export function cut(text: string | undefined, max = maxText): string | undefined {
   return text === undefined || text.length <= max ? text : `${text.slice(0, max).replace(/[\ud800-\udbff]$/, "")}…`
 }
