@@ -5767,6 +5767,31 @@ final class PictureSandboxTests: XCTestCase {
         }
     }
 
+    func testSharedAnimationSentAsAPictureWithItsBytes() async throws {
+        try XCTSkipUnless(hasChatCtrl(), "chat controller not initialized")
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: getTempFilesDirectory(), withIntermediateDirectories: true)
+        let gif = try animatedGif()
+        let shared = await getSharedContent(try XCTUnwrap(NSItemProvider(contentsOf: file("shared.gif", gif))), User.sampleData.profile, shareMemoryMB: 512) { _ in XCTFail("offered") }
+        guard case let .success(.image(_, sent)) = shared else { return XCTFail("not a picture: \(sharedOutcome(shared))") }
+        defer { removeFile(sent.filePath) }
+        XCTAssertTrue(sent.filePath.hasPrefix("IMG_") && sent.filePath.hasSuffix(".gif"), sent.filePath)
+        XCTAssertEqual(try getFileData(getAppFilePath(sent.filePath), sent.cryptoArgs), gif)
+    }
+
+    func testSharedAnimationBeyondOthersLimitsSentAsItsFile() async throws {
+        try XCTSkipUnless(hasChatCtrl(), "chat controller not initialized")
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: getTempFilesDirectory(), withIntermediateDirectories: true)
+        let gif = twoFrameGif(loops: 0, side: 4400)
+        let name = "shared-beyond-\(UUID().uuidString).gif"
+        let shared = await getSharedContent(try XCTUnwrap(NSItemProvider(contentsOf: file(name, gif))), User.sampleData.profile, shareMemoryMB: 512) { _ in XCTFail("offered") }
+        guard case let .success(.data(sent)) = shared else { return XCTFail("not a file: \(sharedOutcome(shared))") }
+        defer { removeFile(sent.filePath) }
+        XCTAssertEqual(sent.filePath, name)
+        XCTAssertEqual(try getFileData(getAppFilePath(sent.filePath), sent.cryptoArgs), gif)
+    }
+
     func testShareExtensionStartsChatReadingPictureSizes() {
         let send = sendSimpleXCmdStr
         defer { sendSimpleXCmdStr = send }
