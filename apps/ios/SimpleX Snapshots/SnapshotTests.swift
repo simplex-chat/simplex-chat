@@ -2186,15 +2186,12 @@ private final class SnapshotFixtures {
                 .codeBlock(language: nil, content: SegmentRange(from: 4, to: 5))
             ]
         ),
-        "Change /'filter 2'edit or keep /'filter 1'": ParsedMarkdown(
-            formattedText: [
-                FormattedText(text: "Change "),
-                FormattedText(text: "/'filter 2'edit", format: .command(commandStr: "filter 2", edit: true)),
-                FormattedText(text: " or keep "),
-                FormattedText(text: "/'filter 1'", format: .command(commandStr: "filter 1", edit: false))
-            ],
-            markdownBlocks: nil
-        ),
+        "Change /'filter 2'edit or keep /'filter 1'": ParsedMarkdown(formattedText: [
+            FormattedText(text: "Change "),
+            FormattedText(text: "/'filter 2'edit", format: .command(commandStr: "filter 2", edit: true)),
+            FormattedText(text: " or keep "),
+            FormattedText(text: "/'filter 1'", format: .command(commandStr: "filter 1", edit: false))
+        ]),
         "# מה חדש\nגרסה חדשה של האפליקציה\n## תכונות\n| שינוי |\n|---|": ParsedMarkdown(
             formattedText: [
                 FormattedText(text: "# ", format: .markup(token: .headingMark(level: 1))),

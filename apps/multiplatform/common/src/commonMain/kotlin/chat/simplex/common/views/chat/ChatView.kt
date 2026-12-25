@@ -1827,7 +1827,7 @@ fun BoxScope.ChatItemsList(
   val searchValueIsNotBlank = remember { derivedStateOf { searchValue.value.isNotBlank() || contentFilter.value != null } }
   val revealedItems = rememberSaveable(stateSaver = serializableSaver()) { mutableStateOf(setOf<Long>()) }
   val extendedItems = rememberSaveable(chatInfo.id, stateSaver = serializableSaver()) { mutableStateOf(setOf<Long>()) }
-  val editCommandMsg: (String) -> Unit = remember(useLinkPreviews) {
+  val editCommandMsg: (String) -> Unit = remember(composeState, useLinkPreviews) {
     { cmd -> composeState.value = ComposeState(message = ComposeMessage(cmd), useLinkPreviews = useLinkPreviews, maxFileSize = composeState.value.maxFileSize) }
   }
   // not using reversedChatItems inside to prevent possible derivedState bug in Compose when one derived state access can cause crash asking another derived state

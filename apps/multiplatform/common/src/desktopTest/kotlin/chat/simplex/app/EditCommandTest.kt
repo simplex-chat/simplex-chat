@@ -21,8 +21,7 @@ import chat.simplex.common.platform.chatSendCmdRetry
 import chat.simplex.common.simplexWindowState
 import chat.simplex.common.ui.theme.SimpleXTheme
 import chat.simplex.common.views.chat.ComposeState
-import chat.simplex.common.views.chat.item.BubblePreview
-import chat.simplex.common.views.chat.item.FramedItemView
+import chat.simplex.common.views.chat.item.PreviewChatItemView
 import chat.simplex.common.views.chat.item.showFullMessage
 import chat.simplex.common.views.helpers.AppBarHandler
 import chat.simplex.common.views.helpers.AppBarHeight
@@ -104,11 +103,5 @@ private fun recordedChat(): Chat = Chat.sampleData.copy(chatInfo = recordedEvent
 
 @Composable
 fun EditCommandMessage() = SimpleXTheme {
-  BubblePreview {
-    FramedItemView(
-      ChatModel.ChatsContext(secondaryContextFilter = null), recordedChat(), recordedItem(),
-      linkMode = SimplexLinkMode.DESCRIPTION, showViaProxy = false, showMenu = remember { mutableStateOf(false) }, showTimestamp = true,
-      receiveFile = {}, scrollToItemId = remember { mutableStateOf(null) }
-    )
-  }
+  PreviewChatItemView(recordedItem(), chat = recordedChat())
 }

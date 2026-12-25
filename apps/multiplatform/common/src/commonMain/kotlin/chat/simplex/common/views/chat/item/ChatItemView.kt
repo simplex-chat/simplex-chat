@@ -1526,12 +1526,13 @@ fun BubblePreview(content: @Composable () -> Unit) {
 @Composable
 fun PreviewChatItemView(
   chatItem: ChatItem = ChatItem.getSampleData(1, CIDirection.DirectSnd(), previewDate, "hello"),
-  showTimestamp: Boolean = true
+  showTimestamp: Boolean = true,
+  chat: Chat = Chat.sampleData
 ) = BubblePreview {
   ChatItemView(
     chatsCtx = ChatModel.ChatsContext(secondaryContextFilter = null),
     rhId = null,
-    Chat.sampleData,
+    chat,
     chatItem,
     useLinkPreviews = true,
     linkMode = SimplexLinkMode.DESCRIPTION,
