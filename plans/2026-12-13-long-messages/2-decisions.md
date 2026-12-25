@@ -198,18 +198,28 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
   - images/1-09-file-alert-decided.svg;
   - part 3, sections 1.5, 2.4 and 3.5.
 
-### D31. Quotes of up to 14,000 characters
-- Decision: a quote contains the first 14,000 characters of the quoted text.
+### D31. Quotes cut to fit the reply in one message
+- Decision: the quoted text is cut so that the reply fits in one message.
+- A reply that includes an image quotes up to 1,000 bytes of text.
+  The image is one of these:
+  - the reply's own image;
+  - the reply's video thumbnail;
+  - the reply's link preview;
+  - the profile image of the reply's chat link;
+  - the image of the quoted message, which the quote keeps.
+- Any other reply quotes up to 14,000 bytes of text.
+- The bytes are counted as the text is encoded in the message, as for splitting a long message.
+  The cut is at a character boundary.
+  This counting and the list of images were chosen under this decision; the owner confirms them before the merge.
 - A quote is not split: it is the start of the text.
 - The quote's content follows master:
-  - a reply that is an image, a video, a link or a chat link quotes plain text;
-  - otherwise a quoted image keeps its preview.
-- A text reply quoting an image whose caption and preview do not fit one block is refused as too large.
+  - a reply with its own image, as listed above, quotes plain text;
+  - otherwise the quote keeps the image of the quoted message.
 - Date: 2026-12-25.
 - Place: the SimpleX group of the session, the owner's answer to item 1 of the behaviour changes of #8555, option A.
 - Shapes:
   - R8;
-  - part 3, sections 6 and 7.
+  - part 3, sections 1.1, 6 and 7.
 
 ## What recipients see
 

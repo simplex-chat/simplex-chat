@@ -49,13 +49,15 @@ headStart :: ChatMsgEvent e -> ChatMsgEvent e
 -- for an event that its encode found too large (D27): the head with the start of the text and moreParts,
 -- and the texts of the continuations; Nothing without text to split or over maxMoreParts continuations
 splitLongMsg :: VersionRangeChat -> ChatMsgEvent 'Json -> Maybe (ChatMsgEvent 'Json, NonEmpty Text)
+-- the longest start of the text within n bytes in a JSON string, and the rest
+splitAtJsonSize :: Int -> Text -> (Text, Text)
 splittableText :: MsgContent -> Maybe Text
 ```
 
 `splitLongMsg` in one pass:
 - each block has `maxEncodedMsgLength` bytes, signed or not (D28);
 - the head's room is reserved for 3 entries, whatever the number of continuations;
-- the size of a character is its size in the JSON string, from aeson;
+- the size of a character is its size in the JSON string, from aeson (`splitAtJsonSize`);
 - the head's text is the longest start that fits, moved back to a line end within 1,000 characters;
 - each continuation is the longest next piece that fits.
 
@@ -509,7 +511,9 @@ Design choices of the build:
   - the continuations that fail are reported as chat errors;
 - `sendDirectMessage_`: `deliverMsgConts` after the head;
 - `sendGroupMessageFlags`: the error of the one message is thrown as it is;
-- `quoteContent`: the quoted text cut to 14,000 characters, `maxQuotedLength` (D31);
+- `quoteContent`: the quoted text cut by `splitAtJsonSize` (D31):
+  - to 1,000 bytes when the reply's content is replaced by plain text, or the quote keeps an image;
+  - to 14,000 bytes otherwise;
 - `sendHistory`: section 3.4; each batch over the limit compressed to it (D28);
 - `saveRcvChatItem'`: `setItemParts` for an item created from a head.
 
@@ -561,6 +565,7 @@ iOS `ComposeView.swift`, `SimpleXChat/ImageUtils.swift`:
 - `moreParts` in `x.msg.new` and `x.msg.update`, and `x.msg.cont`, encode and parse.
 - "parses a signed forward element in a compressed batch" (D28): the forward and the signed body.
 - `updateChanged`: the whole text of the item is unchanged; an extension at a part boundary is a change.
+- "quotes 1,000 bytes of JSON text in an image reply" (D31): 1,000 newlines quoted as 500.
 
 `MessageBatching.hs`:
 - "sends continuations right after their message, the last one with the notification" (D17 and D27):
@@ -579,7 +584,7 @@ iOS `ComposeView.swift`, `SimpleXChat/ImageUtils.swift`:
 - "send, quote and edit long message" (R1, R3, R4, R8, R10):
   - 15,999 characters received whole;
   - 17,000 refused with `SELargeMsg`;
-  - a reply quotes 14,000 characters (D31);
+  - a text reply to Cyrillic lines quotes 14,000 bytes of JSON: 7 lines, read from the API response (D31);
   - an edit sends the whole new text.
 - "send long message in a batch of several" (R2 and D27):
   - three messages in one send arrive in order, the long one between two short ones;
