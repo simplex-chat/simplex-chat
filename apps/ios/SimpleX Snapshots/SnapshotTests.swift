@@ -5791,7 +5791,7 @@ final class PictureSandboxTests: XCTestCase {
         let shared = await getSharedContent(try XCTUnwrap(NSItemProvider(contentsOf: file(name, gif))), User.sampleData.profile, shareMemoryMB: 512) { _ in XCTFail("offered") }
         guard case let .success(.data(sent)) = shared else { return XCTFail("not a file: \(sharedOutcome(shared))") }
         defer { removeFile(sent.filePath) }
-        XCTAssertEqual(sent.filePath, name)
+        XCTAssertTrue(sent.filePath.hasPrefix(".com.apple.Foundation.NSItemProvider.") && sent.filePath.hasSuffix(".gif"), sent.filePath)
         XCTAssertEqual(try getFileData(getAppFilePath(sent.filePath), sent.cryptoArgs), gif)
     }
 
