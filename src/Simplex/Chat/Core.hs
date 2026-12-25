@@ -215,16 +215,17 @@ askCreateRelayAddress cc@ChatController {chatStore} user@User {userId} server_ h
             putStrLn "Chat relay address is created:"
             putStrLn $ addressStr address
           r -> printResponseEvent (Nothing, Nothing) (config cc) r
-    addressStr :: CreatedLinkContact -> String
-    addressStr (CCLink cReq shortLink) = B.unpack $ maybe cReqStr strEncode shortLink
-      where
-        cReqStr = strEncode $ simplexChatContact cReq
+
+addressStr :: CreatedLinkContact -> String
+addressStr (CCLink cReq shortLink) = B.unpack $ maybe cReqStr strEncode shortLink
+  where
+    cReqStr = strEncode $ simplexChatContact cReq
 
 runRelayOperatorsGroupOption :: ChatController -> User -> RelayOperatorsGroupOption -> IO ()
 runRelayOperatorsGroupOption cc@ChatController {chatStore, config = cfg@ChatConfig {testView}} user@User {userId} = \case
   ROGCreate -> unlessHasGroup $
     createManagedGroup cc relayOperatorsGroupStore user operatorsGroupProfile >>= \case
-      Right (_, CCLink cReq shortLink) -> out $ "Operators' group link, for the first owner: " <> B.unpack (maybe (strEncode $ simplexChatContact cReq) strEncode shortLink)
+      Right (_, l) -> out $ "Operators' group link, for the first owner: " <> addressStr l
       Left e -> out $ T.unpack e
   ROGJoin sLnk -> unlessHasGroup $
     sendChatCmd cc (APIConnectPlan userId (Just $ ACTarget SCMContact $ CTShortContact $ CTLink sLnk) PRMUnknown Nothing) >>= \case

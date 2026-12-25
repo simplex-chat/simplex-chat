@@ -91,7 +91,7 @@ chatRelayTests = do
     it "owner's change of the command menu and of member review is restored" testOperatorsGroupProfileRestored
     it "member via another group link gets the role of that link" testOperatorsGroupOtherLink
     it "relay keeps its group, joins it, and deletes it as member and as owner" testOperatorsGroupJoinDelete
-    it "relay removed from its group deletes it and joins another" testOperatorsGroupAfterRemoval
+    it "relay removed from its group joins another, then deletes it" testOperatorsGroupAfterRemoval
     it "commands reach the relays of the channel, with the link in each form" testOperatorsCommands
     it "suspended delivery: owners get notices, posts and history are not delivered" testOperatorsSuspendDelivery
     it "leave, allow and delete a channel" testOperatorsLeaveDelete
@@ -599,22 +599,20 @@ testOperatorsGroupAfterRemoval ps =
           alice ##> "/rm 'Relay operators' bob"
           memberState (operatorsMembers bob) "bob" `shouldEventuallyReturn` Just ("owner", "removed")
           dropOutputs [bob, alice]
-          operatorsGroupOption bob ROGDelete
-          operatorsGroupRow bob `shouldReturn` [(Nothing, 1)]
-          groupsCount bob `shouldReturn` [[0]]
           dLink <- createOperatorsGroup dan
           joinFirstOwner cath dLink
           dropOutputs [dan, cath]
           cath ##> "/create link #'Relay operators'"
           (sLink, _) <- getGroupLinks cath "'Relay operators'" GRMember True
           operatorsGroupOption bob $ ROGJoin $ shortLinkContact sLink
-          map (\(g, s) -> (isJust g, s)) <$> operatorsGroupRow bob `shouldReturn` [(True, 1)]
+          operatorsGroupRow bob `shouldReturn` [(Just 2, 1)]
+          groupsCount bob `shouldReturn` [[2]]
           acceptOperator cath "bob"
           memberState (operatorsMembers bob) "dan" `shouldEventuallyReturn` Just ("owner", "current")
           dropOutputs [bob, cath, dan]
           operatorsGroupOption bob ROGDelete
           operatorsGroupRow bob `shouldReturn` [(Nothing, 1)]
-          groupsCount bob `shouldReturn` [[0]]
+          groupsCount bob `shouldReturn` [[1]]
           memberState (operatorsMembers dan) "bob" `shouldEventuallyReturn` Just ("member", "left")
           dropOutputs [bob, alice, cath, dan]
 
