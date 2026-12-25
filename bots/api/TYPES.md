@@ -2792,6 +2792,7 @@ MemberSupport:
 - useRelays: bool
 - relayOwnStatus: [RelayStatus](#relaystatus)?
 - relayDeliverySuspended: bool
+- publicGroupReportedAt: UTCTime?
 - localDisplayName: string
 - groupProfile: [GroupProfile](#groupprofile)
 - localAlias: string

@@ -3126,6 +3126,7 @@ export interface GroupInfo {
   useRelays: boolean
   relayOwnStatus?: RelayStatus
   relayDeliverySuspended: boolean
+  publicGroupReportedAt?: string // ISO-8601 timestamp
   localDisplayName: string
   groupProfile: GroupProfile
   localAlias: string

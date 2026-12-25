@@ -2205,6 +2205,7 @@ class GroupInfo(TypedDict):
     useRelays: bool
     relayOwnStatus: NotRequired["RelayStatus"]
     relayDeliverySuspended: bool
+    publicGroupReportedAt: NotRequired[str]  # ISO-8601 timestamp
     localDisplayName: str
     groupProfile: "GroupProfile"
     localAlias: str

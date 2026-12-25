@@ -219,7 +219,8 @@ CREATE TABLE groups(
   relay_request_public_group_id BLOB,
   silently_removed INTEGER NOT NULL DEFAULT 0,
   relay_link_position INTEGER,
-  relay_delivery_suspended INTEGER NOT NULL DEFAULT 0, -- received
+  relay_delivery_suspended INTEGER NOT NULL DEFAULT 0,
+  public_group_reported_at TEXT, -- received
   FOREIGN KEY(user_id, local_display_name)
   REFERENCES display_names(user_id, local_display_name)
   ON DELETE CASCADE
