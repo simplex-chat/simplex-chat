@@ -508,12 +508,6 @@ data ChatCommand
   | APIAllowRelayGroup {groupId :: GroupId}
   | APIGetPublicGroupReport {groupId :: GroupId}
   | APIReportPublicGroup {groupId :: GroupId, reason :: ReportReason, text :: Text}
-  | APICreateRelayAdminGroup
-  | APIJoinRelayAdminGroup {groupLink :: ShortLinkContact}
-  | APIDeleteRelayAdminGroup
-  | APISuspendRelayGroup {groupId :: GroupId}
-  | APIResumeRelayGroup {groupId :: GroupId}
-  | APISendRelayNotice {groupId :: GroupId, text :: Text}
   | APIGetServerOperators
   | APISetServerOperators (NonEmpty ServerOperator)
   | SetServerOperators (NonEmpty ServerOperatorRoles)
@@ -887,12 +881,6 @@ data ChatResponse
   | CRGroupRelays {user :: User, groupInfo :: GroupInfo, groupRelays :: [GroupRelay]}
   | CRRelayGroupAllowed {user :: User, groupInfo :: GroupInfo}
   | CRPublicGroupReport {user :: User, groupInfo :: GroupInfo, report :: Maybe PublicGroupReport}
-  | CRRelayAdminGroupLink {user :: User, groupInfo :: GroupInfo, groupLink :: GroupLink}
-  | CRRelayAdminGroupJoining {user :: User, groupInfo :: GroupInfo}
-  | CRRelayAdminGroupDeleted {user :: User}
-  | CRRelayGroupSuspended {user :: User, groupInfo :: GroupInfo}
-  | CRRelayGroupResumed {user :: User, groupInfo :: GroupInfo}
-  | CRRelayNoticeSent {user :: User, groupInfo :: GroupInfo}
   | CRGroupRelaysAdded {user :: User, groupInfo :: GroupInfo, groupLink :: GroupLink, groupRelays :: [GroupRelay]}
   | CRGroupRelaysAddFailed {user :: User, addRelayResults :: [AddRelayResult]}
   | CRGroupMembers {user :: User, group :: Group}

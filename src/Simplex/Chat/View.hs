@@ -205,12 +205,6 @@ chatResponseToView hu cfg@ChatConfig {logLevel, showReactions, showFullLinks, te
   CRGroupRelaysAddFailed u results -> ttyUser u $ viewGroupRelaysAddFailed results
   CRRelayGroupAllowed u g -> ttyUser u [ttyFullGroup g <> ": relay rejection cleared"]
   CRPublicGroupReport {} -> []
-  CRRelayAdminGroupLink {} -> []
-  CRRelayAdminGroupJoining {} -> []
-  CRRelayAdminGroupDeleted {} -> []
-  CRRelayGroupSuspended {} -> []
-  CRRelayGroupResumed {} -> []
-  CRRelayNoticeSent {} -> []
   CRGroupMembers u g -> ttyUser u $ viewGroupMembers g
   CRMemberSupportChats u g ms -> ttyUser u $ viewMemberSupportChats g ms
   -- CRGroupConversationsArchived u _g _conversations -> ttyUser u []
