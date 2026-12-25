@@ -4411,34 +4411,58 @@ final class PictureSandboxTests: XCTestCase {
         let scope = PictureScope()
         let lock = NSLock()
         var opens = 0
+        var firstCancelled = false
         let opened = {
             lock.lock()
             defer { lock.unlock() }
             return opens
         }
+        let cancelled = {
+            lock.lock()
+            defer { lock.unlock() }
+            return firstCancelled
+        }
+        let release = DispatchSemaphore(value: 0)
         let open = chatImageOpen
         chatImageOpen = { source, key, nonce, origin, width, height, info in
+            guard let source, String(cString: source) == preview else { return open(source, key, nonce, origin, width, height, info) }
             lock.lock()
             opens += 1
             let first = opens == 1
             lock.unlock()
             if first {
+                let deadline = Date.now.addingTimeInterval(5)
+                while !Task.isCancelled && Date.now < deadline {
+                    Thread.sleep(forTimeInterval: 0.001)
+                }
+                lock.lock()
+                firstCancelled = Task.isCancelled
+                lock.unlock()
+                _ = release.wait(timeout: .now() + 5)
                 info?.pointee.status = 2
                 return nil
             }
             return open(source, key, nonce, origin, width, height, info)
         }
         defer { chatImageOpen = open }
+        defer { release.signal() }
         let load = Task { await loadPicture(request, in: scope) }
-        _ = await waitUntil(5) { opened() == 1 }
+        let held = await waitUntil(5) { opened() == 1 }
+        XCTAssertTrue(held)
         load.cancel()
-        let cancelled = await load.value
-        XCTAssertNil(cancelled)
-        try await Task.sleep(nanoseconds: 500_000_000)
-        XCTAssertEqual(opened(), 1)
+        let cancelledWhileHeld = await waitUntil(5) { cancelled() }
+        XCTAssertTrue(cancelledWhileHeld)
+        let requested = await loadPicture(request, in: scope)
+        XCTAssertEqual(requested?.image.size, size)
+        XCTAssertEqual(opened(), 2)
+        release.signal()
+        let ended = await load.value
+        XCTAssertNil(ended)
+        XCTAssertEqual(opened(), 2)
+        imageCache.removeAllObjects()
         let decoded = await loadPicture(request, in: scope)
         XCTAssertEqual(decoded?.image.size, size)
-        XCTAssertEqual(opened(), 2)
+        XCTAssertEqual(opened(), 3)
     }
 
     func testRefusalAcrossTheClearingIsNotKept() {
