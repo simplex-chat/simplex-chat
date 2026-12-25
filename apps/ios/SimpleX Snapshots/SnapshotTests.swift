@@ -4131,10 +4131,12 @@ final class PictureSandboxTests: XCTestCase {
         let screenWidth = Int32((390 * scale).rounded(.up))
         let shown = ChatItem.getSample(1, .directRcv, .now, "")
         let bubbleBox = CGSize(width: 300 * scale, height: CGFloat.infinity)
+        let screenBox = CGSize(width: 390 * scale, height: 700 * scale)
         let cases: [(Int64, CGSize, [CGSize], Bool, [Int32])] = [
             (9537, CGSize(width: 400, height: 300), [bubbleBox, CGSize(width: 100, height: 100)], false, []),
             (9538, CGSize(width: 3000, height: 2000), [bubbleBox, CGSize(width: 100, height: 100)], false, [screenWidth]),
-            (9541, CGSize(width: 400, height: 300), [CGSize(width: 20, height: 20)], true, [screenWidth])
+            (9541, CGSize(width: 400, height: 300), [CGSize(width: 20, height: 20)], true, [screenWidth]),
+            (9542, CGSize(width: 1000, height: 4000), [bubbleBox, screenBox], false, [])
         ]
         for (fileId, size, cachedBoxes, previewShown, decoded) in cases {
             let name = "swipe-bubble-\(UUID().uuidString).jpg"
@@ -4168,7 +4170,7 @@ final class PictureSandboxTests: XCTestCase {
             var target: (ChatItem, LoadedPicture?, URL?)?
             let swiped = expectation(description: "swiped")
             Task {
-                target = await FullScreenMediaView.swipeTarget(ChatModel.shared, from: shown.id, previous: false, in: appPictureScope, box: CGSize(width: 390 * scale, height: 700 * scale))
+                target = await FullScreenMediaView.swipeTarget(ChatModel.shared, from: shown.id, previous: false, in: appPictureScope, box: screenBox)
                 swiped.fulfill()
             }
             wait(for: [swiped], timeout: 5)
