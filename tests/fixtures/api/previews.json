@@ -1481,6 +1481,18 @@
     "": 0
   },
   "markdown": {
+    "/filter 2": {
+      "formattedText": [
+        {
+          "format": {
+            "commandStr": "filter 2",
+            "edit": false,
+            "type": "command"
+          },
+          "text": "/filter 2"
+        }
+      ]
+    },
     "Cheaper on Arbitrum: ethereum:0xD7047Fe3Eecb2f2FF78d839dD927Be27Bc12c86a@42161?value=1e16": {
       "formattedText": [
         {
@@ -1792,6 +1804,7 @@
         }
       ]
     },
+    "Which one is faster?": {},
     "[Dinner](ethereum:0xc2132D05D31c914a87C6611C10748AEb04B58e8F@137/transfer?address=0xD7047Fe3Eecb2f2FF78d839dD927Be27Bc12c86a&uint256=10000000)": {
       "formattedText": [
         {
