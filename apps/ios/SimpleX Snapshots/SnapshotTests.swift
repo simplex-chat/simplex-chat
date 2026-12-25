@@ -5748,7 +5748,7 @@ final class PictureSandboxTests: XCTestCase {
             }
             let shared = await getSharedContent(provider, User.sampleData.profile, shareMemoryMB: 512) { _ in XCTFail("offered") }
             guard case let .failure(alert) = shared else { return XCTFail("not refused: \(sharedOutcome(shared))") }
-            XCTAssertEqual(alert.title, "Error preparing message")
+            XCTAssertEqual(alert.title, "This picture format can't be added")
         }
     }
 
