@@ -190,7 +190,7 @@ const char *tiff_decode(size_t size, uint32_t width, uint32_t height, int four_c
   return error;
 }
 
-void frames_close(void)
+static void frames_close(void)
 {
   if (frames.animation.close)
     frames.animation.close(frames.animation.state);

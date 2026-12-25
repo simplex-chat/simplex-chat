@@ -176,8 +176,6 @@ const char *frames_animate(const uint8_t *data, size_t size, uint32_t format, ui
 
 const char *frames_next(const uint8_t **pixels, uint32_t *duration);
 
-void frames_close(void);
-
 const char *guest_message(const char *message);
 
 extern const char guest_too_large[];
