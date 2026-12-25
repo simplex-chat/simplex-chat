@@ -702,6 +702,16 @@ public enum ImageFileType: CaseIterable {
     }
 }
 
+public func isImageFile(_ data: Data) -> Bool {
+    ImageFileType.allCases.contains { $0.matches(data) } || convertedByPlatform(data)
+}
+
+private func convertedByPlatform(_ data: Data) -> Bool {
+    let brands = ["heic", "heix", "hevc", "hevx", "heim", "heis", "mif1", "msf1", "crx "]
+    return (data.dropFirst(4).starts(with: "ftyp".utf8) && brands.contains { data.dropFirst(8).starts(with: $0.utf8) })
+        || ["FUJIFILM", "IIRO", "IIRS", "MMOR", "MMSR", "IIU\0", "MM\0U"].contains { data.starts(with: $0.utf8) }
+}
+
 private func ascii(_ s: String) -> [UInt8?] {
     s.utf8.map { $0 }
 }

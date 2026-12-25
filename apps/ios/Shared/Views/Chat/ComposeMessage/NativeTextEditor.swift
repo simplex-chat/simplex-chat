@@ -236,7 +236,7 @@ class CustomUITextField: UITextView, UITextViewDelegate {
                 options: [],
                 using: { value, range, _ in
                     if let wrapper = (value as? NSTextAttachment)?.fileWrapper, let attachment = wrapper.regularFileContents {
-                        if let name = wrapper.preferredFilename, UTType(filenameExtension: (name as NSString).pathExtension)?.conforms(to: .image) == true {
+                        if wrapper.preferredFilename.flatMap({ UTType(filenameExtension: ($0 as NSString).pathExtension) })?.conforms(to: .image) == true || isImageFile(attachment) {
                             attachments.append(attachment)
                         }
                         newAttributedText.replaceCharacters(in: NSMakeRange(range.location - rangeDiff, range.length), with: "")

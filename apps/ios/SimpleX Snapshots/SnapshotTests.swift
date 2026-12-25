@@ -4886,7 +4886,9 @@ final class PictureSandboxTests: XCTestCase {
         let field = CustomUITextField(parent: nil, height: .constant(0))
         var added: [Int] = []
         field.setOnTextChangedListener { _, images in added.append(images.count) }
-        field.attributedText = fileAttachment("picture.jpg", jpeg)
+        let attachment = NSTextAttachment()
+        attachment.fileWrapper = FileWrapper(regularFileWithContents: jpeg)
+        field.attributedText = NSAttributedString(attachment: attachment)
         let temporary = { Set(try FileManager.default.contentsOfDirectory(atPath: getTempFilesDirectory().path).filter { $0.hasPrefix("image_") }) }
         let before = try temporary()
         field.textViewDidChange(field)
@@ -4916,12 +4918,15 @@ final class PictureSandboxTests: XCTestCase {
         field.setOnTextChangedListener { _, images in added.append(images.count) }
         let pasted = NSMutableAttributedString(attributedString: fileAttachment("pasted.txt", Data("pasted text".utf8)))
         pasted.append(fileAttachment("picture.jpg", jpeg))
+        let nameless = NSTextAttachment()
+        nameless.fileWrapper = FileWrapper(regularFileWithContents: try heicData(picture(CGSize(width: 64, height: 48), .green)))
+        pasted.append(NSAttributedString(attachment: nameless))
         field.attributedText = pasted
         AlertManager.shared.presentAlert = false
         field.textViewDidChange(field)
         XCTAssertEqual(field.attributedText.length, 0)
         XCTAssertTrue(runLoopUntil(10) { added.count == 2 })
-        XCTAssertEqual(added, [0, 1])
+        XCTAssertEqual(added, [0, 2])
         XCTAssertFalse(runLoopUntil(1) { AlertManager.shared.presentAlert })
     }
 
