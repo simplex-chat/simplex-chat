@@ -217,8 +217,8 @@ the last line is `/'suspend ‹link›'edit`.
 `writeReportsFile`: with `reportsFile` set, one `ReportsFileRecord` encoded as JSON and a newline appended to the file,
 under `reportsFileLock`; Nothing without the option, Just True when the line is written,
 Just False on an error, which is shown as an event.
-`relayCollectsReports`: `reportsFile` set, or `users.operators_group_id` set and its group's membership not
-`memberRemoved` (Types.hs:1534-1550), which is True for a rejected join, a removal, a leave and a deleted group.
+`relayCollectsReports`: `reportsFile` set, or `users.operators_group_id` set and its membership not ended
+(section 2, "The operators' group on the relay").
 A join in progress counts: its membership is `GSMemUnknown` after `APIPrepareGroup` (Store/Groups.hs:686),
 then `GSMemAccepted` or pending (Store/Groups.hs:810; Types.hs:1476-1481).
 
@@ -415,7 +415,8 @@ postPublicGroupReport user g m reason text s sendOk:
   sendOk -> XGrpRelayReportOk s to m
 
 relayOperatorsGroup user = the group of users.operators_group_id
-                           when the relay's membership in it is current, with the role member or above
+                           when the relay's membership in it is current, with the role member or above,
+                           and not ended ("The operators' group on the relay")
 ```
 
 `x.grp.relay.report.ok` is sent once the report is in each place the relay keeps reports:
@@ -440,11 +441,16 @@ Store/Messages.hs:248): it is not posted, and the reporter gets no `x.grp.relay.
 | `APIJoinOperatorsGroup` | none, or membership ended | member | `APIConnectPlan`, `APIPrepareGroup`, `users.operators_group_id` set, `APIConnectPreparedGroup` |
 | `APIJoinOperatorsGroup` | owner or member | unchanged | error "the relay has an operators' group" |
 | `APIDeleteOperatorsGroup` | owner or member | none | `APILeaveGroup`, then `APIDeleteChat` full; the group stays for its other members |
-| `APIDeleteOperatorsGroup` | membership ended | none | `APIDeleteChat` full, allowed for a membership that is not current (Commands.hs:1443-1446) |
-| removal of the relay (Subscriber.hs:3863), deletion of the group by an owner (Subscriber.hs:3956), rejection of the join (Store/Groups.hs:818), `APILeaveGroup` (Commands.hs:3366) | owner or member | membership ended | `relayOperatorsGroup` = Nothing; `relayCollectsReports` without the group; the group stays as a chat of the relay user |
+| `APIDeleteOperatorsGroup` | membership ended | none | `APILeaveGroup` when the membership is current, then `APIDeleteChat` full, allowed for a membership that is not current (Commands.hs:1443-1446) |
+| removal of the relay (Subscriber.hs:3863), removal with a notice (Subscriber.hs:3855-3858), deletion of the group by an owner (Subscriber.hs:3956), rejection of the join (Store/Groups.hs:818), `APILeaveGroup` (Commands.hs:3366) | owner or member | membership ended | `relayOperatorsGroup` = Nothing; `relayCollectsReports` without the group; the group stays as a chat of the relay user |
 
 `users.operators_group_id` references `groups` with `ON DELETE SET NULL`.
-Membership ended: `memberRemoved` of the membership in the group of `users.operators_group_id`.
+Membership ended, in the group of `users.operators_group_id`:
+- the membership is `memberRemoved` (Types.hs:1534-1550): a rejected join, a removal, a leave or a deleted group;
+- or `getGroupSilentlyRemoved` (Store/Groups.hs:1390-1392) is True.
+  A removal with a notice (`XGrpMemDel` with `silent`, Commands.hs:3312) of a relay below the role admin
+  (`isUserGrpFwdRelay`, Subscriber.hs:3924-3927) sets `groups.silently_removed`
+  and deletes the member connections; the membership status is unchanged (Subscriber.hs:3855-3858).
 `operatorsGroupProfile`: the name `Relay operators`; `groupPreferences.commands`, one `CBCCommand` per action,
 with the labels and the parameters of part 1 (`CBCCommand {keyword, label, params}`, Types/Preferences.hs:438-443).
 
@@ -757,7 +763,7 @@ and `relayChecksInterval`; unit tests in `tests/ProtocolTests.hs`.
 | R3 | the report is delivered once to each current relay; a relay of version 23 (`testCfgVPrev`) sends no receipt, and its status stays sent; `APIReportPublicGroup` refuses a text of 301 characters |
 | R4, R5 | statuses new, sent, received, posted, with `CEvtPublicGroupReportUpdated`; a relay user with default receipt settings in a group above 20 members sends the receipt for a report and none for a post |
 | R6 | a second `APIReportPublicGroup` is refused before `reportAgainInterval`, and after it while a relay has the status received; after it without a receipt, the report is sent and the stored report replaced |
-| R7 | a relay with `reportsFile` and no group appends one line per accepted report, which decodes as `ReportsFileRecord` with the report's fields, and sends `x.grp.relay.report.ok` after it; with the file and a group, the line, then the post, then one `x.grp.relay.report.ok`; with the file not writable and a group, the post and no `x.grp.relay.report.ok`; with neither, a receipt, no post, no line and no `x.grp.relay.report.ok`; `relayCollectsReports` False with neither and after the relay's removal from its group, True with a file, with a group, and after `APIJoinOperatorsGroup` before the join completes; `--reports-file` without `--relay` is refused |
+| R7 | a relay with `reportsFile` and no group appends one line per accepted report, which decodes as `ReportsFileRecord` with the report's fields, and sends `x.grp.relay.report.ok` after it; with the file and a group, the line, then the post, then one `x.grp.relay.report.ok`; with the file not writable and a group, the post and no `x.grp.relay.report.ok`; with neither, a receipt, no post, no line and no `x.grp.relay.report.ok`; `relayCollectsReports` False with neither, after the relay's removal from its group, and after its removal with a notice; True with a file, with a group, and after `APIJoinOperatorsGroup` before the join completes; after a removal with a notice and without a file, a report gets a receipt, no post and no `x.grp.relay.report.ok`; `--reports-file` without `--relay` is refused |
 | R8 | for a second report within `relayReportInterval`, the relay sends a receipt, no post and no `x.grp.relay.report.ok`; after the interval, a report with another reason is posted, and a report with the same reason is not |
 | R9 | relays 1 and 2 of operator A and relay 3 of operator B: one post in each group; the post is by the relay at place 0; the relay at place 1 sends `x.grp.relay.report.ok` without posting |
 | R10 | the exact post text with and without each optional field; an `x.grp.relay.report` with a text of 400 characters, sent to the relays by `sendRelaysEvent` (tests/ChatTests/Groups.hs:14255-14263), is posted with its first 300 |
