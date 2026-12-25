@@ -296,8 +296,6 @@ const char *frames_next(const uint8_t **pixels, uint32_t *duration)
 
   *pixels = frames.oriented ? frames.oriented : frames.pixels;
   *duration = 0;
-  if (!frames.animation.next)
-    return NULL;
   if (frames.shown == frames.length)
     restart_frames();
   if (frames.shown < frames.decodable && (error = frames.animation.next(frames.animation.state, &canvas, duration))) {
