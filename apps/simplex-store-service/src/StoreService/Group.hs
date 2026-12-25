@@ -52,7 +52,7 @@ import Data.Time.Format (defaultTimeLocale, formatTime)
 import GHC.Stack (HasCallStack, withFrozenCallStack)
 import Simplex.Chat.Badges.Code (BadgeCode, formatBadgeCode, formatNameCode, parseBadgeCode)
 import Simplex.Chat.Badges.Types (BadgeCodePaymentStatus (..))
-import Simplex.Chat.Bot.ManagedGroup (ManagedGroupConfig (ManagedGroupConfig), ManagedGroupEvent (..), ManagedGroupStore (ManagedGroupStore), createManagedGroup, managedGroupAcceptance, runManagedGroup)
+import Simplex.Chat.Bot.ManagedGroup (ManagedGroupConfig (ManagedGroupConfig), ManagedGroupEvent (..), ManagedGroupStore (ManagedGroupStore), createManagedGroup, logUncaught, managedGroupAcceptance, runManagedGroup)
 import qualified Simplex.Chat.Bot.ManagedGroup as MG
 import Simplex.Chat.Bot.Store (withDB')
 import Simplex.Chat.Controller
@@ -69,7 +69,7 @@ import Simplex.Chat.Types.Shared (GroupAcceptance, GroupMemberRole)
 import Simplex.Chat.View (simplexChatContact)
 import Simplex.Messaging.Agent.Protocol (CreatedConnLink (..))
 import Simplex.Messaging.Encoding.String (StrEncoding, strEncode)
-import Simplex.Messaging.Util (catchOwn', safeDecodeUtf8, tshow, ($>>=))
+import Simplex.Messaging.Util (safeDecodeUtf8, tshow, ($>>=))
 import System.Exit (exitFailure)
 
 buildGroupProfile :: GroupConfig -> GroupProfile
@@ -168,9 +168,6 @@ coalesceTrackerRefreshes = snd . foldr keepLast (S.empty, [])
         | badgeCodeId `S.member` seen -> (seen, kept)
         | otherwise -> (S.insert badgeCodeId seen, ev : kept)
       _ -> (seen, ev : kept)
-
-logUncaught :: HasCallStack => IO () -> IO ()
-logUncaught a = a `catchOwn'` withFrozenCallStack (logError . tshow)
 
 reportToGroup :: Maybe (TQueue GroupEvent) -> Text -> IO ()
 reportToGroup q_ report = forM_ q_ $ \q -> atomically $ writeTQueue q $ MGEOther $ GEReport report

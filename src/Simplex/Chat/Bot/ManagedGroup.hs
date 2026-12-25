@@ -14,6 +14,7 @@ module Simplex.Chat.Bot.ManagedGroup
     managedGroupAcceptance,
     managedGroupEvent,
     runManagedGroup,
+    logUncaught,
     noOwnerHint,
     orphanHint,
   )
