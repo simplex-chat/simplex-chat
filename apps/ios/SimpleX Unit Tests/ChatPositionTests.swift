@@ -8,7 +8,7 @@ import UserNotifications
 final class ChatPositionTests: XCTestCase {
     private let ntfManager = NtfManager.shared
     private var window: UIWindow?
-    private var scrollView: EndlessScrollView<MergedItem>!
+    private var scrollView: TrackedScrollView!
     private var lastFillerId: Int64 = 10_000
     private var extended: Set<Int64>? = nil
 
@@ -379,7 +379,7 @@ final class ChatPositionTests: XCTestCase {
         ChatModel.shared.chatId = try chatInfo(event).id
         ChatModel.shared.im.reversedChatItems = fillers(30)
         let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
-        let scrollView = EndlessScrollView<MergedItem>(frame: .zero)
+        let scrollView = TrackedScrollView(frame: .zero)
         let host = UIHostingController(rootView: ScrollRepresentable(scrollView: scrollView) { [unowned self] (_: Int, item: MergedItem) in
             Text(self.rowText(item.newest().item))
         })
@@ -444,8 +444,10 @@ final class ChatPositionTests: XCTestCase {
         }
     }
 
+    @MainActor
     private func settle() async throws {
         try await Task.sleep(nanoseconds: 700_000_000)
+        try await waitFor { !self.scrollView.animatingOffset && !self.scrollView.listState.isAnimatedScrolling }
     }
 
     @MainActor
@@ -522,5 +524,18 @@ final class ChatPositionTests: XCTestCase {
         let items: [AChatItem]? = if case let .result(.newChatItems(_, items)) = decoded { items } else { nil }
         let item = try XCTUnwrap(items?.first, "not new items: \(decoded.responseType)")
         return (item.chatInfo, item.chatItem)
+    }
+}
+
+private final class TrackedScrollView: EndlessScrollView<MergedItem> {
+    private(set) var animatingOffset = false
+
+    override func setContentOffset(_ contentOffset: CGPoint, animated: Bool) {
+        animatingOffset = animated && contentOffset != self.contentOffset
+        super.setContentOffset(contentOffset, animated: animated)
+    }
+
+    @objc func scrollViewDidEndScrollingAnimation(_ scrollView: UIScrollView) {
+        animatingOffset = false
     }
 }
