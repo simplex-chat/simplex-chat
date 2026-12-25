@@ -178,7 +178,7 @@ func pastedProfileImage() async -> String? {
             return await resizeImageToStrSize(cropToSquare(image), maxDataSize: 12500)
         }
         return nil
-    case .tooLarge, .refused, .transient:
+    case .unknownFormat, .tooLarge, .refused, .transient:
         AlertManager.shared.showAlertMsg(title: "Decoding error", message: "The image cannot be decoded. Please, try a different image or contact developers.")
         return nil
     }

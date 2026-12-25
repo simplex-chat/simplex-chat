@@ -363,7 +363,7 @@ enum UploadContent: Equatable {
             logger.error("UploadContent: picture refused: \(refusal)")
         case let .transient(failure):
             logger.error("UploadContent: picture not prepared: \(failure)")
-        case .tooLarge: ()
+        case .unknownFormat, .tooLarge: ()
         }
         AlertManager.shared.showAlertMsg(title: "Decoding error", message: "The image cannot be decoded. Please, try a different image or contact developers.")
         return nil

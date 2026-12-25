@@ -517,6 +517,7 @@ public enum PreparedPicture: Decodable {
     case animation(preview: String)
     case animationBeyondOthers(preview: String)
     case unsupported
+    case unknownFormat
     case tooLarge
     case refused(refusal: String)
     case transient(failure: String)
@@ -1187,7 +1188,7 @@ func linkPicturePreview(_ data: Data) -> String? {
     defer { try? FileManager.default.removeItem(at: url) }
     return switch preparePicture(url, picked: false, maxSize: nil, previewMaxSize: 14000) {
     case let .prepared(_, preview), let .animation(preview), let .animationBeyondOthers(preview): preview
-    case .unsupported, .tooLarge, .refused, .transient: nil
+    case .unsupported, .unknownFormat, .tooLarge, .refused, .transient: nil
     }
 }
 

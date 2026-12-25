@@ -448,6 +448,7 @@ sealed class PreparedPicture {
   @Serializable @SerialName("animation") class Animation(val preview: String): PreparedPicture()
   @Serializable @SerialName("animationBeyondOthers") class AnimationBeyondOthers(val preview: String): PreparedPicture()
   @Serializable @SerialName("unsupported") object Unsupported: PreparedPicture()
+  @Serializable @SerialName("unknownFormat") object UnknownFormat: PreparedPicture()
   @Serializable @SerialName("tooLarge") object TooLarge: PreparedPicture()
   @Serializable @SerialName("refused") class Refused(val refusal: String): PreparedPicture()
   @Serializable @SerialName("transient") class Transient(val failure: String): PreparedPicture()
