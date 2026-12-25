@@ -5621,6 +5621,7 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertEqual(alert.title, "Picture is too large")
         let file = try XCTUnwrap(offered)
         XCTAssertTrue(FileManager.default.fileExists(atPath: getAppFilePath(file.filePath).path))
+        XCTAssertTrue(file.filePath.hasPrefix("IMG_"), file.filePath)
         removeFile(file.filePath)
         let shared = await getSharedContent(try XCTUnwrap(NSItemProvider(contentsOf: jpeg)), User.sampleData.profile, shareMemoryMB: 512) { _ in XCTFail("refused") }
         guard case let .success(.image(preview, sent)) = shared else { return XCTFail("not prepared") }
@@ -5849,7 +5850,7 @@ final class PictureSandboxTests: XCTestCase {
         let shared = await getSharedContent(try XCTUnwrap(NSItemProvider(contentsOf: file(name, gif))), User.sampleData.profile, shareMemoryMB: 512) { _ in XCTFail("offered") }
         guard case let .success(.data(sent)) = shared else { return XCTFail("not a file: \(sharedOutcome(shared))") }
         defer { removeFile(sent.filePath) }
-        XCTAssertTrue(sent.filePath.hasPrefix(".com.apple.Foundation.NSItemProvider.") && sent.filePath.hasSuffix(".gif"), sent.filePath)
+        XCTAssertTrue(sent.filePath.hasPrefix("IMG_") && sent.filePath.hasSuffix(".gif"), sent.filePath)
         XCTAssertEqual(try getFileData(getAppFilePath(sent.filePath), sent.cryptoArgs), gif)
     }
 
