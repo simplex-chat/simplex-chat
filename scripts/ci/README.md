@@ -85,7 +85,8 @@ The benchmark `picture-bench` of simplex-chat.cabal (tests/PictureBench.hs) time
 - the branch's send: one `chat_prepare_image` call;
 - the branch's show: `chat_image_open` of a picture from others within 1080 × 1920, then its frame.
 
-The pictures: four generated at the start, a 4320 × 4320 baseline JPEG, a 4032 × 3024 progressive JPEG,
+The pictures: five generated at the start, a 4320 × 4320 baseline JPEG, the same photo as a CMYK JPEG
+with a CMYK profile of 9 grid points per ink, a 4032 × 3024 progressive JPEG,
 a 5120 × 2880 PNG screenshot and a 2000 × 2000 PNG with alpha, and three of tests/fixtures: test.jpg (1280 × 720,
 140 KB), logo-large-rgba.png (1630 × 466, 29 KB) and preview-issue1.png (1200 × 600, 83 KB).
 A picture that master cannot decode is shown only, in a second table:

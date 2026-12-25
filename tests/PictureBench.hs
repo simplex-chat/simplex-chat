@@ -5,9 +5,9 @@
 
 module Main where
 
-import Codec.Picture (DynamicImage, Image (..), Pixel8, PixelRGB8 (..), PixelRGBA8 (..), generateImage)
+import Codec.Picture (DynamicImage, Image (..), Pixel8, PixelCMYK8, PixelRGB8 (..), PixelRGBA8 (..), generateImage)
 import Codec.Picture.JPEGTurbo (encodeRGB)
-import Codec.Picture.Jpg (encodeJpegAtQuality)
+import Codec.Picture.Jpg (encodeDirectJpegAtQualityWithMetadata, encodeJpegAtQuality)
 import Codec.Picture.Png (encodePng)
 import Codec.Picture.Types (convertImage)
 import Control.Exception (IOException, try)
@@ -132,6 +132,7 @@ generated dir = do
   progressive <- encodeRGB 90 Nothing $ photo 4032 3024
   let pictures =
         [ ("photo, baseline JPEG", LB.toStrict $ encodeJpegAtQuality 92 $ convertImage $ photo 4320 4320),
+          ("photo, CMYK JPEG with a CMYK profile", withCmykProfile $ LB.toStrict $ encodeDirectJpegAtQualityWithMetadata 92 mempty (convertImage (photo 4320 4320) :: Image PixelCMYK8)),
           ("photo, progressive JPEG", progressive),
           ("screenshot, PNG", LB.toStrict $ encodePng $ screenshot 5120 2880),
           ("transparent, PNG", LB.toStrict $ encodePng $ transparent 2000 2000)
@@ -141,6 +142,16 @@ generated dir = do
     B.writeFile path bytes
     pure Workload {picture = name, file = path}
   pure $ written <> [Workload name ("tests/fixtures" </> name) | name <- ["test.jpg", "logo-large-rgba.png", "preview-issue1.png"]]
+
+withCmykProfile :: B.ByteString -> B.ByteString
+withCmykProfile jpeg = B.take 2 jpeg <> "\xFF\xE2" <> be 2 (16 + B.length profile) <> "ICC_PROFILE\0\1\1" <> profile <> B.drop 2 jpeg
+  where
+    profile = be 4 (144 + B.length a2b) <> be 4 0 <> be 4 0x02100000 <> "prtrCMYKXYZ " <> B.replicate 12 0 <> "acsp" <> B.replicate 28 0 <> foldMap (be 4) [0xF6D6, 0x10000, 0xD32D] <> B.replicate 48 0 <> be 4 1 <> "A2B0" <> be 4 144 <> be 4 (B.length a2b) <> a2b
+    a2b = "mft2" <> be 4 0 <> B.pack [4, 3, 9, 0] <> foldMap (be 4) [0x10000, 0, 0, 0, 0x10000, 0, 0, 0, 0x10000] <> be 2 2 <> be 2 2 <> foldMap (be 2) (concat (replicate 4 [0, 65535]) <> grid <> concat (replicate 3 [0, 65535]))
+    grid = [round (65535 * white * (1 - ink / 8) * (1 - k / 8)) | c <- steps, m <- steps, y <- steps, k <- steps, (white, ink) <- [(0.9642, c), (1, m), (0.8249, y)]]
+    steps = [0 .. 8] :: [Double]
+    be :: Int -> Int -> B.ByteString
+    be n v = B.pack [fromIntegral (v `shiftR` (8 * i)) | i <- [n - 1, n - 2 .. 0]]
 
 previews :: FilePath -> FilePath -> IO ()
 previews corpus report = do
