@@ -231,11 +231,11 @@ class PictureSandboxTest {
         onNodeWithText("This picture format can't be added").assertExists()
         AlertManager.shared.hideAllAlerts()
         assertNull(runBlocking { savePickedWallpaper(wbmp.toURI()) })
-        assertTrue(AlertManager.shared.hasAlertsShown())
+        onNodeWithText("This picture format can't be used").assertExists()
         assertEquals(wallpapers, wallpapersDir.list()?.toSet())
         AlertManager.shared.hideAllAlerts()
         assertNull(profileImageFromUri(wbmp.toURI()))
-        assertTrue(AlertManager.shared.hasAlertsShown())
+        onNodeWithText("This picture format can't be used").assertExists()
       }
     } finally {
       AlertManager.shared.hideAllAlerts()

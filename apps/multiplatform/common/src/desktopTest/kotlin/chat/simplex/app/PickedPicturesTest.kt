@@ -119,6 +119,27 @@ class PickedPicturesTest {
     assertEquals(Json.parseToJsonElement("""{"picked": true, "square": true, "previewMaxSize": 12500}"""), Json.parseToJsonElement(options.single()))
   }
 
+  @OptIn(ExperimentalTestApi::class)
+  @Test
+  fun aProfilePictureOrWallpaperInAnUnknownFormatCannotBeUsedAndARefusedOneShowsTheDecodingAlert() = withPicked { picked ->
+    runComposeUiTest {
+      setContent { AlertManager.shared.showInView() }
+      for ((result, alert) in listOf(
+        """{"type": "unknownFormat"}""" to listOf("This picture format can't be used", "Choose a picture in another format."),
+        """{"type": "refused", "refusal": "invalid sandbox output"}""" to listOf("Decoding error", "The image cannot be decoded. Please, try a different image or contact developers.")
+      )) {
+        prepared = result
+        AlertManager.shared.hideAllAlerts()
+        assertNull(profileImageFromUri(picked.toURI()))
+        alert.forEach { onNodeWithText(it).assertExists() }
+        AlertManager.shared.hideAllAlerts()
+        assertNull(runBlocking { savePickedWallpaper(picked.toURI()) })
+        alert.forEach { onNodeWithText(it).assertExists() }
+      }
+      AlertManager.shared.hideAllAlerts()
+    }
+  }
+
   @Test
   fun aPickedWallpaperIsStoredAsThePictureThatTheCorePreparedAndAnAnimationAsItsFile() = withPicked { picked ->
     val picture = assertNotNull(runBlocking { savePickedWallpaper(picked.toURI()) })
