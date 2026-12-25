@@ -1819,10 +1819,9 @@ isRelayReportReason = \case
 
 reportPost :: GroupInfo -> GroupMember -> ReportReason -> Text -> Text
 reportPost GroupInfo {groupProfile = GroupProfile {displayName, fullName, shortDescr, description, publicGroup}} m reportReason reportText =
-  T.intercalate "\n" $
-    removeCommands (T.intercalate "\n" reportFields)
-      : maybe [] (\l -> ["", relayCommandLine "suspend" l]) channelLink
+  maybe fieldsText (withCommandLine fieldsText . relayCommandLine "suspend") channelLink
   where
+    fieldsText = removeCommands $ T.intercalate "\n" reportFields
     reportFields =
       catMaybes [Just $ "*" <> displayName <> "*" <> optionalFullName displayName fullName Nothing, shortDescr, description, channelLink]
         <> ["", reasonName <> reportTextPart reportText, reporterText True m]
@@ -1844,6 +1843,11 @@ removeCommands t = case parseMaybeMarkdownList t of
 
 relayCommandLine :: Text -> Text -> Text
 relayCommandLine keyword linkText = "/'" <> keyword <> " " <> linkText <> "'edit"
+
+withCommandLine :: Text -> Text -> Text
+withCommandLine t cmdLine = t <> maybe "" ("\n" <>) (missingClosingFence $ t <> cmdLines) <> cmdLines
+  where
+    cmdLines = "\n\n" <> cmdLine
 
 reportLine :: GroupInfo -> GroupMember -> ReportReason -> Text -> Text
 reportLine GroupInfo {groupProfile = GroupProfile {displayName, fullName, publicGroup}} m reportReason reportText =

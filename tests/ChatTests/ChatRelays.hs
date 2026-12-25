@@ -243,7 +243,7 @@ testReportFields ps = do
           _ -> pure ()
         pure evt
   withNewTestChat ps "alice" aliceProfile $ \alice ->
-    withNewTestChatCfgOpts ps testCfg {chatHooks = defaultChatHooks {eventHook = Just hook}} relayTestOpts "bob" bobProfile $ \bob ->
+    withNewTestChatCfgOpts ps testCfg {relayReportInterval = 1, chatHooks = defaultChatHooks {eventHook = Just hook}} relayTestOpts "bob" bobProfile $ \bob ->
       withNewTestChat ps "dan" danProfile $ \dan -> do
         (shortLink, fullLink) <- prepareChannel1Relay "news" alice bob
         memberJoinChannel "news" [bob] [alice] shortLink fullLink dan
@@ -261,6 +261,15 @@ testReportFields ps = do
         [line] <- readTVarIO printed
         T.any (== '\n') line `shouldBe` False
         ("spam: text /c5 line 2 line 3 line 4 line 5 line 6 line 7 line 8 line 9 line 10 from " `T.isInfixOf` line) `shouldBe` True
+        forM_ (zip [2 :: Int ..] [("Welcome\n```", "text"), ("Welcome", "text\n```\n/c9\nline 4")]) $ \(n, (welcome, rText)) -> do
+          threadDelay 1000000
+          withCCTransaction bob $ \db ->
+            DB.execute db "UPDATE group_profiles SET short_descr = ?, description = ? WHERE group_profile_id IN (SELECT group_profile_id FROM groups WHERE local_display_name = 'news')" ("Daily" :: String, welcome :: String)
+          sendRelaysEvent dan 1 (XGrpRelayReport RRSpam rText)
+          notesCount bob `shouldEventuallyReturn` [[n]]
+          [[noteText]] <- drop (n - 1) <$> notesTexts bob
+          [T.take 10 s | FormattedText (Just Command {}) s <- fromMaybe [] $ parseMaybeMarkdownList $ T.pack noteText] `shouldBe` ["/'suspend "]
+          drop (length (lines noteText) - 3) (lines noteText) `shouldBe` ["```", "", "/'suspend " <> shortLink <> "'edit"]
         dropOutputs [alice, bob, dan]
 
 setReportFieldsWithCommands :: TestCC -> IO ()

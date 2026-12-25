@@ -842,6 +842,11 @@ closingFence n ch t =
       ticks = T.length $ T.takeWhile (== ch) s
    in ticks >= n && T.all isSpace (T.drop ticks s)
 
+missingClosingFence :: Text -> Maybe Text
+missingClosingFence s = case reverse [l | FormattedText (Just (Markup FenceMark {})) l <- fromRight [] $ A.parseOnly (documentP <* A.endOfInput) s] of
+  fences@(l : _) | odd (length fences) -> (\(_, n, ch, _) -> T.replicate n $ T.singleton ch) <$> fenceLine l
+  _ -> Nothing
+
 headingClosing :: Text -> (Text, Text)
 headingClosing c =
   let trimmed = T.dropWhileEnd isIndentChar c
