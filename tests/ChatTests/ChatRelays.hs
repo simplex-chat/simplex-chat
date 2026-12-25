@@ -750,7 +750,7 @@ testOperatorsSuspendDelivery ps =
               chatTs1 <- channelChatTs alice
               (chatTs1 > chatTs0) `shouldBe` True
               relayNotices dan `shouldReturn` []
-              mapM relayOwnStatuses [bob, cath] `shouldReturn` [[["active"]], [["active"]]]
+              mapM relayOwnStatuses [bob, cath] `shouldReturn` [[["acknowledged_roster"]], [["acknowledged_roster"]]]
               noticeMessages alice `shouldReturn` [[2]]
               dropOutputs [alice, bob, cath, dan, eve]
               alice #> "#news while suspended"
@@ -823,7 +823,7 @@ testOperatorsLeaveDelete ps =
             messagesFrom eve "bob" `shouldEventuallyReturn` replies1
             operatorsCommand frank ("/delete " <> shortLink)
             messagesFrom eve "bob" `shouldEventuallyReturn` replies2
-            relayOwnStatuses bob `shouldReturn` [["active"]]
+            relayOwnStatuses bob `shouldReturn` [["acknowledged_roster"]]
             operatorsCommand eve ("/leave " <> shortLink)
             messagesFrom eve "bob" `shouldEventuallyReturn` replies3
             relayOwnStatuses bob `shouldReturn` [["rejected"]]
@@ -845,7 +845,7 @@ testOperatorsLeaveDelete ps =
             alice <## "#news: you removed bob from the group (signed)"
             alice ##> "/_add relays #1 1"
             groupRelayStatuses alice `shouldEventuallyReturn` [["active"]]
-            relayOwnStatuses bob `shouldEventuallyReturn` [["active"]]
+            relayOwnStatuses bob `shouldEventuallyReturn` [["acknowledged_roster"]]
             dropOutputs [alice, bob, cath, eve, frank]
 
 testRelayNoticesFixture :: HasCallStack => TestParams -> IO ()
