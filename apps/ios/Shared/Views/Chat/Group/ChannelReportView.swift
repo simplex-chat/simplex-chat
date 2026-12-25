@@ -81,7 +81,7 @@ let previewChannelRelayMembers: [GroupMember] = (1...3).map { i in
 
 let previewChannelReport = PublicGroupReport(
     reason: .spam,
-    text: "Repeated advertising posts.",
+    text: "Test report.",
     sentAt: previewDate,
     relays: [
         MemberDeliveryStatus(groupMemberId: 11, memberDeliveryStatus: .rcvd(msgRcptStatus: .ok), sentViaProxy: nil),

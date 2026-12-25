@@ -207,7 +207,7 @@ A relay with `deliverySuspended` is shown as "suspended".
 |---|---|---|
 | "Report channel to operators" row | Channel, current membership, not owner, `publicGroupReportedAt` absent, a relay member with `sendMsgEnabled` | NavigationLink to the report screen |
 | "You reported this channel" row | Channel, `publicGroupReportedAt` set | NavigationLink to the report view |
-| Report screen | No stored report, or "Report again" | Reasons "Spam", "Content", "Other"; text "Your report", at most 300 characters; footer "The report is sent to chat relay operators."; "Send", enabled with a reason |
+| Report screen | No stored report, or "Report again" | Reasons "Spam", "Content", "Other"; text "Your report", at most 300 characters and 8 lines, with "Message too large" in red in the footer over either limit; footer "The report is sent to chat relay operators."; "Send", enabled with a reason and a text within the limits |
 | Report view | Stored report | ‹reason› · ‹time›; the text; a row per relay with ✓ sent or ✓✓ recorded by the relay; the legend, or "No relay received the report in 24 hours." and "Report again" when `reportAgain` |
 
 ### Channel Link View (`GroupLinkView` with `isChannel: true`)

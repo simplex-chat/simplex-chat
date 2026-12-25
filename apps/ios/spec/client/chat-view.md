@@ -777,7 +777,7 @@ Sole channel owner cannot leave (only delete). Guard: `members.filter({ $0.wrapp
 | Terminal layout | [`Shared/Views/Chat/ChatItem/TerminalItemView.swift`](../../Shared/Views/Chat/ChatItem/TerminalItemView.swift) | [L4](../../Shared/Views/Chat/ChatItem/TerminalItemView.swift#L4) |
 | Channel members | [`Shared/Views/Chat/Group/ChannelMembersView.swift`](../../Shared/Views/Chat/Group/ChannelMembersView.swift) | [L12](../../Shared/Views/Chat/Group/ChannelMembersView.swift#L12) |
 | Channel relays | [`Shared/Views/Chat/Group/ChannelRelaysView.swift`](../../Shared/Views/Chat/Group/ChannelRelaysView.swift) | [L12](../../Shared/Views/Chat/Group/ChannelRelaysView.swift#L12) |
-| Channel report screen | [`Shared/Views/Chat/Group/ReportChannelView.swift`](../../Shared/Views/Chat/Group/ReportChannelView.swift) | [L16](../../Shared/Views/Chat/Group/ReportChannelView.swift#L16) |
+| Channel report screen | [`Shared/Views/Chat/Group/ReportChannelView.swift`](../../Shared/Views/Chat/Group/ReportChannelView.swift) | [L21](../../Shared/Views/Chat/Group/ReportChannelView.swift#L21) |
 | Channel report view | [`Shared/Views/Chat/Group/ChannelReportView.swift`](../../Shared/Views/Chat/Group/ChannelReportView.swift) | [L4](../../Shared/Views/Chat/Group/ChannelReportView.swift#L4) |
 
 [router]: ../../Shared/Views/Chat/ChatItemView.swift#L42

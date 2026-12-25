@@ -15,11 +15,11 @@ final class PublicGroupReportTests: RecordedAPITestCase {
         try recorded("public-group-reports/report")
         let loaded = await apiGetPublicGroupReport(1)
         XCTAssertNil(try XCTUnwrap(loaded).1)
-        let sent = await apiReportPublicGroup(1, reason: .spam, text: "bad posts")
+        let sent = await apiReportPublicGroup(1, reason: .spam, text: "test report")
         let (groupInfo, report) = try XCTUnwrap(sent)
         XCTAssertNotNil(groupInfo.publicGroupReportedAt)
         XCTAssertEqual(report.reason, .spam)
-        XCTAssertEqual(report.text, "bad posts")
+        XCTAssertEqual(report.text, "test report")
         XCTAssertEqual(report.relays.map(\.memberDeliveryStatus), [.new])
         PublicGroupReportModel.shared.set(groupId: groupInfo.groupId, report: report)
         for event in try recordedEvents("public-group-reports/report-updated") {

@@ -2,6 +2,11 @@ import SwiftUI
 import SimpleXChat
 
 let MAX_CHANNEL_REPORT_LENGTH = 300
+let MAX_CHANNEL_REPORT_LINES = 8
+
+func channelReportTextFits(_ text: String) -> Bool {
+    text.unicodeScalars.count <= MAX_CHANNEL_REPORT_LENGTH && text.components(separatedBy: "\n").count <= MAX_CHANNEL_REPORT_LINES
+}
 
 private let channelReportReasons: [ReportReason] = [.spam, .content, .other]
 
@@ -48,7 +53,7 @@ struct ReportChannelView: View {
                                 .disabled(true)
                         }
                         TextEditor(text: $text)
-                            .foregroundColor(text.count > MAX_CHANNEL_REPORT_LENGTH ? .red : theme.colors.onBackground)
+                            .foregroundColor(channelReportTextFits(text) ? theme.colors.onBackground : .red)
                     }
                     .padding(.horizontal, -5)
                     .padding(.top, -8)
@@ -56,14 +61,20 @@ struct ReportChannelView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
             } footer: {
-                Text("The report is sent to chat relay operators.")
-                    .foregroundColor(theme.colors.secondary)
+                VStack(alignment: .leading, spacing: 4) {
+                    if !channelReportTextFits(text) {
+                        Text("Message too large")
+                            .foregroundColor(.red)
+                    }
+                    Text("The report is sent to chat relay operators.")
+                        .foregroundColor(theme.colors.secondary)
+                }
             }
             Section {
                 Button("Send") {
                     send()
                 }
-                .disabled(reason == nil || text.count > MAX_CHANNEL_REPORT_LENGTH)
+                .disabled(reason == nil || !channelReportTextFits(text))
             }
         }
         .navigationTitle("Report channel to operators")
@@ -74,7 +85,13 @@ struct ReportChannelView_Previews: PreviewProvider {
     static var previews: some View {
         VStack(spacing: 0) {
             ReportChannelView(reason: Binding.constant(nil), text: Binding.constant(""), send: {})
-            ReportChannelView(reason: Binding.constant(.spam), text: Binding.constant("Repeated advertising posts."), send: {})
+            ReportChannelView(reason: Binding.constant(.spam), text: Binding.constant("Test report."), send: {})
         }
+    }
+}
+
+struct ReportChannelView_TooLarge_Previews: PreviewProvider {
+    static var previews: some View {
+        ReportChannelView(reason: Binding.constant(.other), text: Binding.constant((1...9).map { "Line \($0)" }.joined(separator: "\n")), send: {})
     }
 }

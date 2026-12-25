@@ -1189,6 +1189,7 @@ private func previewScenes() -> [SnapshotScene] {
         SnapshotScene(RemoveForeverAlert_Previews.self, alert: true),
         SnapshotScene(RemoveSubscriberForeverAlert_Previews.self, alert: true),
         SnapshotScene(ReportChannelView_Previews.self),
+        SnapshotScene(ReportChannelView_TooLarge_Previews.self),
         SnapshotScene(RTCServers_Previews.self),
         SnapshotScene(ScanCodeView_Previews.self),
         SnapshotScene(ScanProtocolServer_Previews.self),
