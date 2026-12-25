@@ -91,6 +91,7 @@ An older app parses the text with its own core.
   the event of the received message is recorded in tests/fixtures/api/commands/edit-flag.json.
 - Desktop, on the recorded event, in the chat view:
   - the message is drawn as `Change /filter 2 ✎ or keep /filter 1`;
-  - a tap on `/filter 2` puts `/filter 2` in the message box and sends nothing.
+  - a tap on `/filter 2` puts `/filter 2` in the message box and sends nothing;
+  - in the full-screen view, the tap passes `/filter 2` to the message box and closes the view.
 - iOS, on the recorded event: the drawn text, the action of each command, and the text that each tap uses.
-- Snapshots of the recorded message, desktop and iOS.
+- Snapshots of the message in a chat with a bot: desktop on the recorded event, iOS on the same markdown.
