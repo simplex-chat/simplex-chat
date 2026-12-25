@@ -73,7 +73,7 @@ private const val PREVIEW_RETRY_PAUSE_STEP_MS = 10L
 
 private const val MAX_PREVIEW_BYTES = 65536
 
-val pictureBox = IntSize(MAX_PICTURE_SIDE, MAX_PICTURE_SIDE)
+val pictureBox = IntSize(minOf(MAX_PICTURE_SIDE, maxDrawnSide), minOf(MAX_PICTURE_SIDE, maxDrawnSide))
 
 val sourceBox = IntSize(maxDrawnSide, maxDrawnSide)
 

@@ -220,6 +220,7 @@ class ReceivedPicturesTest {
     assertNotNull(cachedBase64Bitmap(uri))
     assertEquals(listOf(uri, uri), opened)
     assertEquals(listOf(square, pictureBox), boxes)
+    assertEquals(IntSize(4320, 4320), pictureBox)
   }
 
   @Test
