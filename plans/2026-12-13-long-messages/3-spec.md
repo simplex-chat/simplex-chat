@@ -174,6 +174,23 @@ private func sendMessageAsync(..., textFile: CryptoFile? = nil) async -> ChatIte
 public func saveTextFile(_ text: String) -> CryptoFile?
 ```
 
+### 1.6. Apps, a mention in a continuation (D37)
+
+```kotlin
+// model/ChatModel.kt
+data class CIMeta(..., val itemPartial: Boolean? = null, ...)
+// mode Mentions, prevItem.meta.itemPartial, the mention turned on, ci.isRcvNew
+fun ChatInfo.ntfsContinuationMention(prevItem: ChatItem, ci: ChatItem): Boolean
+// model/SimpleXAPI.kt, chatItemUpdateNotify: notify = raised || as new || ntfsContinuationMention
+```
+
+```swift
+// SimpleXChat/ChatTypes.swift
+public struct CIMeta { ...; public var itemPartial: Bool?; ... }
+public func ChatInfo.ntfsContinuationMention(_ prevItem: ChatItem, _ chatItem: ChatItem) -> Bool
+// AChatItemUpdate.showNotification (the NSE) and chatItemUpdate (the app): raised || as new || ntfsContinuationMention
+```
+
 ## 2. State machines
 
 ### 2.1. A received item
@@ -683,6 +700,10 @@ iOS `ComposeView.swift`, `SimpleXChat/ImageUtils.swift`:
   - each continuation completes the item of its author.
 - "complete long messages of two members whose blocks are interleaved by forwarding" (R3, R9):
   - the same, with one member's blocks forwarded by the host.
+- "mention the user in a continuation" (R3, D37), recorded as fixture `updates/group-continued-mention`:
+  - mode mentions only: a head without the mention, then its continuation with it;
+  - the same with the item read before its continuation;
+  - mode all: the same.
 - "send signed message over one block only by its signature whole" (R1, D28):
   - a signed group message of about 15,560 bytes of JSON reaches a member without continuations.
 - "should send long channel post and its history" (R5, R6):
@@ -739,6 +760,12 @@ Apps:
 - R11, D36: `RemoteTests` "stores a locally encrypted file without a plain copy on the desktop":
   - to a phone that does not encrypt: the phone has the plain text; the desktop has no file left;
   - stored encrypted: the phone's file and the desktop's copy read with the same key.
+- R3, D37: on the recorded events, Kotlin `ChatItemUpdateTest` and iOS `ChatItemUpdateTests`:
+  - `mentionInContinuationNotifiesInModeMentions`: one notification with the whole text;
+  - `mentionInContinuationOfReadItemDoesNotNotify`;
+  - `mentionInContinuationDoesNotNotifyAgainInModeAll`: only the head's notification;
+  - `mentionAddedByEditDoesNotNotify`, on `updates/group-mention`.
+- R3, D37: iOS `ChatItemUpdateTests.testExtensionShowsMentionInContinuationOnly`, for the NSE.
 
 Device test plan, for what the unit tests do not reach:
 

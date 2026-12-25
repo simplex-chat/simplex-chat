@@ -209,6 +209,10 @@ Source: D2, D3 and D7.
 
 - The recipient's core creates the item from the head at once, as an ordinary message with the start of the text.
 - It adds each continuation to the item in place, without "edited" and without a notification.
+- The apps notify once when a continuation adds a mention of the user (D37):
+  - only in a chat with notifications for mentions only;
+  - only while the item is unread;
+  - an edit that adds a mention does not notify, as today.
 - It accepts a continuation only when it matches the next part that the head lists.
 - It accepts a continuation whenever it arrives, with no edit time limit.
 - While the rest is expected, the item carries the mark `itemPartial` in the API.
@@ -219,7 +223,7 @@ Source: D2, D3 and D7.
 - An update with the same whole text, such as a change of priority, is not marked "edited" and adds no version.
 - It accepts up to 4 blocks, as sent.
 - A head that announces more is shown as its head, as older apps show it.
-- Source: D7, D14, D20, D22, D24, D25 and D26.
+- Source: D7, D14, D20, D22, D24, D25, D26 and D37.
 
 ### R4 (U3)
 
