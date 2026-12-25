@@ -172,6 +172,29 @@ class PictureSandboxTest {
   }
 
   @Test
+  fun aPreviewInAFormatTheCoreDoesNotDecodeIsOpenedOnceAndItsSizeIsReadOnlyOnce() {
+    val icon = "data:image/x-icon;base64," + Base64.getEncoder().encodeToString(byteArrayOf(0, 0, 1, 0, 1, 0) + ByteArray(16))
+    val boxes = mutableListOf<IntSize>()
+    val imageOpen = chatImageOpen
+    chatImageOpen = { source, key, nonce, origin, maxWidth, maxHeight, info ->
+      if (source == icon) boxes += IntSize(maxWidth, maxHeight)
+      imageOpen(source, key, nonce, origin, maxWidth, maxHeight, info)
+    }
+    try {
+      val chat = PictureScope()
+      assertSame(errorPicture, base64ToBitmap(icon, chat))
+      assertEquals(listOf(pictureBox), boxes, "opened again after the pause")
+      assertEquals(IntSize(16, 9), previewSize(icon, chat))
+      assertEquals(IntSize(16, 9), previewSize(icon, PictureScope()))
+      clearRefusedPictures()
+      assertEquals(IntSize(16, 9), previewSize(icon, chat))
+      assertEquals(listOf(pictureBox, IntSize.Zero), boxes, "its size read again")
+    } finally {
+      chatImageOpen = imageOpen
+    }
+  }
+
+  @Test
   fun pickedPicturesAreSentAsTheCorePreparesThem() = withTempDir { dir ->
     val jpeg = File(dir.toFile(), "picked.jpg").apply { writeBytes(File(TEST_JPG).readBytes()) }
     val (images, content) = pickMedia(jpeg)
