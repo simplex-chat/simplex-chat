@@ -782,6 +782,38 @@ class BackgroundDecodeTest {
   }
 
   @Test
+  fun aRowTakesTheShapeInItsFilesFirstBytesOnceItsRemoteFileRequestEnds() {
+    awaitDecodes()
+    val preview = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.RED))
+    val name = "remote-${UUID.randomUUID()}.png"
+    val picture = File(getAppFilePath(name)).also { it.parentFile.mkdirs(); it.writeBytes(png(java.awt.Color.BLUE, 30, 60)) }
+    val request = CryptoFile(name, null)
+    val file = CIFile(fileId = 1, fileName = name, fileSize = 1, fileSource = request, fileStatus = CIFileStatus.RcvComplete, fileProtocol = FileProtocol.XFTP)
+    val pictures = FakePictures()
+    try {
+      CIFile.cachedRemoteFileRequests[request] = false
+      var size = IntSize.Zero
+      ImageComposeScene(width = 402, height = 400, density = Density(1f), coroutineContext = Dispatchers.Unconfined) {
+        Box(Modifier.width(402.dp)) {
+          Box(Modifier.onSizeChanged { size = it }) {
+            CIImageView(preview, file, media = null, imageProvider = { error("not opened") }, showMenu = mutableStateOf(false), smallView = false, receiveFile = {})
+          }
+        }
+      }.use { scene ->
+        scene.renderDecoded(0)
+        assertEquals(30f / 40, size.height.toFloat() / size.width, 0.01f, "not the preview's size while the file is requested")
+        CIFile.cachedRemoteFileRequests[request] = true
+        until { scene.renderDecoded(0); size.height.toFloat() / size.width > 1.9f }
+      }
+    } finally {
+      CIFile.cachedRemoteFileRequests.remove(request)
+      pictures.close()
+      clearImageCaches()
+      picture.delete()
+    }
+  }
+
+  @Test
   fun aNotificationIconIsDecodedOnceOffItsCallersThreadAtTheSizeOfAnIconAndItsRefusalKept() {
     awaitDecodes()
     val icon = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.RED, 600, 400))
