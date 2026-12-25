@@ -63,7 +63,7 @@ import Simplex.Messaging.Agent.Store.DB (blobFieldDecoder, fromTextField_)
 import Simplex.Messaging.Compression (Compressed, compress1, decompress1, decompressedSize)
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Encoding
-import Simplex.Messaging.Encoding.Builder (bytes)
+import qualified Simplex.Messaging.Encoding.Builder as BB
 import Simplex.Messaging.Encoding.String
 import Simplex.Messaging.Parsers (defaultJSON, dropPrefix, fstToLower, parseAll, sumTypeJSON, taggedObjectJSON)
 import Simplex.Messaging.Protocol (MsgBody)
@@ -485,7 +485,7 @@ encodeChatBinding cb bindingData = smpEncode cb <> bindingData
 
 signChatMsgBody :: MsgSigning -> ByteString -> SignedMsg
 signChatMsgBody MsgSigning {bindingTag, bindingData, keyRef, privKey} msgBody =
-  let sig = C.ASignature C.SEd25519 . C.sign' privKey . buildBytes $ encodeChatBinding bindingTag bindingData <> bytes msgBody
+  let sig = C.ASignature C.SEd25519 . C.sign' privKey . buildBytes $ encodeChatBinding bindingTag bindingData <> BB.bytes msgBody
    in SignedMsg {chatBinding = bindingTag, signatures = MsgSignature keyRef sig L.:| [], signedBody = msgBody}
 
 data ChatMsgEvent (e :: MsgEncoding) where

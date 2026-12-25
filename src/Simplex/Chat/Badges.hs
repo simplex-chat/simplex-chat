@@ -87,7 +87,7 @@ import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.BBS
 import Simplex.Messaging.Crypto.Entitlement (Entitlement (Entitlement), EntitlementCredential (EntitlementCredential), MasterKey (MasterKey), entitlementBBSHeader)
 import Simplex.Messaging.Encoding (Encoding (..))
-import Simplex.Messaging.Encoding.Builder (bytes, char)
+import qualified Simplex.Messaging.Encoding.Builder as BB
 import Simplex.Messaging.Encoding.String
 import Simplex.Messaging.Parsers (defaultJSON, dropPrefix, enumJSON)
 #if defined(dbPostgres)
@@ -287,7 +287,7 @@ data ProofPresHeaderTag
   | PHUnknownTag Char -- tags of newer versions
 
 instance StrEncoding ProofPresHeaderTag where
-  strEncode = char . \case
+  strEncode = BB.char . \case
     PHTestTag -> 'T'
     PHChatTag -> 'C'
     PHFileInvTag -> 'F'
@@ -325,15 +325,15 @@ instance FromJSON ProofPresHeader where
 
 instance StrEncoding ProofPresHeader where
   strEncode = \case
-    PHTest nonce -> strEncode PHTestTag <> bytes nonce
-    PHChat binding -> strEncode PHChatTag <> bytes binding
+    PHTest nonce -> strEncode PHTestTag <> BB.bytes nonce
+    PHChat binding -> strEncode PHChatTag <> BB.bytes binding
     PHFileInv {chatBinding, fileSize} ->
       strEncode PHFileInvTag <> smpEncode (chatBinding, fileSize)
     PHFileDescr {chatBinding, fileSize, descrHash, fileExpires} ->
       strEncode PHFileDescrTag <> smpEncode (chatBinding, fileSize, descrHash, utcToSystemTime <$> fileExpires)
-    PHRequest code -> strEncode PHRequestTag <> bytes code
-    PHLink linkKey -> strEncode PHLinkTag <> bytes linkKey
-    PHUnknown c b -> strEncode (PHUnknownTag c) <> bytes b
+    PHRequest code -> strEncode PHRequestTag <> BB.bytes code
+    PHLink linkKey -> strEncode PHLinkTag <> BB.bytes linkKey
+    PHUnknown c b -> strEncode (PHUnknownTag c) <> BB.bytes b
   strP =
     strP >>= \case
       PHTestTag -> PHTest <$> A.takeByteString

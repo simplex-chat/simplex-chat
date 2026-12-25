@@ -126,7 +126,7 @@ import Simplex.Messaging.Crypto.File (CryptoFile (..), CryptoFileArgs (..))
 import qualified Simplex.Messaging.Crypto.File as CF
 import Simplex.Messaging.Crypto.Ratchet (E2ERatchetParamsUri (..), InitialKeys (..), PQEncryption (..), PQSupport (..), data IKPQOff, data IKPQOn, data PQSupportOff, data PQSupportOn)
 import Simplex.Messaging.Encoding
-import Simplex.Messaging.Encoding.Builder (bytes)
+import qualified Simplex.Messaging.Encoding.Builder as BB
 import Simplex.Messaging.Encoding.String
 import Simplex.Messaging.Parsers (base64P)
 import Simplex.Messaging.Protocol (AProtoServerWithAuth (..), AProtocolType (..), ErrorType (NAME), MsgFlags (..), NamePricing (..), NameRecord (..), NameRegistration (..), NameReservedReason (..), NameResponse (..), NtfServer, ProtoServerWithAuth (..), ProtocolServer, ProtocolType (..), ProtocolTypeI (..), SProtocolType (..), SubscriptionMode (..), USDCents (..), UserProtocol, userProtocol)
@@ -4994,14 +4994,14 @@ processChatCommand cxt nm = \case
     mkLinkOwnerSig privKey connLink ownerMemberId (cbTag, bindingData) =
       let ownerId = (\MemberId {unMemberId} -> B64UrlByteString unMemberId) <$> ownerMemberId
           cb = buildBytes $ encodeChatBinding cbTag bindingData
-          ownerSig = C.sign' privKey . buildBytes $ bytes cb <> smpEncode connLink
+          ownerSig = C.sign' privKey . buildBytes $ BB.bytes cb <> smpEncode connLink
        in LinkOwnerSig {ownerId, chatBinding = B64UrlByteString cb, ownerSig}
     shareChatBinding :: User -> SendRef -> CM (Maybe (ChatBinding, SizedBuilder))
     shareChatBinding u = \case
       SRDirect contactId -> do
         ct <- withFastStore $ \db -> getContact db cxt u contactId
         forM (contactConn ct) $ \conn ->
-          (CBDirect,) . bytes . codeAD <$> withAgent (`getConnectionVerifyCodes` aConnId conn)
+          (CBDirect,) . BB.bytes . codeAD <$> withAgent (`getConnectionVerifyCodes` aConnId conn)
       SRGroup toGroupId _ asGroup -> do
         GroupInfo {groupProfile = GroupProfile {publicGroup}, membership = m} <- withFastStore $ \db -> getGroupInfo db cxt u toGroupId
         pure $ mkBinding m <$> publicGroup
@@ -5012,7 +5012,7 @@ processChatCommand cxt nm = \case
     verifyLinkOwner :: ConnectionModeI m => C.PublicKeyEd25519 -> [OwnerAuth] -> ConnShortLink m -> Maybe LinkOwnerSig -> Maybe OwnerVerification
     verifyLinkOwner rootKey owners connLink =
       fmap $ \LinkOwnerSig {ownerId, chatBinding = B64UrlByteString bindingBytes, ownerSig} ->
-        let signedData = buildBytes $ bytes bindingBytes <> smpEncode connLink
+        let signedData = buildBytes $ BB.bytes bindingBytes <> smpEncode connLink
             findOwner (B64UrlByteString oId) = find (\OwnerAuth {ownerId = oId'} -> oId' == oId) owners
          in case maybe (Just rootKey) (fmap ownerKey . findOwner) ownerId of
               Nothing -> OVFailed "unknown owner"

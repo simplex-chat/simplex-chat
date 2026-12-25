@@ -101,7 +101,8 @@ import qualified Simplex.Messaging.Crypto.File as CF
 import Simplex.Messaging.Crypto.Ratchet (PQEncryption (..), PQSupport (..), data PQEncOff, data PQEncOn, data PQSupportOff, data PQSupportOn)
 import qualified Simplex.Messaging.Crypto.Ratchet as CR
 import Simplex.Messaging.Crypto.BBS (BBSPresHeader (..))
-import Simplex.Messaging.Encoding (Tail (..), smpDecode, smpEncode)
+import Simplex.Messaging.Encoding (smpDecode, smpEncode)
+import qualified Simplex.Messaging.Encoding.Builder as BB
 import Simplex.Messaging.Encoding.String
 import Simplex.Messaging.Protocol (MsgBody, MsgFlags (..), ProtoServerWithAuth (..), ProtocolServer, ProtocolTypeI (..), SProtocolType (..), SubscriptionMode (..), UserProtocol, XFTPServer)
 import qualified Simplex.Messaging.Protocol as SMP
@@ -2340,7 +2341,7 @@ membershipHandshakeProfile user gInfo@GroupInfo {membership} =
 
 directPresHeader :: ContactRequestBinding -> ProofPresHeader
 directPresHeader = \case
-  CRBRatchet ConnVerifyCodes {codeAD} -> PHChat . buildBytes . encodeChatBinding CBDirect . smpEncode . Tail . C.sha256Hash $ "SimpleX badge" <> codeAD
+  CRBRatchet ConnVerifyCodes {codeAD} -> PHChat . buildBytes . encodeChatBinding CBDirect . BB.bytes . C.sha256Hash $ "SimpleX badge" <> codeAD
   CRBRequest code -> PHRequest code
 
 linkPresHeader :: ConnShortLink c -> ProofPresHeader
@@ -2438,7 +2439,7 @@ type HistoryFile = (FileInvitation, RcvFileDescrText, Maybe UTCTime, Maybe Badge
 directChatBinding :: Contact -> CM (Maybe ByteString)
 directChatBinding ct =
   forM (contactConn ct) $ \conn ->
-    buildBytes . encodeChatBinding CBDirect . smpEncode . Tail . codeAD <$> withAgent (`getConnectionVerifyCodes` aConnId conn)
+    buildBytes . encodeChatBinding CBDirect . BB.bytes . codeAD <$> withAgent (`getConnectionVerifyCodes` aConnId conn)
 
 rcvGroupChatBinding :: GroupInfo -> Maybe GroupMember -> ShowGroupAsSender -> Maybe BadgeProof -> Maybe ByteString
 rcvGroupChatBinding gInfo m_ asGroup badge_ =

@@ -20,7 +20,7 @@ import Data.String
 import Data.Text (Text)
 import qualified Data.Text as T
 import Simplex.Chat.Markdown
-import Simplex.Messaging.Encoding.Builder (SizedBuilder, buildBytes)
+import Simplex.Messaging.Encoding (SizedBuilder, buildBytes)
 import System.Console.ANSI.Types
 
 data StyledString = Styled [SGR] String | StyledString :<>: StyledString

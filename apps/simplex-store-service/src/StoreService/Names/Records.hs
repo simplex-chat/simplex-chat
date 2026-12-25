@@ -42,7 +42,7 @@ import Simplex.Messaging.Agent.Store.Common (DBStore, withTransaction)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import Simplex.Messaging.Crypto (sha256Hash)
 import Simplex.Messaging.Encoding (Encoding (..), buildBytes)
-import Simplex.Messaging.Encoding.Builder (bytes)
+import qualified Simplex.Messaging.Encoding.Builder as BB
 import Simplex.Messaging.Eth.Address (Address, recoverAddress)
 import Simplex.Messaging.Eth.EIP712 (Eip712Domain)
 import Simplex.Messaging.Parsers (defaultJSON)
@@ -178,7 +178,7 @@ relayEdit rs@Records {rsPendingAfter, rsEditsPerYear, rsNow} req@EditRequest {er
   where
     signed = L.map (\change -> (changeDigest rs erLabelHash change, change)) erChanges
     -- one change hashes as edits stored before requests took two, so their repeats still match
-    bodyHash = Hex32 $ sha256Hash $ buildBytes $ foldMap (\(digest, SignedChange {scSignature}) -> bytes digest <> smpEncode scSignature) signed
+    bodyHash = Hex32 $ sha256Hash $ buildBytes $ foldMap (\(digest, SignedChange {scSignature}) -> BB.bytes digest <> smpEncode scSignature) signed
 
 newEdit :: Records -> TVar Bool -> EditRequest -> Address -> BodyHash -> IO EditAnswer
 newEdit rs timer req signer bodyHash =

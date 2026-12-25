@@ -96,7 +96,7 @@ import Simplex.Messaging.Crypto.Ratchet (PQEncryption (..), PQSupport (..), data
 import qualified Simplex.Messaging.Crypto.Ratchet as CR
 import qualified Simplex.Messaging.Crypto.Lazy as LC
 import Simplex.Messaging.Encoding (smpEncode)
-import Simplex.Messaging.Encoding.Builder (bytes)
+import qualified Simplex.Messaging.Encoding.Builder as BB
 import Simplex.Messaging.Encoding.String
 import Simplex.Messaging.Parsers (parseAll)
 import Simplex.Messaging.Protocol (ErrorType (..), MsgFlags (..), ServiceSub (..), ServiceSubError (..), ServiceSubResult (..))
@@ -123,7 +123,7 @@ verifyGroupSig key gInfo memberId = verifyMemberSig key (groupBindingData gInfo 
 
 verifyMemberSig :: C.PublicKeyEd25519 -> SizedBuilder -> NonEmpty MsgSignature -> ByteString -> Bool
 verifyMemberSig key bindingData signatures signedBody =
-  let signed = buildBytes $ encodeChatBinding CBGroup bindingData <> bytes signedBody
+  let signed = buildBytes $ encodeChatBinding CBGroup bindingData <> BB.bytes signedBody
    in all (\case (MsgSignature KRMember sig) -> C.verify (C.APublicVerifyKey C.SEd25519 key) sig signed) signatures
 
 relayInvPresHeader :: Maybe SignedMsg -> GroupRelayInvitation -> Maybe ProofPresHeader
@@ -1992,7 +1992,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             Nothing -> pure False
             Just conn -> do
               adHash <- codeAD <$> withAgent (`getConnectionVerifyCodes` aConnId conn)
-              pure $ buildBytes (encodeChatBinding CBDirect $ bytes adHash) == binding
+              pure $ buildBytes (encodeChatBinding CBDirect $ BB.bytes adHash) == binding
           pure $ if keepSig then c else MCChat {text, chatLink, ownerSig = Nothing}
         _ -> pure c
       -- Uncomment to test stuck delivery on errors - see test testDirectMessageDelete

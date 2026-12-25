@@ -36,7 +36,7 @@ import Simplex.Chat.Protocol
 import Data.Maybe (fromMaybe, isJust)
 import Simplex.Chat.Types (GroupMember (..), LocalProfile (..), VersionRangeChat)
 import Simplex.Messaging.Encoding (Large (..), LargeBuilder (..), SizedBuilder, buildBytes, builderLength, smpEncode, smpEncodeList)
-import Simplex.Messaging.Encoding.Builder (bytes, joinWith, word8)
+import qualified Simplex.Messaging.Encoding.Builder as BB
 
 data BatchMode = BMJson | BMBinary
   deriving (Eq, Show)
@@ -48,9 +48,9 @@ encodeBatchElement Nothing body = body
 encodeBatchElement signedMsg_ body = buildBytes $ batchElement signedMsg_ body
 
 batchElement :: Maybe SignedMsg -> ByteString -> SizedBuilder
-batchElement Nothing body = bytes body
+batchElement Nothing body = BB.bytes body
 batchElement (Just SignedMsg {chatBinding, signatures}) body =
-  "/" <> smpEncode (chatBinding, signatures) <> bytes body
+  "/" <> smpEncode (chatBinding, signatures) <> BB.bytes body
 
 data MsgBatch = MsgBatch ByteString [SndMessage]
 
@@ -137,7 +137,7 @@ encodeFwdElement fwd verifiedMsg = ">" <> smpEncode fwd <> batchElement signedMs
 encodeBatch :: BatchMode -> [(ByteString, SizedBuilder)] -> ByteString
 encodeBatch _ [] = mempty
 encodeBatch _ [(msg, _)] = msg
-encodeBatch BMJson msgs = buildBytes $ "[" <> joinWith "," (map snd msgs) <> "]"
+encodeBatch BMJson msgs = buildBytes $ "[" <> BB.joinWith "," (map snd msgs) <> "]"
 encodeBatch BMBinary msgs = encodeBinaryBatch $ map snd msgs
 
 -- Always uses batch format (no single-element shortcut) since elements may have F prefix.
@@ -207,7 +207,7 @@ batchProfilesWithBody maxLen body labeled =
       let prefixedNew = foldMap (smpEncode . Large . snd) acceptedPairs
           newCount = initCount + length acceptedPairs
           tail_ = if initEmpty then B.empty else B.drop 2 body
-       in buildBytes $ "=" <> word8 (fromIntegral newCount) <> prefixedNew <> bytes tail_
+       in buildBytes $ "=" <> BB.word8 (fromIntegral newCount) <> prefixedNew <> BB.bytes tail_
 
 -- | Pack labeled profile elements into one or more (batch, senders)
 -- pairs, each bounded by 'maxLen', plus a list of senders whose element
@@ -230,5 +230,5 @@ batchProfiles maxLen =
     flush :: ([(ByteString, [GroupMember])], [ByteString], [GroupMember], Int, Int, [GroupMember]) -> [(ByteString, [GroupMember])]
     flush (batches, _, _, _, 0, _) = batches
     flush (batches, elems, members, _, _, _) =
-      (encodeBinaryBatch $ map bytes elems, members) : batches
+      (encodeBinaryBatch $ map BB.bytes elems, members) : batches
     finish acc@(_, _, _, _, _, large) = (flush acc, large)
