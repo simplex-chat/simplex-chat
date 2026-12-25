@@ -1090,19 +1090,19 @@ public func heightRatio(_ size: CGSize) -> CGFloat {
     size.width > 0 ? min(size.height / size.width, 2.33) : 1
 }
 
-public func mediaSize(_ media: CIMedia?, loaded: CIMedia?, preview base64Encoded: String?, in scope: PictureScope) -> CIMedia? {
-    media?.sizeFrom == .file ? media : loaded ?? media ?? previewSize(base64Encoded, in: scope).map { CIMedia(width: Int($0.width), height: Int($0.height), sizeFrom: .preview) }
+public func mediaSize(_ media: CIMedia?, loaded: CGSize? = nil, preview base64Encoded: String?, in scope: PictureScope) -> CGSize? {
+    media?.sizeFrom == .file ? media?.size : loaded ?? media?.size ?? previewSize(base64Encoded, in: scope)
 }
 
-public func fileMedia(_ media: CIMedia?, _ file: CIFile?, in scope: PictureScope) async -> CIMedia? {
+public func loadedPictureSize(_ media: CIMedia?, _ file: CIFile?, in scope: PictureScope) async -> CGSize? {
     guard media?.sizeFrom != .file, let fileSource = getLoadedFileSource(file) else { return nil }
     let path = getAppFilePath(fileSource.filePath).path
     guard FileManager.default.fileExists(atPath: path) else { return nil }
-    return await FilePictureSizes.shared.size(path, fileSource.cryptoArgs, in: scope).map { CIMedia(width: Int($0.width), height: Int($0.height), sizeFrom: .file) }
+    return await LoadedPictureSizes.shared.size(path, fileSource.cryptoArgs, in: scope)
 }
 
-private actor FilePictureSizes {
-    static let shared = FilePictureSizes()
+private actor LoadedPictureSizes {
+    static let shared = LoadedPictureSizes()
     private let sizes: NSCache<NSString, NSValue> = {
         let cache = NSCache<NSString, NSValue>()
         cache.countLimit = 1000

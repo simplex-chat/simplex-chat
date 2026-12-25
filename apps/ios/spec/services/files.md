@@ -177,7 +177,7 @@ public let MAX_VOICE_MESSAGE_LENGTH = TimeInterval(300) // 5 minutes (300 second
 - `CIImageView` renders images in chat bubbles with aspect-fit sizing, decoded for the pixels of the bubble's width
   (`pictureBox`), or of the square of the chat list, with the aspect ratio of `mediaSize` (ep, 25 Dec): the stored
   media size when it is the file's, else the size in the received file's first 16 KB, when the file exists, read off
-  the main thread when the bubble appears (`fileMedia`), the bubble laid out from the next size until the read returns and again when it gives
+  the main thread when the bubble appears (`loadedPictureSize`), the bubble laid out from the next size until the read returns and again when it gives
   another shape, else the stored media size, else the preview's; a video's and a link preview's without the file's
   size; fitted to them, a bubble's height within the device's largest 2D texture side (`MAX_TEXTURE_SIDE`),
   16384 pixels on the Apple3 GPU family and later, 8192 on the A8 GPUs of iPad mini 4 and iPad Air 2, which run the app

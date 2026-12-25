@@ -23,7 +23,7 @@ struct CIImageView: View {
     var smallView: Bool = false
     @Binding var showFullScreenImage: Bool
     @State private var blurred: Bool = UserDefaults.standard.integer(forKey: DEFAULT_PRIVACY_MEDIA_BLUR_RADIUS) > 0
-    @State private var loadedMedia: CIMedia?
+    @State private var loadedSize: CGSize?
 
     var body: some View {
         let file = chatItem.file
@@ -51,7 +51,7 @@ struct CIImageView: View {
                         if smallView {
                             smallViewImageView(preview, animation: nil)
                         } else {
-                            imageView(preview, size: mediaSize(chatItem.media, loaded: loadedMedia, preview: nil, in: pictureScope)?.size ?? preview.size, animation: nil).modifier(PrivacyBlur(blurred: $blurred))
+                            imageView(preview, size: mediaSize(chatItem.media, loaded: loadedSize, preview: nil, in: pictureScope) ?? preview.size, animation: nil).modifier(PrivacyBlur(blurred: $blurred))
                         }
                     }
                         .simultaneousGesture(TapGesture().onEnded {
@@ -98,7 +98,7 @@ struct CIImageView: View {
                             }
                         })
                 } placeholder: {
-                    if let size = mediaSize(chatItem.media, loaded: loadedMedia, preview: preview, in: pictureScope)?.size {
+                    if let size = mediaSize(chatItem.media, loaded: loadedSize, preview: preview, in: pictureScope) {
                         let w = smallView ? maxWidth : size.width <= size.height ? maxWidth * 0.75 : maxWidth
                         Color.clear.frame(width: w, height: smallView ? maxWidth : w * heightRatio(size))
                     }
@@ -111,12 +111,12 @@ struct CIImageView: View {
             showFullScreenImage = false
         }
         .task(id: file) {
-            loadedMedia = await fileMedia(chatItem.media, file, in: pictureScope)
+            loadedSize = await loadedPictureSize(chatItem.media, file, in: pictureScope)
         }
     }
 
     private func pictureBox(_ scale: CGFloat) -> CGSize {
-        let ratio = mediaSize(chatItem.media, loaded: loadedMedia, preview: preview, in: pictureScope).map(\.size).map { $0.width > 0 ? $0.height / $0.width : 1 }
+        let ratio = mediaSize(chatItem.media, loaded: loadedSize, preview: preview, in: pictureScope).map { $0.width > 0 ? $0.height / $0.width : 1 }
         if smallView {
             return CGSize(width: maxWidth * scale * max(1, 1 / (ratio ?? 1)), height: maxWidth * scale * max(1, ratio ?? 1))
         }
