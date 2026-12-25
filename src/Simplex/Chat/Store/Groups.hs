@@ -145,6 +145,9 @@ module Simplex.Chat.Store.Groups
     getRelayReportSendOrder,
     setRelayReportSendOrder,
     groupHasSharedMsgId,
+    setGroupRelayDeliverySuspended,
+    setRelayGroupDeliverySuspended,
+    getRelayGroupsByLink,
     getRelayServedGroups,
     getRelayPublishableGroups,
     getRelayInactiveGroups,
@@ -1908,6 +1911,17 @@ updateRelayStatus_ db relayId relayStatus = do
   currentTs <- getCurrentTime
   DB.execute db "UPDATE group_relays SET relay_status = ?, updated_at = ? WHERE group_relay_id = ?" (relayStatus, currentTs, relayId)
 
+setGroupRelayDeliverySuspended :: DB.Connection -> GroupRelay -> Bool -> IO GroupRelay
+setGroupRelayDeliverySuspended db relay@GroupRelay {groupRelayId} suspended = do
+  currentTs <- getCurrentTime
+  DB.execute db "UPDATE group_relays SET delivery_suspended = ?, updated_at = ? WHERE group_relay_id = ?" (BI suspended, currentTs, groupRelayId)
+  pure relay {deliverySuspended = BoolDef suspended}
+
+setRelayGroupDeliverySuspended :: DB.Connection -> GroupInfo -> Bool -> IO ()
+setRelayGroupDeliverySuspended db GroupInfo {groupId} suspended = do
+  currentTs <- getCurrentTime
+  DB.execute db "UPDATE groups SET relay_delivery_suspended = ?, updated_at = ? WHERE group_id = ?" (BI suspended, currentTs, groupId)
+
 setRelayLinkAccepted :: DB.Connection -> StoreCxt -> User -> GroupMember -> MemberKey -> Profile -> ExceptT StoreError IO (GroupMember, GroupRelay)
 setRelayLinkAccepted db cxt user m (MemberKey relayKey) profile = do
   let gmId = groupMemberId' m
@@ -2207,6 +2221,16 @@ getRelayServedGroups db cxt User {userId, userContactId} = do
           <> " WHERE g.user_id = ? AND mu.contact_id = ? AND g.relay_own_status IN (?, ?, ?, ?, ?)"
       )
       (userId, userContactId, RSAccepted, RSAcknowledgedRoster, RSActive, RSLinkBlocked, RSLinkAuth)
+  forM rows $ uncurry (mkGroupInfoKeys db cxt)
+
+getRelayGroupsByLink :: DB.Connection -> StoreCxt -> User -> ShortLinkContact -> ShortLinkContact -> ExceptT StoreError IO [GroupInfoKeys]
+getRelayGroupsByLink db cxt User {userId, userContactId} groupLink ownerGroupLink = do
+  currentTs <- liftIO getCurrentTime
+  rows <- liftIO $ map (toGroupInfo currentTs cxt userContactId [])
+    <$> DB.query
+      db
+      (groupInfoQuery <> " WHERE g.user_id = ? AND mu.contact_id = ? AND g.relay_request_group_link IN (?, ?)")
+      (userId, userContactId, groupLink, ownerGroupLink)
   forM rows $ uncurry (mkGroupInfoKeys db cxt)
 
 getRelayPublishableGroups :: DB.Connection -> User -> IO [(Int64, B64UrlByteString, Maybe PublicGroupAccess)]

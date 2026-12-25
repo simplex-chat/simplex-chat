@@ -19,14 +19,15 @@ import qualified Data.Aeson as J
 import qualified Data.ByteString.Char8 as B
 import qualified Data.ByteString.Lazy.Char8 as LB
 import Data.Int (Int64)
-import Data.List (find, intercalate, isInfixOf, sort)
+import Data.List (find, intercalate, isInfixOf, isPrefixOf, sort)
 import Data.Maybe (fromMaybe, isJust)
 import qualified Data.Text as T
+import Data.Time.Clock (UTCTime)
 import qualified Options.Applicative as O
 import ProtocolTests (testGroupProfile)
 import Simplex.Chat.Controller (ChatCommand (APIGroupInfo, APIUpdateGroupProfile), ChatConfig (..), ChatEvent (CEvtPublicGroupReportUpdated), ChatHooks (..), ChatResponse (CRGroupInfo, CRGroupUpdated), defaultChatHooks)
 import Simplex.Chat.Core (relayChatHooks, runRelayOperatorsCommands, runRelayOperatorsGroupOption, sendChatCmd)
-import Simplex.Chat.Options (ChatOpts (coreOptions), CoreChatOpts (relayOperatorsGroup), RelayOperatorsGroupOption (..), chatOptsP)
+import Simplex.Chat.Options (ChatOpts (coreOptions, markRead), CoreChatOpts (relayOperatorsGroup), RelayOperatorsGroupOption (..), chatOptsP)
 import Simplex.Chat.Protocol (ChatMsgEvent (XGrpRelayReport), LinkOwnerSig, MsgChatLink (..), MsgContent (..), ReportReason (..))
 import Simplex.Chat.Types (B64UrlByteString (..), ConnLinkContact, GroupInfo (GroupInfo, groupProfile), GroupMemberAdmission (..), GroupProfile (..), MemberCriteria (..), Profile, ShortLinkContact)
 import Simplex.Chat.Types.Preferences (ChatBotCommand (CBCCommand), commands_)
@@ -84,6 +85,9 @@ chatRelayTests = do
     it "member via another group link gets the role of that link" testOperatorsGroupOtherLink
     it "relay keeps its group, joins it, and deletes it as member and as owner" testOperatorsGroupJoinDelete
     it "relay removed from its group deletes it and joins another" testOperatorsGroupAfterRemoval
+    it "commands reach the relays of the channel, with the link in each form" testOperatorsCommands
+    it "suspended delivery: owners get notices, posts and history are not delivered" testOperatorsSuspendDelivery
+    it "leave, allow and delete a channel" testOperatorsLeaveDelete
 
 -- A channel owner and a subscriber each hold a supporter badge; their member profiles only reach
 -- each other forwarded by the relay. Both sides should still see the other's active badge.
@@ -291,7 +295,8 @@ testReportPostedInOrder ps = do
               eve ##> "/create link #'Relay operators'"
               (eveLink, _) <- getGroupLinks eve "'Relay operators'" GRMember True
               operatorsGroupOption cath $ ROGJoin $ shortLinkContact eveLink
-              memberState (operatorsMembers cath) "bob" `shouldEventuallyReturn` Just ("owner", "current")
+              acceptOperator eve "cath"
+              memberState (operatorsMembers cath) "cath" `shouldEventuallyReturn` Just ("member", "current")
               bLink <- createOperatorsGroup dan
               joinFirstOwner alice bLink
               dropOutputs [alice, bob, cath, dan, eve]
@@ -506,6 +511,7 @@ testOperatorsGroupJoinDelete ps =
         groupsCount bob `shouldReturn` [[1]]
         operatorsGroupOption dan $ ROGJoin $ shortLinkContact sLink
         operatorsGroupRow dan `shouldReturn` [(Just 1, 1)]
+        acceptOperator alice "dan"
         memberState (operatorsMembers bob) "dan" `shouldEventuallyReturn` Just ("member", "current")
         dropOutputs [bob, alice, dan]
         operatorsGroupOption dan ROGDelete
@@ -543,6 +549,7 @@ testOperatorsGroupAfterRemoval ps =
           (sLink, _) <- getGroupLinks cath "'Relay operators'" GRMember True
           operatorsGroupOption bob $ ROGJoin $ shortLinkContact sLink
           map (\(g, s) -> (isJust g, s)) <$> operatorsGroupRow bob `shouldReturn` [(True, 1)]
+          acceptOperator cath "bob"
           memberState (operatorsMembers bob) "dan" `shouldEventuallyReturn` Just ("owner", "current")
           dropOutputs [bob, cath, dan]
           operatorsGroupOption bob ROGDelete
@@ -550,6 +557,232 @@ testOperatorsGroupAfterRemoval ps =
           groupsCount bob `shouldReturn` [[0]]
           memberState (operatorsMembers dan) "bob" `shouldEventuallyReturn` Just ("member", "left")
           dropOutputs [bob, alice, cath, dan]
+
+testOperatorsCommands :: HasCallStack => TestParams -> IO ()
+testOperatorsCommands ps =
+  withNewTestChatOpts ps testOpts {markRead = False} "alice" aliceProfile $ \alice ->
+    withOperatorsRelay ps "bob" bobProfile $ \bob ->
+      withOperatorsRelay ps "cath" cathProfile $ \cath ->
+        withOperatorsRelay ps "dan" danProfile $ \dan ->
+          withNewTestChat ps "eve" eveProfile $ \eve ->
+            withNewTestChat ps "frank" frankProfile $ \frank -> do
+              setupOperatorsGroup bob eve [cath, dan] [frank]
+              (shortLink, _) <- prepareChannel2Relays "news" alice bob cath
+              let (simplexLink, serverLink) = channelLinkForms ps shortLink
+                  fromBoth r = [("bob", r), ("cath", r)]
+                  suspendedReply l = "Delivery suspended: news\n/'resume " <> l <> "'edit"
+                  resumedReply l = "Delivery resumed: news\n/'suspend " <> l <> "'edit"
+                  replies1 = fromBoth (suspendedReply shortLink)
+                  replies2 = replies1 <> fromBoth (resumedReply simplexLink)
+                  replies3 = replies2 <> fromBoth (suspendedReply serverLink)
+                  replies4 = replies3 <> fromBoth "Notice sent: news"
+                  notices1 = fromBoth ("Delivery suspended", "rcv_new")
+                  notices2 = notices1 <> fromBoth ("Delivery resumed", "rcv_new")
+                  notices3 = notices2 <> fromBoth ("Delivery suspended", "rcv_new")
+                  notices4 = notices3 <> fromBoth ("Notice: Posts are *checked*", "rcv_new")
+              operatorsCommand eve ("/suspend " <> shortLink)
+              relayReplies eve `shouldEventuallyReturn` sort replies1
+              mapM relayDeliveryFlags [bob, cath, dan] `shouldReturn` [[[1]], [[1]], []]
+              relayNotices alice `shouldEventuallyReturn` sort (map flatten notices1)
+              ownerRelayFlags alice `shouldReturn` [[1], [1]]
+              operatorsCommand eve ("/resume " <> simplexLink)
+              relayReplies eve `shouldEventuallyReturn` sort replies2
+              mapM relayDeliveryFlags [bob, cath] `shouldReturn` [[[0]], [[0]]]
+              relayNotices alice `shouldEventuallyReturn` sort (map flatten notices2)
+              ownerRelayFlags alice `shouldReturn` [[0], [0]]
+              operatorsCommand eve ("/suspend " <> serverLink)
+              relayReplies eve `shouldEventuallyReturn` sort replies3
+              mapM relayDeliveryFlags [bob, cath] `shouldReturn` [[[1]], [[1]]]
+              relayNotices alice `shouldEventuallyReturn` sort (map flatten notices3)
+              operatorsCommand frank ("/resume " <> shortLink)
+              operatorsCommand dan ("/resume " <> shortLink)
+              operatorsCommand eve ("see /resume " <> shortLink)
+              forM_ [bob, cath] $ \relay -> do
+                messagesFrom relay "frank" `shouldEventuallyReturn` ["/resume " <> shortLink]
+                messagesFrom relay "dan" `shouldEventuallyReturn` ["/resume " <> shortLink]
+                messagesFrom relay "eve" `shouldEventuallyReturn` ["/suspend " <> shortLink, "/resume " <> simplexLink, "/suspend " <> serverLink, "see /resume " <> shortLink]
+              threadDelay 2000000
+              relayReplies eve `shouldReturn` sort replies3
+              mapM relayDeliveryFlags [bob, cath] `shouldReturn` [[[1]], [[1]]]
+              operatorsCommand eve ("/notice " <> shortLink <> " Posts are *checked*")
+              relayReplies eve `shouldEventuallyReturn` sort replies4
+              relayNotices alice `shouldEventuallyReturn` sort (map flatten notices4)
+              dropOutputs [alice, bob, cath, dan, eve, frank]
+  where
+    flatten (n, (t, s)) = (n, t, s)
+
+testOperatorsSuspendDelivery :: HasCallStack => TestParams -> IO ()
+testOperatorsSuspendDelivery ps =
+  withNewTestChatOpts ps testOpts {markRead = False} "alice" aliceProfile $ \alice ->
+    withOperatorsRelay ps "bob" bobProfile $ \bob ->
+      withOperatorsRelay ps "cath" cathProfile $ \cath ->
+        withNewTestChat ps "dan" danProfile $ \dan ->
+          withNewTestChat ps "eve" eveProfile $ \eve ->
+            withNewTestChat ps "frank" frankProfile $ \frank -> do
+              setupOperatorsGroup bob eve [cath] []
+              (shortLink, fullLink) <- prepareChannel2Relays "news" alice bob cath
+              memberJoinChannel "news" [bob, cath] [alice] shortLink fullLink dan
+              alice #> "#news hi"
+              channelPosts dan `shouldEventuallyReturn` [["hi"]]
+              chatTs0 <- channelChatTs alice
+              dropOutputs [alice, bob, cath, dan, eve]
+              operatorsCommand eve ("/suspend " <> shortLink)
+              relayNotices alice `shouldEventuallyReturn` [("bob", "Delivery suspended", "rcv_new"), ("cath", "Delivery suspended", "rcv_new")]
+              ownerRelayFlags alice `shouldReturn` [[1], [1]]
+              chatTs1 <- channelChatTs alice
+              (chatTs1 > chatTs0) `shouldBe` True
+              relayNotices dan `shouldReturn` []
+              mapM relayOwnStatuses [bob, cath] `shouldReturn` [[["active"]], [["active"]]]
+              noticeMessages alice `shouldReturn` [[2]]
+              dropOutputs [alice, bob, cath, dan, eve]
+              alice #> "#news while suspended"
+              noticeMessages alice `shouldEventuallyReturn` [[4]]
+              relayNotices alice `shouldReturn` [("bob", "Delivery suspended", "rcv_new"), ("cath", "Delivery suspended", "rcv_new")]
+              dropOutputs [alice, bob, cath, dan, eve]
+              memberJoinChannel "news" [bob, cath] [alice] shortLink fullLink frank
+              threadDelay 2000000
+              channelPosts frank `shouldReturn` []
+              channelPosts dan `shouldReturn` [["hi"]]
+              dropOutputs [alice, bob, cath, dan, eve, frank]
+              operatorsCommand eve ("/resume " <> shortLink)
+              relayNotices alice
+                `shouldEventuallyReturn` [ ("bob", "Delivery resumed", "rcv_new"),
+                                           ("bob", "Delivery suspended", "rcv_new"),
+                                           ("cath", "Delivery resumed", "rcv_new"),
+                                           ("cath", "Delivery suspended", "rcv_new")
+                                         ]
+              ownerRelayFlags alice `shouldReturn` [[0], [0]]
+              dropOutputs [alice, bob, cath, dan, eve, frank]
+              alice #> "#news after resume"
+              channelPosts dan `shouldEventuallyReturn` [["hi"], ["after resume"]]
+              channelPosts frank `shouldEventuallyReturn` [["after resume"]]
+              noticeMessages alice `shouldReturn` [[6]]
+              dropOutputs [alice, bob, cath, dan, eve, frank]
+
+testOperatorsLeaveDelete :: HasCallStack => TestParams -> IO ()
+testOperatorsLeaveDelete ps =
+  withNewTestChat ps "alice" aliceProfile $ \alice ->
+    withOperatorsRelay ps "bob" bobProfile $ \bob ->
+      withNewTestChat ps "cath" cathProfile $ \cath ->
+        withNewTestChat ps "eve" eveProfile $ \eve ->
+          withNewTestChat ps "frank" frankProfile $ \frank -> do
+            setupOperatorsGroup bob eve [] [frank]
+            eve ##> "/mr 'Relay operators' frank admin"
+            memberState (operatorsMembers bob) "frank" `shouldEventuallyReturn` Just ("admin", "current")
+            dropOutputs [bob, eve, frank]
+            (shortLink, fullLink) <- prepareChannel1Relay "news" alice bob
+            memberJoinChannel "news" [bob] [alice] shortLink fullLink cath
+            let replies1 = ["Leave the channel first: /'leave " <> shortLink <> "'edit"]
+                replies2 = replies1 <> ["Only owners of the operators' group can delete a channel."]
+                replies3 = replies2 <> ["Left: news. Invitations to it will be refused.\n/'allow " <> shortLink <> "'edit"]
+                replies4 = replies3 <> ["Allowed: news. Invitations to it will be accepted."]
+                replies5 = replies4 <> ["Still leaving news, try again later."]
+                replies6 = replies5 <> ["Left and deleted: news. The owner can add this relay again while the channel link works."]
+            operatorsCommand eve ("/delete " <> shortLink)
+            messagesFrom eve "bob" `shouldEventuallyReturn` replies1
+            operatorsCommand frank ("/delete " <> shortLink)
+            messagesFrom eve "bob" `shouldEventuallyReturn` replies2
+            relayOwnStatuses bob `shouldReturn` [["active"]]
+            operatorsCommand eve ("/leave " <> shortLink)
+            messagesFrom eve "bob" `shouldEventuallyReturn` replies3
+            relayOwnStatuses bob `shouldReturn` [["rejected"]]
+            subscriberRelayStatuses cath `shouldEventuallyReturn` [["left"]]
+            operatorsCommand eve ("/allow " <> shortLink)
+            messagesFrom eve "bob" `shouldEventuallyReturn` replies4
+            relayOwnStatuses bob `shouldReturn` [["inactive"]]
+            pendingJobs bob `shouldEventuallyReturn` [[0]]
+            addPendingRelayRemovedJob bob
+            operatorsCommand eve ("/delete " <> shortLink)
+            messagesFrom eve "bob" `shouldEventuallyReturn` replies5
+            relayOwnStatuses bob `shouldReturn` [["inactive"]]
+            removePendingJobs bob
+            operatorsCommand eve ("/delete " <> shortLink)
+            messagesFrom eve "bob" `shouldEventuallyReturn` replies6
+            relayOwnStatuses bob `shouldReturn` []
+            dropOutputs [alice, bob, cath, eve, frank]
+            alice ##> "/rm #news bob"
+            alice <## "#news: you removed bob from the group (signed)"
+            alice ##> "/_add relays #1 1"
+            groupRelayStatuses alice `shouldEventuallyReturn` [["active"]]
+            relayOwnStatuses bob `shouldEventuallyReturn` [["active"]]
+            dropOutputs [alice, bob, cath, eve, frank]
+
+setupOperatorsGroup :: HasCallStack => TestCC -> TestCC -> [TestCC] -> [TestCC] -> IO ()
+setupOperatorsGroup relay owner relayClients memberClients = do
+  gLink <- createOperatorsGroup relay
+  joinFirstOwner owner gLink
+  dropOutputs [relay, owner]
+  owner ##> "/create link #'Relay operators'"
+  (ownerLink, _) <- getGroupLinks owner "'Relay operators'" GRMember True
+  forM_ relayClients $ \cc -> do
+    operatorsGroupOption cc $ ROGJoin $ shortLinkContact ownerLink
+    userName cc >>= acceptOperator owner
+  forM_ memberClients $ \cc -> do
+    cc ##> ("/c " <> ownerLink)
+    cc <## "connection request sent!"
+    userName cc >>= acceptOperator owner
+  forM_ (relayClients <> memberClients) $ \cc ->
+    userName cc >>= \n -> memberState (operatorsMembers relay) n `shouldEventuallyReturn` Just ("member", "current")
+  dropOutputs (relay : owner : relayClients <> memberClients)
+
+operatorsCommand :: TestCC -> String -> IO ()
+operatorsCommand cc cmd = cc `send` ("#'Relay operators' " <> cmd)
+
+channelLinkForms :: TestParams -> String -> (String, String)
+channelLinkForms ps sLink =
+  let (basePart, keyPart) = break (== '#') sLink
+      linkType = reverse $ takeWhile (/= '/') $ reverse basePart
+   in ( "simplex:/" <> linkType <> keyPart <> "?h=localhost",
+        sLink <> "?p=" <> smpTestPort ps <> "&c=" <> filter (/= '=') testServerKeyHash
+      )
+
+relayReplies :: TestCC -> IO [(String, String)]
+relayReplies cc = sort . filter (not . ("/" `isPrefixOf`) . snd) <$> receivedPosts cc
+
+messagesFrom :: TestCC -> String -> IO [String]
+messagesFrom cc n = map snd . filter ((== n) . fst) <$> receivedPosts cc
+
+relayNotices :: TestCC -> IO [(String, String, String)]
+relayNotices cc =
+  fmap sort $ withCCTransaction cc $ \db ->
+    DB.query_ db "SELECT m.local_display_name, i.item_text, i.item_status FROM chat_items i JOIN group_members m ON m.group_member_id = i.group_member_id WHERE i.item_content_tag = 'rcvGroupEvent' AND i.item_content LIKE '%relayNotice%'"
+
+noticeMessages :: TestCC -> IO [[Int]]
+noticeMessages cc = withCCTransaction cc $ \db -> DB.query_ db "SELECT count(1) FROM messages WHERE chat_msg_event = 'x.grp.relay.notice'"
+
+relayDeliveryFlags :: TestCC -> IO [[Int]]
+relayDeliveryFlags cc = withCCTransaction cc $ \db -> DB.query_ db "SELECT relay_delivery_suspended FROM groups WHERE relay_own_status IS NOT NULL ORDER BY group_id"
+
+ownerRelayFlags :: TestCC -> IO [[Int]]
+ownerRelayFlags cc = withCCTransaction cc $ \db -> DB.query_ db "SELECT delivery_suspended FROM group_relays ORDER BY group_relay_id"
+
+relayOwnStatuses :: TestCC -> IO [[String]]
+relayOwnStatuses cc = withCCTransaction cc $ \db -> DB.query_ db "SELECT relay_own_status FROM groups WHERE relay_own_status IS NOT NULL ORDER BY group_id"
+
+groupRelayStatuses :: TestCC -> IO [[String]]
+groupRelayStatuses cc = withCCTransaction cc $ \db -> DB.query_ db "SELECT relay_status FROM group_relays ORDER BY group_relay_id"
+
+subscriberRelayStatuses :: TestCC -> IO [[String]]
+subscriberRelayStatuses cc = withCCTransaction cc $ \db -> DB.query_ db "SELECT member_status FROM group_members WHERE member_role = 'relay'"
+
+channelPosts :: TestCC -> IO [[String]]
+channelPosts cc =
+  withCCTransaction cc $ \db ->
+    DB.query_ db "SELECT i.item_text FROM chat_items i JOIN groups g ON g.group_id = i.group_id WHERE g.local_display_name = 'news' AND i.item_content_tag = 'rcvMsgContent' ORDER BY i.chat_item_id"
+
+channelChatTs :: TestCC -> IO [[UTCTime]]
+channelChatTs cc = withCCTransaction cc $ \db -> DB.query_ db "SELECT chat_ts FROM groups WHERE local_display_name = 'news'"
+
+pendingJobs :: TestCC -> IO [[Int]]
+pendingJobs cc = withCCTransaction cc $ \db -> DB.query_ db "SELECT count(1) FROM delivery_jobs WHERE job_status = 'pending'"
+
+addPendingRelayRemovedJob :: TestCC -> IO ()
+addPendingRelayRemovedJob cc =
+  withCCTransaction cc $ \db ->
+    DB.execute_ db "INSERT INTO delivery_jobs (group_id, worker_scope, job_scope_spec_tag, job_status) SELECT group_id, 'group', 'relay_removed', 'pending' FROM groups WHERE relay_own_status IS NOT NULL"
+
+removePendingJobs :: TestCC -> IO ()
+removePendingJobs cc = withCCTransaction cc $ \db -> DB.execute_ db "DELETE FROM delivery_jobs WHERE job_status = 'pending'"
 
 withOperatorsRelay :: HasCallStack => TestParams -> String -> Profile -> (HasCallStack => TestCC -> IO a) -> IO a
 withOperatorsRelay ps = withOperatorsRelayCfg ps testCfg
@@ -582,6 +815,12 @@ joinFirstOwner cc gLink = do
   cc ##> ("/c " <> gLink)
   cc <## "connection request sent!"
   waitForLines cc ["changed your role from member to owner", "changed member admission rules"]
+
+acceptOperator :: HasCallStack => TestCC -> String -> IO ()
+acceptOperator owner n = do
+  memberState (namedOperatorsMembers owner) n `shouldEventuallyReturn` Just ("member", "pending_review")
+  dropOutputs [owner]
+  owner ##> ("/accept member #'Relay operators' " <> n)
 
 waitForLines :: HasCallStack => TestCC -> [String] -> IO ()
 waitForLines _ [] = pure ()

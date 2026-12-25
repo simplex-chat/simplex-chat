@@ -6833,7 +6833,42 @@ runRelayGroupLinkChecks user = do
         when (relayOwnStatus == Just RSLinkAuth) $ withStore' $ \db -> updateRelayOwnStatus_ db gInfo RSInactive
 
 setRelayDeliverySuspended :: User -> GroupInfoKeys -> Bool -> CM ()
-setRelayDeliverySuspended _ _ _ = throwCmdError "not supported"
+setRelayDeliverySuspended user g@(GIK gInfo@GroupInfo {groupId, relayDeliverySuspended} _) suspended =
+  unless (isTrue relayDeliverySuspended == suspended) $
+    withGroupLock "setRelayDeliverySuspended" groupId $ do
+      withStore' $ \db -> do
+        setRelayGroupDeliverySuspended db gInfo suspended
+        when suspended $ do
+          deleteGroupDeliveryTasks db gInfo
+          deleteGroupDeliveryJobs db gInfo
+      sendRelayNotice user g Nothing $ if suspended then CRNSuspended else CRNResumed
+
+relayCommandP :: Parser RelayCommand
+relayCommandP =
+  A.char '/' *> A.takeTill isSpace >>= \case
+    "suspend" -> linkCmd RCASuspend
+    "resume" -> linkCmd RCAResume
+    "leave" -> linkCmd RCALeave
+    "allow" -> linkCmd RCAAllow
+    "delete" -> linkCmd RCADelete
+    "notice" -> do
+      groupLink <- A.space *> strP
+      noticeText <- A.space *> (safeDecodeUtf8 <$> A.takeByteString)
+      pure RelayCommand {action = RCANotice noticeText, groupLink}
+    _ -> fail "unknown relay command"
+  where
+    linkCmd action = (\groupLink -> RelayCommand {action, groupLink}) <$> (A.space *> strP)
+
+relayCommandReply :: RelayCommandAction -> ShortLinkContact -> GroupName -> Text
+relayCommandReply action groupLink name = case action of
+  RCASuspend -> "Delivery suspended: " <> name <> "\n" <> relayCommandLine "resume" linkText
+  RCAResume -> "Delivery resumed: " <> name <> "\n" <> relayCommandLine "suspend" linkText
+  RCALeave -> "Left: " <> name <> ". Invitations to it will be refused.\n" <> relayCommandLine "allow" linkText
+  RCAAllow -> "Allowed: " <> name <> ". Invitations to it will be accepted."
+  RCADelete -> "Left and deleted: " <> name <> ". The owner can add this relay again while the channel link works."
+  RCANotice _ -> "Notice sent: " <> name
+  where
+    linkText = safeDecodeUtf8 $ strEncode groupLink
 
 sendPublicGroupReport :: User -> GroupInfoKeys -> ReportReason -> Text -> CM PublicGroupReport
 sendPublicGroupReport user g@(GIK gInfo@GroupInfo {membership} _) reportReason reportText = do

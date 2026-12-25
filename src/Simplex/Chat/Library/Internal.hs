@@ -1822,7 +1822,7 @@ reportPost GroupInfo {groupProfile = GroupProfile {displayName, fullName, shortD
   T.intercalate "\n" $
     catMaybes [Just $ "*" <> displayName <> "*" <> optionalFullName displayName fullName Nothing, shortDescr, description, channelLink]
       <> ["", reasonName <> reportTextPart reportText, reporterText True m]
-      <> maybe [] (\l -> ["", "/'suspend " <> l <> "'edit"]) channelLink
+      <> maybe [] (\l -> ["", relayCommandLine "suspend" l]) channelLink
   where
     channelLink = publicGroupLinkText <$> publicGroup
     reasonName = case reportReason of
@@ -1830,6 +1830,9 @@ reportPost GroupInfo {groupProfile = GroupProfile {displayName, fullName, shortD
       RRContent -> "Content"
       RROther -> "Other"
       r -> safeDecodeUtf8 $ strEncode r
+
+relayCommandLine :: Text -> Text -> Text
+relayCommandLine keyword linkText = "/'" <> keyword <> " " <> linkText <> "'edit"
 
 reportLine :: GroupInfo -> GroupMember -> ReportReason -> Text -> Text
 reportLine GroupInfo {groupProfile = GroupProfile {displayName, fullName, publicGroup}} m reportReason reportText =
@@ -1936,7 +1939,11 @@ operatorsGroupCommands =
   ]
 
 sendRelayNotice :: User -> GroupInfoKeys -> Maybe GroupMemberId -> ChatRelayNotice -> CM ()
-sendRelayNotice _ _ _ _ = throwCmdError "not supported"
+sendRelayNotice user g@(GIK gInfo _) ownerId_ notice = do
+  cxt <- chatStoreCxt
+  owners <- withStore' $ \db -> getGroupOwners db cxt user gInfo
+  let recipients = filter (\m -> memberCurrent m && m `supportsVersion` relayReportsVersion && all (groupMemberId' m ==) ownerId_) owners
+  unless (null recipients) $ void $ sendGroupMessage' user g recipients (XGrpRelayNotice notice)
 
 startProximateTimedItemThread :: User -> (ChatRef, ChatItemId) -> UTCTime -> CM ()
 startProximateTimedItemThread user itemRef deleteAt = do

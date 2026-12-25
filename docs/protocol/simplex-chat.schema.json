@@ -591,6 +591,24 @@
         }
       }
     },
+    "relayNotice": {
+      "discriminator": "type",
+      "mapping": {
+        "suspended": {
+          "properties": {},
+          "metadata": {"comment": "the relay suspended the delivery of the channel"}
+        },
+        "resumed": {
+          "properties": {},
+          "metadata": {"comment": "the relay resumed the delivery of the channel"}
+        },
+        "text": {
+          "properties": {
+            "text": {"type": "string"}
+          }
+        }
+      }
+    },
     "groupRoster": {
       "properties": {
         "version": {
@@ -1281,6 +1299,19 @@
               "type": "string",
               "metadata": {"format": "at most 300 characters, possibly empty"}
             }
+          }
+        }
+      },
+      "optionalProperties": {
+        "v": {"ref": "chatVersionRange"},
+        "msgId": {"ref": "base64url"}
+      }
+    },
+    "x.grp.relay.notice": {
+      "properties": {
+        "params": {
+          "properties": {
+            "notice": {"ref": "relayNotice"}
           }
         }
       },

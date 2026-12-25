@@ -23,6 +23,7 @@ For architecture, design rationale, security properties, and threat model, see [
   - [Channel-as-sender messages](#channel-as-sender-messages)
   - [Member support scope](#member-support-scope)
   - [Reports to relay operators](#reports-to-relay-operators)
+  - [Relay notices](#relay-notices)
 
 
 ## Protocol
@@ -441,3 +442,17 @@ A relay of an earlier version ignores the message and sends no receipt.
 
 The subscriber's client keeps one report per channel, with its status for each relay:
 sent when the relay's server accepted the message, received when the relay's receipt arrived.
+
+### Relay notices
+
+A relay sends `x.grp.relay.notice` to the current owners of a channel of chat version 24 or later,
+with `notice` of type `suspended`, `resumed`, or `text` with the field `text`.
+
+A relay that suspended the delivery of a channel stores the owners' messages and does not forward them,
+also after it resumes the delivery, and sends no history to new subscribers.
+Its status in the channel stays unchanged, and its web preview of the channel is updated as before.
+It sends `suspended` to all current owners when it suspends the delivery, and again to an owner
+whose message it does not forward; it sends `resumed` to all current owners when it resumes the delivery.
+
+The owner's client records `suspended` and `resumed` of a relay as an item only when the state of that relay changes,
+and every `text` notice as an item. A notice of an unknown type is recorded as an item with its JSON.

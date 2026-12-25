@@ -808,6 +808,15 @@ data AddRelayResult = AddRelayResult
   }
   deriving (Show)
 
+data RelayCommand = RelayCommand
+  { action :: RelayCommandAction,
+    groupLink :: ShortLinkContact
+  }
+  deriving (Eq, Show)
+
+data RelayCommandAction = RCASuspend | RCAResume | RCALeave | RCAAllow | RCADelete | RCANotice Text
+  deriving (Eq, Show)
+
 data RelayTestStep
   = RTSGetLink
   | RTSDecodeLink

@@ -23,6 +23,7 @@ This guide explains how to set up a chat relay on a Linux server, how to run it,
    - [Run relay commands](#run-relay-commands)
    - [Operators' group](#operators-group)
    - [Reports](#reports)
+   - [Commands](#commands)
 - [Run with Docker](#run-with-docker)
 - [Channel web previews](#channel-web-previews)
    - [Relay web options](#relay-web-options)
@@ -168,7 +169,7 @@ sudo -u relay simplex-chat-relay --relay --headless -d /home/relay/relay --relay
 ```
 
 The relay prints `Joining the operators' group` and joins as a member;
-it completes joining after the service starts again.
+it completes joining after the service starts again and an owner accepts it in the app.
 
 With `--relay-operators-group-delete`, the relay leaves its operators' group, deletes it,
 and prints `Operators' group deleted`.
@@ -195,6 +196,25 @@ The message has the channel's name, description and link, the reason and the tex
 and the command `/suspend` with the channel link.
 The relays of a channel post a report in turn, 10 seconds apart:
 a relay does not post a report of the same channel, reporter and reason that its operators' group already has.
+
+### Commands
+
+Owners and admins of the operators' group give commands to the relays as messages in the group.
+Each relay of the group that serves the channel runs the command and replies in the group.
+A relay runs a message only when the whole message is one command.
+‹link› is the channel link, in either of its forms.
+
+| Command | The relay |
+|---|---|
+| `/suspend ‹link›` | suspends the delivery of the channel's posts and sends a notice to the channel's owners |
+| `/resume ‹link›` | resumes the delivery and sends a notice to the channel's owners |
+| `/leave ‹link›` | leaves the channel and refuses its later invitations |
+| `/allow ‹link›` | accepts the channel's later invitations |
+| `/delete ‹link›` | deletes the channel after the relay has left it; only owners of the operators' group give this command |
+| `/notice ‹link› ‹text›` | sends the text to the channel's owners |
+
+While the delivery is suspended, the relay stores the owners' posts and does not deliver them, also after `/resume`,
+and new subscribers join without the history.
 
 ## Run with Docker
 

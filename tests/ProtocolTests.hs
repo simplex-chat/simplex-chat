@@ -9,13 +9,17 @@
 module ProtocolTests where
 
 import qualified Data.Aeson as J
+import qualified Data.Attoparsec.ByteString.Char8 as A
 import Data.ByteString.Char8 (ByteString)
 import qualified Data.ByteString.Char8 as B
+import Data.Either (isLeft)
 import Data.List (isInfixOf)
 import qualified Data.List.NonEmpty as L
 import Data.Maybe (fromMaybe)
 import Data.Time.Clock.System (SystemTime (..), systemToUTCTime)
 import Simplex.Chat.Call
+import Simplex.Chat.Controller (RelayCommand (RelayCommand), RelayCommandAction (..))
+import Simplex.Chat.Library.Commands (relayCommandP)
 import Simplex.Chat.Library.Internal (decodeLinkUserData, encodeShortLinkData)
 import Simplex.Chat.Protocol
 import Simplex.Chat.Types
@@ -41,6 +45,36 @@ protocolTests = do
   forwardDepthTests
   preferencesJSONTests
   connectTargetTests
+  relayCommandTests
+
+relayCommandTests :: Spec
+relayCommandTests = describe "relay commands" $ do
+  it "parses each command with the link in both schemes" $
+    sequence_
+      [ relayCommand ("/" <> kw <> " " <> link) `shouldBe` (RelayCommand cmdAction <$> strDecode link)
+        | (kw, cmdAction) <- commandActions,
+          link <- [serverLink, simplexLink]
+      ]
+  it "parses a notice with its text" $
+    relayCommand ("/notice " <> serverLink <> " Posts are *checked* daily")
+      `shouldBe` (RelayCommand (RCANotice "Posts are *checked* daily") <$> strDecode serverLink)
+  it "refuses other texts" $
+    mapM_ (\s -> relayCommand s `shouldSatisfy` isLeft) invalidTexts
+  where
+    relayCommand = A.parseOnly (relayCommandP <* A.endOfInput)
+    commandActions :: [(ByteString, RelayCommandAction)]
+    commandActions = [("suspend", RCASuspend), ("resume", RCAResume), ("leave", RCALeave), ("allow", RCAAllow), ("delete", RCADelete)]
+    serverLink = "https://smp6.simplex.im/c#lrdvu2d8A1GumSmoKb2krQmtKhWXq-tyGpHuM7aMwsw"
+    simplexLink = "simplex:/c#lrdvu2d8A1GumSmoKb2krQmtKhWXq-tyGpHuM7aMwsw?h=smp6.simplex.im"
+    invalidTexts :: [ByteString]
+    invalidTexts =
+      [ "/suspend",
+        "/suspend " <> serverLink <> " now",
+        "/notice " <> serverLink,
+        "/stop " <> serverLink,
+        "suspend " <> serverLink,
+        "/'suspend " <> serverLink <> "'edit"
+      ]
 
 connectTargetTests :: Spec
 connectTargetTests = describe "Connect target" $
@@ -479,6 +513,18 @@ decodeChatMessageTest = describe "Chat message encoding/decoding" $ do
   it "x.grp.relay.report with empty text" $
     "{\"v\":\"9\",\"event\":\"x.grp.relay.report\",\"params\":{\"reason\":\"other\",\"text\":\"\"}}"
       #==# XGrpRelayReport RROther ""
+  it "x.grp.relay.notice suspended" $
+    "{\"v\":\"9\",\"event\":\"x.grp.relay.notice\",\"params\":{\"notice\":{\"type\":\"suspended\"}}}"
+      #==# XGrpRelayNotice CRNSuspended
+  it "x.grp.relay.notice resumed" $
+    "{\"v\":\"9\",\"event\":\"x.grp.relay.notice\",\"params\":{\"notice\":{\"type\":\"resumed\"}}}"
+      #==# XGrpRelayNotice CRNResumed
+  it "x.grp.relay.notice text" $
+    "{\"v\":\"9\",\"event\":\"x.grp.relay.notice\",\"params\":{\"notice\":{\"type\":\"text\",\"text\":\"hello\"}}}"
+      #==# XGrpRelayNotice (CRNText "hello")
+  it "x.grp.relay.notice of unknown type" $
+    "{\"v\":\"9\",\"event\":\"x.grp.relay.notice\",\"params\":{\"notice\":{\"type\":\"later\",\"days\":2}}}"
+      #==# XGrpRelayNotice (CRNUnknown "later" $ fromMaybe (error "not JSON") $ J.decodeStrict' "{\"type\":\"later\",\"days\":2}")
   it "x.direct.del" $
     "{\"v\":\"9\",\"event\":\"x.direct.del\",\"params\":{}}"
       #==# XDirectDel False Nothing
