@@ -1219,13 +1219,18 @@ splitAtJsonSize n s
   | otherwise = T.splitAt (length $ takeWhile (<= n) $ scanl1 (+) $ map jsonCharSize $ T.unpack s) s
 
 jsonCharSize :: Char -> Int
-jsonCharSize c
-  | c `elem` ['"', '\\', '\n', '\r', '\t'] = 2
-  | c < '\x20' = 6
-  | c < '\x80' = 1
-  | c < '\x800' = 2
-  | c < '\x10000' = 3
-  | otherwise = 4
+jsonCharSize = \case
+  '"' -> 2
+  '\\' -> 2
+  '\n' -> 2
+  '\r' -> 2
+  '\t' -> 2
+  c
+    | c < '\x20' -> 6
+    | c < '\x80' -> 1
+    | c < '\x800' -> 2
+    | c < '\x10000' -> 3
+    | otherwise -> 4
 
 splittableText :: MsgContent -> Maybe Text
 splittableText = \case
