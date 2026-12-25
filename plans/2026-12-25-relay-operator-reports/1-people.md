@@ -112,6 +112,7 @@ The post (R10):
 
 The last line is the command `/suspend ‹channel link›` with the flag `edit` (part 3, section 8).
 In the lines above it, each command is replaced with `<user command removed>`, and line breaks are kept.
+When these lines end inside a code block, a line that closes it is added after them.
 The lines of the text from the 8th on are joined into the 8th, with spaces.
 
 Replies (R11 to R14, R18); ‹name› is the name of the channel:
