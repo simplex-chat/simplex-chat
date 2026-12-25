@@ -9,7 +9,8 @@ and a bot has no way to offer a command that the person checks or completes befo
 ## Change
 
 A quoted command followed directly by flags, `/'cmd args'edit`, is one command with these flags.
-A tap on a command with the flag `edit` puts `/cmd args` in the message box; a tap on other commands sends them, as before.
+A tap on a command with the flag `edit` puts `/cmd args` in the message box;
+a tap on other commands sends them, as before.
 
 ### Syntax
 
@@ -41,8 +42,8 @@ flag    = 1*("a".."z")
 ### Core
 
 - `Format` (Markdown.hs): `Command {commandStr :: Text, edit :: BoolDef}`.
-- `commandTextP` parses the flags after the command; `prefixedStringP` takes the text of the command from the parsed input,
-  so that the text includes the flags.
+- `commandTextP` parses the flags after the command;
+  `prefixedStringP` takes the text of the command from the parsed input, so that the text includes the flags.
 - `parsedMarkdown`: a line that starts with `/` and is parsed as one command is that command.
 - JSON: `edit` is encoded always and decoded as false when absent, as `singleStar` of `Bold`.
 - Generated files: bot API types (bots/api/TYPES.md, TypeScript and Python types).
@@ -84,7 +85,8 @@ An older app parses the text with its own core.
 ## Pending decisions
 
 - The syntax of several flags: built as flags separated by commas.
-- A message of one line that is one quoted command: built as that command, so that a tap sends `/filter 1` for `/'filter 1'`.
+- A message of one line that is one quoted command: built as that command,
+  so that a tap sends `/filter 1` for `/'filter 1'`.
 - A tap with a draft in the message box: built as the draft replaced by the command.
 
 ## Tests
