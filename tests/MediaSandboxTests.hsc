@@ -6,7 +6,7 @@
 
 module MediaSandboxTests where
 
-import Codec.Picture (DynamicImage (..), Image (..), Pixel8, PixelCMYK8 (..), PixelRGB8 (..), PixelRGBA8 (..), convertRGBA8, dynamicMap, generateImage, pixelMap)
+import Codec.Picture (DynamicImage (..), Image (..), Pixel, Pixel8, PixelCMYK8 (..), PixelRGB8 (..), PixelRGBA8 (..), convertRGBA8, dynamicMap, generateImage, pixelMap)
 import Codec.Picture.Bitmap (encodeBitmap)
 import Codec.Picture.Gif (GifDelay, GifLooping (..), decodeGif, decodeGifImages, encodeGifImage, encodeGifImages)
 import Codec.Picture.JPEGTurbo (DecodeOptions (DecodeOptions), JpegHeader (..), Scale (..), encodeRGB, readJpegHeader)
@@ -70,7 +70,7 @@ mediaSandboxTests = do
     it "should read the EXIF orientation of JPEG, TIFF and WebP" testOrientations
     it "should read a WebP's canvas from a prefix that ends before its image, and refuse a prefix that ends before its EXIF chunk" testWebpPrefixes
     it "should show CMYK JPEGs inverted, with and without Adobe's marker" testCmyk
-    it "should convert the colours of CMYK JPEGs and TIFFs by their CMYK profile to sRGB, or to Display P3 for inks beyond sRGB" testCmykProfiles
+    it "should show and prepare CMYK and YCCK JPEGs and CMYK TIFFs in the colours of their CMYK profile, in sRGB or in Display P3 for inks beyond sRGB, and the JPEGs without a profile in their plain colours" testCmykProfiles
     it "should show and prepare CMYK JPEGs and TIFFs with an RGB Display P3 profile in their plain colours of sRGB, not Display P3" testCmykRgbProfiles
     it "should convert the colours of other ICC profiles to sRGB or Display P3" testOtherProfiles
     it "should convert every colour of each v4 RGB profile of Compact-ICC-Profiles through tables within one level of skcms" testColourTables
@@ -233,8 +233,8 @@ testJpegScales = forM_ [(37, 23), (1001, 999), (65500, 1)] \(w, h) -> do
 testSameAsJpegTurbo :: IO ()
 testSameAsJpegTurbo = do
   files <- forM (["tests/fixtures/test.jpg", "tests/fixtures/logo.jpg"] <> map (jpegDir </>) ["testorig.jpg", "testimgint.jpg", "testimgari.jpg"]) \path -> (path,) <$> B.readFile path
-  generated <- sequence [(name <> " " <> show size,) <$> subsampledJpeg subsampling 90 (photo size) | (name, subsampling) <- subsamplings, size <- [(5, 3), (33, 31), (129, 67), (136, 72)]]
-  noisy <- sequence [(name <> " noise at " <> show quality,) <$> subsampledJpeg subsampling quality (noise (136, 72)) | (name, subsampling) <- subsamplings, quality <- [50, 100]]
+  generated <- sequence [(name <> " " <> show size,) <$> subsampledJpeg TJ2.TJPF_RGB subsampling 90 (photo size) | (name, subsampling) <- subsamplings, size <- [(5, 3), (33, 31), (129, 67), (136, 72)]]
+  noisy <- sequence [(name <> " noise at " <> show quality,) <$> subsampledJpeg TJ2.TJPF_RGB subsampling quality (noise (136, 72)) | (name, subsampling) <- subsamplings, quality <- [50, 100]]
   forM_ (files <> generated <> noisy) \(name, jpeg) -> do
     Right JpegHeader {jpegWidth = w, jpegHeight = h} <- readJpegHeader jpeg
     forM_ [(d, scale, (scaled w d, scaled h d)) | (d, scale) <- [(1, Full), (2, Half), (4, Quarter), (8, Eighth)], unresized (w, h) (scaled w d, scaled h d)] \(d, scale, size) -> do
@@ -354,20 +354,23 @@ testCmyk = do
 
 testCmykProfiles :: IO ()
 testCmykProfiles = do
-  let jpeg = BL.toStrict $ encodeDirectJpegAtQualityWithMetadata 100 mempty $ generateImage (\_ _ -> PixelCMYK8 255 128 0 128) 16 16
-      profiled = jpegWithIcc (cmykProfile 0.04) jpeg
+  let cmyk = generateImage (\_ _ -> PixelCMYK8 255 128 0 128) 16 16
+  ycck <- subsampledJpeg TJ2.TJPF_CMYK TJ2.TJSAMP_444 100 cmyk
+  let jpegs = [BL.toStrict $ encodeDirectJpegAtQualityWithMetadata 100 mempty cmyk, ycck]
+      profiled = map (jpegWithIcc (cmykProfile 0.04)) jpegs
       tiffs = [cmykTiff planar (cmykProfile 0.04) [0, 127, 255, 127] | planar <- [False, True]]
       plain = [s * 128 `div` 255 | s <- [255, 128, 0]] <> [255]
       converted = [encodedSrgb (0.04 + 0.92 * fromIntegral (s * 128) / 65025) | s <- [255, 128, 0 :: Int]] <> [255]
-  forM_ ((jpeg, wholeBox, plain) : [(input, box, converted) | input <- profiled : tiffs, box <- [wholeBox, (3, 3)]]) \(input, box, expected) -> do
+      cases = map (,plain) jpegs <> map (,converted) (profiled <> tiffs)
+  forM_ [(input, box, expected) | (input, expected) <- cases, box <- [wholeBox, (3, 3)]] \(input, box, expected) -> do
     Right (_, _, pixels) <- framesOf defaultLimits box (InputBytes input)
     (box, expected, V.take 4 pixels, near expected (V.take 4 pixels)) `shouldBe` (box, expected, V.take 4 pixels, True)
-  forM_ (profiled : tiffs) \input -> do
-    Right png <- prepareOne defaultLimits (InputBytes input) False (PrepareFile PreparePNG 1048576)
-    Right image <- pure $ decodePng png
-    (V.take 4 $ rgba8 image, near converted (V.take 4 $ rgba8 image)) `shouldBe` (V.take 4 $ rgba8 image, True)
-  shown <- mapM openFrames [profiled, jpegWithIcc (cmykProfile (-0.02)) jpeg]
-  map framesProfile shown `shouldBe` [CPNone, CPDisplayP3]
+  forM_ [(input, box, expected) | (input, expected) <- cases, box <- [displayBox, FittedWithin 8]] \(input, box, expected) -> do
+    Right (_, [Right png, Right jpeg]) <- prepare defaultLimits (InputBytes input) box False (const [PrepareFile PreparePNG 1048576, PrepareFile PrepareJPEG 1048576])
+    Right firstPixels <- pure $ map (V.take 4 . rgba8) <$> sequence [decodePng png, decodeJpeg jpeg]
+    (box, expected, firstPixels, all (near expected) firstPixels) `shouldBe` (box, expected, firstPixels, True)
+  shown <- mapM openFrames $ profiled <> map (jpegWithIcc (cmykProfile (-0.02))) jpegs
+  map framesProfile shown `shouldBe` [CPNone, CPNone, CPDisplayP3, CPDisplayP3]
   mapM_ closeFrames shown
 
 testCmykRgbProfiles :: IO ()
@@ -1673,10 +1676,10 @@ scanStart jpeg = sos + 2 + fromIntegral (B.index jpeg (sos + 2)) * 256 + fromInt
   where
     sos = B.length $ fst $ B.breakSubstring "\xFF\xDA" jpeg
 
-subsampledJpeg :: TJ2.TJSAMP -> Int -> Image PixelRGB8 -> IO ByteString
-subsampledJpeg subsampling quality Image {imageWidth, imageHeight, imageData} =
+subsampledJpeg :: Pixel a => TJ2.TJPF -> TJ2.TJSAMP -> Int -> Image a -> IO ByteString
+subsampledJpeg pixelFormat subsampling quality Image {imageWidth, imageHeight, imageData} =
   bracket TJ2.tjInitCompress TJ2.tjDestroy \compressor -> V.unsafeWith imageData \pixels -> with nullPtr \buffer -> with 0 \size -> do
-    0 <- TJ2.tjCompress2 compressor (castPtr pixels) (fromIntegral imageWidth) 0 (fromIntegral imageHeight) TJ2.TJPF_RGB buffer size subsampling (fromIntegral quality) mempty
+    0 <- TJ2.tjCompress2 compressor (castPtr pixels) (fromIntegral imageWidth) 0 (fromIntegral imageHeight) pixelFormat buffer size subsampling (fromIntegral quality) mempty
     jpeg <- peek buffer
     bytes <- peek size
     B.packCStringLen (castPtr jpeg, fromIntegral bytes) <* TJ2.tjFree jpeg
