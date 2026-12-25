@@ -132,7 +132,7 @@ mobileTests = do
       it "should refuse malformed PNG via C API" testResizeMalformedPngCApi
       it "should prepare a picture and its preview in one call via C API" testPrepareImageCApi
       it "should prepare only a preview, cropped to a square, via C API" testPreparePreviewCApi
-      it "should prepare animations and refuse unsupported and too large pictures via C API" testPrepareImageStatusesCApi
+      it "should prepare animations, report HEIC and camera RAW as unsupported, and refuse other formats and too large pictures via C API" testPrepareImageStatusesCApi
       it "should refuse pictures from others above their pixel limit in every format via C API" testOthersPixelLimitCApi
       it "should open pictures and write their frames via C API" testImageOpenCApi
       it "should open animations by their bounds and limits via C API" testImageOpenAnimationsCApi
