@@ -4648,14 +4648,17 @@ final class PictureSandboxTests: XCTestCase {
             return open(source, key, nonce, origin, width, height, info)
         }
         defer { chatImageOpen = open }
+        settle()
+        settlePictures()
+        let before = opened()
         _ = try renderedOffTheMainThread(shareAddressPicker())
-        XCTAssertEqual(opened(), 2)
+        XCTAssertEqual(opened(), before + 2)
         _ = try renderedOffTheMainThread(shareAddressPicker())
-        XCTAssertEqual(opened(), 4)
+        XCTAssertEqual(opened(), before + 4)
         _ = try renderedOffTheMainThread(shareChannelPicker(groupInfo: GroupInfo.sampleData))
-        XCTAssertEqual(opened(), 6)
+        XCTAssertEqual(opened(), before + 6)
         _ = try renderedOffTheMainThread(shareChannelPicker(groupInfo: GroupInfo.sampleData))
-        XCTAssertEqual(opened(), 8)
+        XCTAssertEqual(opened(), before + 8)
     }
 
     @MainActor
