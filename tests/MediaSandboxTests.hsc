@@ -289,6 +289,7 @@ testUnsupported = do
     ( [ tiffWith [(256, 3, 16), (50706, 1, 0x00040101)],
         tiffWith [(254, 4, 1), (256, 3, 16), (330, 4, 64)],
         tiffWith [(256, 3, 16), (262, 3, 32803)],
+        tiffWith [(256, 3, 16), (262, 3, 34892)],
         B.take 8 tiff <> "CR\2\0" <> B.drop 12 tiff,
         isoMedia "crx ",
         padded "FUJIFILMCCD-RAW 0201"
