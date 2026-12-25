@@ -1504,7 +1504,7 @@ class PublishTest(ScriptTest):
             "SIMPLEX_CHAT_TEST_TOKEN": "test token",
         }
         self.notes = (
-            f"Internal build of https://github.com/{REPOSITORY}/commit/{self.commit}\n"
+            f"Alpha build of https://github.com/{REPOSITORY}/commit/{self.commit}\n"
             "\n"
             "Android 7.1.5 (399), desktop 7.1.5 (176), iOS 7.1.5 (373)"
         )

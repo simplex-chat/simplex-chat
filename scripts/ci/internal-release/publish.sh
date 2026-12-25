@@ -58,7 +58,7 @@ done
 numbers=$(jq . <<< "$NUMBERS")
 tag=$(jq -r '"\(.desktop.version_name)-\(.desktop.version_code)"' <<< "$numbers")
 notes=$(jq -r --arg url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$GITHUB_SHA" --arg play "${PLAY_SHARING_URL:-}" --arg missing "${MISSING:-}" --arg changes "${CHANGES:-}" --arg testflight "${TESTFLIGHT:-}" '
-  "Internal build of \($url)\n\n" +
+  "Alpha build of \($url)\n\n" +
   "Android \(.android.version_name) (\(.android.version_code)), " +
   "desktop \(.desktop.version_name) (\(.desktop.version_code)), " +
   (if $testflight == "true" then "iOS \(.ios.version_name) (\(.ios.build))" else "iOS: not in TestFlight" end) +
