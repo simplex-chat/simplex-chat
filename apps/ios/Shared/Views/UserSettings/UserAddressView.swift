@@ -487,6 +487,7 @@ func shareAddressPicker(composeState: Binding<ComposeState>? = nil) -> some View
         onSelectChat: { chat in shareMyAddress(chat, composeState: composeState) },
         includeLocal: false
     )
+    .modifier(NewPictureScope())
     if #available(iOS 16.0, *) {
         v.presentationDetents([.fraction(0.8)])
     } else {

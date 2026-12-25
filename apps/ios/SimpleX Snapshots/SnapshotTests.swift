@@ -4623,6 +4623,42 @@ final class PictureSandboxTests: XCTestCase {
     }
 
     @MainActor
+    func testEachPresentedSharePickerRefusesWithinItsOwnScope() throws {
+        let broken = "data:image/jpg;base64," + (Data([0xFF, 0xD8, 0xFF, 0xD9]) + Data(UUID().uuidString.utf8)).base64EncodedString()
+        var contact = Contact.sampleData
+        contact.contactId = 9540
+        contact.profile.image = broken
+        let chat = Chat(chatInfo: .direct(contact: contact), chatItems: [])
+        ChatModel.shared.addChat(chat)
+        defer { ChatModel.shared.removeChat(chat.id) }
+        var opens = 0
+        let lock = NSLock()
+        func opened() -> Int {
+            lock.lock()
+            defer { lock.unlock() }
+            return opens
+        }
+        let open = chatImageOpen
+        chatImageOpen = { source, key, nonce, origin, width, height, info in
+            if let source, String(cString: source) == broken, width != 0 {
+                lock.lock()
+                opens += 1
+                lock.unlock()
+            }
+            return open(source, key, nonce, origin, width, height, info)
+        }
+        defer { chatImageOpen = open }
+        _ = try renderedOffTheMainThread(shareAddressPicker())
+        XCTAssertEqual(opened(), 2)
+        _ = try renderedOffTheMainThread(shareAddressPicker())
+        XCTAssertEqual(opened(), 4)
+        _ = try renderedOffTheMainThread(shareChannelPicker(groupInfo: GroupInfo.sampleData))
+        XCTAssertEqual(opened(), 6)
+        _ = try renderedOffTheMainThread(shareChannelPicker(groupInfo: GroupInfo.sampleData))
+        XCTAssertEqual(opened(), 8)
+    }
+
+    @MainActor
     func testPictureViewKeepsItsContentWhenTheCacheDropsItsPicture() throws {
         let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let uri = try previewUri(picture(CGSize(width: 40, height: 30), UIColor(hue: .random(in: 0...1), saturation: 1, brightness: 1, alpha: 1)))

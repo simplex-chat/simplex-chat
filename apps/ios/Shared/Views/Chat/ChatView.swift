@@ -315,9 +315,11 @@ struct ChatView: View {
         )) {
             if #available(iOS 16.0, *) {
                 ChatItemForwardingView(chatItems: forwardedChatItems, fromChatInfo: chat.chatInfo, composeState: $composeState)
+                    .modifier(NewPictureScope())
                     .presentationDetents([.fraction(0.8)])
             } else {
                 ChatItemForwardingView(chatItems: forwardedChatItems, fromChatInfo: chat.chatInfo, composeState: $composeState)
+                    .modifier(NewPictureScope())
             }
         }
         .appSheet(
@@ -2433,6 +2435,7 @@ struct ChatView: View {
                     chatItemInfoItem = nil
                 }) {
                     ChatItemInfoView(ci: chatItemInfoItem ?? ci, userMemberId: chat.chatInfo.groupInfo?.membership.memberId, chatItemInfo: $chatItemInfo)
+                        .modifier(NewPictureScope())
                 }
         }
 
