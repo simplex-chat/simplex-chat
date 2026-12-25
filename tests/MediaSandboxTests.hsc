@@ -66,7 +66,7 @@ mediaSandboxTests = do
     it "should decode JPEG with the pixels of hs-jpeg-turbo at each DCT scale whose frame fits its box unresized" testSameAsJpegTurbo
     it "should decode what was received of a cut-off JPEG and PNG" testCutOff
     it "should refuse malformed JPEG, PNG, TIFF, BMP, GIF and WebP pictures" testMalformed
-    it "should report HEIC and camera RAW as unsupported, and AVIF, JPEG XL, ICO, PSD and BigTIFF as unknown formats" testUnsupported
+    it "should report HEIC and camera RAW as unsupported, and AVIF, JPEG XL, ICO, PSD, BigTIFF and other signatures as unknown formats" testUnsupported
     it "should read the EXIF orientation of JPEG, TIFF and WebP" testOrientations
     it "should read a WebP's canvas from a prefix that ends before its image, and refuse a prefix that ends before its EXIF chunk" testWebpPrefixes
     it "should show CMYK JPEGs inverted, with and without Adobe's marker" testCmyk
@@ -269,11 +269,10 @@ testMalformed = do
   let withWidth w = jpegOfSize (w, 23) jpeg
       gif = BL.toStrict $ encodeGifImage (generateImage (\x y -> fromIntegral (x * 3 + y * 5)) 37 23 :: Image Pixel8)
       inputs = [jpeg, BL.toStrict $ encodePng $ gradient (37, 23), BL.toStrict $ encodeTiff $ photo (37, 23), BL.toStrict $ encodeBitmap $ photo (37, 23), gif] <> webps
-  forM_ [B.empty, "not a JPEG", "\xFF\xD8\xFF\xD9", withWidth 0, withWidth 65501] \input ->
+  forM_ [withWidth 0, withWidth 65501] \input ->
     pixelsOf input >>= (`shouldSatisfy` isLeft)
   pixelsOf "\xFF\xD8\xFF\xD9" `shouldReturn` Left (FRefused "no image in JPEG")
   headerOf defaultLimits (InputBytes $ withWidth 65500) `shouldReturn` Right (ImageHeader JPEG 65500 23 1 1 1)
-  pixelsOf "\0\0\1\0" `shouldReturn` Left (FUnknownFormat "unsupported image format")
   forM_ inputs \input -> forM_ [0, 7 .. B.length input - 1] \i ->
     pixelsOf (flipByte i input) >>= \case
       Right _ -> pure ()
@@ -303,10 +302,13 @@ testUnsupported = do
       isoMedia "avis",
       padded "\xFF\x0A",
       padded "\0\0\0\x0CJXL \r\n\x87\n",
+      "\0\0\1\0",
       padded "\0\0\1\0\1\0",
       padded "8BPS\0\1",
       padded "II+\0\8\0\0\0",
-      padded "MM\0+\0\8\0\0"
+      padded "MM\0+\0\8\0\0",
+      B.empty,
+      "not a JPEG"
     ]
     \input -> (input,) <$> headerOf defaultLimits (InputBytes input) `shouldReturn` (input, Left (FUnknownFormat "unsupported image format"))
   let pyramid = tiffWith [(256, 3, 2), (257, 3, 1), (258, 3, 8), (259, 3, 1), (262, 3, 1), (273, 4, 134), (277, 3, 1), (278, 3, 1), (279, 4, 2), (330, 4, 8)] <> "\1\2"
