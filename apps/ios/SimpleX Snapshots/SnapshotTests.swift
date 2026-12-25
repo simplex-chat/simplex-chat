@@ -5252,6 +5252,13 @@ final class PictureSandboxTests: XCTestCase {
         let alerted = await waitUntil(10) { AlertManager.shared.alertView != nil }
         XCTAssertTrue(alerted, "presentAlert \(AlertManager.shared.presentAlert)")
         AlertManager.shared.presentAlert = false
+        UIPasteboard.general.setData(Data([0, 0, 1, 0, 1, 0]) + Data(count: 16), forPasteboardType: UTType.ico.identifier)
+        AlertManager.shared.alertView = nil
+        let unknownFormat = await pastedProfileImage()
+        XCTAssertNil(unknownFormat)
+        let unknownFormatAlerted = await waitUntil(10) { AlertManager.shared.alertView != nil }
+        XCTAssertTrue(unknownFormatAlerted, "presentAlert \(AlertManager.shared.presentAlert)")
+        AlertManager.shared.presentAlert = false
     }
 
     func testLinkPicturePreparedAsAPreviewFromItsData() throws {

@@ -102,7 +102,7 @@ sequenceDiagram
 | R9 | The change is the smallest that meets these rules: no duplication, master's code and APIs kept wherever they serve, code changed where it is. |
 | R10 | Third-party code is included only as git submodules, and our changes to it as commits on its fork in simplex-chat (changed 22 Dec: ep's decisions of 19 and 20 Dec); nothing generated is stored in git. |
 | R11 (U1–U11) | Pictures from others and pictures the user picks have separate limits (section 9). |
-| R12 (U8) | A picked HEIC/HEIF or camera RAW file is converted by the platform, as today; a picked file in any other format the sandbox does not decode, a BigTIFF included, is refused, with the alert "This picture format can't be added" when it is picked to send (ep, 25 Dec, S61 b), and the user can send it as a file; a picture from others in any of these formats shows the error placeholder (ep, 24 Dec, S1 b). |
+| R12 (U8) | A picked HEIC/HEIF or camera RAW file is converted by the platform, as today; a picked file in any other format the sandbox does not decode, a BigTIFF included, is refused, with the alert "This picture format can't be added" when it is picked to send (ep, 25 Dec, S61 b) and "This picture format can't be used" when it is chosen as a profile picture or a wallpaper (ep, 25 Dec, S73 c), and the user can send it as a file; a picture from others in any of these formats shows the error placeholder (ep, 24 Dec, S1 b). |
 | R13 (U9) | The sandbox shows what browsers show: JPEGs past the warnings of libjpeg-turbo, what was received of a cut-off picture, Adobe CMYK JPEGs in their colours, and other colour profiles converted to sRGB, or to Display P3 when the picture's gamut is wider. |
 
 ## 6. System design

@@ -16,7 +16,7 @@ struct LibraryImagePicker: View {
     @State var mediaAdded = false
 
     var body: some View {
-        LibraryMediaListPicker(addMedia: addMedia, selectionLimit: 1, pictureMaxSize: nil, square: true, unknownFormatAlert: mkAlert(title: "Decoding error", message: "The image cannot be decoded. Please, try a different image or contact developers."), didFinishPicking: didFinishPicking)
+        LibraryMediaListPicker(addMedia: addMedia, selectionLimit: 1, pictureMaxSize: nil, square: true, unknownFormatAlert: pictureFormatCannotBeUsedAlert(), didFinishPicking: didFinishPicking)
     }
 
     private func addMedia(_ content: UploadContent) async {
@@ -179,10 +179,20 @@ func pastedProfileImage() async -> String? {
             return await resizeImageToStrSize(cropToSquare(image), maxDataSize: 12500)
         }
         return nil
-    case .unknownFormat, .tooLarge, .refused, .transient:
+    case .unknownFormat:
+        AlertManager.shared.showAlert(pictureFormatCannotBeUsedAlert())
+        return nil
+    case .tooLarge, .refused, .transient:
         AlertManager.shared.showAlertMsg(title: "Decoding error", message: "The image cannot be decoded. Please, try a different image or contact developers.")
         return nil
     }
+}
+
+func pictureFormatCannotBeUsedAlert() -> Alert {
+    mkAlert(
+        title: "This picture format can't be used",
+        message: "Choose a picture in another format."
+    )
 }
 
 struct CameraImageListPicker: View {
