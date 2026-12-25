@@ -142,6 +142,9 @@ module Simplex.Chat.Store.Groups
     getStoredPublicGroupReport,
     updatePublicGroupReportStatus,
     acceptMemberReport,
+    getRelayReportSendOrder,
+    setRelayReportSendOrder,
+    groupHasSharedMsgId,
     getRelayServedGroups,
     getRelayPublishableGroups,
     getRelayInactiveGroups,
@@ -2161,6 +2164,21 @@ acceptMemberReport db GroupMember {groupMemberId} interval now = do
   if maybe True (\acceptedAt -> diffUTCTime now acceptedAt >= interval) acceptedAt_
     then DB.execute db "UPDATE group_members SET report_accepted_at = ? WHERE group_member_id = ?" (now, groupMemberId) $> True
     else pure False
+
+getRelayReportSendOrder :: DB.Connection -> GroupInfo -> IO (Maybe Int)
+getRelayReportSendOrder db GroupInfo {groupId} =
+  join <$> maybeFirstRow fromOnly (DB.query db "SELECT relay_report_send_order FROM groups WHERE group_id = ?" (Only groupId))
+
+setRelayReportSendOrder :: DB.Connection -> GroupInfo -> Int -> IO ()
+setRelayReportSendOrder db GroupInfo {groupId} sendOrder =
+  DB.execute
+    db
+    "UPDATE groups SET relay_report_send_order = ? WHERE group_id = ? AND (relay_report_send_order IS NULL OR relay_report_send_order != ?)"
+    (sendOrder, groupId, sendOrder)
+
+groupHasSharedMsgId :: DB.Connection -> GroupInfo -> SharedMsgId -> IO Bool
+groupHasSharedMsgId db GroupInfo {groupId} sharedMsgId =
+  isJust <$> maybeFirstRow (fromOnly :: Only Int -> Int) (DB.query db "SELECT 1 FROM chat_items WHERE group_id = ? AND shared_msg_id = ? LIMIT 1" (groupId, sharedMsgId))
 
 isRelayGroupRejected :: DB.Connection -> User -> ShortLinkContact -> IO Bool
 isRelayGroupRejected db User {userId} groupLink =

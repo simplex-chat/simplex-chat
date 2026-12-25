@@ -30,6 +30,7 @@ import Crypto.Random (ChaChaDRG)
 import qualified Data.Aeson as J
 import qualified Data.Aeson.Types as JT
 import Data.Bifunctor (first)
+import qualified Data.ByteString.Base64 as B64
 import Data.ByteString.Char8 (ByteString)
 import qualified Data.ByteString.Char8 as B
 import qualified Data.ByteString.Lazy.Char8 as LB
@@ -1876,8 +1877,28 @@ getPublicGroupReport _user gInfo = do
       GSSRcvd {} -> True
       _ -> False
 
+reportPostSharedMsgId :: B64UrlByteString -> MemberId -> ReportReason -> SharedMsgId
+reportPostSharedMsgId publicGroupId memberId reportReason =
+  SharedMsgId $ B64.encode $ B.take 12 $ C.sha256Hash $ smpEncode (publicGroupId, memberId, strEncode reportReason)
+
 postPublicGroupReport :: User -> GroupInfo -> GroupMember -> ReportReason -> Text -> CM ()
-postPublicGroupReport _ _ _ _ _ = throwCmdError "not supported"
+postPublicGroupReport user gInfo m reportReason reportText =
+  forM_ (publicGroup' gInfo) $ \PublicGroupProfile {publicGroupId} ->
+    getRelayOperatorsGroup user >>= mapM_ (postToGroup $ reportPostSharedMsgId publicGroupId (memberId' m) reportReason)
+  where
+    postToGroup sharedMsgId og@GroupInfo {groupId = ogId} =
+      unlessM (withStore' $ \db -> groupHasSharedMsgId db og sharedMsgId) $ do
+        cxt <- chatStoreCxt
+        g@(GIK og' _) <- withStore $ \db -> getGroupInfoKeys db cxt user ogId
+        recipients <- getGroupRecipients cxt user og' Nothing groupKnockingVersion
+        let mc = MCText $ reportPost gInfo m reportReason reportText
+            evt = XMsgNew $ mcSimple mc
+        sendGroupSignedMessages_ (Just maxEncodedMsgLength) og' recipients MsgFlags {notification = eventHasNotification evt} ((groupMsgSigning False g evt, Just sharedMsgId, evt) :| []) >>= \case
+          (Right msg :| [], _) -> do
+            ci <- saveSndChatItem user (CDGroupSnd og' Nothing) msg (CISndMsgContent mc)
+            toView $ CEvtNewChatItems user [AChatItem SCTGroup SMDSnd (GroupChat og' Nothing) ci]
+          (Left e :| [], _) -> throwError e
+          _ -> throwChatError $ CEInternalError "postPublicGroupReport: expected 1 message"
 
 getRelayOperatorsGroup :: User -> CM (Maybe GroupInfo)
 getRelayOperatorsGroup user = do
@@ -2415,7 +2436,7 @@ deleteSupportChatIfExists db user gInfo m = do
 sendDirectContactMessages :: MsgEncodingI e => User -> Contact -> NonEmpty (ChatMsgEvent e) -> CM [Either ChatError SndMessage]
 sendDirectContactMessages user ct events = do
   conn@Connection {connId} <- liftEither $ contactSendConn_ ct
-  let idsEvts = L.map (ConnectionId connId,Nothing,) events
+  let idsEvts = L.map (ConnectionId connId,Nothing,Nothing,) events
       msgFlags = MsgFlags {notification = any eventHasNotification events}
   sndMsgs_ <- lift $ createSndMessages idsEvts
   (sndMsgs', pqEnc_) <- batchSendConnMessagesB BMJson user conn msgFlags sndMsgs_
@@ -2508,17 +2529,17 @@ sendDirectMessage_ conn chatMsgEvent connOrGroupId = do
 
 createSndMessage :: MsgEncodingI e => ChatMsgEvent e -> ConnOrGroupId -> CM SndMessage
 createSndMessage chatMsgEvent connOrGroupId =
-  liftEither . runIdentity =<< lift (createSndMessages $ Identity (connOrGroupId, Nothing, chatMsgEvent))
+  liftEither . runIdentity =<< lift (createSndMessages $ Identity (connOrGroupId, Nothing, Nothing, chatMsgEvent))
 
-createSndMessages :: forall e t. (MsgEncodingI e, Traversable t) => t (ConnOrGroupId, Maybe MsgSigning, ChatMsgEvent e) -> CM' (t (Either ChatError SndMessage))
+createSndMessages :: forall e t. (MsgEncodingI e, Traversable t) => t (ConnOrGroupId, Maybe MsgSigning, Maybe SharedMsgId, ChatMsgEvent e) -> CM' (t (Either ChatError SndMessage))
 createSndMessages idsEvents = do
   g <- asks random
   vr <- chatVersionRange'
   withStoreBatch $ \db -> fmap (createMsg db g vr) idsEvents
   where
-    createMsg :: DB.Connection -> TVar ChaChaDRG -> VersionRangeChat -> (ConnOrGroupId, Maybe MsgSigning, ChatMsgEvent e) -> IO (Either ChatError SndMessage)
-    createMsg db g vr (connOrGroupId, msgSigning_, evnt) = runExceptT $ do
-      withExceptT ChatErrorStore $ createNewSndMessage db g connOrGroupId evnt msgSigning_ encodeMessage
+    createMsg :: DB.Connection -> TVar ChaChaDRG -> VersionRangeChat -> (ConnOrGroupId, Maybe MsgSigning, Maybe SharedMsgId, ChatMsgEvent e) -> IO (Either ChatError SndMessage)
+    createMsg db g vr (connOrGroupId, msgSigning_, sharedMsgId_, evnt) = runExceptT $ do
+      withExceptT ChatErrorStore $ createNewSndMessage db g connOrGroupId evnt msgSigning_ sharedMsgId_ encodeMessage
       where
         encodeMessage sharedMsgId =
           encodeChatMessage maxEncodedMsgLength ChatMessage {chatVRange = vr, msgId = Just sharedMsgId, chatMsgEvent = evnt}
@@ -2623,7 +2644,7 @@ groupMemberKey gks = MemberKey $ C.publicKey $ memberPrivKey gks
 sendGroupMemberMessages :: forall e. MsgEncodingI e => User -> GroupInfoKeys -> Connection -> NonEmpty (ChatMsgEvent e) -> CM ()
 sendGroupMemberMessages user g@(GIK gInfo@GroupInfo {groupId} _) conn events = do
   when (connDisabled conn) $ throwChatError (CEConnectionDisabled conn)
-  let idsEvts = L.map (\evt -> (GroupId groupId, groupMsgSigning False g evt, evt)) events
+  let idsEvts = L.map (\evt -> (GroupId groupId, groupMsgSigning False g evt, Nothing, evt)) events
   (errs, msgs) <- lift $ partitionEithers . L.toList <$> createSndMessages idsEvts
   unless (null errs) $ toView $ CEvtChatErrors errs
   forM_ (L.nonEmpty msgs) $ \msgs' ->
@@ -2785,7 +2806,7 @@ sendGroupMessage user gInfo gcScope members sign chatMsgEvent =
 sendGroupMessageFlags :: MsgEncodingI e => User -> GroupInfoKeys -> Maybe GroupChatScope -> [GroupMember] -> Bool -> MsgFlags -> ChatMsgEvent e -> CM SndMessage
 sendGroupMessageFlags user gInfo@(GIK g _) gcScope members sign msgFlags chatMsgEvent = do
   sendGroupProfileUpdate user gInfo gcScope False members
-  sendGroupSignedMessages_ (Just maxEncodedMsgLength) g members msgFlags ((groupMsgSigning sign gInfo chatMsgEvent, chatMsgEvent) :| []) >>= \case
+  sendGroupSignedMessages_ (Just maxEncodedMsgLength) g members msgFlags ((groupMsgSigning sign gInfo chatMsgEvent, Nothing, chatMsgEvent) :| []) >>= \case
     ((Right msg) :| [], _) -> pure msg
     _ -> throwChatError $ CEInternalError "sendGroupMessage: expected 1 message"
 
@@ -2794,7 +2815,7 @@ sendGroupMessage' = sendGroupMessageMaxLen' (Just maxEncodedMsgLength)
 
 sendGroupMessageMaxLen' :: MsgEncodingI e => Maybe Int -> User -> GroupInfoKeys -> [GroupMember] -> ChatMsgEvent e -> CM SndMessage
 sendGroupMessageMaxLen' maxLen_ _user gInfo@(GIK g _) members chatMsgEvent =
-  sendGroupSignedMessages_ maxLen_ g members MsgFlags {notification = eventHasNotification chatMsgEvent} ((groupMsgSigning False gInfo chatMsgEvent, chatMsgEvent) :| []) >>= \case
+  sendGroupSignedMessages_ maxLen_ g members MsgFlags {notification = eventHasNotification chatMsgEvent} ((groupMsgSigning False gInfo chatMsgEvent, Nothing, chatMsgEvent) :| []) >>= \case
     ((Right msg) :| [], _) -> pure msg
     _ -> throwChatError $ CEInternalError "sendGroupMessage': expected 1 message"
 
@@ -2884,7 +2905,7 @@ sendGroupMessages user gInfo scope asGroup members sign events = do
 sendGroupSignedMessages :: MsgEncodingI e => User -> GroupInfoKeys -> Maybe GroupChatScope -> ShowGroupAsSender -> [GroupMember] -> NonEmpty (Maybe MsgSigning, ChatMsgEvent e) -> CM (NonEmpty (Either ChatError SndMessage), GroupSndResult)
 sendGroupSignedMessages user gInfo@(GIK g _) scope asGroup members signedEvents = do
   sendGroupProfileUpdate user gInfo scope asGroup members
-  sendGroupSignedMessages_ (Just maxEncodedMsgLength) g members MsgFlags {notification = any (eventHasNotification . snd) signedEvents} signedEvents
+  sendGroupSignedMessages_ (Just maxEncodedMsgLength) g members MsgFlags {notification = any (eventHasNotification . snd) signedEvents} $ L.map (\(signing, evt) -> (signing, Nothing, evt)) signedEvents
 
 sendGroupProfileUpdate :: User -> GroupInfoKeys -> Maybe GroupChatScope -> ShowGroupAsSender -> [GroupMember] -> CM ()
 sendGroupProfileUpdate user g@(GIK gInfo gks) scope asGroup members =
@@ -2918,9 +2939,9 @@ data GroupSndResult = GroupSndResult
 
 sendGroupMessages_ :: MsgEncodingI e => User -> GroupInfoKeys -> [GroupMember] -> Bool -> NonEmpty (ChatMsgEvent e) -> CM (NonEmpty (Either ChatError SndMessage), GroupSndResult)
 sendGroupMessages_ _user gInfo@(GIK g _) recipientMembers sign events =
-  sendGroupSignedMessages_ (Just maxEncodedMsgLength) g recipientMembers MsgFlags {notification = any eventHasNotification events} $ L.map (\evt -> (groupMsgSigning sign gInfo evt, evt)) events
+  sendGroupSignedMessages_ (Just maxEncodedMsgLength) g recipientMembers MsgFlags {notification = any eventHasNotification events} $ L.map (\evt -> (groupMsgSigning sign gInfo evt, Nothing, evt)) events
 
-sendGroupSignedMessages_ :: MsgEncodingI e => Maybe Int -> GroupInfo -> [GroupMember] -> MsgFlags -> NonEmpty (Maybe MsgSigning, ChatMsgEvent e) -> CM (NonEmpty (Either ChatError SndMessage), GroupSndResult)
+sendGroupSignedMessages_ :: MsgEncodingI e => Maybe Int -> GroupInfo -> [GroupMember] -> MsgFlags -> NonEmpty (Maybe MsgSigning, Maybe SharedMsgId, ChatMsgEvent e) -> CM (NonEmpty (Either ChatError SndMessage), GroupSndResult)
 sendGroupSignedMessages_ maxLen_ gInfo@GroupInfo {groupId} recipientMembers msgFlags signedEvents = do
   sndMsgs_ <- lift $ createSndMessages idsEvts
   recipientMembers' <- liftIO $ shuffleMembers recipientMembers
@@ -2941,8 +2962,8 @@ sendGroupSignedMessages_ maxLen_ gInfo@GroupInfo {groupId} recipientMembers msgF
       pending = zipWith3 (\mId pReq r -> (mId, fmap snd pReq, r)) pendingMemIds pendingReqs stored
   pure (sndMsgs_, GroupSndResult {sentTo, pending, forwarded})
   where
-    events = L.map snd signedEvents
-    idsEvts = L.map (\(signing, evt) -> (GroupId groupId, signing, evt)) signedEvents
+    events = L.map (\(_, _, evt) -> evt) signedEvents
+    idsEvts = L.map (\(signing, sharedMsgId_, evt) -> (GroupId groupId, signing, sharedMsgId_, evt)) signedEvents
     shuffleMembers :: [GroupMember] -> IO [GroupMember]
     shuffleMembers ms = do
       let (adminMs, otherMs) = partition isAdmin ms

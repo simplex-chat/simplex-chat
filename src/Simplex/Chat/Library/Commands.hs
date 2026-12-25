@@ -40,7 +40,7 @@ import Data.Foldable (foldr')
 import Data.Functor (($>))
 import Data.Functor.Identity (Identity (..), runIdentity)
 import Data.Int (Int64)
-import Data.List (dropWhileEnd, find, isSuffixOf, partition, zipWith4)
+import Data.List (dropWhileEnd, elemIndex, find, isSuffixOf, partition, sort, zipWith4)
 import Data.List.NonEmpty (NonEmpty (..))
 import qualified Data.List.NonEmpty as L
 import Data.Map.Strict (Map)
@@ -2778,8 +2778,8 @@ processChatCommand cxt nm = \case
       addContactConn ct ctConns = case contactSendConn_ ct of
         Right conn | directOrUsed ct -> (ct, conn) : ctConns
         _ -> ctConns
-      ctSndEvent :: (Contact, Connection) -> (ConnOrGroupId, Maybe MsgSigning, ChatMsgEvent 'Json)
-      ctSndEvent (_, Connection {connId}) = (ConnectionId connId, Nothing, XMsgNew $ mcSimple mc)
+      ctSndEvent :: (Contact, Connection) -> (ConnOrGroupId, Maybe MsgSigning, Maybe SharedMsgId, ChatMsgEvent 'Json)
+      ctSndEvent (_, Connection {connId}) = (ConnectionId connId, Nothing, Nothing, XMsgNew $ mcSimple mc)
       ctMsgReq :: (Contact, Connection) -> SndMessage -> ChatMsgReq
       ctMsgReq (_, conn) SndMessage {msgId, msgBody} = (conn, MsgFlags {notification = hasNotification XMsgNew_}, (vrValue msgBody, [msgId]))
       combineResults :: (Contact, Connection) -> Either ChatError SndMessage -> Either ChatError ([Int64], PQEncryption) -> Either ChatError (Contact, SndMessage)
@@ -3379,7 +3379,7 @@ processChatCommand cxt nm = \case
       -- Relay leaving channel: create delivery job for cursor-based sending and async connection cleanup.
       leaveChannelRelay g@(GIK gInfo _) = do
         msg@SndMessage {msgBody, signedMsg_} <-
-          liftEither . runIdentity =<< lift (createSndMessages $ Identity (GroupId groupId, groupMsgSigning False g XGrpLeave, XGrpLeave))
+          liftEither . runIdentity =<< lift (createSndMessages $ Identity (GroupId groupId, groupMsgSigning False g XGrpLeave, Nothing, XGrpLeave))
         let body = encodeBatchElement signedMsg_ msgBody
         withFastStore' $ \db -> do
           deleteGroupDeliveryTasks db gInfo
@@ -4262,10 +4262,10 @@ processChatCommand cxt nm = \case
                 ct' = updateMergedPreferences user' ct
                 mergedProfile' = userProfileDirect user' Nothing (Just ct') False
             -- non-incognito (filtered above), so the user's badge is presented; a profile update keeps the badge instead of clearing it
-            ctSndEvent :: Map ConnId ProofPresHeader -> ChangedProfileContact -> CM (ConnOrGroupId, Maybe MsgSigning, ChatMsgEvent 'Json)
+            ctSndEvent :: Map ConnId ProofPresHeader -> ChangedProfileContact -> CM (ConnOrGroupId, Maybe MsgSigning, Maybe SharedMsgId, ChatMsgEvent 'Json)
             ctSndEvent presHeaders ChangedProfileContact {mergedProfile', conn = conn@Connection {connId}} = do
               p'' <- presentUserBadge user' Nothing (M.lookup (aConnId conn) presHeaders) mergedProfile'
-              pure (ConnectionId connId, Nothing, XInfo p'' Nothing)
+              pure (ConnectionId connId, Nothing, Nothing, XInfo p'' Nothing)
             ctMsgReq :: ChangedProfileContact -> Either ChatError SndMessage -> Either ChatError ChatMsgReq
             ctMsgReq ChangedProfileContact {conn} =
               fmap $ \SndMessage {msgId, msgBody} ->
@@ -4365,7 +4365,7 @@ processChatCommand cxt nm = \case
       assertUserGroupRole gInfo GRModerator
       let msgMemIds = itemsMsgMemIds gInfo items
           -- moderation deletes always sign (attributable; avoids the catch-up-moderator divergence)
-          signedEvents = L.nonEmpty $ map (\(msgId, memId) -> let evt = XMsgDel msgId memId (toMsgScope gInfo <$> chatScopeInfo) False in (groupMsgSigning True g evt, evt)) msgMemIds
+          signedEvents = L.nonEmpty $ map (\(msgId, memId) -> let evt = XMsgDel msgId memId (toMsgScope gInfo <$> chatScopeInfo) False in (groupMsgSigning True g evt, Nothing, evt)) msgMemIds
       mapM_ (sendGroupSignedMessages_ (Just maxEncodedMsgLength) gInfo ms MsgFlags {notification = hasNotification XMsgDel_}) signedEvents
       delGroupChatItems user gInfo chatScopeInfo items True
       where
@@ -6805,6 +6805,8 @@ runRelayGroupLinkChecks user = do
                         -- TODO [relays] emit event to UI when relay own status promoted to RSActive
                         -- CEvtGroupRelayUpdated requires GroupRelay (owner-side), not available on relay side
                         unless (relayOwnStatus == Just RSActive) $ withStore' $ \db -> updateRelayOwnStatus_ db gInfo RSActive
+                        forM_ (elemIndex (linkKey ourLink) $ sort $ map linkKey relayLinks) $ \sendOrder ->
+                          withStore' $ \db -> setRelayReportSendOrder db gInfo sendOrder
                       else void $ withStore' $ \db -> updateRelayOwnStatusFromTo db gInfo [RSActive, RSLinkBlocked, RSLinkAuth] RSInactive
                   _ -> pure ()
               Left e -> case linkErrorStatus e of
@@ -6812,6 +6814,8 @@ runRelayGroupLinkChecks user = do
                 _ -> throwError e
           _ -> pure ()
         sendRelayCapIfNeeded user g
+    linkKey :: ShortLinkContact -> ByteString
+    linkKey (CSLContact _ _ _ (LinkKey k)) = k
     ownServerLink :: [HostName] -> ShortLinkContact -> Bool
     ownServerLink ownDomains = \case
       CSLContact _ _ (SMP.SMPServer (THDomainName h :| _) _ _) _ -> any (\d -> h == d || ('.' : d) `isSuffixOf` h) ownDomains

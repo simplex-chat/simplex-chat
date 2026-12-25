@@ -22,6 +22,7 @@ This guide explains how to set up a chat relay on a Linux server, how to run it,
    - [Get the relay address](#get-the-relay-address)
    - [Run relay commands](#run-relay-commands)
    - [Operators' group](#operators-group)
+   - [Reports](#reports)
 - [Run with Docker](#run-with-docker)
 - [Channel web previews](#channel-web-previews)
    - [Relay web options](#relay-web-options)
@@ -178,6 +179,22 @@ and `--relay-operators-group-join`; to switch groups, run it with `--relay-opera
 then with `--relay-operators-group-join`.
 A relay that was removed from its operators' group, or whose operators' group was deleted,
 can create or join another one.
+
+### Reports
+
+Subscribers can report a channel to its relays, with a reason and an optional text.
+The relay accepts one report from a subscriber of a channel in 12 hours.
+It records each report as a message in its notes chat, and writes one line to the journal:
+
+```
+Report: News Daily https://smp4.simplex.im/c#... spam: ‹text› from alice https://smp4.simplex.im/a#...
+```
+
+A relay with an operators' group also posts the report to this group.
+The message has the channel's name, description and link, the reason and the text, the reporter's name and address,
+and the command `/suspend` with the channel link.
+The relays of a channel post a report in turn, 10 seconds apart:
+a relay does not post a report of the same channel, reporter and reason that its operators' group already has.
 
 ## Run with Docker
 

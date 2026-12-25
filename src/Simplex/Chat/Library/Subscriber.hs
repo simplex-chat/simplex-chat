@@ -356,13 +356,13 @@ processAgentMsgSndFile _corrId aFileId msg = flip allFinally (when sndFileEnded 
           unless (null errs') $ toView $ CEvtChatErrors errs'
           pure delivered
           where
-            connDescrEvents :: Int -> NonEmpty (Connection, (ConnOrGroupId, Maybe MsgSigning, ChatMsgEvent 'Json))
+            connDescrEvents :: Int -> NonEmpty (Connection, (ConnOrGroupId, Maybe MsgSigning, Maybe SharedMsgId, ChatMsgEvent 'Json))
             connDescrEvents partSize = L.fromList $ concatMap splitText (L.toList connsTransfersDescrs)
               where
-                splitText :: (Connection, SndFileTransfer, RcvFileDescrText) -> [(Connection, (ConnOrGroupId, Maybe MsgSigning, ChatMsgEvent 'Json))]
+                splitText :: (Connection, SndFileTransfer, RcvFileDescrText) -> [(Connection, (ConnOrGroupId, Maybe MsgSigning, Maybe SharedMsgId, ChatMsgEvent 'Json))]
                 splitText (conn, _, rfdText) =
-                  map (\fileDescr@FileDescr {fileDescrComplete} -> (conn, (connOrGroupId, Nothing, XMsgFileDescr {msgId = sharedMsgId, fileDescr, fileExpires, fileBadge = if fileDescrComplete then descrBadge else Nothing}))) (L.toList $ splitFileDescr partSize (maybe partSize (const badgeDescrPartSize) descrBadge) rfdText)
-            toMsgReq :: (Connection, (ConnOrGroupId, Maybe MsgSigning, ChatMsgEvent 'Json)) -> SndMessage -> ChatMsgReq
+                  map (\fileDescr@FileDescr {fileDescrComplete} -> (conn, (connOrGroupId, Nothing, Nothing, XMsgFileDescr {msgId = sharedMsgId, fileDescr, fileExpires, fileBadge = if fileDescrComplete then descrBadge else Nothing}))) (L.toList $ splitFileDescr partSize (maybe partSize (const badgeDescrPartSize) descrBadge) rfdText)
+            toMsgReq :: (Connection, (ConnOrGroupId, Maybe MsgSigning, Maybe SharedMsgId, ChatMsgEvent 'Json)) -> SndMessage -> ChatMsgReq
             toMsgReq (conn, _) SndMessage {msgId, msgBody} =
               (conn, MsgFlags {notification = hasNotification XMsgFileDescr_}, (vrValue msgBody, [msgId]))
         sendFileError :: FileError -> Text -> StoreCxt -> FileTransferMeta -> CM ()
@@ -3952,7 +3952,16 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
           interval <- asks $ relayReportInterval . config
           now <- liftIO getCurrentTime
           accepted <- withStore' $ \db -> acceptMemberReport db m interval now
-          when accepted $ recordPublicGroupReport user gInfo m reportReason reportText
+          when accepted $ do
+            recordPublicGroupReport user gInfo m reportReason reportText
+            getRelayOperatorsGroup user >>= mapM_ (\GroupInfo {membership = ogMembership} -> when (memberCurrent ogMembership && memberRole' ogMembership >= GRMember) postReport)
+      where
+        postReport = do
+          sendOrder <- withStore' (`getRelayReportSendOrder` gInfo)
+          sendDelay <- asks $ reportSendDelay . config
+          void $ forkIO $ do
+            liftIO $ threadDelay' $ diffToMicroseconds $ sendDelay * fromIntegral (fromMaybe 0 sendOrder)
+            postPublicGroupReport user gInfo m reportReason reportText `catchAllErrors` eToView
 
     updateReportStatus :: GroupInfo -> GroupMember -> Connection -> AgentMsgId -> GroupSndStatus -> Maybe Bool -> CM ()
     updateReportStatus gInfo@GroupInfo {membership, publicGroupReportedAt} m Connection {connId} agentMsgId newStatus viaProxy_ =
