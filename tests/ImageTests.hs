@@ -4,6 +4,7 @@
 module ImageTests where
 
 import Codec.Picture (DynamicImage (..), Image (..), Pixel8, PixelCMYK8, PixelRGB16 (..), PixelRGB8 (..), PixelRGBA16 (..), PixelRGBA8 (..), convertRGB8, convertRGBA8, decodeImage, dynamicMap, encodeBitmap, encodeGifImage, generateImage, pixelAt, pixelMap)
+import Codec.Picture.Gif (GifLooping (..), encodeGifImages)
 import Codec.Picture.JPEGTurbo (encodeRGB)
 import Codec.Picture.Jpg (encodeDirectJpegAtQualityWithMetadata, encodeJpegAtQuality)
 import Codec.Picture.Png (decodePng, encodePng)
@@ -11,7 +12,7 @@ import qualified Codec.Picture.STBIR as STBIR
 import Codec.Picture.Types (convertImage, extractLumaPlane, pixelFold)
 import qualified Codec.Compression.Zlib as Z
 import Control.Exception (bracket)
-import Control.Monad (forM, forM_, when)
+import Control.Monad (forM, forM_, void, when)
 import Control.Monad.Except (ExceptT (..), runExceptT)
 import Data.Bits (complement, setBit, shiftR, testBit, xor, (.&.))
 import qualified Data.ByteString as B
@@ -26,10 +27,11 @@ import qualified Data.Sequence as Seq
 import qualified Data.Text as T
 import qualified Data.Vector.Storable as V
 import Data.Word (Word32, Word8)
-import MediaSandboxTests (cmykProfile, defaultLimits, framesOf, jpegOfSize, jpegWithExif, jpegWithIcc, pixelsOf, pngDir, premultipliedImage, premultipliedSamples, sandboxInitialMemory, stillPeak, wholeBox)
+import MediaSandboxTests (cmykProfile, defaultLimits, framesOf, headerOf, headerPeak, jpegOfSize, jpegWithExif, jpegWithIcc, le, losslessWebpOfSize, photo, pixelsOf, pngDir, premultipliedImage, premultipliedSamples, rgbTiff, sandboxInitialMemory, stillPeak, wholeBox)
+import qualified MediaSandboxTests as MS
 import Simplex.Chat.Image
 import Simplex.Chat.Library.Commands (fixedImagePreview, imagePreview)
-import Simplex.Chat.Picture (Failure (..), Input (..), PrepareBox (..), PrepareFormat (..), PrepareOutput (..), displayBox, maxDisplaySide, othersLimits, pickedLimits, prepare, prepareOne)
+import Simplex.Chat.Picture (Failure (..), ImageHeader (ImageHeader), Input (..), PrepareBox (..), PrepareFormat (..), PrepareOutput (..), displayBox, maxDisplaySide, othersLimits, pickedLimits, prepare, prepareOne)
 import Simplex.Chat.Types (ImageData (..))
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.File (CryptoFile (..))
@@ -76,6 +78,7 @@ imageTests = do
       imagePreview pickedLimits (CryptoFile "tests/fixtures/test.pdf" Nothing) `shouldReturn` fixedImagePreview
     it "should stop an image preview at its time limit" $
       if os == "mingw32" then pendingWith "the FIFO of MSYS2's mkfifo is an ordinary file to Windows programs" else testImagePreviewTimeLimit
+    it "should read the header of each input up to 64 KiB, as of a preview from others, or refuse it as too large, printing the module memory its probe needs" testHeaderReadMemory
   describe "JPEG decoding" $ do
     it "should decode JPEG at the display size" testJpegDisplaySize
     it "should decode JPEG colour spaces" testJpegColourSpaces
@@ -368,6 +371,57 @@ testLargeCmykJpegProfile = do
     plain <- either (fail . show) (pure . snd) =<< stillPeak cmyk box
     peak <- either (fail . show) (pure . snd) =<< stillPeak profiled box
     (box, peak - plain) `shouldSatisfy` ((< 7 * fromIntegral size `div` 2) . snd)
+
+testHeaderReadMemory :: IO ()
+testHeaderReadMemory = do
+  initial <- sandboxInitialMemory
+  jpeg <- encodeRGB 20 Nothing $ photo (400, 300)
+  small <- encodeRGB 20 Nothing $ photo (64, 48)
+  progressive : _ <- filter ((<= 65536) . B.length) <$> mapM (\side -> encodeRGB 90 Nothing $ MS.noise (side, side)) [256, 252 .. 8]
+  sent <- B.readFile "tests/fixtures/test.jpg"
+  logo <- B.readFile "tests/fixtures/logo-large-rgba.png"
+  lossless <- B.readFile "cbits/media-sandbox/libwebp/webp_js/test_webp_wasm.webp"
+  webp <- B.readFile "cbits/media-sandbox/libwebp/examples/test.webp"
+  frame <- B.drop 12 . losslessWebpOfSize (2, 2) <$> B.readFile "tests/fixtures/webp/lossless-alpha-9000x9000.webp"
+  [jpegPreview, pngPreview] <- forM [sent, logo] $ \original ->
+    either fail (either fail pure . B64.decode . B.drop 8 . snd . B.breakSubstring ";base64,") =<< prepareOne pickedLimits (InputBytes original) False (PrepareDataUri 14000)
+  let gifOf n = either fail (pure . LB.toStrict) $ encodeGifImages LoopingForever $ replicate n (palette, 1, generateImage (\x y -> fromIntegral $ (x + y) `mod` 4) 2 2)
+      palette = generateImage (\x _ -> PixelRGB8 (fromIntegral $ x * 85) 0 0) 4 1
+  oneFrame <- gifOf 1
+  twoFrames <- gifOf 2
+  framesGif <- gifOf $ (65536 - B.length oneFrame) `div` (B.length twoFrames - B.length oneFrame) + 1
+  let exifOf n j = B.take 2 j <> "\xFF\xE1" <> bigEndian 2 n <> "Exif\0\0" <> B.replicate (n - 8) 0 <> B.drop 2 j
+      iccOf n = withIccProfile [iccChunk 1 1 $ B.replicate n 0]
+      png = LB.toStrict $ encodePng $ generateImage (\x y -> PixelRGB8 (fromIntegral x) (fromIntegral y) 0) 64 48
+      animation = "VP8X" <> le 4 10 <> B.pack [0x12, 0, 0, 0] <> le 3 1 <> le 3 1 <> "ANIM" <> le 4 6 <> le 4 0 <> le 2 0
+      anmf = "ANMF" <> le 4 (16 + B.length frame) <> le 3 0 <> le 3 0 <> le 3 1 <> le 3 1 <> le 3 10 <> "\0" <> frame
+      framesWebp = animation <> B.concat (replicate ((65536 - 12 - B.length animation) `div` B.length anmf) anmf)
+      noiseGifs = [g | side <- [400, 396 .. 8], let g = LB.toStrict $ encodeGifImage (pixelMap (\(PixelRGB8 r _ _) -> r) (MS.noise (side, side))), B.length g <= 65536]
+      inputs =
+        [ ("JPEG with an EXIF segment to 64 KiB", exifOf (65534 - B.length jpeg) jpeg),
+          ("BMP", LB.toStrict $ encodeBitmap $ photo (128, 170)),
+          ("lossless WebP, its first 64 KiB", B.take 65536 lossless),
+          ("WebP", webp),
+          ("JPEG photo, its first 16 KB", B.take 16384 sent),
+          ("PNG with alpha, its first 16 KB", B.take 16384 logo)
+        ]
+          <> [("GIF of noise", g) | g <- take 1 noiseGifs]
+          <> [ ("JPEG preview of 14000 characters", jpegPreview),
+               ("PNG preview with alpha of 14000 characters", pngPreview),
+               ("JPEG with an ICC profile of 60 KiB", iccOf 61440 small),
+               ("JPEG with an EXIF segment and an ICC profile to 64 KiB", exifOf 32768 $ iccOf (65536 - B.length small - 32788) small),
+               ("progressive JPEG", progressive),
+               ("PNG with an ICC profile to 64 KiB", pngWithIccProfile (B.replicate (65536 - B.length png - 29) 0) png),
+               ("GIF of 2 x 2 frames to 64 KiB", framesGif),
+               ("WebP of 2 x 2 frames to 64 KiB", "RIFF" <> le 4 (4 + B.length framesWebp) <> "WEBP" <> framesWebp),
+               ("TIFF with an ICC profile to 64 KiB", rgbTiff (B.replicate (65536 - 137) 0) 1 [0, 0, 0]),
+               ("JPEG of 14000 empty APP1 segments", B.take 2 jpeg <> B.concat (replicate 14000 "\xFF\xE1\0\2") <> B.drop 2 jpeg)
+             ]
+  forM_ inputs $ \(name, input) -> do
+    (ImageHeader headerFormat w h _ _ _, peak) <- either (fail . ((name <> ": ") <>) . show) pure =<< headerPeak input
+    capped <- headerOf defaultLimits (InputBytes input)
+    putStrLn $ name <> ": " <> show (B.length input) <> " bytes, " <> show headerFormat <> " " <> show w <> "x" <> show h <> ", module memory grown by " <> show ((peak - initial) `div` 1024) <> " KiB, " <> either (const "refused") (const "read") capped <> " as a header read"
+    (name, void capped) `shouldSatisfy` (either (== FTooLarge) (const True) . snd)
 
 pngShortImageData :: B.ByteString
 pngShortImageData = pngWithSides 2048 2048 $ blankPng 2048 1

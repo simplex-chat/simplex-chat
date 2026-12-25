@@ -1360,6 +1360,11 @@ stillPeak input (boxWidth, boxHeight) = withSession CallDisplay defaultLimits (I
   liftIO $ finalizeForeignPtr session
   ExceptT $ pure r
 
+headerPeak :: ByteString -> IO (Either Failure (ImageHeader, Word64))
+headerPeak input = withSession CallDisplay defaultLimits (InputBytes input) \session header _ _ _ _ -> liftIO do
+  peak <- withForeignPtr session $ memoryBytes . castPtr
+  (header, peak) <$ finalizeForeignPtr session
+
 testInputLifetime :: IO ()
 testInputLifetime = do
   jpeg <- encodeRGB 90 Nothing $ photo (136, 72)
