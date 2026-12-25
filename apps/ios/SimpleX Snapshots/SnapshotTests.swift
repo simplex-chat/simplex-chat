@@ -4890,7 +4890,7 @@ final class PictureSandboxTests: XCTestCase {
         let field = CustomUITextField(parent: nil, height: .constant(0))
         var added: [UploadContent] = []
         field.setOnTextChangedListener { _, images in added = images }
-        let suggested = UIMenu(children: [UICommand(title: "Paste", action: #selector(UIResponderStandardEditActions.paste(_:)))])
+        let suggested = UIMenu(children: [SystemPasteCommand(title: "Paste", action: #selector(UIResponderStandardEditActions.paste(_:)))])
         let menu = field.textView(field, editMenuForTextIn: NSRange(), suggestedActions: [suggested])
         let paste = try XCTUnwrap((menu?.children.first as? UIMenu)?.children.first as? UIAction, "hasImages \(UIPasteboard.general.hasImages), suggested \(suggested.children.map(\.debugDescription)), menu \(menu?.children.map { ($0 as? UIMenu)?.children.map(\.debugDescription) ?? [$0.debugDescription] } ?? [])")
         let control = UIControl()
@@ -5721,6 +5721,10 @@ final class PictureSandboxTests: XCTestCase {
         attachment.fileWrapper = wrapper
         return NSAttributedString(attachment: attachment)
     }
+}
+
+private final class SystemPasteCommand: UICommand {
+    override var debugDescription: String { "<UICommand; Action: paste:>" }
 }
 
 private final class Renders: ObservableObject {
