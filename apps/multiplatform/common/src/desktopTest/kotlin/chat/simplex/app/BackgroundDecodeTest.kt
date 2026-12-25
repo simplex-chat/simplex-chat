@@ -157,7 +157,7 @@ class BackgroundDecodeTest {
     try {
       appPrefs.privacyMediaBlurRadius.set(0)
       simplexWindowState.windowState = WindowState(size = DpSize(412.dp, 800.dp))
-      runBlocking { getLoadedImage(file, chatPictureBox(300), PictureScope()) }
+      runBlocking { getLoadedImage(file, chatPictureBox(300), PictureScope(), smallView = false) }
       assertEquals(300, cachedLoadedImage(file)?.first?.width)
       ImageComposeScene(width = 412, height = 800, density = Density(1f), coroutineContext = Dispatchers.Unconfined) {
         Box(Modifier.width(300.dp)) {
@@ -221,7 +221,7 @@ class BackgroundDecodeTest {
     val file = CIFile(fileId = 1, fileName = name, fileSize = 1, fileSource = CryptoFile(name, null), fileStatus = CIFileStatus.RcvComplete, fileProtocol = FileProtocol.XFTP)
     val pictures = FakePictures()
     try {
-      fun loaded(width: Int) = runBlocking { getLoadedImage(file, chatPictureBox(width), PictureScope()) }?.first?.width
+      fun loaded(width: Int) = runBlocking { getLoadedImage(file, chatPictureBox(width), PictureScope(), smallView = false) }?.first?.width
       assertEquals(300, loaded(300))
       assertNull(cachedLoadedImage(file, box = chatPictureBox(500)))
       assertEquals(300, cachedLoadedImage(file)?.first?.width)
@@ -381,7 +381,7 @@ class BackgroundDecodeTest {
     val windowState = simplexWindowState.windowState
     val pictures = FakePictures()
     try {
-      runBlocking { getLoadedImage(file, chatPictureBox(40), PictureScope()) }
+      runBlocking { getLoadedImage(file, chatPictureBox(40), PictureScope(), smallView = false) }
       picture.writeBytes(png(java.awt.Color.BLUE, 80, 60))
       val decodes = recordDecodes(mapOf(path to fullDecode))
       simplexWindowState.windowState = WindowState(size = DpSize(400.dp, 300.dp))
@@ -419,7 +419,7 @@ class BackgroundDecodeTest {
     val windowState = simplexWindowState.windowState
     val pictures = FakePictures()
     try {
-      runBlocking { getLoadedImage(file, chatPictureBox(40), PictureScope()) }
+      runBlocking { getLoadedImage(file, chatPictureBox(40), PictureScope(), smallView = false) }
       val decodes = recordDecodes(emptyMap())
       simplexWindowState.windowState = WindowState(size = DpSize(400.dp, 300.dp))
       assertEquals("red" to false, fullScreen(path, file, preview, CIMedia(40, 30, CIMediaSize.File)))
@@ -451,7 +451,7 @@ class BackgroundDecodeTest {
     var refused = false
     val pictures = FakePictures { source -> if (refused && source == path) 2 else null }
     try {
-      runBlocking { getLoadedImage(file, chatPictureBox(40), PictureScope()) }
+      runBlocking { getLoadedImage(file, chatPictureBox(40), PictureScope(), smallView = false) }
       refused = true
       simplexWindowState.windowState = WindowState(size = DpSize(400.dp, 300.dp))
       assertEquals("red" to false, fullScreen(path, file, preview, null))
@@ -1048,7 +1048,7 @@ class BackgroundDecodeTest {
     try {
       val first = launch(Dispatchers.Default) {
         PictureDecoder.decoded(PictureDecoder.previews, key, scope) {
-          base64ToBitmap(preview, it).also {
+          base64ToBitmap(preview, it, pictureBox).also {
             pauseEnded.countDown()
             requestedAgain.await(DECODE_WAIT_SECONDS, TimeUnit.SECONDS)
           }
@@ -1058,7 +1058,7 @@ class BackgroundDecodeTest {
       first.cancelAndJoin()
       requestCancelled.countDown()
       assertTrue(pauseEnded.await(DECODE_WAIT_SECONDS, TimeUnit.SECONDS))
-      val second = async(start = CoroutineStart.UNDISPATCHED) { PictureDecoder.decoded(PictureDecoder.previews, key, scope) { base64ToBitmap(preview, it).also { requestedThirdTime.await(DECODE_WAIT_SECONDS, TimeUnit.SECONDS) } } }
+      val second = async(start = CoroutineStart.UNDISPATCHED) { PictureDecoder.decoded(PictureDecoder.previews, key, scope) { base64ToBitmap(preview, it, pictureBox).also { requestedThirdTime.await(DECODE_WAIT_SECONDS, TimeUnit.SECONDS) } } }
       requestedAgain.countDown()
       PictureDecoder.decoded(PictureDecoder.previews, "after", scope) { emptyPicture }
       val third = async(start = CoroutineStart.UNDISPATCHED) { PictureDecoder.decoded(PictureDecoder.previews, key, scope) { error("decoded again") } }

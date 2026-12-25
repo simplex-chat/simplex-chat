@@ -83,8 +83,8 @@ class PictureSandboxTest {
     val jpeg = ByteArrayOutputStream().also { ImageIO.write(still, "jpg", it) }.toByteArray()
     fun uri(size: Int) = "data:image/jpg;base64," + Base64.getEncoder().encodeToString(jpeg.copyOf(size))
     val scope = PictureScope()
-    assertEquals(IntSize(64, 32), base64ToBitmap(uri(65536), scope).let { IntSize(it.width, it.height) })
-    assertSame(errorPicture, base64ToBitmap(uri(65537), scope))
+    assertEquals(IntSize(64, 32), base64ToBitmap(uri(65536), scope, pictureBox).let { IntSize(it.width, it.height) })
+    assertSame(errorPicture, base64ToBitmap(uri(65537), scope, pictureBox))
     assertEquals(IntSize(16, 9), previewSize(uri(65537), scope))
     assertEquals(IntSize(64, 32), decodeBase64Image(uri(65536), 4320, ::pauseBeforePreviewRetry)?.let { IntSize(it.width, it.height) })
     assertNull(decodeBase64Image(uri(65537), 4320, ::pauseBeforePreviewRetry))
@@ -141,13 +141,13 @@ class PictureSandboxTest {
     val (bitmap, animated) = (decodePicture(dataUri(TEST_JPG), null, PictureOrigin.Others, pictureBox) as PictureResult.Opened).value
     assertEquals(1280 to 720, bitmap.width to bitmap.height)
     assertEquals(false, animated)
-    assertSame(errorPicture, base64ToBitmap(dataUri(TEST_JPG), PictureScope()))
+    assertSame(errorPicture, base64ToBitmap(dataUri(TEST_JPG), PictureScope(), pictureBox))
     assertEquals(1280, decodeThemeImage(dataUri(TEST_JPG))?.width)
     assertEquals(true, (decodePicture("$GIFS/animated.gif", null, PictureOrigin.Others, pictureBox) as PictureResult.Opened).value.second)
     assertEquals(1f, bitmap.toPixelMap()[640, 360].alpha)
     val red = BufferedImage(8, 8, BufferedImage.TYPE_INT_RGB).apply { createGraphics().apply { color = java.awt.Color.RED; fillRect(0, 0, 8, 8); dispose() } }
     val png = ByteArrayOutputStream().also { ImageIO.write(red, "png", it) }.toByteArray()
-    assertEquals(Color.Red, base64ToBitmap("data:image/png;base64," + Base64.getEncoder().encodeToString(png), PictureScope()).toPixelMap()[4, 4])
+    assertEquals(Color.Red, base64ToBitmap("data:image/png;base64," + Base64.getEncoder().encodeToString(png), PictureScope(), pictureBox).toPixelMap()[4, 4])
   }
 
   @Test
@@ -168,8 +168,8 @@ class PictureSandboxTest {
 
   @Test
   fun refusedPicturesShowThePlaceholder() {
-    assertEquals(64, base64ToBitmap(dataUri("$GIFS/animated-4320x4321.gif"), PictureScope()).width)
-    assertEquals(64, base64ToBitmap("data:image/png;base64,AAAA", PictureScope()).width)
+    assertEquals(64, base64ToBitmap(dataUri("$GIFS/animated-4320x4321.gif"), PictureScope(), pictureBox).width)
+    assertEquals(64, base64ToBitmap("data:image/png;base64,AAAA", PictureScope(), pictureBox).width)
   }
 
   @Test
@@ -183,7 +183,7 @@ class PictureSandboxTest {
     }
     try {
       val chat = PictureScope()
-      assertSame(errorPicture, base64ToBitmap(icon, chat))
+      assertSame(errorPicture, base64ToBitmap(icon, chat, pictureBox))
       assertEquals(listOf(pictureBox), boxes, "opened again after the pause")
       assertEquals(IntSize(16, 9), previewSize(icon, chat))
       assertEquals(IntSize(16, 9), previewSize(icon, PictureScope()))

@@ -173,7 +173,7 @@ class ImageFullScreenZoomTest {
     simplexWindowState.windowState = WindowState(size = DpSize(800.dp, 600.dp))
     try {
       FakePictures().use {
-        runBlocking { getLoadedImage(ciFile, chatPictureBox(400), PictureScope()) }
+        runBlocking { getLoadedImage(ciFile, chatPictureBox(400), PictureScope(), smallView = false) }
         assertEquals(400 to 200, cachedLoadedImage(ciFile)?.first?.let { it.width to it.height })
         picture.writeBytes(quadrants(2400, 1200, listOf(java.awt.Color.BLUE, java.awt.Color.RED, java.awt.Color.YELLOW, java.awt.Color.GREEN)))
         val open = chatImageOpen
@@ -306,7 +306,7 @@ class ImageFullScreenZoomTest {
     simplexWindowState.windowState = WindowState(size = DpSize(800.dp, 600.dp))
     try {
       FakePictures().use {
-        runBlocking { getLoadedImage(ciFile, chatPictureBox(80), PictureScope()) }
+        runBlocking { getLoadedImage(ciFile, chatPictureBox(80), PictureScope(), smallView = false) }
         assertEquals(true to (80 to 64), cachedLoadedImage(ciFile)?.let { it.second to (it.first.width to it.first.height) })
         val (boxes, restore) = recordOpens()
         try {

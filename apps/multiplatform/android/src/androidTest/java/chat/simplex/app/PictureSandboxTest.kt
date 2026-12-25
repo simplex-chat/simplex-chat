@@ -55,6 +55,7 @@ import chat.simplex.common.platform.getAppFilePath
 import chat.simplex.common.platform.getWallpaperFilePath
 import chat.simplex.common.platform.isAppOnForeground
 import chat.simplex.common.platform.pauseBeforePreviewRetry
+import chat.simplex.common.platform.pictureBox
 import chat.simplex.common.platform.pictureSize
 import chat.simplex.common.platform.previewSize
 import chat.simplex.common.platform.previewWarmUpInputs
@@ -150,7 +151,7 @@ class PictureSandboxTest {
           open(source, key, nonce, origin, maxWidth, maxHeight, info)
         }
       }
-      assertEquals(IntSize(width, 29), base64ToBitmap(preview, PictureScope()).let { IntSize(it.width, it.height) })
+      assertEquals(IntSize(width, 29), base64ToBitmap(preview, PictureScope(), pictureBox).let { IntSize(it.width, it.height) })
       assertEquals(2, opens)
     } finally {
       chatImageOpen = open
@@ -169,8 +170,8 @@ class PictureSandboxTest {
     }.toByteArray()
     fun uri(size: Int) = "data:image/jpg;base64," + Base64.encodeToString(jpeg.copyOf(size), Base64.NO_WRAP)
     val scope = PictureScope()
-    assertEquals(IntSize(64, 32), base64ToBitmap(uri(65536), scope).let { IntSize(it.width, it.height) })
-    assertSame(errorBitmap, base64ToBitmap(uri(65537), scope).asAndroidBitmap())
+    assertEquals(IntSize(64, 32), base64ToBitmap(uri(65536), scope, pictureBox).let { IntSize(it.width, it.height) })
+    assertSame(errorBitmap, base64ToBitmap(uri(65537), scope, pictureBox).asAndroidBitmap())
     assertEquals(IntSize(16, 9), previewSize(uri(65537), scope))
     assertEquals(IntSize(64, 32), decodeBase64Image(uri(65536), 4320, ::pauseBeforePreviewRetry)?.let { IntSize(it.width, it.height) })
     assertNull(decodeBase64Image(uri(65537), 4320, ::pauseBeforePreviewRetry))
@@ -522,7 +523,7 @@ class PictureSandboxTest {
     val open = chatImageOpen
     val nextFrame = chatImageNextFrame
     try {
-      runBlocking { getLoadedImage(file, chatPictureBox(40), PictureScope()) }
+      runBlocking { getLoadedImage(file, chatPictureBox(40), PictureScope(), smallView = false) }
       picture.writeBytes(solid(android.graphics.Color.BLUE, 80, 60))
       val decodes = recordDecodes(mapOf(path to fullDecode))
       val gallery = object : ImageGalleryProvider {
@@ -564,7 +565,7 @@ class PictureSandboxTest {
     val nextFrame = chatImageNextFrame
     val close = chatImageClose
     try {
-      assertNotNull(runBlocking { getLoadedImage(cached, chatPictureBox(40), PictureScope()) })
+      assertNotNull(runBlocking { getLoadedImage(cached, chatPictureBox(40), PictureScope(), smallView = false) })
       chatImageOpen = { source, key, nonce, origin, maxWidth, maxHeight, info ->
         if (source == getAppFilePath(large.fileName)) {
           intArrayOf(0, maxWidth, cacheBytes * 3 / 4 / (maxWidth * 4), 1, 0, 0, 0).copyInto(info)
@@ -575,7 +576,7 @@ class PictureSandboxTest {
       }
       chatImageNextFrame = { image, frame -> if (image == 0L) 0 else nextFrame(image, frame) }
       chatImageClose = { if (it != 0L) close(it) }
-      assertNotNull(runBlocking { getLoadedImage(large, chatPictureBox(MAX_PICTURE_SIDE), PictureScope()) })
+      assertNotNull(runBlocking { getLoadedImage(large, chatPictureBox(MAX_PICTURE_SIDE), PictureScope(), smallView = false) })
       assertNull(cachedLoadedImage(large))
       assertNotNull("a cached picture evicted", cachedLoadedImage(cached))
     } finally {

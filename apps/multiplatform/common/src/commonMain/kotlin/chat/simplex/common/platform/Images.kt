@@ -36,7 +36,7 @@ import java.util.Collections
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.resume
 
-expect fun base64ToBitmap(base64ImageString: String, scope: PictureScope, box: IntSize = pictureBox): ImageBitmap
+expect fun base64ToBitmap(base64ImageString: String, scope: PictureScope, box: IntSize): ImageBitmap
 expect fun cachedBase64Bitmap(base64ImageString: String, box: IntSize = pictureBox): ImageBitmap?
 expect fun cachedBase64Bitmaps(base64ImageString: String): List<Pair<IntSize, ImageBitmap>>
 expect fun cropToSquare(image: ImageBitmap): ImageBitmap

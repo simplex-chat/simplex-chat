@@ -71,7 +71,7 @@ class ReceivedPicturesTest {
 
   @Test
   fun receivedPicturesAreDrawnFromThePixelsOfTheCore() {
-    val bitmap = base64ToBitmap(dataUri(), scope)
+    val bitmap = base64ToBitmap(dataUri(), scope, pictureBox)
     assertEquals(2 to 1, bitmap.width to bitmap.height)
     assertEquals(Color.Magenta, bitmap.toPixelMap()[1, 0])
     assertEquals(1, closed)
@@ -81,11 +81,11 @@ class ReceivedPicturesTest {
   fun aRefusedPictureShowsThePlaceholderAndIsNotOpenedAgainUntilTheSystemWakes() {
     status = { 2 }
     val uri = dataUri()
-    assertEquals(64, base64ToBitmap(uri, scope).width)
-    assertEquals(64, base64ToBitmap(uri, scope).width)
+    assertEquals(64, base64ToBitmap(uri, scope, pictureBox).width)
+    assertEquals(64, base64ToBitmap(uri, scope, pictureBox).width)
     assertEquals(List(2) { uri }, opened)
     clearRefusedPictures()
-    base64ToBitmap(uri, scope)
+    base64ToBitmap(uri, scope, pictureBox)
     assertEquals(List(4) { uri }, opened)
   }
 
@@ -94,7 +94,7 @@ class ReceivedPicturesTest {
     val opens = mutableListOf<Long>()
     status = { opens += System.nanoTime(); if (opens.size == 1) 2 else 0 }
     val uri = dataUri()
-    assertEquals(Color.Magenta, base64ToBitmap(uri, scope).toPixelMap()[1, 0])
+    assertEquals(Color.Magenta, base64ToBitmap(uri, scope, pictureBox).toPixelMap()[1, 0])
     assertEquals(List(2) { uri }, opened)
     assertTrue(opens[1] - opens[0] >= 300L * 1_000_000, "retried after ${(opens[1] - opens[0]) / 1_000_000} ms")
   }
@@ -104,7 +104,7 @@ class ReceivedPicturesTest {
     status = { 2 }
     val uri = "data:image/png;base64," + Base64.getEncoder().encodeToString(ByteArray(65537))
     val started = System.nanoTime()
-    assertEquals(64, base64ToBitmap(uri, scope).width)
+    assertEquals(64, base64ToBitmap(uri, scope, pictureBox).width)
     assertEquals(listOf(uri), opened)
     assertTrue(System.nanoTime() - started < 300L * 1_000_000)
   }
@@ -114,13 +114,13 @@ class ReceivedPicturesTest {
     status = { 2 }
     val uri = dataUri()
     runBlocking {
-      val load = launch(Dispatchers.Default) { PictureDecoder.decoded(PictureDecoder.previews, PreviewKey(uri, pictureBox), scope) { base64ToBitmap(uri, it) } }
+      val load = launch(Dispatchers.Default) { PictureDecoder.decoded(PictureDecoder.previews, PreviewKey(uri, pictureBox), scope) { base64ToBitmap(uri, it, pictureBox) } }
       withTimeout(5_000) { while (synchronized(opened) { opened.isEmpty() }) delay(10) }
       load.cancelAndJoin()
     }
     Thread.sleep(500)
     assertEquals(listOf(uri), synchronized(opened) { opened.toList() })
-    base64ToBitmap(uri, scope)
+    base64ToBitmap(uri, scope, pictureBox)
     assertEquals(List(3) { uri }, opened, "the refusal of the ended pause was kept")
   }
 
@@ -142,7 +142,7 @@ class ReceivedPicturesTest {
     val opens = mutableListOf<Long>()
     status = { opens += System.nanoTime(); frameResult = if (opens.size == 1) -1 else 0; 0 }
     val uri = dataUri()
-    assertEquals(Color.Magenta, base64ToBitmap(uri, scope).toPixelMap()[1, 0])
+    assertEquals(Color.Magenta, base64ToBitmap(uri, scope, pictureBox).toPixelMap()[1, 0])
     assertEquals(List(2) { uri }, opened)
     assertTrue(opens[1] - opens[0] >= 300L * 1_000_000, "retried after ${(opens[1] - opens[0]) / 1_000_000} ms")
   }
@@ -151,15 +151,15 @@ class ReceivedPicturesTest {
   fun aRefusalIsKeptOnlyInTheScopeOfItsChatUntilTheChatOpensAgainOrTheAppReturns() {
     status = { 2 }
     val uri = dataUri()
-    base64ToBitmap(uri, scope)
-    base64ToBitmap(uri, scope)
+    base64ToBitmap(uri, scope, pictureBox)
+    base64ToBitmap(uri, scope, pictureBox)
     assertEquals(List(2) { uri }, opened)
-    base64ToBitmap(uri, PictureScope())
+    base64ToBitmap(uri, PictureScope(), pictureBox)
     assertEquals(List(4) { uri }, opened)
-    base64ToBitmap(uri, scope)
+    base64ToBitmap(uri, scope, pictureBox)
     assertEquals(List(4) { uri }, opened)
     clearRefusedPictures()
-    base64ToBitmap(uri, scope)
+    base64ToBitmap(uri, scope, pictureBox)
     assertEquals(List(6) { uri }, opened)
   }
 
@@ -167,8 +167,8 @@ class ReceivedPicturesTest {
   fun aPictureInAFormatTheCoreDoesNotDecodeIsKeptAsRefused() {
     status = { 1 }
     val uri = dataUri()
-    assertEquals(64, base64ToBitmap(uri, scope).width)
-    base64ToBitmap(uri, scope)
+    assertEquals(64, base64ToBitmap(uri, scope, pictureBox).width)
+    base64ToBitmap(uri, scope, pictureBox)
     assertEquals(listOf(uri), opened)
   }
 
@@ -176,8 +176,8 @@ class ReceivedPicturesTest {
   fun aFailureOtherThanThePicturesIsNotKept() {
     status = { 5 }
     val uri = dataUri()
-    assertEquals(64, base64ToBitmap(uri, scope).width)
-    base64ToBitmap(uri, scope)
+    assertEquals(64, base64ToBitmap(uri, scope, pictureBox).width)
+    base64ToBitmap(uri, scope, pictureBox)
     assertEquals(listOf(uri, uri), opened)
   }
 
@@ -185,8 +185,8 @@ class ReceivedPicturesTest {
   fun aPictureWhoseFrameTheCoreRefusesIsKeptAsRefused() {
     frameResult = -1
     val uri = dataUri()
-    assertEquals(64, base64ToBitmap(uri, scope).width)
-    base64ToBitmap(uri, scope)
+    assertEquals(64, base64ToBitmap(uri, scope, pictureBox).width)
+    base64ToBitmap(uri, scope, pictureBox)
     assertEquals(List(2) { uri }, opened)
   }
 
@@ -194,8 +194,8 @@ class ReceivedPicturesTest {
   fun aFrameThatFailedOtherThanByThePictureIsNotKept() {
     frameResult = -2
     val uri = dataUri()
-    assertEquals(64, base64ToBitmap(uri, scope).width)
-    base64ToBitmap(uri, scope)
+    assertEquals(64, base64ToBitmap(uri, scope, pictureBox).width)
+    base64ToBitmap(uri, scope, pictureBox)
     assertEquals(listOf(uri, uri), opened)
   }
 
@@ -203,8 +203,8 @@ class ReceivedPicturesTest {
   fun aRefusalDuringADecodeAcrossAWakeIsNotKept() {
     status = { clearRefusedPictures(); 2 }
     val uri = dataUri()
-    base64ToBitmap(uri, scope)
-    base64ToBitmap(uri, scope)
+    base64ToBitmap(uri, scope, pictureBox)
+    base64ToBitmap(uri, scope, pictureBox)
     assertEquals(List(4) { uri }, opened)
   }
 
@@ -216,7 +216,7 @@ class ReceivedPicturesTest {
     base64ToBitmap(uri, scope, square)
     assertNotNull(cachedBase64Bitmap(uri, square))
     assertNull(cachedBase64Bitmap(uri))
-    base64ToBitmap(uri, scope)
+    base64ToBitmap(uri, scope, pictureBox)
     assertNotNull(cachedBase64Bitmap(uri))
     assertEquals(listOf(uri, uri), opened)
     assertEquals(listOf(square, pictureBox), boxes)
@@ -224,22 +224,22 @@ class ReceivedPicturesTest {
 
   @Test
   fun aChatFileIsDrawnFromTheCoreAndARefusedOneIsNotOpenedAgain() = withChatFile { file, path ->
-    val (bitmap, animated) = assertNotNull(runBlocking { getLoadedImage(file, landscapeBox, scope) })
+    val (bitmap, animated) = assertNotNull(runBlocking { getLoadedImage(file, landscapeBox, scope, smallView = false) })
     assertEquals(Color.Magenta, bitmap.toPixelMap()[0, 0])
     assertEquals(false, animated)
     clearImageCaches()
     status = { 4 }
-    assertEquals(true, runBlocking { getLoadedImage(file, landscapeBox, scope) }?.second)
+    assertEquals(true, runBlocking { getLoadedImage(file, landscapeBox, scope, smallView = false) }?.second)
     clearImageCaches()
     status = { 2 }
-    assertNull(runBlocking { getLoadedImage(file, landscapeBox, scope) })
-    assertNull(runBlocking { getLoadedImage(file, landscapeBox, scope) })
+    assertNull(runBlocking { getLoadedImage(file, landscapeBox, scope, smallView = false) })
+    assertNull(runBlocking { getLoadedImage(file, landscapeBox, scope, smallView = false) })
     assertEquals(listOf(path, path, path), opened)
   }
 
   @Test
   fun aChatPictureIsOpenedInTheBoxOfItsShownWidthWithin4320PixelsAndOfTheModulesLargestHeight() = withChatFile { file, _ ->
-    runBlocking { getLoadedImage(file, chatPictureBox(816), scope) }
+    runBlocking { getLoadedImage(file, chatPictureBox(816), scope, smallView = false) }
     assertEquals(listOf(IntSize(816, 16384)), boxes)
     assertEquals(IntSize(4320, 16384), chatPictureBox(9000))
     assertEquals(IntSize(1, 16384), chatPictureBox(0))
@@ -250,7 +250,7 @@ class ReceivedPicturesTest {
     runBlocking { getLoadedImage(file, squarePictureBox(108, IntSize(4032, 3024)), scope, smallView = true) }
     assertNotNull(cachedLoadedImage(file, smallView = true))
     assertNull(cachedLoadedImage(file))
-    runBlocking { getLoadedImage(file, landscapeBox, scope) }
+    runBlocking { getLoadedImage(file, landscapeBox, scope, smallView = false) }
     assertNotNull(cachedLoadedImage(file))
     assertEquals(listOf(IntSize(144, 108), landscapeBox), boxes)
     assertEquals(IntSize(108, 144), squarePictureBox(108, IntSize(3024, 4032)))
@@ -276,21 +276,21 @@ class ReceivedPicturesTest {
     status = { requestCancelled.await(5, TimeUnit.SECONDS); 2 }
     val row = "${file.fileId} $path $landscapeBox"
     runBlocking {
-      val load = launch(Dispatchers.Default) { PictureDecoder.decoded(PictureDecoder.pictures, row, scope) { getLoadedImage(file, landscapeBox, it) } }
+      val load = launch(Dispatchers.Default) { PictureDecoder.decoded(PictureDecoder.pictures, row, scope) { getLoadedImage(file, landscapeBox, it, smallView = false) } }
       withTimeout(5_000) { while (synchronized(opened) { opened.isEmpty() }) delay(10) }
       load.cancelAndJoin()
       requestCancelled.countDown()
       withTimeout(5_000) { while (synchronized(PictureDecoder) { PictureKey(row, scope) in PictureDecoder.pictures.requests }) delay(10) }
     }
     status = { 0 }
-    assertNull(runBlocking { PictureDecoder.decoded(PictureDecoder.pictures, row, scope) { getLoadedImage(file, landscapeBox, it) } })
+    assertNull(runBlocking { PictureDecoder.decoded(PictureDecoder.pictures, row, scope) { getLoadedImage(file, landscapeBox, it, smallView = false) } })
     assertEquals(listOf(path), opened)
   }
 
   @Test
   fun aChatPictureRefusedInTheChatIsOpenedAgainWhole() = withChatFile { file, path ->
     status = { 2 }
-    assertNull(runBlocking { getLoadedImage(file, landscapeBox, scope) })
+    assertNull(runBlocking { getLoadedImage(file, landscapeBox, scope, smallView = false) })
     assertNull(decodeReceivedPicture(path, path, null, PictureOrigin.Others, sourceBox, scope))
     assertNull(decodeReceivedPicture(path, path, null, PictureOrigin.Others, sourceBox, scope))
     assertEquals(listOf(landscapeBox, sourceBox), boxes)
