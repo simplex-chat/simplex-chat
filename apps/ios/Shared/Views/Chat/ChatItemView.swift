@@ -54,6 +54,7 @@ struct ChatItemView: View {
     var endButton: AnyView?
     var isFoldCandidate: Bool
     var readMore: (() -> Void)?
+    @State private var loadedMedia: CIMedia?
 
     init(
         chat: Chat,
@@ -100,8 +101,8 @@ struct ChatItemView: View {
     }
 
     private func framedItemView() -> some View {
-        let size: CGSize? = switch chatItem.content.msgContent {
-        case let .image(_, image), let .video(_, image, _): mediaSize(chatItem.media, preview: image, in: pictureScope)
+        let size: CIMedia? = switch chatItem.content.msgContent {
+        case let .image(_, image), let .video(_, image, _): mediaSize(chatItem.media, loaded: loadedMedia, preview: image, in: pictureScope)
         default: nil
         }
         let adjustedMaxWidth = {
@@ -125,6 +126,11 @@ struct ChatItemView: View {
             isFoldCandidate: isFoldCandidate,
             readMore: readMore
         )
+        .if(chatItem.content.msgContent?.isImage == true) { view in
+            view.task(id: chatItem.file) {
+                loadedMedia = await fileMedia(chatItem.media, chatItem.file, in: pictureScope)
+            }
+        }
     }
 }
 

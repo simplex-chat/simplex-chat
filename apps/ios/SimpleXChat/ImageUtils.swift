@@ -1090,8 +1090,38 @@ public func heightRatio(_ size: CGSize) -> CGFloat {
     size.width > 0 ? min(size.height / size.width, 2.33) : 1
 }
 
-public func mediaSize(_ media: CIMedia?, preview base64Encoded: String?, in scope: PictureScope) -> CGSize? {
-    media?.size ?? previewSize(base64Encoded, in: scope)
+public func mediaSize(_ media: CIMedia?, loaded: CIMedia?, preview base64Encoded: String?, in scope: PictureScope) -> CIMedia? {
+    media?.sizeFrom == .file ? media : loaded ?? media ?? previewSize(base64Encoded, in: scope).map { CIMedia(width: Int($0.width), height: Int($0.height), sizeFrom: .preview) }
+}
+
+public func fileMedia(_ media: CIMedia?, _ file: CIFile?, in scope: PictureScope) async -> CIMedia? {
+    guard media?.sizeFrom != .file, let fileSource = getLoadedFileSource(file) else { return nil }
+    return await FilePictureSizes.shared.size(getAppFilePath(fileSource.filePath).path, fileSource.cryptoArgs, in: scope).map { CIMedia(width: Int($0.width), height: Int($0.height), sizeFrom: .file) }
+}
+
+private actor FilePictureSizes {
+    static let shared = FilePictureSizes()
+    private let sizes: NSCache<NSString, NSValue> = {
+        let cache = NSCache<NSString, NSValue>()
+        cache.countLimit = 1000
+        return cache
+    }()
+
+    func size(_ path: String, _ cryptoArgs: CryptoFileArgs?, in scope: PictureScope) -> CGSize? {
+        if let size = sizes.object(forKey: path as NSString) {
+            return size.cgSizeValue
+        }
+        let key = "size \(path)"
+        let wakes = currentPictureWakes()
+        if scope.isRefused(key) { return nil }
+        let header = pictureHeader(.file(path, cryptoArgs), .others)
+        if let size = header.size {
+            sizes.setObject(NSValue(cgSize: size), forKey: path as NSString)
+        } else if header.status != 5 {
+            scope.refuse(key, wakesBefore: wakes)
+        }
+        return header.size
+    }
 }
 
 public func filePictureSize(_ media: CIMedia?, _ file: CIFile?) async -> CGSize? {

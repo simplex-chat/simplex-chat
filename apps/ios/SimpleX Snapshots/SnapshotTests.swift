@@ -2734,7 +2734,7 @@ final class PictureSandboxTests: XCTestCase {
         defer { clearRefusedPictures() }
         XCTAssertEqual(decodedPreview(uri(65536))?.size, CGSize(width: 64, height: 32))
         XCTAssertNil(decodedPreview(uri(65537)))
-        XCTAssertEqual(mediaSize(nil, preview: uri(65537), in: PictureScope()), CGSize(width: 16, height: 9))
+        XCTAssertEqual(mediaSize(nil, loaded: nil, preview: uri(65537), in: PictureScope())?.size, CGSize(width: 16, height: 9))
         try FileManager.default.createDirectory(at: getWallpaperDirectory(), withIntermediateDirectories: true)
         let imported = try XCTUnwrap(ThemeWallpaper(image: uri(65537)).importFromString().imageFile)
         defer { removeWallpaperFile(fileName: imported) }
@@ -2836,15 +2836,19 @@ final class PictureSandboxTests: XCTestCase {
         let name = "box-\(UUID().uuidString).jpg"
         try XCTUnwrap(picture(CGSize(width: 1744, height: 1308), .green).jpegData(compressionQuality: 0.9)).write(to: getAppFilePath(name))
         defer { removeFile(name) }
+        let portraitName = "box-\(UUID().uuidString).jpg"
+        try XCTUnwrap(picture(CGSize(width: 1308, height: 1744), .green).jpegData(compressionQuality: 0.9)).write(to: getAppFilePath(portraitName))
+        defer { removeFile(portraitName) }
         let file = CIFile.getSample(fileId: 9200, fileName: name, filePath: name)
         let item = ChatItem.getSample(1, .directRcv, .now, "", file: file)
+        let portraitItem = ChatItem.getSample(1, .directRcv, .now, "", file: CIFile.getSample(fileId: 9204, fileName: portraitName, filePath: portraitName))
         let landscapePreview = try previewUri(picture(CGSize(width: 40, height: 30), .green))
         let portraitPreview = try previewUri(picture(CGSize(width: 30, height: 40), .green))
         let landscape = CIImageView(chatItem: item, preview: landscapePreview, maxWidth: 310, showFullScreenImage: .constant(false))
-        let portrait = CIImageView(chatItem: item, preview: portraitPreview, maxWidth: 310, showFullScreenImage: .constant(false))
+        let portrait = CIImageView(chatItem: portraitItem, preview: portraitPreview, maxWidth: 310, showFullScreenImage: .constant(false))
         let small = CIImageView(chatItem: item, preview: landscapePreview, maxWidth: 44, smallView: true, showFullScreenImage: .constant(false))
         XCTAssertEqual(try openedBoxes(landscape, of: name), [[930, textureSide]])
-        XCTAssertEqual(try openedBoxes(portrait, of: name), [[698, textureSide]])
+        XCTAssertEqual(try openedBoxes(portrait, of: portraitName), [[698, textureSide]])
         XCTAssertEqual(try openedBoxes(small, of: name), [[176, 132]])
         let chat = try XCTUnwrap(decodedPicture(file, box: CGSize(width: 930, height: CGFloat.infinity)))
         XCTAssertEqual(chat.image.size, CGSize(width: 930, height: 698))
@@ -2945,7 +2949,7 @@ final class PictureSandboxTests: XCTestCase {
         var boxes: [Int32] = []
         let open = chatImageOpen
         chatImageOpen = { source, key, nonce, origin, width, height, info in
-            if let source, !String(cString: source).hasPrefix("data:") { boxes.append(width) }
+            if let source, !String(cString: source).hasPrefix("data:"), width != 0 { boxes.append(width) }
             return open(source, key, nonce, origin, width, height, info)
         }
         defer { chatImageOpen = open }
@@ -3014,8 +3018,8 @@ final class PictureSandboxTests: XCTestCase {
             return open(source, key, nonce, origin, width, height, info)
         }
         defer { chatImageOpen = open }
-        XCTAssertEqual(mediaSize(nil, preview: preview, in: PictureScope()), size)
-        XCTAssertEqual(mediaSize(nil, preview: preview, in: PictureScope()), size)
+        XCTAssertEqual(mediaSize(nil, loaded: nil, preview: preview, in: PictureScope())?.size, size)
+        XCTAssertEqual(mediaSize(nil, loaded: nil, preview: preview, in: PictureScope())?.size, size)
         XCTAssertEqual(opens, 1)
         XCTAssertEqual(decodedPreview(preview)?.size, size)
         XCTAssertEqual(opens, 2)
@@ -3040,17 +3044,17 @@ final class PictureSandboxTests: XCTestCase {
         defer { chatImageOpen = open }
         let chat = PictureScope()
         let unknown = CGSize(width: 16, height: 9)
-        XCTAssertEqual(mediaSize(nil, preview: refused, in: chat), unknown)
-        XCTAssertEqual(mediaSize(nil, preview: refused, in: chat), unknown)
+        XCTAssertEqual(mediaSize(nil, loaded: nil, preview: refused, in: chat)?.size, unknown)
+        XCTAssertEqual(mediaSize(nil, loaded: nil, preview: refused, in: chat)?.size, unknown)
         XCTAssertEqual(opens[refused], 1)
-        XCTAssertEqual(mediaSize(nil, preview: refused, in: PictureScope()), unknown)
+        XCTAssertEqual(mediaSize(nil, loaded: nil, preview: refused, in: PictureScope())?.size, unknown)
         XCTAssertEqual(opens[refused], 2)
-        XCTAssertEqual(mediaSize(nil, preview: failed, in: chat), unknown)
-        XCTAssertEqual(mediaSize(nil, preview: failed, in: chat), unknown)
+        XCTAssertEqual(mediaSize(nil, loaded: nil, preview: failed, in: chat)?.size, unknown)
+        XCTAssertEqual(mediaSize(nil, loaded: nil, preview: failed, in: chat)?.size, unknown)
         XCTAssertEqual(opens[failed], 2)
         statuses = [:]
         clearRefusedPictures()
-        XCTAssertEqual(mediaSize(nil, preview: refused, in: chat), size)
+        XCTAssertEqual(mediaSize(nil, loaded: nil, preview: refused, in: chat)?.size, size)
         XCTAssertEqual(opens[refused], 3)
     }
 
@@ -3132,6 +3136,140 @@ final class PictureSandboxTests: XCTestCase {
         let decoded = try bubble(completed)
         XCTAssertEqual(decoded.firstHeight, fromMedia.firstHeight, accuracy: 1)
         XCTAssertEqual(decoded.settledHeight, decoded.firstHeight, accuracy: 1)
+    }
+
+    func testMediaSizeFromTheFilesSavedSizeElseTheFilesFirstBytesElseThePreviewsSavedSizeElseThePreviewElse16To9() throws {
+        let preview = try previewUri(picture(CGSize(width: 40, height: 31), UIColor(hue: .random(in: 0...1), saturation: 1, brightness: 1, alpha: 1)))
+        let savedFile = CIMedia(width: 50, height: 40, sizeFrom: .file)
+        let savedPreview = CIMedia(width: 41, height: 29, sizeFrom: .preview)
+        let loaded = CIMedia(width: 30, height: 60, sizeFrom: .file)
+        let scope = PictureScope()
+        XCTAssertEqual(mediaSize(savedFile, loaded: loaded, preview: preview, in: scope), savedFile)
+        XCTAssertEqual(mediaSize(savedPreview, loaded: loaded, preview: preview, in: scope), loaded)
+        XCTAssertEqual(mediaSize(nil, loaded: loaded, preview: preview, in: scope), loaded)
+        XCTAssertEqual(mediaSize(savedPreview, loaded: nil, preview: preview, in: scope), savedPreview)
+        XCTAssertEqual(mediaSize(nil, loaded: nil, preview: preview, in: scope), CIMedia(width: 40, height: 31, sizeFrom: .preview))
+        XCTAssertEqual(mediaSize(nil, loaded: nil, preview: "data:image/jpg;base64," + Data(UUID().uuidString.utf8).base64EncodedString(), in: scope), CIMedia(width: 16, height: 9, sizeFrom: .preview))
+        XCTAssertNil(mediaSize(nil, loaded: nil, preview: nil, in: scope))
+    }
+
+    func testFileMediaReadOnceFromTheFilesFirstBytesWhenItsSavedSizeIsNotTheFiles() async throws {
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        let name = "media-\(UUID().uuidString).png"
+        let refusedName = "media-\(UUID().uuidString).png"
+        for fileName in [name, refusedName] {
+            try XCTUnwrap(picture(CGSize(width: 30, height: 60), .green).pngData()).write(to: getAppFilePath(fileName))
+        }
+        defer {
+            removeFile(name)
+            removeFile(refusedName)
+        }
+        let path = getAppFilePath(name).path
+        let refusedPath = getAppFilePath(refusedName).path
+        let lock = NSLock()
+        var reads: [String] = []
+        let open = chatImageOpen
+        chatImageOpen = { source, key, nonce, origin, width, height, info in
+            let opened = source.map { String(cString: $0) } ?? ""
+            if width == 0 && height == 0 {
+                lock.lock()
+                reads.append(opened)
+                lock.unlock()
+            }
+            if opened == refusedPath {
+                info?.pointee.status = 2
+                return nil
+            }
+            return open(source, key, nonce, origin, width, height, info)
+        }
+        defer { chatImageOpen = open }
+        func readCount(_ readPath: String) -> Int {
+            lock.lock()
+            defer { lock.unlock() }
+            return reads.filter { $0 == readPath }.count
+        }
+        let file = CIFile.getSample(fileId: 9205, fileName: name, filePath: name)
+        let refused = CIFile.getSample(fileId: 9206, fileName: refusedName, filePath: refusedName)
+        let chat = PictureScope()
+        let withSavedSize = await fileMedia(CIMedia(width: 30, height: 60, sizeFrom: .file), file, in: chat)
+        let notReceived = await fileMedia(nil, CIFile.getSample(fileId: 9205, fileName: name, filePath: name, fileStatus: .rcvAccepted), in: chat)
+        XCTAssertNil(withSavedSize)
+        XCTAssertNil(notReceived)
+        XCTAssertEqual(readCount(path), 0)
+        let read = await fileMedia(CIMedia(width: 41, height: 29, sizeFrom: .preview), file, in: chat)
+        let readAgain = await fileMedia(nil, file, in: PictureScope())
+        XCTAssertEqual(read, CIMedia(width: 30, height: 60, sizeFrom: .file))
+        XCTAssertEqual(readAgain, read)
+        XCTAssertEqual(readCount(path), 1)
+        let refusedRead = await fileMedia(nil, refused, in: chat)
+        let refusedAgain = await fileMedia(nil, refused, in: chat)
+        XCTAssertNil(refusedRead)
+        XCTAssertNil(refusedAgain)
+        XCTAssertEqual(readCount(refusedPath), 1)
+        let otherScope = await fileMedia(nil, refused, in: PictureScope())
+        XCTAssertNil(otherScope)
+        XCTAssertEqual(readCount(refusedPath), 2)
+    }
+
+    @MainActor
+    func testBubbleTakesTheShapeInItsFilesFirstBytesOnceTheyAreReadUnlessItsFilesSizeIsSaved() throws {
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        let name = "shape-\(UUID().uuidString).png"
+        let refusedName = "shape-\(UUID().uuidString).png"
+        for fileName in [name, refusedName] {
+            try XCTUnwrap(picture(CGSize(width: 30, height: 60), .blue).pngData()).write(to: getAppFilePath(fileName))
+        }
+        defer {
+            removeFile(name)
+            removeFile(refusedName)
+        }
+        let path = getAppFilePath(name).path
+        let refusedPath = getAppFilePath(refusedName).path
+        let preview = try previewUri(picture(CGSize(width: 40, height: 30), .green))
+        let lock = NSLock()
+        var reads: [String] = []
+        let open = chatImageOpen
+        chatImageOpen = { source, key, nonce, origin, width, height, info in
+            let opened = source.map { String(cString: $0) } ?? ""
+            if opened == path || opened == refusedPath {
+                if width == 0 && height == 0 {
+                    lock.lock()
+                    reads.append(opened)
+                    lock.unlock()
+                }
+                if width != 0 || height != 0 || opened == refusedPath {
+                    info?.pointee.status = 2
+                    return nil
+                }
+            }
+            return open(source, key, nonce, origin, width, height, info)
+        }
+        defer {
+            chatImageOpen = open
+            clearRefusedPictures()
+        }
+        func bubble(_ media: CIMedia?, _ fileName: String) throws -> (firstHeight: CGFloat, settledHeight: CGFloat) {
+            let item = ChatItem(
+                chatDir: .directRcv,
+                meta: CIMeta.getSample(1, .now, "", .rcvRead),
+                content: .rcvMsgContent(msgContent: .image(text: "", image: preview)),
+                file: CIFile.getSample(fileId: 9601, fileName: fileName, filePath: fileName),
+                media: media
+            )
+            let rendered = try renderedOffTheMainThread(ChatItemView(chat: Chat(chatInfo: .direct(contact: Contact.sampleData)), im: ItemsModel(secondaryIMFilter: nil), chatItem: item, scrollToItem: { _ in }, maxWidth: 300))
+            return (rendered.firstHeight, rendered.settledHeight)
+        }
+        let fromFile = try bubble(nil, name)
+        XCTAssertEqual(fromFile.settledHeight - fromFile.firstHeight, 450 - 225, accuracy: 1)
+        let fromSavedPreview = try bubble(CIMedia(width: 41, height: 29, sizeFrom: .preview), refusedName)
+        XCTAssertEqual(fromSavedPreview.settledHeight, fromSavedPreview.firstHeight, accuracy: 1)
+        XCTAssertEqual(fromFile.firstHeight - fromSavedPreview.firstHeight, 225 - 300 * 29 / 41, accuracy: 1)
+        let fromSavedFile = try bubble(CIMedia(width: 50, height: 40, sizeFrom: .file), name)
+        XCTAssertEqual(fromSavedFile.settledHeight, fromSavedFile.firstHeight, accuracy: 1)
+        XCTAssertEqual(fromSavedFile.firstHeight - fromFile.firstHeight, 240 - 225, accuracy: 1)
+        lock.lock()
+        defer { lock.unlock() }
+        XCTAssertEqual(reads, [path, refusedPath])
     }
 
     func testPreviewHeaderReadsSucceedAndPrintTheirFootprint() throws {
@@ -4520,10 +4658,10 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertEqual(boxes, [[4320, 4320]])
         let chat = PictureScope()
         let unknown = CGSize(width: 16, height: 9)
-        XCTAssertEqual(mediaSize(nil, preview: icon, in: chat), unknown)
-        XCTAssertEqual(mediaSize(nil, preview: icon, in: PictureScope()), unknown)
+        XCTAssertEqual(mediaSize(nil, loaded: nil, preview: icon, in: chat)?.size, unknown)
+        XCTAssertEqual(mediaSize(nil, loaded: nil, preview: icon, in: PictureScope())?.size, unknown)
         clearRefusedPictures()
-        XCTAssertEqual(mediaSize(nil, preview: icon, in: chat), unknown)
+        XCTAssertEqual(mediaSize(nil, loaded: nil, preview: icon, in: chat)?.size, unknown)
         XCTAssertEqual(boxes, [[4320, 4320], [0, 0]])
     }
 

@@ -21,7 +21,7 @@ struct CILinkView: View {
 
     var body: some View {
         VStack(alignment: .center, spacing: 6) {
-            if let size = mediaSize(media, preview: linkPreview.image, in: pictureScope) {
+            if let size = mediaSize(media, loaded: nil, preview: linkPreview.image, in: pictureScope)?.size {
                 PictureView(previewRequest(linkPreview.image)) { picture in
                     Image(uiImage: picture.image)
                         .resizable()
