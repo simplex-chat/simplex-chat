@@ -4667,6 +4667,37 @@ final class PictureSandboxTests: XCTestCase {
     }
 
     @MainActor
+    func testEachPresentedOpenChatAlertRefusesWithinItsOwnScope() async throws {
+        let broken = "data:image/jpg;base64," + (Data([0xFF, 0xD8, 0xFF, 0xD9]) + Data(UUID().uuidString.utf8)).base64EncodedString()
+        var opens = 0
+        let lock = NSLock()
+        func opened() -> Int {
+            lock.lock()
+            defer { lock.unlock() }
+            return opens
+        }
+        let open = chatImageOpen
+        chatImageOpen = { source, key, nonce, origin, width, height, info in
+            if let source, String(cString: source) == broken, width != 0 {
+                lock.lock()
+                opens += 1
+                lock.unlock()
+            }
+            return open(source, key, nonce, origin, width, height, info)
+        }
+        defer { chatImageOpen = open }
+        for presented in 1...2 {
+            _ = await waitUntil(5) { getTopViewController().map { !$0.isBeingPresented && !$0.isBeingDismissed } ?? false }
+            showOpenChatAlert(profileName: "alice", profileFullName: "", profileImage: ProfileImage(imageStr: broken, size: alertProfileImageSize), theme: snapshotTheme(false).toAppTheme())
+            _ = await waitUntil(5) { (getTopViewController() as? OpenChatAlertViewController).map { !$0.isBeingPresented } ?? false }
+            let alert = try XCTUnwrap(getTopViewController() as? OpenChatAlertViewController)
+            _ = await waitUntil(5) { opened() == 2 * presented && !pictureDecodesPending }
+            XCTAssertEqual(opened(), 2 * presented)
+            await withCheckedContinuation { cont in alert.dismiss(animated: false) { cont.resume() } }
+        }
+    }
+
+    @MainActor
     func testPictureViewKeepsItsContentWhenTheCacheDropsItsPicture() throws {
         let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let uri = try previewUri(picture(CGSize(width: 40, height: 30), UIColor(hue: .random(in: 0...1), saturation: 1, brightness: 1, alpha: 1)))
