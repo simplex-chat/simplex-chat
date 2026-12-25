@@ -129,6 +129,8 @@ Replies (R11 to R14, R18); ‹name› is the name of the channel:
 | `/notice` | `Notice sent: ‹name›` |
 | a command for a channel that the relay does not have, or a message that is not a command | none |
 
+In a reply, each command in the text other than its command line is replaced with `<user command removed>`.
+
 The operators' group is named `Relay operators`. Its command menu:
 
 | Command | Label | Parameters |
