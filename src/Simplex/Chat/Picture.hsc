@@ -59,7 +59,7 @@ import Control.Monad.Except (ExceptT (..), runExceptT, throwError)
 import Control.Monad.IO.Class (liftIO)
 import qualified Data.Aeson.TH as JQ
 import Data.Bifunctor (first)
-import Data.Bits ((.|.))
+import Data.Bits (finiteBitSize, (.|.))
 import Data.ByteString (ByteString)
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Base64 as B64
@@ -109,16 +109,16 @@ pickedLimits :: Limits
 pickedLimits = pickedWithin maxDecodeMemoryMB
 
 pickedWithin :: Int -> Limits
-pickedWithin memoryMB = Limits {maxPixels = 2 ^ (28 :: Int), maxFileBytes = fromIntegral memoryMB * 1048576, memoryMB, displayTime = slowPhones $ TimeLimit 2000 250 40000, prepareTime = slowPhones $ TimeLimit 4000 500 60000}
+pickedWithin memoryMB = Limits {maxPixels = 2 ^ (28 :: Int), maxFileBytes = fromIntegral memoryMB * 1048576, memoryMB, displayTime = TimeLimit 2000 250 40000, prepareTime = TimeLimit 4000 500 60000}
 
 othersLimits :: Limits
-othersLimits = Limits {maxPixels = maxDisplaySide * maxDisplaySide, maxFileBytes = 128 * 1048576, memoryMB = 128, displayTime = slowPhones $ TimeLimit 1000 150 5000, prepareTime = slowPhones $ TimeLimit 2000 300 10000}
+othersLimits = Limits {maxPixels = maxDisplaySide * maxDisplaySide, maxFileBytes = 128 * 1048576, memoryMB = 128, displayTime = TimeLimit 1000 150 5000, prepareTime = TimeLimit 2000 300 10000}
 
 previewLimits :: Limits
-previewLimits = Limits {maxPixels = 2048 * 2048, maxFileBytes = 65536, memoryMB = 40, displayTime = slowPhones $ TimeLimit 50 0 50, prepareTime = slowPhones $ TimeLimit 50 0 50}
+previewLimits = Limits {maxPixels = 2048 * 2048, maxFileBytes = 65536, memoryMB = 40, displayTime = TimeLimit 50 0 50, prepareTime = TimeLimit 50 0 50}
 
-slowPhones :: TimeLimit -> TimeLimit
-slowPhones (TimeLimit base perMegapixel maxTime) = TimeLimit (base * 1.5) (perMegapixel * 1.5) (maxTime * 1.5)
+slowPhoneFactor :: Double
+slowPhoneFactor = if finiteBitSize (0 :: Int) == 32 then 1.5 else 1
 
 data Failure = FUnsupported | FUnknownFormat String | FTooLarge | FRefused String | FTransient String
   deriving (Eq, Show)
@@ -453,7 +453,7 @@ withCallLimits call callLimits@Limits {memoryMB} action =
     action limits
 
 timeoutNs :: Double -> Word64
-timeoutNs ms = round (max 0 ms * 1000000)
+timeoutNs ms = round (max 0 ms * slowPhoneFactor * 1000000)
 
 peekHeader :: Ptr () -> IO (Either Failure ImageHeader)
 peekHeader header = do

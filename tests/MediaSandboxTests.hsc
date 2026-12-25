@@ -698,10 +698,10 @@ testNeverEnding :: IO ()
 testNeverEnding = do
   (deadline, t1) <- timed $ spinSandbox defaultLimits {displayTime = fixed 100}
   deadline `shouldBe` Left (FRefused "deadline exceeded")
-  t1 `shouldSatisfy` \t -> t >= 0.1 && t < 1
+  t1 `shouldSatisfy` \t -> t >= 0.1 * deadlineFactor && t < 1
   (recursionDeadline, t2) <- timed $ treeSandbox defaultLimits {displayTime = fixed 100} 30
   recursionDeadline `shouldBe` Left (FRefused "deadline exceeded")
-  t2 `shouldSatisfy` \t -> t >= 0.1 && t < 1
+  t2 `shouldSatisfy` \t -> t >= 0.1 * deadlineFactor && t < 1
 
 testHeaderDeadline :: IO ()
 testHeaderDeadline = do
@@ -710,14 +710,14 @@ testHeaderDeadline = do
   t1 `shouldSatisfy` \t -> t >= 0.05 && t < 1
   (large, t2) <- timed $ headerSpin 65537
   large `shouldBe` Left (FRefused "deadline exceeded")
-  t2 `shouldSatisfy` \t -> t >= 2 && t < 3
+  t2 `shouldSatisfy` \t -> t >= 2 * deadlineFactor && t < 2 * deadlineFactor + 1
   header <- headerOf defaultLimits (InputBytes bmp)
   (slowRead, t3) <- timed $ headerOf defaultLimits $ readerInput bmp \offset p n -> threadDelay 200000 >> bytesReader bmp offset p n
   slowRead `shouldBe` header
   t3 `shouldSatisfy` (>= 0.2)
-  (stalled, t4) <- timed $ headerOf defaultLimits {displayTime = fixed 1000} $ readerInput bmp \offset p n -> threadDelay 1500000 >> bytesReader bmp offset p n
+  (stalled, t4) <- timed $ headerOf defaultLimits {displayTime = fixed 1000} $ readerInput bmp \offset p n -> threadDelay (round $ 1500000 * deadlineFactor) >> bytesReader bmp offset p n
   stalled `shouldBe` Left (FRefused "deadline exceeded")
-  t4 `shouldSatisfy` \t -> t >= 1.5 && t < 2.5
+  t4 `shouldSatisfy` \t -> t >= 1.5 * deadlineFactor && t < 1.5 * deadlineFactor + 1
   (busyRead, t5) <- timed $ headerOf defaultLimits $ readerInput bmp \offset p n -> busyFor 200000000 >> bytesReader bmp offset p n
   busyRead `shouldBe` header
   t5 `shouldSatisfy` (>= 0.2)
@@ -740,7 +740,7 @@ testCallDeadlines = do
     withSession call limits (InputBytes input) (\session _ _ stepMs _ _ -> round stepMs <$ liftIO (finalizeForeignPtr session)) `shouldReturn` Right (ms :: Int)
   (prepareSpin, t) <- timed $ testCallAs CallPrepare limits \l -> sandboxSpin l 0
   prepareSpin `shouldBe` Left (FRefused "deadline exceeded")
-  t `shouldSatisfy` \s -> s >= 0.7 && s < 1.6
+  t `shouldSatisfy` \s -> s >= 0.7 * deadlineFactor && s < 1.6
 
 testDeadlinesOfConcurrentCalls :: IO ()
 testDeadlinesOfConcurrentCalls = do
@@ -752,7 +752,7 @@ testDeadlinesOfConcurrentCalls = do
     pure done
   forM_ calls \done -> do
     (timeout, (status, t)) <- takeMVar done
-    let deadline = fromIntegral timeout / 1000
+    let deadline = fromIntegral timeout / 1000 * deadlineFactor
     status `shouldBe` Left (FRefused "deadline exceeded")
     t `shouldSatisfy` \s -> s >= deadline && s < deadline + 0.9
 
@@ -766,7 +766,7 @@ testWaitingCalls = do
   results <- mapM takeMVar calls
   map fst results `shouldBe` replicate 8 (Left (FRefused "deadline exceeded"))
   let spans = map snd results
-  (sort (map (uncurry subtract) spans), spans) `shouldSatisfy` \(ts, _) -> all (< 0.4) (take 4 ts) && all (>= 0.35) (drop 4 ts)
+  (sort (map (uncurry subtract) spans), spans) `shouldSatisfy` \(ts, _) -> all (< 0.4 * deadlineFactor) (take 4 ts) && all (>= 0.35 * deadlineFactor) (drop 4 ts)
   where
     spanned origin action = do
       begin <- sandboxNowNs
@@ -784,7 +784,7 @@ testDeadlineFromItsHostThread = do
     (status, t) <- timed $ sandboxSpin l 0 message
     status <$ putMVar inCall t
   result `shouldBe` Left (FRefused "deadline exceeded")
-  takeMVar inCall >>= (`shouldSatisfy` \t -> t >= 0.2 && t < 1.1)
+  takeMVar inCall >>= (`shouldSatisfy` \t -> t >= 0.2 * deadlineFactor && t < 1.1)
 
 testDisplayBesidePrepares :: IO ()
 testDisplayBesidePrepares = do
