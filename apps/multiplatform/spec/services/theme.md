@@ -117,7 +117,7 @@ In-memory reset of a `ThemeModeOverride` state.
 
 **`saveAndApplyThemeOverrides()`** ([line 188](../../common/src/commonMain/kotlin/chat/simplex/common/ui/theme/ThemeManager.kt#L188)):
 
-Imports a complete `ThemeOverrides` (from YAML). Handles wallpaper image import (base64 to file), replaces existing override for the same type, and applies.
+Imports a complete `ThemeOverrides` (from YAML), whose wallpaper image is written to a file before the call (`importFromString`, called off the UI thread in Appearance.kt), replaces existing override for the same type, and applies.
 
 **`currentThemeOverridesForExport()`** ([line 92](../../common/src/commonMain/kotlin/chat/simplex/common/ui/theme/ThemeManager.kt#L92)):
 
