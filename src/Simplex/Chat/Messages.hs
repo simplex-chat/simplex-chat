@@ -1233,7 +1233,8 @@ data SndMessage = SndMessage
     sharedMsgId :: SharedMsgId,
     msgBody :: MsgBody,
     signedMsg_ :: Maybe SignedMsg,
-    msgConts :: [SndMessage]
+    msgConts :: [SndMessage],
+    sentQuote :: Maybe MsgContent
   }
   deriving (Show)
 

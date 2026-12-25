@@ -50,7 +50,7 @@ longMsgTests = describe "Long messages" $ do
   it "splits 16,000 characters in 2 blocks" $
     splitsInBlocks 2 $ MCText $ T.replicate 16000 "a"
   it "splits 12,000 Chinese characters beside an image in 4 blocks" $
-    splitsInBlocks 4 $ MCImage (T.replicate 12000 "中") $ ImageData $ "data:image/jpg;base64,/9j/" <> T.replicate 13974 "A"
+    splitsInBlocks 4 $ MCImage (T.replicate 12000 "中") fullPreview
   it "splits 15,000 emoji in 4 blocks, and does not split 16,000" $ do
     splitsInBlocks 4 $ MCText $ T.replicate 15000 "😀"
     let evt = XMsgNew $ mcSimple $ MCText $ T.replicate 16000 "😀"
@@ -64,17 +64,26 @@ longMsgTests = describe "Long messages" $ do
     updateChanged (L.nonEmpty [msgPart " more"]) (MCText "start") (MCText "start") `shouldBe` True
   it "quotes 1,000 bytes of JSON text in an image reply" $
     quoteContent (MCImage "" $ ImageData "") (MCText $ T.replicate 1000 "\n") Nothing `shouldBe` MCText (T.replicate 500 "\n")
+  it "cuts the quote of an image reply with a long caption to the room its split leaves" $ do
+    let caption = T.replicate 3000 "c"
+    Just (headEvt, conts) <- pure $ fitLongMsg supportedChatVRange $ XMsgNew $ mcQuote (QuotedMsg quotedRef $ MCText $ T.replicate 2000 "q") $ MCImage caption fullPreview
+    all fits (headEvt : map (XMsgCont itemMsgId) conts) `shouldBe` True
+    (\(headText, _, _) -> headText <> T.concat conts) <$> eventText (headStart headEvt) `shouldBe` Just caption
+    Just QuotedMsg {content = MCText quoted} <- pure $ cmToQuotedMsg $ ACME SJson headEvt
+    T.length quoted `shouldSatisfy` (\n -> n > 0 && n < 2000)
   where
     splitsInBlocks n mc = do
       Just (headEvt, conts) <- pure $ splitLongMsg supportedChatVRange (XMsgNew $ mcSimple mc)
-      let itemMsgId = SharedMsgId "\1\2\3\4\5\6\7\8\9\10\11\12\13\14\15\16"
-          fits evt = case encodeChatMessage maxEncodedMsgLength (ChatMessage supportedChatVRange (Just itemMsgId) evt) of
-            ECMEncoded _ -> True
-            ECMLarge -> False
       length conts + 1 `shouldBe` n
       eventMoreParts headEvt `shouldBe` Just (L.map msgPart conts)
       all fits (headEvt : map (XMsgCont itemMsgId) (L.toList conts)) `shouldBe` True
       (\(headText, _, _) -> headText <> T.concat (L.toList conts)) <$> eventText (headStart headEvt) `shouldBe` Just (msgContentText mc)
+    itemMsgId = SharedMsgId "\1\2\3\4\5\6\7\8\9\10\11\12\13\14\15\16"
+    fits evt = case encodeChatMessage maxEncodedMsgLength (ChatMessage supportedChatVRange (Just itemMsgId) evt) of
+      ECMEncoded _ -> True
+      ECMLarge -> False
+    fullPreview = ImageData $ "data:image/jpg;base64,/9j/" <> T.replicate 13974 "A"
+    quotedRef = MsgRef {msgId = Just itemMsgId, sentAt = systemToUTCTime $ MkSystemTime 1 0, sent = False, memberId = Nothing}
 
 connectTargetTests :: Spec
 connectTargetTests = describe "Connect target" $

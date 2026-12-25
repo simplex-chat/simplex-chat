@@ -58,7 +58,7 @@ batchingTests = describe "message batching tests" $ do
   it "shortens forwarded member names" testFwdMemberName
 
 instance IsString SndMessage where
-  fromString s = SndMessage {msgId, sharedMsgId = SharedMsgId "", msgBody = s', signedMsg_ = Nothing, msgConts = []}
+  fromString s = SndMessage {msgId, sharedMsgId = SharedMsgId "", msgBody = s', signedMsg_ = Nothing, msgConts = [], sentQuote = Nothing}
     where
       s' = encodeUtf8 $ T.pack s
       msgId = fromInteger $ os2ip s'
@@ -154,7 +154,7 @@ testImageFitsSingleBatch = do
 
   let xMsgNewStr = B.replicate xMsgNewRoundedSize 1
       descrStr = B.replicate descrRoundedSize 2
-      msg s = SndMessage {msgId = 0, sharedMsgId = SharedMsgId "", msgBody = s, signedMsg_ = Nothing, msgConts = []}
+      msg s = SndMessage {msgId = 0, sharedMsgId = SharedMsgId "", msgBody = s, signedMsg_ = Nothing, msgConts = [], sentQuote = Nothing}
       batched = "[" <> xMsgNewStr <> "," <> descrStr <> "]"
 
   runBatcherTest' BMJson maxEncodedMsgLength [msg xMsgNewStr, msg descrStr] [] [batched]
@@ -181,7 +181,7 @@ testBatchContinuations = do
 testLargeElementWithoutLimit :: IO ()
 testLargeElementWithoutLimit = do
   let large = B.replicate (maxEncodedMsgLength + 1) 1
-      msg s = SndMessage {msgId = 0, sharedMsgId = SharedMsgId "", msgBody = s, signedMsg_ = Nothing, msgConts = []}
+      msg s = SndMessage {msgId = 0, sharedMsgId = SharedMsgId "", msgBody = s, signedMsg_ = Nothing, msgConts = [], sentQuote = Nothing}
       batched maxLen_ =
         let (errors, batches) = partitionEithers $ batchMessages BMBinary maxLen_ $ map (Right . msg) ["a", "b", large, "c"]
          in (length errors, [body | MsgBatch body _ <- batches])

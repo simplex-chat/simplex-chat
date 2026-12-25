@@ -5279,8 +5279,12 @@ processChatCommand cxt nm = \case
       [Either ChatError (NewSndChatItemData c)]
     prepareSndItemsData =
       zipWith4 $ \(ComposedMessage {msgContent, priority}, itemForwarded, ts, mm) f q -> \case
-        Right msg -> Right $ NewSndChatItemData msg (CISndMsgContent msgContent) ts mm f q itemForwarded priority
+        Right msg@SndMessage {sentQuote} -> Right $ NewSndChatItemData msg (CISndMsgContent msgContent) ts mm f (sentCIQuote sentQuote <$> q) itemForwarded priority
         Left e -> Left e -- step over original error
+    sentCIQuote :: Maybe MsgContent -> CIQuote c -> CIQuote c
+    sentCIQuote sentQuote_ cq@CIQuote {chatDir, itemId, sharedMsgId, sentAt, content} = case sentQuote_ of
+      Just qc | qc /= content -> mkCIQuote chatDir itemId sharedMsgId sentAt qc
+      _ -> cq
     processSendErrs :: ([ChatError], [ChatItem c d]) -> CM ()
     processSendErrs = \case
       -- no errors

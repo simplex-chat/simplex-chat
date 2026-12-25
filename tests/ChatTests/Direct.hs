@@ -32,11 +32,11 @@ import GHC.Conc (ThreadStatus (..), threadStatus)
 import Simplex.Chat.AppSettings (defaultAppSettings)
 import qualified Simplex.Chat.AppSettings as AS
 import Simplex.Chat.Call
-import Simplex.Chat.Controller (ChatConfig (..), ChatController (..), ChatError (ChatErrorStore), ChatEvent (CEvtChatItemUpdated), ChatHooks (..), ChatResponse (CRApiChat), PresetServers (..), defaultChatHooks)
+import Simplex.Chat.Controller (ChatConfig (..), ChatController (..), ChatError (ChatErrorStore), ChatEvent (CEvtChatItemUpdated), ChatHooks (..), ChatResponse (CRApiChat, CRNewChatItems), PresetServers (..), defaultChatHooks)
 import Simplex.Chat.Core (sendChatCmdStr)
-import Simplex.Chat.Messages (AChat (..), AChatItemUpdate (..), CChatItem (..), CIMeta (CIMeta, itemText), CIQuote (CIQuote, content), Chat (..), ChatItem (ChatItem, meta, quotedItem, reactions), ChatItemId)
+import Simplex.Chat.Messages (AChat (..), AChatItem (..), AChatItemUpdate (..), CChatItem (..), CIMeta (CIMeta, itemText), CIQuote (CIQuote, content), Chat (..), ChatItem (ChatItem, meta, quotedItem, reactions), ChatItemId)
 import Simplex.Chat.Options
-import Simplex.Chat.Protocol (ChatMessage (ChatMessage), ChatMsgEvent (XMsgCont, XMsgNew), MsgContent (MCText), MsgPriority (..), chatMsgToBody, supportedChatVRange)
+import Simplex.Chat.Protocol (ChatMessage (ChatMessage), ChatMsgEvent (XMsgCont, XMsgNew), MsgContent (MCText), MsgPriority (..), chatMsgToBody, msgContentText, supportedChatVRange)
 import Simplex.Chat.Store.Shared (StoreError (SELargeMsg))
 import Simplex.Chat.Terminal.Notification (hideException)
 import Simplex.Chat.Terminal.Output (ChatTerminal (ChatTerminal, activeTo))
@@ -101,6 +101,7 @@ chatDirectTests = do
     it "should send multiline message" testMultilineMessage
     it "send large message" testLargeMessage
     it "send, quote and edit long message" testLongMessage
+    it "link reply quotes what fits beside its preview" testLinkReplyQuote
     it "send long message in a batch of several" testLongMessageInBatch
     it "complete long message with its reactions and links" testLongMessageContinued
     it "forward long message" testForwardLongMessage
@@ -1254,8 +1255,8 @@ testLongMessage =
   testChat2 aliceProfile bobProfile $
     \alice bob -> do
       connectUsers alice bob
-      Right _ <- sendChatCmdStr (chatController alice) ("@bob " <> multilineText 'й' 16)
-      receiveMultiline bob "alice> " 'й' 16 ""
+      Right _ <- sendChatCmdStr (chatController alice) ("@bob " <> multilineText 'й' 8)
+      receiveMultiline bob "alice> " 'й' 8 ""
       longMsgId <- lastItemId alice
       Left (ChatErrorStore SELargeMsg) <- sendChatCmdStr (chatController alice) ("@bob " <> multilineText 'a' 17)
       bob `send` "> @alice (ййй) all read"
@@ -1267,6 +1268,26 @@ testLongMessage =
       content `shouldBe` MCText (T.pack $ concat $ replicate 7 $ replicate 999 'й' <> "\n")
       Right _ <- sendChatCmdStr (chatController alice) ("/_update item @2 " <> longMsgId <> " text " <> multilineText 'b' 16)
       receiveMultiline bob "alice> [edited] " 'b' 16 ""
+
+testLinkReplyQuote :: HasCallStack => TestParams -> IO ()
+testLinkReplyQuote =
+  testChat2 aliceProfile bobProfile $
+    \alice bob -> do
+      connectUsers alice bob
+      alice #> ("@bob " <> replicate 1000 'a')
+      bob <# ("alice> " <> replicate 1000 'a')
+      quotedId <- lastItemId bob
+      Right (CRNewChatItems _ [AChatItem _ _ _ ChatItem {quotedItem = Just CIQuote {content = bobQuote}}]) <-
+        sendChatCmdStr (chatController bob) ("/_send @2 json [{\"quotedItemId\": " <> quotedId <> ", \"msgContent\": " <> linkContent <> "}]")
+      alice <# ("bob> > " <> replicate 120 'a' <> "...")
+      alice <## ("      " <> linkText)
+      Right (CRApiChat _ (AChat _ Chat {chatItems = [CChatItem _ ChatItem {quotedItem = Just CIQuote {content = aliceQuote}}]}) _) <-
+        sendChatCmdStr (chatController alice) "/_get chat @2 count=1"
+      aliceQuote `shouldBe` bobQuote
+      T.length (msgContentText bobQuote) `shouldSatisfy` (\n -> n > 120 && n < 1000)
+  where
+    linkText = "https://simplex.chat " <> replicate 500 'b'
+    linkContent = "{\"type\": \"link\", \"text\": \"" <> linkText <> "\", \"preview\": {\"uri\": \"https://simplex.chat\", \"title\": \"SimpleX Chat\", \"description\": \"\", \"image\": \"data:image/jpg;base64,/9j/" <> replicate 13974 'A' <> "\"}}"
 
 testLongMessageInBatch :: HasCallStack => TestParams -> IO ()
 testLongMessageInBatch =

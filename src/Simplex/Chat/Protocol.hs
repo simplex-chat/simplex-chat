@@ -1157,21 +1157,38 @@ headStart ev
       (`setText` parts) <$> T.stripSuffix olderAppsLine t
   | otherwise = ev
 
+fitLongMsg :: VersionRangeChat -> ChatMsgEvent 'Json -> Maybe (ChatMsgEvent 'Json, [Text])
+fitLongMsg vr = \case
+  XMsgNew mc@MsgContainer {content, quote = Just QuotedMsg {msgRef, content = qc}}
+    | hasPreview content, Just qt <- splittableText qc ->
+        let withQuote t = XMsgNew (mc :: MsgContainer) {quote = Just QuotedMsg {msgRef, content = (qc {text = t} :: MsgContent)}}
+            cutQuote n = withQuote $ fst $ splitAtJsonSize n qt
+            noQuote = withQuote ""
+            room = blockRoom vr noQuote
+         in if room >= 0
+              then Just (cutQuote room, [])
+              else do
+                (_, _, setText) <- eventText noQuote
+                splitText (cutQuote $ blockRoom vr $ setText olderAppsLine $ Just maxParts) <|> splitText noQuote
+  evt -> splitText evt
+  where
+    splitText = fmap (fmap L.toList) . splitLongMsg vr
+    hasPreview = \case
+      MCLink {} -> True
+      MCImage {} -> True
+      MCVideo {} -> True
+      _ -> False
+
 splitLongMsg :: VersionRangeChat -> ChatMsgEvent 'Json -> Maybe (ChatMsgEvent 'Json, L.NonEmpty Text)
 splitLongMsg vr evt = do
   (t, _, setText) <- eventText evt
-  let headRoom = maxEncodedMsgLength - eventSize (setText olderAppsLine $ Just maxParts)
+  let headRoom = blockRoom vr (setText olderAppsLine $ Just maxParts)
       (start, rest) = lineCut $ splitAtJsonSize headRoom t
   guard $ headRoom >= 0
   conts <- L.nonEmpty =<< contTexts maxMoreParts rest
   pure (setText (start <> olderAppsLine) (Just $ L.map msgPart conts), conts)
   where
-    contRoom = maxEncodedMsgLength - eventSize (XMsgCont placeholderMsgId "")
-    maxParts = placeholderPart L.:| replicate (maxMoreParts - 1) placeholderPart
-    placeholderPart = MsgPart {partLength = maxEncodedMsgLength, partHash = B64UrlByteString $ B.replicate 32 '0'}
-    placeholderMsgId = SharedMsgId $ B.replicate 16 '0'
-    eventSize e = case chatToAppMessage ChatMessage {chatVRange = vr, msgId = Just placeholderMsgId, chatMsgEvent = e} of
-      AMJson m -> fromIntegral $ LB.length $ J.encode m
+    contRoom = blockRoom vr (XMsgCont placeholderMsgId "")
     lineCut (start, rest) = case T.breakOnEnd "\n" start of
       (start', end) | not (T.null start') && T.length end <= 1000 -> (start', end <> rest)
       _ -> (start, rest)
@@ -1182,6 +1199,18 @@ splitLongMsg vr evt = do
       | otherwise = (c :) <$> contTexts (n - 1) r'
       where
         (c, r') = splitAtJsonSize contRoom r
+
+blockRoom :: VersionRangeChat -> ChatMsgEvent 'Json -> Int
+blockRoom vr e = case chatToAppMessage ChatMessage {chatVRange = vr, msgId = Just placeholderMsgId, chatMsgEvent = e} of
+  AMJson m -> maxEncodedMsgLength - fromIntegral (LB.length $ J.encode m)
+
+maxParts :: L.NonEmpty MsgPart
+maxParts = placeholderPart L.:| replicate (maxMoreParts - 1) placeholderPart
+  where
+    placeholderPart = MsgPart {partLength = maxEncodedMsgLength, partHash = B64UrlByteString $ B.replicate 32 '0'}
+
+placeholderMsgId :: SharedMsgId
+placeholderMsgId = SharedMsgId $ B.replicate 16 '0'
 
 splitAtJsonSize :: Int -> Text -> (Text, Text)
 splitAtJsonSize n s = T.splitAt (length $ takeWhile (<= n) $ scanl1 (+) $ map charSize $ T.unpack s) s

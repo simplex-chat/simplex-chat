@@ -1447,8 +1447,8 @@ sendHistory user gInfo@GroupInfo {membership} m@GroupMember {activeConn = Just c
     addFwdElement (fwd, vm) els = case vm of
       VMUnsigned ChatMessage {chatVRange, msgId = Just itemMsgId, chatMsgEvent}
         | B.length (fst el) + 4 > maxForwardBatchLength,
-          Just (headEvt, conts) <- splitLongMsg chatVRange chatMsgEvent ->
-            fwdElement (ChatMessage chatVRange (Just itemMsgId) headEvt) : map (fwdElement . ChatMessage chatVRange Nothing . XMsgCont itemMsgId) (L.toList conts) <> els
+          Just (headEvt, conts) <- fitLongMsg chatVRange chatMsgEvent ->
+            fwdElement (ChatMessage chatVRange (Just itemMsgId) headEvt) : map (fwdElement . ChatMessage chatVRange Nothing . XMsgCont itemMsgId) conts <> els
       _ -> el : els
       where
         el = encodeFwdElementBodyLen fwd vm
@@ -2435,11 +2435,12 @@ createSndMessages idsEvents = do
     createMsg :: DB.Connection -> TVar ChaChaDRG -> VersionRangeChat -> (ConnOrGroupId, Maybe MsgSigning, ChatMsgEvent e) -> IO (Either ChatError SndMessage)
     createMsg db g vr (connOrGroupId, msgSigning_, evnt) = runExceptT $ do
       withExceptT ChatErrorStore $ createMsg_ msgSigning_ evnt `catchError` \case
-        SELargeMsg | SJson <- encoding @e, Just (headEvt, conts) <- splitLongMsg vr evnt -> do
+        SELargeMsg | SJson <- encoding @e, Just (headEvt, conts) <- fitLongMsg vr evnt -> do
           msg@SndMessage {sharedMsgId} <- createMsg_ msgSigning_ headEvt
           let itemMsgId = case headEvt of XMsgUpdate {msgId} -> msgId; _ -> sharedMsgId
+              sentQuote = case headEvt of XMsgNew MsgContainer {quote = Just QuotedMsg {content}} -> Just content; _ -> Nothing
           msgConts <- mapM (createMsg_ Nothing . XMsgCont itemMsgId) conts
-          pure msg {msgConts = L.toList msgConts}
+          pure msg {msgConts, sentQuote}
         e -> throwError e
       where
         createMsg_ :: Maybe MsgSigning -> ChatMsgEvent e -> ExceptT StoreError IO SndMessage
