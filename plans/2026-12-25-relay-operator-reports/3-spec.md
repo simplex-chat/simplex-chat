@@ -69,7 +69,9 @@ The item content is stored as JSON in `chat_items.item_content` (`DBRcvGroupEven
 `CRNUnknown` keeps the received object, so an item of an unknown notice is parsed as the known notice after an upgrade.
 Item text: `CRNSuspended` "Delivery of this channel is suspended."; `CRNResumed` "Delivery of this channel is resumed.";
 `CRNText` its text; `CRNUnknown` "Relay notice".
-The item is saved with `ciContentTexts` (Internal.hs:371-372), so its text has markdown at once;
+The item is a received group event item of the relay's message, saved by `saveRcvChatItem`
+as received group events are, such as `RGEMemberLeft` (Subscriber.hs:3947);
+its content is passed with `ciContentTexts` (Internal.hs:371-372), so its text has markdown at once;
 items read from the database get it from `parsedCIContent` (Messages.hs:671-672).
 `ciRequiresAttention` of `RGERelayNotice`: True, as `RGEUserRole` (CIContent.hs:238), for every notice:
 the item is created unread (`ciCreateStatus`, Messages.hs:1146-1152),
@@ -134,9 +136,8 @@ the database form of `ReportRelayStatus` is its JSON text: `new`, `sent`, `recei
 `src/Simplex/Chat/Controller.hs`:
 - `RelayCommand`: new;
 - `RelayCommandAction`: new;
-- `RelayOperatorsEvent`: new;
 - `ChatConfig`: five fields added;
-- `ChatController`: three fields added;
+- `ChatController`: one field added;
 - `ChatCommand`: eight constructors added;
 - `ChatResponse`: seven constructors added;
 - `ChatEvent`: one constructor added.
@@ -149,10 +150,6 @@ data RelayCommand = RelayCommand
 
 data RelayCommandAction = RCASuspend | RCAResume | RCALeave | RCAAllow | RCADelete | RCANotice Text
 
-data RelayOperatorsEvent
-  = ROECommand {groupMemberId :: GroupMemberId, text :: Text}
-  | ROEFirstOwner {groupMemberId :: GroupMemberId}
-
 data ChatConfig = ChatConfig
   { ...,
     relayReportDelay :: NominalDiffTime, -- 10 s
@@ -164,8 +161,6 @@ data ChatConfig = ChatConfig
 
 data ChatController = ChatController
   { ...,
-    relayOperatorsQ :: TBQueue RelayOperatorsEvent,
-    relayOperatorsAsync :: TVar (Maybe (Async ())),
     reportsFileLock :: Lock -- one writer of the reports file; a Lock as chatLock (Controller.hs:326)
   }
 
@@ -236,12 +231,16 @@ with a member ID, only to that owner. The owners are read from the database at t
 ```haskell
 relayCommandP :: Parser RelayCommand
 relayCommandReply :: RelayCommandAction -> ShortLinkContact -> GroupName -> Text
-runRelayOperators :: User -> CM ()
+relayChatHooks :: TMVar ChatController -> TQueue ChatEvent -> ChatHooks -> ChatHooks
+runRelayOperators :: TMVar ChatController -> TQueue ChatEvent -> IO ()
 ```
 
-`relayCommandP`, of a whole message text: `/`, the keyword (`suspend`, `resume`, `leave`, `allow`, `delete`,
-`notice`), a space, the channel link in either scheme; for `notice`, a space and the text to the end;
-then the end of input.
+`relayCommandP` has the shape of `directoryCmdP` (Directory/Events.hs:201-243): `/`, the keyword up to a space
+(`A.takeTill isSpace`): `suspend`, `resume`, `leave`, `allow`, `delete` or `notice`;
+then the parameters of the keyword: a space and the channel link in either scheme; for `notice`, a space and the text.
+It parses the whole text with its trailing spaces dropped, followed by `A.endOfInput`, as `crDirectoryEvent_` does
+(Directory/Events.hs:108).
+`relayChatHooks` and `runRelayOperators`: section 2, "Commands in the operators' group".
 A command line in a post or a reply is written `/'‹keyword› ‹link›'edit`:
 a quoted command (Markdown.hs:453, :1045-1052) with the flag `edit` (section 8).
 
@@ -458,8 +457,8 @@ Store/Messages.hs:248): it is not posted, and the reporter gets no `x.grp.relay.
 | `APICreateOperatorsGroup` | owner | owner | `APIDeleteGroupLink` when a link remains, `APICreateGroupLink`, its deletion after `operatorsLinkTTL` |
 | `APICreateOperatorsGroup` | member | member | error of `APICreateGroupLink`, which requires the role admin (Commands.hs:3467) |
 | start of the relay | owner, link | owner, no link | `APIDeleteGroupLink`, before the options |
-| a member connects via the relay's group link | owner, link | owner, no link | `ROEFirstOwner`: `APIMembersRole` owner, `APIDeleteGroupLink` |
-| a member connects via the relay's group link | owner, no link | owner, no link | none; the member keeps the role member |
+| a join request via the relay's group link | owner, link | owner, link | the `acceptMember` hook: the joiner's role owner |
+| `CEvtAcceptingGroupJoinRequestMember` of the group | owner, link | owner, no link | `APIDeleteGroupLink`, by `runRelayOperators` |
 | `operatorsLinkTTL` after the link was created | owner, the same link | owner, no link | `APIDeleteGroupLink` |
 | `APIJoinOperatorsGroup` | none, or membership ended | member | `APIConnectPlan`, `APIPrepareGroup`, `users.operators_group_id` set, `APIConnectPreparedGroup` |
 | `APIJoinOperatorsGroup` | owner or member | unchanged | error "the relay has an operators' group" |
@@ -479,18 +478,34 @@ with the labels and the parameters of part 1 (`CBCCommand {keyword, label, param
 
 ### Commands in the operators' group
 
+The directory's pattern (Directory/Service.hs:155-179): an event hook writes events to a queue,
+and a thread runs chat commands for them.
+The hooks are fields of `ChatConfig` (`ChatHooks`, Controller.hs:255-272), read from the controller's config:
+`eventHook` in `toView_` (Controller.hs:1829-1834), `acceptMember` for a join request via a group link
+of a group without relays where the user is an admin or owner (Subscriber.hs:1657-1673).
+A join via a relay link is processed by `memberJoinRequestViaRelay` (Subscriber.hs:1438), without the hook.
+
 ```
-on XMsgNew from member m in group og of the relay user, og without relays:
-  the chat item is created as for any message
-  og = relayOperatorsGroup user, m an owner or admin, the text starts with "/"
-    -> ROECommand m.groupMemberId text to relayOperatorsQ
+relayChatHooks ccVar q hooks = hooks with:
+  postStartHook: ccVar filled with the controller, then the given postStartHook,
+                 as directoryPostStartHook fills serviceCC (Directory/Service.hs:222)
+  eventHook:     the event returned unchanged; written to q when it is
+                   CEvtNewChatItems of a received group item outside a scope, MCText starting with "/",
+                     from an owner or admin
+                   CEvtAcceptingGroupJoinRequestMember (Subscriber.hs:1676)
+  acceptMember:  users.operators_group_id read with the controller of ccVar:
+                 the group of users.operators_group_id -> Right (GAAccepted, GROwner)
+                 another group                         -> Right (GAAccepted, the link's role),
+                                                          as without the hook (Subscriber.hs:1670)
 
-on CON of member m that joined og via the relay's group link (Connection viaUserContactLink):
-  og = the group of users.operators_group_id -> ROEFirstOwner m.groupMemberId to relayOperatorsQ
-
-runRelayOperators, a thread of the relay user, for each ROECommand:
+runRelayOperators ccVar q, a thread:
+  cc = readTMVar ccVar
+  og = the group of users.operators_group_id, read for each event of q
+  an event of another group                            -> skipped
+  CEvtAcceptingGroupJoinRequestMember                  -> APIDeleteGroupLink og
+  CEvtNewChatItems: c = relayCommandP of the text
   relayCommandP fails                                  -> no reply
-  rows    = the relay's groups whose group_link is sameShortLinkContact with c.groupLink
+  rows    = the relay's groups with relay_request_group_link = the link as given, or converted (section 5)
   targets = rows that the action fits:
     suspend, resume, notice: relayServesGroup; leave: membership current, or rejected;
     allow: rejected; delete: every row
@@ -499,8 +514,29 @@ runRelayOperators, a thread of the relay user, for each ROECommand:
                | APILeaveGroup, none for a rejected row | APIAllowRelayGroup
                | APILeaveGroup when the membership is current, APIClearChat, APIAllowRelayGroup;
                then reply relayCommandReply
+commands and replies: execChatCommand' in the controller, as sendChatCmd (Core.hs:118-119);
 replies: APISendMessages to og
 ```
+
+The hook gives the role owner to every join request processed while the link exists;
+the thread deletes the link after the first acceptance.
+The role of the hook is used as it is, while `APICreateGroupLink` limits the role of a link to member
+(Commands.hs:3468): the joining member is created with it (`acceptGroupJoinRequestAsync`, Internal.hs:1073-1074)
+and told it in `x.grp.link.inv` (Internal.hs:1084); the joiner takes it as the role of its membership
+(`updatePreparedUserAndHostMembersInvited`, Store/Groups.hs:807-811, :845-857);
+other members accept an announced owner from a host with the role owner
+(`checkHostRole`, Subscriber.hs:3335, :3799-3801).
+
+The hooks and the thread are set where the relay starts:
+- the CLI: `simplexChatCLI'` (Terminal/Main.hs:30-43), with `--relay`, creates `ccVar` and `q`,
+  runs with `cfg {chatHooks = relayChatHooks ccVar q (chatHooks cfg)}`, and races `runRelayOperators ccVar q`
+  with the CLI, as `directoryServiceCLI` races `processEvents` (Directory/Service.hs:155-171);
+  the CLI's `ChatConfig` is `terminalChatConfig` (Terminal.hs:36-38), with `defaultChatHooks` (Chat.hs:147);
+  a start with `-e` goes through `simplexChatCLI'` (Terminal/Main.hs:43) and ends the race when its command ends;
+- core tests: a relay test client is started with the same `relayChatHooks` in its `ChatConfig`
+  (`startTestChat_` passes it to `newChatController` and `runSimplexChat`, tests/ChatClient.hs:444-454),
+  and `runRelayOperators` runs in `async` and is cancelled after the test, as `runDirectory`
+  (tests/Bots/DirectoryTests.hs:1837-1842).
 
 A post and a reply have several lines, so no relay message is a whole command.
 
@@ -538,10 +574,10 @@ sequenceDiagram
   participant O as Owners
   P->>R1: /suspend ‹link›, from the post's last line
   P->>R2: the same message
-  R1->>R1: relayOperatorsQ, APISuspendRelayGroup
+  R1->>R1: eventHook, queue, runRelayOperators: APISuspendRelayGroup
   R1->>O: x.grp.relay.notice suspended
   R1->>P: Delivery suspended: Name
-  R2->>R2: relayOperatorsQ, APISuspendRelayGroup
+  R2->>R2: eventHook, queue, runRelayOperators: APISuspendRelayGroup
   R2->>O: x.grp.relay.notice suspended
   R2->>P: Delivery suspended: Name
   Note over O: every relay suspended: posting blocked
@@ -559,7 +595,8 @@ sequenceDiagram
   C->>R: --operators-group-create: APICreateOperatorsGroup
   R-->>C: group link, printed
   P->>R: joins by the link
-  R->>R: ROEFirstOwner: APIMembersRole owner, APIDeleteGroupLink
+  R->>R: acceptMember: the role owner
+  R->>R: runRelayOperators: APIDeleteGroupLink
   P->>T: invites from the app
   P->>R2: a group link, created in the app
   R2->>P: --operators-group-join LINK: joins as a member
@@ -697,11 +734,19 @@ PostgreSQL: `BIGINT`, `SMALLINT` for booleans, `BYTEA`, `TIMESTAMPTZ`, without `
 Down migrations: indexes, tables, columns, in reverse order.
 
 Queries:
-- groups of a command: `group_id` and `group_profiles.group_link` of the relay's groups,
-  as `getRelayPublishableGroups` (Store/Groups.hs:2089-2105) loads its rows, compared with the command's link
-  by `sameShortLinkContact`, as `forwardLinkCIFF` compares a group link (Internal.hs:276);
-  it compares the link type, the server's hosts and port, and the link key, not the scheme or the server's key hash
-  (simplexmq 2e8255ea, Agent/Protocol.hs:1881-1883, Protocol.hs:1218-1219);
+- groups of a command: `groups.relay_request_group_link = ?`, on the index `idx_groups_relay_request_group_link`
+  (chat_schema.sql:1516-1521), as `isRelayGroupRejected` and `allowRelayGroup` query it (Store/Groups.hs:2044-2075);
+  - the column holds `Binary (strEncode link)` (simplexmq 2e8255ea, Agent/Protocol.hs:1665) of the link
+    in `x.grp.relay.inv` (Store/Groups.hs:1984-1998);
+  - that link is the channel link as its owner created it, the same value as `groupLink` of the channel's
+    `PublicGroupProfile` (Commands.hs:2855-2863, :2874, :2894-2899): the scheme `SLSServer`
+    (simplexmq Agent.hs:1077), the type channel (`setShortLinkType`, Commands.hs:2855; Types.hs:593-594),
+    and a server of `shortLinkPresetServers` (Controller.hs:167; Chat.hs:111) shortened to its first host
+    (`shortenCreatedLink`, Internal.hs:1788-1792; `shortenShortLink`, Agent/Protocol.hs:1835-1841);
+  - a command link is parsed in either scheme, with the server as written (Agent/Protocol.hs:1757-1790);
+  - the query takes two values, the link as given, which is the form of the post's last line,
+    and the link converted to the owner's form: `CSLContact SLSServer`, its server shortened
+    by `shortenShortLink'` with the relay's `shortLinkPresetServers`;
 - check of a post: `idx_chat_items_group_id_shared_msg_id`;
 - status on `SENT` and `RCVD`: `msg_deliveries`, `messages`, `public_group_reports` joined
   by `connection_id`, `agent_msg_id`, then `group_id` and `shared_msg_id`;
@@ -718,14 +763,15 @@ Core:
 | `src/Simplex/Chat/Operators.hs` | the field of section 1 |
 | `src/Simplex/Chat/Messages/CIContent/Events.hs`, `CIContent.hs` | `RGERelayNotice` added, with its text; `ciRequiresAttention` True for it |
 | `src/Simplex/Chat/Controller.hs` | the types of section 1 |
-| `src/Simplex/Chat.hs` | config values in `defaultChatConfig`; `reportsFile` copied from the options; the queue, the thread variable and `reportsFileLock` in `newChatController` |
+| `src/Simplex/Chat.hs` | config values in `defaultChatConfig`; `reportsFile` copied from the options; `reportsFileLock` in `newChatController` |
 | `src/Simplex/Chat/Options.hs` | `operatorsGroup`; `reportsFile` |
 | `src/Simplex/Chat/Core.hs` | the option and the start check in `runSimplexChat` |
-| `src/Simplex/Chat/Library/Commands.hs` | handlers and parsers of section 4; `relayCommandP`, replies; `runRelayOperators`, started for the relay user with the link checks, stopped in `stopChatController`; link check writes `relay_link_position` |
-| `src/Simplex/Chat/Library/Subscriber.hs` | `x.grp.relay.report`, `x.grp.relay.report.ok`, `x.grp.relay.notice`; the notice to an owner's post while suspended; `checkSendRcpt`; report statuses on `SENT` and `RCVD`; the suspension flag in `MSG` and in `sendHistory`; `ROECommand` and `ROEFirstOwner` to `relayOperatorsQ`; the delayed `postPublicGroupReport` |
+| `src/Simplex/Chat/Terminal/Main.hs` | `simplexChatCLI'` with `--relay`: `relayChatHooks` in the config, `runRelayOperators` raced with the CLI |
+| `src/Simplex/Chat/Library/Commands.hs` | handlers and parsers of section 4; `relayCommandP`, replies; `relayChatHooks`, `runRelayOperators`; link check writes `relay_link_position` |
+| `src/Simplex/Chat/Library/Subscriber.hs` | `x.grp.relay.report`, `x.grp.relay.report.ok`, `x.grp.relay.notice`; the notice to an owner's post while suspended; `checkSendRcpt`; report statuses on `SENT` and `RCVD`; the suspension flag in `MSG` and in `sendHistory`; the delayed `postPublicGroupReport` |
 | `src/Simplex/Chat/Library/Internal.hs` | `sendRelayNotice` with its member parameter; `relayOperatorsGroup`, `relayCollectsReports`, `writeReportsFile`; `reportPost`, `reportPostSharedMsgId`, `postPublicGroupReport`; the shared msg ID of `createSndMessages` and `sendGroupSignedMessages_` |
 | `src/Simplex/Chat/Store/Messages.hs` | the parameter `Maybe SharedMsgId` of `createNewSndMessage`; Nothing: a random ID, as now |
-| `src/Simplex/Chat/Store/Groups.hs` | the operators' group ID; the link position; the suspension flag; `delivery_suspended` of group relays; acceptance of a member's report; the check of a shared msg ID in a group; relay groups by link; the stored report and its statuses |
+| `src/Simplex/Chat/Store/Groups.hs` | the operators' group ID; the link position; the suspension flag; `delivery_suspended` of group relays; acceptance of a member's report; the check of a shared msg ID in a group; relay groups by `relay_request_group_link`; the stored report and its statuses |
 | `src/Simplex/Chat/Store/{SQLite,Postgres}/Migrations*` | the migrations of section 5 |
 | `src/Simplex/Chat/View.hs` | the responses, the event, ` [delivery suspended]` in `viewGroupsList`, as ` [rejected]` (View.hs:1523-1525) |
 | `simplex-chat.cabal` | the new migration modules |
@@ -774,6 +820,8 @@ iOS, `apps/ios`:
 Core chat tests in `tests/ChatTests/ChatRelays.hs`, `describe "public group reports"` and `describe "relay operators"`,
 with short `relayReportDelay`, `relayReportInterval`, `reportAgainInterval`, `operatorsLinkTTL`
 and `relayChecksInterval`; unit tests in `tests/ProtocolTests.hs`.
+Relay clients of these tests run with `relayChatHooks` and `runRelayOperators`
+(section 2, "Commands in the operators' group").
 
 | Rule | Test |
 |---|---|
@@ -786,11 +834,11 @@ and `relayChecksInterval`; unit tests in `tests/ProtocolTests.hs`.
 | R8 | for a second report within `relayReportInterval`, the relay sends a receipt, no post and no `x.grp.relay.report.ok`; after the interval, a report with another reason is posted, and a report with the same reason is not |
 | R9 | relays 1 and 2 of operator A and relay 3 of operator B: one post in each group; the post is by the relay at place 0; the relay at place 1 sends `x.grp.relay.report.ok` without posting |
 | R10 | the exact post text with and without each optional field; an `x.grp.relay.report` with a text of 400 characters, sent to the relays by `sendRelaysEvent` (tests/ChatTests/Groups.hs:14255-14263), is posted with its first 300 |
-| R11 | `/suspend ‹link›` in either link scheme: the two relays of the group reply, a relay without the group stays silent; a command from a member, from a relay member, and a command quoted in a post: no reply and no change |
+| R11 | `/suspend ‹link›` with the link of the post, in the other scheme, and with the full address of a server of `shortLinkPresetServers`: the two relays of the group reply, a relay without the group stays silent; a command from a member, from a relay member, and a command quoted in a post: no reply and no change |
 | R13 | owners get the notice items, unread, with `chat_ts` of the group updated; subscribers get none; an owner's post is not delivered by the relay with suspended delivery, also after `/resume`; after `/resume` the next post is; a subscriber who joins while delivery is suspended gets no history; the relay's status and its web page are unchanged; an owner of version 23 who updates during the suspension, and a member made owner during it, get the notice item after their next post; an owner with the item gets no second one after a post |
 | R14 | `/leave`: the reply, a new invitation is refused; `/allow`: the next invitation is accepted; `/delete` of an active row and of a rejected row: subscribers of the active one see the relay leave; the row stays, inactive, without items and files; the owner adds the relay again, which creates a new row |
 | R15 | the options: create prints a link; the link is deleted after `operatorsLinkTTL`; create with a group prints a new link; join; delete as owner and as member: the group stays for the other members; after the relay's removal from its group: join of another group, and delete |
-| R16 | the command menu is in the group profile; the first member via the link gets the owner role, and the link is deleted |
+| R16 | the command menu is in the group profile; the first member via the link gets the owner role, and the link is deleted; a member who joins via a link of another group of the relay user gets the role of that link |
 | R17 | Kotlin and iOS: with every relay `deliverySuspended`, the bar "All relays suspended", its expanded text and "can't broadcast"; with one of two, "1 relays not active", the row "suspended" and posting allowed; with one suspended and one removed, "No active relays" and "can't broadcast" |
 | R18 | `/notice ‹link› ‹text›`: owners get the item with the text, its markdown parsed; Kotlin and iOS: the item in a frame with the header "Only owners see it", copy in its menu and no reply |
 | | an unknown notice: item with `CRNUnknown`; the same item read as the known notice by a version with that tag |
@@ -807,7 +855,7 @@ Each pull request is testable alone and is stacked on the previous one; the core
 
 | # | Pull request | Rules |
 |---|---|---|
-| 1 | `core: operators' group of a chat relay`: the first migration, the options, the three commands, `runRelayOperators` with `ROEFirstOwner`, `docs/CHAT-RELAY.md` | R15, R16 |
+| 1 | `core: operators' group of a chat relay`: the first migration, the options, the three commands, `relayChatHooks` with `acceptMember`, `runRelayOperators`, `docs/CHAT-RELAY.md` | R15, R16 |
 | 2 | `core: channel reports to chat relay operators`: version 24, the second migration, `--reports-file` and the start check, the report messages, the receipts, the subscriber's commands and event, the reports file, the post, the fixtures, protocol documents | R3 to R10 |
 | 3 | `core: operator commands for chat relays`: the third migration, the suspension flag, `x.grp.relay.notice`, `RGERelayNotice`, the commands, the replies | R11, R13, R14, R18 |
 | 4 | `android, desktop: report channel to operators`, with the user guide | R1, R2, R4 to R6, R13, R17 |
