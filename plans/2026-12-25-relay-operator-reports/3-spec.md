@@ -441,6 +441,8 @@ relayOperatorsGroup user = the group of users.operators_group_id
                            and not ended ("The operators' group on the relay")
 ```
 
+The post is sent by `sendGroupMessage'` with the shared msg ID p, not by `APISendMessages`,
+which takes no shared msg ID (`ComposedMessage`, Controller.hs:1386-1392).
 `x.grp.relay.report.ok` is sent once the report is in each place the relay keeps reports:
 with the file and a group, after the post, when the file line was also written; with one of them, after it.
 A relay with neither sends none: test relays, and a relay whose membership in the operators' group
@@ -457,7 +459,7 @@ Store/Messages.hs:248): it is not posted, and the reporter gets no `x.grp.relay.
 | `APICreateOperatorsGroup` | owner | owner | `APIDeleteGroupLink` when a link remains, `APICreateGroupLink`, its deletion after `operatorsLinkTTL` |
 | `APICreateOperatorsGroup` | member | member | error of `APICreateGroupLink`, which requires the role admin (Commands.hs:3467) |
 | start of the relay | owner, link | owner, no link | `APIDeleteGroupLink`, before the options |
-| a join request via the relay's group link | owner, link | owner, link | the `acceptMember` hook: the joiner's role owner |
+| a join request via the relay's group link | owner, link | owner, link | the `acceptMember` hook: the joiner's role owner while the group has no other current owner, otherwise member |
 | `CEvtAcceptingGroupJoinRequestMember` of the group | owner, link | owner, no link | `APIDeleteGroupLink`, by `runRelayOperators` |
 | `operatorsLinkTTL` after the link was created | owner, the same link | owner, no link | `APIDeleteGroupLink` |
 | `APIJoinOperatorsGroup` | none, or membership ended | member | `APIConnectPlan`, `APIPrepareGroup`, `users.operators_group_id` set, `APIConnectPreparedGroup` |
@@ -493,9 +495,10 @@ relayChatHooks ccVar q hooks = hooks with:
                    CEvtNewChatItems of a received group item outside a scope, MCText starting with "/",
                      from an owner or admin
                    CEvtAcceptingGroupJoinRequestMember (Subscriber.hs:1676)
-  acceptMember:  users.operators_group_id read with the controller of ccVar:
-                 the group of users.operators_group_id -> Right (GAAccepted, GROwner)
-                 another group                         -> Right (GAAccepted, the link's role),
+  acceptMember:  read with the controller of ccVar:
+                 the group of users.operators_group_id, getGroupOwners empty
+                                                       -> Right (GAAccepted, GROwner)
+                 otherwise                             -> Right (GAAccepted, the link's role),
                                                           as without the hook (Subscriber.hs:1670)
 
 runRelayOperators ccVar q, a thread:
@@ -518,8 +521,17 @@ commands and replies: execChatCommand' in the controller, as sendChatCmd (Core.h
 replies: APISendMessages to og
 ```
 
-The hook gives the role owner to every join request processed while the link exists;
-the thread deletes the link after the first acceptance.
+`getGroupOwners` lists the current owners other than the user (Store/Groups.hs:1340-1347).
+The hook gives the role owner only to the first join request:
+- one thread processes the agent's events in order (`agentSubscriber`, Commands.hs:6648-6663),
+  each under the lock of its connection's entity (Subscriber.hs:147-149; Store/Connections.hs:70);
+- the join requests of a link arrive on its one connection, and the first request's member is saved
+  with the role owner and the status accepted (`acceptGroupJoinRequestAsync`, Subscriber.hs:1673;
+  Internal.hs:1062, :1073-1074; `acceptanceToStatus`, Types.hs:1476-1481) before the next event is read;
+- the next request finds that member among the current owners (`memberCurrent'`, Types.hs:1516-1532)
+  and gets the link's role, member.
+
+The thread deletes the link after the first acceptance.
 The role of the hook is used as it is, while `APICreateGroupLink` limits the role of a link to member
 (Commands.hs:3468): the joining member is created with it (`acceptGroupJoinRequestAsync`, Internal.hs:1073-1074)
 and told it in `x.grp.link.inv` (Internal.hs:1084); the joiner takes it as the role of its membership
@@ -838,7 +850,7 @@ Relay clients of these tests run with `relayChatHooks` and `runRelayOperators`
 | R13 | owners get the notice items, unread, with `chat_ts` of the group updated; subscribers get none; an owner's post is not delivered by the relay with suspended delivery, also after `/resume`; after `/resume` the next post is; a subscriber who joins while delivery is suspended gets no history; the relay's status and its web page are unchanged; an owner of version 23 who updates during the suspension, and a member made owner during it, get the notice item after their next post; an owner with the item gets no second one after a post |
 | R14 | `/leave`: the reply, a new invitation is refused; `/allow`: the next invitation is accepted; `/delete` of an active row and of a rejected row: subscribers of the active one see the relay leave; the row stays, inactive, without items and files; the owner adds the relay again, which creates a new row |
 | R15 | the options: create prints a link; the link is deleted after `operatorsLinkTTL`; create with a group prints a new link; join; delete as owner and as member: the group stays for the other members; after the relay's removal from its group: join of another group, and delete |
-| R16 | the command menu is in the group profile; the first member via the link gets the owner role, and the link is deleted; a member who joins via a link of another group of the relay user gets the role of that link |
+| R16 | the command menu is in the group profile; the first member via the link gets the owner role, and the link is deleted; with `relayChatHooks` and without `runRelayOperators`, so that the link stays, the second member via the link gets the role member; a member who joins via a link of another group of the relay user gets the role of that link |
 | R17 | Kotlin and iOS: with every relay `deliverySuspended`, the bar "All relays suspended", its expanded text and "can't broadcast"; with one of two, "1 relays not active", the row "suspended" and posting allowed; with one suspended and one removed, "No active relays" and "can't broadcast" |
 | R18 | `/notice ‹link› ‹text›`: owners get the item with the text, its markdown parsed; Kotlin and iOS: the item in a frame with the header "Only owners see it", copy in its menu and no reply |
 | | an unknown notice: item with `CRNUnknown`; the same item read as the known notice by a version with that tag |
