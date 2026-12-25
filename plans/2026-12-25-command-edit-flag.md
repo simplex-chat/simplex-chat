@@ -59,7 +59,7 @@ flag    = 1*("a".."z")
   followed by the pencil icon of edited messages, a quarter of the font size apart.
 - A tap on it replaces the draft with `/cmd args`, the cursor at its end.
 - Android and desktop: the tap also focuses the message box, and Android opens the keyboard, as a reply does.
-  iOS: a reply does not focus the box (NativeTextEditor.swift:74-84); pending decision.
+  iOS: the tap does not focus the box, as a reply does not (NativeTextEditor.swift:74-84).
 - While a live message or a voice recording is in progress, the tap does nothing
   (`commandReplacesDraft` of `ComposeState`).
 - In the full-screen view of a message, the tap also closes the view.
@@ -102,6 +102,7 @@ ep, 2026-12-25:
 - a line that starts with `/'`: parsed as any text, so text after the command is not sent with it;
 - a tap while a live message or a voice recording is in progress: nothing; otherwise the draft is replaced;
 - after the tap: the message box focused and the keyboard opened, as for a reply;
+  iOS: as a reply, without focus; focus on iOS is a later, separate change;
 - quotes of replies: as built;
 - the docs: no statement on older apps.
 
