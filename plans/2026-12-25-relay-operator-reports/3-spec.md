@@ -449,8 +449,9 @@ APIReportPublicGroup g reason text:
   a stored report without reportAgain                  -> error "already reported"
   report relays empty                                  -> error "no relays to report to"
   otherwise -> sendGroupMessage' to report relays: XGrpRelayReport reason text
-               one transaction: replace the stored report: shared msg id, reason, text, now, relays with GSSNew;
-                                groups.public_group_reported_at = now
+               one transaction: groups.report_shared_msg_id, report_reason, report_text set,
+                                groups.public_group_reported_at = now,
+                                the rows of g in public_group_report_relays replaced, with GSSNew
                -> CRPublicGroupReport (Just r)
 ```
 
@@ -713,22 +714,16 @@ CREATE INDEX idx_users_relay_operators_group_id ON users(relay_operators_group_i
 ALTER TABLE groups ADD COLUMN relay_report_send_order INTEGER;
 ALTER TABLE groups ADD COLUMN relay_delivery_suspended INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE groups ADD COLUMN public_group_reported_at TEXT;
+ALTER TABLE groups ADD COLUMN report_shared_msg_id BLOB;
+ALTER TABLE groups ADD COLUMN report_reason TEXT;
+ALTER TABLE groups ADD COLUMN report_text TEXT;
 
 ALTER TABLE group_members ADD COLUMN report_accepted_at TEXT;
 
 ALTER TABLE group_relays ADD COLUMN delivery_suspended INTEGER NOT NULL DEFAULT 0;
 
-CREATE TABLE public_group_reports(
-  group_id INTEGER PRIMARY KEY REFERENCES groups ON DELETE CASCADE,
-  shared_msg_id BLOB NOT NULL,
-  reason TEXT NOT NULL,
-  report_text TEXT NOT NULL,
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
-) STRICT;
-
 CREATE TABLE public_group_report_relays(
-  group_id INTEGER NOT NULL REFERENCES public_group_reports ON DELETE CASCADE,
+  group_id INTEGER NOT NULL REFERENCES groups ON DELETE CASCADE,
   group_member_id INTEGER NOT NULL REFERENCES group_members ON DELETE CASCADE,
   report_status TEXT NOT NULL,
   via_proxy INTEGER,
@@ -747,10 +742,14 @@ CREATE INDEX idx_public_group_report_relays_group_member_id ON public_group_repo
 | `groups.relay_report_send_order` | relay | the relay's place in the order in which the channel's relays send a report to their operators' group: its place in the sorted relay link keys, written at each link check |
 | `groups.relay_delivery_suspended` | relay | the delivery of the group is suspended |
 | `groups.public_group_reported_at` | subscriber | the time of the stored report, read into `GroupInfo` for channel info |
+| `groups.report_shared_msg_id` | subscriber | the shared msg ID of the stored report, matched by the report's delivery statuses |
+| `groups.report_reason`, `groups.report_text` | subscriber | the reason and the text of the stored report |
 | `group_members.report_accepted_at` | relay | the time of the member's last accepted report |
 | `group_relays.delivery_suspended` | owner | the relay suspended delivery of the group |
-| `public_group_reports` | subscriber | the report of the group |
 | `public_group_report_relays` | subscriber | the `GroupSndStatus` of the report per relay member, and its `via_proxy`, as `group_snd_item_statuses` |
+
+The stored report is in its four columns of `groups`; `GroupInfo` reads only `public_group_reported_at`,
+and `APIGetPublicGroupReport` reads the four with the rows of `public_group_report_relays`.
 
 PostgreSQL: `BIGINT`, `SMALLINT` for booleans, `BYTEA`, `TIMESTAMPTZ`, without `STRICT`.
 Down migrations: indexes, tables, columns, in reverse order.
@@ -770,8 +769,8 @@ Queries:
     and the link converted to the owner's form: `CSLContact SLSServer`, its server shortened
     by `shortenShortLink'` with the relay's `shortLinkPresetServers`;
 - check of a post: `idx_chat_items_group_id_shared_msg_id`;
-- status on `SENT` and `RCVD`: `msg_deliveries`, `messages`, `public_group_reports` joined
-  by `connection_id`, `agent_msg_id`, then `group_id` and `shared_msg_id`;
+- status on `SENT` and `RCVD`: `msg_deliveries`, `messages`, `groups` joined
+  by `connection_id`, `agent_msg_id`, then `group_id` and `report_shared_msg_id`;
   only for a subscriber's relay connections in a group with relays.
 
 ## 6. Changes by module
@@ -796,7 +795,7 @@ Core:
 | `src/Simplex/Chat/Library/Internal.hs` | `sendRelayNotice` with its member parameter; `getRelayOperatorsGroup`, `operatorsGroupProfile`; `reportPost`, `reportLine`, `reportPostSharedMsgId`, `recordPublicGroupReport`, `postPublicGroupReport`; the shared msg ID of `createSndMessages` and `sendGroupSignedMessages_` |
 | `src/Simplex/Chat/Store/Messages.hs` | the parameter `Maybe SharedMsgId` of `createNewSndMessage`; Nothing: a random ID, as now |
 | `src/Simplex/Chat/Store/Shared.hs`, `Store/Connections.hs` | `groups.relay_delivery_suspended` and `groups.public_group_reported_at` in the queries of `GroupInfo` |
-| `src/Simplex/Chat/Store/Groups.hs` | the operators' group ID and its owner flag; the joiners by the group's link; the link position; the suspension flag; `delivery_suspended` of group relays; acceptance of a member's report; the check of a shared msg ID in a group; relay groups by `relay_request_group_link`; the stored report and its statuses |
+| `src/Simplex/Chat/Store/Groups.hs` | the operators' group ID and its owner flag; the report send order; the suspension flag; `delivery_suspended` of group relays; acceptance of a member's report; the check of a shared msg ID in a group; relay groups by `relay_request_group_link`; the stored report and its statuses |
 | `src/Simplex/Chat/Store/Delivery.hs` | the pending `relay_removed` job of a group |
 | `src/Simplex/Chat/Store/{SQLite,Postgres}/Migrations*` | the migrations of section 5 |
 | `src/Simplex/Chat/View.hs` | the response, the event, ` [delivery suspended]` in `viewGroupsList`, as ` [rejected]` (View.hs:1523-1525) |
