@@ -3209,6 +3209,10 @@ final class PictureSandboxTests: XCTestCase {
         let otherScope = await fileMedia(nil, refused, in: PictureScope())
         XCTAssertNil(otherScope)
         XCTAssertEqual(readCount(refusedPath), 2)
+        let missingName = "media-\(UUID().uuidString).png"
+        let missing = await fileMedia(nil, CIFile.getSample(fileId: 9207, fileName: missingName, filePath: missingName), in: chat)
+        XCTAssertNil(missing)
+        XCTAssertEqual(readCount(getAppFilePath(missingName).path), 0)
     }
 
     @MainActor

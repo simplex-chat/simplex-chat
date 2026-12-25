@@ -1096,7 +1096,9 @@ public func mediaSize(_ media: CIMedia?, loaded: CIMedia?, preview base64Encoded
 
 public func fileMedia(_ media: CIMedia?, _ file: CIFile?, in scope: PictureScope) async -> CIMedia? {
     guard media?.sizeFrom != .file, let fileSource = getLoadedFileSource(file) else { return nil }
-    return await FilePictureSizes.shared.size(getAppFilePath(fileSource.filePath).path, fileSource.cryptoArgs, in: scope).map { CIMedia(width: Int($0.width), height: Int($0.height), sizeFrom: .file) }
+    let path = getAppFilePath(fileSource.filePath).path
+    guard FileManager.default.fileExists(atPath: path) else { return nil }
+    return await FilePictureSizes.shared.size(path, fileSource.cryptoArgs, in: scope).map { CIMedia(width: Int($0.width), height: Int($0.height), sizeFrom: .file) }
 }
 
 private actor FilePictureSizes {
