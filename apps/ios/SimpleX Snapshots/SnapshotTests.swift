@@ -5013,6 +5013,7 @@ final class PictureSandboxTests: XCTestCase {
     @MainActor
     func testPastedProfilePictureIsASquarePreview() async throws {
         let png = try XCTUnwrap(picture(CGSize(width: 640, height: 480), .purple).pngData())
+        defer { UIPasteboard.general.items = [] }
         UIPasteboard.general.setData(png, forPasteboardType: UTType.png.identifier)
         let pasted = await pastedProfileImage()
         let preview = try XCTUnwrap(pasted)
