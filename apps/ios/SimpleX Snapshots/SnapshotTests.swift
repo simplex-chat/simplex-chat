@@ -4124,6 +4124,67 @@ final class PictureSandboxTests: XCTestCase {
     }
 
     @MainActor
+    func testGallerySwipeShowsTheBubbleFrameAndDecodesNoScreenFrameOfAPictureWholeInIt() throws {
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let scale = windowScene.screen.scale
+        let screenWidth = Int32((390 * scale).rounded(.up))
+        let shown = ChatItem.getSample(1, .directRcv, .now, "")
+        let cases: [(Int64, CGSize, [Int32])] = [(9537, CGSize(width: 400, height: 300), []), (9538, CGSize(width: 3000, height: 2000), [screenWidth])]
+        for (fileId, size, decoded) in cases {
+            let name = "swipe-bubble-\(UUID().uuidString).jpg"
+            try XCTUnwrap(picture(size, .red).jpegData(compressionQuality: 0.9)).write(to: getAppFilePath(name))
+            defer { removeFile(name) }
+            let file = CIFile.getSample(fileId: fileId, fileName: name, filePath: name)
+            let bubble = try XCTUnwrap(decodedPicture(file, box: CGSize(width: 300 * scale, height: CGFloat.infinity)))
+            XCTAssertNotNil(decodedPicture(file, box: CGSize(width: 100, height: 100)))
+            let next = ChatItem(chatDir: .directRcv, meta: CIMeta.getSample(2, .now, "", .rcvRead), content: .rcvMsgContent(msgContent: .image(text: "", image: try previewUri(picture(CGSize(width: 40, height: 30), .green)))), file: file, media: CIMedia(width: Int(size.width), height: Int(size.height), sizeFrom: .file))
+            let items = ItemsModel.shared.reversedChatItems
+            ItemsModel.shared.reversedChatItems = [next, shown]
+            defer { ItemsModel.shared.reversedChatItems = items }
+            let path = getAppFilePath(name).path
+            var boxes: [Int32] = []
+            let lock = NSLock()
+            func opened() -> [Int32] {
+                lock.lock()
+                defer { lock.unlock() }
+                return boxes
+            }
+            let open = chatImageOpen
+            chatImageOpen = { source, key, nonce, origin, width, height, info in
+                if let source, String(cString: source) == path, width != 0 {
+                    lock.lock()
+                    boxes.append(width)
+                    lock.unlock()
+                }
+                return open(source, key, nonce, origin, width, height, info)
+            }
+            defer { chatImageOpen = open }
+            var target: (ChatItem, LoadedPicture?, URL?)?
+            let swiped = expectation(description: "swiped")
+            Task {
+                target = await FullScreenMediaView.swipeTarget(ChatModel.shared, from: shown.id, previous: false, in: appPictureScope, box: CGSize(width: 390 * scale, height: 700 * scale))
+                swiped.fulfill()
+            }
+            wait(for: [swiped], timeout: 5)
+            let (item, image, _) = try XCTUnwrap(target)
+            XCTAssertEqual(item.id, next.id)
+            XCTAssertTrue(image?.image === bubble.image, "\(size)")
+            let window = UIWindow(windowScene: windowScene)
+            window.rootViewController = UIHostingController(rootView: FullScreenMediaView(chatItem: item, image: image, showView: .constant(true)).environmentObject(ChatModel.shared))
+            window.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
+            window.isHidden = false
+            defer {
+                window.isHidden = true
+                window.rootViewController = nil
+            }
+            RunLoop.main.run(until: Date.now.addingTimeInterval(1))
+            settlePictures()
+            XCTAssertEqual(opened(), decoded, "\(size)")
+        }
+    }
+
+    @MainActor
     func testGallerySwipeShowsThePreviewThenThePicture() throws {
         try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
         let name = "swipe-\(UUID().uuidString).jpg"
