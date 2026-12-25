@@ -4038,18 +4038,78 @@ fun PreviewGroupChatLayout() = GroupChatLayoutPreview(
   )
 )
 
+@Preview
 @Composable
-private fun GroupChatLayoutPreview(chatItems: List<ChatItem>) = BubblePreview {
+fun PreviewChannelRelayNotices() {
+  val relay = previewChannelRelayMembers[0]
+  fun notice(id: Long, notice: ChatRelayNotice) =
+    ChatItem.getSampleData(id, CIDirection.GroupRcv(relay), previewDate, RcvGroupEvent.RelayNotice(notice).text, status = CIStatus.RcvRead())
+      .copy(content = CIContent.RcvGroupEventContent(RcvGroupEvent.RelayNotice(notice)))
+  val chat = Chat(remoteHostId = null, chatInfo = ChatInfo.Group(previewChannelInfo, groupChatScope = null), chatItems = listOf())
+  GroupChatLayoutPreview(
+    listOf(
+      ChatItem.getSampleData(1, CIDirection.GroupSnd(), previewDate, "hello"),
+      notice(2, ChatRelayNotice.Suspended),
+      notice(3, ChatRelayNotice.Text("Please review the channel rules.")),
+      notice(4, ChatRelayNotice.Resumed)
+    ),
+    chat.chatInfo,
+    composeView = { _ ->
+      ComposeView(null, ChatModel, ChatModel.chatsContext, chat, remember { mutableStateOf(ComposeState(useLinkPreviews = false)) }, remember { mutableStateOf(false) }, remember { mutableStateOf(null) }, {}, null)
+    }
+  )
+}
+
+@Preview
+@Composable
+fun PreviewChannelRelayBarAllSuspended() = ChannelRelayBarPreview(previewOwnerChannelRelays(suspended = 3), expanded = false)
+
+@Preview
+@Composable
+fun PreviewChannelRelayBarAllSuspendedExpanded() = ChannelRelayBarPreview(previewOwnerChannelRelays(suspended = 3), expanded = true)
+
+@Preview
+@Composable
+fun PreviewChannelRelayBarSomeSuspendedExpanded() = ChannelRelayBarPreview(previewOwnerChannelRelays(suspended = 2), expanded = true)
+
+@Composable
+private fun ChannelRelayBarPreview(relays: List<GroupRelay>, expanded: Boolean) {
+  val chat = Chat(remoteHostId = null, chatInfo = ChatInfo.Group(previewChannelInfo, groupChatScope = null), chatItems = listOf())
+  val saved = remember {
+    val state = Triple(ChannelRelaysModel.groupId.value, ChannelRelaysModel.groupRelays.toList(), ChatModel.groupMembers.value)
+    ChannelRelaysModel.set(previewChannelInfo.groupId, relays)
+    ChatModel.groupMembers.value = previewChannelRelayMembers
+    state
+  }
+  DisposableEffect(Unit) {
+    onDispose {
+      ChannelRelaysModel.groupId.value = saved.first
+      ChannelRelaysModel.groupRelays.clear()
+      ChannelRelaysModel.groupRelays.addAll(saved.second)
+      ChatModel.groupMembers.value = saved.third
+    }
+  }
+  GroupChatLayoutPreview(
+    listOf(ChatItem.getSampleData(1, CIDirection.GroupSnd(), previewDate, "hello")),
+    chat.chatInfo,
+    composeView = { _ ->
+      ComposeView(null, ChatModel, ChatModel.chatsContext, chat, remember { mutableStateOf(ComposeState(useLinkPreviews = false)) }, remember { mutableStateOf(false) }, remember { mutableStateOf(null) }, {}, null, relayListExpanded = remember { mutableStateOf(expanded) })
+    }
+  )
+}
+
+@Composable
+private fun GroupChatLayoutPreview(chatItems: List<ChatItem>, chatInfo: ChatInfo = ChatInfo.Group.sampleData, composeView: @Composable (FocusRequester?) -> Unit = { _ -> }) = BubblePreview {
   SimpleXTheme {
     val unreadCount = remember { mutableStateOf(chatItems.count { it.isRcvNew }) }
     val searchValue = remember { mutableStateOf("") }
     ChatLayout(
       chatsCtx = remember { ChatModel.ChatsContext(secondaryContextFilter = null).also { it.chatItems.replaceAll(chatItems) } },
       remoteHostId = remember { mutableStateOf(null) },
-      chat = remember { mutableStateOf(Chat.sampleData.copy(chatInfo = ChatInfo.Group.sampleData)) },
+      chat = remember { mutableStateOf(Chat.sampleData.copy(chatInfo = chatInfo)) },
       unreadCount = unreadCount,
       composeState = remember { mutableStateOf(ComposeState(useLinkPreviews = true)) },
-      composeView = { _ -> },
+      composeView = composeView,
       scrollToItemId = remember { mutableStateOf(null) },
       attachmentOption = remember { mutableStateOf<AttachmentOption?>(null) },
       attachmentBottomSheetState = rememberModalBottomSheetState(initialValue = ModalBottomSheetValue.Hidden),

@@ -160,6 +160,16 @@ works, the app shows "Add relays to restore message delivery." to the owner and
 "Waiting for channel owner to add relays." to other members in the opened bar,
 and "can't broadcast" in the message field of members who can post.
 
+A chat relay can suspend the delivery of the channel. The owner then sees a
+message of the relay, "Delivery suspended", with the header **Only owners see
+it**, and the relay is shown as **suspended** in the bar and in **Chat relays**.
+The relay does not deliver the posts sent while its delivery is suspended, also
+after it resumes the delivery with "Delivery resumed". When every relay has
+suspended the delivery, the bar shows "All relays suspended" and, when opened,
+"Delivery suspended. Please add other relays.", and the message field shows
+"can't broadcast". A relay can also send the owner a notice with a text, shown
+as "Notice: …".
+
 The relays that the app can use are in **Network & servers**: in the **Chat
 relays** section of a server operator, and in **Your servers**. To add your own
 relay, open **Your servers**, tap **Add server**, then **Chat relay**, paste the
@@ -232,6 +242,21 @@ The owner also edits the channel's name, image and short description with
 **Edit channel profile**, and the message for new subscribers with **Add welcome
 message** (**Welcome message** once it is added). Profile changes are sent to
 subscribers.
+
+## Report a channel
+
+As a subscriber, you can report a channel to the operators of its chat relays:
+
+1. Tap **Report channel to operators** in the chat info.
+2. Choose **Spam**, **Content** or **Other**, and add a text of up to 300
+   characters, if you want.
+3. Tap **Send**.
+
+The app sends the report to each relay of the channel, and the row in the chat
+info changes to **You reported this channel**. Tap it to see the reason, the
+time, the text and the status of the report for each relay: ✓ sent, ✓✓ recorded
+by the relay. When no relay recorded the report in 24 hours, the app shows
+**Report again**.
 
 ## Leave or delete a channel
 

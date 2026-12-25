@@ -537,6 +537,18 @@ Blocks (`group/GroupMemberInfoView.kt`, member menu in `GroupChatInfoView.kt`, b
 | `WelcomeMessageView.kt` | Group welcome message editor |
 | `ChannelRelaysView.kt` | Channel relay list. Owner-only Add relay entry opens `AddGroupRelayView` with `existingRelayIds = groupRelays.mapNotNull { it.userChatRelay.chatRelayId }.toSet()` — every relay currently in `groupRelays` is excluded regardless of `relayStatus`, mirroring the backend `APIAddGroupRelays` gate. Long-press menu offers Remove relay for relays that can be removed. |
 | `AddGroupRelayView.kt` | Sheet to pick relays to add to a channel |
+| `ReportChannelView.kt` | Report screen of a subscriber: reason, text of at most 300 characters, "Send" |
+| `ChannelReportView.kt` | `showChannelReport`: `apiGetPublicGroupReport`, then the report view of the stored report (status per relay member from `MemberDeliveryStatus`, "Report again" when `reportAgain`) or the report screen; `apiReportPublicGroup` on "Send"; `PublicGroupReportModel` holds the report, updated by `publicGroupReportUpdated` |
+
+### Relay Notices Surface
+
+A relay sends `x.grp.relay.notice` to the channel owners.
+The item is `RcvGroupEvent.RelayNotice` with `ChatRelayNotice` `Suspended`, `Resumed`, `Text` or `Unknown`,
+shown by `framedItemView()` with the header "Only owners see it" (`ChatItem.isRelayNotice`), unread and notified.
+`groupRelayUpdated` updates `GroupRelay.deliverySuspended` in `ChannelRelaysModel`.
+`ownerRelayState` counts suspended relays in `suspendedCount`:
+`OwnerChannelRelayBar` shows "All relays suspended" when every relay suspended delivery,
+and `RelayStatusIndicator` shows "suspended".
 
 ### Relay Rejection Surface
 

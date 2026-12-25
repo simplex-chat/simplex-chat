@@ -12,10 +12,13 @@ import ChatTests.Profiles (addTestBadge, futureDate, issueTestBadge, testBadgeKe
 import ChatTests.Utils
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (withAsync)
-import Control.Concurrent.STM (newEmptyTMVarIO, newTQueueIO, newTVarIO)
+import Control.Concurrent.STM (atomically, modifyTVar', newEmptyTMVarIO, newTQueueIO, newTVarIO)
 import Control.Exception (evaluate)
 import Control.Monad (forM, forM_)
+import Control.Monad.Except (runExceptT)
+import Control.Monad.Reader (runReaderT)
 import qualified Data.Aeson as J
+import qualified Data.Aeson.KeyMap as JM
 import qualified Data.ByteString.Char8 as B
 import qualified Data.ByteString.Lazy.Char8 as LB
 import Data.Int (Int64)
@@ -25,10 +28,12 @@ import qualified Data.Text as T
 import Data.Time.Clock (UTCTime)
 import qualified Options.Applicative as O
 import ProtocolTests (testGroupProfile)
-import Simplex.Chat.Controller (ChatCommand (APIGroupInfo, APIUpdateGroupProfile), ChatConfig (..), ChatEvent (CEvtPublicGroupReportUpdated), ChatHooks (..), ChatResponse (CRGroupInfo, CRGroupUpdated), defaultChatHooks)
+import Simplex.Chat.Controller (ChatCommand (APIGroupInfo, APIUpdateGroupProfile), ChatConfig (..), ChatEvent (CEvtGroupRelayUpdated, CEvtPublicGroupReportUpdated), ChatHooks (..), ChatResponse (CRGroupInfo, CRGroupUpdated), defaultChatHooks, withStore)
 import Simplex.Chat.Core (relayChatHooks, runRelayOperatorsCommands, runRelayOperatorsGroupOption, sendChatCmd)
+import Simplex.Chat.Library.Internal (chatStoreCxt, sendRelayNotice)
 import Simplex.Chat.Options (ChatOpts (coreOptions, markRead), CoreChatOpts (relayOperatorsGroup), RelayOperatorsGroupOption (..), chatOptsP)
-import Simplex.Chat.Protocol (ChatMsgEvent (XGrpRelayReport), LinkOwnerSig, MsgChatLink (..), MsgContent (..), ReportReason (..))
+import Simplex.Chat.Protocol (ChatMsgEvent (XGrpRelayReport), ChatRelayNotice (CRNUnknown), LinkOwnerSig, MsgChatLink (..), MsgContent (..), ReportReason (..))
+import Simplex.Chat.Store.Shared (getGroupInfoKeys)
 import Simplex.Chat.Types (B64UrlByteString (..), ConnLinkContact, GroupInfo (GroupInfo, groupProfile), GroupMemberAdmission (..), GroupProfile (..), MemberCriteria (..), Profile, ShortLinkContact)
 import Simplex.Chat.Types.Preferences (ChatBotCommand (CBCCommand), commands_)
 import Simplex.Chat.Types.Shared (GroupMemberRole (..))
@@ -88,6 +93,7 @@ chatRelayTests = do
     it "commands reach the relays of the channel, with the link in each form" testOperatorsCommands
     it "suspended delivery: owners get notices, posts and history are not delivered" testOperatorsSuspendDelivery
     it "leave, allow and delete a channel" testOperatorsLeaveDelete
+    it "relay notices recorded for the apps" testRelayNoticesFixture
 
 -- A channel owner and a subscriber each hold a supporter badge; their member profiles only reach
 -- each other forwarded by the relay. Both sides should still see the other's active badge.
@@ -706,6 +712,43 @@ testOperatorsLeaveDelete ps =
             groupRelayStatuses alice `shouldEventuallyReturn` [["active"]]
             relayOwnStatuses bob `shouldEventuallyReturn` [["active"]]
             dropOutputs [alice, bob, cath, eve, frank]
+
+testRelayNoticesFixture :: HasCallStack => TestParams -> IO ()
+testRelayNoticesFixture ps = do
+  events <- newTVarIO []
+  let hook _ evt = do
+        case evt of
+          Right CEvtGroupRelayUpdated {} -> recordEvent events evt
+          _ -> recordItemEvent events evt
+        pure evt
+  withNewTestChatCfgOpts ps testCfg {chatHooks = defaultChatHooks {eventHook = Just hook}} testOpts {markRead = False} "alice" aliceProfile $ \alice ->
+    withOperatorsRelay ps "bob" bobProfile $ \bob ->
+      withNewTestChat ps "eve" eveProfile $ \eve -> do
+        setupOperatorsGroup bob eve [] []
+        (shortLink, _) <- prepareChannel1Relay "news" alice bob
+        dropOutputs [alice, bob, eve]
+        eventsFixture "public-group-reports/relay-notices" events $ do
+          operatorsCommand eve ("/suspend " <> shortLink)
+          relayNotices alice `shouldEventuallyReturn` [("bob", "Delivery suspended", "rcv_new")]
+          operatorsCommand eve ("/resume " <> shortLink)
+          relayNotices alice `shouldEventuallyReturn` [("bob", "Delivery resumed", "rcv_new"), ("bob", "Delivery suspended", "rcv_new")]
+          operatorsCommand eve ("/notice " <> shortLink <> " Posts are *checked*")
+          relayNotices alice `shouldEventuallyReturn` [("bob", "Delivery resumed", "rcv_new"), ("bob", "Delivery suspended", "rcv_new"), ("bob", "Notice: Posts are *checked*", "rcv_new")]
+          sendOwnersNotice bob $ CRNUnknown "later" $ fromMaybe (error "not JSON") $ J.decodeStrict' "{\"type\":\"later\",\"days\":2}"
+          relayNotices alice `shouldEventuallyReturn` [("bob", "Delivery resumed", "rcv_new"), ("bob", "Delivery suspended", "rcv_new"), ("bob", "Notice: Posts are *checked*", "rcv_new"), ("bob", "Relay notice", "rcv_new")]
+          atomically $ modifyTVar' events $ map withoutRelayAddress
+        dropOutputs [alice, bob, eve]
+  where
+    withoutRelayAddress = \case
+      J.Object o -> J.Object $ JM.mapWithKey (\k v -> if k == "address" then J.String "address" else withoutRelayAddress v) o
+      J.Array a -> J.Array $ fmap withoutRelayAddress a
+      v -> v
+
+sendOwnersNotice :: HasCallStack => TestCC -> ChatRelayNotice -> IO ()
+sendOwnersNotice cc notice = do
+  gIds <- withCCTransaction cc $ \db -> DB.query_ db "SELECT group_id FROM groups WHERE relay_own_status IS NOT NULL"
+  withCCUser cc $ \user -> forM_ (concat (gIds :: [[Int64]])) $ \gId ->
+    runExceptT (chatStoreCxt >>= \cxt -> withStore (\db -> getGroupInfoKeys db cxt user gId) >>= \g -> sendRelayNotice user g Nothing notice) `runReaderT` chatController cc >>= either (fail . show) pure
 
 setupOperatorsGroup :: HasCallStack => TestCC -> TestCC -> [TestCC] -> [TestCC] -> IO ()
 setupOperatorsGroup relay owner relayClients memberClients = do

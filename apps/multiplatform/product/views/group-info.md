@@ -147,6 +147,16 @@ Accessible from channel info; shows relay members (role == `Relay`):
 | Footer | "Chat relays forward messages to channel subscribers." |
 
 Owner sees relay status from `apiGetGroupRelays`; non-owner sees connection status only.
+A relay with `deliverySuspended` is shown as "suspended".
+
+### Channel Report (`ReportChannelView`, `ChannelReportView`)
+
+| Element | Condition | Description |
+|---|---|---|
+| "Report channel to operators" row | Channel, current membership, not owner, `publicGroupReportedAt` absent, a relay member with `sendMsgEnabled` | Opens the report screen |
+| "You reported this channel" row | Channel, `publicGroupReportedAt` set | Opens the report view |
+| Report screen | No stored report, or "Report again" | Reasons "Spam", "Content", "Other"; text "Your report", at most 300 characters; footer "The report is sent to chat relay operators."; "Send", enabled with a reason |
+| Report view | Stored report | ‹reason› · ‹time›; the text; a row per relay with ✓ sent or ✓✓ recorded by the relay; the legend, or "No relay received the report in 24 hours." and "Report again" when `reportAgain` |
 
 #### Channel Member Info — relay surface (in `GroupMemberInfoView`)
 
@@ -171,4 +181,6 @@ Owner sees relay status from `apiGetGroupRelays`; non-owner sees connection stat
 | `MemberSupportView.kt` | `views/chat/group/MemberSupportView.kt` |
 | `ChannelRelaysView.kt` | `views/chat/group/ChannelRelaysView.kt` |
 | `AddGroupRelayView.kt` | `views/chat/group/AddGroupRelayView.kt` |
+| `ReportChannelView.kt` | `views/chat/group/ReportChannelView.kt` |
+| `ChannelReportView.kt` | `views/chat/group/ChannelReportView.kt` |
 | `AddChannelView.kt` (`RelayStatusIndicator`) | `views/newchat/AddChannelView.kt` |

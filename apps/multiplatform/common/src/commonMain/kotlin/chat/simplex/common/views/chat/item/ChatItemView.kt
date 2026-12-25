@@ -758,6 +758,7 @@ fun ChatItemView(
                   when (c.rcvGroupEvent) {
                     is RcvGroupEvent.MemberCreatedContact -> CIMemberCreatedContactView(cItem, openDirectChat)
                     is RcvGroupEvent.NewMemberPendingReview -> PendingReviewEventItemView()
+                    is RcvGroupEvent.RelayNotice -> framedItemView()
                     else -> EventItemView()
                   }
                   MsgContentItemDropdownMenu()
