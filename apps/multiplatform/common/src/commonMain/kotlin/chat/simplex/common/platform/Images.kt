@@ -280,6 +280,7 @@ class PictureRequest<T> internal constructor(internal val key: PictureKey, priva
   internal val result = CompletableDeferred<T>()
   internal var requesters = 1
   internal var started = false
+  internal var cancelled = false
 
   internal suspend fun run() {
     try {
@@ -293,7 +294,7 @@ class PictureRequest<T> internal constructor(internal val key: PictureKey, priva
 private val runningPictureRequest = ThreadLocal<PictureRequest<*>?>()
 
 private fun pictureRequestCancelled(): Boolean =
-  runningPictureRequest.get()?.let { synchronized(PictureDecoder) { it.requesters == 0 } } ?: false
+  runningPictureRequest.get()?.let { synchronized(PictureDecoder) { if (it.requesters == 0) it.cancelled = true; it.cancelled } } ?: false
 
 object PictureDecoder {
   private const val SLOTS = 2
@@ -310,7 +311,7 @@ object PictureDecoder {
             listOf(previews, pictures).firstNotNullOfOrNull { lane -> lane.waiting.removeFirstOrNull()?.let { lane to it } }?.also { it.second.started = true }
           } ?: continue
           request.run()
-          synchronized(this@PictureDecoder) { lane.requests.remove(request.key) }
+          synchronized(this@PictureDecoder) { if (lane.requests[request.key] === request) lane.requests.remove(request.key) }
         }
       }
     }
@@ -319,7 +320,7 @@ object PictureDecoder {
   suspend fun <T> decoded(lane: PictureLane<T>, picture: Any, scope: PictureScope, decode: suspend (PictureScope) -> T): T {
     val key = PictureKey(picture, scope)
     val request = synchronized(this) {
-      lane.requests[key]?.also { it.requesters++ } ?: PictureRequest(key, decode).also {
+      lane.requests[key]?.takeUnless { it.cancelled }?.also { it.requesters++ } ?: PictureRequest(key, decode).also {
         lane.requests[key] = it
         lane.waiting.addLast(it)
         queued.trySend(Unit)
