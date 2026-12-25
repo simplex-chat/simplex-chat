@@ -77,6 +77,7 @@ data CoreChatOpts = CoreChatOpts
     ownServerDomains :: [HostName],
     relayChecksConcurrency :: Int,
     chatRelayServer :: Maybe SMPServerWithAuth,
+    relayOperatorsGroup :: Maybe RelayOperatorsGroupOption,
     headless :: Bool,
     highlyAvailable :: Bool,
     yesToUpMigrations :: Bool,
@@ -328,6 +329,11 @@ coreChatOptsP appDir defaultDbName = do
             <> metavar "SERVER"
             <> help "SMP server to use for chat relay address link (requires --relay)"
         )
+  relayOperatorsGroup <-
+    optional $
+      flag' ROGCreate (long "relay-operators-group-create" <> help "Create the relay operators' group and print its link for the first owner (requires --relay)")
+        <|> ROGJoin <$> option strParse (long "relay-operators-group-join" <> metavar "LINK" <> help "Join the relay operators' group via LINK (requires --relay)")
+        <|> flag' ROGDelete (long "relay-operators-group-delete" <> help "Leave and delete the relay operators' group (requires --relay)")
   headless <-
     switch
       ( long "headless"
@@ -383,6 +389,9 @@ coreChatOptsP appDir defaultDbName = do
         chatRelayServer = case chatRelayServer of
           Just _ | not chatRelay -> errorWithoutStackTrace "--relay-address-server option requires --relay option"
           _ -> chatRelayServer,
+        relayOperatorsGroup = case relayOperatorsGroup of
+          Just _ | not chatRelay -> errorWithoutStackTrace "--relay-operators-group-create, --relay-operators-group-join and --relay-operators-group-delete options require --relay option"
+          _ -> relayOperatorsGroup,
         headless = case headless of
           True | not chatRelay -> errorWithoutStackTrace "--headless option requires --relay option"
           _ -> headless,

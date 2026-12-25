@@ -1880,7 +1880,39 @@ postPublicGroupReport :: User -> GroupInfo -> GroupMember -> ReportReason -> Tex
 postPublicGroupReport _ _ _ _ _ = throwCmdError "not supported"
 
 getRelayOperatorsGroup :: User -> CM (Maybe GroupInfo)
-getRelayOperatorsGroup _ = pure Nothing
+getRelayOperatorsGroup user = do
+  cxt <- chatStoreCxt
+  withStore $ \db ->
+    liftIO (getRelayOperatorsGroupId db user) >>= \case
+      Just groupId -> do
+        gInfo <- getGroupInfo db cxt user groupId
+        ended <- liftIO $ groupMembershipEnded db gInfo
+        pure $ if ended then Nothing else Just gInfo
+      Nothing -> pure Nothing
+
+operatorsGroupProfile :: GroupProfile
+operatorsGroupProfile =
+  GroupProfile
+    { displayName = "Relay operators",
+      fullName = "",
+      shortDescr = Nothing,
+      description = Nothing,
+      image = Nothing,
+      publicGroup = Nothing,
+      groupPreferences = Just (emptyGroupPrefs {commands = Just operatorsGroupCommands} :: GroupPreferences),
+      memberAdmission = Nothing,
+      chatLayout = Nothing
+    }
+
+operatorsGroupCommands :: [ChatBotCommand]
+operatorsGroupCommands =
+  [ CBCCommand "suspend" "Suspend delivery" (Just "link"),
+    CBCCommand "resume" "Resume delivery" (Just "link"),
+    CBCCommand "leave" "Leave channel" (Just "link"),
+    CBCCommand "allow" "Allow invitations" (Just "link"),
+    CBCCommand "delete" "Delete channel" (Just "link"),
+    CBCCommand "notice" "Send notice" (Just "link text")
+  ]
 
 sendRelayNotice :: User -> GroupInfoKeys -> Maybe GroupMemberId -> ChatRelayNotice -> CM ()
 sendRelayNotice _ _ _ _ = throwCmdError "not supported"

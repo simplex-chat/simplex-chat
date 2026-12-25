@@ -11,16 +11,25 @@ import ChatTests.Groups (memberJoinChannel, memberJoinChannel', prepareChannel, 
 import ChatTests.Profiles (addTestBadge, futureDate, issueTestBadge, testBadgeKeys)
 import ChatTests.Utils
 import Control.Concurrent (threadDelay)
-import Control.Concurrent.STM (newTVarIO)
+import Control.Concurrent.Async (withAsync)
+import Control.Concurrent.STM (newEmptyTMVarIO, newTQueueIO, newTVarIO)
+import Control.Exception (evaluate)
 import qualified Data.Aeson as J
 import qualified Data.ByteString.Char8 as B
 import qualified Data.ByteString.Lazy.Char8 as LB
-import Data.Maybe (fromMaybe)
+import Data.Int (Int64)
+import Data.List (find, isInfixOf)
+import Data.Maybe (fromMaybe, isJust)
 import qualified Data.Text as T
+import qualified Options.Applicative as O
 import ProtocolTests (testGroupProfile)
-import Simplex.Chat.Controller (ChatConfig (..), ChatEvent (CEvtPublicGroupReportUpdated), ChatHooks (..), defaultChatHooks)
+import Simplex.Chat.Controller (ChatCommand (APIGroupInfo), ChatConfig (..), ChatEvent (CEvtPublicGroupReportUpdated), ChatHooks (..), ChatResponse (CRGroupInfo), defaultChatHooks)
+import Simplex.Chat.Core (relayChatHooks, runRelayOperatorsCommands, runRelayOperatorsGroupOption, sendChatCmd)
+import Simplex.Chat.Options (ChatOpts (coreOptions), CoreChatOpts (relayOperatorsGroup), RelayOperatorsGroupOption (..), chatOptsP)
 import Simplex.Chat.Protocol (ChatMsgEvent (XGrpRelayReport), LinkOwnerSig, MsgChatLink (..), MsgContent (..), ReportReason (..))
-import Simplex.Chat.Types (B64UrlByteString (..), GroupProfile (..))
+import Simplex.Chat.Types (B64UrlByteString (..), GroupInfo (GroupInfo, groupProfile), GroupMemberAdmission (..), GroupProfile (..), MemberCriteria (..), Profile, ShortLinkContact)
+import Simplex.Chat.Types.Preferences (ChatBotCommand (CBCCommand), commands_)
+import Simplex.Chat.Types.Shared (GroupMemberRole (..))
 import Simplex.Chat.Controller (CorsOrigin (..))
 import Simplex.Chat.Web (WebChannelPreview (..), WebMessage (..), extractOrigin, publicGroupIdFileName, removeStaleFiles, writeCorsConfig)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
@@ -65,6 +74,13 @@ chatRelayTests = do
     it "report again after the interval without a receipt" testReportAgain
     it "relay accepts one report from a member in the interval" testRelayReportInterval
     it "public group report recorded for the apps" testPublicGroupReportFixture
+  describe "relay operators group" $ do
+    it "operators' group options require --relay" testOperatorsGroupOptions
+    it "first member via the link becomes owner, later members wait for review" testOperatorsGroupFirstOwner
+    it "owner's change of the command menu and of member review is restored" testOperatorsGroupProfileRestored
+    it "member via another group link gets the role of that link" testOperatorsGroupOtherLink
+    it "relay keeps its group, joins it, and deletes it as member and as owner" testOperatorsGroupJoinDelete
+    it "relay removed from its group deletes it and joins another" testOperatorsGroupAfterRemoval
 
 -- A channel owner and a subscriber each hold a supporter badge; their member profiles only reach
 -- each other forwarded by the relay. Both sides should still see the other's active badge.
@@ -238,6 +254,232 @@ reportReceipts cc =
 
 notesCount :: TestCC -> IO [[Int]]
 notesCount cc = withCCTransaction cc $ \db -> DB.query_ db "SELECT count(1) FROM chat_items WHERE note_folder_id IS NOT NULL"
+
+testOperatorsGroupOptions :: HasCallStack => TestParams -> IO ()
+testOperatorsGroupOptions _ = do
+  evaluate (operatorsGroupOpt ["--relay-operators-group-create"])
+    `shouldThrow` errorCall "--relay-operators-group-create, --relay-operators-group-join and --relay-operators-group-delete options require --relay option"
+  isJust (operatorsGroupOpt ["--relay", "--relay-operators-group-create"]) `shouldBe` True
+  isJust (operatorsGroupOpt ["--relay"]) `shouldBe` False
+  where
+    operatorsGroupOpt args =
+      maybe (error "options not parsed") (relayOperatorsGroup . coreOptions) $
+        O.getParseResult $ O.execParserPure O.defaultPrefs (O.info (chatOptsP "." "test") mempty) args
+
+testOperatorsGroupFirstOwner :: HasCallStack => TestParams -> IO ()
+testOperatorsGroupFirstOwner ps = do
+  gLink <- withOperatorsRelay ps "bob" bobProfile $ \bob ->
+    withNewTestChat ps "alice" aliceProfile $ \alice ->
+      withNewTestChat ps "cath" cathProfile $ \cath -> do
+        gLink <- createOperatorsGroup bob
+        operatorsGroupRow bob `shouldReturn` [(Just 1, 0)]
+        joinFirstOwner alice gLink
+        memberState (operatorsMembers bob) "alice" `shouldEventuallyReturn` Just ("owner", "current")
+        operatorsGroupRow bob `shouldReturn` [(Just 1, 1)]
+        groupLinksCount bob `shouldReturn` [[1]]
+        operatorsProfile alice `shouldEventuallyReturn` (Just expectedOperatorsCommands, Just reviewAll)
+        dropOutputs [bob, alice]
+        cath ##> ("/c " <> gLink)
+        cath <## "connection request sent!"
+        waitForLines alice ["#'Relay operators': new member cath is connected"]
+        memberState (operatorsMembers bob) "cath" `shouldEventuallyReturn` Just ("member", "pending_review")
+        dropOutputs [bob, alice, cath]
+        alice ##> "/accept member #'Relay operators' cath"
+        memberState (operatorsMembers bob) "cath" `shouldEventuallyReturn` Just ("member", "current")
+        dropOutputs [bob, alice, cath]
+        pure gLink
+  withOperatorsRelayRestart ps "bob" $ \bob ->
+    withNewTestChat ps "dan" danProfile $ \dan -> do
+      dropOutputs [bob]
+      groupLinksCount bob `shouldReturn` [[1]]
+      dan ##> ("/c " <> gLink)
+      dan <## "connection request sent!"
+      memberState (operatorsMembers bob) "dan" `shouldEventuallyReturn` Just ("member", "pending_review")
+      dropOutputs [bob, dan]
+
+testOperatorsGroupProfileRestored :: HasCallStack => TestParams -> IO ()
+testOperatorsGroupProfileRestored ps =
+  withOperatorsRelay ps "bob" bobProfile $ \bob ->
+    withNewTestChat ps "alice" aliceProfile $ \alice -> do
+      gLink <- createOperatorsGroup bob
+      joinFirstOwner alice gLink
+      dropOutputs [bob, alice]
+      alice ##> "/_group_profile #1 {\"displayName\": \"Relay operators\", \"fullName\": \"\"}"
+      waitForLines alice ["bob updated group #'Relay operators':"]
+      operatorsProfile alice `shouldEventuallyReturn` (Just expectedOperatorsCommands, Just reviewAll)
+      dropOutputs [bob, alice]
+
+testOperatorsGroupOtherLink :: HasCallStack => TestParams -> IO ()
+testOperatorsGroupOtherLink ps =
+  withOperatorsRelay ps "bob" bobProfile $ \bob ->
+    withNewTestChat ps "alice" aliceProfile $ \alice ->
+      withNewTestChat ps "dan" danProfile $ \dan -> do
+        gLink <- createOperatorsGroup bob
+        joinFirstOwner alice gLink
+        dropOutputs [bob, alice]
+        bob ##> "/g team"
+        bob <## "group #team is created"
+        bob <## "to add members use /a team <name> or /create link #team"
+        bob ##> "/create link #team observer"
+        teamLink <- getGroupLink bob "team" GRObserver True
+        dan ##> ("/c " <> teamLink)
+        dan <## "connection request sent!"
+        bob <## "dan (Daniel): accepting request to join group #team..."
+        concurrentlyN_
+          [ bob <## "#team: dan joined the group",
+            do
+              dan <## "#team: joining the group..."
+              dan <## "#team: you joined the group"
+          ]
+        bob ##> "/ms team"
+        bob
+          <### [ "bob (Bob): owner, you, created group",
+                 "dan (Daniel): observer, invited, connected"
+               ]
+
+testOperatorsGroupJoinDelete :: HasCallStack => TestParams -> IO ()
+testOperatorsGroupJoinDelete ps =
+  withOperatorsRelay ps "bob" bobProfile $ \bob ->
+    withNewTestChat ps "alice" aliceProfile $ \alice ->
+      withOperatorsRelay ps "dan" danProfile $ \dan -> do
+        gLink <- createOperatorsGroup bob
+        joinFirstOwner alice gLink
+        dropOutputs [bob, alice]
+        alice ##> "/create link #'Relay operators'"
+        (sLink, _) <- getGroupLinks alice "'Relay operators'" GRMember True
+        operatorsGroupOption bob ROGCreate
+        operatorsGroupOption bob $ ROGJoin $ shortLinkContact sLink
+        operatorsGroupRow bob `shouldReturn` [(Just 1, 1)]
+        groupsCount bob `shouldReturn` [[1]]
+        operatorsGroupOption dan $ ROGJoin $ shortLinkContact sLink
+        operatorsGroupRow dan `shouldReturn` [(Just 1, 1)]
+        memberState (operatorsMembers bob) "dan" `shouldEventuallyReturn` Just ("member", "current")
+        dropOutputs [bob, alice, dan]
+        operatorsGroupOption dan ROGDelete
+        operatorsGroupRow dan `shouldReturn` [(Nothing, 1)]
+        groupsCount dan `shouldReturn` [[0]]
+        memberState (operatorsMembers bob) "dan" `shouldEventuallyReturn` Just ("member", "left")
+        memberState (namedOperatorsMembers alice) "dan" `shouldEventuallyReturn` Just ("member", "left")
+        dropOutputs [bob, alice, dan]
+        operatorsGroupOption bob ROGDelete
+        operatorsGroupRow bob `shouldReturn` [(Nothing, 1)]
+        groupsCount bob `shouldReturn` [[0]]
+        memberState (namedOperatorsMembers alice) "bob" `shouldEventuallyReturn` Just ("owner", "left")
+        memberState (namedOperatorsMembers alice) "alice" `shouldReturn` Just ("owner", "current")
+        dropOutputs [bob, alice, dan]
+
+testOperatorsGroupAfterRemoval :: HasCallStack => TestParams -> IO ()
+testOperatorsGroupAfterRemoval ps =
+  withOperatorsRelay ps "bob" bobProfile $ \bob ->
+    withNewTestChat ps "alice" aliceProfile $ \alice ->
+      withNewTestChat ps "cath" cathProfile $ \cath ->
+        withOperatorsRelay ps "dan" danProfile $ \dan -> do
+          gLink <- createOperatorsGroup bob
+          joinFirstOwner alice gLink
+          dropOutputs [bob, alice]
+          alice ##> "/rm 'Relay operators' bob"
+          memberState (operatorsMembers bob) "bob" `shouldEventuallyReturn` Just ("owner", "removed")
+          dropOutputs [bob, alice]
+          operatorsGroupOption bob ROGDelete
+          operatorsGroupRow bob `shouldReturn` [(Nothing, 1)]
+          groupsCount bob `shouldReturn` [[0]]
+          dLink <- createOperatorsGroup dan
+          joinFirstOwner cath dLink
+          dropOutputs [dan, cath]
+          cath ##> "/create link #'Relay operators'"
+          (sLink, _) <- getGroupLinks cath "'Relay operators'" GRMember True
+          operatorsGroupOption bob $ ROGJoin $ shortLinkContact sLink
+          map (\(g, s) -> (isJust g, s)) <$> operatorsGroupRow bob `shouldReturn` [(True, 1)]
+          memberState (operatorsMembers bob) "dan" `shouldEventuallyReturn` Just ("owner", "current")
+          dropOutputs [bob, cath, dan]
+          operatorsGroupOption bob ROGDelete
+          operatorsGroupRow bob `shouldReturn` [(Nothing, 1)]
+          groupsCount bob `shouldReturn` [[0]]
+          memberState (operatorsMembers dan) "bob" `shouldEventuallyReturn` Just ("member", "left")
+          dropOutputs [bob, alice, cath, dan]
+
+withOperatorsRelay :: HasCallStack => TestParams -> String -> Profile -> (HasCallStack => TestCC -> IO a) -> IO a
+withOperatorsRelay ps dbPrefix p runTest = do
+  ccVar <- newEmptyTMVarIO
+  q <- newTQueueIO
+  withNewTestChatCfgOpts ps testCfg {chatHooks = relayChatHooks ccVar q (chatHooks testCfg)} relayTestOpts dbPrefix p $ \cc ->
+    withAsync (runRelayOperatorsCommands ccVar q) $ \_ -> runTest cc
+
+withOperatorsRelayRestart :: HasCallStack => TestParams -> String -> (HasCallStack => TestCC -> IO a) -> IO a
+withOperatorsRelayRestart ps dbPrefix runTest = do
+  ccVar <- newEmptyTMVarIO
+  q <- newTQueueIO
+  withTestChatCfgOpts ps testCfg {chatHooks = relayChatHooks ccVar q (chatHooks testCfg)} relayTestOpts dbPrefix $ \cc ->
+    withAsync (runRelayOperatorsCommands ccVar q) $ \_ -> runTest cc
+
+operatorsGroupOption :: TestCC -> RelayOperatorsGroupOption -> IO ()
+operatorsGroupOption cc opt = withCCUser cc $ \u -> runRelayOperatorsGroupOption (chatController cc) u opt
+
+createOperatorsGroup :: HasCallStack => TestCC -> IO String
+createOperatorsGroup relay = do
+  operatorsGroupOption relay ROGCreate
+  relay ##> "/show link #'Relay operators'"
+  fst <$> getGroupLinks relay "'Relay operators'" GRMember False
+
+joinFirstOwner :: HasCallStack => TestCC -> String -> IO ()
+joinFirstOwner cc gLink = do
+  cc ##> ("/c " <> gLink)
+  cc <## "connection request sent!"
+  waitForLines cc ["changed your role from member to owner", "changed member admission rules"]
+
+waitForLines :: HasCallStack => TestCC -> [String] -> IO ()
+waitForLines _ [] = pure ()
+waitForLines cc markers = do
+  l <- getTermLine cc
+  waitForLines cc $ filter (not . (`isInfixOf` l)) markers
+
+shortLinkContact :: String -> ShortLinkContact
+shortLinkContact = either error id . strDecode . B.pack
+
+operatorsGroupRow :: TestCC -> IO [(Maybe Int64, Int)]
+operatorsGroupRow cc = withCCTransaction cc $ \db -> DB.query_ db "SELECT relay_operators_group_id, relay_owner_set FROM users WHERE active_user = 1"
+
+groupsCount :: TestCC -> IO [[Int]]
+groupsCount cc = withCCTransaction cc $ \db -> DB.query_ db "SELECT count(1) FROM groups"
+
+groupLinksCount :: TestCC -> IO [[Int]]
+groupLinksCount cc = withCCTransaction cc $ \db -> DB.query_ db "SELECT count(1) FROM user_contact_links WHERE group_id IS NOT NULL"
+
+operatorsMembers :: TestCC -> IO [(String, String, String)]
+operatorsMembers cc =
+  withCCTransaction cc $ \db ->
+    DB.query_ db "SELECT m.local_display_name, m.member_role, m.member_status FROM group_members m JOIN users u ON u.relay_operators_group_id = m.group_id WHERE u.active_user = 1"
+
+namedOperatorsMembers :: TestCC -> IO [(String, String, String)]
+namedOperatorsMembers cc =
+  withCCTransaction cc $ \db ->
+    DB.query_ db "SELECT m.local_display_name, m.member_role, m.member_status FROM group_members m JOIN groups g ON g.group_id = m.group_id WHERE g.local_display_name = 'Relay operators'"
+
+memberState :: IO [(String, String, String)] -> String -> IO (Maybe (String, String))
+memberState readMembers n = fmap (\(_, r, s) -> (r, current s)) . find (\(n', _, _) -> n' == n) <$> readMembers
+  where
+    current s
+      | s `elem` ["connected", "complete", "creator"] = "current"
+      | otherwise = s
+
+operatorsProfile :: HasCallStack => TestCC -> IO (Maybe [ChatBotCommand], Maybe GroupMemberAdmission)
+operatorsProfile cc =
+  sendChatCmd (chatController cc) (APIGroupInfo 1) >>= \case
+    Right (CRGroupInfo _ GroupInfo {groupProfile = GroupProfile {groupPreferences = prefs, memberAdmission = admission}}) -> pure (prefs >>= commands_, admission)
+    r -> error $ "unexpected response: " <> show r
+
+reviewAll :: GroupMemberAdmission
+reviewAll = GroupMemberAdmission {review = Just MCAll}
+
+expectedOperatorsCommands :: [ChatBotCommand]
+expectedOperatorsCommands =
+  [ CBCCommand "suspend" "Suspend delivery" (Just "link"),
+    CBCCommand "resume" "Resume delivery" (Just "link"),
+    CBCCommand "leave" "Leave channel" (Just "link"),
+    CBCCommand "allow" "Allow invitations" (Just "link"),
+    CBCCommand "delete" "Delete channel" (Just "link"),
+    CBCCommand "notice" "Send notice" (Just "link text")
+  ]
 
 testGetSetChatRelays :: HasCallStack => TestParams -> IO ()
 testGetSetChatRelays ps =

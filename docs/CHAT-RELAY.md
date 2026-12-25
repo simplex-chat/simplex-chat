@@ -21,6 +21,7 @@ This guide explains how to set up a chat relay on a Linux server, how to run it,
    - [Relay options](#relay-options)
    - [Get the relay address](#get-the-relay-address)
    - [Run relay commands](#run-relay-commands)
+   - [Operators' group](#operators-group)
 - [Run with Docker](#run-with-docker)
 - [Channel web previews](#channel-web-previews)
    - [Relay web options](#relay-web-options)
@@ -113,6 +114,9 @@ https://smp4.simplex.im/r#73iEnnvCqPTVGArCAWUcRaj5hxRb7TbPCSZ2JY2VjCQ
 | `--relay-address-server SERVER` | Create the relay address on a specific SMP server, e.g. `smp://<fingerprint>@smp.example.com`. By default a preset server is used. Requires `--relay`. |
 | `--own-server-domains DOMAINS` | Comma-separated domains of the servers you trust, e.g. `simplex.im,example.com`, subdomains included. When a channel link on these servers is deleted or blocked, the relay stops delivering the channel's messages. It checks the link of each channel it serves, `--relay-checks-concurrency` at once, 5 minutes after it starts and 5 minutes after each previous check, and resumes delivery when the link lists the relay again; one day after the link is deleted, it deletes its connections of the channel and stops checking the link. Without this option, the relay prints a warning at start and keeps delivering. |
 | `--relay-checks-concurrency COUNT` | Channel links the relay reads at once when it checks them, 8 by default. |
+| `--relay-operators-group-create` | Create the [operators' group](#operators-group) and print its link for the first owner. Requires `--relay`. |
+| `--relay-operators-group-join LINK` | Join an operators' group via a group link, as a member. Requires `--relay`. |
+| `--relay-operators-group-delete` | Leave the operators' group and delete it on the relay. Requires `--relay`. |
 
 ### Get the relay address
 
@@ -131,6 +135,49 @@ systemctl stop simplex-relay
 simplex-chat-relay -d /home/relay/relay -e "/set profile image file /home/relay/new-avatar.png"
 systemctl start simplex-relay
 ```
+
+### Operators' group
+
+A relay has at most one operators' group, named `Relay operators`.
+Create the group on one relay, then join it from your other relays.
+
+To create the group, stop the service and run the relay with `--relay-operators-group-create`:
+
+```sh
+systemctl stop simplex-relay
+sudo -u relay simplex-chat-relay --relay --headless -d /home/relay/relay --relay-operators-group-create
+```
+
+The relay prints the group link:
+
+```
+Operators' group link, for the first owner: https://smp4.simplex.im/g#...
+```
+
+Join the group via this link in the SimpleX Chat app: the first person who joins becomes an owner.
+Later members who join via this link wait for the owners' review; the link stays.
+Then stop the relay with Ctrl+C and start the service again.
+Owners invite the team from the app.
+
+To add another relay, an owner creates a group link in the app, and that relay runs once with this link:
+
+```sh
+systemctl stop simplex-relay
+sudo -u relay simplex-chat-relay --relay --headless -d /home/relay/relay --relay-operators-group-join "https://smp4.simplex.im/g#..."
+```
+
+The relay prints `Joining the operators' group` and joins as a member;
+it completes joining after the service starts again.
+
+With `--relay-operators-group-delete`, the relay leaves its operators' group, deletes it,
+and prints `Operators' group deleted`.
+The group stays for its other members.
+
+A relay with an operators' group prints `the relay has an operators' group` for `--relay-operators-group-create`
+and `--relay-operators-group-join`; to switch groups, run it with `--relay-operators-group-delete`,
+then with `--relay-operators-group-join`.
+A relay that was removed from its operators' group, or whose operators' group was deleted,
+can create or join another one.
 
 ## Run with Docker
 

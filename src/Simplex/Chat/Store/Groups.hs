@@ -80,6 +80,11 @@ module Simplex.Chat.Store.Groups
     getRemovedMembersToCleanup,
     setGroupSilentlyRemoved,
     getGroupSilentlyRemoved,
+    groupMembershipEnded,
+    getRelayOperatorsGroupId,
+    getActiveRelayOperatorsGroup,
+    setActiveRelayOperatorsGroup,
+    setActiveRelayOwnerSet,
     deleteGroupChatItems,
     deleteGroupMembers,
     cleanupHostGroupLinkConn,
@@ -1398,6 +1403,33 @@ setGroupSilentlyRemoved db GroupInfo {groupId} = do
 getGroupSilentlyRemoved :: DB.Connection -> GroupInfo -> IO Bool
 getGroupSilentlyRemoved db GroupInfo {groupId} =
   fromMaybe False <$> maybeFirstRow fromOnlyBI (DB.query db "SELECT silently_removed FROM groups WHERE group_id = ?" (Only groupId))
+
+groupMembershipEnded :: DB.Connection -> GroupInfo -> IO Bool
+groupMembershipEnded db gInfo@GroupInfo {membership}
+  | memberRemoved membership = pure True
+  | otherwise = getGroupSilentlyRemoved db gInfo
+
+getRelayOperatorsGroupId :: DB.Connection -> User -> IO (Maybe GroupId)
+getRelayOperatorsGroupId db User {userId} =
+  join <$> maybeFirstRow fromOnly (DB.query db "SELECT relay_operators_group_id FROM users WHERE user_id = ?" (Only userId))
+
+getActiveRelayOperatorsGroup :: DB.Connection -> IO (Maybe (GroupId, Bool))
+getActiveRelayOperatorsGroup db =
+  maybeFirstRow (\(groupId, BI ownerSet) -> (groupId, ownerSet)) $
+    DB.query_ db "SELECT relay_operators_group_id, relay_owner_set FROM users WHERE active_user = 1 AND relay_operators_group_id IS NOT NULL"
+
+setActiveRelayOperatorsGroup :: DB.Connection -> GroupId -> Bool -> IO ()
+setActiveRelayOperatorsGroup db groupId ownerSet = do
+  currentTs <- getCurrentTime
+  DB.execute db "UPDATE users SET relay_operators_group_id = ?, relay_owner_set = ?, updated_at = ? WHERE active_user = 1" (groupId, BI ownerSet, currentTs)
+
+setActiveRelayOwnerSet :: DB.Connection -> GroupId -> IO Bool
+setActiveRelayOwnerSet db groupId =
+  maybeFirstRow fromOnlyBI (DB.query db "SELECT relay_owner_set FROM users WHERE active_user = 1 AND relay_operators_group_id = ?" (Only groupId)) >>= \case
+    Just False -> do
+      DB.execute db "UPDATE users SET relay_owner_set = 1 WHERE active_user = 1 AND relay_operators_group_id = ?" (Only groupId)
+      pure True
+    _ -> pure False
 
 getGroupInvitation :: DB.Connection -> StoreCxt -> User -> GroupId -> ExceptT StoreError IO ReceivedGroupInvitation
 getGroupInvitation db cxt user groupId =
