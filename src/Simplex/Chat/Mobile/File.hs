@@ -243,7 +243,7 @@ cChatPrepareImage cPath fd cOptions = do
       Right (_, [Right uri]) -> PPAnimation {preview = decodeLatin1 uri}
       Right (_, results) -> PPRefused {refusal = fromLeft "invalid sandbox output" $ sequence results}
       Left FUnsupported -> PPUnsupported
-      Left (FUnknownFormat e) -> PPRefused {refusal = e}
+      Left (FUnknownFormat _) -> PPUnknownFormat
       Left FTooLarge -> PPTooLarge
       Left (FRefused e) -> PPRefused {refusal = e}
       Left (FTransient e) -> PPTransient {failure = e}
