@@ -381,7 +381,7 @@ quoteContent mc qmc ciFile_
       -- MCVoice _ voice -> MCVoice qTextOrFile voice
       _ -> maybe qmc (\t -> qmc {text = takeQuoted t} :: MsgContent) $ splittableText qmc
   where
-    takeQuoted = fst . splitAtJsonSize (if replaceContent || quotedImage then 1000 else 14000)
+    takeQuoted = fst . splitAtJsonSize (if replaceContent || quotedImage then 500 else 14000)
     -- if the message we're quoting with is one of the "large" MsgContents
     -- we replace the quote's content with MCText
     replaceContent = case mc of

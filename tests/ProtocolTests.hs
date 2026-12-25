@@ -65,8 +65,18 @@ longMsgTests = describe "Long messages" $ do
     updateChanged (L.nonEmpty [msgPart " rest"]) (MCText "start") (MCText "start rest") `shouldBe` False
   it "counts an update that extends the item at a part boundary as changed" $
     updateChanged (L.nonEmpty [msgPart " more"]) (MCText "start") (MCText "start") `shouldBe` True
-  it "quotes 1,000 bytes of JSON text in an image reply" $
-    quoteContent (MCImage "" $ ImageData "") (MCText $ T.replicate 1000 "\n") Nothing `shouldBe` MCText (T.replicate 500 "\n")
+  it "quotes 500 bytes of JSON text in an image reply" $
+    quoteContent (MCImage "" $ ImageData "") (MCText $ T.replicate 1000 "\n") Nothing `shouldBe` MCText (T.replicate 250 "\n")
+  it "splits a group text reply with 3 mentions that quotes an image with a full preview" $ do
+    let text = T.replicate 16000 "a"
+        quoted = quoteContent (MCText text) (MCImage (T.replicate 2000 "q") fullPreview) Nothing
+        ms = MsgMentions [(T.replicate 50 "x", MsgMention groupMemberId), (T.replicate 50 "y", MsgMention groupMemberId), (T.replicate 50 "z", MsgMention groupMemberId)]
+        evt = XMsgNew (mcQuote (QuotedMsg groupQuotedRef quoted) (MCText text) :: MsgContainer) {mentions = ms}
+    Just (_, _, setText) <- pure $ eventText evt
+    blockRoom supportedChatVRange (setText olderAppsLine $ Just maxParts) `shouldBe` 249
+    Just (headEvt, conts) <- pure $ fitLongMsg supportedChatVRange evt
+    all fits (headEvt : map (XMsgCont itemMsgId) conts) `shouldBe` True
+    (\(headText, _, _) -> headText <> T.concat conts) <$> eventText (headStart headEvt) `shouldBe` Just text
   it "cuts the quote of an image reply with a long caption to the room its split leaves" $
     cutsQuoteInSplit $ MCImage longCaption fullPreview
   it "cuts the quote of a link reply with a long caption to the room its split leaves" $
@@ -92,6 +102,8 @@ longMsgTests = describe "Long messages" $ do
       ECMLarge -> False
     fullPreview = ImageData $ "data:image/jpg;base64,/9j/" <> T.replicate 13974 "A"
     quotedRef = MsgRef {msgId = Just itemMsgId, sentAt = systemToUTCTime $ MkSystemTime 1 0, sent = False, memberId = Nothing}
+    groupMemberId = MemberId "\1\2\3\4\5\6\7\8\9\10\11\12"
+    groupQuotedRef = MsgRef {msgId = Just itemMsgId, sentAt = systemToUTCTime $ MkSystemTime 1 0, sent = False, memberId = Just groupMemberId}
 
 connectTargetTests :: Spec
 connectTargetTests = describe "Connect target" $

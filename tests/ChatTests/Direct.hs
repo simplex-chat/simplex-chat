@@ -1285,9 +1285,9 @@ testLinkReplyQuote =
       Right (CRApiChat _ (AChat _ Chat {chatItems = [CChatItem _ ChatItem {quotedItem = Just CIQuote {content = aliceQuote}}]}) _) <-
         sendChatCmdStr (chatController alice) "/_get chat @2 count=1"
       aliceQuote `shouldBe` bobQuote
-      T.length (msgContentText bobQuote) `shouldSatisfy` (\n -> n > 120 && n < 1000)
+      T.length (msgContentText bobQuote) `shouldSatisfy` (\n -> n > 120 && n < 500)
   where
-    linkText = "https://simplex.chat " <> replicate 500 'b'
+    linkText = "https://simplex.chat " <> replicate 879 'b'
     linkContent = "{\"type\": \"link\", \"text\": \"" <> linkText <> "\", \"preview\": {\"uri\": \"https://simplex.chat\", \"title\": \"SimpleX Chat\", \"description\": \"\", \"image\": \"data:image/jpg;base64,/9j/" <> replicate 13974 'A' <> "\"}}"
 
 testLongMessageInBatch :: HasCallStack => TestParams -> IO ()
