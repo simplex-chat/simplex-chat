@@ -98,10 +98,11 @@ An older app parses the text with its own core.
 
 ep, 2026-12-25:
 - the drawing: the command followed by the pencil icon, as rendered;
-- several flags: separated by commas; unknown flags parsed and not drawn;
-- a line that starts with `/'`: parsed as any text;
+- flags: as built, separated by commas; unknown flags parsed and not drawn;
+- a line that starts with `/'`: parsed as any text, so text after the command is not sent with it;
 - a tap while a live message or a voice recording is in progress: nothing; otherwise the draft is replaced;
 - after the tap: the message box focused and the keyboard opened, as for a reply;
+- quotes of replies: as built;
 - the docs: no statement on older apps.
 
 ## Tests
