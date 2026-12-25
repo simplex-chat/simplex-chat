@@ -58,7 +58,7 @@ import Simplex.Messaging.Agent.Store.Common (withTransaction)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import Simplex.Messaging.Crypto.Secp256k1 (Secp256k1PrivateKey, signRecoverable)
 import Simplex.Messaging.Eth.Address (Address, addressFromPrivateKey)
-import Simplex.Messaging.Encoding (Encoding (..))
+import Simplex.Messaging.Encoding (Encoding (..), buildBytes)
 import Simplex.Messaging.Names.Record (USDCents)
 import Simplex.Messaging.SimplexName (LabelHash (..), labelHash)
 import Simplex.Messaging.SystemTime (RoundedSystemTime (..))
@@ -142,7 +142,7 @@ ownerRoutes orders WebEnv {weHttp, weNameProviders, weWaiters} = \case
   _ -> Nothing
 
 signWith :: Ctx -> Secp256k1PrivateKey -> ByteString -> IO Text
-signWith Ctx {cRandom} key msg = hex . smpEncode . either (error . show) id <$> signRecoverable cRandom key (personalDigest msg)
+signWith Ctx {cRandom} key msg = hex . buildBytes . smpEncode . either (error . show) id <$> signRecoverable cRandom key (personalDigest msg)
 
 clockSeconds :: Ctx -> IO Word64
 clockSeconds Ctx {cClock} = seconds <$> readIORef cClock

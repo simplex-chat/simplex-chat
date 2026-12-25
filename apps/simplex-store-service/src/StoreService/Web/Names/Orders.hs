@@ -50,7 +50,7 @@ import Simplex.Chat.Badges.Code (parseNameCode)
 import Simplex.Chat.PaymentService.Types (CurrencyAmount (..), InvoiceId (..), InvoiceStatus (..), ServicePaymentMethod (..))
 import Simplex.Messaging.Agent.Store.Common (withTransaction)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
-import Simplex.Messaging.Encoding.String (strEncode)
+import Simplex.Messaging.Encoding.String (buildBytes, strEncode)
 import Simplex.Messaging.Eth.Address (Address)
 import Simplex.Messaging.Names.Record (USDCents)
 import Simplex.Messaging.Parsers (defaultJSON)
@@ -288,7 +288,7 @@ providerInvoice :: Text -> ServiceConfig -> Provider -> ServicePaymentMethod -> 
 providerInvoice what cfg provider method price hash now write = do
   invId <- newInvoiceId
   let amount = CurrencyAmount $ fromIntegral price
-  pCreateInvoice provider method OrderDraft {odAmount = amount, odCurrency = catalogCurrency, odReference = "name:" <> safeDecodeUtf8 (strEncode hash)} >>= \case
+  pCreateInvoice provider method OrderDraft {odAmount = amount, odCurrency = catalogCurrency, odReference = "name:" <> safeDecodeUtf8 (buildBytes $ strEncode hash)} >>= \case
     Left e -> Nothing <$ logError (what <> " failed at the provider: " <> providerErrorText e)
     Right ProviderInvoice {piProviderRef, piDestination} -> do
       let invoice = NewNameInvoice {nniInvoiceId = invId, nniProvider = pProvider provider, nniProviderRef = piProviderRef, nniAmount = amount, nniCurrency = catalogCurrency, nniDestination = piDestination, nniExpiresAt = addUTCTime (invoiceWindow cfg IKName method) now, nniCreatedAt = now}

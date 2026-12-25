@@ -1,5 +1,5 @@
 {
-  "https://github.com/simplex-chat/simplexmq.git"."2e8255ea5c73d23e59393596f352080a0804cb82" = "0ypzjq4yxc6p0bqr7zkm5xddr4nr4mz3y8xi5c8j11l3giia9k6g";
+  "https://github.com/evgeny-simplex/simplexmq.git"."48fd5d0cd1e1c0e81db8d4f8faf1922e96158131" = "1kn0r59bfg8zjxwh60lvdkspbbgdinxf7vklyp7sjs6m65zbw7d5";
   "https://github.com/simplex-chat/hs-socks.git"."d57ec13063c7542d46eaeb85be40d05989a2155b" = "0z3c5g21slh85b0mqfqj4c0230966zmscjk9iycx5wps3gf67w9z";
   "https://github.com/simplex-chat/direct-sqlcipher.git"."2330df3dc8c4b660674d3c02d76bb86f66c2abee" = "11pfj1vqsjdl26nplkr2l6z1xj7cn153qijj5gknmlzq3krn7x1i";
   "https://github.com/simplex-chat/sqlcipher-simple.git"."6bf2796de625dca678c70e98560010c6ec7ed635" = "0mgkm2d6c4vsv689niy2fi0q58pk13mpvm4idzmn0vhwyi2wmv1g";
@@ -9,6 +9,7 @@
   "https://github.com/simplex-chat/hs-jpeg-turbo.git"."d0a4d954038ee5bcb5c4dc9372a6fb0b05fed77c" = "0b6gl3m05hdaq8ph1nd9b9807k7cdlmwrxvj0rhxv4lp1rkm57rg";
   "https://github.com/simplex-chat/JuicyPixels-stbir.git"."e0090e14f6348a33b53c11b377cb69df766b02b4" = "0wj8i9wylpas6i7bbyw1vl11vxxy4qz3vx3z9cplzy1nfp914h0g";
   "https://github.com/simplex-chat/wide-word.git"."ea975840f57f44d6bd376ce32aa4de2bd1b2ec31" = "13mjsisznv1daxx0xs91wx2xkkzqhxizxhn23k8k5xwcqkdzybmz";
+  "https://github.com/simplex-chat/base64-bytestring.git"."7d4eb383db1ff7876331e8cc568eee199717429f" = "0jhbsdvwc8d3qfsqb00dpb0alnd97bs6m7bvj3hbyzc98h01yi7w";
   "https://github.com/well-typed/cborg.git"."60b6b2fe5a0277d03cf48c0d18fc8dcc09c3fb72" = "0sfjb22qn0b9f4dv3lys7kh1jalfnx74zvk2sigfazwhy2qpwbqy";
   "https://github.com/simplex-chat/postgresql-simple.git"."b82b7742b052d6a8588e03552f35e6d32a6e6d5d" = "11552ymqnb55gbadnq8q17y6b4sjhhxf1vnkcchb0fjfmzdkb6lr";
 }

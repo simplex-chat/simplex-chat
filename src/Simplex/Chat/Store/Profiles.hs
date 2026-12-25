@@ -693,7 +693,7 @@ getProtocolServers db p User {userId} =
         FROM protocol_servers
         WHERE user_id = ? AND protocol = ?
       |]
-      (userId, decodeLatin1 $ strEncode p)
+      (userId, decodeLatin1 . buildBytes $ strEncode p)
   where
     toUserServer :: ((DBEntityId, NonEmpty TransportHost, String, C.KeyHash, Maybe Text, BoolInt, Maybe BoolInt, BoolInt) :. (Maybe BoolInt, Maybe BoolInt, Maybe BoolInt)) -> UserServer p
     toUserServer ((serverId, host, port, keyHash, auth_, BI preset, tested, BI enabled) :. (rStorage, rProxy, rNames)) =
@@ -730,7 +730,7 @@ updateProtocolServer db p ts UserServer {serverId, server, preset, tested, enabl
 
 serverColumns :: ProtocolTypeI p => SProtocolType p -> ProtoServerWithAuth p -> (Text, NonEmpty TransportHost, String, C.KeyHash, Maybe Text)
 serverColumns p (ProtoServerWithAuth ProtocolServer {host, port, keyHash} auth_) =
-  let protocol = decodeLatin1 $ strEncode p
+  let protocol = decodeLatin1 . buildBytes $ strEncode p
       auth = safeDecodeUtf8 . unBasicAuth <$> auth_
    in (protocol, host, port, keyHash, auth)
 

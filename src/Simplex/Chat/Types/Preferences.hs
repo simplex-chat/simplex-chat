@@ -1028,7 +1028,7 @@ groupPrefStateText feature pref param role =
   let enabled = getField @"enable" pref
       paramText = if enabled == FEOn then groupParamText_ feature param else ""
       roleText = maybe "" (\r -> " for " <> textEncode r <> "s") role
-   in groupFeatureNameText feature <> ": " <> safeDecodeUtf8 (strEncode enabled) <> paramText <> roleText
+   in groupFeatureNameText feature <> ": " <> safeDecodeUtf8 (buildBytes $ strEncode enabled) <> paramText <> roleText
 
 groupParamText_ :: GroupFeature -> Maybe Int -> Text
 groupParamText_ feature param = case feature of
@@ -1073,7 +1073,7 @@ data FeatureAllowed
 
 instance FromField FeatureAllowed where fromField = blobFieldDecoder strDecode
 
-instance ToField FeatureAllowed where toField = toField . strEncode
+instance ToField FeatureAllowed where toField = toField . buildBytes . strEncode
 
 instance StrEncoding FeatureAllowed where
   strEncode = \case
@@ -1099,7 +1099,7 @@ data GroupFeatureEnabled = FEOn | FEOff
 
 instance FromField GroupFeatureEnabled where fromField = blobFieldDecoder strDecode
 
-instance ToField GroupFeatureEnabled where toField = toField . strEncode
+instance ToField GroupFeatureEnabled where toField = toField . buildBytes . strEncode
 
 instance StrEncoding GroupFeatureEnabled where
   strEncode = \case
@@ -1263,7 +1263,7 @@ preferenceText p =
   let feature = chatFeature $ sFeature @f
       allowed = getField @"allow" p
       paramText = if allowed == FAAlways || allowed == FAYes then paramText_ feature (prefParam p) else ""
-   in safeDecodeUtf8 (strEncode allowed) <> paramText
+   in safeDecodeUtf8 (buildBytes $ strEncode allowed) <> paramText
 
 featureState :: FeatureI f => ContactUserPreference (FeaturePreference f) -> (PrefEnabled, Maybe Int)
 featureState ContactUserPreference {enabled, userPreference} =

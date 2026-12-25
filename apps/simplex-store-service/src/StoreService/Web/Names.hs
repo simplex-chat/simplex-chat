@@ -28,7 +28,7 @@ import Simplex.Chat.Badges.Code (maxNameLength)
 import Simplex.Chat.PaymentService.Types (InvoiceId, InvoiceStatus, ServicePaymentMethod)
 import Simplex.Messaging.Agent.Store.Common (withTransaction)
 import qualified Simplex.Messaging.Crypto as C
-import Simplex.Messaging.Encoding.String (StrEncoding (..))
+import Simplex.Messaging.Encoding.String (StrEncoding (..), buildBytes)
 import Simplex.Messaging.Eth.Address (Address)
 import Simplex.Messaging.Parsers (defaultJSON, dropPrefix, parseAll, taggedObjectJSON)
 import Simplex.Messaging.SimplexName (labelHash)
@@ -113,7 +113,7 @@ nameCheckApp http OrdersEnv {oeStore, oeConfig = NamesConfig {nDappOrigins = dap
     listedOrHeld label = anyM [unavailableName oeUnavailable label, isJust <$> withTransaction oeStore (`labelHolder` labelHash label)]
 
 sessionHandler :: HttpEnv -> Request -> Respond -> IO ResponseReceived
-sessionHandler http _ respond = newSession http >>= \session -> respond $ jsonResponse status200 $ J.object ["session" .= decodeLatin1 (strEncode session)]
+sessionHandler http _ respond = newSession http >>= \session -> respond $ jsonResponse status200 $ J.object ["session" .= decodeLatin1 (buildBytes $ strEncode session)]
 
 data NameRequest = NameRequest
   { binding :: RequestKeyBinding,

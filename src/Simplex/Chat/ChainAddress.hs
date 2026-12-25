@@ -42,7 +42,7 @@ import Data.Text.Encoding (decodeUtf8', encodeUtf8)
 import qualified Data.Vector.Unboxed as VU
 import Data.Word (Word64)
 import qualified Simplex.Messaging.Crypto as C
-import Simplex.Messaging.Encoding.String (StrEncoding (..))
+import Simplex.Messaging.Encoding.String (StrEncoding (..), buildBytes)
 import Simplex.Messaging.Eth.Address (Address)
 import Simplex.Messaging.Parsers (dropPrefix, parseAll, sumTypeJSON)
 import Simplex.Messaging.Util (eitherToMaybe, safeDecodeUtf8, tshow, (<$$>), (<$?>))
@@ -473,7 +473,7 @@ solanaAddress :: ByteString -> Maybe Text
 solanaAddress s = safeDecodeUtf8 s <$ guard ((B.length <$> base58Decode s) == Just 32)
 
 evmAddress :: ByteString -> Maybe Text
-evmAddress s = safeDecodeUtf8 . strEncode <$> eitherToMaybe (strDecode s :: Either String Address)
+evmAddress s = safeDecodeUtf8 . buildBytes . strEncode <$> eitherToMaybe (strDecode s :: Either String Address)
 
 base58Decode :: ByteString -> Maybe ByteString
 base58Decode s = (\n -> B.replicate (B.length $ B.takeWhile (== '1') s) '\0' <> integerBytes (byteLength n) n) <$> base58Integer s

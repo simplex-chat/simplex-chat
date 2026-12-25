@@ -24,7 +24,7 @@ import qualified Data.Text.IO as TIO
 import Data.Time.Format.ISO8601 (iso8601Show)
 import Data.Word (Word64)
 import Simplex.Messaging.Crypto (keccak256)
-import Simplex.Messaging.Encoding.String (strEncode)
+import Simplex.Messaging.Encoding.String (buildBytes, strEncode)
 import Simplex.Messaging.Eth.Address (Address, unAddress)
 import Simplex.Messaging.SimplexName (SimplexTLD)
 import Simplex.Messaging.SystemTime (roundedToUTCTime)
@@ -96,7 +96,7 @@ paidLog Log {logTopics, logData} = case logTopics of
       | otherwise = Right Nothing
 
 txText :: TxHash -> Text
-txText = safeDecodeUtf8 . strEncode
+txText = safeDecodeUtf8 . buildBytes . strEncode
 
 registeredTopic, renewedTopic :: Hex32
 registeredTopic = Hex32 $ keccak256 "NameRegistered(string,bytes32,address,uint256,uint256,uint256,bytes32)"

@@ -439,11 +439,11 @@ instance ToField SubscriptionState where toField = toField . textEncode
 
 instance StrEncoding BadgeIssueFailure where
   strEncode = \case
-    BIFServiceError {code, retryable} -> "service_error " <> (if retryable then "retry " else "final ") <> encodeUtf8 (textEncode code)
+    BIFServiceError {code, retryable} -> "service_error " <> (if retryable then "retry " else "final ") <> strEncode (textEncode code)
     BIFServiceTimeout -> "service_timeout"
-    BIFNetwork {agentError} -> "network " <> encodeUtf8 agentError
+    BIFNetwork {agentError} -> "network " <> strEncode agentError
     BIFInvalidCredential -> "invalid_credential"
-    BIFUnexpected {message} -> "unexpected " <> encodeUtf8 message
+    BIFUnexpected {message} -> "unexpected " <> strEncode message
   -- a row this version cannot read is reported as it stands rather than failing every read of the purchase
   strP = (knownP <* A.endOfInput) <|> (BIFUnexpected . safeDecodeUtf8 <$> A.takeByteString)
     where
@@ -468,7 +468,7 @@ instance StrEncoding BadgeIssueFailure where
       codeP = A.takeByteString >>= maybe (fail "bad StoreServiceErrorCode") pure . textDecode . safeDecodeUtf8
       restP = safeDecodeUtf8 <$> (A.space *> A.takeByteString)
 
-instance ToField BadgeIssueFailure where toField = toField . decodeLatin1 . strEncode
+instance ToField BadgeIssueFailure where toField = toField . decodeLatin1 . buildBytes . strEncode
 
 instance FromField BadgeIssueFailure where fromField = fromTextField_ $ eitherToMaybe . strDecode . encodeUtf8
 

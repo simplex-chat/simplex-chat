@@ -251,7 +251,7 @@ pastTime = posixSecondsToUTCTime 1577836800 -- 2020-01-01
 testPresHeaderEncoding :: IO ()
 testPresHeaderEncoding =
   mapM_
-    (\ph -> strDecode (strEncode ph) `shouldBe` Right ph)
+    (\ph -> strDecode (buildBytes $ strEncode ph) `shouldBe` Right ph)
     [ PHTest "nonce",
       PHChat aliceBinding,
       PHFileInv {chatBinding = aliceBinding, fileSize = 139737},
@@ -267,7 +267,7 @@ testPresHeaderJSON =
   mapM_
     ( \ph -> do
         J.eitherDecode (J.encode ph) `shouldBe` Right ph
-        J.toJSON ph `shouldBe` J.toJSON (BBSPresHeader $ strEncode ph)
+        J.toJSON ph `shouldBe` J.toJSON (BBSPresHeader . buildBytes $ strEncode ph)
     )
     [ PHChat binaryBytes,
       PHFileInv {chatBinding = binaryBytes, fileSize = 139737},
@@ -284,8 +284,8 @@ testOtherChatBinding = do
   let ph = PHFileInv {chatBinding = aliceBinding, fileSize = 139737}
       otherPh = PHFileInv {chatBinding = bobBinding, fileSize = 139737}
   (pk, BadgeProof idx _ p info) <- issueBadgeProofHeader BTSupporter futureTime ph
-  verifyBadge (keysFor pk) (BadgeProof idx (BBSPresHeader $ strEncode ph) p info) >>= (`shouldBe` Just True)
-  verifyBadge (keysFor pk) (BadgeProof idx (BBSPresHeader $ strEncode otherPh) p info) >>= (`shouldBe` Just False)
+  verifyBadge (keysFor pk) (BadgeProof idx (BBSPresHeader . buildBytes $ strEncode ph) p info) >>= (`shouldBe` Just True)
+  verifyBadge (keysFor pk) (BadgeProof idx (BBSPresHeader . buildBytes $ strEncode otherPh) p info) >>= (`shouldBe` Just False)
 
 testProfileProofHeader :: IO ()
 testProfileProofHeader = do
@@ -1129,7 +1129,7 @@ testServiceErrorTransience = do
 testIssueFailureEncoding :: IO ()
 testIssueFailureEncoding = do
   mapM_
-    (\f -> strDecode (strEncode f) `shouldBe` Right f)
+    (\f -> strDecode (buildBytes $ strEncode f) `shouldBe` Right f)
     [ BIFServiceError {code = STEUnknownPurchaseKey, retryable = False},
       BIFServiceError {code = STERateLimited, retryable = True},
       BIFServiceError {code = STEUnknown "future_code", retryable = True},
@@ -1142,9 +1142,9 @@ testIssueFailureEncoding = do
       BIFUnexpected {message = "several words and : punctuation"}
     ]
   -- the row the CLI prints, and what a reader of the database sees
-  strEncode BIFServiceError {code = STECodeUsed, retryable = False} `shouldBe` "service_error final code_used"
-  strEncode BIFServiceError {code = STERateLimited, retryable = True} `shouldBe` "service_error retry rate_limited"
-  strEncode BIFServiceTimeout `shouldBe` "service_timeout"
+  buildBytes (strEncode BIFServiceError {code = STECodeUsed, retryable = False}) `shouldBe` "service_error final code_used"
+  buildBytes (strEncode BIFServiceError {code = STERateLimited, retryable = True}) `shouldBe` "service_error retry rate_limited"
+  buildBytes (strEncode BIFServiceTimeout) `shouldBe` "service_timeout"
   -- a row a later version wrote, or one edited by hand, still reads - as the text it holds
   strDecode "future_failure with text" `shouldBe` Right BIFUnexpected {message = "future_failure with text"}
   strDecode "service_timeout trailing" `shouldBe` Right BIFUnexpected {message = "service_timeout trailing"}

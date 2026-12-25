@@ -31,7 +31,7 @@ import Data.Text.Encoding (decodeLatin1)
 import Network.HTTP.Types (hContentType, internalServerError500, notFound404, ok200)
 import Network.Wai (Application, pathInfo, responseLBS)
 import qualified Network.Wai.Handler.Warp as Warp
-import Simplex.Messaging.Encoding.String (strEncode)
+import Simplex.Messaging.Encoding.String (buildBytes, strEncode)
 import Simplex.Messaging.Names.Record (NamePricing (..), NameRecord (..), NameRegistration (..), NameReservedReason, NameResponse (..), USDCents (..))
 import Simplex.Messaging.Server.Names (NamesConfig (..))
 import Simplex.Messaging.SimplexName (SimplexDomain (..), SimplexNameInfo (..), labelHash)
@@ -85,7 +85,7 @@ unregisterName reg ni = atomically $ modifyTVar' reg $ M.delete (registryKey ni)
 
 registryKey :: SimplexNameInfo -> Text
 registryKey SimplexNameInfo {nameDomain = SimplexDomain {nameTLD, domain}} =
-  decodeLatin1 $ strEncode (labelHash domain) <> strEncode nameTLD
+  decodeLatin1 . buildBytes $ strEncode (labelHash domain) <> strEncode nameTLD
 
 contactNameRecord :: Text -> Text -> NameRecord
 contactNameRecord name link = (emptyRecord name) {nrSimplexContact = [link]}

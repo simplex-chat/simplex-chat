@@ -504,6 +504,6 @@ instance StrEncoding GroupRegStatus where
       "removed" -> pure GRSRemoved
       _ -> fail "invalid GroupRegStatus"
 
-instance ToField GroupRegStatus where toField = toField . safeDecodeUtf8 . strEncode
+instance ToField GroupRegStatus where toField = toField . safeDecodeUtf8 . buildBytes . strEncode
 
 instance FromField GroupRegStatus where fromField = fromTextField_ $ eitherToMaybe . strDecode . encodeUtf8

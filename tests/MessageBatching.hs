@@ -9,7 +9,6 @@ module MessageBatching (batchingTests) where
 import Crypto.Number.Serialize (os2ip)
 import Data.ByteString (ByteString)
 import qualified Data.ByteString as B
-import Data.ByteString.Internal (c2w)
 import Data.Either (partitionEithers)
 import Data.Int (Int64)
 import Data.List.NonEmpty (NonEmpty (..))
@@ -39,7 +38,7 @@ import Simplex.Chat.Protocol
     mcSimple,
   )
 import Simplex.Chat.Types (SharedMsgId (..), chatInitialVRange)
-import Simplex.Messaging.Encoding (Large (..), smpEncodeList)
+import Simplex.Messaging.Encoding (Large (..), SizedBuilder, buildBytes, builderLength, smpEncodeList)
 import Test.Hspec
 
 batchingTests :: Spec
@@ -138,7 +137,7 @@ testBinaryBatchingCorrectness = describe "Binary batching correctness tests" $ d
 
 -- Helper to construct expected binary batch output
 binaryBatch :: [ByteString] -> ByteString
-binaryBatch msgs = c2w '=' `B.cons` smpEncodeList (map Large msgs)
+binaryBatch msgs = buildBytes $ "=" <> smpEncodeList (map Large msgs)
 
 testImageFitsSingleBatch :: IO ()
 testImageFitsSingleBatch = do
@@ -199,7 +198,7 @@ deliveryTask taskId text =
 testRelayBatchSingletonOverflow :: IO ()
 testRelayBatchSingletonOverflow = do
   let task = deliveryTask 1 "overflow"
-      elemLen = B.length $ fwdElement task
+      elemLen = builderLength $ fwdElement task
       (body_, accepted, large) = batchDeliveryTasks1 chatInitialVRange (elemLen + 2) (task :| [])
   body_ `shouldBe` Nothing
   map deliveryTaskId accepted `shouldBe` []
@@ -216,7 +215,7 @@ testRelayBatchKeepsOrder = do
   map deliveryTaskId large `shouldBe` []
   body_ `shouldBe` Just (encodeBinaryBatch [fwdElement task1])
 
-fwdElement :: MessageDeliveryTask -> ByteString
+fwdElement :: MessageDeliveryTask -> SizedBuilder
 fwdElement MessageDeliveryTask {fwdSender, brokerTs, verifiedMsg} = encodeFwdElement (GrpMsgForward fwdSender brokerTs) verifiedMsg
 
 testFwdMemberName :: IO ()

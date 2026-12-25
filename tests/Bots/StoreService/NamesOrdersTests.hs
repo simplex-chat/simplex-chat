@@ -113,7 +113,7 @@ import Simplex.Messaging.Agent.Store.Common (DBStore, withConnection, withTransa
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.Secp256k1 (Secp256k1PrivateKey, mkPrivateKey, signRecoverable)
-import Simplex.Messaging.Encoding (EncList (..), Encoding (..))
+import Simplex.Messaging.Encoding (EncList (..), Encoding (..), buildBytes)
 import Simplex.Messaging.Encoding.String (TextEncoding (textDecode), strDecode, strEncode)
 import Simplex.Messaging.Eth.Address (Address, addressFromPrivateKey, unAddress)
 import Simplex.Messaging.Names.Record (USDCents)
@@ -410,8 +410,8 @@ revealOf g o@Order {oKey, oTerms, oAcceptanceNonce} = do
         "records" .= J.object ["contact" .= rContactLink, "channel" .= rChannelLink],
         "nonce" .= (0 :: Int),
         "deadline" .= deadline,
-        "signature" .= hex (smpEncode intent),
-        "acceptance" .= J.object ["termsHash" .= hex termsHash, "nonce" .= oAcceptanceNonce, "signature" .= hex (smpEncode acceptance)]
+        "signature" .= hex (buildBytes $ smpEncode intent),
+        "acceptance" .= J.object ["termsHash" .= hex termsHash, "nonce" .= oAcceptanceNonce, "signature" .= hex (buildBytes $ smpEncode acceptance)]
       ]
 
 withReveal :: TVar ChaChaDRG -> Order -> J.Object -> IO J.Object
@@ -420,7 +420,7 @@ withReveal g o body = (\rv -> KM.insert "reveal" rv body) <$> revealOf g o
 signedBody :: TVar ChaChaDRG -> Order -> IO J.Object
 signedBody g o@Order {oKey, oTimestamp} = do
   sig <- either error id <$> signRecoverable g oKey (personalDigest $ orderMessage (fieldsOf o) oTimestamp)
-  withReveal g o $ withSignature (hex $ smpEncode sig) (unsignedBody o)
+  withReveal g o $ withSignature (hex . buildBytes $ smpEncode sig) (unsignedBody o)
 
 unsignedBody :: Order -> J.Object
 unsignedBody o@Order {oOwner, oMethod, oPrice, oTimestamp} =
@@ -2477,7 +2477,7 @@ testViewFields = withServiceStore $ \st -> withFakeEthNode $ \node -> do
           [ "type" .= ("committed" :: Text),
             "revealAfter" .= (1 :: Int),
             "revealBefore" .= (2 :: Int),
-            "signature" .= J.object ["type" .= ("awaiting" :: Text), "toSign" .= J.object ["type" .= ("read" :: Text), "intentNonce" .= (4 :: Int), "acceptance" .= J.object ["community" .= community, "policy" .= safeDecodeUtf8 (strEncode fakeNamePolicy), "termsHash" .= hex h, "nonce" .= (2 :: Int)]]]
+            "signature" .= J.object ["type" .= ("awaiting" :: Text), "toSign" .= J.object ["type" .= ("read" :: Text), "intentNonce" .= (4 :: Int), "acceptance" .= J.object ["community" .= community, "policy" .= safeDecodeUtf8 (buildBytes $ strEncode fakeNamePolicy), "termsHash" .= hex h, "nonce" .= (2 :: Int)]]]
           ]
   J.toJSON (awaiting $ acceptance False fakeGeneralTerms) `shouldBe` phaseJSON False fakeGeneralTerms
   J.toJSON (awaiting $ acceptance True fakeCommunityTerms) `shouldBe` phaseJSON True fakeCommunityTerms
@@ -2652,11 +2652,11 @@ bindingOf Ctx {cRandom, cClock} nameKey owner keyScope ahead = do
   (key, pk) <- atomically $ C.generateKeyPair cRandom
   now <- readIORef cClock
   let expires = RoundedSystemTime $ round $ utcTimeToPOSIXSeconds $ addUTCTime ahead now
-  signature <- either error id <$> signRecoverable cRandom nameKey (personalDigest $ "SimpleX names binding" <> smpEncode (owner, key, EncList keyScope, roundedSeconds expires))
+  signature <- either error id <$> signRecoverable cRandom nameKey (personalDigest . buildBytes $ "SimpleX names binding" <> smpEncode (owner, key, EncList keyScope, roundedSeconds expires))
   pure (pk, RequestKeyBinding {owner, key, keyScope, expires, signature})
 
 namesRequest :: RequestKeyBinding -> [Pair] -> J.Value
-namesRequest binding command = J.object ["binding" .= decodeLatin1 (strEncode binding), "command" .= J.object command]
+namesRequest binding command = J.object ["binding" .= decodeLatin1 (buildBytes $ strEncode binding), "command" .= J.object command]
 
 namesAs :: Ctx -> Secp256k1PrivateKey -> Address -> IO ([Pair] -> IO (Int, Maybe J.Object))
 namesAs ctx nameKey owner = do
@@ -2665,12 +2665,12 @@ namesAs ctx nameKey owner = do
   pure $ sendNames ctx session pk . namesRequest binding
 
 sendNames :: Ctx -> ByteString -> C.PrivateKeyEd25519 -> J.Value -> IO (Int, Maybe J.Object)
-sendNames ctx session pk = sendNamesSigned ctx session (strEncode . C.sign' pk . requestMessage session "/api/names")
+sendNames ctx session pk = sendNamesSigned ctx session (buildBytes . strEncode . C.sign' pk . requestMessage session "/api/names")
 
 sendNamesSigned :: Ctx -> ByteString -> (ByteString -> ByteString) -> J.Value -> IO (Int, Maybe J.Object)
 sendNamesSigned ctx@Ctx {cClient} session sign v = do
   client <- clientHeader ctx
-  answerOf <$> webRequestBody cClient "POST" "/api/names" [(hContentType, "application/json"), client, ("SimpleX-Session", strEncode session), ("SimpleX-Signature", sign body)] (LB.fromStrict body)
+  answerOf <$> webRequestBody cClient "POST" "/api/names" [(hContentType, "application/json"), client, ("SimpleX-Session", buildBytes $ strEncode session), ("SimpleX-Signature", sign body)] (LB.fromStrict body)
   where
     body = LB.toStrict $ J.encode v
 
@@ -2744,10 +2744,10 @@ testNewFormSignatures = withOrders $ \ctx -> do
   (otherKey, _) <- bindingOf ctx keyA ownerA [] 3600
   sendNames ctx session otherKey (find binding) `shouldReturn` refusedWith 400 "bad_request"
   let otherBody = LB.toStrict $ J.encode $ namesRequest binding ["type" .= ("find" :: Text), "extra" .= True]
-  sendNamesSigned ctx session (\_ -> strEncode $ C.sign' pk $ requestMessage session "/api/names" otherBody) (find binding) `shouldReturn` refusedWith 400 "bad_request"
+  sendNamesSigned ctx session (\_ -> buildBytes . strEncode . C.sign' pk $ requestMessage session "/api/names" otherBody) (find binding) `shouldReturn` refusedWith 400 "bad_request"
   otherSession <- atomically $ C.randomBytes 32 (cRandom ctx)
   forM_ [(otherSession, "/api/names"), (session, "/api/other")] $ \(signedSession, path) ->
-    sendNamesSigned ctx session (strEncode . C.sign' pk . requestMessage signedSession path) (find binding) `shouldReturn` refusedWith 400 "bad_request"
+    sendNamesSigned ctx session (buildBytes . strEncode . C.sign' pk . requestMessage signedSession path) (find binding) `shouldReturn` refusedWith 400 "bad_request"
   let malformed = J.object ["binding" .= ("AAAA" :: Text), "command" .= J.object ["type" .= ("find" :: Text)]]
   sendNames ctx session pk malformed `shouldReturn` refusedWith 400 "bad_request"
   fst <$> sendNames ctx session pk (find binding) `shouldReturn` 200

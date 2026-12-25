@@ -118,7 +118,7 @@ import Simplex.Messaging.Agent.Store.Common (DBStore, withTransaction)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.BBS (bbsPublicKey)
-import Simplex.Messaging.Encoding.String (strEncode, textEncode)
+import Simplex.Messaging.Encoding.String (buildBytes, strEncode, textEncode)
 import Simplex.Messaging.Names.Record (USDCents)
 import Simplex.Messaging.SimplexName (SimplexTLD)
 import Simplex.Messaging.Util (catchOwn, catchOwn', raceAny_, safeDecodeUtf8, stateTVar', tshow)
@@ -208,7 +208,7 @@ checkOne ChatConfig {badgePublicKeys} k@BadgeIssuerKey {keyIdx, secretKey} =
     Left e -> pure $ Left $ "issuer secret at index " <> show keyIdx <> " is not a valid key: " <> e
     Right pk -> pure $ case M.lookup keyIdx badgePublicKeys of
       Just pk' | pk' == pk -> Right k
-      Just _ -> Left $ "issuer secret does not match the configured key at index " <> show keyIdx <> ", its public key is " <> T.unpack (safeDecodeUtf8 $ strEncode pk)
+      Just _ -> Left $ "issuer secret does not match the configured key at index " <> show keyIdx <> ", its public key is " <> T.unpack (safeDecodeUtf8 . buildBytes $ strEncode pk)
       Nothing -> Left $ "no configured badge key at index " <> show keyIdx <> ", clients could not verify what this service signs"
 
 requireIssuerKey :: StoreServiceOpts -> Maybe ServiceConfig -> ChatConfig -> IO BadgeIssuerKey
@@ -351,7 +351,7 @@ startNames cc@ChatController {chatStore} turns phases waiters providers report u
   readTVarIO (currentUser cc) >>= \case
     Nothing -> putStrLn "No current user" >> exitFailure
     Just user -> do
-      logNote $ "names: on, TLD " <> safeDecodeUtf8 (strEncode nTLD) <> ", chain " <> tshow cChainId <> ", price floor " <> tshow nMinPriceCentsPerYear <> " cents a year" <> codesOnlyNote
+      logNote $ "names: on, TLD " <> safeDecodeUtf8 (buildBytes $ strEncode nTLD) <> ", chain " <> tshow cChainId <> ", price floor " <> tshow nMinPriceCentsPerYear <> " cents a year" <> codesOnlyNote
       ne@NamesEnv {neContracts} <- newNamesEnv cc user nc chatStore turns phases waiters providers report unavailable sanctions
       logNamePolicy nc neContracts
       pure ne
@@ -377,7 +377,7 @@ logNamePolicy NamesConfig {nCommunity} ct =
   where
     logTerms what sold = \case
       Nothing -> logWarn $ "names: the name policy has no " <> what <> " the service takes, so " <> sold <> " cannot be ordered until the owner sets them"
-      Just Terms {tmLink, tmHash} -> logNote $ "names: " <> what <> " " <> tmLink <> ", hash " <> safeDecodeUtf8 (strEncode tmHash)
+      Just Terms {tmLink, tmHash} -> logNote $ "names: " <> what <> " " <> tmLink <> ", hash " <> safeDecodeUtf8 (buildBytes $ strEncode tmHash)
 
 -- | The workers resume every registration in their phases, and the ended sweep and the terms fetch run at the start and then hourly.
 namesLanes :: TVar UTCTime -> TVar UTCTime -> NamesEnv -> IO [IO ()]
@@ -611,7 +611,7 @@ processQueuedRequests key trackerQ_ env = do
           RenewalLane -> atomically $ writeTQueue renewalQ req
       lane q act = forever $ do
         req@(_, reqId, _, _) <- atomically $ readTQueue q
-        survive ("request " <> safeDecodeUtf8 (strEncode reqId)) $ act req
+        survive ("request " <> safeDecodeUtf8 (buildBytes $ strEncode reqId)) $ act req
   raceAny_ [lane (serviceRequestQ env) route, lane purchaseQ answer, lane renewalQ answer]
 
 data RequestLane = MainLane | PurchaseLane | RenewalLane
@@ -675,7 +675,7 @@ badgePostStartHook StoreServiceOpts {noAddress, testing} env cc = do
 
 handleServiceRequest :: BadgeIssuerKey -> StoreVerifier -> PurchaseChecks -> ChatController -> Maybe (TQueue GroupEvent) -> User -> AgentInvId -> Maybe C.PublicKeyEd25519 -> J.Object -> IO ()
 handleServiceRequest key verifier checks cc trackerQ_ User {userId} reqId sigKey reqData = do
-  let reqIdT = safeDecodeUtf8 (strEncode reqId)
+  let reqIdT = safeDecodeUtf8 (buildBytes $ strEncode reqId)
   logNote $ "store service request " <> reqIdT
   resp <-
     storeServiceResponse key verifier checks cc trackerQ_ sigKey reqData `catchOwn'` \_ ->
@@ -744,7 +744,7 @@ badgeNow :: ChatController -> IO UTCTime
 badgeNow ChatController {config = ChatConfig {badgeCurrentTime}} = badgeCurrentTime
 
 randomId :: ChatController -> IO T.Text
-randomId cc = safeDecodeUtf8 . strEncode <$> atomically (C.randomBytes 16 (random cc))
+randomId cc = safeDecodeUtf8 . buildBytes . strEncode <$> atomically (C.randomBytes 16 (random cc))
 
 -- | Neither the badge type nor the expiry comes from the caller; both derive from the entry.
 credentialForEntry :: BadgeIssuerKey -> BadgeMasterKey -> StatementEntry -> IO (Either String (StatementEntry, BadgeCredential))

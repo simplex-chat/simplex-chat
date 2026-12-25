@@ -52,7 +52,7 @@ import Network.HTTP.Types (status404, status429)
 import Simplex.Chat.Types (ChatPeerType (..), ImageData (..), Profile (..))
 import Simplex.Messaging.Agent.Store.Common (DBStore, withTransaction)
 import qualified Simplex.Messaging.Crypto as C
-import Simplex.Messaging.Encoding.String (strEncode)
+import Simplex.Messaging.Encoding.String (buildBytes, strEncode)
 import Simplex.Messaging.SystemTime (RoundedSystemTime (..))
 import Simplex.Messaging.Transport.Client (TransportHost (..))
 import Simplex.Messaging.Util (safeDecodeUtf8)
@@ -148,7 +148,7 @@ fetchMicros = 500000
 -- | Answers by the tag at the start of the link's key; a link tagged Gone is not read.
 fakeFetch :: TVar [Text] -> ProfileFetcher
 fakeFetch fetched _ sl = do
-  let l = decodeUtf8 $ strEncode sl
+  let l = decodeUtf8 . buildBytes $ strEncode sl
   atomically $ modifyTVar' fetched (l :)
   pure $ Right $ case T.drop 1 $ snd $ T.breakOn "#" l of
     key
@@ -541,7 +541,7 @@ testSignRead g = withSearch g id id $ \s@Search {node} -> do
   answerCall node fakeSponsor noncesCall $ Returns $ uint256 (4 :: Int)
   answerCall node fakeNamePolicy noncesCall $ Returns $ uint256 (2 :: Int)
   let signPath hash owner = "/api/name/" <> T.unpack hash <> "/sign?owner=" <> T.unpack owner
-      asked community terms = ok [("type", "read"), ("intentNonce", J.Number 4), ("acceptance", J.object ["community" .= community, "policy" .= safeDecodeUtf8 (strEncode fakeNamePolicy), "termsHash" .= hex terms, "nonce" .= (2 :: Int)])]
+      asked community terms = ok [("type", "read"), ("intentNonce", J.Number 4), ("acceptance", J.object ["community" .= community, "policy" .= safeDecodeUtf8 (buildBytes $ strEncode fakeNamePolicy), "termsHash" .= hex terms, "nonce" .= (2 :: Int)])]
   fixtureOf "sign-read" (send s (signPath aliceHex ownerAText) id) `shouldReturn` asked False fakeGeneralTerms
   listCommunityName node alice
   answerOf <$> send s (signPath aliceHex ownerAText) id `shouldReturn` asked True fakeCommunityTerms

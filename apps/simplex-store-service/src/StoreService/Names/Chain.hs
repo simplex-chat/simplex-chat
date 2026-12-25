@@ -71,6 +71,7 @@ import Numeric (showHex)
 import Simplex.Messaging.Agent.Store.DB (Binary (..), FromField (..), ToField (..), blobFieldDecoder)
 import Simplex.Messaging.Crypto (keccak256)
 import Simplex.Messaging.Crypto.Secp256k1 (Secp256k1PrivateKey)
+import qualified Simplex.Messaging.Encoding.Builder as BB
 import Simplex.Messaging.Encoding.String (StrEncoding (..), StrJSON (..))
 import Simplex.Messaging.Eth.Address (Address, addressFromPrivateKey, recoverAddress)
 import Simplex.Messaging.Eth.Transaction (Eip1559Tx (..), decodeEip1559Tx, eip1559SigningHash, signEip1559Tx)
@@ -120,7 +121,7 @@ newtype Hex32 = Hex32 {unHex32 :: ByteString}
   deriving (J.ToJSON, J.FromJSON) via (StrJSON "Hex32" Hex32)
 
 instance StrEncoding Hex32 where
-  strEncode (Hex32 b) = "0x" <> convertToBase Base16 b
+  strEncode (Hex32 b) = "0x" <> BB.bytes (convertToBase Base16 b)
   strP = Hex32 <$> (A.string "0x" *> lowerHexP abiWordSize)
 
 instance FromField Hex32 where fromField = blobFieldDecoder hex32

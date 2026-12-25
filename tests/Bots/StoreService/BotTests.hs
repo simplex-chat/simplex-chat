@@ -84,7 +84,7 @@ import Simplex.Messaging.Agent.Store.DB (BoolInt (..))
 import Simplex.Chat.Types (ChatPeerType (..), Profile (..))
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.BBS (BBSSecretKey, bbsKeyGen)
-import Simplex.Messaging.Encoding.String (strDecode, strEncode, textEncode)
+import Simplex.Messaging.Encoding.String (buildBytes, strDecode, strEncode, textEncode)
 import Simplex.Messaging.Util (safeDecodeUtf8, tshow)
 import Data.X509 (encodeSignedObject)
 import qualified Options.Applicative as O
@@ -540,8 +540,8 @@ testRedeemUnknownCode ps =
 
 redeemDirect :: HasCallStack => TestCC -> String -> C.PrivateKeyEd25519 -> String -> IO ()
 redeemDirect cc bsLink signPriv code = do
-  let purchaseKey = B.unpack $ strEncode $ C.publicKey signPriv
-      signKey = B.unpack $ strEncode (C.StoredPrivateKey signPriv)
+  let purchaseKey = B.unpack . buildBytes . strEncode $ C.publicKey signPriv
+      signKey = B.unpack . buildBytes $ strEncode (C.StoredPrivateKey signPriv)
       req =
         "{\"version\":1,\"purchaseKey\":\"" <> purchaseKey
           <> "\",\"request\":{\"type\":\"redeemBadgeCode\",\"masterKey\":\"" <> testMasterKeyB64
@@ -1330,9 +1330,9 @@ testEndedAlert ps =
       pure endsAt
     withTestChatCfg ps bsClientCfg "alice" $ \alice -> do
       alice <##. "badge alert: support_ended "
-      alice ##> ("/_badge ack 1 1 support_ended off " <> T.unpack (safeDecodeUtf8 $ strEncode endsAt))
+      alice ##> ("/_badge ack 1 1 support_ended off " <> T.unpack (safeDecodeUtf8 . buildBytes $ strEncode endsAt))
       alice <##. "1: supporter"
-      ackedEpisode (chatController alice) `shouldReturn` (Just "support_ended", Just (safeDecodeUtf8 $ strEncode endsAt))
+      ackedEpisode (chatController alice) `shouldReturn` (Just "support_ended", Just (safeDecodeUtf8 . buildBytes $ strEncode endsAt))
       alice ##> "/_badge state 1"
       alice <##. "1: supporter"
       alice ##> "/_app activate"
@@ -1540,7 +1540,7 @@ storeServiceRefused = "bad chat command: store service error: unknown_purchase_k
 
 -- | The alert's episode is the start of the run of failures, as the ack command spells it.
 episodeOf :: HasCallStack => Maybe UTCTime -> Text
-episodeOf = maybe (error "no failure recorded") (safeDecodeUtf8 . strEncode)
+episodeOf = maybe (error "no failure recorded") (safeDecodeUtf8 . buildBytes . strEncode)
 
 -- | A client that gives up on an unanswered service request in seconds rather than half a minute,
 -- and does not retry a failed pass on its own - so every pass is one the test asked for.
@@ -1631,7 +1631,7 @@ testSnoozedAlertReturns ps =
                StartsWith "1: supporter",
                StartsWith "badge alert: support_ended "
              ]
-      alice ##> ("/_badge ack 1 1 support_ended on " <> T.unpack (safeDecodeUtf8 $ strEncode endsAt))
+      alice ##> ("/_badge ack 1 1 support_ended on " <> T.unpack (safeDecodeUtf8 . buildBytes $ strEncode endsAt))
       alice <##. "1: supporter"
       -- no request waits, so the snooze's end, a day after the ack, is the wake
       let snoozeWake = \case
@@ -1735,8 +1735,8 @@ testPurchaseKeyMismatch ps =
       g <- C.newRandom
       (_, signPriv) <- atomically $ C.generateKeyPair g :: IO (C.KeyPair 'C.Ed25519)
       (claimedPub, _) <- atomically $ C.generateKeyPair g :: IO (C.KeyPair 'C.Ed25519)
-      let signKey = B.unpack $ strEncode (C.StoredPrivateKey signPriv)
-          claimed = B.unpack $ strEncode claimedPub
+      let signKey = B.unpack . buildBytes $ strEncode (C.StoredPrivateKey signPriv)
+          claimed = B.unpack . buildBytes $ strEncode claimedPub
           req = "{\"version\":1,\"purchaseKey\":\"" <> claimed <> "\",\"request\":{\"type\":\"pauseBadge\"}}"
       alice ##> ("/_service_request 1 " <> bsLink <> " sign_key=" <> signKey <> " " <> req)
       alice <## "service response: {\"code\":\"bad_request\",\"type\":\"error\"}"
@@ -1770,7 +1770,7 @@ testIssuerIniKeyMustBeTrusted ps = do
   let cfg = testCfg {badgePublicKeys = M.singleton testIssuerKeyIdx pk}
       fromCli = mkStoreServiceOpts ps sk
       fromIni = fromCli {issuerKey = Right Nothing}
-      iniWith idx k = withIssuer ["index = " <> tshow idx, "private_key = " <> safeDecodeUtf8 (strEncode k)] readServiceConfig
+      iniWith idx k = withIssuer ["index = " <> tshow idx, "private_key = " <> safeDecodeUtf8 (buildBytes $ strEncode k)] readServiceConfig
   Right trusted <- iniWith testIssuerKeyIdx sk
   checkIssuerKey fromIni (Just trusted) cfg `shouldReturn` Right (BadgeIssuerKey testIssuerKeyIdx sk)
 
@@ -1808,7 +1808,7 @@ devKeysIni chain idx k devKeys =
     devKey :: (Int, BBSSecretKey) -> T.Text
     devKey (i, dk) = tshow i <> ":" <> keyText dk
     keyText :: BBSSecretKey -> T.Text
-    keyText = safeDecodeUtf8 . strEncode
+    keyText = safeDecodeUtf8 . buildBytes . strEncode
 
 testRedeemUnpaidCode :: HasCallStack => TestParams -> IO ()
 testRedeemUnpaidCode ps =
@@ -2193,8 +2193,8 @@ testStorePurchaseKeyMismatch ps =
       g <- C.newRandom
       (_, signPriv) <- atomically $ C.generateKeyPair g :: IO (C.KeyPair 'C.Ed25519)
       (claimedPub, _) <- atomically $ C.generateKeyPair g :: IO (C.KeyPair 'C.Ed25519)
-      let signKey = B.unpack $ strEncode (C.StoredPrivateKey signPriv)
-          claimed = B.unpack $ strEncode claimedPub
+      let signKey = B.unpack . buildBytes $ strEncode (C.StoredPrivateKey signPriv)
+          claimed = B.unpack . buildBytes $ strEncode claimedPub
           req =
             "{\"version\":1,\"purchaseKey\":\"" <> claimed
               <> "\",\"request\":{\"type\":\"purchaseBadge\",\"masterKey\":\"" <> testMasterKeyB64
@@ -3573,7 +3573,7 @@ testSnoozeKeepsRequestWait ps =
     withNewTestChatCfg ps bsClientCfg "alice" aliceProfile $ \alice -> do
       (firstStart, rows) <- clientSubscribedMonthly env alice
       let (requestAt, presentAt) = renewalMoments rows
-          episode = safeDecodeUtf8 $ strEncode $ addMonths 1 firstStart
+          episode = safeDecodeUtf8 . buildBytes . strEncode $ addMonths 1 firstStart
       storeReports store $ subscriptionCheck SSBillingRetry Nothing
       setClockAt bsClock requestAt
       alice `send` "/_app activate"
@@ -4223,7 +4223,7 @@ testSubscriptionAlerts ps =
     withNewTestChatCfg ps bsClientCfg "alice" aliceProfile $ \alice -> do
       (firstStart, _) <- clientSubscribedMonthly env alice
       let paidThrough = addMonths 1 firstStart
-          episode = T.unpack $ safeDecodeUtf8 $ strEncode paidThrough
+          episode = T.unpack . safeDecodeUtf8 . buildBytes $ strEncode paidThrough
       armWakeAt alice bsClock $ addUTCTime (-3 * nominalDay) paidThrough
       nextWakes (chatController alice) >>= (`shouldSatisfy` all (maybe False (>= paidThrough)))
       threadDelay 2000000
@@ -4249,7 +4249,7 @@ testRenewalReminder ps =
       waitWakeArmed (chatController alice)
       let paidThrough = addMonths 12 firstStart
           remindAt = addUTCTime (-3 * nominalDay) paidThrough
-          episode = T.unpack $ safeDecodeUtf8 $ strEncode paidThrough
+          episode = T.unpack . safeDecodeUtf8 . buildBytes $ strEncode paidThrough
       -- with the last month issued, the reminder is the next thing due
       setClockAt bsClock $ addUTCTime (-20 * nominalDay) paidThrough
       alice ##> "/_app activate"
@@ -5943,7 +5943,7 @@ testPlayHoldsNoOtherRequest ps = do
           now <- getCurrentTime
           let upgrade = BadgeUpgrade {fromPurchaseKey, receipt = "receipt", receiptSignature = C.sign' fromPriv "receipt", balance = BadgeBalance {lastEntry = emptyEntry now BTSupporter}}
               upgradeReq = LB.unpack $ J.encode $ requestObject upgradeKey STCPurchaseBadge {masterKey, payment = supporterPlay, upgrade = Just upgrade}
-          bob ##> ("/_service_request 1 " <> bsAddress <> " sign_key=" <> B.unpack (strEncode $ C.StoredPrivateKey upgradePriv) <> " " <> upgradeReq)
+          bob ##> ("/_service_request 1 " <> bsAddress <> " sign_key=" <> B.unpack (buildBytes $ strEncode $ C.StoredPrivateKey upgradePriv) <> " " <> upgradeReq)
           bob <## "service response: {\"code\":\"bad_request\",\"type\":\"error\"}"
           putMVar release ()
           expectLinesWithin 60 alice ["1: supporter"] []

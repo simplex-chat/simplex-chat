@@ -977,7 +977,7 @@ instance StrEncoding FileError where
     FileErrBlocked srv info -> "blocked " <> strEncode (srv, info)
     FileErrNoFile -> "no_file"
     FileErrRelay srvErr -> "relay " <> strEncode srvErr
-    FileErrOther e -> "other " <> encodeUtf8 e
+    FileErrOther e -> "other " <> strEncode e
   strP =
     A.takeWhile1 (/= ' ') >>= \case
       "auth" -> pure FileErrAuth
@@ -1076,9 +1076,9 @@ instance StrEncoding SndError where
     SndErrQuota -> "quota"
     SndErrExpired -> "expired"
     SndErrRelay srvErr -> "relay " <> strEncode srvErr
-    SndErrProxy proxy srvErr -> "proxy " <> encodeUtf8 (T.pack proxy) <> " " <> strEncode srvErr
-    SndErrProxyRelay proxy srvErr -> "proxy_relay " <> encodeUtf8 (T.pack proxy) <> " " <> strEncode srvErr
-    SndErrOther e -> "other " <> encodeUtf8 e
+    SndErrProxy proxy srvErr -> "proxy " <> strEncode (T.pack proxy) <> " " <> strEncode srvErr
+    SndErrProxyRelay proxy srvErr -> "proxy_relay " <> strEncode (T.pack proxy) <> " " <> strEncode srvErr
+    SndErrOther e -> "other " <> strEncode e
   strP =
     A.takeWhile1 (/= ' ') >>= \case
       "auth" -> pure SndErrAuth
@@ -1094,7 +1094,7 @@ instance StrEncoding SrvError where
   strEncode = \case
     SrvErrHost -> "host"
     SrvErrVersion -> "version"
-    SrvErrOther e -> "other " <> encodeUtf8 e
+    SrvErrOther e -> "other " <> strEncode e
   strP =
     A.takeWhile1 (/= ' ') >>= \case
       "host" -> pure SrvErrHost
@@ -1289,7 +1289,7 @@ data MsgMetaJSON = MsgMetaJSON
 msgMetaToJson :: MsgMeta -> MsgMetaJSON
 msgMetaToJson MsgMeta {integrity, recipient = (rcvId, rcvTs), broker = (serverId, serverTs), sndMsgId = sndId} =
   MsgMetaJSON
-    { integrity = (decodeLatin1 . strEncode) integrity,
+    { integrity = (decodeLatin1 . buildBytes . strEncode) integrity,
       rcvId,
       rcvTs,
       serverId = (decodeLatin1 . B64.encode . SB.fromShort . unMsgId) serverId,
@@ -1320,7 +1320,7 @@ serializeMsgDeliveryStatus = \case
   MDSSndPending -> "snd_pending"
   MDSSndAgent -> "snd_agent"
   MDSSndSent -> "snd_sent"
-  MDSSndRcvd status -> "snd_rcvd " <> safeDecodeUtf8 (strEncode status)
+  MDSSndRcvd status -> "snd_rcvd " <> safeDecodeUtf8 (buildBytes $ strEncode status)
   MDSSndRead -> "snd_read"
 
 msgDeliveryStatusT :: Text -> Maybe AMsgDeliveryStatus
@@ -1496,7 +1496,7 @@ instance ToJSON (CIStatus d) where
   toJSON = J.toJSON . jsonCIStatus
   toEncoding = J.toEncoding . jsonCIStatus
 
-instance MsgDirectionI d => ToField (CIStatus d) where toField = toField . decodeLatin1 . strEncode
+instance MsgDirectionI d => ToField (CIStatus d) where toField = toField . decodeLatin1 . buildBytes . strEncode
 
 instance (Typeable d, MsgDirectionI d) => FromField (CIStatus d) where fromField = fromTextField_ $ eitherToMaybe . strDecode . encodeUtf8
 
@@ -1504,7 +1504,7 @@ instance FromField ACIStatus where fromField = fromTextField_ $ eitherToMaybe . 
 
 $(JQ.deriveJSON (sumTypeJSON $ dropPrefix "GSS") ''GroupSndStatus)
 
-instance ToField GroupSndStatus where toField = toField . decodeLatin1 . strEncode
+instance ToField GroupSndStatus where toField = toField . decodeLatin1 . buildBytes . strEncode
 
 instance FromField GroupSndStatus where fromField = fromTextField_ $ eitherToMaybe . strDecode . encodeUtf8
 
@@ -1530,7 +1530,7 @@ instance ToJSON (CIFileStatus d) where
   toJSON = J.toJSON . jsonCIFileStatus
   toEncoding = J.toEncoding . jsonCIFileStatus
 
-instance MsgDirectionI d => ToField (CIFileStatus d) where toField = toField . decodeLatin1 . strEncode
+instance MsgDirectionI d => ToField (CIFileStatus d) where toField = toField . decodeLatin1 . buildBytes . strEncode
 
 instance FromField ACIFileStatus where fromField = fromTextField_ $ eitherToMaybe . strDecode . encodeUtf8
 

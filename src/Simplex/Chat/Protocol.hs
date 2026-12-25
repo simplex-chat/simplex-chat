@@ -63,6 +63,7 @@ import Simplex.Messaging.Agent.Store.DB (blobFieldDecoder, fromTextField_)
 import Simplex.Messaging.Compression (Compressed, compress1, decompress1, decompressedSize)
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Encoding
+import qualified Simplex.Messaging.Encoding.Builder as BB
 import Simplex.Messaging.Encoding.String
 import Simplex.Messaging.Parsers (defaultJSON, dropPrefix, fstToLower, parseAll, sumTypeJSON, taggedObjectJSON)
 import Simplex.Messaging.Protocol (MsgBody)
@@ -297,7 +298,7 @@ instance StrEncoding ReportReason where
     RRCommunity -> "community"
     RRProfile -> "profile"
     RROther -> "other"
-    RRUnknown t -> encodeUtf8 t
+    RRUnknown t -> strEncode t
   strP =
     A.takeTill (== ' ') >>= \case
       "spam" -> pure RRSpam
@@ -455,7 +456,7 @@ instance Encoding ChatBinding where
       'C' -> pure CBChannel
       c -> fail $ "invalid ChatBinding: " <> show c
 
-instance ToField ChatBinding where toField = toField . decodeLatin1 . smpEncode
+instance ToField ChatBinding where toField = toField . decodeLatin1 . buildBytes . smpEncode
 
 instance FromField ChatBinding where fromField = fromTextField_ $ eitherToMaybe . smpDecode . encodeUtf8
 
@@ -474,17 +475,17 @@ instance Encoding SignedMsg where
 -- Callers construct per-event; createSndMessages uses mechanically.
 data MsgSigning = MsgSigning
   { bindingTag :: ChatBinding,
-    bindingData :: ByteString,
+    bindingData :: SizedBuilder,
     keyRef :: KeyRef,
     privKey :: C.PrivateKeyEd25519
   }
 
-encodeChatBinding :: ChatBinding -> ByteString -> ByteString
+encodeChatBinding :: ChatBinding -> SizedBuilder -> SizedBuilder
 encodeChatBinding cb bindingData = smpEncode cb <> bindingData
 
 signChatMsgBody :: MsgSigning -> ByteString -> SignedMsg
 signChatMsgBody MsgSigning {bindingTag, bindingData, keyRef, privKey} msgBody =
-  let sig = C.ASignature C.SEd25519 $ C.sign' privKey (encodeChatBinding bindingTag bindingData <> msgBody)
+  let sig = C.ASignature C.SEd25519 . C.sign' privKey . buildBytes $ encodeChatBinding bindingTag bindingData <> BB.bytes msgBody
    in SignedMsg {chatBinding = bindingTag, signatures = MsgSignature keyRef sig L.:| [], signedBody = msgBody}
 
 data ChatMsgEvent (e :: MsgEncoding) where
@@ -733,7 +734,7 @@ instance StrEncoding MsgContentTag where
     MCVoice_ -> "voice"
     MCReport_ -> "report"
     MCChat_ -> "chat"
-    MCUnknown_ t -> encodeUtf8 t
+    MCUnknown_ t -> strEncode t
   strDecode = \case
     "text" -> Right MCText_
     "link" -> Right MCLink_
@@ -755,7 +756,7 @@ instance ToJSON MsgContentTag where
 
 instance FromField MsgContentTag where fromField = fromTextField_ $ eitherToMaybe . strDecode . encodeUtf8
 
-instance ToField MsgContentTag where toField = toField . safeDecodeUtf8 . strEncode
+instance ToField MsgContentTag where toField = toField . safeDecodeUtf8 . buildBytes . strEncode
 
 -- Wire JSON 1:1 with parsed form. The three discriminator fields `quote`, `parent`,
 -- and `forward` are independent and may co-occur (e.g. a comment that quotes another
@@ -855,7 +856,7 @@ msgContentText = \case
   MCReport {text, reason} ->
     if T.null text then msg else msg <> ": " <> text
     where
-      msg = "report " <> safeDecodeUtf8 (strEncode reason)
+      msg = "report " <> safeDecodeUtf8 (buildBytes $ strEncode reason)
   MCChat {text} -> text
   MCUnknown {text} -> text
 
@@ -1060,7 +1061,7 @@ maxGroupRosterBytes = fromIntegral maxGroupRosterSize * 128
 -- The byte sequence the owner-signed digest is computed over and verified against
 -- before parsing. Word16 count (smpEncodeList's 1-byte count is too small for the future cap).
 encodeRosterBlob :: [RosterMember] -> ByteString
-encodeRosterBlob ms = smpEncode (fromIntegral (length ms) :: Word16) <> B.concat (map smpEncode ms)
+encodeRosterBlob ms = buildBytes $ smpEncode (fromIntegral (length ms) :: Word16) <> foldMap smpEncode ms
 
 rosterBlobP :: A.Parser [RosterMember]
 rosterBlobP = do
@@ -1086,7 +1087,7 @@ encodeChatMessage maxSize msg = do
       if B.length body > maxSize
         then ECMLarge
         else ECMEncoded body
-    AMBinary m -> ECMEncoded $ strEncode m
+    AMBinary m -> ECMEncoded . buildBytes $ strEncode m
 
 parseChatMessages :: ByteString -> [Either String AParsedMsg]
 parseChatMessages "" = [Left "empty string"]
@@ -1148,8 +1149,8 @@ parseChatMessages msg = checkBatchLimit $ case B.head msg of
 compressedBatchMsgBody_ :: MsgBody -> ByteString
 compressedBatchMsgBody_ = markCompressedBatch . smpEncode . (L.:| []) . compress1
 
-markCompressedBatch :: ByteString -> ByteString
-markCompressedBatch = B.cons 'X'
+markCompressedBatch :: SizedBuilder -> ByteString
+markCompressedBatch = buildBytes . ("X" <>)
 {-# INLINE markCompressedBatch #-}
 
 justTrue :: Bool -> Maybe Bool
@@ -1286,7 +1287,7 @@ instance MsgEncodingI e => StrEncoding (CMEventTag e) where
     XCallExtra_ -> "x.call.extra"
     XCallEnd_ -> "x.call.end"
     XOk_ -> "x.ok"
-    XUnknown_ t -> encodeUtf8 t
+    XUnknown_ t -> strEncode t
     BFileChunk_ -> "F"
   strDecode = (\(ACMEventTag _ t) -> checkEncoding t) <=< strDecode
   strP = strDecode <$?> A.takeTill (== ' ')
@@ -1414,7 +1415,7 @@ toCMEventTag msg = case msg of
   BFileChunk _ _ -> BFileChunk_
 
 instance MsgEncodingI e => TextEncoding (CMEventTag e) where
-  textEncode = decodeLatin1 . strEncode
+  textEncode = decodeLatin1 . buildBytes . strEncode
   textDecode = eitherToMaybe . strDecode . encodeUtf8
 
 instance TextEncoding ACMEventTag where
@@ -1610,7 +1611,7 @@ appJsonToCM fwdDepth AppMessageJson {v, msgId, event, params} = do
 
 chatToAppMessage :: forall e. MsgEncodingI e => ChatMessage e -> AppMessage e
 chatToAppMessage chatMsg@ChatMessage {chatVRange, msgId, chatMsgEvent} = case encoding @e of
-  SBinary -> AMBinary AppMessageBinary {msgId = Nothing, tag = B.head $ strEncode tag, body = chatMsgBinaryToBody chatMsg}
+  SBinary -> AMBinary AppMessageBinary {msgId = Nothing, tag = B.head . buildBytes $ strEncode tag, body = chatMsgBinaryToBody chatMsg}
   SJson -> AMJson AppMessageJson {v = Just $ ChatVersionRange chatVRange, msgId, event = textEncode tag, params = params chatMsgEvent}
   where
     tag = toCMEventTag chatMsgEvent
@@ -1684,7 +1685,7 @@ chatToAppMessage chatMsg@ChatMessage {chatVRange, msgId, chatMsgEvent} = case en
 
 chatMsgBinaryToBody :: ChatMessage 'Binary -> ByteString
 chatMsgBinaryToBody ChatMessage {chatMsgEvent} = case chatMsgEvent of
-  BFileChunk (SharedMsgId msgId) chunk -> smpEncode (msgId, IFC chunk)
+  BFileChunk (SharedMsgId msgId) chunk -> buildBytes $ smpEncode (msgId, IFC chunk)
 
 chatMsgToBody :: forall e. MsgEncodingI e => ChatMessage e -> ByteString
 chatMsgToBody chatMsg = case encoding @e of

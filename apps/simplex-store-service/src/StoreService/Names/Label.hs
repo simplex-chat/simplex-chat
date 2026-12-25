@@ -12,7 +12,7 @@ import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Text.Encoding (decodeLatin1, encodeUtf8)
 import Simplex.Chat.Badges.Code (nameLength)
-import Simplex.Messaging.Encoding.String (StrEncoding (..))
+import Simplex.Messaging.Encoding.String (StrEncoding (..), buildBytes)
 import Simplex.Messaging.SimplexName (SimplexDomain (..), SimplexTLD)
 
 data LabelError = LELength | LEChars
@@ -21,6 +21,6 @@ data LabelError = LELength | LEChars
 validLabel :: SimplexTLD -> Text -> Either LabelError Text
 validLabel tld label
   | isNothing (nameLength $ T.length label) = Left LELength
-  | otherwise = case strDecode (encodeUtf8 $ label <> decodeLatin1 (strEncode tld)) of
+  | otherwise = case strDecode (encodeUtf8 $ label <> decodeLatin1 (buildBytes $ strEncode tld)) of
       Right SimplexDomain {domain, subDomain = []} | domain == label -> Right label
       _ -> Left LEChars

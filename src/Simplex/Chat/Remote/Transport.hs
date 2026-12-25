@@ -7,7 +7,7 @@ module Simplex.Chat.Remote.Transport where
 import Control.Monad
 import Control.Monad.Except
 import Data.ByteString (ByteString)
-import Data.ByteString.Builder (Builder, byteString)
+import Data.ByteString.Builder (Builder)
 import qualified Data.ByteString.Lazy as LB
 import Data.Word (Word32)
 import Simplex.Chat.Remote.Types
@@ -30,7 +30,7 @@ prepareEncryptedFile (sk, nonce) f = do
 
 sendEncryptedFile :: EncryptedFile -> (Builder -> IO ()) -> IO ()
 sendEncryptedFile ((h, sz), sbState) send = do
-  send $ byteString $ smpEncode ('\x01', sz + fromIntegral C.authTagSize)
+  send $ toBuilder $ smpEncode ('\x01', sz + fromIntegral C.authTagSize)
   sendEncFile h send sbState sz
 
 receiveEncryptedFile :: C.SbKeyNonce -> (Int -> IO ByteString) -> Word32 -> FileDigest -> FilePath -> ExceptT RemoteProtocolError IO ()

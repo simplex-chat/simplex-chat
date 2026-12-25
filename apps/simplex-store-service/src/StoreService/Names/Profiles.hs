@@ -68,7 +68,7 @@ import Simplex.Chat.Types (ChatPeerType (..), GroupProfile (..), ImageData (..),
 import Simplex.Messaging.Agent.Client (temporaryOrHostError)
 import Simplex.Messaging.Agent.Protocol (ConnShortLink (..), ConnectionMode (..), simplexShortLink)
 import Simplex.Messaging.Client (data NRMInteractive)
-import Simplex.Messaging.Encoding.String (strEncode)
+import Simplex.Messaging.Encoding.String (buildBytes, strEncode)
 import Simplex.Messaging.Parsers (defaultJSON, dropPrefix, enumJSON, taggedObjectJSON)
 import Simplex.Messaging.Protocol (ProtocolServer (..))
 import Simplex.Messaging.TMap (TMap)
@@ -244,7 +244,7 @@ boundedProfile ps@Profiles {limits = ProfileLimits {fetchTimeout, cacheSeconds, 
         HostUnanswered -> pure ProfileUnread
         HostPublic -> fromMaybe ProfileUnread <$> withSlot deadline slots (fetchLink t sl >>= profileRead)
   where
-    key = strEncode $ simplexShortLink sl
+    key = buildBytes . strEncode $ simplexShortLink sl
     cached = clock >>= \now -> freshEntry now <$> TM.lookupIO key cache
     remember p = do
       now <- clock

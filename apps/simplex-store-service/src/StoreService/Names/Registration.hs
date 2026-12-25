@@ -70,7 +70,7 @@ import Simplex.Chat.PaymentService.Types (ServicePaymentMethod (..))
 import Simplex.Messaging.Agent.Protocol (ConnShortLink (..), ConnectionMode (..), ContactConnType (..))
 import Simplex.Messaging.Crypto (keccak256)
 import Simplex.Messaging.Crypto.Secp256k1 (RecoverableSignature)
-import Simplex.Messaging.Encoding (Encoding (..))
+import Simplex.Messaging.Encoding (Encoding (..), buildBytes)
 import Simplex.Messaging.Encoding.String (StrEncoding (..), TextEncoding (..))
 import Simplex.Messaging.Eth.Address (Address, recoverAddress)
 import Simplex.Messaging.Eth.EIP712 (Eip712Domain (..), Eip712Value (..), hashTypedData)
@@ -226,7 +226,7 @@ registerWithCreditCalldata RegisterIntent {riRegistration, riDisputeDays, riNonc
         Static $ uint256 $ unDisputeDays riDisputeDays,
         Static $ uint256 riNonce,
         Static $ uint256 $ roundedSeconds riDeadline,
-        Dynamic $ abiBytes $ smpEncode riSignature
+        Dynamic $ abiBytes $ buildBytes $ smpEncode riSignature
       ]
 
 registerNameType :: ByteString
@@ -274,7 +274,7 @@ acceptCalldata TermsKind {tkRelayFunction} (Hex32 commitment) owner deadline Ter
         Static $ addressWord owner,
         Static $ uint256 nonce,
         Static $ uint256 $ roundedSeconds deadline,
-        Dynamic $ abiBytes $ smpEncode signature
+        Dynamic $ abiBytes $ buildBytes $ smpEncode signature
       ]
 
 setTextDigest :: Eip712Domain -> Node -> LinkKind -> Text -> Word64 -> SystemSeconds -> ByteString
@@ -293,7 +293,7 @@ setTextWithSigCalldata (Node node) kind value nonce deadline sig =
         Dynamic $ abiBytes $ encodeUtf8 value,
         Static $ uint256 nonce,
         Static $ uint256 $ roundedSeconds deadline,
-        Dynamic $ abiBytes $ smpEncode sig
+        Dynamic $ abiBytes $ buildBytes $ smpEncode sig
       ]
 
 -- | The resolver runs each call on itself in order, and reverts all of them when one fails.
