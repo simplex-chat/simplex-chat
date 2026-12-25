@@ -13,7 +13,7 @@ ALTER TABLE users ADD COLUMN relay_operators_group_owner_set_up INTEGER NOT NULL
 
 CREATE INDEX idx_users_relay_operators_group_id ON users(relay_operators_group_id);
 
-ALTER TABLE groups ADD COLUMN relay_link_position INTEGER;
+ALTER TABLE groups ADD COLUMN relay_report_send_order INTEGER;
 ALTER TABLE groups ADD COLUMN relay_delivery_suspended INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE groups ADD COLUMN public_group_reported_at TEXT;
 
@@ -56,7 +56,7 @@ ALTER TABLE group_members DROP COLUMN report_received_at;
 
 ALTER TABLE groups DROP COLUMN public_group_reported_at;
 ALTER TABLE groups DROP COLUMN relay_delivery_suspended;
-ALTER TABLE groups DROP COLUMN relay_link_position;
+ALTER TABLE groups DROP COLUMN relay_report_send_order;
 
 DROP INDEX idx_users_relay_operators_group_id;
 ALTER TABLE users DROP COLUMN relay_operators_group_owner_set_up;
