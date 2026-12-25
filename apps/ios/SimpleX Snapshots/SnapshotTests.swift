@@ -4334,6 +4334,29 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertEqual(opens, 1)
     }
 
+    func testPreviewInAFormatTheCoreDoesNotDecodeIsOpenedOnceAndItsSizeIsReadOnlyOnce() {
+        let icon = "data:image/x-icon;base64," + (Data([0, 0, 1, 0, 1, 0]) + Data(UUID().uuidString.utf8)).base64EncodedString()
+        var boxes: [[Int32]] = []
+        let open = chatImageOpen
+        chatImageOpen = { source, key, nonce, origin, width, height, info in
+            if let source, String(cString: source) == icon { boxes.append([width, height]) }
+            return open(source, key, nonce, origin, width, height, info)
+        }
+        defer { chatImageOpen = open }
+        let start = Date.now
+        XCTAssertNil(decodedPreview(icon))
+        XCTAssertLessThan(Date.now.timeIntervalSince(start), 0.3)
+        XCTAssertNil(decodedPreview(icon))
+        XCTAssertEqual(boxes, [[4320, 4320]])
+        let chat = PictureScope()
+        let unknown = CGSize(width: 16, height: 9)
+        XCTAssertEqual(mediaSize(nil, preview: icon, in: chat), unknown)
+        XCTAssertEqual(mediaSize(nil, preview: icon, in: PictureScope()), unknown)
+        clearRefusedPictures()
+        XCTAssertEqual(mediaSize(nil, preview: icon, in: chat), unknown)
+        XCTAssertEqual(boxes, [[4320, 4320], [0, 0]])
+    }
+
     func testPreviewRetryPauseEndsWithItsRequest() async throws {
         let preview = "data:image/jpg;base64," + (Data([0xFF, 0xD8, 0xFF, 0xD9]) + Data(UUID().uuidString.utf8)).base64EncodedString()
         let request = try XCTUnwrap(previewRequest(preview))
