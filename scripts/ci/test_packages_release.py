@@ -488,8 +488,8 @@ class ChangesTest(GitRepoTest):
     def test_core_change_builds_only_the_core(self):
         self.assertEqual(self.builds("src/Simplex/Chat.hs"), {"haskell"})
 
-    def test_picture_sandbox_change_builds_the_core_and_runs_the_ios_workflow_and_the_sanitizers(self):
-        self.assertEqual(self.builds("cbits/media-sandbox/host.c"), {"haskell", "ios-sim", "sandbox-sanitizers"})
+    def test_picture_sandbox_change_builds_the_core_and_the_ios_core_and_runs_the_ios_workflow_and_the_sanitizers(self):
+        self.assertEqual(self.builds("cbits/media-sandbox/host.c"), {"haskell", "ios-core", "ios-sim", "sandbox-sanitizers"})
 
     def test_sanitizer_test_image_or_checkout_change_builds_the_core_and_runs_the_sanitizers(self):
         for file in ["tests/fixtures/test.jpg", "tests/fixtures/preview-issue1.png", "tests/fixtures/gif/animated.gif", "tests/fixtures/webp/animated.webp", "scripts/ci/submodules.sh"]:
