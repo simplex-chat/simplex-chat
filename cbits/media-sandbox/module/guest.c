@@ -161,7 +161,6 @@ __attribute__((export_name("probe"))) uint32_t guest_probe(uint32_t size, uint32
   const uint32_t length = size < sizeof(signature) ? size : sizeof(signature);
   const char *error = NULL;
 
-  header.format = 0;
   header.width = header.height = 0;
   header.frames = header.loops = header.orientation = 1;
   if (input == INPUT_DIB) {
