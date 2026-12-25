@@ -32,14 +32,45 @@ of the earlier plans on #8315 (plans/2026-11-22-core-webp-decoding.md, 2026-11-2
 - Decision: the sandbox is a WebAssembly module translated to C by wasm2c, on every platform.
 - Shapes: R1, R10
 
-### D6 (S1; 20 Dec). Time limits by call, limit set and pixels
+### D6 (S1; 20 Dec; changed 25 Dec, conversation). Time limits by call, limit set and pixels
 - Decision: a call's time is bounded, without a count of work in the module, by a limit for its kind of call and
-  limit set: a base, a part per megapixel and a maximum, for a normal phone, applied 1.5 times for slow phones;
-  a rare legitimate picture beyond its limit is refused.
-- Words (20 Dec): "I'd use 1.5x for "slow" phones (what's defined as slow), and rough limits for everything else …
-  apply slow phone factor to all caps"; "I'd not try to optimize caps for max, but rather for 95-99%..."; "others
-  pictures - I think 0.5-1s for images is low, we need to be ready for high res, and they run off main thread."
+  limit set: a base, a part per megapixel and a maximum, for a normal phone, set for 95–99% of legitimate pictures
+  rather than for the largest; a rare legitimate picture beyond its limit is refused. On 32-bit devices every time
+  limit, the processor time of a header read included, is applied 1.5 times, in one place; the code holds only the
+  limits for a normal phone.
 - Shapes: R5
+
+### D55 (21 Dec, launch page, E3). The time limits
+- Decision: on a normal phone, a picture from others gets 1 s + 0.15 s per megapixel, at most 5 s, to be shown, and
+  2 s + 0.3 s per megapixel, at most 10 s, to be forwarded; a picture the user picks gets 2 s + 0.25 s per megapixel,
+  at most 40 s, to be shown, and 4 s + 0.5 s per megapixel, at most 60 s, to be sent; a preview gets 50 ms, at most
+  64 KB and 2048 × 2048 pixels.
+- Shapes: R5, R11
+
+### D56 (22 Dec, launch page, Y22). The memory of a preview's decode
+- Decision: one decode of a preview gets at most 40 MB of memory.
+- Shapes: R5
+
+### D40 (24 Dec, decisions page, B1). Pictures from others within 4320 × 4320
+- Decision: a picture from others with more than 4320 × 4320 pixels is refused; the file and memory limits of
+  pictures from others stay 128 MiB.
+- Shapes: R5, R11
+
+### D41 (24 Dec, decisions page, P5). Sides over 16384
+- Decision: a PNG, WebP, GIF, BMP or TIFF with a side over 16384 is refused under every limit set, picked pictures
+  included; a JPEG is accepted within 2^28 pixels; a picked file larger than the memory limit is refused.
+- Shapes: R5, R11
+
+### D42 (25 Dec, decisions page, S24). Calls stopped by a signal
+- Decision: a call past its limit is stopped by a signal on Android, Linux and macOS; the test of a flood of signals
+  runs only natively.
+- Shapes: R5
+
+### D43 (25 Dec, decisions page, S63). The type of a picture reported before any library reads it
+- Decision: right after reading the signature and the first TIFF directory, before any picture library runs, the
+  sandbox reports the picture's type to the host; the host keeps only the first report and refuses a result without
+  one or with another type.
+- Shapes: R1, R12
 
 ### D7. Guard pages
 - Decision: memory accesses are checked by guard pages where the address space allows,
@@ -58,6 +89,11 @@ of the earlier plans on #8315 (plans/2026-11-22-core-webp-decoding.md, 2026-11-2
   a degradation is accepted only as a trade-off the user has understood.
 - Shapes: R3
 
+### D57 (20 Dec, launch page, Y10, Y14). Quality at the same byte size, PNGs at level 8
+- Decision: a sent picture and its preview are at least master's quality at the same byte size, measured with
+  SSIMULACRA 2; sent PNGs and PNG previews are compressed at zlib level 8.
+- Shapes: R3
+
 ### D10 (V1). Share-sheet previews
 - Decision: the share sheet's previews are accepted as measured:
   higher than master's on 15 of 25 test pictures and lower on 10, median +0.08.
@@ -68,6 +104,16 @@ of the earlier plans on #8315 (plans/2026-11-22-core-webp-decoding.md, 2026-11-2
   library patches are kept only where their gain is measurable.
 - Shapes: R8
 
+### D58 (20 Dec, launch page, Y7). mozjpeg decodes and encodes
+- Decision: mozjpeg decodes and encodes JPEG pictures, until a decoder fix of libjpeg-turbo reaches the calls this work
+  makes.
+- Shapes: R3, R8
+
+### D44 (25 Dec, conversation). mozjpeg without change 0004
+- Decision: mozjpeg's change 0004 is reverted (simplex-chat/mozjpeg#5), and hs-jpeg-turbo pins mozjpeg at that
+  revert (simplex-chat/hs-jpeg-turbo#7).
+- Shapes: R8
+
 ## Share extension
 
 ### D12 (Q8). Large pictures within the extension's memory
@@ -76,6 +122,10 @@ of the earlier plans on #8315 (plans/2026-11-22-core-webp-decoding.md, 2026-11-2
 
 ### D13 (Q7). Send as file
 - Decision: a picture too large to prepare in the share extension is offered to send as a file, with Cancel.
+- Shapes: R4
+
+### D45 (25 Dec, decisions page, S77). Names of shared pictures sent as files
+- Decision: a picture that the iOS share sheet sends as a file is named `IMG_<time>.<extension>`.
 - Shapes: R4
 
 ## How the change is made
@@ -109,6 +159,25 @@ of the earlier plans on #8315 (plans/2026-11-22-core-webp-decoding.md, 2026-11-2
   without a cache: the generation took 32–102 s in CI.
 - Shapes: R10
 
+### D46 (24 Dec, decisions page, S16). Nix builds from the submodules
+- Decision: Nix builds build the flake with its submodules and read the sandbox's libraries from them; the separate
+  list of library pins is removed.
+- Shapes: R10
+
+### D47 (25 Dec, decisions page, W1). Cherry-picks in review rounds
+- Decision: the fix branches of a review round of this pull request may be combined by cherry-pick onto a new staging
+  branch.
+- Shapes: none in this plan
+
+### D48 (25 Dec, decisions page, S65). The header of this part
+- Decision: the header of this part keeps its dates.
+- Shapes: none in this plan
+
+### D65 (23 Dec, launch page, Y41, Y47). Test-only code
+- Decision: minimal test-only code is allowed sparingly, each case confirmed by the user: on iOS, the decoder counter
+  that the tests wait on, and the three test seams of part 3, section 6.3.
+- Shapes: R9
+
 ## Behaviour carried over from the earlier plans
 
 ### D20 (D14, 28 Nov). Two sets of limits
@@ -125,6 +194,18 @@ of the earlier plans on #8315 (plans/2026-11-22-core-webp-decoding.md, 2026-11-2
 - Re-confirmed 24 Dec (S1, option b): other signatures the sandbox does not decode, a BigTIFF included, are refused.
 - Shapes: R12
 
+### D49 (25 Dec, decisions page, S61, S72, S73, S76). Pictures in a format the sandbox does not recognise
+- Decision: the core reports such a picture as of an unknown format. Picked, pasted, dropped or shared to send, on
+  every platform and in the iOS share sheet, it shows the alert "This picture format can't be added" / "Save the
+  picture as a file and attach it."; chosen as a profile picture or a wallpaper, the alert "This picture format can't
+  be used" / "Choose a picture in another format."; the user guide names the first alert.
+- Shapes: R12
+
+### D50 (24 Dec, decisions page, S1). SVG
+- Decision: SVG pictures get first-class support, in this work or, if processing them in the sandbox is complex, in
+  follow-up work.
+- Shapes: R1
+
 ### D23 (C3, 28 Nov; C3-TIFF, 1 Dec). Desktop bitmaps
 - Decision: on desktop, a picture that the source app offers only as a bitmap is read as its clipboard bytes and decoded
   in the sandbox: a Windows bitmap as BMP, a macOS one as TIFF, limited to the codecs that macOS apps write.
@@ -135,6 +216,10 @@ of the earlier plans on #8315 (plans/2026-11-22-core-webp-decoding.md, 2026-11-2
   one beyond the limits of pictures from others is sent as a file attachment.
 - Shapes: R11
 
+### D59 (21 Dec, launch page, Y16). Still GIFs sent like other pictures
+- Decision: a GIF that does not move is resized like any other picture when it is sent, on every platform.
+- Shapes: R3
+
 ### D25 (C7, 30 Nov). Frames of animations
 - Decision: animations of 2 to 1,000 frames are played.
 - Shapes: R7
@@ -144,14 +229,34 @@ of the earlier plans on #8315 (plans/2026-11-22-core-webp-decoding.md, 2026-11-2
   PNG cut off after its pixels, what was received is shown; Adobe CMYK JPEGs are shown and sent in their colours.
 - Shapes: R13
 
+### D60 (21 Dec, launch page, Y15). Pictures damaged before they were sent
+- Decision: of a received JPEG or PNG that was damaged before it was sent, the part that decodes is shown; a picture in
+  another format damaged so shows the error placeholder.
+- Shapes: R13
+
+### D61 (22 Dec, launch page, Y13). Pictures in received Markdown files
+- Decision: pictures in received Markdown files get the limits of previews, and one over 64 KB is not shown; imported
+  themes keep the limits of pictures from others.
+- Shapes: R5, R11
+
 ### D27 (Q4, 5 Dec). Colour profiles
 - Decision: the colours of pictures with ICC profiles other than sRGB and Display P3 are converted in the sandbox into
   sRGB, or into Display P3 when the picture's gamut is wider than sRGB.
 - Shapes: R13
 
+### D51 (25 Dec, decisions page, S66, S70, S71). CMYK colours
+- Decision: the CMYK profiles of JPEG and TIFF pictures are converted with skcms, into Display P3 when the profile
+  reaches beyond sRGB, else into sRGB; a profile other than CMYK on CMYK pixels is ignored, and those pixels get the
+  plain conversion into sRGB.
+- Shapes: R13
+
 ### D28 (Q9, 6 Dec). Five animations
 - Decision: at most 5 animations play at once in each app, on every platform; the others show their first frame until a
   playing one leaves the screen.
+- Shapes: R7
+
+### D62 (21 Dec, launch page, Y17). Animations out of sight
+- Decision: an animation that goes out of sight starts again from its first frame when it comes back.
 - Shapes: R7
 
 ### D29 (Q1 and Q4 of the WebP plan, 24 and 30 Nov; R11, 6 Dec). libwebp and link previews
@@ -162,7 +267,6 @@ of the earlier plans on #8315 (plans/2026-11-22-core-webp-decoding.md, 2026-11-2
 
 ### D30 (13 Dec). One pull request
 - Decision: the plan's pull request, #8538, takes all the code of this work, and the plan is not merged on its own.
-- Words: "I don't think it needs merging, add all code to the same pr".
 - Shapes: section 8 of part 3
 
 ## Picture sizes
@@ -172,8 +276,20 @@ of the earlier plans on #8315 (plans/2026-11-22-core-webp-decoding.md, 2026-11-2
   and stores it with the message.
 - Shapes: R1, R8
 
-### D32 (ep, 21 Dec). No reads when a chat loads
-- Decision: no size is read when a chat loads; older items use the on-demand preview read.
+### D32 (ep, 21 Dec; changed 25 Dec, conversation). The size of a picture's box
+- Decision: no size is read when a chat loads. When a picture message is drawn, its box takes the first size of:
+  the saved size from the file; with the file downloaded, the size read from the file's first 16 KB; the saved size
+  from the image preview; the size read from the whole image preview, up to 64 KB; a 16:9 box.
+- Shapes: R8
+
+### D63 (20 Dec, launch page, Y19). A box drawn before the file's size is known
+- Decision: a box drawn from the image preview's size adjusts by a pixel or two when the file's size becomes known;
+  the picture is never stretched to the box.
+- Shapes: R2
+
+### D64 (21 Dec, launch page, Y18). Previews decoded in the background
+- Decision: previews are decoded in the background, so scrolling never waits for them, and a preview may appear shortly
+  after its message.
 - Shapes: R8
 
 ### D33 (ep, 21 Dec). The CLI and bots opt in
@@ -185,8 +301,8 @@ of the earlier plans on #8315 (plans/2026-11-22-core-webp-decoding.md, 2026-11-2
 - Shapes: R8
 
 ### D35 (ep, 21 Dec). Time of a size read
-- Decision: a size read gets at most 5 ms for a preview and 20 ms for a file's first 16 KB, measured from when a sandbox
-  thread takes the call (7.5 and 30 in code).
+- Decision: a size read gets at most 5 ms for a preview and 20 ms for a file's first 16 KB, on a normal phone,
+  measured from when a sandbox thread takes the call.
 - Shapes: R5, R8
 
 ## Later decisions (added 22 and 23 Dec)
@@ -194,7 +310,6 @@ of the earlier plans on #8315 (plans/2026-11-22-core-webp-decoding.md, 2026-11-2
 ### D36 (ep, 19 and 20 Dec). Library changes as fork commits
 - Decision: our changes to a third-party library are commits on its fork in simplex-chat, pinned as the submodule;
   a pull request to a fork carries only our commits, and ep moves a fork to newer upstream code.
-- Words (20 Dec): "PRs exist ONLY for your code, not to merge code of other people that exists upstream."
 - Shapes: R10
 
 ### D37 (ep, 22 and 23 Dec). Pictures decoded at the size shown
@@ -202,8 +317,6 @@ of the earlier plans on #8315 (plans/2026-11-22-core-webp-decoding.md, 2026-11-2
   decoded at DCT scale 1/8, 1/4, 1/2 or 1, then resized exactly to the row inside the module, on every platform
   (changed 23 Dec: Y32, option A, "the sharpest, on every platform: decode larger, shrink exactly inside the decoder",
   in place of the nearest eighth shrunk the rest of the way by the graphics chip).
-- Words (22 Dec): "yes, good spot, decoding to larger size than needed was silly, and no reason to replicate it."
-- Words (23 Dec): "I accepted y32 and y30 recommendations."
 - Shapes: R8
 
 ### D38 (ep, 23 Dec). Full screen at the screen's size
@@ -213,11 +326,25 @@ of the earlier plans on #8315 (plans/2026-11-22-core-webp-decoding.md, 2026-11-2
   8192 on A8 iPads, 16384 on iPhones from the A9 on, Android 9 and later and desktop; rows get the same limit).
 - Confirmed 23 Dec (Y36, option A) after the corrected figures: opening 1.08–1.25 times faster than the whole decode,
   not 2.2 times; memory 8–14 times smaller.
-- Words (23 Dec): "I accepted y32 and y30 recommendations."
 - Shapes: R8
 
 ### D39 (ep, 23 Dec). The notification extension reads no picture sizes
 - Decision: the notification extension reads no picture sizes, as on master; messages received in the background get
   their size when first shown in the app (Y33, option A).
-- Words (23 Dec): "answered all other questions".
 - Shapes: R8
+
+### D52 (25 Dec, decisions page, S67, S74, S75). Android 8.0–8.1
+- Decision: on Android 8.0–8.1, previews, link previews, full screen's placeholder and video preview, wallpapers and
+  pictures in Markdown files are decoded within 4096 pixels per side; an imported theme's wallpaper is saved there
+  within 4096 pixels per side and stays so after an upgrade.
+- Shapes: R8
+
+### D53 (25 Dec, decisions page, S62, S68). iOS full screen after a swipe
+- Decision: after a swipe, iOS full screen shows the widest cached frame of the picture's file, or its preview when the
+  preview is wider; a smaller frame decoded later does not replace it; the screen-size decode is skipped when the shown
+  frame covers the screen or is the whole picture.
+- Shapes: R8
+
+### D54 (25 Dec, decisions page, S69). iOS alerts that show an avatar
+- Decision: each iOS alert that shows an avatar has its own set of refused pictures, as a modal screen has.
+- Shapes: R6
