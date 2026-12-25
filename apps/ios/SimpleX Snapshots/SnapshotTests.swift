@@ -5637,6 +5637,18 @@ final class PictureSandboxTests: XCTestCase {
         }
     }
 
+    func testShareExtensionStartsChatReadingPictureSizes() {
+        let send = sendSimpleXCmdStr
+        defer { sendSimpleXCmdStr = send }
+        var sent: [String] = []
+        sendSimpleXCmdStr = { cmd, _, _ in
+            sent.append(cmd)
+            return nil
+        }
+        XCTAssertThrowsError(try apiStartChat())
+        XCTAssertEqual(sent, ["/_start main=off snd_files=on media_sizes=on"])
+    }
+
     func testFrameTiming() {
         XCTAssertEqual([0, 10, 11, 20, 500].map(frameDuration), [100, 100, 20, 20, 500])
         XCTAssertEqual([0, 2, 70].map { frameWait(70, $0) }, [70, 70, 70])
