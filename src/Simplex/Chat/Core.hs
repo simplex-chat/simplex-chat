@@ -323,6 +323,7 @@ runRelayOperatorsCommands ccVar q = do
                         (pure $ "Still leaving " <> displayName <> ", try again later.")
                         (chatCmd (APIDeleteChat (ChatRef CTGroup groupId Nothing) (CDMFull True) Nothing) >> done)
         reply text = chatCmd $ APISendMessages (SRGroup ogId Nothing False) False Nothing False (ComposedMessage Nothing Nothing (MCText text) M.empty MPNormal :| [])
+        chatCmd :: ChatCommand -> CM ()
         chatCmd cmd = lift (execChatCommand' cmd 0) >>= either throwError (\_ -> pure ())
 
 printResponseEvent :: ChatResponseEvent r => (Maybe RemoteHostId, Maybe User) -> ChatConfig -> Either ChatError r -> IO ()
