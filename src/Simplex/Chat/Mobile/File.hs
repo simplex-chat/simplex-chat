@@ -71,6 +71,7 @@ data PreparedPicture
   | PPAnimation {preview :: Text}
   | PPAnimationBeyondOthers {preview :: Text}
   | PPUnsupported
+  | PPUnknownFormat
   | PPTooLarge
   | PPRefused {refusal :: String}
   | PPTransient {failure :: String}

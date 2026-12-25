@@ -580,7 +580,7 @@ testPrepareImageFdCApi ps = do
   isOpen piped pipedFile `shouldReturn` False
   pdf <- openFd "./tests/fixtures/test.pdf"
   pdfFile <- fdStat pdf
-  preparedFd pdf `shouldReturn` PPRefused "unsupported image format"
+  preparedFd pdf `shouldReturn` PPUnknownFormat
   isOpen pdf pdfFile `shouldReturn` False
   dir <- withFilePath "./tests/fixtures" $ \path -> c_open path o_RDONLY 0
   dirFile <- fdStat dir
@@ -664,10 +664,10 @@ testPrepareImageStatusesCApi ps = do
     path <- writeTmp ps name bytes
     r <- prepareImageC (Just path) True Nothing
     (name, r) `shouldBe` (name, PPUnsupported)
-  forM_ refused $ \(name, bytes) -> do
+  forM_ unknownFormat $ \(name, bytes) -> do
     path <- writeTmp ps name bytes
     r <- prepareImageC (Just path) True Nothing
-    (name, r) `shouldBe` (name, PPRefused "unsupported image format")
+    (name, r) `shouldBe` (name, PPUnknownFormat)
   broken <- writeTmp ps "broken.jpg" "\xFF\xD8\xFF\xD9"
   PPRefused _ <- prepareImageC (Just broken) True Nothing
   PPTransient _ <- prepareImageC (Just "./tests/fixtures/missing.jpg") True Nothing
@@ -681,7 +681,7 @@ testPrepareImageStatusesCApi ps = do
         ("photo.dng", tiffWith [(256, 3, 16), (50706, 1, 0x00040101)]),
         ("photo.nef", tiffWith [(254, 4, 1), (256, 3, 16), (330, 4, 64)])
       ]
-    refused =
+    unknownFormat =
       [ ("photo.avif", "\0\0\0\x18" <> "ftypavif" <> B.replicate 12 0),
         ("big.tif", "II+\0\8\0\0\0" <> B.replicate 16 0),
         ("test.pdf", "%PDF-1.4" <> B.replicate 16 0)
@@ -846,7 +846,7 @@ testPrepareDibCApi ps =
     dibPath <- writeTmp ps ("picture-" <> show i <> ".dib") $ B.drop 14 bmp
     fromBmp@PPPrepared {} <- prepareImageC (Just bmpPath) True Nothing
     preparedC (Just dibPath) (dibOptions $ prepareOptions True False (Just 261120) 14000 Nothing) `shouldReturn` fromBmp
-    prepareImageC (Just dibPath) True Nothing `shouldReturn` PPRefused "unsupported image format"
+    prepareImageC (Just dibPath) True Nothing `shouldReturn` PPUnknownFormat
   where
     dibOptions options = init options <> ",\"dib\":true}"
     bitmaps =
