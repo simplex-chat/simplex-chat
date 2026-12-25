@@ -9,6 +9,7 @@ import androidx.compose.material.ModalBottomSheetValue
 import androidx.compose.material.rememberModalBottomSheetState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -517,7 +518,12 @@ private fun ItemViews(items: List<ChatItem>, layout: ChatLayoutMode, uriHandler:
 }
 
 @Composable
-internal fun ChatWithItems(chatItems: List<ChatItem>, chat: State<Chat?>, composeState: MutableState<ComposeState> = remember { mutableStateOf(ComposeState(useLinkPreviews = true)) }) = BubblePreview {
+internal fun ChatWithItems(
+  chatItems: List<ChatItem>,
+  chat: State<Chat?>,
+  composeState: MutableState<ComposeState> = remember { mutableStateOf(ComposeState(useLinkPreviews = true)) },
+  composeView: @Composable (FocusRequester?) -> Unit = { _ -> }
+) = BubblePreview {
   SimpleXTheme {
     ChatLayout(
       chatsCtx = remember { ChatModel.ChatsContext(secondaryContextFilter = null).also { it.chatItems.replaceAll(chatItems) } },
@@ -525,7 +531,7 @@ internal fun ChatWithItems(chatItems: List<ChatItem>, chat: State<Chat?>, compos
       chat = chat,
       unreadCount = remember { mutableStateOf(0) },
       composeState = composeState,
-      composeView = { _ -> },
+      composeView = composeView,
       scrollToItemId = remember { mutableStateOf(null) },
       attachmentOption = remember { mutableStateOf<AttachmentOption?>(null) },
       attachmentBottomSheetState = rememberModalBottomSheetState(initialValue = ModalBottomSheetValue.Hidden),

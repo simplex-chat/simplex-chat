@@ -229,6 +229,9 @@ private val linkScenes = listOf(
 
 private val commandScenes = listOf(
   SnapshotScene("Commands.EditFlag", chatItemFontScales) { EditCommandMessage() },
+  SnapshotScene("Commands.EditFlagChat") { EditCommandChatEmpty() },
+  SnapshotScene("Commands.EditFlagChatEdited") { EditCommandChatEdited() },
+  SnapshotScene("Commands.EditFlagChatReply") { EditCommandChatReply() },
 )
 
 private val previewsCallingCore = listOf(

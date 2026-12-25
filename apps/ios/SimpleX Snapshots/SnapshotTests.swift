@@ -1120,6 +1120,9 @@ private func previewScenes() -> [SnapshotScene] {
         SnapshotScene(DetermineWidth_Previews.self),
         SnapshotScene(DeveloperView_Previews.self),
         SnapshotScene(EditCommand_Previews.self, allSizes: true),
+        SnapshotScene(EditCommandChat_Previews.self, device: true),
+        SnapshotScene(EditCommandChatEdited_Previews.self, device: true),
+        SnapshotScene(EditCommandChatReply_Previews.self, device: true),
         SnapshotScene(EmojiItemView_Previews.self, allSizes: true),
         SnapshotScene(FramedCIVoiceView_Previews.self, allSizes: true),
         SnapshotScene(FramedItemView_Deleted_Previews.self, allSizes: true),
@@ -1628,6 +1631,24 @@ struct TerminalChainAddresses_Previews: PreviewProvider {
 struct EditCommand_Previews: PreviewProvider {
     static var previews: some View {
         SnapshotFixtures().editCommand()
+    }
+}
+
+struct EditCommandChat_Previews: PreviewProvider {
+    static var previews: some View {
+        SnapshotFixtures().editCommandChat { _ in nil }
+    }
+}
+
+struct EditCommandChatEdited_Previews: PreviewProvider {
+    static var previews: some View {
+        SnapshotFixtures().editCommandChat { _ in ComposeState(message: "/filter 2") }
+    }
+}
+
+struct EditCommandChatReply_Previews: PreviewProvider {
+    static var previews: some View {
+        SnapshotFixtures().editCommandChat { item in ComposeState(message: "Which one is faster?", contextItem: .quotedItem(chatItem: item)) }
     }
 }
 
@@ -2508,6 +2529,27 @@ private final class SnapshotFixtures {
         var bot = contact
         bot.profile.peerType = .bot
         return chatRows(.direct(contact: bot), [msg(.directRcv, "Change /'filter 2'edit or keep /'filter 1'", -1)], terminal: false)
+    }
+
+    func editCommandChat(_ draft: (ChatItem) -> ComposeState?) -> some View {
+        var bot = contact
+        bot.profile.peerType = .bot
+        nextId = 8
+        let item = msg(.directRcv, "Change /'filter 2'edit or keep /'filter 1'", -1)
+        let chatModel = ChatModel()
+        chatModel.chatId = "@1"
+        chatModel.draft = draft(item)
+        chatModel.draftChatId = "@1"
+        let im = ItemsModel.shared
+        im.reversedChatItems = [item]
+        return ChatView(
+            chat: Chat(chatInfo: .direct(contact: bot), chatItems: []),
+            im: im,
+            mergedItems: BoxedValue(MergedItems.create(im, [])),
+            floatingButtonModel: FloatingButtonModel(im: im),
+            scrollToItemId: Binding.constant(nil)
+        )
+        .environmentObject(chatModel)
     }
 
     func spacingEdgeItems() -> [ChatItem] {

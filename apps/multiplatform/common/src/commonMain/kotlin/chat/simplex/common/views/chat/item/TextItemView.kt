@@ -609,7 +609,7 @@ fun MarkdownText (
                 val ftStyle = ft.format.style
                 val cmd = ft.format.commandStr
                 withAnnotation(tag = if (ft.format.edit) "EDIT_COMMAND" else "COMMAND", annotation = cmd) {
-                  withStyle(ftStyle) { append(if (ft.format.edit) "/$cmd ✎" else "/$cmd") }
+                  withStyle(ftStyle) { append(if (ft.format.edit) "/$cmd\u00A0✎" else "/$cmd") }
                 }
               }
             is Format.Uri -> {
