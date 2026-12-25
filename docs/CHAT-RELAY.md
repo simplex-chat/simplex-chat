@@ -187,7 +187,7 @@ The image is built from the commit set by `CHAT_REF` in the `Dockerfile`;
 `docker compose build --build-arg CHAT_REF=<ref>` builds another tag, branch or commit
 that can be built with the Dockerfile's GHC 9.14.2: master can, stable cannot.
 
-To give the relay a picture, put a small `.png`/`.jpg`/`.jpeg`/`.webp` file (large images are rejected) next to the compose file and add a `docker-compose.override.yml`:
+To give the relay a picture, put a small `.png`/`.jpg`/`.jpeg` file (large images are rejected) next to the compose file and add a `docker-compose.override.yml`:
 
 ```yaml
 services:
