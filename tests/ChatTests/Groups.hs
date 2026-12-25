@@ -855,11 +855,11 @@ testGroupLongMessagesInterleaved =
       bobToCath <- relayConnIdToMember bob "cath"
       sendRawBody alice aliceToCath "\1\2\3\4" $ XMsgNew $ msgHead "alice start" [" alice rest"]
       cath <# "#team alice> alice start"
-      sendRawBody bob bobToCath "\1\2\3\4" $ XMsgNew $ msgHead "bob start" [" bob rest"]
+      sendRawBody bob bobToCath "\2\2\2\2" $ XMsgNew $ msgHead "bob start" [" bob rest"]
       cath <# "#team bob> bob start"
       sendRawBody alice aliceToCath "\1\2\3\5" $ XMsgCont (SharedMsgId "\1\2\3\4") " alice rest"
       cath <## " alice rest"
-      sendRawBody bob bobToCath "\1\2\3\5" $ XMsgCont (SharedMsgId "\1\2\3\4") " bob rest"
+      sendRawBody bob bobToCath "\2\2\2\3" $ XMsgCont (SharedMsgId "\2\2\2\2") " bob rest"
       cath <## " bob rest"
       cath #$> ("/_get chat #1 count=2", chat, [(0, "alice start alice rest"), (0, "bob start bob rest")])
 
@@ -873,12 +873,12 @@ testGroupLongMessagesInterleavedForwarded =
       bobToAlice <- relayConnIdToMember bob "alice"
       sendRawBody alice aliceToCath "\1\2\3\4" $ XMsgNew $ msgHead "alice start" [" alice rest"]
       cath <# "#team alice> alice start"
-      sendRawBody bob bobToAlice "\1\2\3\4" $ XMsgNew $ msgHead "bob start" [" bob rest"]
+      sendRawBody bob bobToAlice "\2\2\2\2" $ XMsgNew $ msgHead "bob start" [" bob rest"]
       alice <# "#team bob> bob start"
       cath <# "#team bob> bob start [>>]"
       sendRawBody alice aliceToCath "\1\2\3\5" $ XMsgCont (SharedMsgId "\1\2\3\4") " alice rest"
       cath <## " alice rest"
-      sendRawBody bob bobToAlice "\1\2\3\5" $ XMsgCont (SharedMsgId "\1\2\3\4") " bob rest"
+      sendRawBody bob bobToAlice "\2\2\2\3" $ XMsgCont (SharedMsgId "\2\2\2\2") " bob rest"
       alice <## " bob rest"
       cath <## " bob rest [>>]"
       cath #$> ("/_get chat #1 count=2", chat, [(0, "alice start alice rest"), (0, "bob start bob rest")])
