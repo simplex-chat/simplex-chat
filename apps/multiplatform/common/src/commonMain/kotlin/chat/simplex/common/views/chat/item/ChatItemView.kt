@@ -562,6 +562,13 @@ fun ChatItemView(
                 }
                 else -> {
                   DefaultDropdownMenu(showMenu) {
+                    if (cItem.isRelayNotice) {
+                      val clipboard = LocalClipboardManager.current
+                      ItemAction(stringResource(MR.strings.copy_verb), painterResource(MR.images.ic_content_copy), onClick = {
+                        copyItemToClipboard(cItem, clipboard)
+                        showMenu.value = false
+                      })
+                    }
                     DeleteItemAction(chatsCtx, cInfo, cItem, revealed, showMenu, questionText = deleteMessageQuestionText(), deleteMessage, deleteMessages)
                     if (selectedChatItems.value == null) {
                       Divider()

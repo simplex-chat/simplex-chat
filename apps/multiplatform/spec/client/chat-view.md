@@ -544,7 +544,8 @@ Blocks (`group/GroupMemberInfoView.kt`, member menu in `GroupChatInfoView.kt`, b
 
 A relay sends `x.grp.relay.notice` to the channel owners.
 The item is `RcvGroupEvent.RelayNotice` with `ChatRelayNotice` `Suspended`, `Resumed`, `Text` or `Unknown`,
-shown by `framedItemView()` with the header "Only owners see it" (`ChatItem.isRelayNotice`), unread and notified.
+shown by `framedItemView()` with the header "Only owners see it" (`ChatItem.isRelayNotice`), unread and notified;
+its menu has Copy, Delete and Select.
 `groupRelayUpdated` updates `GroupRelay.deliverySuspended` in `ChannelRelaysModel`.
 `ownerRelayState` counts suspended relays in `suspendedCount`:
 `OwnerChannelRelayBar` shows "All relays suspended" when every relay suspended delivery,
