@@ -171,6 +171,7 @@ runRemoteTests = do
   it "sends messages" remoteMessageTest
   describe "remote files" $ do
     it "store/get/send/receive files" remoteStoreFileTest
+    it "stores a locally encrypted file without a plain copy on the desktop" remoteStoreEncryptedFileTest
     it "should send files from CLI without /store" remoteCLIFileTest
   it "switches remote hosts" switchRemoteHostTest
   it "indicates remote hosts" indicateRemoteHostTest
@@ -651,6 +652,42 @@ multipleProfilesTest = testRemote4 $ \compress mobile desktop bob cath -> do
   (desktop, "[remote: 1, user: alice] ") ^<# "bob> hey"
 
   stopDesktop mobile desktop
+
+remoteStoreEncryptedFileTest :: HasCallStack => ((Bool, Bool), TestParams) -> IO ()
+remoteStoreEncryptedFileTest =
+  testRemote $ \compress mobile desktop -> do
+    let mobileFiles = tmpFile mobile "mobile_files"
+    mobile ##> ("/_files_folder " <> mobileFiles)
+    mobile <## "ok"
+    let desktopHostFiles = tmpFile desktop "remote_hosts_data"
+    desktop ##> ("/remote_hosts_folder " <> desktopHostFiles)
+    desktop <## "ok"
+    startRemote compress mobile desktop
+    rhs <- readTVarIO (Controller.remoteHostSessions $ chatController desktop)
+    desktopHostStore <- case M.lookup (RHId 1) rhs of
+      Just (_, RHSessionConnected {storePath}) -> pure $ desktopHostFiles </> storePath </> remoteFilesFolder
+      _ -> fail "Host session 1 should be started"
+    let text = "a long message text"
+        writeEncrypted name = do
+          let path = tmpFile desktop name
+          WFResult (CFArgs key nonce) <- chatWriteFile (chatController desktop) path text
+          pure (path, "key=" <> strString key <> " nonce=" <> strString nonce)
+        strString x = LB.unpack $ LB.fromStrict $ strEncode x
+    -- a host that does not encrypt stores the text plain, and the desktop keeps no file
+    (path1, args1) <- writeEncrypted "message.md"
+    desktop ##> ("/store remote file 1 " <> args1 <> " " <> path1)
+    desktop <## "file message.md stored on remote host 1"
+    B.readFile (mobileFiles </> "message.md") `shouldReturn` text
+    doesFileExist (desktopHostStore </> "message.md") `shouldReturn` False
+    doesFileExist path1 `shouldReturn` False
+    -- an encrypting host stores the file as it is, and the desktop keeps it encrypted
+    (path2, args2) <- writeEncrypted "message_1.md"
+    desktop ##> ("/store remote file 1 encrypt=on " <> args2 <> " " <> path2)
+    desktop <## "file message_1.md stored on remote host 1"
+    Just (CFArgs key nonce) <- J.decode . LB.pack <$> getTermLine desktop
+    chatReadFile (mobileFiles </> "message_1.md") (strEncode key) (strEncode nonce) `shouldReturn` Right (LB.fromStrict text)
+    chatReadFile (desktopHostStore </> "message_1.md") (strEncode key) (strEncode nonce) `shouldReturn` Right (LB.fromStrict text)
+    doesFileExist path2 `shouldReturn` False
 
 -- * Utils
 

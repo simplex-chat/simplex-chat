@@ -122,7 +122,7 @@ data RemoteHostSessionState
   | RHSConnecting {invitation :: Text}
   | RHSPendingConfirmation {sessionCode :: Text}
   | RHSConfirmed {sessionCode :: Text}
-  | RHSConnected {sessionCode :: Text}
+  | RHSConnected {sessionCode :: Text, encryptFiles :: Bool}
   deriving (Show)
 
 rhsSessionState :: RemoteHostSession -> RemoteHostSessionState
@@ -131,7 +131,7 @@ rhsSessionState = \case
   RHSessionConnecting {invitation} -> RHSConnecting {invitation}
   RHSessionPendingConfirmation {tls} -> RHSPendingConfirmation {sessionCode = tlsSessionCode tls}
   RHSessionConfirmed {tls} -> RHSConfirmed {sessionCode = tlsSessionCode tls}
-  RHSessionConnected {tls} -> RHSConnected {sessionCode = tlsSessionCode tls}
+  RHSessionConnected {tls, rhClient = RemoteHostClient {encryptHostFiles}} -> RHSConnected {sessionCode = tlsSessionCode tls, encryptFiles = encryptHostFiles}
 
 tlsSessionCode :: TLS p -> Text
 tlsSessionCode = verificationCode . SB.fromShort . tlsUniq

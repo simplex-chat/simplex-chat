@@ -6,6 +6,7 @@ module Simplex.Chat.Remote.Transport where
 
 import Control.Monad
 import Control.Monad.Except
+import qualified Data.ByteArray as BA
 import Data.ByteString (ByteString)
 import Data.ByteString.Builder (Builder, byteString)
 import qualified Data.ByteString.Lazy as LB
@@ -21,17 +22,24 @@ import Simplex.RemoteControl.Types (RCErrorType (..))
 import UnliftIO
 import UnliftIO.Directory (getFileSize)
 
-type EncryptedFile = ((Handle, Word32), LC.SbState)
+data FileBody = FBHandle Handle | FBData ByteString
 
-prepareEncryptedFile :: C.SbKeyNonce -> (Handle, Word32) -> ExceptT RemoteProtocolError IO EncryptedFile
+type EncryptedFile = ((FileBody, Word32), LC.SbState)
+
+prepareEncryptedFile :: C.SbKeyNonce -> (FileBody, Word32) -> ExceptT RemoteProtocolError IO EncryptedFile
 prepareEncryptedFile (sk, nonce) f = do
   sbState <- liftEitherWith (const $ PRERemoteControl RCEEncrypt) $ LC.sbInit sk nonce
   pure (f, sbState)
 
 sendEncryptedFile :: EncryptedFile -> (Builder -> IO ()) -> IO ()
-sendEncryptedFile ((h, sz), sbState) send = do
+sendEncryptedFile ((body, sz), sbState) send = do
   send $ byteString $ smpEncode ('\x01', sz + fromIntegral C.authTagSize)
-  sendEncFile h send sbState sz
+  case body of
+    FBHandle h -> sendEncFile h send sbState sz
+    FBData s -> do
+      let (encS, sbState') = LC.sbEncryptChunk sbState s
+      send $ byteString encS
+      send $ byteString $ BA.convert $ LC.sbAuth sbState'
 
 receiveEncryptedFile :: C.SbKeyNonce -> (Int -> IO ByteString) -> Word32 -> FileDigest -> FilePath -> ExceptT RemoteProtocolError IO ()
 receiveEncryptedFile (sk, nonce) getChunk fileSize fileDigest toPath = do

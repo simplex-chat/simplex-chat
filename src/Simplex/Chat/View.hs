@@ -2811,7 +2811,7 @@ viewRemoteHosts = \case
       RHSConnecting _ -> " (connecting)"
       RHSPendingConfirmation {sessionCode} -> " (pending confirmation, code: " <> sessionCode <> ")"
       RHSConfirmed _ -> " (confirmed)"
-      RHSConnected _ -> " (connected)"
+      RHSConnected {} -> " (connected)"
 
 viewRemoteCtrls :: [RemoteCtrlInfo] -> [StyledString]
 viewRemoteCtrls = \case

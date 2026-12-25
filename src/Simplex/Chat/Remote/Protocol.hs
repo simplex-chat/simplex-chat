@@ -47,6 +47,7 @@ import Simplex.Messaging.Compression (limitDecompress')
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.File (CryptoFile (..))
 import Simplex.Messaging.Crypto.Lazy (LazyByteString)
+import qualified Simplex.Messaging.Crypto.Lazy as LC
 import Simplex.Messaging.Encoding
 import Simplex.Messaging.Parsers (defaultJSON, dropPrefix, taggedObjectJSON, data SingleFieldJSONTag, data TaggedObjectJSONData, data TaggedObjectJSONTag)
 import qualified Simplex.Messaging.TMap as TM
@@ -156,8 +157,17 @@ remoteRecv c ms =
 remoteStoreFile :: RemoteHostClient -> FilePath -> FilePath -> ExceptT RemoteProtocolError IO FilePath
 remoteStoreFile c localPath fileName = do
   (fileSize, fileDigest) <- getFileInfo localPath
-  let send h = sendRemoteCommand' c (Just (h, fileSize)) RCStoreFile {fileName, fileSize, fileDigest}
+  let send h = sendRemoteCommand' c (Just (FBHandle h, fileSize)) RCStoreFile {fileName, fileSize, fileDigest}
   withFile localPath ReadMode send >>= \case
+    RRFileStored {filePath = filePath'} -> pure filePath'
+    r -> badResponse r
+
+remoteStoreData :: RemoteHostClient -> ByteString -> FilePath -> ExceptT RemoteProtocolError IO FilePath
+remoteStoreData c s fileName = do
+  when (B.length s > fromIntegral (maxBound :: Word32)) $ throwError RPEFileSize
+  let fileSize = fromIntegral $ B.length s
+      fileDigest = FileDigest $ LC.sha512Hash $ LB.fromStrict s
+  sendRemoteCommand' c (Just (FBData s, fileSize)) RCStoreFile {fileName, fileSize, fileDigest} >>= \case
     RRFileStored {filePath = filePath'} -> pure filePath'
     r -> badResponse r
 
@@ -171,12 +181,12 @@ remoteGetFile c destDir rf@RemoteFile {fileSource = CryptoFile {filePath}} =
     (_, _, r) -> badResponse r
 
 -- TODO validate there is no attachment in response
-sendRemoteCommand' :: RemoteHostClient -> Maybe (Handle, Word32) -> RemoteCommand -> ExceptT RemoteProtocolError IO RemoteResponse
+sendRemoteCommand' :: RemoteHostClient -> Maybe (FileBody, Word32) -> RemoteCommand -> ExceptT RemoteProtocolError IO RemoteResponse
 sendRemoteCommand' c attachment_ rc = do
   (_, _, r) <- sendRemoteCommand c attachment_ rc
   pure r
 
-sendRemoteCommand :: RemoteHostClient -> Maybe (Handle, Word32) -> RemoteCommand -> ExceptT RemoteProtocolError IO (C.SbKeyNonce, Int -> IO ByteString, RemoteResponse)
+sendRemoteCommand :: RemoteHostClient -> Maybe (FileBody, Word32) -> RemoteCommand -> ExceptT RemoteProtocolError IO (C.SbKeyNonce, Int -> IO ByteString, RemoteResponse)
 sendRemoteCommand RemoteHostClient {httpClient, hostEncoding, encryption} file_ cmd = do
   (corrId, cmdKN, sfKN) <- atomically $ getRemoteSndKeys encryption
   encCmd <- encryptEncodeHTTP2Body corrId cmdKN encryption $ J.encode cmd
