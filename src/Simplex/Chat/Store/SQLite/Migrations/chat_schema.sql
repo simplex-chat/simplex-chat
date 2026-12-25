@@ -58,7 +58,7 @@ CREATE TABLE users(
   auto_accept_group_invitations INTEGER NOT NULL DEFAULT 0,
   shown_badge_id INTEGER REFERENCES badge_purchases ON DELETE SET NULL,
   relay_operators_group_id INTEGER REFERENCES groups ON DELETE SET NULL,
-  relay_operators_group_owner_set_up INTEGER NOT NULL DEFAULT 0, -- 1 for active user
+  relay_owner_set INTEGER NOT NULL DEFAULT 0, -- 1 for active user
   FOREIGN KEY(user_id, local_display_name)
   REFERENCES display_names(user_id, local_display_name)
   ON DELETE RESTRICT
@@ -219,9 +219,12 @@ CREATE TABLE groups(
   applied_complete_roster_version INTEGER,
   relay_request_public_group_id BLOB,
   silently_removed INTEGER NOT NULL DEFAULT 0,
-  relay_link_position INTEGER,
+  relay_report_send_order INTEGER,
   relay_delivery_suspended INTEGER NOT NULL DEFAULT 0,
-  public_group_reported_at TEXT, -- received
+  public_group_reported_at TEXT,
+  report_shared_msg_id BLOB,
+  report_reason TEXT,
+  report_text TEXT, -- received
   FOREIGN KEY(user_id, local_display_name)
   REFERENCES display_names(user_id, local_display_name)
   ON DELETE CASCADE
@@ -270,7 +273,7 @@ CREATE TABLE group_members(
   member_security_code TEXT,
   member_security_code_verified_at TEXT,
   invited_via_group_member_id INTEGER REFERENCES group_members(group_member_id) ON DELETE SET NULL,
-  report_received_at TEXT,
+  report_accepted_at TEXT,
   FOREIGN KEY(user_id, local_display_name)
   REFERENCES display_names(user_id, local_display_name)
   ON DELETE CASCADE
@@ -1039,16 +1042,8 @@ CREATE TABLE link_notices(
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 ) STRICT;
-CREATE TABLE public_group_reports(
-  group_id INTEGER PRIMARY KEY REFERENCES groups ON DELETE CASCADE,
-  shared_msg_id BLOB NOT NULL,
-  reason TEXT NOT NULL,
-  report_text TEXT NOT NULL,
-  created_at TEXT NOT NULL,
-  updated_at TEXT NOT NULL
-) STRICT;
 CREATE TABLE public_group_report_relays(
-  group_id INTEGER NOT NULL REFERENCES public_group_reports ON DELETE CASCADE,
+  group_id INTEGER NOT NULL REFERENCES groups ON DELETE CASCADE,
   group_member_id INTEGER NOT NULL REFERENCES group_members ON DELETE CASCADE,
   report_status TEXT NOT NULL,
   via_proxy INTEGER,

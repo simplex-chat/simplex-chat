@@ -1065,7 +1065,7 @@ CREATE TABLE test_chat_schema.group_members (
     member_security_code text,
     member_security_code_verified_at timestamp with time zone,
     invited_via_group_member_id bigint,
-    report_received_at timestamp with time zone
+    report_accepted_at timestamp with time zone
 );
 
 
@@ -1233,9 +1233,12 @@ CREATE TABLE test_chat_schema.groups (
     applied_complete_roster_version bigint,
     relay_request_public_group_id bytea,
     silently_removed smallint DEFAULT 0 NOT NULL,
-    relay_link_position bigint,
+    relay_report_send_order bigint,
     relay_delivery_suspended smallint DEFAULT 0 NOT NULL,
-    public_group_reported_at timestamp with time zone
+    public_group_reported_at timestamp with time zone,
+    report_shared_msg_id bytea,
+    report_reason text,
+    report_text text
 );
 
 
@@ -1500,17 +1503,6 @@ CREATE TABLE test_chat_schema.public_group_report_relays (
     group_member_id bigint NOT NULL,
     report_status text NOT NULL,
     via_proxy smallint,
-    created_at timestamp with time zone NOT NULL,
-    updated_at timestamp with time zone NOT NULL
-);
-
-
-
-CREATE TABLE test_chat_schema.public_group_reports (
-    group_id bigint NOT NULL,
-    shared_msg_id bytea NOT NULL,
-    reason text NOT NULL,
-    report_text text NOT NULL,
     created_at timestamp with time zone NOT NULL,
     updated_at timestamp with time zone NOT NULL
 );
@@ -1825,7 +1817,7 @@ CREATE TABLE test_chat_schema.users (
     auto_accept_group_invitations smallint DEFAULT 0 NOT NULL,
     shown_badge_id bigint,
     relay_operators_group_id bigint,
-    relay_operators_group_owner_set_up smallint DEFAULT 0 NOT NULL
+    relay_owner_set smallint DEFAULT 0 NOT NULL
 );
 
 
@@ -2186,11 +2178,6 @@ ALTER TABLE ONLY test_chat_schema.protocol_servers
 
 ALTER TABLE ONLY test_chat_schema.public_group_report_relays
     ADD CONSTRAINT public_group_report_relays_pkey PRIMARY KEY (group_id, group_member_id);
-
-
-
-ALTER TABLE ONLY test_chat_schema.public_group_reports
-    ADD CONSTRAINT public_group_reports_pkey PRIMARY KEY (group_id);
 
 
 
@@ -3759,17 +3746,12 @@ ALTER TABLE ONLY test_chat_schema.protocol_servers
 
 
 ALTER TABLE ONLY test_chat_schema.public_group_report_relays
-    ADD CONSTRAINT public_group_report_relays_group_id_fkey FOREIGN KEY (group_id) REFERENCES test_chat_schema.public_group_reports(group_id) ON DELETE CASCADE;
+    ADD CONSTRAINT public_group_report_relays_group_id_fkey FOREIGN KEY (group_id) REFERENCES test_chat_schema.groups(group_id) ON DELETE CASCADE;
 
 
 
 ALTER TABLE ONLY test_chat_schema.public_group_report_relays
     ADD CONSTRAINT public_group_report_relays_group_member_id_fkey FOREIGN KEY (group_member_id) REFERENCES test_chat_schema.group_members(group_member_id) ON DELETE CASCADE;
-
-
-
-ALTER TABLE ONLY test_chat_schema.public_group_reports
-    ADD CONSTRAINT public_group_reports_group_id_fkey FOREIGN KEY (group_id) REFERENCES test_chat_schema.groups(group_id) ON DELETE CASCADE;
 
 
 
