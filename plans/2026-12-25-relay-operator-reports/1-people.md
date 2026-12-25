@@ -119,9 +119,9 @@ Replies (R11 to R14, R18); ‹name› is the name of the channel:
 
 | Command | Reply |
 |---|---|
-| `/suspend` | `Delivery suspended: ‹name›` and, on the next line, `/'resume ‹link›'edit` |
-| `/resume` | `Delivery resumed: ‹name›` and, on the next line, `/'suspend ‹link›'edit` |
-| `/leave` | `Left: ‹name›. Invitations to it will be refused.` and, on the next line, `/'allow ‹link›'edit` |
+| `/suspend` | `Delivery suspended: ‹name›` and, after a blank line, `/'resume ‹link›'edit` |
+| `/resume` | `Delivery resumed: ‹name›` and, after a blank line, `/'suspend ‹link›'edit` |
+| `/leave` | `Left: ‹name›. Invitations to it will be refused.` and, after a blank line, `/'allow ‹link›'edit` |
 | `/allow` | `Allowed: ‹name›. Invitations to it will be accepted.` |
 | `/delete`, a channel the relay has not left | `Leave the channel first: /'leave ‹link›'edit` |
 | `/delete`, a channel the relay is still leaving | `Still leaving ‹name›, try again later.` |
@@ -131,6 +131,7 @@ Replies (R11 to R14, R18); ‹name› is the name of the channel:
 | a command for a channel that the relay does not have, or a message that is not a command | none |
 
 In a reply, each command in the text other than its command line is replaced with `<user command removed>`.
+When the text ends inside a code block, a line that closes it is added after the text.
 
 The operators' group is named `Relay operators`. Its command menu:
 

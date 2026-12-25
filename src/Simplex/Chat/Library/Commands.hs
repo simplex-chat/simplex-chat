@@ -6861,9 +6861,9 @@ relayCommandP =
 
 relayCommandReply :: RelayCommandAction -> ShortLinkContact -> GroupName -> Text
 relayCommandReply action groupLink name = case action of
-  RCASuspend -> removeCommands ("Delivery suspended: " <> name) <> "\n" <> relayCommandLine "resume" linkText
-  RCAResume -> removeCommands ("Delivery resumed: " <> name) <> "\n" <> relayCommandLine "suspend" linkText
-  RCALeave -> removeCommands ("Left: " <> name <> ". Invitations to it will be refused.") <> "\n" <> relayCommandLine "allow" linkText
+  RCASuspend -> withCommandLine (removeCommands $ "Delivery suspended: " <> name) (relayCommandLine "resume" linkText)
+  RCAResume -> withCommandLine (removeCommands $ "Delivery resumed: " <> name) (relayCommandLine "suspend" linkText)
+  RCALeave -> withCommandLine (removeCommands $ "Left: " <> name <> ". Invitations to it will be refused.") (relayCommandLine "allow" linkText)
   RCAAllow -> removeCommands $ "Allowed: " <> name <> ". Invitations to it will be accepted."
   RCADelete -> removeCommands $ "Left and deleted: " <> name <> ". The owner can add this relay again while the channel link works."
   RCANotice _ -> removeCommands $ "Notice sent: " <> name

@@ -681,8 +681,8 @@ testOperatorsCommands ps =
               (shortLink, _) <- prepareChannel2Relays "news" alice bob cath
               let (simplexLink, serverLink) = channelLinkForms ps shortLink
                   fromBoth r = [("bob", r), ("cath", r)]
-                  suspendedReply l = "Delivery suspended: news\n/'resume " <> l <> "'edit"
-                  resumedReply l = "Delivery resumed: news\n/'suspend " <> l <> "'edit"
+                  suspendedReply l = "Delivery suspended: news\n\n/'resume " <> l <> "'edit"
+                  resumedReply l = "Delivery resumed: news\n\n/'suspend " <> l <> "'edit"
                   replies1 = fromBoth (suspendedReply shortLink)
                   replies2 = replies1 <> fromBoth (resumedReply simplexLink)
                   replies3 = replies2 <> fromBoth (suspendedReply serverLink)
@@ -720,8 +720,8 @@ testOperatorsCommands ps =
               relayNotices alice `shouldEventuallyReturn` sort (map flatten notices4)
               forM_ [bob, cath] $ \relay ->
                 withCCTransaction relay $ \db ->
-                  DB.execute_ db "UPDATE group_profiles SET display_name = 'news /resume' WHERE group_profile_id IN (SELECT group_profile_id FROM groups WHERE local_display_name = 'news')"
-              let nameReply = "Delivery resumed: news <user command removed>\n/'suspend " <> shortLink <> "'edit"
+                  DB.execute_ db "UPDATE group_profiles SET display_name = 'news #x /resume' WHERE group_profile_id IN (SELECT group_profile_id FROM groups WHERE local_display_name = 'news')"
+              let nameReply = "Delivery resumed: news #x <user command removed>\n\n/'suspend " <> shortLink <> "'edit"
               operatorsCommand eve ("/resume " <> shortLink)
               relayReplies eve `shouldEventuallyReturn` sort (replies4 <> fromBoth nameReply)
               [s | FormattedText (Just Command {}) s <- fromMaybe [] $ parseMaybeMarkdownList $ T.pack nameReply] `shouldBe` [T.pack $ "/'suspend " <> shortLink <> "'"]
@@ -815,7 +815,7 @@ testOperatorsLeaveDelete ps =
             memberJoinChannel "news" [bob] [alice] shortLink fullLink cath
             let replies1 = ["Leave the channel first: /'leave " <> shortLink <> "'edit"]
                 replies2 = replies1 <> ["Only owners of the operators' group can delete a channel."]
-                replies3 = replies2 <> ["Left: news. Invitations to it will be refused.\n/'allow " <> shortLink <> "'edit"]
+                replies3 = replies2 <> ["Left: news. Invitations to it will be refused.\n\n/'allow " <> shortLink <> "'edit"]
                 replies4 = replies3 <> ["Allowed: news. Invitations to it will be accepted."]
                 replies5 = replies4 <> ["Still leaving news, try again later."]
                 replies6 = replies5 <> ["Left and deleted: news. The owner can add this relay again while the channel link works."]
