@@ -412,15 +412,21 @@ fun saveWallpaperFile(image: ImageBitmap): String {
 }
 
 suspend fun savePickedWallpaper(uri: URI): String? = withContext(Dispatchers.IO) {
-  when (val picture = prepareImageFile(uri, PrepareImageOptions(picked = true, square = false, picture = PictureOptions(5_000_000, "auto"), previewMaxSize = 14000))) {
-    is PreparedPicture.Prepared -> picture.picture?.let { prepared ->
-      val data = Base64.getDecoder().decode(prepared)
-      val destFileName = generateNewFileName("wallpaper", if (data.firstOrNull() == 0x89.toByte()) "png" else "jpg", File(getWallpaperFilePath("")))
-      File(getWallpaperFilePath(destFileName)).apply { writeBytes(data) }.name
+  try {
+    when (val picture = prepareImageFile(uri, PrepareImageOptions(picked = true, square = false, picture = PictureOptions(5_000_000, "auto"), previewMaxSize = 14000))) {
+      is PreparedPicture.Prepared -> picture.picture?.let { prepared ->
+        val data = Base64.getDecoder().decode(prepared)
+        val destFileName = generateNewFileName("wallpaper", if (data.firstOrNull() == 0x89.toByte()) "png" else "jpg", File(getWallpaperFilePath("")))
+        File(getWallpaperFilePath(destFileName)).apply { writeBytes(data) }.name
+      }
+      is PreparedPicture.Animation, is PreparedPicture.AnimationBeyondOthers -> saveWallpaperFile(uri)
+      PreparedPicture.Unsupported -> getBitmapFromUri(uri)?.let(::saveWallpaperFile)
+      else -> null.also { showImageDecodingException() }
     }
-    is PreparedPicture.Animation, is PreparedPicture.AnimationBeyondOthers -> saveWallpaperFile(uri)
-    PreparedPicture.Unsupported -> getBitmapFromUri(uri)?.let(::saveWallpaperFile)
-    else -> null.also { showImageDecodingException() }
+  } catch (e: Exception) {
+    Log.e(TAG, "Error saving wallpaper file: ${e.stackTraceToString()}")
+    AlertManager.shared.showAlertMsg(generalGetString(MR.strings.error), e.stackTraceToString())
+    null
   }
 }
 

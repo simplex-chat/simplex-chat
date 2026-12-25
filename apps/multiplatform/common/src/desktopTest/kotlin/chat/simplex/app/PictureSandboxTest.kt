@@ -24,6 +24,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assume.assumeFalse
 import org.junit.Assume.assumeTrue
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
@@ -247,6 +248,24 @@ class PictureSandboxTest {
       } finally {
         removeWallpaperFile(saved)
       }
+    }
+  }
+
+  @Test
+  fun aPickedWallpaperWhoseFileCannotBeWrittenShowsTheErrorAlert() = withTempDir { dir ->
+    val picked = listOf(File(TEST_JPG), cameraRawTiff(File(dir.toFile(), "picked.tif")), File("$GIFS/animated.gif"))
+    AlertManager.shared.hideAllAlerts()
+    wallpapersDir.setWritable(false)
+    try {
+      assumeFalse("needs a user without write access to a read-only directory", wallpapersDir.canWrite())
+      for (file in picked) {
+        assertNull(runBlocking { savePickedWallpaper(file.toURI()) }, file.name)
+        assertTrue(AlertManager.shared.hasAlertsShown(), file.name)
+        AlertManager.shared.hideAllAlerts()
+      }
+    } finally {
+      wallpapersDir.setWritable(true)
+      AlertManager.shared.hideAllAlerts()
     }
   }
 
