@@ -441,6 +441,7 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
   - the status map, confirmed;
   - option A, continuation rows marked in `chat_item_messages`, without a reset at edit.
 - Shapes:
+  - R12;
   - part 3, sections 1.7, 2.2, 5 and 7.
 
 ### D3. An update sends the whole message

@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="868" height="638" viewBox="0 0 868 638">
-<rect width="868" height="638" fill="#ffffff"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="868" height="658" viewBox="0 0 868 658">
+<rect width="868" height="658" fill="#ffffff"/>
 <text x="20" y="30" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">Shown at once, completed in place (D20, D26)</text>
 <text x="20" y="56" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">1. The first part arrived</text>
 <text x="301.3333333333333" y="56" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">2. All parts arrived</text>
@@ -61,6 +61,7 @@
 </g>
 <rect x="582.6666666666666" y="336" width="265.3333333333333" height="214" rx="8" fill="none" stroke="#D6D9E0"/>
 <text x="20" y="578" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">1: the start shows at once, as an ordinary message. Bots and Claude see it marked itemPartial.</text>
-<text x="20" y="598" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">2: the rest completes it in place, without "edited" and without a notification. 3: the start stays as it is, still itemPartial (D26).</text>
-<text x="20" y="618" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777">Light theme, 1 px = 1 dp or 1 pt; iOS drawn with a substitute for SF Pro.</text>
+<text x="20" y="598" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">2: the rest completes it in place, without "edited" and without a notification, unless it adds a mention of the user:</text>
+<text x="20" y="618" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">then it notifies in a chat with notifications for mentions only (D37). 3: the start stays as it is, still itemPartial (D26).</text>
+<text x="20" y="638" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777">Light theme, 1 px = 1 dp or 1 pt; iOS drawn with a substitute for SF Pro.</text>
 </svg>

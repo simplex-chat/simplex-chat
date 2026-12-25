@@ -70,6 +70,12 @@ Reply:
 - Today: the quote contains the whole quoted text (`Library/Internal.hs:374-400`).
 - After: the quote contains its start, cut so that the reply fits in one message (D31).
 
+The sender:
+- Today: a sent message shows the latest report of its delivery, also of an edit; "received" stays.
+- After: an error of any block of the message or of an edit shows, also over "received" (D40).
+  - It stays until the next edit is sent.
+  - In a group, the same holds for each member's status; the message's icon is computed as today.
+
 The recipient:
 - Today: one message, one notification.
 - After:
@@ -300,6 +306,21 @@ Source: D2, D3 and D7.
   - A phone that encrypts files stores it encrypted, and the desktop keeps its encrypted copy.
   - A phone that does not stores it plain, and the desktop keeps no copy.
 - Source: D12, D15, D16, D29, D30, D36 and D39.
+
+### R12 (U1, U2, U3)
+
+- The sender's message shows the send error of any of its blocks:
+  - the head;
+  - a continuation;
+  - a block of an edit.
+- The error replaces any status, also "received".
+- It stays when a later continuation is sent, and when the message is received.
+- It is cleared when the head of the next edit is sent.
+- A warning replaces only "sending" and "sent".
+- "Received" replaces any status except an error.
+- In a group, each member's status follows these rules.
+  The message's icon is computed from them as today.
+- Source: D40.
 
 Threat model:
 
