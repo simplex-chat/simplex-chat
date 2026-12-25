@@ -12,7 +12,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.WindowState
 import chat.simplex.common.model.CryptoFile
 import chat.simplex.common.platform.LocalPictureScope
-import chat.simplex.common.platform.MAX_PLAYING_ANIMATIONS
 import chat.simplex.common.platform.PictureScope
 import chat.simplex.common.platform.chatImageNextFrame
 import chat.simplex.common.platform.rememberAnimatedImage
@@ -37,21 +36,21 @@ class AnimationPlayerTest {
   @Test
   fun aSixthAnimationShowsItsFirstFrameUntilAPlayingOneLeaves() = runComposeUiTest {
     FakePictures().use { pictures ->
-      val stills = List(MAX_PLAYING_ANIMATIONS + 1) { ImageBitmap(1, 1) }
+      val stills = List(6) { ImageBitmap(1, 1) }
       val shown = arrayOfNulls<ImageBitmap>(stills.size)
       val visible = mutableStateOf(stills.indices.toList())
       setContent {
         for (i in visible.value) key(i) { shown[i] = rememberAnimatedImage(gif, stills[i]) }
       }
-      waitUntil(timeoutMillis = 10_000) { stills.indices.count { shown[it] !== stills[it] } == MAX_PLAYING_ANIMATIONS }
+      waitUntil(timeoutMillis = 10_000) { stills.indices.count { shown[it] !== stills[it] } == 5 }
       Thread.sleep(1_500)
       waitForIdle()
-      assertEquals(MAX_PLAYING_ANIMATIONS, pictures.openPictures)
+      assertEquals(5, pictures.openPictures)
       val waiting = stills.indices.single { shown[it] === stills[it] }
       val playing = stills.indices.first { it != waiting }
       visible.value = stills.indices.filter { it != playing }
       waitUntil(timeoutMillis = 10_000) { shown[waiting] !== stills[waiting] }
-      assertEquals(MAX_PLAYING_ANIMATIONS, pictures.openPictures)
+      assertEquals(5, pictures.openPictures)
     }
   }
 
@@ -60,13 +59,13 @@ class AnimationPlayerTest {
     FakePictures().use {
       val fakeFrame = chatImageNextFrame
       chatImageNextFrame = { image, frame -> fakeFrame(image, frame).let { if (it < 0) it else 60_000 } }
-      val stills = List(MAX_PLAYING_ANIMATIONS + 1) { ImageBitmap(1, 1) }
+      val stills = List(6) { ImageBitmap(1, 1) }
       val shown = arrayOfNulls<ImageBitmap>(stills.size)
       val hidden = mutableStateOf(-1)
       setContent {
         for (i in stills.indices) key(i) { shown[i] = rememberAnimatedImage(gif, stills[i]) { hidden.value == i } }
       }
-      waitUntil(timeoutMillis = 10_000) { stills.indices.count { shown[it] !== stills[it] } == MAX_PLAYING_ANIMATIONS }
+      waitUntil(timeoutMillis = 10_000) { stills.indices.count { shown[it] !== stills[it] } == 5 }
       val waiting = stills.indices.single { shown[it] === stills[it] }
       hidden.value = stills.indices.first { it != waiting }
       waitUntil(timeoutMillis = 5_000) { shown[waiting] !== stills[waiting] }

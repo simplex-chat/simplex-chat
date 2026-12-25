@@ -96,17 +96,17 @@ class ReceivedPicturesTest {
     val uri = dataUri()
     assertEquals(Color.Magenta, base64ToBitmap(uri, scope).toPixelMap()[1, 0])
     assertEquals(List(2) { uri }, opened)
-    assertTrue(opens[1] - opens[0] >= PREVIEW_RETRY_PAUSE_MS * 1_000_000, "retried after ${(opens[1] - opens[0]) / 1_000_000} ms")
+    assertTrue(opens[1] - opens[0] >= 300L * 1_000_000, "retried after ${(opens[1] - opens[0]) / 1_000_000} ms")
   }
 
   @Test
   fun aPreviewOverItsByteLimitIsOpenedOnceWithoutThePause() {
     status = { 2 }
-    val uri = "data:image/png;base64," + Base64.getEncoder().encodeToString(ByteArray(MAX_PREVIEW_BYTES + 1))
+    val uri = "data:image/png;base64," + Base64.getEncoder().encodeToString(ByteArray(65537))
     val started = System.nanoTime()
     assertEquals(64, base64ToBitmap(uri, scope).width)
     assertEquals(listOf(uri), opened)
-    assertTrue(System.nanoTime() - started < PREVIEW_RETRY_PAUSE_MS * 1_000_000)
+    assertTrue(System.nanoTime() - started < 300L * 1_000_000)
   }
 
   @Test
@@ -144,7 +144,7 @@ class ReceivedPicturesTest {
     val uri = dataUri()
     assertEquals(Color.Magenta, base64ToBitmap(uri, scope).toPixelMap()[1, 0])
     assertEquals(List(2) { uri }, opened)
-    assertTrue(opens[1] - opens[0] >= PREVIEW_RETRY_PAUSE_MS * 1_000_000, "retried after ${(opens[1] - opens[0]) / 1_000_000} ms")
+    assertTrue(opens[1] - opens[0] >= 300L * 1_000_000, "retried after ${(opens[1] - opens[0]) / 1_000_000} ms")
   }
 
   @Test

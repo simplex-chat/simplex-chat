@@ -37,7 +37,6 @@ import chat.simplex.common.views.chat.ProviderMedia
 import chat.simplex.common.views.chat.item.CIImageView
 import chat.simplex.common.views.chat.item.ImageFullScreenView
 import chat.simplex.common.views.chat.item.ImageGalleryProvider
-import chat.simplex.common.views.chat.item.WHEEL_ZOOM_PAUSE_MS
 import chat.simplex.common.views.chat.item.pinchZooms
 import chat.simplex.common.views.helpers.ModalManager
 import chat.simplex.common.views.helpers.cachedLoadedImage
@@ -150,7 +149,7 @@ class ImageFullScreenZoomTest {
     }
   }
 
-  private fun pauseScrolls() = Thread.sleep(WHEEL_ZOOM_PAUSE_MS + 100)
+  private fun pauseScrolls() = Thread.sleep(400)
 
   private fun ImageComposeScene.assertFits(topLeft: Shown, bottomRight: Shown) =
     assertEquals(listOf(Shown.BACKGROUND, topLeft, bottomRight, Shown.BACKGROUND), listOf(shownAt(10, 95), shownAt(10, 105), shownAt(790, 495), shownAt(790, 505)))

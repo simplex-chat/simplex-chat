@@ -23,7 +23,6 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.text.AnnotatedString
 import chat.simplex.common.model.ChatController.appPrefs
-import chat.simplex.common.platform.PREVIEW_RETRY_PAUSE_MS
 import chat.simplex.common.platform.chatImageClose
 import chat.simplex.common.platform.chatImageNextFrame
 import chat.simplex.common.platform.chatImageOpen
@@ -159,7 +158,7 @@ class MarkdownFileViewTest {
       runCatching { waitUntil(timeoutMillis = 5_000) { opens.size == 10 } }
       assertEquals(10, opens.size, "opens of ${opens.map { it.first }.distinct().size} pictures")
       val elapsed = opens.last().second - opens.first().second
-      assertTrue(elapsed >= PREVIEW_RETRY_PAUSE_MS * 1_000_000 && elapsed < 2 * PREVIEW_RETRY_PAUSE_MS * 1_000_000, "10 opens in ${elapsed / 1_000_000} ms")
+      assertTrue(elapsed >= 300L * 1_000_000 && elapsed < 600L * 1_000_000, "10 opens in ${elapsed / 1_000_000} ms")
     } finally {
       chatImageOpen = open
       chatImageNextFrame = nextFrame

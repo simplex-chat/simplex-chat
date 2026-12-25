@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
-internal const val MAX_PLAYING_ANIMATIONS = 5
+private const val MAX_PLAYING_ANIMATIONS = 5
 // 10ms or less is how "as fast as possible" is written, and browsers substitute 100ms for it
 private const val MAX_UNSPECIFIED_FRAME_DURATION_MS = 10
 private const val DEFAULT_FRAME_DURATION_MS = 100L

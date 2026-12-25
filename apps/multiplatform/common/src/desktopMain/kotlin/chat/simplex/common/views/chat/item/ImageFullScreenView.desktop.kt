@@ -31,7 +31,7 @@ import kotlin.math.min
 import kotlin.math.pow
 
 private const val WHEEL_ZOOM_STEP = 1.2f
-internal const val WHEEL_ZOOM_PAUSE_MS = 300L
+private const val WHEEL_ZOOM_PAUSE_MS = 300L
 private const val MAC_SCROLL_UNITS_PER_NOTCH = 3f
 private val DRAG_THRESHOLD = 4.dp
 

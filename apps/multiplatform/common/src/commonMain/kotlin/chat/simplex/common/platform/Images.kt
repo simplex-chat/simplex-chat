@@ -67,11 +67,11 @@ internal expect val maxDrawnSide: Int
 
 private const val NOTIFICATION_ICON_SIDE = 256
 
-internal const val PREVIEW_RETRY_PAUSE_MS = 300L
+private const val PREVIEW_RETRY_PAUSE_MS = 300L
 
 private const val PREVIEW_RETRY_PAUSE_STEP_MS = 10L
 
-internal const val MAX_PREVIEW_BYTES = 65536
+private const val MAX_PREVIEW_BYTES = 65536
 
 val pictureBox = IntSize(MAX_PICTURE_SIDE, MAX_PICTURE_SIDE)
 
@@ -292,7 +292,7 @@ class PictureRequest<T> internal constructor(internal val key: PictureKey, priva
 
 private val runningPictureRequest = ThreadLocal<PictureRequest<*>?>()
 
-internal fun pictureRequestCancelled(): Boolean =
+private fun pictureRequestCancelled(): Boolean =
   runningPictureRequest.get()?.let { synchronized(PictureDecoder) { it.requesters == 0 } } ?: false
 
 object PictureDecoder {
