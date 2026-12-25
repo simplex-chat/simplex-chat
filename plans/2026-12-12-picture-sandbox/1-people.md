@@ -204,8 +204,9 @@ sheet, are out of scope.
 | Deadline of a decode and of each frame, on a normal phone | 2 s + 0.25 s per megapixel, at most 40 s | 1 s + 0.15 s per megapixel, at most 5 s | 50 ms |
 | Deadline of preparing a picture to send, on a normal phone | 4 s + 0.5 s per megapixel, at most 60 s | 2 s + 0.3 s per megapixel, at most 10 s | 50 ms |
 
-The apps apply 1.5 times the deadlines on a normal phone, for slow phones. The sandbox also stops reading the header of
-a file of at most 64 KiB after 50 ms of processor time inside the sandbox, on every phone.
+On 32-bit devices, the apps apply 1.5 times the deadlines on a normal phone and the processor time below (ep, 25 Dec).
+The sandbox also stops reading the header of a file of at most 64 KiB after 50 ms of processor time inside the sandbox,
+on a normal phone.
 
 Animations within these bounds are played: sides of at most 4096, at most 1920 × 1920 pixels, a file of at most 32 MiB,
 and 2 to 1,000 frames. Any other animation is shown as its first frame.
