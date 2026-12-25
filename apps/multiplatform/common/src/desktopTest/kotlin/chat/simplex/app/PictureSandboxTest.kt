@@ -4,6 +4,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.unit.IntSize
 import chat.simplex.common.platform.*
 import chat.simplex.common.ui.theme.ThemeWallpaper
@@ -213,23 +216,27 @@ class PictureSandboxTest {
     assertEquals(listOf<UploadContent>(UploadContent.SimpleImage(raw.toURI())), content)
   }
 
+  @OptIn(ExperimentalTestApi::class)
   @Test
-  fun aPickedPictureInAnotherFormatTheCoreDoesNotDecodeShowsTheDecodingAlert() = withTempDir { dir ->
+  fun aPickedPictureInAnotherFormatTheCoreDoesNotDecodeShowsTheFormatAlert() = withTempDir { dir ->
     val wbmp = File(dir.toFile(), "picked.png").apply { ImageIO.write(BufferedImage(8, 8, BufferedImage.TYPE_BYTE_BINARY), "wbmp", this) }
     val state = mutableStateOf(ComposeState(useLinkPreviews = false))
     val wallpapers = wallpapersDir.list()?.toSet()
     AlertManager.shared.hideAllAlerts()
     try {
-      runBlocking { state.processPickedMedia(listOf(wbmp.toURI()), null) }
-      assertSame(ComposePreview.NoPreview, state.value.preview)
-      assertTrue(AlertManager.shared.hasAlertsShown())
-      AlertManager.shared.hideAllAlerts()
-      assertNull(runBlocking { savePickedWallpaper(wbmp.toURI()) })
-      assertTrue(AlertManager.shared.hasAlertsShown())
-      assertEquals(wallpapers, wallpapersDir.list()?.toSet())
-      AlertManager.shared.hideAllAlerts()
-      assertNull(profileImageFromUri(wbmp.toURI()))
-      assertTrue(AlertManager.shared.hasAlertsShown())
+      runComposeUiTest {
+        setContent { AlertManager.shared.showInView() }
+        runBlocking { state.processPickedMedia(listOf(wbmp.toURI()), null) }
+        assertSame(ComposePreview.NoPreview, state.value.preview)
+        onNodeWithText("This picture format can't be added").assertExists()
+        AlertManager.shared.hideAllAlerts()
+        assertNull(runBlocking { savePickedWallpaper(wbmp.toURI()) })
+        assertTrue(AlertManager.shared.hasAlertsShown())
+        assertEquals(wallpapers, wallpapersDir.list()?.toSet())
+        AlertManager.shared.hideAllAlerts()
+        assertNull(profileImageFromUri(wbmp.toURI()))
+        assertTrue(AlertManager.shared.hasAlertsShown())
+      }
     } finally {
       AlertManager.shared.hideAllAlerts()
     }

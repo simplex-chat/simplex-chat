@@ -1,6 +1,9 @@
 package chat.simplex.app
 
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.runComposeUiTest
 import chat.simplex.common.platform.DIB_EXTENSION
 import chat.simplex.common.platform.chatPrepareImage
 import chat.simplex.common.platform.getWallpaperFilePath
@@ -12,6 +15,7 @@ import chat.simplex.common.platform.transferredPictureFile
 import chat.simplex.common.views.chat.ComposePreview
 import chat.simplex.common.views.chat.ComposeState
 import chat.simplex.common.views.chat.processPickedMedia
+import chat.simplex.common.views.helpers.AlertManager
 import chat.simplex.common.views.helpers.UploadContent
 import chat.simplex.common.views.helpers.profileImageFromUri
 import chat.simplex.common.views.helpers.removeWallpaperFile
@@ -33,6 +37,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class PickedPicturesTest {
@@ -86,6 +91,26 @@ class PickedPicturesTest {
     val (images, content) = pickMedia(picked)
     assertEquals(listOf(preview), images)
     assertEquals(listOf<UploadContent>(UploadContent.File(picked.toURI())), content)
+  }
+
+  @OptIn(ExperimentalTestApi::class)
+  @Test
+  fun aPickedPictureInAnUnknownFormatShowsTheFormatAlertAndARefusedOneTheDecodingAlert() = withPicked { picked ->
+    runComposeUiTest {
+      setContent { AlertManager.shared.showInView() }
+      for ((result, alert) in listOf(
+        """{"type": "unknownFormat"}""" to listOf("This picture format can't be added", "Save the picture as a file and attach it."),
+        """{"type": "refused", "refusal": "invalid sandbox output"}""" to listOf("Decoding error", "The image cannot be decoded. Please, try a different image or contact developers.")
+      )) {
+        prepared = result
+        AlertManager.shared.hideAllAlerts()
+        val state = mutableStateOf(ComposeState(useLinkPreviews = false))
+        runBlocking { state.processPickedMedia(listOf(picked.toURI()), null) }
+        assertSame(ComposePreview.NoPreview, state.value.preview)
+        alert.forEach { onNodeWithText(it).assertExists() }
+      }
+      AlertManager.shared.hideAllAlerts()
+    }
   }
 
   @Test
