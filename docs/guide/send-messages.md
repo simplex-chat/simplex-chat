@@ -65,7 +65,8 @@ whether you choose it with "Image", paste it or drop it: send it with "File"
 instead. Pasted or dropped files in other formats, such as AVIF, are attached
 as files. The app shows "This picture format can't be added" for a picture
 pasted or dropped without its file, in a format it can't add: save the picture
-as a file and attach it.
+as a file and attach it. When the clipboard also holds text, the app pastes the
+text instead of showing the alert.
 
 Files can be up to 1 GB, or larger with a [supporter
 badge](./supporter-badges.md).
