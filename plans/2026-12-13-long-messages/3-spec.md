@@ -574,7 +574,7 @@ Design choices of the build:
   - the continuations that fail are reported as chat errors;
 - `sendDirectMessage_`: `deliverMsgConts` after the head;
 - `sendPendingGroupMessages`: the continuations batched after their head (D17); the rows of all of them deleted;
-- `sendGroupMessageFlags`: the error of the one message is thrown as it is;
+- `sendGroupMessageFlags`: the error of the one message is thrown as it is, "too large" for an edit over 4 blocks (D38);
 - `quoteContent`: the quoted text cut by `splitAtJsonSize` (D31):
   - to 1,000 bytes when the reply's content is replaced by plain text, or the quote keeps an image;
   - to 14,000 bytes otherwise;

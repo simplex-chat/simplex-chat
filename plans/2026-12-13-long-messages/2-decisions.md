@@ -1,7 +1,7 @@
 # Long messages: decisions
 
 The owner's decisions.
-D1 to D4, D7 to D20 and D22 to D37 were made for this plan.
+D1 to D4, D7 to D20 and D22 to D39 were made for this plan.
 D5 was made for `plans/2026-12-05-message-parts/` of the branch `ep/message-parts`, as its D9.
 It covers a case that this plan has too: a channel relay of an older version.
 
@@ -404,6 +404,19 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
 - Shapes:
   - R3;
   - part 3, sections 1.6 and 7.
+
+### D38. A group edit over 4 blocks fails as too large
+- Decision: a group edit over 4 blocks fails with "too large", as a new message does.
+- Master fails a group edit over one block with an internal error.
+- Date: 2026-12-25.
+- Place: the SimpleX group of the session, the owner's answer to finding L2 of the review of #8555.
+- Shapes: part 3, section 6.
+
+### D39. A text sent as a file has no link preview
+- Decision: when the text is sent as a file (R11), the link preview of the composed message is not sent.
+- Date: 2026-12-25.
+- Place: the SimpleX group of the session, the owner's answer to finding L7 of the review of #8555.
+- Shapes: R11.
 
 ### D3. An update sends the whole message
 - Decision: an edit or another update sends the whole message.

@@ -284,6 +284,7 @@ Source: D2, D3 and D7.
 - An alert on Send, before anything is sent, offers to send the text as a file instead.
 - The file is named `message_<yyyyMMdd_HHmmss>.md`, with the time of sending in UTC, as images are named.
 - With an image, a video or a file, the attachment is sent first without a caption, then the text file.
+- The link preview of the composed message is not sent.
 - Cancel keeps the composed message.
 - A text of 16,000 characters or fewer that is over 4 blocks (R1) is refused as today:
   - "Message is too large!" (Kotlin `model/SimpleXAPI.kt:1286-1296`);
@@ -299,7 +300,7 @@ Source: D2, D3 and D7.
   - It encrypts the text file from memory and uploads it.
   - A phone that encrypts files stores it encrypted, and the desktop keeps its encrypted copy.
   - A phone that does not stores it plain, and the desktop keeps no copy.
-- Source: D12, D15, D16, D29, D30 and D36.
+- Source: D12, D15, D16, D29, D30, D36 and D39.
 
 Threat model:
 
