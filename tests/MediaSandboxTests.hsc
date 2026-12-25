@@ -560,6 +560,16 @@ testModuleOutputChecks = do
   header [at + 28, 1, 1, 1, 1, 1, 1] "no image in JPEG\0" `shouldReturn` Left (FRefused "no image in JPEG")
   forM_ [[0, 0, 1, 1, 1, 1, 1], [0, 7, 1, 1, 1, 1, 1], [0, 3, 0, 1, 1, 1, 1], [0, 3, 65536, 1, 1, 1, 1], [0, 4, 1, 1, 0, 1, 1], [0, 4, 1, 1, 3, 65537, 1], [0, 1, 1, 1, 1, 1, 0], [0, 1, 1, 1, 1, 1, 9], [maxBound, 1, 1, 1, 1, 1, 1], [at + 28, 1, 1, 1, 1, 1, 1], [at + 28, 0, 1, 1, 1, 1, 1]] \fields ->
     header fields "\0" `shouldReturn` Left (FRefused "invalid sandbox output")
+  headerAfter [#{const FORMAT_UNSUPPORTED}, #{const FORMAT_JPEG}] [at + 28, #{const FORMAT_UNSUPPORTED}, 1, 1, 1, 1, 1] "unsupported image format\0" `shouldReturn` Left FUnsupported
+  forM_
+    [ ([], [0, 1, 100, 200, 1, 1, 1], ""),
+      ([#{const FORMAT_PNG}], [0, 1, 100, 200, 1, 1, 1], ""),
+      ([#{const FORMAT_JPEG}], [at + 28, #{const FORMAT_UNSUPPORTED}, 1, 1, 1, 1, 1], "unsupported image format\0"),
+      ([#{const FORMAT_JPEG}, #{const FORMAT_UNSUPPORTED}], [at + 28, #{const FORMAT_UNSUPPORTED}, 1, 1, 1, 1, 1], "unsupported image format\0"),
+      ([#{const FORMAT_JPEG}], [at + 28, #{const FORMAT_UNKNOWN}, 1, 1, 1, 1, 1], "unsupported image format\0"),
+      ([], [at + 28, #{const FORMAT_UNSUPPORTED}, 1, 1, 1, 1, 1], "unsupported image format\0")
+    ]
+    \(formats, fields, text) -> headerAfter formats fields text `shouldReturn` Left (FRefused "invalid sandbox output")
   forM_ [[0, 0, 0, 2, 3], [0, 1, 1, 1, 1]] \fields -> start fields "" `shouldReturn` Right ()
   forM_ [[0, 2, 0, 2, 3], [0, 0, 2, 2, 3], [maxBound, 0, 0, 2, 3], [0, 0, 0, 3, 3], [0, 0, 0, 2, 0]] \fields -> start fields "\0" `shouldReturn` Left (FRefused "invalid sandbox output")
   frame (2, 3) [0, 2, 3, pixels, 40] "" `shouldReturn` Right ()
@@ -589,7 +599,8 @@ testModuleOutputChecks = do
     out = at + 40
     jpeg = "\xFF\xD8\xFF" <> B.replicate 29 0
     png = "\x89PNG\r\n\x1a\n"
-    header fields text = readSandboxHeader small at (words32 fields <> text)
+    header fields = headerAfter [fields !! 1] fields
+    headerAfter formats fields text = readSandboxHeader small at (words32 fields <> text) formats
     start fields text = readSandboxStart small #{const FORMAT_JPEG} (2, 3) 1 (2, 3) #{const PLAYBACK_STILL} at (words32 fields <> text)
     frame size fields text = readSandboxFrame small size at (words32 fields <> text)
     prepared count fields bytes = readSandboxPrepared small count 16 at (words32 fields <> bytes)
@@ -1865,9 +1876,9 @@ trapAfterFailures :: Limits -> ByteString -> IO (Either Failure ())
 trapAfterFailures limits bytes = BU.unsafeUseAsCStringLen bytes \(buf, len) ->
   testCall limits \l message -> sandboxTrapAfterFailures l (castPtr buf) (fromIntegral len) message
 
-readSandboxHeader :: Limits -> Word32 -> ByteString -> IO (Either Failure ImageHeader)
-readSandboxHeader limits address bytes = BU.unsafeUseAsCStringLen bytes \(buf, len) -> allocaBytes #{size sandbox_header} \header -> do
-  r <- testCall limits \l message -> sandboxReadHeader l address (castPtr buf) (fromIntegral len) header message
+readSandboxHeader :: Limits -> Word32 -> ByteString -> [Word32] -> IO (Either Failure ImageHeader)
+readSandboxHeader limits address bytes formats = BU.unsafeUseAsCStringLen bytes \(buf, len) -> withArrayLen formats \count formatsPtr -> allocaBytes #{size sandbox_header} \header -> do
+  r <- testCall limits \l message -> sandboxReadHeader l address (castPtr buf) (fromIntegral len) formatsPtr (fromIntegral count) header message
   either (pure . Left) (const $ peekHeader header) r
 
 readSandboxStart :: Limits -> Word32 -> (Word32, Word32) -> Word32 -> (Word32, Word32) -> Word32 -> Word32 -> ByteString -> IO (Either Failure ())
@@ -1908,7 +1919,7 @@ foreign import ccall safe "sandbox_colour_error" sandboxColourError :: Ptr () ->
 
 foreign import ccall safe "sandbox_trap_after_failures" sandboxTrapAfterFailures :: Ptr () -> Ptr Word8 -> CSize -> CString -> IO CInt
 
-foreign import ccall safe "sandbox_read_header" sandboxReadHeader :: Ptr () -> Word32 -> Ptr Word8 -> Word32 -> Ptr () -> CString -> IO CInt
+foreign import ccall safe "sandbox_read_header" sandboxReadHeader :: Ptr () -> Word32 -> Ptr Word8 -> Word32 -> Ptr Word32 -> Word32 -> Ptr () -> CString -> IO CInt
 
 foreign import ccall safe "sandbox_read_start" sandboxReadStart :: Ptr () -> Word32 -> Word32 -> Word32 -> Word32 -> Word32 -> Word32 -> Word32 -> Word32 -> Ptr Word8 -> Word32 -> CString -> IO CInt
 

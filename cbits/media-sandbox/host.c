@@ -295,6 +295,16 @@ void w2c_env_rows(struct w2c_env *env, u32 address, u32 y, u32 count)
   host_enter_module(session);
 }
 
+void w2c_env_format(struct w2c_env *env, u32 format)
+{
+  sandbox *session = (sandbox *)env;
+
+  if (!session->format_reported) {
+    session->format_reported = 1;
+    session->reported_format = format;
+  }
+}
+
 #define WASI_EBADF 8
 #define WASI_ENOSYS 52
 
@@ -1571,7 +1581,7 @@ int host_read_header(sandbox *session, uint32_t address, sandbox_header *header)
 {
   sandbox_module_header record;
 
-  if (!read_record(session, address, &record, sizeof(record)))
+  if (!read_record(session, address, &record, sizeof(record)) || !session->format_reported || record.header.format != session->reported_format)
     return failure(session, SANDBOX_INVALID_OUTPUT);
   if (record.message != 0)
     return record.header.format == FORMAT_UNSUPPORTED ? unsupported(session, SANDBOX_UNSUPPORTED, record.message)

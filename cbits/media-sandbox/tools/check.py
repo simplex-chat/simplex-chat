@@ -7,6 +7,7 @@ ACCESS = re.compile(r"\b\w+?(_default32)?\(wasm_rt_local_memory_base, wasm_rt_lo
 IMPORT = re.compile(r"\b(w2c_env|w2c_wasi__snapshot__preview1)_(\w+)\(struct \1\*")
 REPLACED = re.compile(r"^#define (simde_\w+) ", re.M)
 IMPORTS = {
+    ("w2c_env", "format"),
     ("w2c_env", "memory"),
     ("w2c_env", "read"),
     ("w2c_env", "rows"),

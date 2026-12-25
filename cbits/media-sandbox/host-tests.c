@@ -68,6 +68,7 @@ typedef struct {
   uint32_t address, length, format, width, height, count;
   const uint8_t *data;
   sandbox_header header;
+  const uint32_t *formats;
   const sandbox_prepare_request *requests;
   sandbox_prepared *prepared;
   int status;
@@ -82,8 +83,11 @@ static void place(sandbox *session, const Placed *placed)
 static void read_placed_header(sandbox *session, void *argument)
 {
   Placed *placed = argument;
+  uint32_t i;
 
   place(session, placed);
+  for (i = 0; i < placed->count; i++)
+    w2c_env_format(&session->env, placed->formats[i]);
   placed->status = host_read_header(session, placed->address, &placed->header);
 }
 
@@ -163,9 +167,10 @@ int sandbox_trap_after_failures(const sandbox_limits *limits, const uint8_t *dat
   return status;
 }
 
-int sandbox_read_header(const sandbox_limits *limits, uint32_t address, const uint8_t *data, uint32_t length, sandbox_header *header, char *message)
+int sandbox_read_header(const sandbox_limits *limits, uint32_t address, const uint8_t *data, uint32_t length, const uint32_t *formats, uint32_t count,
+                        sandbox_header *header, char *message)
 {
-  Placed placed = {.address = address, .length = length, .data = data};
+  Placed placed = {.address = address, .length = length, .count = count, .data = data, .formats = formats};
   int status = run_test(limits, 0, read_placed_header, &placed, message);
 
   *header = placed.header;

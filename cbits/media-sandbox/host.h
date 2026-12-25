@@ -40,6 +40,8 @@ struct sandbox {
   uint32_t message_address;
   uint32_t too_large_address;
   int probed;
+  int format_reported;
+  uint32_t reported_format;
   sandbox_reader reader;
   void *context;
   uint32_t size;

@@ -40,6 +40,8 @@ __attribute__((import_module("env"), import_name("read"))) void host_read(uint64
 
 __attribute__((import_module("env"), import_name("rows"))) void host_rows(const uint8_t *pixels, uint32_t y, uint32_t count);
 
+__attribute__((import_module("env"), import_name("format"))) void host_format(uint32_t format);
+
 void input_read(uint64_t offset, uint8_t *bytes, uint32_t size)
 {
   host_read(offset, bytes, size);
@@ -175,6 +177,7 @@ __attribute__((export_name("probe"))) uint32_t guest_probe(uint32_t size, uint32
     if (header.format == FORMAT_WEBP || header.format == FORMAT_GIF || header.format == FORMAT_BMP)
       error = read_whole(size);
   }
+  host_format(header.format);
   if (!error) {
     switch (header.format) {
     case FORMAT_JPEG:
