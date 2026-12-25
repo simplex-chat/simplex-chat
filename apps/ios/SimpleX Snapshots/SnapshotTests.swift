@@ -4982,6 +4982,7 @@ final class PictureSandboxTests: XCTestCase {
         }
     }
 
+    @MainActor
     func testPastedProfilePictureIsASquarePreview() async throws {
         let png = try XCTUnwrap(picture(CGSize(width: 640, height: 480), .purple).pngData())
         UIPasteboard.general.setData(png, forPasteboardType: UTType.png.identifier)
@@ -4993,8 +4994,13 @@ final class PictureSandboxTests: XCTestCase {
         let image = try XCTUnwrap(decoded?.image)
         XCTAssertEqual(image.size.width, image.size.height)
         UIPasteboard.general.setData(Data([0xFF, 0xD8, 0xFF, 0xD9]), forPasteboardType: UTType.jpeg.identifier)
+        AlertManager.shared.presentAlert = false
+        AlertManager.shared.alertView = nil
         let broken = await pastedProfileImage()
         XCTAssertNil(broken)
+        let alerted = await waitUntil(10) { AlertManager.shared.alertView != nil }
+        XCTAssertTrue(alerted, "presentAlert \(AlertManager.shared.presentAlert)")
+        AlertManager.shared.presentAlert = false
     }
 
     func testLinkPicturePreparedAsAPreviewFromItsData() throws {

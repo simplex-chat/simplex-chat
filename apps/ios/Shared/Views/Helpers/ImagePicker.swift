@@ -179,6 +179,7 @@ func pastedProfileImage() async -> String? {
         }
         return nil
     case .tooLarge, .refused, .transient:
+        AlertManager.shared.showAlertMsg(title: "Decoding error", message: "The image cannot be decoded. Please, try a different image or contact developers.")
         return nil
     }
 }
