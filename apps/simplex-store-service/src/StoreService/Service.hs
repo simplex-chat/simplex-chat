@@ -44,7 +44,7 @@ where
 
 import StoreService.Catalog (StoreProduct (..), defaultCatalog, storeProduct)
 import StoreService.Config (AppleStoreConfig (..), BTCPayConfig (..), BadgeIssuerKey (..), ChainConfig (..), GroupConfig (..), ListenerConfig (..), NamesConfig (..), PlayStoreConfig (..), SaleConfig (..), ServiceConfig (..), localChainId, readServiceConfig)
-import StoreService.Group (GroupEvent, ensureManagedGroup, fmtTime, groupEvent, hasTracker, joinerAcceptance, refreshTracker, reportToGroup, runCmd, runGroupLane)
+import StoreService.Group (GroupEvent, ensureManagedGroup, fmtTime, hasTracker, joinerAcceptance, refreshTracker, reportToGroup, runCmd, runGroupLane)
 import StoreService.Group.Command (MoneyCmd (..), NameListCmd (..), SaleCmd (..), consoleCmd, spelledCmd)
 import StoreService.Metrics (MetricsEnv (..), runMetrics)
 import StoreService.Names.Balances (RefundRecord (..), RefundRefusal (..), dollars, recordRefund)
@@ -104,6 +104,7 @@ import Simplex.Chat.StoreService
 import Simplex.Chat.Badges.StorePlan (storePlan)
 import Simplex.Chat.Badges.Types (BadgeCodePaymentStatus (..))
 import Simplex.Chat.Bot (initializeBotAddress')
+import Simplex.Chat.Bot.ManagedGroup (managedGroupEvent)
 import Simplex.Chat.Bot.Store (withDB, withDB')
 import Simplex.Chat.Controller
 import Simplex.Chat.Core (sendChatCmd, simplexChatCore)
@@ -302,7 +303,7 @@ storeService opts serviceCfg baseCfg env = do
             (_, Right (CEvtServiceRequest u reqId sigKey reqData)) ->
               atomically $ writeTQueue (serviceRequestQ env) (u, reqId, sigKey, reqData)
             (_, Right ev)
-              | isJust groupCfg -> forM_ (groupEvent ev) $ atomically . writeTQueue (groupEventQ env)
+              | isJust groupCfg -> forM_ (managedGroupEvent ev) $ atomically . writeTQueue (groupEventQ env)
             _ -> pure ()
       startLanes cc@ChatController {chatStore} = do
         lanes <- maybe (pure []) (serviceLanes waiters turns phases (reportToGroup trackerQ_) unavailable sanctions cc) serviceCfg
