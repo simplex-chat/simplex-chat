@@ -1153,46 +1153,40 @@ ciCreateStatus content = case msgDirection @d of
     | ciRequiresAttention content -> ciStatusNew
     | otherwise -> CISRcvRead
 
+data SndStatusKind = SSKSending | SSKSent | SSKRcvd | SSKWarning | SSKError
+  deriving (Eq)
+
+replacesSndKind :: Bool -> SndStatusKind -> SndStatusKind -> Bool
+replacesSndKind msgCont report status = case report of
+  SSKError -> True
+  SSKWarning -> status `elem` [SSKSending, SSKSent]
+  SSKSent
+    | msgCont -> status `elem` [SSKSending, SSKWarning]
+    | otherwise -> status `elem` [SSKSending, SSKWarning, SSKError]
+  SSKRcvd -> status `elem` [SSKSending, SSKSent, SSKWarning]
+  SSKSending -> status /= SSKRcvd
+
 replacesSndStatus :: Bool -> CIStatus 'MDSnd -> CIStatus 'MDSnd -> Bool
-replacesSndStatus msgCont report status = case report of
-  CISSndError _ -> True
-  CISSndErrorAuth -> True
-  CISSndWarning _ -> not statusError
-  CISSndSent _
-    | msgCont -> case status of
-        CISSndNew -> True
-        CISSndWarning _ -> True
-        _ -> False
-  CISSndRcvd {} -> not statusError && not statusRcvd
-  _ -> not statusRcvd
+replacesSndStatus msgCont report status = replacesSndKind msgCont (sndKind report) (sndKind status)
   where
-    statusError = case status of
-      CISSndError _ -> True
-      CISSndErrorAuth -> True
-      _ -> False
-    statusRcvd = case status of
-      CISSndRcvd {} -> True
-      _ -> False
+    sndKind :: CIStatus 'MDSnd -> SndStatusKind
+    sndKind = \case
+      CISSndSent _ -> SSKSent
+      CISSndRcvd {} -> SSKRcvd
+      CISSndWarning _ -> SSKWarning
+      CISSndError _ -> SSKError
+      CISSndErrorAuth -> SSKError
+      _ -> SSKSending
 
 replacesMemberSndStatus :: Bool -> GroupSndStatus -> GroupSndStatus -> Bool
-replacesMemberSndStatus msgCont report status = case report of
-  GSSError _ -> True
-  GSSWarning _ -> not statusError
-  GSSSent
-    | msgCont -> case status of
-        GSSNew -> True
-        GSSInactive -> True
-        GSSWarning _ -> True
-        _ -> False
-  GSSRcvd _ -> not statusError && not statusRcvd
-  _ -> not statusRcvd
+replacesMemberSndStatus msgCont report status = replacesSndKind msgCont (sndKind report) (sndKind status)
   where
-    statusError = case status of
-      GSSError _ -> True
-      _ -> False
-    statusRcvd = case status of
-      GSSRcvd _ -> True
-      _ -> False
+    sndKind = \case
+      GSSSent -> SSKSent
+      GSSRcvd _ -> SSKRcvd
+      GSSWarning _ -> SSKWarning
+      GSSError _ -> SSKError
+      _ -> SSKSending
 
 membersGroupItemStatus :: [(GroupSndStatus, Int)] -> CIStatus 'MDSnd
 membersGroupItemStatus memStatusCounts

@@ -62,7 +62,7 @@ import Simplex.Chat.Types.UITheme (ChatLayout (..))
 import Simplex.Messaging.Agent (createConnection, joinConnection, prepareConnectionToJoin, sendMessages, vrValue)
 import Simplex.Messaging.Agent.Client (agentClientStore)
 import Simplex.Messaging.Agent.Env.SQLite
-import Simplex.Messaging.Agent.Protocol (AEvent (MERR, SENT), AgentErrorType (INTERNAL), ConnId, CreatedConnLink (..), SConnectionMode (..), UserLinkData (..))
+import Simplex.Messaging.Agent.Protocol (AEvent (MERR, MWARN, SENT), AgentErrorType (INTERNAL), ConnId, CreatedConnLink (..), SConnectionMode (..), UserLinkData (..))
 import Simplex.Messaging.Agent.RetryInterval
 import Simplex.Messaging.Agent.Store.AgentStore (maybeFirstRow, withTransaction)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
@@ -959,6 +959,9 @@ memberItemAgentMsgIds cc ciId name =
 
 agentMsgError :: TestCC -> ConnId -> Int64 -> IO ()
 agentMsgError cc connId msgId = runReaderT (runExceptT $ processAgentMessage "" connId $ MERR msgId $ INTERNAL "test") (chatController cc) >>= either (fail . show) pure
+
+agentMsgWarning :: TestCC -> ConnId -> Int64 -> IO ()
+agentMsgWarning cc connId msgId = runReaderT (runExceptT $ processAgentMessage "" connId $ MWARN msgId $ INTERNAL "test") (chatController cc) >>= either (fail . show) pure
 
 agentMsgSent :: TestCC -> ConnId -> Int64 -> IO ()
 agentMsgSent cc connId msgId = runReaderT (runExceptT $ processAgentMessage "" connId $ SENT msgId Nothing) (chatController cc) >>= either (fail . show) pure
