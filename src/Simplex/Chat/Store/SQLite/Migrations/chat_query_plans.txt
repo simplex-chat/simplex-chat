@@ -1155,6 +1155,18 @@ SEARCH chat_items USING COVERING INDEX idx_chat_items_notes (user_id=? AND note_
 SCAN ci
 
 Query: 
+            SELECT EXISTS (
+              SELECT 1 FROM delivery_jobs
+              WHERE group_id = ? AND job_scope_spec_tag = ? AND job_status = ? AND failed = 0
+              LIMIT 1
+            )
+          
+Plan:
+SCAN CONSTANT ROW
+SCALAR SUBQUERY 1
+SEARCH delivery_jobs USING INDEX idx_delivery_jobs_group_id (group_id=?)
+
+Query: 
             SELECT MIN(chat_item_id)
             FROM chat_items
             WHERE user_id = ? AND item_status = ?
@@ -8448,6 +8460,10 @@ Query: DELETE FROM delivery_jobs WHERE group_id = ?
 Plan:
 SEARCH delivery_jobs USING COVERING INDEX idx_delivery_jobs_group_id (group_id=?)
 
+Query: DELETE FROM delivery_jobs WHERE job_status = 'pending'
+Plan:
+SCAN delivery_jobs
+
 Query: DELETE FROM delivery_tasks WHERE group_id = ?
 Plan:
 SEARCH delivery_tasks USING COVERING INDEX idx_delivery_tasks_group_id (group_id=?)
@@ -8816,6 +8832,10 @@ SEARCH users USING COVERING INDEX sqlite_autoindex_users_1 (contact_id=?)
 Query: INSERT INTO contacts (contact_profile_id, user_preferences, local_display_name, user_id, created_at, updated_at, chat_ts, contact_used, contact_request_id) VALUES (?,?,?,?,?,?,?,?,?)
 Plan:
 SEARCH users USING COVERING INDEX sqlite_autoindex_users_1 (contact_id=?)
+
+Query: INSERT INTO delivery_jobs (group_id, worker_scope, job_scope_spec_tag, job_status) SELECT group_id, 'group', 'relay_removed', 'pending' FROM groups WHERE relay_own_status IS NOT NULL
+Plan:
+SCAN groups
 
 Query: INSERT INTO display_names (local_display_name, ldn_base, user_id, created_at, updated_at) VALUES (?,?,?,?,?)
 Plan:
@@ -9274,6 +9294,10 @@ Query: SELECT count(1) FROM connections WHERE group_member_id IS NOT NULL
 Plan:
 SEARCH connections USING COVERING INDEX idx_connections_group_member_id (group_member_id>?)
 
+Query: SELECT count(1) FROM delivery_jobs WHERE job_status = 'pending'
+Plan:
+SCAN delivery_jobs USING COVERING INDEX idx_delivery_jobs_next
+
 Query: SELECT count(1) FROM delivery_tasks WHERE task_status = 'new' AND failed = 0
 Plan:
 SCAN delivery_tasks USING COVERING INDEX idx_delivery_tasks_next
@@ -9348,6 +9372,11 @@ Query: SELECT current_badge_type FROM badge_purchases ORDER BY badge_purchase_id
 Plan:
 SCAN badge_purchases
 
+Query: SELECT d.delivery_status FROM msg_deliveries d JOIN messages m ON m.message_id = d.message_id WHERE m.chat_msg_event = 'x.grp.relay.report' ORDER BY d.msg_delivery_id
+Plan:
+SCAN d
+SEARCH m USING INTEGER PRIMARY KEY (rowid=?)
+
 Query: SELECT delivery_suspended FROM group_relays ORDER BY group_relay_id
 Plan:
 SCAN group_relays
@@ -9389,6 +9418,19 @@ SEARCH files USING INDEX idx_files_group_id_shared_msg_id (group_id=? AND shared
 Query: SELECT g.inv_queue_info FROM groups g WHERE g.group_id = ? AND g.user_id = ?
 Plan:
 SEARCH g USING INTEGER PRIMARY KEY (rowid=?)
+
+Query: SELECT g.silently_removed FROM groups g JOIN users u ON u.relay_operators_group_id = g.group_id WHERE u.active_user = 1
+Plan:
+SCAN u
+SEARCH g USING INTEGER PRIMARY KEY (rowid=?)
+
+Query: SELECT gm.local_display_name, d.delivery_status FROM msg_deliveries d JOIN messages m ON m.message_id = d.message_id JOIN connections c ON c.connection_id = d.connection_id JOIN group_members gm ON gm.group_member_id = c.group_member_id WHERE m.msg_sent = 1 AND m.chat_msg_event = 'x.msg.new' ORDER BY gm.local_display_name
+Plan:
+SCAN d
+SEARCH c USING INTEGER PRIMARY KEY (rowid=?)
+SEARCH m USING INTEGER PRIMARY KEY (rowid=?)
+SEARCH gm USING INTEGER PRIMARY KEY (rowid=?)
+USE TEMP B-TREE FOR ORDER BY
 
 Query: SELECT group_id FROM group_members WHERE group_member_id = ?
 Plan:
@@ -9458,6 +9500,11 @@ Query: SELECT i.item_text FROM chat_items i JOIN groups g ON g.group_id = i.grou
 Plan:
 SCAN i
 SEARCH g USING INTEGER PRIMARY KEY (rowid=?)
+
+Query: SELECT i.item_text FROM chat_items i JOIN users u ON u.relay_operators_group_id = i.group_id WHERE u.active_user = 1 AND i.item_content_tag = 'sndMsgContent' ORDER BY i.chat_item_id
+Plan:
+SCAN i
+SEARCH u USING INDEX idx_users_relay_operators_group_id (relay_operators_group_id=?)
 
 Query: SELECT image FROM contact_profiles WHERE display_name = ? LIMIT 1
 Plan:
@@ -9675,6 +9722,11 @@ Plan:
 SCAN m
 SEARCH p USING INTEGER PRIMARY KEY (rowid=?)
 
+Query: SELECT p.full_name FROM group_profiles p JOIN groups g ON g.group_profile_id = p.group_profile_id WHERE g.local_display_name = 'news'
+Plan:
+SCAN g
+SEARCH p USING INTEGER PRIMARY KEY (rowid=?)
+
 Query: SELECT payment, credit_error FROM badge_store_receipts WHERE user_id = ? AND payment IS NOT NULL
 Plan:
 SEARCH badge_store_receipts USING INDEX idx_badge_store_receipts_user (user_id=?)
@@ -9744,6 +9796,10 @@ Plan:
 SEARCH groups USING INTEGER PRIMARY KEY (rowid=?)
 
 Query: SELECT relay_status FROM group_relays
+Plan:
+SCAN group_relays
+
+Query: SELECT relay_status FROM group_relays ORDER BY group_relay_id
 Plan:
 SCAN group_relays
 
@@ -10089,7 +10145,15 @@ Query: UPDATE contact_profiles SET contact_domain_verified = NULL WHERE user_id 
 Plan:
 SEARCH contact_profiles USING INTEGER PRIMARY KEY (rowid=?)
 
+Query: UPDATE contact_profiles SET contact_link = ? WHERE display_name = ?
+Plan:
+SEARCH contact_profiles USING INDEX contact_profiles_index (display_name=?)
+
 Query: UPDATE contact_profiles SET display_name = ?, full_name = ? WHERE display_name = 'dan'
+Plan:
+SEARCH contact_profiles USING INDEX contact_profiles_index (display_name=?)
+
+Query: UPDATE contact_profiles SET full_name = '' WHERE display_name = 'dan'
 Plan:
 SEARCH contact_profiles USING INDEX contact_profiles_index (display_name=?)
 
