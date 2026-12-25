@@ -645,8 +645,8 @@ testPreparePreviewCApi _ = do
 
 testPrepareImageBoxesCApi :: TestParams -> IO ()
 testPrepareImageBoxesCApi ps = do
-  path <- writeTmp ps "wide.jpg" =<< encodeRGB 90 Nothing (generateImage (\_ _ -> PixelRGB8 128 128 128) 4000 1000)
-  forM_ [(Just 512, (2000, 500)), (Nothing, (4000, 1000))] $ \(shareMemoryMB, size) -> do
+  path <- writeTmp ps "wide.jpg" =<< encodeRGB 90 Nothing (generateImage (\_ _ -> PixelRGB8 128 128 128) 4400 1100)
+  forM_ [(Just 512, (2000, 500)), (Nothing, (2200, 550))] $ \(shareMemoryMB, size) -> do
     PPPrepared (Just picture) _ <- prepareImageC (Just path) True shareMemoryMB
     Right JpegHeader {jpegWidth, jpegHeight} <- readJpegHeader =<< either fail pure (B64.decode $ encodeUtf8 picture)
     (shareMemoryMB, (jpegWidth, jpegHeight)) `shouldBe` (shareMemoryMB, size)
