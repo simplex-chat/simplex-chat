@@ -68,7 +68,7 @@ struct FullScreenMediaView: View {
                     loadWholeWhenZoomedPast(screenBox(g))
                 }) {
                     if let image = image {
-                        imageView(image)
+                        imageView(image).environment(\.pictureScope, pictureScope)
                     } else if let player = player, let url = url {
                         videoView(player, url)
                     }
