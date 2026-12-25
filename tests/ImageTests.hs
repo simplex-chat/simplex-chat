@@ -81,7 +81,7 @@ imageTests = do
     it "should decode JPEG colour spaces" testJpegColourSpaces
     it "should refuse unsupported and malformed JPEG" testJpegRefused
     it "should apply EXIF orientation of JPEG" testJpegOrientation
-    it "should show a reduced CMYK JPEG still with a 768 KiB colour profile in APP2 chunks in less than 1152 KiB of module memory above the same JPEG without it" testLargeCmykJpegProfile
+    it "should show a CMYK JPEG still, reduced and at its decode size, with a 768 KiB colour profile in APP2 chunks in less than 1152 KiB of module memory above the same JPEG without it" testLargeCmykJpegProfile
   describe "PNG decoding" $ do
     it "should decode PNG as JuicyPixels does" testPngDecoding
     it "should refuse malformed PNG and other formats" testPngRefused
@@ -360,9 +360,10 @@ testLargeCmykJpegProfile = do
   let size = 786432
       rgb = generateImage (\x y -> PixelRGB8 (fromIntegral x) (fromIntegral y) 0) 16384 64
       cmyk = LB.toStrict $ encodeDirectJpegAtQualityWithMetadata 90 mempty (convertImage rgb :: Image PixelCMYK8)
-  plain <- either (fail . show) (pure . snd) =<< stillPeak cmyk (12288, 12288)
-  peak <- either (fail . show) (pure . snd) =<< stillPeak (jpegWithIcc (B.replicate size 0) cmyk) (12288, 12288)
-  peak - plain `shouldSatisfy` (< 3 * fromIntegral size `div` 2)
+  forM_ [(12288, 12288), wholeBox] $ \box -> do
+    plain <- either (fail . show) (pure . snd) =<< stillPeak cmyk box
+    peak <- either (fail . show) (pure . snd) =<< stillPeak (jpegWithIcc (B.replicate size 0) cmyk) box
+    (box, peak - plain) `shouldSatisfy` ((< 3 * fromIntegral size `div` 2) . snd)
 
 pngShortImageData :: B.ByteString
 pngShortImageData = pngWithSides 2048 2048 $ blankPng 2048 1
