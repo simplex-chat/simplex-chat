@@ -25,13 +25,16 @@ import Simplex.Chat.Delivery
   )
 import Simplex.Chat.Messages.Batch
 import Simplex.Chat.Controller (ChatError (..), ChatErrorType (..))
-import Simplex.Chat.Messages (SndMessage (..))
+import Simplex.Chat.Messages (SndMessage (..), groupMsgConts)
 import Simplex.Chat.Protocol
-  ( ChatMessage (ChatMessage),
+  ( ACMEventTag (..),
+    CMEventTag (XMsgCont_, XMsgNew_),
+    ChatMessage (ChatMessage),
     ChatMsgEvent (XMsgNew),
     FwdSender (FwdChannel),
     GrpMsgForward (GrpMsgForward),
     MsgContent (MCText),
+    SMsgEncoding (SJson),
     VerifiedMsg (VMUnsigned),
     fwdMemberName,
     maxBatchElementCount,
@@ -49,6 +52,7 @@ batchingTests = describe "message batching tests" $ do
   it "image x.msg.new and x.msg.file.descr should fit into single batch" testImageFitsSingleBatch
   it "splits a batch that exceeds the element count limit" testBatchElementCountLimit
   it "sends continuations right after their message, the last one with the notification" testBatchContinuations
+  it "sends pending continuations after their message, only the last one with the notification" testPendingContinuations
   it "batches a large element alone when no element limit is given" testLargeElementWithoutLimit
   it "does not create a relay delivery body when every task is oversized" testRelayBatchAllLarge
   it "batches a task that fits raw but not as a framed singleton alone" testRelayBatchSingletonOverflow
@@ -170,13 +174,23 @@ testBatchContinuations :: IO ()
 testBatchContinuations = do
   let msgs = map Right ["a", ("hhhh" :: SndMessage) {msgConts = ["c1", "c2"]}, "b"]
       batches mode maxLen = map batchView $ rights $ batchMessages mode (Just maxLen) msgs
-      batchView = \case
-        MsgBatch batchBody _ -> (batchBody, Nothing)
-        MsgContBatch lastCont SndMessage {msgBody} -> (msgBody, Just lastCont)
   (batches BMJson 8, batches BMBinary 12)
     `shouldBe` ( [("[a,hhhh]", Nothing), ("c1", Just False), ("c2", Just True), ("b", Nothing)],
                  [(binaryBatch ["a", "hhhh"], Nothing), ("c1", Just False), ("c2", Just True), ("b", Nothing)]
                )
+
+testPendingContinuations :: IO ()
+testPendingContinuations =
+  map batchView (rights $ batchMessages BMJson (Just 8) $ map Right $ groupMsgConts [(msgNew, "a"), (msgNew, "hhhh"), (msgCont, "c1"), (msgCont, "c2"), (msgNew, "b")])
+    `shouldBe` [("[a,hhhh]", Nothing), ("c1", Just False), ("c2", Just True), ("b", Nothing)]
+  where
+    msgNew = ACMEventTag SJson XMsgNew_
+    msgCont = ACMEventTag SJson XMsgCont_
+
+batchView :: MsgBatch -> (ByteString, Maybe Bool)
+batchView = \case
+  MsgBatch batchBody _ -> (batchBody, Nothing)
+  MsgContBatch lastCont SndMessage {msgBody} -> (msgBody, Just lastCont)
 
 testLargeElementWithoutLimit :: IO ()
 testLargeElementWithoutLimit = do

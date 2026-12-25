@@ -3031,7 +3031,7 @@ sendPendingGroupMessages user gInfo GroupMember {groupMemberId} conn = do
   msgs <- withStore' $ \db -> getPendingGroupMessages db groupMemberId
   forM_ (L.nonEmpty msgs) $ \msgs' -> do
     void $ batchSendConnMessages gInfo user conn MsgFlags {notification = True} msgs'
-    lift . void . withStoreBatch' $ \db -> L.map (\SndMessage {msgId} -> deletePendingGroupMessage db groupMemberId msgId) msgs'
+    lift . void . withStoreBatch' $ \db -> map (\SndMessage {msgId} -> deletePendingGroupMessage db groupMemberId msgId) $ concatMap (\msg@SndMessage {msgConts} -> msg : msgConts) msgs
 
 saveDirectRcvMSG :: forall e. MsgEncodingI e => Connection -> MsgMeta -> ChatMessage e -> CM (Connection, RcvMessage)
 saveDirectRcvMSG conn@Connection {connId} agentMsgMeta chatMsg@ChatMessage {chatVRange, msgId = sharedMsgId_, chatMsgEvent} = do

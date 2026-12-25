@@ -1238,6 +1238,13 @@ data SndMessage = SndMessage
   }
   deriving (Show)
 
+groupMsgConts :: [(ACMEventTag, SndMessage)] -> [SndMessage]
+groupMsgConts = uncurry (<>) . foldr addMsg ([], [])
+  where
+    addMsg :: (ACMEventTag, SndMessage) -> ([SndMessage], [SndMessage]) -> ([SndMessage], [SndMessage])
+    addMsg (ACMEventTag _ XMsgCont_, cont) (conts, msgs) = (cont : conts, msgs)
+    addMsg (_, msg) (conts, msgs) = ([], msg {msgConts = conts} : msgs)
+
 data NewRcvMessage e = NewRcvMessage
   { chatMsgEvent :: ChatMsgEvent e,
     verifiedMsg :: VerifiedMsg e,
