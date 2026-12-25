@@ -1,7 +1,7 @@
 # Long messages: decisions
 
 The owner's decisions.
-D1 to D4, D7 to D20 and D22 to D35 were made for this plan.
+D1 to D4, D7 to D20 and D22 to D36 were made for this plan.
 D5 was made for `plans/2026-12-05-message-parts/` of the branch `ep/message-parts`, as its D9.
 It covers a case that this plan has too: a channel relay of an older version.
 
@@ -190,13 +190,28 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
 - Decision: while "Encrypt local files" is off, the alert has a second line:
   "It will be saved unencrypted: Encrypt local files is off."
 - While it is on, the alert is as D16 states.
-- Each app reads its own setting, the one that saving the file reads.
+- The setting is that of the device that stores the file: on a linked desktop, the phone's.
 - Date: 2026-12-25.
-- Place: the SimpleX group of the session, the owner's review of #8555, option A.
+- Place:
+  - the SimpleX group of the session, the owner's review of #8555, option A;
+  - the setting of the storing device: the owner's answer to item 10 of the behaviour changes of #8555.
 - Shapes:
   - R11;
   - images/1-09-file-alert-decided.svg;
   - part 3, sections 1.5, 2.4 and 3.5.
+
+### D36. No plain text file on a linked desktop
+- Decision: a linked desktop never writes the text of R11 to disk in plain.
+- The desktop encrypts the text file from memory.
+- `/store remote file` takes the file's key and nonce, and uploads the encrypted file without a plain copy.
+- The phone stores the file by its own setting:
+  - a phone that encrypts files stores it encrypted, and the desktop keeps its encrypted copy;
+  - a phone that does not stores it plain, decrypted in the desktop's memory, and the desktop keeps no copy.
+- Date: 2026-12-25.
+- Place: the SimpleX group of the session, the owner's answer to item 10 of the behaviour changes of #8555.
+- Shapes:
+  - R11;
+  - part 3, sections 1.5 and 6.
 
 ### D31. Quotes cut to fit the reply in one message
 - Decision: the quoted text is cut so that the reply fits in one message.

@@ -292,7 +292,7 @@ fun chatItemPreview(chatItem: ChatItem): ComposePreview {
 fun showSendTextAsFileAlert(sendAsFile: () -> Unit) =
   AlertManager.shared.showAlertDialog(
     title = generalGetString(MR.strings.message_too_long),
-    text = if (chatController.appPrefs.privacyEncryptLocalFiles.get()) {
+    text = if ((chatModel.currentRemoteHost.value?.sessionState as? RemoteHostSessionState.Connected)?.encryptFiles ?: chatController.appPrefs.privacyEncryptLocalFiles.get()) {
       generalGetString(MR.strings.send_text_as_file)
     } else {
       generalGetString(MR.strings.send_text_as_file) + "\n" + generalGetString(MR.strings.text_file_saved_unencrypted)
@@ -1021,7 +1021,7 @@ fun ComposeView(
           file = controller.storeRemoteFile(
             rhId = remoteHost.remoteHostId,
             storeEncrypted = if (content is MsgContent.MCVideo) false else null,
-            localPath = file.filePath
+            localFile = file
           )
         }
         val sendResult = send(toChat, content, if (index == 0) quotedItemId else null, file,

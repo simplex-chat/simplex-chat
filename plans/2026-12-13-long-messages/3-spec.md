@@ -137,13 +137,29 @@ continueGroupMessage ::
 ```kotlin
 // views/chat/ComposeView.kt
 const val MAX_MSG_TEXT_LENGTH = 16_000
-// the second line MR.strings.text_file_saved_unencrypted while appPrefs.privacyEncryptLocalFiles is off (D30)
+// the second line MR.strings.text_file_saved_unencrypted while files are not encrypted (D30):
+// RemoteHostSessionState.Connected.encryptFiles of a linked phone, else appPrefs.privacyEncryptLocalFiles
 fun showSendTextAsFileAlert(sendAsFile: () -> Unit)
 // the composed message without its text, then textFile
 suspend fun sendMessageAsync(..., textFile: CryptoFile? = null): List<ChatItem>?
 // views/helpers/Utils.kt: generateNewFileName("message", "md", dir), message_<yyyyMMdd_HHmmss>.md (D29);
-// dir: app files, encrypted as set; tmpDir for a remote host
+// dir: app files, encrypted as set; tmpDir for a remote host, always encrypted with writeCryptoFile (D36)
 fun saveTextFile(text: String): CryptoFile?
+// model/SimpleXAPI.kt: the file with its key and nonce (D36)
+suspend fun storeRemoteFile(rhId: Long, storeEncrypted: Boolean?, localFile: CryptoFile): CryptoFile?
+```
+
+```haskell
+-- Controller.hs: /store remote file <rhId>[ encrypt=on|off][ key=<key> nonce=<nonce>] <path> (D36)
+StoreRemoteFile {remoteHostId :: RemoteHostId, storeEncrypted :: Maybe Bool, localFile :: CryptoFile}
+-- Remote/Types.hs: the phone's file encryption, for the alert (D30)
+RHSConnected {sessionCode :: Text, encryptFiles :: Bool}
+-- Remote.hs: an encrypted file to a phone that does not encrypt is decrypted in memory, uploaded with
+-- remoteStoreData, and deleted; to a phone that encrypts, it is uploaded as it is and kept encrypted (D36)
+storeRemoteFile :: RemoteHostId -> Maybe Bool -> CryptoFile -> CM CryptoFile
+-- Remote/Protocol.hs: an upload from memory; Remote/Transport.hs: FileBody, the handle or the bytes
+remoteStoreData :: RemoteHostClient -> ByteString -> FilePath -> ExceptT RemoteProtocolError IO FilePath
+data FileBody = FBHandle Handle | FBData ByteString
 ```
 
 ```swift
@@ -717,6 +733,12 @@ Apps:
   - the text file is named `message_<yyyyMMdd_HHmmss>.md`.
 - R11, D15: Kotlin `LongMessageAlertTest.imageWithTextOverLimitCancelled`, in `ComposeView`:
   - Cancel sends nothing and keeps the text and the image.
+- R11, D30: on a linked desktop, the second line follows the phone's setting, not the desktop's.
+  - Kotlin `LongMessageAlertTest.textOverLimitAlertLinkedPhoneEncrypts`: no second line.
+  - Kotlin `LongMessageAlertTest.textOverLimitAlertLinkedPhoneUnencrypted`: the second line.
+- R11, D36: `RemoteTests` "stores a locally encrypted file without a plain copy on the desktop":
+  - to a phone that does not encrypt: the phone has the plain text; the desktop has no file left;
+  - stored encrypted: the phone's file and the desktop's copy read with the same key.
 
 Device test plan, for what the unit tests do not reach:
 

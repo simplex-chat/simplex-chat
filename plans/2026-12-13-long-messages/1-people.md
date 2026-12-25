@@ -289,7 +289,12 @@ Source: D2, D3 and D7.
   - while "Encrypt local files" is off, a second line: "It will be saved unencrypted: Encrypt local files is off.";
   - Cancel on the left;
   - Send as file on the right, as the default action.
-- Source: D12, D15, D16, D29 and D30.
+- The second line follows the setting of the device that stores the file: on a linked desktop, the phone's.
+- A linked desktop never writes the text in plain.
+  - It encrypts the text file from memory and uploads it.
+  - A phone that encrypts files stores it encrypted, and the desktop keeps its encrypted copy.
+  - A phone that does not stores it plain, and the desktop keeps no copy.
+- Source: D12, D15, D16, D29, D30 and D36.
 
 Threat model:
 

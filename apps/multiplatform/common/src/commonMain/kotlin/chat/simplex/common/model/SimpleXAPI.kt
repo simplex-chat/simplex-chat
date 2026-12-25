@@ -2788,8 +2788,8 @@ object ChatController {
 
   suspend fun deleteRemoteHost(rhId: Long): Boolean = sendCommandOkResp(null, CC.DeleteRemoteHost(rhId))
 
-  suspend fun storeRemoteFile(rhId: Long, storeEncrypted: Boolean?, localPath: String): CryptoFile? {
-    val r = sendCmd(null, CC.StoreRemoteFile(rhId, storeEncrypted, localPath))
+  suspend fun storeRemoteFile(rhId: Long, storeEncrypted: Boolean?, localFile: CryptoFile): CryptoFile? {
+    val r = sendCmd(null, CC.StoreRemoteFile(rhId, storeEncrypted, localFile))
     if (r is API.Result && r.res is CR.RemoteFileStored) return r.res.remoteFileSource
     apiErrorAlert("storeRemoteFile", generalGetString(MR.strings.error_alert_title), r)
     return null
@@ -4250,7 +4250,7 @@ sealed class CC {
   class SwitchRemoteHost (val remoteHostId: Long?): CC()
   class StopRemoteHost(val remoteHostKey: Long?): CC()
   class DeleteRemoteHost(val remoteHostId: Long): CC()
-  class StoreRemoteFile(val remoteHostId: Long, val storeEncrypted: Boolean?, val localPath: String): CC()
+  class StoreRemoteFile(val remoteHostId: Long, val storeEncrypted: Boolean?, val localFile: CryptoFile): CC()
   class GetRemoteFile(val remoteHostId: Long, val file: RemoteFile): CC()
   class ConnectRemoteCtrl(val xrcpInvitation: String): CC()
   class FindKnownRemoteCtrl(): CC()
@@ -4479,7 +4479,8 @@ sealed class CC {
     is StoreRemoteFile ->
       "/store remote file $remoteHostId " +
           (if (storeEncrypted == null) "" else "encrypt=${onOff(storeEncrypted)} ") +
-          localPath
+          (localFile.cryptoArgs?.let { "key=${it.fileKey} nonce=${it.fileNonce} " } ?: "") +
+          localFile.filePath
     is GetRemoteFile -> "/get remote file $remoteHostId ${json.encodeToString(file)}"
     is ConnectRemoteCtrl -> "/connect remote ctrl $xrcpInvitation"
     is FindKnownRemoteCtrl -> "/find remote ctrl"
@@ -6724,7 +6725,7 @@ sealed class RemoteHostSessionState {
   @Serializable @SerialName("connecting") class Connecting(val invitation: String): RemoteHostSessionState()
   @Serializable @SerialName("pendingConfirmation") class PendingConfirmation(val sessionCode: String): RemoteHostSessionState()
   @Serializable @SerialName("confirmed") data class Confirmed(val sessionCode: String): RemoteHostSessionState()
-  @Serializable @SerialName("connected") data class Connected(val sessionCode: String): RemoteHostSessionState()
+  @Serializable @SerialName("connected") data class Connected(val sessionCode: String, val encryptFiles: Boolean): RemoteHostSessionState()
 }
 
 @Serializable

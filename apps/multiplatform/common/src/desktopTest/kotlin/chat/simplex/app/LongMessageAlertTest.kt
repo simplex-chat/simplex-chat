@@ -60,6 +60,31 @@ class LongMessageAlertTest : RecordedApiTest() {
   }
 
   @Test
+  fun textOverLimitAlertLinkedPhoneEncrypts() = linkedPhone(encryptFiles = true) {
+    assertTexts("Message is too long", "Over 16,000 characters. Send the text as a file?", "Cancel", "Send as file")
+  }
+
+  @Test
+  fun textOverLimitAlertLinkedPhoneUnencrypted() = linkedPhone(encryptFiles = false) {
+    assertTexts("Message is too long", "Over 16,000 characters. Send the text as a file?\nIt will be saved unencrypted: Encrypt local files is off.", "Cancel", "Send as file")
+  }
+
+  private fun linkedPhone(encryptFiles: Boolean, test: ComposeUiTest.() -> Unit) = runComposeUiTest {
+    val localEncrypt = ChatController.appPrefs.privacyEncryptLocalFiles.get()
+    ChatController.appPrefs.privacyEncryptLocalFiles.set(!encryptFiles)
+    ChatModel.currentRemoteHost.value = RemoteHostInfo(1, "Phone", "phone", null, null, RemoteHostSessionState.Connected("", encryptFiles))
+    try {
+      setContent { AlertManager.shared.showInView() }
+      showSendTextAsFileAlert {}
+      test()
+      press("Send as file")
+    } finally {
+      ChatModel.currentRemoteHost.value = null
+      ChatController.appPrefs.privacyEncryptLocalFiles.set(localEncrypt)
+    }
+  }
+
+  @Test
   fun imageWithTextOverLimitSentAsFile() = sendImageWithTextOverLimit {
     press("Send as file")
     runCatching { waitUntil(timeoutMillis = 5_000) { synchronized(unrecorded) { unrecorded.size == 2 } } }
