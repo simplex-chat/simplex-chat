@@ -52,6 +52,12 @@ other apps, with their share button. On iOS, a picture that is too large to
 prepare in the share sheet shows "Picture is too large": tap "Send as file", or
 open SimpleX Chat and send it from there as a picture.
 
+On iOS and Android, an image in a format the app can't send as a picture, such
+as AVIF, JPEG XL, ICO or PSD, shows "Decoding error" (in the iOS share sheet,
+"Error preparing message"): send it with "File" ("Choose file" on iOS) instead.
+HEIC photos and camera RAW files that your device can open are converted and
+sent as pictures.
+
 On desktop, you can also paste images and files, or drag them into the chat.
 When the app can't add a pasted or dropped picture in its format, it shows "This
 picture format can't be added": save the picture as a file and attach it.
