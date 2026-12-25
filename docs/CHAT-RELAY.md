@@ -192,8 +192,9 @@ Report: News Daily https://smp4.simplex.im/c#... spam: ‹text› from alice htt
 ```
 
 A relay with an operators' group also posts the report to this group.
-The message has the channel's name, description and link, the reason and the text, the reporter's name and address,
-and the command `/suspend` with the channel link.
+The message has the channel's name, full name, short description, welcome message and link, the reason and the text,
+the reporter's name, full name and address, and the command `/suspend` with the channel link.
+In this message and in the notes chat, a command in these fields is replaced with `<user command removed>`.
 The relays of a channel post a report in turn, 10 seconds apart:
 a relay does not post a report of the same channel, reporter and reason that its operators' group already has.
 
