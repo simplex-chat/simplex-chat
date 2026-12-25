@@ -75,7 +75,7 @@ public func cachedPicture(_ request: PictureRequest) -> LoadedPicture? {
     pictureCache(request).object(forKey: request.key as NSString)?.picture
 }
 
-public func loadPicture(_ request: PictureRequest, in scope: PictureScope = appPictureScope) async -> LoadedPicture? {
+public func loadPicture(_ request: PictureRequest, in scope: PictureScope) async -> LoadedPicture? {
     if let picture = cachedPicture(request) { return picture }
     return await PictureDecoder.shared.decode(request, scope)
 }

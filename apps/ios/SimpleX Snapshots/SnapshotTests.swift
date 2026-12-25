@@ -3845,7 +3845,7 @@ final class PictureSandboxTests: XCTestCase {
         }
         for file in files[0...1] {
             let request = try XCTUnwrap(pictureRequest(file, box: CGSize(width: 300, height: 300)))
-            Task.detached { _ = await loadPicture(request) }
+            Task.detached { _ = await loadPicture(request, in: appPictureScope) }
         }
         XCTAssertTrue(runLoopUntil(5) { state().holding == 2 })
         var visible = true
@@ -5066,7 +5066,7 @@ final class PictureSandboxTests: XCTestCase {
         let preview = try XCTUnwrap(pasted)
         XCTAssertLessThanOrEqual(preview.count, 12500)
         let request = try XCTUnwrap(previewRequest(preview))
-        let decoded = await loadPicture(request)
+        let decoded = await loadPicture(request, in: appPictureScope)
         let image = try XCTUnwrap(decoded?.image)
         XCTAssertEqual(image.size.width, image.size.height)
         UIPasteboard.general.setData(Data([0xFF, 0xD8, 0xFF, 0xD9]), forPasteboardType: UTType.jpeg.identifier)
@@ -5187,7 +5187,7 @@ final class PictureSandboxTests: XCTestCase {
         let views = try names.enumerated().map { (i, name) -> AnimatedImageView in
             try gif.write(to: getAppFilePath(name))
             let picture = try XCTUnwrap(decodedPicture(CIFile.getSample(fileId: Int64(9100 + i), fileName: name, filePath: name)))
-            return AnimatedImageView(picture: picture, contentMode: .scaleAspectFit)
+            return AnimatedImageView(picture: picture, contentMode: .scaleAspectFit, scope: appPictureScope)
         }
         let window = UIWindow(windowScene: windowScene)
         window.frame = CGRect(x: 0, y: 0, width: 320, height: 64)
@@ -5248,7 +5248,7 @@ final class PictureSandboxTests: XCTestCase {
             return frames == failingFrame ? -1 : next(image, pixels, rowBytes, height, bgra)
         }
         defer { chatImageNextFrame = next }
-        let view = AnimatedImageView(picture: picture, contentMode: .scaleAspectFit)
+        let view = AnimatedImageView(picture: picture, contentMode: .scaleAspectFit, scope: appPictureScope)
         let window = UIWindow(windowScene: windowScene)
         window.frame = CGRect(x: 0, y: 0, width: 64, height: 64)
         window.isHidden = false
@@ -5319,7 +5319,7 @@ final class PictureSandboxTests: XCTestCase {
         try animatedGif().write(to: getAppFilePath(name))
         defer { removeFile(name) }
         let picture = try XCTUnwrap(decodedPicture(CIFile.getSample(fileId: 9305, fileName: name, filePath: name)))
-        let view = AnimatedImageView(picture: picture, contentMode: .scaleAspectFit)
+        let view = AnimatedImageView(picture: picture, contentMode: .scaleAspectFit, scope: appPictureScope)
         let window = UIWindow(windowScene: windowScene)
         window.frame = CGRect(x: 0, y: 0, width: 64, height: 64)
         window.isHidden = false
@@ -5512,7 +5512,7 @@ final class PictureSandboxTests: XCTestCase {
             var sentFile = CIFile.getSample(fileId: 9700, fileName: sent.filePath, filePath: sent.filePath)
             sentFile.fileSource = sent
             let sentRequest = try XCTUnwrap(pictureRequest(sentFile))
-            let decoded = await loadPicture(sentRequest)
+            let decoded = await loadPicture(sentRequest, in: appPictureScope)
             let frame = try XCTUnwrap(decoded?.image.cgImage)
             let input = try XCTUnwrap(image.cgImage)
             XCTAssertEqual(frame.width, input.width, ext)
@@ -5804,7 +5804,7 @@ private func awaitedPicture(_ request: PictureRequest?) -> LoadedPicture? {
     let result = DecodedPicture()
     let done = DispatchSemaphore(value: 0)
     Task.detached {
-        result.picture = await loadPicture(request)
+        result.picture = await loadPicture(request, in: appPictureScope)
         done.signal()
     }
     _ = done.wait(timeout: .now() + 30)

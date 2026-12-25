@@ -16,7 +16,7 @@ class AnimatedImageView: UIView {
     private var playback: AnimationPlayback?
     private var observers: [NSObjectProtocol] = []
 
-    init(picture: LoadedPicture, contentMode: UIView.ContentMode, scope: PictureScope = appPictureScope) {
+    init(picture: LoadedPicture, contentMode: UIView.ContentMode, scope: PictureScope) {
         self.picture = picture
         self.scope = scope
         super.init(frame: .zero)
