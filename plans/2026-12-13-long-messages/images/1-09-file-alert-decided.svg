@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="868" height="388" viewBox="0 0 868 388">
-<rect width="868" height="388" fill="#ffffff"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="868" height="408" viewBox="0 0 868 408">
+<rect width="868" height="408" fill="#ffffff"/>
 <text x="20" y="30" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">The alert on Send, decided (D16): the same in both apps</text>
 <text x="20" y="54" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">Android and desktop app</text>
 <text x="446" y="54" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">iOS app</text>
@@ -27,5 +27,6 @@
 <text x="20" y="308" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">Both apps: the same title and text; Cancel on the left closes the alert, Send as file on the right is the default action (Enter or Return).</text>
 <text x="20" y="328" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">iOS shows its default action in bold, as all iOS alerts do; Android and desktop show both buttons alike.</text>
 <text x="20" y="348" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">Send as file: the attachment first, without a caption, then the text as message_yyyyMMdd_HHmmss.md. Cancel keeps the composed message.</text>
-<text x="20" y="368" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777">Light theme, 1 px = 1 dp or 1 pt; iOS drawn with a substitute for SF Pro.</text>
+<text x="20" y="368" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">While Encrypt local files is off, the text has a second line: "It will be saved unencrypted: Encrypt local files is off." (D30)</text>
+<text x="20" y="388" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777">Light theme, 1 px = 1 dp or 1 pt; iOS drawn with a substitute for SF Pro.</text>
 </svg>

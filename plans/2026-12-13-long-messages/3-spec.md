@@ -120,6 +120,7 @@ continueGroupMessage ::
 ```kotlin
 // views/chat/ComposeView.kt
 const val MAX_MSG_TEXT_LENGTH = 16_000
+// the second line MR.strings.text_file_saved_unencrypted while appPrefs.privacyEncryptLocalFiles is off (D30)
 fun showSendTextAsFileAlert(sendAsFile: () -> Unit)
 // the composed message without its text, then textFile
 suspend fun sendMessageAsync(..., textFile: CryptoFile? = null): List<ChatItem>?
@@ -131,7 +132,8 @@ fun saveTextFile(text: String): CryptoFile?
 ```swift
 // Shared/Views/Chat/ComposeMessage/ComposeView.swift
 let MAX_MSG_TEXT_LENGTH = 16_000
-// UIAlertController: Cancel, Send as file as preferredAction
+// UIAlertController: Cancel, Send as file as preferredAction;
+// the second line while privacyEncryptLocalFilesGroupDefault is off (D30)
 func showSendTextAsFileAlert(_ sendAsFile: @escaping () -> Void)
 private func sendMessageAsync(..., textFile: CryptoFile? = nil) async -> ChatItem?
 // SimpleXChat/ImageUtils.swift: generateNewFileName("message", "md"), message_<yyyyMMdd_HHmmss>.md (D29);
@@ -231,6 +233,7 @@ compose state: a new or quoted message to a contact or a group
       videos
       a file
   Send: the alert; nothing is sent
+    Encrypt local files off: the alert's second line, "It will be saved unencrypted: Encrypt local files is off."
     Cancel: the composed message stays
     Send as file: saveTextFile; sendMessageAsync with text "" and textFile
 otherwise
@@ -325,7 +328,7 @@ The continuations in history have no envelope msgId, as file descriptions there.
 flowchart LR
   S["Send"] --> C{"new or quoted, text over 16,000 code points?"}
   C -- no --> M["sendMessageAsync, as today"]
-  C -- yes --> A["the alert"]
+  C -- yes --> A["the alert; a second line while Encrypt local files is off (D30)"]
   A -- Cancel --> K["the composed message stays"]
   A -- "Send as file" --> F["saveTextFile: message_yyyyMMdd_HHmmss.md, UTC (D29)"]
   F --> T["sendMessageAsync: the attachment without its text, then the text file"]
@@ -554,6 +557,7 @@ Broadcast bot `apps/simplex-broadcast-bot/src/Broadcast/Bot.hs`:
 - `CIMeta`: the description of `itemPartial`.
 
 Kotlin `views/chat/ComposeView.kt`, `views/helpers/Utils.kt`:
+- `showSendTextAsFileAlert`: the second line while Encrypt local files is off (D30);
 - `sendMessage`, `sendMessageAsync` (sections 1.5 and 2.4):
   - the check on Send;
   - with `textFile`, no text message: the attachment without its text, then `MCFile("")` with the text file;
@@ -676,8 +680,11 @@ Apps:
 - R11, D15, D16: the same title, text and buttons in both apps; Send as file calls its action.
   - Kotlin `LongMessageAlertTest.textOverLimitAlert`.
   - iOS `LongMessageTests.testTextOverLimitAlert`.
-- R11, D15, D16, D29: Kotlin `LongMessageAlertTest.imageWithTextOverLimitSentAsFile`, in `ComposeView`:
-  - Send shows the alert, with the same text as without an image;
+- R11, D30: with Encrypt local files off, the alert's text has the second line.
+  - Kotlin `LongMessageAlertTest.textOverLimitAlertUnencrypted`.
+  - iOS `LongMessageTests.testTextOverLimitAlertUnencrypted`.
+- R11, D15, D16, D29, D30: Kotlin `LongMessageAlertTest.imageWithTextOverLimitSentAsFile`, in `ComposeView`:
+  - Send shows the alert, with the same text as without an image, and the second line, as encryption is off;
   - Send as file sends the image without its text, then the text file, in this order;
   - the text file is named `message_<yyyyMMdd_HHmmss>.md`.
 - R11, D15: Kotlin `LongMessageAlertTest.imageWithTextOverLimitCancelled`, in `ComposeView`:

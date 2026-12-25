@@ -273,9 +273,10 @@ Source: D2, D3 and D7.
 - The alert is the same in both apps:
   - the title: "Message is too long";
   - the text: "Over 16,000 characters. Send the text as a file?", also with an attachment;
+  - while "Encrypt local files" is off, a second line: "It will be saved unencrypted: Encrypt local files is off.";
   - Cancel on the left;
   - Send as file on the right, as the default action.
-- Source: D12, D15, D16 and D29.
+- Source: D12, D15, D16, D29 and D30.
 
 Threat model:
 

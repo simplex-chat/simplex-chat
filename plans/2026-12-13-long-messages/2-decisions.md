@@ -1,7 +1,7 @@
 # Long messages: decisions
 
 The owner's decisions.
-D1 to D4, D7 to D20 and D22 to D29 were made for this plan.
+D1 to D4, D7 to D20 and D22 to D30 were made for this plan.
 D5 was made for `plans/2026-12-05-message-parts/` of the branch `ep/message-parts`, as its D9.
 It covers a case that this plan has too: a channel relay of an older version.
 
@@ -185,6 +185,18 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
 - Shapes:
   - R11;
   - part 3, sections 1.5 and 3.5.
+
+### D30. The alert names an unencrypted file
+- Decision: while "Encrypt local files" is off, the alert has a second line:
+  "It will be saved unencrypted: Encrypt local files is off."
+- While it is on, the alert is as D16 states.
+- Each app reads its own setting, the one that saving the file reads.
+- Date: 2026-12-25.
+- Place: the SimpleX group of the session, the owner's review of #8555, option A.
+- Shapes:
+  - R11;
+  - images/1-09-file-alert-decided.svg;
+  - part 3, sections 1.5, 2.4 and 3.5.
 
 ## What recipients see
 
