@@ -152,6 +152,7 @@ each with the limits of pictures from others until a decode ends within 20 ms, a
 the first decode of a preview waits for this warm-up.
 Each chat and screen has its own set, new when it opens: a chat's, each time the chat opens;
 the chat list's, new for each profile; each modal screen's, the full screen included;
+on iOS also the set of each alert that shows an avatar, as the alert that opens a chat from a link, new each time the alert is shown (ep, 25 Dec, S69 b);
 on Android also the ongoing call's notification's; notifications of messages and call invitations,
 and other pictures, use the app's set.
 All sets are cleared when the app returns to the foreground (Android, iOS) and when the system wakes (desktop);
