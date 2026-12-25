@@ -27,15 +27,19 @@ Subscriber's app:
 | The same row after a report | "You reported this channel", with a chevron on iOS |
 | Report screen, title | "Report channel to operators" |
 | Report screen, reasons | "Spam", "Content", "Other" |
-| Report screen, text field | "Your report", at most 300 characters |
+| Report screen, text field | "Your report", at most 300 characters and 8 lines |
+| Report screen, under the text field, over either limit | "Message too large", in red |
 | Report screen, footer | "The report is sent to chat relay operators." |
 | Report screen, button | "Send" |
 | Report view, title | "You reported this channel" |
 | Report view, first row | ‹reason› · ‹date and time› |
 | Report view, second row, above the relay rows | ‹text›, when the report has a text |
 | Report view, relay rows | ‹relay name›, without a tick before ✓, then ✓ or ✓✓ |
-| Report view, footer | "✓ sent · ✓✓ received by the relay" |
+| Report view, footer | "✓ sent · ✓✓ recorded by the relay" |
 | Report view, R6 | footer "No relay received the report in 24 hours.", in place of the legend, and the button "Report again" |
+
+Subscriber's CLI, the response to `/_report public group` and `/_get public group report`:
+`relays: ‹status›, …`, with the statuses `new`, `sent`, `received`, `error` and `warning`.
 
 Owner's app, in the channel: a notice is a message of the relay with the header ⚠ "Only owners see it";
 it is unread, and the channel is moved up in the chat list.
@@ -70,7 +74,7 @@ Subscriber's app:
 | | Rule |
 |---|---|
 | R1 (U1) | Every current member of a channel with relays, except its owners, sees the row "Report channel to operators", in default colors. |
-| R2 (U1) | The report screen shows the reasons, the optional text and "Send"; "Send" is enabled after a reason is selected. The text has at most 300 characters. |
+| R2 (U1) | The report screen shows the reasons, the optional text and "Send"; "Send" is enabled after a reason is selected. The text has at most 300 characters and 8 lines; over either limit, "Send" is disabled and "Message too large" is shown in red under the field. |
 | R3 (U1) | The app sends one message `x.grp.relay.report` to each relay of the channel that has a connection with the subscriber. A relay of an earlier version ignores it and sends no receipt, so it stays at ✓. |
 | R4 (U2) | After the report is sent, the app shows the row as "You reported this channel"; a tap on it opens a standard view with the reason, the time, the text and the status of each relay. |
 | R5 (U2) | ✓: the subscriber's server accepted the report for the relay. ✓✓: the relay's delivery receipt was received; a relay sends it for every report, after it has recorded the report. Relays send no reply text. |
@@ -107,6 +111,8 @@ The post (R10):
 ```
 
 The last line is the command `/suspend ‹channel link›` with the flag `edit` (part 3, section 8).
+In the lines above it, each command is replaced with `<user command removed>`, and line breaks are kept.
+The lines of the text from the 8th on are joined into the 8th, with spaces.
 
 Replies (R11 to R14, R18); ‹name› is the name of the channel:
 
@@ -150,6 +156,7 @@ Relay command line output:
 
 The line of a report has the fields of the post: the channel's name, full name and link, the reason, the text,
 the reporter's name, full name and address; a part whose field is absent is left out, as in the post.
+Line breaks in the fields are replaced with spaces.
 The text of the report's item in the relay's notes chat is the post (R10).
 
 ## 4. System design

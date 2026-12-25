@@ -49,7 +49,7 @@ data CMEventTag (e :: MsgEncoding) where
 
 `ReportReason` is the type of message reports.
 A relay accepts `RRSpam`, `RRContent` and `RROther` in `x.grp.relay.report`; the apps offer these three.
-Report text: at most 300 characters.
+Report text: at most 300 characters and 8 lines.
 A relay of an earlier version parses `x.grp.relay.report` as an unknown message (Protocol.hs:1353),
 sends no receipt for it (`hasDeliveryReceipt`, Protocol.hs:1458-1463; `checkSendRcpt`, Subscriber.hs:1157-1167)
 and does not process it (Subscriber.hs:1144).
@@ -163,11 +163,14 @@ data ChatEvent
 
 ```haskell
 reportPost :: GroupInfo -> GroupMember -> ReportReason -> Text -> Text
+removeCommands :: Text -> Text
+mergeReportLines :: Text -> Text
 reportLine :: GroupInfo -> GroupMember -> ReportReason -> Text -> Text
 reportPostSharedMsgId :: B64UrlByteString -> MemberId -> ReportReason -> SharedMsgId
 reportPostSharedMsgId publicGroupId memberId reason =
   SharedMsgId $ B64.encode $ B.take 12 $ C.sha256Hash $ smpEncode (publicGroupId, memberId, strEncode reason)
 recordPublicGroupReport :: User -> GroupInfo -> GroupMember -> ReportReason -> Text -> CM ()
+getPublicGroupReport :: User -> GroupInfo -> CM (Maybe PublicGroupReport)
 postPublicGroupReport :: User -> GroupInfo -> GroupMember -> ReportReason -> Text -> CM ()
 getRelayOperatorsGroup :: User -> CM (Maybe GroupInfo)
 sendRelayNotice :: User -> GroupInfoKeys -> Maybe GroupMemberId -> ChatRelayNotice -> CM ()
@@ -178,10 +181,15 @@ operatorsGroupProfile :: GroupProfile
 The group name is `displayName` of the group profile, not `localDisplayName`, in the post and the replies;
 full names are shown when not empty and different from the names;
 the reason is `Spam`, `Content` or `Other`;
-`: ‹text›` is added for a text that is not empty, its first 300 characters;
+`: ‹text›` is added for a text that is not empty: the text with its lines from the 8th on joined into the 8th
+with spaces (`mergeReportLines`), then its first 300 characters;
 the reporter's address is `contactLink` of the member profile; the link is `groupLink` of `PublicGroupProfile`;
 the last line is `/'suspend ‹link›'edit`.
-`reportLine`: the one line of part 1, "Relay command line output", with the fields of `reportPost`.
+`removeCommands`, on the lines above the last one: the text is parsed by `parseMaybeMarkdownList` (Markdown.hs:192-193),
+each `Command` part is replaced with `<user command removed>` and the other parts are written by `markdownText`
+(Markdown.hs:998-1020), until the parsed text has no `Command` part; line breaks are kept.
+`reportLine`: the one line of part 1, "Relay command line output", with the fields of `reportPost`,
+line breaks replaced with spaces.
 `reportPostSharedMsgId` has the form of the IDs of `encodedRandomBytes` (Store/Shared.hs:667-668).
 
 `recordPublicGroupReport`: one item in the notes chat of the relay, with `MCText (reportPost ...)`,
@@ -209,10 +217,9 @@ relayCommandP :: Parser RelayCommand
 relayCommandReply :: RelayCommandAction -> ShortLinkContact -> GroupName -> Text
 setRelayDeliverySuspended :: User -> GroupInfoKeys -> Bool -> CM ()
 sendPublicGroupReport :: User -> GroupInfoKeys -> ReportReason -> Text -> CM PublicGroupReport
-getPublicGroupReport :: User -> GroupInfo -> CM (Maybe PublicGroupReport)
 ```
 
-`sendPublicGroupReport` and `getPublicGroupReport`: the subscriber's `APIReportPublicGroup`
+`sendPublicGroupReport` and `getPublicGroupReport` of Internal.hs: the subscriber's `APIReportPublicGroup`
 and `APIGetPublicGroupReport` (section 2, "A report on the subscriber, per relay").
 
 `src/Simplex/Chat/Core.hs`, new functions:
@@ -284,8 +291,7 @@ the store service and the relay call them, each with its own `ManagedGroupStore`
   without one and with the flag not set, the flag set, then the earliest member that joined (connected or complete)
   gets the role owner by `APIMembersRole`; without one and with the flag set, an error is logged.
   With the flag set, the profile gets `memberAdmission.review` all (StoreService/Group.hs:255-298).
-- The owner set up and the restored profile need the membership current with the role owner;
-  they are skipped otherwise.
+- The owner set up needs the membership current; the restored profile needs it current with the role owner.
 - The link stays: it is not deleted after the first owner joins.
 - Commands run with `execChatCommand'` in the given controller, as `sendChatCmd` runs them (Core.hs);
   Core.hs imports the module.
@@ -356,8 +362,8 @@ While suspended:
   posts received while suspended are not delivered after `/resume`;
 - a message of an owner that gives delivery tasks, before that filter, is answered with `sendRelayNotice`
   `CRNSuspended` to that owner; its version is recorded from the message before (`updateMemberChatVRange`
-  in `saveGroupRcvMsg`, Internal.hs:1909-1919, :3001), so an owner who updated the app or became an owner
-  during the suspension gets the notice at its next post;
+  in `saveGroupRcvMsg`, Internal.hs:1909-1919, :3001); an owner who updated the app during the suspension
+  gets the notice at its next post;
 - a new subscriber's join completes without the history (`sendHistory`, Subscriber.hs:985: the flag added);
 - the relay status, link checks, roster acknowledgement and the web page of the group are unchanged.
 
@@ -446,6 +452,7 @@ APIReportPublicGroup g reason text:
   not useRelays, membership owner or not current       -> error
   reason not spam, content, other                      -> error
   text longer than 300 characters                      -> error
+  text with more than 8 lines                          -> error
   a stored report without reportAgain                  -> error "already reported"
   report relays empty                                  -> error "no relays to report to"
   otherwise -> sendGroupMessage' to report relays: XGrpRelayReport reason text
@@ -507,11 +514,13 @@ Store/Messages.hs:248), and the report stays in the notes chat.
 | a join request via the group's link | owner, no owner set up | unchanged | `managedGroupAcceptance`: accepted with the link's role |
 | `MGEJoined`, or the start of `runRelayOperatorsCommands` with a joined member | owner, no owner set up | owner, owner set up | `runManagedGroup`: the flag set, the earliest joined member made owner, the review of members on |
 | a join request via the group's link | owner, owner set up | unchanged | `managedGroupAcceptance`: held for the owners' review |
-| `--relay-operators-group-join` with a group link | none, or membership ended | member | `APIConnectPlan`, `APIPrepareGroup`, `users.relay_operators_group_id` set and `users.relay_owner_set` 1, `APIConnectPreparedGroup` |
+| `--relay-operators-group-join` with a group link | none, or membership ended | member, pending review | `APIConnectPlan`, `APIPrepareGroup`, `users.relay_operators_group_id` set and `users.relay_owner_set` 1, `APIConnectPreparedGroup` |
+| an owner accepts the relay in the app | member, pending review | member | `APIAcceptMember` of the owner, as for the other members after the first owner |
 | `--relay-operators-group-join` with another link | none, or membership ended | unchanged | the response of `APIConnectPlan` printed |
-| `APIConnectPreparedGroup` fails | member | none | `APIDeleteChat` full of the prepared group, as `joinChannelViaRelays` deletes its prepared group (Commands.hs:4868-4882) |
+| `APIConnectPreparedGroup` fails | member, pending review | none | `APIDeleteChat` full of the prepared group, as `joinChannelViaRelays` deletes its prepared group (Commands.hs:4868-4882) |
 | `--relay-operators-group-join` | owner or member | unchanged | "the relay has an operators' group" printed |
 | `--relay-operators-group-delete` | owner or member | none | `APILeaveGroup`, then `APIDeleteChat` full; the group stays for its other members |
+| `--relay-operators-group-delete` | member, pending review | none | `APIDeleteChat` full |
 | `--relay-operators-group-delete` | membership ended | none | `APILeaveGroup` when the membership is current, then `APIDeleteChat` full, allowed for a membership that is not current (Commands.hs:1443-1446) |
 | `--relay-operators-group-delete` | none | none | "the relay has no operators' group" printed |
 | removal of the relay (Subscriber.hs:3863), removal with a notice (Subscriber.hs:3855-3858), deletion of the group by an owner (Subscriber.hs:3956), rejection of the join (Store/Groups.hs:818), `APILeaveGroup` (Commands.hs:3366) | owner or member | membership ended | `getRelayOperatorsGroup` = Nothing; the group stays as a chat of the relay user |
@@ -653,7 +662,7 @@ The new messages are in neither `isForwardedGroupMsg`, `requiresSignature` nor `
 
 | Message | From, to | `params` |
 |---|---|---|
-| `x.grp.relay.report` | a subscriber, to each report relay | `reason`: `"spam"`, `"content"` or `"other"`; `text`: string of at most 300 characters, possibly empty |
+| `x.grp.relay.report` | a subscriber, to each report relay | `reason`: `"spam"`, `"content"` or `"other"`; `text`: string of at most 300 characters and 8 lines, possibly empty |
 | `x.grp.relay.notice` | a relay, to the current owners of version 24 | `notice`: object with `type` `"suspended"`, `"resumed"` or `"text"` with `text` |
 
 ```json
@@ -792,13 +801,13 @@ Core:
 | `src/Simplex/Chat/Terminal/Main.hs` | `simplexChatCLI` with `--relay`: `relayChatHooks` in the config, `runRelayOperatorsCommands` raced with the CLI; `runHeadless` prints `CEvtCustomChatEvent` |
 | `src/Simplex/Chat/Library/Commands.hs` | handlers and parsers of section 4; `setRelayDeliverySuspended`; `relayCommandP`, replies; link check writes `relay_report_send_order` |
 | `src/Simplex/Chat/Library/Subscriber.hs` | `x.grp.relay.report`, `x.grp.relay.notice`; the notice to an owner's post while suspended; `checkSendRcpt`; report statuses on `SENT` and `RCVD`; the suspension flag in `MSG` and in `sendHistory`; the delayed `postPublicGroupReport` |
-| `src/Simplex/Chat/Library/Internal.hs` | `sendRelayNotice` with its member parameter; `getRelayOperatorsGroup`, `operatorsGroupProfile`; `reportPost`, `reportLine`, `reportPostSharedMsgId`, `recordPublicGroupReport`, `postPublicGroupReport`; the shared msg ID of `createSndMessages` and `sendGroupSignedMessages_` |
+| `src/Simplex/Chat/Library/Internal.hs` | `sendRelayNotice` with its member parameter; `getRelayOperatorsGroup`, `operatorsGroupProfile`; `reportPost`, `removeCommands`, `mergeReportLines`, `reportLine`, `reportPostSharedMsgId`, `recordPublicGroupReport`, `getPublicGroupReport`, `postPublicGroupReport`; the shared msg ID of `createSndMessages` and `sendGroupSignedMessages_` |
 | `src/Simplex/Chat/Store/Messages.hs` | the parameter `Maybe SharedMsgId` of `createNewSndMessage`; Nothing: a random ID, as now |
 | `src/Simplex/Chat/Store/Shared.hs`, `Store/Connections.hs` | `groups.relay_delivery_suspended` and `groups.public_group_reported_at` in the queries of `GroupInfo` |
 | `src/Simplex/Chat/Store/Groups.hs` | the operators' group ID and its owner flag; the report send order; the suspension flag; `delivery_suspended` of group relays; acceptance of a member's report; the check of a shared msg ID in a group; relay groups by `relay_request_group_link`; the stored report and its statuses |
 | `src/Simplex/Chat/Store/Delivery.hs` | the pending `relay_removed` job of a group |
 | `src/Simplex/Chat/Store/{SQLite,Postgres}/Migrations*` | the migrations of section 5 |
-| `src/Simplex/Chat/View.hs` | the response, the event, ` [delivery suspended]` in `viewGroupsList`, as ` [rejected]` (View.hs:1523-1525) |
+| `src/Simplex/Chat/View.hs` | the response, with the statuses of part 1, section 2; the event; ` [delivery suspended]` in `viewGroupsList`, as ` [rejected]` (View.hs:1523-1525) |
 | `simplex-chat.cabal` | the new migration modules; `Simplex.Chat.Bot.ManagedGroup` |
 | `apps/simplex-store-service/src/StoreService/Group.hs`, `Service.hs` | the group of the service on `Simplex.Chat.Bot.ManagedGroup` |
 | `bots/src/API/Docs/*` | the commands, responses, event and types, or their entries in the undocumented lists; generated files |
@@ -819,7 +828,7 @@ Android and desktop, `apps/multiplatform/common/src/commonMain/kotlin/chat/simpl
 | `views/chat/item/ChatItemView.kt`, `FramedItemView.kt` | the notice item in a frame, its header and menu |
 | `views/newchat/AddChannelView.kt`, `views/chat/group/ChannelRelaysView.kt` | "suspended" of a relay with `deliverySuspended` |
 | `views/chat/group/GroupChatInfoView.kt` | the row after `ChannelRelaysButton`, from `apiGetPublicGroupReport` and the members that can receive a report |
-| `views/chat/group/ReportChannelView.kt`, new | the report screen, the text limited to 300 characters |
+| `views/chat/group/ReportChannelView.kt`, new | the report screen, the text limited to 300 characters and 8 lines |
 | `views/chat/group/ChannelReportView.kt`, new | the report view, with "Report again" |
 | `commonMain/moko-resources/base/strings.xml` | the strings of part 1 |
 | `desktopTest`: `PublicGroupReportTest.kt`, new; `SnapshotTest.kt` | fixture replay; previews of the row states, the two views, the notice items and the relay bar with suspended relays |
@@ -853,16 +862,16 @@ Relay clients of these tests run with `relayChatHooks` and `runRelayOperatorsCom
 | Rule | Test |
 |---|---|
 | R1 | Kotlin and iOS: the row in a channel with a current relay member; none without one, and none for an owner |
-| R2 | Kotlin and iOS: "Send" disabled without a reason, enabled with one and an empty text; the text limited to 300 characters |
-| R3 | the report is delivered once to each current relay; a relay of version 23 (`testCfgVPrev`) sends no receipt, and its status stays sent; `APIReportPublicGroup` refuses a text of 301 characters |
-| R4, R5 | statuses new, sent, received, with `CEvtPublicGroupReportUpdated`; a relay user with default receipt settings in a group above 20 members sends the receipt for a report and none for a post |
+| R2 | Kotlin and iOS: "Send" disabled without a reason, enabled with one and an empty text; with a text of 301 characters or of 9 lines, "Send" disabled and "Message too large" shown |
+| R3 | the report is delivered once to each current relay; the status of a relay that sends no receipt stays sent, with the relay offline in place of a relay of version 23; `APIReportPublicGroup` refuses a text of 301 characters and a text of 9 lines |
+| R4, R5 | statuses new, sent, received, with `CEvtPublicGroupReportUpdated`, and as words in the CLI response; a relay user with group receipts off sends the receipt for a report and none for a post |
 | R6 | a second `APIReportPublicGroup` is refused before `reportAgainInterval`, and after it while a relay has the status received; after it without a receipt, the report is sent and the stored report replaced |
-| R7 | a relay without an operators' group: one item in its notes chat with the text of the post, the line of part 1 in its output, and the receipt; with a group: the item, the receipt, then the post; after the relay's removal from its group, also with a notice: the item and no post; the operators' group options without `--relay` are refused |
+| R7 | a relay without an operators' group: one item in its notes chat with the text of the post, the line of part 1 in its output, and the receipt; with a group: the item, the receipt, then the post; after the relay's removal from its group, also with a notice, and while the relay waits for the owners' review: the item and no post; the operators' group options without `--relay` are refused |
 | R8 | for a second report within `relayReportInterval`, the relay sends a receipt, and creates no item and no post; after the interval, a report with another reason is posted, and a report with the same reason is not |
 | R9 | relays 1 and 2 of operators' group A and relay 3 of operators' group B: one post in each group, and one item in the notes chat of each relay; the post in A is by the relay at place 0 |
-| R10 | the exact post text with and without each optional field; an `x.grp.relay.report` with a text of 400 characters, sent to the relays by `sendRelaysEvent` (tests/ChatTests/Groups.hs:14255-14263), is posted with its first 300 |
+| R10 | the exact post text with and without each optional field; an `x.grp.relay.report` with a text of 400 characters, sent to the relays by `sendRelaysEvent` (tests/ChatTests/Groups.hs:14255-14263), is posted with its first 300; a text of 10 lines is recorded with the lines from the 8th on joined into the 8th; a command in each of the channel's name, full name, short description and welcome message, the text, and the reporter's name and full name, and a command after a code span opened in another field, is replaced with `<user command removed>`, the last line kept as the only command; the printed line has no line breaks |
 | R11 | `/suspend ‹link›` with the link of the post, in the other scheme, and with the full address of a server of `shortLinkPresetServers`: the two relays of the group reply, a relay without the group stays silent; a command from a member, from a relay member, and a command quoted in a post: no reply and no change |
-| R13 | owners get the notice items, unread, with `chat_ts` of the group updated; subscribers get none; an owner's post is not delivered by the relay with suspended delivery, also after `/resume`; after `/resume` the next post is; a subscriber who joins while delivery is suspended gets no history; the relay's status and its web page are unchanged; an owner of version 23 who updates during the suspension, and a member made owner during it, get the notice item after their next post; an owner with the item gets no second one after a post |
+| R13 | owners get the notice items, unread, with `chat_ts` of the group updated; subscribers get none; an owner's post is not delivered by the relay with suspended delivery, also after `/resume`; after `/resume` the next post is; a subscriber who joins while delivery is suspended gets no history; the relay's status and its web page are unchanged; an owner of version 23 who updates during the suspension gets the notice item after the next post; an owner with the item gets no second one after a post |
 | R14 | `/leave`: the reply, subscribers see the relay leave, a new invitation is refused; `/allow`: the next invitation is accepted; `/delete` of a current row: the reply "Leave the channel first"; of a left row with a pending `relay_removed` job: "Still leaving"; after the job: the group is deleted, and the owner adds the relay again; `/delete` from an admin that is not an owner: the reply "Only owners of the operators' group can delete a channel." and no change |
 | R15 | `runRelayOperatorsGroupOption`: create makes the group and a link; the link stays after the first owner joins and after a restart; create and join with an operators' group: no change; join; delete as owner and as member: the group stays for the other members; delete, then join of another group; after the relay's removal from its group: join of another group, and delete |
 | R16 | the command menu is in the group profile; the first member via the link becomes owner; the second member via the link is held for review, and an owner accepts it; after a restart with the owner gone, a member via the link is still held for review; an owner's change of the command menu is restored; a member who joins via a link of another group of the relay user gets the role of that link |
