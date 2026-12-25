@@ -1,7 +1,7 @@
 # Long messages: decisions
 
 The owner's decisions.
-D1 to D4, D7 to D20 and D22 to D34 were made for this plan.
+D1 to D4, D7 to D20 and D22 to D35 were made for this plan.
 D5 was made for `plans/2026-12-05-message-parts/` of the branch `ep/message-parts`, as its D9.
 It covers a case that this plan has too: a channel relay of an older version.
 
@@ -355,6 +355,18 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
 - Date: 2026-12-25.
 - Place: the SimpleX group of the session, the owner's answer to item 9 of the behaviour changes of #8555.
 - Shapes: part 3, sections 1.2 and 6.
+
+### D35. One block where splitting does not fit
+- Decision: these messages keep one block, as on master; a longer one fails as too large and is not split:
+  - address auto-replies;
+  - business chat auto-replies;
+  - the first message to a contact connected by invitation;
+  - `/feed` posts.
+- Date: 2026-12-25.
+- Place: the SimpleX group of the session, the owner's answers to item 7 of the behaviour changes of #8555.
+- Shapes:
+  - R10;
+  - part 3, sections 6 and 7.
 
 ### D3. An update sends the whole message
 - Decision: an edit or another update sends the whole message.

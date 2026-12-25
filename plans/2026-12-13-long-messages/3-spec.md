@@ -286,7 +286,6 @@ sequenceDiagram
 
 A message sent alone, such as an edit to a contact, is delivered as on master.
 `sendDirectMessage_` then delivers its continuations with `deliverMsgConts`.
-A broadcast delivers the continuations of all its messages in one call, after it creates the items.
 
 ### 3.2. Receiving
 
@@ -480,7 +479,11 @@ Design choices of the build:
     It refuses the whole send before its messages are delivered.
     The rows of that send are already stored; the cleanup of messages deletes them after 30 days.
 17. Every sender of `x.msg.new` and `x.msg.update` through `createSndMessages` splits a message that is too large.
-    The first message to a prepared contact and a broadcast now check 16,000 characters too (R10).
+    Four paths keep one block, as on master (D35), with `assertOneBlock` before they send:
+    - address auto-replies;
+    - business chat auto-replies;
+    - the first message to a contact connected by invitation;
+    - `/feed`.
 18. A signed event is encoded with the limit of any event (D28).
     An element whose message body is within that limit and that is over its batch limit is a batch of its own.
     It is compressed when sent; on master a signed message in that band was not delivered by its sender.
@@ -515,15 +518,18 @@ Design choices of the build:
 `Library/Commands.hs`:
 - `assertMsgTextLength`: a text over 16,000 characters gives `SELargeMsg`.
   - It applies to sent messages and edits to contacts and groups.
-  - It applies to the first message to a prepared contact and to a broadcast.
   - It does not apply to notes or forwards.
 - The send and edit call sites are as on master: the split is in `createSndMessages` (D27).
-- `SendMessageBroadcast`: `deliverMsgConts` for all continuations, after the items are created.
+- `assertOneBlock` before the send (D35), in:
+  - `sendWelcomeMsg`;
+  - `APIConnectPreparedContact`, by invitation;
+  - `SendMessageBroadcast`.
 - `prepareSndItemsData`: the item's quote is the message's `sentQuote` when the send cut it (D31).
 
 `Library/Internal.hs`:
 - `createSndMessages`: on `SELargeMsg`, `fitLongMsg`, then the head and its continuations (D27);
   `sentQuote` is the head's quote;
+- `assertOneBlock`: `SELargeMsg` when the event's encode with a msgId of 12 bytes is over one block (D35);
 - `batchSendConnMessagesB`:
   - requests by `msgBatchReq`;
   - the continuations that fail are reported as chat errors;
@@ -552,6 +558,7 @@ Design choices of the build:
 - `continueGroupMessage`: the group's rule on SimpleX links in the main scope, as for the head.
 - `messageUpdate`, `groupMessageUpdate`: `setItemParts` from the update; `updateChanged`.
 - `runDeliveryJobWorker`: the job's body over the limit compressed to it, once per job (D28).
+- `sendAutoReply`, `sendGroupAutoReply`: `assertOneBlock` before the send (D35).
 
 `View.hs`:
 - `CEvtChatItemUpdated` of an item with `itemPartial`, whose new text extends the old: the added text only.
@@ -623,7 +630,8 @@ iOS `ComposeView.swift`, `SimpleXChat/ImageUtils.swift`:
   - three messages in one send arrive in order, the long one between two short ones;
   - the long one arrives whole.
 - "forward long message" (R5): received whole after a forward.
-- "send long message to feed" (D27): a contact receives the 15,999 characters of `/feed` whole.
+- "first message by invitation over one block fails as too large" (D35):
+  - `SELargeMsg` for the message, and the contacts still connect, as on master.
 - "edit of a message without parts does not write its parts" (D26), SQLite only:
   - the recipient's query stats have no write of `parts_expected` after the edit of an ordinary message.
 - "complete long message with its reactions and links" (R3, D20):
@@ -655,7 +663,7 @@ iOS `ComposeView.swift`, `SimpleXChat/ImageUtils.swift`:
   - an edit of a partial item;
   - the edit's start is shown at once, and its continuation completes it.
 - "complete long messages of two members whose blocks are interleaved" (R3, R9):
-  - two heads with the same message ID from two members, then their continuations;
+  - the heads of two members, then their continuations;
   - each continuation completes the item of its author.
 - "complete long messages of two members whose blocks are interleaved by forwarding" (R3, R9):
   - the same, with one member's blocks forwarded by the host.

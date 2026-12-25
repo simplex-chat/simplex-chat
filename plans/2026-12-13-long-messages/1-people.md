@@ -183,7 +183,11 @@ Source: D2, D3 and D7.
 - Where 16,000 characters need over 4 blocks, R1 refuses them.
   This happens with emoji alone or with Han-only Chinese beside an image.
   Such a text fits up to the numbers of section 6.
-- Source: D8, D13 and D19.
+- These keep one block, as today, and a longer one is refused as too large:
+  - address and business chat auto-replies;
+  - the first message to a contact connected by invitation;
+  - `/feed` posts.
+- Source: D8, D13, D19 and D35.
 
 ### R2
 
