@@ -242,7 +242,8 @@ When `LocalChatLayout.current` is `ChatLayoutMode.Terminal` (each view compares 
   wide, 0.75 of it when it is tall or square (`isTallMedia`: width × 0.97 ≤ height); classic: `fixedMediaWidth`, 0.75 of
   min(500dp, the window less 100dp) for tall media (`imageViewFullWidth`). The media's shape is the size that
   `rememberMediaSize` (`Images.kt`) returns (ep, 25 Dec): the item's media size when it is its file's; else, for an
-  image whose file is received, the size in the file's first 16 KB, read off the UI thread, the item laid out from the
+  image whose file is received, on a desktop linked to a mobile once the file arrives from the mobile, the size in the
+  file's first 16 KB, read off the UI thread, the item laid out from the
   next size until the read returns and again when it gives another shape; else the item's media size; else the
   preview's. A video and a link preview take no size from a file. The image and the player inside the media box
   fill it (`Modifier.mediaContentWidth`). The box's layout takes at most `fixedMediaWidth`, or `DEFAULT_MAX_IMAGE_WIDTH`
