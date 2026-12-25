@@ -913,7 +913,7 @@ testGroupLongMessageMention ps = do
         sendRawBody bob bobToAlice "\1\2\3\9" $ XMsgCont (SharedMsgId "\1\2\3\8") " @alice"
         alice <## " @alice"
 
-sendRawBody ::MsgEncodingI e => TestCC -> ConnId -> ByteString -> ChatMsgEvent e -> IO ()
+sendRawBody :: MsgEncodingI e => TestCC -> ConnId -> ByteString -> ChatMsgEvent e -> IO ()
 sendRawBody cc connId sharedId evt = agentSendBody cc connId $ chatMsgToBody $ ChatMessage supportedChatVRange (Just $ SharedMsgId sharedId) evt
 
 testGroupSignedMessageAtBlockLimit :: HasCallStack => TestParams -> IO ()
