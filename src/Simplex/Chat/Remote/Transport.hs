@@ -12,15 +12,16 @@ import qualified Data.ByteString as B
 import Data.ByteString.Builder (Builder, byteString)
 import qualified Data.ByteString.Lazy as LB
 import Data.Word (Word32)
+import GHC.IO.Handle.Internals (ioe_EOF)
 import Simplex.Chat.Remote.Types
-import Simplex.Chat.Util (chunkSize)
 import Simplex.FileTransfer.Description (FileDigest (..))
 import Simplex.FileTransfer.Transport (ReceiveFileError (..), receiveSbFile)
 import qualified Simplex.Messaging.Crypto as C
-import Simplex.Messaging.Crypto.File (CryptoFile, CryptoFileHandle, FTCryptoError (..))
+import Simplex.Messaging.Crypto.File (CryptoFile, CryptoFileHandle)
 import qualified Simplex.Messaging.Crypto.File as CF
 import qualified Simplex.Messaging.Crypto.Lazy as LC
 import Simplex.Messaging.Encoding
+import Simplex.Messaging.Transport.HTTP2.File (fileBlockSize)
 import Simplex.Messaging.Util (liftError, liftError', liftEitherWith)
 import Simplex.RemoteControl.Types (RCErrorType (..))
 import UnliftIO
@@ -35,22 +36,17 @@ prepareEncryptedFile (sk, nonce) f = do
 sendEncryptedFile :: EncryptedFile -> (Builder -> IO ()) -> IO ()
 sendEncryptedFile ((h, sz), sbState) send = do
   send $ byteString $ smpEncode ('\x01', sz + fromIntegral C.authTagSize)
-  either throwIO pure <=< runExceptT $ do
-    sbState' <- sendChunks sbState $ toInteger sz
-    CF.hGetTag h
-    liftIO $ send $ byteString $ BA.convert $ LC.sbAuth sbState'
+  go sbState sz
   where
-    sendChunks :: LC.SbState -> Integer -> ExceptT FTCryptoError IO LC.SbState
-    sendChunks sb size
-      | size == 0 = pure sb
-      | otherwise = do
-          let chSize = min size chunkSize
-              chSize' = fromIntegral chSize
-          ch <- liftIO $ CF.hGet h chSize'
-          when (B.length ch /= chSize') $ throwError $ FTCEFileIOError "sending file: unexpected EOF"
-          let (encCh, sb') = LC.sbEncryptChunk sb ch
-          liftIO $ send $ byteString encCh
-          sendChunks sb' $ size - chSize
+    go sb 0 = do
+      either throwIO pure =<< runExceptT (CF.hGetTag h)
+      send $ byteString $ BA.convert $ LC.sbAuth sb
+    go sb n = do
+      ch <- CF.hGet h $ min fileBlockSize $ fromIntegral n
+      when (B.null ch) ioe_EOF
+      let (encCh, sb') = LC.sbEncryptChunk sb ch
+      send $ byteString encCh
+      go sb' $ n - fromIntegral (B.length ch)
 
 receiveEncryptedFile :: C.SbKeyNonce -> (Int -> IO ByteString) -> Word32 -> FileDigest -> FilePath -> ExceptT RemoteProtocolError IO ()
 receiveEncryptedFile (sk, nonce) getChunk fileSize fileDigest toPath = do
