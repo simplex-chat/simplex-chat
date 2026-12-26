@@ -53,7 +53,6 @@ struct ReportChannelView: View {
                                 .disabled(true)
                         }
                         TextEditor(text: $text)
-                            .foregroundColor(channelReportTextFits(text) ? theme.colors.onBackground : .red)
                     }
                     .padding(.horizontal, -5)
                     .padding(.top, -8)
