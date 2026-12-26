@@ -380,9 +380,11 @@ fun cachedNotificationIconOrDecode(dataUri: String, scope: PictureScope, onDecod
     }
   }
 
-private val notificationIcons: MutableMap<String, ImageBitmap> = Collections.synchronizedMap(object : LinkedHashMap<String, ImageBitmap>(16, 0.75f, true) {
-  override fun removeEldestEntry(eldest: Map.Entry<String, ImageBitmap>): Boolean = size > 16
+private fun <K, V> lruMap(maxEntries: Int): MutableMap<K, V> = Collections.synchronizedMap(object : LinkedHashMap<K, V>(maxEntries, 0.75f, true) {
+  override fun removeEldestEntry(eldest: Map.Entry<K, V>): Boolean = size > maxEntries
 })
+
+private val notificationIcons: MutableMap<String, ImageBitmap> = lruMap(16)
 
 fun cachedNotificationIcon(dataUri: String): ImageBitmap? = cachedIconPreview(dataUri) ?: notificationIcons[dataUri]
 
@@ -408,9 +410,7 @@ fun withNotificationIcon(dataUri: String?, waitMs: Long, show: (ImageBitmap?) ->
   }
 }
 
-private val previewSizes: MutableMap<String, IntSize> = Collections.synchronizedMap(object : LinkedHashMap<String, IntSize>(1000, 0.75f, true) {
-  override fun removeEldestEntry(eldest: Map.Entry<String, IntSize>): Boolean = size > 1000
-})
+private val previewSizes: MutableMap<String, IntSize> = lruMap(1000)
 
 private val unknownPreviewSize = IntSize(16, 9)
 
@@ -435,9 +435,7 @@ fun rememberPreviewSize(dataUri: String, preview: ImageBitmap?): IntSize {
   return if (preview == null || preview === errorPicture) read else IntSize(preview.width, preview.height)
 }
 
-private val loadedPictureSizes: MutableMap<String, IntSize> = Collections.synchronizedMap(object : LinkedHashMap<String, IntSize>(1000, 0.75f, true) {
-  override fun removeEldestEntry(eldest: Map.Entry<String, IntSize>): Boolean = size > 1000
-})
+private val loadedPictureSizes: MutableMap<String, IntSize> = lruMap(1000)
 
 @OptIn(ExperimentalCoroutinesApi::class)
 private val loadedPictureSizeReader = Dispatchers.IO.limitedParallelism(1)
