@@ -6725,7 +6725,7 @@ sealed class RemoteHostSessionState {
   @Serializable @SerialName("connecting") class Connecting(val invitation: String): RemoteHostSessionState()
   @Serializable @SerialName("pendingConfirmation") class PendingConfirmation(val sessionCode: String): RemoteHostSessionState()
   @Serializable @SerialName("confirmed") data class Confirmed(val sessionCode: String): RemoteHostSessionState()
-  @Serializable @SerialName("connected") data class Connected(val sessionCode: String, val encryptFiles: Boolean): RemoteHostSessionState()
+  @Serializable @SerialName("connected") data class Connected(val sessionCode: String, val hostEncryptsFiles: Boolean): RemoteHostSessionState()
 }
 
 @Serializable

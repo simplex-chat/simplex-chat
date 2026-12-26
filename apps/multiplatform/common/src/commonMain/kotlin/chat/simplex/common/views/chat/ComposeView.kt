@@ -292,7 +292,7 @@ fun chatItemPreview(chatItem: ChatItem): ComposePreview {
 fun showSendTextAsFileAlert(sendAsFile: () -> Unit) =
   AlertManager.shared.showAlertDialog(
     title = generalGetString(MR.strings.message_too_long),
-    text = if ((chatModel.currentRemoteHost.value?.sessionState as? RemoteHostSessionState.Connected)?.encryptFiles ?: chatController.appPrefs.privacyEncryptLocalFiles.get()) {
+    text = if ((chatModel.currentRemoteHost.value?.sessionState as? RemoteHostSessionState.Connected)?.hostEncryptsFiles ?: chatController.appPrefs.privacyEncryptLocalFiles.get()) {
       generalGetString(MR.strings.send_text_as_file)
     } else {
       generalGetString(MR.strings.send_text_as_file) + "\n" + generalGetString(MR.strings.text_file_saved_unencrypted)

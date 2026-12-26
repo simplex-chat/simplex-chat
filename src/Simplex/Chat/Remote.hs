@@ -220,7 +220,7 @@ startRemoteHost rh_ rcAddrPrefs_ port_ = do
         _ -> Left $ ChatErrorRemoteHost rhKey RHEBadState
       chatWriteVar currentRemoteHost $ Just remoteHostId -- this is required for commands to be passed to remote host
       let RemoteHostClient {encryption = RemoteCrypto {compression}, encryptHostFiles} = rhClient
-          remoteHost = rhi {sessionState = Just RHSConnected {sessionCode, encryptFiles = encryptHostFiles}} :: RemoteHostInfo
+          remoteHost = rhi {sessionState = Just RHSConnected {sessionCode, hostEncryptsFiles = encryptHostFiles}} :: RemoteHostInfo
       toView $ CEvtRemoteHostConnected {remoteHost, compression}
     upsertRemoteHost :: RCHostPairing -> Maybe RemoteHostInfo -> Maybe RCCtrlAddress -> Text -> SessionSeq -> RemoteHostSessionState -> CM RemoteHostInfo
     upsertRemoteHost pairing'@RCHostPairing {knownHost = kh_} rhi_ rcAddr_ hostDeviceName sseq state = do

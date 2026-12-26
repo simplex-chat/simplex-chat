@@ -138,7 +138,7 @@ continueGroupMessage ::
 // views/chat/ComposeView.kt
 const val MAX_MSG_TEXT_LENGTH = 16_000
 // the second line MR.strings.text_file_saved_unencrypted while files are not encrypted (D30):
-// RemoteHostSessionState.Connected.encryptFiles of a linked phone, else appPrefs.privacyEncryptLocalFiles
+// RemoteHostSessionState.Connected.hostEncryptsFiles of a linked phone, else appPrefs.privacyEncryptLocalFiles
 fun showSendTextAsFileAlert(sendAsFile: () -> Unit)
 // the composed message without its text, then textFile
 suspend fun sendMessageAsync(..., textFile: CryptoFile? = null): List<ChatItem>?
@@ -153,7 +153,7 @@ suspend fun storeRemoteFile(rhId: Long, storeEncrypted: Boolean?, localFile: Cry
 -- Controller.hs: /store remote file <rhId>[ encrypt=on|off][ key=<key> nonce=<nonce>] <path> (D36)
 StoreRemoteFile {remoteHostId :: RemoteHostId, storeEncrypted :: Maybe Bool, localFile :: CryptoFile}
 -- Remote/Types.hs: the phone's file encryption, for the alert (D30)
-RHSConnected {sessionCode :: Text, encryptFiles :: Bool}
+RHSConnected {sessionCode :: Text, hostEncryptsFiles :: Bool}
 -- Remote.hs: an encrypted file to a phone that does not encrypt is decrypted in memory, uploaded with
 -- remoteStoreData, and deleted; to a phone that encrypts, it is uploaded as it is and kept encrypted (D36);
 -- CEFileSize for an encrypted file over maxInMemoryFileSize, 1 MB, to a phone that does not encrypt
