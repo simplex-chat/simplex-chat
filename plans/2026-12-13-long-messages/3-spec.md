@@ -33,13 +33,13 @@ olderAppsLine = "\n!- ... (long message, upgrade the app)!" -- the end of every 
 
 -- the length and SHA-256 of a continuation's text
 msgPart :: Text -> MsgPart
--- the text and the continuations of x.msg.new and x.msg.update, with the setter of both;
--- the continuations only when there are at most maxMoreParts
+-- the text and the continuations of x.msg.new and x.msg.update, with the setter of both
 eventText ::
   ChatMsgEvent e -> Maybe (Text, Maybe (NonEmpty MsgPart), Text -> Maybe (NonEmpty MsgPart) -> ChatMsgEvent e)
--- moreParts = Just _ in x.msg.new or x.msg.update: a pattern match, checked before eventText
-hasMoreParts :: ChatMsgEvent e -> Bool
+-- moreParts of x.msg.new or x.msg.update: a pattern match, checked before eventText
 eventMoreParts :: ChatMsgEvent e -> Maybe (NonEmpty MsgPart)
+-- in the parser of x.msg.new and x.msg.update: parts kept only within maxMoreParts and on content with text
+validMoreParts :: MsgContent -> Maybe (NonEmpty MsgPart) -> Maybe (NonEmpty MsgPart)
 -- the texts after the start that match the parts, in order, up to the first that does not match
 partsAfter :: Text -> NonEmpty MsgPart -> Text -> [Text]
 -- an update differs from the item: its start and the item's texts that match its parts against the item's content
@@ -48,6 +48,8 @@ updateChanged :: Maybe (NonEmpty MsgPart) -> MsgContent -> MsgContent -> Bool
 headStart :: ChatMsgEvent e -> ChatMsgEvent e
 -- the UTF-8 size of the text, the preview image and the quoted text: the encoded event is at least this long (D41)
 minEncodedSize :: ChatMsgEvent e -> Int
+-- a link, image, video or chat link: content with a preview (D31)
+hasPreview :: MsgContent -> Bool
 -- for an event too large for one block (D27, D41): the head with the start of the text and moreParts,
 -- and the texts of the continuations; Nothing without text to split or over maxMoreParts continuations
 splitLongMsg :: VersionRangeChat -> ChatMsgEvent 'Json -> Maybe (ChatMsgEvent 'Json, NonEmpty Text)
@@ -580,7 +582,8 @@ Design choices of the build:
     The batchers read the body's length only for an element that does not fit alone.
     `encodeFwdElementBodyLen` yields a forward element and its body's length from one encode.
 19. `assertMsgTextLength` counts characters only for a text over 16,000 bytes in UTF-8.
-20. `headStart` and `eventMoreParts` call `eventText` only for an event with `moreParts`.
+20. `headStart` calls `eventText` only for an event with `moreParts`, which the parser keeps only within 3 parts
+    and on content with text (`validMoreParts`).
     For a received message without them, both return at a pattern match and build nothing.
 
 `Protocol.hs` (section 1.1 and section 4):

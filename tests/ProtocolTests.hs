@@ -330,6 +330,9 @@ decodeChatMessageTest = describe "Chat message encoding/decoding" $ do
   it "x.msg.new simple text - with more parts" $
     "{\"v\":\"9\",\"event\":\"x.msg.new\",\"params\":{\"content\":{\"text\":\"hello\",\"type\":\"text\"},\"moreParts\":[{\"partLength\":4,\"partHash\":\"AQID\"}]}}"
       #==# XMsgNew ((mcSimple (MCText "hello")) {moreParts = Just [MsgPart {partLength = 4, partHash = B64UrlByteString "\1\2\3"}]})
+  it "x.msg.new simple text - more than 3 parts are not parsed" $
+    "{\"v\":\"9\",\"event\":\"x.msg.new\",\"params\":{\"content\":{\"text\":\"hello\",\"type\":\"text\"},\"moreParts\":[{\"partLength\":4,\"partHash\":\"AQID\"},{\"partLength\":4,\"partHash\":\"AQID\"},{\"partLength\":4,\"partHash\":\"AQID\"},{\"partLength\":4,\"partHash\":\"AQID\"}]}}"
+      ==# XMsgNew (mcSimple (MCText "hello"))
   it "x.msg.new simple text - high priority message" $
     "{\"v\":\"9\",\"event\":\"x.msg.new\",\"params\":{\"content\":{\"text\":\"hello\",\"type\":\"text\"},\"priority\":1}}"
       #==# XMsgNew ((mcSimple (MCText "hello")) {priority = MPHigh})

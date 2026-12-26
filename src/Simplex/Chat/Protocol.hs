@@ -1120,18 +1120,16 @@ eventText = \case
     textOf content moreParts $ \c ps -> XMsgUpdate {msgId, content = c, mentions, ttl, live, scope, asGroup, priority, asNew, moreParts = ps}
   _ -> Nothing
   where
-    textOf c ps setContent = (\t -> (t, mfilter ((<= maxMoreParts) . length) ps, \t' -> setContent (c {text = t'} :: MsgContent))) <$> splittableText c
-
-hasMoreParts :: ChatMsgEvent e -> Bool
-hasMoreParts = \case
-  XMsgNew MsgContainer {moreParts = Just _} -> True
-  XMsgUpdate {moreParts = Just _} -> True
-  _ -> False
+    textOf c ps setContent = (\t -> (t, ps, \t' -> setContent (c {text = t'} :: MsgContent))) <$> splittableText c
 
 eventMoreParts :: ChatMsgEvent e -> Maybe (L.NonEmpty MsgPart)
-eventMoreParts ev
-  | hasMoreParts ev = eventText ev >>= \(_, parts, _) -> parts
-  | otherwise = Nothing
+eventMoreParts = \case
+  XMsgNew MsgContainer {moreParts} -> moreParts
+  XMsgUpdate {moreParts} -> moreParts
+  _ -> Nothing
+
+validMoreParts :: MsgContent -> Maybe (L.NonEmpty MsgPart) -> Maybe (L.NonEmpty MsgPart)
+validMoreParts mc parts = mfilter ((<= maxMoreParts) . length) parts <* splittableText mc
 
 partsAfter :: Text -> L.NonEmpty MsgPart -> Text -> [Text]
 partsAfter start parts t = maybe [] (matching $ L.toList parts) $ T.stripPrefix start t
@@ -1153,8 +1151,8 @@ updateChanged parts mc oldMC = case (parts, splittableText mc, splittableText ol
 
 headStart :: ChatMsgEvent e -> ChatMsgEvent e
 headStart ev
-  | hasMoreParts ev = fromMaybe ev $ do
-      (t, parts@(Just _), setText) <- eventText ev
+  | isJust (eventMoreParts ev) = fromMaybe ev $ do
+      (t, parts, setText) <- eventText ev
       (`setText` parts) <$> T.stripSuffix olderAppsLine t
   | otherwise = ev
 
@@ -1187,12 +1185,14 @@ fitLongMsg vr = \case
   evt -> splitText evt
   where
     splitText = fmap (fmap L.toList) . splitLongMsg vr
-    hasPreview = \case
-      MCLink {} -> True
-      MCImage {} -> True
-      MCVideo {} -> True
-      MCChat {} -> True
-      _ -> False
+
+hasPreview :: MsgContent -> Bool
+hasPreview = \case
+  MCLink {} -> True
+  MCImage {} -> True
+  MCVideo {} -> True
+  MCChat {} -> True
+  _ -> False
 
 splitLongMsg :: VersionRangeChat -> ChatMsgEvent 'Json -> Maybe (ChatMsgEvent 'Json, L.NonEmpty Text)
 splitLongMsg vr evt = do
@@ -1210,7 +1210,7 @@ splitLongMsg vr evt = do
     contTexts :: Int -> Text -> Maybe [Text]
     contTexts n r
       | T.null r = Just []
-      | n == 0 || T.null c = Nothing
+      | n == 0 = Nothing
       | otherwise = (c :) <$> contTexts (n - 1) r'
       where
         (c, r') = splitAtJsonSize contRoom r
@@ -1699,7 +1699,7 @@ appJsonToCM fwdDepth AppMessageJson {v, msgId, event, params} = do
     opt key = JT.parseEither (.:? key) params
     msg :: CMEventTag 'Json -> Either String (ChatMsgEvent 'Json)
     msg = \case
-      XMsgNew_ -> XMsgNew <$> JT.parseEither parseJSON (J.Object params)
+      XMsgNew_ -> XMsgNew . (\mc@MsgContainer {content, moreParts} -> (mc :: MsgContainer) {moreParts = validMoreParts content moreParts}) <$> JT.parseEither parseJSON (J.Object params)
       XMsgFileDescr_ -> XMsgFileDescr <$> p "msgId" <*> p "fileDescr" <*> opt "fileExpires" <*> opt "fileBadge"
       XMsgUpdate_ -> do
         msgId' <- p "msgId"
@@ -1711,7 +1711,7 @@ appJsonToCM fwdDepth AppMessageJson {v, msgId, event, params} = do
         asGroup <- opt "asGroup"
         priority <- fromMaybe MPNormal <$> opt "priority"
         asNew <- opt "asNew"
-        moreParts <- opt "moreParts"
+        moreParts <- validMoreParts content <$> opt "moreParts"
         pure XMsgUpdate {msgId = msgId', content, mentions, ttl, live, scope, asGroup, priority, asNew, moreParts}
       XMsgCont_ -> XMsgCont <$> p "msgId" <*> p "text"
       XMsgDel_ -> XMsgDel <$> p "msgId" <*> opt "memberId" <*> opt "scope" <*> (fromMaybe False <$> opt "onlyHistory")
