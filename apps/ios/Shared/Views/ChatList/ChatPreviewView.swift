@@ -376,7 +376,9 @@ struct ChatPreviewView: View {
             } else if contact.sendMsgToConnect {
                 Text("Open to connect")
             } else if contact.nextAcceptContactRequest {
-                Text("Open to accept")
+                contact.contactRequestId != nil && contact.activeConn?.connStatus == .new
+                ? Text("failed to accept")
+                : Text("Open to accept")
             } else if !contact.sndReady && contact.activeConn != nil && contact.active {
                 (contact.preparedContact?.uiConnLinkType == .con && !contact.isBot) || contact.contactGroupMemberId != nil
                 ? Text("contact should accept…")
