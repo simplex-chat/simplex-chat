@@ -384,7 +384,7 @@ CREATE TABLE test_chat_schema.chat_item_messages (
     message_id bigint NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    msg_cont smallint
+    msg_part text
 );
 
 

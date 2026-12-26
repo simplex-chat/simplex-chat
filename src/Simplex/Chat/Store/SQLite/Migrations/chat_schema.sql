@@ -542,7 +542,7 @@ CREATE TABLE chat_item_messages(
   message_id INTEGER NOT NULL UNIQUE REFERENCES messages ON DELETE CASCADE,
   created_at TEXT NOT NULL DEFAULT(datetime('now')),
   updated_at TEXT NOT NULL DEFAULT(datetime('now')),
-  msg_cont INTEGER,
+  msg_part TEXT,
   UNIQUE(chat_item_id, message_id)
 ) STRICT;
 CREATE TABLE calls(

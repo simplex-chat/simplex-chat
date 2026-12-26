@@ -1112,6 +1112,17 @@ SEARCH chat_items USING INDEX idx_chat_items_groups_item_viewed (user_id=?)
 USE TEMP B-TREE FOR ORDER BY
 
 Query: 
+            SELECT chat_item_id, parts_expected
+            FROM chat_items
+            WHERE user_id = ? AND group_id = ? AND shared_msg_id = ? AND parts_expected IS NOT NULL
+              AND (group_member_id = ? OR group_member_id IS NULL)
+            ORDER BY chat_item_id DESC
+            LIMIT 1
+          
+Plan:
+SEARCH chat_items USING INDEX idx_chat_items_group_id_shared_msg_id (group_id=? AND shared_msg_id=?)
+
+Query: 
             SELECT conn_req_contact, group_id
             FROM user_contact_links
             WHERE user_id = ? AND user_contact_link_id = ?
@@ -4238,7 +4249,7 @@ Plan:
 SEARCH chat_items USING INDEX idx_chat_items_timed_delete_at (user_id=? AND timed_delete_at>? AND timed_delete_at<?)
 
 Query: 
-        SELECT chat_item_id, msg_cont
+        SELECT chat_item_id, msg_part
         FROM chat_item_messages
         WHERE message_id IN (
           SELECT message_id
@@ -5936,6 +5947,14 @@ Plan:
 SEARCH chat_item_versions USING INTEGER PRIMARY KEY (rowid=?)
 SCALAR SUBQUERY 1
 SEARCH chat_item_versions USING COVERING INDEX idx_chat_item_versions_chat_item_id (chat_item_id=?)
+
+Query: 
+      UPDATE chat_items
+      SET item_content = ?, item_text = ?, item_live = ?, has_link = ?, parts_expected = ?, updated_at = ?
+      WHERE chat_item_id = ?
+    
+Plan:
+SEARCH chat_items USING INTEGER PRIMARY KEY (rowid=?)
 
 Query: 
       UPDATE chat_items
@@ -8389,7 +8408,7 @@ Plan:
 Query: INSERT INTO chat_item_messages (chat_item_id, message_id, created_at, updated_at) VALUES (?,?,?,?)
 Plan:
 
-Query: INSERT INTO chat_item_messages (chat_item_id, message_id, msg_cont, created_at, updated_at) VALUES (?,?,?,?,?)
+Query: INSERT INTO chat_item_messages (chat_item_id, message_id, msg_part, created_at, updated_at) VALUES (?,?,?,?,?)
 Plan:
 
 Query: INSERT INTO contact_profiles (display_name, full_name, short_descr, description, image, chat_peer_type, user_id, preferences, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?)
@@ -8771,6 +8790,10 @@ Query: SELECT chat_item_id FROM chat_items WHERE user_id = ? AND group_id = ? AN
 Plan:
 SEARCH chat_items USING INDEX idx_chat_items_group_shared_msg_id (user_id=? AND group_id=? AND group_member_id=? AND shared_msg_id=?)
 
+Query: SELECT chat_item_id, parts_expected FROM chat_items WHERE user_id = ? AND contact_id = ? AND shared_msg_id = ? AND parts_expected IS NOT NULL
+Plan:
+SEARCH chat_items USING INDEX idx_chat_items_direct_shared_msg_id (user_id=? AND contact_id=? AND shared_msg_id=?)
+
 Query: SELECT chat_item_id, shared_msg_id FROM chat_items WHERE user_id = ? AND group_id = ? AND group_member_id = ?
 Plan:
 SEARCH chat_items USING COVERING INDEX idx_chat_items_group_shared_msg_id (user_id=? AND group_id=? AND group_member_id=?)
@@ -8942,6 +8965,12 @@ SEARCH m USING INTEGER PRIMARY KEY (rowid=?)
 USE TEMP B-TREE FOR ORDER BY
 
 Query: SELECT d.agent_msg_id FROM chat_item_messages i JOIN msg_deliveries d ON d.message_id = i.message_id WHERE i.chat_item_id = ? ORDER BY d.agent_msg_id
+Plan:
+SEARCH i USING COVERING INDEX sqlite_autoindex_chat_item_messages_2 (chat_item_id=?)
+SEARCH d USING INDEX idx_msg_deliveries_message_id (message_id=?)
+USE TEMP B-TREE FOR ORDER BY
+
+Query: SELECT d.delivery_status FROM chat_item_messages i JOIN msg_deliveries d ON d.message_id = i.message_id WHERE i.chat_item_id = ? ORDER BY d.agent_msg_id
 Plan:
 SEARCH i USING COVERING INDEX sqlite_autoindex_chat_item_messages_2 (chat_item_id=?)
 SEARCH d USING INDEX idx_msg_deliveries_message_id (message_id=?)
@@ -9505,6 +9534,10 @@ SEARCH badge_store_receipts USING INTEGER PRIMARY KEY (rowid=?)
 Query: UPDATE badge_store_receipts SET user_id = ?, payment = ?, next_attempt_at = ?, retry_delay = NULL, retry_count = 0, credit_error = NULL, hold_kind = ? WHERE badge_store_receipt_id = ? AND payment IS NULL
 Plan:
 SEARCH badge_store_receipts USING INTEGER PRIMARY KEY (rowid=?)
+
+Query: UPDATE chat_item_messages SET msg_part = ? WHERE chat_item_id = ? AND message_id = ?
+Plan:
+SEARCH chat_item_messages USING INDEX sqlite_autoindex_chat_item_messages_2 (chat_item_id=? AND message_id=?)
 
 Query: UPDATE chat_items SET created_at = ? WHERE chat_item_id = ?
 Plan:
