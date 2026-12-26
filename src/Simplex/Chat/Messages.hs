@@ -1249,6 +1249,11 @@ attachMsgConts = uncurry (<>) . foldr addMsg ([], [])
     addMsg (ACMEventTag _ XMsgCont_, cont) (conts, msgs) = (cont : conts, msgs)
     addMsg (_, msg) (conts, msgs) = ([], msg {msgConts = conts} : msgs)
 
+data ExpectedParts = ExpectedParts {nextParts :: NonEmpty MsgPart, headMentions :: Map MemberName MsgMention}
+
+eventExpectedParts :: Map MemberName MsgMention -> ChatMsgEvent e -> Maybe ExpectedParts
+eventExpectedParts mentions = fmap (`ExpectedParts` mentions) . eventMoreParts
+
 data MsgPartRole = MPRFirst | MPRMiddle | MPRLast
   deriving (Eq, Show)
 
@@ -1513,6 +1518,8 @@ instance ChatTypeI c => ToJSON (CIDeleted c) where
 $(JQ.deriveJSON (sumTypeJSON $ dropPrefix "CIFF") ''CIForwardedFrom)
 
 $(JQ.deriveJSON defaultJSON ''CITimed)
+
+$(JQ.deriveJSON defaultJSON ''ExpectedParts)
 
 $(JQ.deriveJSON (enumJSON $ dropPrefix "SSP") ''SndCIStatusProgress)
 

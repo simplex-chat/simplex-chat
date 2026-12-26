@@ -69,10 +69,11 @@ module Simplex.Chat.Store.Messages
     createGroupCIMentions,
     updateGroupCIMentions,
     updateGroupCIUserMention,
-    updateCIHasLink,
     setItemParts,
-    getItemParts,
-    getItemHeadMentions,
+    getDirectItemParts,
+    getGroupItemParts,
+    updatedChatItem,
+    updateContinuedChatItem,
     updateLastChatItemVersion,
     deleteGroupChatItem,
     updateGroupChatItemModerated,
@@ -160,7 +161,6 @@ import Control.Monad
 import Control.Monad.Except
 import Control.Monad.IO.Class
 import Crypto.Random (ChaChaDRG)
-import qualified Data.Aeson as J
 import Data.Bifunctor (first)
 import Data.ByteString.Char8 (ByteString)
 import Data.Char (toLower)
@@ -2922,41 +2922,50 @@ updateGroupCIUserMention db cxt user@User {userId} g@GroupInfo {membership} scop
       Just CIQuote {chatDir = CIQGroupSnd} -> True
       _ -> False
 
-updateCIHasLink :: DB.Connection -> Bool -> ChatItem c d -> IO (ChatItem c d)
-updateCIHasLink db hasLink' ci@ChatItem {meta = meta@CIMeta {itemId, hasLink = BoolDef hasLink}}
-  | hasLink' == hasLink = pure ci
-  | otherwise = do
-      DB.execute db "UPDATE chat_items SET has_link = ? WHERE chat_item_id = ?" (BI hasLink', itemId)
-      pure ci {meta = meta {hasLink = BoolDef hasLink'}}
-
-setItemParts :: DB.Connection -> Maybe (NonEmpty MsgPart) -> ChatItem c d -> IO (ChatItem c d)
+setItemParts :: DB.Connection -> Maybe ExpectedParts -> ChatItem c d -> IO (ChatItem c d)
 setItemParts db parts ci@ChatItem {meta = meta@CIMeta {itemId, itemPartial}}
   | isNothing parts && isNothing itemPartial = pure ci
   | otherwise = do
       DB.execute db "UPDATE chat_items SET parts_expected = ? WHERE chat_item_id = ?" (encodeJSON <$> parts, itemId)
       pure ci {meta = meta {itemPartial = justTrue $ isJust parts}}
 
-getItemParts :: DB.Connection -> ChatItemId -> IO (Maybe (NonEmpty MsgPart))
-getItemParts db itemId =
-  join <$> maybeFirstRow (\(Only parts) -> decodeJSON =<< parts) (DB.query db "SELECT parts_expected FROM chat_items WHERE chat_item_id = ?" (Only itemId))
+getDirectItemParts :: DB.Connection -> User -> ContactId -> SharedMsgId -> IO (Maybe (ChatItemId, ExpectedParts))
+getDirectItemParts db User {userId} contactId sharedMsgId =
+  join
+    <$> maybeFirstRow
+      (\(itemId, parts) -> (itemId,) <$> decodeJSON parts)
+      (DB.query db "SELECT chat_item_id, parts_expected FROM chat_items WHERE user_id = ? AND contact_id = ? AND shared_msg_id = ? AND parts_expected IS NOT NULL" (userId, contactId, sharedMsgId))
 
-getItemHeadMentions :: DB.Connection -> ChatItemId -> IO (Map MemberName MsgMention)
-getItemHeadMentions db itemId =
-  maybe M.empty headMentions <$> maybeFirstRow fromOnly (DB.query db headQuery (Only itemId))
-  where
-    headQuery =
-      [sql|
-        SELECT m.msg_body
-        FROM chat_item_messages i
-        JOIN messages m ON m.message_id = i.message_id
-        WHERE i.chat_item_id = ?
-        ORDER BY i.message_id DESC
-        LIMIT 1
-      |]
-    headMentions body = case J.eitherDecodeStrict' body :: Either String (ChatMessage 'Json) of
-      Right ChatMessage {chatMsgEvent = XMsgNew MsgContainer {mentions = MsgMentions mentions}} -> mentions
-      Right ChatMessage {chatMsgEvent = XMsgUpdate {mentions}} -> mentions
-      _ -> M.empty
+getGroupItemParts :: DB.Connection -> User -> GroupInfo -> Maybe GroupMemberId -> SharedMsgId -> IO (Maybe (ChatItemId, ExpectedParts))
+getGroupItemParts db User {userId} GroupInfo {groupId} groupMemberId_ sharedMsgId =
+  join
+    <$> maybeFirstRow
+      (\(itemId, parts) -> (itemId,) <$> decodeJSON parts)
+      ( DB.query
+          db
+          [sql|
+            SELECT chat_item_id, parts_expected
+            FROM chat_items
+            WHERE user_id = ? AND group_id = ? AND shared_msg_id = ? AND parts_expected IS NOT NULL
+              AND (group_member_id = ? OR group_member_id IS NULL)
+            ORDER BY chat_item_id DESC
+            LIMIT 1
+          |]
+          (userId, groupId, sharedMsgId, groupMemberId_)
+      )
+
+updateContinuedChatItem :: MsgDirectionI d => DB.Connection -> ChatItem c d -> Bool -> Maybe ExpectedParts -> IO (ChatItem c d)
+updateContinuedChatItem db ci@ChatItem {content, meta = meta@CIMeta {itemId, itemText, itemLive}} hasLink' parts = do
+  currentTs <- getCurrentTime
+  DB.execute
+    db
+    [sql|
+      UPDATE chat_items
+      SET item_content = ?, item_text = ?, item_live = ?, has_link = ?, parts_expected = ?, updated_at = ?
+      WHERE chat_item_id = ?
+    |]
+    (content, itemText, BI <$> itemLive, BI hasLink', encodeJSON <$> parts, currentTs, itemId)
+  pure ci {meta = meta {hasLink = BoolDef hasLink', itemPartial = justTrue $ isJust parts, updatedAt = currentTs}}
 
 updateLastChatItemVersion :: DB.Connection -> ChatItemId -> MsgContent -> IO ()
 updateLastChatItemVersion db itemId msgContent =

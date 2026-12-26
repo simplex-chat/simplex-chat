@@ -91,20 +91,26 @@ attachMsgConts :: [(ACMEventTag, SndMessage)] -> [SndMessage]
 ### 1.3. Store, `Store/Messages.hs`
 
 ```haskell
--- the parts still expected; Nothing when the item is complete;
--- no write when both the parts and the item's itemPartial are Nothing
-setItemParts :: DB.Connection -> Maybe (NonEmpty MsgPart) -> ChatItem c d -> IO (ChatItem c d)
-getItemParts :: DB.Connection -> ChatItemId -> IO (Maybe (NonEmpty MsgPart))
--- the mentions of the item's latest message, its head
-getItemHeadMentions :: DB.Connection -> ChatItemId -> IO (Map MemberName MsgMention)
+-- Messages.hs: the parts still expected and the head's mentions, the JSON of parts_expected
+data ExpectedParts = ExpectedParts {nextParts :: NonEmpty MsgPart, headMentions :: Map MemberName MsgMention}
+eventExpectedParts :: Map MemberName MsgMention -> ChatMsgEvent e -> Maybe ExpectedParts
+-- Store/Messages.hs: Nothing when the item is complete; no write when both are Nothing
+setItemParts :: DB.Connection -> Maybe ExpectedParts -> ChatItem c d -> IO (ChatItem c d)
+-- the item that expects a continuation: by shared message id, with parts_expected IS NOT NULL;
+-- in a group, of the member or of the group (group_member_id NULL)
+getDirectItemParts :: DB.Connection -> User -> ContactId -> SharedMsgId -> IO (Maybe (ChatItemId, ExpectedParts))
+getGroupItemParts :: DB.Connection -> User -> GroupInfo -> Maybe GroupMemberId -> SharedMsgId -> IO (Maybe (ChatItemId, ExpectedParts))
+-- one UPDATE: item_content, item_text, item_live, has_link, parts_expected, updated_at
+updateContinuedChatItem :: MsgDirectionI d => DB.Connection -> ChatItem c d -> Bool -> Maybe ExpectedParts -> IO (ChatItem c d)
 -- the text of the item's latest version, for an edited item
 updateLastChatItemVersion :: DB.Connection -> ChatItemId -> MsgContent -> IO ()
--- has_link of the text so far
-updateCIHasLink :: DB.Connection -> Bool -> ChatItem c d -> IO (ChatItem c d)
 ```
 
 `itemPartial` is `parts_expected IS NOT NULL` in the queries of one item.
-`parts_expected` itself is read by item id, only when a continuation arrives.
+A continuation costs, in a contact chat: the lookup of its item, the item and its reactions, the version and the update;
+in a group: the lookup, the item with its mentions and reactions, its scope, the version and the update,
+and the mentions only when they change. A continuation that is not expected or does not match costs the lookup only.
+The new text is parsed once, by `updatedChatItem`.
 
 ### 1.4. Sending and receiving
 
@@ -365,13 +371,13 @@ sequenceDiagram
   participant S as Store
   N->>R: x.msg.new with moreParts [p1, p2]
   R->>R: headStart; newContentMessage or newGroupContentMessage, as now
-  R->>S: saveRcvChatItem': the item, then setItemParts [p1, p2]
+  R->>S: saveRcvChatItem': the item, then setItemParts [p1, p2] with the head's mentions
   N->>R: x.msg.cont, text t1
-  R->>S: the item by its shared msg id and author; getItemParts
+  R->>S: getDirectItemParts or getGroupItemParts: the item that expects it
   R->>R: msgPart t1 == p1, at any time
-  R->>S: the text appended; setItemParts [p2]
+  R->>S: the item; updateContinuedChatItem: the text appended, parts [p2]
   N->>R: x.msg.cont, text t2
-  R->>S: the text appended; setItemParts Nothing: complete
+  R->>S: updateContinuedChatItem: parts Nothing, complete
   Note over R: a relay or an admin creates a delivery task for each block when it arrives
   Note over R: the head and the last block with the message's notification, the others without
 ```
@@ -512,8 +518,8 @@ ALTER TABLE chat_items ADD COLUMN parts_expected TEXT;
 ALTER TABLE chat_item_messages ADD COLUMN msg_part TEXT;
 ```
 
-- `parts_expected`: the JSON of the parts still expected; NULL on a complete item.
-- It is read by item id, so it needs no index (D26).
+- `parts_expected`: the JSON of the parts still expected and the head's mentions; NULL on a complete item.
+- It is read with the item's shared message id, by the existing indexes of that lookup, so it needs no index (D26).
 - `msg_part`: "first", "middle" or "last" on the rows of a sent long message's blocks;
   NULL on every other row, edits' continuations included, with no backfill (D40).
 - It is read with the row by the existing lookup of a delivery report, so it needs no index.
@@ -532,12 +538,12 @@ Design choices of the build:
    An event that needs over 4 blocks gets `Nothing`, so it is refused with `SELargeMsg`, as on master.
    So the quote of a reply that fits costs nothing more (D31).
 5. A continuation that does not match is dropped with a log, as any other; no "bad signature" item is created.
-6. The mentions of a continuation are resolved with the mentions of the item's latest message, its head.
+6. The mentions of a continuation are resolved with the head's mentions, stored with the parts expected.
 7. Each continuation also updates the item's last version, so an edited item's history has the whole text.
-8. A continuation finds its item by the sender's member id, else as a channel post.
+8. A continuation finds its item among the sender's items, or as a channel post without a member, in one query.
    A channel post is continued by an owner, or by a relay's forward without an author (`validSender`).
    So its rest from any relay completes it.
-9. A partial item is found only by the continuation that names it, by item id (D26).
+9. A partial item is found only by the continuation that names it (D26).
    No query looks for an author's partial items, so other messages cost nothing more.
 10. `createSndMessages` creates the continuations without signing: `x.msg.cont` is never signed.
 11. History sends each batch in its own agent call, as on master.
