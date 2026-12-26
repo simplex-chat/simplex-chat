@@ -2961,7 +2961,7 @@ processChatCommand cxt nm = \case
           (g@(GIK gInfo _), contact, member_) <- deleteConnOnError agentConnId $ checkAddMember user
           case member_ of
             Nothing -> do
-              member <- deleteConnOnError agentConnId . withFastStore $ \db -> createNewContactMember db gVar user gInfo contact memRole agentConnId cReq subMode
+              member <- withFastStore $ \db -> createNewContactMember db gVar user gInfo contact memRole agentConnId cReq subMode
               sendGrpInvitation user contact g member cReq
               pure $ CRSentGroupInvitation user gInfo contact member
             Just member -> do
@@ -3011,7 +3011,7 @@ processChatCommand cxt nm = \case
           (g@(GIK gInfo _), viaGInfo, m, mConn, member_) <- deleteConnOnError agentConnId $ checkAddMember user
           case member_ of
             Nothing -> do
-              member <- deleteConnOnError agentConnId . withFastStore $ \db -> createNewMemberViaGroup db gVar cxt user gInfo m mConn memRole agentConnId cReq subMode
+              member <- withFastStore $ \db -> createNewMemberViaGroup db gVar cxt user gInfo m mConn memRole agentConnId cReq subMode
               sendGrpInvitationViaGroup user viaGInfo m mConn g member cReq
               pure $ CRSentGroupInvitationViaGroup user gInfo member viaGInfo m
             Just member -> do
@@ -3521,7 +3521,8 @@ processChatCommand cxt nm = \case
       (gInfo@GroupInfo {groupProfile = p}, gLink) <- deleteConnOnError connId $ do
         gInfo <- checkCreateGroupLink user
         (gInfo,) <$> withFastStore (\db -> createGroupLink db gVar user gInfo connId ccLink' groupLinkId mRole subMode)
-      when (p /= groupProfile) $
+      ChatConfig {updateGroupLinksFromApp} <- asks config
+      when (p /= groupProfile && not updateGroupLinksFromApp) $
         (withFastStore (\db -> getGroupInfoKeys db cxt user groupId) >>= \g -> setGroupLinkDataAsync user g gLink)
           `catchAllErrors` eToView
       pure $ CRGroupLinkCreated user gInfo gLink
@@ -4588,13 +4589,13 @@ processChatCommand cxt nm = \case
       let chatV = initialChatVersion
       gVar <- asks random
       (connId, _) <- withAgent $ \a -> prepareConnectionToJoin a (aUserId user) True cReq PQSupportOff
-      deleteConnOnError connId . withFastStore $ \db -> do
+      withFastStore $ \db -> do
         relayMember <- createRelayForOwner db cxt gVar user gInfo relay
         groupRelay <- createGroupRelayRecord db gInfo relayMember relay
         conn <- createRelayConnection db cxt user (groupMemberId' relayMember) connId ConnPrepared chatV subMode
         pure (cReq, relayMember, conn, groupRelay)
     joinGroupRelay :: User -> GroupInfoKeys -> ShortLinkContact -> SubscriptionMode -> (ConnReqContact, GroupMember, Connection, GroupRelay) -> CM GroupRelay
-    joinGroupRelay user g@(GIK gInfo@GroupInfo {membership} gks) groupSLink subMode (cReq, relayMember, conn, groupRelay@GroupRelay {groupRelayId}) = do
+    joinGroupRelay user g@(GIK gInfo@GroupInfo {membership} gks) groupSLink subMode (cReq, relayMember, conn, groupRelay) = do
       let GroupMember {memberRole = userRole, memberId = userMemberId} = membership
           GroupMember {memberId = relayMemberId} = relayMember
       membershipProfile <- membershipHandshakeProfile user gInfo
@@ -4610,11 +4611,9 @@ processChatCommand cxt nm = \case
       dm <- encodeConnInfoSigning PQSupportOff (groupMsgSigning False g msg) msg
       sqSecured <- withAgent $ \a -> joinConnection a nm (aUserId user) (aConnId conn) True cReq dm PQSupportOff subMode
       let newConnStatus = if sqSecured then ConnSndReady else ConnJoined
-      withGroupLock "addGroupRelays" (groupId' gInfo) . withFastStore $ \db -> do
-        liftIO $ do
-          void $ updateConnectionStatusFromTo db conn ConnPrepared newConnStatus
-          void $ updateRelayStatusFromTo db groupRelay RSNew RSInvited
-        getGroupRelayById db groupRelayId
+      withGroupLock "addGroupRelays" (groupId' gInfo) . withFastStore' $ \db -> do
+        void $ updateConnectionStatusFromTo db conn ConnPrepared newConnStatus
+        updateRelayStatusFromTo db groupRelay RSNew RSInvited
     privateGetUser :: UserId -> CM User
     privateGetUser userId =
       tryAllErrors (withStore (`getUser` userId)) >>= \case
