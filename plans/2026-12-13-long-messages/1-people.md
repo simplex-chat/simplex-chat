@@ -73,9 +73,9 @@ Reply:
 
 The sender:
 - Today: a sent message shows the latest report of its delivery, also of an edit; "received" stays.
-- After: an error of any block of the message or of an edit shows, also over "received" (D40).
+- After, in a contact chat: an error of any block of the message or of an edit shows, also over "received" (D40).
   - It stays until the next edit is sent.
-  - In a group, the same holds for each member's status; the message's icon is computed as today.
+- In a group, statuses are as today.
 
 The recipient:
 - Today: one message, one notification.
@@ -313,17 +313,15 @@ Source: D2, D3 and D7.
 
 ### R12 (U1, U2, U3)
 
-- The sender's message shows the send error of any of its blocks:
+- In a contact chat, the sender's message shows the send error of any of its blocks:
   - the head;
   - a continuation;
   - a block of an edit.
 - The error replaces any status, also "received".
-- It stays when a later continuation is sent, and when the message is received.
-- It is cleared when the head of the next edit is sent.
-- A warning replaces only "sending" and "sent".
-- "Received" replaces any status except an error.
-- In a group, each member's status follows these rules.
-  The message's icon is computed from them as today.
+- Other reports of a continuation do not change the status.
+- "Received" does not replace an error.
+- The error is cleared when the head of the next edit is sent.
+- In a group, statuses are as today: a member's error shows only in that member's delivery status.
 - Source: D40.
 
 Threat model:

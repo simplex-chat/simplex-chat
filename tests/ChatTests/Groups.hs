@@ -111,7 +111,6 @@ chatGroupTests = do
     it "complete long messages of two members whose blocks are interleaved" testGroupLongMessagesInterleaved
     it "complete long messages of two members whose blocks are interleaved by forwarding" testGroupLongMessagesInterleavedForwarded
     it "mention the user in a continuation" testGroupLongMessageMention
-    it "show the send error of a member's continuation in that member's status until an edit is sent" testGroupLongMessageSndError
     it "send signed message over one block only by its signature whole" testGroupSignedMessageAtBlockLimit
     it "chain addresses in group messages are signed" testGroupChainAddressSigned
     it "create group with incognito membership" testNewGroupIncognito
@@ -914,38 +913,10 @@ testGroupLongMessageMention ps = do
         sendRawBody bob bobToAlice "\1\2\3\9" $ XMsgCont (SharedMsgId "\1\2\3\8") " @alice"
         alice <## " @alice"
 
-testGroupLongMessageSndError :: HasCallStack => TestParams -> IO ()
-testGroupLongMessageSndError =
-  testChat3 aliceProfile bobProfile cathProfile $
-    \alice bob cath -> do
-      createGroup3 "team" alice bob cath
-      Right _ <- sendChatCmdStr (chatController alice) ("#team " <> multilineText 'й' 16)
-      concurrently_
-        (receiveLongText bob "#team alice> " "" $ multilineText 'й' 16)
-        (receiveLongText cath "#team alice> " "" $ multilineText 'й' 16)
-      ciId <- lastItemId alice
-      memberSndStatuses alice ciId `shouldEventuallyReturn` ["snd_rcvd", "snd_rcvd"]
-      pendingDeliveries alice ciId `shouldEventuallyReturn` 0
-      bobConnId <- relayConnIdToMember alice "bob"
-      _ : cont : _ <- memberItemAgentMsgIds alice ciId "bob"
-      agentMsgError alice bobConnId cont
-      memberSndStatuses alice ciId `shouldReturn` ["snd_error", "snd_rcvd"]
-      Right _ <- sendChatCmdStr (chatController alice) ("/_update item #1 " <> ciId <> " text hello")
-      concurrently_
-        (bob <# "#team alice> [edited] hello")
-        (cath <# "#team alice> [edited] hello")
-      memberSndStatuses alice ciId `shouldEventuallyReturn` ["snd_sent", "snd_rcvd"]
-      sndItemStatus alice ciId `shouldReturn` "snd_rcvd"
-
 sndItemStatus :: TestCC -> String -> IO String
 sndItemStatus cc ciId = do
   [Only st] <- withCCTransaction cc $ \db -> DB.query db "SELECT item_status FROM chat_items WHERE chat_item_id = ?" (Only (read ciId :: Int64))
   pure $ takeWhile (/= ' ') st
-
-memberSndStatuses :: TestCC -> String -> IO [String]
-memberSndStatuses cc ciId =
-  map (takeWhile (/= ' ') . fromOnly)
-    <$> withCCTransaction cc (\db -> DB.query db "SELECT group_snd_item_status FROM group_snd_item_statuses WHERE chat_item_id = ? ORDER BY group_member_id" (Only (read ciId :: Int64)))
 
 pendingDeliveries :: TestCC -> String -> IO Int
 pendingDeliveries cc ciId = do
@@ -957,11 +928,6 @@ itemAgentMsgIds :: TestCC -> String -> IO [Int64]
 itemAgentMsgIds cc ciId =
   map fromOnly
     <$> withCCTransaction cc (\db -> DB.query db "SELECT d.agent_msg_id FROM chat_item_messages i JOIN msg_deliveries d ON d.message_id = i.message_id WHERE i.chat_item_id = ? ORDER BY d.agent_msg_id" (Only (read ciId :: Int64)))
-
-memberItemAgentMsgIds :: TestCC -> String -> T.Text -> IO [Int64]
-memberItemAgentMsgIds cc ciId name =
-  map fromOnly
-    <$> withCCTransaction cc (\db -> DB.query db "SELECT d.agent_msg_id FROM chat_item_messages i JOIN msg_deliveries d ON d.message_id = i.message_id JOIN connections c ON c.connection_id = d.connection_id JOIN group_members m ON m.group_member_id = c.group_member_id WHERE i.chat_item_id = ? AND m.local_display_name = ? ORDER BY d.agent_msg_id" (read ciId :: Int64, name))
 
 agentMsgError :: TestCC -> ConnId -> Int64 -> IO ()
 agentMsgError cc connId msgId = runReaderT (runExceptT $ processAgentMessage "" connId $ MERR msgId $ INTERNAL "test") (chatController cc) >>= either (fail . show) pure

@@ -3213,10 +3213,10 @@ getGroupMemberCIBySharedMsgId db user@User {userId} g@GroupInfo {groupId} member
         (GCUserMember, userId, groupId, memberId, sharedMsgId)
   getGroupCIWithReactions db user g itemId
 
-getGroupChatItemsByAgentMsgId :: DB.Connection -> User -> GroupInfo -> Int64 -> AgentMsgId -> IO [(CChatItem 'CTGroup, Bool)]
+getGroupChatItemsByAgentMsgId :: DB.Connection -> User -> GroupInfo -> Int64 -> AgentMsgId -> IO [CChatItem 'CTGroup]
 getGroupChatItemsByAgentMsgId db user g connId msgId = do
   itemIds <- getChatItemIdsByAgentMsgId db connId msgId
-  catMaybes <$> mapM (\(itemId, msgCont) -> eitherToMaybe . fmap (,msgCont) <$> runExceptT (getGroupChatItem db user g itemId)) itemIds
+  catMaybes <$> mapM (fmap eitherToMaybe . runExceptT . getGroupChatItem db user g . fst) itemIds
 
 getGroupChatItem :: DB.Connection -> User -> GroupInfo -> ChatItemId -> ExceptT StoreError IO (CChatItem 'CTGroup)
 getGroupChatItem db User {userId, userContactId} g@GroupInfo {groupId} itemId = ExceptT $ do

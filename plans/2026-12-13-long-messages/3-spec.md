@@ -195,7 +195,7 @@ insertChatItemConts :: DB.Connection -> ChatItemId -> [SndMessage] -> UTCTime ->
 getChatItemIdsByAgentMsgId :: DB.Connection -> Int64 -> AgentMsgId -> IO [(ChatItemId, Bool)]
 ```
 
-`updateDirectItemsStatus'` and `updateGroupMemSndStatus'` in Subscriber.hs decide by the current and the new status:
+`updateDirectItemsStatus'` in Subscriber.hs decides by the current and the new status of an item in a contact chat:
 
 | Current | New | Replaced |
 |---|---|---|
@@ -206,8 +206,7 @@ getChatItemIdsByAgentMsgId :: DB.Connection -> Int64 -> AgentMsgId -> IO [(ChatI
 | other | other, of a continuation | no |
 
 An equal status is no change.
-`updateGroupItemsStatus` updates a member's status also on an item received by all members;
-it then neither recounts the item's status nor writes `via_proxy`, as on master.
+Group member statuses are as on master: a continuation's report updates that member's status as any message's does.
 
 ## 2. State machines
 
@@ -744,9 +743,6 @@ iOS `ComposeView.swift`, `SimpleXChat/ImageUtils.swift`:
   - mode mentions only: a head without the mention, then its continuation with it;
   - the same with the item read before its continuation;
   - mode all: the same.
-- "show the send error of a member's continuation in that member's status until an edit is sent" (R12, D40):
-  - both members received; a continuation to one of them fails: that member's status is an error, the other's is not;
-  - an edit's head is sent: that member's status is sent, the other's stays received, and the item stays received.
 - "send signed message over one block only by its signature whole" (R1, D28):
   - a signed group message of about 15,560 bytes of JSON reaches a member without continuations.
 - "should send long channel post and its history" (R5, R6):
