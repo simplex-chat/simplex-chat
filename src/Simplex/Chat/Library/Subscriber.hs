@@ -1591,7 +1591,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                         CChatItem SMDRcv ci@ChatItem {content = CIRcvMsgContent oldMC, media = oldMedia}
                           | mc /= oldMC -> do
                               currentTs <- liftIO getCurrentTime
-                              media <- if itemPicture mc Nothing /= itemPicture oldMC Nothing then lift $ itemMedia (CIRcvMsgContent mc) Nothing else pure oldMedia
+                              media <- if pictureChanged oldMedia oldMC mc Nothing then lift $ itemMedia (CIRcvMsgContent mc) Nothing else pure oldMedia
                               ci' <- withStore' $ \db -> do
                                 addInitialAndNewCIVersions db (chatItemId' ci) (chatItemTs' ci, oldMC) (currentTs, mc)
                                 updateDirectChatItem' db user contactId ci {media} (CIRcvMsgContent mc) True False Nothing Nothing
@@ -1621,7 +1621,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                               if mc /= oldMC
                                 then do
                                   currentTs <- liftIO getCurrentTime
-                                  media <- if itemPicture mc Nothing /= itemPicture oldMC Nothing then lift $ itemMedia (CIRcvMsgContent mc) Nothing else pure oldMedia
+                                  media <- if pictureChanged oldMedia oldMC mc Nothing then lift $ itemMedia (CIRcvMsgContent mc) Nothing else pure oldMedia
                                   ci' <- withStore' $ \db -> do
                                     addInitialAndNewCIVersions db (chatItemId' ci) (chatItemTs' ci, oldMC) (currentTs, mc)
                                     updateGroupChatItem db user groupId ci {media} (CIRcvMsgContent mc) True False Nothing
@@ -2165,7 +2165,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                       priority' = allowedPriority False priority_
                   if changed || fromMaybe False itemLive || priority' /= priority
                     then do
-                      media <- if itemPicture mc file /= itemPicture oldMC file then lift $ itemMedia content file else pure oldMedia
+                      media <- if pictureChanged oldMedia oldMC mc file then lift $ itemMedia content file else pure oldMedia
                       (ciR, ci') <- withStore' $ \db -> do
                         when changed $
                           addInitialAndNewCIVersions db (chatItemId' ci) (chatItemTs' ci, oldMC) (brokerTs, mc)
@@ -2465,7 +2465,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                   newTs_ = if asNew_ == Just True && isNothing scopeInfo && shown then asNewItemTs (chatItemTs' ci) brokerTs else Nothing
               if changed || fromMaybe False itemLive || priority' /= priority || isJust newTs_
                 then do
-                  media <- if itemPicture mc file /= itemPicture oldMC file then lift $ itemMedia content file else pure oldMedia
+                  media <- if pictureChanged oldMedia oldMC mc file then lift $ itemMedia content file else pure oldMedia
                   (cInfo, ci') <- withStore' $ \db -> do
                     when changed $
                       addInitialAndNewCIVersions db (chatItemId' ci) (chatItemTs' ci, oldMC) (brokerTs, mc)

@@ -134,7 +134,7 @@ chatFileTests = do
     it "a WebP file over 16 KB has its size from its first 16 KB" testMediaSizeWebP
     it "an edit that replaces a link preview gives the item the new preview's size, and a priority update without measuring keeps it" testMediaSizeEdited
     it "a group edit that replaces a link preview gives the item the new preview's size for its sender and members, and a priority update or a text edit without measuring keeps it" testMediaSizeGroupEdited
-    it "a caption edit of an image keeps its file's size on both sides without reading the file again, also without measuring, and an edit of its preview reads the file again, or leaves no size without measuring" testMediaSizeCaptionEdited
+    it "an edit of an image's caption or preview keeps its file's size on both sides without reading the file again, also without measuring, and an edit into a text leaves no size" testMediaSizeCaptionEdited
     it "a contact request whose message is replaced gives its item the new preview's size, and one whose text alone is replaced without measuring keeps it" testMediaSizeRequestUpdated
     it "the welcome message of an address has its preview's size" testMediaSizeWelcome
     it "note folder items have their picture's size, also after an edit, and a text edit without measuring keeps it" testMediaSizesNotes
@@ -2232,9 +2232,13 @@ testMediaSizeCaptionEdited =
     forM_ [alice, bob] $ \cc -> lastItemMedia cc 2 `shouldReturn` fromFile
     mapM_ (measureMedia True) [alice, bob]
     edit "another caption" (previewDataUri (9, 16))
-    forM_ [alice, bob] $ \cc -> lastItemMedia cc 2 `shouldReturn` Just (CIMedia 200 200 CIMSFile)
+    forM_ [alice, bob] $ \cc -> lastItemMedia cc 2 `shouldReturn` fromFile
     mapM_ (measureMedia False) [alice, bob]
     edit "another caption" preview
+    forM_ [alice, bob] $ \cc -> lastItemMedia cc 2 `shouldReturn` fromFile
+    alice ##> ("/_update item @2 " <> imageItemId <> " json {\"msgContent\": {\"type\": \"text\", \"text\": \"text\"}, \"mentions\": {}}")
+    alice <# "@bob [edited] text"
+    bob <# "alice> [edited] text"
     forM_ [alice, bob] $ \cc -> lastItemMedia cc 2 `shouldReturn` Nothing
 
 testMediaSizeRequestUpdated :: HasCallStack => TestParams -> IO ()

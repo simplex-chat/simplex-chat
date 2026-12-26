@@ -3185,6 +3185,11 @@ itemPicture mc ciFile = case mc of
   where
     file_ = ciFile >>= \CIFile {fileSource} -> fileSource
 
+pictureChanged :: Maybe CIMedia -> MsgContent -> MsgContent -> Maybe (CIFile d) -> Bool
+pictureChanged media oldMC mc ciFile = case (media, mc) of
+  (Just CIMedia {sizeFrom = CIMSFile}, MCImage {}) -> False
+  _ -> itemPicture oldMC ciFile /= itemPicture mc ciFile
+
 updateFileMedia :: User -> AChatItem -> CM AChatItem
 updateFileMedia user aci@(AChatItem cType d cInfo ci@ChatItem {content, file}) = case (ciMsgContent content, file) of
   (Just MCImage {}, Just CIFile {fileSource = Just source}) ->

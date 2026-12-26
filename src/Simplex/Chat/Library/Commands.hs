@@ -838,7 +838,7 @@ processChatCommand cxt nm = \case
                 then do
                   let event = XMsgUpdate itemSharedMId mc M.empty (ttl' <$> itemTimed) (justTrue . (live &&) =<< itemLive) Nothing Nothing priority' Nothing
                   (SndMessage {msgId}, _) <- sendDirectContactMessage user ct event
-                  media <- if itemPicture mc file /= itemPicture oldMC file then lift $ itemMedia (CISndMsgContent mc) file else pure oldMedia
+                  media <- if pictureChanged oldMedia oldMC mc file then lift $ itemMedia (CISndMsgContent mc) file else pure oldMedia
                   ci' <- withFastStore' $ \db -> do
                     when changed $
                       addInitialAndNewCIVersions db itemId (chatItemTs' ci, oldMC) (currentTs, mc)
@@ -877,7 +877,7 @@ processChatCommand cxt nm = \case
                           reuseSign = case msgVerified of Just (MVSigned _) -> True; _ -> False
                           msgFlags = MsgFlags {notification = updateHasNotification (isJust newTs_) priority' (Just priority)}
                       SndMessage {msgId, signedMsg_} <- sendGroupMessageFlags user g scope recipients (reuseSign || maybe False hasChainAddress ft_) msgFlags event
-                      media <- if itemPicture mc file /= itemPicture oldMC file then lift $ itemMedia (CISndMsgContent mc) file else pure oldMedia
+                      media <- if pictureChanged oldMedia oldMC mc file then lift $ itemMedia (CISndMsgContent mc) file else pure oldMedia
                       (cInfo, ci') <- withFastStore' $ \db -> do
                         when changed $
                           addInitialAndNewCIVersions db itemId (chatItemTs' ci, oldMC) (currentTs, mc)
@@ -910,7 +910,7 @@ processChatCommand cxt nm = \case
         CChatItem SMDSnd ci@ChatItem {content = CISndMsgContent oldMC, file, media = oldMedia}
           | mc == oldMC -> pure $ CRChatItemNotChanged user (AChatItem SCTLocal SMDSnd (LocalChat nf) ci)
           | otherwise -> do
-              media <- if itemPicture mc file /= itemPicture oldMC file then lift $ itemMedia (CISndMsgContent mc) file else pure oldMedia
+              media <- if pictureChanged oldMedia oldMC mc file then lift $ itemMedia (CISndMsgContent mc) file else pure oldMedia
               withFastStore' $ \db -> do
                 currentTs <- getCurrentTime
                 addInitialAndNewCIVersions db itemId (chatItemTs' ci, oldMC) (currentTs, mc)
