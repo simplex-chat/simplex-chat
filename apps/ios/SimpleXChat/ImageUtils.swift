@@ -64,8 +64,8 @@ public func previewRequest(_ base64Encoded: String?, box: CGSize? = nil) -> Pict
     }
 }
 
-public func previewCoverBox(_ side: CGFloat, _ base64Encoded: String?, scale: CGFloat, in scope: PictureScope) -> CGSize {
-    let ratio = previewSize(base64Encoded, in: scope).map { $0.width > 0 ? $0.height / $0.width : 1 } ?? 1
+public func previewCoverBox(_ side: CGFloat, _ base64Encoded: String?, media: CIMedia? = nil, scale: CGFloat, in scope: PictureScope) -> CGSize {
+    let ratio = mediaSize(media, preview: base64Encoded, in: scope).map { $0.width > 0 ? $0.height / $0.width : 1 } ?? 1
     return CGSize(width: side * scale * max(1, 1 / ratio), height: side * scale * max(1, ratio))
 }
 

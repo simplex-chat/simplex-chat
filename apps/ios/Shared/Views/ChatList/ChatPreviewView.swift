@@ -412,7 +412,7 @@ struct ChatPreviewView: View {
         case let .link(_, preview):
             smallContentPreview(size: dynamicMediaSize) {
                 ZStack(alignment: .topTrailing) {
-                    PictureView(previewRequest(preview.image, box: previewCoverBox(dynamicMediaSize, preview.image, scale: displayScale, in: pictureScope))) { picture in
+                    PictureView(previewRequest(preview.image, box: previewCoverBox(dynamicMediaSize, preview.image, media: ci.media, scale: displayScale, in: pictureScope))) { picture in
                         Image(uiImage: picture.image)
                             .resizable()
                             .aspectRatio(contentMode: .fill)

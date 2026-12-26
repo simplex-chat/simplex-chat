@@ -3138,6 +3138,31 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertEqual(decoded.settledHeight, decoded.firstHeight, accuracy: 1)
     }
 
+    @MainActor
+    func testChatListSquareOfAnItemWithASavedSizeReadsNoPreviewSize() throws {
+        func preview() throws -> String {
+            try previewUri(picture(CGSize(width: 40, height: 30), UIColor(hue: .random(in: 0...1), saturation: 1, brightness: 1, alpha: 1)))
+        }
+        let (image, video, link, older) = (try preview(), try preview(), try preview(), try preview())
+        var sizeReads: [String] = []
+        let open = chatImageOpen
+        chatImageOpen = { source, key, nonce, origin, width, height, info in
+            if let source, width == 0 && height == 0 { sizeReads.append(String(cString: source)) }
+            return open(source, key, nonce, origin, width, height, info)
+        }
+        defer { chatImageOpen = open }
+        func square(_ content: MsgContent, _ media: CIMedia?) throws {
+            let item = ChatItem(chatDir: .directRcv, meta: CIMeta.getSample(1, .now, "", .rcvRead), content: .rcvMsgContent(msgContent: content), media: media)
+            _ = try renderedOffTheMainThread(ChatPreviewView(chat: Chat(chatInfo: .direct(contact: Contact.sampleData), chatItems: [item]), progressByTimeout: .constant(false)))
+        }
+        try square(.image(text: "", image: image), CIMedia(width: 400, height: 300, sizeFrom: .file))
+        try square(.video(text: "", image: video, duration: 10), CIMedia(width: 40, height: 30, sizeFrom: .preview))
+        try square(.link(text: "", preview: LinkPreview(uri: "https://simplex.chat", title: "SimpleX", image: link)), CIMedia(width: 40, height: 30, sizeFrom: .preview))
+        XCTAssertEqual(sizeReads, [])
+        try square(.image(text: "", image: older), nil)
+        XCTAssertEqual(sizeReads, [older])
+    }
+
     func testMediaSizeFromTheFilesSavedSizeElseTheFilesFirstBytesElseThePreviewsSavedSizeElseThePreviewElse16To9() throws {
         let preview = try previewUri(picture(CGSize(width: 40, height: 31), UIColor(hue: .random(in: 0...1), saturation: 1, brightness: 1, alpha: 1)))
         let savedFile = CIMedia(width: 50, height: 40, sizeFrom: .file)

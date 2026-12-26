@@ -51,7 +51,7 @@ struct CIVideoView: View {
         let file = chatItem.file
         ZStack(alignment: smallView ? .topLeading : .center) {
             ZStack(alignment: .topLeading) {
-                PictureView(previewRequest(preview, box: smallView ? previewCoverBox(maxWidth, preview, scale: displayScale, in: pictureScope) : nil)) { previewPicture in
+                PictureView(previewRequest(preview, box: smallView ? previewCoverBox(maxWidth, preview, media: chatItem.media, scale: displayScale, in: pictureScope) : nil)) { previewPicture in
                     let preview = previewPicture.image
                     if let file {
                         if let urlDecrypted {
