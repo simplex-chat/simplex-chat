@@ -20,8 +20,10 @@ import chat.simplex.common.platform.*
 import chat.simplex.common.ui.theme.CurrentColors
 import chat.simplex.common.views.chat.ProviderMedia
 import chat.simplex.common.views.helpers.*
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.net.URI
 import kotlin.math.absoluteValue
 
@@ -200,7 +202,7 @@ private fun rememberFullPicture(file: CryptoFile, ciFile: CIFile?, media: CIMedi
       picture.value = CachedChatPicture(shown, screen)
       return@LaunchedEffect
     }
-    ciFile?.loadRemoteFile(false)
+    withContext(NonCancellable) { ciFile?.loadRemoteFile(false) }
     val decoded = PictureDecoder.decoded(PictureDecoder.pictures, "full ${file.filePath} $screen", scope) { pictureScope ->
       shown?.takeIf { pictureCovers(it.first, screen) || filePictureSize(media, file.filePath, file.cryptoArgs) == IntSize(it.first.width, it.first.height) }
         ?: decodeReceivedPicture(file.filePath, file.filePath, file.cryptoArgs, PictureOrigin.Others, screen, pictureScope)
