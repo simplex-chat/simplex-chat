@@ -46,6 +46,7 @@ import Data.String
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Text.Encoding (decodeLatin1, encodeUtf8)
+import Data.Text.Foreign (lengthWord8)
 import Data.Time.Clock (UTCTime)
 import Data.Time.Clock.System (systemToUTCTime, utcToSystemTime)
 import Data.Type.Equality
@@ -1215,7 +1216,7 @@ placeholderMsgId = SharedMsgId $ B.replicate 16 '0'
 
 splitAtJsonSize :: Int -> Text -> (Text, Text)
 splitAtJsonSize n s
-  | T.length s * 6 <= n = (s, "")
+  | lengthWord8 s * 6 <= n = (s, "")
   | otherwise = T.splitAt (length $ takeWhile (<= n) $ scanl1 (+) $ map jsonCharSize $ T.unpack s) s
 
 jsonCharSize :: Char -> Int

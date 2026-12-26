@@ -93,7 +93,6 @@ attachMsgConts :: [(ACMEventTag, SndMessage)] -> [SndMessage]
 ```haskell
 -- Messages.hs: the parts still expected and the head's mentions, the JSON of parts_expected
 data ExpectedParts = ExpectedParts {nextParts :: NonEmpty MsgPart, headMentions :: Map MemberName MsgMention}
-eventExpectedParts :: Map MemberName MsgMention -> ChatMsgEvent e -> Maybe ExpectedParts
 -- Store/Messages.hs: Nothing when the item is complete; no write when both are Nothing
 setItemParts :: DB.Connection -> Maybe ExpectedParts -> ChatItem c d -> IO (ChatItem c d)
 -- the item that expects a continuation: by shared message id, with parts_expected IS NOT NULL;

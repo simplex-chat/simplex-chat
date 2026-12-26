@@ -1251,9 +1251,6 @@ attachMsgConts = uncurry (<>) . foldr addMsg ([], [])
 
 data ExpectedParts = ExpectedParts {nextParts :: NonEmpty MsgPart, headMentions :: Map MemberName MsgMention}
 
-eventExpectedParts :: Map MemberName MsgMention -> ChatMsgEvent e -> Maybe ExpectedParts
-eventExpectedParts mentions = fmap (`ExpectedParts` mentions) . eventMoreParts
-
 data MsgPartRole = MPRFirst | MPRMiddle | MPRLast
   deriving (Eq, Show)
 
