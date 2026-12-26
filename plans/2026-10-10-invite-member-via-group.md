@@ -1,6 +1,6 @@
 # Inviting group members to other groups: implementation plan
 
-RFC: `docs/rfcs/2026-10-10-invite-member-via-group.md`.
+RFC: `docs/rfcs/done/2026-10-10-invite-member-via-group.md`.
 
 Branch: `ep/group-inv`.
 

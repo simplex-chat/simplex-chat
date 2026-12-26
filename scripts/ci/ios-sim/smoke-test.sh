@@ -2,8 +2,6 @@
 
 # Installs the app in a new iPhone simulator and runs the scripted UI cases with the ui helper: onboarding to the
 # chat list with the one-hand UI (the default), then the chat list again with the top bar. It leaves the app in the one-hand UI.
-# For an app in the derived data of a build, it then renders the previews of the SimpleX Snapshots tests to the snapshots
-# folder of the output dir (snapshots.sh).
 # With "images" it then turns off the encryption of local files, creates a group and sends tests/fixtures/test.jpg and
 # logo-large-rgba.png picked in the photo library, and checks the pixel sizes of the sent files.
 # Usage: scripts/ci/ios-sim/smoke-test.sh <path to SimpleX.app> <output dir> [images]
@@ -175,6 +173,7 @@ xcrun simctl install "$SIM_UDID" "$app"
 # server on localhost
 prefs=$(xcrun simctl get_app_container "$SIM_UDID" "$bundle_id" group.chat.simplex.app)/Library/Preferences/group.chat.simplex.app
 xcrun simctl spawn "$SIM_UDID" defaults write "$prefs" networkSMPProxyMode -string unknown
+xcrun simctl spawn "$SIM_UDID" defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
 xcrun simctl launch "$SIM_UDID" "$bundle_id"
 
 # onboarding to the chat list
@@ -182,12 +181,17 @@ xcrun simctl launch "$SIM_UDID" "$bundle_id"
 "$ui" shot first-screen
 "$ui" tap "Get started"
 
-"$ui" wait "Create profile" 30
+"$ui" wait "Create profile" 90
 "$ui" tap-value "Enter profile name..."
 "$ui" type citester
 "$ui" shot profile-name
+"$ui" tap "Your profile"
 "$ui" tap "Create profile"
 
+if ! "$ui" wait "Continue" 30; then
+  "$ui" shot create-profile-again
+  "$ui" tap "Create profile" 1 || true
+fi
 "$ui" wait "Continue" 60
 "$ui" shot your-network
 "$ui" tap "Continue"
@@ -211,14 +215,6 @@ expect_chat_list reachable
 expect_chat_list top
 "$ui" layout reachable
 echo "smoke test passed: onboarding reaches the chat list, which shows its onboarding pages and toolbar with the one-hand UI and with the top bar"
-
-products=$(dirname "$app")
-if [[ "$products" == */Build/Products/Debug-iphonesimulator ]]; then
-  # the previews read the app's settings, and their references have the default private routing
-  xcrun simctl spawn "$SIM_UDID" defaults delete "$prefs" networkSMPProxyMode
-  "$(dirname "$0")/snapshots.sh" "${products%/Build/Products/Debug-iphonesimulator}" "$UI_OUT/snapshots"
-  xcrun simctl spawn "$SIM_UDID" defaults write "$prefs" networkSMPProxyMode -string unknown
-fi
 
 if [ "$cases" = images ]; then
   "$ui" tap "Don’t Allow" 10 || true

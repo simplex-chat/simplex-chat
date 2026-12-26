@@ -39,8 +39,11 @@ import androidx.compose.ui.test.rightClick
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.test.runSkikoComposeUiTest
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.WindowState
 import chat.simplex.common.model.*
+import chat.simplex.common.simplexWindowState
 import chat.simplex.common.ui.theme.SimpleXTheme
 import chat.simplex.common.views.chat.*
 import chat.simplex.common.views.chat.item.*
@@ -95,6 +98,76 @@ class ReadMoreTest {
       tapReadMore()
       assertEquals(1, readMore, "$layout")
     }
+  }
+
+  @Test
+  fun lastLetterOfReadMoreTakesClicks() {
+    for (layout in listOf(ChatLayoutMode.Classic, ChatLayoutMode.Terminal)) runComposeUiTest {
+      var readMore = 0
+      setContent { ItemViews(listOf(recordedItems().first()), layout) { readMore++ } }
+      val node = onNode(hasText("Read more", substring = true) and placed, useUnmergedTree = true)
+      val e = textLayout(node.fetchSemanticsNode()).getBoundingBox("Read more".length - 1)
+      val at = Offset(e.left + e.width * 0.8f, e.center.y)
+      node.performMouseInput { click(at) }
+      waitForIdle()
+      assertEquals(1, readMore, "$layout: a click at $at, the last letter at $e")
+    }
+  }
+
+  @Test
+  fun hiddenPickersTakeNoClicks() {
+    val events = recordedEvents()
+    val info = chatInfo(events[0]) as ChatInfo.Group
+    val opened = mutableListOf<String>()
+    for ((picker, chatInfo, text) in listOf(Triple("commands", withCommands(info), ""), Triple("mentions", info, "draft"))) runComposeUiTest {
+      showChatWithDraft(newItem(events[0]), chatInfo, draft(text), windowHeight = 600)
+      val top = onNode(hasText("Read more", substring = true) and placed, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot.top
+      assertTrue(top > 600, "$picker: Read more at $top, above the window height of 600 dp")
+      if (clickReadMore()) opened += picker
+    }
+    assertEquals(listOf("commands", "mentions"), opened, "a click on Read more below the window height of 600 dp")
+  }
+
+  @Test
+  fun emptyPickersTakeNoClicks() {
+    val events = recordedEvents()
+    val info = chatInfo(events[0]) as ChatInfo.Group
+    val opened = mutableListOf<String>()
+    runComposeUiTest {
+      val composeState = showChatWithDraft(newItem(events[0]), withCommands(info), draft(""))
+      runOnIdle { composeState.value = draft("/") }
+      waitForIdle()
+      assertEquals(1, texts("/stop"), "the commands after /")
+      runOnIdle { composeState.value = draft("/zzz") }
+      waitForIdle()
+      if (clickReadMore()) opened += "commands"
+    }
+    ChatModel.membersLoaded.value = true
+    try {
+      runComposeUiTest {
+        showChatWithDraft(newItem(events[0]), info, draft("@zzz", listOf(FormattedText("@zzz", Format.Mention("zzz")))))
+        if (clickReadMore()) opened += "mentions"
+      }
+    } finally {
+      ChatModel.membersLoaded.value = false
+    }
+    assertEquals(listOf("commands", "mentions"), opened, "a click on Read more while a picker has nothing to show")
+  }
+
+  @Test
+  fun linkAtLineStartTakesClicks() = runComposeUiTest {
+    val email = "a@example.com"
+    val fts = listOf(FormattedText("first line\n"), FormattedText(email, Format.Email()))
+    val item = ChatItem.getSampleData(1, CIDirection.DirectRcv(), text = fts.joinToString("") { it.text }, status = CIStatus.RcvRead()).copy(formattedText = fts)
+    val opened = mutableListOf<String>()
+    val uriHandler = object : UriHandler { override fun openUri(uri: String) { opened += uri } }
+    setContent { ItemViews(listOf(item), ChatLayoutMode.Classic, uriHandler) {} }
+    val node = onNode(hasText(email, substring = true), useUnmergedTree = true)
+    val layout = textLayout(node.fetchSemanticsNode())
+    val a = layout.getBoundingBox(layout.layoutInput.text.text.indexOf(email))
+    node.performMouseInput { click(Offset(a.left + a.width * 0.2f, a.center.y)) }
+    waitForIdle()
+    assertEquals(listOf("mailto:$email"), opened, "a click on the left of the first letter of $email at $a")
   }
 
   @Test
@@ -380,6 +453,28 @@ class ReadMoreTest {
   private fun ComposeUiTest.textTopOrNull(nodeText: String): Float? =
     onAllNodes(hasText(nodeText, substring = true), useUnmergedTree = true).fetchSemanticsNodes().firstOrNull()?.boundsInRoot?.top
 
+  private fun withCommands(info: ChatInfo.Group): ChatInfo.Group =
+    info.copy(groupInfo = info.groupInfo.copy(groupProfile = info.groupInfo.groupProfile.copy(
+      groupPreferences = GroupPreferences(commands = listOf(ChatBotCommand.Command("stop", "Stop", null)))
+    )))
+
+  private fun draft(text: String, parsed: List<FormattedText> = emptyList()): ComposeState =
+    ComposeState(message = ComposeMessage(text), parsedMessage = parsed, useLinkPreviews = true)
+
+  private fun ComposeUiTest.showChatWithDraft(item: ChatItem, info: ChatInfo, draft: ComposeState, windowHeight: Int = 768): MutableState<ComposeState> {
+    simplexWindowState.windowState = WindowState(size = DpSize(1024.dp, windowHeight.dp))
+    val chat = mutableStateOf<Chat?>(Chat.sampleData.copy(chatInfo = info))
+    val composeState = mutableStateOf(draft)
+    showView { ChatWithItems(listOf(item), chat, composeState) }
+    return composeState
+  }
+
+  private fun ComposeUiTest.clickReadMore(): Boolean {
+    onNode(hasText("Read more", substring = true) and placed, useUnmergedTree = true).performMouseInput { click(Offset(4.dp.toPx(), centerY)) }
+    waitForIdle()
+    return texts("Read more") == 0
+  }
+
   private fun ComposeUiTest.tapReadMore(index: Int = 0) {
     onAllNodes(hasText("Read more", substring = true) and placed, useUnmergedTree = true)[index].performTouchInput { click(Offset(4.dp.toPx(), centerY)) }
     waitForIdle()
@@ -422,14 +517,14 @@ private fun ItemViews(items: List<ChatItem>, layout: ChatLayoutMode, uriHandler:
 }
 
 @Composable
-private fun ChatWithItems(chatItems: List<ChatItem>, chat: State<Chat?>) = BubblePreview {
+private fun ChatWithItems(chatItems: List<ChatItem>, chat: State<Chat?>, composeState: MutableState<ComposeState> = remember { mutableStateOf(ComposeState(useLinkPreviews = true)) }) = BubblePreview {
   SimpleXTheme {
     ChatLayout(
       chatsCtx = remember { ChatModel.ChatsContext(secondaryContextFilter = null).also { it.chatItems.replaceAll(chatItems) } },
       remoteHostId = remember { mutableStateOf(null) },
       chat = chat,
       unreadCount = remember { mutableStateOf(0) },
-      composeState = remember { mutableStateOf(ComposeState(useLinkPreviews = true)) },
+      composeState = composeState,
       composeView = { _ -> },
       scrollToItemId = remember { mutableStateOf(null) },
       attachmentOption = remember { mutableStateOf<AttachmentOption?>(null) },
