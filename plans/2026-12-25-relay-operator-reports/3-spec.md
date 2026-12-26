@@ -833,6 +833,8 @@ Android and desktop, `apps/multiplatform/common/src/commonMain/kotlin/chat/simpl
 | `model/SimpleXAPI.kt` | `ApiGetPublicGroupReport`, `ApiReportPublicGroup`, `CR.PublicGroupReport`, the event `publicGroupReportUpdated` |
 | `model/ChatModel.kt` | the types of section 1, `ChatRelayNotice` with `Suspended`, `Resumed`, `Text` and `Unknown`; the text of `RcvGroupEvent.RelayNotice`; `ChatItem.isRelayNotice` added; `mergeCategory` and `showNotification` with a case added |
 | `views/chat/ComposeView.kt` | `ownerRelayState` with `suspendedCount`; `OwnerChannelRelayBar` |
+| `views/chat/ChatView.kt` | previews of the notice items and of the relay bar with suspended relays |
+| `views/chat/ChatItemInfoView.kt` | `MemberDeliveryStatusView` at file scope, with the status icon and its alert text as parameters, for the relay rows of the report view |
 | `views/chat/item/ChatItemView.kt`, `FramedItemView.kt` | the notice item in a frame, its header and menu |
 | `views/newchat/AddChannelView.kt`, `views/chat/group/ChannelRelaysView.kt` | "suspended" of a relay with `deliverySuspended` |
 | `views/chat/group/GroupChatInfoView.kt` | the row after `ChannelRelaysButton`, from `apiGetPublicGroupReport` and the members that can receive a report |
@@ -840,6 +842,7 @@ Android and desktop, `apps/multiplatform/common/src/commonMain/kotlin/chat/simpl
 | `views/chat/group/ChannelReportView.kt`, new | the report view, with "Report again" |
 | `commonMain/moko-resources/base/strings.xml` | the strings of part 1 |
 | `desktopTest`: `PublicGroupReportTest.kt`, new; `SnapshotTest.kt` | fixture replay; previews of the row states, the two views, the notice items and the relay bar with suspended relays |
+| `desktopTest`: `LinkAlertsTest.kt`, `ModerationTest.kt` | the parameter `openChannelReport` of `GroupChatInfoLayout` |
 | `apps/multiplatform/spec`, `product` | the views, the API and the impact map |
 
 iOS, `apps/ios`:
@@ -848,12 +851,13 @@ iOS, `apps/ios`:
 |---|---|
 | `SimpleXChat/ChatTypes.swift` | the types of section 1; the text of `RcvGroupEvent.relayNotice`; `ChatItem.isRelayNotice` added; `mergeCategory` and `showNotification` with a case added |
 | `Shared/Model/AppAPITypes.swift`, `Shared/Model/SimpleXAPI.swift` | the commands, the response, the event |
+| `Shared/Model/ChatModel.swift` | `PublicGroupReportModel`: the report of the channel whose report view is open, updated by the event |
+| `Shared/Views/Chat/ChatItemInfoView.swift` | `MemberDeliveryStatusView`, a view at file scope with the status icon and its alert text as parameters, for the relay rows of the report view |
 | `Shared/Views/Chat/ComposeMessage/ComposeView.swift` | `ownerRelayState` with `suspendedCount`; `ownerChannelRelayBar` |
 | `Shared/Views/Chat/ChatItemView.swift`, `ChatItem/FramedItemView.swift`, `ChatView.swift` | the notice item in a frame, its header and menu |
 | `Shared/Views/NewChat/AddChannelView.swift`, `Shared/Views/Chat/Group/ChannelRelaysView.swift` | "suspended" of a relay with `deliverySuspended` |
 | `Shared/Views/Chat/Group/GroupChatInfoView.swift` | the row after `channelRelaysButton()`, a `NavigationLink` |
 | `Shared/Views/Chat/Group/ReportChannelView.swift`, `ChannelReportView.swift`, new | the two views; `project.pbxproj` |
-| `SimpleX Localizations`, `en.lproj` | the strings of part 1 |
 | `SimpleX Unit Tests/PublicGroupReportTests.swift`, new; `SimpleX Snapshots` | fixture replay; previews, as on Kotlin |
 | `SimpleX Unit Tests/RecordedCore.swift` | `singleFieldJSON` keeps the value of the field `notice` of an object with the tag `relayNotice` unconverted, with its `type` (RecordedCore.swift:84-97 exempts by tag value; this rule exempts by field) |
 | `spec`, `product`, `CODE.md` document map | the views, the API and the impact map |
@@ -929,4 +933,6 @@ The store service is unchanged until commit 2.
 
 What ships first:
 - the core commits go into one release;
-- commit 5 follows `core, ui: edit flag of commands in markdown`, a separate pull request.
+- this pull request is merged after #8669,
+  "core, android, desktop, ios: bot commands that a tap puts in the message box",
+  which adds the flag `edit` of commands in markdown.
