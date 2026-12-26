@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 840 429" width="840" height="429" role="img" aria-label="U13. A session while the phone is in the background">
+<rect width="840" height="429" fill="#faf9f6"/>
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#62666d"/></marker></defs>
+<text x="16.0" y="24.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="13" font-weight="600" fill="#1c1d20" text-anchor="start">U13. A session while the phone is in the background</text>
+<rect x="16.0" y="44.0" width="150.0" height="292.0" rx="16" fill="#ffffff" stroke="#b9b6ad" stroke-width="1.5"/>
+<clipPath id="c16_44"><rect x="17" y="45" width="148" height="290" rx="15"/></clipPath>
+<g clip-path="url(#c16_44)">
+<rect x="16.0" y="44.0" width="150.0" height="292.0" rx="0" fill="#30343b" stroke="none" stroke-width="1"/>
+<text x="91.0" y="92.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="22" font-weight="600" fill="#ffffff" text-anchor="middle">9:41</text>
+<text x="91.0" y="106.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.5" font-weight="400" fill="#d8dadd" text-anchor="middle">Monday 14 December</text>
+<rect x="21.0" y="114.0" width="140.0" height="59.0" rx="8" fill="#ffffff" stroke="#d6d3ca" stroke-width="1"/>
+<text x="29.0" y="125.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7" font-weight="600" fill="#62666d" text-anchor="start">SIMPLEX</text>
+<text x="29.0" y="136.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">Connected to Work laptop</text>
+<text x="29.0" y="147.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.8" font-weight="400" fill="#62666d" text-anchor="start">Via relay · 12:04</text>
+<text x="29.0" y="165.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.5" font-weight="600" fill="#1a73e8" text-anchor="start">DISCONNECT</text>
+</g>
+<rect x="16.0" y="341.0" width="26.2" height="12.0" rx="3" fill="#e3f2ea" stroke="none" stroke-width="1"/>
+<text x="29.1" y="350.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="600" fill="#1f7f55" text-anchor="middle">new</text>
+<text x="47.2" y="350.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">iOS 17 and later: a Live</text>
+<text x="47.2" y="361.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">Activity with Disconnect</text>
+<rect x="180.0" y="44.0" width="150.0" height="292.0" rx="16" fill="#ffffff" stroke="#b9b6ad" stroke-width="1.5"/>
+<clipPath id="c180_44"><rect x="181" y="45" width="148" height="290" rx="15"/></clipPath>
+<g clip-path="url(#c180_44)">
+<rect x="180.0" y="44.0" width="150.0" height="292.0" rx="0" fill="#30343b" stroke="none" stroke-width="1"/>
+<text x="255.0" y="92.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="22" font-weight="600" fill="#ffffff" text-anchor="middle">9:41</text>
+<text x="255.0" y="106.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.5" font-weight="400" fill="#d8dadd" text-anchor="middle">Monday 14 December</text>
+<rect x="185.0" y="114.0" width="140.0" height="45.0" rx="8" fill="#ffffff" stroke="#d6d3ca" stroke-width="1"/>
+<text x="193.0" y="125.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7" font-weight="600" fill="#62666d" text-anchor="start">SIMPLEX</text>
+<text x="193.0" y="136.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">Connected to Work laptop</text>
+<text x="193.0" y="147.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.8" font-weight="400" fill="#62666d" text-anchor="start">Via relay · 12:04</text>
+</g>
+<rect x="180.0" y="341.0" width="26.2" height="12.0" rx="3" fill="#e3f2ea" stroke="none" stroke-width="1"/>
+<text x="193.1" y="350.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="600" fill="#1f7f55" text-anchor="middle">new</text>
+<text x="211.2" y="350.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">iOS 16.1 to 16.x: a Live</text>
+<text x="211.2" y="361.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">Activity; a tap opens the</text>
+<text x="211.2" y="372.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">desktop screen</text>
+<rect x="344.0" y="44.0" width="150.0" height="292.0" rx="16" fill="#ffffff" stroke="#b9b6ad" stroke-width="1.5"/>
+<clipPath id="c344_44"><rect x="345" y="45" width="148" height="290" rx="15"/></clipPath>
+<g clip-path="url(#c344_44)">
+<rect x="344.0" y="44.0" width="150.0" height="292.0" rx="0" fill="#30343b" stroke="none" stroke-width="1"/>
+<text x="419.0" y="92.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="22" font-weight="600" fill="#ffffff" text-anchor="middle">9:41</text>
+<text x="419.0" y="106.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.5" font-weight="400" fill="#d8dadd" text-anchor="middle">Monday 14 December</text>
+<rect x="349.0" y="114.0" width="140.0" height="59.0" rx="8" fill="#ffffff" stroke="#d6d3ca" stroke-width="1"/>
+<text x="357.0" y="125.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7" font-weight="600" fill="#62666d" text-anchor="start">SIMPLEX</text>
+<text x="357.0" y="136.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">Connected to Work laptop</text>
+<text x="357.0" y="147.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.8" font-weight="400" fill="#62666d" text-anchor="start">Tap to open.</text>
+<text x="357.0" y="165.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.5" font-weight="600" fill="#1a73e8" text-anchor="start">DISCONNECT</text>
+</g>
+<rect x="344.0" y="341.0" width="26.2" height="12.0" rx="3" fill="#e3f2ea" stroke="none" stroke-width="1"/>
+<text x="357.1" y="350.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="600" fill="#1f7f55" text-anchor="middle">new</text>
+<text x="375.2" y="350.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">iOS 15 to 16.0, or Live</text>
+<text x="375.2" y="361.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">Activities off: a</text>
+<text x="375.2" y="372.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">notification</text>
+<rect x="508.0" y="44.0" width="150.0" height="292.0" rx="16" fill="#ffffff" stroke="#b9b6ad" stroke-width="1.5"/>
+<clipPath id="c508_44"><rect x="509" y="45" width="148" height="290" rx="15"/></clipPath>
+<g clip-path="url(#c508_44)">
+<rect x="508.0" y="44.0" width="150.0" height="292.0" rx="0" fill="#7f93b5" stroke="none" stroke-width="1"/>
+<rect x="526.0" y="84.0" width="28.0" height="28.0" rx="7" fill="#ffffff" stroke="none" stroke-width="1" fill-opacity="0.55"/>
+<rect x="568.0" y="84.0" width="28.0" height="28.0" rx="7" fill="#ffffff" stroke="none" stroke-width="1" fill-opacity="0.55"/>
+<rect x="610.0" y="84.0" width="28.0" height="28.0" rx="7" fill="#ffffff" stroke="none" stroke-width="1" fill-opacity="0.55"/>
+<rect x="526.0" y="128.0" width="28.0" height="28.0" rx="7" fill="#ffffff" stroke="none" stroke-width="1" fill-opacity="0.55"/>
+<rect x="568.0" y="128.0" width="28.0" height="28.0" rx="7" fill="#ffffff" stroke="none" stroke-width="1" fill-opacity="0.55"/>
+<rect x="610.0" y="128.0" width="28.0" height="28.0" rx="7" fill="#ffffff" stroke="none" stroke-width="1" fill-opacity="0.55"/>
+<rect x="526.0" y="172.0" width="28.0" height="28.0" rx="7" fill="#ffffff" stroke="none" stroke-width="1" fill-opacity="0.55"/>
+<rect x="568.0" y="172.0" width="28.0" height="28.0" rx="7" fill="#ffffff" stroke="none" stroke-width="1" fill-opacity="0.55"/>
+<rect x="610.0" y="172.0" width="28.0" height="28.0" rx="7" fill="#ffffff" stroke="none" stroke-width="1" fill-opacity="0.55"/>
+<rect x="526.0" y="216.0" width="28.0" height="28.0" rx="7" fill="#ffffff" stroke="none" stroke-width="1" fill-opacity="0.55"/>
+<rect x="568.0" y="216.0" width="28.0" height="28.0" rx="7" fill="#ffffff" stroke="none" stroke-width="1" fill-opacity="0.55"/>
+<rect x="610.0" y="216.0" width="28.0" height="28.0" rx="7" fill="#ffffff" stroke="none" stroke-width="1" fill-opacity="0.55"/>
+<rect x="513.0" y="48.0" width="140.0" height="59.0" rx="8" fill="#ffffff" stroke="#d6d3ca" stroke-width="1"/>
+<text x="521.0" y="59.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7" font-weight="600" fill="#62666d" text-anchor="start">SIMPLEX</text>
+<text x="521.0" y="70.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">Connected to Work laptop</text>
+<text x="521.0" y="81.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.8" font-weight="400" fill="#62666d" text-anchor="start">Local network. Tap to open.</text>
+<text x="521.0" y="99.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.5" font-weight="600" fill="#1a73e8" text-anchor="start">DISCONNECT</text>
+</g>
+<rect x="508.0" y="341.0" width="47.8" height="12.0" rx="3" fill="#f9e2df" stroke="none" stroke-width="1"/>
+<text x="531.9" y="350.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="600" fill="#b93a32" text-anchor="middle">changed</text>
+<text x="560.8" y="350.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">Android: a</text>
+<text x="560.8" y="361.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">notification for the</text>
+<text x="560.8" y="372.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">whole session</text>
+<text x="508.0" y="389.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.8" font-weight="400" fill="#62666d" text-anchor="start">Master: only while the screen is</text>
+<text x="508.0" y="399.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.8" font-weight="400" fill="#62666d" text-anchor="start">open</text>
+<rect x="672.0" y="44.0" width="150.0" height="292.0" rx="16" fill="#ffffff" stroke="#b9b6ad" stroke-width="1.5"/>
+<clipPath id="c672_44"><rect x="673" y="45" width="148" height="290" rx="15"/></clipPath>
+<g clip-path="url(#c672_44)">
+<text x="684.0" y="56.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7" font-weight="600" fill="#1c1d20" text-anchor="start">9:41</text>
+<text x="747.0" y="74.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="9" font-weight="600" fill="#1c1d20" text-anchor="middle">Connected to desktop</text>
+<line x1="672.0" y1="82.0" x2="822.0" y2="82.0" stroke="#d6d3ca" stroke-width="1"/>
+<circle cx="747.0" cy="108.0" r="16.0" fill="#c7d7f2" stroke="none" stroke-width="1"/>
+<text x="747.0" y="114.1" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="16.8" font-weight="600" fill="#2a3b5a" text-anchor="middle">W</text>
+<text x="747.0" y="137.5" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="9.5" font-weight="600" fill="#1c1d20" text-anchor="middle">Work laptop</text>
+<text x="747.0" y="151.3" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="400" fill="#62666d" text-anchor="middle">v7.x</text>
+<rect x="678.0" y="160.8" width="138.0" height="19.0" rx="0" fill="#ffffff" stroke="none" stroke-width="1"/>
+<text x="682.0" y="173.8" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="400" fill="#1c1d20" text-anchor="start">Connection</text>
+<text x="812.0" y="173.8" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="400" fill="#62666d" text-anchor="end">Local network</text>
+<line x1="680.0" y1="179.8" x2="814.0" y2="179.8" stroke="#d6d3ca" stroke-width="1"/>
+<rect x="680.0" y="184.8" width="134.0" height="18.0" rx="9" fill="#ffffff" stroke="#d6d3ca" stroke-width="1"/>
+<text x="747.0" y="197.1" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#e5483f" text-anchor="middle">Disconnect</text>
+<text x="680.0" y="214.2" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.5" font-weight="400" fill="#62666d" text-anchor="start">SimpleX Chat keeps running in the</text>
+<text x="680.0" y="224.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.5" font-weight="400" fill="#62666d" text-anchor="start">background while the desktop is</text>
+<text x="680.0" y="233.8" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="7.5" font-weight="400" fill="#62666d" text-anchor="start">connected. Disconnect to stop.</text>
+</g>
+<rect x="672.0" y="341.0" width="47.8" height="12.0" rx="3" fill="#f9e2df" stroke="none" stroke-width="1"/>
+<text x="695.9" y="350.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8" font-weight="600" fill="#b93a32" text-anchor="middle">changed</text>
+<text x="724.8" y="350.0" font-family="IBM Plex Sans, Helvetica, Arial, sans-serif" font-size="8.5" font-weight="600" fill="#1c1d20" text-anchor="start">The footer says it</text>
+</svg>
