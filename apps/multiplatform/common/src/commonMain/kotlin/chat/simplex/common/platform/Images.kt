@@ -21,6 +21,7 @@ import chat.simplex.common.views.helpers.withLongRunningApi
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.asContextElement
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
@@ -438,6 +439,9 @@ private val loadedPictureSizes: MutableMap<String, IntSize> = Collections.synchr
   override fun removeEldestEntry(eldest: Map.Entry<String, IntSize>): Boolean = size > 1000
 })
 
+@OptIn(ExperimentalCoroutinesApi::class)
+private val loadedPictureSizeReader = Dispatchers.IO.limitedParallelism(1)
+
 private fun loadedPictureSize(path: String, cryptoArgs: CryptoFileArgs?, scope: PictureScope): IntSize? {
   loadedPictureSizes[path]?.let { return it }
   val refusal = "size $path"
@@ -457,7 +461,7 @@ fun rememberMediaSize(media: CIMedia?, dataUri: String, preview: ImageBitmap?, f
   val loaded = remember(path) { mutableStateOf(path?.let { loadedPictureSizes[it] }) }
   if (path != null && loaded.value == null) {
     LaunchedEffect(path) {
-      loaded.value = withContext(Dispatchers.IO) { loadedPictureSize(path, file?.fileSource?.cryptoArgs, scope) }
+      loaded.value = withContext(loadedPictureSizeReader) { loadedPictureSize(path, file?.fileSource?.cryptoArgs, scope) }
     }
   }
   return media?.takeIf { it.sizeFrom == CIMediaSize.File }?.size ?: loaded.value ?: media?.size ?: rememberPreviewSize(dataUri, preview)
