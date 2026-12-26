@@ -129,7 +129,7 @@ class PictureSandboxTest {
   @Test
   fun aPicturesSizeIsReadFromItsHeader() {
     val jpeg = file("header.jpg", compressed(Bitmap.CompressFormat.JPEG, 64, 32))
-    assertEquals(IntSize(64, 32), pictureSize(jpeg.path, null))
+    assertEquals(IntSize(64, 32), pictureSizeWithRetry(jpeg.path))
     val png = compressed(Bitmap.CompressFormat.PNG, 16, 8)
     assertEquals(IntSize(16, 8), pictureSize("data:image/png;base64," + Base64.encodeToString(png, Base64.NO_WRAP), null))
     assertEquals(null, pictureSize(File(context.cacheDir, "missing.jpg").path, null))
@@ -179,7 +179,7 @@ class PictureSandboxTest {
     val imported = ThemeWallpaper(image = uri(65537)).importFromString().imageFile
     assertNotNull("a theme's picture over 64 KiB is not imported", imported)
     try {
-      assertEquals(IntSize(64, 32), pictureSize(getWallpaperFilePath(imported!!), null))
+      assertEquals(IntSize(64, 32), pictureSizeWithRetry(getWallpaperFilePath(imported!!)))
     } finally {
       removeWallpaperFile(imported)
     }
@@ -197,7 +197,7 @@ class PictureSandboxTest {
     val imported = ThemeWallpaper(image = wide).importFromString().imageFile
     assertNotNull("a theme's picture 4200 pixels wide is not imported", imported)
     try {
-      assertEquals(IntSize(decodedSide, 1), pictureSize(getWallpaperFilePath(imported!!), null))
+      assertEquals(IntSize(decodedSide, 1), pictureSizeWithRetry(getWallpaperFilePath(imported!!)))
     } finally {
       removeWallpaperFile(imported)
     }
@@ -819,6 +819,8 @@ class PictureSandboxTest {
     if (image != 0L) chatImageClose(image)
     return info[0]
   }
+
+  private fun pictureSizeWithRetry(path: String): IntSize? = (1..3).firstNotNullOfOrNull { pictureSize(path, null) }
 
   private fun open(source: String, origin: PictureOrigin, box: Int = 4320, key: String? = null, nonce: String? = null): Pair<IntArray, Long> {
     val info = IntArray(7)

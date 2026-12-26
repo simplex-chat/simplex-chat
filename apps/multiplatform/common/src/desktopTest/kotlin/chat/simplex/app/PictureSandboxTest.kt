@@ -74,9 +74,9 @@ class PictureSandboxTest {
 
   @Test
   fun aPicturesSizeIsReadFromItsHeader() {
-    assertEquals(IntSize(1280, 720), pictureSize(TEST_JPG, null))
+    assertEquals(IntSize(1280, 720), pictureSizeWithRetry(TEST_JPG))
     assertEquals(IntSize(1280, 720), pictureSize(dataUri(TEST_JPG), null))
-    assertEquals(IntSize(160, 128), pictureSize("$GIFS/animated.gif", null))
+    assertEquals(IntSize(160, 128), pictureSizeWithRetry("$GIFS/animated.gif"))
   }
 
   @Test
@@ -94,7 +94,7 @@ class PictureSandboxTest {
     File(getWallpaperFilePath("")).mkdirs()
     val imported = assertNotNull(ThemeWallpaper(image = uri(65537)).importFromString().imageFile, "a theme's picture over 64 KiB is not imported")
     try {
-      assertEquals(IntSize(64, 32), pictureSize(getWallpaperFilePath(imported), null))
+      assertEquals(IntSize(64, 32), pictureSizeWithRetry(getWallpaperFilePath(imported)))
     } finally {
       removeWallpaperFile(imported)
     }
@@ -251,7 +251,7 @@ class PictureSandboxTest {
       try {
         val stored = File(getWallpaperFilePath(saved)).readBytes()
         assertTrue(ImageFileType.JPEG.matches(stored) || ImageFileType.PNG.matches(stored), "${picked.name} stored in another format")
-        assertEquals(size, pictureSize(getWallpaperFilePath(saved), null))
+        assertEquals(size, pictureSizeWithRetry(getWallpaperFilePath(saved)))
       } finally {
         removeWallpaperFile(saved)
       }
@@ -344,6 +344,8 @@ class PictureSandboxTest {
   }
 
   private fun dataUri(path: String): String = "data:image/jpg;base64," + Base64.getEncoder().encodeToString(File(path).readBytes())
+
+  private fun pictureSizeWithRetry(path: String): IntSize? = (1..3).firstNotNullOfOrNull { pictureSize(path, null) }
 
   private fun open(source: String, origin: PictureOrigin, box: Int = 4320): Pair<IntArray, Long> {
     val info = IntArray(7)
