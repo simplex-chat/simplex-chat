@@ -360,6 +360,7 @@ testCmykProfiles = do
   let jpegs = [BL.toStrict $ encodeDirectJpegAtQualityWithMetadata 100 mempty cmyk, ycck]
       profiled = map (jpegWithIcc (cmykProfile 0.04)) jpegs
       tiffs = [cmykTiff planar (cmykProfile 0.04) [0, 127, 255, 127] | planar <- [False, True]]
+      wide = map (jpegWithIcc (cmykProfile (-0.02))) jpegs <> [cmykTiff planar (cmykProfile (-0.02)) [0, 127, 255, 127] | planar <- [False, True]]
       plain = [s * 128 `div` 255 | s <- [255, 128, 0]] <> [255]
       converted = [encodedSrgb (0.04 + 0.92 * fromIntegral (s * 128) / 65025) | s <- [255, 128, 0 :: Int]] <> [255]
       cases = map (,plain) jpegs <> map (,converted) (profiled <> tiffs)
@@ -370,9 +371,11 @@ testCmykProfiles = do
     Right (_, [Right png, Right jpeg]) <- prepare defaultLimits (InputBytes input) box False (const [PrepareFile PreparePNG 1048576, PrepareFile PrepareJPEG 1048576])
     Right firstPixels <- pure $ map (V.take 4 . rgba8) <$> sequence [decodePng png, decodeJpeg jpeg]
     (box, expected, firstPixels, all (near expected) firstPixels) `shouldBe` (box, expected, firstPixels, True)
-  shown <- mapM openFrames $ profiled <> map (jpegWithIcc (cmykProfile (-0.02))) jpegs
-  map framesProfile shown `shouldBe` [CPNone, CPNone, CPDisplayP3, CPDisplayP3]
-  mapM_ closeFrames shown
+  profiles <- forM (profiled <> tiffs <> wide) \input -> do
+    Right (_, [Right png, Right jpeg]) <- prepare defaultLimits (InputBytes input) displayBox False (const [PrepareFile PreparePNG 1048576, PrepareFile PrepareJPEG 1048576])
+    opened <- mapM openFrames [input, png, jpeg]
+    map framesProfile opened <$ mapM_ closeFrames opened
+  profiles `shouldBe` map (replicate 3) (replicate 4 CPNone <> replicate 4 CPDisplayP3)
 
 testCmykTiles :: IO ()
 testCmykTiles = forM_ [False, True] \planar -> do
