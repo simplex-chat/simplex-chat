@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.WindowState
 import chat.simplex.common.model.*
+import chat.simplex.common.platform.chatParseMarkdown
 import chat.simplex.common.platform.chatSendCmdRetry
 import chat.simplex.common.simplexWindowState
 import chat.simplex.common.ui.theme.SimpleXTheme
@@ -47,16 +48,19 @@ private const val MESSAGE = "Change /filter 2\u2060✎ or keep /filter 1"
 @OptIn(ExperimentalTestApi::class)
 class EditCommandTest {
   private val sendCmd = chatSendCmdRetry
+  private val parseMarkdown = chatParseMarkdown
   private val sent = mutableListOf<String>()
 
   @BeforeTest
   fun setUp() {
     chatSendCmdRetry = { _, cmd, _ -> synchronized(sent) { sent += cmd }; "{}" }
+    chatParseMarkdown = { _ -> "{}" }
   }
 
   @AfterTest
   fun tearDown() {
     chatSendCmdRetry = sendCmd
+    chatParseMarkdown = parseMarkdown
   }
 
   @Test
