@@ -199,11 +199,9 @@ getChatItemIdsByAgentMsgId :: DB.Connection -> Int64 -> AgentMsgId -> IO [(ChatI
 
 | Current | New | Replaced |
 |---|---|---|
-| any | error | yes |
-| received | not an error | no |
-| error | received | no |
-| other | other, of a head | yes |
-| other | other, of a continuation | no |
+| received | an error of a continuation | yes |
+| received | any other | no, as on master |
+| other | any | yes, as on master |
 
 An equal status is no change.
 Group member statuses are as on master: a continuation's report updates that member's status as any message's does.

@@ -425,12 +425,9 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
 - Shapes: R11.
 
 ### D40. The send error of any part
-- Decision: a sent item shows the send error of any of its messages: the head, a continuation or an edit.
-- An error replaces any status, "received" included.
-- Other statuses of a continuation do not change the status.
-- Other statuses of a head replace any status but "received", as on master; "received" does not replace an error.
-- So an error stays until a later head of the item is sent, its edit's head.
-- The rule is written in master's two status updates, without a type of its own (owner, review of #8555, 2026-12-26).
+- Decision: the error of a continuation replaces "received" of the earlier blocks.
+- Every other report changes the status as on master.
+- The rule is written in master's status update (owner, review of #8555, 2026-12-26).
 - This applies to contact chats only.
   In groups, member statuses are as on master, and a member's error never shows on the item (owner, 2026-12-26).
 - Recipients do not track lost continuations, as before.

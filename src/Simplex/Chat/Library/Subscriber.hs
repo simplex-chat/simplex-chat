@@ -4331,10 +4331,9 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             | itemStatus /= newStatus && replaces -> Just <$> updateDirectChatItemStatus db user ct itemId newStatus
             where
               replaces = case (itemStatus, newStatus) of
-                (_, CISSndError _) -> True
+                (CISSndRcvd {}, CISSndError _) -> msgCont
                 (CISSndRcvd {}, _) -> False
-                (CISSndError _, CISSndRcvd {}) -> False
-                _ -> not msgCont
+                _ -> True
           _ -> pure Nothing
 
     updateGroupMemSndStatus' :: DB.Connection -> ChatItemId -> GroupMemberId -> GroupSndStatus -> IO Bool
