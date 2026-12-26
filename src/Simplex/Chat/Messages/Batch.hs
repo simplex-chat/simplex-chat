@@ -66,14 +66,13 @@ batchMessages mode maxLen_ = addBatch . foldr addToBatch ([], [], [], 0, 0)
     addToBatch (Left err) acc = (Left err : addBatch acc, [], [], 0, 0) -- step over original error
     addToBatch (Right msg@SndMessage {msgBody, signedMsg_}) acc@(batches, bodies, msgs, len, n)
       | n' <= maxBatchElementCount && batchLen mode len' n' <= maxLen = (batches, body : bodies, msg : msgs, len', n')
-      | bodyFits = (addBatch acc, [body], [msg], msgLen, 1)
+      | maybe True (B.length msgBody <=) maxLen_ = (addBatch acc, [body], [msg], msgLen, 1)
       | otherwise = (errLarge msg : addBatch acc, [], [], 0, 0)
       where
         body = encodeBatchElement (if mode == BMBinary then signedMsg_ else Nothing) msgBody
         msgLen = B.length body
         len' = len + msgLen
         n' = n + 1
-        bodyFits = maybe True (B.length msgBody <=) maxLen_
         errLarge SndMessage {msgId} = Left $ ChatError $ CEInternalError ("large message " <> show msgId)
     addBatch :: ([Either ChatError MsgBatch], [ByteString], [SndMessage], Int, Int) -> [Either ChatError MsgBatch]
     addBatch (batches, bodies, msgs, _, n)
@@ -119,12 +118,14 @@ batchElements maxLen = finish . foldl' addToBatch ([], [], 0, 0, 0)
     addToBatch (batches, elems, len, n, dropped) (el, bodyLen)
       | elLen + 4 > maxLen && bodyLen > maxEncodedMsgLength = (batches, elems, len, n, dropped + 1)
       | n + 1 <= maxBatchElementCount && len + elLen + (n + 1) * 2 + 2 <= maxLen = (batches, el : elems, len + elLen, n + 1, dropped)
-      | otherwise = (closeBatch elems batches, [el], elLen, 1, dropped)
+      | n == 0 = (batches, [el], elLen, 1, dropped)
+      | otherwise = (closeBatch elems : batches, [el], elLen, 1, dropped)
       where
         elLen = B.length el
-    closeBatch [] batches = batches
-    closeBatch elems batches = encodeBinaryBatch (reverse elems) : batches
-    finish (batches, elems, _, _, dropped) = (reverse $ closeBatch elems batches, dropped)
+    closeBatch elems = encodeBinaryBatch (reverse elems)
+    finish (batches, elems, _, n, dropped)
+      | n == 0 = (reverse batches, dropped)
+      | otherwise = (reverse (closeBatch elems : batches), dropped)
 
 -- | Encode a batch element for relay groups: ><GrpMsgForward>[/<sigs>]<body>.
 encodeFwdElement :: GrpMsgForward -> VerifiedMsg 'Json -> ByteString

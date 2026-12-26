@@ -775,7 +775,7 @@ processChatCommand cxt nm = \case
           -- TODO [knocking] getAChatItem doesn't differentiate how to read based on scope - it should, instead of using group filter
           Just <$> withFastStore (\db -> getAChatItem db cxt user (ChatRef CTGroup gId Nothing) fwdItemId)
         _ -> pure Nothing
-  APISendMessages sendRef live itemTTL sign cms -> withUser $ \user -> forM_ cms (\ComposedMessage {msgContent} -> assertAllowedContent msgContent >> assertMsgTextLength msgContent) >> case sendRef of
+  APISendMessages sendRef live itemTTL sign cms -> withUser $ \user -> mapM_ assertAllowedContent' cms >> mapM_ (\ComposedMessage {msgContent} -> assertMsgTextLength msgContent) cms >> case sendRef of
     SRDirect chatId -> do
       mapM_ assertNoMentions cms
       withContactLock "sendMessage" chatId $
