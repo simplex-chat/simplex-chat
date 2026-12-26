@@ -203,7 +203,7 @@ struct ComposeState {
     }
 
     var commandReplacesDraft: Bool {
-        liveMessage == nil && voiceMessageRecordingState != .recording
+        liveMessage == nil && voiceMessageRecordingState != .recording && !inProgress
     }
 
     var linkPreviewAllowed: Bool {

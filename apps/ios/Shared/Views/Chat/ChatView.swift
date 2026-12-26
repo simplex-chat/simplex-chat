@@ -899,7 +899,7 @@ struct ChatView: View {
     private func editCommand(_ cmd: String) -> Bool {
         if !composeState.commandReplacesDraft { return false }
         if let fileName = composeState.voiceMessageRecordingFileName {
-            chatModel.filesToDelete.insert(getAppFilePath(fileName))
+            removeFile(fileName)
         }
         composeState = ComposeState(message: cmd)
         selectedRange = NSRange(location: cmd.utf16.count, length: 0)

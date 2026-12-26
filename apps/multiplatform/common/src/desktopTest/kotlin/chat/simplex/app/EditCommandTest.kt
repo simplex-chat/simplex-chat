@@ -80,15 +80,19 @@ class EditCommandTest {
   }
 
   @Test
-  fun editCommandKeepsALiveMessageAndAVoiceRecording() = runComposeUiTest {
+  fun editCommandKeepsALiveMessageARecordingAndASend() = runComposeUiTest {
     val live = ComposeState(message = ComposeMessage("Which"), liveMessage = LiveMessage(recordedItem(), typedMsg = "Which", sentMsg = "Which", sent = true), useLinkPreviews = true)
     val recording = ComposeState(preview = ComposePreview.VoicePreview("voice.m4a", durationMs = 1000, finished = false), useLinkPreviews = true)
+    val sending = ComposeState(message = ComposeMessage("Which one is faster?"), inProgress = true, useLinkPreviews = true)
     val composeState = showChat(live)
     tap("/filter 2")
     assertEquals(live, composeState.value)
     runOnIdle { composeState.value = recording }
     tap("/filter 2")
     assertEquals(recording, composeState.value)
+    runOnIdle { composeState.value = sending }
+    tap("/filter 2")
+    assertEquals(sending, composeState.value)
   }
 
   @Test

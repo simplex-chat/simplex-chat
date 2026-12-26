@@ -60,10 +60,10 @@ flag    = 1*("a".."z")
 - A tap on it replaces the draft with `/cmd args`, the cursor at its end.
 - Android and desktop: the tap also focuses the message box, and Android opens the keyboard, as a reply does.
   iOS: the tap does not focus the box, as a reply does not (NativeTextEditor.swift:74-84).
-- While a live message or a voice recording is in progress, the tap does nothing
+- While a live message, a voice recording or a send is in progress, the tap does nothing
   (`commandReplacesDraft` of `ComposeState`).
 - In the full-screen view of a message, a tap that replaces the draft also closes the view.
-- iOS: a tap on a finished voice draft queues its file for deletion, as Android and desktop do.
+- iOS: a tap on a finished voice draft deletes its file, as cancelling a recording does.
 - Android and desktop: the chat view passes the focus requester of the message box to the items;
   on Android the requester focuses the field and shows the keyboard, as a reply does.
 - Android and desktop: `MarkdownText` takes the action of the tap;
@@ -78,7 +78,7 @@ flag    = 1*("a".."z")
 flowchart LR
   T["tap on a command"] --> E{"edit"}
   E -- false --> S["the command is sent"]
-  E -- true --> L{"live message or voice recording in progress"}
+  E -- true --> L{"live message, voice recording or send in progress"}
   L -- yes --> N["nothing changes"]
   L -- no --> M["the draft is replaced by the command"]
   M --> B["the message box is focused"]
@@ -117,9 +117,9 @@ ep, 2026-12-25:
   - the message is drawn as `Change /filter 2`, the pencil, ` or keep /filter 1`;
   - the text that selection maps to the message is the drawn text;
   - a tap on `/filter 2` puts `/filter 2` in the message box, focuses it and sends nothing;
-  - while a live message or a voice recording is in progress, the tap changes nothing;
+  - while a live message, a voice recording or a send is in progress, the tap changes nothing;
   - in the full-screen view, the tap passes `/filter 2` to the message box and closes the view.
 - iOS, on the recorded event: the drawn text, the action of each command, and the text that each tap uses;
   the width of the line that locates taps equals the drawn width;
-  `commandReplacesDraft` is false only while a live message or a voice recording is in progress.
+  `commandReplacesDraft` is false only while a live message, a voice recording or a send is in progress.
 - Snapshots of the message in a chat with a bot: desktop on the recorded event, iOS on the same markdown.
