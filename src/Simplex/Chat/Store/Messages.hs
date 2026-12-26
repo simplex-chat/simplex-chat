@@ -50,6 +50,7 @@ module Simplex.Chat.Store.Messages
     getDirectChat,
     getGroupChat,
     getGroupChatScopeInfoForItem,
+    getGroupChatScopeInfo,
     getLocalChat,
     getDirectChatItemLast,
     getAllChatItems,
@@ -70,11 +71,11 @@ module Simplex.Chat.Store.Messages
     updateGroupCIMentions,
     updateGroupCIUserMention,
     setItemParts,
-    getDirectItemParts,
-    getGroupItemParts,
-    updatedChatItem,
-    updateContinuedChatItem,
-    updateLastChatItemVersion,
+    ItemCont (..),
+    ItemContUpdate (..),
+    getDirectItemCont,
+    getGroupItemCont,
+    updateItemCont,
     deleteGroupChatItem,
     updateGroupChatItemModerated,
     deleteMemberCIs,
@@ -1558,7 +1559,7 @@ getGroupChatScopeInfo db cxt user GroupInfo {membership} = \case
 
 getGroupChatScopeForItem_ :: DB.Connection -> ChatItemId -> ExceptT StoreError IO (Maybe GroupChatScope)
 getGroupChatScopeForItem_ db itemId =
-  ExceptT . firstRow toScope (SEChatItemNotFound itemId) $
+  ExceptT . firstRow toGroupChatScope (SEChatItemNotFound itemId) $
     DB.query
       db
       [sql|
@@ -1567,13 +1568,11 @@ getGroupChatScopeForItem_ db itemId =
         WHERE chat_item_id = ?
       |]
       (Only itemId)
-  where
-    toScope (scopeTag, scopeMemberId) =
-      case (scopeTag, scopeMemberId) of
-        (Just GCSTMemberSupport_, Just gmId) -> Just $ GCSMemberSupport gmId
-        (Just GCSTMemberSupport_, Nothing) -> Just $ GCSMemberSupport Nothing
-        (Nothing, Nothing) -> Nothing
-        (Nothing, Just _) -> Nothing -- shouldn't happen
+
+toGroupChatScope :: (Maybe GroupChatScopeTag, Maybe GroupMemberId) -> Maybe GroupChatScope
+toGroupChatScope = \case
+  (Just GCSTMemberSupport_, groupMemberId_) -> Just $ GCSMemberSupport groupMemberId_
+  (Nothing, _) -> Nothing
 
 getGroupChatLast_ :: DB.Connection -> User -> GroupInfo -> Maybe GroupChatScopeInfo -> Maybe MsgContentTag -> Int -> Text -> ChatStats -> ExceptT StoreError IO (Chat 'CTGroup)
 getGroupChatLast_ db user g scopeInfo_ contentFilter count search stats = do
@@ -2883,11 +2882,14 @@ updateGroupChatItem_ db User {userId} groupId ChatItem {content, meta} msgId_ = 
 
 createGroupCIMentions :: forall d. DB.Connection -> GroupInfo -> ChatItem 'CTGroup d -> Map MemberName CIMention -> IO (ChatItem 'CTGroup d)
 createGroupCIMentions db GroupInfo {groupId} ci mentions = do
-  DB.executeMany db "INSERT INTO chat_item_mentions (chat_item_id, group_id, member_id, display_name) VALUES (?, ?, ?, ?)" rows
+  insertCIMentions db groupId (chatItemId' ci) mentions
   pure (ci :: ChatItem 'CTGroup d) {mentions}
+
+insertCIMentions :: DB.Connection -> GroupId -> ChatItemId -> Map MemberName CIMention -> IO ()
+insertCIMentions db groupId ciId mentions =
+  DB.executeMany db "INSERT INTO chat_item_mentions (chat_item_id, group_id, member_id, display_name) VALUES (?, ?, ?, ?)" rows
   where
     rows = map (\(name, CIMention {memberId}) -> (ciId, groupId, memberId, name)) $ M.assocs mentions
-    ciId = chatItemId' ci
 
 updateGroupCIMentions :: forall d. DB.Connection -> GroupInfo -> ChatItem 'CTGroup d -> Map MemberName CIMention -> IO (ChatItem 'CTGroup d)
 updateGroupCIMentions db g ci@ChatItem {mentions} mentions'
@@ -2929,53 +2931,97 @@ setItemParts db parts ci@ChatItem {meta = meta@CIMeta {itemId, itemPartial}}
       DB.execute db "UPDATE chat_items SET parts_expected = ? WHERE chat_item_id = ?" (encodeJSON <$> parts, itemId)
       pure ci {meta = meta {itemPartial = justTrue $ isJust parts}}
 
-getDirectItemParts :: DB.Connection -> User -> ContactId -> SharedMsgId -> IO (Maybe (ChatItemId, ExpectedParts))
-getDirectItemParts db User {userId} contactId sharedMsgId =
-  join
-    <$> maybeFirstRow
-      (\(itemId, parts) -> (itemId,) <$> decodeJSON parts)
-      (DB.query db "SELECT chat_item_id, parts_expected FROM chat_items WHERE user_id = ? AND contact_id = ? AND shared_msg_id = ? AND parts_expected IS NOT NULL" (userId, contactId, sharedMsgId))
+data ItemCont = ItemCont
+  { itemId :: ChatItemId,
+    groupId :: Maybe GroupId,
+    msgContent :: Maybe MsgContent,
+    expectedParts :: ExpectedParts,
+    userMention :: Bool,
+    unread :: Bool,
+    deleted :: Bool,
+    priority :: MsgPriority,
+    hasMentions :: Bool,
+    hasVersions :: Bool
+  }
 
-getGroupItemParts :: DB.Connection -> User -> GroupInfo -> Maybe GroupMemberId -> SharedMsgId -> IO (Maybe (ChatItemId, ExpectedParts))
-getGroupItemParts db User {userId} GroupInfo {groupId} groupMemberId_ sharedMsgId =
+data ItemContUpdate = ItemContUpdate
+  { msgContent :: MsgContent,
+    hasLink :: Bool,
+    userMention :: Bool,
+    mentions :: Map MemberName CIMention,
+    nextParts :: Maybe ExpectedParts
+  }
+
+type ItemContRow = (ChatItemId, Text, Text, BoolInt, Bool, Int, MsgPriority, Bool, Bool)
+
+getDirectItemCont :: DB.Connection -> User -> ContactId -> SharedMsgId -> IO (Maybe ItemCont)
+getDirectItemCont db User {userId} contactId sharedMsgId =
   join
     <$> maybeFirstRow
-      (\(itemId, parts) -> (itemId,) <$> decodeJSON parts)
+      (toItemCont Nothing)
       ( DB.query
           db
           [sql|
-            SELECT chat_item_id, parts_expected
-            FROM chat_items
-            WHERE user_id = ? AND group_id = ? AND shared_msg_id = ? AND parts_expected IS NOT NULL
-              AND (group_member_id = ? OR group_member_id IS NULL)
-            ORDER BY chat_item_id DESC
-            LIMIT 1
+            SELECT i.chat_item_id, i.item_content, i.parts_expected, i.user_mention, i.item_status = ?, i.item_deleted, i.item_priority,
+              EXISTS (SELECT 1 FROM chat_item_mentions m WHERE m.chat_item_id = i.chat_item_id),
+              EXISTS (SELECT 1 FROM chat_item_versions v WHERE v.chat_item_id = i.chat_item_id)
+            FROM chat_items i
+            WHERE i.user_id = ? AND i.contact_id = ? AND i.shared_msg_id = ? AND i.parts_expected IS NOT NULL
           |]
-          (userId, groupId, sharedMsgId, groupMemberId_)
+          (CISRcvNew, userId, contactId, sharedMsgId)
       )
 
-updateContinuedChatItem :: MsgDirectionI d => DB.Connection -> ChatItem c d -> Bool -> Maybe ExpectedParts -> IO (ChatItem c d)
-updateContinuedChatItem db ci@ChatItem {content, meta = meta@CIMeta {itemId, itemText, itemLive}} hasLink' parts = do
+getGroupItemCont :: DB.Connection -> User -> GroupInfo -> Maybe GroupMemberId -> SharedMsgId -> IO (Maybe (ItemCont, Maybe GroupMemberId, Maybe GroupChatScope))
+getGroupItemCont db User {userId} GroupInfo {groupId} groupMemberId_ sharedMsgId =
+  join
+    <$> maybeFirstRow
+      (\(row :. (itemMemberId, scopeTag, scopeMemberId)) -> (,itemMemberId,toGroupChatScope (scopeTag, scopeMemberId)) <$> toItemCont (Just groupId) row)
+      ( DB.query
+          db
+          [sql|
+            SELECT i.chat_item_id, i.item_content, i.parts_expected, i.user_mention, i.item_status = ?, i.item_deleted, i.item_priority,
+              EXISTS (SELECT 1 FROM chat_item_mentions m WHERE m.chat_item_id = i.chat_item_id),
+              EXISTS (SELECT 1 FROM chat_item_versions v WHERE v.chat_item_id = i.chat_item_id),
+              i.group_member_id, i.group_scope_tag, i.group_scope_group_member_id
+            FROM chat_items i
+            WHERE i.user_id = ? AND i.group_id = ? AND i.shared_msg_id = ? AND i.parts_expected IS NOT NULL
+              AND (i.group_member_id = ? OR i.group_member_id IS NULL)
+            ORDER BY i.chat_item_id DESC
+            LIMIT 1
+          |]
+          (CISRcvNew, userId, groupId, sharedMsgId, groupMemberId_)
+      )
+
+toItemCont :: Maybe GroupId -> ItemContRow -> Maybe ItemCont
+toItemCont groupId (itemId, contentText, partsText, BI userMention, unread, itemDeleted, priority, hasMentions, hasVersions) =
+  (\expectedParts -> ItemCont {itemId, groupId, msgContent, expectedParts, userMention, unread, deleted = itemDeleted /= DBCINotDeleted, priority, hasMentions, hasVersions})
+    <$> decodeJSON partsText
+  where
+    msgContent = case dbParseACIContent contentText of
+      Right (ACIContent SMDRcv (CIRcvMsgContent mc)) -> Just mc
+      _ -> Nothing
+
+updateItemCont :: DB.Connection -> ItemCont -> ItemContUpdate -> IO ()
+updateItemCont db ItemCont {itemId, groupId, hasMentions, hasVersions} ItemContUpdate {msgContent, hasLink, userMention, mentions, nextParts} = do
   currentTs <- getCurrentTime
   DB.execute
     db
     [sql|
       UPDATE chat_items
-      SET item_content = ?, item_text = ?, item_live = ?, has_link = ?, parts_expected = ?, updated_at = ?
+      SET item_content = ?, item_text = ?, has_link = ?, user_mention = ?, parts_expected = ?, updated_at = ?
       WHERE chat_item_id = ?
     |]
-    (content, itemText, BI <$> itemLive, BI hasLink', encodeJSON <$> parts, currentTs, itemId)
-  pure ci {meta = meta {hasLink = BoolDef hasLink', itemPartial = justTrue $ isJust parts, updatedAt = currentTs}}
-
-updateLastChatItemVersion :: DB.Connection -> ChatItemId -> MsgContent -> IO ()
-updateLastChatItemVersion db itemId msgContent =
-  DB.execute
-    db
-    [sql|
-      UPDATE chat_item_versions SET msg_content = ?
-      WHERE chat_item_version_id = (SELECT MAX(chat_item_version_id) FROM chat_item_versions WHERE chat_item_id = ?)
-    |]
-    (MCText $ msgContentText msgContent, itemId)
+    (CIRcvMsgContent msgContent, msgContentText msgContent, BI hasLink, BI userMention, encodeJSON <$> nextParts, currentTs, itemId)
+  when hasMentions $ DB.execute db "DELETE FROM chat_item_mentions WHERE chat_item_id = ?" (Only itemId)
+  unless (null mentions) $ forM_ groupId $ \gId -> insertCIMentions db gId itemId mentions
+  when hasVersions $
+    DB.execute
+      db
+      [sql|
+        UPDATE chat_item_versions SET msg_content = ?
+        WHERE chat_item_version_id = (SELECT MAX(chat_item_version_id) FROM chat_item_versions WHERE chat_item_id = ?)
+      |]
+      (MCText $ msgContentText msgContent, itemId)
 
 deleteGroupChatItem :: DB.Connection -> User -> GroupInfo -> ChatItem 'CTGroup d -> IO ()
 deleteGroupChatItem db User {userId} g@GroupInfo {groupId} ci = do
@@ -3714,12 +3760,7 @@ getTimedItems db User {userId} startTimedThreadCutoff =
       (itemId, Just contactId, Nothing, Nothing, Nothing, deleteAt) ->
         Just ((ChatRef CTDirect contactId Nothing, itemId), deleteAt)
       (itemId, Nothing, Just groupId, scopeTag_, scopeGMId_, deleteAt) ->
-        let scope = case (scopeTag_, scopeGMId_) of
-              (Nothing, Nothing) -> Nothing
-              (Just GCSTMemberSupport_, Just groupMemberId) -> Just $ GCSMemberSupport (Just groupMemberId)
-              (Just GCSTMemberSupport_, Nothing) -> Just $ GCSMemberSupport Nothing
-              (Nothing, Just _) -> Nothing -- should not happen
-         in Just ((ChatRef CTGroup groupId scope, itemId), deleteAt)
+        Just ((ChatRef CTGroup groupId (toGroupChatScope (scopeTag_, scopeGMId_)), itemId), deleteAt)
       _ -> Nothing
 
 getChatItemTTL :: DB.Connection -> User -> IO Int64

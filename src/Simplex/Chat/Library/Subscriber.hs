@@ -2187,25 +2187,36 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
 
     continueDirectMessage :: Contact -> SharedMsgId -> Text -> CM Bool
     continueDirectMessage ct@Contact {contactId} sharedMsgId contText =
-      withStore' (\db -> getDirectItemParts db user contactId sharedMsgId) >>= \case
-        Just (itemId, ExpectedParts {nextParts = part :| parts, headMentions})
-          | msgPart contText == part ->
-              withStore (\db -> getDirectChatItem db user contactId itemId) >>= \case
-                CChatItem SMDRcv ci@ChatItem {meta = CIMeta {itemLive}, content = CIRcvMsgContent mc} -> case continuedContent contText mc of
-                  Just mc' -> do
-                    currentTs <- liftIO getCurrentTime
-                    (ciR, ci') <- withStore' $ \db -> do
-                      reactions <- getDirectCIReactions db ct sharedMsgId
-                      let ciR = (ci :: ChatItem 'CTDirect 'MDRcv) {reactions}
-                          ci'@ChatItem {formattedText = ft_} = updatedChatItem ciR (CIRcvMsgContent mc') False (itemLive == Just True) Nothing currentTs
-                      updateLastChatItemVersion db itemId mc'
-                      (ciR,) <$> updateContinuedChatItem db ci' (msgContentHasLink mc' ft_) ((`ExpectedParts` headMentions) <$> L.nonEmpty parts)
-                    toView $ CEvtChatItemUpdated user (AChatItemUpdate SCTDirect SMDRcv (DirectChat ct) ci' ciR)
-                    pure $ null parts
-                  Nothing -> False <$ logInfo "x.msg.cont: no text to continue"
-                _ -> False <$ logInfo "x.msg.cont: no text to continue"
-          | otherwise -> False <$ logInfo "x.msg.cont: continuation does not match the message"
+      withStore' (\db -> getDirectItemCont db user contactId sharedMsgId >>= mapM (\ic -> mapM (continueDirectItem db ic) $ continuedItem contText ic)) >>= \case
         Nothing -> False <$ logInfo "x.msg.cont: no parts expected"
+        Just (Left rejected) -> False <$ rejected
+        Just (Right itemText@ChatItemText {itemPartial}) -> do
+          toView $ CEvtChatItemTextUpdated user $ AChatItemText SCTDirect itemText
+          pure $ isNothing itemPartial
+      where
+        continueDirectItem db ic@ItemCont {itemId} (mc', ParsedMarkdown ft blocks, nextParts) = do
+          updateItemCont db ic ItemContUpdate {msgContent = mc', hasLink = msgContentHasLink mc' ft, userMention = False, mentions = M.empty, nextParts}
+          pure
+            ChatItemText
+              { chatInfo = DirectChat ct,
+                chatItemId = itemId,
+                chatDir = CIDirectRcv,
+                text = msgContentText mc',
+                formattedText = ft,
+                markdownBlocks = blocks,
+                mentions = M.empty,
+                mentionAdded = False,
+                notify = False,
+                itemPartial = justTrue $ isJust nextParts,
+                addedText = Just contText
+              }
+
+    continuedItem :: Text -> ItemCont -> Either (CM ()) (MsgContent, ParsedMarkdown, Maybe ExpectedParts)
+    continuedItem contText ItemCont {msgContent, expectedParts = ExpectedParts {nextParts = part :| parts, headMentions}}
+      | msgPart contText /= part = Left $ logInfo "x.msg.cont: continuation does not match the message"
+      | otherwise = case continuedContent contText =<< msgContent of
+          Just mc' -> Right (mc', parsedMsgContent mc', (`ExpectedParts` headMentions) <$> L.nonEmpty parts)
+          Nothing -> Left $ logInfo "x.msg.cont: no text to continue"
 
     continuedContent :: Text -> MsgContent -> Maybe MsgContent
     continuedContent contText mc = (\t -> mc {text = t <> contText} :: MsgContent) <$> splittableText mc
@@ -2525,34 +2536,53 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               CDChannelRcv _ s -> (s, Nothing, True)
 
     continueGroupMessage :: GroupInfo -> Maybe GroupMember -> RcvMessage -> Bool -> SharedMsgId -> Text -> CM (Maybe DeliveryTaskContext, Bool)
-    continueGroupMessage gInfo m_ msg notify sharedMsgId contText
+    continueGroupMessage gInfo@GroupInfo {membership, chatSettings = ChatSettings {enableNtfs}} m_ msg notify sharedMsgId contText
       | maybe False (blockedForUser gInfo) m_ = (,False) <$> blockedMemberMessage gInfo Nothing msg
       | otherwise =
-          withStore' (\db -> getGroupItemParts db user gInfo (groupMemberId' <$> m_) sharedMsgId) >>= \case
-            Just (itemId, ExpectedParts {nextParts = part :| parts, headMentions})
-              | msgPart contText == part -> do
-                  (cci, scopeInfo) <- withStore $ \db -> (,) <$> getGroupCIWithReactions db user gInfo itemId <*> getGroupChatScopeInfoForItem db cxt user gInfo itemId
-                  case cci of
-                    CChatItem SMDRcv ci@ChatItem {chatDir, meta = CIMeta {itemLive}, content = CIRcvMsgContent mc}
-                      | validSender m_ chatDir -> case continuedContent contText mc of
-                          Just mc' -> do
-                            currentTs <- liftIO getCurrentTime
-                            let ci'@ChatItem {formattedText = ft_} = updatedChatItem ci (CIRcvMsgContent mc') False (itemLive == Just True) Nothing currentTs
-                            if maybe False (\m -> isNothing scopeInfo && prohibitedSimplexLinks gInfo m mc' ft_) m_
-                              then messageWarning ("x.msg.cont ignored: feature not allowed " <> groupFeatureNameText GFSimplexLinks) $> (Nothing, False)
-                              else do
-                                ci'' <- withStore' $ \db -> do
-                                  ciMentions <- getRcvCIMentions db user gInfo ft_ $ if maybe False memberBlocked m_ then M.empty else headMentions
-                                  updateLastChatItemVersion db itemId mc'
-                                  ci'' <- updateContinuedChatItem db ci' (msgContentHasLink mc' ft_) ((`ExpectedParts` headMentions) <$> L.nonEmpty parts)
-                                  updateGroupCIMentions db gInfo ci'' ciMentions >>= updateGroupCIUserMention db cxt user gInfo scopeInfo
-                                toView $ CEvtChatItemUpdated user (AChatItemUpdate SCTGroup SMDRcv (GroupChat gInfo scopeInfo) ci'' ci)
-                                pure (Just (infoToDeliveryContext gInfo scopeInfo (isChannelDir chatDir) :: DeliveryTaskContext) {updateNotification = notify && null parts}, null parts)
-                          Nothing -> (Nothing, False) <$ logInfo "x.msg.cont: no text to continue"
-                      | otherwise -> messageError "x.msg.cont: member attempted to continue a message of another member" $> (Nothing, False)
-                    _ -> (Nothing, False) <$ logInfo "x.msg.cont: no text to continue"
-              | otherwise -> (Nothing, False) <$ logInfo "x.msg.cont: continuation does not match the message"
+          withStore (\db -> liftIO (getGroupItemCont db user gInfo (groupMemberId' <$> m_) sharedMsgId) >>= mapM (continueGroupItem db)) >>= \case
             Nothing -> (Nothing, False) <$ logInfo "x.msg.cont: no parts expected"
+            Just (Left rejected) -> (Nothing, False) <$ rejected
+            Just (Right (itemText@ChatItemText {chatDir, itemPartial}, scopeInfo)) -> do
+              toView $ CEvtChatItemTextUpdated user $ AChatItemText SCTGroup itemText
+              let completed = isNothing itemPartial
+              pure (Just (infoToDeliveryContext gInfo scopeInfo (isChannelDir chatDir) :: DeliveryTaskContext) {updateNotification = notify && completed}, completed)
+      where
+        senderBlocked = maybe False memberBlocked m_
+        continueGroupItem db (ic@ItemCont {itemId, userMention, unread, deleted, priority, expectedParts = ExpectedParts {headMentions}}, itemMemberId, scope) =
+          forM continued $ \(chatDir, mc', ParsedMarkdown ft blocks, nextParts) -> do
+            scopeInfo <- mapM (getGroupChatScopeInfo db cxt user gInfo) scope
+            liftIO $ do
+              mentions <- getRcvCIMentions db user gInfo ft $ if senderBlocked then M.empty else headMentions
+              let userMention' = userMention || userMentioned membership senderBlocked False mentions
+                  mentionAdded = unread && not userMention && userMention'
+              updateItemCont db ic ItemContUpdate {msgContent = mc', hasLink = msgContentHasLink mc' ft, userMention = userMention', mentions, nextParts}
+              when mentionAdded $ forM_ scopeInfo $ \si -> updateGroupScopeUnreadStats db cxt user gInfo si (0, 0, -1)
+              pure
+                ( ChatItemText
+                    { chatInfo = GroupChat gInfo scopeInfo,
+                      chatItemId = itemId,
+                      chatDir,
+                      text = msgContentText mc',
+                      formattedText = ft,
+                      markdownBlocks = blocks,
+                      mentions,
+                      mentionAdded,
+                      notify = mentionAdded && enableNtfs == MFMentions && not deleted && priority /= MPSilent,
+                      itemPartial = justTrue $ isJust nextParts,
+                      addedText = Just contText
+                    },
+                  scopeInfo
+                )
+          where
+            continued = do
+              (mc', md@(ParsedMarkdown ft _), nextParts) <- continuedItem contText ic
+              chatDir <- maybe (Left $ messageError "x.msg.cont: member attempted to continue a message of another member") Right $ mfilter (validSender m_) itemDir
+              when (isNothing scope && maybe False (\m -> prohibitedSimplexLinks gInfo m mc' ft) m_) $
+                Left $ messageWarning ("x.msg.cont ignored: feature not allowed " <> groupFeatureNameText GFSimplexLinks)
+              pure (chatDir, mc', md, nextParts)
+            itemDir = case itemMemberId of
+              Just _ -> CIGroupRcv <$> m_
+              Nothing -> Just CIChannelRcv
 
     groupMessageDelete :: GroupInfo -> Maybe GroupMember -> SharedMsgId -> Maybe MemberId -> Maybe MsgScope -> Bool -> RcvMessage -> UTCTime -> CM (Maybe DeliveryTaskContext)
     groupMessageDelete gInfo@GroupInfo {membership} m_ sharedMsgId sndMemberId_ scope_ onlyHistory rcvMsg brokerTs =

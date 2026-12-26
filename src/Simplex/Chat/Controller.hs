@@ -999,6 +999,7 @@ data ChatEvent
   | CEvtNewChatItems {user :: User, chatItems :: [AChatItem]} -- there is the same command response
   | CEvtChatItemsStatusesUpdated {user :: User, chatItems :: [AChatItem]}
   | CEvtChatItemUpdated {user :: User, chatItemUpdate :: AChatItemUpdate} -- there is the same command response
+  | CEvtChatItemTextUpdated {user :: User, chatItemText :: AChatItemText} -- only for continuations of long messages for now
   | CEvtChatItemNotChanged {user :: User, chatItem :: AChatItem} -- there is the same command response
   | CEvtChatItemReaction {user :: User, added :: Bool, reaction :: ACIReaction} -- there is the same command response
   | CEvtGroupChatItemsDeleted {user :: User, groupInfo :: GroupInfo, chatItemIDs :: [ChatItemId], byUser :: Bool, member_ :: Maybe GroupMember} -- there is the same command response

@@ -174,6 +174,7 @@ runRemoteTests = do
     it "store/get/send/receive files" remoteStoreFileTest
     it "stores a locally encrypted file without a plain copy on the desktop" remoteStoreEncryptedFileTest
     it "should send files from CLI without /store" remoteCLIFileTest
+    it "should send files from CLI to a host that encrypts files" remoteCLIEncryptedFileTest
   it "switches remote hosts" switchRemoteHostTest
   it "indicates remote hosts" indicateRemoteHostTest
   it "works with multiple profiles" multipleProfilesTest
@@ -556,6 +557,41 @@ remoteCLIFileTest = testRemote3 $ \compress mobile desktop bob -> withXFTPServer
   B.readFile (mobileFiles </> "test.jpg") `shouldReturn` src'
   B.readFile (desktopHostStore </> "test.jpg") `shouldReturn` src'
   B.readFile (bobFiles </> "test.jpg") `shouldReturn` src'
+
+  stopMobile mobile desktop
+
+remoteCLIEncryptedFileTest :: HasCallStack => ((Bool, Bool), TestParams) -> IO ()
+remoteCLIEncryptedFileTest = testRemote3 $ \compress mobile desktop bob -> withXFTPServer mobile $ do
+  mobile ##> ("/_files_folder " <> tmpFile mobile "mobile_files")
+  mobile <## "ok"
+  mobile ##> "/_files_encrypt on"
+  mobile <## "ok"
+  let bobFiles = tmpFile bob "bob_files/"
+  createDirectoryIfMissing True bobFiles
+
+  startRemote compress mobile desktop
+  contactBob desktop bob
+
+  desktop `send` "/f @bob tests/fixtures/test.jpg"
+  desktop <# "/f @bob test.jpg"
+  desktop <## "use /fc 1 to cancel sending"
+
+  bob <# "alice> sends file test.jpg (136.5 KiB / 139737 bytes)"
+  bob <## "use /fr 1 [<dir>/ | <path>] to receive it"
+  bob ##> ("/fr 1 " <> bobFiles)
+  concurrentlyN_
+    [ do
+        desktop <## "completed uploading file 1 (test.jpg) for bob",
+      do
+        bob
+          <### [ ConsoleString ("saving file 1 from alice to " <> bobFiles <> "test.jpg"),
+                 "started receiving file 1 (test.jpg) from alice"
+               ]
+        bob <## "completed receiving file 1 (test.jpg) from alice"
+    ]
+
+  src <- B.readFile "tests/fixtures/test.jpg"
+  B.readFile (bobFiles </> "test.jpg") `shouldReturn` src
 
   stopMobile mobile desktop
 

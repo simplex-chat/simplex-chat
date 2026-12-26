@@ -32,9 +32,9 @@ import GHC.Conc (ThreadStatus (..), threadStatus)
 import Simplex.Chat.AppSettings (defaultAppSettings)
 import qualified Simplex.Chat.AppSettings as AS
 import Simplex.Chat.Call
-import Simplex.Chat.Controller (ChatConfig (..), ChatController (..), ChatError (ChatErrorStore), ChatEvent (CEvtChatItemUpdated), ChatHooks (..), ChatResponse (CRApiChat, CRNewChatItems), PresetServers (..), defaultChatHooks)
+import Simplex.Chat.Controller (ChatConfig (..), ChatController (..), ChatError (ChatErrorStore), ChatEvent (CEvtChatItemTextUpdated, CEvtChatItemUpdated), ChatHooks (..), ChatResponse (CRApiChat, CRNewChatItems), PresetServers (..), defaultChatHooks)
 import Simplex.Chat.Core (sendChatCmdStr)
-import Simplex.Chat.Messages (AChat (..), AChatItem (..), AChatItemUpdate (..), CChatItem (..), CIMeta (CIMeta, itemText), CIQuote (CIQuote, content), Chat (..), ChatItem (ChatItem, meta, quotedItem, reactions), ChatItemId)
+import Simplex.Chat.Messages (AChat (..), AChatItem (..), AChatItemText (..), AChatItemUpdate (..), CChatItem (..), CIMeta (CIMeta, itemText), CIQuote (CIQuote, content), Chat (..), ChatItem (ChatItem, meta, quotedItem, reactions), ChatItemId, ChatItemText (ChatItemText, addedText, text))
 import Simplex.Chat.Options
 import Simplex.Chat.Protocol (ChatMessage (ChatMessage), ChatMsgEvent (XMsgCont, XMsgNew), MsgContent (MCText), MsgPriority (..), blockRoom, chatMsgToBody, mcSimple, msgContentText, supportedChatVRange)
 import Simplex.Chat.Store.Shared (StoreError (SELargeMsg))
@@ -1259,7 +1259,7 @@ testLongMessage =
     \alice bob -> do
       connectUsers alice bob
       Right _ <- sendChatCmdStr (chatController alice) ("@bob " <> multilineText 'й' 8)
-      receiveMultiline bob "alice> " 'й' 8 ""
+      receiveLongText bob "alice> " "" $ multilineText 'й' 8
       longMsgId <- lastItemId alice
       Left (ChatErrorStore SELargeMsg) <- sendChatCmdStr (chatController alice) ("@bob " <> multilineText 'a' 17)
       bob `send` "> @alice (ййй) all read"
@@ -1270,7 +1270,7 @@ testLongMessage =
       Right (CRApiChat _ (AChat _ Chat {chatItems = [CChatItem _ ChatItem {quotedItem = Just CIQuote {content}}]}) _) <- sendChatCmdStr (chatController bob) "/_get chat @2 count=1"
       content `shouldBe` MCText (T.pack $ concat $ replicate 7 $ replicate 999 'й' <> "\n")
       Right _ <- sendChatCmdStr (chatController alice) ("/_update item @2 " <> longMsgId <> " text " <> multilineText 'b' 16)
-      receiveMultiline bob "alice> [edited] " 'b' 16 ""
+      receiveLongText bob "alice> [edited] " "" $ multilineText 'b' 16
 
 testLinkReplyQuote :: HasCallStack => TestParams -> IO ()
 testLinkReplyQuote =
@@ -1300,7 +1300,7 @@ testLongMessageInBatch =
       let cm t = "{\"msgContent\": {\"type\": \"text\", \"text\": \"" <> t <> "\"}}"
       Right _ <- sendChatCmdStr (chatController alice) ("/_send @2 json [" <> cm "first" <> ", " <> cm (intercalate "\\n" $ replicate 16 $ replicate 999 'a') <> ", " <> cm "last" <> "]")
       bob <# "alice> first"
-      receiveMultiline bob "alice> " 'a' 16 ""
+      receiveLongText bob "alice> " "" $ multilineText 'a' 16
       bob <# "alice> last"
 
 testLongMessageContinued :: HasCallStack => TestParams -> IO ()
@@ -1308,7 +1308,7 @@ testLongMessageContinued ps = do
   updates <- newTVarIO []
   let hook _ evt = do
         case evt of
-          Right (CEvtChatItemUpdated _ (AChatItemUpdate _ _ _ ChatItem {meta = CIMeta {itemText}, reactions} _)) -> atomically $ modifyTVar' updates (<> [(itemText, length reactions)])
+          Right (CEvtChatItemTextUpdated _ (AChatItemText _ ChatItemText {text, addedText})) -> atomically $ modifyTVar' updates (<> [(text, addedText)])
           _ -> pure ()
         pure evt
   withNewTestChat ps "alice" aliceProfile $ \alice ->
@@ -1326,7 +1326,9 @@ testLongMessageContinued ps = do
       sendBody "\1\2\3\6" $ XMsgCont (SharedMsgId "\1\2\3\4") " other text"
       sendBody "\1\2\3\5" $ XMsgCont (SharedMsgId "\1\2\3\4") " https://simplex.chat"
       bob <## " https://simplex.chat"
-      readTVarIO updates `shouldReturn` [("start https://simplex.chat", 1)]
+      readTVarIO updates `shouldReturn` [("start https://simplex.chat", Just " https://simplex.chat")]
+      Right (CRApiChat _ (AChat _ Chat {chatItems = [CChatItem _ ChatItem {reactions}]}) _) <- sendChatCmdStr (chatController bob) "/_get chat @2 count=1"
+      length reactions `shouldBe` 1
       bob #$> ("/_get chat @2 content=link count=100", chat, [(0, "start https://simplex.chat")])
 
 testInvitationMessageTooLarge :: HasCallStack => TestParams -> IO ()
@@ -1403,15 +1405,14 @@ testForwardLongMessage =
       connectUsers alice bob
       connectUsers bob cath
       Right _ <- sendChatCmdStr (chatController alice) ("@bob " <> multilineText 'a' 16)
-      receiveMultiline bob "alice> " 'a' 16 ""
+      receiveLongText bob "alice> " "" $ multilineText 'a' 16
       longMsgId <- lastItemId bob
       bob ##> ("/_forward @3 @2 " <> longMsgId)
       bob <# "@cath <- @alice"
       bob <## ("      " <> replicate 999 'a')
       replicateM_ 15 $ bob <## replicate 999 'a'
       cath <# "bob> -> forwarded"
-      cath <## ("      " <> replicate 999 'a')
-      replicateM_ 15 $ cath <## replicate 999 'a'
+      receiveLongText cath "      " "" $ multilineText 'a' 16
 
 testForwardNoteTooLong :: HasCallStack => TestParams -> IO ()
 testForwardNoteTooLong =
@@ -1419,7 +1420,7 @@ testForwardNoteTooLong =
     \alice bob -> do
       connectUsers alice bob
       createCCNoteFolder alice
-      alice >* replicate 16001 'a'
+      Right _ <- sendChatCmdStr (chatController alice) ("/* " <> replicate 16001 'a')
       noteId <- lastItemId alice
       Left (ChatErrorStore SELargeMsg) <- sendChatCmdStr (chatController alice) ("/_forward @2 *1 " <> noteId)
       alice <##> bob

@@ -1198,15 +1198,12 @@ splitLongMsg :: VersionRangeChat -> Int -> ChatMsgEvent 'Json -> Maybe (ChatMsgE
 splitLongMsg vr maxConts evt = do
   (t, _, setText) <- eventText evt
   let headRoom = blockRoom vr (setText olderAppsLine $ Just maxParts)
-      (start, rest) = lineCut $ splitAtJsonSize headRoom t
+      (start, rest) = splitAtJsonSize headRoom t
   guard $ headRoom >= 0
   conts <- L.nonEmpty =<< contTexts maxConts rest
   pure (setText (start <> olderAppsLine) (Just $ L.map msgPart conts), conts)
   where
     contRoom = blockRoom vr (XMsgCont placeholderMsgId "")
-    lineCut (start, rest) = case T.breakOnEnd "\n" start of
-      (start', end) | not (T.null start') && T.length end <= 1000 -> (start', end <> rest)
-      _ -> (start, rest)
     contTexts :: Int -> Text -> Maybe [Text]
     contTexts n r
       | T.null r = Just []

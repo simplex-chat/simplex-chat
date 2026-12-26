@@ -763,15 +763,15 @@ testGroupLongMessage =
       bob <## "ok"
       Right _ <- sendChatCmdStr (chatController alice) ("#team " <> multilineText 'a' 16)
       concurrently_
-        (receiveMultiline bob "#team alice> " 'a' 16 "")
-        (receiveMultiline cath "#team alice> " 'a' 16 "")
+        (receiveLongText bob "#team alice> " "" $ multilineText 'a' 16)
+        (receiveLongText cath "#team alice> " "" $ multilineText 'a' 16)
       bobConnId <- relayConnIdToMember alice "bob"
       lastSndMsgFlags alice bobConnId 2 `shouldReturn` ["T", "T"]
       longMsgId <- lastItemId alice
       Right _ <- sendChatCmdStr (chatController alice) ("/_update item #1 " <> longMsgId <> " text " <> multilineText 'b' 16)
       concurrently_
-        (receiveMultiline bob "#team alice> [edited] " 'b' 16 "")
-        (receiveMultiline cath "#team alice> [edited] " 'b' 16 "")
+        (receiveLongText bob "#team alice> [edited] " "" $ multilineText 'b' 16)
+        (receiveLongText cath "#team alice> [edited] " "" $ multilineText 'b' 16)
 
 testGroupLongMessageLost :: HasCallStack => TestParams -> IO ()
 testGroupLongMessageLost =
@@ -882,7 +882,7 @@ testGroupLongMessagesInterleavedForwarded =
       cath <## " alice rest"
       sendRawBody bob bobToAlice "\2\2\2\3" $ XMsgCont (SharedMsgId "\2\2\2\2") " bob rest"
       alice <## " bob rest"
-      cath <## " bob rest [>>]"
+      cath <## " bob rest"
       cath #$> ("/_get chat #1 count=2", chat, [(0, "alice start alice rest"), (0, "bob start bob rest")])
 
 testGroupLongMessageMention :: HasCallStack => TestParams -> IO ()
@@ -906,7 +906,7 @@ testGroupLongMessageMention ps = do
         alice <# "#team bob> hi <muted>"
         alice #$> ("/_read chat #1", id, "ok")
         sendRawBody bob bobToAlice "\1\2\3\7" $ XMsgCont (SharedMsgId "\1\2\3\6") " @alice"
-        alice <## " @alice"
+        alice <## " @alice <muted>"
         alice ##> "/unmute #team"
         alice <## "ok"
         sendRawBody bob bobToAlice "\1\2\3\8" $ mentionHead "hey"
@@ -10531,7 +10531,7 @@ testGroupMemberInactive ps = do
         alice <## "[#team bob] inactive connection is marked as active"
 
         bob <# "#team alice> 4"
-        receiveMultiline bob "#team alice> " 'a' 16 ""
+        receiveLongText bob "#team alice> " "" $ multilineText 'a' 16
 
         pgmCount' <- withCCTransaction alice $ \db ->
           DB.query_ db "SELECT count(1) FROM pending_group_messages" :: IO [[Int]]
@@ -17213,10 +17213,10 @@ testChannelLongPost ps =
       (shortLink, fullLink) <- prepareChannel1Relay "team" alice relay
       memberJoinChannel "team" [relay] [alice] shortLink fullLink bob
       Right _ <- sendChatCmdStr (chatController alice) ("#team " <> multilineText 'a' 16)
-      receiveMultiline relay "#team> " 'a' 16 ""
-      receiveMultiline bob "#team> " 'a' 16 " [>>]"
+      receiveLongText relay "#team> " "" $ multilineText 'a' 16
+      receiveLongText bob "#team> " " [>>]" $ multilineText 'a' 16
       memberJoinChannel "team" [relay] [alice] shortLink fullLink cath
-      receiveMultiline cath "#team> " 'a' 16 " [>>]"
+      receiveLongText cath "#team> " " [>>]" $ multilineText 'a' 16
 
 testChannelLongPostSigned :: HasCallStack => TestParams -> IO ()
 testChannelLongPostSigned ps =
@@ -17358,8 +17358,8 @@ testChannelLongPostEachBlock ps =
       relay <## " more"
       relay <## " rest"
       bob <# "#team> start [>>]"
-      bob <## " more [>>]"
-      bob <## " rest [>>]"
+      bob <## " more"
+      bob <## " rest"
 
 testChannelLongPostTwoRelays :: HasCallStack => TestParams -> IO ()
 testChannelLongPostTwoRelays ps =
@@ -17378,7 +17378,7 @@ testChannelLongPostTwoRelays ps =
           forward cath cathConnId "\1\2\3\5" (XMsgNew $ mcSimple $ MCText "hello")
           dan <# "#team> hello [>>]"
           forward cath cathConnId "\1\2\3\6" (XMsgCont (SharedMsgId "\1\2\3\4") " rest")
-          dan <## " rest [>>]"
+          dan <## " rest"
 
 testChannelLongPostBadHash :: HasCallStack => TestParams -> IO ()
 testChannelLongPostBadHash ps =
@@ -17395,7 +17395,7 @@ testChannelLongPostBadHash ps =
               _ -> fail "signed head not sent"
       runExceptT sendHeadAndContinuation `runReaderT` chatController alice >>= either (fail . show) pure
     relay <# "#team alice> start (signed)"
-    relay <## " rest (signed)"
+    relay <## " rest"
     relay #$> ("/_get chat #1 count=100 search=start", chat, [(0, "start rest (signed)")])
 
 testChannelLongPostLateContinuation :: HasCallStack => TestParams -> IO ()

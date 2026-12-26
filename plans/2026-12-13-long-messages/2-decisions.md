@@ -1,7 +1,7 @@
 # Long messages: decisions
 
 The owner's decisions.
-D1 to D4, D7 to D20 and D22 to D40 were made for this plan.
+D1 to D4, D7 to D20 and D22 to D46 were made for this plan.
 D5 was made for `plans/2026-12-05-message-parts/` of the branch `ep/message-parts`, as its D9.
 It covers a case that this plan has too: a channel relay of an older version.
 
@@ -454,12 +454,52 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
 - Place: the SimpleX group of the session, the owner's review of the encodes of #8555.
 - Shapes: part 3, sections 1.1 and 4.
 
+### D43. A continuation keeps the status of the item
+- Decision: a continuation does not change the status of the received item it completes;
+  an item read before its rest arrives stays read, as an edited item stays read.
+- Date: 2026-12-26.
+- Place: the SimpleX group of the session, the owner's review of how continuations reach the apps in #8555.
+- Shapes: part 3, section 1.3.
+
 ### D42. Forwards have the same 16,000-character limit
 - Decision: a forwarded message to a contact or a group is refused when its text is over 16,000 characters,
   as a sent one is; notes keep no limit.
 - Date: 2026-12-26.
 - Place: the SimpleX group of the session, the owner's answer to choice 2 of the part 3 choices of #8555.
 - Shapes: R10; part 3, section 6.
+
+### D44. A continuation reaches apps and bots as a text update
+- Decision: a continuation reaches the apps and bots as its own event, `chatItemTextUpdated`,
+  not as an update of the whole item.
+- The event contains what changed and what its consumers need:
+  - the item's whole text, its markdown and mentions;
+  - whether the continuation added a mention of the user to an unread item, and whether to notify;
+  - whether the rest is still expected;
+  - the text the continuation added.
+- The event is not specific to continuations; for now only continuations send it.
+- The core reads and writes only the columns that a continuation changes, in one transaction.
+- Date: 2026-12-26.
+- Place: the SimpleX group of the session, the owner's review of how continuations reach the apps in #8555.
+- Shapes: U4 and R3; part 3, sections 1.3, 4 and 6.
+
+### D45. Each block is cut where it is full
+- Decision: the text of each block of a long message ends where the block is full,
+  not at an earlier line end.
+- So a long message takes no more blocks than its text needs.
+- Date: 2026-12-26.
+- Place: the SimpleX group of the session, the owner's review of the encodes of #8555, which led to D41.
+- Shapes: part 3, section 1.1.
+
+### D46. One parser of a file with its key and nonce
+- Decision: the commands that take a file read its key and nonce in the form the core writes,
+  `key=<key> nonce=<nonce> <path>`, with one parser:
+  - `/file` and `/image`;
+  - `/_upload` and `/_download`;
+  - `/store remote file`.
+- It fixes `/file` and `/image` from a linked desktop to a phone that encrypts its files, which fail on master.
+- Date: 2026-12-26.
+- Place: the SimpleX group of the session, the owner's answer to choice 7 of the part 3 choices of #8555.
+- Shapes: part 3, sections 6 and 7.
 
 ### D3. An update sends the whole message
 - Decision: an edit or another update sends the whole message.

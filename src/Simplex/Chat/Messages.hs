@@ -497,6 +497,25 @@ data JSONAnyChatItemUpdate c d = JSONAnyChatItemUpdate {chatInfo :: ChatInfo c, 
 updatedAChatItem :: AChatItemUpdate -> AChatItem
 updatedAChatItem (AChatItemUpdate c d chatInfo ci _) = AChatItem c d chatInfo ci
 
+data ChatItemText (c :: ChatType) = ChatItemText
+  { chatInfo :: ChatInfo c,
+    chatItemId :: ChatItemId,
+    chatDir :: CIDirection c 'MDRcv,
+    text :: Text,
+    formattedText :: Maybe MarkdownList,
+    markdownBlocks :: Maybe (NonEmpty MarkdownBlock),
+    mentions :: Map MemberName CIMention,
+    mentionAdded :: Bool,
+    notify :: Bool,
+    itemPartial :: Maybe Bool,
+    addedText :: Maybe Text
+  }
+  deriving (Show)
+
+data AChatItemText = forall c. ChatTypeI c => AChatItemText (SChatType c) (ChatItemText c)
+
+deriving instance Show AChatItemText
+
 aChatItems :: AChat -> [AChatItem]
 aChatItems (AChat ct Chat {chatInfo, chatItems}) = map aChatItem chatItems
   where
@@ -1661,6 +1680,20 @@ instance FromJSON AChatItemUpdate where
 instance ToJSON AChatItemUpdate where
   toJSON (AChatItemUpdate _ _ chat item prev) = J.toJSON $ JSONAnyChatItemUpdate chat item prev
   toEncoding (AChatItemUpdate _ _ chat item prev) = J.toEncoding $ JSONAnyChatItemUpdate chat item prev
+
+instance ChatTypeI c => FromJSON (ChatItemText c) where
+  parseJSON = $(JQ.mkParseJSON defaultJSON ''ChatItemText)
+
+instance ToJSON (ChatItemText c) where
+  toJSON = $(JQ.mkToJSON defaultJSON ''ChatItemText)
+  toEncoding = $(JQ.mkToEncoding defaultJSON ''ChatItemText)
+
+instance FromJSON AChatItemText where
+  parseJSON v = J.withObject "AChatItemText" (.: "chatInfo") v >>= \(AChatInfo c _) -> AChatItemText c <$> J.parseJSON v
+
+instance ToJSON AChatItemText where
+  toJSON (AChatItemText _ itemText) = J.toJSON itemText
+  toEncoding (AChatItemText _ itemText) = J.toEncoding itemText
 
 $(JQ.deriveJSON defaultJSON ''ChatItemInfo)
 
