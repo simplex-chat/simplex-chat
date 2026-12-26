@@ -185,7 +185,7 @@ Source: D2, D3 and D7.
 
 ### R10 (U1, U2)
 
-- The text of a new or edited message to a contact or a group has at most 16,000 characters.
+- The text of a new, forwarded or edited message to a contact or a group has at most 16,000 characters.
 - The characters are counted as code points, whatever the attachment.
 - A longer text is refused.
 - Notes keep no limit, as today.

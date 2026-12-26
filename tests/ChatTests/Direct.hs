@@ -105,6 +105,7 @@ chatDirectTests = do
     it "send long message in a batch of several" testLongMessageInBatch
     it "complete long message with its reactions and links" testLongMessageContinued
     it "forward long message" testForwardLongMessage
+    it "forward of a note over 16,000 characters fails as too large" testForwardNoteTooLong
     it "first message by invitation over one block fails as too large" testInvitationMessageTooLarge
     it "feed post over one block fails as too large" testFeedMessageTooLarge
     it "show a long message received at its last block, and a continuation's error before it" testLongMessageSndError
@@ -1411,6 +1412,17 @@ testForwardLongMessage =
       cath <# "bob> -> forwarded"
       cath <## ("      " <> replicate 999 'a')
       replicateM_ 15 $ cath <## replicate 999 'a'
+
+testForwardNoteTooLong :: HasCallStack => TestParams -> IO ()
+testForwardNoteTooLong =
+  testChat2 aliceProfile bobProfile $
+    \alice bob -> do
+      connectUsers alice bob
+      createCCNoteFolder alice
+      alice >* replicate 16001 'a'
+      noteId <- lastItemId alice
+      Left (ChatErrorStore SELargeMsg) <- sendChatCmdStr (chatController alice) ("/_forward @2 *1 " <> noteId)
+      alice <##> bob
 
 #if !defined(dbPostgres)
 testEditWithoutParts :: HasCallStack => TestParams -> IO ()

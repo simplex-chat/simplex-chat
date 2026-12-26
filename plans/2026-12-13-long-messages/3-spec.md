@@ -609,8 +609,9 @@ Design choices of the build:
 
 `Library/Commands.hs`:
 - `assertMsgTextLength`: a text over 16,000 characters gives `SELargeMsg`.
-  - It applies to sent messages and edits to contacts and groups.
-  - It does not apply to notes or forwards.
+  - It applies to messages sent, forwarded or edited to contacts and groups (D42):
+    in `sendContactContentMessages`, `sendGroupContentMessages` and the edits.
+  - It does not apply to notes.
 - The send and group edit call sites are as on master: the split is in `createSndMessagesMaxConts` (D27).
 - A direct edit is sent by `sendDirectContactMessages`, which allows continuations.
 - `SendMessageBroadcast`: `SELargeMsg` when the first contact's message is too large (D35).
