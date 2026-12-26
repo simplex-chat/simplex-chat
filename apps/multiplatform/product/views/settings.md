@@ -138,9 +138,10 @@ Platform-specific section (expect/actual composable):
 
 | Row | Description |
 |---|---|
-| App updates (Desktop) | App update checker and installer |
+| App updates (Desktop) | App update checker and installer: Disabled, Stable, Beta, and Alpha (releases of simplex-chat/simplex-chat-test tagged `<version>-<build number>`, offered when the build number is greater than the installed one) while alpha builds are allowed |
 | Developer tools | Toggle developer mode |
 | Storage (developer options) | Opens `StorageView`: size of each top-level entry in the app's data, config and temp folders |
+| Allow alpha builds (Desktop, developer options) | Adds Alpha to the app update channels; turned off while Alpha is selected, sets the channel to Stable. Developer tools turned off hide the toggle and leave the toggle and the channel as they are |
 | Chat console | Opens `ChatConsoleView` terminal |
 | Terminal always visible (Desktop) | Keep terminal window open |
 | Install terminal app | Link to CLI app on GitHub |

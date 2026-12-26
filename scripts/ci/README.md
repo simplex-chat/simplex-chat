@@ -333,6 +333,26 @@ and armv7a for android.
   - on a failure, the run's folder (logs, the service's database, Playwright's results and traces) uploaded as the artifact `names-e2e`, kept 14 days (step "Names page cases' results").
 - Local: `scripts/ci/scope-tests.sh names-e2e`, with Docker; or contract-run.sh with anvil and the compiled contracts, as the README states.
 
+#### internal-release
+
+- Globs: `SCOPE_CHANGES["internal-release"]` in packages_release.py:
+  internal-release.yml and its scripts, ui-update.py and AppUpdaterTest.kt, whose base hashes must agree,
+  and the workflows and scripts of the macOS jobs, for the bash check.
+- CI, in build-linux: `scope-tests.sh internal-release` runs test_internal_release.py:
+  the release scripts in temporary git repositories with fake tools;
+  the macOS jobs' scripts free of bash newer than macOS's 3.2;
+  setup-java's Gradle cache keys without gradle.properties.
+- Local: `scripts/ci/scope-tests.sh internal-release`, with git, jq, openssl 3, zip, unzip and perl.
+
+#### release
+
+- Globs: `SCOPE_CHANGES["release"]` in packages_release.py:
+  scripts/release.py and its tests, and the iOS scripts it runs, update-version.sh and update-pbxproj.sh.
+- CI, in build-linux: `scope-tests.sh release` runs test_release.py:
+  the commands in temporary git repositories, with a repository of release tags in place of simplex-chat
+  and the iOS scripts of the branch; release.json read from a fake response.
+- Local: `scripts/ci/scope-tests.sh release`, with git.
+
 #### relay
 
 - Globs: scripts/relay/**.
@@ -437,3 +457,152 @@ a Claude subscription token, and run after the scripted test.
 The environment's branch rule decides which branches may use it:
 elsewhere, a run that asks for Claude fails at the job's environment check, before the scripted test.
 The job summary gives the tokens and the cost at API prices.
+
+## Internal releases
+
+`internal-release.yml` releases master's latest commit to the testers: TestFlight's internal group,
+a Google Play internal sharing link, and a simplex-chat/simplex-chat-test release with the desktop apps and test APKs.
+It commits nothing to master.
+
+```mermaid
+flowchart LR
+  D[02:00 UTC: master's latest commit,<br>not the commit of release.json<br>and not approved or rejected before] --> R
+  P[Person: manual run] --> R[internal-release.yml:<br>build numbers above master's<br>and release.json's]
+  N[release.json of simplex-chat-test] -->|build numbers| R
+  R --> C[Android core libraries]
+  R --> B[desktop and iOS builds,<br>macOS apps signed and notarized on master]
+  C --> AB[Android build]
+  C --> S[linux-apps.yml and ios.yml<br>on the commit]
+  R --> S
+  B --> Q[report: each build and test]
+  AB --> Q
+  S --> Q
+  Q -->|approval, iOS archive built| I[TestFlight internal testing]
+  Q -->|approval, Android built| A[Play internal app sharing]
+  Q -->|approval, a desktop or Android build| T[simplex-chat-test release:<br>the builds that passed]
+  A -->|link| T
+  I -->|build numbers,<br>before the upload| N
+  T -->|build numbers,<br>before the release| N
+  I --> X[release files deleted]
+  T --> X
+```
+
+### Start
+
+| Starts on | Does |
+|---|---|
+| 02:00 UTC, when master's latest commit is not the commit of release.json in simplex-chat-test, and no scheduled run of it was approved or rejected<br>a manual run | builds the commit with the release scripts of build.yml and runs the app workflows on it, then signs and uploads the apps that were built |
+
+A release does not wait for build.yml; the job `report` shows build.yml's result on the commit,
+waiting for it up to 3 hours (build-passed.sh), and a failure does not stop the release.
+A newer run replaces one waiting for an earlier run, so the latest commit is released.
+
+The job `start` summarizes the commit, its changes since the last approved release, the build numbers
+and who started it.
+It also writes the testers' change list (changes.sh): the commit subjects since the last approved release,
+at most 50, with `(#NNNN)` as links to the pull requests.
+When the list cannot be made within 5 minutes, the release goes without it.
+
+### Build numbers
+
+| Number | Of an internal release | Of a public release |
+|---|---|---|
+| `android.version_code`, apps/multiplatform/gradle.properties | one above master's and release.json's | one above the branch's and release.json's, and two above the last stable release's, as F-Droid uses two version codes |
+| `desktop.version_code`, apps/multiplatform/gradle.properties | one above master's and release.json's | one above the branch's and release.json's |
+| `CURRENT_PROJECT_VERSION`, apps/ios/SimpleX.xcodeproj/project.pbxproj | one above master's and release.json's | one above the branch's and release.json's |
+
+- `build-numbers.sh next` computes them in `start`; each build job writes them with `set`; version names stay master's.
+- `desktop-windows` checks after the msi that it has them (`check`).
+- `ios` and `publish` record them in release.json before any upload (`record`), so no later release reuses them.
+- A release stops when release.json is more than 1000 above master's.
+- A public release takes its numbers from scripts/release.py ([App release](../../docs/contributing/RELEASES.md#app-release)),
+  and the job `release-numbers` of build.yml records them in release.json when its tag is pushed,
+  after the approval in the environment internal-release; App Store Connect refuses a build number used before.
+
+### Jobs
+
+The builds run the scripts of build.yml's tag builds.
+The Android, macOS, Windows and iOS jobs reuse the core of the last approved release when its name,
+a hash of the core's sources, scripts and toolchain, is the same (approved-run.sh), and build it otherwise;
+each uploads the core it used for the next release.
+No build waits for a test.
+Each build job outputs the SHA-256 of its uploads (digests.py), and `ios` and `publish` check them before uploading.
+Core builds restore build.yml's caches (cabal store, GHC, build directories) and save their own.
+
+Publishing:
+- `report` lists each build and test, and build.yml, before the approval.
+- After approval, `ios` uploads to TestFlight when the archive was built,
+  and `publish` makes the release from the builds that passed; its notes name the missing ones.
+- `clean-up` deletes the run's release files after a rejection or when no upload failed.
+
+Each action is pinned to the commit of its tag.
+
+| Job | Builds or does | Core library | Secrets |
+|---|---|---|---|
+| `android-core-arm64`, `android-core-armv7a` | the Android core library of arm64-v8a and of armeabi-v7a: from the last approved release, or built by scripts/ci/android/build-core.sh | | |
+| `test-android`, `test-desktop`, `test-ios` | on the commit, as manual runs of android-emu, desktop-linux and ios-sim do: linux-apps.yml with `android`, linux-apps.yml with `kotlin` and `desktop`, and ios.yml with `core`, its job limited to 210 minutes (`timeout`) | `test-android`: the core of `android-core-arm64` (`android-core`); the others their own | |
+| `desktop-linux` | the desktop deb of Ubuntu 22.04 and 24.04, x86_64 and aarch64, and the AppImage of 22.04: scripts/desktop/make-deb-linux.sh and make-appimage-linux.sh in the Dockerfile.build container (scripts/ci/internal-release/build-linux-packages.sh), named by scripts/ci/internal-release/name-linux-packages.sh | built by scripts/ci/desktop-linux/build-core.sh in the container; then install-core.sh | |
+| `desktop-macos` | the dmg of aarch64 and x86_64, and `simplex-desktop-macos-aarch64-postgres.dmg` with the PostgreSQL backend (`DATABASE_BACKEND`) and libpq built for macOS 11.0 from PostgreSQL's source (scripts/desktop/build-libpq-mac.sh), in the app: scripts/ci/build-desktop-mac.sh, signed with the Developer ID and notarized on master; unsigned elsewhere (scripts/ci/internal-release/build-macos-dmg.sh) | from the last approved release, or built by scripts/ci/internal-release/build-core.sh with scripts/desktop/build-lib-mac.sh | `APPLE_SIMPLEX_*`, the repository secrets of build.yml |
+| `desktop-windows` | the msi: `packageMsi` | from the last approved release, or built by scripts/ci/internal-release/build-core.sh with scripts/desktop/build-lib-windows.sh | |
+| `android-build` | the foss APKs (`assembleFossRelease`) and the Play bundle (`bundleGoogleRelease`), unsigned | the cores of `android-core-arm64` and `android-core-armv7a`, by the names in their outputs, checked against their digests | |
+| `ios-build` | the iOS archive: scripts/ci/internal-release/ios-archive.sh, with the brand assets of simplex-chat-art, and each bundle signed ad hoc with its entitlements | from the last approved release, or built by the Nix job `aarch64-darwin-ios:lib:simplex-chat` | `SIMPLEX_ART_SSH_KEY`, a repository secret: a read-only deploy key of simplex-chat-art; without it, the archive lacks the illustrations that the app draws with the compilation condition SIMPLEX_ASSETS |
+| `ios` | the build numbers written to release.json; the archive exported with the certificate of `IOS_DISTRIBUTION_CERTIFICATE`, named by its SHA-1 in ExportOptions.plist, and uploaded for internal testing only (`testFlightInternalTestingOnly`) | | `SIMPLEX_CHAT_TEST_TOKEN`, `IOS_*`, `APP_STORE_CONNECT_*` |
+| `publish` | the build numbers written to release.json; the Play bundle signed with a key made for the run and uploaded to Google Play's internal app sharing (scripts/ci/internal-release/google-play.sh), whose link, valid for 60 days, is in the job summary and the release notes; the `ui.json` of each `simplex-desktop-ui-<base>.zip` signed; the test APKs signed as `simplex-aarch64.apk` and `simplex-armv7a.apk`; in simplex-chat-test, `release.json` with the version names, the build numbers and the commit, and the release `<desktop.version_name>-<desktop.version_code>` with the desktop apps, their UI updates and the APKs, and the change list in its notes. A failed Play upload leaves the link out of the release and fails the job, with Google's reply as its error | | `GOOGLE_PLAY_SERVICE_ACCOUNT`, `DESKTOP_UI_UPDATE_KEY`, `ANDROID_TEST_*`, `SIMPLEX_CHAT_TEST_TOKEN` |
+
+A step without its secrets skips with a notice, so the workflow runs in a fork without keys.
+`ios` is skipped while `MARKETING_VERSION` is not above the App Store's, as the TestFlight train is closed.
+
+Each desktop build writes `core-hash` into the app, and ui-zip.py saves `simplex-desktop-ui-<base>.zip`:
+the app's own jars and `ui.json`. An Internal app with the same base offers it first in its update alert.
+The PostgreSQL build writes `<core-hash>-postgres`, so its base differs from the SQLite build's,
+and its app offers only the packages named with `-postgres`.
+
+An internal msi has version `<major>.<minor>.<desktop.version_code>` (`SIMPLEX_INTERNAL_RELEASE`),
+as Windows Installer refuses an msi of another version with the same product code; a public msi replaces it.
+
+### Setup
+
+1. The environment, with a reviewer, for master and for the `v*` tags, whose job `release-numbers` records their build numbers:
+   ```sh
+   gh api -X PUT repos/simplex-chat/simplex-chat/environments/internal-release --input - << EOF
+   {"reviewers": [{"type": "User", "id": $(gh api users/<reviewer> --jq .id)}],
+    "deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}
+   EOF
+   gh api -X POST repos/simplex-chat/simplex-chat/environments/internal-release/deployment-branch-policies -f name=master -f type=branch
+   gh api -X POST repos/simplex-chat/simplex-chat/environments/internal-release/deployment-branch-policies -f 'name=v*' -f type=tag
+   ```
+2. The secrets of the environment. `gh secret set` reads the value from its standard input, or asks for it:
+
+   | Secret | Value | Command |
+   |---|---|---|
+   | `IOS_DISTRIBUTION_CERTIFICATE` | a distribution certificate of the team, of either type, Apple Distribution or iOS Distribution, with its private key, a .p12 file, in base64; the export signs with it by its SHA-1, and the three profiles below are made for it | `base64 < distribution.p12 \| gh secret set IOS_DISTRIBUTION_CERTIFICATE --env internal-release` |
+   | `IOS_DISTRIBUTION_CERTIFICATE_PASSWORD` | the password of the .p12 file | `gh secret set IOS_DISTRIBUTION_CERTIFICATE_PASSWORD --env internal-release` |
+   | `IOS_PROFILE_APP` | the App Store profile of chat.simplex.app, in base64 | `base64 < app.mobileprovision \| gh secret set IOS_PROFILE_APP --env internal-release` |
+   | `IOS_PROFILE_NSE` | the App Store profile of chat.simplex.app.SimpleX-NSE, in base64 | `base64 < nse.mobileprovision \| gh secret set IOS_PROFILE_NSE --env internal-release` |
+   | `IOS_PROFILE_SE` | the App Store profile of chat.simplex.app.SimpleX-SE, in base64 | `base64 < se.mobileprovision \| gh secret set IOS_PROFILE_SE --env internal-release` |
+   | `APP_STORE_CONNECT_KEY` | a team key of App Store Connect with the role Developer, the .p8 file | `gh secret set APP_STORE_CONNECT_KEY --env internal-release < AuthKey_<key id>.p8` |
+   | `APP_STORE_CONNECT_KEY_ID` | its key ID | `gh secret set APP_STORE_CONNECT_KEY_ID --env internal-release --body <key id>` |
+   | `APP_STORE_CONNECT_ISSUER_ID` | the issuer ID of the team keys | `gh secret set APP_STORE_CONNECT_ISSUER_ID --env internal-release --body <issuer id>` |
+   | `GOOGLE_PLAY_SERVICE_ACCOUNT` | the JSON key of a service account with the permissions "View app information (read-only)" and "Release apps to testing tracks" for chat.simplex.app; the second authorizes uploads to internal app sharing | `gh secret set GOOGLE_PLAY_SERVICE_ACCOUNT --env internal-release < service-account.json` |
+   | `ANDROID_TEST_KEYSTORE` | the keystore of the test key, in base64 | `base64 < test.jks \| gh secret set ANDROID_TEST_KEYSTORE --env internal-release` |
+   | `ANDROID_TEST_KEYSTORE_PASSWORD` | its password, also of the key, as a PKCS12 keystore has one password | `gh secret set ANDROID_TEST_KEYSTORE_PASSWORD --env internal-release` |
+   | `ANDROID_TEST_KEY_ALIAS` | the alias of the test key | `gh secret set ANDROID_TEST_KEY_ALIAS --env internal-release --body <alias>` |
+   | `SIMPLEX_CHAT_TEST_TOKEN` | a fine-grained token, resource owner simplex-chat, repository simplex-chat-test only, permission Contents read and write | `gh secret set SIMPLEX_CHAT_TEST_TOKEN --env internal-release` |
+   | `DESKTOP_UI_UPDATE_KEY` | the Ed25519 key that signs the UI updates, PEM; its public key, `openssl pkey -in ui-update.pem -pubout -outform DER \| base64`, is `desktop.ui_update_key` in apps/multiplatform/gradle.properties; made with OpenSSL 3, as the openssl of macOS, LibreSSL 3.3.6, lacks Ed25519 | `openssl genpkey -algorithm ed25519 -out ui-update.pem`, then `gh secret set DESKTOP_UI_UPDATE_KEY --env internal-release < ui-update.pem` |
+
+   The macOS jobs use the repository secrets `APPLE_SIMPLEX_SIGNING_KEYCHAIN`, `APPLE_SIMPLEX_NOTARIZATION_APPLE_ID` and `APPLE_SIMPLEX_NOTARIZATION_PASSWORD` of build.yml, and the iOS job the repository secret `SIMPLEX_ART_SSH_KEY`.
+3. App Store Connect: a TestFlight internal group that receives new builds automatically, testers with the role Developer.
+4. TestFlight's beta app description links https://github.com/simplex-chat/simplex-chat-test/releases/latest.
+5. Google Play: the Developer API enabled; the service account invited with the two permissions above;
+   the internal app sharing terms accepted at https://play.google.com/console/internal-app-sharing/,
+   or uploads fail with `TOS_NOT_ACCEPTED`.
+   Google's sharing certificate and the test key are in website/src/.well-known/assetlinks.json.
+6. Every account that can push to simplex-chat-test can publish releases that Internal desktop apps offer.
+
+### Running by hand
+
+- `gh workflow run internal-release.yml --ref master`: releases master's latest commit with the next build numbers.
+- A failed run: "Re-run failed jobs" keeps its builds and numbers; a new run builds with the next numbers.
+- A failed build needed in the release: "Cancel workflow" while it waits for approval,
+  then "Re-run this job" on that build; the jobs after it, the approval included, run again.
+- In a fork, `gh workflow run internal-release.yml --ref <branch>` runs up to the signing steps.

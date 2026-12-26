@@ -1,0 +1,965 @@
+name: internal-release
+
+on:
+  push:
+    branches:
+      - master-test-release
+  schedule:
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: internal-release
+
+env:
+  GHC_VER: 9.14.2
+  CABAL_VER: 3.16.1.0
+
+jobs:
+  start:
+    name: Build numbers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    outputs:
+      release: ${{ github.event_name != 'schedule' || steps.numbers.outputs.new == 'true' }}
+      numbers: ${{ steps.numbers.outputs.numbers }}
+      testflight: ${{ steps.testflight.outputs.open }}
+      core-hash: ${{ steps.core-hash.outputs.hash }}
+      gradle-hash: ${{ steps.gradle-hash.outputs.hash }}
+      changes: ${{ steps.changes.outputs.changes }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+          filter: tree:0
+
+      - name: The last approved release
+        id: approved
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/internal-release/approved-run.sh
+
+      - name: Build numbers above master and the last release
+        id: numbers
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SINCE: ${{ steps.approved.outputs.sha }}
+        run: scripts/ci/internal-release/build-numbers.sh next >> "$GITHUB_OUTPUT"
+
+      - name: TestFlight train of the marketing version
+        id: testflight
+        run: scripts/ci/internal-release/testflight-train.sh
+
+      - name: Hash of the core and the app's fixed part, for the UI updates
+        id: core-hash
+        run: echo "hash=${{ hashFiles('src/**', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'libsimplex.dll.def', 'apps/multiplatform/common/src/commonMain/cpp/desktop/**', 'apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/platform/CoreBindings.kt', 'apps/multiplatform/common/src/desktopMain/kotlin/chat/simplex/common/views/helpers/UiUpdates.kt') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Hash of the Gradle build files, for the Gradle caches
+        id: gradle-hash
+        run: echo "hash=${{ hashFiles('apps/multiplatform/**/*.gradle*', 'apps/multiplatform/gradle.properties', 'apps/multiplatform/gradle/wrapper/gradle-wrapper.properties') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Changes since the last approved release, for the release notes
+        id: changes
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SINCE: ${{ steps.approved.outputs.sha }}
+        run: scripts/ci/internal-release/changes.sh "$SINCE"
+
+  android-core-arm64:
+    name: Android core library arm64-v8a
+    needs: start
+    if: needs.start.outputs.release == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      CORE_ABI: arm64-v8a
+      CORE_ARCH: aarch64
+    outputs:
+      digests: ${{ steps.files.outputs.digests }}
+      name: ${{ steps.core.outputs.name }}
+    steps: &android-core
+      - name: Checkout code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+          filter: tree:0
+
+      - name: Core library name
+        id: core
+        run: echo "name=android-core-$CORE_ABI-${{ hashFiles('src/**', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'flake.nix', 'flake.lock', 'scripts/nix/**', 'scripts/ci/android/build-core.sh') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Find core library
+        id: approved
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/internal-release/approved-run.sh "${{ steps.core.outputs.name }}"
+
+      - name: Download core library
+        id: download
+        if: steps.approved.outputs.run-id != ''
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ${{ steps.core.outputs.name }}
+          path: ${{ runner.temp }}/core
+          run-id: ${{ steps.approved.outputs.run-id }}
+          github-token: ${{ github.token }}
+
+      - name: Restore Nix store from cache
+        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/nix-cache
+          key: nix-android-${{ env.CORE_ARCH }}-${{ hashFiles('flake.nix', 'flake.lock', 'cabal.project', 'scripts/nix/**') }}
+          restore-keys: nix-android-${{ env.CORE_ARCH }}-
+
+      - name: Build core library
+        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
+        env:
+          NIX_CACHE_DIR: /home/runner/nix-cache
+        run: scripts/ci/android/build-core.sh "$RUNNER_TEMP/core/android-core-$CORE_ABI.tar.gz" "$CORE_ARCH"
+
+      - name: Upload core library
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ steps.core.outputs.name }}
+          path: ${{ runner.temp }}/core/android-core-${{ env.CORE_ABI }}.tar.gz
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
+          overwrite: true
+
+      - name: Digest of the core library
+        id: files
+        run: python3 scripts/ci/internal-release/digests.py print "$RUNNER_TEMP/core/android-core-$CORE_ABI.tar.gz" digests >> "$GITHUB_OUTPUT"
+
+  android-core-armv7a:
+    name: Android core library armeabi-v7a
+    needs: start
+    if: needs.start.outputs.release == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      CORE_ABI: armeabi-v7a
+      CORE_ARCH: armv7a
+    outputs:
+      digests: ${{ steps.files.outputs.digests }}
+      name: ${{ steps.core.outputs.name }}
+    steps: *android-core
+
+  test-android:
+    name: Android app tests
+    needs: [start, android-core-arm64]
+    if: needs.start.outputs.release == 'true'
+    uses: ./.github/workflows/linux-apps.yml
+    with:
+      android: true
+      android-core: ${{ needs.android-core-arm64.outputs.name }}
+
+  test-desktop:
+    name: Desktop app tests
+    needs: start
+    if: needs.start.outputs.release == 'true'
+    uses: ./.github/workflows/linux-apps.yml
+    with:
+      kotlin: true
+      desktop: true
+
+  test-ios:
+    name: iOS app tests
+    needs: start
+    if: needs.start.outputs.release == 'true'
+    uses: ./.github/workflows/ios.yml
+    with:
+      core: true
+      timeout: 210
+
+  desktop-linux:
+    name: Desktop Ubuntu ${{ matrix.os }} ${{ matrix.arch }}
+    needs: start
+    if: needs.start.outputs.release == 'true'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 240
+    outputs:
+      ubuntu-22_04-x86_64: ${{ steps.files.outputs.ubuntu-22_04-x86_64 }}
+      ubuntu-24_04-x86_64: ${{ steps.files.outputs.ubuntu-24_04-x86_64 }}
+      ubuntu-22_04-aarch64: ${{ steps.files.outputs.ubuntu-22_04-aarch64 }}
+      ubuntu-24_04-aarch64: ${{ steps.files.outputs.ubuntu-24_04-aarch64 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: "22.04", arch: x86_64, runner: ubuntu-22.04, hash: "sha256:5c8b2c0a6c745bc177669abfaa716b4bc57d58e2ea3882fb5da67f4d59e3dda5" }
+          - { os: "24.04", arch: x86_64, runner: ubuntu-24.04, hash: "sha256:98ff7968124952e719a8a69bb3cccdd217f5fe758108ac4f21ad22e1df44d237" }
+          - { os: "22.04", arch: aarch64, runner: ubuntu-22.04-arm, hash: "sha256:6a62a4157b8775eaf4959cb629e757d32d39d1f4c8ac1b0ddc2510b555cf72f3" }
+          - { os: "24.04", arch: aarch64, runner: ubuntu-24.04-arm, hash: "sha256:68434214381cb38287104e629fe8ee720167dd98cbb36ab1cbbab342515fa6ab" }
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          submodules: recursive
+
+      - name: Build numbers of the release
+        env:
+          NUMBERS: ${{ needs.start.outputs.numbers }}
+        run: scripts/ci/internal-release/build-numbers.sh set "$NUMBERS"
+
+      - name: Free disk space
+        run: scripts/ci/linux_util_free_space.sh
+
+      - name: Start the build container
+        run: |
+          for attempt in 1 2 3; do
+            docker build -f Dockerfile.build -t build --build-arg TAG=${{ matrix.os }} --build-arg HASH=${{ matrix.hash }} --build-arg GHC="$GHC_VER" \
+              --build-arg USER_UID="$(id -u)" --build-arg USER_GID="$(id -g)" . && break
+            [ "$attempt" -lt 3 ] || exit 1
+            sleep 60
+          done
+          mkdir -p ~/.cabal ~/.gradle/caches ~/.gradle/wrapper
+          docker run -t -d --device /dev/fuse --cap-add SYS_ADMIN --security-opt apparmor:unconfined --name builder \
+            -e CABAL_DIR=/home/builder/.cabal -v ~/.cabal:/home/builder/.cabal \
+            -v ~/.gradle/caches:/home/builder/.gradle/caches -v ~/.gradle/wrapper:/home/builder/.gradle/wrapper \
+            -v /home/runner/work/_temp:/home/runner/work/_temp -v "$GITHUB_WORKSPACE:/project" build
+
+      - name: Compute cache key prefixes
+        id: keys
+        run: |
+          toolchain=$(docker exec builder dpkg-query -W -f '${db:Status-Status} ${binary:Package} ${Version}\n' 'binutils*' 'cpp*' 'gcc*' '*-dev' | grep '^installed ' | sha256sum | cut -c1-16)
+          target=ubuntu-${{ matrix.os }}-${{ matrix.arch }}-ghc$GHC_VER-$toolchain
+          echo "deps=deps-$target" >> "$GITHUB_OUTPUT"
+          echo "dist=dist-core-$target" >> "$GITHUB_OUTPUT"
+
+      - name: Cache dependencies
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/.cabal/store
+          key: ${{ steps.keys.outputs.deps }}-${{ github.ref_name }}-${{ hashFiles('cabal.project', 'simplex-chat.cabal') }}
+          restore-keys: |
+            ${{ steps.keys.outputs.deps }}-${{ github.ref_name }}-
+            ${{ steps.keys.outputs.deps }}-
+
+      - name: Cache build directory
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            dist-newstyle/*
+            !dist-newstyle/src
+          key: ${{ steps.keys.outputs.dist }}-${{ github.ref_name }}-${{ github.sha }}
+          restore-keys: |
+            ${{ steps.keys.outputs.dist }}-${{ github.ref_name }}-
+            ${{ steps.keys.outputs.dist }}-
+
+      - name: Build core library
+        shell: docker exec -t builder sh -eu {0}
+        run: |
+          cabal update
+          scripts/ci/prune-old-builds.sh dist-newstyle
+          rm -rf dist-newstyle/build/*/ghc-*/simplex-chat-*/build/deps
+          scripts/ci/desktop-linux/build-core.sh core/desktop-core.tar.gz
+
+      - name: Restore Gradle dependencies from cache
+        id: restore-gradle
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-ubuntu-${{ matrix.os }}-${{ matrix.arch }}-${{ needs.start.outputs.gradle-hash }}
+          restore-keys: gradle-ubuntu-${{ matrix.os }}-${{ matrix.arch }}-
+
+      - name: Build the deb and the AppImage
+        shell: docker exec -t builder sh -eu {0}
+        run: scripts/ci/internal-release/build-linux-packages.sh "${{ matrix.os }}" "${{ matrix.arch }}" "${{ needs.start.outputs.core-hash }}"
+
+      - name: Save Gradle dependencies to cache
+        if: steps.restore-gradle.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ steps.restore-gradle.outputs.cache-primary-key }}
+
+      - name: Name the packages and make the UI update
+        env:
+          OS: ${{ matrix.os }}
+          ARCH: ${{ matrix.arch }}
+        run: scripts/ci/internal-release/name-linux-packages.sh
+
+      - name: Upload the packages
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: packages-ubuntu-${{ matrix.os }}-${{ matrix.arch }}
+          path: out
+          retention-days: 30
+          if-no-files-found: error
+          overwrite: true
+
+      - name: Digests of the packages
+        id: files
+        env:
+          OS: ${{ matrix.os }}
+          ARCH: ${{ matrix.arch }}
+        run: python3 scripts/ci/internal-release/digests.py print out "ubuntu-${OS//./_}-$ARCH" >> "$GITHUB_OUTPUT"
+
+  desktop-macos:
+    name: Desktop macOS ${{ matrix.arch }}${{ matrix.backend && ' PostgreSQL' || '' }}
+    needs: start
+    if: needs.start.outputs.release == 'true'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 240
+    env:
+      DATABASE_BACKEND: ${{ matrix.backend }}
+    outputs:
+      macos-aarch64: ${{ steps.files.outputs.macos-aarch64 }}
+      macos-aarch64-postgres: ${{ steps.files.outputs.macos-aarch64-postgres }}
+      macos-x86_64: ${{ steps.files.outputs.macos-x86_64 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: aarch64, compose: arm64, runner: macos-latest, openssl: /opt/homebrew/opt }
+          - { arch: aarch64, compose: arm64, runner: macos-latest, openssl: /opt/homebrew/opt, backend: postgres }
+          - { arch: x86_64, compose: x64, runner: macos-15-intel, openssl: /usr/local/opt }
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          submodules: recursive
+
+      - name: Build numbers of the release
+        env:
+          NUMBERS: ${{ needs.start.outputs.numbers }}
+        run: scripts/ci/internal-release/build-numbers.sh set "$NUMBERS"
+
+      - name: Point Command Line Tools SDK to Xcode SDK
+        run: sudo ln -sfn "$(xcrun --sdk macosx --show-sdk-path)" /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk
+
+      - name: Install OpenSSL
+        run: brew install openssl@3.0
+
+      - name: Prepare cabal.project.local
+        env:
+          OPENSSL: ${{ matrix.openssl }}/openssl@3.0
+        run: |
+          printf 'ignore-project: False\npackage simplexmq\n    extra-include-dirs: %s/include\n    extra-lib-dirs: %s/lib\n\npackage direct-sqlcipher\n    extra-include-dirs: %s/include\n    extra-lib-dirs: %s/lib\n    flags: +openssl\n' \
+            "$OPENSSL" "$OPENSSL" "$OPENSSL" "$OPENSSL" > cabal.project.local
+
+      - name: Core library name and cache keys
+        id: core
+        run: |
+          toolchain=$({ sw_vers -productVersion; clang --version; } | shasum -a 256 | cut -c1-16)
+          openssl=$(brew list --versions openssl@3.0 | shasum -a 256 | cut -c1-16)
+          echo "name=desktop-macos-core-${{ matrix.arch }}${DATABASE_BACKEND:+-$DATABASE_BACKEND}-ghc$GHC_VER-cabal$CABAL_VER-$toolchain-$openssl-${{ hashFiles('src/**', 'cabal.project', 'cabal.project.local', 'simplex-chat.cabal', 'PRIVACY.md', 'scripts/desktop/build-lib-mac.sh', 'scripts/desktop/build-libpq-mac.sh', 'scripts/ci/internal-release/build-core.sh') }}" >> "$GITHUB_OUTPUT"
+          echo "ghcup=ghcup-${{ matrix.runner }}-${{ matrix.arch }}-ghc$GHC_VER-cabal$CABAL_VER-$toolchain" >> "$GITHUB_OUTPUT"
+          echo "deps=deps-${{ matrix.runner }}-${{ matrix.arch }}${DATABASE_BACKEND:+-$DATABASE_BACKEND-${{ hashFiles('scripts/desktop/build-libpq-mac.sh') }}}-ghc$GHC_VER-$toolchain" >> "$GITHUB_OUTPUT"
+          echo "libffi=libffi-${{ matrix.arch }}-$toolchain-${{ hashFiles('scripts/desktop/build-lib-mac.sh') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Find core library
+        id: approved
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/internal-release/approved-run.sh "${{ steps.core.outputs.name }}"
+
+      - name: Download core library
+        id: download
+        if: steps.approved.outputs.run-id != ''
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ${{ steps.core.outputs.name }}
+          path: core
+          run-id: ${{ steps.approved.outputs.run-id }}
+          github-token: ${{ github.token }}
+
+      - name: Cache toolchain
+        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: |
+            ~/.ghcup/ghc/${{ env.GHC_VER }}
+            ~/.ghcup/bin/*-${{ env.GHC_VER }}
+            ~/.ghcup/bin/cabal-${{ env.CABAL_VER }}
+          key: ${{ steps.core.outputs.ghcup }}
+
+      - name: Setup Haskell
+        id: haskell
+        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
+        uses: simplex-chat/setup-haskell-action@d9b5b3fcf7ca56b8fe585c9b77d3b0ce466affd2
+        with:
+          ghc-version: ${{ env.GHC_VER }}
+          cabal-version: ${{ env.CABAL_VER }}
+
+      - name: Cache dependencies
+        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ steps.haskell.outputs.cabal-store }}
+          key: ${{ steps.core.outputs.deps }}-${{ github.ref_name }}-${{ hashFiles('cabal.project', 'simplex-chat.cabal') }}
+          restore-keys: |
+            ${{ steps.core.outputs.deps }}-${{ github.ref_name }}-
+            ${{ steps.core.outputs.deps }}-
+
+      - name: Cache libffi
+        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: /tmp/libffi-*/*-apple-darwin*/.libs
+          key: ${{ steps.core.outputs.libffi }}
+
+      - name: Build core library
+        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
+        run: scripts/ci/internal-release/build-core.sh mac ${{ matrix.arch }}
+
+      - name: Upload core library
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ steps.core.outputs.name }}
+          path: core/desktop-core.tar.gz
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
+          overwrite: true
+
+      - &setup-java
+        name: Setup Java
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
+        with:
+          distribution: corretto
+          java-version: 17
+          cache: gradle
+          cache-dependency-path: |
+            apps/multiplatform/**/*.gradle*
+            apps/multiplatform/gradle/wrapper/gradle-wrapper.properties
+
+      - name: Build the dmg, signed and notarized on master, and the UI update
+        env:
+          APPLE_SIMPLEX_SIGNING_KEYCHAIN: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/master-test-release') && secrets.APPLE_SIMPLEX_SIGNING_KEYCHAIN || '' }}
+          APPLE_SIMPLEX_NOTARIZATION_APPLE_ID: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/master-test-release') && secrets.APPLE_SIMPLEX_NOTARIZATION_APPLE_ID || '' }}
+          APPLE_SIMPLEX_NOTARIZATION_PASSWORD: ${{ (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/master-test-release') && secrets.APPLE_SIMPLEX_NOTARIZATION_PASSWORD || '' }}
+          ASSETS_DIR: ../../assets
+          SKIP_LIB: 1
+        run: scripts/ci/internal-release/build-macos-dmg.sh "${{ matrix.arch }}" "${{ matrix.compose }}" "${{ needs.start.outputs.core-hash }}"
+
+      - name: Upload the dmg
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: packages-macos-${{ matrix.arch }}${{ matrix.backend && '-postgres' || '' }}
+          path: out
+          retention-days: 30
+          if-no-files-found: error
+          overwrite: true
+
+      - name: Digests of the dmg and the UI update
+        id: files
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: python3 scripts/ci/internal-release/digests.py print out "macos-$ARCH${DATABASE_BACKEND:+-$DATABASE_BACKEND}" >> "$GITHUB_OUTPUT"
+
+  desktop-windows:
+    name: Desktop Windows
+    needs: start
+    if: needs.start.outputs.release == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 240
+    outputs:
+      windows-x86_64: ${{ steps.files.outputs.windows-x86_64 }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          submodules: recursive
+
+      - name: Setup MSYS2
+        uses: simplex-chat/setup-msys2@61f9e5e925871ba6c9e3e8da24ede83ea27fa91f
+        with:
+          msystem: ucrt64
+          update: true
+          install: >-
+            git
+            perl
+            make
+            zip
+          pacboy: >-
+            toolchain:p
+            cmake:p
+            python:p
+
+      - name: Core library name and cache keys
+        id: core
+        shell: msys2 {0}
+        run: |
+          toolchain=$(gcc --version | sha256sum | cut -c1-16)
+          echo "name=desktop-windows-core-ghc$GHC_VER-cabal$CABAL_VER-$toolchain-${{ hashFiles('src/**', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'libsimplex.dll.def', 'scripts/desktop/build-lib-windows.sh', 'scripts/desktop/prepare-openssl-windows.sh', 'scripts/ci/internal-release/build-core.sh') }}" >> "$GITHUB_OUTPUT"
+          echo "deps=deps-windows-x86_64-ghc$GHC_VER-$toolchain" >> "$GITHUB_OUTPUT"
+          echo "openssl=openssl-windows-x86_64-$toolchain-${{ hashFiles('scripts/desktop/prepare-openssl-windows.sh') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Find core library
+        id: approved
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/internal-release/approved-run.sh "${{ steps.core.outputs.name }}"
+
+      - name: Download core library
+        id: download
+        if: steps.approved.outputs.run-id != ''
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ${{ steps.core.outputs.name }}
+          path: core
+          run-id: ${{ steps.approved.outputs.run-id }}
+          github-token: ${{ github.token }}
+
+      - name: Setup Haskell
+        id: haskell
+        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
+        uses: simplex-chat/setup-haskell-action@d9b5b3fcf7ca56b8fe585c9b77d3b0ce466affd2
+        with:
+          ghc-version: ${{ env.GHC_VER }}
+          cabal-version: ${{ env.CABAL_VER }}
+
+      - name: Configure pagefile
+        uses: simplex-chat/configure-pagefile-action@a3b6ebd6b634da88790d9c58d4b37a7f4a7b8708
+        with:
+          minimum-size: 16GB
+          maximum-size: 16GB
+          disk-root: "C:"
+
+      - name: Cache dependencies
+        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ${{ steps.haskell.outputs.cabal-store }}
+          key: ${{ steps.core.outputs.deps }}-${{ github.ref_name }}-${{ hashFiles('cabal.project', 'simplex-chat.cabal') }}
+          restore-keys: |
+            ${{ steps.core.outputs.deps }}-${{ github.ref_name }}-
+            ${{ steps.core.outputs.deps }}-
+
+      - name: Cache OpenSSL
+        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: dist-newstyle/openssl-*
+          key: ${{ steps.core.outputs.openssl }}
+
+      - name: Build core library
+        if: steps.approved.outputs.run-id == '' || steps.download.outcome != 'success'
+        shell: msys2 {0}
+        run: scripts/ci/internal-release/build-core.sh windows x86_64
+
+      - name: Upload core library
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ steps.core.outputs.name }}
+          path: core/desktop-core.tar.gz
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
+          overwrite: true
+
+      - *setup-java
+
+      - name: Build numbers of the release
+        shell: bash
+        env:
+          NUMBERS: ${{ needs.start.outputs.numbers }}
+        run: scripts/ci/internal-release/build-numbers.sh set "$NUMBERS"
+
+      - name: Build the msi and the UI update
+        shell: msys2 {0}
+        env:
+          SIMPLEX_INTERNAL_RELEASE: true
+        run: |
+          libs=apps/multiplatform/common/src/commonMain/cpp/desktop/libs/windows-x86_64
+          mkdir -p "$libs" apps/multiplatform/build/links
+          tar -C "$libs" -xzf core/desktop-core.tar.gz
+          scripts/desktop/prepare-vlc-windows.sh
+          echo "${{ needs.start.outputs.core-hash }}" > "$libs/core-hash"
+          rm -rf apps/multiplatform/build/links/windows-x64
+          ln -sfT "../../common/src/commonMain/cpp/desktop/libs/windows-x86_64/" apps/multiplatform/build/links/windows-x64
+          (cd apps/multiplatform && ./gradlew --no-daemon -Psimplex.assets.dir=../../assets createDistributable packageMsi)
+          mkdir out
+          cp apps/multiplatform/release/main/msi/*imple*.msi out/simplex-desktop-windows-x86_64.msi
+          app=apps/multiplatform/release/main/app/SimpleX
+          python scripts/ci/internal-release/ui-zip.py "$app/app" "$app/runtime/release" out
+
+      - name: Build numbers of the msi and the UI update
+        shell: bash
+        env:
+          NUMBERS: ${{ needs.start.outputs.numbers }}
+        run: |
+          scripts/ci/internal-release/build-numbers.sh check "$NUMBERS"
+          ls apps/multiplatform/release/main/msi/*."$(jq -j .desktop.version_code <<< "$NUMBERS")".msi
+
+      - name: Upload the msi
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: packages-windows-x86_64
+          path: out
+          retention-days: 30
+          if-no-files-found: error
+          overwrite: true
+
+      - name: Digests of the msi and the UI update
+        id: files
+        shell: msys2 {0}
+        run: python scripts/ci/internal-release/digests.py print out windows-x86_64 >> "$GITHUB_OUTPUT"
+
+  android-build:
+    name: Android APKs and Play bundle
+    needs: [start, android-core-arm64, android-core-armv7a]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    outputs:
+      apks: ${{ steps.files.outputs.apks }}
+      bundle: ${{ steps.files.outputs.bundle }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          submodules: recursive
+
+      - name: Build numbers of the release
+        env:
+          NUMBERS: ${{ needs.start.outputs.numbers }}
+        run: scripts/ci/internal-release/build-numbers.sh set "$NUMBERS"
+
+      - *setup-java
+
+      - name: Download core library
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ${{ needs.android-core-arm64.outputs.name }}
+          path: ${{ runner.temp }}/core
+
+      - name: Download core library for armv7a
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ${{ needs.android-core-armv7a.outputs.name }}
+          path: ${{ runner.temp }}/core
+
+      - name: Check the core libraries against the digests of their build jobs
+        env:
+          CORE: ${{ needs.android-core-arm64.outputs.digests }}
+          CORE32: ${{ needs.android-core-armv7a.outputs.digests }}
+        run: python3 scripts/ci/internal-release/digests.py check "$RUNNER_TEMP/core" "$CORE" "$CORE32"
+
+      - name: Build the APKs and the bundle
+        run: |
+          scripts/ci/android/install-core.sh "$RUNNER_TEMP/core/android-core-arm64-v8a.tar.gz"
+          scripts/ci/android/install-core.sh "$RUNNER_TEMP/core/android-core-armeabi-v7a.tar.gz" armeabi-v7a
+          mkdir -p "$RUNNER_TEMP/apk" "$RUNNER_TEMP/bundle"
+          cd apps/multiplatform
+          echo compression.level=5 > local.properties
+          ./gradlew --no-daemon -Dorg.gradle.jvmargs="-Xmx4096m -Dfile.encoding=UTF-8" -Psimplex.assets.dir=../../assets :android:assembleFossRelease
+          ./gradlew --no-daemon -Dorg.gradle.jvmargs="-Xmx4096m -Dfile.encoding=UTF-8" -Psimplex.assets.dir=../../assets :android:bundleGoogleRelease
+          cp android/build/outputs/apk/foss/release/android-foss-arm64-v8a-release-unsigned.apk "$RUNNER_TEMP/apk/simplex-aarch64.apk"
+          cp android/build/outputs/apk/foss/release/android-foss-armeabi-v7a-release-unsigned.apk "$RUNNER_TEMP/apk/simplex-armv7a.apk"
+          cp android/build/outputs/bundle/googleRelease/*.aab "$RUNNER_TEMP/bundle/simplex.aab"
+          gzip -c android/build/outputs/mapping/fossRelease/mapping.txt > "$RUNNER_TEMP/apk/simplex-android-foss-mapping.txt.gz"
+          gzip -c android/build/outputs/mapping/googleRelease/mapping.txt > "$RUNNER_TEMP/apk/simplex-android-google-mapping.txt.gz"
+
+      - name: Upload the APKs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: android-apks-unsigned
+          path: ${{ runner.temp }}/apk
+          retention-days: 30
+          if-no-files-found: error
+          overwrite: true
+
+      - name: Upload the bundle
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: android-bundle-unsigned
+          path: ${{ runner.temp }}/bundle
+          retention-days: 30
+          if-no-files-found: error
+          overwrite: true
+
+      - name: Digests of the APKs and the bundle
+        id: files
+        run: |
+          python3 scripts/ci/internal-release/digests.py print "$RUNNER_TEMP/apk" apks >> "$GITHUB_OUTPUT"
+          python3 scripts/ci/internal-release/digests.py print "$RUNNER_TEMP/bundle" bundle >> "$GITHUB_OUTPUT"
+
+  ios-build:
+    name: iOS archive
+    needs: start
+    if: needs.start.outputs.release == 'true'
+    runs-on: macos-26
+    timeout-minutes: 360
+    outputs:
+      archive: ${{ steps.files.outputs.archive }}
+    env:
+      HAS_ART_KEY: ${{ secrets.SIMPLEX_ART_SSH_KEY != '' }}
+      DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+
+      - name: Build numbers of the release
+        env:
+          NUMBERS: ${{ needs.start.outputs.numbers }}
+        run: scripts/ci/internal-release/build-numbers.sh set "$NUMBERS"
+
+      - name: Core library name
+        id: core
+        run: echo "name=ios-core-${{ hashFiles('src/**', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'flake.nix', 'flake.lock', 'scripts/nix/**', 'scripts/ci/internal-release/ios-archive.sh') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Find core library
+        id: approved
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/internal-release/approved-run.sh "${{ steps.core.outputs.name }}"
+
+      - name: Download core library
+        id: download
+        if: steps.approved.outputs.run-id != ''
+        continue-on-error: true
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ${{ steps.core.outputs.name }}
+          path: ${{ runner.temp }}/ios
+          run-id: ${{ steps.approved.outputs.run-id }}
+          github-token: ${{ github.token }}
+
+      - name: Delete a partly downloaded core library
+        if: steps.download.outcome == 'failure'
+        run: rm -f "$RUNNER_TEMP/ios/pkg-ios-aarch64-swift-json.zip"
+
+      - name: Use the macOS 26 SDK
+        run: scripts/ci/ios-sim/use-macos26-sdk.sh
+
+      - name: Checkout brand assets
+        if: env.HAS_ART_KEY == 'true'
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          repository: ${{ vars.SIMPLEX_ART_REPO || 'simplex-chat/simplex-chat-art' }}
+          ssh-key: ${{ secrets.SIMPLEX_ART_SSH_KEY }}
+          persist-credentials: false
+          path: simplex-chat-art
+
+      - name: Build the archive
+        run: scripts/ci/internal-release/ios-archive.sh "$RUNNER_TEMP/ios" ${{ env.HAS_ART_KEY == 'true' && 'simplex-chat-art' || '' }}
+
+      - name: Upload the archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ios-archive-unsigned
+          path: ${{ runner.temp }}/ios/SimpleX.xcarchive.zip
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
+          overwrite: true
+
+      - name: Digest of the archive
+        id: files
+        run: python3 scripts/ci/internal-release/digests.py print "$RUNNER_TEMP/ios/SimpleX.xcarchive.zip" archive >> "$GITHUB_OUTPUT"
+
+      - name: Upload core library
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: ${{ steps.core.outputs.name }}
+          path: ${{ runner.temp }}/ios/pkg-ios-aarch64-swift-json.zip
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: warn
+          overwrite: true
+
+  report:
+    name: Builds and tests
+    needs: [start, android-core-arm64, android-core-armv7a, test-android, test-desktop, test-ios, desktop-linux, desktop-macos, desktop-windows, android-build, ios-build]
+    if: ${{ !cancelled() && needs.start.result == 'success' && needs.start.outputs.release == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 200
+    outputs:
+      publish: ${{ steps.report.outputs.publish }}
+      desktop: ${{ steps.report.outputs.desktop }}
+      android: ${{ steps.report.outputs.android }}
+      missing: ${{ steps.report.outputs.missing }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+
+      - name: build.yml on the commit
+        id: build
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/internal-release/build-passed.sh
+
+      - name: Results of the builds and tests
+        id: report
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          BUILD_YML: ${{ steps.build.outcome }}
+        run: scripts/ci/internal-release/report.sh >> "$GITHUB_OUTPUT"
+
+  ios:
+    name: TestFlight
+    needs: [start, ios-build, report]
+    if: ${{ !cancelled() && needs.start.outputs.testflight == 'true' && needs.ios-build.outputs.archive != '' }}
+    runs-on: macos-26
+    timeout-minutes: 60
+    environment: internal-release
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+
+      - name: Record the build numbers in simplex-chat-test before the upload
+        env:
+          GH_TOKEN: ${{ secrets.SIMPLEX_CHAT_TEST_TOKEN }}
+          NUMBERS: ${{ needs.start.outputs.numbers }}
+        run: |
+          if [ -n "$GH_TOKEN" ]; then
+            scripts/ci/internal-release/build-numbers.sh record "$NUMBERS"
+          else
+            echo "::notice title=simplex-chat-test::SIMPLEX_CHAT_TEST_TOKEN is not set: the build numbers are not recorded"
+          fi
+
+      - name: Download the archive
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: ios-archive-unsigned
+          path: ${{ runner.temp }}/ios
+
+      - name: Check the archive against the digest of its build job
+        env:
+          ARCHIVE: ${{ needs.ios-build.outputs.archive }}
+        run: python3 scripts/ci/internal-release/digests.py check "$RUNNER_TEMP/ios" "$ARCHIVE"
+
+      - name: Export and upload
+        env:
+          IOS_DISTRIBUTION_CERTIFICATE: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE }}
+          IOS_DISTRIBUTION_CERTIFICATE_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_CERTIFICATE_PASSWORD }}
+          IOS_PROFILE_APP: ${{ secrets.IOS_PROFILE_APP }}
+          IOS_PROFILE_NSE: ${{ secrets.IOS_PROFILE_NSE }}
+          IOS_PROFILE_SE: ${{ secrets.IOS_PROFILE_SE }}
+          APP_STORE_CONNECT_KEY: ${{ secrets.APP_STORE_CONNECT_KEY }}
+          APP_STORE_CONNECT_KEY_ID: ${{ secrets.APP_STORE_CONNECT_KEY_ID }}
+          APP_STORE_CONNECT_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_ISSUER_ID }}
+        run: |
+          unzip -q "$RUNNER_TEMP/ios/SimpleX.xcarchive.zip" -d "$RUNNER_TEMP/ios"
+          scripts/ci/internal-release/testflight.sh "$RUNNER_TEMP/ios/SimpleX.xcarchive"
+
+  publish:
+    name: simplex-chat-test release
+    needs: [start, report, desktop-linux, desktop-macos, desktop-windows, android-build, ios-build]
+    if: ${{ !cancelled() && needs.report.outputs.publish == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: internal-release
+    outputs:
+      released: ${{ steps.release.outcome }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+
+      - name: Record the build numbers in simplex-chat-test before the uploads
+        id: record
+        env:
+          GH_TOKEN: ${{ secrets.SIMPLEX_CHAT_TEST_TOKEN }}
+          NUMBERS: ${{ needs.start.outputs.numbers }}
+        run: |
+          if [ -n "$GH_TOKEN" ]; then
+            scripts/ci/internal-release/build-numbers.sh record "$NUMBERS"
+          else
+            echo "::notice title=simplex-chat-test::SIMPLEX_CHAT_TEST_TOKEN is not set: the build numbers are not recorded"
+          fi
+
+      - name: Download the desktop apps
+        if: needs.report.outputs.desktop == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: packages-*
+          path: ${{ runner.temp }}/desktop
+          merge-multiple: true
+
+      - name: Download the APKs
+        if: needs.report.outputs.android == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: android-apks-unsigned
+          path: ${{ runner.temp }}/android
+
+      - name: Download the bundle
+        if: needs.report.outputs.android == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: android-bundle-unsigned
+          path: ${{ runner.temp }}/bundle
+
+      - name: Check the files against the digests of their build jobs
+        id: files
+        env:
+          UBUNTU_22_04_X86_64: ${{ needs.desktop-linux.outputs.ubuntu-22_04-x86_64 }}
+          UBUNTU_24_04_X86_64: ${{ needs.desktop-linux.outputs.ubuntu-24_04-x86_64 }}
+          UBUNTU_22_04_AARCH64: ${{ needs.desktop-linux.outputs.ubuntu-22_04-aarch64 }}
+          UBUNTU_24_04_AARCH64: ${{ needs.desktop-linux.outputs.ubuntu-24_04-aarch64 }}
+          MACOS_AARCH64: ${{ needs.desktop-macos.outputs.macos-aarch64 }}
+          MACOS_AARCH64_POSTGRES: ${{ needs.desktop-macos.outputs.macos-aarch64-postgres }}
+          MACOS_X86_64: ${{ needs.desktop-macos.outputs.macos-x86_64 }}
+          WINDOWS_X86_64: ${{ needs.desktop-windows.outputs.windows-x86_64 }}
+          APKS: ${{ needs.android-build.outputs.apks }}
+          BUNDLE: ${{ needs.android-build.outputs.bundle }}
+        run: |
+          python3 scripts/ci/internal-release/digests.py check "$RUNNER_TEMP/desktop" \
+            "$UBUNTU_22_04_X86_64" "$UBUNTU_24_04_X86_64" "$UBUNTU_22_04_AARCH64" "$UBUNTU_24_04_AARCH64" "$MACOS_AARCH64" "$MACOS_AARCH64_POSTGRES" "$MACOS_X86_64" "$WINDOWS_X86_64"
+          python3 scripts/ci/internal-release/digests.py check "$RUNNER_TEMP/android" "$APKS"
+          python3 scripts/ci/internal-release/digests.py check "$RUNNER_TEMP/bundle" "$BUNDLE"
+
+      - name: Share the bundle by Google Play internal app sharing
+        id: play
+        if: needs.report.outputs.android == 'true'
+        env:
+          GOOGLE_PLAY_SERVICE_ACCOUNT: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT }}
+        run: scripts/ci/internal-release/google-play.sh "$RUNNER_TEMP/bundle/simplex.aab"
+
+      - name: Sign the test APKs and UI updates, and publish
+        id: release
+        if: ${{ !cancelled() && steps.record.outcome == 'success' && steps.files.outcome == 'success' }}
+        env:
+          NUMBERS: ${{ needs.start.outputs.numbers }}
+          MISSING: ${{ needs.report.outputs.missing }}
+          CHANGES: ${{ needs.start.outputs.changes }}
+          TESTFLIGHT: ${{ needs.start.outputs.testflight == 'true' && needs.ios-build.outputs.archive != '' }}
+          PLAY_SHARING_URL: ${{ steps.play.outputs.url }}
+          DESKTOP_UI_UPDATE_KEY: ${{ secrets.DESKTOP_UI_UPDATE_KEY }}
+          ANDROID_TEST_KEYSTORE: ${{ secrets.ANDROID_TEST_KEYSTORE }}
+          ANDROID_TEST_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_TEST_KEYSTORE_PASSWORD }}
+          ANDROID_TEST_KEY_ALIAS: ${{ secrets.ANDROID_TEST_KEY_ALIAS }}
+          SIMPLEX_CHAT_TEST_TOKEN: ${{ secrets.SIMPLEX_CHAT_TEST_TOKEN }}
+        run: scripts/ci/internal-release/publish.sh "$RUNNER_TEMP/desktop" "$RUNNER_TEMP/android" "$RUNNER_TEMP/release"
+
+  clean-up:
+    name: Release files deleted
+    needs: [start, ios, publish]
+    if: ${{ !cancelled() && needs.start.result == 'success' && needs.start.outputs.release == 'true' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+
+      - name: Delete the release files after a rejection or the uploads
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IOS: ${{ needs.ios.result }}
+          PUBLISH: ${{ needs.publish.outputs.released == 'success' && 'success' || needs.publish.result }}
+        run: scripts/ci/internal-release/clean-up.sh "$IOS" "$PUBLISH"

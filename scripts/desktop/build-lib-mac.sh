@@ -6,7 +6,7 @@ OS=mac
 ARCH="${1:-$(uname -m)}"
 COMPOSE_ARCH=$ARCH
 GHC_VERSION=9.14.2
-DATABASE_BACKEND="${2:-sqlite}"
+DATABASE_BACKEND="${2:-${DATABASE_BACKEND:-sqlite}}"
 
 if [ "$ARCH" == "arm64" ]; then
     ARCH=aarch64
@@ -28,7 +28,10 @@ rm -rf $BUILD_DIR
 
 if [[ "$DATABASE_BACKEND" == "postgres" ]]; then
     echo "Building with postgres backend..."
-    cabal build lib:simplex-chat lib:simplex-chat --ghc-options="-optl-Wl,-rpath,@loader_path -optl-Wl,-install_name,@rpath/$LIB -optl-Wl,-L$GHC_LIBS_DIR/$ARCH-osx-ghc-$GHC_VERSION -optl-lHSrts_thr-ghc$GHC_VERSION -optl-lffi" --constraint 'simplexmq +client_library +client_postgres' --constraint 'simplex-chat +client_library +client_postgres'
+    LIBPQ=$PWD/dist-newstyle/libpq
+    LIBPQ_MACOS=11.0
+    MACOSX_DEPLOYMENT_TARGET=$LIBPQ_MACOS scripts/desktop/build-libpq-mac.sh "$LIBPQ"
+    PATH="$LIBPQ/bin:$PATH" PKG_CONFIG_PATH="$LIBPQ/lib/pkgconfig:${PKG_CONFIG_PATH:-}" cabal build lib:simplex-chat lib:simplex-chat --ghc-options="-optl-Wl,-rpath,@loader_path -optl-Wl,-install_name,@rpath/$LIB -optl-Wl,-L$GHC_LIBS_DIR/$ARCH-osx-ghc-$GHC_VERSION -optl-lHSrts_thr-ghc$GHC_VERSION -optl-lffi" --constraint 'simplexmq +client_library +client_postgres' --constraint 'simplex-chat +client_library +client_postgres'
 else
     echo "Building with sqlite backend..."
     cabal build lib:simplex-chat lib:simplex-chat --ghc-options="-optl-Wl,-rpath,@loader_path -optl-Wl,-install_name,@rpath/$LIB -optl-Wl,-L$GHC_LIBS_DIR/$ARCH-osx-ghc-$GHC_VERSION -optl-lHSrts_thr-ghc$GHC_VERSION -optl-lffi" --constraint 'simplexmq +client_library' --constraint 'simplex-chat +client_library'
@@ -45,7 +48,8 @@ mkdir deps 2> /dev/null || true
   cp /tmp/libffi-3.5.2/*-apple-darwin*/.libs/libffi.dylib $BUILD/deps || \
     ( \
     cd /tmp && \
-    curl --tlsv1.2 "https://gitlab.haskell.org/ghc/libffi-tarballs/-/raw/3914c27381526ce586ea0ac0359a332fd82987af/libffi-3.5.2.tar.gz?inline=false" -o libffi.tar.gz && \
+    curl -fsSL --tlsv1.2 --retry 5 --retry-all-errors "https://github.com/libffi/libffi/releases/download/v3.5.2/libffi-3.5.2.tar.gz" -o libffi.tar.gz && \
+    echo "f3a3082a23b37c293a4fcd1053147b371f2ff91fa7ea1b2a52e335676bac82dc  libffi.tar.gz" | shasum -a 256 -c && \
     tar -xzvf libffi.tar.gz && \
     cd "libffi-3.5.2" && \
     ./configure && \
@@ -118,8 +122,6 @@ if [ -n "$LIBCRYPTO_PATH" ]; then
     install_name_tool -change $LIBCRYPTO_PATH @rpath/libcrypto.3.0.$LIB_EXT $LIB
 fi
 
-# We could change libpq and libHSpstgrsql for postgres (?), remove sqlite condition for exit below.
-# Unnecessary for now as app with postgres backend is not for distribution.
 if [[ "$DATABASE_BACKEND" == "sqlite" ]]; then
     LIBCRYPTO_PATH=$(otool -l libHSdrct-*.$LIB_EXT | grep libcrypto | cut -d' ' -f11)
     if [ -n "$LIBCRYPTO_PATH" ]; then
@@ -132,6 +134,24 @@ if [[ "$DATABASE_BACKEND" == "sqlite" ]]; then
     fi
 fi
 
+function copy_local_deps() {
+    local LIB=$1 DEP NAME
+    for DEP in $(otool -L $LIB | tail -n +2 | grep -oE "(/opt/|/usr/local/|${LIBPQ:-/opt}/)[^ ]+"); do
+        NAME=$(basename $DEP)
+        if [ ! -f $NAME ]; then
+            cp $DEP $NAME
+            chmod 755 $NAME
+            install_name_tool -id @rpath/$NAME -add_rpath @loader_path $NAME
+            copy_local_deps $NAME
+        fi
+        install_name_tool -change $DEP @rpath/$NAME $LIB
+    done
+}
+
+for lib in *.$LIB_EXT; do
+    copy_local_deps $lib
+done
+
 for lib in $(find . -type f -name "*.$LIB_EXT"); do
     RPATHS=`otool -l $lib | grep -E "path /Users/|path /usr/local|path /opt/" | cut -d' ' -f11`
     for RPATH in $RPATHS; do
@@ -143,7 +163,13 @@ LOCAL_DIRS=`for lib in $(find . -type f -name "*.$LIB_EXT"); do otool -l $lib | 
 if [ -n "$LOCAL_DIRS" ]; then
     echo These libs still point to local directories:
     echo $LOCAL_DIRS
-    if [[ "$DATABASE_BACKEND" == "sqlite" ]]; then
+    exit 1
+fi
+
+if [[ "$DATABASE_BACKEND" == "postgres" ]]; then
+    LIBPQ_MINOS=$(otool -l libpq.5.$LIB_EXT | grep -A4 LC_BUILD_VERSION | grep -o "minos [0-9.]*")
+    if [ "$LIBPQ_MINOS" != "minos $LIBPQ_MACOS" ]; then
+        echo "libpq.5.$LIB_EXT needs macOS ${LIBPQ_MINOS#minos }, not $LIBPQ_MACOS"
         exit 1
     fi
 fi

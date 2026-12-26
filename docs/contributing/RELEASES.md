@@ -1,4 +1,4 @@
-# Library and package releases
+# Library, package and app releases
 
 ## Releases
 
@@ -133,6 +133,23 @@ Versions unpublished after a failure: published by the next push to the branch.
 The package tests of 5 platforms are not required.
 
 A version pinned in the same commit that bumps `simplex-chat` or `@simplex-chat/types` is on npm after that run: the MCP version is published by a later push to the branch, and the run shows a notice that names the pinned version.
+
+## App release
+
+1. After `git fetch --tags`, with the iOS core prepared by `scripts/ios/prepare.sh`:
+   `python3 scripts/release.py beta | stable | stable new [android] [desktop] [ios]`.
+   It writes the next version, build numbers and iOS core library names, and prints the commit subject.
+   Run again with a platform, it raises that platform's number, for a failed upload.
+
+   | Command | Last tags | Version | iOS | Tag |
+   |---|---|---|---|---|
+   | `beta` | v7.1.10 | 7.2-beta.0 | 7.2 | v7.2.0-beta.0 |
+   | `beta` | v7.2.0-beta.0 | 7.2-beta.1 | 7.2 | v7.2.0-beta.1 |
+   | `stable new` | v7.2.0-beta.3 | 7.2 | 7.2 | v7.2.0 |
+   | `stable` | v7.1.10 | 7.1.11 | 7.1.11 | v7.1.11 |
+
+2. When the uploads are processed: commit with that subject, `python3 scripts/release.py tag`, push both.
+3. The tag run records the build numbers in release.json of simplex-chat-test (job `release-numbers`, after approval).
 
 ## Local publication
 
