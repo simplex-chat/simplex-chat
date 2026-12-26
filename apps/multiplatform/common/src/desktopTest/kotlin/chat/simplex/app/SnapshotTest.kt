@@ -95,6 +95,7 @@ private val previewScenes = listOf(
   SnapshotScene("SendMsgView.PreviewSendMsgView") { PreviewSendMsgView() },
   SnapshotScene("SendMsgView.PreviewSendMsgViewEditing") { PreviewSendMsgViewEditing() },
   SnapshotScene("SendMsgView.PreviewSendMsgViewInProgress") { PreviewSendMsgViewInProgress() },
+  SnapshotScene("VerifyCodeView.PreviewVerifyCodeLayoutUpgrade") { PreviewVerifyCodeLayoutUpgrade() },
   SnapshotScene("AddGroupMembersView.PreviewAddGroupMembersLayout") { PreviewAddGroupMembersLayout() },
   SnapshotScene("GroupChatInfoView.PreviewGroupChatInfoLayout") { PreviewGroupChatInfoLayout() },
   SnapshotScene("GroupChatInfoView.PreviewDeleteGroupDialog") { PreviewDeleteGroupDialog() },

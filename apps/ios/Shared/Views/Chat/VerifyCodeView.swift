@@ -16,7 +16,9 @@ struct VerifyCodeView: View {
     @State var connectionVerified: Bool
     var verify: (String?) -> (Bool, String)?
     var verificationText: LocalizedStringKey? = nil
+    var upgrade: (() -> Void)? = nil
     @State private var showCodeError = false
+    @State private var showUpgradeAlert = false
 
     var body: some View {
         if let code = connectionCode {
@@ -49,6 +51,21 @@ struct VerifyCodeView: View {
             }
 
             Section {
+                if let upgrade {
+                    Button {
+                        showUpgradeAlert = true
+                    } label: {
+                        Label("Upgrade security code", systemImage: "arrow.up.circle")
+                    }
+                    .alert(isPresented: $showUpgradeAlert) {
+                        Alert(
+                            title: Text("Upgrade security code?"),
+                            message: Text("The encryption of this connection will be renegotiated with version 4. You and your contact will get a new security code to compare."),
+                            primaryButton: .default(Text("Upgrade"), action: upgrade),
+                            secondaryButton: .cancel()
+                        )
+                    }
+                }
                 if connectionVerified {
                     Button {
                         verifyCode(nil)
@@ -110,6 +127,13 @@ struct VerifyCodeView: View {
 struct VerifyCodeView_Previews: PreviewProvider {
     static var previews: some View {
         VerifyCodeView(displayName: "alice", connectionCode: "12345 67890 12345 67890", connectionVerified: false, verify: {_ in nil})
+            .environmentObject(CurrentColors.toAppTheme())
+    }
+}
+
+struct VerifyCodeView_Upgrade_Previews: PreviewProvider {
+    static var previews: some View {
+        VerifyCodeView(displayName: "alice", connectionCode: "12345 67890 12345 67890", connectionVerified: false, verify: {_ in nil}, upgrade: {})
             .environmentObject(CurrentColors.toAppTheme())
     }
 }

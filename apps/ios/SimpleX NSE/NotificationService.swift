@@ -921,6 +921,7 @@ func doStartChat() -> DBMigrationResult? {
             try setNetworkConfig(networkConfig)
             try apiSetAppFilePaths(filesFolder: getAppFilesDirectory().path, tempFolder: getTempFilesDirectory().path, assetsFolder: getWallpaperDirectory().deletingLastPathComponent().path)
             try apiSetEncryptLocalFiles(privacyEncryptLocalFilesGroupDefault.get())
+            try apiSetE2EVersion4(e2eVersion4GroupDefault.get())
             // prevent suspension while starting chat
             suspendLock.wait()
             defer { suspendLock.signal() }
@@ -953,6 +954,11 @@ func activateChat() -> DBMigrationResult? {
     logger.debug("NotificationService: activateChat")
     let state = NSEChatState.shared.value
     NSEChatState.shared.set(.active)
+    do {
+        try apiSetE2EVersion4(e2eVersion4GroupDefault.get())
+    } catch {
+        logger.error("NotificationService activateChat apiSetE2EVersion4 error: \(responseError(error))")
+    }
     if apiActivateChat() {
         logger.debug("NotificationService: activateChat: after apiActivateChat")
         return .ok
@@ -1182,6 +1188,12 @@ func apiSetAppFilePaths(filesFolder: String, tempFolder: String, assetsFolder: S
 
 func apiSetEncryptLocalFiles(_ enable: Bool) throws {
     let r: APIResult<NSEChatResponse> = sendSimpleXCmd(NSEChatCommand.apiSetEncryptLocalFiles(enable: enable))
+    if case .result(.cmdOk) = r { return }
+    throw r.unexpected
+}
+
+func apiSetE2EVersion4(_ on: Bool) throws {
+    let r: APIResult<NSEChatResponse> = sendSimpleXCmd(NSEChatCommand.apiSetE2EVersion4(on: on))
     if case .result(.cmdOk) = r { return }
     throw r.unexpected
 }

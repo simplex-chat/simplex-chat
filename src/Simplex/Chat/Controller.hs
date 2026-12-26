@@ -322,6 +322,7 @@ data ChatController = ChatController
     inputQ :: TBQueue String,
     outputQ :: TBQueue (Maybe RemoteHostId, Either ChatError ChatEvent),
     subscriptionMode :: TVar SubscriptionMode,
+    mainAppStarted :: TVar Bool,
     processServiceRequests :: TVar Bool,
     chatLock :: Lock,
     entityLocks :: TMap ChatLockEntity Lock,
@@ -400,6 +401,8 @@ data ChatCommand
   | SetRemoteHostsFolder FilePath
   | APISetAppFilePaths AppFilePathsConfig
   | APISetEncryptLocalFiles Bool
+  | APISetE2EVersion4 Bool
+  | APIUpdateAddressKeySets
   | SetContactMergeEnabled Bool
 #if !defined(dbPostgres)
   | APIExportArchive ArchiveConfig
@@ -761,6 +764,8 @@ allowRemoteCommand = \case
   SetFilesFolder _ -> False
   SetRemoteHostsFolder _ -> False
   APISetEncryptLocalFiles _ -> False
+  APISetE2EVersion4 _ -> False
+  APIUpdateAddressKeySets -> False
 #if !defined(dbPostgres)
   APIExportArchive _ -> False
   APIImportArchive _ -> False
@@ -856,8 +861,8 @@ data ChatResponse
   | CRGroupMemberSwitchAborted {user :: User, groupInfo :: GroupInfo, member :: GroupMember, connectionStats :: ConnectionStats}
   | CRContactRatchetSyncStarted {user :: User, contact :: Contact, connectionStats :: ConnectionStats}
   | CRGroupMemberRatchetSyncStarted {user :: User, groupInfo :: GroupInfo, member :: GroupMember, connectionStats :: ConnectionStats}
-  | CRContactCode {user :: User, contact :: Contact, connectionCode :: Text}
-  | CRGroupMemberCode {user :: User, groupInfo :: GroupInfo, member :: GroupMember, connectionCode :: Text}
+  | CRContactCode {user :: User, contact :: Contact, connectionCode :: Text, codeUpgrade :: BoolDef}
+  | CRGroupMemberCode {user :: User, groupInfo :: GroupInfo, member :: GroupMember, connectionCode :: Text, codeUpgrade :: BoolDef}
   | CRConnectionVerified {user :: User, verified :: Bool, expectedCode :: Text}
   | CRContactDomainVerified {user :: User, contact :: Contact, verificationFailure :: Maybe Text}
   | CRGroupDomainVerified {user :: User, groupInfo :: GroupInfo, verificationFailure :: Maybe Text}

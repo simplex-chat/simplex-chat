@@ -412,11 +412,14 @@ fun ChatView(
                 // The idea is to preload information before showing a modal because large groups can take time to load all members
                 var preloadedContactInfo: Pair<ConnectionStats?, Profile?>? = null
                 var preloadedCode: String? = null
+                var preloadedCodeUpgrade = false
                 var preloadedLink: GroupLink? = null
                 var preloadedChatId: ChatId? = chatInfo.id
                 if (chatInfo is ChatInfo.Direct) {
                   preloadedContactInfo = chatModel.controller.apiContactInfo(chatRh, chatInfo.apiId)
-                  preloadedCode = chatModel.controller.apiGetContactCode(chatRh, chatInfo.apiId)?.second
+                  val contactCode = chatModel.controller.apiGetContactCode(chatRh, chatInfo.apiId)
+                  preloadedCode = contactCode?.second
+                  preloadedCodeUpgrade = contactCode?.third ?: false
                 } else if (chatInfo is ChatInfo.Group) {
                   setGroupMembers(chatRh, chatInfo.groupInfo, chatModel)
                   preloadedLink = chatModel.controller.apiGetGroupLink(chatRh, chatInfo.groupInfo.groupId)
@@ -431,16 +434,20 @@ fun ChatView(
                     if (chatInfo is ChatInfo.Direct) {
                       var contactInfo: Pair<ConnectionStats?, Profile?>? by remember(chatInfo.id) { mutableStateOf(if (chatInfo.id == preloadedChatId) preloadedContactInfo else null) }
                       var code: String? by remember(chatInfo.id) { mutableStateOf(if (chatInfo.id == preloadedChatId) preloadedCode else null) }
+                      var codeUpgrade by remember(chatInfo.id) { mutableStateOf(chatInfo.id == preloadedChatId && preloadedCodeUpgrade) }
                       LaunchedEffect(chatInfo.id) {
                         if (chatInfo.id == preloadedChatId) return@LaunchedEffect
                         preloadedChatId = null
                         contactInfo = chatModel.controller.apiContactInfo(chatRh, chatInfo.apiId)
                         preloadedContactInfo = contactInfo
-                        code = chatModel.controller.apiGetContactCode(chatRh, chatInfo.apiId)?.second
+                        val contactCode = chatModel.controller.apiGetContactCode(chatRh, chatInfo.apiId)
+                        code = contactCode?.second
+                        codeUpgrade = contactCode?.third ?: false
                         preloadedCode = code
+                        preloadedCodeUpgrade = codeUpgrade
                         preloadedChatId = chatInfo.id
                       }
-                      ChatInfoView(chatsCtx, chatModel, chatInfo.contact, contactInfo?.first, contactInfo?.second, chatInfo.localAlias, code, close) {
+                      ChatInfoView(chatsCtx, chatModel, chatInfo.contact, contactInfo?.first, contactInfo?.second, chatInfo.localAlias, code, codeUpgrade, close) {
                         showSearch.value = true
                       }
                     } else if (chatInfo is ChatInfo.Group) {
@@ -524,21 +531,22 @@ fun ChatView(
               groupMembersJob.cancel()
               val connStats = mutableStateOf<ConnectionStats?>(null)
               val connectionCode = mutableStateOf<String?>(null)
+              val codeUpgrade = mutableStateOf(false)
               val connectionLoaded = mutableStateOf(false)
               if (chatsCtx.secondaryContextFilter == null) {
                 ModalManager.end.closeModals()
               }
               ModalManager.end.showModalCloseable(showClose = true, cardScreen = true) { close ->
-                GroupMemberInfoView(chatRh, groupInfo, member, scrollToItemId, connStats, connectionCode, connectionLoaded, chatModel, openedFromSupportChat = false, close = close, closeAll = close)
+                GroupMemberInfoView(chatRh, groupInfo, member, scrollToItemId, connStats, connectionCode, codeUpgrade, connectionLoaded, chatModel, openedFromSupportChat = false, close = close, closeAll = close)
               }
               groupMembersJob = scope.launch(Dispatchers.Default) {
                 val r = chatModel.controller.apiGroupMemberInfo(chatRh, groupInfo.groupId, member.groupMemberId)
                 val stats = r?.second
-                val (updatedMember, code) = if ((member.memberActive || (groupInfo.useRelays && member.memberCurrent)) && member.memberRole != GroupMemberRole.Relay) {
+                val (updatedMember, code, upgrade) = if ((member.memberActive || (groupInfo.useRelays && member.memberCurrent)) && member.memberRole != GroupMemberRole.Relay) {
                   val memCode = chatModel.controller.apiGetGroupMemberCode(chatRh, groupInfo.apiId, member.groupMemberId)
-                  (memCode?.first ?: r?.first) to memCode?.second
+                  Triple(memCode?.first ?: r?.first, memCode?.second, memCode?.third ?: false)
                 } else {
-                  r?.first to null
+                  Triple(r?.first, null, false)
                 }
                 if (!isActive || chatModel.chatId.value != groupInfo.id) return@launch
                 // members are not loaded in large groups, so only the opened member is added to the model
@@ -549,6 +557,7 @@ fun ChatView(
                 }
                 connStats.value = stats
                 connectionCode.value = code
+                codeUpgrade.value = upgrade
                 connectionLoaded.value = true
               }
             },

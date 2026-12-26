@@ -79,7 +79,8 @@ data CoreChatOpts = CoreChatOpts
     highlyAvailable :: Bool,
     yesToUpMigrations :: Bool,
     migrationBackupPath :: Maybe FilePath,
-    maintenance :: Bool    
+    maintenance :: Bool,
+    e2eVersion4 :: Bool
   }
 
 data CreateBotOpts = CreateBotOpts
@@ -347,6 +348,11 @@ coreChatOptsP appDir defaultDbName = do
           <> short 'm'
           <> help "Run in maintenance mode (/_start to start chat)"
       )
+  e2eVersion4 <-
+    switch
+      ( long "e2e-version-4"
+          <> help "for testing: offer and choose end-to-end encryption version 4"
+      )
   pure
     CoreChatOpts
       { dbOptions,
@@ -385,7 +391,8 @@ coreChatOptsP appDir defaultDbName = do
         highlyAvailable,
         yesToUpMigrations,
         migrationBackupPath,
-        maintenance
+        maintenance,
+        e2eVersion4
       }
   where
     useTcpTimeout p t = 1000000 * if t > 0 then t else maybe 7 (const 15) p

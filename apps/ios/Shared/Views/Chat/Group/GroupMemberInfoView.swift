@@ -23,6 +23,7 @@ struct GroupMemberInfoView: View {
     var groupRelay: GroupRelay? = nil
     @State private var connectionStats: ConnectionStats? = nil
     @State private var connectionCode: String? = nil
+    @State private var codeUpgrade = false
     @State var connectionLoaded: Bool = false
     @State private var knownContactChat: Chat? = nil
     @State private var knownContact: Contact? = nil
@@ -300,11 +301,12 @@ struct GroupMemberInfoView: View {
                 do {
                     let (_, stats) = try await apiGroupMemberInfo(groupInfo.apiId, member.groupMemberId)
                     let getCode = (member.memberActive || (groupInfo.useRelays && member.memberCurrent)) && member.memberRole != .relay
-                    let (mem, code) = getCode ? try await apiGetGroupMemberCode(groupInfo.apiId, member.groupMemberId) : (member, nil)
+                    let (mem, code, upgrade) = getCode ? try await apiGetGroupMemberCode(groupInfo.apiId, member.groupMemberId) : (member, nil, false)
                     await MainActor.run {
                         _ = chatModel.upsertGroupMember(groupInfo, mem)
                         connectionStats = stats
                         connectionCode = code
+                        codeUpgrade = upgrade
                         connectionLoaded = true
                     }
                 } catch let error {
@@ -600,7 +602,8 @@ struct GroupMemberInfoView: View {
                     }
                     return nil
                 },
-                verificationText: groupInfo.useRelays ? "To verify keys with this subscriber, compare (or scan) the code on your devices." : nil
+                verificationText: groupInfo.useRelays ? "To verify keys with this subscriber, compare (or scan) the code on your devices." : nil,
+                upgrade: codeUpgrade ? { syncMemberConnection(force: true) } : nil
             )
             .navigationBarTitleDisplayMode(.inline)
             .navigationTitle("Security code")

@@ -1,0 +1,264 @@
+{
+  "commands": {
+    "/_get code @2": {
+      "result": {
+        "codeUpgrade": false,
+        "connectionCode": "connectionCode",
+        "contact": {
+          "activeConn": {
+            "agentConnId": "agentConnId",
+            "authErrCounter": 0,
+            "connChatVersion": 23,
+            "connId": 1,
+            "connLevel": 0,
+            "connStatus": {
+              "type": "ready"
+            },
+            "connType": "contact",
+            "contactConnInitiated": false,
+            "createdAt": "1970-01-01T00:00:00Z",
+            "entityId": 2,
+            "localAlias": "",
+            "peerChatVRange": {
+              "maxVersion": 23,
+              "minVersion": 9
+            },
+            "pqEncryption": true,
+            "pqRcvEnabled": true,
+            "pqSndEnabled": true,
+            "pqSupport": true,
+            "quotaErrCounter": 0,
+            "viaGroupLink": false
+          },
+          "chatDeleted": false,
+          "chatSettings": {
+            "enableNtfs": "all",
+            "favorite": false
+          },
+          "chatTags": [],
+          "chatTs": "1970-01-01T00:00:00Z",
+          "contactGrpInvSent": false,
+          "contactId": 2,
+          "contactStatus": "active",
+          "contactUsed": true,
+          "createdAt": "1970-01-01T00:00:00Z",
+          "localDisplayName": "dan",
+          "mergedPreferences": {
+            "calls": {
+              "contactPreference": {
+                "allow": "yes"
+              },
+              "enabled": {
+                "forContact": true,
+                "forUser": true
+              },
+              "userPreference": {
+                "preference": {
+                  "allow": "yes"
+                },
+                "type": "user"
+              }
+            },
+            "commands": [],
+            "files": {
+              "contactPreference": {
+                "allow": "always"
+              },
+              "enabled": {
+                "forContact": true,
+                "forUser": true
+              },
+              "userPreference": {
+                "preference": {
+                  "allow": "always"
+                },
+                "type": "user"
+              }
+            },
+            "fullDelete": {
+              "contactPreference": {
+                "allow": "no"
+              },
+              "enabled": {
+                "forContact": false,
+                "forUser": false
+              },
+              "userPreference": {
+                "preference": {
+                  "allow": "no"
+                },
+                "type": "user"
+              }
+            },
+            "reactions": {
+              "contactPreference": {
+                "allow": "yes"
+              },
+              "enabled": {
+                "forContact": true,
+                "forUser": true
+              },
+              "userPreference": {
+                "preference": {
+                  "allow": "yes"
+                },
+                "type": "user"
+              }
+            },
+            "sessions": {
+              "contactPreference": {
+                "allow": "no"
+              },
+              "enabled": {
+                "forContact": false,
+                "forUser": false
+              },
+              "userPreference": {
+                "preference": {
+                  "allow": "no"
+                },
+                "type": "user"
+              }
+            },
+            "timedMessages": {
+              "contactPreference": {
+                "allow": "yes"
+              },
+              "enabled": {
+                "forContact": true,
+                "forUser": true
+              },
+              "userPreference": {
+                "preference": {
+                  "allow": "yes"
+                },
+                "type": "user"
+              }
+            },
+            "voice": {
+              "contactPreference": {
+                "allow": "yes"
+              },
+              "enabled": {
+                "forContact": true,
+                "forUser": true
+              },
+              "userPreference": {
+                "preference": {
+                  "allow": "yes"
+                },
+                "type": "user"
+              }
+            }
+          },
+          "profile": {
+            "displayName": "dan",
+            "fullName": "",
+            "localAlias": "",
+            "preferences": {
+              "calls": {
+                "allow": "yes"
+              },
+              "commands": [],
+              "files": {
+                "allow": "always"
+              },
+              "fullDelete": {
+                "allow": "no"
+              },
+              "reactions": {
+                "allow": "yes"
+              },
+              "sessions": {
+                "allow": "no"
+              },
+              "timedMessages": {
+                "allow": "yes"
+              },
+              "voice": {
+                "allow": "yes"
+              }
+            },
+            "profileId": 2,
+            "shortDescr": "Daniel"
+          },
+          "updatedAt": "1970-01-01T00:00:00Z",
+          "userPreferences": {}
+        },
+        "type": "contactCode",
+        "user": {
+          "activeOrder": 1,
+          "activeUser": true,
+          "agentUserId": "1",
+          "autoAcceptGroupInvitations": false,
+          "autoAcceptMemberContacts": false,
+          "clientService": false,
+          "fullPreferences": {
+            "calls": {
+              "allow": "yes"
+            },
+            "commands": [],
+            "files": {
+              "allow": "always"
+            },
+            "fullDelete": {
+              "allow": "no"
+            },
+            "reactions": {
+              "allow": "yes"
+            },
+            "sessions": {
+              "allow": "no"
+            },
+            "timedMessages": {
+              "allow": "yes"
+            },
+            "voice": {
+              "allow": "yes"
+            }
+          },
+          "localDisplayName": "cath",
+          "profile": {
+            "displayName": "cath",
+            "fullName": "",
+            "localAlias": "",
+            "preferences": {
+              "calls": {
+                "allow": "yes"
+              },
+              "commands": [],
+              "files": {
+                "allow": "always"
+              },
+              "fullDelete": {
+                "allow": "no"
+              },
+              "reactions": {
+                "allow": "yes"
+              },
+              "sessions": {
+                "allow": "no"
+              },
+              "timedMessages": {
+                "allow": "yes"
+              },
+              "voice": {
+                "allow": "yes"
+              }
+            },
+            "profileId": 1,
+            "shortDescr": "Catherine"
+          },
+          "sendRcptsContacts": true,
+          "sendRcptsSmallGroups": true,
+          "showNtfs": true,
+          "userChatRelay": false,
+          "userContactId": 1,
+          "userId": 1
+        }
+      }
+    }
+  },
+  "markdown": {},
+  "uris": {}
+}

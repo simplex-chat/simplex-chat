@@ -312,7 +312,8 @@ mobileChatOpts dbOptions tbqSize =
             highlyAvailable = False,
             yesToUpMigrations = False,
             migrationBackupPath = Just "",
-            maintenance = True
+            maintenance = True,
+            e2eVersion4 = False
           },
       chatCmd = "",
       chatCmdDelay = 3,

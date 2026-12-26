@@ -13,6 +13,7 @@ struct DeveloperView: View {
     @EnvironmentObject var theme: AppTheme
     @AppStorage(DEFAULT_DEVELOPER_TOOLS) private var developerTools = false
     @AppStorage(GROUP_DEFAULT_CONFIRM_DB_UPGRADES, store: groupDefaults) private var confirmDatabaseUpgrades = false
+    @AppStorage(GROUP_DEFAULT_E2E_VERSION_4, store: groupDefaults) private var e2eVersion4 = false
     @State private var hintsUnchanged = hintDefaultsUnchanged()
     @State private var simplexLinkMode = privacySimplexLinkModeDefault.get()
 
@@ -64,8 +65,17 @@ struct DeveloperView: View {
                         } label: {
                             settingsRow("internaldrive", color: theme.colors.secondary) { Text("Storage") }
                         }
+                        settingsRow("lock.shield", color: theme.colors.secondary) {
+                            Toggle("Use encryption version 4", isOn: $e2eVersion4)
+                        }
+                        .onChange(of: e2eVersion4) { on in
+                            setE2EVersion4(on)
+                        }
                     } header: {
                         Text("Developer options")
+                    } footer: {
+                        Text("For testing. New connections and repairs with apps that also use it are made with version 4 and its security code. All connections are kept when it is turned off.")
+                            .foregroundColor(theme.colors.secondary)
                     }
                 }
                 Section("Deprecated options") {
@@ -107,6 +117,16 @@ private func hintDefaultsUnchanged() -> Bool {
         appDefaults[def] as? Bool == UserDefaults.standard.bool(forKey: def)
     } && hintGroupDefaults.allSatisfy { def in
         groupAppDefaults[def] as? Bool == groupDefaults.bool(forKey: def)
+    }
+}
+
+func setE2EVersion4(_ on: Bool) {
+    do {
+        try apiSetE2EVersion4(on)
+        e2eVersion4GroupDefault.set(on)
+    } catch let error {
+        logger.error("setE2EVersion4 apiSetE2EVersion4 error: \(responseError(error))")
+        showErrorAlert(error, NSLocalizedString("Error changing setting", comment: "alert title"))
     }
 }
 

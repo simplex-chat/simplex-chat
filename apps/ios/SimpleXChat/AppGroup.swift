@@ -61,6 +61,7 @@ public let GROUP_DEFAULT_INCOGNITO = "incognito"
 let GROUP_DEFAULT_STORE_DB_PASSPHRASE = "storeDBPassphrase"
 public let GROUP_DEFAULT_INITIAL_RANDOM_DB_PASSPHRASE = "initialRandomDBPassphrase"
 public let GROUP_DEFAULT_CONFIRM_DB_UPGRADES = "confirmDBUpgrades"
+public let GROUP_DEFAULT_E2E_VERSION_4 = "e2eVersion4"
 public let GROUP_DEFAULT_CALL_KIT_ENABLED = "callKitEnabled"
 public let GROUP_DEFAULT_PQ_EXPERIMENTAL_ENABLED = "pqExperimentalEnabled" // no longer used
 public let GROUP_DEFAULT_ONE_HAND_UI = "oneHandUI"
@@ -104,6 +105,7 @@ public let groupAppDefaults: [String: Any] = [
     GROUP_DEFAULT_PRIVACY_ASK_TO_APPROVE_RELAYS: true,
     GROUP_DEFAULT_PROFILE_IMAGE_CORNER_RADIUS: defaultProfileImageCorner,
     GROUP_DEFAULT_CONFIRM_DB_UPGRADES: false,
+    GROUP_DEFAULT_E2E_VERSION_4: false,
     GROUP_DEFAULT_CALL_KIT_ENABLED: true,
     GROUP_DEFAULT_PQ_EXPERIMENTAL_ENABLED: false,
     GROUP_DEFAULT_ONE_HAND_UI: true,
@@ -278,6 +280,8 @@ public let storeDBPassphraseGroupDefault = BoolDefault(defaults: groupDefaults, 
 public let initialRandomDBPassphraseGroupDefault = BoolDefault(defaults: groupDefaults, forKey: GROUP_DEFAULT_INITIAL_RANDOM_DB_PASSPHRASE)
 
 public let confirmDBUpgradesGroupDefault = BoolDefault(defaults: groupDefaults, forKey: GROUP_DEFAULT_CONFIRM_DB_UPGRADES)
+
+public let e2eVersion4GroupDefault = BoolDefault(defaults: groupDefaults, forKey: GROUP_DEFAULT_E2E_VERSION_4)
 
 public let callKitEnabledGroupDefault = BoolDefault(defaults: groupDefaults, forKey: GROUP_DEFAULT_CALL_KIT_ENABLED)
 

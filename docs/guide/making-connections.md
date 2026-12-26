@@ -88,11 +88,13 @@ If you start receiving too many requests via this address it is always safe to r
   </tr>
   <tr>
     <td>Active attacks on connection links</td>
-    <td colspan="2">If the link is substituted via the attack on the channel used to share it, the connection security can be compromised, and the original messages monitored (man-in-the-middle attack). If it is a real risk then security code should be verified to mitigate it - doing so proves<sup>**</sup> that the link and keys were not substituted, and that the end-to-end encryption is secure.</td>
+    <td colspan="2">If the link is substituted via the attack on the channel used to share it, the connection security can be compromised, and the original messages monitored (man-in-the-middle attack). If it is a real risk then security code should be verified to mitigate it - doing so proves<sup>**</sup> that the keys were not substituted, and, for a connection made with encryption version 4, that the whole setup, the link included, was not substituted, and that the end-to-end encryption is secure.</td>
   </tr>
 </table>
 
 <sup>**</sup> Connection security code is the cryptographic hash (SHA256) of combined public keys of both sides &mdash; there are 2<sup>256</sup> possible security codes (1 with 77 zeros – about [1000 times smaller](https://www.wolframalpha.com/input?i=2%5E256) than the estimated number of atoms in the visible universe).
+For a connection made with encryption version 4, the code is the SHA3-256 hash of the whole setup:
+keys, versions, the queues of the offer, and the post-quantum key and ciphertext when the setup has them.
 
 ## Connect via a link or a name
 

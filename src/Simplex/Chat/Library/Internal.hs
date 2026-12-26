@@ -2352,7 +2352,7 @@ connPresHeader :: Connection -> CM (Maybe ProofPresHeader)
 connPresHeader conn = M.lookup (aConnId conn) <$> connsPresHeaders [conn]
 
 connsPresHeaders :: [Connection] -> CM (Map ConnId ProofPresHeader)
-connsPresHeaders conns = M.map (directPresHeader . CRBRatchet) <$> withAgent (`getConnectionsVerifyCodes` map aConnId conns)
+connsPresHeaders conns = M.map (directPresHeader . CRBRatchet . verifyCodes) <$> withAgent (`getConnectionsVerifyCodes` map aConnId conns)
 
 -- receiving side of contact/invitation link data: verify the badge proof from the link profile
 -- and set the crypto-free display badge for the UI (the raw proof stays in profile for APIPrepareContact)
@@ -2438,7 +2438,7 @@ type HistoryFile = (FileInvitation, RcvFileDescrText, Maybe UTCTime, Maybe Badge
 directChatBinding :: Contact -> CM (Maybe ByteString)
 directChatBinding ct =
   forM (contactConn ct) $ \conn ->
-    encodeChatBinding CBDirect . codeAD <$> withAgent (`getConnectionVerifyCodes` aConnId conn)
+    encodeChatBinding CBDirect . codeAD . verifyCodes <$> withAgent (`getConnectionVerifyCodes` aConnId conn)
 
 rcvGroupChatBinding :: GroupInfo -> Maybe GroupMember -> ShowGroupAsSender -> Maybe BadgeProof -> Maybe ByteString
 rcvGroupChatBinding gInfo m_ asGroup badge_ =

@@ -394,6 +394,10 @@ func apiSetEncryptLocalFiles(_ enable: Bool) throws {
     try sendCommandOkRespSync(.apiSetEncryptLocalFiles(enable: enable))
 }
 
+func apiSetE2EVersion4(_ on: Bool) throws {
+    try sendCommandOkRespSync(.apiSetE2EVersion4(on: on))
+}
+
 func apiSaveAppSettings(settings: AppSettings) throws {
     try sendCommandOkRespSync(.apiSaveSettings(settings: settings))
 }
@@ -1024,15 +1028,15 @@ func apiSyncGroupMemberRatchet(_ groupId: Int64, _ groupMemberId: Int64, _ force
     throw r.unexpected
 }
 
-func apiGetContactCode(_ contactId: Int64) async throws -> (Contact, String) {
+func apiGetContactCode(_ contactId: Int64) async throws -> (Contact, String, Bool) {
     let r: ChatResponse0 = try await chatSendCmd(.apiGetContactCode(contactId: contactId))
-    if case let .contactCode(_, contact, connectionCode) = r { return (contact, connectionCode) }
+    if case let .contactCode(_, contact, connectionCode, codeUpgrade) = r { return (contact, connectionCode, codeUpgrade) }
     throw r.unexpected
 }
 
-func apiGetGroupMemberCode(_ groupId: Int64, _ groupMemberId: Int64) async throws -> (GroupMember, String) {
+func apiGetGroupMemberCode(_ groupId: Int64, _ groupMemberId: Int64) async throws -> (GroupMember, String, Bool) {
     let r: ChatResponse0 = try await chatSendCmd(.apiGetGroupMemberCode(groupId: groupId, groupMemberId: groupMemberId))
-    if case let .groupMemberCode(_, _, member, connectionCode) = r { return (member, connectionCode) }
+    if case let .groupMemberCode(_, _, member, connectionCode, codeUpgrade) = r { return (member, connectionCode, codeUpgrade) }
     throw r.unexpected
 }
 
@@ -2391,6 +2395,7 @@ func initializeChat(start: Bool, confirmStart: Bool = false, dbKey: String? = ni
     }
     try apiSetAppFilePaths(filesFolder: getAppFilesDirectory().path, tempFolder: getTempFilesDirectory().path, assetsFolder: getWallpaperDirectory().deletingLastPathComponent().path)
     try apiSetEncryptLocalFiles(privacyEncryptLocalFilesGroupDefault.get())
+    try apiSetE2EVersion4(e2eVersion4GroupDefault.get())
     m.chatInitialized = true
     m.currentUser = try apiGetActiveUser()
     m.conditions = try getServerOperatorsSync()

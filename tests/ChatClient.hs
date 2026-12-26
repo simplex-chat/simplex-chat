@@ -58,6 +58,7 @@ import Simplex.Messaging.Agent.Store.Shared (MigrationConfig (..), MigrationConf
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import Simplex.Messaging.Client (ProtocolClientConfig (..))
 import Simplex.Messaging.Client.Agent (defaultSMPClientAgentConfig)
+import Simplex.Messaging.Crypto.Ratchet (supportedE2EEncryptVRange)
 import Simplex.Messaging.Protocol (ProtoServerWithAuth (..), ProtocolServer (..), ProtocolType (..))
 import Simplex.Messaging.Server (runSMPServerBlocking)
 import Simplex.Messaging.Server.Env.STM (ServerConfig (..), ServerStoreCfg (..), StartOptions (..), StorePaths (..), defaultForwardWorkers, defaultMaxClientCmdWait, defaultMessageExpiration, defaultNtfExpiration, defaultInactiveClientExpiration)
@@ -253,7 +254,8 @@ testCoreOpts =
       highlyAvailable = False,
       yesToUpMigrations = False,
       migrationBackupPath = Nothing,
-      maintenance = False      
+      maintenance = False,
+      e2eVersion4 = False
     }
 
 relayTestOpts :: ChatOpts
@@ -264,6 +266,9 @@ relayOwnServerTestOpts = testOpts {coreOptions = testCoreOpts {chatRelay = True,
 
 testOptsNoFullLinks :: ChatOpts
 testOptsNoFullLinks = testOpts {showFullLinks = False}
+
+e2eVersion4TestOpts :: ChatOpts
+e2eVersion4TestOpts = testOpts {coreOptions = testCoreOpts {e2eVersion4 = True}}
 
 relayTestOptsNoFullLinks :: ChatOpts
 relayTestOptsNoFullLinks = relayTestOpts {showFullLinks = False}
@@ -345,14 +350,14 @@ testAgentCfgVPrev =
   testAgentCfg
     { smpClientVRange = prevRange $ smpClientVRange testAgentCfg,
       smpAgentVRange = prevRange supportedSMPAgentVRange,
-      -- e2eEncryptVRange = prevRange supportedE2EEncryptVRange,
+      e2eEncryptVRange = prevRange supportedE2EEncryptVRange,
       smpCfg = (smpCfg testAgentCfg) {serverVRange = prevRange $ serverVRange $ smpCfg testAgentCfg}
     }
 
 testAgentCfgV1 :: AgentConfig
 testAgentCfgV1 =
   testAgentCfg
-    { smpClientVRange = v1Range,
+    { smpClientVRange = versionToRange (Version 3),
       smpAgentVRange = versionToRange (Version 6),
       e2eEncryptVRange = versionToRange(Version 3),
       smpCfg = (smpCfg testAgentCfg) {serverVRange = versionToRange minClientSMPRelayVersion}
@@ -377,9 +382,6 @@ prevRange vr = vr {maxVersion = max (minVersion vr) (prevVersion $ maxVersion vr
 
 nextRange :: VersionRange v -> VersionRange v
 nextRange vr = vr {maxVersion = max (minVersion vr) (nextVersion $ maxVersion vr)}
-
-v1Range :: VersionRange v
-v1Range = mkVersionRange (Version 1) (Version 1)
 
 prevVersion :: Version v -> Version v
 prevVersion (Version v) = Version (v - 1)

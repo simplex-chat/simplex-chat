@@ -61,7 +61,11 @@ fun DeveloperView(withAuth: (title: String, desc: String, block: () -> Unit) -> 
         SettingsPreferenceItem(painterResource(MR.images.ic_report), stringResource(MR.strings.show_internal_errors), appPreferences.showInternalErrors)
         SettingsPreferenceItem(painterResource(MR.images.ic_avg_pace), stringResource(MR.strings.show_slow_api_calls), appPreferences.showSlowApiCalls)
         SettingsActionItem(painterResource(MR.images.ic_folder_open), stringResource(MR.strings.storage), { ModalManager.start.showModal(cardScreen = true) { StorageView() } })
+        SettingsPreferenceItem(painterResource(MR.images.ic_security), stringResource(MR.strings.use_e2e_version_4), appPrefs.e2eVersion4, onChange = { on ->
+          withBGApi { m.controller.apiSetE2EVersion4(on) }
+        })
       }
+      SectionTextFooter(stringResource(MR.strings.use_e2e_version_4_desc))
     }
     SectionDividerSpaced()
     SectionView(stringResource(MR.strings.deprecated_options_section)) {

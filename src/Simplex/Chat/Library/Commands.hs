@@ -254,6 +254,7 @@ startChatController mainApp enableSndFiles serviceRequests = do
   asks smpAgent >>= liftIO . resumeAgentClient
   chatWriteVar' processServiceRequests serviceRequests
   unless mainApp $ chatWriteVar' subscriptionMode SMOnlyCreate
+  chatWriteVar' mainAppStarted mainApp
   users <- fromRight [] <$> runExceptT (withFastStore' getUsers)
   runExceptT (syncConnections' users) >>= \case
     Left e -> liftIO $ putStrLn $ "Error synchronizing connections: " <> show e
@@ -288,6 +289,7 @@ startChatController mainApp enableSndFiles serviceRequests = do
           void $ forkIO $ mapM_ startExpireCIs users
           startRelayChecks users
           startWebPreview users
+          startUpdateAddressKeySets
         else when enableSndFiles $ startXFTP xftpStartSndWorkers
       pure a1
     startXFTP startWorkers = do
@@ -376,6 +378,12 @@ startReceiveUserFiles user = do
   forM_ filesToReceive $ \ft@RcvFileTransfer {fileId} ->
     flip catchAllErrors eToView $ withFileLock "startReceiveUserFiles" fileId $
       toView =<< receiveFileEvt' user ft False Nothing Nothing
+
+startUpdateAddressKeySets :: CM' ()
+startUpdateAddressKeySets = void . forkIO . void . runExceptT $ do
+  lift waitChatStartedAndActivated
+  cxt <- chatStoreCxt
+  processChatCommand cxt NRMBackground APIUpdateAddressKeySets
 
 restoreCalls :: CM' ()
 restoreCalls = do
@@ -674,6 +682,10 @@ processChatCommand cxt nm = \case
         createDirectoryIfMissing True f
         chatWriteVar sel $ Just f
   APISetEncryptLocalFiles on -> chatWriteVar encryptLocalFiles on >> ok_
+  APISetE2EVersion4 on -> do
+    lift $ withAgent' (`setE2EVersionSwitches` E2EVersionSwitches {version4On = on, refuseVersion3 = False})
+    whenM (lift $ (&&) <$> chatStarted <*> chatReadVar' mainAppStarted) $ lift startUpdateAddressKeySets
+    ok_
   SetContactMergeEnabled onOff -> chatWriteVar contactMergeEnabled onOff >> ok_
 #if !defined(dbPostgres)
   APIExportArchive cfg -> checkChatStopped $ CRArchiveExported <$> lift (exportArchive cfg)
@@ -2106,7 +2118,7 @@ processChatCommand cxt nm = \case
     ct@Contact {activeConn} <- withFastStore $ \db -> getContact db cxt user contactId
     case activeConn of
       Just conn@Connection {connId} -> do
-        code <- getConnectionCode $ aConnId conn
+        (code, upgradeV4) <- getConnectionCode $ aConnId conn
         ct' <- case contactSecurityCode ct of
           Just SecurityCode {securityCode}
             | sameVerificationCode code securityCode -> pure ct
@@ -2114,7 +2126,7 @@ processChatCommand cxt nm = \case
                 withFastStore' $ \db -> setConnectionVerified db user connId Nothing
                 pure (ct :: Contact) {activeConn = Just $ (conn :: Connection) {connectionCode = Nothing}}
           _ -> pure ct
-        pure $ CRContactCode user ct' code
+        pure $ CRContactCode user ct' code (BoolDef upgradeV4)
       Nothing -> throwChatError $ CEContactNotActive ct
   APIGetGroupMemberCode gId gMemberId -> withUser $ \user -> do
     (g, m@GroupMember {activeConn}) <- withFastStore $ \db -> (,) <$> getGroupInfo db cxt user gId <*> getGroupMember db cxt user gId gMemberId
@@ -2128,10 +2140,10 @@ processChatCommand cxt nm = \case
                 withFastStore' $ \db -> setGroupMemberVerified db user (groupMemberId' m) Nothing
                 pure m {memberVerifiedCode = Nothing}
           _ -> pure m
-        pure $ CRGroupMemberCode user g m' code
+        pure $ CRGroupMemberCode user g m' code (BoolDef False)
       else case activeConn of
         Just conn@Connection {connId} -> do
-          code <- getConnectionCode $ aConnId conn
+          (code, upgradeV4) <- getConnectionCode $ aConnId conn
           m' <- case memberSecurityCode m of
             Just SecurityCode {securityCode}
               | sameVerificationCode code securityCode -> pure m
@@ -2139,7 +2151,7 @@ processChatCommand cxt nm = \case
                   withFastStore' $ \db -> setConnectionVerified db user connId Nothing
                   pure (m :: GroupMember) {activeConn = Just $ (conn :: Connection) {connectionCode = Nothing}}
             _ -> pure m
-          pure $ CRGroupMemberCode user g m' code
+          pure $ CRGroupMemberCode user g m' code (BoolDef upgradeV4)
         _ -> throwChatError CEGroupMemberNotActive
   APIVerifyContact contactId code -> withUser $ \user -> do
     ct@Contact {activeConn} <- withFastStore $ \db -> getContact db cxt user contactId
@@ -2610,6 +2622,10 @@ processChatCommand cxt nm = \case
     CRUserContactLink user <$> (withFastStore (`getUserAddress` user) >>= setMyAddressData False pqInitKeys user)
   APIRotateAddressRatchetKeys userId -> withUserId' userId $ \user ->
     CRUserContactLink user <$> (withFastStore (`getUserAddress` user) >>= setMyAddressData True (Just IKUsePQ) user)
+  APIUpdateAddressKeySets -> do
+    users <- withFastStore' getUsers
+    forM_ users $ \User {userId} -> updateAddressKeySets userId `catchAllErrors` eToView
+    ok_
   APISetProfileAddress userId False -> withUserProfileLock "setProfileAddress" $ withUserId userId $ \user@User {profile = p} -> do
     let p' = (fromLocalProfile p :: Profile) {contactLink = Nothing, contactDomain = Nothing}
     updateProfile_ user p' True $ withFastStore' $ \db -> setUserProfileContactLink db user Nothing
@@ -2620,7 +2636,7 @@ processChatCommand cxt nm = \case
     updateProfile_ user p' True $ withFastStore' $ \db -> setUserProfileContactLink db user $ Just ucl
   SetProfileAddress onOff -> withUser $ \User {userId} ->
     processChatCommand cxt nm $ APISetProfileAddress userId onOff
-  APISetAddressSettings userId pqRatchet_ settings@AddressSettings {businessAddress, autoAccept} -> withUserId userId $ \user -> do
+  APISetAddressSettings userId pqRatchet_ settings@AddressSettings {businessAddress, autoAccept} -> withUserProfileLock "setAddressSettings" $ withUserId userId $ \user -> do
     ucl@UserContactLink {userContactLinkId, shortLinkDataSet, addressSettings} <- withFastStore (`getUserAddress` user)
     forM_ autoAccept $ \AutoAccept {acceptIncognito} -> do
       when (shortLinkDataSet && acceptIncognito) $ throwCmdError "incognito not allowed for address with short link data"
@@ -3936,8 +3952,10 @@ processChatCommand cxt nm = \case
     withMemberName :: GroupName -> ContactName -> (GroupId -> GroupMemberId -> ChatCommand) -> CM ChatResponse
     withMemberName gName mName cmd = withUser $ \user ->
       getGroupAndMemberId user gName mName >>= processChatCommand cxt nm . uncurry cmd
-    getConnectionCode :: ConnId -> CM Text
-    getConnectionCode connId = verificationCode . codeAD <$> withAgent (`getConnectionVerifyCodes` connId)
+    getConnectionCode :: ConnId -> CM (Text, Bool)
+    getConnectionCode connId = do
+      ConnVerifyCodesInfo {verifyCodes = ConnVerifyCodes {codeAD, codeTranscript}, upgradeVersion4} <- withAgent (`getConnectionVerifyCodes` connId)
+      pure (verificationCode $ fromMaybe codeAD codeTranscript, upgradeVersion4)
     getChannelMemberCode :: GroupInfo -> GroupMember -> CM Text
     getChannelMemberCode GroupInfo {membership} m =
       case (memberPubKey membership, memberPubKey m) of
@@ -3945,12 +3963,12 @@ processChatCommand cxt nm = \case
         _ -> throwCmdError "no member key to compute security code"
     verifyConnectionCode :: User -> Connection -> Maybe Text -> CM ChatResponse
     verifyConnectionCode user conn@Connection {connId} (Just code) = do
-      code' <- getConnectionCode $ aConnId conn
+      (code', _) <- getConnectionCode $ aConnId conn
       let verified = sameVerificationCode code code'
       when verified . withFastStore' $ \db -> setConnectionVerified db user connId $ Just code'
       pure $ CRConnectionVerified user verified code'
     verifyConnectionCode user conn@Connection {connId} _ = do
-      code' <- getConnectionCode $ aConnId conn
+      (code', _) <- getConnectionCode $ aConnId conn
       withFastStore' $ \db -> setConnectionVerified db user connId Nothing
       pure $ CRConnectionVerified user False code'
     verifyChannelMemberCode :: User -> GroupInfo -> GroupMember -> Maybe Text -> CM ChatResponse
@@ -4278,6 +4296,15 @@ processChatCommand cxt nm = \case
       let autoAccept' = (\aa -> aa {acceptIncognito = False}) <$> autoAccept addressSettings
           ucl' = (ucl :: UserContactLink) {connLinkContact = CCLink connFullLink (Just sLnk), shortLinkDataSet = True, shortLinkLargeDataSet = BoolDef True, addressSettings = addressSettings {autoAccept = autoAccept'}}
       pure ucl'
+    updateAddressKeySets :: UserId -> CM ()
+    updateAddressKeySets userId = withUserProfileLock "updateAddressKeySets" $ do
+      user <- withFastStore (`getUser` userId)
+      withFastStore' (\db -> runExceptT $ getUserAddress db user) >>= \case
+        Left SEUserContactLinkNotFound -> pure ()
+        Left e -> throwError $ ChatErrorStore e
+        Right ucl -> do
+          conn <- withFastStore $ \db -> getUserAddressConnection db cxt user
+          whenM (withAgent (`addressKeySetOutdated` aConnId conn)) $ void $ setMyAddressData False Nothing user ucl
     updateContactPrefs :: User -> Contact -> Preferences -> CM ChatResponse
     updateContactPrefs _ ct@Contact {activeConn = Nothing} _ = throwChatError $ CEContactNotActive ct
     updateContactPrefs user@User {userId} ct@Contact {activeConn = Just conn@Connection {customUserProfileId}, userPreferences = contactUserPrefs} contactUserPrefs'
@@ -5000,7 +5027,7 @@ processChatCommand cxt nm = \case
       SRDirect contactId -> do
         ct <- withFastStore $ \db -> getContact db cxt u contactId
         forM (contactConn ct) $ \conn ->
-          (CBDirect,) . codeAD <$> withAgent (`getConnectionVerifyCodes` aConnId conn)
+          (CBDirect,) . codeAD . verifyCodes <$> withAgent (`getConnectionVerifyCodes` aConnId conn)
       SRGroup toGroupId _ asGroup -> do
         GroupInfo {groupProfile = GroupProfile {publicGroup}, membership = m} <- withFastStore $ \db -> getGroupInfo db cxt u toGroupId
         pure $ mkBinding m <$> publicGroup
@@ -6937,6 +6964,7 @@ chatCommandP =
       "/remote_hosts_folder " *> (SetRemoteHostsFolder <$> filePath),
       "/set file paths " *> (APISetAppFilePaths <$> jsonP),
       "/_files_encrypt " *> (APISetEncryptLocalFiles <$> onOffP),
+      "/_e2e_v4 " *> (APISetE2EVersion4 <$> onOffP),
       "/contact_merge " *> (SetContactMergeEnabled <$> onOffP),
 #if !defined(dbPostgres)
       "/_db export " *> (APIExportArchive <$> jsonP),
@@ -7232,6 +7260,7 @@ chatCommandP =
       ("/show_address" <|> "/sa") $> ShowMyAddress,
       "/_short_link_address " *> (APIAddMyAddressShortLink <$> A.decimal <*> optional (" pq_ratchet=" *> onOffP)),
       "/_rotate_address_keys " *> (APIRotateAddressRatchetKeys <$> A.decimal),
+      "/_update_address_keys" $> APIUpdateAddressKeySets,
       "/_profile_address " *> (APISetProfileAddress <$> A.decimal <* A.space <*> onOffP),
       ("/profile_address " <|> "/pa ") *> (SetProfileAddress <$> onOffP),
       "/_address_settings " *> (APISetAddressSettings <$> A.decimal <*> optional (" pq_ratchet=" *> onOffP) <* A.space <*> jsonP),
