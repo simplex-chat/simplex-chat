@@ -32,6 +32,7 @@ import Simplex.Chat.Remote.Types
 import Simplex.Chat.Types (ImageData (..))
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.File (CryptoFileArgs (..))
+import qualified Simplex.Messaging.Crypto.File as CF
 import Simplex.Messaging.Encoding (smpEncode)
 import Simplex.Messaging.Encoding.String (strEncode)
 import qualified Simplex.Messaging.TMap as TM
@@ -379,7 +380,7 @@ remoteStoreFileTest =
 
       -- the host rejects a traversal name before draining the attachment; only calling the protocol
       -- directly can put such a name on the wire, as /store remote file sanitizes it controller-side
-      runExceptT (remoteStoreFile rhClient "tests/fixtures/test.pdf" "../x") >>= \case
+      runExceptT (remoteStoreFile rhClient (CF.plain "tests/fixtures/test.pdf") "../x") >>= \case
         Left (RPEInvalidBody _) -> pure ()
         r -> fail $ "expected RPEInvalidBody, got " <> show r
       doesFileExist (tmpFile mobile "x") `shouldReturn` False
@@ -686,9 +687,12 @@ remoteStoreEncryptedFileTest =
     chatReadFile (mobileFiles </> "message_1.md") (strEncode key) (strEncode nonce) `shouldReturn` Right (LB.fromStrict text)
     chatReadFile (desktopHostStore </> "message_1.md") (strEncode key) (strEncode nonce) `shouldReturn` Right (LB.fromStrict text)
     doesFileExist path2 `shouldReturn` False
-    (path3, args3) <- writeEncrypted "large.md" $ B.replicate (1024 * 1024) 0
+    let large = B.replicate (1024 * 1024 + 1) 97
+    (path3, args3) <- writeEncrypted "large.md" large
     desktop ##> ("/store remote file 1 " <> args3 <> " " <> path3)
-    desktop <## ("file size exceeds the limit: " <> path3)
+    desktop <## "file large.md stored on remote host 1"
+    B.readFile (mobileFiles </> "large.md") `shouldReturn` large
+    doesFileExist (desktopHostStore </> "large.md") `shouldReturn` False
     stopMobile mobile desktop
 
 -- * Utils

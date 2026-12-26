@@ -154,13 +154,12 @@ suspend fun storeRemoteFile(rhId: Long, storeEncrypted: Boolean?, localFile: Cry
 StoreRemoteFile {remoteHostId :: RemoteHostId, storeEncrypted :: Maybe Bool, localFile :: CryptoFile}
 -- Remote/Types.hs: the phone's file encryption, for the alert (D30)
 RHSConnected {sessionCode :: Text, hostEncryptsFiles :: Bool}
--- Remote.hs: an encrypted file to a phone that does not encrypt is decrypted in memory, uploaded with
--- remoteStoreData, and deleted; to a phone that encrypts, it is uploaded as it is and kept encrypted (D36);
--- CEFileSize for an encrypted file over maxInMemoryFileSize, 1 MB, to a phone that does not encrypt
+-- Remote.hs: an encrypted file to a phone that does not encrypt is uploaded decrypted, then deleted;
+-- to a phone that encrypts, it is uploaded as it is and kept encrypted (D36)
 storeRemoteFile :: RemoteHostId -> Maybe Bool -> CryptoFile -> CM CryptoFile
--- Remote/Protocol.hs: an upload from memory; Remote/Transport.hs: FileBody, the handle or the bytes
-remoteStoreData :: RemoteHostClient -> ByteString -> FilePath -> ExceptT RemoteProtocolError IO FilePath
-data FileBody = FBHandle Handle | FBData ByteString
+-- Remote/Protocol.hs, Remote/Transport.hs: the upload reads the file through CryptoFileHandle
+remoteStoreFile :: RemoteHostClient -> CryptoFile -> FilePath -> ExceptT RemoteProtocolError IO FilePath
+type EncryptedFile = ((CryptoFileHandle, Word32), LC.SbState)
 ```
 
 ```swift
@@ -805,7 +804,7 @@ Apps:
 - R11, D36: `RemoteTests` "stores a locally encrypted file without a plain copy on the desktop":
   - to a phone that does not encrypt: the phone has the plain text; the desktop has no file left;
   - stored encrypted: the phone's file and the desktop's copy read with the same key;
-  - an encrypted file over 1 MB to a phone that does not encrypt: "file size exceeds the limit".
+  - an encrypted file over 1 MB to a phone that does not encrypt: the phone has the plain text.
 - R3, D37: on the recorded events, Kotlin `ChatItemUpdateTest` and iOS `ChatItemUpdateTests`:
   - `mentionInContinuationNotifiesInModeMentions`: one notification with the whole text;
   - `mentionInContinuationOfReadItemDoesNotNotify`;

@@ -206,7 +206,7 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
 - `/store remote file` takes the file's key and nonce, and uploads the encrypted file without a plain copy.
 - The phone stores the file by its own setting:
   - a phone that encrypts files stores it encrypted, and the desktop keeps its encrypted copy;
-  - a phone that does not stores it plain, decrypted in the desktop's memory, and the desktop keeps no copy.
+  - a phone that does not stores it plain, decrypted as it is uploaded, and the desktop keeps no copy.
 - Date: 2026-12-25.
 - Place: the SimpleX group of the session, the owner's answer to item 10 of the behaviour changes of #8555.
 - Shapes:

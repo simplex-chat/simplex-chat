@@ -25,7 +25,6 @@ import Data.ByteString (ByteString)
 import qualified Data.ByteString.Base64.URL as B64U
 import Data.ByteString.Builder (Builder)
 import qualified Data.ByteString.Char8 as B
-import qualified Data.ByteString.Lazy as LB
 import qualified Data.ByteString.Short as SB
 import Data.Functor (($>))
 import Data.List.NonEmpty (NonEmpty, nonEmpty)
@@ -56,7 +55,7 @@ import Simplex.FileTransfer.Description (FileDigest (..))
 import Simplex.Messaging.Agent
 import Simplex.Messaging.Agent.Protocol (AgentErrorType (RCP))
 import qualified Simplex.Messaging.Crypto as C
-import Simplex.Messaging.Crypto.File (CryptoFile (..), CryptoFileArgs (..))
+import Simplex.Messaging.Crypto.File (CryptoFile (..), CryptoFileArgs (..), CryptoFileHandle (..))
 import qualified Simplex.Messaging.Crypto.File as CF
 import Simplex.Messaging.Encoding.String (StrEncoding (..))
 import qualified Simplex.Messaging.TMap as TM
@@ -70,13 +69,10 @@ import Simplex.RemoteControl.Types
 import System.FilePath (takeDirectory, takeFileName, (</>))
 import UnliftIO
 import UnliftIO.Concurrent (forkIO)
-import UnliftIO.Directory (canonicalizePath, copyFile, createDirectoryIfMissing, doesDirectoryExist, getFileSize, removeDirectoryRecursive, removeFile, renameFile)
+import UnliftIO.Directory (canonicalizePath, copyFile, createDirectoryIfMissing, doesDirectoryExist, removeDirectoryRecursive, removeFile, renameFile)
 
 remoteFilesFolder :: String
 remoteFilesFolder = "simplex_v1_files"
-
-maxInMemoryFileSize :: Integer
-maxInMemoryFileSize = 1024 * 1024
 
 -- when acting as host
 minRemoteCtrlVersion :: AppVersion
@@ -354,15 +350,12 @@ storeRemoteFile rhId encrypted_ localFile@CryptoFile {filePath = localPath, cryp
   let encrypt = fromMaybe encryptHostFiles encrypted_
   case cryptoArgs of
     Just _ | not encrypt -> do
-      size <- getFileSize localPath
-      when (size > maxInMemoryFileSize) $ throwChatError $ CEFileSize localPath
-      s <- liftError (ChatError . CEFileInternal . show) $ CF.readFile localFile
-      filePath' <- liftRH rhId $ remoteStoreData c (LB.toStrict s) (takeFileName localPath)
+      filePath' <- liftRH rhId $ remoteStoreFile c localFile (takeFileName localPath)
       removeFile localPath
       pure $ CF.plain filePath'
     _ -> do
       cf@CryptoFile {filePath} <- if encrypt && isNothing cryptoArgs then encryptLocalFile else pure localFile
-      filePath' <- liftRH rhId $ remoteStoreFile c filePath (takeFileName localPath)
+      filePath' <- liftRH rhId $ remoteStoreFile c (CF.plain filePath) (takeFileName localPath)
       hf_ <- chatReadVar remoteHostsFolder
       forM_ hf_ $ \hf -> do
         let rhf = hf </> storePath </> remoteFilesFolder
@@ -609,12 +602,12 @@ handleGetFile User {userId} RemoteFile {userId = commandUserId, fileId, sent, fi
   withStore $ \db -> do
     cf <- getLocalCryptoFile db commandUserId fileId sent
     unless (cf == cf') $ throwError $ SEFileNotFound fileId
-  liftRC (tryAllErrors $ getFileInfo path) >>= \case
+  liftRC (tryAllErrors $ getFileInfo $ CF.plain path) >>= \case
     Left e -> lift $ reply (RRProtocolError e) $ \_ _ -> pure ()
     Right (fileSize, fileDigest) ->
       lift . withFile path ReadMode $ \h -> do
         reply RRFile {fileSize, fileDigest} $ \sfKN send -> void . runExceptT $ do
-          encFile <- prepareEncryptedFile sfKN (FBHandle h, fileSize)
+          encFile <- prepareEncryptedFile sfKN (CFHandle h Nothing, fileSize)
           liftIO $ sendEncryptedFile encFile send
 
 listRemoteCtrls :: CM [RemoteCtrlInfo]

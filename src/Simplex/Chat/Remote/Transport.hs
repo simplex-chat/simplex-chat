@@ -8,38 +8,49 @@ import Control.Monad
 import Control.Monad.Except
 import qualified Data.ByteArray as BA
 import Data.ByteString (ByteString)
+import qualified Data.ByteString as B
 import Data.ByteString.Builder (Builder, byteString)
 import qualified Data.ByteString.Lazy as LB
 import Data.Word (Word32)
 import Simplex.Chat.Remote.Types
+import Simplex.Chat.Util (chunkSize)
 import Simplex.FileTransfer.Description (FileDigest (..))
-import Simplex.FileTransfer.Transport (ReceiveFileError (..), receiveSbFile, sendEncFile)
+import Simplex.FileTransfer.Transport (ReceiveFileError (..), receiveSbFile)
 import qualified Simplex.Messaging.Crypto as C
+import Simplex.Messaging.Crypto.File (CryptoFile, CryptoFileHandle, FTCryptoError (..))
+import qualified Simplex.Messaging.Crypto.File as CF
 import qualified Simplex.Messaging.Crypto.Lazy as LC
 import Simplex.Messaging.Encoding
-import Simplex.Messaging.Util (liftError', liftEitherWith)
+import Simplex.Messaging.Util (liftError, liftError', liftEitherWith)
 import Simplex.RemoteControl.Types (RCErrorType (..))
 import UnliftIO
-import UnliftIO.Directory (getFileSize)
 
-data FileBody = FBHandle Handle | FBData ByteString
+type EncryptedFile = ((CryptoFileHandle, Word32), LC.SbState)
 
-type EncryptedFile = ((FileBody, Word32), LC.SbState)
-
-prepareEncryptedFile :: C.SbKeyNonce -> (FileBody, Word32) -> ExceptT RemoteProtocolError IO EncryptedFile
+prepareEncryptedFile :: C.SbKeyNonce -> (CryptoFileHandle, Word32) -> ExceptT RemoteProtocolError IO EncryptedFile
 prepareEncryptedFile (sk, nonce) f = do
   sbState <- liftEitherWith (const $ PRERemoteControl RCEEncrypt) $ LC.sbInit sk nonce
   pure (f, sbState)
 
 sendEncryptedFile :: EncryptedFile -> (Builder -> IO ()) -> IO ()
-sendEncryptedFile ((body, sz), sbState) send = do
+sendEncryptedFile ((h, sz), sbState) send = do
   send $ byteString $ smpEncode ('\x01', sz + fromIntegral C.authTagSize)
-  case body of
-    FBHandle h -> sendEncFile h send sbState sz
-    FBData s -> do
-      let (encS, sbState') = LC.sbEncryptChunk sbState s
-      send $ byteString encS
-      send $ byteString $ BA.convert $ LC.sbAuth sbState'
+  either throwIO pure <=< runExceptT $ do
+    sbState' <- sendChunks sbState $ toInteger sz
+    CF.hGetTag h
+    liftIO $ send $ byteString $ BA.convert $ LC.sbAuth sbState'
+  where
+    sendChunks :: LC.SbState -> Integer -> ExceptT FTCryptoError IO LC.SbState
+    sendChunks sb size
+      | size == 0 = pure sb
+      | otherwise = do
+          let chSize = min size chunkSize
+              chSize' = fromIntegral chSize
+          ch <- liftIO $ CF.hGet h chSize'
+          when (B.length ch /= chSize') $ throwError $ FTCEFileIOError "sending file: unexpected EOF"
+          let (encCh, sb') = LC.sbEncryptChunk sb ch
+          liftIO $ send $ byteString encCh
+          sendChunks sb' $ size - chSize
 
 receiveEncryptedFile :: C.SbKeyNonce -> (Int -> IO ByteString) -> Word32 -> FileDigest -> FilePath -> ExceptT RemoteProtocolError IO ()
 receiveEncryptedFile (sk, nonce) getChunk fileSize fileDigest toPath = do
@@ -55,9 +66,9 @@ receiveEncryptedFile (sk, nonce) getChunk fileSize fileDigest toPath = do
     fErr RFESize = RPEFileSize
     fErr RFECrypto = PRERemoteControl RCEDecrypt
 
-getFileInfo :: FilePath -> ExceptT RemoteProtocolError IO (Word32, FileDigest)
-getFileInfo filePath = do
-  fileDigest <- liftIO $ FileDigest . LC.sha512Hash <$> LB.readFile filePath
-  fileSize' <- getFileSize filePath
+getFileInfo :: CryptoFile -> ExceptT RemoteProtocolError IO (Word32, FileDigest)
+getFileInfo cf = do
+  fileDigest <- liftError (const $ PRERemoteControl RCEDecrypt) $ FileDigest . LC.sha512Hash <$> CF.readFile cf
+  fileSize' <- liftIO $ CF.getFileContentsSize cf
   when (fileSize' > toInteger (maxBound :: Word32)) $ throwError RPEFileSize
   pure (fromInteger fileSize', fileDigest)
