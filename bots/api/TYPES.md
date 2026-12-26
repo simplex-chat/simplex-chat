@@ -1066,8 +1066,6 @@ GroupLink:
 
 ## CIMeta
 
-`itemPartial`: more parts of the text are expected. Its text grows in `chatItemUpdated` events, and the last one has no `itemPartial`. It stays when the rest never arrives.
-
 **Record type**:
 - itemId: int64
 - itemTs: UTCTime
