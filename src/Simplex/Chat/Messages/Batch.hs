@@ -13,7 +13,6 @@ module Simplex.Chat.Messages.Batch
     encodeFwdElementBodyLen,
     encodeBinaryBatch,
     batchMessages,
-    msgContBatches,
     batchDeliveryTasks1,
     batchElements,
     batchProfilesWithBody,
@@ -50,7 +49,7 @@ encodeBatchElement Nothing body = body
 encodeBatchElement (Just SignedMsg {chatBinding, signatures}) body =
   "/" <> smpEncode (chatBinding, signatures) <> body
 
-data MsgBatch = MsgBatch ByteString [SndMessage] | MsgContBatch Bool SndMessage
+data MsgBatch = MsgBatch ByteString [SndMessage]
 
 -- | Batches SndMessages in [Either ChatError SndMessage] into batches of ByteStrings.
 -- BMJson mode: JSON arrays like [msg1,msg2,...]
@@ -65,8 +64,7 @@ batchMessages mode maxLen_ = addBatch . foldr addToBatch ([], [], [], 0, 0)
     maxLen = fromMaybe maxEncodedMsgLength maxLen_
     addToBatch :: Either ChatError SndMessage -> ([Either ChatError MsgBatch], [ByteString], [SndMessage], Int, Int) -> ([Either ChatError MsgBatch], [ByteString], [SndMessage], Int, Int)
     addToBatch (Left err) acc = (Left err : addBatch acc, [], [], 0, 0) -- step over original error
-    addToBatch (Right msg@SndMessage {msgBody, signedMsg_, msgConts}) acc@(batches, bodies, msgs, len, n)
-      | not (null msgConts) && bodyFits = (map Right (msgContBatches msg) <> addBatch acc, [body], [msg], msgLen, 1)
+    addToBatch (Right msg@SndMessage {msgBody, signedMsg_}) acc@(batches, bodies, msgs, len, n)
       | n' <= maxBatchElementCount && batchLen mode len' n' <= maxLen = (batches, body : bodies, msg : msgs, len', n')
       | bodyFits = (addBatch acc, [body], [msg], msgLen, 1)
       | otherwise = (errLarge msg : addBatch acc, [], [], 0, 0)
@@ -83,9 +81,6 @@ batchMessages mode maxLen_ = addBatch . foldr addToBatch ([], [], [], 0, 0)
       | otherwise =
           let encoded = encodeBatch mode bodies
            in Right (MsgBatch encoded msgs) : batches
-
-msgContBatches :: SndMessage -> [MsgBatch]
-msgContBatches SndMessage {msgConts} = zipWith (MsgContBatch . (== length msgConts)) [1 ..] msgConts
 
 -- | Batches delivery tasks into (batch if any task was accepted, accepted, large).
 -- Always uses binary batch format for relay groups.

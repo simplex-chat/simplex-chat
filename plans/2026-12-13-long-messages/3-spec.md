@@ -109,21 +109,19 @@ updateCIHasLink :: DB.Connection -> Bool -> ChatItem c d -> IO (ChatItem c d)
 ### 1.4. Sending and receiving
 
 ```haskell
--- Messages/Batch.hs: a batch of messages, or one continuation;
--- the Bool: the last continuation, with the message's notification; the others are silent (D17)
-data MsgBatch = MsgBatch ByteString [SndMessage] | MsgContBatch Bool SndMessage
--- the continuations of a message, in order
-msgContBatches :: SndMessage -> [MsgBatch]
--- a forward element and the length of its message body, without the forward and signature prefixes (D28)
+-- Messages/Batch.hs: a forward element and the length of its message body,
+-- without the forward and signature prefixes (D28)
 encodeFwdElementBodyLen :: GrpMsgForward -> VerifiedMsg 'Json -> (ByteString, Int)
 -- history elements with the lengths of their message bodies; the batches, and the count dropped
 batchElements :: Int -> [(ByteString, Int)] -> ([ByteString], Int)
 
--- Library/Internal.hs: the agent request of a batch, for one connection
-msgBatchReq :: Connection -> MsgFlags -> (MsgBody -> ValueOrRef MsgBody) -> MsgBatch -> ChatMsgReq
--- the continuations of messages sent alone, after their heads;
--- failed requests and an exception are reported as chat errors, never thrown
-deliverMsgConts :: NonEmpty ChatMsgReq -> CM ()
+-- Library/Internal.hs: the messages with the continuations of each one after it, batched as messages;
+-- True marks a continuation
+withMsgConts :: NonEmpty (Either ChatError SndMessage) -> NonEmpty (Bool, Either ChatError SndMessage)
+-- the continuations sent without a notification: all but the last of each message (D17)
+silentMsgConts :: [Either ChatError SndMessage] -> Set MessageId
+-- the agent request of a batch, for one connection; silent when all its messages are silent continuations
+msgBatchReq :: Connection -> MsgFlags -> Set MessageId -> (MsgBody -> ValueOrRef MsgBody) -> MsgBatch -> ChatMsgReq
 
 -- Library/Subscriber.hs, local in processAgentMessageConn
 continueDirectMessage :: Contact -> SharedMsgId -> Text -> CM ()
@@ -275,16 +273,17 @@ createSndMessages: the event encoded once, as on master
     a channel with a relay below msgContVersion
       SELargeMsg for the whole send; the stored rows stay until the cleanup of messages after 30 days
     a batched send
-      the head ends its batch; each continuation follows in its own batch, in order
-      a continuation refused at send time is reported as a chat error
+      the continuations are batched as messages after their head, in one agent call (withMsgConts)
+      a batch of continuations before the last requests no notification (D17)
+      a continuation refused at send time is reported as a chat error; the results are of the heads
       the item's status follows the reports of all its messages (1.7, D40)
     rows pending for a member
       the rows of the continuations follow the head's row; they are sent in the order of the rows
       read back, each x.msg.cont row joins the message before it as a continuation (attachMsgConts)
       so only the head and the last continuation request a notification (D17)
     a message sent alone
-      the head, then deliverMsgConts
-      a continuation that fails, or an exception, is reported as a chat error; nothing is thrown
+      the head and its continuations, each a message of its own, in one agent call
+      the head's failure is thrown, as on master; a continuation's is reported as a chat error
 ```
 
 The first message of `x.grp.direct.inv` and of `x.contact` is not split, as on master.
@@ -332,15 +331,15 @@ sequenceDiagram
   I->>I: too large: fitLongMsg; the head and its continuations stored in one transaction
   I->>I: a reply with its own preview: its quote's text cut first (D31)
   I->>I: a channel with continuations and a relay below msgContVersion: SELargeMsg
-  I->>B: batchMessages: the head ends its batch, each continuation in its own batch
-  I->>B: batchMessages: a signed element over the limit by its signature in its own batch
+  I->>I: withMsgConts: each head followed by its continuations, as messages
+  I->>B: batchMessages, as on master: a signed element over the limit by its signature in its own batch
   I->>I: deliverMessagesB: a body over the limit compressed to it, as on master
-  I->>A: the batches in order; the last continuation with the message's notification
+  I->>A: the batches in one call; a batch of continuations before the last without a notification
   C->>C: saveSndChatItems: one item for each head, with the whole text and the quote as sent
 ```
 
-A message sent alone, such as an edit to a contact, is delivered as on master.
-`sendDirectMessage_` then delivers its continuations with `deliverMsgConts`.
+A message sent alone, such as an edit to a contact, is delivered with its continuations in one agent call,
+each a message of its own (`sendDirectMessage_`).
 
 ### 3.2. Receiving
 
@@ -523,8 +522,9 @@ Design choices of the build:
    No query looks for an author's partial items, so other messages cost nothing more.
 10. `createSndMessages` creates the continuations without signing: `x.msg.cont` is never signed.
 11. History sends each batch in its own agent call, as on master.
-12. A message with continuations ends its batch, and each continuation is a batch of its own.
-    So the continuations follow their head in every batched send.
+12. Continuations are batched as messages, after their head, in the agent call of the send.
+    A continuation before the last fills its block, so its batch has no other message;
+    the last can share a batch with the next message.
     The rows pending for a member keep that order by their order in the table.
     A continuation refused at send time is reported as a chat error; later reports set the item's status (D40).
 13. An edit of a partial item replaces its start and its parts (2.1).
@@ -568,8 +568,6 @@ Design choices of the build:
 - `SndMessage`: `msgConts`.
 
 `Messages/Batch.hs`:
-- `MsgContBatch` and `msgContBatches`;
-- `batchMessages`: a message with continuations ends its batch, and its continuations follow it;
 - an element over the limit, with its message body within the raw limit, is a batch of its own (D28), in:
   - `batchMessages`;
   - `batchDeliveryTasks1`;
@@ -592,14 +590,14 @@ Design choices of the build:
   `sentQuote` is the head's quote;
 - `assertOneBlock`: `SELargeMsg` when `blockRoom` of the event is below 0, with a msgId of a real size (D35);
 - `batchSendConnMessagesB`:
-  - requests by `msgBatchReq`;
-  - the continuations that fail are reported as chat errors;
+  - the continuations batched as messages after their head (`withMsgConts`), requests by `msgBatchReq`;
+  - the results of the heads returned; the continuations that fail are reported as chat errors;
 - `sendGroupSignedMessages_`:
-  - requests by `msgBatchReq`;
+  - the continuations batched as messages after their head, requests by `msgBatchReq`;
   - the relay version check (D5);
   - pending rows for the continuations, after their head;
   - the continuations that fail are reported as chat errors;
-- `sendDirectMessage_`: `deliverMsgConts` after the head;
+- `sendDirectMessage_`: the head and its continuations in one agent call; `msgDelivery` checks the head's delivery;
 - `sendPendingGroupMessages`: the continuations batched after their head (D17); the rows of all of them deleted;
 - `sendGroupMessageFlags`: the error of the one message is thrown as it is, "too large" for an edit over 4 blocks (D38);
 - `quoteContent`: the quoted text cut by `splitAtJsonSize` (D31):
@@ -670,7 +668,9 @@ iOS `ComposeView.swift`, `SimpleXChat/ImageUtils.swift`:
 `MessageBatching.hs`:
 - "sends continuations right after their message, the last one with the notification" (D17 and D27):
   - a long message between two short ones, in JSON batches and in binary batches;
-  - the head shares the first batch; each continuation is its own batch, only the last one notifies.
+  - the continuations are batched as messages after their head;
+  - the batch of the continuation before the last requests no notification;
+  - the last continuation shares a batch with the next message.
 - "sends pending continuations after their message, only the last one with the notification" (D17):
   - pending rows with their event tags give the same batches as a message with its continuations.
 - "batches a task that fits raw but not as a framed singleton alone" (D28), master's test of a large task:

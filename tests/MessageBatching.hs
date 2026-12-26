@@ -13,6 +13,7 @@ import Data.ByteString.Internal (c2w)
 import Data.Either (partitionEithers, rights)
 import Data.Int (Int64)
 import Data.List.NonEmpty (NonEmpty (..))
+import qualified Data.List.NonEmpty as L
 import Data.String (IsString (..))
 import qualified Data.Text as T
 import Data.Text.Encoding (encodeUtf8)
@@ -25,6 +26,7 @@ import Simplex.Chat.Delivery
   )
 import Simplex.Chat.Messages.Batch
 import Simplex.Chat.Controller (ChatError (..), ChatErrorType (..))
+import Simplex.Chat.Library.Internal (batchNotification, silentMsgConts, withMsgConts)
 import Simplex.Chat.Messages (SndMessage (..), attachMsgConts)
 import Simplex.Chat.Protocol
   ( ACMEventTag (..),
@@ -172,25 +174,26 @@ testBatchElementCountLimit =
 
 testBatchContinuations :: IO ()
 testBatchContinuations = do
-  let msgs = map Right ["a", ("hhhh" :: SndMessage) {msgConts = ["c1", "c2"]}, "b"]
-      batches mode maxLen = map batchView $ rights $ batchMessages mode (Just maxLen) msgs
-  (batches BMJson 8, batches BMBinary 12)
-    `shouldBe` ( [("[a,hhhh]", Nothing), ("c1", Just False), ("c2", Just True), ("b", Nothing)],
-                 [(binaryBatch ["a", "hhhh"], Nothing), ("c1", Just False), ("c2", Just True), ("b", Nothing)]
+  let msgs = L.fromList $ map Right ["a", ("hhhh" :: SndMessage) {msgConts = ["cccc", "dddd"]}, "b"]
+  (continuationBatches BMJson 8 msgs, continuationBatches BMBinary 12 msgs)
+    `shouldBe` ( [("[a,hhhh]", True), ("cccc", False), ("[dddd,b]", True)],
+                 [(binaryBatch ["a", "hhhh"], True), ("cccc", False), (binaryBatch ["dddd", "b"], True)]
                )
 
 testPendingContinuations :: IO ()
 testPendingContinuations =
-  map batchView (rights $ batchMessages BMJson (Just 8) $ map Right $ attachMsgConts [(msgNew, "a"), (msgNew, "hhhh"), (msgCont, "c1"), (msgCont, "c2"), (msgNew, "b")])
-    `shouldBe` [("[a,hhhh]", Nothing), ("c1", Just False), ("c2", Just True), ("b", Nothing)]
+  continuationBatches BMJson 8 (L.fromList $ map Right $ attachMsgConts [(msgNew, "a"), (msgNew, "hhhh"), (msgCont, "cccc"), (msgCont, "dddd"), (msgNew, "b")])
+    `shouldBe` [("[a,hhhh]", True), ("cccc", False), ("[dddd,b]", True)]
   where
     msgNew = ACMEventTag SJson XMsgNew_
     msgCont = ACMEventTag SJson XMsgCont_
 
-batchView :: MsgBatch -> (ByteString, Maybe Bool)
-batchView = \case
-  MsgBatch batchBody _ -> (batchBody, Nothing)
-  MsgContBatch lastCont SndMessage {msgBody} -> (msgBody, Just lastCont)
+continuationBatches :: BatchMode -> Int -> NonEmpty (Either ChatError SndMessage) -> [(ByteString, Bool)]
+continuationBatches mode maxLen msgs =
+  [(batchBody, batchNotification silent sndMsgs) | MsgBatch batchBody sndMsgs <- rights $ batchMessages mode (Just maxLen) blocks]
+  where
+    blocks = map snd $ L.toList $ withMsgConts msgs
+    silent = silentMsgConts $ L.toList msgs
 
 testLargeElementWithoutLimit :: IO ()
 testLargeElementWithoutLimit = do

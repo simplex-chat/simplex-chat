@@ -61,7 +61,7 @@ import Simplex.Chat.Controller
 import Simplex.Chat.Files
 import Simplex.Chat.Markdown
 import Simplex.Chat.Messages
-import Simplex.Chat.Messages.Batch (BatchMode (..), MsgBatch (..), batchElements, batchMessages, encodeBatchElement, encodeBinaryBatch, encodeFwdElement, encodeFwdElementBodyLen, msgContBatches)
+import Simplex.Chat.Messages.Batch (BatchMode (..), MsgBatch (..), batchElements, batchMessages, encodeBatchElement, encodeBinaryBatch, encodeFwdElement, encodeFwdElementBodyLen)
 import Simplex.Chat.Messages.CIContent
 import Simplex.Chat.Messages.CIContent.Events
 import Simplex.Chat.Operators
@@ -2416,10 +2416,15 @@ sendDirectMemberMessage conn chatMsgEvent groupId = sendDirectMessage_ conn chat
 sendDirectMessage_ :: MsgEncodingI e => Connection -> ChatMsgEvent e -> ConnOrGroupId -> CM (SndMessage, Int64, PQEncryption)
 sendDirectMessage_ conn chatMsgEvent connOrGroupId = do
   when (connDisabled conn) $ throwChatError (CEConnectionDisabled conn)
-  msg@SndMessage {msgId, msgBody} <- createSndMessage chatMsgEvent connOrGroupId
+  msg@SndMessage {msgConts} <- createSndMessage chatMsgEvent connOrGroupId
   -- TODO move compressed body to SndMessage and compress in createSndMessage
-  (msgDeliveryId, pqEnc') <- deliverMessage conn chatMsgEvent msgBody msgId
-  forM_ (L.nonEmpty $ map (msgBatchReq conn MsgFlags {notification = eventHasNotification chatMsgEvent} vrValue) $ msgContBatches msg) deliverMsgConts
+  let msgFlags = MsgFlags {notification = eventHasNotification chatMsgEvent}
+      silent = silentMsgConts [Right msg]
+      msgReq m@SndMessage {msgBody} = msgBatchReq conn msgFlags silent vrValue $ MsgBatch msgBody [m]
+  r :| contRs <- deliverMessages $ L.map msgReq $ msg :| msgConts
+  let contErrs = lefts contRs
+  unless (null contErrs) $ toView $ CEvtChatErrors contErrs
+  (msgDeliveryId, pqEnc') <- msgDelivery r
   pure (msg, msgDeliveryId, pqEnc')
 
 createSndMessage :: MsgEncodingI e => ChatMsgEvent e -> ConnOrGroupId -> CM SndMessage
@@ -2568,13 +2573,15 @@ batchSendConnMessages gInfo user conn msgFlags msgs =
 
 batchSendConnMessagesB :: BatchMode -> User -> Connection -> MsgFlags -> NonEmpty (Either ChatError SndMessage) -> CM ([Either ChatError SndMessage], Maybe PQEncryption)
 batchSendConnMessagesB mode _user conn msgFlags msgs_ = do
-  let batched_ = batchSndMessagesJSON mode (Just maxEncodedMsgLength) msgs_
+  let blocks = withMsgConts msgs_
+      batched_ = batchSndMessagesJSON mode (Just maxEncodedMsgLength) $ L.map snd blocks
   case L.nonEmpty batched_ of
     Just batched' -> do
-      let msgReqs = L.map (fmap $ msgBatchReq conn msgFlags vrValue) batched'
+      let msgReqs = L.map (fmap $ msgBatchReq conn msgFlags (silentMsgConts $ L.toList msgs_) vrValue) batched'
       delivered <- deliverMessagesB msgReqs
-      let msgs' = concat $ L.zipWith flattenMsgs batched' delivered
-          contErrs = [e | (Right MsgContBatch {}, Left e) <- zip batched_ (L.toList delivered)]
+      let results = zip (map fst $ L.toList blocks) $ concat $ L.zipWith flattenMsgs batched' delivered
+          msgs' = [r | (False, r) <- results]
+          contErrs = [e | (True, Left e) <- results]
           pqEnc = findLastPQEnc delivered
       unless (null contErrs) $ toView $ CEvtChatErrors contErrs
       when (length msgs' /= length msgs_) $ logError "batchSendConnMessagesB: msgs_ and msgs' length mismatch"
@@ -2584,7 +2591,6 @@ batchSendConnMessagesB mode _user conn msgFlags msgs_ = do
     flattenMsgs :: Either ChatError MsgBatch -> Either ChatError ([Int64], PQEncryption) -> [Either ChatError SndMessage]
     flattenMsgs (Right (MsgBatch _ sndMsgs)) (Right _) = map Right sndMsgs
     flattenMsgs (Right (MsgBatch _ sndMsgs)) (Left ce) = replicate (length sndMsgs) (Left ce)
-    flattenMsgs (Right MsgContBatch {}) _ = []
     flattenMsgs (Left ce) _ = [Left ce] -- restore original ChatError
     findLastPQEnc :: NonEmpty (Either ChatError ([Int64], PQEncryption)) -> Maybe PQEncryption
     findLastPQEnc = foldr' (\x acc -> case x of Right (_, pqEnc) -> Just pqEnc; Left _ -> acc) Nothing
@@ -2592,16 +2598,21 @@ batchSendConnMessagesB mode _user conn msgFlags msgs_ = do
 batchSndMessagesJSON :: BatchMode -> Maybe Int -> NonEmpty (Either ChatError SndMessage) -> [Either ChatError MsgBatch]
 batchSndMessagesJSON mode maxLen_ = batchMessages mode maxLen_ . L.toList
 
-msgBatchReq :: Connection -> MsgFlags -> (MsgBody -> ValueOrRef MsgBody) -> MsgBatch -> ChatMsgReq
-msgBatchReq conn msgFlags@MsgFlags {notification} valueOrRef = \case
-  MsgBatch batchBody sndMsgs -> (conn, msgFlags, (valueOrRef batchBody, map (\SndMessage {msgId} -> msgId) sndMsgs))
-  MsgContBatch lastCont SndMessage {msgId, msgBody} -> (conn, MsgFlags {notification = lastCont && notification}, (valueOrRef msgBody, [msgId]))
+-- the messages with the continuations of each one after it, as they are sent; True marks a continuation
+withMsgConts :: NonEmpty (Either ChatError SndMessage) -> NonEmpty (Bool, Either ChatError SndMessage)
+withMsgConts = (>>= \msg_ -> (False, msg_) :| either (const []) (\SndMessage {msgConts} -> map (\c -> (True, Right c)) msgConts) msg_)
 
-deliverMsgConts :: NonEmpty ChatMsgReq -> CM ()
-deliverMsgConts reqs = do
-  rs <- deliverMessages reqs `catchAllErrors` (pure . (:| []) . Left)
-  let errs = lefts $ L.toList rs
-  unless (null errs) $ toView $ CEvtChatErrors errs
+-- the continuations sent without a notification: all but the last of each message
+silentMsgConts :: [Either ChatError SndMessage] -> S.Set MessageId
+silentMsgConts msgs = S.fromList [msgId | Right SndMessage {msgConts} <- msgs, SndMessage {msgId} <- drop 1 $ reverse msgConts]
+
+msgBatchReq :: Connection -> MsgFlags -> S.Set MessageId -> (MsgBody -> ValueOrRef MsgBody) -> MsgBatch -> ChatMsgReq
+msgBatchReq conn MsgFlags {notification} silent valueOrRef (MsgBatch batchBody sndMsgs) =
+  (conn, MsgFlags {notification = notification && batchNotification silent sndMsgs}, (valueOrRef batchBody, map (\SndMessage {msgId} -> msgId) sndMsgs))
+
+-- a batch requests the notification of its send, unless all its messages are silent continuations
+batchNotification :: S.Set MessageId -> [SndMessage] -> Bool
+batchNotification silent = not . all (\SndMessage {msgId} -> msgId `S.member` silent)
 
 compressToLimit :: MonadError ChatError m => Int -> MsgBody -> m MsgBody
 compressToLimit maxLen s
@@ -2666,11 +2677,14 @@ deliverMessage conn chatMsgEvent msgBody msgId = do
 deliverMessage' :: Connection -> MsgFlags -> MsgBody -> MessageId -> CM (Int64, PQEncryption)
 deliverMessage' conn msgFlags msgBody msgId =
   deliverMessages ((conn, msgFlags, (vrValue msgBody, [msgId])) :| []) >>= \case
-    r :| [] -> case r of
-      Right ([deliveryId], pqEnc) -> pure (deliveryId, pqEnc)
-      Right (deliveryIds, _) -> throwChatError $ CEInternalError $ "deliverMessage: expected 1 delivery id, got " <> show (length deliveryIds)
-      Left e -> throwError e
+    r :| [] -> msgDelivery r
     rs -> throwChatError $ CEInternalError $ "deliverMessage: expected 1 result, got " <> show (length rs)
+
+msgDelivery :: Either ChatError ([Int64], PQEncryption) -> CM (Int64, PQEncryption)
+msgDelivery = \case
+  Right ([deliveryId], pqEnc) -> pure (deliveryId, pqEnc)
+  Right (deliveryIds, _) -> throwChatError $ CEInternalError $ "deliverMessage: expected 1 delivery id, got " <> show (length deliveryIds)
+  Left e -> throwError e
 
 -- [MessageId] - SndMessage ids inside MsgBatch, or single message id
 type ChatMsgReq = (Connection, MsgFlags, (ValueOrRef MsgBody, [MessageId]))
@@ -2917,9 +2931,11 @@ sendGroupSignedMessages_ maxLen_ gInfo@GroupInfo {groupId} recipientMembers msgF
     prepareMsgReqs msgs (toSendBin, toSendJson) =
       batchReqs 1 BMBinary toSendBin <> batchReqs 2 BMJson toSendJson
       where
+        blocks = L.map snd $ withMsgConts msgs
+        silent = silentMsgConts $ L.toList msgs
         batchReqs _ _ [] = ([], [])
-        batchReqs n mode toSend' = case L.nonEmpty (batchSndMessagesJSON mode maxLen_ msgs) of
-          Just batched -> foldMembers (n * (length batched + length msgs)) (\conn memIdx_ i -> msgBatchReq conn msgFlags (vrValue_ memIdx_ i)) batched toSend'
+        batchReqs n mode toSend' = case L.nonEmpty (batchSndMessagesJSON mode maxLen_ blocks) of
+          Just batched -> foldMembers (n * (length batched + length blocks)) (\conn memIdx_ i -> msgBatchReq conn msgFlags silent (vrValue_ memIdx_ i)) batched toSend'
           Nothing -> ([], [])
         foldMembers :: forall a. Int -> (Connection -> Maybe Int -> Int -> a -> ChatMsgReq) -> NonEmpty (Either ChatError a) -> [(GroupMember, Connection)] -> ([GroupMemberId], [Either ChatError ChatMsgReq])
         foldMembers lastRef mkReq mbs mems = snd $ foldr' foldMsgBodies (lastMemIdx_, ([], [])) mems
