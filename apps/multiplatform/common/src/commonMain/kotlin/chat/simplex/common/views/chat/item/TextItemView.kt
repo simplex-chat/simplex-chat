@@ -5,15 +5,20 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.material.Icon
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
 import androidx.compose.material.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
@@ -53,6 +58,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import chat.simplex.common.model.*
 import chat.simplex.common.platform.*
@@ -68,6 +74,7 @@ import chat.simplex.common.views.chat.SelectionHighlightColor
 import chat.simplex.common.views.helpers.*
 import chat.simplex.common.views.newchat.QRCode
 import chat.simplex.res.*
+import dev.icerock.moko.resources.compose.painterResource
 import kotlinx.coroutines.*
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -127,7 +134,7 @@ fun fullMessage(items: List<ChatItem>, opened: ChatItem): FullMessage {
   else FullMessage.Text(item)
 }
 
-fun showFullMessage(chatsCtx: ChatModel.ChatsContext, chat: Chat, ci: ChatItem) {
+fun showFullMessage(chatsCtx: ChatModel.ChatsContext, chat: Chat, ci: ChatItem, editCommandMsg: ((String) -> Unit)?) {
   val current = { fullMessage(chatsCtx.chatItems.value, ci) }
   val layout = chat.chatInfo.activeChatLayout(chatModel.currentUser.value)
   if (appPlatform.isDesktop && ModalManager.center.isTopModalOpen(ModalViewId.FULL_MESSAGE)) ModalManager.center.closeModal()
@@ -147,7 +154,8 @@ fun showFullMessage(chatsCtx: ChatModel.ChatsContext, chat: Chat, ci: ChatItem) 
           userMemberId = if (chatInfo is ChatInfo.Group) chatInfo.groupInfo.membership.memberId else null,
           messageSigned = m.item.messageSigned,
           toggleSecrets = true,
-          sendCommandMsg = if (chatInfo.useCommands && chatInfo.sndReady) { { msg -> sendCommandMsg(chatsCtx, chat, msg) } } else null,
+          sendCommandMsg = if (chatInfo.commandsTappable) { { msg -> sendCommandMsg(chatsCtx, chat, msg) } } else null,
+          editCommandMsg = editCommandMsg?.let { edit -> { msg: String -> close(); edit(msg) } },
           style = MaterialTheme.typography.body1.copy(color = MaterialTheme.colors.onBackground, lineHeight = 22.sp),
           uriHandler = LocalUriHandler.current,
           linkMode = chatModel.simplexLinkMode.value,
@@ -196,7 +204,7 @@ private fun typing(w: FontWeight = FontWeight.Light): AnnotatedString =
   AnnotatedString(".", SpanStyle(fontWeight = w))
 
 // Display text for a single formatted segment — must be coordinated with MarkdownText.
-fun segmentDisplayText(ft: FormattedText, mentions: Map<String, CIMention>?, linkMode: SimplexLinkMode, messageSigned: Boolean = true): String =
+fun segmentDisplayText(ft: FormattedText, mentions: Map<String, CIMention>?, linkMode: SimplexLinkMode, messageSigned: Boolean = true, commands: Boolean = false): String =
   when (ft.format) {
     is Format.Mention -> {
       val mention = mentions?.get(ft.format.memberName)
@@ -215,7 +223,10 @@ fun segmentDisplayText(ft: FormattedText, mentions: Map<String, CIMention>?, lin
       if (t != null) "$t ${ft.format.viaHosts}" else ft.text
     }
     is Format.ChainAddressLink -> ft.format.linkText(messageSigned).shown
-    is Format.Command -> ft.text
+    is Format.Command ->
+      if (!commands) ft.text
+      else if (ft.format.edit) "/${ft.format.commandStr}\u2060✎"
+      else "/${ft.format.commandStr}"
     is Format.Escape -> ""
     is Format.Markup -> ft.format.token.drawnText
     else -> ft.text
@@ -355,10 +366,10 @@ private class FoldedTextNode(
 
 class ItemDisplay(val parts: List<Pair<String, String>>, val bases: List<Int>)
 
-fun itemDisplay(ci: ChatItem, linkMode: SimplexLinkMode): ItemDisplay? {
+fun itemDisplay(ci: ChatItem, linkMode: SimplexLinkMode, commands: Boolean): ItemDisplay? {
   val fts = ci.formattedText ?: return null
   val segment = { ft: FormattedText ->
-    val display = segmentDisplayText(ft, ci.mentions, linkMode, ci.messageSigned)
+    val display = segmentDisplayText(ft, ci.mentions, linkMode, ci.messageSigned, commands)
     display to if (ft.format is Format.Markup) display else ft.text
   }
   val blocks = ci.markdownBlocks ?: return ItemDisplay(fts.map(segment), listOf(0))
@@ -410,6 +421,7 @@ fun MarkdownText (
   messageSigned: Boolean? = null,
   toggleSecrets: Boolean,
   sendCommandMsg: ((String) -> Unit)? = null,
+  editCommandMsg: ((String) -> Unit)? = null,
   style: TextStyle = MaterialTheme.typography.body1.copy(color = messageTextColor(), lineHeight = 22.sp),
   maxLines: Int = Int.MAX_VALUE,
   overflow: TextOverflow = TextOverflow.Clip,
@@ -455,7 +467,7 @@ fun MarkdownText (
           MarkdownText(
             text, formattedText, markdownBlocks, sender = if (index == 0) sender else null, meta = if (last) meta else null, chatTTL = chatTTL,
             encrypted = encrypted, signedFileVerified = signedFileVerified,
-            mentions = mentions, userMemberId = userMemberId, messageSigned = messageSigned, toggleSecrets = toggleSecrets, sendCommandMsg = sendCommandMsg, style = blockStyle,
+            mentions = mentions, userMemberId = userMemberId, messageSigned = messageSigned, toggleSecrets = toggleSecrets, sendCommandMsg = sendCommandMsg, editCommandMsg = editCommandMsg, style = blockStyle,
             uriHandler = uriHandler, senderBold = senderBold, modifier = blockModifier, linkMode = linkMode, onLinkLongClick = onLinkLongClick,
             showViaProxy = showViaProxy, showTimestamp = showTimestamp, prefix = if (index == 0) prefix else null,
             selection = selection, textIndex = index, range = r.from until r.to, softWrap = blockSoftWrap, parentDirection = direction
@@ -606,8 +618,15 @@ fun MarkdownText (
                 hasCommands = true
                 val ftStyle = ft.format.style
                 val cmd = ft.format.commandStr
-                withAnnotation(tag = "COMMAND", annotation = cmd) {
-                  withStyle(ftStyle) { append("/$cmd") }
+                if (ft.format.edit) {
+                  withAnnotation(tag = "EDIT_COMMAND", annotation = cmd) {
+                    withStyle(ftStyle) { append("/$cmd\u2060") }
+                    appendInlineContent(EDIT_COMMAND_ICON, "✎")
+                  }
+                } else {
+                  withAnnotation(tag = "COMMAND", annotation = cmd) {
+                    withStyle(ftStyle) { append("/$cmd") }
+                  }
                 }
               }
             is Format.Uri -> {
@@ -719,6 +738,7 @@ fun MarkdownText (
       if ((hasLinks && uriHandler != null) || hasSecrets || (hasCommands && sendCommandMsg != null) || hasModals) {
         val icon = remember { mutableStateOf(PointerIcon.Text) }
         ClickableText(annotatedText, style = style, selectionRange = clampedRange, modifier = textModifier.pointerHoverIcon(icon.value), softWrap = softWrap, maxLines = maxLines, overflow = overflow,
+          inlineContent = editCommandIcon,
           onLongClick = { offset ->
             val withAnnotation: (String, (Range<String>) -> Unit) -> Unit = { tag, f ->
               annotatedText.getStringAnnotations(tag, start = offset, end = offset).firstOrNull()?.let(f)
@@ -758,6 +778,7 @@ fun MarkdownText (
             }
             if (hasCommands && sendCommandMsg != null) {
               withAnnotation("COMMAND") { a -> sendCommandMsg("/${a.item}") }
+              withAnnotation("EDIT_COMMAND") { a -> editCommandMsg?.invoke("/${a.item}") }
             }
             if (hasModals) {
               withAnnotation("MODAL") { a ->
@@ -769,7 +790,7 @@ fun MarkdownText (
           },
           onHover = { offset ->
             val hasAnnotation: (String) -> Boolean = { tag -> annotatedText.hasStringAnnotations(tag, start = offset, end = offset) }
-            val hand = hasAnnotation("WEB_URL") || hasAnnotation("SIMPLEX_URL") || hasAnnotation("OTHER_URL") || hasAnnotation("SIMPLEX_NAME") || hasAnnotation("SECRET") || hasAnnotation("COMMAND") || hasAnnotation("MODAL") || hasAnnotation("CHAIN_ADDRESS")
+            val hand = hasAnnotation("WEB_URL") || hasAnnotation("SIMPLEX_URL") || hasAnnotation("OTHER_URL") || hasAnnotation("SIMPLEX_NAME") || hasAnnotation("SECRET") || hasAnnotation("COMMAND") || hasAnnotation("EDIT_COMMAND") || hasAnnotation("MODAL") || hasAnnotation("CHAIN_ADDRESS")
             icon.value = if (hand) PointerIcon.Hand else PointerIcon.Text
           },
           onHoverExit = {
@@ -797,6 +818,16 @@ fun MarkdownText (
 }
 
 private val hiddenSecretStyle = SpanStyle(color = Color.Transparent)
+
+private const val EDIT_COMMAND_ICON = "editCommandIcon"
+
+private val editCommandIcon = mapOf(
+  EDIT_COMMAND_ICON to InlineTextContent(Placeholder(1.25.em, 1.em, PlaceholderVerticalAlign.TextCenter)) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
+      Icon(painterResource(MR.images.ic_edit), null, Modifier.fillMaxHeight(), tint = MaterialTheme.colors.primary)
+    }
+  }
+)
 
 private val secretTile: ImageBitmap? by lazy { MR.images.vertical_logo.toComposeImageBitmap() }
 
@@ -830,6 +861,7 @@ fun ClickableText(
   softWrap: Boolean = true,
   overflow: TextOverflow = TextOverflow.Clip,
   maxLines: Int = Int.MAX_VALUE,
+  inlineContent: Map<String, InlineTextContent> = mapOf(),
   onTextLayout: (TextLayoutResult) -> Unit = {},
   onClick: (Int) -> Unit,
   onLongClick: (Int) -> Unit = {},
@@ -886,6 +918,7 @@ fun ClickableText(
     softWrap = softWrap,
     overflow = overflow,
     maxLines = maxLines,
+    inlineContent = inlineContent,
     onTextLayout = {
       layoutResult.value = it
       onTextLayout(it)

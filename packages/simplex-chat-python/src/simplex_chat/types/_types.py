@@ -2013,7 +2013,7 @@ class FileTransferMeta(TypedDict):
 
 FileType = Literal["normal", "roster"]
 
-# The format markup is a token of block Markdown syntax; its text is the syntax. The format escape is the backslash of a backslash escape. Bold singleStar: written with single stars.
+# The format markup is a token of block Markdown syntax; its text is the syntax. The format escape is the backslash of a backslash escape. Bold singleStar: written with single stars. Command edit: written with the flag edit, `/'cmd args'edit`; a tap puts the command in the message box instead of sending it.
 
 class Format_bold(TypedDict):
     type: Literal["bold"]
@@ -2068,6 +2068,7 @@ class Format_chainAddressLink(TypedDict):
 class Format_command(TypedDict):
     type: Literal["command"]
     commandStr: str
+    edit: bool
 
 class Format_mention(TypedDict):
     type: Literal["mention"]

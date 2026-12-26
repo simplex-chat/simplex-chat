@@ -37,7 +37,7 @@ import Simplex.Chat.Options
 import Simplex.Chat.Protocol (MsgPriority (..), supportedChatVRange)
 import Simplex.Chat.Terminal.Notification (hideException)
 import Simplex.Chat.Terminal.Output (ChatTerminal (ChatTerminal, activeTo))
-import Simplex.Chat.Types (ContactId, VersionRangeChat, authErrDisableCount, sameVerificationCode, verificationCode, data VersionChat)
+import Simplex.Chat.Types (ChatPeerType (..), ContactId, Profile (peerType), VersionRangeChat, authErrDisableCount, sameVerificationCode, verificationCode, data VersionChat)
 import Simplex.Messaging.Agent.Env.SQLite
 import Simplex.Messaging.Agent.RetryInterval
 import qualified Simplex.Messaging.Agent.Store.DB as DB
@@ -95,6 +95,7 @@ chatDirectTests = do
     it "send large message" testLargeMessage
     it "chain addresses in a received message" testChainAddressesMessage
     it "phone link" testPhoneLink
+    it "commands with the edit flag from a bot" testBotEditCommand
     it "initial chat pagination" testChatPaginationInitial
   describe "batch send messages" $ do
     it "send multiple messages api" testSendMulti
@@ -1289,6 +1290,17 @@ testPhoneLink :: HasCallStack => TestParams -> IO ()
 testPhoneLink ps =
   withNewTestChat ps "alice" aliceProfile $ \alice ->
     apiFixture "links/phone" alice [] FixtureRequests {frMarkdown = ["+44 7700 900123"], frUris = [], frCommands = []}
+
+testBotEditCommand :: HasCallStack => TestParams -> IO ()
+testBotEditCommand ps = do
+  events <- newTVarIO []
+  withNewTestChat ps "bob" (bobProfile :: Profile) {peerType = Just CPTBot} $ \bob ->
+    withNewTestChatCfgOpts ps testCfg {chatHooks = defaultChatHooks {eventHook = Just $ \_ evt -> evt <$ recordItemEvent events evt}} testOpts {markRead = False} "alice" aliceProfile $ \alice -> do
+      connectUsers alice bob
+      eventsFixture "commands/edit-flag" events $ do
+        bob #> "@alice Change /'filter 2'edit or keep /'filter 1'"
+        alice <# "bob> Change /'filter 2'edit or keep /'filter 1'"
+        (length <$> readTVarIO events) `shouldEventuallyReturn` 1
 
 testSendMulti :: HasCallStack => TestParams -> IO ()
 testSendMulti =

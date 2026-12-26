@@ -193,6 +193,9 @@ data class ComposeState(
   val endLiveDisabled: Boolean
     get() = liveMessage != null && message.text.isEmpty() && preview is ComposePreview.NoPreview && contextItem is ComposeContextItem.NoContextItem
 
+  val commandReplacesDraft: Boolean
+    get() = liveMessage == null && !inProgress && !(preview is ComposePreview.VoicePreview && !preview.finished)
+
   val linkPreviewAllowed: Boolean
     get() =
       when (preview) {

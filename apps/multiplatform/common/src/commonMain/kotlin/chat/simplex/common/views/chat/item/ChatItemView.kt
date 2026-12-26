@@ -393,9 +393,10 @@ fun ChatItemView(
 
             @Composable
             fun FullScreenItemAction() {
-              if (LocalItemContext.current.longText?.value == true) {
+              val ctx = LocalItemContext.current
+              if (ctx.longText?.value == true) {
                 ItemAction(stringResource(MR.strings.full_screen_view), painterResource(MR.images.ic_article), onClick = {
-                  showFullMessage(chatsCtx, chat, cItem)
+                  showFullMessage(chatsCtx, chat, cItem, ctx.editCommandMsg)
                   showMenu.value = false
                 })
               }
@@ -1525,12 +1526,13 @@ fun BubblePreview(content: @Composable () -> Unit) {
 @Composable
 fun PreviewChatItemView(
   chatItem: ChatItem = ChatItem.getSampleData(1, CIDirection.DirectSnd(), previewDate, "hello"),
-  showTimestamp: Boolean = true
+  showTimestamp: Boolean = true,
+  chat: Chat = Chat.sampleData
 ) = BubblePreview {
   ChatItemView(
     chatsCtx = ChatModel.ChatsContext(secondaryContextFilter = null),
     rhId = null,
-    Chat.sampleData,
+    chat,
     chatItem,
     useLinkPreviews = true,
     linkMode = SimplexLinkMode.DESCRIPTION,

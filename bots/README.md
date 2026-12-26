@@ -45,11 +45,13 @@ To distinguish SimpleX user profile as a bot, set its `peerType` property to `"b
 
 Bot commands are messages that start from `/` character. Normally, they would consist of lowercase latin letters, but commands can use any characters, including symbols such as `/+` or `/-`. Commands can have parameters.
 
-All commands in messages will be highlighted in the chats with the bot, and when users tap them, they will be instantly sent. If the message has a single line and starts from `/` character, the whole message will be highlighted. Otherwise, if command is included as part of the message, it will be highlighted until the first space after `/` character: e.g., `/list` command in Directory service shows user's groups.
+All commands in messages will be highlighted in the chats with the bot, and when users tap them, they will be instantly sent. If the message has a single line and starts from `/` character, the whole message will be highlighted, unless it starts from `/'`: such a message is read as other text, with commands in quotes as described below. Otherwise, if command is included as part of the message, it will be highlighted until the first space after `/` character: e.g., `/list` command in Directory service shows user's groups.
 
 *Please note*: commands in messages will be highlighted based purely on `/` character, regardless of whether they are supported by the bot or included in bot configuration. It allows bots to have "hidden" commands that bot would support, but that won't be shown in the menu. But it may also lead to mistakes if bot sends incorrect commands in the instructions to the users.
 
 Bots can also send highlighted commands with parameters. To do that, bots should surround both command and its parameters in single quotes: e.g., `/'role 2'`. Quotes won't show in the apps UI, and if the user taps this command, it will be sent as `/role 2`.
+
+Bots can add the flag `edit` right after the closing quote: e.g., `/'role 2 member'edit`. When the user taps this command, it is not sent: `/role 2 member` is put in the message box, so the user can check or change it before sending. Flags are words of the letters `a`-`z`, separated by commas; the apps ignore flags they don't know.
 
 Configured bot commands will be be offered to the users as a menu, and for quick lookup as the user types.
 

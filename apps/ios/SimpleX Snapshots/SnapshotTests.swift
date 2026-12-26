@@ -1119,6 +1119,10 @@ private func previewScenes() -> [SnapshotScene] {
         SnapshotScene(DeleteGroupKeepDialog_Previews.self),
         SnapshotScene(DetermineWidth_Previews.self),
         SnapshotScene(DeveloperView_Previews.self),
+        SnapshotScene(EditCommand_Previews.self, allSizes: true),
+        SnapshotScene(EditCommandChat_Previews.self, device: true),
+        SnapshotScene(EditCommandChatEdited_Previews.self, device: true),
+        SnapshotScene(EditCommandChatReply_Previews.self, device: true),
         SnapshotScene(EmojiItemView_Previews.self, allSizes: true),
         SnapshotScene(FramedCIVoiceView_Previews.self, allSizes: true),
         SnapshotScene(FramedItemView_Deleted_Previews.self, allSizes: true),
@@ -1621,6 +1625,30 @@ struct ClassicChainAddresses_Previews: PreviewProvider {
 struct TerminalChainAddresses_Previews: PreviewProvider {
     static var previews: some View {
         SnapshotFixtures().chainAddresses(terminal: true)
+    }
+}
+
+struct EditCommand_Previews: PreviewProvider {
+    static var previews: some View {
+        SnapshotFixtures().editCommand()
+    }
+}
+
+struct EditCommandChat_Previews: PreviewProvider {
+    static var previews: some View {
+        SnapshotFixtures().editCommandChat { _ in nil }
+    }
+}
+
+struct EditCommandChatEdited_Previews: PreviewProvider {
+    static var previews: some View {
+        SnapshotFixtures().editCommandChat { _ in ComposeState(message: "/filter 2") }
+    }
+}
+
+struct EditCommandChatReply_Previews: PreviewProvider {
+    static var previews: some View {
+        SnapshotFixtures().editCommandChat { item in ComposeState(message: "Which one is faster?", contextItem: .quotedItem(chatItem: item)) }
     }
 }
 
@@ -2179,6 +2207,12 @@ private final class SnapshotFixtures {
                 .codeBlock(language: nil, content: SegmentRange(from: 4, to: 5))
             ]
         ),
+        "Change /'filter 2'edit or keep /'filter 1'": ParsedMarkdown(formattedText: [
+            FormattedText(text: "Change "),
+            FormattedText(text: "/'filter 2'edit", format: .command(commandStr: "filter 2", edit: true)),
+            FormattedText(text: " or keep "),
+            FormattedText(text: "/'filter 1'", format: .command(commandStr: "filter 1", edit: false))
+        ]),
         "# מה חדש\nגרסה חדשה של האפליקציה\n## תכונות\n| שינוי |\n|---|": ParsedMarkdown(
             formattedText: [
                 FormattedText(text: "# ", format: .markup(token: .headingMark(level: 1))),
@@ -2489,6 +2523,33 @@ private final class SnapshotFixtures {
             chatRows(direct, texts.enumerated().map { i, text in parsed(msg(.directRcv, text, Double(i - texts.count - 2))) }, terminal: terminal)
             chatRows(teamChat, [parsed(signed), parsed(msg(.groupRcv(groupMember: alice), "thanks, or ltc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66snwfdv", -1))], terminal: terminal)
         }
+    }
+
+    func editCommand() -> some View {
+        var bot = contact
+        bot.profile.peerType = .bot
+        return chatRows(.direct(contact: bot), [msg(.directRcv, "Change /'filter 2'edit or keep /'filter 1'", -1)], terminal: false)
+    }
+
+    func editCommandChat(_ draft: (ChatItem) -> ComposeState?) -> some View {
+        var bot = contact
+        bot.profile.peerType = .bot
+        nextId = 8
+        let item = msg(.directRcv, "Change /'filter 2'edit or keep /'filter 1'", -1)
+        let chatModel = ChatModel()
+        chatModel.chatId = "@1"
+        chatModel.draft = draft(item)
+        chatModel.draftChatId = "@1"
+        let im = ItemsModel.shared
+        im.reversedChatItems = [item]
+        return ChatView(
+            chat: Chat(chatInfo: .direct(contact: bot), chatItems: []),
+            im: im,
+            mergedItems: BoxedValue(MergedItems.create(im, [])),
+            floatingButtonModel: FloatingButtonModel(im: im),
+            scrollToItemId: Binding.constant(nil)
+        )
+        .environmentObject(chatModel)
     }
 
     func spacingEdgeItems() -> [ChatItem] {

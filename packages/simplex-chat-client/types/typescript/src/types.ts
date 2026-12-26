@@ -2846,7 +2846,7 @@ export enum FileType {
   Normal = "normal",
   Roster = "roster",
 }
-// The format markup is a token of block Markdown syntax; its text is the syntax. The format escape is the backslash of a backslash escape. Bold singleStar: written with single stars.
+// The format markup is a token of block Markdown syntax; its text is the syntax. The format escape is the backslash of a backslash escape. Bold singleStar: written with single stars. Command edit: written with the flag edit, `/'cmd args'edit`; a tap puts the command in the message box instead of sending it.
 
 export type Format = 
   | Format.Bold
@@ -2958,6 +2958,7 @@ export namespace Format {
   export interface Command extends Interface {
     type: "command"
     commandStr: string
+    edit: boolean
   }
 
   export interface Mention extends Interface {

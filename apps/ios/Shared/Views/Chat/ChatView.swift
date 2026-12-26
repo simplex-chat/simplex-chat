@@ -896,6 +896,16 @@ struct ChatView: View {
         updateItemsKeepingTop(of: id, scrollView, mergedItems.boxedValue.items)
     }
 
+    private func editCommand(_ cmd: String) -> Bool {
+        if !composeState.commandReplacesDraft { return false }
+        if let fileName = composeState.voiceMessageRecordingFileName {
+            removeFile(fileName)
+        }
+        composeState = ComposeState(message: cmd)
+        selectedRange = NSRange(location: cmd.utf16.count, length: 0)
+        return true
+    }
+
     private func voiceWithoutFrame(_ ci: ChatItem) -> Bool {
         ci.content.msgContent?.isVoice == true && ci.content.text.count == 0 && ci.quotedItem == nil && ci.meta.itemForwarded == nil
     }
@@ -984,6 +994,7 @@ struct ChatView: View {
                 .environmentObject(ChatModel.shared)
                 .environmentObject(theme) // crashes without this line when scrolling to the first unread in EndlessScrollVIew
                 .environment(\.chatLayout, chatLayout)
+                .environment(\.editCommand, editCommand)
                 .id(ci.id) // Required to trigger `onAppear` on iOS15
             }
             .onAppear {

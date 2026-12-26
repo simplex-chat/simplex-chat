@@ -1992,6 +1992,8 @@ sealed class ChatInfo: SomeChat, NamedChat {
     else -> false
   }
 
+  val commandsTappable: Boolean get() = useCommands && sndReady
+
   val menuCommands: List<ChatBotCommand> get() = when(this) {
     is Direct ->
       if (contact.isBot) contact.profile.preferences?.commands ?: emptyList()
@@ -5534,7 +5536,7 @@ sealed class Format {
   }
   @Serializable @SerialName("simplexName") class SimplexName(val nameInfo: SimplexNameInfo): Format()
   @Serializable @SerialName("chainAddressLink") class ChainAddressLink(val showText: String?, val chainAddress: ChainAddress, val shortAddress: String, val amount: String?, val walletUri: String): Format()
-  @Serializable @SerialName("command") class Command(val commandStr: String): Format()
+  @Serializable @SerialName("command") class Command(val commandStr: String, val edit: Boolean = false): Format()
   @Serializable @SerialName("mention") class Mention(val memberName: String): Format()
   @Serializable @SerialName("modal") class Modal(val modalName: String, val text: String): Format() {
     companion object {
