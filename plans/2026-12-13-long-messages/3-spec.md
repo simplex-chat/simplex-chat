@@ -46,10 +46,12 @@ partsAfter :: Text -> NonEmpty MsgPart -> Text -> [Text]
 updateChanged :: Maybe (NonEmpty MsgPart) -> MsgContent -> MsgContent -> Bool
 -- the head without olderAppsLine
 headStart :: ChatMsgEvent e -> ChatMsgEvent e
--- for an event that its encode found too large (D27): the head with the start of the text and moreParts,
+-- the UTF-8 size of the text, the preview image and the quoted text: the encoded event is at least this long (D41)
+minEncodedSize :: ChatMsgEvent e -> Int
+-- for an event too large for one block (D27, D41): the head with the start of the text and moreParts,
 -- and the texts of the continuations; Nothing without text to split or over maxMoreParts continuations
 splitLongMsg :: VersionRangeChat -> ChatMsgEvent 'Json -> Maybe (ChatMsgEvent 'Json, NonEmpty Text)
--- for an event that its encode found too large: the event to send and its continuations;
+-- for an event too large for one block: the event to send and its continuations;
 -- a reply with its own preview has its quote's text cut first (D31), any other event is split
 fitLongMsg :: VersionRangeChat -> ChatMsgEvent 'Json -> Maybe (ChatMsgEvent 'Json, [Text])
 -- the bytes that the event leaves in one block, with a msgId of 16 bytes
@@ -533,7 +535,7 @@ Design choices of the build:
    A continuation that matches a later entry arrived out of order and is dropped with a log.
 3. The JSON keys of `MsgPart` are derived from its fields, `partLength` and `partHash`.
    `len` and `hash` as field names would clash under `-Werror=name-shadowing` (`Types.hs` has `hash`).
-4. `fitLongMsg` runs only where an existing encode found the event too large (D27).
+4. `fitLongMsg` runs only where `minEncodedSize`, or the existing encode after it, found the event too large (D27, D41).
    An event that needs over 4 blocks gets `Nothing`, so it is refused with `SELargeMsg`, as on master.
    So the quote of a reply that fits costs nothing more (D31).
 5. A continuation that does not match is dropped with a log, as any other; no "bad signature" item is created.
@@ -611,7 +613,8 @@ Design choices of the build:
 - `prepareSndItemsData`: the item's quote is the message's `sentQuote` when the send cut it (D31).
 
 `Library/Internal.hs`:
-- `createSndMessages`: on `SELargeMsg`, `fitLongMsg`, then the head and its continuations (D27);
+- `createSndMessages`: when `minEncodedSize` of the event is over one block, or its encode fails with `SELargeMsg`,
+  `fitLongMsg`, then the head and its continuations (D27, D41);
   `sentQuote` is the head's quote;
 - `assertOneBlock`: `SELargeMsg` when `blockRoom` of the event is below 0, with a msgId of a real size (D35);
 - `batchSendConnMessagesB`:
@@ -628,7 +631,8 @@ Design choices of the build:
 - `quoteContent`: the quoted text cut by `splitAtJsonSize` (D31):
   - to 500 bytes when the reply's content is replaced by plain text, or the quote keeps an image;
   - to 14,000 bytes otherwise;
-- `sendHistory`: section 3.4, with `fitLongMsg`; each batch over the limit compressed to it (D28);
+- `sendHistory`: section 3.4, with `fitLongMsg`, without the whole encode when `minEncodedSize` is over the limit (D41);
+  each batch over the limit compressed to it (D28);
 - `saveRcvChatItem'`: `setItemParts` for an item created from a head.
 
 `Library/Subscriber.hs`:

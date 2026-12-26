@@ -1158,6 +1158,19 @@ headStart ev
       (`setText` parts) <$> T.stripSuffix olderAppsLine t
   | otherwise = ev
 
+minEncodedSize :: ChatMsgEvent e -> Int
+minEncodedSize = \case
+  XMsgNew MsgContainer {content, quote} -> contentSize content + maybe 0 (\QuotedMsg {content = qc} -> contentSize qc) quote
+  XMsgUpdate {content} -> contentSize content
+  _ -> 0
+  where
+    contentSize mc = maybe 0 lengthWord8 (splittableText mc) + previewSize mc
+    previewSize = \case
+      MCLink {preview = LinkPreview {image = ImageData i}} -> lengthWord8 i
+      MCImage {image = ImageData i} -> lengthWord8 i
+      MCVideo {image = ImageData i} -> lengthWord8 i
+      _ -> 0
+
 fitLongMsg :: VersionRangeChat -> ChatMsgEvent 'Json -> Maybe (ChatMsgEvent 'Json, [Text])
 fitLongMsg vr = \case
   XMsgNew mc@MsgContainer {content, quote = Just QuotedMsg {msgRef, content = qc}}

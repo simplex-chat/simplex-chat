@@ -444,6 +444,16 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
   - R12;
   - part 3, sections 1.7, 2.2, 5 and 7.
 
+### D41. A message too large by its strings alone is split without a whole encode
+- Decision: when the UTF-8 sizes of a message's text, preview image and quoted text together are over one block,
+  the message is split without being encoded whole first.
+- Below that, the message is encoded whole, as D27 states; when it is still too large, it is split.
+  So only a message within its escapes and other fields of the limit is encoded twice.
+- This holds for sent messages, edits and items sent in history.
+- Date: 2026-12-26.
+- Place: the SimpleX group of the session, the owner's review of the encodes of #8555.
+- Shapes: part 3, sections 1.1 and 4.
+
 ### D3. An update sends the whole message
 - Decision: an edit or another update sends the whole message.
 - Edits of the changes only are not built.

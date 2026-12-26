@@ -86,6 +86,9 @@ longMsgTests = describe "Long messages" $ do
     cutsQuoteInSplit $ MCImage longCaption fullPreview
   it "cuts the quote of a link reply with a long caption to the room its split leaves" $
     cutsQuoteInSplit $ MCLink longCaption LinkPreview {uri = "https://simplex.chat", title = "SimpleX Chat", description = "", image = fullPreview, content = Nothing}
+  it "estimates the size of a message below the size of its encoding" $ do
+    let evt = XMsgNew $ mcQuote (QuotedMsg quotedRef $ MCText "q\n") (MCImage "c\n\"" fullPreview)
+    minEncodedSize evt `shouldSatisfy` (< fromIntegral (LB.length $ J.encode $ ChatMessage supportedChatVRange (Just itemMsgId) evt))
   where
     cutsQuoteInSplit mc = do
       Just (headEvt, conts) <- pure $ fitLongMsg supportedChatVRange $ XMsgNew $ mcQuote (QuotedMsg quotedRef $ MCText $ T.replicate 2000 "q") mc
