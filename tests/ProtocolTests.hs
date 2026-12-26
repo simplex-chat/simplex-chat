@@ -525,6 +525,9 @@ decodeChatMessageTest = describe "Chat message encoding/decoding" $ do
   it "x.grp.relay.notice of unknown type" $
     "{\"v\":\"9\",\"event\":\"x.grp.relay.notice\",\"params\":{\"notice\":{\"type\":\"later\",\"days\":2}}}"
       #==# XGrpRelayNotice (CRNUnknown "later" $ fromMaybe (error "not JSON") $ J.decodeStrict' "{\"type\":\"later\",\"days\":2}")
+  it "stored notice of unknown type read as the known type" $
+    J.eitherDecode (J.encode $ CRNUnknown "text" $ fromMaybe (error "not JSON") $ J.decodeStrict' "{\"type\":\"text\",\"text\":\"hello\"}")
+      `shouldBe` Right (CRNText "hello")
   it "x.direct.del" $
     "{\"v\":\"9\",\"event\":\"x.direct.del\",\"params\":{}}"
       #==# XDirectDel False Nothing

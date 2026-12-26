@@ -98,6 +98,7 @@ chatRelayTests = do
     it "suspended delivery: owners get notices, posts and history are not delivered" testOperatorsSuspendDelivery
     it "suspended delivery: an owner of the previous version gets the notice after an update, at the next post" testOperatorsSuspendOwnerUpdated
     it "leave, allow and delete a channel" testOperatorsLeaveDelete
+    it "invitations refused after leave and accepted after allow" testOperatorsLeaveAllow
     it "relay notices recorded for the apps" testRelayNoticesFixture
 
 -- A channel owner and a subscriber each hold a supporter badge; their member profiles only reach
@@ -848,6 +849,31 @@ testOperatorsLeaveDelete ps =
             groupRelayStatuses alice `shouldEventuallyReturn` [["active"]]
             relayOwnStatuses bob `shouldEventuallyReturn` [["acknowledged_roster"]]
             dropOutputs [alice, bob, cath, eve, frank]
+
+testOperatorsLeaveAllow :: HasCallStack => TestParams -> IO ()
+testOperatorsLeaveAllow ps =
+  withNewTestChat ps "alice" aliceProfile $ \alice ->
+    withOperatorsRelay ps "bob" bobProfile $ \bob ->
+      withNewTestChat ps "eve" eveProfile $ \eve -> do
+        setupOperatorsGroup bob eve [] []
+        (shortLink, _) <- prepareChannel1Relay "news" alice bob
+        operatorsCommand eve ("/leave " <> shortLink)
+        subscriberRelayStatuses alice `shouldEventuallyReturn` [["left"]]
+        reAddRelay alice
+        groupRelayStatuses alice `shouldEventuallyReturn` [["rejected"]]
+        relayOwnStatuses bob `shouldEventuallyReturn` [["rejected"]]
+        operatorsCommand eve ("/allow " <> shortLink)
+        relayOwnStatuses bob `shouldEventuallyReturn` [["inactive"]]
+        reAddRelay alice
+        groupRelayStatuses alice `shouldEventuallyReturn` [["active"]]
+        relayOwnStatuses bob `shouldEventuallyReturn` [["inactive"], ["acknowledged_roster"]]
+        dropOutputs [alice, bob, eve]
+  where
+    reAddRelay alice = do
+      [[gmId]] <- withCCTransaction alice $ \db -> DB.query_ db "SELECT max(group_member_id) FROM group_members WHERE member_role = 'relay'"
+      alice `send` ("/_remove #1 " <> show (gmId :: Int64))
+      groupRelayStatuses alice `shouldEventuallyReturn` []
+      alice `send` "/_add relays #1 1"
 
 testRelayNoticesFixture :: HasCallStack => TestParams -> IO ()
 testRelayNoticesFixture ps = do
