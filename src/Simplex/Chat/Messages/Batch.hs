@@ -56,7 +56,7 @@ data MsgBatch = MsgBatch ByteString [SndMessage]
 -- BMBinary mode: Binary format =<count>(<len:2><body>)*
 -- Preserves original errors in the list.
 -- If a single element is passed, it is returned as is.
--- If a message body exceeds maxLen, it is returned as ChatError; a larger element is a batch of its own.
+-- If a message body exceeds maxLen, it is returned as ChatError; a larger element is allowed, as it's usually happening because of extensions like signature, and they rely on subsequent compression.
 -- Elements are encoded with signature prefix via encodeBatchElement.
 batchMessages :: BatchMode -> Maybe Int -> [Either ChatError SndMessage] -> [Either ChatError MsgBatch]
 batchMessages mode maxLen_ = addBatch . foldr addToBatch ([], [], [], 0, 0)
