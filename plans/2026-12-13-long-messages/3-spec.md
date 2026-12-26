@@ -634,9 +634,6 @@ Design choices of the build:
 Plugin `src/messages.ts`:
 - `isLive`: true for `itemPartial` (section 4).
 
-`bots/src/API/Docs/Types.hs`:
-- `CIMeta`: the description of `itemPartial`.
-
 Kotlin `views/chat/ComposeView.kt`, `views/helpers/Utils.kt`:
 - `showSendTextAsFileAlert`: the second line while Encrypt local files is off (D30);
 - `sendMessage`, `sendMessageAsync` (sections 1.5 and 2.4):
