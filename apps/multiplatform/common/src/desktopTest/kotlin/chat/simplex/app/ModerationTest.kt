@@ -1077,6 +1077,7 @@ class ModerationTest : RecordedApiTest() {
             manageWebPage = {},
             onSearchClicked = {},
             setSimplexName = {},
+            openChannelReport = {},
             deletingItems = remember { mutableStateOf(false) }
           )
         }

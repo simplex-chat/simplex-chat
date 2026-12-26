@@ -1,4 +1,5 @@
 {-# LANGUAGE DuplicateRecordFields #-}
+{-# LANGUAGE GADTs #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedStrings #-}
@@ -10,37 +11,54 @@ module Simplex.Chat.Core
     sendChatCmdStr,
     sendChatCmd,
     printResponseEvent,
+    runRelayOperatorsGroupOption,
+    relayChatHooks,
+    runRelayOperatorsCommands,
   )
 where
 
 import Control.Concurrent (forkIO)
+import Control.Concurrent.STM (TMVar, TQueue, atomically, readTMVar, readTVarIO, tryPutTMVar, writeTQueue)
 import Control.Exception (fromException, mask, onException, throwTo)
 import Control.Logger.Simple
 import Control.Monad
 import Control.Monad.Except
 import Control.Monad.Reader
+import qualified Data.Attoparsec.ByteString.Char8 as A
 import qualified Data.ByteString.Char8 as B
+import Data.Char (isSpace)
 import Data.List (find)
+import Data.List.NonEmpty (NonEmpty (..))
+import qualified Data.Map.Strict as M
 import Data.Maybe (isNothing)
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Text.Encoding (encodeUtf8)
 import Data.Time.Clock (getCurrentTime)
 import Data.Time.LocalTime (getCurrentTimeZone)
+import Data.Void (Void, absurd)
 import Simplex.Chat
+import Simplex.Chat.Bot.ManagedGroup (ManagedGroup (ManagedGroup), ManagedGroupConfig (ManagedGroupConfig), ManagedGroupEvent, ManagedGroupStore (ManagedGroupStore), createManagedGroup, managedGroupAcceptance, managedGroupEvent, runManagedGroup)
 import Simplex.Chat.Controller
 import Simplex.Chat.Library.Commands
-import Simplex.Chat.Options (ChatOpts (..), CoreChatOpts (..), CreateBotOpts (..))
+import Simplex.Chat.Library.Internal (chatStoreCxt, getRelayOperatorsGroup, operatorsGroupCommands, operatorsGroupProfile, relayCommandLine, removeCommands, sendRelayNotice, shortenShortLink')
+import Simplex.Chat.Messages (AChat (AChat), Chat (Chat), ChatInfo (GroupChat), ChatRef (ChatRef), ChatType (CTGroup), SChatType (SCTGroup))
+import Simplex.Chat.Options (ChatOpts (..), CoreChatOpts (..), CreateBotOpts (..), RelayOperatorsGroupOption (..))
+import Simplex.Chat.Protocol (ChatRelayNotice (CRNText), MsgContent (MCText), MsgPriority (MPNormal))
 import Simplex.Chat.Remote.Types (RemoteHostId)
+import Simplex.Chat.Store.Delivery (hasPendingRelayRemovedJob)
+import Simplex.Chat.Store.Groups (getActiveRelayOperatorsGroup, getRelayGroupsByLink, getRelayOperatorsGroupId, setActiveRelayOperatorsGroup, setActiveRelayOwnerSet)
 import Simplex.Chat.Store.Profiles
 import Simplex.Chat.Store.Shared (StoreError (..))
 import Simplex.Chat.Types
 import Simplex.Chat.Types.Preferences (FeatureAllowed (..), FilesPreference (..), Preferences (..), emptyChatPrefs)
+import Simplex.Chat.Types.Shared (GroupMemberRole (..), RelayStatus (..))
 import Simplex.Chat.View (ChatResponseEvent, serializeChatError, serializeChatResponse, simplexChatContact)
 import Simplex.Messaging.Agent.Protocol
 import Simplex.Messaging.Agent.Store.Common (DBStore, withTransaction)
 import Simplex.Messaging.Agent.Store.Shared (MigrationConfig (..), MigrationConfirmation (..))
 import Simplex.Messaging.Encoding.String
+import Simplex.Messaging.Util (catchAllErrors, ifM, safeDecodeUtf8)
 import System.Exit (exitFailure)
 import System.IO (hFlush, stdout)
 import Text.Read (readMaybe)
@@ -91,7 +109,7 @@ simplexChatCore cfg@ChatConfig {confirmMigrations, testView, chatHooks} opts@Cha
       exitFailure
 
 runSimplexChat :: ChatConfig -> ChatOpts -> User -> ChatController -> (User -> ChatController -> IO ()) -> IO ()
-runSimplexChat ChatConfig {testView} ChatOpts {coreOptions = CoreChatOpts {chatRelay, ownServerDomains, chatRelayServer, headless, maintenance}} u cc@ChatController {config = ChatConfig {chatHooks}} chat
+runSimplexChat ChatConfig {testView} ChatOpts {coreOptions = CoreChatOpts {chatRelay, ownServerDomains, chatRelayServer, relayOperatorsGroup, headless, maintenance}} u cc@ChatController {config = ChatConfig {chatHooks}} chat
   | maintenance = wait =<< async (chat u cc)
   | otherwise = do
       a1 <- runReaderT (startChatController True True False) cc `onException` stopChatController cc
@@ -99,6 +117,7 @@ runSimplexChat ChatConfig {testView} ChatOpts {coreOptions = CoreChatOpts {chatR
         when (chatRelay && not testView) $ do
           when (null ownServerDomains) $ putStrLn "Warning: --own-server-domains option is not set, so the relay will keep serving channels with deleted or blocked links"
           askCreateRelayAddress cc u chatRelayServer headless
+        forM_ relayOperatorsGroup $ runRelayOperatorsGroupOption cc u
         forM_ (postStartHook chatHooks) ($ cc)
         -- throwTo waits while the callback is masked, so an outside interrupt cancels it from a forked thread.
         -- A /_stop sent from the callback ends a1 first, which leaves the callback running.
@@ -196,10 +215,116 @@ askCreateRelayAddress cc@ChatController {chatStore} user@User {userId} server_ h
             putStrLn "Chat relay address is created:"
             putStrLn $ addressStr address
           r -> printResponseEvent (Nothing, Nothing) (config cc) r
-    addressStr :: CreatedLinkContact -> String
-    addressStr (CCLink cReq shortLink) = B.unpack $ maybe cReqStr strEncode shortLink
+
+addressStr :: CreatedLinkContact -> String
+addressStr (CCLink cReq shortLink) = B.unpack $ maybe cReqStr strEncode shortLink
+  where
+    cReqStr = strEncode $ simplexChatContact cReq
+
+runRelayOperatorsGroupOption :: ChatController -> User -> RelayOperatorsGroupOption -> IO ()
+runRelayOperatorsGroupOption cc@ChatController {chatStore, config = cfg@ChatConfig {testView}} user@User {userId} = \case
+  ROGCreate -> unlessHasGroup $
+    createManagedGroup cc relayOperatorsGroupStore user operatorsGroupProfile >>= \case
+      Right (_, l) -> out $ "Operators' group link, for the first owner: " <> addressStr l
+      Left e -> out $ T.unpack e
+  ROGJoin sLnk -> unlessHasGroup $
+    sendChatCmd cc (APIConnectPlan userId (Just $ ACTarget SCMContact $ CTShortContact $ CTLink sLnk) PRMUnknown Nothing) >>= \case
+      Right CRConnectionPlan {connLink = ACCL SCMContact ccLink, connectionPlan = CPGroupLink (GLPOk (Just GroupShortLinkInfo {direct = True}) (Just gld) _) _} ->
+        sendChatCmd cc (APIPrepareGroup userId ccLink True Nothing gld) >>= \case
+          Right (CRNewPreparedChat _ (AChat SCTGroup (Chat (GroupChat GroupInfo {groupId} _) _ _))) -> do
+            withTransaction chatStore $ \db -> setActiveRelayOperatorsGroup db groupId True
+            sendChatCmd cc (APIConnectPreparedGroup groupId False Nothing Nothing) >>= \case
+              Right CRStartedConnectionToGroup {} -> out "Joining the operators' group"
+              r -> do
+                void $ sendChatCmd cc $ APIDeleteChat (ChatRef CTGroup groupId Nothing) (CDMFull True) Nothing
+                printResponse r
+          r -> printResponse r
+      r -> printResponse r
+  ROGDelete ->
+    withTransaction chatStore (`getRelayOperatorsGroupId` user) >>= \case
+      Nothing -> out "the relay has no operators' group"
+      Just groupId ->
+        sendChatCmd cc (APIGroupInfo groupId) >>= \case
+          Right CRGroupInfo {groupInfo = GroupInfo {membership}}
+            | memberCurrent membership ->
+                sendChatCmd cc (APILeaveGroup groupId) >>= \case
+                  Right CRLeftMemberUser {} -> deleteGroup groupId
+                  r -> printResponse r
+            | otherwise -> deleteGroup groupId
+          r -> printResponse r
+  where
+    unlessHasGroup a =
+      runReaderT (runExceptT $ getRelayOperatorsGroup user) cc >>= \case
+        Right Nothing -> a
+        Right (Just _) -> out "the relay has an operators' group"
+        Left e -> unless testView $ printChatError cfg e
+    deleteGroup groupId =
+      sendChatCmd cc (APIDeleteChat (ChatRef CTGroup groupId Nothing) (CDMFull True) Nothing) >>= \case
+        Right CRGroupDeletedUser {} -> out "Operators' group deleted"
+        r -> printResponse r
+    out = unless testView . putStrLn
+    printResponse r = unless testView $ printResponseEvent (Nothing, Just user) cfg r
+
+relayOperatorsGroupStore :: ManagedGroupStore
+relayOperatorsGroupStore =
+  ManagedGroupStore
+    (fmap (fmap $ uncurry ManagedGroup) . getActiveRelayOperatorsGroup)
+    (\db groupId _ -> setActiveRelayOperatorsGroup db groupId False)
+    setActiveRelayOwnerSet
+
+relayChatHooks :: TMVar ChatController -> TQueue (ManagedGroupEvent Void) -> ChatHooks -> ChatHooks
+relayChatHooks ccVar q hooks@ChatHooks {postStartHook, eventHook} =
+  hooks
+    { postStartHook = Just $ \cc -> do
+        void $ atomically $ tryPutTMVar ccVar cc
+        forM_ postStartHook ($ cc),
+      eventHook = Just $ \cc r -> do
+        forM_ (either (const Nothing) managedGroupEvent r) $ atomically . writeTQueue q
+        maybe (pure r) (\hook -> hook cc r) eventHook,
+      acceptMember = Just $ managedGroupAcceptance ccVar relayOperatorsGroupStore
+    }
+
+runRelayOperatorsCommands :: TMVar ChatController -> TQueue (ManagedGroupEvent Void) -> IO ()
+runRelayOperatorsCommands ccVar q = do
+  cc <- atomically $ readTMVar ccVar
+  runManagedGroup cc (ManagedGroupConfig relayOperatorsGroupStore operatorsGroupCommands (\_ -> pure ()) (onCommand cc) (const absurd) id) q
+  where
+    onCommand cc ogId role t =
+      when (role >= GRAdmin) $
+        forM_ (A.parseOnly (relayCommandP <* A.endOfInput) $ encodeUtf8 $ T.dropWhileEnd isSpace t) $ \cmd ->
+          readTVarIO (currentUser cc) >>= mapM_ (\user -> void $ runReaderT (runExceptT $ runCommand ogId role user cmd `catchAllErrors` eToView) cc)
+    runCommand ogId role user RelayCommand {action, groupLink} = do
+      cxt <- chatStoreCxt
+      ownerLink <- shortenShortLink' $ case groupLink of CSLContact _ ct srv k -> CSLContact SLSServer ct srv k
+      targets <- filter fits <$> withStore (\db -> getRelayGroupsByLink db cxt user groupLink ownerLink)
+      unless (null targets) $
+        if action == RCADelete && role /= GROwner
+          then reply "Only owners of the operators' group can delete a channel."
+          else forM_ targets $ runAction >=> reply
       where
-        cReqStr = strEncode $ simplexChatContact cReq
+        fits (GIK g@GroupInfo {membership, relayOwnStatus} _) = case action of
+          RCALeave -> memberCurrent membership || relayOwnStatus == Just RSRejected
+          RCAAllow -> relayOwnStatus == Just RSRejected
+          RCADelete -> True
+          _ -> relayServesGroup g
+        runAction gik@(GIK g@GroupInfo {groupId, membership, groupProfile = GroupProfile {displayName}} _) =
+          let done = pure $ relayCommandReply action groupLink displayName
+           in case action of
+                RCASuspend -> setRelayDeliverySuspended user gik True >> done
+                RCAResume -> setRelayDeliverySuspended user gik False >> done
+                RCANotice noticeText -> sendRelayNotice user gik Nothing (CRNText noticeText) >> done
+                RCALeave -> when (memberCurrent membership) (chatCmd $ APILeaveGroup groupId) >> done
+                RCAAllow -> chatCmd (APIAllowRelayGroup groupId) >> done
+                RCADelete
+                  | memberCurrent membership -> pure $ "Leave the channel first: " <> relayCommandLine "leave" (safeDecodeUtf8 $ strEncode groupLink)
+                  | otherwise ->
+                      ifM
+                        (withStore' (`hasPendingRelayRemovedJob` g))
+                        (pure $ removeCommands $ "Still leaving " <> displayName <> ", try again later.")
+                        (chatCmd (APIDeleteChat (ChatRef CTGroup groupId Nothing) (CDMFull True) Nothing) >> done)
+        reply text = chatCmd $ APISendMessages (SRGroup ogId Nothing False) False Nothing False (ComposedMessage Nothing Nothing (MCText text) M.empty MPNormal :| [])
+        chatCmd :: ChatCommand -> CM ()
+        chatCmd cmd = lift (execChatCommand' cmd 0) >>= either throwError (\_ -> pure ())
 
 printResponseEvent :: ChatResponseEvent r => (Maybe RemoteHostId, Maybe User) -> ChatConfig -> Either ChatError r -> IO ()
 printResponseEvent hu cfg = \case

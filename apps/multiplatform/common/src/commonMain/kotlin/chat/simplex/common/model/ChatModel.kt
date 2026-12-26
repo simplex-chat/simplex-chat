@@ -104,6 +104,20 @@ object ChannelRelaysModel {
   }
 }
 
+object PublicGroupReportModel {
+  val groupId = mutableStateOf<Long?>(null)
+  val report = mutableStateOf<PublicGroupReport?>(null)
+
+  fun set(groupId: Long, report: PublicGroupReport?) {
+    this.groupId.value = groupId
+    this.report.value = report
+  }
+
+  fun update(groupInfo: GroupInfo, report: PublicGroupReport) {
+    if (groupId.value == groupInfo.groupId) this.report.value = report
+  }
+}
+
 // The badge of whichever profile it was last loaded for, kept current by the badgeChanged event so
 // that a screen already open shows what the renewal worker did with no command behind it.
 object BadgeModel {
@@ -2789,6 +2803,7 @@ data class GroupInfo (
   val groupId: Long,
   val useRelays: Boolean,
   val relayOwnStatus: RelayStatus? = null,
+  val publicGroupReportedAt: Instant? = null,
   override val localDisplayName: String,
   val groupProfile: GroupProfile,
   val businessChat: BusinessChatInfo? = null,
@@ -3119,7 +3134,8 @@ data class GroupRelay(
   val userChatRelay: UserChatRelay,
   val relayStatus: RelayStatus,
   val relayLink: String? = null,
-  val relayCap: RelayCapabilities
+  val relayCap: RelayCapabilities,
+  val deliverySuspended: Boolean = false
 ) {
   val id: Long get() = groupRelayId
 }
@@ -3812,7 +3828,8 @@ data class ChatItem (
           is RcvGroupEvent.UserDeleted,
           is RcvGroupEvent.GroupDeleted,
           is RcvGroupEvent.MemberCreatedContact,
-          is RcvGroupEvent.NewMemberPendingReview ->
+          is RcvGroupEvent.NewMemberPendingReview,
+          is RcvGroupEvent.RelayNotice ->
             null
           else -> CIMergeCategory.RcvGroupEvent
         }
@@ -3863,6 +3880,8 @@ data class ChatItem (
     else -> false
   }
 
+  val isRelayNotice: Boolean get() = content is CIContent.RcvGroupEventContent && content.rcvGroupEvent is RcvGroupEvent.RelayNotice
+
   val isActiveReport: Boolean get() = isReport && !isDeletedContent && meta.itemDeleted == null
 
   val canBeDeletedForSelf: Boolean
@@ -3904,6 +3923,7 @@ data class ChatItem (
         is RcvGroupEvent.MemberProfileUpdated -> false
         is RcvGroupEvent.NewMemberPendingReview -> true
         is RcvGroupEvent.MsgBadSignature -> false
+        is RcvGroupEvent.RelayNotice -> true
       }
       is CIContent.SndGroupEventContent -> false
       is CIContent.RcvConnEventContent -> false
@@ -4680,6 +4700,7 @@ sealed class CIContent: ItemContent {
       is RcvModerated -> true
       is RcvBlocked -> true
       is InvalidJSON -> true
+      is RcvGroupEventContent -> rcvGroupEvent is RcvGroupEvent.RelayNotice
       else -> false
     }
 
@@ -5842,6 +5863,15 @@ object ReportReasonSerializer : KSerializer<ReportReason> {
 }
 
 @Serializable
+data class PublicGroupReport(
+  val reason: ReportReason,
+  val text: String,
+  val sentAt: Instant,
+  val relays: List<MemberDeliveryStatus>,
+  val reportAgain: Boolean
+)
+
+@Serializable
 class SndFileTransfer() {}
 
 @Serializable
@@ -5962,6 +5992,7 @@ sealed class RcvGroupEvent() {
   @Serializable @SerialName("memberProfileUpdated") class MemberProfileUpdated(val fromProfile: Profile, val toProfile: Profile): RcvGroupEvent()
   @Serializable @SerialName("newMemberPendingReview") class NewMemberPendingReview(): RcvGroupEvent()
   @Serializable @SerialName("msgBadSignature") class MsgBadSignature(): RcvGroupEvent()
+  @Serializable @SerialName("relayNotice") class RelayNotice(val notice: ChatRelayNotice): RcvGroupEvent()
 
   val text: String get() = text(isChannel = false)
 
@@ -5987,6 +6018,12 @@ sealed class RcvGroupEvent() {
     is MemberProfileUpdated -> profileUpdatedText(fromProfile, toProfile)
     is NewMemberPendingReview -> generalGetString(MR.strings.rcv_group_event_new_member_pending_review)
     is MsgBadSignature -> generalGetString(MR.strings.rcv_group_event_msg_bad_signature)
+    is RelayNotice -> when (notice) {
+      is ChatRelayNotice.Suspended -> generalGetString(MR.strings.relay_notice_suspended)
+      is ChatRelayNotice.Resumed -> generalGetString(MR.strings.relay_notice_resumed)
+      is ChatRelayNotice.Text -> String.format(generalGetString(MR.strings.relay_notice_text), notice.text)
+      is ChatRelayNotice.Unknown -> generalGetString(MR.strings.relay_notice_unknown)
+    }
   }
 
   private fun profileUpdatedText(from: Profile, to: Profile): String =
@@ -6001,6 +6038,53 @@ sealed class RcvGroupEvent() {
       // shouldn't happen if backend correctly creates item; UI should be synchronized with backend
       else -> generalGetString(MR.strings.profile_update_event_updated_profile)
     }
+}
+
+@Serializable(with = ChatRelayNoticeSerializer::class)
+sealed class ChatRelayNotice {
+  object Suspended: ChatRelayNotice()
+  object Resumed: ChatRelayNotice()
+  class Text(val text: String): ChatRelayNotice()
+  class Unknown(val type: String, val json: JsonElement): ChatRelayNotice()
+}
+
+object ChatRelayNoticeSerializer : KSerializer<ChatRelayNotice> {
+  override val descriptor: SerialDescriptor = buildSerialDescriptor("ChatRelayNotice", PolymorphicKind.SEALED) {
+    element("Suspended", buildClassSerialDescriptor("Suspended"))
+    element("Resumed", buildClassSerialDescriptor("Resumed"))
+    element("Text", buildClassSerialDescriptor("Text") {
+      element<String>("text")
+    })
+    element("Unknown", buildClassSerialDescriptor("Unknown"))
+  }
+
+  override fun deserialize(decoder: Decoder): ChatRelayNotice {
+    require(decoder is JsonDecoder)
+    val json = decoder.decodeJsonElement()
+    val obj = json as? JsonObject
+    val type = (obj?.get("type") as? JsonPrimitive)?.contentOrNull ?: ""
+    val text = (obj?.get("text") as? JsonPrimitive)?.contentOrNull
+    return when {
+      type == "suspended" -> ChatRelayNotice.Suspended
+      type == "resumed" -> ChatRelayNotice.Resumed
+      type == "text" && text != null -> ChatRelayNotice.Text(text)
+      else -> ChatRelayNotice.Unknown(type, json)
+    }
+  }
+
+  override fun serialize(encoder: Encoder, value: ChatRelayNotice) {
+    require(encoder is JsonEncoder)
+    val json = when (value) {
+      is ChatRelayNotice.Suspended -> buildJsonObject { put("type", "suspended") }
+      is ChatRelayNotice.Resumed -> buildJsonObject { put("type", "resumed") }
+      is ChatRelayNotice.Text -> buildJsonObject {
+        put("type", "text")
+        put("text", value.text)
+      }
+      is ChatRelayNotice.Unknown -> value.json
+    }
+    encoder.encodeJsonElement(json)
+  }
 }
 
 @Serializable

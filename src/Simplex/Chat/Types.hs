@@ -519,6 +519,8 @@ data GroupInfo = GroupInfo
   { groupId :: GroupId,
     useRelays :: BoolDef,
     relayOwnStatus :: Maybe RelayStatus, -- status of the relay itself related to the group
+    relayDeliverySuspended :: BoolDef,
+    publicGroupReportedAt :: Maybe UTCTime,
     localDisplayName :: GroupName,
     groupProfile :: GroupProfile,
     localAlias :: Text,

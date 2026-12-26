@@ -246,6 +246,7 @@ chatTypesDocsData =
     (sti @ChatLayout, STEnum, "CL", ["CLUnknown"], "", ""),
     (sti @ChatPeerType, STEnum, "CPT", ["CPTUnknown"], "", ""),
     (sti @ChatRef, STRecord, "", [], Param "chatType" <> Param "chatId" <> Optional "" (Param "$0") "chatScope", "Used in API commands. Chat scope can only be passed with groups."),
+    (sti @ChatRelayNotice, STUnion, "CRN", [], "", ""),
     (sti @ChatSettings, STRecord, "", [], "", ""),
     (sti @ChatStats, STRecord, "", [], "", ""),
     (sti @ChatType, STEnum, "CT", ["CTContactRequest", "CTContactConnection"], Choice "self" [("direct", "@"), ("group", "#"), ("local", "*")] "", ""),
@@ -511,6 +512,7 @@ deriving instance Generic ChatItemDeletion
 deriving instance Generic ChatLayout
 deriving instance Generic ChatPeerType
 deriving instance Generic ChatRef
+deriving instance Generic ChatRelayNotice
 deriving instance Generic ChatSettings
 deriving instance Generic ChatStats
 deriving instance Generic ChatType

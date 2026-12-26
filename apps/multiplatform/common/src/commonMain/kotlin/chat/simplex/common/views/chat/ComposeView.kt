@@ -473,6 +473,7 @@ fun ComposeView(
   attachmentOption: MutableState<AttachmentOption?>,
   showChooseAttachment: () -> Unit,
   focusRequester: FocusRequester?,
+  relayListExpanded: MutableState<Boolean> = remember { mutableStateOf(false) },
 ) {
   val cancelledLinks = rememberSaveable { mutableSetOf<String>() }
   val chatScope = remember(chatsCtx) { chatsCtx.groupScopeInfo?.toChatScope() }
@@ -1721,8 +1722,6 @@ fun ComposeView(
     composeState.value = composeState.value.copy(progressByTimeout = newProgressByTimeout)
   }
 
-  val relayListExpanded = remember { mutableStateOf(false) }
-
   Column {
     val currentUser = chatModel.currentUser.value
     if (chat.chatInfo.nextConnectPrepared && !composeState.value.inProgress && currentUser != null) {
@@ -1740,7 +1739,7 @@ fun ComposeView(
       if (gInfo.membership.memberRole == GroupMemberRole.Owner) {
         ownerRelayState?.let { s ->
           if (s.relays.isEmpty() || s.activeCount < s.relays.size) {
-            OwnerChannelRelayBar(chatModel, s.relays, s.activeCount, s.failedCount, s.removedCount, relayListExpanded)
+            OwnerChannelRelayBar(chatModel, s.relays, s.activeCount, s.failedCount, s.removedCount, s.suspendedCount, relayListExpanded)
           }
         }
       } else {
@@ -1969,15 +1968,17 @@ private fun OwnerChannelRelayBar(
   activeCount: Int,
   failedCount: Int,
   removedCount: Int,
+  suspendedCount: Int,
   relayListExpanded: MutableState<Boolean>
 ) {
   val total = relays.size
-  val allBroken = activeCount == 0 && (failedCount + removedCount) == total
+  val notActiveCount = failedCount + removedCount + suspendedCount
+  val allBroken = activeCount == 0 && notActiveCount == total
   val members = chatModel.groupMembers.value.associateBy { it.groupMemberId }
   val sorted = relays.map { relay -> relay to members[relay.groupMemberId] }.sortedBy { relayDisplayName(it.first) }
   Column(Modifier.background(MaterialTheme.colors.surface)) {
     RelayBarHeader(relayListExpanded) {
-      if (!allBroken && activeCount + failedCount + removedCount < total) {
+      if (!allBroken && activeCount + notActiveCount < total) {
         RelayProgressIndicator(active = activeCount, total = total)
       }
       if (total == 0) {
@@ -1989,7 +1990,9 @@ private fun OwnerChannelRelayBar(
           modifier = Modifier.size(18.dp)
         )
       } else if (allBroken) {
-        val statusText = if (removedCount == total) {
+        val statusText = if (suspendedCount == total) {
+          generalGetString(MR.strings.relay_bar_all_relays_suspended)
+        } else if (removedCount == total) {
           generalGetString(MR.strings.relay_bar_all_relays_removed)
         } else if (failedCount == total) {
           generalGetString(MR.strings.relay_bar_all_relays_failed)
@@ -2003,9 +2006,9 @@ private fun OwnerChannelRelayBar(
           tint = WarningOrange,
           modifier = Modifier.size(18.dp)
         )
-      } else if (activeCount + failedCount + removedCount >= total) {
-        val statusText = if (failedCount > 0 && removedCount > 0) {
-          String.format(generalGetString(MR.strings.relay_bar_relays_not_active), failedCount + removedCount)
+      } else if (activeCount + notActiveCount >= total) {
+        val statusText = if ((failedCount > 0 && removedCount > 0) || suspendedCount > 0) {
+          String.format(generalGetString(MR.strings.relay_bar_relays_not_active), notActiveCount)
         } else if (failedCount > 0) {
           String.format(generalGetString(MR.strings.relay_bar_relays_failed), failedCount)
         } else {
@@ -2013,8 +2016,8 @@ private fun OwnerChannelRelayBar(
         }
         Text(statusText, color = MaterialTheme.colors.secondary)
       } else {
-        val statusText = if (failedCount > 0 && removedCount > 0) {
-          String.format(generalGetString(MR.strings.relay_bar_active_with_errors), activeCount, total, failedCount + removedCount)
+        val statusText = if ((failedCount > 0 && removedCount > 0) || suspendedCount > 0) {
+          String.format(generalGetString(MR.strings.relay_bar_active_with_errors), activeCount, total, notActiveCount)
         } else if (failedCount > 0) {
           String.format(generalGetString(MR.strings.relay_bar_active_with_failures), activeCount, total, failedCount)
         } else if (removedCount > 0) {
@@ -2028,7 +2031,7 @@ private fun OwnerChannelRelayBar(
     if (relayListExpanded.value) {
       if (allBroken) {
         Text(
-          generalGetString(MR.strings.relay_bar_owner_no_delivery),
+          generalGetString(if (suspendedCount == total) MR.strings.relay_bar_owner_delivery_suspended else MR.strings.relay_bar_owner_no_delivery),
           modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = DEFAULT_PADDING, bottom = 4.dp),
           color = MaterialTheme.colors.secondary,
           fontSize = 12.sp
@@ -2052,7 +2055,7 @@ private fun OwnerChannelRelayBar(
             fontSize = 12.sp
           )
           Spacer(Modifier.weight(1f))
-          RelayStatusIndicator(relay.relayStatus, connFailed = failedErr != null, memberStatus = m?.memberStatus)
+          RelayStatusIndicator(relay.relayStatus, connFailed = failedErr != null, memberStatus = m?.memberStatus, suspended = relay.deliverySuspended)
         }
       }
     }
@@ -2231,15 +2234,16 @@ private fun ownerRelayState(chat: Chat, chatModel: ChatModel): OwnerRelayState? 
   ) return null
   if (ChannelRelaysModel.groupId.value != gInfo.groupId) return null
   val relays = ChannelRelaysModel.groupRelays.toList()
-  if (relays.isEmpty()) return OwnerRelayState(emptyList(), 0, 0, 0, true)
+  if (relays.isEmpty()) return OwnerRelayState(emptyList(), 0, 0, 0, 0, true)
   val relayMembers = relays.map { relay ->
     relay to chatModel.groupMembers.value.firstOrNull { it.groupMemberId == relay.groupMemberId }
   }
   val removedCount = relayMembers.count { (_, m) -> relayMemberRemoved(m?.memberStatus) }
-  val activeCount = relayMembers.count { (relay, m) -> !relayMemberRemoved(m?.memberStatus) && relay.relayStatus == RelayStatus.Active && m?.activeConn?.connFailedErr == null }
+  val activeCount = relayMembers.count { (relay, m) -> !relayMemberRemoved(m?.memberStatus) && relay.relayStatus == RelayStatus.Active && m?.activeConn?.connFailedErr == null && !relay.deliverySuspended }
   val failedCount = relayMembers.count { (_, m) -> !relayMemberRemoved(m?.memberStatus) && m?.activeConn?.connFailedErr != null }
-  val noActiveRelays = activeCount == 0 && (failedCount + removedCount) == relays.size
-  return OwnerRelayState(relays, activeCount, failedCount, removedCount, noActiveRelays)
+  val suspendedCount = relayMembers.count { (relay, m) -> !relayMemberRemoved(m?.memberStatus) && m?.activeConn?.connFailedErr == null && relay.deliverySuspended }
+  val noActiveRelays = activeCount == 0 && (failedCount + removedCount + suspendedCount) == relays.size
+  return OwnerRelayState(relays, activeCount, failedCount, removedCount, suspendedCount, noActiveRelays)
 }
 
 private data class OwnerRelayState(
@@ -2247,6 +2251,7 @@ private data class OwnerRelayState(
   val activeCount: Int,
   val failedCount: Int,
   val removedCount: Int,
+  val suspendedCount: Int,
   val noActiveRelays: Boolean
 )
 

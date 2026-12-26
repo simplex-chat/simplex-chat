@@ -3064,6 +3064,7 @@ public struct GroupInfo: Identifiable, Decodable, NamedChat, Hashable {
     public var groupId: Int64
     public var useRelays: Bool
     public var relayOwnStatus: RelayStatus? = nil
+    public var publicGroupReportedAt: Date? = nil
     public var localDisplayName: GroupName
     public var groupProfile: GroupProfile
     public var businessChat: BusinessChatInfo?
@@ -3441,7 +3442,17 @@ public struct GroupRelay: Identifiable, Decodable, Equatable, Hashable {
     public var relayStatus: RelayStatus
     public var relayLink: String?
     public var relayCap: RelayCapabilities
+    public var deliverySuspended: Bool
     public var id: Int64 { groupRelayId }
+
+    public init(groupRelayId: Int64, groupMemberId: Int64, userChatRelay: UserChatRelay, relayStatus: RelayStatus, deliverySuspended: Bool) {
+        self.groupRelayId = groupRelayId
+        self.groupMemberId = groupMemberId
+        self.userChatRelay = userChatRelay
+        self.relayStatus = relayStatus
+        self.relayCap = RelayCapabilities(webDomain: nil)
+        self.deliverySuspended = deliverySuspended
+    }
 }
 
 extension RelayStatus {
@@ -4115,6 +4126,7 @@ public struct ChatItem: Identifiable, Decodable, Hashable {
                 case .groupDeleted: nil
                 case .memberCreatedContact: nil
                 case .newMemberPendingReview: nil
+                case .relayNotice: nil
                 default: .rcvGroupEvent
                 }
             case let .sndGroupEvent(event):
@@ -4169,6 +4181,7 @@ public struct ChatItem: Identifiable, Decodable, Hashable {
             case .memberProfileUpdated: return false
             case .newMemberPendingReview: return true
             case .msgBadSignature: return false
+            case .relayNotice: return true
             }
         case .sndGroupEvent: return false
         case .rcvConnEvent: return false
@@ -4283,6 +4296,10 @@ public struct ChatItem: Identifiable, Decodable, Hashable {
 
     public var isActiveReport: Bool {
         isReport && !isDeletedContent && meta.itemDeleted == nil
+    }
+
+    public var isRelayNotice: Bool {
+        if case .rcvGroupEvent(rcvGroupEvent: .relayNotice) = content { true } else { false }
     }
 
     public var canBeDeletedForSelf: Bool {
@@ -5109,6 +5126,7 @@ public enum CIContent: Decodable, ItemContent, Hashable {
         case .rcvModerated: return true
         case .rcvBlocked: return true
         case .invalidJSON: return true
+        case .rcvGroupEvent(rcvGroupEvent: .relayNotice): return true
         default: return false
         }
     }
@@ -6576,6 +6594,7 @@ public enum RcvGroupEvent: Decodable, Hashable {
     case memberProfileUpdated(fromProfile: Profile, toProfile: Profile)
     case newMemberPendingReview
     case msgBadSignature
+    case relayNotice(notice: ChatRelayNotice)
 
     var text: String { text(isChannel: false) }
 
@@ -6612,6 +6631,7 @@ public enum RcvGroupEvent: Decodable, Hashable {
         case let .memberProfileUpdated(fromProfile, toProfile): return profileUpdatedText(fromProfile, toProfile)
         case .newMemberPendingReview: return NSLocalizedString("New member wants to join the group.", comment: "rcv group event chat item")
         case .msgBadSignature: return NSLocalizedString("message rejected: bad signature", comment: "rcv group event chat item")
+        case let .relayNotice(notice): return notice.text
         }
     }
 
@@ -6625,6 +6645,43 @@ public enum RcvGroupEvent: Decodable, Hashable {
         } else {
             // shouldn't happen if backend correctly creates item; UI should be synchronized with backend
             NSLocalizedString("updated profile", comment: "profile update event chat item")
+        }
+    }
+}
+
+public enum ChatRelayNotice: Decodable, Hashable {
+    case suspended
+    case resumed
+    case text(text: String)
+    case unknown(type: String)
+
+    enum CodingKeys: String, CodingKey {
+        case type
+        case text
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let type = try container.decode(String.self, forKey: .type)
+        switch type {
+        case "suspended": self = .suspended
+        case "resumed": self = .resumed
+        case "text":
+            if let text = try? container.decode(String.self, forKey: .text) {
+                self = .text(text: text)
+            } else {
+                self = .unknown(type: type)
+            }
+        default: self = .unknown(type: type)
+        }
+    }
+
+    public var text: String {
+        switch self {
+        case .suspended: NSLocalizedString("Delivery suspended", comment: "relay notice")
+        case .resumed: NSLocalizedString("Delivery resumed", comment: "relay notice")
+        case let .text(text): String.localizedStringWithFormat(NSLocalizedString("Notice: %@", comment: "relay notice"), text)
+        case .unknown: NSLocalizedString("Relay notice", comment: "relay notice")
         }
     }
 }
@@ -6876,4 +6933,26 @@ public struct MemberDeliveryStatus: Decodable, Hashable {
     public var groupMemberId: Int64
     public var memberDeliveryStatus: GroupSndStatus
     public var sentViaProxy: Bool?
+
+    public init(groupMemberId: Int64, memberDeliveryStatus: GroupSndStatus, sentViaProxy: Bool?) {
+        self.groupMemberId = groupMemberId
+        self.memberDeliveryStatus = memberDeliveryStatus
+        self.sentViaProxy = sentViaProxy
+    }
+}
+
+public struct PublicGroupReport: Decodable, Hashable {
+    public var reason: ReportReason
+    public var text: String
+    public var sentAt: Date
+    public var relays: [MemberDeliveryStatus]
+    public var reportAgain: Bool
+
+    public init(reason: ReportReason, text: String, sentAt: Date, relays: [MemberDeliveryStatus], reportAgain: Bool) {
+        self.reason = reason
+        self.text = text
+        self.sentAt = sentAt
+        self.relays = relays
+        self.reportAgain = reportAgain
+    }
 }

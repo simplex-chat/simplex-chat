@@ -3,7 +3,7 @@
 module Bots.StoreService.GroupTests where
 
 import StoreService.Config (GroupConfig (..))
-import StoreService.Group (GroupAction (..), GroupEvent (..), TrackerAction (..), coalesceTrackerRefreshes, inertGroupConfig, noOwnerHint, orphanHint, trackerDecision)
+import StoreService.Group (StoreGroupEvent (..), TrackerAction (..), coalesceTrackerRefreshes, inertGroupConfig, trackerDecision)
 import StoreService.Group.Command
 import qualified Data.Text as T
 import Data.Text.Encoding (encodeUtf8)
@@ -12,6 +12,7 @@ import Data.Time.Clock (UTCTime (..), addUTCTime)
 import Simplex.Chat.Badges (BadgeType (..))
 import Simplex.Chat.Badges.Code (BadgeCode, badgeCodeText, nameLength, randomBadgeCode)
 import Simplex.Chat.Badges.Types (BadgeCodePaymentStatus (..))
+import Simplex.Chat.Bot.ManagedGroup (ManagedGroupEvent (..), noOwnerHint, orphanHint)
 import Simplex.Chat.Controller (ChatCommand (AcceptMember, DeleteGroup, MemberRole))
 import Simplex.Chat.Library.Commands (parseChatCommand)
 import Simplex.Chat.Types (GroupProfile (..))
@@ -84,7 +85,7 @@ badgeGroupTests = describe "badge group" $ do
                    (GROwner, (True, True, True))
                  ]
   describe "log hints give commands --run-cli parses for a group name with a space" $ do
-    let hintCommands = map (fst . T.breakOn " in --run-cli") . drop 1 . T.splitOn " with "
+    let hintCommands = map (T.takeWhile (/= ',')) . drop 1 . T.splitOn " with "
         parsedHint hint = map (\cmd -> (cmd, parseChatCommand (encodeUtf8 cmd))) (hintCommands hint)
     it "owner" $
       case parsedHint (T.replace "<member>" "alice" $ noOwnerHint "SimpleX Badges_1") of
@@ -205,17 +206,17 @@ badgeGroupTests = describe "badge group" $ do
     it "keeps the last refresh of each code" $ do
       code1 <- newCode
       code2 <- newCode
-      coalesceTrackerRefreshes [GETracker 1 code1, GETracker 2 code2, GETracker 1 code1]
-        `shouldBe` [GETracker 2 code2, GETracker 1 code1]
+      coalesceTrackerRefreshes [MGEOther (GETracker 1 code1), MGEOther (GETracker 2 code2), MGEOther (GETracker 1 code1)]
+        `shouldBe` [MGEOther (GETracker 2 code2), MGEOther (GETracker 1 code1)]
     it "keeps every other event, in order" $ do
       code <- newCode
       coalesceTrackerRefreshes
-        [ GEInGroup 7 (GACommand GRAdmin "a"),
-          GETracker 1 code,
-          GEInGroup 7 GAJoined,
-          GETracker 1 code
+        [ MGECommand 7 GRAdmin "a",
+          MGEOther (GETracker 1 code),
+          MGEJoined 7,
+          MGEOther (GETracker 1 code)
         ]
-        `shouldBe` [GEInGroup 7 (GACommand GRAdmin "a"), GEInGroup 7 GAJoined, GETracker 1 code]
+        `shouldBe` [MGECommand 7 GRAdmin "a", MGEJoined 7, MGEOther (GETracker 1 code)]
 
 newCode :: IO BadgeCode
 newCode = C.newRandom >>= randomBadgeCode

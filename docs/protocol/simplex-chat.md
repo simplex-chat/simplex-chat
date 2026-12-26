@@ -570,6 +570,11 @@ Messages used in channels only:
 - `x.grp.relay.inv`, `x.grp.relay.acpt`, `x.grp.relay.reject`, `x.grp.relay.new` and `x.grp.relay.cap` -
   to add relays to channels.
 - `x.grp.relay.test` - to test a chat relay before adding it.
+- `x.grp.relay.report` - sent by a subscriber to each relay of a channel, to report the channel to the relay's operator,
+  with `reason` (`spam`, `content` or `other`) and `text` of at most 300 characters and 8 lines.
+  The relay sends a delivery receipt for every report, after processing it.
+- `x.grp.relay.notice` - sent by a relay to the current owners of a channel, with `notice`:
+  an object with `type` `suspended`, `resumed`, or `text` with the field `text`.
 - `x.grp.roster`, `x.grp.roster.ack` and `x.grp.roster.request` -
   to send the roster of members with `member`, `moderator` and `admin` roles.
 - `x.member` - sent by a subscriber joining a channel, in the connection request to each relay.
@@ -604,7 +609,7 @@ Media frames are encrypted with AES-256-GCM using the key agreed via X25519 DH k
 
 Clients send the range of chat protocol versions they support in `v` property of JSON messages,
 and use the highest version supported by both sides of a connection.
-SimpleX Chat clients support versions 9 to 23. Version 13 is not used.
+SimpleX Chat clients support versions 9 to 24. Version 13 is not used.
 
 | Version | Date | Changes |
 |---|---|---|
@@ -630,6 +635,7 @@ SimpleX Chat clients support versions 9 to 23. Version 13 is not used.
 | 21 | 2026-09-27 | bot command keywords with any characters |
 | 22 | 2026-10-10 | signed `x.grp.relay.inv`, `x.grp.inv` via member connections |
 | 23 | 2026-10-20 | link notices, chain address links, message priority, updates as new, edit time limits |
+| 24 | 2026-12-24 | `x.grp.relay.report`, `x.grp.relay.notice` |
 
 ## Threat model
 

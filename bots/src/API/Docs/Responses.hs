@@ -193,6 +193,7 @@ undocumentedResponses =
     "CRNtfConns",
     "CRNtfToken",
     "CRNtfTokenStatus",
+    "CRPublicGroupReport",
     "CRQueueInfo",
     "CRRcvStandaloneFileCreated",
     "CRReactionMembers",

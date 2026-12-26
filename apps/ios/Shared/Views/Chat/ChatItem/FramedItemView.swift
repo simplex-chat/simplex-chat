@@ -41,7 +41,7 @@ struct FramedItemView: View {
 
     var body: some View {
         let v = ItemWithMeta(
-            showMeta: chatItem.content.msgContent != nil,
+            showMeta: chatItem.content.msgContent != nil || chatItem.isRelayNotice,
             metaReserved: metaPlacement.reserved,
             overlayMeta: captionlessMedia ? AnyView(CIMetaView(chat: chat, chatItem: chatItem, metaColor: theme.colors.secondary, invertedMaterial: true)) : nil,
             endButton: endButton,
@@ -76,6 +76,8 @@ struct FramedItemView: View {
                         } else {
                             framedItemHeader(icon: "flag", caption: Text("archived report").italic())
                         }
+                    } else if chatItem.isRelayNotice {
+                        framedItemHeader(icon: "exclamationmark.triangle", iconColor: .orange, caption: Text("Only owners see it").italic())
                     } else if let di = chatItem.meta.itemDeleted {
                         switch di {
                         case let .moderated(_, byGroupMember):
@@ -142,7 +144,7 @@ struct FramedItemView: View {
                     }
 
                     ChatItemContentView(chat: chat, im: im, chatItem: chatItem, msgContentView: framedMsgContentView)
-                        .padding(chatItem.content.msgContent != nil ? 0 : 4)
+                        .padding(chatItem.content.msgContent != nil || chatItem.isRelayNotice ? 0 : 4)
                         .overlay(DetermineWidth())
                 }
 

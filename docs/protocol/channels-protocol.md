@@ -22,6 +22,8 @@ For architecture, design rationale, security properties, and threat model, see [
   - [Message deduplication](#message-deduplication)
   - [Channel-as-sender messages](#channel-as-sender-messages)
   - [Member support scope](#member-support-scope)
+  - [Reports to relay operators](#reports-to-relay-operators)
+  - [Relay notices](#relay-notices)
 
 
 ## Protocol
@@ -427,3 +429,31 @@ Channels support a **member support scope** - a private side-channel between a s
 A support-scoped message includes the target member's ID. The delivery pipeline uses a separate job scope for support messages, loading only the scoped member and moderators rather than all subscribers.
 
 Support scope messages are visible only to the subscriber who initiated the support conversation and to the channel's moderators. Other subscribers cannot see them. This allows subscribers to report issues, appeal moderation decisions, or communicate with administrators without revealing their identity to other subscribers.
+
+### Reports to relay operators
+
+A subscriber reports a channel with `x.grp.relay.report`, sent to each relay of the channel
+with a connection to the subscriber, with `reason` (`spam`, `content` or `other`)
+and `text` of at most 300 characters and 8 lines.
+
+A relay of chat version 24 or later accepts one report from a member ID in 12 hours.
+It records each accepted report as an item in the notes chat of its user and prints it in its output,
+and it sends a delivery receipt for every report, also for one it does not accept.
+A relay of an earlier version ignores the message and sends no receipt.
+
+The subscriber's client keeps one report per channel, with its status for each relay:
+sent when the relay's server accepted the message, received when the relay's receipt arrived.
+
+### Relay notices
+
+A relay sends `x.grp.relay.notice` to the current owners of a channel of chat version 24 or later,
+with `notice` of type `suspended`, `resumed`, or `text` with the field `text`.
+
+A relay that suspended the delivery of a channel stores the owners' messages and does not forward them,
+also after it resumes the delivery, and sends no history to new subscribers.
+Its status in the channel stays unchanged, and its web preview of the channel is updated as before.
+It sends `suspended` to all current owners when it suspends the delivery, and again to an owner
+whose message it does not forward; it sends `resumed` to all current owners when it resumes the delivery.
+
+The owner's client records `suspended` and `resumed` of a relay as an item only when the state of that relay changes,
+and every `text` notice as an item. A notice of an unknown type is recorded as an item with its JSON.

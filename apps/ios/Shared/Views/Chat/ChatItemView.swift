@@ -88,7 +88,7 @@ struct ChatItemView: View {
                 EmojiItemView(chat: chat, chatItem: ci)
             } else if ci.content.text.isEmpty, case let .voice(_, duration) = ci.content.msgContent {
                 CIVoiceView(chat: chat, chatItem: ci, recordingFile: ci.file, duration: duration, allowMenu: $allowMenu)
-            } else if ci.content.msgContent == nil {
+            } else if ci.content.msgContent == nil && !ci.isRelayNotice {
                 ChatItemContentView(chat: chat, im: im, chatItem: chatItem, msgContentView: { Text(ci.text) }) // msgContent is unreachable branch in this case
             } else {
                 framedItemView()
@@ -159,6 +159,7 @@ struct ChatItemContentView<Content: View>: View {
         case .rcvDirectEvent: eventItemView()
         case .rcvGroupEvent(.memberCreatedContact): CIMemberCreatedContactView(chatItem: chatItem)
         case .rcvGroupEvent(.newMemberPendingReview): CIEventView(eventText: pendingReviewEventItemText())
+        case .rcvGroupEvent(.relayNotice): msgContentView()
         case .rcvGroupEvent: eventItemView()
         case .sndGroupEvent(.userPendingReview): CIEventView(eventText: pendingReviewEventItemText())
         case .sndGroupEvent: eventItemView()
@@ -415,5 +416,32 @@ struct ChatItemView_NonMsgContentDeleted_Previews: PreviewProvider {
         .environment(\.revealed, true)
         .previewLayout(.fixed(width: 360, height: 70))
         .environmentObject(Chat.sampleData)
+    }
+}
+
+struct ChatItemView_RelayNotice_Previews: PreviewProvider {
+    static var previews: some View {
+        let chat = Chat(chatInfo: .group(groupInfo: previewGroup(.owner, channel: true), groupChatScope: nil), chatItems: [])
+        let notices: [ChatRelayNotice] = [.suspended, .text(text: "Test notice."), .resumed]
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(notices.enumerated()), id: \.offset) { i, notice in
+                let content = CIContent.rcvGroupEvent(rcvGroupEvent: .relayNotice(notice: notice))
+                let ci = ChatItem(
+                    chatDir: .groupRcv(groupMember: previewChannelRelayMembers[0]),
+                    meta: CIMeta.getSample(Int64(i + 1), previewDate, content.text, .rcvRead),
+                    content: content,
+                    quotedItem: nil,
+                    file: nil
+                )
+                ChatItemView(
+                    chat: chat,
+                    im: ItemsModel.shared,
+                    chatItem: ci,
+                    scrollToItem: { _ in },
+                    scrollToItemId: Binding.constant(nil)
+                )
+                .modifier(ChatItemClipped(ci, tailVisible: true))
+            }
+        }
     }
 }

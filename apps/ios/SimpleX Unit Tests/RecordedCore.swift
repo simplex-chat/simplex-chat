@@ -85,6 +85,7 @@ func singleFieldJSON(_ value: Any) -> Any {
     if let object = value as? [String: Any] {
         var fields = object.mapValues(singleFieldJSON)
         guard let tag = object["type"] as? String, !msgContentTypes.contains(tag) else { return fields }
+        if tag == "relayNotice" { fields["notice"] = object["notice"] }
         fields["type"] = nil
         return ["_owsf": true, tag: fields]
     } else if let array = value as? [Any] {

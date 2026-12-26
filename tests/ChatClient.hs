@@ -249,6 +249,7 @@ testCoreOpts =
       ownServerDomains = [],
       relayChecksConcurrency = 8,
       chatRelayServer = Nothing,
+      relayOperatorsGroup = Nothing,
       headless = False,
       highlyAvailable = False,
       yesToUpMigrations = False,

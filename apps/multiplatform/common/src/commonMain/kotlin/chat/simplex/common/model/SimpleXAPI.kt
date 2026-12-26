@@ -2513,6 +2513,20 @@ object ChatController {
     return emptyList()
   }
 
+  suspend fun apiGetPublicGroupReport(rh: Long?, groupId: Long): Pair<GroupInfo, PublicGroupReport?>? {
+    val r = sendCmd(rh, CC.ApiGetPublicGroupReport(groupId))
+    if (r is API.Result && r.res is CR.CRPublicGroupReport) return r.res.groupInfo to r.res.report
+    apiErrorAlert("apiGetPublicGroupReport", generalGetString(MR.strings.error_loading_details), r)
+    return null
+  }
+
+  suspend fun apiReportPublicGroup(rh: Long?, groupId: Long, reason: ReportReason, text: String): Pair<GroupInfo, PublicGroupReport>? {
+    val r = sendCmd(rh, CC.ApiReportPublicGroup(groupId, reason, text))
+    if (r is API.Result && r.res is CR.CRPublicGroupReport && r.res.report != null) return r.res.groupInfo to r.res.report
+    apiErrorAlert("apiReportPublicGroup", generalGetString(MR.strings.error_creating_report), r)
+    return null
+  }
+
   sealed class AddGroupRelaysResult {
     data class Added(val groupInfo: GroupInfo, val groupLink: GroupLink, val groupRelays: List<GroupRelay>): AddGroupRelaysResult()
     data class AddFailed(val addRelayResults: List<AddRelayResult>): AddGroupRelaysResult()
@@ -3453,6 +3467,13 @@ object ChatController {
             ChannelRelaysModel.updateRelay(r.groupInfo, r.groupRelay)
           }
         }
+      is CR.PublicGroupReportUpdated ->
+        if (active(r.user)) {
+          withContext(Dispatchers.Main) {
+            chatModel.chatsContext.updateGroup(rhId, r.groupInfo)
+            PublicGroupReportModel.update(r.groupInfo, r.report)
+          }
+        }
       is CR.NewMemberContactReceivedInv ->
         if (active(r.user)) {
           withContext(Dispatchers.Main) {
@@ -4143,6 +4164,8 @@ sealed class CC {
   class ApiNewPublicGroup(val userId: Long, val incognito: Boolean, val relayIds: List<Long>, val groupProfile: GroupProfile): CC()
   class ApiGetGroupRelays(val groupId: Long): CC()
   class ApiAddGroupRelays(val groupId: Long, val relayIds: List<Long>): CC()
+  class ApiGetPublicGroupReport(val groupId: Long): CC()
+  class ApiReportPublicGroup(val groupId: Long, val reason: ReportReason, val text: String): CC()
   class ApiAddMember(val groupId: Long, val contactId: Long, val memberRole: GroupMemberRole): CC()
   class ApiJoinGroup(val groupId: Long): CC()
   class ApiAcceptMember(val groupId: Long, val groupMemberId: Long, val memberRole: GroupMemberRole): CC()
@@ -4362,6 +4385,8 @@ sealed class CC {
     is ApiNewPublicGroup -> "/_public group $userId incognito=${onOff(incognito)} ${relayIds.joinToString(",")} ${json.encodeToString(groupProfile)}"
     is ApiGetGroupRelays -> "/_get relays #$groupId"
     is ApiAddGroupRelays -> "/_add relays #$groupId ${relayIds.joinToString(",")}"
+    is ApiGetPublicGroupReport -> "/_get public group report #$groupId"
+    is ApiReportPublicGroup -> "/_report public group #$groupId ${json.encodeToString(reason).trim('"')}" + (if (text.isEmpty()) "" else " $text")
     is ApiAddMember -> "/_add #$groupId $contactId ${memberRole.memberRole}"
     is ApiJoinGroup -> "/_join #$groupId"
     is ApiAcceptMember -> "/_accept member #$groupId $groupMemberId ${memberRole.memberRole}"
@@ -4560,6 +4585,8 @@ sealed class CC {
     is ApiNewPublicGroup -> "apiNewPublicGroup"
     is ApiGetGroupRelays -> "apiGetGroupRelays"
     is ApiAddGroupRelays -> "apiAddGroupRelays"
+    is ApiGetPublicGroupReport -> "apiGetPublicGroupReport"
+    is ApiReportPublicGroup -> "apiReportPublicGroup"
     is ApiAddMember -> "apiAddMember"
     is ApiJoinGroup -> "apiJoinGroup"
     is ApiAcceptMember -> "apiAcceptMember"
@@ -6997,6 +7024,7 @@ sealed class CR {
   @Serializable @SerialName("publicGroupCreated") class PublicGroupCreated(val user: UserRef, val groupInfo: GroupInfo, val groupLink: GroupLink, val groupRelays: List<GroupRelay>): CR()
   @Serializable @SerialName("publicGroupCreationFailed") class PublicGroupCreationFailed(val user: UserRef, val addRelayResults: List<AddRelayResult>): CR()
   @Serializable @SerialName("groupRelays") class GroupRelays(val user: UserRef, val groupInfo: GroupInfo, val groupRelays: List<GroupRelay>): CR()
+  @Serializable @SerialName("publicGroupReport") class CRPublicGroupReport(val user: UserRef, val groupInfo: GroupInfo, val report: PublicGroupReport? = null): CR()
   @Serializable @SerialName("groupRelaysAdded") class GroupRelaysAdded(val user: UserRef, val groupInfo: GroupInfo, val groupLink: GroupLink, val groupRelays: List<GroupRelay>): CR()
   @Serializable @SerialName("groupRelaysAddFailed") class GroupRelaysAddFailed(val user: UserRef, val addRelayResults: List<AddRelayResult>): CR()
   @Serializable @SerialName("sentGroupInvitation") class SentGroupInvitation(val user: UserRef, val groupInfo: GroupInfo, val contact: Contact, val member: GroupMember): CR()
@@ -7030,6 +7058,7 @@ sealed class CR {
   @Serializable @SerialName("groupDomainVerified") class GroupDomainVerified(val user: UserRef, val groupInfo: GroupInfo, val verificationFailure: String? = null): CR()
   @Serializable @SerialName("groupLinkDataUpdated") class GroupLinkDataUpdated(val user: UserRef, val groupInfo: GroupInfo, val groupLink: GroupLink, val groupRelays: List<GroupRelay>, val relaysChanged: Boolean): CR()
   @Serializable @SerialName("groupRelayUpdated") class GroupRelayUpdated(val user: UserRef, val groupInfo: GroupInfo, val member: GroupMember, val groupRelay: GroupRelay): CR()
+  @Serializable @SerialName("publicGroupReportUpdated") class PublicGroupReportUpdated(val user: UserRef, val groupInfo: GroupInfo, val report: PublicGroupReport): CR()
   @Serializable @SerialName("groupLinkCreated") class GroupLinkCreated(val user: UserRef, val groupInfo: GroupInfo, val groupLink: GroupLink): CR()
   @Serializable @SerialName("groupLink") class CRGroupLink(val user: UserRef, val groupInfo: GroupInfo, val groupLink: GroupLink): CR()
   @Serializable @SerialName("groupLinkDeleted") class GroupLinkDeleted(val user: UserRef, val groupInfo: GroupInfo): CR()
@@ -7203,6 +7232,7 @@ sealed class CR {
     is PublicGroupCreated -> "publicGroupCreated"
     is PublicGroupCreationFailed -> "publicGroupCreationFailed"
     is GroupRelays -> "groupRelays"
+    is CRPublicGroupReport -> "publicGroupReport"
     is GroupRelaysAdded -> "groupRelaysAdded"
     is GroupRelaysAddFailed -> "groupRelaysAddFailed"
     is SentGroupInvitation -> "sentGroupInvitation"
@@ -7236,6 +7266,7 @@ sealed class CR {
     is GroupDomainVerified -> "groupDomainVerified"
     is GroupLinkDataUpdated -> "groupLinkDataUpdated"
     is GroupRelayUpdated -> "groupRelayUpdated"
+    is PublicGroupReportUpdated -> "publicGroupReportUpdated"
     is GroupLinkCreated -> "groupLinkCreated"
     is CRGroupLink -> "groupLink"
     is GroupLinkDeleted -> "groupLinkDeleted"
@@ -7400,6 +7431,7 @@ sealed class CR {
     is PublicGroupCreated -> withUser(user, "groupInfo: $groupInfo\ngroupLink: $groupLink\ngroupRelays: $groupRelays")
     is PublicGroupCreationFailed -> withUser(user, "addRelayResults: $addRelayResults")
     is GroupRelays -> withUser(user, "groupInfo: $groupInfo\ngroupRelays: $groupRelays")
+    is CRPublicGroupReport -> withUser(user, "groupInfo: $groupInfo\nreport: $report")
     is GroupRelaysAdded -> withUser(user, "groupInfo: $groupInfo\ngroupLink: $groupLink\ngroupRelays: $groupRelays")
     is GroupRelaysAddFailed -> withUser(user, "addRelayResults: $addRelayResults")
     is SentGroupInvitation -> withUser(user, "groupInfo: $groupInfo\ncontact: $contact\nmember: $member")
@@ -7433,6 +7465,7 @@ sealed class CR {
     is GroupDomainVerified -> withUser(user, "groupInfo: ${json.encodeToString(groupInfo)}\nverificationFailure: $verificationFailure")
     is GroupLinkDataUpdated -> withUser(user, "groupInfo: $groupInfo\ngroupLink: $groupLink\ngroupRelays: $groupRelays\nrelaysChanged: $relaysChanged")
     is GroupRelayUpdated -> withUser(user, "groupInfo: $groupInfo\nmember: $member\ngroupRelay: $groupRelay")
+    is PublicGroupReportUpdated -> withUser(user, "groupInfo: $groupInfo\nreport: $report")
     is GroupLinkCreated -> withUser(user, "groupInfo: $groupInfo\ngroupLink: $groupLink")
     is CRGroupLink -> withUser(user, "groupInfo: $groupInfo\ngroupLink: $groupLink")
     is GroupLinkDeleted -> withUser(user, json.encodeToString(groupInfo))

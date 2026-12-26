@@ -245,6 +245,7 @@ ciRequiresAttention content = case msgDirection @d of
       RGEMemberProfileUpdated {} -> False
       RGENewMemberPendingReview -> True
       RGEMsgBadSignature -> False
+      RGERelayNotice _ -> True
     CIRcvConnEvent _ -> True
     CIRcvChatFeature {} -> False
     CIRcvChatPreference {} -> False
@@ -374,6 +375,11 @@ rcvGroupEventToText = \case
   RGEMemberProfileUpdated {} -> "updated profile"
   RGENewMemberPendingReview -> "new member wants to join the group"
   RGEMsgBadSignature -> "message rejected: bad signature"
+  RGERelayNotice notice -> case notice of
+    CRNSuspended -> "Delivery suspended"
+    CRNResumed -> "Delivery resumed"
+    CRNText t -> "Notice: " <> t
+    CRNUnknown {} -> "Relay notice"
 
 sndGroupEventToText :: SndGroupEvent -> Text
 sndGroupEventToText = \case

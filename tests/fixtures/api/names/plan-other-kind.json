@@ -51,7 +51,7 @@
                 "activeConn": {
                   "agentConnId": "agentConnId",
                   "authErrCounter": 0,
-                  "connChatVersion": 23,
+                  "connChatVersion": 24,
                   "connId": 1,
                   "connLevel": 0,
                   "connStatus": {
@@ -63,7 +63,7 @@
                   "entityId": 2,
                   "localAlias": "",
                   "peerChatVRange": {
-                    "maxVersion": 23,
+                    "maxVersion": 24,
                     "minVersion": 9
                   },
                   "pqEncryption": true,
@@ -444,7 +444,7 @@
                 "localDisplayName": "bob",
                 "memberCategory": "user",
                 "memberChatVRange": {
-                  "maxVersion": 23,
+                  "maxVersion": 24,
                   "minVersion": 9
                 },
                 "memberContactId": 1,
@@ -498,6 +498,7 @@
                   "connShortLink": "connShortLink"
                 }
               },
+              "relayDeliverySuspended": false,
               "rosterVersion": 0,
               "updatedAt": "1970-01-01T00:00:00Z",
               "useRelays": true,

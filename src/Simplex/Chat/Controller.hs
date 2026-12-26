@@ -196,6 +196,9 @@ data ChatConfig = ChatConfig
     relayChecksConcurrency :: Int,
     relayRequestRetryInterval :: RetryInterval,
     relayRequestExpiry :: (Int, NominalDiffTime),
+    reportSendDelay :: NominalDiffTime,
+    relayReportInterval :: NominalDiffTime,
+    reportAgainInterval :: NominalDiffTime,
     highlyAvailable :: Bool,
     deviceNameForRemote :: Text,
     remoteCompression :: Bool,
@@ -506,6 +509,8 @@ data ChatCommand
   | APITestChatRelay UserId ShortLinkContact
   | TestChatRelay ShortLinkContact
   | APIAllowRelayGroup {groupId :: GroupId}
+  | APIGetPublicGroupReport {groupId :: GroupId}
+  | APIReportPublicGroup {groupId :: GroupId, reason :: ReportReason, text :: Text}
   | APIGetServerOperators
   | APISetServerOperators (NonEmpty ServerOperator)
   | SetServerOperators (NonEmpty ServerOperatorRoles)
@@ -803,6 +808,15 @@ data AddRelayResult = AddRelayResult
   }
   deriving (Show)
 
+data RelayCommand = RelayCommand
+  { action :: RelayCommandAction,
+    groupLink :: ShortLinkContact
+  }
+  deriving (Eq, Show)
+
+data RelayCommandAction = RCASuspend | RCAResume | RCALeave | RCAAllow | RCADelete | RCANotice Text
+  deriving (Eq, Show)
+
 data RelayTestStep
   = RTSGetLink
   | RTSDecodeLink
@@ -878,6 +892,7 @@ data ChatResponse
   | CRPublicGroupCreationFailed {user :: User, addRelayResults :: [AddRelayResult]}
   | CRGroupRelays {user :: User, groupInfo :: GroupInfo, groupRelays :: [GroupRelay]}
   | CRRelayGroupAllowed {user :: User, groupInfo :: GroupInfo}
+  | CRPublicGroupReport {user :: User, groupInfo :: GroupInfo, report :: Maybe PublicGroupReport}
   | CRGroupRelaysAdded {user :: User, groupInfo :: GroupInfo, groupLink :: GroupLink, groupRelays :: [GroupRelay]}
   | CRGroupRelaysAddFailed {user :: User, addRelayResults :: [AddRelayResult]}
   | CRGroupMembers {user :: User, group :: Group}
@@ -1058,6 +1073,7 @@ data ChatEvent
   | CEvtUserJoinedGroup {user :: User, groupInfo :: GroupInfo, hostMember :: GroupMember}
   | CEvtGroupLinkDataUpdated {user :: User, groupInfo :: GroupInfo, groupLink :: GroupLink, groupRelays :: [GroupRelay], relaysChanged :: Bool}
   | CEvtGroupRelayUpdated {user :: User, groupInfo :: GroupInfo, member :: GroupMember, groupRelay :: GroupRelay}
+  | CEvtPublicGroupReportUpdated {user :: User, groupInfo :: GroupInfo, report :: PublicGroupReport}
   | CEvtJoinedGroupMember {user :: User, groupInfo :: GroupInfo, member :: GroupMember} -- there is the same command response
   | CEvtJoinedGroupMemberConnecting {user :: User, groupInfo :: GroupInfo, hostMember :: GroupMember, member :: GroupMember}
   | CEvtMemberAcceptedByOther {user :: User, groupInfo :: GroupInfo, acceptingMember :: GroupMember, member :: GroupMember}

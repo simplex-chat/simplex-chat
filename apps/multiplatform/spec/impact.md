@@ -172,6 +172,8 @@ Path prefix: `common/src/commonMain/kotlin/chat/simplex/common/`
 | `views/chat/group/GroupMemberInfoView.kt` | PC3, PC14, PC16, PC30, PC31, PC33, PC34 | Medium | Member details and role management; relay-address + rejected-status info rows; block dialogs; the typed confirmation, also of Delete and block forever |
 | `views/chat/group/ChannelRelaysView.kt` | PC31 | Medium | Channel relay list, add/remove entries |
 | `views/chat/group/AddGroupRelayView.kt` | PC31 | Low | Add relay sheet |
+| `views/chat/group/ReportChannelView.kt` | PC31 | Low | Report screen of a channel subscriber |
+| `views/chat/group/ChannelReportView.kt` | PC31 | Low | Report view of a channel subscriber, with statuses per relay and "Report again" |
 | `views/chat/group/GroupProfileView.kt` | PC3, PC14 | Medium | Group profile editing |
 | `views/chat/group/GroupLinkView.kt` | PC15 | Low | Group link creation and sharing |
 | `views/chat/group/GroupPreferences.kt` | PC3, PC8, PC14 | Medium | Group feature toggles |

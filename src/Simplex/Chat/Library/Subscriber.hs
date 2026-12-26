@@ -356,13 +356,13 @@ processAgentMsgSndFile _corrId aFileId msg = flip allFinally (when sndFileEnded 
           unless (null errs') $ toView $ CEvtChatErrors errs'
           pure delivered
           where
-            connDescrEvents :: Int -> NonEmpty (Connection, (ConnOrGroupId, Maybe MsgSigning, ChatMsgEvent 'Json))
+            connDescrEvents :: Int -> NonEmpty (Connection, (ConnOrGroupId, Maybe MsgSigning, Maybe SharedMsgId, ChatMsgEvent 'Json))
             connDescrEvents partSize = L.fromList $ concatMap splitText (L.toList connsTransfersDescrs)
               where
-                splitText :: (Connection, SndFileTransfer, RcvFileDescrText) -> [(Connection, (ConnOrGroupId, Maybe MsgSigning, ChatMsgEvent 'Json))]
+                splitText :: (Connection, SndFileTransfer, RcvFileDescrText) -> [(Connection, (ConnOrGroupId, Maybe MsgSigning, Maybe SharedMsgId, ChatMsgEvent 'Json))]
                 splitText (conn, _, rfdText) =
-                  map (\fileDescr@FileDescr {fileDescrComplete} -> (conn, (connOrGroupId, Nothing, XMsgFileDescr {msgId = sharedMsgId, fileDescr, fileExpires, fileBadge = if fileDescrComplete then descrBadge else Nothing}))) (L.toList $ splitFileDescr partSize (maybe partSize (const badgeDescrPartSize) descrBadge) rfdText)
-            toMsgReq :: (Connection, (ConnOrGroupId, Maybe MsgSigning, ChatMsgEvent 'Json)) -> SndMessage -> ChatMsgReq
+                  map (\fileDescr@FileDescr {fileDescrComplete} -> (conn, (connOrGroupId, Nothing, Nothing, XMsgFileDescr {msgId = sharedMsgId, fileDescr, fileExpires, fileBadge = if fileDescrComplete then descrBadge else Nothing}))) (L.toList $ splitFileDescr partSize (maybe partSize (const badgeDescrPartSize) descrBadge) rfdText)
+            toMsgReq :: (Connection, (ConnOrGroupId, Maybe MsgSigning, Maybe SharedMsgId, ChatMsgEvent 'Json)) -> SndMessage -> ChatMsgReq
             toMsgReq (conn, _) SndMessage {msgId, msgBody} =
               (conn, MsgFlags {notification = hasNotification XMsgFileDescr_}, (vrValue msgBody, [msgId]))
         sendFileError :: FileError -> Text -> StoreCxt -> FileTransferMeta -> CM ()
@@ -982,7 +982,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                     case mStatus of
                       GSMemPendingApproval -> pure ()
                       GSMemPendingReview -> pure ()
-                      _ -> when (groupFeatureAllowed SGFHistory gInfo'') $ sendHistory user gInfo'' m'
+                      _ -> when (groupFeatureAllowed SGFHistory gInfo'' && not (isTrue $ relayDeliverySuspended gInfo'')) $ sendHistory user gInfo'' m'
                   else case mStatus of
                     GSMemPendingApproval -> pure ()
                     GSMemPendingReview -> introduceToModerators cxt user (GIK gInfo'' gks) m'
@@ -1033,12 +1033,15 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
           newDeliveryTasks <- reverse <$> foldM (processAChatMsg gInfo' scopeInfo m' tags eInfo) [] aChatMsgs
           shouldDelConns <-
             if isUserGrpFwdRelay gInfo'
-              then
-                let tasks
-                      | not (relayServesGroup gInfo') = filter relayRemovedNewTask newDeliveryTasks
+              then do
+                let suspended = isTrue $ relayDeliverySuspended gInfo'
+                    tasks
+                      | not (relayServesGroup gInfo') || suspended = filter relayRemovedNewTask newDeliveryTasks
                       | blockedByAdmin m = mapMaybe moderatorsTask newDeliveryTasks
                       | otherwise = newDeliveryTasks
-                 in createDeliveryTasks gInfo' m' tasks
+                when (suspended && memberRole' m' == GROwner && not (null newDeliveryTasks)) $
+                  sendRelayNotice user (GIK gInfo' gks) (Just $ groupMemberId' m') CRNSuspended `catchAllErrors` eToView
+                createDeliveryTasks gInfo' m' tasks
               else pure False
           withRcpt <- checkSendRcpt $ rights aChatMsgs
           pure (withRcpt, shouldDelConns)
@@ -1116,6 +1119,8 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                 | memberRole' membership == GROwner && isRelay m'' ->
                     Nothing <$ withStore' (\db -> updateRelayCapabilities db m'' relayCap)
                 | otherwise -> Nothing <$ messageWarning "x.grp.relay.cap: only owner should receive relay capabilities"
+              XGrpRelayReport reportReason reportText -> Nothing <$ xGrpRelayReport gInfo' m'' reportReason reportText
+              XGrpRelayNotice notice -> Nothing <$ xGrpRelayNotice gInfo' m'' notice msg brokerTs
               XGrpMemNew memInfo msgScope memRestrictions_ -> fmap ctx <$> xGrpMemNew (GIK gInfo' gks) m'' memInfo msgScope memRestrictions_ msg brokerTs
               XGrpMemIntro memInfo memRestrictions_ -> Nothing <$ xGrpMemIntro gInfo' m'' memInfo memRestrictions_
               XGrpMemInv memId introInv -> Nothing <$ xGrpMemInv gInfo' m'' memId introInv
@@ -1159,12 +1164,18 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             let currentMemCount = fromIntegral $ currentMembers $ groupSummary gInfo
                 GroupInfo {chatSettings = ChatSettings {sendRcpts}} = gInfo
             pure $
-              fromMaybe (sendRcptsSmallGroups user) sendRcpts
-                && any aChatMsgHasReceipt aMsgs
-                && currentMemCount <= smallGroupsRcptsMemLimit
+              any aChatMsgIsRelayReport aMsgs
+                || ( fromMaybe (sendRcptsSmallGroups user) sendRcpts
+                       && any aChatMsgHasReceipt aMsgs
+                       && currentMemCount <= smallGroupsRcptsMemLimit
+                   )
             where
               aChatMsgHasReceipt (APMsg _ (ParsedMsg _ _ ChatMessage {chatMsgEvent})) =
                 hasDeliveryReceipt (toCMEventTag chatMsgEvent)
+              aChatMsgIsRelayReport :: AParsedMsg -> Bool
+              aChatMsgIsRelayReport (APMsg _ (ParsedMsg _ _ ChatMessage {chatMsgEvent})) = case chatMsgEvent of
+                XGrpRelayReport {} -> True
+                _ -> False
           relayRemovedNewTask :: NewMessageDeliveryTask -> Bool
           relayRemovedNewTask NewMessageDeliveryTask {taskContext = DeliveryTaskContext {jobScope}} = isRelayRemoved jobScope
           moderatorsTask :: NewMessageDeliveryTask -> Maybe NewMessageDeliveryTask
@@ -1215,6 +1226,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
           (fileEvent_,) <$> updateGroupItemsStatus db gInfo m conn msgId GSSSent (Just $ isJust proxy)
         mapM_ toView fileEvent_
         unless (null acis) $ toView $ CEvtChatItemsStatusesUpdated user acis
+        updateReportStatus gInfo m conn msgId GSSSent (Just $ isJust proxy)
         when continued $ do
           when (isUserGrpFwdRelay gInfo) $ serveRoster user g m -- roster ahead of the resumed backlog
           sendPendingGroupMessages user gInfo m conn
@@ -3936,6 +3948,53 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
       | useRelays' gInfo = asks $ channelSubscriberRole . config
       | otherwise = pure GRAuthor
 
+    xGrpRelayReport :: GroupInfo -> GroupMember -> ReportReason -> Text -> CM ()
+    xGrpRelayReport gInfo@GroupInfo {membership} m reportReason reportText
+      | not (useRelays' gInfo && isRelay membership) || isRelay m = messageError "x.grp.relay.report: report is not sent by a subscriber to a relay"
+      | not (isRelayReportReason reportReason) = messageError "x.grp.relay.report: unsupported reason"
+      | otherwise = do
+          interval <- asks $ relayReportInterval . config
+          now <- liftIO getCurrentTime
+          accepted <- withStore' $ \db -> acceptMemberReport db m interval now
+          when accepted $ do
+            recordPublicGroupReport user gInfo m reportReason reportText
+            getRelayOperatorsGroup user >>= mapM_ (\GroupInfo {membership = ogMembership} -> when (memberCurrent ogMembership && memberRole' ogMembership >= GRMember) postReport)
+      where
+        postReport = do
+          sendOrder <- withStore' (`getRelayReportSendOrder` gInfo)
+          sendDelay <- asks $ reportSendDelay . config
+          void $ forkIO $ do
+            liftIO $ threadDelay' $ diffToMicroseconds $ sendDelay * fromIntegral (fromMaybe 0 sendOrder)
+            postPublicGroupReport user gInfo m reportReason reportText `catchAllErrors` eToView
+
+    xGrpRelayNotice :: GroupInfo -> GroupMember -> ChatRelayNotice -> RcvMessage -> UTCTime -> CM ()
+    xGrpRelayNotice gInfo@GroupInfo {membership} m notice msg brokerTs
+      | not (useRelays' gInfo && memberRole' membership == GROwner && isRelay m) = messageError "x.grp.relay.notice: notice is not sent by a relay to an owner"
+      | otherwise = case notice of
+          CRNSuspended -> setSuspended True
+          CRNResumed -> setSuspended False
+          _ -> createNoticeItem
+      where
+        setSuspended suspended =
+          withStore' (\db -> runExceptT $ getGroupRelayByGMId db (groupMemberId' m)) >>= \case
+            Right relay@GroupRelay {deliverySuspended}
+              | isTrue deliverySuspended /= suspended -> do
+                  relay' <- withStore' $ \db -> setGroupRelayDeliverySuspended db relay suspended
+                  createNoticeItem
+                  toView $ CEvtGroupRelayUpdated user gInfo m relay'
+            _ -> pure ()
+        createNoticeItem = do
+          (gInfo', m', scopeInfo) <- mkGroupChatScope gInfo m
+          let content = CIRcvGroupEvent $ RGERelayNotice notice
+          (ci, cInfo) <- saveRcvChatItem user (CDGroupRcv gInfo' scopeInfo m') msg brokerTs (content, ciContentTexts content)
+          groupMsgToView cInfo ci
+
+    updateReportStatus :: GroupInfo -> GroupMember -> Connection -> AgentMsgId -> GroupSndStatus -> Maybe Bool -> CM ()
+    updateReportStatus gInfo@GroupInfo {membership, publicGroupReportedAt} m Connection {connId} agentMsgId newStatus viaProxy_ =
+      when (isJust publicGroupReportedAt && useRelays' gInfo && isRelay m && not (isRelay membership)) $ do
+        changed <- withStore' $ \db -> updatePublicGroupReportStatus db gInfo (groupMemberId' m) connId agentMsgId newStatus viaProxy_
+        when changed $ getPublicGroupReport user gInfo >>= mapM_ (toView . CEvtPublicGroupReportUpdated user gInfo)
+
     xGrpLeave :: GroupInfoKeys -> GroupMember -> RcvMessage -> UTCTime -> CM (Maybe DeliveryJobScope)
     xGrpLeave (GIK gInfo gks) m msg@RcvMessage {msgSigned} brokerTs = do
       deleteMemberConnection m
@@ -4229,6 +4288,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
           liftIO $ updateSndMsgDeliveryStatus db connId agentMsgId $ MDSSndRcvd msgRcptStatus
           updateGroupItemsStatus db gInfo' m' conn agentMsgId (GSSRcvd msgRcptStatus) Nothing
         unless (null acis) $ toView $ CEvtChatItemsStatusesUpdated user acis
+        updateReportStatus gInfo' m' conn agentMsgId (GSSRcvd msgRcptStatus) Nothing
 
     -- Searches chat items for many agent message IDs and updates their status
     updateDirectItemsStatusMsgs :: Contact -> Connection -> [AgentMsgId] -> CIStatus 'MDSnd -> CM ()

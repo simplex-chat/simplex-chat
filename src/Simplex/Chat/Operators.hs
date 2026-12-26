@@ -47,7 +47,7 @@ import Data.Time.Clock (UTCTime, nominalDay)
 import Language.Haskell.TH.Syntax (lift)
 import Simplex.Chat.Operators.Conditions
 import Simplex.Chat.Protocol (RelayCapabilities (..), RelayProfile (..))
-import Simplex.Chat.Types (ShortLinkContact, User)
+import Simplex.Chat.Types (BoolDef, ShortLinkContact, User)
 import Simplex.Chat.Types.Shared (RelayStatus)
 import Simplex.Messaging.Agent.Env.SQLite (ServerCfg (..), ServerRoles (..))
 import Simplex.Messaging.Agent.Protocol (sameShortLinkContact)
@@ -296,7 +296,8 @@ data GroupRelay = GroupRelay
     userChatRelay :: UserChatRelay,
     relayStatus :: RelayStatus,
     relayLink :: Maybe ShortLinkContact,
-    relayCap :: RelayCapabilities
+    relayCap :: RelayCapabilities,
+    deliverySuspended :: BoolDef
   }
   deriving (Eq, Show)
 

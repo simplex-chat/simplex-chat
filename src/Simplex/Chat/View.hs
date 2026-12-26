@@ -204,6 +204,7 @@ chatResponseToView hu cfg@ChatConfig {logLevel, showReactions, showFullLinks, te
   CRGroupRelaysAdded u g _groupLink relays -> ttyUser u $ viewGroupRelays g relays
   CRGroupRelaysAddFailed u results -> ttyUser u $ viewGroupRelaysAddFailed results
   CRRelayGroupAllowed u g -> ttyUser u [ttyFullGroup g <> ": relay rejection cleared"]
+  CRPublicGroupReport u g report_ -> ttyUser u $ viewPublicGroupReport g report_
   CRGroupMembers u g -> ttyUser u $ viewGroupMembers g
   CRMemberSupportChats u g ms -> ttyUser u $ viewMemberSupportChats g ms
   -- CRGroupConversationsArchived u _g _conversations -> ttyUser u []
@@ -528,6 +529,7 @@ chatEventToView hu ChatConfig {logLevel, showReactions, showReceipts, testView} 
     | relaysChanged -> ttyUser u $ viewGroupLinkRelaysUpdated g groupLink relays
     | otherwise -> []
   CEvtGroupRelayUpdated {} -> []
+  CEvtPublicGroupReportUpdated {} -> []
   CEvtJoinedGroupMember u g m -> ttyUser u $ viewJoinedGroupMember g m
   CEvtHostConnected p h -> [plain $ "connected to " <> viewHostEvent p h]
   CEvtHostDisconnected p h -> [plain $ "disconnected from " <> viewHostEvent p h]
@@ -1330,6 +1332,22 @@ viewRelayResults header results = [header] <> map showRelayResult results
 viewPublicGroupCreationFailed :: [AddRelayResult] -> [StyledString]
 viewPublicGroupCreationFailed = viewRelayResults "channel not created, results:"
 
+viewPublicGroupReport :: GroupInfo -> Maybe PublicGroupReport -> [StyledString]
+viewPublicGroupReport g = \case
+  Nothing -> [ttyGroup' g <> ": no report"]
+  Just PublicGroupReport {reason = reportReason, text = reportText, relays = relayStatuses, reportAgain} ->
+    [ ttyGroup' g <> ": report " <> plain (strEncode reportReason) <> (if T.null reportText then "" else ": " <> plain reportText),
+      "relays: " <> plain (T.intercalate ", " $ map relayStatus relayStatuses) <> (if reportAgain then ", can report again" else "")
+    ]
+  where
+    relayStatus MemberDeliveryStatus {memberDeliveryStatus} = case memberDeliveryStatus of
+      GSSNew -> "new"
+      GSSSent -> "sent"
+      GSSRcvd {} -> "received"
+      GSSError {} -> "error"
+      GSSWarning {} -> "warning"
+      s -> safeDecodeUtf8 $ strEncode s
+
 viewGroupRelaysAddFailed :: [AddRelayResult] -> [StyledString]
 viewGroupRelaysAddFailed = viewRelayResults "relays not added, results:"
 
@@ -1515,14 +1533,15 @@ viewGroupsList gs = map groupSS $ sortOn ldn_ gs
   where
     ldn_ :: GroupInfo -> Text
     ldn_ GroupInfo {localDisplayName} = T.toLower localDisplayName
-    groupSS g@GroupInfo {membership, chatSettings = ChatSettings {enableNtfs}, groupSummary = GroupSummary {currentMembers}, relayOwnStatus} =
+    groupSS g@GroupInfo {membership, chatSettings = ChatSettings {enableNtfs}, groupSummary = GroupSummary {currentMembers}, relayOwnStatus, relayDeliverySuspended} =
       case memberStatus membership of
         GSMemInvited -> groupInvitation' g
-        s -> membershipIncognito g <> ttyFullGroup g <> viewMemberStatus s <> rejectionSuffix <> alias g
+        s -> membershipIncognito g <> ttyFullGroup g <> viewMemberStatus s <> rejectionSuffix <> suspensionSuffix <> alias g
       where
         rejectionSuffix = case relayOwnStatus of
           Just RSRejected -> " [rejected]"
           _ -> ""
+        suspensionSuffix = if isTrue relayDeliverySuspended then " [delivery suspended]" else ""
         viewMemberStatus = \case
           GSMemRejected -> delete "you are rejected"
           GSMemRemoved -> delete "you are removed"

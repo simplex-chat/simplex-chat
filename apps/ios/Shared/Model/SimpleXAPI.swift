@@ -2051,6 +2051,28 @@ func apiAddGroupRelays(_ groupId: Int64, relayIds: [Int64]) async throws -> AddG
     }
 }
 
+func apiGetPublicGroupReport(_ groupId: Int64) async -> (GroupInfo, PublicGroupReport?)? {
+    let r: APIResult<ChatResponse2> = await chatApiSendCmd(.apiGetPublicGroupReport(groupId: groupId))
+    if case let .result(.publicGroupReport(_, groupInfo, report)) = r { return (groupInfo, report) }
+    logger.error("apiGetPublicGroupReport error: \(String(describing: r))")
+    AlertManager.shared.showAlertMsg(
+        title: "Error loading details",
+        message: "Error: \(responseError(r.unexpected))"
+    )
+    return nil
+}
+
+func apiReportPublicGroup(_ groupId: Int64, reason: ReportReason, text: String) async -> (GroupInfo, PublicGroupReport)? {
+    let r: APIResult<ChatResponse2> = await chatApiSendCmd(.apiReportPublicGroup(groupId: groupId, reason: reason, text: text))
+    if case let .result(.publicGroupReport(_, groupInfo, report?)) = r { return (groupInfo, report) }
+    logger.error("apiReportPublicGroup error: \(String(describing: r))")
+    AlertManager.shared.showAlertMsg(
+        title: "Error creating report",
+        message: "Error: \(responseError(r.unexpected))"
+    )
+    return nil
+}
+
 func apiAddMember(_ groupId: Int64, _ contactId: Int64, _ memberRole: GroupMemberRole) async throws -> GroupMember {
     let r: ChatResponse2 = try await chatSendCmd(.apiAddMember(groupId: groupId, contactId: contactId, memberRole: memberRole))
     if case let .sentGroupInvitation(_, _, _, member) = r { return member }
@@ -2990,6 +3012,13 @@ func processReceivedMsg(_ res: ChatEvent) async {
             await MainActor.run {
                 _ = m.upsertGroupMember(groupInfo, member)
                 ChannelRelaysModel.shared.updateRelay(groupInfo, groupRelay)
+            }
+        }
+    case let .publicGroupReportUpdated(user, groupInfo, report):
+        if active(user) {
+            await MainActor.run {
+                m.updateGroup(groupInfo)
+                PublicGroupReportModel.shared.update(groupInfo, report)
             }
         }
     case let .memberRole(user, groupInfo, byMember: _, member: member, fromRole: _, toRole: _):

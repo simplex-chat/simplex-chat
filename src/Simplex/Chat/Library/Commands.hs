@@ -40,7 +40,7 @@ import Data.Foldable (foldr')
 import Data.Functor (($>))
 import Data.Functor.Identity (Identity (..), runIdentity)
 import Data.Int (Int64)
-import Data.List (dropWhileEnd, find, isSuffixOf, partition, zipWith4)
+import Data.List (dropWhileEnd, elemIndex, find, isSuffixOf, partition, sort, zipWith4)
 import Data.List.NonEmpty (NonEmpty (..))
 import qualified Data.List.NonEmpty as L
 import Data.Map.Strict (Map)
@@ -1831,6 +1831,14 @@ processChatCommand cxt nm = \case
   APIAllowRelayGroup groupId -> withUser $ \user -> do
     gInfo' <- withStore $ \db -> allowRelayGroup db cxt user groupId
     pure $ CRRelayGroupAllowed user gInfo'
+  APIGetPublicGroupReport groupId -> withUser $ \user -> do
+    gInfo <- withFastStore $ \db -> getGroupInfo db cxt user groupId
+    CRPublicGroupReport user gInfo <$> getPublicGroupReport user gInfo
+  APIReportPublicGroup groupId reportReason reportText -> withUser $ \user ->
+    withGroupLock "reportPublicGroup" groupId $ do
+      g@(GIK gInfo _) <- withFastStore $ \db -> getGroupInfoKeys db cxt user groupId
+      report@PublicGroupReport {sentAt} <- sendPublicGroupReport user g reportReason reportText
+      pure $ CRPublicGroupReport user gInfo {publicGroupReportedAt = Just sentAt} (Just report)
   GetUserChatRelays -> withUser $ \user -> do
     srvs <- withFastStore (`getUserServers` user)
     liftIO $ CRUserServers user <$> groupByOperator (onlyRelays srvs)
@@ -2770,8 +2778,8 @@ processChatCommand cxt nm = \case
       addContactConn ct ctConns = case contactSendConn_ ct of
         Right conn | directOrUsed ct -> (ct, conn) : ctConns
         _ -> ctConns
-      ctSndEvent :: (Contact, Connection) -> (ConnOrGroupId, Maybe MsgSigning, ChatMsgEvent 'Json)
-      ctSndEvent (_, Connection {connId}) = (ConnectionId connId, Nothing, XMsgNew $ mcSimple mc)
+      ctSndEvent :: (Contact, Connection) -> (ConnOrGroupId, Maybe MsgSigning, Maybe SharedMsgId, ChatMsgEvent 'Json)
+      ctSndEvent (_, Connection {connId}) = (ConnectionId connId, Nothing, Nothing, XMsgNew $ mcSimple mc)
       ctMsgReq :: (Contact, Connection) -> SndMessage -> ChatMsgReq
       ctMsgReq (_, conn) SndMessage {msgId, msgBody} = (conn, MsgFlags {notification = hasNotification XMsgNew_}, (vrValue msgBody, [msgId]))
       combineResults :: (Contact, Connection) -> Either ChatError SndMessage -> Either ChatError ([Int64], PQEncryption) -> Either ChatError (Contact, SndMessage)
@@ -3371,7 +3379,7 @@ processChatCommand cxt nm = \case
       -- Relay leaving channel: create delivery job for cursor-based sending and async connection cleanup.
       leaveChannelRelay g@(GIK gInfo _) = do
         msg@SndMessage {msgBody, signedMsg_} <-
-          liftEither . runIdentity =<< lift (createSndMessages $ Identity (GroupId groupId, groupMsgSigning False g XGrpLeave, XGrpLeave))
+          liftEither . runIdentity =<< lift (createSndMessages $ Identity (GroupId groupId, groupMsgSigning False g XGrpLeave, Nothing, XGrpLeave))
         let body = encodeBatchElement signedMsg_ msgBody
         withFastStore' $ \db -> do
           deleteGroupDeliveryTasks db gInfo
@@ -4254,10 +4262,10 @@ processChatCommand cxt nm = \case
                 ct' = updateMergedPreferences user' ct
                 mergedProfile' = userProfileDirect user' Nothing (Just ct') False
             -- non-incognito (filtered above), so the user's badge is presented; a profile update keeps the badge instead of clearing it
-            ctSndEvent :: Map ConnId ProofPresHeader -> ChangedProfileContact -> CM (ConnOrGroupId, Maybe MsgSigning, ChatMsgEvent 'Json)
+            ctSndEvent :: Map ConnId ProofPresHeader -> ChangedProfileContact -> CM (ConnOrGroupId, Maybe MsgSigning, Maybe SharedMsgId, ChatMsgEvent 'Json)
             ctSndEvent presHeaders ChangedProfileContact {mergedProfile', conn = conn@Connection {connId}} = do
               p'' <- presentUserBadge user' Nothing (M.lookup (aConnId conn) presHeaders) mergedProfile'
-              pure (ConnectionId connId, Nothing, XInfo p'' Nothing)
+              pure (ConnectionId connId, Nothing, Nothing, XInfo p'' Nothing)
             ctMsgReq :: ChangedProfileContact -> Either ChatError SndMessage -> Either ChatError ChatMsgReq
             ctMsgReq ChangedProfileContact {conn} =
               fmap $ \SndMessage {msgId, msgBody} ->
@@ -4357,7 +4365,7 @@ processChatCommand cxt nm = \case
       assertUserGroupRole gInfo GRModerator
       let msgMemIds = itemsMsgMemIds gInfo items
           -- moderation deletes always sign (attributable; avoids the catch-up-moderator divergence)
-          signedEvents = L.nonEmpty $ map (\(msgId, memId) -> let evt = XMsgDel msgId memId (toMsgScope gInfo <$> chatScopeInfo) False in (groupMsgSigning True g evt, evt)) msgMemIds
+          signedEvents = L.nonEmpty $ map (\(msgId, memId) -> let evt = XMsgDel msgId memId (toMsgScope gInfo <$> chatScopeInfo) False in (groupMsgSigning True g evt, Nothing, evt)) msgMemIds
       mapM_ (sendGroupSignedMessages_ (Just maxEncodedMsgLength) gInfo ms MsgFlags {notification = hasNotification XMsgDel_}) signedEvents
       delGroupChatItems user gInfo chatScopeInfo items True
       where
@@ -6797,6 +6805,8 @@ runRelayGroupLinkChecks user = do
                         -- TODO [relays] emit event to UI when relay own status promoted to RSActive
                         -- CEvtGroupRelayUpdated requires GroupRelay (owner-side), not available on relay side
                         unless (relayOwnStatus == Just RSActive) $ withStore' $ \db -> updateRelayOwnStatus_ db gInfo RSActive
+                        forM_ (elemIndex (linkKey ourLink) $ sort $ map linkKey relayLinks) $ \sendOrder ->
+                          withStore' $ \db -> setRelayReportSendOrder db gInfo sendOrder
                       else void $ withStore' $ \db -> updateRelayOwnStatusFromTo db gInfo [RSActive, RSLinkBlocked, RSLinkAuth] RSInactive
                   _ -> pure ()
               Left e -> case linkErrorStatus e of
@@ -6804,6 +6814,8 @@ runRelayGroupLinkChecks user = do
                 _ -> throwError e
           _ -> pure ()
         sendRelayCapIfNeeded user g
+    linkKey :: ShortLinkContact -> ByteString
+    linkKey (CSLContact _ _ _ (LinkKey k)) = k
     ownServerLink :: [HostName] -> ShortLinkContact -> Bool
     ownServerLink ownDomains = \case
       CSLContact _ _ (SMP.SMPServer (THDomainName h :| _) _ _) _ -> any (\d -> h == d || ('.' : d) `isSuffixOf` h) ownDomains
@@ -6819,6 +6831,63 @@ runRelayGroupLinkChecks user = do
       forM_ inactiveGroups $ \gInfo@GroupInfo {relayOwnStatus} -> flip catchAllErrors eToView $ do
         deleteGroupConnections user gInfo False
         when (relayOwnStatus == Just RSLinkAuth) $ withStore' $ \db -> updateRelayOwnStatus_ db gInfo RSInactive
+
+setRelayDeliverySuspended :: User -> GroupInfoKeys -> Bool -> CM ()
+setRelayDeliverySuspended user g@(GIK gInfo@GroupInfo {groupId, relayDeliverySuspended} _) suspended =
+  unless (isTrue relayDeliverySuspended == suspended) $
+    withGroupLock "setRelayDeliverySuspended" groupId $ do
+      withStore' $ \db -> do
+        setRelayGroupDeliverySuspended db gInfo suspended
+        when suspended $ do
+          deleteGroupDeliveryTasks db gInfo
+          deleteGroupDeliveryJobs db gInfo
+      sendRelayNotice user g Nothing $ if suspended then CRNSuspended else CRNResumed
+
+relayCommandP :: Parser RelayCommand
+relayCommandP =
+  A.char '/' *> A.takeTill isSpace >>= \case
+    "suspend" -> linkCmd RCASuspend
+    "resume" -> linkCmd RCAResume
+    "leave" -> linkCmd RCALeave
+    "allow" -> linkCmd RCAAllow
+    "delete" -> linkCmd RCADelete
+    "notice" -> do
+      groupLink <- A.space *> strP
+      noticeText <- A.space *> (safeDecodeUtf8 <$> A.takeByteString)
+      pure RelayCommand {action = RCANotice noticeText, groupLink}
+    _ -> fail "unknown relay command"
+  where
+    linkCmd action = (\groupLink -> RelayCommand {action, groupLink}) <$> (A.space *> strP)
+
+relayCommandReply :: RelayCommandAction -> ShortLinkContact -> GroupName -> Text
+relayCommandReply action groupLink name = case action of
+  RCASuspend -> withCommandLine (removeCommands $ "Delivery suspended: " <> name) (relayCommandLine "resume" linkText)
+  RCAResume -> withCommandLine (removeCommands $ "Delivery resumed: " <> name) (relayCommandLine "suspend" linkText)
+  RCALeave -> withCommandLine (removeCommands $ "Left: " <> name <> ". Invitations to it will be refused.") (relayCommandLine "allow" linkText)
+  RCAAllow -> removeCommands $ "Allowed: " <> name <> ". Invitations to it will be accepted."
+  RCADelete -> removeCommands $ "Left and deleted: " <> name <> ". The owner can add this relay again while the channel link works."
+  RCANotice _ -> removeCommands $ "Notice sent: " <> name
+  where
+    linkText = safeDecodeUtf8 $ strEncode groupLink
+
+sendPublicGroupReport :: User -> GroupInfoKeys -> ReportReason -> Text -> CM PublicGroupReport
+sendPublicGroupReport user g@(GIK gInfo@GroupInfo {membership} _) reportReason reportText = do
+  unless (useRelays' gInfo && memberCurrent membership && memberRole' membership /= GROwner) $
+    throwCmdError "only channel subscribers can report a channel"
+  unless (isRelayReportReason reportReason) $ throwCmdError "unsupported report reason"
+  when (T.length reportText > 300) $ throwCmdError "report text is longer than 300 characters"
+  when (length (T.splitOn "\n" reportText) > 8) $ throwCmdError "report text has more than 8 lines"
+  getPublicGroupReport user gInfo >>= \case
+    Just PublicGroupReport {reportAgain = False} -> throwCmdError "already reported"
+    _ -> pure ()
+  cxt <- chatStoreCxt
+  relays <- filter (\m -> memberCurrent m && isJust (readyMemberConn m)) <$> withStore' (\db -> getGroupRelayMembers db cxt user gInfo)
+  when (null relays) $ throwCmdError "no relays to report to"
+  SndMessage {sharedMsgId} <- sendGroupMessage' user g relays (XGrpRelayReport reportReason reportText)
+  sentAt <- liftIO getCurrentTime
+  withStore' $ \db -> storePublicGroupReport db gInfo sharedMsgId reportReason reportText sentAt (map groupMemberId' relays)
+  let relayStatus m = MemberDeliveryStatus {groupMemberId = groupMemberId' m, memberDeliveryStatus = GSSNew, sentViaProxy = Nothing}
+  pure PublicGroupReport {reason = reportReason, text = reportText, sentAt, relays = map relayStatus relays, reportAgain = False}
 
 expireChatItems :: User -> Int64 -> Bool -> CM ()
 expireChatItems user@User {userId} globalTTL sync = do
@@ -7054,6 +7123,8 @@ chatCommandP =
       "/_relay test " *> (APITestChatRelay <$> A.decimal <* A.space <*> strP),
       "/relay test " *> (TestChatRelay <$> strP),
       "/_relay allow #" *> (APIAllowRelayGroup <$> A.decimal),
+      "/_get public group report #" *> (APIGetPublicGroupReport <$> A.decimal),
+      "/_report public group #" *> (APIReportPublicGroup <$> A.decimal <* A.space <*> strP <*> (A.space *> textP <|> pure "")),
       "/group allow #" *> (AllowRelayGroup <$> displayNameP),
       "/relays " *> (SetUserChatRelays <$> chatRelaysP),
       "/relays" $> GetUserChatRelays,

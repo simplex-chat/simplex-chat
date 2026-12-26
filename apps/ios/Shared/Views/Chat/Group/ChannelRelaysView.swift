@@ -110,7 +110,8 @@ struct ChannelRelaysView: View {
     }
 
     private func ownerRelayStatusText(_ member: GroupMember) -> LocalizedStringKey {
-        let relayStatus = groupRelays.first(where: { $0.groupMemberId == member.groupMemberId })?.relayStatus
+        let groupRelay = groupRelays.first(where: { $0.groupMemberId == member.groupMemberId })
+        let relayStatus = groupRelay?.relayStatus
         return if relayStatus == .rejected {
             "rejected"
         } else if [.memLeft, .memRemoved, .memGroupDeleted].contains(member.memberStatus) {
@@ -121,6 +122,8 @@ struct ChannelRelaysView: View {
             "disabled"
         } else if member.activeConn?.connInactive ?? false {
             "inactive"
+        } else if groupRelay?.deliverySuspended ?? false {
+            "suspended"
         } else {
             relayStatus?.text ?? relayConnStatus(member).text
         }

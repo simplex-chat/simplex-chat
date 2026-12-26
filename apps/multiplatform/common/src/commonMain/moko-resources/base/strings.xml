@@ -2051,6 +2051,22 @@
   <string name="action_button_channel_link">Link</string>
   <string name="button_support_chat">Chat with admins</string>
   <string name="button_channel_relays">Chat relays</string>
+  <string name="report_channel_to_operators">Report channel to operators</string>
+  <string name="you_reported_this_channel">You reported this channel</string>
+  <string name="channel_report_reason_content">Content</string>
+  <string name="channel_report_reason_other">Other</string>
+  <string name="channel_report_text_placeholder">Your report</string>
+  <string name="channel_report_footer">The report is sent to chat relay operators.</string>
+  <string name="channel_report_status_sent">sent</string>
+  <string name="channel_report_status_received">recorded by the relay</string>
+  <string name="channel_report_not_received">No relay received the report in 24 hours.</string>
+  <string name="channel_report_again">Report again</string>
+  <string name="relay_notice_visibility">Only owners see it</string>
+  <string name="relay_notice_suspended">Delivery suspended</string>
+  <string name="relay_notice_resumed">Delivery resumed</string>
+  <string name="relay_notice_text">Notice: %s</string>
+  <string name="relay_notice_unknown">Relay notice</string>
+  <string name="relay_delivery_suspended">suspended</string>
 
   <!-- Chat / Chat item info -->
   <string name="section_title_for_console">For console</string>
@@ -3193,6 +3209,8 @@
   <string name="relay_bar_connected">%1$d/%2$d relays connected</string>
   <string name="relay_bar_no_relays">No relays</string>
   <string name="relay_bar_owner_no_delivery">Add relays to restore message delivery.</string>
+  <string name="relay_bar_all_relays_suspended">All relays suspended</string>
+  <string name="relay_bar_owner_delivery_suspended">Delivery suspended. Please add other relays.</string>
   <string name="relay_bar_subscriber_waiting">Waiting for channel owner to add relays.</string>
 
   <!-- GroupMemberInfoView.kt channel-related -->

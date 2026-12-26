@@ -296,6 +296,10 @@ Holds runtime relay state for the currently viewed channel. Used by `ChannelRela
 | `set(groupId:groupRelays:)` | Populate all properties at once | [L341](../Shared/Model/ChatModel.swift#L341) |
 | `reset()` | Clear all properties to nil/empty | [L346](../Shared/Model/ChatModel.swift#L346) |
 
+`PublicGroupReportModel.shared`, in the same file, holds `groupId` and the `report` of the channel
+whose report view is open: `set(groupId:report:)` on loading and sending, `update(_:_:)` on `publicGroupReportUpdated`,
+`reset()` on navigation.
+
 ---
 
 ## 6. [Chat](../Shared/Model/ChatModel.swift#L1301-L1353)
