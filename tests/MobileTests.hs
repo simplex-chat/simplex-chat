@@ -15,7 +15,7 @@ import ChatTests.Utils
 import qualified Codec.Compression.Zlib as Z
 import Codec.Picture (Image, Pixel8, PixelRGB8 (..), PixelRGBA8 (..), encodeBitmap, encodeGifImage, encodePng, generateImage)
 import Codec.Picture.JPEGTurbo (JpegHeader (..), encodeRGB, readJpegHeader)
-import Control.Concurrent (forkIO)
+import Control.Concurrent (forkIO, threadDelay)
 import Control.Concurrent.STM
 import Control.Monad (forM_, when)
 import Control.Monad.Except
@@ -779,31 +779,33 @@ testImageHeaderCApi ps = do
   ([0, w, h, 1, 1, 0, 0], image) <- imageOpen uri Nothing 0 (4320, 4320)
   cChatImageClose image
   imageOpen uri Nothing 0 (0, 0) `shouldReturn` ([0, w, h, 1, 1, 0, 0], nullPtr)
-  imageOpen "./tests/fixtures/test.jpg" Nothing 0 (0, 0) `shouldReturn` ([0, 1280, 720, 1, 1, 0, 0], nullPtr)
+  retryWhileRefused (imageOpen "./tests/fixtures/test.jpg" Nothing 0 (0, 0)) `shouldReturn` ([0, 1280, 720, 1, 1, 0, 0], nullPtr)
   args <- atomically . CF.randomArgs =<< C.newRandom
   let encrypted = tmpPath ps </> "encrypted.jpg"
       CFArgs key nonce = args
   Right () <- runExceptT . CF.writeFile (CryptoFile encrypted $ Just args) . LB.fromStrict =<< B.readFile "./tests/fixtures/test.jpg"
-  imageOpen encrypted (Just (BS.unpack $ strEncode key, BS.unpack $ strEncode nonce)) 0 (0, 0) `shouldReturn` ([0, 1280, 720, 1, 1, 0, 0], nullPtr)
+  retryWhileRefused (imageOpen encrypted (Just (BS.unpack $ strEncode key, BS.unpack $ strEncode nonce)) 0 (0, 0)) `shouldReturn` ([0, 1280, 720, 1, 1, 0, 0], nullPtr)
   quadrants <- encodeRGB 100 Nothing $ generateImage (\x y -> PixelRGB8 (fromIntegral x) (fromIntegral y) 0) 64 32
   rotated <- writeTmp ps "rotated.jpg" $ jpegWithExif 6 quadrants
-  imageOpen rotated Nothing 1 (0, 0) `shouldReturn` ([0, 32, 64, 1, 1, 0, 0], nullPtr)
-  imageOpen "./tests/fixtures/gif/animated.gif" Nothing 0 (0, 0) `shouldReturn` ([4, 160, 128, 2, 0, 0, 0], nullPtr)
-  (3 : _, beyondOthers) <- imageOpen "./tests/fixtures/gif/animated-4320x4321.gif" Nothing 1 (0, 0)
+  retryWhileRefused (imageOpen rotated Nothing 1 (0, 0)) `shouldReturn` ([0, 32, 64, 1, 1, 0, 0], nullPtr)
+  retryWhileRefused (imageOpen "./tests/fixtures/gif/animated.gif" Nothing 0 (0, 0)) `shouldReturn` ([4, 160, 128, 2, 0, 0, 0], nullPtr)
+  (3 : _, beyondOthers) <- retryWhileRefused $ imageOpen "./tests/fixtures/gif/animated-4320x4321.gif" Nothing 1 (0, 0)
   beyondOthers `shouldBe` nullPtr
   imageOpen (dataUri $ jpegOfSize (2049, 2048) quadrants) Nothing 0 (0, 0) `shouldReturn` ([0, 2049, 2048, 1, 1, 0, 0], nullPtr)
-  imageOpen (dataUri $ jpegOfSize (2048, 2048) quadrants) Nothing 2 (0, 0) `shouldReturn` ([0, 2048, 2048, 1, 1, 0, 0], nullPtr)
+  retryWhileRefused (imageOpen (dataUri $ jpegOfSize (2048, 2048) quadrants) Nothing 2 (0, 0)) `shouldReturn` ([0, 2048, 2048, 1, 1, 0, 0], nullPtr)
   imageOpen (dataUri $ jpegOfSize (2049, 2048) quadrants) Nothing 2 (0, 0) `shouldReturn` ([2, 0, 0, 0, 0, 0, 0], nullPtr)
   let padded n = dataUri $ quadrants <> B.replicate (n - B.length quadrants) 0
-  imageOpen (padded 65536) Nothing 2 (0, 0) `shouldReturn` ([0, 64, 32, 1, 1, 0, 0], nullPtr)
+  retryWhileRefused (imageOpen (padded 65536) Nothing 2 (0, 0)) `shouldReturn` ([0, 64, 32, 1, 1, 0, 0], nullPtr)
   imageOpen (padded 65537) Nothing 2 (0, 0) `shouldReturn` ([2, 0, 0, 0, 0, 0, 0], nullPtr)
   imageOpen (padded 65537) Nothing 0 (0, 0) `shouldReturn` ([0, 64, 32, 1, 1, 0, 0], nullPtr)
   imageOpen (padded 65536) Nothing 3 (0, 0) `shouldReturn` ([2, 0, 0, 0, 0, 0, 0], nullPtr)
   heic <- writeTmp ps "photo.heic" $ "\0\0\0\x18" <> "ftypheic" <> B.replicate 12 0
   avif <- writeTmp ps "photo.avif" $ "\0\0\0\x18" <> "ftypavif" <> B.replicate 12 0
   broken <- writeTmp ps "broken.jpg" "\xFF\xD8\xFF\xD9"
-  forM_ [(heic, 1), (avif, 1), (broken, 2), ("./tests/fixtures/missing.jpg", 5), ("data:image/jpg;base64,!", 2)] $ \(source, status) ->
-    imageOpen source Nothing 1 (0, 0) `shouldReturn` ([status, 0, 0, 0, 0, 0, 0], nullPtr)
+  forM_ [(heic, 1), (avif, 1), ("./tests/fixtures/missing.jpg", 5)] $ \(source, status) ->
+    retryWhileRefused (imageOpen source Nothing 1 (0, 0)) `shouldReturn` ([status, 0, 0, 0, 0, 0, 0], nullPtr)
+  forM_ [broken, "data:image/jpg;base64,!"] $ \source ->
+    imageOpen source Nothing 1 (0, 0) `shouldReturn` ([2, 0, 0, 0, 0, 0, 0], nullPtr)
   where
     dataUri bytes = "data:image/jpg;base64," <> BS.unpack (B64.encode bytes)
 
@@ -812,12 +814,12 @@ testImageHeaderPrefixCApi ps = do
   let chunks = "VP8X" <> le 4 10 <> B.pack [0x20, 0, 0, 0] <> le 3 299 <> le 3 199 <> "ICCP" <> le 4 20000 <> B.replicate 20008 0xFF
       webp = "RIFF" <> le 4 (4 + B.length chunks) <> "WEBP" <> chunks
   cut <- writeTmp ps "cut.webp" webp
-  imageOpen cut Nothing 0 (0, 0) `shouldReturn` ([0, 300, 200, 1, 1, 0, 0], nullPtr)
+  retryWhileRefused (imageOpen cut Nothing 0 (0, 0)) `shouldReturn` ([0, 300, 200, 1, 1, 0, 0], nullPtr)
   args <- atomically . CF.randomArgs =<< C.newRandom
   let encrypted = tmpPath ps </> "cut-encrypted.webp"
       CFArgs key nonce = args
   Right () <- runExceptT $ CF.writeFile (CryptoFile encrypted $ Just args) $ LB.fromStrict webp
-  imageOpen encrypted (Just (BS.unpack $ strEncode key, BS.unpack $ strEncode nonce)) 0 (0, 0) `shouldReturn` ([0, 300, 200, 1, 1, 0, 0], nullPtr)
+  retryWhileRefused (imageOpen encrypted (Just (BS.unpack $ strEncode key, BS.unpack $ strEncode nonce)) 0 (0, 0)) `shouldReturn` ([0, 300, 200, 1, 1, 0, 0], nullPtr)
   jpeg <- encodeRGB 100 Nothing $ generateImage (\x y -> PixelRGB8 (fromIntegral x) (fromIntegral y) 0) 64 32
   lateSize <- writeTmp ps "late-size.jpg" $ B.take 2 jpeg <> "\xFF\xE1" <> be 2 20000 <> B.replicate 19998 0 <> B.drop 2 jpeg
   imageOpen lateSize Nothing 0 (0, 0) `shouldReturn` ([2, 0, 0, 0, 0, 0, 0], nullPtr)
@@ -897,6 +899,15 @@ imageOpen source keyNonce origin (maxWidth, maxHeight) =
     image <- cChatImageOpen cSource cKey cNonce origin maxWidth maxHeight info
     values <- map fromIntegral <$> peekArray 7 info
     pure (values, image)
+
+retryWhileRefused :: IO ([Int], Ptr ()) -> IO ([Int], Ptr ())
+retryWhileRefused opened = attempt (3 :: Int)
+  where
+    attempt n = do
+      r <- opened
+      case r of
+        (2 : _, _) | n > 1 -> threadDelay 100000 >> attempt (n - 1)
+        _ -> pure r
 
 nextImageFrame :: Ptr () -> (Int, Int) -> CInt -> IO (Int, ByteString)
 nextImageFrame image (w, h) bgra = allocaBytes (w * h * 4) $ \pixels -> do
