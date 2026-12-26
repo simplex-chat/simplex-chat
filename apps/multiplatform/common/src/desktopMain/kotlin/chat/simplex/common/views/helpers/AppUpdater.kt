@@ -177,7 +177,6 @@ fun setupUpdateChecker() = withLongRunningApi {
   if (appPrefs.appUpdateChannel.get() == AppUpdatesChannel.DISABLED) {
     return@withLongRunningApi
   }
-  while (chatModel.chatRunning.value != true) delay(1_000)
   checkForUpdate()
   createUpdateJob()
 }
@@ -212,7 +211,7 @@ fun checkForUpdate() {
     }
     val uiUpdate = if (channel == AppUpdatesChannel.INTERNAL) uiUpdateOffer(release) else null
     if (uiUpdate is UiUpdateOffer.Staged) {
-      if (appPrefs.appUpdateChannel.get() == channel) showUiUpdateStagedAlert()
+      whenChatRuns { if (appPrefs.appUpdateChannel.get() == channel) showUiUpdateStagedAlert() }
       return
     }
     val assets = chooseGitHubReleaseAssets(release)
@@ -251,7 +250,7 @@ fun checkForUpdate() {
                     removeUiUpdates()
                     return@withLongRunningApi
                   }
-                  if (staged) showUiUpdateStagedAlert() else showUpdateAlert(null)
+                  if (staged) whenChatRuns { showUiUpdateStagedAlert() } else showUpdateAlert(null)
                 }
               }) {
                 Text(
@@ -299,6 +298,17 @@ fun checkForUpdate() {
     showUpdateAlert(uiUpdate as? UiUpdateOffer.Download)
   } catch (e: Exception) {
     Log.e(TAG, "Failed to get the latest release: ${e.stackTraceToString()}")
+  }
+}
+
+private fun whenChatRuns(show: () -> Unit) {
+  if (chatModel.chatRunning.value == true) {
+    show()
+  } else {
+    withLongRunningApi {
+      while (chatModel.chatRunning.value != true) delay(1_000)
+      show()
+    }
   }
 }
 
