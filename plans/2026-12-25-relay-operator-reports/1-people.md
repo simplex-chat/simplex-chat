@@ -38,6 +38,31 @@ Subscriber's app:
 | Report view, footer | "✓ sent · ✓✓ recorded by the relay" |
 | Report view, R6 | footer "No relay received the report in 24 hours.", in place of the legend, and the button "Report again" |
 
+Subscriber's app on desktop, light theme.
+Channel info:
+
+![Channel info](images/1-01-channel-info.png)
+
+Channel info after a report:
+
+![Channel info after a report](images/1-02-channel-info-reported.png)
+
+Report screen:
+
+![Report screen](images/1-03-report-screen.png)
+
+Report screen, a text of 9 lines:
+
+![Report screen, a text of 9 lines](images/1-04-report-screen-too-large.png)
+
+Report view:
+
+![Report view](images/1-05-report-view.png)
+
+Report view, R6:
+
+![Report view, R6](images/1-06-report-view-report-again.png)
+
 Subscriber's CLI, the response to `/_report public group` and `/_get public group report`:
 `relays: ‹status›, …`, with the statuses `new`, `sent`, `received`, `error` and `warning`.
 
@@ -51,6 +76,10 @@ it is unread, and the channel is moved up in the chat list.
 | a notice with a text | "Notice: ‹text›" |
 | a notice of a type the app does not know | "Relay notice" |
 
+Owner's app on desktop, light theme, the notices of a relay:
+
+![Notices of a relay](images/1-07-owner-notices.png)
+
 Owner's app, the relay bar above the compose field and the compose field:
 
 | When | Where | Text |
@@ -60,6 +89,23 @@ Owner's app, the relay bar above the compose field and the compose field:
 | every relay of the channel suspended delivery | compose field | "can't broadcast", as when every relay is removed or failed |
 | some relays suspended delivery, the others deliver | relay bar | "‹n› relays not active" |
 | a relay suspended delivery | its row in the expanded relay bar and in "Chat relays" | "suspended" |
+
+Owner's app on desktop, light theme.
+Every relay suspended:
+
+![Every relay suspended](images/1-08-relay-bar-all-suspended.png)
+
+Every relay suspended, the relay bar expanded:
+
+![Every relay suspended, the relay bar expanded](images/1-09-relay-bar-all-suspended-expanded.png)
+
+Two of three relays suspended, the relay bar expanded:
+
+![Two of three relays suspended, the relay bar expanded](images/1-10-relay-bar-some-suspended-expanded.png)
+
+"Chat relays", two of three relays suspended:
+
+![Chat relays, two of three relays suspended](images/1-11-chat-relays.png)
 
 Relay: the notes chat item and the printed line of R7.
 
