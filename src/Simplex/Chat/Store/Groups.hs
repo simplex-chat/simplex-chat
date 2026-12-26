@@ -2097,10 +2097,10 @@ getRelayPublishableGroups db User {userId, userContactId} =
         FROM groups g
         JOIN group_profiles gp ON gp.group_profile_id = g.group_profile_id
         JOIN group_members mu ON mu.group_id = g.group_id AND mu.contact_id = ?
-        WHERE g.user_id = ? AND g.relay_own_status IN (?, ?)
+        WHERE g.user_id = ? AND g.relay_own_status IN (?, ?, ?)
           AND gp.public_group_id IS NOT NULL
       |]
-      (userContactId, userId, RSAccepted, RSActive)
+      (userContactId, userId, RSAccepted, RSAcknowledgedRoster, RSActive)
   where
     toRow ((gId, pgId) :. accessRow) = (gId, pgId, toPublicGroupAccess accessRow)
 

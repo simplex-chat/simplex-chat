@@ -143,7 +143,7 @@ The file contains:
 - the last messages, 50 by default, without disappearing messages and reports;
 - the time of the update.
 
-The relay updates the file when the channel content or profile changes, and every 5 minutes by default.
+The relay updates the file when the channel content or profile changes.
 The relay also writes a CORS configuration for Caddy:
 the web preview can be loaded from any web page
 when `allowEmbedding` of `publicGroupAccess` in the channel profile is true,

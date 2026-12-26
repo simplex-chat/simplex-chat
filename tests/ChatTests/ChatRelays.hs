@@ -21,13 +21,14 @@ import Simplex.Chat.Controller (ChatConfig (..))
 import Simplex.Chat.Protocol (LinkOwnerSig, MsgChatLink (..), MsgContent (..))
 import Simplex.Chat.Types (B64UrlByteString (..), GroupProfile (..))
 import Simplex.Chat.Controller (CorsOrigin (..))
-import Simplex.Chat.Web (WebChannelPreview (..), WebMessage (..), extractOrigin, publicGroupIdFileName, removeStaleFiles, writeCorsConfig)
+import Simplex.Chat.Types.Shared (GroupMemberRole (..))
+import Simplex.Chat.Web (WebChannelPreview (..), WebMemberProfile (memberRole), WebMessage (..), extractOrigin, publicGroupIdFileName, removeStaleFiles, writeCorsConfig)
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.BBS (bbsKeyGen)
 import Simplex.Messaging.Encoding.String (StrEncoding (..))
 import Simplex.Messaging.Util (decodeJSON)
 import qualified Data.Set as S
-import System.Directory (createDirectoryIfMissing, doesFileExist, listDirectory)
+import System.Directory (createDirectoryIfMissing, doesFileExist, getModificationTime, listDirectory, removeFile)
 import System.FilePath (takeExtension, (</>))
 import Test.Hspec hiding (it)
 
@@ -44,11 +45,15 @@ chatRelayTests = do
   describe "web preview" $ do
     it "render messages and members" testWebPreviewRender
     it "incremental render adds new messages" testWebPreviewIncremental
+    it "unchanged preview is not rewritten" testWebPreviewUnchanged
     it "edited and deleted messages" testWebPreviewEditedDeleted
     it "reactions in rendered messages" testWebPreviewReactions
     it "non-public group produces no file" testWebPreviewNonPublic
     it "multiple channels produce multiple files" testWebPreviewMultipleChannels
     it "channel deletion removes preview file" testWebPreviewChannelDeleted
+    it "deleted channel is not published after restart" testWebPreviewDeletedRestart
+    it "relay removal removes preview file" testWebPreviewRelayRemoved
+    it "relay leaving removes preview file" testWebPreviewRelayLeft
     it "removeStaleFiles preserves non-base64url files" testWebPreviewStaleCleanup
     it "generate CORS config" testWebPreviewCors
     it "extractOrigin strips path from URL" testExtractOrigin
@@ -450,6 +455,9 @@ waitPreviewWith webDir check = go 50
 waitPreview :: HasCallStack => FilePath -> IO WebChannelPreview
 waitPreview webDir = waitPreviewWith webDir (const True)
 
+readPreview :: FilePath -> IO WebChannelPreview
+readPreview f = either error id . J.eitherDecode <$> LB.readFile f
+
 testWebPreviewRender :: HasCallStack => TestParams -> IO ()
 testWebPreviewRender ps =
   withWebChannel ps "news" $ \alice relay webDir -> do
@@ -463,7 +471,7 @@ testWebPreviewRender ps =
     length (messages wPreview) `shouldBe` 2
     content (messages wPreview !! 0) `shouldBe` MCText "hello from the channel"
     content (messages wPreview !! 1) `shouldBe` MCText "second message"
-    length (members wPreview) `shouldSatisfy` (>= 1)
+    map memberRole (members wPreview) `shouldBe` [GROwner]
     all (\m -> ts m > read "2020-01-01 00:00:00 UTC") (messages wPreview) `shouldBe` True
     jsonFiles <- filter (\f -> takeExtension f == ".json") <$> listDirectory webDir
     length jsonFiles `shouldBe` 1
@@ -485,6 +493,39 @@ testWebPreviewIncremental ps =
     content (messages p2 !! 0) `shouldBe` MCText "first"
     content (messages p2 !! 1) `shouldBe` MCText "second"
     content (messages p2 !! 2) `shouldBe` MCText "third"
+
+testWebPreviewUnchanged :: HasCallStack => TestParams -> IO ()
+testWebPreviewUnchanged ps = do
+  let webDir = tmpPath ps </> "web_same"
+      opts = relayWebIntervalTestOpts 1 "relay.example.com" webDir Nothing
+  withNewTestChat ps "alice" aliceProfile $ \alice -> do
+    (p1, previewFile, t1, otherFile) <- withNewTestChatOpts ps opts "bob" bobProfile $ \relay -> do
+      _ <- setupRelay alice relay
+      createChannelWithRelayWeb "same" alice relay
+      alice #> "#same first"
+      relay <# "#same> first"
+      p1 <- waitPreviewWith webDir (\p -> length (messages p) == 1)
+      [jsonFile] <- filter (\f -> takeExtension f == ".json") <$> listDirectory webDir
+      let previewFile = webDir </> jsonFile
+      t1 <- getModificationTime previewFile
+      threadDelay 2000000
+      (updatedAt <$> waitPreview webDir) `shouldReturn` updatedAt p1
+      getModificationTime previewFile `shouldReturn` t1
+      createChannelWithRelayWeb "other" alice relay
+      (length . filter (\f -> takeExtension f == ".json") <$> listDirectory webDir) `shouldEventuallyReturn` 2
+      [otherJsonFile] <- filter (\f -> takeExtension f == ".json" && f /= jsonFile) <$> listDirectory webDir
+      pure (p1, previewFile, t1, webDir </> otherJsonFile)
+    removeFile otherFile
+    withTestChatOpts ps opts "bob" $ \relay -> do
+      relay <## "subscribed 5 connections on server localhost"
+      doesFileExist otherFile `shouldEventuallyReturn` True
+      (updatedAt <$> readPreview previewFile) `shouldReturn` updatedAt p1
+      getModificationTime previewFile `shouldReturn` t1
+      alice #> "#same second"
+      relay <# "#same> second"
+      (length . messages <$> readPreview previewFile) `shouldEventuallyReturn` 2
+      p2 <- readPreview previewFile
+      updatedAt p2 `shouldSatisfy` (> updatedAt p1)
 
 testWebPreviewEditedDeleted :: HasCallStack => TestParams -> IO ()
 testWebPreviewEditedDeleted ps =
@@ -562,6 +603,61 @@ testWebPreviewChannelDeleted ps =
     alice <## "#del: you deleted the group (signed)"
     relay <## "#del: alice deleted the group (signed)"
     relay <## "use /d #del to delete the local copy of the group"
+    waitFileDeleted previewFile 50
+
+testWebPreviewDeletedRestart :: HasCallStack => TestParams -> IO ()
+testWebPreviewDeletedRestart ps = do
+  let webDir = tmpPath ps </> "web_del_restart"
+      opts = relayWebTestOpts "relay.example.com" webDir Nothing
+      jsonFiles = filter (\f -> takeExtension f == ".json") <$> listDirectory webDir
+  withNewTestChat ps "alice" aliceProfile $ \alice -> do
+    (deletedFile, liveFile) <- withNewTestChatOpts ps opts "bob" bobProfile $ \relay -> do
+      _ <- setupRelay alice relay
+      createChannelWithRelayWeb "gone" alice relay
+      (length <$> jsonFiles) `shouldEventuallyReturn` 1
+      [goneFile] <- jsonFiles
+      alice ##> "/d #gone"
+      alice <## "#gone: you deleted the group (signed)"
+      relay <## "#gone: alice deleted the group (signed)"
+      relay <## "use /d #gone to delete the local copy of the group"
+      waitFileDeleted (webDir </> goneFile) 50
+      createChannelWithRelayWeb "live" alice relay
+      (length <$> jsonFiles) `shouldEventuallyReturn` 1
+      [liveFile] <- jsonFiles
+      pure (webDir </> goneFile, webDir </> liveFile)
+    removeFile liveFile
+    withTestChatOpts ps opts "bob" $ \relay -> do
+      relay <## "subscribed 3 connections on server localhost"
+      doesFileExist liveFile `shouldEventuallyReturn` True
+      doesFileExist deletedFile `shouldReturn` False
+
+testWebPreviewRelayRemoved :: HasCallStack => TestParams -> IO ()
+testWebPreviewRelayRemoved ps =
+  withWebChannel ps "rem" $ \alice relay webDir -> do
+    alice #> "#rem hello"
+    relay <# "#rem> hello"
+    _ <- waitPreviewWith webDir (\p -> not (null (messages p)))
+    [jsonFile] <- filter (\f -> takeExtension f == ".json") <$> listDirectory webDir
+    let previewFile = webDir </> jsonFile
+    alice ##> "/rm #rem bob"
+    alice <## "#rem: you removed bob from the group (signed)"
+    relay <## "#rem: alice removed you from the group (signed)"
+    relay <## "use /d #rem to delete the group"
+    waitFileDeleted previewFile 50
+
+testWebPreviewRelayLeft :: HasCallStack => TestParams -> IO ()
+testWebPreviewRelayLeft ps =
+  withWebChannel ps "left" $ \alice relay webDir -> do
+    alice #> "#left hello"
+    relay <# "#left> hello"
+    _ <- waitPreviewWith webDir (\p -> not (null (messages p)))
+    [jsonFile] <- filter (\f -> takeExtension f == ".json") <$> listDirectory webDir
+    let previewFile = webDir </> jsonFile
+    relay ##> "/leave #left"
+    relay <## "#left: you left the group (future invitations will be rejected)"
+    relay <## "use /group allow #left to allow future invitations"
+    relay <## "use /d #left to delete the group (also clears the rejection)"
+    alice <## "#left: bob left the group (signed)"
     waitFileDeleted previewFile 50
 
 testWebPreviewStaleCleanup :: HasCallStack => TestParams -> IO ()

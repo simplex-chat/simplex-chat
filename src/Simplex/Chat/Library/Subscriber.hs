@@ -1455,29 +1455,31 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             CFSetShortLink ->
               case (ucGroupId_, auData) of
                 (Just groupId, UserContactLinkData UserContactData {relays = relayLinks}) -> do
-                  (g@(GIK gInfo _), gLink, relays, relaysChanged, newlyActiveLinks) <- withStore $ \db -> do
+                  linkUpdate_ <- withStore $ \db -> do
                     g@(GIK gInfo _) <- getGroupInfoKeys db cxt user groupId
-                    gLink <- getGroupLink db user gInfo
-                    relays <- liftIO $ getGroupRelays db gInfo
-                    (relays', changed, newlyActiveLinks) <- liftIO $ foldrM (updateRelay db) ([], False, []) relays
-                    liftIO $ setGroupInProgressDone db gInfo
-                    pure (g, gLink, relays', changed, newlyActiveLinks)
-                  toView $ CEvtGroupLinkDataUpdated user gInfo gLink relays relaysChanged
-                  let GroupSummary {publicMemberCount} = groupSummary gInfo
-                  -- Owner is counted in publicMemberCount; > 1 means at least one subscriber.
-                  -- TODO [relays] multi-owner: with N owners, threshold should be > N (or use a
-                  -- dedicated subscriber count).
-                  when (fromMaybe 0 publicMemberCount > 1) $
-                    forM_ (L.nonEmpty newlyActiveLinks) $ \newlyActive -> do
-                      allRelayMembers <- withFastStore' $ \db -> getGroupRelayMembers db cxt user gInfo
-                      let recipients =
-                            filter
-                              (\GroupMember {memberStatus, relayLink} ->
-                                 memberStatus == GSMemConnected && relayLink `notElem` map Just newlyActiveLinks)
-                              allRelayMembers
-                          events = XGrpRelayNew <$> newlyActive
-                      unless (null recipients) $
-                        void $ sendGroupMessages user g Nothing False recipients False events
+                    gLink_ <- liftIO $ eitherToMaybe <$> runExceptT (getGroupLink db user gInfo)
+                    forM gLink_ $ \gLink -> liftIO $ do
+                      relays <- getGroupRelays db gInfo
+                      (relays', changed, newlyActiveLinks) <- foldrM (updateRelay db) ([], False, []) relays
+                      setGroupInProgressDone db gInfo
+                      pure (g, gLink, relays', changed, newlyActiveLinks)
+                  forM_ linkUpdate_ $ \(g@(GIK gInfo _), gLink, relays, relaysChanged, newlyActiveLinks) -> do
+                    toView $ CEvtGroupLinkDataUpdated user gInfo gLink relays relaysChanged
+                    let GroupSummary {publicMemberCount} = groupSummary gInfo
+                    -- Owner is counted in publicMemberCount; > 1 means at least one subscriber.
+                    -- TODO [relays] multi-owner: with N owners, threshold should be > N (or use a
+                    -- dedicated subscriber count).
+                    when (fromMaybe 0 publicMemberCount > 1) $
+                      forM_ (L.nonEmpty newlyActiveLinks) $ \newlyActive -> do
+                        allRelayMembers <- withFastStore' $ \db -> getGroupRelayMembers db cxt user gInfo
+                        let recipients =
+                              filter
+                                (\GroupMember {memberStatus, relayLink} ->
+                                   memberStatus == GSMemConnected && relayLink `notElem` map Just newlyActiveLinks)
+                                allRelayMembers
+                            events = XGrpRelayNew <$> newlyActive
+                        unless (null recipients) $
+                          void $ sendGroupMessages user g Nothing False recipients False events
                   where
                     updateRelay :: DB.Connection -> GroupRelay -> ([GroupRelay], Bool, [ShortLinkContact]) -> IO ([GroupRelay], Bool, [ShortLinkContact])
                     updateRelay db relay@GroupRelay {relayLink, relayStatus} (acc, changed, newlyActiveLinks) =
@@ -1841,7 +1843,9 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               action cmdData
           | otherwise -> err cmdId $ "not matching connection id or unexpected response, corrId = " <> show corrId
         Just CommandData {cmdId, cmdConnId = Nothing} -> err cmdId $ "no command connection id, corrId = " <> show corrId
-        Nothing -> throwChatError . CEAgentCommandError $ "command not found, corrId = " <> show corrId
+        Nothing -> do
+          void $ withStore $ \db -> getConnectionEntity db cxt user $ AgentConnId agentConnId
+          throwChatError . CEAgentCommandError $ "command not found, corrId = " <> show corrId
       where
         err cmdId msg = do
           withStore' $ \db -> updateCommandStatus db user cmdId CSError
@@ -3842,7 +3846,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
       withStore $ \db -> setMemberVectorRelationConnected db refMem sendingMem MRReferencedConnected
 
     xGrpMemDel :: GroupInfoKeys -> Maybe GroupMember -> GroupMember -> MemberId -> Bool -> Maybe VersionRoster -> Bool -> Maybe LinkNotice -> VerifiedMsg 'Json -> RcvMessage -> UTCTime -> Bool -> CM (Maybe DeliveryJobScope)
-    xGrpMemDel g@(GIK gInfo@GroupInfo {membership} gks) fwdRelay_ m@GroupMember {memberRole = senderRole} memId withMessages rosterVer_ silent notice_ verifiedMsg msg@RcvMessage {msgSigned} brokerTs forwarded = do
+    xGrpMemDel g@(GIK gInfo@GroupInfo {groupId, membership} gks) fwdRelay_ m@GroupMember {memberRole = senderRole} memId withMessages rosterVer_ silent notice_ verifiedMsg msg@RcvMessage {msgSigned} brokerTs forwarded = do
       let GroupMember {memberId = membershipMemId} = membership
           trusted removed = not forwarded || (useRelays' gInfo && msgSigned == Just MSSVerified) || (not (useRelays' gInfo) && maybe False (trustedForwarder removed) fwdRelay_)
           silent' removed = trusted removed && silent
@@ -3862,6 +3866,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               withStore' $ \db -> do
                 updateGroupMemberStatus db userId membership GSMemRemoved
                 when (maybe False (/= RSRejected) (relayOwnStatus gInfo)) $ updateRelayOwnStatus_ db gInfo RSInactive
+              atomically . (`channelRemoved` groupId) =<< ask
               let membership' = membership {memberStatus = GSMemRemoved}
               when withMessages $ deleteMessages gInfo membership'
               deleteMemberItem msg gInfo RGEUserDeleted

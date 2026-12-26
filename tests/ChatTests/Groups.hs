@@ -75,7 +75,7 @@ import Simplex.Messaging.Server.Env.STM hiding (subscriptions)
 import Simplex.Messaging.Transport
 import Simplex.Messaging.Util (($>>=))
 import Simplex.Messaging.Version
-import System.Directory (copyFile, doesFileExist)
+import System.Directory (copyFile, doesFileExist, listDirectory)
 import System.FilePath ((</>))
 import System.IO (BufferMode (..), IOMode (..), hClose, hGetLine, hPutStrLn, hSetBuffering)
 import System.Timeout (timeout)
@@ -438,6 +438,7 @@ chatGroupTests = do
       it "relay should stop delivery when channel link on own server is deleted" testRelayLinkAuthOwnServer
       it "relay should keep delivery when channel link is deleted without own server domains" testRelayLinkAuthNoOwnServers
       it "relay should stop serving while channel link on own server is blocked" testRelayLinkBlockedOwnServer
+      it "relay should remove channel web page when its link is absent from channel link data" testRelayLinkAbsentWebPage
       it "should update channel preferences (signed)" testChannelUpdatePrefsSigned
       it "should change member role (signed)" testChannelChangeRoleSigned
       it "acceptance from a channel moderator is refused" testChannelAcceptFromModeratorRefused
@@ -12085,7 +12086,10 @@ prepareChannel :: String -> TestCC -> TestCC -> IO (String, String)
 prepareChannel = prepareChannel' 1
 
 prepareChannel' :: Int -> String -> TestCC -> TestCC -> IO (String, String)
-prepareChannel' relayId gName owner relay = do
+prepareChannel' = prepareChannel_ ""
+
+prepareChannel_ :: String -> Int -> String -> TestCC -> TestCC -> IO (String, String)
+prepareChannel_ relaySfx relayId gName owner relay = do
   owner ##> ("/public group relays=1 #" <> gName)
   owner <## ("group #" <> gName <> " is created")
   owner <## "wait for selected relay(s) to join, then you can invite members via group link"
@@ -12093,7 +12097,7 @@ prepareChannel' relayId gName owner relay = do
   concurrentlyN_
     [ do
         owner <## ("#" <> gName <> ": group link relays updated, current relays:")
-        owner <## ("  - relay id " <> show relayId <> ": active")
+        owner <## ("  - relay id " <> show relayId <> ": active" <> relaySfx)
         owner <## "group link:"
         _ <- getTermLine owner
         pure (),
@@ -13127,10 +13131,13 @@ testRelayLinkBlockedOwnServer :: HasCallStack => TestParams -> IO ()
 testRelayLinkBlockedOwnServer ps =
   withSmpServer' serverCfg' $
     withNewTestChatOpts ps ownerOpts "alice" aliceProfile $ \alice ->
-      withNewTestChatCfgOpts ps testCfg {relayChecksInterval = 1} relayOwnServerTestOpts "bob" bobProfile $ \bob ->
+      withNewTestChatCfgOpts ps testCfg {relayChecksInterval = 1} relayOpts "bob" bobProfile $ \bob ->
         withNewTestChat ps "cath" cathProfile $ \cath -> do
-          (shortLink, fullLink) <- prepareChannel1Relay "team" alice bob
+          _ <- setupRelay alice bob
+          (shortLink, fullLink) <- prepareChannel_ ", web: relay.example.com" 1 "team" alice bob
           memberJoinChannel "team" [bob] [alice] shortLink fullLink cath
+          (length <$> previewFiles) `shouldEventuallyReturn` 1
+          webFiles <- previewFiles
           [Only (Binary sndId)] <- withCCAgentTransaction alice $ \db -> DB.query_ db "SELECT snd_id FROM rcv_queues WHERE link_id IS NOT NULL"
           let linkQueue = B.unpack $ strEncode (sndId :: ByteString)
               blockLink = do
@@ -13142,19 +13149,35 @@ testRelayLinkBlockedOwnServer ps =
                 [_, r] <- controlPortCommands ["auth admin", "unblock " <> linkQueue]
                 r `shouldStartWith` "ok, queue unblocked"
           blockLink
+          previewFiles `shouldEventuallyReturn` []
           unblockLink
           relayOwnStatusShouldBe bob "active"
+          previewFiles `shouldEventuallyReturn` webFiles
           skipBlockedErrors alice
           alice #> "#team hi"
           bob <# "#team> hi"
           cath <# "#team> hi [>>]"
           blockLink
+          previewFiles `shouldEventuallyReturn` []
           withCCTransaction bob $ \db ->
             DB.execute_ db "UPDATE user_contact_links SET short_link_contact = (SELECT group_link FROM group_profiles WHERE group_link IS NOT NULL) WHERE group_id IS NOT NULL"
           unblockLink
           relayOwnStatusShouldBe bob "inactive"
+          previewFiles `shouldReturn` []
           skipBlockedErrors alice
+          alice ##> "/set welcome #team welcome to team"
+          alice <## "welcome message changed to:"
+          alice <## "welcome to team"
+          bob <## "alice updated group #team: (signed)"
+          bob <## "welcome message changed to:"
+          bob <## "welcome to team"
+          threadDelay 1000000
+          previewFiles `shouldReturn` []
   where
+    webDir = tmpPath ps </> "web_blocked"
+    previewFiles = webPreviewFiles webDir
+    webOpts = relayWebTestOpts "relay.example.com" webDir Nothing
+    relayOpts = webOpts {coreOptions = (coreOptions webOpts :: CoreChatOpts) {ownServerDomains = ["localhost"]}}
     blockedError :: String
     blockedError = "error: connection blocked by server operator: spam"
     skipBlockedErrors cc =
@@ -13169,6 +13192,24 @@ testRelayLinkBlockedOwnServer ps =
       h <- N.socketToHandle sock ReadWriteMode
       hSetBuffering h LineBuffering
       (replicateM_ 2 (hGetLine h) >> forM cmds (\cmd -> hPutStrLn h cmd >> hGetLine h)) `finally` hClose h
+
+testRelayLinkAbsentWebPage :: HasCallStack => TestParams -> IO ()
+testRelayLinkAbsentWebPage ps =
+  withNewTestChat ps "alice" aliceProfile $ \alice ->
+    withNewTestChatCfgOpts ps testCfg {relayChecksInterval = 1} (relayWebTestOpts "relay.example.com" webDir Nothing) "bob" bobProfile $ \bob -> do
+      _ <- setupRelay alice bob
+      _ <- prepareChannel_ ", web: relay.example.com" 1 "team" alice bob
+      relayOwnStatusShouldBe bob "active"
+      (length <$> webPreviewFiles webDir) `shouldEventuallyReturn` 1
+      withCCTransaction bob $ \db ->
+        DB.execute_ db "UPDATE user_contact_links SET short_link_contact = (SELECT group_link FROM group_profiles WHERE group_link IS NOT NULL) WHERE group_id IS NOT NULL"
+      relayOwnStatusShouldBe bob "inactive"
+      webPreviewFiles webDir `shouldEventuallyReturn` []
+  where
+    webDir = tmpPath ps </> "web_absent"
+
+webPreviewFiles :: FilePath -> IO [FilePath]
+webPreviewFiles webDir = filter (".json" `isSuffixOf`) <$> listDirectory webDir
 
 relayOwnStatusShouldBe :: HasCallStack => TestCC -> T.Text -> IO ()
 relayOwnStatusShouldBe relay status = relayOwnStatusesShouldBe relay [status]
