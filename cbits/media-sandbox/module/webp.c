@@ -104,6 +104,25 @@ static void read_chunk(const WebPDemuxer *demux, const char *fourcc, const uint8
   }
 }
 
+static const char *open_frame(const WebPIterator *iter, uint32_t canvas_width, uint32_t canvas_height, uint32_t width, uint32_t height,
+                              WebPDecoderConfig *config, int *x, int *y, int *w, int *h)
+{
+  VP8StatusCode status;
+
+  if (!WebPInitDecoderConfig(config))
+    return status_error(VP8_STATUS_INVALID_PARAM);
+  if ((status = WebPGetFeatures(iter->fragment.bytes, iter->fragment.size, &config->input)) != VP8_STATUS_OK)
+    return status_error(status);
+  scaled_span(canvas_width, width, iter->x_offset, config->input.width, x, w);
+  scaled_span(canvas_height, height, iter->y_offset, config->input.height, y, h);
+  if (*w != config->input.width || *h != config->input.height) {
+    config->options.use_scaling = 1;
+    config->options.scaled_width = *w;
+    config->options.scaled_height = *h;
+  }
+  return NULL;
+}
+
 static const char *decode_frame(const WebPIterator *iter, uint32_t canvas_width, uint32_t canvas_height, uint32_t width, uint32_t height,
                                 int animated, int four_channels, Image *image)
 {
@@ -111,16 +130,13 @@ static const char *decode_frame(const WebPIterator *iter, uint32_t canvas_width,
   VP8StatusCode status;
   size_t channels, stride, bytes, offset, i;
   int x, y, w, h, alpha;
+  const char *error = open_frame(iter, canvas_width, canvas_height, width, height, &config, &x, &y, &w, &h);
 
-  if (!WebPInitDecoderConfig(&config))
-    return status_error(VP8_STATUS_INVALID_PARAM);
-  if ((status = WebPGetFeatures(iter->fragment.bytes, iter->fragment.size, &config.input)) != VP8_STATUS_OK)
-    return status_error(status);
+  if (error)
+    return error;
   alpha = animated || config.input.has_alpha;
   channels = alpha || four_channels ? 4 : 3;
   image->layout = alpha ? LAYOUT_RGBA8 : four_channels ? LAYOUT_RGBX8 : LAYOUT_RGB8;
-  scaled_span(canvas_width, width, iter->x_offset, config.input.width, &x, &w);
-  scaled_span(canvas_height, height, iter->y_offset, config.input.height, &y, &h);
   stride = width * channels;
   bytes = stride * height;
   offset = (size_t)y * stride + (size_t)x * channels;
@@ -131,11 +147,6 @@ static const char *decode_frame(const WebPIterator *iter, uint32_t canvas_width,
   config.output.u.RGBA.rgba = image->pixels + offset;
   config.output.u.RGBA.stride = (int)stride;
   config.output.u.RGBA.size = bytes - offset;
-  if (w != config.input.width || h != config.input.height) {
-    config.options.use_scaling = 1;
-    config.options.scaled_width = w;
-    config.options.scaled_height = h;
-  }
   if ((status = WebPDecode(iter->fragment.bytes, iter->fragment.size, &config)) != VP8_STATUS_OK)
     return status_error(status);
   if (image->layout == LAYOUT_RGBX8)
@@ -218,14 +229,11 @@ static const char *stream_frame(const WebPIterator *iter, uint32_t canvas_width,
   Canvas canvas;
   uint8_t *rows;
   int x, y, w, h;
+  const char *error = open_frame(iter, canvas_width, canvas_height, width, height, &config, &x, &y, &w, &h);
 
-  if (!WebPInitDecoderConfig(&config))
-    return status_error(VP8_STATUS_INVALID_PARAM);
-  if ((status = WebPGetFeatures(iter->fragment.bytes, iter->fragment.size, &config.input)) != VP8_STATUS_OK)
-    return status_error(status);
+  if (error)
+    return error;
   image->layout = animated || config.input.has_alpha ? LAYOUT_RGBA8 : LAYOUT_RGBX8;
-  scaled_span(canvas_width, width, iter->x_offset, config.input.width, &x, &w);
-  scaled_span(canvas_height, height, iter->y_offset, config.input.height, &y, &h);
   canvas = (Canvas){malloc((size_t)width * FRAME_ROWS * 4), width, (uint32_t)x, (uint32_t)w, image->layout, colour_prepare(image, image->layout)};
   rows = malloc((size_t)w * FRAME_ROWS * 4);
   if (!canvas.rows || !rows) {
@@ -238,11 +246,6 @@ static const char *stream_frame(const WebPIterator *iter, uint32_t canvas_width,
   config.output.u.RGBA.rgba = rows;
   config.output.u.RGBA.stride = w * 4;
   config.output.u.RGBA.size = (size_t)w * h * 4;
-  if (w != config.input.width || h != config.input.height) {
-    config.options.use_scaling = 1;
-    config.options.scaled_width = w;
-    config.options.scaled_height = h;
-  }
   blank_rows(&canvas, 0, (uint32_t)y);
   status = WebPDecodeRows(iter->fragment.bytes, iter->fragment.size, &config, rows, frame_rows, &canvas);
   if (status == VP8_STATUS_OK)
