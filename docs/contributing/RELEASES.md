@@ -1,4 +1,4 @@
-# Library and package releases
+# Library, package and app releases
 
 ## Releases
 
@@ -133,6 +133,62 @@ Versions unpublished after a failure: published by the next push to the branch.
 The package tests of 5 platforms are not required.
 
 A version pinned in the same commit that bumps `simplex-chat` or `@simplex-chat/types` is on npm after that run: the MCP version is published by a later push to the branch, and the run shows a notice that names the pinned version.
+
+## App release
+
+1. On master for a beta or a new stable release, or on stable for a stable release, after `git pull` and `git fetch --tags`,
+   with the iOS core prepared by `scripts/ios/prepare.sh` when iOS is released:
+
+   ```
+   python3 scripts/release.py beta | stable | stable new [android] [desktop] [ios]
+   ```
+
+   All three platforms when none is listed.
+
+   Version, from the `v*` tags of simplex-chat/simplex-chat:
+   - `stable`: the version of the last stable release, its patch component one higher
+   - `beta`: the open beta's next beta number, or the first beta of the version after the last stable release
+   - `stable new`: the stable release of the open beta's version
+
+   | Command | Last releases | Android and desktop | iOS | Tag |
+   |---|---|---|---|---|
+   | `beta` | v7.1.10 | 7.2-beta.0 | 7.2 | v7.2.0-beta.0 |
+   | `beta` | v7.1.10, v7.2.0-beta.0 | 7.2-beta.1 | 7.2 | v7.2.0-beta.1 |
+   | `stable new` | v7.1.10, v7.2.0-beta.3 | 7.2 | 7.2 | v7.2.0 |
+   | `stable` | v7.1.10, v7.2.0-beta.3 | 7.1.11 | 7.1.11 | v7.1.11 |
+
+   Build numbers: one above HEAD's, the working tree's and those of release.json in simplex-chat-test;
+   Android also two above the last stable release's, as F-Droid builds each stable release with two version codes.
+
+   Written, for the listed platforms:
+   - `android.version_name`, `android.version_code`, `desktop.version_name` and `desktop.version_code`
+     of `apps/multiplatform/gradle.properties`
+   - `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` of `apps/ios/SimpleX.xcodeproj/project.pbxproj`
+     (`scripts/ios/update-version.sh`), and the names of the iOS core library (`scripts/ios/update-pbxproj.sh`)
+
+   Printed: the commit subject, as `7.2-beta.0: android 417, desktop 189, ios 387`.
+
+   The release entry of `scripts/flatpak/chat.simplex.simplex.metainfo.xml` is written by hand.
+
+2. The apps uploaded to the App Store and Google Play, and their processing confirmed.
+   When processing fails, the command again with the failed platforms raises their numbers,
+   as `python3 scripts/release.py beta ios`.
+
+3. Commit with the printed subject, then:
+
+   ```
+   python3 scripts/release.py tag
+   ```
+
+   Checked: HEAD changes the version names to a release version, and its subject names that version
+   and the changed build numbers; the tag is new.
+
+   Written: the tag of the version, as `v7.2.0-beta.0`, signed when git has `user.signingkey`.
+
+4. Push the commit and the tag. Run of `build.yml` on the tag:
+   - the release with the desktop apps and the CLI
+   - `release-numbers`: the build numbers written to release.json of simplex-chat-test,
+     after approval in the environment internal-release, so that later alphas build above them
 
 ## Local publication
 

@@ -346,9 +346,6 @@ class Repo:
         (self.path / file).parent.mkdir(parents=True, exist_ok=True)
         (self.path / file).write_text(text)
 
-    def read(self, file: str) -> str:
-        return (self.path / file).read_text()
-
     def set_numbers(self, gradle: str = properties(), xcode: str = pbxproj()) -> None:
         self.write(PROPERTIES, gradle)
         self.write(PBXPROJ, xcode)
@@ -588,38 +585,6 @@ class BuildNumbersTest(ScriptTest):
         result = self.build_numbers("next")
         self.assertEqual((result.returncode, result.stdout), (5, ""))
         self.assertIn("release.json has 1400, more than 1000 above 399 in master", result.stderr)
-
-    def test_bump_sets_android_two_above_master_for_f_droid_and_records_the_numbers(self):
-        self.repo.set_numbers(properties(android_name="7.1.6", desktop_name="7.1.6"), pbxproj(version="7.1.6"))
-        last = last_release(numbered(398, 175, 372, "c0"))
-        self.respond("gh", last, last, {"commit": {"sha": "commit2"}})
-        result = self.build_numbers("bump")
-        self.assertEqual(
-            (result.returncode, result.stdout, result.stderr),
-            (0, "7.1.6: android 401, desktop 177, ios 374\n", "::notice title=simplex-chat-test::release.json has the build numbers of 7.1.6-177\n"),
-        )
-        self.assertEqual(self.repo.read(PROPERTIES), properties(401, 177, "7.1.6", "7.1.6"))
-        self.assertEqual(self.repo.read(PBXPROJ), pbxproj((374, 374, 374), "7.1.6"))
-        self.assertEqual(self.repo.head(), self.commit)
-        self.assertEqual(self.written(), [{"message": "7.1.6-177", "content": compact_b64(numbered(401, 177, 374, "c0", "7.1.6")), "sha": "blob1"}])
-
-    def test_bump_changes_no_file_when_the_numbers_are_not_recorded(self):
-        last = last_release(numbered(398, 175, 372, "c0"))
-        self.respond("gh", last, last, None, last, None, last, None)
-        result = self.build_numbers("bump")
-        self.assertEqual((result.returncode, result.stdout), (1, ""))
-        self.assertEqual(self.repo.git("status", "--porcelain"), "")
-
-    def test_bump_sets_the_build_numbers_one_above_the_last_release(self):
-        last = last_release(numbered(405, 180, 378, "c1"))
-        self.respond("gh", last, last, {"commit": {"sha": "commit2"}})
-        result = self.build_numbers("bump")
-        self.assertEqual(
-            (result.returncode, result.stdout, result.stderr),
-            (0, "7.1.5: android 406, desktop 181, ios 379\n", "::notice title=simplex-chat-test::release.json has the build numbers of 7.1.5-181\n"),
-        )
-        self.assertEqual(self.repo.read(PROPERTIES), properties(406, 181))
-        self.assertEqual(self.repo.read(PBXPROJ), pbxproj((379, 379, 379)))
 
 
 class EarlierRunTest(ScriptTest):
