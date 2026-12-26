@@ -50,7 +50,7 @@ The `useradd -m` flag creates its home directory `/home/relay`, where the guide 
 
 ## Run the relay
 
-Run the relay as a `systemd` service. With `--headless` it starts without any interactive prompts. It creates its profile and address on the first start, and writes its output to the journal.
+Run the relay as a `systemd` service. With `--headless` and `--yes-migrate` it starts without any interactive prompts. It creates its profile and address on the first start, and writes its output to the journal.
 
 Create a run script `/usr/local/bin/relay-run`:
 
@@ -59,6 +59,7 @@ Create a run script `/usr/local/bin/relay-run`:
 exec /usr/local/bin/simplex-chat-relay \
   --relay \
   --headless \
+  --yes-migrate \
   --user-display-name "My Relay" \
   --user-image-file /home/relay/avatar.png \
   -d /home/relay/relay
@@ -106,9 +107,12 @@ https://smp4.simplex.im/r#73iEnnvCqPTVGArCAWUcRaj5hxRb7TbPCSZ2JY2VjCQ
 | --- | --- |
 | `--relay` | Run as a chat relay. Required. |
 | `--headless` | Don't ask interactive questions; create the profile and address automatically. On first start it also needs `--user-display-name`. |
+| `--yes-migrate` | Apply the database migrations of a new version at start without asking. Under systemd or Docker, no console is available for the question. |
 | `--user-display-name NAME` | The relay's display name. Creates the profile on first start; on later starts it must match the existing profile. |
 | `--user-image-file FILE` | The relay's picture, from a `.png`, `.jpg` or `.jpeg` file, cropped to a square and resized to the profile image limit. Applied **only when the profile is created**; ignored afterwards. |
 | `--relay-address-server SERVER` | Create the relay address on a specific SMP server, e.g. `smp://<fingerprint>@smp.example.com`. By default a preset server is used. Requires `--relay`. |
+| `--own-server-domains DOMAINS` | Comma-separated domains of the servers you trust, e.g. `simplex.im,example.com`, subdomains included. When a channel link on these servers is deleted or blocked, the relay stops delivering the channel's messages. It checks the link of each channel it serves, `--relay-checks-concurrency` at once, 5 minutes after it starts and 5 minutes after each previous check, and resumes delivery when the link lists the relay again; one day after the link is deleted, it deletes its connections of the channel and stops checking the link. Without this option, the relay prints a warning at start and keeps delivering. |
+| `--relay-checks-concurrency COUNT` | Channel links the relay reads at once when it checks them, 8 by default. |
 
 ### Get the relay address
 
@@ -139,7 +143,8 @@ The relay can also be built and run with Docker Compose, using PostgreSQL for st
    cd simplex-chat/scripts/relay
    ```
 
-2. Copy the example environment file, then set `RELAY_NAME`, `RELAY_WEB_DOMAIN` and `POSTGRES_PASSWORD` in it:
+2. Copy the example environment file, then set `RELAY_NAME`, `RELAY_WEB_DOMAIN` and `POSTGRES_PASSWORD` in it,
+   and `RELAY_OWN_SERVER_DOMAINS` for the option `--own-server-domains`:
 
    ```sh
    cp .env.example .env
@@ -168,6 +173,19 @@ The relay can also be built and run with Docker Compose, using PostgreSQL for st
    ```sh
    cat out/relay-address.txt
    ```
+
+To update the relay, pull the repository, then build and start again:
+
+```sh
+git pull
+docker compose build
+docker compose up -d
+```
+
+Make local changes in `docker-compose.override.yml`, not in the files of the repository, so that `git pull` succeeds.
+The image is built from the commit set by `CHAT_REF` in the `Dockerfile`;
+`docker compose build --build-arg CHAT_REF=<ref>` builds another tag, branch or commit
+that can be built with the Dockerfile's GHC 9.14.2: master can, stable cannot.
 
 To give the relay a picture, put a small `.png`/`.jpg`/`.jpeg` file (large images are rejected) next to the compose file and add a `docker-compose.override.yml`:
 

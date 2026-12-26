@@ -48,7 +48,7 @@ actual fun shareFile(text: String, fileSource: CryptoFile) {
   withLongRunningApi {
     FileChooserLauncher(false) { to: URI? ->
       if (to != null) {
-        val absolutePath = if (fileSource.isAbsolutePath) fileSource.filePath else getAppFilePath(fileSource.filePath)
+        val absolutePath = fileSourcePath(fileSource) ?: return@FileChooserLauncher
         if (fileSource.cryptoArgs != null) {
           try {
             decryptCryptoFile(absolutePath, fileSource.cryptoArgs, to.toFile().absolutePath)
@@ -76,11 +76,12 @@ actual fun openFile(fileSource: CryptoFile) {
 }
 
 fun filePathForShare(fileSource: CryptoFile): String? {
+  val filePath = plainAppFilePath(fileSource.filePath) ?: return null
   return if (fileSource.cryptoArgs != null) {
     val tmpFile = File(tmpDir, fileSource.filePath)
     tmpFile.deleteOnExit()
     try {
-      decryptCryptoFile(getAppFilePath(fileSource.filePath), fileSource.cryptoArgs ?: return null, tmpFile.absolutePath)
+      decryptCryptoFile(filePath, fileSource.cryptoArgs ?: return null, tmpFile.absolutePath)
     } catch (e: Exception) {
       Log.e(TAG, "Unable to decrypt crypto file: " + e.stackTraceToString())
       AlertManager.shared.showAlertMsg(title = generalGetString(MR.strings.error), text = e.stackTraceToString())
@@ -88,6 +89,6 @@ fun filePathForShare(fileSource: CryptoFile): String? {
     }
     tmpFile.absolutePath
   } else {
-    getAppFilePath(fileSource.filePath)
+    filePath
   }
 }

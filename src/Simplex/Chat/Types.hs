@@ -553,6 +553,8 @@ relayServesGroup :: GroupInfo -> Bool
 relayServesGroup GroupInfo {relayOwnStatus} = case relayOwnStatus of
   Just RSInactive -> False
   Just RSRejected -> False
+  Just RSLinkBlocked -> False
+  Just RSLinkAuth -> False
   _ -> True
 
 publicGroupEditor :: GroupInfo -> GroupMember -> Bool
@@ -1961,6 +1963,7 @@ data Connection = Connection
     viaUserContactLink :: Maybe Int64, -- user contact link ID, if connected via "user address"
     viaGroupLink :: Bool, -- whether contact connected via group link
     groupLinkId :: Maybe GroupLinkId,
+    viaShortLink :: Maybe ShortLinkContact,
     xContactId :: Maybe XContactId,
     customUserProfileId :: Maybe Int64,
     connType :: ConnType,
