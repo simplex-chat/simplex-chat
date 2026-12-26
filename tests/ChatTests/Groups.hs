@@ -62,7 +62,7 @@ import Simplex.Chat.Types.UITheme (ChatLayout (..))
 import Simplex.Messaging.Agent (createConnection, joinConnection, prepareConnectionToJoin, sendMessages, vrValue)
 import Simplex.Messaging.Agent.Client (agentClientStore)
 import Simplex.Messaging.Agent.Env.SQLite
-import Simplex.Messaging.Agent.Protocol (AEvent (MERR, MWARN), AgentErrorType (INTERNAL), ConnId, CreatedConnLink (..), SConnectionMode (..), UserLinkData (..))
+import Simplex.Messaging.Agent.Protocol (AEvent (MERR), AgentErrorType (INTERNAL), ConnId, CreatedConnLink (..), SConnectionMode (..), UserLinkData (..))
 import Simplex.Messaging.Agent.RetryInterval
 import Simplex.Messaging.Agent.Store.AgentStore (maybeFirstRow, withTransaction)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
@@ -111,6 +111,7 @@ chatGroupTests = do
     it "complete long messages of two members whose blocks are interleaved" testGroupLongMessagesInterleaved
     it "complete long messages of two members whose blocks are interleaved by forwarding" testGroupLongMessagesInterleavedForwarded
     it "mention the user in a continuation" testGroupLongMessageMention
+    it "show a long message received by each member at its last block" testGroupLongMessageRcvd
     it "send signed message over one block only by its signature whole" testGroupSignedMessageAtBlockLimit
     it "chain addresses in group messages are signed" testGroupChainAddressSigned
     it "create group with incognito membership" testNewGroupIncognito
@@ -913,10 +914,33 @@ testGroupLongMessageMention ps = do
         sendRawBody bob bobToAlice "\1\2\3\9" $ XMsgCont (SharedMsgId "\1\2\3\8") " @alice"
         alice <## " @alice"
 
+testGroupLongMessageRcvd :: HasCallStack => TestParams -> IO ()
+testGroupLongMessageRcvd =
+  testChat3 aliceProfile bobProfile cathProfile $
+    \alice bob cath -> do
+      createGroup3 "team" alice bob cath
+      Right _ <- sendChatCmdStr (chatController alice) ("#team " <> multilineText 'й' 16)
+      concurrently_
+        (receiveLongText bob "#team alice> " "" $ multilineText 'й' 16)
+        (receiveLongText cath "#team alice> " "" $ multilineText 'й' 16)
+      ciId <- lastItemId alice
+      memberSndStatuses alice ciId `shouldEventuallyReturn` ["snd_rcvd ok complete", "snd_rcvd ok complete"]
+      sndItemStatus alice ciId `shouldReturn` "snd_rcvd ok complete"
+
 sndItemStatus :: TestCC -> String -> IO String
 sndItemStatus cc ciId = do
   [Only st] <- withCCTransaction cc $ \db -> DB.query db "SELECT item_status FROM chat_items WHERE chat_item_id = ?" (Only (read ciId :: Int64))
-  pure $ takeWhile (/= ' ') st
+  pure st
+
+memberSndStatuses :: TestCC -> String -> IO [String]
+memberSndStatuses cc ciId =
+  map fromOnly
+    <$> withCCTransaction cc (\db -> DB.query db "SELECT group_snd_item_status FROM group_snd_item_statuses WHERE chat_item_id = ? ORDER BY group_member_id" (Only (read ciId :: Int64)))
+
+itemDeliveryStatuses :: TestCC -> String -> IO [String]
+itemDeliveryStatuses cc ciId =
+  map fromOnly
+    <$> withCCTransaction cc (\db -> DB.query db "SELECT d.delivery_status FROM chat_item_messages i JOIN msg_deliveries d ON d.message_id = i.message_id WHERE i.chat_item_id = ? ORDER BY d.agent_msg_id" (Only (read ciId :: Int64)))
 
 pendingDeliveries :: TestCC -> String -> IO Int
 pendingDeliveries cc ciId = do
@@ -931,9 +955,6 @@ itemAgentMsgIds cc ciId =
 
 agentMsgError :: TestCC -> ConnId -> Int64 -> IO ()
 agentMsgError cc connId msgId = runReaderT (runExceptT $ processAgentMessage "" connId $ MERR msgId $ INTERNAL "test") (chatController cc) >>= either (fail . show) pure
-
-agentMsgWarning :: TestCC -> ConnId -> Int64 -> IO ()
-agentMsgWarning cc connId msgId = runReaderT (runExceptT $ processAgentMessage "" connId $ MWARN msgId $ INTERNAL "test") (chatController cc) >>= either (fail . show) pure
 
 sendRawBody :: MsgEncodingI e => TestCC -> ConnId -> ByteString -> ChatMsgEvent e -> IO ()
 sendRawBody cc connId sharedId evt = agentSendBody cc connId $ chatMsgToBody $ ChatMessage supportedChatVRange (Just $ SharedMsgId sharedId) evt

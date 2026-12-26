@@ -424,18 +424,22 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
 - Place: the SimpleX group of the session, the owner's answer to finding L7 of the review of #8555.
 - Shapes: R11.
 
-### D40. The send error of any part
-- Decision: the error of a continuation replaces "received" of the earlier blocks.
-- Every other report changes the status as on master.
-- The rule is written in master's status update (owner, review of #8555, 2026-12-26).
-- This applies to contact chats only.
-  In groups, member statuses are as on master, and a member's error never shows on the item (owner, 2026-12-26).
-- Recipients do not track lost continuations, as before.
+### D40. The delivery status of a long message
+- Decision: a long message is "sent" and "received" when its last block is.
+  - Its first block makes it "partially sent" and "partially received".
+  - A middle block changes the status only by its error.
+- The recipient sends a delivery receipt for the first block, as for any new message,
+  and for the continuation that completes the message; middle continuations get none.
+- An error of a block replaces any status except "received" of the last block.
+  The first block's error does not replace its own partial status.
+- In groups the same holds for each member's delivery status, which gets "partially sent" and "partially received".
+  The group message is "received" when every member received every block, and "partially received" before.
+- Messages of one block and edits are as on master.
 - A failure at send time stays a chat error.
-- Date: 2026-12-25.
-- Place: the SimpleX group of the session, the owner's answers to item 6 of the behaviour changes of #8555:
-  - the status map, confirmed;
-  - option A, continuation rows marked in `chat_item_messages`, without a reset at edit.
+- Date: 2026-12-25; changed 2026-12-26.
+- Place: the SimpleX group of the session:
+  - the owner's answers to item 6 of the behaviour changes of #8555, option A;
+  - the change: the owner's review of #8555, continuations with their own receipts and partial statuses.
 - Shapes:
   - R12;
   - part 3, sections 1.7, 2.2, 5 and 7.

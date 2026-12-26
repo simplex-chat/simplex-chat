@@ -4837,21 +4837,21 @@ public enum GroupSndStatus: Decodable, Hashable {
     case new
     case forwarded
     case inactive
-    case sent
-    case rcvd(msgRcptStatus: MsgReceiptStatus)
+    case sent(sndProgress: SndCIStatusProgress)
+    case rcvd(msgRcptStatus: MsgReceiptStatus, sndProgress: SndCIStatusProgress)
     case error(agentError: SndError)
     case warning(agentError: SndError)
     case invalid(text: String)
 
-    public func statusIcon(_ metaColor: Color, _ primaryColor: Color = .accentColor) -> (Image, Color) {
+    public func statusIcon(_ metaColor: Color, _ paleMetaColor: Color, _ primaryColor: Color = .accentColor) -> (Image, Color) {
         switch self {
         case .new: (Image(systemName: "ellipsis"), metaColor)
         case .forwarded: (Image(systemName: "chevron.forward.2"), metaColor)
         case .inactive: (Image(systemName: "person.badge.minus"), metaColor)
-        case .sent: (Image("checkmark.wide"), metaColor)
-        case let .rcvd(msgRcptStatus):
+        case let .sent(sndProgress): (Image("checkmark.wide"), sndProgress == .partial ? paleMetaColor : metaColor)
+        case let .rcvd(msgRcptStatus, sndProgress):
             switch msgRcptStatus {
-            case .ok: (Image("checkmark.2"), metaColor)
+            case .ok: (Image("checkmark.2"), sndProgress == .partial ? paleMetaColor : metaColor)
             case .badMsgHash: (Image("checkmark.2"), .red)
             }
         case .error: (Image(systemName: "multiply"), .red)

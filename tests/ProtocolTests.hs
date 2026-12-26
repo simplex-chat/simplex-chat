@@ -19,6 +19,7 @@ import qualified Data.Text as T
 import Data.Time.Clock.System (SystemTime (..), systemToUTCTime)
 import Simplex.Chat.Call
 import Simplex.Chat.Library.Internal (decodeLinkUserData, encodeShortLinkData, quoteContent)
+import Simplex.Chat.Messages (CIStatus (..), GroupSndStatus (..), SndCIStatusProgress (..), membersGroupItemStatus)
 import Simplex.Chat.Messages.Batch (encodeBinaryBatch, encodeFwdElement)
 import Simplex.Chat.Protocol
 import Simplex.Chat.Types
@@ -56,6 +57,10 @@ longMsgTests = describe "Long messages" $ do
     splitsInBlocks 4 $ MCText $ T.replicate 15000 "😀"
     let evt = XMsgNew $ mcSimple $ MCText $ T.replicate 16000 "😀"
     splitLongMsg supportedChatVRange evt `shouldBe` Nothing
+  it "shows a group message partially received while a member received only its first block" $ do
+    membersGroupItemStatus [(GSSRcvd MROk SSPComplete, 1), (GSSRcvd MROk SSPPartial, 1)] `shouldBe` CISSndRcvd MROk SSPPartial
+    strDecode "snd_rcvd ok partial" `shouldBe` Right (GSSRcvd MROk SSPPartial)
+    strDecode "snd_sent complete" `shouldBe` Right (GSSSent SSPComplete)
   it "counts the JSON size of each character as aeson encodes it" $
     filter (\c -> jsonCharSize c /= encodedSize c) (['\0' .. '\x7f'] <> "\x80\x7ff\x800\xd800\xffff\x10000\x10ffff\x2028é中😀") `shouldBe` []
   it "does not split a message of one block" $ do

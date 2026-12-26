@@ -73,8 +73,10 @@ Reply:
 
 The sender:
 - Today: a sent message shows the latest report of its delivery, also of an edit; "received" stays.
-- After, in a contact chat: the error of a continuation replaces "received" of the earlier blocks (D40).
-- Otherwise, and in a group, statuses are as today.
+- After, for a long message: "partially sent" and "partially received" with the first block,
+  "sent" and "received" with the last; an error of any block shows (D40).
+  - In a group, for each member's delivery status, and for the message as all members' statuses count.
+  - Messages of one block and edits are as today.
 
 The recipient:
 - Today: one message, one notification.
@@ -312,9 +314,13 @@ Source: D2, D3 and D7.
 
 ### R12 (U1, U2, U3)
 
-- In a contact chat, the error of a continuation replaces "received" of the earlier blocks.
-- Every other report changes the status as today.
-- In a group, statuses are as today: a member's error shows only in that member's delivery status.
+- The recipient sends a delivery receipt for the first block and for the block that completes the message.
+- The sender's long message is "partially sent" and "partially received" with its first block,
+  and "sent" and "received" with its last block.
+- An error of any block replaces the status, except "received" of the last block.
+- In a group, each member's delivery status follows these rules;
+  the message is "received" when every member received every block.
+- Messages of one block and edits are as today.
 - Source: D40.
 
 Threat model:

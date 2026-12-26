@@ -13,7 +13,7 @@ module ChatTests.Direct where
 
 import ChatClient
 import ChatTests.DBUtils
-import ChatTests.Groups (agentMsgError, agentMsgWarning, contactAgentConnId, itemAgentMsgIds, itemPriority, lastSndEventPriority, lastSndMsgPriority, msgHead, pendingDeliveries, rcvItemPrioritiesCfg, sndItemStatus)
+import ChatTests.Groups (agentMsgError, contactAgentConnId, itemAgentMsgIds, itemDeliveryStatuses, itemPriority, lastSndEventPriority, lastSndMsgPriority, msgHead, pendingDeliveries, rcvItemPrioritiesCfg, sndItemStatus)
 import ChatTests.Utils
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (concurrently_, poll, wait)
@@ -107,7 +107,7 @@ chatDirectTests = do
     it "forward long message" testForwardLongMessage
     it "first message by invitation over one block fails as too large" testInvitationMessageTooLarge
     it "feed post over one block fails as too large" testFeedMessageTooLarge
-    it "show the send error of a continuation over received, and not of an edit" testLongMessageSndError
+    it "show a long message received at its last block, and a continuation's error before it" testLongMessageSndError
 #if !defined(dbPostgres)
     it "edit of a message without parts does not write its parts" testEditWithoutParts
 #endif
@@ -1363,26 +1363,32 @@ testLongMessageSndError =
       bob ##> "/set receipts all on"
       bob <## "ok"
       rcvdId <- sendLong alice bob
-      sndItemStatus alice rcvdId `shouldEventuallyReturn` "snd_rcvd"
-      pendingDeliveries alice rcvdId `shouldEventuallyReturn` 0
-      _ : cont : _ <- itemAgentMsgIds alice rcvdId
-      agentMsgWarning alice bobConnId cont
-      sndItemStatus alice rcvdId `shouldReturn` "snd_rcvd"
+      sndItemStatus alice rcvdId `shouldEventuallyReturn` "snd_rcvd ok complete"
+      itemDeliveryStatuses alice rcvdId `shouldReturn` ["snd_rcvd ok", "snd_sent", "snd_rcvd ok"]
+      [_, cont, _] <- itemAgentMsgIds alice rcvdId
       agentMsgError alice bobConnId cont
       alice <## "internal error: test"
-      sndItemStatus alice rcvdId `shouldReturn` "snd_error"
+      sndItemStatus alice rcvdId `shouldReturn` "snd_rcvd ok complete"
       alice #> "@bob hi"
       bob <# "alice> hi"
       shortId <- lastItemId alice
-      sndItemStatus alice shortId `shouldEventuallyReturn` "snd_rcvd"
+      sndItemStatus alice shortId `shouldEventuallyReturn` "snd_rcvd ok complete"
       Right _ <- sendChatCmdStr (chatController alice) ("/_update item @2 " <> shortId <> " text hi there")
       bob <# "alice> [edited] hi there"
       pendingDeliveries alice shortId `shouldEventuallyReturn` 0
-      sndItemStatus alice shortId `shouldReturn` "snd_rcvd"
       editId <- last <$> itemAgentMsgIds alice shortId
       agentMsgError alice bobConnId editId
       alice <## "internal error: test"
-      sndItemStatus alice shortId `shouldReturn` "snd_rcvd"
+      sndItemStatus alice shortId `shouldReturn` "snd_rcvd ok complete"
+      bob ##> "/set receipts all off"
+      bob <## "ok"
+      sentId <- sendLong alice bob
+      sndItemStatus alice sentId `shouldEventuallyReturn` "snd_sent complete"
+      pendingDeliveries alice sentId `shouldEventuallyReturn` 0
+      [_, cont', _] <- itemAgentMsgIds alice sentId
+      agentMsgError alice bobConnId cont'
+      alice <## "internal error: test"
+      takeWhile (/= ' ') <$> sndItemStatus alice sentId `shouldReturn` "snd_error"
   where
     sendLong alice bob = do
       Right _ <- sendChatCmdStr (chatController alice) ("@bob " <> multilineText 'й' 16)

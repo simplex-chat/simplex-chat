@@ -1157,16 +1157,20 @@ membersGroupItemStatus :: [(GroupSndStatus, Int)] -> CIStatus 'MDSnd
 membersGroupItemStatus memStatusCounts
   | rcvdOk == total = CISSndRcvd MROk SSPComplete
   | rcvdOk + rcvdBad == total = CISSndRcvd MRBadMsgHash SSPComplete
-  | rcvdBad > 0 = CISSndRcvd MRBadMsgHash SSPPartial
-  | rcvdOk > 0 = CISSndRcvd MROk SSPPartial
+  | rcvdBad + rcvdBadPartial > 0 = CISSndRcvd MRBadMsgHash SSPPartial
+  | rcvdOk + rcvdOkPartial > 0 = CISSndRcvd MROk SSPPartial
   | sent == total = CISSndSent SSPComplete
-  | sent > 0 = CISSndSent SSPPartial
+  | sent + sentPartial > 0 = CISSndSent SSPPartial
   | otherwise = CISSndNew
   where
     total = sum $ map snd memStatusCounts
-    rcvdOk = fromMaybe 0 $ lookup (GSSRcvd MROk) memStatusCounts
-    rcvdBad = fromMaybe 0 $ lookup (GSSRcvd MRBadMsgHash) memStatusCounts
-    sent = fromMaybe 0 $ lookup GSSSent memStatusCounts
+    count s = fromMaybe 0 $ lookup s memStatusCounts
+    rcvdOk = count $ GSSRcvd MROk SSPComplete
+    rcvdOkPartial = count $ GSSRcvd MROk SSPPartial
+    rcvdBad = count $ GSSRcvd MRBadMsgHash SSPComplete
+    rcvdBadPartial = count $ GSSRcvd MRBadMsgHash SSPPartial
+    sent = count $ GSSSent SSPComplete
+    sentPartial = count $ GSSSent SSPPartial
 
 data SndCIStatusProgress
   = SSPPartial
@@ -1187,8 +1191,8 @@ data GroupSndStatus
   = GSSNew
   | GSSForwarded
   | GSSInactive
-  | GSSSent
-  | GSSRcvd {msgRcptStatus :: MsgReceiptStatus}
+  | GSSSent {sndProgress :: SndCIStatusProgress}
+  | GSSRcvd {msgRcptStatus :: MsgReceiptStatus, sndProgress :: SndCIStatusProgress}
   | GSSError {agentError :: SndError}
   | GSSWarning {agentError :: SndError}
   | GSSInvalid {text :: Text}
@@ -1203,8 +1207,8 @@ instance StrEncoding GroupSndStatus where
     GSSNew -> "snd_new"
     GSSForwarded -> "snd_forwarded"
     GSSInactive -> "snd_inactive"
-    GSSSent -> "snd_sent complete"
-    GSSRcvd msgRcptStatus -> "snd_rcvd " <> strEncode msgRcptStatus <> " complete"
+    GSSSent sndProgress -> "snd_sent " <> strEncode sndProgress
+    GSSRcvd msgRcptStatus sndProgress -> "snd_rcvd " <> strEncode msgRcptStatus <> " " <> strEncode sndProgress
     GSSError sndErr -> "snd_error " <> strEncode sndErr
     GSSWarning sndErr -> "snd_warning " <> strEncode sndErr
     GSSInvalid {} -> "invalid"
@@ -1217,8 +1221,8 @@ instance StrEncoding GroupSndStatus where
           "snd_new" -> pure GSSNew
           "snd_forwarded" -> pure GSSForwarded
           "snd_inactive" -> pure GSSInactive
-          "snd_sent" -> GSSSent <$ " complete"
-          "snd_rcvd" -> GSSRcvd <$> (_strP <* " complete")
+          "snd_sent" -> GSSSent <$> _strP
+          "snd_rcvd" -> GSSRcvd <$> _strP <*> _strP
           "snd_error_auth" -> pure $ GSSError SndErrAuth
           "snd_error" -> GSSError <$> (A.space *> strP)
           "snd_warning" -> GSSWarning <$> (A.space *> strP)
@@ -1244,6 +1248,24 @@ attachMsgConts = uncurry (<>) . foldr addMsg ([], [])
     addMsg :: (ACMEventTag, SndMessage) -> ([SndMessage], [SndMessage]) -> ([SndMessage], [SndMessage])
     addMsg (ACMEventTag _ XMsgCont_, cont) (conts, msgs) = (cont : conts, msgs)
     addMsg (_, msg) (conts, msgs) = ([], msg {msgConts = conts} : msgs)
+
+data MsgPartRole = MPRFirst | MPRMiddle | MPRLast
+  deriving (Eq, Show)
+
+instance FromField MsgPartRole where fromField = fromTextField_ textDecode
+
+instance ToField MsgPartRole where toField = toField . textEncode
+
+instance TextEncoding MsgPartRole where
+  textDecode = \case
+    "first" -> Just MPRFirst
+    "middle" -> Just MPRMiddle
+    "last" -> Just MPRLast
+    _ -> Nothing
+  textEncode = \case
+    MPRFirst -> "first"
+    MPRMiddle -> "middle"
+    MPRLast -> "last"
 
 data NewRcvMessage e = NewRcvMessage
   { chatMsgEvent :: ChatMsgEvent e,

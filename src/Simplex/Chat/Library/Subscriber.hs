@@ -571,24 +571,25 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
           toView $ CEvtContactRequestRejected user ct' (either (const Nothing) Just $ strDecode reason)
         MSG msgMeta _msgFlags msgBody -> do
           tags <- newTVarIO []
+          msgCompleted <- newTVarIO False
           withAckMessage "contact msg" agentConnId msgMeta True (Just tags) $ \eInfo -> do
             let MsgMeta {pqEncryption} = msgMeta
             (ct', conn') <- updateContactPQRcv user ct conn pqEncryption
             checkIntegrityCreateItem (CDDirectRcv ct') msgMeta `catchAllErrors` \_ -> pure ()
             forM_ aChatMsgs $ \case
               Right (APMsg _ (ParsedMsg _ _ chatMsg)) ->
-                processEvent ct' conn' tags eInfo chatMsg `catchAllErrors` \e -> eToView e
+                processEvent ct' conn' tags msgCompleted eInfo chatMsg `catchAllErrors` \e -> eToView e
               Left e -> do
                 atomically $ modifyTVar' tags ("error" :)
                 logInfo $ "contact msg=error " <> eInfo <> " " <> tshow e
                 createInternalChatItem user (CDDirectRcv ct') (CIRcvMsgError $ RMEParseError $ T.pack e) Nothing
                   `catchAllErrors` \_ -> pure ()
-            withRcpt <- checkSendRcpt ct' $ rights aChatMsgs -- not crucial to use ct'' from processEvent
+            withRcpt <- checkSendRcpt ct' (rights aChatMsgs) =<< readTVarIO msgCompleted -- not crucial to use ct'' from processEvent
             pure (withRcpt, False)
           where
             aChatMsgs = parseChatMessages msgBody
-            processEvent :: Contact -> Connection -> TVar [Text] -> Text -> MsgEncodingI e => ChatMessage e -> CM ()
-            processEvent ct' conn' tags eInfo chatMsg@ChatMessage {chatMsgEvent} = do
+            processEvent :: Contact -> Connection -> TVar [Text] -> TVar Bool -> Text -> MsgEncodingI e => ChatMessage e -> CM ()
+            processEvent ct' conn' tags msgCompleted eInfo chatMsg@ChatMessage {chatMsgEvent} = do
               let tag = toCMEventTag chatMsgEvent
               atomically $ modifyTVar' tags (tshow tag :)
               logInfo $ "contact msg=" <> tshow tag <> " " <> eInfo
@@ -598,7 +599,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                 XMsgNew mc -> newContentMessage ct'' mc msg msgMeta
                 XMsgFileDescr sharedMsgId fileDescr fileExpires fileBadge -> messageFileDescription ct'' sharedMsgId fileDescr fileExpires fileBadge
                 XMsgUpdate sharedMsgId mContent _ ttl live _msgScope _ priority_ _ _ -> messageUpdate ct'' sharedMsgId mContent msg msgMeta ttl live priority_
-                XMsgCont sharedMsgId contText -> continueDirectMessage ct'' sharedMsgId contText
+                XMsgCont sharedMsgId contText -> continueDirectMessage ct'' sharedMsgId contText >>= \completed -> when completed $ atomically $ writeTVar msgCompleted True
                 XMsgDel sharedMsgId _ _ _ -> messageDelete ct'' sharedMsgId msg msgMeta
                 XMsgReact sharedMsgId _ _ reaction add -> directMsgReaction ct'' sharedMsgId reaction add msg msgMeta
                 -- TODO discontinue XFile
@@ -618,10 +619,10 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                 XCallEnd callId -> xCallEnd ct'' callId msg
                 BFileChunk sharedMsgId chunk -> bFileChunk ct'' sharedMsgId chunk msgMeta
                 _ -> messageError $ "unsupported message: " <> T.pack (show event)
-            checkSendRcpt :: Contact -> [AParsedMsg] -> CM Bool
-            checkSendRcpt ct' aMsgs = do
+            checkSendRcpt :: Contact -> [AParsedMsg] -> Bool -> CM Bool
+            checkSendRcpt ct' aMsgs completed = do
               let Contact {chatSettings = ChatSettings {sendRcpts}} = ct'
-              pure $ fromMaybe (sendRcptsContacts user) sendRcpts && any aChatMsgHasReceipt aMsgs
+              pure $ fromMaybe (sendRcptsContacts user) sendRcpts && (completed || any aChatMsgHasReceipt aMsgs)
               where
                 aChatMsgHasReceipt (APMsg _ (ParsedMsg _ _ ChatMessage {chatMsgEvent})) =
                   hasDeliveryReceipt (toCMEventTag chatMsgEvent)
@@ -1031,11 +1032,12 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               || not (relayServesGroup gInfo)
       MSG msgMeta MsgFlags {notification} msgBody -> do
         tags <- newTVarIO []
+        msgCompleted <- newTVarIO False
         withAckMessage "group msg" agentConnId msgMeta True (Just tags) $ \eInfo -> do
           -- possible improvement is to choose scope based on event (some events specify scope)
           (gInfo', m', scopeInfo) <- mkGroupChatScope gInfo m
           checkIntegrityCreateItem (CDGroupRcv gInfo' scopeInfo m') msgMeta `catchAllErrors` \_ -> pure ()
-          newDeliveryTasks <- reverse <$> foldM (processAChatMsg gInfo' scopeInfo m' tags eInfo) [] aChatMsgs
+          newDeliveryTasks <- reverse <$> foldM (processAChatMsg gInfo' scopeInfo m' tags msgCompleted eInfo) [] aChatMsgs
           shouldDelConns <-
             if isUserGrpFwdRelay gInfo'
               then
@@ -1045,7 +1047,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                       | otherwise = newDeliveryTasks
                  in createDeliveryTasks gInfo' m' tasks
               else pure False
-          withRcpt <- checkSendRcpt $ rights aChatMsgs
+          withRcpt <- checkSendRcpt (rights aChatMsgs) =<< readTVarIO msgCompleted
           pure (withRcpt, shouldDelConns)
         where
           aChatMsgs = parseChatMessages msgBody
@@ -1055,11 +1057,12 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             Maybe GroupChatScopeInfo ->
             GroupMember ->
             TVar [Text] ->
+            TVar Bool ->
             Text ->
             [NewMessageDeliveryTask] ->
             Either String AParsedMsg ->
             CM [NewMessageDeliveryTask]
-          processAChatMsg gInfo' scopeInfo m' tags eInfo newDeliveryTasks = \case
+          processAChatMsg gInfo' scopeInfo m' tags msgCompleted eInfo newDeliveryTasks = \case
             Right (APMsg enc (parsedMsg@(ParsedMsg fwd_ _ ChatMessage {chatMsgEvent}))) -> do
               let tag = toCMEventTag chatMsgEvent
               atomically $ modifyTVar' tags (tshow tag :)
@@ -1073,7 +1076,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                 _ -> do
                   logInfo $ "group msg=" <> tshow tag <> " " <> eInfo
                   newTask_ <- join <$> withVerifiedMsg gInfo' scopeInfo m' parsedMsg brokerTs
-                    (\verifiedMsg -> processEvent gInfo' m' verifiedMsg `catchAllErrors` \e -> eToView e $> Nothing)
+                    (\verifiedMsg -> processEvent gInfo' m' msgCompleted verifiedMsg `catchAllErrors` \e -> eToView e $> Nothing)
                   pure $ maybe id (:) newTask_ newDeliveryTasks
             Left e -> do
               atomically $ modifyTVar' tags ("error" :)
@@ -1085,8 +1088,8 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                   createInternalChatItem user (CDGroupRcv gInfo' scopeInfo m') (CIRcvMsgError $ RMEParseError $ T.pack e) Nothing
                     `catchAllErrors` \_ -> pure ()
               pure newDeliveryTasks
-          processEvent :: forall e. MsgEncodingI e => GroupInfo -> GroupMember -> VerifiedMsg e -> CM (Maybe NewMessageDeliveryTask)
-          processEvent gInfo' m' verifiedMsg = do
+          processEvent :: forall e. MsgEncodingI e => GroupInfo -> GroupMember -> TVar Bool -> VerifiedMsg e -> CM (Maybe NewMessageDeliveryTask)
+          processEvent gInfo' m' msgCompleted verifiedMsg = do
             cc <- ask
             (m'', conn', msg@RcvMessage {msgId, sharedMsgId_, chatMsgEvent = ACME _ event}) <- saveGroupRcvMsg user groupId m' conn msgMeta verifiedMsg
             let ctx js = DeliveryTaskContext js False False
@@ -1108,7 +1111,10 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                 checkSendAsGroup asGroup_ $
                   memberCanSend (Just m'') msgScope $
                     groupMessageUpdate gInfo' (Just m'') sharedMsgId mContent mentions msgScope msg brokerTs ttl live asGroup_ priority_ asNew_
-              XMsgCont sharedMsgId contText -> continueGroupMessage gInfo' (Just m'') msg notification sharedMsgId contText
+              XMsgCont sharedMsgId contText -> do
+                (ctx_, completed) <- continueGroupMessage gInfo' (Just m'') msg notification sharedMsgId contText
+                when completed $ atomically $ writeTVar msgCompleted True
+                pure ctx_
               XMsgDel sharedMsgId memberId_ scope_ onlyHistory ->
                 groupMessageDelete gInfo' (Just m'') sharedMsgId memberId_ scope_ onlyHistory msg brokerTs
               XMsgReact sharedMsgId memberId scope_ reaction add -> groupMsgReaction gInfo' m'' sharedMsgId memberId scope_ reaction add msg brokerTs
@@ -1161,13 +1167,13 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                 XGrpDel {} -> atomically $ channelRemoved cc groupId
                 _ -> pure ()
               pure $ NewMessageDeliveryTask {messageId = msgId, taskContext}
-          checkSendRcpt :: [AParsedMsg] -> CM Bool
-          checkSendRcpt aMsgs = do
+          checkSendRcpt :: [AParsedMsg] -> Bool -> CM Bool
+          checkSendRcpt aMsgs completed = do
             let currentMemCount = fromIntegral $ currentMembers $ groupSummary gInfo
                 GroupInfo {chatSettings = ChatSettings {sendRcpts}} = gInfo
             pure $
               fromMaybe (sendRcptsSmallGroups user) sendRcpts
-                && any aChatMsgHasReceipt aMsgs
+                && (completed || any aChatMsgHasReceipt aMsgs)
                 && currentMemCount <= smallGroupsRcptsMemLimit
             where
               aChatMsgHasReceipt (APMsg _ (ParsedMsg _ _ ChatMessage {chatMsgEvent})) =
@@ -1219,7 +1225,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
         (fileEvent_, acis) <- withStore $ \db -> do
           liftIO $ sentMsgDeliveryEvent db conn msgId
           fileEvent_ <- checkSndInlineFTComplete db conn msgId
-          (fileEvent_,) <$> updateGroupItemsStatus db gInfo m conn msgId GSSSent (Just $ isJust proxy)
+          (fileEvent_,) <$> updateGroupItemsStatus db gInfo m conn msgId (GSSSent SSPComplete) (Just $ isJust proxy)
         mapM_ toView fileEvent_
         unless (null acis) $ toView $ CEvtChatItemsStatusesUpdated user acis
         when continued $ do
@@ -1352,7 +1358,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
         updateGroupItemsErrorStatus :: DB.Connection -> AgentMsgId -> GroupMemberId -> GroupSndStatus -> IO ()
         updateGroupItemsErrorStatus db msgId groupMemberId newStatus = do
           itemIds <- getChatItemIdsByAgentMsgId db connId msgId
-          forM_ itemIds $ \(itemId, _) -> updateGroupMemSndStatus' db itemId groupMemberId newStatus
+          forM_ itemIds $ \(itemId, partRole_) -> updateGroupMemSndStatus' db itemId partRole_ groupMemberId newStatus
         getAutoReplyMsg = do
           let GroupInfo {businessChat} = gInfo
               GroupMember {memberId = joiningMemberId} = m
@@ -2186,9 +2192,9 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                     else toView $ CEvtChatItemNotChanged user (AChatItem SCTDirect SMDRcv (DirectChat ct) ci)
             _ -> messageError "x.msg.update: contact attempted invalid message update"
 
-    continueDirectMessage :: Contact -> SharedMsgId -> Text -> CM ()
+    continueDirectMessage :: Contact -> SharedMsgId -> Text -> CM Bool
     continueDirectMessage ct@Contact {contactId} sharedMsgId contText =
-      continueItem `catchCINotFound` \_ -> logInfo "x.msg.cont: no message to continue"
+      continueItem `catchCINotFound` \_ -> False <$ logInfo "x.msg.cont: no message to continue"
       where
         continueItem = do
           (cci, parts_) <- withStore $ \db -> do
@@ -2196,7 +2202,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             (cci,) <$> liftIO (getItemParts db $ cChatItemId cci)
           case (cci, parts_) of
             (CChatItem SMDRcv ci@ChatItem {meta = CIMeta {itemLive}, content = CIRcvMsgContent mc}, Just (part :| parts))
-              | msgPart contText /= part -> logInfo "x.msg.cont: continuation does not match the message"
+              | msgPart contText /= part -> False <$ logInfo "x.msg.cont: continuation does not match the message"
               | Just t <- splittableText mc -> do
                   let mc' = mc {text = t <> contText} :: MsgContent
                       (_, ParsedMarkdown ft_ _) = msgContentTexts mc'
@@ -2206,7 +2212,8 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                     updateLastChatItemVersion db (chatItemId' ci) mc'
                     (ciR,) <$> (updateDirectChatItem' db user contactId ciR (CIRcvMsgContent mc') False (itemLive == Just True) Nothing Nothing >>= updateCIHasLink db (msgContentHasLink mc' ft_) >>= setItemParts db (L.nonEmpty parts))
                   toView $ CEvtChatItemUpdated user (AChatItemUpdate SCTDirect SMDRcv (DirectChat ct) ci' ciR)
-            _ -> logInfo "x.msg.cont: no parts expected"
+                  pure $ null parts
+            _ -> False <$ logInfo "x.msg.cont: no parts expected"
 
     messageDelete :: Contact -> SharedMsgId -> RcvMessage -> MsgMeta -> CM ()
     messageDelete ct@Contact {contactId} sharedMsgId _rcvMessage msgMeta = do
@@ -2521,10 +2528,10 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               CDGroupRcv _ s m -> (s, Just m, False)
               CDChannelRcv _ s -> (s, Nothing, True)
 
-    continueGroupMessage :: GroupInfo -> Maybe GroupMember -> RcvMessage -> Bool -> SharedMsgId -> Text -> CM (Maybe DeliveryTaskContext)
+    continueGroupMessage :: GroupInfo -> Maybe GroupMember -> RcvMessage -> Bool -> SharedMsgId -> Text -> CM (Maybe DeliveryTaskContext, Bool)
     continueGroupMessage gInfo@GroupInfo {groupId} m_ msg notify sharedMsgId contText
-      | maybe False (blockedForUser gInfo) m_ = blockedMemberMessage gInfo Nothing msg
-      | otherwise = continueItem `catchCINotFound` \_ -> Nothing <$ logInfo "x.msg.cont: no message to continue"
+      | maybe False (blockedForUser gInfo) m_ = (,False) <$> blockedMemberMessage gInfo Nothing msg
+      | otherwise = continueItem `catchCINotFound` \_ -> (Nothing, False) <$ logInfo "x.msg.cont: no message to continue"
       where
         continueItem = do
           (cci, scopeInfo, parts_) <- withStore $ \db -> do
@@ -2535,13 +2542,13 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             (cci,,) <$> getGroupChatScopeInfoForItem db cxt user gInfo itemId <*> liftIO (getItemParts db itemId)
           case (cci, parts_) of
             (CChatItem SMDRcv ci@ChatItem {chatDir, meta = CIMeta {itemLive}, content}, Just (part :| parts))
-              | not (validSender m_ chatDir) -> messageError "x.msg.cont: member attempted to continue a message of another member" $> Nothing
-              | msgPart contText /= part -> Nothing <$ logInfo "x.msg.cont: continuation does not match the message"
+              | not (validSender m_ chatDir) -> messageError "x.msg.cont: member attempted to continue a message of another member" $> (Nothing, False)
+              | msgPart contText /= part -> (Nothing, False) <$ logInfo "x.msg.cont: continuation does not match the message"
               | otherwise -> case continuedContent content of
-                  Nothing -> Nothing <$ logInfo "x.msg.cont: no text to continue"
+                  Nothing -> (Nothing, False) <$ logInfo "x.msg.cont: no text to continue"
                   Just (mc', ft_)
                     | Just m <- m_, isNothing scopeInfo && prohibitedSimplexLinks gInfo m mc' ft_ ->
-                        messageWarning ("x.msg.cont ignored: feature not allowed " <> groupFeatureNameText GFSimplexLinks) $> Nothing
+                        messageWarning ("x.msg.cont ignored: feature not allowed " <> groupFeatureNameText GFSimplexLinks) $> (Nothing, False)
                     | otherwise -> do
                         ci' <- withStore' $ \db -> do
                           mentions <- if maybe False memberBlocked m_ then pure M.empty else getItemHeadMentions db (chatItemId' ci)
@@ -2550,8 +2557,8 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                           ci' <- updateGroupChatItem db user groupId ci (CIRcvMsgContent mc') False (itemLive == Just True) Nothing >>= updateCIHasLink db (msgContentHasLink mc' ft_)
                           updateGroupCIMentions db gInfo ci' ciMentions >>= updateGroupCIUserMention db cxt user gInfo scopeInfo >>= setItemParts db (L.nonEmpty parts)
                         toView $ CEvtChatItemUpdated user (AChatItemUpdate SCTGroup SMDRcv (GroupChat gInfo scopeInfo) ci' ci)
-                        pure $ Just (infoToDeliveryContext gInfo scopeInfo (isChannelDir chatDir) :: DeliveryTaskContext) {updateNotification = notify && null parts}
-            _ -> Nothing <$ logInfo "x.msg.cont: no parts expected"
+                        pure (Just (infoToDeliveryContext gInfo scopeInfo (isChannelDir chatDir) :: DeliveryTaskContext) {updateNotification = notify && null parts}, null parts)
+            _ -> (Nothing, False) <$ logInfo "x.msg.cont: no parts expected"
         continuedContent :: CIContent 'MDRcv -> Maybe (MsgContent, Maybe MarkdownList)
         continuedContent = \case
           CIRcvMsgContent mc | Just t <- splittableText mc ->
@@ -4300,7 +4307,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
       forM_ msgRcpts $ \MsgReceipt {agentMsgId, msgRcptStatus} -> do
         acis <- withStore $ \db -> do
           liftIO $ updateSndMsgDeliveryStatus db connId agentMsgId $ MDSSndRcvd msgRcptStatus
-          updateGroupItemsStatus db gInfo' m' conn agentMsgId (GSSRcvd msgRcptStatus) Nothing
+          updateGroupItemsStatus db gInfo' m' conn agentMsgId (GSSRcvd msgRcptStatus SSPComplete) Nothing
         unless (null acis) $ toView $ CEvtChatItemsStatusesUpdated user acis
 
     -- Searches chat items for many agent message IDs and updates their status
@@ -4325,25 +4332,68 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
       items <- liftIO $ getDirectChatItemsByAgentMsgId db user contactId connId msgId
       catMaybes <$> mapM updateItem items
       where
-        updateItem :: (CChatItem 'CTDirect, Bool) -> ExceptT StoreError IO (Maybe (ChatItem 'CTDirect 'MDSnd))
+        updateItem :: (CChatItem 'CTDirect, Maybe MsgPartRole) -> ExceptT StoreError IO (Maybe (ChatItem 'CTDirect 'MDSnd))
         updateItem = \case
-          (CChatItem SMDSnd ChatItem {meta = CIMeta {itemId, itemStatus}}, msgCont)
-            | itemStatus /= newStatus && replaces -> Just <$> updateDirectChatItemStatus db user ct itemId newStatus
-            where
-              replaces = case (itemStatus, newStatus) of
-                (CISSndRcvd {}, CISSndError _) -> msgCont
-                (CISSndRcvd {}, _) -> False
-                _ -> True
+          (CChatItem SMDSnd ChatItem {meta = CIMeta {itemStatus = CISSndRcvd _ _}}, Nothing) -> pure Nothing
+          (CChatItem SMDSnd ChatItem {meta = CIMeta {itemId, itemStatus}}, Nothing)
+            | itemStatus == newStatus -> pure Nothing
+            | otherwise -> Just <$> updateDirectChatItemStatus db user ct itemId newStatus
+          (CChatItem SMDSnd ChatItem {meta = CIMeta {itemId, itemStatus}}, Just partRole) -> case partStatus partRole of
+            Just partStatus'
+              | partStatus' /= itemStatus && replacesPartStatus partRole itemStatus partStatus' ->
+                  Just <$> updateDirectChatItemStatus db user ct itemId partStatus'
+            _ -> pure Nothing
           _ -> pure Nothing
+        partStatus :: MsgPartRole -> Maybe (CIStatus 'MDSnd)
+        partStatus partRole = case (partRole, newStatus) of
+          (MPRFirst, CISSndSent _) -> Just $ CISSndSent SSPPartial
+          (MPRFirst, CISSndRcvd rcptStatus _) -> Just $ CISSndRcvd rcptStatus SSPPartial
+          (MPRMiddle, CISSndError _) -> Just newStatus
+          (MPRMiddle, _) -> Nothing
+          _ -> Just newStatus
+        replacesPartStatus :: MsgPartRole -> CIStatus 'MDSnd -> CIStatus 'MDSnd -> Bool
+        replacesPartStatus partRole prevStatus partStatus' = case (prevStatus, partStatus') of
+          (CISSndRcvd _ SSPComplete, _) -> False
+          (CISSndSent SSPPartial, CISSndError _) -> partRole /= MPRFirst
+          (CISSndRcvd _ SSPPartial, CISSndError _) -> partRole /= MPRFirst
+          (_, CISSndError _) -> True
+          (CISSndError _, _) -> False
+          (CISSndRcvd _ SSPPartial, CISSndRcvd _ SSPComplete) -> True
+          (CISSndRcvd {}, _) -> False
+          _ -> True
 
-    updateGroupMemSndStatus' :: DB.Connection -> ChatItemId -> GroupMemberId -> GroupSndStatus -> IO Bool
-    updateGroupMemSndStatus' db itemId groupMemberId newStatus =
+    updateGroupMemSndStatus' :: DB.Connection -> ChatItemId -> Maybe MsgPartRole -> GroupMemberId -> GroupSndStatus -> IO Bool
+    updateGroupMemSndStatus' db itemId partRole_ groupMemberId newStatus =
       runExceptT (getGroupSndStatus db itemId groupMemberId) >>= \case
-        Right (GSSRcvd _) -> pure False
-        Right memStatus
-          | memStatus == newStatus -> pure False
-          | otherwise -> updateGroupSndStatus db itemId groupMemberId newStatus $> True
+        Right memStatus -> case (memStatus, partRole_) of
+          (GSSRcvd {}, Nothing) -> pure False
+          (_, Nothing)
+            | memStatus == newStatus -> pure False
+            | otherwise -> updateGroupSndStatus db itemId groupMemberId newStatus $> True
+          (_, Just partRole) -> case partStatus partRole of
+            Just partStatus'
+              | partStatus' /= memStatus && replacesPartStatus partRole memStatus partStatus' ->
+                  updateGroupSndStatus db itemId groupMemberId partStatus' $> True
+            _ -> pure False
         _ -> pure False
+      where
+        partStatus :: MsgPartRole -> Maybe GroupSndStatus
+        partStatus partRole = case (partRole, newStatus) of
+          (MPRFirst, GSSSent _) -> Just $ GSSSent SSPPartial
+          (MPRFirst, GSSRcvd rcptStatus _) -> Just $ GSSRcvd rcptStatus SSPPartial
+          (MPRMiddle, GSSError _) -> Just newStatus
+          (MPRMiddle, _) -> Nothing
+          _ -> Just newStatus
+        replacesPartStatus :: MsgPartRole -> GroupSndStatus -> GroupSndStatus -> Bool
+        replacesPartStatus partRole prevStatus partStatus' = case (prevStatus, partStatus') of
+          (GSSRcvd _ SSPComplete, _) -> False
+          (GSSSent SSPPartial, GSSError _) -> partRole /= MPRFirst
+          (GSSRcvd _ SSPPartial, GSSError _) -> partRole /= MPRFirst
+          (_, GSSError _) -> True
+          (GSSError _, _) -> False
+          (GSSRcvd _ SSPPartial, GSSRcvd _ SSPComplete) -> True
+          (GSSRcvd {}, _) -> False
+          _ -> True
 
     updateGroupItemsStatus :: DB.Connection -> GroupInfo -> GroupMember -> Connection -> AgentMsgId -> GroupSndStatus -> Maybe Bool -> ExceptT StoreError IO [AChatItem]
     updateGroupItemsStatus db gInfo GroupMember {groupMemberId} Connection {connId} msgId newMemStatus viaProxy_ = do
@@ -4357,12 +4407,12 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
       pure $ map (gItem scopeInfo) cis
       where
         gItem scopeInfo ci = AChatItem SCTGroup SMDSnd (GroupChat gInfo scopeInfo) ci
-        updateItem :: CChatItem 'CTGroup -> ExceptT StoreError IO (Maybe (ChatItem 'CTGroup 'MDSnd))
+        updateItem :: (CChatItem 'CTGroup, Maybe MsgPartRole) -> ExceptT StoreError IO (Maybe (ChatItem 'CTGroup 'MDSnd))
         updateItem = \case
-          (CChatItem SMDSnd ChatItem {meta = CIMeta {itemStatus = CISSndRcvd _ SSPComplete}}) -> pure Nothing
-          (CChatItem SMDSnd ChatItem {meta = CIMeta {itemId, itemStatus}}) -> do
+          (CChatItem SMDSnd ChatItem {meta = CIMeta {itemStatus = CISSndRcvd _ SSPComplete}}, _) -> pure Nothing
+          (CChatItem SMDSnd ChatItem {meta = CIMeta {itemId, itemStatus}}, partRole_) -> do
             forM_ viaProxy_ $ \viaProxy -> liftIO $ setGroupSndViaProxy db itemId groupMemberId viaProxy
-            memStatusChanged <- liftIO $ updateGroupMemSndStatus' db itemId groupMemberId newMemStatus
+            memStatusChanged <- liftIO $ updateGroupMemSndStatus' db itemId partRole_ groupMemberId newMemStatus
             if memStatusChanged
               then do
                 memStatusCounts <- liftIO $ getGroupSndStatusCounts db itemId
