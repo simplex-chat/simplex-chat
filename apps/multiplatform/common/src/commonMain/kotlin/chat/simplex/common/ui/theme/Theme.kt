@@ -271,14 +271,14 @@ data class ThemeWallpaper (
    if (preset == null && image != null) {
      // Need to save image from string and to save its path
      try {
-       val parsed = base64ToBitmap(image)
+       val parsed = decodeThemeImage(image) ?: error("Unable to decode the image")
        val filename = saveWallpaperFile(parsed)
        copy(image = null, imageFile = filename)
      } catch (e: Exception) {
        Log.e(TAG, "Error while parsing/copying the image: ${e.stackTraceToString()}")
        ThemeWallpaper()
      }
-   } else this
+   } else copy(imageFile = imageFile?.let(::wallpaperFileName))
 
   companion object {
     fun from(type: WallpaperType, background: String?, tint: String?): ThemeWallpaper {

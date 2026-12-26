@@ -93,15 +93,13 @@ struct AppearanceSettings: View {
                     .padding(.bottom, 10)
                     .listRowInsets(.init())
                     .listRowBackground(Color.clear)
-                    .modifier(WallpaperImporter(showImageImporter: $showImageImporter, onChooseImage: { image in
-                        if let filename = saveWallpaperFile(image: image) {
-                            if themeUserDestination == nil, case let WallpaperType.image(filename, _, _) = theme.wallpaper.type {
-                                removeWallpaperFile(fileName: filename)
-                            } else if let type = perUserTheme.type, case let WallpaperType.image(filename, _, _) = type {
-                                removeWallpaperFile(fileName: filename)
-                            }
-                            onTypeChange(WallpaperType.image(filename, 1, WallpaperScaleType.fill))
+                    .modifier(WallpaperImporter(showImageImporter: $showImageImporter, onChooseImage: { filename in
+                        if themeUserDestination == nil, case let WallpaperType.image(filename, _, _) = theme.wallpaper.type {
+                            removeWallpaperFile(fileName: filename)
+                        } else if let type = perUserTheme.type, case let WallpaperType.image(filename, _, _) = type {
+                            removeWallpaperFile(fileName: filename)
                         }
+                        onTypeChange(WallpaperType.image(filename, 1, WallpaperScaleType.fill))
                     }))
 
                     if case let WallpaperType.image(filename, _, _) = theme.wallpaper.type, (themeUserDestination == nil || perUserTheme.wallpaper?.imageFile != nil) {
@@ -617,8 +615,11 @@ struct CustomizeThemeView: View {
         }
         .modifier(
             ThemeImporter(isPresented: $showFileImporter) { theme in
-                ThemeManager.saveAndApplyThemeOverrides(theme)
-                saveThemeToDatabase(nil)
+                Task { @MainActor in
+                    let wallpaper = await Task.detached { theme.wallpaper?.importFromString() }.value
+                    ThemeManager.saveAndApplyThemeOverrides(theme, wallpaper)
+                    saveThemeToDatabase(nil)
+                }
             }
         )
         /// When changing app theme, user overrides are hidden. User overrides will be returned back after closing Appearance screen, see ThemeDestinationPicker()
@@ -636,20 +637,22 @@ struct ImportExportThemeSection: View {
     var body: some View {
         Section {
             Button {
-                let overrides = ThemeManager.currentThemeOverridesForExport(nil, perChat, perUser)
-                do {
-                    let encoded = try encodeThemeOverrides(overrides)
-                    var lines = encoded.split(separator: "\n")
-                    // Removing theme id without using custom serializer or data class
-                    lines.remove(at: 0)
-                    let theme = lines.joined(separator: "\n")
-                    let tempUrl = getTempFilesDirectory().appendingPathComponent("simplex.theme")
-                    try? FileManager.default.removeItem(at: tempUrl)
-                    if FileManager.default.createFile(atPath: tempUrl.path, contents: theme.data(using: .utf8)) {
-                        showShareSheet(items: [tempUrl])
+                Task { @MainActor in
+                    let overrides = await ThemeManager.currentThemeOverridesForExport(nil, perChat, perUser)
+                    do {
+                        let encoded = try encodeThemeOverrides(overrides)
+                        var lines = encoded.split(separator: "\n")
+                        // Removing theme id without using custom serializer or data class
+                        lines.remove(at: 0)
+                        let theme = lines.joined(separator: "\n")
+                        let tempUrl = getTempFilesDirectory().appendingPathComponent("simplex.theme")
+                        try? FileManager.default.removeItem(at: tempUrl)
+                        if FileManager.default.createFile(atPath: tempUrl.path, contents: theme.data(using: .utf8)) {
+                            showShareSheet(items: [tempUrl])
+                        }
+                    } catch {
+                        AlertManager.shared.showAlertMsg(title: "Error", message: "Error exporting theme: \(error.localizedDescription)")
                     }
-                } catch {
-                    AlertManager.shared.showAlertMsg(title: "Error", message: "Error exporting theme: \(error.localizedDescription)")
                 }
             } label: {
                 Text("Export theme").foregroundColor(theme.colors.primary)
@@ -800,7 +803,7 @@ struct UserWallpaperEditorSheet: View {
                 } else {
                     lightImageFile
                 }
-                let filePath = saveWallpaperFile(url: getWallpaperFilePath(imageFile))
+                let filePath = getWallpaperFilePath(imageFile).flatMap { saveWallpaperFile(url: $0) }
                 if currentMode == DefaultThemeMode.light {
                     dark.wallpaper?.imageFile = filePath
                     changedThemes?.dark = dark
@@ -1112,12 +1115,12 @@ struct ColorPickerView: View {
 
 struct WallpaperImporter: ViewModifier {
     @Binding var showImageImporter: Bool
-    var onChooseImage: (UIImage) -> Void
+    var onChooseImage: (String) -> Void
 
     func body(content: Content) -> some View {
         content.sheet(isPresented: $showImageImporter) {
             // LALAL TODO: limit by 5 mb
-            LibraryMediaListPicker(addMedia: { onChooseImage($0.uiImage) }, selectionLimit: 1, filter: .images, finishedPreprocessing: { }) { itemsSelected in
+            LibraryMediaListPicker(addMedia: { if let filename = saveWallpaper($0) { onChooseImage(filename) } }, selectionLimit: 1, filter: .images, pictureMaxSize: MAX_WALLPAPER_SIZE, unknownFormatAlert: pictureFormatCannotBeUsedAlert(), finishedPreprocessing: { }) { itemsSelected in
                 await MainActor.run {
                     showImageImporter = false
                 }
@@ -1153,6 +1156,17 @@ struct WallpaperImporter: ViewModifier {
         //                }
         //            }
         //        }
+    }
+}
+
+func saveWallpaper(_ content: UploadContent) -> String? {
+    switch content {
+    case let .preparedImage(picture?, _): return saveWallpaperFile(data: picture)
+    case let .animatedImage(url, _), let .animationFile(url, _):
+        defer { removeFile(url) }
+        return loadPickedImage(url.path).flatMap(saveWallpaperFile(image:))
+    case let .simpleImage(image): return saveWallpaperFile(image: image)
+    case .preparedImage(nil, _), .video: return nil
     }
 }
 

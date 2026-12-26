@@ -99,7 +99,7 @@ On chat ID change (via [`snapshotFlow` on `chatModel.chatId.value`](../../common
 
 ### Chat Type Routing
 
-The outer [`when (chatInfo)`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L275) branches:
+The outer [`when (chatInfo)`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L276) branches:
 
 | ChatInfo Type | Behavior |
 |---|---|
@@ -111,14 +111,14 @@ The outer [`when (chatInfo)`](../../common/src/commonMain/kotlin/chat/simplex/co
 
 ## 3. Message List
 
-**Location:** [`ChatView.kt#L1768`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L1768) (`ChatItemsList` composable)
+**Location:** [`ChatView.kt#L1769`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L1769) (`ChatItemsList` composable)
 
 The message list is a `LazyColumnWithScrollBar` with `reverseLayout = true`, meaning index 0 is the newest message at the bottom of the screen.
 
 ### Key Behaviors
 
 - **Merged Items:** Messages are grouped via
-  [`MergedItems.create()`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L1833), which
+  [`MergedItems.create()`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L1834), which
   collapses consecutive similar system events into expandable groups. Revealed state is tracked in `revealedItems`;
   `MergedItem.revealed` is true for a single item and for a revealed group row. The newer and older neighbours of a list
   item (`ListItem.prevItem`, `nextItem`) are the nearest shown items
@@ -130,12 +130,12 @@ The message list is a `LazyColumnWithScrollBar` with `reverseLayout = true`, mea
 - **Pagination:** `PreloadItems` triggers `loadMessages` with `ChatPagination.Before` (older) or `ChatPagination.Last` (newer) when the user scrolls near list boundaries.
 - **Scroll To Item:** `scrollToItem` lambda supports animated scrolling to a specific item ID, used by search result taps and quoted message navigation.
 - **Position on changes:**
-  [`KeepChatPosition`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L2583) applies each
+  [`KeepChatPosition`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L2584) applies each
   change of the merged items, before the measure that shows it. At the bottom (`firstVisibleItemIndex == 0` before the
   change), the list follows new messages, messages moved down and the growth of the newest message (`scrollToItem(0)`,
   animated on Android). Otherwise, and at the bottom while text is being selected on desktop, the top message on the
   screen stays in place
-  ([`keepTopRowInPlace`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L2625),
+  ([`keepTopRowInPlace`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L2626),
   `requestScrollToItem`): a change of a message moves only the messages below it; a removed or moved top message gives
   its upper edge to the next message. When the selection stops, the list scrolls to the newest message if it was at the
   bottom when the selection changed and was not scrolled up. A new sent message scrolls the list by 39dp when it is not
@@ -240,7 +240,12 @@ When `LocalChatLayout.current` is `ChatLayoutMode.Terminal` (each view compares 
   image, a video or the image of a link preview is as wide as `flatMediaWidth` of the width it is given
   (`Modifier.mediaWidth`, `CIImageView.kt`): that width up to `DEFAULT_MAX_IMAGE_WIDTH` (500dp) when the media is
   wide, 0.75 of it when it is tall or square (`isTallMedia`: width × 0.97 ≤ height); classic: `fixedMediaWidth`, 0.75 of
-  min(500dp, the window less 100dp) for tall media (`imageViewFullWidth`). The image and the player inside the media box
+  min(500dp, the window less 100dp) for tall media (`imageViewFullWidth`). The media's shape is the size that
+  `rememberMediaSize` (`Images.kt`) returns (ep, 25 Dec): the item's media size when it is its file's; else, for an
+  image whose file is received, on a desktop linked to a mobile once the file arrives from the mobile, the size in the
+  file's first 16 KB, read off the UI thread, the item laid out from the
+  next size until the read returns and again when it gives another shape; else the item's media size; else the
+  preview's. A video and a link preview take no size from a file. The image and the player inside the media box
   fill it (`Modifier.mediaContentWidth`). The box's layout takes at most `fixedMediaWidth`, or `DEFAULT_MAX_IMAGE_WIDTH`
   in flat rows, also when an intrinsic measurement gives it an unbounded width. The maximum intrinsic width of the media
   is `DEFAULT_MAX_IMAGE_WIDTH`, so the `width(IntrinsicSize.Max)` column of a captioned item is the wider of 524dp (the
@@ -306,7 +311,7 @@ In chats with avatars the item is in the message column, after the avatar column
 
 - Cards: images and videos, link previews, chat link cards, code blocks, tables and rules, files, voice messages, the quote, large emoji, group invitations, and the rounded cards of deleted and error items (`ItemTextCard`, `DecryptionErrorCard`). Each is marked with [`Modifier.messageCard()`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/TerminalItemView.kt#L239); the marks are read in terminal rows only. A card has `TERMINAL_PARAGRAPH_GAP` next to text or another card of its item, as the top padding of the lower part. At the top of an item it has none above it: `TerminalChatItemRow` adds `TERMINAL_PARAGRAPH_GAP` under the sender row when the item reports a card at its top. At the bottom of an item it has none below it: `ItemWithMeta` adds `gapBelowCard` when the content reports a card at its bottom, [`terminalReactionsGap(item)`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/TerminalItemView.kt#L153-L154), `TERMINAL_PARAGRAPH_GAP` when reactions follow as a line of text, otherwise 0.
 - Event, feature and member-created items use [`chatEventPadding()`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/CIEventView.kt#L25-L28): in terminal rows the text edge at the sides and no padding above and below, so that the row gap, `TERMINAL_PARAGRAPH_GAP`, separates an event from the rows above and below it (classic: 6dp at the sides, above and below). The icons of feature and preference items are centred on the text and take no height (`Modifier.inlineIcon()`); the row of merged feature icons is one event text line high; both also in bubbles. `CIEventView` has no line limit in terminal rows, so the copy of the time stays at the end of the text (user, D23; classic: 4 lines). Voice and call items, reactions and group invitations start at the text edge. The rounded cards of deleted and error items (`ItemTextCard`, `DecryptionErrorCard`) start [`terminalPillStart()`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/TerminalItemView.kt#L456-L457) into the message column: `CHAT_ITEM_TEXT_PADDING` less the gutter of the row, at least 0, read from [`LocalTerminalGutter`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/TerminalItemView.kt#L454), which `TerminalChatItemRow` provides. In groups the card starts at the column and its text, 12dp inside, is on the text edge of the messages, as on master (user); in chats without avatars the card starts at the text edge, 12dp from the screen edge. The voice play button and file status circle are filled with the quote colour (`sentQuote`, `receivedQuote`; classic: `sentMessage`, `receivedMessage`).
-- Time and status: placed at the end of the row by [`ItemWithMeta`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/TerminalItemView.kt#L258-L272), the baseline of the time on the last baseline of the content (section 10). Message text ends with [`metaReserveCopy`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/CIMetaView.kt#L226-L272), in both layouts: a transparent copy of the meta with no-break spaces, in `FontWeight.Normal`. The copy starts with a breaking space (`breakBefore`, user) when text precedes it in its paragraph, so the time alone moves to the next line when it does not fit; the copy of the meta line under a last card or rule (`range` empty) and the copy measured for `ruleMinWidth` start with a word joiner (U+2060), which forbids a line break before the copy. The direction mark of its paragraph follows (U+200E left-to-right, U+200F right-to-left), so that the bidirectional algorithm places the copy at the end of the line, also after words in the other direction on a wrapped last line. Its spaces and texts are appended by [`reserveSpaceForMeta`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/CIMetaView.kt#L144-L224), which has the conditions of `CIMetaText`, except that the timer is reserved for every timed message, and returns the classic string unchanged, through span parameters: icon spaces and the spaces between them are no-break spaces at the `body1` size in dp (16dp converted to sp with the density, so that they keep their width at every font scale, as the icons do; also after a heading and in event text), 18dp for each icon, wider than a 12dp icon with its spacer (15dp or 16dp); after the 17dp icons one more space is added (22.5dp against 21dp): the sent and received status icons (`tallStatusIcon`, also used by `CIMetaText`) and the via-proxy icon; the time and the timer text of a disappearing message are at 12sp. The copy includes the file encryption and signature icons (`encrypted` and `signedFileVerified` of `MarkdownText`, passed by `CIMarkdownText` from the item). Text whose paragraph direction (`textLayoutDirection`: right-to-left when the first 50 characters of the message text hold a right-to-left character; all blocks and lines of a message take it) differs from the outer direction (`parentDirection`, passed by the blocks and by the meta line of a live message; otherwise `LocalLayoutDirection`) ends with a line break instead of the copy, so the time is placed on an added empty line. Emoji, and the last code block, table or rule of a message, report their width (`Modifier.messageLastLine()`); the time moves under them when the row leaves no room for it beside them. The meta line with the time is drawn under such a block only for live messages, for the typing indicator. In terminal rows the status of an item being sent (`SndNew`), completely sent (`SndSent`, complete), delivered (`SndRcvd`, receipt ok, complete), unread (`RcvNew`) or read (`RcvRead`) is drawn only with the time ([`terminalShowsStatus(status, showTimestamp)`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/TerminalItemView.kt#L156-L161)), as on iOS; the status of a partial delivery, an error or a warning is drawn without the time too. The status of a received important item is the bell ([`CIStatus.statusIcon`](../../common/src/commonMain/kotlin/chat/simplex/common/model/ChatModel.kt#L4356-L4381)), at the size of the unread circle: in `primary` while unread, in the place of the circle, in the meta colour once read. In terminal rows a live item draws LIVE before the time, in the colour, size and style of the time, and alone when the time is hidden; `metaReserveCopy` and the size line of files include it. `CIMetaView`, `metaReserveCopy` and the size line of files (`CIFileView`) apply it through [`shownStatus(showStatus, meta, showTimestamp)`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/CIMetaView.kt#L274-L276); in bubbles `showStatus` is unchanged. File text keeps the space reserved for the time at the end of its size line. Images and videos without a caption (`captionlessMedia`) keep the meta in `secondary` beside the media when it fits in the row, otherwise the meta is drawn over the bottom end of the media in white, as in the classic layout (`overlayMeta`). Event items are wrapped in [`ChatEventWithMeta`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/CIEventView.kt#L30-L43), which passes the separator and the end of the event text apart (`separator`, `ts`): in the classic layout two spaces and the time without a style, in the terminal layout three transparent no-break spaces in `chatEventStyle` and the transparent `metaReserveCopy` of the meta without status and edit icons, so the last word of the event text is moved to the next line with the time when they do not fit. Each view puts the separator where the classic layout has two spaces (user, D28): after the event text, or in the "Open" and "Accept" links, so the classic output is unchanged.
+- Time and status: placed at the end of the row by [`ItemWithMeta`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/TerminalItemView.kt#L258-L272), the baseline of the time on the last baseline of the content (section 10). Message text ends with [`metaReserveCopy`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/CIMetaView.kt#L226-L272), in both layouts: a transparent copy of the meta with no-break spaces, in `FontWeight.Normal`. The copy starts with a breaking space (`breakBefore`, user) when text precedes it in its paragraph, so the time alone moves to the next line when it does not fit; the copy of the meta line under a last card or rule (`range` empty) and the copy measured for `ruleMinWidth` start with a word joiner (U+2060), which forbids a line break before the copy. The direction mark of its paragraph follows (U+200E left-to-right, U+200F right-to-left), so that the bidirectional algorithm places the copy at the end of the line, also after words in the other direction on a wrapped last line. Its spaces and texts are appended by [`reserveSpaceForMeta`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/CIMetaView.kt#L144-L224), which has the conditions of `CIMetaText`, except that the timer is reserved for every timed message, and returns the classic string unchanged, through span parameters: icon spaces and the spaces between them are no-break spaces at the `body1` size in dp (16dp converted to sp with the density, so that they keep their width at every font scale, as the icons do; also after a heading and in event text), 18dp for each icon, wider than a 12dp icon with its spacer (15dp or 16dp); after the 17dp icons one more space is added (22.5dp against 21dp): the sent and received status icons (`tallStatusIcon`, also used by `CIMetaText`) and the via-proxy icon; the time and the timer text of a disappearing message are at 12sp. The copy includes the file encryption and signature icons (`encrypted` and `signedFileVerified` of `MarkdownText`, passed by `CIMarkdownText` from the item). Text whose paragraph direction (`textLayoutDirection`: right-to-left when the first 50 characters of the message text hold a right-to-left character; all blocks and lines of a message take it) differs from the outer direction (`parentDirection`, passed by the blocks and by the meta line of a live message; otherwise `LocalLayoutDirection`) ends with a line break instead of the copy, so the time is placed on an added empty line. Emoji, and the last code block, table or rule of a message, report their width (`Modifier.messageLastLine()`); the time moves under them when the row leaves no room for it beside them. The meta line with the time is drawn under such a block only for live messages, for the typing indicator. In terminal rows the status of an item being sent (`SndNew`), completely sent (`SndSent`, complete), delivered (`SndRcvd`, receipt ok, complete), unread (`RcvNew`) or read (`RcvRead`) is drawn only with the time ([`terminalShowsStatus(status, showTimestamp)`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/TerminalItemView.kt#L156-L161)), as on iOS; the status of a partial delivery, an error or a warning is drawn without the time too. The status of a received important item is the bell ([`CIStatus.statusIcon`](../../common/src/commonMain/kotlin/chat/simplex/common/model/ChatModel.kt#L4358-L4383)), at the size of the unread circle: in `primary` while unread, in the place of the circle, in the meta colour once read. In terminal rows a live item draws LIVE before the time, in the colour, size and style of the time, and alone when the time is hidden; `metaReserveCopy` and the size line of files include it. `CIMetaView`, `metaReserveCopy` and the size line of files (`CIFileView`) apply it through [`shownStatus(showStatus, meta, showTimestamp)`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/CIMetaView.kt#L274-L276); in bubbles `showStatus` is unchanged. File text keeps the space reserved for the time at the end of its size line. Images and videos without a caption (`captionlessMedia`) keep the meta in `secondary` beside the media when it fits in the row, otherwise the meta is drawn over the bottom end of the media in white, as in the classic layout (`overlayMeta`). Event items are wrapped in [`ChatEventWithMeta`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/CIEventView.kt#L30-L43), which passes the separator and the end of the event text apart (`separator`, `ts`): in the classic layout two spaces and the time without a style, in the terminal layout three transparent no-break spaces in `chatEventStyle` and the transparent `metaReserveCopy` of the meta without status and edit icons, so the last word of the event text is moved to the next line with the time when they do not fit. Each view puts the separator where the classic layout has two spaces (user, D28): after the event text, or in the "Open" and "Accept" links, so the classic output is unchanged.
 - Group invitations, deleted items and error items (`IntegrityErrorItemView`, `CIRcvDecryptionError`) keep their rounded
   coloured card. Its shape is [`terminalCardShape()`][terminalCardShape]: 18dp × the `chatItemRoundness` preference,
   without a tail, as the clip of media (user); square at 0.
@@ -393,15 +398,16 @@ Both layouts: `MarkdownText` draws message text in [`messageTextColor()`](../../
 
 ### Animated Images
 
-`SimpleAndAnimatedImageView` is `expect`/`actual`. Android delegates to coil, which drives the animation
-itself. Desktop decodes frames with Skia's `Codec` in `platform/AnimatedImage.desktop.kt`, where
-`rememberAnimatedImage(data, still, hidden)` returns the frame to draw and falls back to the still image when
-the data is not an animation, exceeds the decode bounds, or fails before showing a frame. Decoding runs off the UI thread
-on two threads of the shared pool, and pauses while the window is minimized or hidden, while the image is behind the
-privacy blur, and while a full screen modal covers the chat. An animation whose frames cost too much to
-decode stops on the frame it reached rather than falling back to the still. The chat list preview (`smallView`) stays a
-still image. Only GIF reaches this path: desktop decodes stills with ImageIO, which has no WebP reader, so a
-received `.webp` renders only as the sender's preview and never opens full screen.
+`SimpleAndAnimatedImageView` is `expect`/`actual`. `getLoadedImage` decodes the first frame in the core's picture
+sandbox and says whether the core plays the picture (status 4 of `chat_image_open`). On both platforms
+`rememberAnimatedImage(file, still, hidden)` in `platform/AnimatedImage.kt` plays it from the core's frames and shows the
+still until it plays. At most five animations play at once; the others show their first frame until a playing one
+leaves the screen, in the order they wait. Decoding runs off the UI thread on two threads of the shared pool, and an
+animation stops and gives its place to a waiting one while the app is in the background or its window is minimized or
+hidden, while the image is behind the privacy blur, and while a full screen modal covers the chat. An animation whose
+frames cost too much to decode stops on the frame it reached. Frames alternate between two bitmaps, and a bitmap is
+written again only after the composition that shows the other one. The chat list preview (`smallView`) plays on Android
+while the chat list is shown (`LocalChatListHidden`), as Coil played it before, and stays a still image on desktop.
 
 ---
 
@@ -559,8 +565,8 @@ Rendering of a chat whose [`ChatInfo.activeChatLayout`](../state.md) is `ChatLay
 | Step | Location |
 |---|---|
 | `terminal = chatInfo.activeChatLayout(user) == ChatLayoutMode.Terminal` | [`ChatView`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L268) |
-| `LocalChatLayout provides layout` (`chatInfo.activeChatLayout(user)`) and `LocalBubbleLayout provides (layout != ChatLayoutMode.Terminal)`, next to `LocalAppBarHandler` and `LocalSelectionManager` | [`ChatView`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L269-L274) |
-| `drawWallpaperImage = false` of `chatViewBackgroundModifier` | [`ChatLayout` composable](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L1022) |
+| `LocalChatLayout provides layout` (`chatInfo.activeChatLayout(user)`) and `LocalBubbleLayout provides (layout != ChatLayoutMode.Terminal)`, next to `LocalAppBarHandler` and `LocalSelectionManager` | [`ChatView`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L269-L275) |
+| `drawWallpaperImage = false` of `chatViewBackgroundModifier` | [`ChatLayout` composable](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L1023) |
 
 [`LocalChatLayout`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/TerminalItemView.kt#L60) is `ChatLayoutMode.Classic` outside `ChatView` and the theme screens (below); chat item info keeps the classic look. The value applies to every `ChatView` of the chat: main view, member support chats and reports.
 
@@ -629,10 +635,10 @@ row height         the lower of the item's bottom and the avatar's bottom
 ```
 
 `ChatItemsList` passes
-[`showAvatar`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L2469) =
+[`showAvatar`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L2470) =
 `terminalItemShowsSender(item, merged.oldest().nextItem)`, the nearest shown older item, and the row gets
 `chatItemSender(...)` when it is true, `null` otherwise; the [gap above the
-row](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L2470-L2475), with
+row](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatView.kt#L2471-L2476), with
 `terminalRowsSeparated` of the row of that item (`MergedItems.olderShownRow`), is passed to `ChatViewListItem` as
 `terminalGap`.
 
@@ -691,12 +697,12 @@ The selection checkbox (8dp start padding) and the full-row selection click over
 | Screen | Value |
 |---|---|
 | Chat theme ([`ChatWallpaperEditorModal`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatInfoView.kt#L1291)) | `activeChatLayout` of the chat |
-| Appearance › Themes, preset selector ([`ThemesSection`](../../common/src/commonMain/kotlin/chat/simplex/common/views/usersettings/Appearance.kt#L581)) | `profileChatLayout` of the current user, or of none for the app theme destination |
+| Appearance › Themes, preset selector ([`ThemesSection`](../../common/src/commonMain/kotlin/chat/simplex/common/views/usersettings/Appearance.kt#L588)) | `profileChatLayout` of the current user, or of none for the app theme destination |
 | Customize theme, profile theme, colour editors | the same, through `profileChatLayout` and the `layout` parameter of `editColor` |
 
 With `ChatLayoutMode.Terminal`:
 
-- the preview draws two terminal rows ("alice", then "bob" in the own colour) without gutter, the gap between them by `terminalRowGap`, as in the chat; [`PreviewInEitherLayout`](../../common/src/commonMain/kotlin/chat/simplex/common/views/usersettings/Appearance.kt#L337) measures both layouts and shows the active one centred in the larger height, so a layout switch keeps the preview height;
+- the preview draws two terminal rows ("alice", then "bob" in the own colour) without gutter, the gap between them by `terminalRowGap`, as in the chat; [`PreviewInEitherLayout`](../../common/src/commonMain/kotlin/chat/simplex/common/views/usersettings/Appearance.kt#L339) measures both layouts and shows the active one centred in the larger height, so a layout switch keeps the preview height;
 - the preview and the preset tiles show the wallpaper colour without the image;
 - the custom image tile, the image scale, the scale slider and the wallpaper accent row are hidden.
 
@@ -705,7 +711,7 @@ Layout controls:
 | Control | Values | Stored in |
 |---|---|---|
 | Chat theme screen, first section ([`ChatLayoutSection`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatInfoView.kt#L1316)) | the chat default, "(chat)" when the chat layout is the default, otherwise "(default)"; the other layout | chat theme record, by [`setChatLayout`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ChatInfoView.kt#L1385) and `apiSetChatUIThemes` |
-| Appearance › Themes, app theme destination ([`ChatLayoutRow`](../../common/src/commonMain/kotlin/chat/simplex/common/views/usersettings/Appearance.kt#L947)) | Classic, Terminal; the selection is `profileChatLayout(null)` | `appPrefs.chatLayout` |
+| Appearance › Themes, app theme destination ([`ChatLayoutRow`](../../common/src/commonMain/kotlin/chat/simplex/common/views/usersettings/Appearance.kt#L961)) | Classic, Terminal; the selection is `profileChatLayout(null)` | `appPrefs.chatLayout` |
 | Appearance › Themes, profile destination | `profileChatLayout(null)` "(default)"; the other layout | profile theme record, by `saveThemeToDatabase` and `apiSetUserUIThemes` |
 
 [terminalCardTop]: ../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/item/TerminalItemView.kt#L147-L148

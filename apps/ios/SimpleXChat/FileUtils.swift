@@ -17,6 +17,8 @@ let logger = Logger()
 // Spec: spec/services/files.md#MAX_IMAGE_SIZE
 public let MAX_IMAGE_SIZE: Int64 = 261_120 // 255KB
 
+public let MAX_WALLPAPER_SIZE: Int64 = 5_000_000
+
 // Spec: spec/services/files.md#MAX_IMAGE_SIZE_AUTO_RCV
 public let MAX_IMAGE_SIZE_AUTO_RCV: Int64 = MAX_IMAGE_SIZE * 2
 
@@ -286,8 +288,9 @@ public func getWallpaperDirectory() -> URL {
     getAppDirectory().appendingPathComponent("assets", isDirectory: true).appendingPathComponent("wallpapers", isDirectory: true)
 }
 
-public func getWallpaperFilePath(_ filename: String) -> URL {
-    getWallpaperDirectory().appendingPathComponent(filename)
+public func getWallpaperFilePath(_ filename: String) -> URL? {
+    let name = (filename as NSString).lastPathComponent
+    return ["", ".", "..", "/"].contains(name) ? nil : getWallpaperDirectory().appendingPathComponent(name)
 }
 
 // Spec: spec/services/files.md#saveFile

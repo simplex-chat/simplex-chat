@@ -72,7 +72,7 @@ import Simplex.Chat.Call
 import Simplex.Chat.Controller
 import Simplex.Chat.Delivery (DeliveryJobScope (..), DeliveryJobSpec (..), DeliveryWorkerScope (..))
 import Simplex.Chat.Files
-import Simplex.Chat.Image (cropToSquare, decodeResizable, resizeImageDataUri)
+import Simplex.Chat.Picture (Input (..), Limits, PrepareOutput (..), othersLimits, pickedLimits, prepareOne)
 import Simplex.Chat.Markdown
 import Simplex.Chat.Messages
 import Simplex.Chat.Messages.Batch (encodeBatchElement)
@@ -206,11 +206,11 @@ checkInfoSize what event = do
 imageExtensions :: [String]
 imageExtensions = [".jpg", ".jpeg", ".png", ".gif"]
 
--- read a .png/.jpg/.jpeg image file and encode it as a data: URL ImageData, or return an error message
+-- read a .png/.jpg/.jpeg/.webp image file and encode it as a data: URL ImageData, or return an error message
 loadImageData :: FilePath -> IO (Either String ImageData)
 loadImageData path = case map toLower (takeExtension path) of
-  ext | ext `elem` ([".png", ".jpg", ".jpeg"] :: [String]) -> readImage
-  _ -> pure $ Left $ "unsupported image extension in " <> path <> " (only .png, .jpg, .jpeg)"
+  ext | ext `elem` ([".png", ".jpg", ".jpeg", ".webp"] :: [String]) -> readImage
+  _ -> pure $ Left $ "unsupported image extension in " <> path <> " (only .png, .jpg, .jpeg, .webp)"
   where
     readImage = do
       exists <- doesFileExist path
@@ -221,9 +221,7 @@ loadImageData path = case map toLower (takeExtension path) of
           if B.null bs
             then pure $ Left $ "image file is empty: " <> path
             else first (\e -> "image file cannot be resized: " <> path <> " (" <> e <> ")") <$> (runExceptT (resize bs) `catchOwn'` (pure . Left . show))
-    resize bs = do
-      (img, profile) <- ExceptT $ decodeResizable bs
-      ImageData . safeDecodeUtf8 . LB.toStrict <$> ExceptT (resizeImageDataUri (fromIntegral maxProfileImageSize) (cropToSquare img) profile)
+    resize bs = ImageData . safeDecodeUtf8 <$> ExceptT (prepareOne pickedLimits (InputBytes bs) True (PrepareDataUri maxProfileImageSize))
 
 readProfileImageFile :: FilePath -> CM ImageData
 readProfileImageFile path = liftIO (loadImageData path) >>= either throwCmdError pure
@@ -231,13 +229,12 @@ readProfileImageFile path = liftIO (loadImageData path) >>= either throwCmdError
 fixedImagePreview :: ImageData
 fixedImagePreview = ImageData "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAAXNSR0IArs4c6QAAAKVJREFUeF7t1kENACEUQ0FQhnVQ9lfGO+xggITQdvbMzArPey+8fa3tAfwAEdABZQspQStgBssEcgAIkSAJkiAJljtEgiRIgmUCSZAESZAESZAEyx0iQRIkwTKBJEiCv5fgvTd1wDmn7QAP4AeIgA4oW0gJWgEzWCZwbQ7gAA7ggLKFOIADOKBMIAeAEAmSIAmSYLlDJEiCJFgmkARJkARJ8N8S/ADTZUewBvnTOQAAAABJRU5ErkJggg=="
 
-imagePreview :: CryptoFile -> IO ImageData
-imagePreview f = either (const fixedImagePreview) (ImageData . safeDecodeUtf8 . LB.toStrict) <$> (runExceptT preview `catchOwn'` (pure . Left . show))
+imagePreview :: Limits -> CryptoFile -> IO ImageData
+imagePreview limits f = either (const fixedImagePreview) (ImageData . safeDecodeUtf8) <$> (runExceptT preview `catchOwn'` (pure . Left . show))
   where
     preview = do
       s <- withExceptT show $ CF.readFile f
-      (img, profile) <- ExceptT $ decodeResizable $ LB.toStrict s
-      ExceptT $ resizeImageDataUri maxImagePreviewSize img profile
+      ExceptT $ prepareOne limits (InputBytes $ LB.toStrict s) False (PrepareDataUri $ fromIntegral maxImagePreviewSize)
 
 imageFilePrefix :: String
 imageFilePrefix = "IMG_"
@@ -249,10 +246,11 @@ videoFilePrefix :: String
 videoFilePrefix = "video_"
 
 -- enableSndFiles has no effect when mainApp is True
-startChatController :: Bool -> Bool -> Bool -> CM' (Async ())
-startChatController mainApp enableSndFiles serviceRequests = do
+startChatController :: Bool -> Bool -> Bool -> Bool -> CM' (Async ())
+startChatController mainApp enableSndFiles serviceRequests mediaSizes = do
   asks smpAgent >>= liftIO . resumeAgentClient
   chatWriteVar' processServiceRequests serviceRequests
+  chatWriteVar' measureMediaSizes mediaSizes
   unless mainApp $ chatWriteVar' subscriptionMode SMOnlyCreate
   users <- fromRight [] <$> runExceptT (withFastStore' getUsers)
   runExceptT (syncConnections' users) >>= \case
@@ -615,10 +613,10 @@ processChatCommand cxt nm = \case
     checkDeleteChatUser user'
     withChatLock "deleteUser" $ deleteChatUser user' delSMPQueues
   DeleteUser uName delSMPQueues viewPwd_ -> withUserName uName $ \userId -> APIDeleteUser userId delSMPQueues viewPwd_
-  StartChat {mainApp, enableSndFiles, serviceRequests} -> withUser' $ \_ ->
+  StartChat {mainApp, enableSndFiles, serviceRequests, mediaSizes} -> withUser' $ \_ ->
     asks agentAsync >>= readTVarIO >>= \case
       Just _ -> pure CRChatRunning
-      _ -> checkStoreNotChanged . lift $ startChatController mainApp enableSndFiles serviceRequests $> CRChatStarted
+      _ -> checkStoreNotChanged . lift $ startChatController mainApp enableSndFiles serviceRequests mediaSizes $> CRChatStarted
   CheckChatRunning -> maybe CRChatStopped (const CRChatRunning) <$> chatReadVar agentAsync
   APIStopChat -> do
     ask >>= liftIO . stopChatController
@@ -831,7 +829,7 @@ processChatCommand cxt nm = \case
       cci <- withFastStore $ \db -> getDirectCIWithReactions db user ct itemId
       currentTs <- liftIO getCurrentTime
       case cci of
-        CChatItem SMDSnd ci@ChatItem {meta = meta@CIMeta {itemSharedMsgId, itemTimed, itemLive, priority}, content = ciContent, file} -> do
+        CChatItem SMDSnd ci@ChatItem {meta = meta@CIMeta {itemSharedMsgId, itemTimed, itemLive, priority}, content = ciContent, file, media = oldMedia} -> do
           case (ciContent, itemSharedMsgId, sndItemEditable (userEditTimeLimit $ DirectChat ct) currentTs ci) of
             (CISndMsgContent oldMC, Just itemSharedMId, True) | allowedContentUpdate oldMC mc file -> do
               let changed = mc /= oldMC
@@ -840,11 +838,12 @@ processChatCommand cxt nm = \case
                 then do
                   let event = XMsgUpdate itemSharedMId mc M.empty (ttl' <$> itemTimed) (justTrue . (live &&) =<< itemLive) Nothing Nothing priority' Nothing
                   (SndMessage {msgId}, _) <- sendDirectContactMessage user ct event
+                  media <- if itemPicture mc file /= itemPicture oldMC file then lift $ itemMedia (CISndMsgContent mc) file else pure oldMedia
                   ci' <- withFastStore' $ \db -> do
                     when changed $
                       addInitialAndNewCIVersions db itemId (chatItemTs' ci, oldMC) (currentTs, mc)
                     let edited = changed && itemLive /= Just True
-                    updateDirectChatItem' db user contactId ci {meta = (meta :: CIMeta 'CTDirect 'MDSnd) {priority = priority'}} (CISndMsgContent mc) edited live Nothing $ Just msgId
+                    updateDirectChatItem' db user contactId ci {meta = (meta :: CIMeta 'CTDirect 'MDSnd) {priority = priority'}, media} (CISndMsgContent mc) edited live Nothing $ Just msgId
                   startUpdatedTimedItemThread user (ChatRef CTDirect contactId Nothing) ci ci'
                   pure $ CRChatItemUpdated user (AChatItem SCTDirect SMDSnd (DirectChat ct) ci')
                 else pure $ CRChatItemNotChanged user (AChatItem SCTDirect SMDSnd (DirectChat ct) ci)
@@ -861,7 +860,7 @@ processChatCommand cxt nm = \case
           (cci, itemScopeInfo) <- withFastStore $ \db -> (,) <$> getGroupCIWithReactions db user gInfo itemId <*> getGroupChatScopeInfoForItem db cxt user gInfo itemId
           currentTs <- liftIO getCurrentTime
           case cci of
-            CChatItem SMDSnd ci@ChatItem {meta = meta@CIMeta {itemSharedMsgId, itemTimed, itemLive, showGroupAsSender, msgVerified, priority}, content = ciContent, file} -> do
+            CChatItem SMDSnd ci@ChatItem {meta = meta@CIMeta {itemSharedMsgId, itemTimed, itemLive, showGroupAsSender, msgVerified, priority}, content = ciContent, file, media = oldMedia} -> do
               case (ciContent, itemSharedMsgId, sndItemEditable (memberEditTimeLimit (memberRole' membership) gInfo) currentTs ci) of
                 (CISndMsgContent oldMC, Just itemSharedMId, True) | allowedContentUpdate oldMC mc file -> do
                   chatScopeInfo <- mapM (getChatScopeInfo cxt user) scope
@@ -878,11 +877,12 @@ processChatCommand cxt nm = \case
                           reuseSign = case msgVerified of Just (MVSigned _) -> True; _ -> False
                           msgFlags = MsgFlags {notification = updateHasNotification (isJust newTs_) priority' (Just priority)}
                       SndMessage {msgId, signedMsg_} <- sendGroupMessageFlags user g scope recipients (reuseSign || maybe False hasChainAddress ft_) msgFlags event
+                      media <- if itemPicture mc file /= itemPicture oldMC file then lift $ itemMedia (CISndMsgContent mc) file else pure oldMedia
                       (cInfo, ci') <- withFastStore' $ \db -> do
                         when changed $
                           addInitialAndNewCIVersions db itemId (chatItemTs' ci, oldMC) (currentTs, mc)
                         let edited = changed && itemLive /= Just True
-                        ci' <- updateGroupChatItem db user groupId ci {meta = (meta :: CIMeta 'CTGroup 'MDSnd) {priority = priority', msgVerified = toMsgVerified (groupFeatureAllowed SGFSignMessages gInfo) (MSSVerified <$ signedMsg_)}} (CISndMsgContent mc) edited live $ Just msgId
+                        ci' <- updateGroupChatItem db user groupId ci {meta = (meta :: CIMeta 'CTGroup 'MDSnd) {priority = priority', msgVerified = toMsgVerified (groupFeatureAllowed SGFSignMessages gInfo) (MSSVerified <$ signedMsg_)}, media} (CISndMsgContent mc) edited live $ Just msgId
                         updateChatItemSignedMsg db itemId signedMsg_ Nothing
                         ci'' <- updateGroupCIMentions db gInfo ci' ciMentions
                         cInfo <- case newTs_ of
@@ -907,13 +907,15 @@ processChatCommand cxt nm = \case
       unless (null mentions) $ throwCmdError "mentions are not supported in this chat"
       (nf@NoteFolder {noteFolderId}, cci) <- withFastStore $ \db -> (,) <$> getNoteFolder db user chatId <*> getLocalChatItem db user chatId itemId
       case cci of
-        CChatItem SMDSnd ci@ChatItem {content = CISndMsgContent oldMC}
+        CChatItem SMDSnd ci@ChatItem {content = CISndMsgContent oldMC, file, media = oldMedia}
           | mc == oldMC -> pure $ CRChatItemNotChanged user (AChatItem SCTLocal SMDSnd (LocalChat nf) ci)
-          | otherwise -> withFastStore' $ \db -> do
-              currentTs <- getCurrentTime
-              addInitialAndNewCIVersions db itemId (chatItemTs' ci, oldMC) (currentTs, mc)
-              ci' <- updateLocalChatItem' db user noteFolderId ci (CISndMsgContent mc) True
-              pure $ CRChatItemUpdated user (AChatItem SCTLocal SMDSnd (LocalChat nf) ci')
+          | otherwise -> do
+              media <- if itemPicture mc file /= itemPicture oldMC file then lift $ itemMedia (CISndMsgContent mc) file else pure oldMedia
+              withFastStore' $ \db -> do
+                currentTs <- getCurrentTime
+                addInitialAndNewCIVersions db itemId (chatItemTs' ci, oldMC) (currentTs, mc)
+                ci' <- updateLocalChatItem' db user noteFolderId ci {media} (CISndMsgContent mc) True
+                pure $ CRChatItemUpdated user (AChatItem SCTLocal SMDSnd (LocalChat nf) ci')
         _ -> throwChatError CEInvalidChatItemUpdate
     CTContactRequest -> throwCmdError "not supported"
     CTContactConnection -> throwCmdError "not supported"
@@ -2780,7 +2782,7 @@ processChatCommand cxt nm = \case
       combineResults _ _ (Left e) = Left e
       createCI :: DB.Connection -> User -> Bool -> UTCTime -> (Contact, SndMessage) -> IO ()
       createCI db user hasLink createdAt (ct, sndMsg) =
-        void $ createNewSndChatItem db user (CDDirectSnd ct) False sndMsg (CISndMsgContent mc) Nothing Nothing Nothing False MPNormal hasLink (roundDownToSecond createdAt) createdAt
+        void $ createNewSndChatItem db user (CDDirectSnd ct) False sndMsg (CISndMsgContent mc) Nothing Nothing Nothing Nothing False MPNormal hasLink (roundDownToSecond createdAt) createdAt
   SendMessageQuote cName (AMsgDirection msgDir) quotedMsg msg -> withUser $ \user@User {userId} -> do
     contactId <- withFastStore $ \db -> getContactIdByName db user cName
     quotedItemId <- withFastStore $ \db -> getDirectChatItemIdByText db userId contactId msgDir quotedMsg
@@ -3641,17 +3643,17 @@ processChatCommand cxt nm = \case
     case chatRef of
       ChatRef CTLocal folderId _ -> processChatCommand cxt nm $ APICreateChatItems folderId [composedMessage (Just f) (MCFile "")]
       _ -> withSendRef user chatRef $ \sendRef -> processChatCommand cxt nm $ APISendMessages sendRef False Nothing False [composedMessage (Just f) (MCFile "")]
-  SendImage chatName f@(CryptoFile fPath _) -> withUser $ \user -> do
+  SendImage limits chatName f@(CryptoFile fPath _) -> withUser $ \user -> do
     chatRef <- getChatRef user chatName
     withSendRef user chatRef $ \sendRef -> do
       filePath <- lift $ toFSFilePath fPath
       unless (any (`isSuffixOf` map toLower fPath) imageExtensions) $ throwChatError CEFileImageType {filePath}
       fileSize <- getFileSize filePath
       unless (fileSize <= maxImageSize) $ throwChatError CEFileImageSize {filePath}
-      preview <- liftIO $ imagePreview (f {filePath} :: CryptoFile)
+      preview <- liftIO $ imagePreview limits (f {filePath} :: CryptoFile)
       processChatCommand cxt nm $ APISendMessages sendRef False Nothing False [composedMessage (Just f) (MCImage "" preview)]
   ForwardFile chatName fileId -> forwardFile chatName fileId SendFile
-  ForwardImage chatName fileId -> forwardFile chatName fileId SendImage
+  ForwardImage chatName fileId -> forwardFile chatName fileId $ SendImage othersLimits
   SendFileDescription _chatName _f -> throwCmdError "TODO"
   -- TODO to use priority transactions we need a parameter that differentiates manual and automatic acceptance
   ReceiveFile fileId userApprovedRelays encrypted_ rcvInline_ filePath_ -> withUser $ \_ ->
@@ -6920,8 +6922,9 @@ chatCommandP =
         mainApp <- "main=" *> onOffP
         enableSndFiles <- " snd_files=" *> onOffP <|> pure mainApp
         serviceRequests <- " service_requests=" *> onOffP <|> pure False
-        pure StartChat {mainApp, enableSndFiles, serviceRequests},
-      "/_start" $> StartChat {mainApp = True, enableSndFiles = True, serviceRequests = False},
+        mediaSizes <- " media_sizes=" *> onOffP <|> pure False
+        pure StartChat {mainApp, enableSndFiles, serviceRequests, mediaSizes},
+      "/_start" $> StartChat {mainApp = True, enableSndFiles = True, serviceRequests = False, mediaSizes = False},
       "/_check running" $> CheckChatRunning,
       "/_stop" $> APIStopChat,
       "/_app activate restore=" *> (APIActivateChat <$> onOffP),
@@ -7214,7 +7217,7 @@ chatCommandP =
       "/show " *> (ShowChatItem . Just <$> A.decimal),
       "/item info " *> (ShowChatItemInfo <$> chatNameP <* A.space <*> msgTextP),
       ("/file " <|> "/f ") *> (SendFile <$> chatNameP' <* A.space <*> cryptoFileP),
-      ("/image " <|> "/img ") *> (SendImage <$> chatNameP' <* A.space <*> cryptoFileP),
+      ("/image " <|> "/img ") *> (SendImage pickedLimits <$> chatNameP' <* A.space <*> cryptoFileP),
       ("/fforward " <|> "/ff ") *> (ForwardFile <$> chatNameP' <* A.space <*> A.decimal),
       ("/image_forward " <|> "/imgf ") *> (ForwardImage <$> chatNameP' <* A.space <*> A.decimal),
       ("/fdescription " <|> "/fd") *> (SendFileDescription <$> chatNameP' <* A.space <*> filePath),

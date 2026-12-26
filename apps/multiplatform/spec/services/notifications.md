@@ -55,7 +55,7 @@ The global `ntfManager` instance is declared at [line 18](../../common/src/commo
 |---|---|---|
 | `notifyCallInvitation` | [L98](../../common/src/commonMain/kotlin/chat/simplex/common/platform/NtfManager.kt#L98) | Show call notification; returns `true` if notification was shown |
 | `displayNotification` | [L102](../../common/src/commonMain/kotlin/chat/simplex/common/platform/NtfManager.kt#L102) | Display a message notification with optional image and action buttons |
-| `cancelCallNotification` | [L103](../../common/src/commonMain/kotlin/chat/simplex/common/platform/NtfManager.kt#L103) | Cancel the active call notification |
+| `cancelCallNotification` | [L115](../../common/src/commonMain/kotlin/chat/simplex/common/platform/NtfManager.kt#L115) | Cancel the notification of a call invitation |
 | `hasNotificationsForChat` | [L99](../../common/src/commonMain/kotlin/chat/simplex/common/platform/NtfManager.kt#L99) | Check if notifications exist for a given chat |
 | `cancelNotificationsForChat` | [L100](../../common/src/commonMain/kotlin/chat/simplex/common/platform/NtfManager.kt#L100) | Cancel all notifications for a specific chat |
 | `cancelNotificationsForUser` | [L101](../../common/src/commonMain/kotlin/chat/simplex/common/platform/NtfManager.kt#L101) | Cancel all notifications for a user profile |
@@ -83,41 +83,43 @@ Implemented as a Kotlin `object` (singleton) in the Android module.
 | Messages | `MessageChannel` (`chat.simplex.app.MESSAGE_NOTIFICATION`) | HIGH | All chat message notifications |
 | Calls | `CallChannel` (`chat.simplex.app.CALL_NOTIFICATION_2`) | HIGH | Incoming call alerts with custom ringtone and vibration |
 
-Channel creation happens in `createNtfChannelsMaybeShowAlert()` ([line 298](../../android/src/main/java/chat/simplex/app/model/NtfManager.android.kt#L298)). Old channel IDs (`CALL_NOTIFICATION`, `CALL_NOTIFICATION_1`, `LOCK_SCREEN_CALL_NOTIFICATION`) are explicitly deleted.
+Channel creation happens in `createNtfChannelsMaybeShowAlert()` ([line 315](../../android/src/main/java/chat/simplex/app/model/NtfManager.android.kt#L315)). Old channel IDs (`CALL_NOTIFICATION`, `CALL_NOTIFICATION_1`, `LOCK_SCREEN_CALL_NOTIFICATION`) are explicitly deleted.
 
 ### displayNotification (messages)
 
-[Line 102](../../android/src/main/java/chat/simplex/app/model/NtfManager.android.kt#L102):
+[Line 108](../../android/src/main/java/chat/simplex/app/model/NtfManager.android.kt#L108):
 
 - Uses `NotificationCompat.Builder` with `MessageChannel`.
 - Groups notifications using `MessageGroup` with `GROUP_ALERT_CHILDREN` behavior.
 - Applies rate limiting: silent mode if notification for the same `(userId, chatId)` was shown within 30 seconds (`msgNtfTimeoutMs`).
-- Creates a group summary notification ([line 142](../../android/src/main/java/chat/simplex/app/model/NtfManager.android.kt#L142)) with `setGroupSummary(true)`.
+- Creates a group summary notification ([line 146](../../android/src/main/java/chat/simplex/app/model/NtfManager.android.kt#L146)) with `setGroupSummary(true)`.
 - Content intent uses `TaskStackBuilder` for proper back stack.
 - Supports `NotificationAction.ACCEPT_CONTACT_REQUEST` action buttons via `NtfActionReceiver` broadcast receiver.
+- A notification with actions takes as its large icon the sender's picture already decoded (`cachedNotificationIcon`), else the app icon, so it is posted without a decode on the posting thread. With the app icon, its builder is kept in `iconUpdates`, and `updateLargeIcon` ([line 232](../../android/src/main/java/chat/simplex/app/model/NtfManager.android.kt#L232)) decodes the picture off that thread (`notificationIcon`, 256 × 256) and posts the notification again with it and `setOnlyAlertOnce(true)`, only while it is still shown and was not cancelled or replaced since.
 
 ### notifyCallInvitation
 
-[Line 160](../../android/src/main/java/chat/simplex/app/model/NtfManager.android.kt#L160):
+[Line 166](../../android/src/main/java/chat/simplex/app/model/NtfManager.android.kt#L166):
 
 - Returns `false` (no notification) if app is in foreground -- in-app alert is used instead.
 - **Lock screen / screen off**: Uses `setFullScreenIntent` with a `PendingIntent` to `CallActivity`.
 - **Foreground / unlocked**: Uses regular notification with Accept/Reject action buttons and a custom ringtone (`ring_once` raw resource).
 - Notification flags include `FLAG_INSISTENT` for repeating sound and vibration.
 - Call notification channel vibration pattern: `[250, 250, 0, 2600]` ms.
+- Posted once, with the caller's picture as its large icon, or after `CALL_ICON_WAIT_MS` (250 ms) with the app icon while the picture is still being decoded (`withNotificationIcon`). It is not posted when `cancelCallNotification` or `cancelAllNotifications` ran meanwhile, as when the call ended.
 
 ### Cancel operations
 
 | Method | Line | Description |
 |---|---|---|
-| `cancelNotificationsForChat` | [L75](../../android/src/main/java/chat/simplex/app/model/NtfManager.android.kt#L75) | Cancels by `chatId.hashCode()`, cleans up group summary if no children remain |
-| `cancelNotificationsForUser` | [L88](../../android/src/main/java/chat/simplex/app/model/NtfManager.android.kt#L88) | Iterates and cancels all notifications for a given `userId` |
-| `cancelCallNotification` | [L261](../../android/src/main/java/chat/simplex/app/model/NtfManager.android.kt#L261) | Cancels the singleton call notification (`CallNotificationId = -1`) |
-| `cancelAllNotifications` | [L265](../../android/src/main/java/chat/simplex/app/model/NtfManager.android.kt#L265) | Cancels all via `NotificationManager.cancelAll()` |
+| `cancelNotificationsForChat` | [L79](../../android/src/main/java/chat/simplex/app/model/NtfManager.android.kt#L79) | Cancels by `chatId.hashCode()`, cleans up group summary if no children remain |
+| `cancelNotificationsForUser` | [L93](../../android/src/main/java/chat/simplex/app/model/NtfManager.android.kt#L93) | Iterates and cancels all notifications for a given `userId` |
+| `cancelCallNotification` | [L277](../../android/src/main/java/chat/simplex/app/model/NtfManager.android.kt#L277) | Cancels the singleton call notification (`CallNotificationId = -1`) and its pending post with a picture |
+| `cancelAllNotifications` | [L282](../../android/src/main/java/chat/simplex/app/model/NtfManager.android.kt#L282) | Cancels all via `NotificationManager.cancelAll()`, and every pending post with a picture |
 
 ### NtfActionReceiver
 
-[Line 311](../../android/src/main/java/chat/simplex/app/model/NtfManager.android.kt#L311): A `BroadcastReceiver` that handles notification action intents:
+[Line 328](../../android/src/main/java/chat/simplex/app/model/NtfManager.android.kt#L328): A `BroadcastReceiver` that handles notification action intents:
 - `ACCEPT_CONTACT_REQUEST` -- calls `ntfManager.acceptContactRequestAction()`
 - `RejectCallAction` -- calls `callManager.endCall()` on the invitation
 
@@ -131,25 +133,27 @@ Implemented as a Kotlin `object` using the [TwoSlices](https://github.com/sshtoo
 
 ### displayNotification
 
-[Line 97](../../common/src/desktopMain/kotlin/chat/simplex/common/model/NtfManager.desktop.kt#L97):
+[Line 106](../../common/src/desktopMain/kotlin/chat/simplex/common/model/NtfManager.desktop.kt#L106):
 
 - Suppresses if `!user.showNotifications`.
 - Respects `NotificationPreviewMode` for title and content.
-- Calls `displayNotificationViaLib()` ([line 114](../../common/src/desktopMain/kotlin/chat/simplex/common/model/NtfManager.desktop.kt#L114)) which builds a `Toast` with title, content, icon, action buttons, and default action.
-- Icon images are written to a temporary PNG file via `prepareIconPath()` ([line 150](../../common/src/desktopMain/kotlin/chat/simplex/common/model/NtfManager.desktop.kt#L150)).
+- Calls `displayNotificationViaLib()` ([line 120](../../common/src/desktopMain/kotlin/chat/simplex/common/model/NtfManager.desktop.kt#L120)) which builds a `Toast` with title, content, icon, action buttons, and default action.
+- Icon images are written to a temporary PNG file via `prepareIconPath()` ([line 156](../../common/src/desktopMain/kotlin/chat/simplex/common/model/NtfManager.desktop.kt#L156)).
 - Default action on click opens the relevant chat via `openChatAction()`.
+- A notification with actions waits for the sender's picture (`withNotificationIcon`): it is shown at once when the picture is already decoded, else when its decode ends, at most `NOTIFICATION_ICON_WAIT_MS` (1 s), then with the app icon.
 
 ### notifyCallInvitation
 
-[Line 22](../../common/src/desktopMain/kotlin/chat/simplex/common/model/NtfManager.desktop.kt#L22):
+[Line 25](../../common/src/desktopMain/kotlin/chat/simplex/common/model/NtfManager.desktop.kt#L25):
 
 - Returns `false` if the SimpleX window is focused (in-app alert used instead).
 - Creates a notification with Accept and Reject action buttons.
 - Default click action opens the chat.
+- Shown with the caller's picture, or after at most `NOTIFICATION_ICON_WAIT_MS` (1 s) with the app icon (`withNotificationIcon`), only while `ChatModel.callInvitations` holds the invitation, from which the invitation of a call accepted, rejected or ended is removed, and neither `cancelCallNotification` of that invitation, as when the call is ignored, nor `cancelAllNotifications` ran meanwhile. A waiting invitation is kept in `ringingCalls` under its contact's id, so its notification does not depend on other contacts' calls. `cancelCallNotification` is called through `AppCommon.desktop.kt`'s `cancelCallNotification`.
 
 ### OS-native fallbacks
 
-[Line 162](../../common/src/desktopMain/kotlin/chat/simplex/common/model/NtfManager.desktop.kt#L162): The `displayNotification` private method dispatches based on `desktopPlatform`:
+[Line 168](../../common/src/desktopMain/kotlin/chat/simplex/common/model/NtfManager.desktop.kt#L168): The `displayNotification` private method dispatches based on `desktopPlatform`:
 
 | Platform | Method |
 |---|---|
@@ -228,7 +232,7 @@ Default is `SERVICE`. The `requiresIgnoringBattery` property is an Android exten
 
 ## 6. Notification Privacy
 
-Defined in [`ChatModel.kt`](../../common/src/commonMain/kotlin/chat/simplex/common/model/ChatModel.kt#L4823):
+Defined in [`ChatModel.kt`](../../common/src/commonMain/kotlin/chat/simplex/common/model/ChatModel.kt#L4825):
 
 ```kotlin
 enum class NotificationPreviewMode {

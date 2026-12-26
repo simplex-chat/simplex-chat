@@ -9,7 +9,6 @@
 
 import SwiftUI
 import SimpleXChat
-import SwiftyGif
 import Combine
 
 let memberImageBaseSize: CGFloat = 34
@@ -97,6 +96,7 @@ struct ChatView: View {
     @State private var showCommandsMenu = false
     @State private var supportChatMemberInfoLinkActive = false
     @State private var scrollView: EndlessScrollView<MergedItem> = EndlessScrollView(frame: .zero)
+    @State private var pictureScopes = PictureScopes()
 
     @AppStorage(DEFAULT_TOOLBAR_MATERIAL) private var toolbarMaterial = ToolbarMaterial.defaultMaterial
     @AppStorage(DEFAULT_DEVELOPER_TOOLS) private var developerTools = false
@@ -242,6 +242,7 @@ struct ChatView: View {
         .background(theme.colors.background)
         .navigationBarTitleDisplayMode(.inline)
         .environmentObject(theme)
+        .environment(\.pictureScope, pictureScopes.scope(for: chat.id))
         .confirmationDialog(selectedChatItems?.count == 1 ? "Delete message?" : "Delete \((selectedChatItems?.count ?? 0)) messages?", isPresented: $showDeleteSelectedMessages, titleVisibility: .visible) {
             Button("Delete for me", role: .destructive) {
                 if let selected = selectedChatItems {
@@ -314,9 +315,11 @@ struct ChatView: View {
         )) {
             if #available(iOS 16.0, *) {
                 ChatItemForwardingView(chatItems: forwardedChatItems, fromChatInfo: chat.chatInfo, composeState: $composeState)
+                    .modifier(NewPictureScope())
                     .presentationDetents([.fraction(0.8)])
             } else {
                 ChatItemForwardingView(chatItems: forwardedChatItems, fromChatInfo: chat.chatInfo, composeState: $composeState)
+                    .modifier(NewPictureScope())
             }
         }
         .appSheet(
@@ -984,6 +987,7 @@ struct ChatView: View {
                 .environmentObject(ChatModel.shared)
                 .environmentObject(theme) // crashes without this line when scrolling to the first unread in EndlessScrollVIew
                 .environment(\.chatLayout, chatLayout)
+                .environment(\.pictureScope, pictureScopes.scope(for: chat.id))
                 .id(ci.id) // Required to trigger `onAppear` on iOS15
             }
             .onAppear {
@@ -1749,6 +1753,8 @@ struct ChatView: View {
         @EnvironmentObject var theme: AppTheme
         @Environment(\.chatLayout) private var chatLayout
         @Environment(\.dynamicTypeSize) private var userFont
+        @Environment(\.displayScale) private var displayScale
+        @Environment(\.pictureScope) private var pictureScope
         @AppStorage(DEFAULT_PROFILE_IMAGE_CORNER_RADIUS) private var profileRadius = defaultProfileImageCorner
         @Binding @ObservedObject var chat: Chat
         @ObservedObject var dummyModel: ChatItemDummyModel = .shared
@@ -2429,6 +2435,7 @@ struct ChatView: View {
                     chatItemInfoItem = nil
                 }) {
                     ChatItemInfoView(ci: chatItemInfoItem ?? ci, userMemberId: chat.chatInfo.groupInfo?.membership.memberId, chatItemInfo: $chatItemInfo)
+                        .modifier(NewPictureScope())
                 }
         }
 
@@ -2514,12 +2521,8 @@ struct ChatView: View {
                     fullScreenButton(fullScreen)
                 }
                 if let fileSource = fileSource, fileExists {
-                    if case .image = ci.content.msgContent, let image = getLoadedImage(ci.file) {
-                        if image.imageData != nil {
-                            saveButton(file: fileSource)
-                        } else {
-                            saveButton(image: image)
-                        }
+                    if case .image = ci.content.msgContent {
+                        saveButton(file: ci.file, fileSource: fileSource)
                     } else {
                         saveButton(file: fileSource)
                     }
@@ -2690,11 +2693,13 @@ struct ChatView: View {
 
         private func shareButton(_ ci: ChatItem) -> Button<some View> {
             Button {
-                var shareItems: [Any] = [ci.content.text]
-                if case .image = ci.content.msgContent, let image = getLoadedImage(ci.file) {
-                    shareItems.append(image)
+                Task {
+                    var shareItems: [Any] = [ci.content.text]
+                    if case .image = ci.content.msgContent, let request = pictureRequest(ci.file), let picture = await loadPicture(request, in: pictureScope) {
+                        shareItems.append(picture.image)
+                    }
+                    showShareSheet(items: shareItems)
                 }
-                showShareSheet(items: shareItems)
             } label: {
                 Label(
                     NSLocalizedString("Share", comment: "chat item action"),
@@ -2705,21 +2710,24 @@ struct ChatView: View {
 
         private func copyButton(_ ci: ChatItem) -> Button<some View> {
             Button {
-                if case let .image(text, _) = ci.content.msgContent,
-                   text == "",
-                   let image = getLoadedImage(ci.file) {
-                    UIPasteboard.general.image = image
-                } else {
-                    UIPasteboard.general.string = ci.content.text
+                Task {
+                    if case let .image(text, _) = ci.content.msgContent,
+                       text == "",
+                       let request = pictureRequest(ci.file),
+                       let picture = await loadPicture(request, in: pictureScope) {
+                        UIPasteboard.general.image = picture.image
+                    } else {
+                        UIPasteboard.general.string = ci.content.text
+                    }
                 }
             } label: {
                 Label("Copy", systemImage: "doc.on.doc")
             }
         }
 
-        func saveButton(image: UIImage) -> Button<some View> {
+        func saveButton(file: CIFile?, fileSource: CryptoFile) -> Button<some View> {
             Button {
-                UIImageWriteToSavedPhotosAlbum(image, nil, nil, nil)
+                Task { await savePicture(file, fileSource, in: pictureScope) }
             } label: {
                 Label(
                     NSLocalizedString("Save", comment: "chat item action"),
@@ -3063,12 +3071,12 @@ struct ChatView: View {
         @ViewBuilder private func contactReactionMenu(_ contact: Contact, _ r: CIReactionCount) -> some View {
             if !r.userReacted || r.totalReacted > 1 {
                 Button { showChatInfoSheet = true } label: {
-                    profileMenuItem(Text(contact.displayName), contact.image, peerType: contact.profile.peerType, radius: profileRadius)
+                    profileMenuItem(Text(contact.displayName), contact.image, peerType: contact.profile.peerType, radius: profileRadius, scale: displayScale, in: pictureScope)
                 }
             }
             if r.userReacted {
                 Button {} label: {
-                    profileMenuItem(Text("you"), m.currentUser?.profile.image, radius: profileRadius)
+                    profileMenuItem(Text("you"), m.currentUser?.profile.image, radius: profileRadius, scale: displayScale, in: pictureScope)
                 }
                 .disabled(true)
             }
@@ -3324,6 +3332,8 @@ private func buildTheme() -> AppTheme {
 // Spec: spec/client/chat-view.md#ReactionContextMenu
 struct ReactionContextMenu: View {
     @EnvironmentObject var m: ChatModel
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.pictureScope) private var pictureScope
     let groupInfo: GroupInfo
     var itemId: Int64
     var reactionCount: CIReactionCount
@@ -3357,7 +3367,7 @@ struct ReactionContextMenu: View {
                         selectedMember = member
                     }
                 } label: {
-                    profileMenuItem(Text(mem.displayName), mem.image, peerType: mem.memberProfile.peerType, radius: profileRadius)
+                    profileMenuItem(Text(mem.displayName), mem.image, peerType: mem.memberProfile.peerType, radius: profileRadius, scale: displayScale, in: pictureScope)
                 }
                 .disabled(userMember)
             }
@@ -3380,12 +3390,12 @@ struct ReactionContextMenu: View {
     }
 }
 
-func profileMenuItem(_ nameText: Text, _ image: String?, peerType: ChatPeerType? = nil, radius: CGFloat) -> some View {
+func profileMenuItem(_ nameText: Text, _ image: String?, peerType: ChatPeerType? = nil, radius: CGFloat, scale: CGFloat, in scope: PictureScope) -> some View {
     HStack {
         nameText
-        if let image, let img = imageFromBase64(image) {
-            Image(uiImage: maskToCustomShape(img, size: 30, radius: radius))
-        } else {
+        PictureView(previewRequest(image, box: previewCoverBox(30, image, scale: scale, in: scope))) { picture in
+            Image(uiImage: maskToCustomShape(picture.image, size: 30, radius: radius))
+        } placeholder: {
             peerTypeIcon(peerType, person: Image(systemName: "person.crop.circle"))
         }
     }

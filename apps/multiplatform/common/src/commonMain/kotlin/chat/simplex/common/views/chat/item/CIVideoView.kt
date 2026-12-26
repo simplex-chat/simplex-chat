@@ -22,6 +22,7 @@ import chat.simplex.common.model.*
 import chat.simplex.common.model.ChatController.appPrefs
 import chat.simplex.common.platform.*
 import chat.simplex.common.views.chat.chatViewScrollState
+import chat.simplex.common.views.chatlist.smallContentPreviewSide
 import dev.icerock.moko.resources.StringResource
 import java.io.File
 import java.net.URI
@@ -32,25 +33,27 @@ fun CIVideoView(
   image: String,
   duration: Int,
   file: CIFile?,
+  media: CIMedia?,
   imageProvider: () -> ImageGalleryProvider,
   showMenu: MutableState<Boolean>,
   smallView: Boolean = false,
   receiveFile: (Long) -> Unit
 ) {
   val blurred = remember { mutableStateOf(appPrefs.privacyMediaBlurRadius.get() > 0) }
-  val preview = remember(image) { base64ToBitmap(image) }
+  val preview = rememberPreview(image, if (smallView) previewCoverBox(smallContentPreviewSide(), image, media) else pictureBox)
+  val shownSize = rememberMediaSize(media, image, preview)
   Box(
     Modifier.layoutId(CHAT_IMAGE_LAYOUT_ID)
       .then(
         if (!smallView) {
-          val tall = isTallMedia(preview.width, preview.height)
+          val tall = isTallMedia(shownSize.width, shownSize.height)
           val fixed = fixedMediaWidth(tall)
           val w = fixed ?: DEFAULT_MAX_IMAGE_WIDTH
           // Size the media box from the preview aspect ratio (as CIImageView does), else the unprepared player surface
           // expands to PriorityLayout's max height and shows as a black strip; height tracks the clamped width (#7223).
           Modifier.mediaWidth(fixed, tall).layout { measurable, constraints ->
             val width = constraints.maxWidth.coerceAtMost(w.roundToPx().coerceAtLeast(0))
-            val height = (width * (preview.height.toFloat() / preview.width.toFloat()).coerceAtMost(2.33f)).roundToInt().coerceAtMost(constraints.maxHeight)
+            val height = (width * (shownSize.height.toFloat() / shownSize.width.toFloat()).coerceAtMost(2.33f)).roundToInt().coerceAtMost(constraints.maxHeight)
             val placeable = measurable.measure(Constraints.fixed(width, height))
             layout(width, height) { placeable.place(0, 0) }
           }
@@ -74,7 +77,7 @@ fun CIVideoView(
     val f = filePath.value
     val autoPlay = remember { mutableStateOf(false) }
     if (file != null) OpenWhenReceivedEffect(file, smallView) { autoPlay.value = true }
-    if (file != null && f != null) {
+    if (preview != null && file != null && f != null) {
       val view = LocalMultiplatformView()
       val openFullscreen = {
         hideKeyboard(view)
@@ -95,7 +98,7 @@ fun CIVideoView(
       } else {
         VideoViewEncrypted(uriDecrypted, file, preview, duration * 1000L, autoPlay, showMenu, blurred, openFullscreen = openFullscreen)
       }
-    } else {
+    } else if (preview != null) {
       Box {
         VideoPreviewImageView(preview, blurred = blurred, onClick = {
           if (file != null) {
@@ -435,7 +438,7 @@ fun VideoPreviewImageView(
       )
       .onRightClick(onLongClick)
       .privacyBlur(!smallView, preview, blurred, scrollState = chatViewScrollState.collectAsState(), onLongClick = onLongClick),
-    contentScale = if (smallView) ContentScale.Crop else ContentScale.FillWidth,
+    contentScale = if (smallView) ContentScale.Crop else if (preview === errorPicture) ContentScale.Fit else ContentScale.FillWidth,
   )
 }
 

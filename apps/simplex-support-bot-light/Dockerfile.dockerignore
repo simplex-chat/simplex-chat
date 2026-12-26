@@ -7,6 +7,8 @@
 !README.md
 !PRIVACY.md
 !src
+!cbits
+cbits/media-sandbox/generated
 
 !scripts
 scripts/*

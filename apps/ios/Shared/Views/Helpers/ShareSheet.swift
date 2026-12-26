@@ -467,7 +467,7 @@ func showOpenChatAlert<Content: View>(
     onConfirm: (() -> Void)? = nil,
     onSecond: (() -> Void)? = nil
 ) {
-    let themedView = profileImage.environmentObject(theme)
+    let themedView = profileImage.environmentObject(theme).modifier(NewPictureScope())
     let hostingController = UIHostingController(rootView: themedView)
     let hostedView = hostingController.view!
     hostedView.backgroundColor = .clear

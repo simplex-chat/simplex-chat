@@ -12,6 +12,7 @@ themselves, from a command menu in a separate roster group.
 From `apps/simplex-support-bot-light`:
 
 ```bash
+../../scripts/ci/submodules.sh   # the picture sandbox's sources, which the image builds
 cp bot-config/config.toml.example bot-config/config.toml   # required; edit before starting
 printf 'USER_UID=%s\nUSER_GID=%s\n' "$(id -u)" "$(id -g)" > .env   # see Ownership
 chmod 0700 state

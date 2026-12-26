@@ -24,7 +24,10 @@ import chat.simplex.res.*
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
 import kotlinx.coroutines.*
+import java.awt.Desktop
 import java.awt.Frame
+import java.awt.desktop.SystemSleepEvent
+import java.awt.desktop.SystemSleepListener
 import java.awt.event.WindowEvent
 import java.awt.event.WindowFocusListener
 import java.io.File
@@ -32,10 +35,27 @@ import kotlin.system.exitProcess
 
 val simplexWindowState = SimplexWindowState()
 
+private var wakeClock: WakeClock? = null
+
+private fun clearRefusedPicturesAfterWake() {
+  if (wakeClock?.awoke() == true) clearRefusedPictures()
+}
+
 fun showApp() {
   // Probe SystemTray off the EDT — the lazy's first read would otherwise block the
   // EDT during composition; JDK-8322750's GNOME detection forks a subprocess.
   trayIsAvailable
+  if (Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.APP_EVENT_SYSTEM_SLEEP)) {
+    Desktop.getDesktop().addAppEventListener(object : SystemSleepListener {
+      override fun systemAboutToSleep(e: SystemSleepEvent) {}
+      override fun systemAwoke(e: SystemSleepEvent) = clearRefusedPictures()
+    })
+  } else {
+    val clock = WakeClock()
+    wakeClock = clock
+    withLongRunningApi { clock.watch(WAKE_CHECK_MS) { clearRefusedPictures() } }
+  }
+  mapPictureFormatsToBytes()
   while (true) {
     val closedByError = mutableStateOf(false)
     application(exitProcessOnExit = false) {
@@ -199,6 +219,7 @@ private fun ApplicationScope.AppWindow(closedByError: MutableState<Boolean>) {
         window.addWindowFocusListener(object: WindowFocusListener {
           override fun windowGainedFocus(p0: WindowEvent?) {
             windowFocused = true
+            clearRefusedPicturesAfterWake()
             AppLock.recheckAuthState()
           }
 
@@ -262,6 +283,7 @@ private fun ApplicationScope.handleCloseRequest(closedByError: MutableState<Bool
 }
 
 fun showWindow() {
+  clearRefusedPicturesAfterWake()
   simplexWindowState.windowVisible.value = true
   simplexWindowState.window?.apply {
     // During a crash restart this is the disposed window, and showing it would bring it back.
@@ -274,6 +296,32 @@ fun showWindow() {
     toFront()
     requestFocus()
     if (desktopPlatform.isLinux()) requestX11Activation(this)
+  }
+}
+
+private const val MIN_SUSPEND_MS = 5_000L
+
+private const val WAKE_CHECK_MS = 10_000L
+
+internal class WakeClock(private val wallMillis: () -> Long = System::currentTimeMillis, private val monotonicNanos: () -> Long = System::nanoTime) {
+  private var wall = wallMillis()
+  private var monotonic = monotonicNanos()
+
+  @Synchronized
+  fun awoke(): Boolean {
+    val nowWall = wallMillis()
+    val nowMonotonic = monotonicNanos()
+    val suspendedMs = (nowWall - wall) - (nowMonotonic - monotonic) / 1_000_000
+    wall = nowWall
+    monotonic = nowMonotonic
+    return suspendedMs >= MIN_SUSPEND_MS
+  }
+
+  suspend fun watch(intervalMs: Long, onWake: () -> Unit) {
+    while (true) {
+      delay(intervalMs)
+      if (awoke()) onWake()
+    }
   }
 }
 

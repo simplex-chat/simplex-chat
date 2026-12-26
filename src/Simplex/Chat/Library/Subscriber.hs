@@ -436,7 +436,7 @@ processAgentMsgRcvFile _corrId aFileId msg =
                       updateCIFileStatus db user fileId CIFSRcvComplete
                     lookupChatItemByFileId db cxt user fileId
                   agentXFTPDeleteRcvFile aFileId fileId
-                  toView $ maybe (CEvtRcvStandaloneFileComplete user fsTargetPath ft) (CEvtRcvFileComplete user) ci_
+                  toView . maybe (CEvtRcvStandaloneFileComplete user fsTargetPath ft) (CEvtRcvFileComplete user) =<< mapM (updateFileMedia user) ci_
         RFWARN e -> do
           ci <- withStore $ \db -> do
             liftIO $ updateCIFileStatus db user fileId (CIFSRcvWarning $ agentFileError e)
@@ -1423,7 +1423,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                         updateCIFileStatus db user fileId CIFSRcvComplete
                         deleteRcvFileChunks db ft
                       getChatItemByFileId db cxt user fileId
-                    toView $ CEvtRcvFileComplete user ci
+                    toView . CEvtRcvFileComplete user =<< updateFileMedia user ci
                     mapM_ (deleteAgentConnectionAsync . aConnId) conn_
           RcvChunkDuplicate -> pure ()
           RcvChunkError -> badRcvFileChunk ft $ "incorrect chunk number " <> show chunkNo
@@ -1588,12 +1588,13 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                   where
                     updateRequestItem (sharedMsgId, mc) =
                       withStore (\db -> getDirectChatItemBySharedMsgId db user contactId sharedMsgId) >>= \case
-                        CChatItem SMDRcv ci@ChatItem {content = CIRcvMsgContent oldMC}
+                        CChatItem SMDRcv ci@ChatItem {content = CIRcvMsgContent oldMC, media = oldMedia}
                           | mc /= oldMC -> do
                               currentTs <- liftIO getCurrentTime
+                              media <- if itemPicture mc Nothing /= itemPicture oldMC Nothing then lift $ itemMedia (CIRcvMsgContent mc) Nothing else pure oldMedia
                               ci' <- withStore' $ \db -> do
                                 addInitialAndNewCIVersions db (chatItemId' ci) (chatItemTs' ci, oldMC) (currentTs, mc)
-                                updateDirectChatItem' db user contactId ci (CIRcvMsgContent mc) True False Nothing Nothing
+                                updateDirectChatItem' db user contactId ci {media} (CIRcvMsgContent mc) True False Nothing Nothing
                               toView $ CEvtChatItemUpdated user (AChatItemUpdate SCTDirect SMDRcv (DirectChat ct) ci' ci)
                               pure $ Just $ aChatItem ci'
                           | otherwise -> pure $ Just $ aChatItem ci
@@ -1615,14 +1616,15 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                   where
                     updateRequestItem (sharedMsgId, mc) =
                       withStore (\db -> getGroupChatItemBySharedMsgId db user gInfo (Just $ groupMemberId' clientMember) sharedMsgId) >>= \case
-                        CChatItem SMDRcv ci@ChatItem {chatDir = CIGroupRcv m', content = CIRcvMsgContent oldMC}
+                        CChatItem SMDRcv ci@ChatItem {chatDir = CIGroupRcv m', content = CIRcvMsgContent oldMC, media = oldMedia}
                           | sameMemberId (memberId' clientMember) m' ->
                               if mc /= oldMC
                                 then do
                                   currentTs <- liftIO getCurrentTime
+                                  media <- if itemPicture mc Nothing /= itemPicture oldMC Nothing then lift $ itemMedia (CIRcvMsgContent mc) Nothing else pure oldMedia
                                   ci' <- withStore' $ \db -> do
                                     addInitialAndNewCIVersions db (chatItemId' ci) (chatItemTs' ci, oldMC) (currentTs, mc)
-                                    updateGroupChatItem db user groupId ci (CIRcvMsgContent mc) True False Nothing
+                                    updateGroupChatItem db user groupId ci {media} (CIRcvMsgContent mc) True False Nothing
                                   toView $ CEvtChatItemUpdated user (AChatItemUpdate SCTGroup SMDRcv (GroupChat gInfo Nothing) ci' ci)
                                   pure $ Just $ aChatItem ci'
                                 else pure $ Just $ aChatItem ci
@@ -2155,7 +2157,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
         updateRcvChatItem = do
           cci <- withStore $ \db -> getDirectChatItemBySharedMsgId db user contactId sharedMsgId
           case cci of
-            CChatItem SMDRcv ci@ChatItem {meta = meta@CIMeta {itemTs, itemForwarded, itemLive, priority}, content = CIRcvMsgContent oldMC, file}
+            CChatItem SMDRcv ci@ChatItem {meta = meta@CIMeta {itemTs, itemForwarded, itemLive, priority}, content = CIRcvMsgContent oldMC, file, media = oldMedia}
               | not (withinEditTimeLimit (receiverEditTimeLimit $ contactMsgEditTimeLimit ct sharedMsgId) itemTs brokerTs) ->
                   messageError "x.msg.update: edit too late"
               | isNothing itemForwarded && allowedContentUpdate oldMC mc file -> do
@@ -2163,13 +2165,14 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                       priority' = allowedPriority False priority_
                   if changed || fromMaybe False itemLive || priority' /= priority
                     then do
+                      media <- if itemPicture mc file /= itemPicture oldMC file then lift $ itemMedia content file else pure oldMedia
                       (ciR, ci') <- withStore' $ \db -> do
                         when changed $
                           addInitialAndNewCIVersions db (chatItemId' ci) (chatItemTs' ci, oldMC) (brokerTs, mc)
                         reactions <- getDirectCIReactions db ct sharedMsgId
                         let ciR = (ci :: ChatItem 'CTDirect 'MDRcv) {reactions}
                             edited = changed && itemLive /= Just True
-                        (ciR,) <$> updateDirectChatItem' db user contactId ciR {meta = (meta :: CIMeta 'CTDirect 'MDRcv) {priority = priority'}} content edited live Nothing (Just msgId)
+                        (ciR,) <$> updateDirectChatItem' db user contactId ciR {meta = (meta :: CIMeta 'CTDirect 'MDRcv) {priority = priority'}, media} content edited live Nothing (Just msgId)
                       toView $ CEvtChatItemUpdated user (AChatItemUpdate SCTDirect SMDRcv (DirectChat ct) ci' ciR)
                       startUpdatedTimedItemThread user (ChatRef CTDirect contactId Nothing) ci ci'
                     else toView $ CEvtChatItemNotChanged user (AChatItem SCTDirect SMDRcv (DirectChat ct) ci)
@@ -2450,7 +2453,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                     Nothing -> createInternalChatItem user cd (CIRcvGroupEvent RGEMsgBadSignature) (Just brokerTs) $> Nothing
               | otherwise = action
         updateCI :: ChatDirection 'CTGroup 'MDRcv -> ChatItem 'CTGroup 'MDRcv -> MsgContent -> Maybe Bool -> CM (Maybe DeliveryTaskContext)
-        updateCI cd ci@ChatItem {meta = meta@CIMeta {itemTs, itemDeleted, priority}, file} oldMC itemLive
+        updateCI cd ci@ChatItem {meta = meta@CIMeta {itemTs, itemDeleted, priority}, file, media = oldMedia} oldMC itemLive
           | not (withinEditTimeLimit (receiverEditTimeLimit $ memberMsgEditTimeLimit gInfo (maybe GROwner memberRole' itemMember_) sharedMsgId) itemTs brokerTs) =
               messageError "x.msg.update: edit too late" $> Nothing
           | not (allowedContentUpdate oldMC mc file) =
@@ -2462,13 +2465,14 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                   newTs_ = if asNew_ == Just True && isNothing scopeInfo && shown then asNewItemTs (chatItemTs' ci) brokerTs else Nothing
               if changed || fromMaybe False itemLive || priority' /= priority || isJust newTs_
                 then do
+                  media <- if itemPicture mc file /= itemPicture oldMC file then lift $ itemMedia content file else pure oldMedia
                   (cInfo, ci') <- withStore' $ \db -> do
                     when changed $
                       addInitialAndNewCIVersions db (chatItemId' ci) (chatItemTs' ci, oldMC) (brokerTs, mc)
                     reactions <- getGroupCIReactions db gInfo (memberId' <$> itemMember_) sharedMsgId
                     let edited = changed && itemLive /= Just True
                     ciMentions <- getRcvCIMentions db user gInfo ft_ mentions
-                    ci' <- updateGroupChatItem db user groupId ci {meta = (meta :: CIMeta 'CTGroup 'MDRcv) {priority = priority', msgVerified = toMsgVerified (groupFeatureAllowed SGFSignMessages gInfo) msgSigned}, reactions} content edited live $ Just msgId
+                    ci' <- updateGroupChatItem db user groupId ci {meta = (meta :: CIMeta 'CTGroup 'MDRcv) {priority = priority', msgVerified = toMsgVerified (groupFeatureAllowed SGFSignMessages gInfo) msgSigned}, reactions, media} content edited live $ Just msgId
                     updateChatItemSignedMsg db (chatItemId' ci) signedMsg_ signedByGMId_
                     ci'' <- updateGroupCIMentions db gInfo ci' ciMentions >>= updateGroupCIUserMention db cxt user gInfo scopeInfo
                     case newTs_ of

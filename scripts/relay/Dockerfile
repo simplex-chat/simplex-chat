@@ -13,7 +13,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
     PATH="/root/.cabal/bin:/root/.ghcup/bin:$PATH"
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      ca-certificates curl git build-essential \
+      ca-certificates curl git build-essential cmake python3 \
       libpq-dev libgmp3-dev zlib1g-dev libnuma-dev libssl-dev \
       llvm-12 llvm-12-dev \
     && rm -rf /var/lib/apt/lists/*
@@ -37,12 +37,14 @@ WORKDIR /project
 RUN git init -q . \
     && git remote add origin https://github.com/simplex-chat/simplex-chat \
     && git fetch -q --depth 1 origin "${CHAT_REF}" \
-    && git checkout -q FETCH_HEAD
+    && git checkout -q FETCH_HEAD \
+    && if [ -e scripts/ci/submodules.sh ]; then scripts/ci/submodules.sh -q --depth 1; else git submodule update -q --init --recursive --depth 1; fi
 
 # The cache mounts keep compiled dependencies across ref changes.
 RUN --mount=type=cache,target=/root/.cabal/store,sharing=locked \
     --mount=type=cache,target=/project/dist-newstyle,sharing=locked \
     cp scripts/cabal.project.local.linux cabal.project.local \
+    && { [ ! -e cbits/media-sandbox/tools/prepare.sh ] || cbits/media-sandbox/tools/prepare.sh; } \
     && cabal build -fclient_postgres exe:simplex-chat \
     && bin=$(cabal list-bin -fclient_postgres exe:simplex-chat) \
     && install -m 0755 "$bin" /simplex-chat-relay \

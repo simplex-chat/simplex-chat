@@ -1,0 +1,55 @@
+{ pkgs }:
+let
+  lib = pkgs.lib;
+
+  wasiSdkLines = lib.filter (line: line != "") (lib.splitString "\n" (builtins.readFile ../../cbits/media-sandbox/tools/wasi-sdk.txt));
+  wasiSdkVersion = builtins.head wasiSdkLines;
+  wasiSdkHost = {
+    "x86_64-linux" = "x86_64-linux";
+    "aarch64-linux" = "arm64-linux";
+    "x86_64-darwin" = "x86_64-macos";
+    "aarch64-darwin" = "arm64-macos";
+  }.${pkgs.stdenv.buildPlatform.system};
+  wasiSdkSha256 = lib.last (lib.splitString " " (lib.findFirst (line: lib.hasPrefix "${wasiSdkHost} " line) null wasiSdkLines));
+  wasiSdk = pkgs.stdenv.mkDerivation {
+    pname = "wasi-sdk";
+    version = wasiSdkVersion;
+    src = pkgs.fetchurl {
+      url = "https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-${lib.head (lib.splitString "." wasiSdkVersion)}/wasi-sdk-${wasiSdkVersion}-${wasiSdkHost}.tar.gz";
+      sha256 = wasiSdkSha256;
+    };
+    nativeBuildInputs = lib.optional pkgs.stdenv.buildPlatform.isLinux pkgs.autoPatchelfHook;
+    buildInputs = lib.optionals pkgs.stdenv.buildPlatform.isLinux [ pkgs.stdenv.cc.cc.lib pkgs.zlib pkgs.ncurses ];
+    autoPatchelfIgnoreMissingDeps = [ "libtinfo.so.6" ];
+    dontConfigure = true;
+    dontBuild = true;
+    dontStrip = true;
+    installPhase = "mkdir -p $out && cp -R . $out";
+  };
+
+  wasm2c = pkgs.stdenv.mkDerivation {
+    pname = "wasm2c";
+    version = "1.0.42";
+    src = ../../cbits/media-sandbox/wabt;
+    nativeBuildInputs = [ pkgs.cmake pkgs.python3 ];
+    cmakeFlags = [ "-DBUILD_TESTS=OFF" "-DBUILD_LIBWASM=OFF" "-DWITH_WASI=OFF" ];
+    buildPhase = "cmake --build . --target wasm2c --parallel $NIX_BUILD_CORES";
+    installPhase = "mkdir -p $out/bin && cp wasm2c $out/bin/";
+  };
+
+  generated = pkgs.runCommand "media-sandbox-module" { nativeBuildInputs = [ pkgs.python3 ]; } ''
+    cp -R ${../../cbits/media-sandbox} sandbox
+    chmod -R u+w sandbox
+    WASI_SDK=${wasiSdk} WASM2C=${wasm2c}/bin/wasm2c bash sandbox/tools/generate.sh
+    mkdir -p $out
+    cp sandbox/generated/image-wasm.c sandbox/generated/image-wasm.h $out/
+  '';
+in
+assert lib.assertMsg (builtins.pathExists ../../cbits/media-sandbox/wabt/third_party/picosha2/picosha2.h)
+  "the submodules of cbits/media-sandbox are missing: git submodule update --init --recursive, then nix build '.?submodules=1#<job>' with Nix 2.23 or later";
+{
+  preConfigure = ''
+    mkdir -p cbits/media-sandbox/generated
+    cp ${generated}/* cbits/media-sandbox/generated/
+  '';
+}

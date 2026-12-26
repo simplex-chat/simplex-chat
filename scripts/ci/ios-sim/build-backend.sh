@@ -27,6 +27,7 @@ package direct-sqlcipher
 EOF
 
 targets="exe:simplex-chat exe:simplex-directory-service"
+cbits/media-sandbox/tools/prepare.sh
 cabal build -j $targets
 
 # simplexmq's sdist leaves out apps/common/Web/static/.well-known, which smp-server embeds, so it is built from a clone

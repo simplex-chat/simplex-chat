@@ -24,7 +24,7 @@ import Data.Time.LocalTime (getCurrentTimeZone)
 import Simplex.Chat.Controller
 import Simplex.Chat.Library.Commands (execChatCommand, execChatCommand')
 import Simplex.Chat.Markdown
-import Simplex.Chat.Messages
+import Simplex.Chat.Messages hiding (CIMedia (..))
 import Simplex.Chat.Messages.CIContent (CIContent (..), SMsgDirection (..))
 import Simplex.Chat.Options
 import Simplex.Chat.Protocol (MsgContent (..), MsgPriority (..), msgContentText)

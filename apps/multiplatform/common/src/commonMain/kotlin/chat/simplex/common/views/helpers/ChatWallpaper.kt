@@ -17,9 +17,12 @@ import chat.simplex.common.ui.theme.ThemeManager.colorFromReadableHex
 import chat.simplex.res.*
 import dev.icerock.moko.resources.ImageResource
 import dev.icerock.moko.resources.StringResource
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.*
 
 enum class PresetWallpaper(
@@ -277,7 +280,7 @@ sealed class WallpaperType {
       is Image -> filename
       else -> return@lazy null
     }
-    if (filename == "") return@lazy null
+    if (filename == "" || this is Image && wallpaperFileName(filename) == null) return@lazy null
     if (cachedImages[filename] != null) {
       cachedImages[filename]
     } else {
@@ -286,7 +289,11 @@ sealed class WallpaperType {
       } else {
         try {
           // In case of unintentional image deletion don't crash the app
-          File(getWallpaperFilePath(filename)).inputStream().use { loadImageBitmap(it) }
+          val file = File(getWallpaperFilePath(filename))
+          when (val picture = decodePicture(file.absolutePath, null, PictureOrigin.Own, pictureBox)) {
+            is PictureResult.Opened -> picture.value.first
+            else -> null
+          }
         } catch (e: Exception) {
           Log.e(TAG, "Error while loading wallpaper file: ${e.stackTraceToString()}")
           null
@@ -297,6 +304,13 @@ sealed class WallpaperType {
       res
     }
   }
+
+  suspend fun loadImage(): ImageBitmap? = withContext(Dispatchers.IO) { image }
+
+  @Composable
+  fun loadedImage(): ImageBitmap? =
+    if (this is Image) produceState(cachedImages[filename], this) { value = loadImage() }.value
+    else image
 
   fun sameType(other: WallpaperType?): Boolean =
     if (this is Preset && other is Preset) this.filename == other.filename
@@ -339,7 +353,7 @@ sealed class WallpaperType {
     }
 
   companion object {
-    var cachedImages: MutableMap<String, ImageBitmap> = mutableMapOf()
+    var cachedImages: MutableMap<String, ImageBitmap> = ConcurrentHashMap()
 
     fun from(wallpaper: ThemeWallpaper?): WallpaperType? {
       return if (wallpaper == null) {

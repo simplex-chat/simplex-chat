@@ -14,6 +14,8 @@ struct ChatPreviewView: View {
     @EnvironmentObject var chatModel: ChatModel
     @EnvironmentObject var theme: AppTheme
     @Environment(\.dynamicTypeSize) private var userFont: DynamicTypeSize
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.pictureScope) private var pictureScope
     @ObservedObject var chat: Chat
     @Binding var progressByTimeout: Bool
     @State var deleting: Bool = false
@@ -410,9 +412,15 @@ struct ChatPreviewView: View {
         case let .link(_, preview):
             smallContentPreview(size: dynamicMediaSize) {
                 ZStack(alignment: .topTrailing) {
-                    Image(uiImage: imageFromBase64(preview.image) ?? UIImage(systemName: "arrow.up.right")!)
-                        .resizable()
-                        .aspectRatio(contentMode: .fill)
+                    PictureView(previewRequest(preview.image, box: previewCoverBox(dynamicMediaSize, preview.image, media: ci.media, scale: displayScale, in: pictureScope))) { picture in
+                        Image(uiImage: picture.image)
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
+                    } placeholder: {
+                        Image(uiImage: UIImage(systemName: "arrow.up.right")!)
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
+                    }
                         .frame(width: dynamicMediaSize, height: dynamicMediaSize)
                     ZStack {
                         Image(systemName: "arrow.up.right")
@@ -431,11 +439,11 @@ struct ChatPreviewView: View {
             }
         case let .image(_, image):
             smallContentPreview(size: dynamicMediaSize) {
-                CIImageView(chatItem: ci, preview: imageFromBase64(image), maxWidth: dynamicMediaSize, smallView: true, showFullScreenImage: $showFullscreenGallery)
+                CIImageView(chatItem: ci, preview: image, maxWidth: dynamicMediaSize, smallView: true, showFullScreenImage: $showFullscreenGallery)
             }
         case let .video(_,image, duration):
             smallContentPreview(size: dynamicMediaSize) {
-                CIVideoView(chatItem: ci, preview: imageFromBase64(image), duration: duration, maxWidth: dynamicMediaSize, videoWidth: nil, smallView: true, showFullscreenPlayer: $showFullscreenGallery)
+                CIVideoView(chatItem: ci, preview: image, duration: duration, maxWidth: dynamicMediaSize, videoWidth: nil, smallView: true, showFullscreenPlayer: $showFullscreenGallery)
             }
         case let .voice(_, duration):
             smallContentPreviewVoice(size: dynamicMediaSize) {

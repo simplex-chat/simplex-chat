@@ -168,9 +168,11 @@ sealed class ComposePreview {
 
 Used within `MediaPreview` to track the source type:
 
-- `SimpleImage(uri: URI)` -- still image
+- `SimpleImage(uri: URI)` -- still image in HEIC/HEIF or camera RAW, which the core does not decode, converted by the platform; also the file of an image or video item being edited (`chatItemPreview`), not sent by the edit
+- `PreparedImage(uri: URI)` -- still image prepared by the core, in a temporary file that a send keeps for a retry and that `deleteUnusedFiles` keeps while the draft references it
 - `AnimatedImage(uri: URI)` -- GIF or animated WebP
 - `Video(uri: URI, duration: Int)` -- video with duration in seconds
+- `File(uri: URI)` -- animation beyond the limits of pictures from others, sent as a file attachment
 
 ---
 
@@ -248,7 +250,7 @@ fun SendMsgView(
 
 The view is a `Box` containing:
 
-1. **PlatformTextField:** Multiline text input (platform-specific `expect`). Handles text changes via `onMessageChange`, up-arrow to `editPrevMessage`, file paste via `onFilesPasted`, and Enter to send. On desktop, Shift+Enter replaces the selection with a line break, and Enter after `\` replaces the `\` and the selection with a line break ([`lineBreakOnEnter()`](../../common/src/desktopMain/kotlin/chat/simplex/common/platform/PlatformTextField.desktop.kt#L210-L217)).
+1. **PlatformTextField:** Multiline text input (platform-specific `expect`). Handles text changes via `onMessageChange`, up-arrow to `editPrevMessage`, file paste via `onFilesPasted`, and Enter to send. On desktop, Shift+Enter replaces the selection with a line break, and Enter after `\` replaces the `\` and the selection with a line break ([`lineBreakOnEnter()`](../../common/src/desktopMain/kotlin/chat/simplex/common/platform/PlatformTextField.desktop.kt#L187-L194)).
 2. **DeleteTextButton:** Shown when text is long; clears the field.
 3. **Action area** (bottom-right, stacked):
    - **Progress indicator:** Shown when `progressByTimeout` is true.
@@ -302,7 +304,7 @@ Bottom sheet (`ModalBottomSheetLayout`) presenting attachment type options:
 
 | Option | Result |
 |---|---|
-| Camera (Android) | Launches camera intent; result processed as `SimpleImage` |
+| Camera (Android) | Launches camera intent; result processed via `processPickedMedia` |
 | Gallery | Launches media picker; results processed via `processPickedMedia` |
 | File | Launches file picker; result processed via `processPickedFile` |
 
@@ -315,7 +317,7 @@ Bottom sheet (`ModalBottomSheetLayout`) presenting attachment type options:
 
 **`processPickedMedia`** (line ~300):
 1. For each URI, determines type (image, animated image, video).
-2. Images: the preview of a non-animated image is made by core from the file (`resizeImageFileToStrSize`); otherwise, or when core returns no preview, from the bitmap; creates `SimpleImage` or `AnimatedImage` upload content.
+2. Images: one `chat_prepare_image` call makes the sent picture and its preview (`PreparedImage`, the picture in a temporary file); an animation gets the preview of its first frame (`AnimatedImage`, or `File` beyond the limits of pictures from others); HEIC/HEIF and camera RAW, which the core does not decode, are decoded by the platform for the preview and resized at send (`SimpleImage`), any other format the core does not recognise (`UnknownFormat`) is refused with the alert "This picture format can't be added" / "Save the picture as a file and attach it." (ep, 25 Dec, S61 b), and `TooLarge`, `Refused` and `Transient` show the decoding alert (`showImageDecodingException`). On desktop, a picture pasted or dropped without a file comes as the bytes its source offers, written to a temporary file by `transferredPictureFile` (Images.desktop.kt), and `transferred` takes it as an image whatever its extension; a Windows bitmap (CF_DIB) is a `.dib` file, prepared with the option `dib`, for which the core writes its BMP file header. A picture offered only in other forms, such as Java's image object, ICO or AVIF, is not added: when it is dropped (`offersPicture`), or pasted from a clipboard that offers no text (`offersPictureWithoutText`), an alert says that its format can't be added; when the clipboard also offers text, the text is pasted without the alert.
 3. Videos: Extracts thumbnail and duration, creates `Video` upload content.
 4. Generates base64 preview thumbnails (max 14KB).
 5. Sets `ComposePreview.MediaPreview` with thumbnails and content list.
@@ -350,7 +352,7 @@ When `privacyLinkPreviews` is enabled and the message contains a URL:
 
 ## 7. Draft Persistence
 
-**Location:** [`ComposeView.kt#L1398`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ComposeView.kt#L1398) (`KeyChangeEffect(chatModel.chatId.value)`)
+**Location:** [`ComposeView.kt#L1424`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ComposeView.kt#L1424) (`KeyChangeEffect(chatModel.chatId.value)`)
 
 Controlled by the `privacySaveLastDraft` preference.
 
@@ -411,9 +413,9 @@ When a draft exists for a chat, `ChatPreviewView` shows a pencil icon with the d
 
 Desktop only; on Android the [`ComposeEmojiButton()`](../../common/src/androidMain/kotlin/chat/simplex/common/views/chat/ComposeEmojiPicker.android.kt) actual is empty, as keyboards have their own emoji panel.
 
-An emoji button in [`ComposeActionButtons()`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ComposeView.kt#L1350-L1367) toggles `emojiPickerShown`, owned by `ComposeView`. A picked emoji goes through [`onEmoji()`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ComposeView.kt#L1294-L1296): [`insertingEmoji()`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ComposeEmojiPicker.kt#L10-L14) replaces the selection (clamped to the text) and moves the cursor after the emoji, then `onMessageChange` applies markdown parsing, link sanitizing and the large-emoji font. Emoji are ignored while a message is in progress. The picker stays open after picking. The text field collapses its selection to the end when the popup takes focus, so the emoji goes after selected text.
+An emoji button in [`ComposeActionButtons()`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ComposeView.kt#L1376-L1393) toggles `emojiPickerShown`, owned by `ComposeView`. A picked emoji goes through [`onEmoji()`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ComposeView.kt#L1320-L1322): [`insertingEmoji()`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ComposeEmojiPicker.kt#L10-L14) replaces the selection (clamped to the text) and moves the cursor after the emoji, then `onMessageChange` applies markdown parsing, link sanitizing and the large-emoji font. Emoji are ignored while a message is in progress. The picker stays open after picking. The text field collapses its selection to the end when the popup takes focus, so the emoji goes after selected text.
 
-[`emojiEnabled`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ComposeView.kt#L1286-L1292) is false when sending is not allowed or a voice message is previewed; the picker closes then. When the picker closes, the text field gets focus through `focusRequester`.
+[`emojiEnabled`](../../common/src/commonMain/kotlin/chat/simplex/common/views/chat/ComposeView.kt#L1312-L1318) is false when sending is not allowed or a voice message is previewed; the picker closes then. When the picker closes, the text field gets focus through `focusRequester`.
 
 | Function | Behavior |
 |---|---|

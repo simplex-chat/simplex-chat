@@ -186,14 +186,14 @@ object ThemeManager {
   }
 
   fun saveAndApplyThemeOverrides(theme: ThemeOverrides, pref: SharedPreference<List<ThemeOverrides>> = appPrefs.themeOverrides) {
-    val wallpaper = theme.wallpaper?.importFromString()
     val nonSystemThemeName = theme.base.themeName
     val overrides = pref.get()
-    val prevValue = overrides.getTheme(null, wallpaper?.toAppWallpaper()?.type, theme.base) ?: ThemeOverrides(base = theme.base)
-    if (prevValue.wallpaper?.imageFile != null) {
-      File(getWallpaperFilePath(prevValue.wallpaper.imageFile)).delete()
+    val prevValue = overrides.getTheme(null, theme.wallpaper?.toAppWallpaper()?.type, theme.base) ?: ThemeOverrides(base = theme.base)
+    val prevImageFile = prevValue.wallpaper?.imageFile?.let(::wallpaperFileName)
+    if (prevImageFile != null) {
+      File(getWallpaperFilePath(prevImageFile)).delete()
     }
-    pref.set(overrides.replace(prevValue.copy(base = theme.base, colors = theme.colors, wallpaper = wallpaper)))
+    pref.set(overrides.replace(prevValue.copy(base = theme.base, colors = theme.colors, wallpaper = theme.wallpaper)))
     appPrefs.currentTheme.set(nonSystemThemeName)
     val currentThemeIds = appPrefs.currentThemeIds.get().toMutableMap()
     currentThemeIds[nonSystemThemeName] = prevValue.themeId

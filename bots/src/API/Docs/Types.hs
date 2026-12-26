@@ -256,6 +256,8 @@ chatTypesDocsData =
     (sti @CIForwardedFrom, STUnion, "CIFF", [], "", ""),
     (sti @CIGroupInvitation, STRecord, "", [], "", ""),
     (sti @CIGroupInvitationStatus, STEnum, "CIGIS", [], "", ""),
+    (sti @CIMedia, STRecord, "", [], "", ""),
+    (sti @CIMediaSize, STEnum, "CIMS", [], "", ""),
     (sti @CIMention, STRecord, "", [], "", ""),
     (sti @CIMentionMember, STRecord, "", [], "", ""),
     (sti @CIReactionCount, STRecord, "", [], "", ""),
@@ -521,6 +523,8 @@ deriving instance Generic CIDeleteMode
 deriving instance Generic CIForwardedFrom
 deriving instance Generic CIGroupInvitation
 deriving instance Generic CIGroupInvitationStatus
+deriving instance Generic CIMedia
+deriving instance Generic CIMediaSize
 deriving instance Generic CIMention
 deriving instance Generic CIMentionMember
 deriving instance Generic CIReactionCount

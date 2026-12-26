@@ -32,6 +32,16 @@ on:
       release:
         type: boolean
         default: false
+      bench:
+        type: boolean
+        default: false
+      profile:
+        type: boolean
+        default: false
+      variants:
+        description: With bench, the JSON array of the Android core variants that android-emu built
+        type: string
+        default: '[]'
 
 permissions:
   contents: read
@@ -45,6 +55,7 @@ env:
   CORE_PKG: android-core-arm64-v8a.tar.gz
   BACKEND_PKG: desktop-linux-backend.tar.gz
   APK: android-foss-arm64-v8a-release.apk
+  DEBUG_APK: android-foss-arm64-v8a-debug.apk
 
 jobs:
   apps:
@@ -62,10 +73,12 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v6
         with:
-          submodules: recursive
           fetch-depth: 0
           filter: tree:0
           persist-credentials: false
+
+      - name: Checkout submodules
+        run: scripts/ci/submodules.sh --depth 1
 
       - name: Show runner
         run: |
@@ -100,7 +113,7 @@ jobs:
 
       - name: Install tools
         run: |
-          packages="xvfb xdotool openbox imagemagick tesseract-ocr sqlite3 libpulse0 libegl1 fonts-dejavu-core fonts-droid-fallback fonts-lato fonts-liberation fonts-noto-color-emoji fonts-noto-mono fonts-urw-base35"
+          packages="xvfb xdotool xclip openbox imagemagick tesseract-ocr sqlite3 libpulse0 libegl1 fonts-dejavu-core fonts-droid-fallback fonts-lato fonts-liberation fonts-noto-color-emoji fonts-noto-mono fonts-urw-base35"
           sudo apt-get update
           sudo apt-get install -y $packages
           dpkg-query -W $packages
@@ -109,9 +122,9 @@ jobs:
       - name: Artifact and cache names
         id: names
         run: |
-          echo "desktop-core=desktop-core-linux-x86_64-${{ hashFiles('src/**', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'scripts/desktop/build-lib-linux.sh') }}" >> "$GITHUB_OUTPUT"
-          echo "core=android-core-${{ hashFiles('src/**', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'flake.nix', 'flake.lock', 'scripts/nix/**', 'scripts/ci/android/build-core.sh') }}" >> "$GITHUB_OUTPUT"
-          echo "backend=desktop-linux-backend-${{ hashFiles('src/**', 'apps/simplex-chat/**', 'apps/simplex-directory-service/Main.hs', 'apps/simplex-directory-service/src/**', 'cabal.project', 'simplex-chat.cabal', 'scripts/ci/desktop-linux/build-backend.sh') }}" >> "$GITHUB_OUTPUT"
+          echo "desktop-core=desktop-core-linux-x86_64-${{ hashFiles('src/**', 'cbits/**', '!cbits/media-sandbox/generated/**', '.gitmodules', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'scripts/desktop/build-lib-linux.sh') }}" >> "$GITHUB_OUTPUT"
+          echo "core=android-core-${{ hashFiles('src/**', 'cbits/**', '.gitmodules', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'flake.nix', 'flake.lock', 'scripts/nix/**', 'scripts/ci/android/build-core.sh') }}" >> "$GITHUB_OUTPUT"
+          echo "backend=desktop-linux-backend-${{ hashFiles('src/**', 'cbits/**', '.gitmodules', 'apps/simplex-chat/**', 'apps/simplex-directory-service/Main.hs', 'apps/simplex-directory-service/src/**', 'cabal.project', 'simplex-chat.cabal', 'scripts/ci/desktop-linux/build-backend.sh') }}" >> "$GITHUB_OUTPUT"
 
       - name: Setup Java
         uses: actions/setup-java@v5
@@ -208,6 +221,19 @@ jobs:
         if: ${{ !cancelled() && inputs.android && steps.build-core.outcome != 'failure' }}
         run: scripts/ci/android/install-core.sh ~/core/${{ env.CORE_PKG }}
 
+      - name: Build Android profile harness
+        id: harness
+        if: ${{ !cancelled() && inputs.profile && steps.android-core.outcome == 'success' }}
+        run: |
+          libs=apps/multiplatform/common/src/commonMain/cpp/android/libs/arm64-v8a
+          package=$RUNNER_TEMP/profile-package
+          mkdir -p "$package"
+          "$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang" -O2 \
+            -o "$package/picture-profile" scripts/ci/picture-profile.c -L"$libs" -lsimplex \
+            -Wl,--allow-shlib-undefined -Wl,-rpath,/data/local/tmp/picture-profile
+          cp "$libs"/*.so tests/fixtures/test.jpg scripts/ci/android/picture-profile.sh "$package/"
+          ls -la "$package"
+
       - name: Restore desktop core from cache
         id: desktop-core-cache
         if: ${{ !cancelled() && inputs.desktop }}
@@ -279,6 +305,24 @@ jobs:
         if: ${{ !cancelled() && inputs.desktop && steps.build-desktop-core.outcome != 'failure' && steps.desktop-core-wait.outcome != 'failure' }}
         run: scripts/ci/desktop-linux/install-core.sh "$RUNNER_TEMP/$DESKTOP_CORE_PKG"
 
+      - name: Profile a preview in the desktop core
+        id: desktop-profile
+        if: ${{ !cancelled() && inputs.profile && steps.desktop-core.outcome == 'success' }}
+        timeout-minutes: 20
+        run: scripts/ci/desktop-linux/picture-profile.sh "$RUNNER_TEMP/desktop-profile"
+
+      - name: Upload desktop profile
+        if: ${{ !cancelled() && steps.desktop-profile.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-picture-profile
+          path: |
+            ${{ runner.temp }}/desktop-profile/*.md
+            ${{ runner.temp }}/desktop-profile/*.txt
+            ${{ runner.temp }}/desktop-profile/*.bt
+          retention-days: 3
+          if-no-files-found: warn
+
       - name: Prepare VLC
         if: ${{ !cancelled() && steps.desktop-core.outcome == 'success' }}
         run: scripts/desktop/prepare-vlc-linux.sh
@@ -346,12 +390,15 @@ jobs:
         if: ${{ !cancelled() && steps.android-core.outcome == 'success' }}
         working-directory: apps/multiplatform
         run: |
-          ./gradlew --no-daemon --console=plain -Dorg.gradle.jvmargs="-Xmx4096m -Dfile.encoding=UTF-8" -Psimplex.assets.dir=../../assets -Pandroid.injected.build.abi=arm64-v8a :android:assembleFossRelease
+          ./gradlew --no-daemon --console=plain --max-workers=1 -Dorg.gradle.jvmargs="-Xmx4096m -Dfile.encoding=UTF-8" -Psimplex.assets.dir=../../assets -Pandroid.injected.build.abi=arm64-v8a :android:assembleFossRelease :android:assembleFossDebug :android:assembleFossDebugAndroidTest
+          echo "android-home=$ANDROID_HOME" >> "$GITHUB_OUTPUT"
           mkdir -p "$RUNNER_TEMP/apk"
           keytool -genkeypair -keystore "$RUNNER_TEMP/ci.jks" -storepass cicicici -keypass cicicici -alias ci \
             -keyalg RSA -keysize 2048 -validity 30 -dname CN=ci > /dev/null
           "$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)" sign --ks "$RUNNER_TEMP/ci.jks" --ks-pass pass:cicicici \
             --out "$RUNNER_TEMP/apk/$APK" android/build/intermediates/apk/foss/release/android-foss-arm64-v8a-release-unsigned.apk
+          cp "android/build/intermediates/apk/foss/debug/$DEBUG_APK" "$RUNNER_TEMP/apk"
+          find android/build -name '*-androidTest.apk' -exec cp {} "$RUNNER_TEMP/apk/picture-sandbox-tests.apk" \;
           ls -la "$RUNNER_TEMP/apk"
           unzip -l "$RUNNER_TEMP/apk/$APK" | grep -E ' lib/'
 
@@ -405,6 +452,23 @@ jobs:
             -v "$PWD/scripts/ci/desktop-linux:/scripts:ro" \
             -v "$RUNNER_TEMP/opengl-test:/out" \
             debian:trixie /scripts/opengl-test.sh /app /out
+
+      - name: Run desktop picture tests
+        id: desktop-tests
+        if: ${{ !cancelled() && steps.desktop-build.outcome == 'success' && steps.kotlin.outcome != 'failure' }}
+        working-directory: apps/multiplatform
+        env:
+          PICTURE_SANDBOX_LIBS: ${{ github.workspace }}/apps/multiplatform/common/src/commonMain/cpp/desktop/libs/linux-x86_64
+          PICTURE_BENCH: ${{ inputs.bench && format('{0}/picture-bench.md', runner.temp) || '' }}
+        run: ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets -Pkotlin.daemon.jvmargs=-Xmx4g :common:desktopTest --tests chat.simplex.app.PictureSandboxTest --tests chat.simplex.app.PictureBenchTest
+
+      - name: Report desktop picture tests
+        if: ${{ !cancelled() && steps.desktop-tests.outcome != 'skipped' }}
+        run: scripts/ci/desktop-linux/test-summary.py apps/multiplatform/common/build/test-results/desktopTest
+
+      - name: Report picture benchmark
+        if: ${{ !cancelled() && steps.desktop-tests.outcome == 'success' && inputs.bench }}
+        run: cat "$RUNNER_TEMP/picture-bench.md" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Run desktop smoke test
         id: desktop-smoke
@@ -460,6 +524,64 @@ jobs:
             cases=backend
           fi
           scripts/ci/android/smoke-test.sh "$RUNNER_TEMP/apk/$APK" "$RUNNER_TEMP/android-smoke-test" ${cases:-}
+
+      - name: Run Android picture sandbox tests
+        id: android-sandbox
+        if: ${{ !cancelled() && steps.android-build.outcome == 'success' && steps.android-smoke.outcome != 'skipped' }}
+        timeout-minutes: 20
+        run: |
+          adb uninstall chat.simplex.app || true
+          adb install -r -t "$RUNNER_TEMP/apk/$DEBUG_APK"
+          adb install -r -t "$RUNNER_TEMP/apk/picture-sandbox-tests.apk"
+          adb shell am instrument -w -e class chat.simplex.app.PictureSandboxTest chat.simplex.app.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/android-smoke-test/picture-sandbox-tests.txt"
+          grep -q "^OK (" "$RUNNER_TEMP/android-smoke-test/picture-sandbox-tests.txt"
+
+      - name: Crash reports after failed Android picture sandbox tests
+        if: ${{ !cancelled() && steps.android-sandbox.outcome == 'failure' }}
+        run: |
+          adb logcat -b crash -d > "$RUNNER_TEMP/android-smoke-test/crash-logcat.txt" || true
+          adb shell dumpsys dropbox --print data_app_native_crash > "$RUNNER_TEMP/android-smoke-test/crash-dropbox.txt" || true
+          adb pull /data/tombstones "$RUNNER_TEMP/android-smoke-test/tombstones" || true
+
+      - name: Run Android picture benchmark
+        if: ${{ !cancelled() && steps.android-build.outcome == 'success' && steps.android-smoke.outcome != 'skipped' && inputs.bench }}
+        timeout-minutes: 30
+        run: scripts/ci/android/picture-bench.sh "$RUNNER_TEMP/android-smoke-test/picture-bench.md"
+
+      - name: Run Android picture benchmark of core variants
+        id: variants
+        if: ${{ !cancelled() && steps.android-build.outcome == 'success' && steps.android-smoke.outcome != 'skipped' && inputs.bench && inputs.variants != '[]' }}
+        timeout-minutes: 45
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VARIANTS: ${{ inputs.variants }}
+          BUILD_ANDROID_HOME: ${{ steps.android-build.outputs.android-home }}
+        run: scripts/ci/android/bench-variants.sh "$VARIANTS" "$RUNNER_TEMP/android-smoke-test"
+
+      - name: Upload Android benchmark apps
+        if: ${{ !cancelled() && (steps.variants.outcome == 'success' || (inputs.profile && steps.android-build.outcome == 'success')) }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-bench-apps
+          path: |
+            ${{ runner.temp }}/apk/*.apk
+            ${{ runner.temp }}/apk/*.txt
+          retention-days: 7
+          if-no-files-found: error
+
+      - name: Profile a preview in the Android core
+        if: ${{ !cancelled() && steps.harness.outcome == 'success' && steps.android-smoke.outcome != 'skipped' }}
+        timeout-minutes: 15
+        run: scripts/ci/android/picture-profile.sh "$RUNNER_TEMP/profile-package" "$RUNNER_TEMP/android-smoke-test/profile"
+
+      - name: Upload Android profile harness
+        if: ${{ !cancelled() && steps.harness.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-picture-profile
+          path: ${{ runner.temp }}/profile-package
+          retention-days: 3
+          if-no-files-found: error
 
       - name: Emulator state after a failed smoke test
         if: ${{ !cancelled() && steps.android-smoke.outcome == 'failure' }}

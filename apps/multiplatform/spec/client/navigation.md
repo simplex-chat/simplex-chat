@@ -175,7 +175,7 @@ If the device has a display cutout on horizontal sides (detected via `WindowInse
 
 ## 5. Desktop Layout
 
-**Location:** [`App.kt#L410`](../../common/src/commonMain/kotlin/chat/simplex/common/App.kt#L410)
+**Location:** [`App.kt#L413`](../../common/src/commonMain/kotlin/chat/simplex/common/App.kt#L413)
 
 ```kotlin
 @Composable

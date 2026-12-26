@@ -11,6 +11,8 @@ import SimpleXChat
 
 struct ProfileImage: View {
     @EnvironmentObject var theme: AppTheme
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.pictureScope) private var pictureScope
     var imageStr: String? = nil
     var icon: Image = Image(systemName: "person.crop.circle.fill")
     var size: CGFloat
@@ -20,9 +22,9 @@ struct ProfileImage: View {
     @AppStorage(DEFAULT_PROFILE_IMAGE_CORNER_RADIUS) private var radius = defaultProfileImageCorner
 
     var body: some View {
-        if let uiImage = imageFromBase64(imageStr) {
-            clipProfileImage(Image(uiImage: uiImage), size: size, radius: radius, blurred: blurred)
-        } else {
+        PictureView(previewRequest(imageStr, box: previewCoverBox(size, imageStr, scale: displayScale, in: pictureScope))) { picture in
+            clipProfileImage(Image(uiImage: picture.image), size: size, radius: radius, blurred: blurred)
+        } placeholder: {
             let c = color.asAnotherColorFromSecondaryVariant(theme)
             icon
                 .resizable()
@@ -77,7 +79,7 @@ struct PeerTypePlaceholders_Previews: PreviewProvider {
             row { ChatInfoImage(chat: Chat(chatInfo: .contactRequest(contactRequest: contactRequest($0))), size: 38) }
             row { ProfileImage(icon: contactLink($0).icon, size: 38) }
             row { contactLink($0).smallIcon().resizable().scaledToFit().frame(width: 38, height: 18) }
-            row { profileMenuItem(Text("alice"), nil, peerType: $0, radius: 50) }
+            row { profileMenuItem(Text("alice"), nil, peerType: $0, radius: 50, scale: UIScreen.main.scale, in: appPictureScope) }
             ForEach(peerTypes.indices, id: \.self) { i in
                 ContextItemView(chat: Chat.sampleData, contextItems: [linkItem(peerTypes[i])], contextIcon: "arrowshape.turn.up.left", cancelContextItem: {})
             }

@@ -23,6 +23,9 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.text.AnnotatedString
 import chat.simplex.common.model.ChatController.appPrefs
+import chat.simplex.common.platform.chatImageClose
+import chat.simplex.common.platform.chatImageNextFrame
+import chat.simplex.common.platform.chatImageOpen
 import chat.simplex.common.simplexWindowState
 import chat.simplex.common.views.chat.item.MarkdownFileCopyButton
 import chat.simplex.common.views.chat.item.MarkdownFileView
@@ -33,9 +36,15 @@ import chat.simplex.common.views.helpers.rememberAppBarHandler
 import kotlinx.coroutines.runBlocking
 import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.Transferable
+import java.awt.image.BufferedImage
+import java.io.ByteArrayOutputStream
+import java.util.Base64
+import java.util.Collections
+import javax.imageio.ImageIO
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 @OptIn(ExperimentalTestApi::class)
 class MarkdownFileViewTest {
@@ -117,6 +126,44 @@ class MarkdownFileViewTest {
       assertNull(copied)
     } finally {
       AlertManager.shared.hideAllAlerts()
+    }
+  }
+
+  @Test
+  fun aFileWhosePicturesAreRefusedOnceWaitsOnePause() = runComposeUiTest {
+    val textView = appPrefs.markdownFileTextView.get()
+    val open = chatImageOpen
+    val nextFrame = chatImageNextFrame
+    val close = chatImageClose
+    val opens: MutableList<Pair<String, Long>> = Collections.synchronizedList(mutableListOf())
+    try {
+      appPrefs.markdownFileTextView.set(false)
+      chatImageOpen = { source, _, _, _, _, _, info ->
+        val refused = opens.none { it.first == source }
+        opens += source to System.nanoTime()
+        intArrayOf(if (refused) 2 else 0, 2, 1, 1, 0, 0, 0).copyInto(info)
+        if (refused) 0L else 1L
+      }
+      chatImageNextFrame = { _, _ -> 0 }
+      chatImageClose = {}
+      val pictures = List(5) { side ->
+        "data:image/png;base64," + Base64.getEncoder().encodeToString(ByteArrayOutputStream().also { ImageIO.write(BufferedImage(side + 1, 1, BufferedImage.TYPE_INT_RGB), "png", it) }.toByteArray())
+      }
+      val document = runBlocking { markdownDocument(pictures.joinToString(" ") { "![picture]($it)" }.toByteArray()) }
+      setContent {
+        CompositionLocalProvider(LocalAppBarHandler provides rememberAppBarHandler()) {
+          MarkdownFileView("pictures.md", document)
+        }
+      }
+      runCatching { waitUntil(timeoutMillis = 5_000) { opens.size == 10 } }
+      assertEquals(10, opens.size, "opens of ${opens.map { it.first }.distinct().size} pictures")
+      val elapsed = opens.last().second - opens.first().second
+      assertTrue(elapsed >= 300L * 1_000_000 && elapsed < 600L * 1_000_000, "10 opens in ${elapsed / 1_000_000} ms")
+    } finally {
+      chatImageOpen = open
+      chatImageNextFrame = nextFrame
+      chatImageClose = close
+      appPrefs.markdownFileTextView.set(textView)
     }
   }
 }

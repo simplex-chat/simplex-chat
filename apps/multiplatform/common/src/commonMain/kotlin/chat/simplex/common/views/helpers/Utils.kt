@@ -150,8 +150,14 @@ expect fun getAppFileUri(fileName: String): URI
 
 expect fun clearImageCaches()
 
-// https://developer.android.com/training/data-storage/shared/documents-files#bitmap
-expect suspend fun getLoadedImage(file: CIFile?): Pair<ImageBitmap, ByteArray>?
+expect suspend fun getLoadedImage(file: CIFile?, box: IntSize, scope: PictureScope, smallView: Boolean): Pair<ImageBitmap, Boolean>?
+
+expect fun cachedLoadedImage(file: CIFile?, smallView: Boolean = false, box: IntSize? = null): Pair<ImageBitmap, Boolean>?
+
+class CachedChatPicture(val picture: Pair<ImageBitmap, Boolean>, private val decodedFor: IntSize) {
+  val whole: Boolean get() = decodedFor == sourceBox || !pictureCovers(picture.first, decodedFor)
+  fun covers(box: IntSize): Boolean = pictureCovers(picture.first, box) || whole
+}
 
 expect fun getFileName(uri: URI): String?
 
@@ -160,10 +166,6 @@ expect fun getAppFilePath(uri: URI): String?
 expect fun getFileSize(uri: URI): Long?
 
 expect fun getBitmapFromUri(uri: URI, withAlertOnException: Boolean = true): ImageBitmap?
-
-expect fun getBitmapFromByteArray(data: ByteArray, withAlertOnException: Boolean): ImageBitmap?
-
-expect fun getDrawableFromUri(uri: URI, withAlertOnException: Boolean = true): Any?
 
 fun getThemeFromUri(uri: URI, withAlertOnException: Boolean = true): ThemeOverrides? {
   uri.inputStream().use {
@@ -184,8 +186,43 @@ fun getThemeFromUri(uri: URI, withAlertOnException: Boolean = true): ThemeOverri
 
 fun saveImage(uri: URI): CryptoFile? {
   return try {
-    val encrypted = chatController.appPrefs.privacyEncryptLocalFiles.get()
     val (dataResized, ext) = resizeImageFromUri(uri) ?: return null
+    saveImageData(dataResized, ext)
+  } catch (e: Exception) {
+    Log.e(TAG, "Util.kt saveImage error: ${e.stackTraceToString()}")
+    null
+  }
+}
+
+fun savePreparedImageInTmp(picture: String): URI? {
+  return try {
+    val data = Base64.getDecoder().decode(picture)
+    val ext = if (data.firstOrNull() == 0x89.toByte()) "png" else "jpg"
+    tmpDir.mkdirs()
+    val destFile = File(tmpDir, generateNewFileName("IMG", ext, tmpDir))
+    destFile.writeBytes(data)
+    destFile.deleteOnExit()
+    ChatModel.filesToDelete.add(destFile)
+    destFile.toURI()
+  } catch (e: Exception) {
+    Log.e(TAG, "Util.kt savePreparedImageInTmp error: ${e.stackTraceToString()}")
+    null
+  }
+}
+
+fun savePreparedImage(uri: URI): CryptoFile? {
+  val file = uri.toFile()
+  return try {
+    saveImageData(file.readBytes(), file.extension)
+  } catch (e: Exception) {
+    Log.e(TAG, "Util.kt savePreparedImage error: ${e.stackTraceToString()}")
+    null
+  }
+}
+
+private fun saveImageData(dataResized: ByteArray, ext: String): CryptoFile? {
+  return try {
+    val encrypted = chatController.appPrefs.privacyEncryptLocalFiles.get()
     val destFileName = generateNewFileName("IMG", ext, File(getAppFilePath("")))
     val destFile = File(getAppFilePath(destFileName))
     if (encrypted) {
@@ -227,11 +264,6 @@ fun desktopSaveImageInTmp(uri: URI): CryptoFile? {
 }
 
 private fun resizeImageFromUri(uri: URI): Pair<ByteArray, String>? {
-  val data = resizeImageFileToDataSize(uri, MAX_IMAGE_SIZE)
-  if (data != null) {
-    val ext = if (data.firstOrNull() == 0x89.toByte()) "png" else "jpg"
-    return data to ext
-  }
   val image = getBitmapFromUri(uri) ?: return null
   val ext = if (image.hasAlpha()) "png" else "jpg"
   return resizeImageToDataSize(image, ext == "png", maxDataSize = MAX_IMAGE_SIZE).toByteArray() to ext
@@ -378,7 +410,28 @@ fun saveWallpaperFile(image: ImageBitmap): String {
   return destFile.name
 }
 
+suspend fun savePickedWallpaper(uri: URI): String? = withContext(Dispatchers.IO) {
+  try {
+    when (val picture = prepareImageFile(uri, PrepareImageOptions(picked = true, square = false, picture = PictureOptions(5_000_000, "auto"), previewMaxSize = 14000))) {
+      is PreparedPicture.Prepared -> picture.picture?.let { prepared ->
+        val data = Base64.getDecoder().decode(prepared)
+        val destFileName = generateNewFileName("wallpaper", if (data.firstOrNull() == 0x89.toByte()) "png" else "jpg", File(getWallpaperFilePath("")))
+        File(getWallpaperFilePath(destFileName)).apply { writeBytes(data) }.name
+      }
+      is PreparedPicture.Animation, is PreparedPicture.AnimationBeyondOthers -> saveWallpaperFile(uri)
+      PreparedPicture.Unsupported -> getBitmapFromUri(uri)?.let(::saveWallpaperFile)
+      PreparedPicture.UnknownFormat -> null.also { AlertManager.shared.showAlertMsg(MR.strings.picture_format_cannot_be_used, MR.strings.picture_format_cannot_be_used_desc) }
+      else -> null.also { showImageDecodingException() }
+    }
+  } catch (e: Exception) {
+    Log.e(TAG, "Error saving wallpaper file: ${e.stackTraceToString()}")
+    AlertManager.shared.showAlertMsg(generalGetString(MR.strings.error), e.stackTraceToString())
+    null
+  }
+}
+
 fun removeWallpaperFile(fileName: String? = null) {
+  if (fileName == null) return
   File(getWallpaperFilePath("_")).parentFile.listFiles()?.forEach {
     if (it.name == fileName) it.delete()
   }

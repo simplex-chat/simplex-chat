@@ -19,6 +19,9 @@ class AppDelegate: NSObject, UIApplicationDelegate {
         removePasscodesIfReinstalled()
         prepareForLaunch()
         deleteOldChatArchive()
+        _ = NotificationCenter.default.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: nil) { _ in
+            clearRefusedPictures()
+        }
         return true
     }
 

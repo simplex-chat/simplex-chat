@@ -49,11 +49,12 @@ PYTHON_DIR = "packages/simplex-chat-python"
 RELEASE_FILE = f"{NODEJS_DIR}/src/release.ts"
 PYTHON_VERSION_FILE = f"{PYTHON_DIR}/src/simplex_chat/_version.py"
 ADDON_SOURCES = [f"{NODEJS_DIR}/binding.gyp", f"{NODEJS_DIR}/cpp"]
-CORE_SOURCES = ["src", "simplex-chat.cabal", "cabal.project"]
+CORE_SOURCES = ["src", "cbits", "simplex-chat.cabal", "cabal.project"]
 # ":!" excludes a path from its build.
 BUILD_CHANGES = {
     "haskell": [
         "src/**",
+        "cbits/**",
         "apps/simplex-chat/**",
         "apps/simplex-bot/**",
         "apps/simplex-bot-advanced/**",
@@ -76,7 +77,7 @@ BUILD_CHANGES = {
     ],
     "kotlin": ["apps/multiplatform/**", "tests/fixtures/api/**", ".github/workflows/build.yml", ".github/workflows/linux-apps.yml", ".github/actions/**"],
     "ios": ["apps/ios/**", "tests/fixtures/api/**", "scripts/ci/ios-stub-libs.sh", "scripts/ci/ios-sim/snapshots.sh", ".github/workflows/ios.yml"],
-    "ios-core": ["flake.nix", "flake.lock", "scripts/nix/**", "cabal.project", "simplex-chat.cabal"],
+    "ios-core": ["flake.nix", "flake.lock", "scripts/nix/**", "cabal.project", "simplex-chat.cabal", "cbits/media-sandbox/**"],
     "packages": [
         "packages/simplex-chat-nodejs/**",
         "packages/simplex-chat-client/types/typescript/**",
@@ -96,7 +97,7 @@ BUILD_CHANGES = {
         "cabal.project",
     ],
     "desktop-linux": [".github/workflows/desktop-linux.yml", ".github/workflows/linux-apps.yml", "scripts/ci/desktop-linux/**", ":!scripts/ci/desktop-linux/README.md", "cabal.project"],
-    "ios-sim": [".github/workflows/ios-sim.yml", ".github/workflows/ios.yml", "scripts/ci/ios-sim/**", ":!scripts/ci/ios-sim/README.md"],
+    "ios-sim": [".github/workflows/ios-sim.yml", ".github/workflows/ios.yml", "scripts/ci/ios-sim/**", ":!scripts/ci/ios-sim/README.md", "cbits/media-sandbox/**"],
     "vlc": [
         "scripts/desktop/*vlc*",
         "scripts/ci/vlc-test.py",
@@ -114,6 +115,15 @@ BUILD_CHANGES = {
         "src/Simplex/Chat/PaymentService/**",
         "cabal.project",
         "simplex-chat.cabal",
+        ".github/workflows/build.yml",
+    ],
+    "sandbox-sanitizers": [
+        "cbits/media-sandbox/**",
+        "tests/fixtures/*.jpg",
+        "tests/fixtures/*.png",
+        "tests/fixtures/gif/*.gif",
+        "tests/fixtures/webp/*.webp",
+        "scripts/ci/submodules.sh",
         ".github/workflows/build.yml",
     ],
 }

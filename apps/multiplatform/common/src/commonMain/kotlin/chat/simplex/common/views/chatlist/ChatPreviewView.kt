@@ -323,7 +323,7 @@ fun ChatPreviewView(
     LaunchedEffect(noMenu.value) { noMenu.value = false }
     when (mc) {
       is MsgContent.MCLink -> SmallContentPreview {
-        val image = remember(mc.preview.image) { base64ToBitmap(mc.preview.image) }
+        val image = rememberPreview(mc.preview.image, previewCoverBox(smallContentPreviewSide(), mc.preview.image, ci.media)) ?: emptyPicture
         val blurred = remember { mutableStateOf(appPrefs.privacyMediaBlurRadius.get() > 0) }
         IconButton(
           { openBrowserAlert(mc.preview.uri, uriHandler, clipboard) },
@@ -336,13 +336,13 @@ fun ChatPreviewView(
         }
       }
       is MsgContent.MCImage -> SmallContentPreview {
-        CIImageView(image = mc.image, file = ci.file, provider, noMenu, smallView = true) {
+        CIImageView(image = mc.image, file = ci.file, media = ci.media, provider, noMenu, smallView = true) {
           val user = chatModel.currentUser.value ?: return@CIImageView
           withBGApi { chatModel.controller.receiveFile(chat.remoteHostId, user, it) }
         }
       }
       is MsgContent.MCVideo -> SmallContentPreview {
-        CIVideoView(image = mc.image, mc.duration, file = ci.file, provider, noMenu, smallView = true) {
+        CIVideoView(image = mc.image, mc.duration, file = ci.file, media = ci.media, provider, noMenu, smallView = true) {
           val user = chatModel.currentUser.value ?: return@CIVideoView
           withBGApi { chatModel.controller.receiveFile(chat.remoteHostId, user, it) }
         }
@@ -366,7 +366,7 @@ fun ChatPreviewView(
         ) {
           val image = mc.chatLink.image
           if (image != null) {
-            Image(remember(image) { base64ToBitmap(image) }, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            Image(rememberPreview(image, previewCoverBox(smallContentPreviewSide(), image)) ?: emptyPicture, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
           } else {
             ProfileImage(36.5.sp.toDp(), icon = mc.chatLink.iconRes, color = if (isInDarkTheme()) FileDark else FileLight, modifier = Modifier.centeredIn(44.sp.toDp()))
           }
@@ -541,8 +541,11 @@ fun ChatPreviewView(
 }
 
 @Composable
+fun smallContentPreviewSide(): Dp = 36.sp.toDp()
+
+@Composable
 private fun SmallContentPreview(borderColor: Color = MaterialTheme.colors.onSurface.copy(alpha = 0.12f), content: @Composable BoxScope.() -> Unit) {
-  Box(Modifier.padding(top = 2.sp.toDp(), end = 8.sp.toDp()).size(36.sp.toDp()).border(0.5.dp, borderColor, RoundedCornerShape(22)).clip(RoundedCornerShape(22))) {
+  Box(Modifier.padding(top = 2.sp.toDp(), end = 8.sp.toDp()).size(smallContentPreviewSide()).border(0.5.dp, borderColor, RoundedCornerShape(22)).clip(RoundedCornerShape(22))) {
     content()
   }
 }

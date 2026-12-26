@@ -32,7 +32,7 @@ import Data.String
 import qualified Data.Text as T
 import Data.Time.Clock (NominalDiffTime, addUTCTime, getCurrentTime)
 import Simplex.Chat.Badges (BadgeProof (..), BadgeStatus, LocalBadge (..), ProofPresHeader (..))
-import Simplex.Chat.Controller (ChatConfig (..), ChatController (..), ChatError, ChatEvent (CEvtChatItemUpdated, CEvtNameMoved, CEvtNewChatItems, CEvtSndFileCompleteXFTP, CEvtSndFileError), storeCxt)
+import Simplex.Chat.Controller (ChatConfig (..), ChatController (..), ChatError, ChatEvent (CEvtCallEnded, CEvtCallInvitation, CEvtChatItemUpdated, CEvtNameMoved, CEvtNewChatItems, CEvtSndFileCompleteXFTP, CEvtSndFileError), storeCxt)
 import Simplex.Chat.Library.Commands (maxProfileImageSize)
 import Simplex.Chat.Markdown (viewName)
 import Simplex.Chat.Mobile (chatParseMarkdown, chatParseUri, chatSendCmd, eitherToResult)
@@ -1072,6 +1072,12 @@ recordSndFileEvent events evt = case evt of
   Right CEvtSndFileError {} -> recordEvent events evt
   _ -> pure ()
 
+recordCallEvent :: TVar [J.Value] -> Either ChatError ChatEvent -> IO ()
+recordCallEvent events evt = case evt of
+  Right CEvtCallInvitation {} -> recordEvent events evt
+  Right CEvtCallEnded {} -> recordEvent events evt
+  _ -> pure ()
+
 recordEvent :: TVar [J.Value] -> Either ChatError ChatEvent -> IO ()
 recordEvent events evt = atomically $ modifyTVar' events (<> [J.toJSON $ eitherToResult Nothing evt])
 
@@ -1105,10 +1111,10 @@ stableJSON value = stable value
       v -> v
     stableField k v
       | k `elem` ["itemTs", "itemVersionTs"], J.String ts <- v = J.String $ "1970-01-01T00:00:00" <> secondFraction ts
-      | k `elem` ["createdAt", "updatedAt", "chatTs", "userMemberProfileSentAt", "deletedTs", "fileExpires", "acceptedAt"] = J.String "1970-01-01T00:00:00Z"
+      | k `elem` ["createdAt", "updatedAt", "chatTs", "userMemberProfileSentAt", "deletedTs", "fileExpires", "acceptedAt", "callTs"] = J.String "1970-01-01T00:00:00Z"
       | k == "expiresAt", J.String _ <- v = J.String "2099-01-01T12:00:00Z"
       | k `elem` memberIdKeys, J.String s <- v = J.String $ maybe (JK.toText k) (\i -> "memberId" <> T.pack (show i)) (elemIndex s memberIds)
-      | k `elem` ["agentConnId", "xContactId", "connFullLink", "connShortLink", "contactLink", "groupLink", "viaGroupLinkUri", "viaShortLink", "simplexUri", "memberPubKey", "publicGroupId", "groupLinkId", "relayLink", "itemSharedMsgId", "fileDescrText"], J.String _ <- v = J.String $ JK.toText k
+      | k `elem` ["agentConnId", "xContactId", "connFullLink", "connShortLink", "contactLink", "groupLink", "viaGroupLinkUri", "viaShortLink", "simplexUri", "memberPubKey", "publicGroupId", "groupLinkId", "relayLink", "itemSharedMsgId", "fileDescrText", "callUUID", "sharedKey"], J.String _ <- v = J.String $ JK.toText k
       | k `elem` ["agentSndFileId", "privateSndFileDescr", "errorMessage", "dbFile", "upName"] = J.String $ JK.toText k
       | k == "groupRelays", J.Array a <- v = J.Array $ J.String "groupRelay" <$ a
       | k == "authErrCounter", J.Number _ <- v = J.Number 0

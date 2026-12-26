@@ -3,6 +3,7 @@ package chat.simplex.app
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
@@ -46,6 +47,7 @@ class FlatMediaTest {
   private fun renderItem(rowWidth: Int, content: MsgContent, flat: Boolean, item: @Composable (@Composable () -> Unit) -> Unit): Image {
     val ci = ChatItem.getSampleData(1, CIDirection.DirectRcv(), text = content.text).copy(content = CIContent.RcvMsgContent(content))
     val blurRadius = appPrefs.privacyMediaBlurRadius.get()
+    val pictures = FakePictures()
     return try {
       appPrefs.privacyMediaBlurRadius.set(0)
       simplexWindowState.windowState = WindowState(size = DpSize(rowWidth.dp, 1200.dp))
@@ -62,6 +64,7 @@ class FlatMediaTest {
       }
     } finally {
       appPrefs.privacyMediaBlurRadius.set(blurRadius)
+      pictures.close()
     }
   }
 
@@ -134,6 +137,20 @@ class FlatMediaTest {
   fun tallLinkPreviewTakesThreeQuarters() {
     assertWidth(283.5f, media(402, linkPreview(tall)))
     assertWidth(375f, media(900, linkPreview(tall)))
+  }
+
+  @Test
+  fun aTallLinkPreviewPictureIsCroppedToTheHeightCapOfItsItem() {
+    for (flat in listOf(false, true)) for ((pictureWidth, pictureHeight) in listOf(100 to 300, 1 to 320, 1 to 2000)) {
+      val rendered = renderItem(402, linkPreview(png(pictureWidth, pictureHeight)), flat) { content ->
+        LazyColumn(Modifier.width(402.dp).background(Color.White)) { item { content() } }
+      }
+      val bitmap = Bitmap.makeFromImage(rendered)
+      fun red(x: Int, y: Int) = Color(bitmap.getColor(x, y)).let { it.red > 0.8f && it.green < 0.2f && it.blue < 0.2f }
+      val (x, top) = (0 until 1200).firstNotNullOf { y -> (0 until 402).firstOrNull { red(it, y) }?.let { it + 10 to y } }
+      val shown = (top until 1200).first { !red(x, it) } - top
+      assertTrue(shown <= 2.33f * 402, "${if (flat) "flat" else "classic"}, $pictureWidth x $pictureHeight: $shown px high")
+    }
   }
 
   @Test

@@ -117,6 +117,8 @@ defaultChatConfig =
       inlineFiles = defaultInlineFilesConfig,
       autoAcceptFileSize = 0,
       fileSizeLimits = defaultFileSizeLimits,
+      previewMediaTimeoutMs = 5,
+      fileMediaTimeoutMs = 20,
       showReactions = False,
       showFullLinks = False,
       showReceipts = False,
@@ -187,6 +189,7 @@ newChatController
         outputQ <- newTBQueueIO tbqSize
         subscriptionMode <- newTVarIO SMSubscribe
         processServiceRequests <- newTVarIO False
+        measureMediaSizes <- newTVarIO False
         chatLock <- newEmptyTMVarIO
         entityLocks <- TM.emptyIO
         sndFiles <- newTVarIO M.empty
@@ -236,6 +239,7 @@ newChatController
               outputQ,
               subscriptionMode,
               processServiceRequests,
+              measureMediaSizes,
               chatLock,
               entityLocks,
               sndFiles,

@@ -1,0 +1,24 @@
+everything = off
+
+option READ on
+option PROGRESSIVE_READ on
+option READ_TRANSFORMS on
+option READ_EXPAND on
+option READ_STRIP_16_TO_8 on
+option READ_GRAY_TO_RGB on
+option READ_FILLER on
+option READ_tRNS on
+option READ_iCCP on
+option BENIGN_ERRORS on
+option BENIGN_READ_ERRORS on
+option WRITE on
+option WRITE_FILTER on
+option WRITE_CUSTOMIZE_COMPRESSION on
+option WRITE_CUSTOMIZE_ZTXT_COMPRESSION on
+option WRITE_OPTIMIZE_CMF on
+option WRITE_iCCP on
+option EASY_ACCESS on
+option USER_LIMITS on
+option SET_USER_LIMITS on
+option ERROR_TEXT on
+option FIXED_POINT on

@@ -107,14 +107,17 @@ fun fileSourcePath(fileSource: CryptoFile): String? =
 fun getWallpaperFilePath(fileName: String): String {
   val rh = chatModel.currentRemoteHost.value
   val s = File.separator
+  val name = File(fileName).name
   val path = if (rh == null) {
-    wallpapersDir.absolutePath + s + fileName
+    wallpapersDir.absolutePath + s + name
   } else {
-    remoteHostsDir.absolutePath + s + rh.storePath + s + "simplex_v1_assets" + s + "wallpapers" + s + fileName
+    remoteHostsDir.absolutePath + s + rh.storePath + s + "simplex_v1_assets" + s + "wallpapers" + s + name
   }
   File(path).parentFile.mkdirs()
   return path
 }
+
+fun wallpaperFileName(storedName: String): String? = File(storedName).name.takeUnless { it in listOf("", ".", "..") }
 
 fun getPreferenceFilePath(fileName: String = "themes.yaml"): String = preferencesDir.absolutePath + File.separator + fileName
 

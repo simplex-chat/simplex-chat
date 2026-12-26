@@ -8,8 +8,8 @@ private let MAX_MARKDOWN_LINE_LENGTH = 15_000
 private let MAX_MARKDOWN_NESTING = 16
 private let MAX_MARKDOWN_LINK_NESTING = 4
 private let MAX_MARKDOWN_TABLE_ROWS = 200
-private let MAX_MARKDOWN_IMAGE_DIMENSION: CGFloat = 4320
-private let MAX_MARKDOWN_IMAGE_PIXELS: CGFloat = 2160 * 4320
+private let MAX_MARKDOWN_IMAGE_PIXELS = 2160 * 4320
+private let MAX_MARKDOWN_IMAGES = 100
 
 func isMarkdownFile(_ file: CIFile) -> Bool {
     let ext = (file.fileName as NSString).pathExtension.lowercased()
@@ -113,21 +113,43 @@ private func escapedHTML(_ s: Substring) -> String {
 
 private func imagesWithinBudget() -> Modifier {
     var pixels = MAX_MARKDOWN_IMAGE_PIXELS
+    var images = MAX_MARKDOWN_IMAGES
+    var paused = false
     return Modifier(target: .images) { image in
         let src = image.html.dropFirst("<img src=\"".count).prefix(while: { $0 != "\"" })
         guard src.hasPrefix("data:image/") else { return escapedHTML(image.markdown) }
         let parts = src.split(separator: ",", maxSplits: 1)
-        guard parts.count == 2,
+        guard images > 0,
+              parts.count == 2,
               parts[0].hasSuffix(";base64"),
               let data = Data(base64Encoded: String(parts[1])),
-              ImageFileType.jpeg.matches(data) || ImageFileType.png.matches(data),
-              let size = UIImage(data: data)?.size,
-              size.width <= MAX_MARKDOWN_IMAGE_DIMENSION,
-              size.height <= MAX_MARKDOWN_IMAGE_DIMENSION,
-              size.width * size.height <= pixels
+              ImageFileType.jpeg.matches(data) || ImageFileType.png.matches(data)
         else { return "" }
-        pixels -= size.width * size.height
-        return "<img src=\"\(src)\"/>"
+        images -= 1
+        var counted = false
+        let source = PictureSource.dataUri(String(src))
+        for attempt in 1...(previewWithinLimit(source) ? 2 : 1) {
+            if attempt > 1 && !paused {
+                paused = true
+                if !pauseBeforePreviewRetry() { return "" }
+            }
+            switch openPicture(source, origin: .othersPreview) {
+            case let .opened(frames):
+                if !counted {
+                    guard frames.width * frames.height <= pixels else { return "" }
+                    pixels -= frames.width * frames.height
+                    counted = true
+                }
+                if let frame = frames.nextFrame() {
+                    guard let encoded = frames.hasAlpha ? UIImage(cgImage: frame.image).pngData() : UIImage(cgImage: frame.image).jpegData(compressionQuality: 0.85) else { return "" }
+                    return "<img src=\"data:image/\(frames.hasAlpha ? "png" : "jpeg");base64,\(encoded.base64EncodedString())\"/>"
+                }
+                if frames.failedTransiently { return "" }
+            case .refused: ()
+            case .unsupported, .failed: return ""
+            }
+        }
+        return ""
     }
 }
 

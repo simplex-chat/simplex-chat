@@ -8,13 +8,21 @@ import androidx.compose.material.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.painter.BitmapPainter
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layoutId
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import chat.simplex.common.model.CIMedia
 import chat.simplex.common.model.ChatController.appPrefs
 import chat.simplex.common.model.LinkPreview
 import chat.simplex.common.model.NetworkProxyAuth
@@ -37,10 +45,12 @@ import java.net.PasswordAuthentication
 import java.net.Proxy
 import java.net.URL
 import java.util.UUID
+import kotlin.math.roundToInt
 
 private const val OG_SELECT_QUERY = "meta[property^=og:]"
 private const val ICON_SELECT_QUERY = "link[rel^=icon],link[rel^=apple-touch-icon],link[rel^=shortcut icon]"
 private val IMAGE_SUFFIXES = listOf(".jpg", ".png", ".ico", ".webp", ".gif")
+private const val MAX_WEBSITE_PICTURE_SIZE = 134_217_728L
 
 // Authenticator.setDefault is process-global. The mutex serializes preview fetches
 // so concurrent calls cannot clobber each other's authenticator, and so the
@@ -124,13 +134,19 @@ suspend fun getLinkPreview(url: String): LinkPreview? {
               val conn = URL(imageUri).openConnection(proxy ?: Proxy.NO_PROXY)
               conn.connectTimeout = 20_000
               conn.readTimeout = 20_000
-              val stream = conn.getInputStream()
-              val image = resizeImageToStrSize(stream.use(::loadImageBitmap), maxDataSize = 14000)
+              val image = createTmpFileAndDelete { file ->
+                conn.getInputStream().use { copyInputStreamToFile(it, file, MAX_WEBSITE_PICTURE_SIZE) }
+                when (val picture = prepareImage(file.absolutePath, -1, PrepareImageOptions(picked = false, square = false, previewMaxSize = 14000))) {
+                  is PreparedPicture.Prepared -> picture.preview
+                  is PreparedPicture.Animation -> picture.preview
+                  else -> null
+                }
+              }
               //          TODO add once supported in iOS
               //          val description = ogTags.firstOrNull {
               //            it.attr("property") == "og:description"
               //          }?.attr("content") ?: ""
-              if (title != null) {
+              if (title != null && image != null) {
                 return@withLock LinkPreview(url, title, description = "", image)
               }
             } catch (e: Exception) {
@@ -167,7 +183,7 @@ fun ComposeLinkView(linkPreview: LinkPreview?, cancelPreview: () -> Unit, cancel
         )
       }
     } else {
-      val imageBitmap = remember(linkPreview.image) { base64ToBitmap(linkPreview.image) }
+      val imageBitmap = rememberPreview(linkPreview.image, previewFitBox(80.dp, 60.dp)) ?: emptyPicture
       Image(
         imageBitmap,
         stringResource(MR.strings.image_descr_link_preview),
@@ -200,9 +216,11 @@ fun ComposeLinkView(linkPreview: LinkPreview?, cancelPreview: () -> Unit, cancel
 }
 
 @Composable
-fun ChatItemLinkView(linkPreview: LinkPreview, showMenu: State<Boolean>, onLongClick: () -> Unit) {
-  val image = remember(linkPreview.image) { base64ToBitmap(linkPreview.image) }
-  val tall = isTallMedia(image.width, image.height)
+fun ChatItemLinkView(linkPreview: LinkPreview, media: CIMedia?, showMenu: State<Boolean>, onLongClick: () -> Unit) {
+  val preview = rememberPreview(linkPreview.image)
+  val image = preview ?: emptyPicture
+  val shownSize = rememberMediaSize(media, linkPreview.image, preview)
+  val tall = isTallMedia(shownSize.width, shownSize.height)
   Column(
     Modifier
     .layoutId(CHAT_IMAGE_LAYOUT_ID)
@@ -210,7 +228,7 @@ fun ChatItemLinkView(linkPreview: LinkPreview, showMenu: State<Boolean>, onLongC
   ) {
     val blurred = remember { mutableStateOf(appPrefs.privacyMediaBlurRadius.get() > 0) }
     Image(
-      image,
+      remember(preview, shownSize) { if (preview != null && preview !== errorPicture) BitmapPainter(preview) else SizedPainter(shownSize, preview) },
       stringResource(MR.strings.image_descr_link_preview),
       modifier = Modifier
         .fillMaxWidth()
@@ -225,6 +243,17 @@ fun ChatItemLinkView(linkPreview: LinkPreview, showMenu: State<Boolean>, onLongC
       }
       Text(linkPreview.uri, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, color = MaterialTheme.colors.secondary)
     }
+  }
+}
+
+private class SizedPainter(size: IntSize, private val picture: ImageBitmap?) : Painter() {
+  override val intrinsicSize = Size(size.width.toFloat(), size.height.toFloat())
+
+  override fun DrawScope.onDraw() {
+    if (picture == null) return
+    val scale = minOf(this.size.width / picture.width, this.size.height / picture.height)
+    val shown = IntSize((picture.width * scale).roundToInt(), (picture.height * scale).roundToInt())
+    drawImage(picture, dstOffset = IntOffset((this.size.width - shown.width).roundToInt() / 2, (this.size.height - shown.height).roundToInt() / 2), dstSize = shown)
   }
 }
 
@@ -268,7 +297,7 @@ private fun normalizeImageUri(u: URL, imageUri: String) = when {
 @Composable
 fun PreviewChatItemLinkView() {
   SimpleXTheme {
-    ChatItemLinkView(LinkPreview.sampleData, remember { mutableStateOf(false) }) {}
+    ChatItemLinkView(LinkPreview.sampleData, null, remember { mutableStateOf(false) }) {}
   }
 }
 

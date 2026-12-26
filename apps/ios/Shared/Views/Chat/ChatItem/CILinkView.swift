@@ -13,24 +13,32 @@ import SimpleXChat
 // Spec: spec/client/chat-view.md#CILinkView
 struct CILinkView: View {
     @EnvironmentObject var theme: AppTheme
+    @Environment(\.pictureScope) private var pictureScope
     let linkPreview: LinkPreview
     let maxWidth: CGFloat
+    var media: CIMedia?
     @State private var blurred: Bool = UserDefaults.standard.integer(forKey: DEFAULT_PRIVACY_MEDIA_BLUR_RADIUS) > 0
 
     var body: some View {
         VStack(alignment: .center, spacing: 6) {
-            if let uiImage = imageFromBase64(linkPreview.image) {
-                Image(uiImage: uiImage)
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: maxWidth, height: maxWidth * heightRatio(uiImage.size))
-                    .clipped()
-                    .modifier(PrivacyBlur(blurred: $blurred))
-                    .if(!blurred) { v in
-                        v.simultaneousGesture(TapGesture().onEnded {
-                            openBrowserAlert(uri: linkPreview.uri)
-                        })
-                    }
+            if let size = mediaSize(media, preview: linkPreview.image, in: pictureScope) {
+                PictureView(previewRequest(linkPreview.image)) { picture in
+                    Image(uiImage: picture.image)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: maxWidth, height: maxWidth * heightRatio(picture.image.size))
+                        .clipped()
+                        .modifier(PrivacyBlur(blurred: $blurred))
+                        .if(!blurred) { v in
+                            v.simultaneousGesture(TapGesture().onEnded {
+                                openBrowserAlert(uri: linkPreview.uri)
+                            })
+                        }
+                } placeholder: {
+                    Color.clear.frame(width: maxWidth, height: maxWidth * heightRatio(size))
+                } failure: {
+                    EmptyView()
+                }
             }
             VStack(alignment: .leading, spacing: 6) {
                 Text(linkPreview.title)

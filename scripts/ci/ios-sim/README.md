@@ -12,7 +12,7 @@ Results: the job log, its summary (Claude's usage) and the artifacts `ios-sim-sm
 
 ## How long it takes, what it costs
 
-- The job, in its steps "Artifact names" to "Choose builds" (10 s), reads what the run asks for, names the core library and the backend after their sources, `hashFiles` over the Haskell sources, `cabal.project`, `simplex-chat.cabal` and the build script, and reuses an artifact of the same name that an earlier run of the same branch uploaded (30 days). So every run builds the core library, and the backend when asked, from the branch's own Haskell code, and rebuilds only when those sources change.
+- The job, in its steps "Artifact names" to "Choose builds" (10 s), reads what the run asks for, names the core library and the backend after their sources, `hashFiles` over the Haskell sources, the picture sandbox's sources (`cbits/**`, `.gitmodules`), `cabal.project`, `simplex-chat.cabal` and the build script, and reuses an artifact of the same name that an earlier run of the same branch uploaded (30 days). So every run builds the core library, and the backend when asked, from the branch's own Haskell code, and rebuilds only when those sources change.
 - It then builds what no earlier run built, and uploads it for later runs: `build-core.sh` (30–45 min) builds `lib:simplex-chat` with cabal and the iOS flags, as the Nix iOS build does, into the package `scripts/ios/prepare.sh` expects; `build-backend.sh` (20–45 min, only when asked) builds `simplex-chat`, `simplex-directory-service` and `smp-server`. `prepare-libs.sh` then marks the core library for the simulator (`mac2ios`). The Xcode build takes 8–22 min, the smoke test about 10 min, the snapshot tests with the core about 2 min, the backend start about 10 min when asked.
 - The Claude steps (only when asked, after the smoke test): a new simulator with the job's build and the smoke test, about 7 min, then the sessions (the smoke plan's took 2.6 min).
 
@@ -43,8 +43,10 @@ Haiku 5.5 drives the app well: the smoke plan takes a few dozen turns and cents;
 The previews are rendered only with the stub libraries: the step "Compare iOS snapshots" of the macOS job runs `snapshots.sh`,
 `testPreviews` and `VoicePlaybackTests` only, on the simulator `ci-iphone` of the unit tests and its clone,
 whose first start and app installation are already done; `ios-sim.yml` runs it with the input `previews`.
-With the core, after the smoke test, `core-tests.sh <derived data>` runs the other tests of SnapshotTests
-on the smoke test's simulator, where the chat runs, without renders.
+With the core, after the smoke test, `core-tests.sh <derived data>` runs `PictureSandboxTests`
+and the other tests of SnapshotTests on the smoke test's simulator, where the chat runs, without renders.
+It runs `testPreviewHeaderReadsSucceedAndPrintTheirFootprint` first, alone in its own app process, so that no other test's picture calls precede its header reads;
+the test prints the process's physical footprint around them.
 
 `snapshots.sh` builds the unit-test target `SimpleX Snapshots` (`apps/ios/SimpleX Snapshots/SnapshotTests.swift`, hosted by the app) with `xcodebuild build-for-testing`, then runs it, or the tests that `SNAPSHOT_TESTS` names, after `xcrun simctl ui <udid> content_size` `large`, `extra-extra-extra-large` and `accessibility-medium`, and sets `large` back. With one simulator in `SIM_UDID`, it runs the three sizes there one after another.
 With more, it runs them in parallel: the simulators split the previews at `large` (`SNAPSHOT_SHARD` of `SNAPSHOT_SHARDS`),

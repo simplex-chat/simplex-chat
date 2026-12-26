@@ -13,7 +13,9 @@ import androidx.compose.ui.graphics.Color
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
 import androidx.compose.ui.unit.dp
-import chat.simplex.common.platform.base64ToBitmap
+import chat.simplex.common.platform.emptyPicture
+import chat.simplex.common.platform.previewFitBox
+import chat.simplex.common.platform.rememberPreview
 import chat.simplex.res.*
 import chat.simplex.common.ui.theme.*
 import chat.simplex.common.views.helpers.UploadContent
@@ -36,7 +38,7 @@ fun ComposeImageView(media: ComposePreview.MediaPreview, cancelImages: () -> Uni
         val content = media.content[index]
         if (content is UploadContent.Video) {
           Box(contentAlignment = Alignment.Center) {
-            val imageBitmap = remember(item) { base64ToBitmap(item) }
+            val imageBitmap = rememberPreview(item, previewFitBox(80.dp, 60.dp)) ?: emptyPicture
             Image(
               imageBitmap,
               "preview video",
@@ -51,7 +53,7 @@ fun ComposeImageView(media: ComposePreview.MediaPreview, cancelImages: () -> Uni
             )
           }
         } else {
-          val imageBitmap = remember(item) { base64ToBitmap(item) }
+          val imageBitmap = rememberPreview(item, previewFitBox(80.dp, 60.dp)) ?: emptyPicture
           Image(
             imageBitmap,
             "preview image",

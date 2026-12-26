@@ -109,10 +109,6 @@ kotlin {
 
         implementation("androidx.webkit:webkit:1.11.0")
 
-        // GIFs support
-        implementation("io.coil-kt:coil-compose:2.6.0")
-        implementation("io.coil-kt:coil-gif:2.6.0")
-
         // Emojis
         implementation("androidx.emoji2:emoji2-emojipicker:1.4.0")
 
@@ -147,6 +143,7 @@ kotlin {
       }
     }
     val desktopTest by getting {
+      kotlin.srcDir("src/benchTest/kotlin")
       dependencies {
         implementation(compose.desktop.currentOs)
         implementation("org.jetbrains.compose.ui:ui-test:${rootProject.extra["compose.version"] as String}")

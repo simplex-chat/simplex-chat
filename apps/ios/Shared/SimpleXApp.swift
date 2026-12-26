@@ -33,6 +33,7 @@ struct SimpleXApp: App {
         setDbContainer()
         BGManager.shared.register()
         NtfManager.shared.registerCategories()
+        WallpaperType.imageLoaded = { AppTheme.shared.objectWillChange.send() }
     }
 
     var body: some Scene {

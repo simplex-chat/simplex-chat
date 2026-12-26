@@ -18,7 +18,13 @@ extra-source-files:
     README.md
     PRIVACY.md
     cabal.project
-    src/Simplex/Chat/Image/DisplayP3-v4.icc
+    cbits/media-sandbox/*.h
+    cbits/media-sandbox/generated/image-wasm.c
+    cbits/media-sandbox/generated/image-wasm.h
+    cbits/media-sandbox/wabt/wasm2c/*.h
+    cbits/media-sandbox/wabt/wasm2c/*.inc
+    cbits/media-sandbox/wabt/third_party/simde/simde/*.h
+    cbits/media-sandbox/wabt/third_party/simde/simde/wasm/*.h
 
 flag swift
   description: Enable swift JSON format
@@ -51,7 +57,6 @@ library
       Simplex.Chat.Controller
       Simplex.Chat.Delivery
       Simplex.Chat.Files
-      Simplex.Chat.Image
       Simplex.Chat.Library.Commands
       Simplex.Chat.Library.Internal
       Simplex.Chat.Library.Subscriber
@@ -72,6 +77,7 @@ library
       Simplex.Chat.Options.DB
       Simplex.Chat.PaymentService
       Simplex.Chat.PaymentService.Types
+      Simplex.Chat.Picture
       Simplex.Chat.ProfileGenerator
       Simplex.Chat.Protocol
       Simplex.Chat.Remote
@@ -181,6 +187,7 @@ library
           Simplex.Chat.Store.Postgres.Migrations.M20261107_link_notices
           Simplex.Chat.Store.Postgres.Migrations.M20261113_item_priority
           Simplex.Chat.Store.Postgres.Migrations.M20261124_chat_list_indexes
+          Simplex.Chat.Store.Postgres.Migrations.M20261221_chat_item_media
   else
       exposed-modules:
           Simplex.Chat.Archive
@@ -368,6 +375,7 @@ library
           Simplex.Chat.Store.SQLite.Migrations.M20261107_link_notices
           Simplex.Chat.Store.SQLite.Migrations.M20261113_item_priority
           Simplex.Chat.Store.SQLite.Migrations.M20261124_chat_list_indexes
+          Simplex.Chat.Store.SQLite.Migrations.M20261221_chat_item_media
   other-modules:
       Paths_simplex_chat
   hs-source-dirs:
@@ -375,6 +383,19 @@ library
   default-extensions:
       StrictData
   ghc-options: -O2 -Weverything -Wno-missing-exported-signatures -Wno-missing-import-lists -Wno-missed-specialisations -Wno-all-missed-specialisations -Wno-unsafe -Wno-safe -Wno-missing-local-signatures -Wno-missing-kind-signatures -Wno-missing-deriving-strategies -Wno-monomorphism-restriction -Wno-prepositive-qualified-module -Wno-unused-packages -Wno-implicit-prelude -Wno-missing-safe-haskell-mode -Wno-missing-export-lists -Wno-partial-fields -Wno-missing-role-annotations -Wno-missing-poly-kind-signatures -Wno-term-variable-capture -Wcompat -Werror=incomplete-record-updates -Werror=incomplete-patterns -Werror=missing-methods -Werror=incomplete-uni-patterns -Werror=tabs -Wredundant-constraints -Wincomplete-record-updates -Wunused-type-patterns -Werror=name-shadowing
+  include-dirs:
+      cbits/media-sandbox
+      cbits/media-sandbox/generated
+      cbits/media-sandbox/wabt/wasm2c
+      cbits/media-sandbox/wabt/third_party/simde
+  cc-options: -O2 -ffp-contract=off -DWASM_RT_STACK_DEPTH_COUNT=1 -DWASM_RT_MAX_CALL_STACK_DEPTH=128
+  if os(linux) && arch(x86_64)
+    cc-options: -O3
+  c-sources:
+      cbits/media-sandbox/aeabi.c
+      cbits/media-sandbox/host.c
+      cbits/media-sandbox/module.c
+      cbits/media-sandbox/wabt/wasm2c/wasm-rt-mem-impl.c
   build-depends:
       aeson ==2.2.*
     , ansi-terminal >=0.10 && <0.12
@@ -396,10 +417,6 @@ library
     , filepath ==1.5.*
     , http-types ==0.12.*
     , http2 >=4.2.2 && <4.3
-    , JuicyPixels ==3.3.*
-    , JuicyPixels-jpeg-turbo ==0.1.*
-    , JuicyPixels-spng ==0.1.*
-    , JuicyPixels-stbir ==0.1.*
     , mtl >=2.3.1 && <3.0
     , network >=3.2.13 && <3.3
     , network-transport ==0.5.*
@@ -715,6 +732,8 @@ executable simplex-directory-service
 test-suite simplex-chat-test
   if flag(swift)
     cpp-options: -DswiftJSON
+  if flag(swift) || os(android)
+    cpp-options: -DmobileBuild
   if flag(client_library)
       buildable: False
   type: exitcode-stdio-1.0
@@ -741,6 +760,7 @@ test-suite simplex-chat-test
       JSONFixtures
       JSONTests
       MarkdownTests
+      MediaSandboxTests
       MemberRelationsTests
       NameResolver
       MessageBatching
@@ -748,6 +768,7 @@ test-suite simplex-chat-test
       ProtocolTests
       RandomServers
       RemoteTests
+      Simplex.Chat.Image
       ValidNames
       ViewTests
       API.Docs.Commands
@@ -893,9 +914,19 @@ test-suite simplex-chat-test
       StrictData
   -- add -fhpc to ghc-options below to run tests with coverage
   ghc-options: -O2 -Weverything -Wno-missing-exported-signatures -Wno-missing-import-lists -Wno-missed-specialisations -Wno-all-missed-specialisations -Wno-unsafe -Wno-safe -Wno-missing-local-signatures -Wno-missing-kind-signatures -Wno-missing-deriving-strategies -Wno-monomorphism-restriction -Wno-prepositive-qualified-module -Wno-unused-packages -Wno-implicit-prelude -Wno-missing-safe-haskell-mode -Wno-missing-export-lists -Wno-partial-fields -Wno-missing-role-annotations -Wno-missing-poly-kind-signatures -Wno-term-variable-capture -Wcompat -Werror=incomplete-record-updates -Werror=incomplete-patterns -Werror=missing-methods -Werror=incomplete-uni-patterns -Werror=tabs -Wredundant-constraints -Wincomplete-record-updates -Wunused-type-patterns -Werror=name-shadowing -threaded -rtsopts "-with-rtsopts=-N"
+  include-dirs:
+      cbits/media-sandbox
+      cbits/media-sandbox/generated
+      cbits/media-sandbox/wabt/wasm2c
+      cbits/media-sandbox/wabt/third_party/simde
+  cc-options: -O2 -ffp-contract=off -DWASM_RT_STACK_DEPTH_COUNT=1 -DWASM_RT_MAX_CALL_STACK_DEPTH=128
+  c-sources:
+      cbits/media-sandbox/host-tests.c
   build-depends:
       JuicyPixels ==3.3.*
     , JuicyPixels-jpeg-turbo ==0.1.*
+    , JuicyPixels-spng ==0.1.*
+    , JuicyPixels-stbir ==0.1.*
     , QuickCheck ==2.14.*
     , aeson ==2.2.*
     , ansi-terminal >=0.10 && <0.12
@@ -912,12 +943,14 @@ test-suite simplex-chat-test
     , crypton-x509-validation ==1.11.*
     , deepseq ==1.5.*
     , directory ==1.3.*
+    , file-embed ==0.0.15.*
     , filepath ==1.5.*
     , generic-random ==1.5.*
     , hspec ==2.11.*
     , http-client ==0.7.*
     , http-client-tls ==0.4.*
     , http-types ==0.12.*
+    , jpeg-turbo ==0.1.*
     , mtl >=2.3.1 && <3.0
     , network ==3.2.*
     , optparse-applicative >=0.15 && <0.17
@@ -937,8 +970,10 @@ test-suite simplex-chat-test
     , unicode-transforms ==0.4.*
     , unliftio ==0.2.*
     , uri-bytestring >=0.3.3.1 && <0.4
+    , vector ==0.13.*
     , wai ==3.2.*
     , warp ==3.3.*
+    , zlib >=0.6 && <0.8
   default-language: Haskell2010
   if flag(client_postgres)
     other-modules:
@@ -954,3 +989,32 @@ test-suite simplex-chat-test
         Directory.Store.SQLite.Migrations
     build-depends:
         sqlcipher-simple ==0.4.*
+
+benchmark picture-bench
+  if flag(client_library)
+      buildable: False
+  type: exitcode-stdio-1.0
+  main-is: PictureBench.hs
+  other-modules:
+      Simplex.Chat.Image
+  hs-source-dirs:
+      tests
+  default-extensions:
+      StrictData
+  ghc-options: -O2 -Weverything -Wno-missing-exported-signatures -Wno-missing-import-lists -Wno-missed-specialisations -Wno-all-missed-specialisations -Wno-unsafe -Wno-safe -Wno-missing-local-signatures -Wno-missing-kind-signatures -Wno-missing-deriving-strategies -Wno-monomorphism-restriction -Wno-prepositive-qualified-module -Wno-unused-packages -Wno-implicit-prelude -Wno-missing-safe-haskell-mode -Wno-missing-export-lists -Wno-partial-fields -Wno-missing-role-annotations -Wno-missing-poly-kind-signatures -Wno-term-variable-capture -Wcompat -Werror=incomplete-record-updates -Werror=incomplete-patterns -Werror=missing-methods -Werror=incomplete-uni-patterns -Werror=tabs -Wredundant-constraints -Wincomplete-record-updates -Wunused-type-patterns -Werror=name-shadowing -threaded -rtsopts "-with-rtsopts=-A4m -kc4k -xn"
+  build-depends:
+      JuicyPixels ==3.3.*
+    , JuicyPixels-jpeg-turbo ==0.1.*
+    , JuicyPixels-spng ==0.1.*
+    , JuicyPixels-stbir ==0.1.*
+    , base >=4.22 && <5
+    , base64-bytestring >=1.0 && <1.3
+    , bytestring ==0.12.*
+    , directory ==1.3.*
+    , file-embed ==0.0.15.*
+    , filepath ==1.5.*
+    , mtl >=2.3.1 && <3.0
+    , process ==1.6.*
+    , simplex-chat
+    , vector ==0.13.*
+  default-language: Haskell2010

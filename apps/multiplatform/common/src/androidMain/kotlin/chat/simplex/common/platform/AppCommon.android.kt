@@ -5,6 +5,9 @@ import android.content.Context
 import android.net.LocalServerSocket
 import android.util.Log
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.fragment.app.FragmentActivity
 import androidx.work.Configuration
 import androidx.work.WorkManager
@@ -18,12 +21,14 @@ actual val appPlatform = AppPlatform.ANDROID
 
 actual val deviceName = android.os.Build.MODEL
 
-var isAppOnForeground: Boolean = false
+var isAppOnForeground: Boolean by mutableStateOf(false)
 
 @Suppress("ConstantLocale")
 val defaultLocale: Locale = Locale.getDefault()
 
 actual fun isAppVisibleAndFocused(): Boolean = isAppOnForeground
+
+actual fun isAppVisible(): Boolean = isAppOnForeground
 
 // the manifest declares the scheme
 actual fun appLinkSchemeRegistered(): Boolean = true

@@ -298,6 +298,16 @@ func saveCryptoFile(_ fileSource: CryptoFile) {
     }
 }
 
+@MainActor func savePicture(_ file: CIFile?, _ fileSource: CryptoFile, in scope: PictureScope) async {
+    if let request = pictureRequest(file), let still = await loadPicture(request, in: scope), still.frameCount <= 1 {
+        addToPhotos(still.image)
+    } else {
+        saveCryptoFile(fileSource)
+    }
+}
+
+var addToPhotos: (UIImage) -> Void = { UIImageWriteToSavedPhotosAlbum($0, nil, nil, nil) }
+
 func showFileErrorAlert(_ err: FileError, _ file: CIFile? = nil, temporary: Bool = false) {
     if let file, file.expired, let fileExpires = file.fileExpires, err == .auth || err == .noFile {
         showAlert(

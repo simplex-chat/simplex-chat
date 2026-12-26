@@ -40,10 +40,8 @@ struct UserWallpaperEditor: View {
             .padding(.bottom, 10)
             .listRowInsets(.init())
             .listRowBackground(Color.clear)
-            .modifier(WallpaperImporter(showImageImporter: $showImageImporter, onChooseImage: { image in
-                if let filename = saveWallpaperFile(image: image) {
-                    _ = onTypeCopyFromSameTheme(WallpaperType.image(filename, 1, WallpaperScaleType.fill))
-                }
+            .modifier(WallpaperImporter(showImageImporter: $showImageImporter, onChooseImage: { filename in
+                _ = onTypeCopyFromSameTheme(WallpaperType.image(filename, 1, WallpaperScaleType.fill))
             }))
 
             WallpaperSetupView(
@@ -133,16 +131,14 @@ struct UserWallpaperEditor: View {
         }
         .modifier(
             ThemeImporter(isPresented: $showFileImporter) { imported in
-                let importedFromString = imported.wallpaper?.importFromString()
-                let importedType = importedFromString?.toAppWallpaper().type
-                let currentTheme = ThemeManager.currentColors(nil, nil, nil, themeOverridesDefault.get())
-                let type: WallpaperType? = if importedType?.sameType(currentTheme.wallpaper.type) == true { nil } else { importedType }
-                let colors = ThemeManager.currentThemeOverridesForExport(type, nil, nil).colors
-                let res = ThemeModeOverride(mode: imported.base.mode, colors: imported.colors, wallpaper: importedFromString).removeSameColors(imported.base, colorsToCompare: colors)
-                Task {
-                    await MainActor.run {
-                        themeModeOverride = res
-                    }
+                Task { @MainActor in
+                    let importedFromString = await Task.detached { imported.wallpaper?.importFromString() }.value
+                    let importedType = importedFromString?.toAppWallpaper().type
+                    let currentTheme = ThemeManager.currentColors(nil, nil, nil, themeOverridesDefault.get())
+                    let type: WallpaperType? = if importedType?.sameType(currentTheme.wallpaper.type) == true { nil } else { importedType }
+                    let colors = ThemeManager.currentThemeColorsForExport(type, nil, nil)
+                    let res = ThemeModeOverride(mode: imported.base.mode, colors: imported.colors, wallpaper: importedFromString).removeSameColors(imported.base, colorsToCompare: colors)
+                    themeModeOverride = res
                     await save(applyToMode, res)
                 }
             }
@@ -252,10 +248,8 @@ struct ChatWallpaperEditor: View {
             .padding(.bottom, 10)
             .listRowInsets(.init())
             .listRowBackground(Color.clear)
-            .modifier(WallpaperImporter(showImageImporter: $showImageImporter, onChooseImage: { image in
-                if let filename = saveWallpaperFile(image: image) {
-                    _ = onTypeCopyFromSameTheme(WallpaperType.image(filename, 1, WallpaperScaleType.fill))
-                }
+            .modifier(WallpaperImporter(showImageImporter: $showImageImporter, onChooseImage: { filename in
+                _ = onTypeCopyFromSameTheme(WallpaperType.image(filename, 1, WallpaperScaleType.fill))
             }))
 
             WallpaperSetupView(
@@ -344,16 +338,14 @@ struct ChatWallpaperEditor: View {
         }
         .modifier(
             ThemeImporter(isPresented: $showFileImporter) { imported in
-                let importedFromString = imported.wallpaper?.importFromString()
-                let importedType = importedFromString?.toAppWallpaper().type
-                let currentTheme = ThemeManager.currentColors(nil, nil, ChatModel.shared.currentUser?.uiThemes, themeOverridesDefault.get())
-                let type: WallpaperType? = if importedType?.sameType(currentTheme.wallpaper.type) == true { nil } else { importedType }
-                let colors = ThemeManager.currentThemeOverridesForExport(type, nil, ChatModel.shared.currentUser?.uiThemes).colors
-                let res = ThemeModeOverride(mode: imported.base.mode, colors: imported.colors, wallpaper: importedFromString).removeSameColors(imported.base, colorsToCompare: colors)
-                Task {
-                    await MainActor.run {
-                        themeModeOverride = res
-                    }
+                Task { @MainActor in
+                    let importedFromString = await Task.detached { imported.wallpaper?.importFromString() }.value
+                    let importedType = importedFromString?.toAppWallpaper().type
+                    let currentTheme = ThemeManager.currentColors(nil, nil, ChatModel.shared.currentUser?.uiThemes, themeOverridesDefault.get())
+                    let type: WallpaperType? = if importedType?.sameType(currentTheme.wallpaper.type) == true { nil } else { importedType }
+                    let colors = ThemeManager.currentThemeColorsForExport(type, nil, ChatModel.shared.currentUser?.uiThemes)
+                    let res = ThemeModeOverride(mode: imported.base.mode, colors: imported.colors, wallpaper: importedFromString).removeSameColors(imported.base, colorsToCompare: colors)
+                    themeModeOverride = res
                     await save(applyToMode, res)
                 }
             }

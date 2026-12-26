@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.ImageBitmap
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
 import androidx.compose.ui.unit.dp
@@ -16,7 +15,7 @@ import java.net.URI
 @Composable
 actual fun GetImageBottomSheet(
   imageBitmap: MutableState<URI?>,
-  onImageChange: (ImageBitmap) -> Unit,
+  onImageChange: (String) -> Unit,
   hideBottomSheet: () -> Unit
 ) {
   Box(
@@ -35,10 +34,10 @@ actual fun GetImageBottomSheet(
     ) {
       val processPickedImage = { uri: URI? ->
         if (uri != null) {
-          val bitmap = getBitmapFromUri(uri)
-          if (bitmap != null) {
+          val image = profileImageFromUri(uri)
+          if (image != null) {
             imageBitmap.value = uri
-            onImageChange(bitmap)
+            onImageChange(image)
           }
           hideBottomSheet()
         }

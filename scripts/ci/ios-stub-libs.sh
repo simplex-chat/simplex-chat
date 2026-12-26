@@ -16,10 +16,11 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
 {
-    printf '#include <stdlib.h>\ntypedef void *chat_ctrl;\n'
+    printf '#include <stdint.h>\n#include <stdlib.h>\ntypedef void *chat_ctrl;\ntypedef struct chat_image_info chat_image_info;\n'
     sed -n -e 's/^extern \(char \*chat_migrate_init_key(.*)\);$/\1 { *ctrl = calloc(1, 1); return calloc(1, 1); }/p' -e t \
         -e 's/^extern \(char \*.*\);$/\1 { return calloc(1, 1); }/p' -e t \
         -e 's/^extern \(int .*\);$/\1 { return 0; }/p' -e t \
+        -e 's/^extern \(void \*.*\);$/\1 { return 0; }/p' -e t \
         -e 's/^extern \(void .*\);$/\1 {}/p' "$IOS_DIR/SimpleXChat/SimpleX.h" "$IOS_DIR/SimpleXChat/hs_init.c"
 } > "$tmp/stubs.c"
 

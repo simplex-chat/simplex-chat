@@ -236,6 +236,7 @@ desktop/src/jvmMain/kotlin/chat/simplex/desktop/ -- Desktop app (1 file)
 | common/.../common/platform/RecAndPlay.kt | spec/services/files.md | product/views/chat.md |
 | common/.../common/platform/UI.kt | spec/architecture.md | product/views/chat.md |
 | common/.../common/platform/Platform.kt | spec/architecture.md | product/concepts.md |
+| common/.../common/platform/AnimatedImage.kt | spec/client/chat-view.md | product/views/chat.md |
 | common/.../common/ui/theme/ThemeManager.kt | spec/services/theme.md | product/views/settings.md |
 | common/.../common/ui/theme/Theme.kt | spec/services/theme.md | product/views/settings.md |
 | common/.../common/ui/theme/Color.kt | spec/services/theme.md | product/views/settings.md |
@@ -294,7 +295,6 @@ desktop/src/jvmMain/kotlin/chat/simplex/desktop/ -- Desktop app (1 file)
 | common/.../common/platform/AppLinkScheme.desktop.kt (desktopMain) | spec/client/navigation.md | product/views/settings.md |
 | common/.../common/model/NtfManager.desktop.kt (desktopMain) | spec/services/notifications.md | product/flows/messaging.md |
 | common/.../common/views/helpers/AppUpdater.kt (desktopMain) | spec/architecture.md | product/views/settings.md |
-| common/.../common/platform/AnimatedImage.desktop.kt (desktopMain) | spec/client/chat-view.md | product/views/chat.md |
 
 ### Haskell Core Sources (at `../../src/Simplex/Chat/` relative to `apps/multiplatform/`)
 

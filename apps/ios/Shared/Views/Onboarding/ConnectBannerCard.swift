@@ -50,12 +50,14 @@ struct ConnectBannerCard: View {
                 NewChatView(selection: .invite)
                     .modifier(ThemedBackground(grouped: true))
             }
+            .modifier(NewPictureScope())
         }
         .sheet(isPresented: $showPasteLink) {
             NavigationView {
                 NewChatView(selection: .connect, showQRCodeScanner: true)
                     .modifier(ThemedBackground(grouped: true))
             }
+            .modifier(NewPictureScope())
         }
     }
 

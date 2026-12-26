@@ -21,9 +21,11 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v6
         with:
-          submodules: recursive
           fetch-depth: 0
           filter: tree:0
+
+      - name: Checkout nanohttpd submodule
+        run: git submodule update --init --depth 1 apps/multiplatform/external/nanohttpd/upstream
 
       - name: Show runner
         run: |
@@ -35,7 +37,7 @@ jobs:
       # artifacts are named after the sources they are built from, so a run uses one that an earlier run uploaded
       - name: Artifact names
         id: names
-        run: echo "core32=android-core-armeabi-v7a-${{ hashFiles('src/**', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'flake.nix', 'flake.lock', 'scripts/nix/**', 'scripts/ci/android/build-core.sh') }}" >> "$GITHUB_OUTPUT"
+        run: echo "core32=android-core-armeabi-v7a-${{ hashFiles('src/**', 'cbits/**', '.gitmodules', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'flake.nix', 'flake.lock', 'scripts/nix/**', 'scripts/ci/android/build-core.sh') }}-$(git rev-parse --short=12 HEAD:cbits)" >> "$GITHUB_OUTPUT"
 
       - name: Find core library
         id: core32
@@ -103,10 +105,11 @@ jobs:
         working-directory: apps/multiplatform
         run: |
           printf 'application_id.suffix=.debug\napp.name=SimpleX Debug\n' > local.properties
-          ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets -Pandroid.injected.build.abi=armeabi-v7a :android:assembleFossDebug
+          ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets -Pandroid.injected.build.abi=armeabi-v7a :android:assembleFossDebug :android:assembleFossDebugAndroidTest
           mkdir -p "$RUNNER_TEMP/apk"
           ls -la android/build/intermediates/apk/foss/debug
           cp "android/build/intermediates/apk/foss/debug/$APK32" "$RUNNER_TEMP/apk"
+          find android/build -name '*-androidTest.apk' -exec cp {} "$RUNNER_TEMP/apk/picture-sandbox-tests.apk" \;
           unzip -l "$RUNNER_TEMP/apk/$APK32" | grep -E ' lib/'
 
       - name: Save Gradle cache
@@ -143,9 +146,27 @@ jobs:
         run: scripts/ci/android/emulator.sh start "$RUNNER_TEMP/smoke-test"
 
       - name: Run smoke test
+        id: smoke
         env:
           APP_PACKAGE: chat.simplex.app.debug
         run: scripts/ci/android/smoke-test.sh "$RUNNER_TEMP/apk/$APK32" "$RUNNER_TEMP/smoke-test"
+
+      - name: Run picture sandbox tests
+        id: sandbox
+        if: ${{ !cancelled() && steps.smoke.outcome != 'skipped' }}
+        timeout-minutes: 20
+        run: |
+          adb install -r -t "$RUNNER_TEMP/apk/$APK32"
+          adb install -r -t "$RUNNER_TEMP/apk/picture-sandbox-tests.apk"
+          adb shell am instrument -w -e class chat.simplex.app.PictureSandboxTest chat.simplex.app.debug.test/androidx.test.runner.AndroidJUnitRunner | tee "$RUNNER_TEMP/smoke-test/picture-sandbox-tests.txt"
+          grep -q "^OK (" "$RUNNER_TEMP/smoke-test/picture-sandbox-tests.txt"
+
+      - name: Crash reports after failed picture sandbox tests
+        if: ${{ !cancelled() && steps.sandbox.outcome == 'failure' }}
+        run: |
+          adb logcat -b crash -d > "$RUNNER_TEMP/smoke-test/crash-logcat.txt" || true
+          adb shell dumpsys dropbox --print data_app_native_crash > "$RUNNER_TEMP/smoke-test/crash-dropbox.txt" || true
+          adb pull /data/tombstones "$RUNNER_TEMP/smoke-test/tombstones" || true
 
       - name: Upload smoke test results
         if: ${{ !cancelled() }}

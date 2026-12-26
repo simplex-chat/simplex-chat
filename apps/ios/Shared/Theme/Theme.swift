@@ -103,11 +103,15 @@ func reactOnDarkThemeChanges(_ inDarkNow: Bool) {
     }
 }
 
+private func wallpaperFileName(_ path: String) -> String? {
+    getWallpaperFilePath(path)?.lastPathComponent
+}
+
 extension ThemeWallpaper {
     public func importFromString() -> ThemeWallpaper {
         if preset == nil, let image {
             // Need to save image from string and to save its path
-            if let parsed = imageFromBase64(image),
+            if let parsed = loadThemeImage(image),
                let filename = saveWallpaperFile(image: parsed) {
                 var copy = self
                 copy.image = nil
@@ -117,17 +121,25 @@ extension ThemeWallpaper {
                 return ThemeWallpaper()
             }
         } else {
-            return self
+            var copy = self
+            copy.imageFile = imageFile.flatMap(wallpaperFileName)
+            return copy
         }
     }
 
-    func withFilledWallpaperBase64() -> ThemeWallpaper {
+    @MainActor func withFilledWallpaperBase64() async -> ThemeWallpaper {
         let aw = toAppWallpaper()
         let type = aw.type
         let preset: String? = if case let WallpaperType.preset(filename, _) = type { filename } else { nil }
         let scale: Float? = if case let WallpaperType.preset(_, scale) = type { scale } else { if case let WallpaperType.image(_, scale, _) = type { scale } else { 1.0 } }
         let scaleType: WallpaperScaleType? = if case let WallpaperType.image(_, _, scaleType) = type { scaleType } else { nil }
-        let image: String? = if case WallpaperType.image = type, let image = type.uiImage { resizeImageToStrSizeSync(image, maxDataSize: 5_000_000) } else { nil }
+        var image: String?
+        if case let WallpaperType.image(filename, _, _) = type {
+            let cached = WallpaperType.cachedImages[filename]
+            image = await Task.detached {
+                (cached ?? getWallpaperFilePath(filename).flatMap { loadPickedImage($0.path) }).flatMap { resizeImageToStrSizeSync($0, maxDataSize: MAX_WALLPAPER_SIZE) }
+            }.value
+        }
         return ThemeWallpaper (
             preset: preset,
             scale: scale,

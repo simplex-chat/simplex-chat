@@ -1263,6 +1263,11 @@ testSetProfileImageFromFile ps = testChat aliceProfile test ps
       Profile {image = Just (ImageData img)} <- withCCUser alice $ \User {profile} -> pure $ fromLocalProfile profile
       T.length img `shouldSatisfy` (<= 12500)
       img `shouldSatisfy` ("data:image/jpg;base64," `T.isPrefixOf`)
+      alice ##> "/set profile image file cbits/media-sandbox/libwebp/examples/test.webp"
+      alice <## "profile image updated"
+      Profile {image = Just (ImageData webpImg)} <- withCCUser alice $ \User {profile} -> pure $ fromLocalProfile profile
+      T.length webpImg `shouldSatisfy` (<= 12500)
+      webpImg `shouldSatisfy` ("data:image/" `T.isPrefixOf`)
       B.writeFile pngPath "fake png bytes"
       alice ##> ("/set profile image file " <> pngPath)
       alice <##. "bad chat command: image file cannot be resized"

@@ -45,6 +45,7 @@ struct ChatItemView: View {
     @EnvironmentObject var theme: AppTheme
     @Environment(\.showTimestamp) var showTimestamp: Bool
     @Environment(\.revealed) var revealed: Bool
+    @Environment(\.pictureScope) private var pictureScope
     var chatItem: ChatItem
     var scrollToItem: (ChatItem.ID) -> Void
     @Binding var scrollToItemId: ChatItem.ID?
@@ -53,6 +54,7 @@ struct ChatItemView: View {
     var endButton: AnyView?
     var isFoldCandidate: Bool
     var readMore: (() -> Void)?
+    @State private var loadedSize: CGSize?
 
     init(
         chat: Chat,
@@ -99,17 +101,12 @@ struct ChatItemView: View {
     }
 
     private func framedItemView() -> some View {
-        let preview = chatItem.content.msgContent
-            .flatMap {
-                switch $0 {
-                case let .image(_, image): image
-                case let .video(_, image, _): image
-                default: nil
-                }
-            }
-            .flatMap { imageFromBase64($0) }
+        let size: CGSize? = switch chatItem.content.msgContent {
+        case let .image(_, image), let .video(_, image, _): mediaSize(chatItem.media, loaded: loadedSize, preview: image, in: pictureScope)
+        default: nil
+        }
         let adjustedMaxWidth = {
-            if let preview, preview.size.width <= preview.size.height {
+            if let size, size.width <= size.height {
                 maxWidth * 0.75
             } else {
                 maxWidth
@@ -121,7 +118,6 @@ struct ChatItemView: View {
             chatItem: chatItem,
             scrollToItem: scrollToItem,
             scrollToItemId: $scrollToItemId,
-            preview: preview,
             maxWidth: maxWidth,
             imgWidth: adjustedMaxWidth,
             videoWidth: adjustedMaxWidth,
@@ -130,6 +126,11 @@ struct ChatItemView: View {
             isFoldCandidate: isFoldCandidate,
             readMore: readMore
         )
+        .if(chatItem.content.msgContent?.isImage == true) { view in
+            view.task(id: chatItem.file) {
+                loadedSize = await loadedPictureSize(chatItem.media, chatItem.file, in: pictureScope)
+            }
+        }
     }
 }
 

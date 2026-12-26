@@ -331,8 +331,8 @@ public enum WallpaperType: Equatable {
             if case let .preset(filename, _) = self {
                 res = (PresetWallpaper.from(filename) ?? PresetWallpaper.cats).res
             } else {
-                // In case of unintentional image deletion don't crash the app
-                res = UIImage(contentsOfFile: getWallpaperFilePath(filename).path)
+                WallpaperType.loadImageFile(filename)
+                res = nil
             }
             if let res {
                 WallpaperType.cachedImages[filename] = res
@@ -389,6 +389,24 @@ public enum WallpaperType: Equatable {
     }
 
     public static var cachedImages: [String: UIImage] = [:]
+
+    public static var imageLoaded: () -> Void = {}
+
+    private static var loadingImages: Set<String> = []
+
+    private static func loadImageFile(_ filename: String) {
+        if !loadingImages.insert(filename).inserted { return }
+        Task.detached(priority: .userInitiated) {
+            let image = getWallpaperFilePath(filename).flatMap { loadPickedImage($0.path) }
+            await MainActor.run {
+                loadingImages.remove(filename)
+                if let image {
+                    cachedImages[filename] = image
+                    imageLoaded()
+                }
+            }
+        }
+    }
 
     public static func from(_ wallpaper: ThemeWallpaper?) -> WallpaperType? {
         if wallpaper == nil {

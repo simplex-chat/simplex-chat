@@ -42,12 +42,32 @@ wallet app.
   "File" on desktop.
 - Once you have chosen what you wish to send, tap on "Send" button.
 
+GIF and WebP animations are sent as they are. An animation too large for your
+contacts' apps to show is sent as a file.
+
 On iOS you can also paste images from the clipboard.
 
 On iOS and Android, you can also share images, videos and files to a chat from
-other apps, with their share button.
+other apps, with their share button. On iOS, a picture that is too large to
+prepare in the share sheet shows "Picture is too large": tap "Send as file", or
+open SimpleX Chat and send it from there as a picture.
+
+On iOS and Android, an image in a format the app can't send as a picture, such
+as AVIF, JPEG XL, ICO or PSD, shows "This picture format can't be added", also
+in the iOS share sheet: send it with "File" ("Choose file" on iOS) instead.
+HEIC photos and camera RAW files that your device can open are converted and
+sent as pictures.
 
 On desktop, you can also paste images and files, or drag them into the chat.
+The app shows "This picture format can't be added" for a .gif, .webp, .png,
+.jpg, .jpeg, .tif, .tiff or .bmp file whose picture is in another format, such
+as a BigTIFF, and "Decoding error" for one that it can't decode, such as some
+TIFF files, whether you choose it with "Image", paste it or drop it: send it
+with "File" instead. Pasted or dropped files in other formats, such as AVIF,
+are attached as files. The app shows "This picture format can't be added" for
+a picture pasted or dropped without its file, in a format it can't add: save
+the picture as a file and attach it. When the clipboard also holds text, the
+app pastes the text instead of showing the alert.
 
 Files can be up to 1 GB, or larger with a [supporter
 badge](./supporter-badges.md).

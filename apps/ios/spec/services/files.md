@@ -56,7 +56,7 @@ All files are end-to-end encrypted. The XFTP protocol adds a second encryption l
 
 ### XFTP Transfer
 
-For files exceeding the inline threshold (up to [`MAX_FILE_SIZE_XFTP`](../../SimpleXChat/FileUtils.swift#L30) = 1GB):
+For files exceeding the inline threshold (up to [`MAX_FILE_SIZE_XFTP`](../../SimpleXChat/FileUtils.swift#L32) = 1GB):
 
 1. **Sender side**:
    - File is AES-encrypted with a random key
@@ -75,7 +75,7 @@ For files exceeding the inline threshold (up to [`MAX_FILE_SIZE_XFTP`](../../Sim
 
 ### SMP Transfer (legacy)
 
-[`MAX_FILE_SIZE_SMP`](../../SimpleXChat/FileUtils.swift#L34) (8MB) exists as a constant for larger inline transfers through SMP, used in specific scenarios.
+[`MAX_FILE_SIZE_SMP`](../../SimpleXChat/FileUtils.swift#L43) (8MB) exists as a constant for larger inline transfers through SMP, used in specific scenarios.
 
 ---
 
@@ -85,9 +85,9 @@ Files below certain size thresholds are automatically accepted and downloaded wi
 
 | Media Type | Auto-Receive Threshold | Constant | Line |
 |------------|----------------------|----------|------|
-| Images | 510 KB | [`MAX_IMAGE_SIZE_AUTO_RCV`](../../SimpleXChat/FileUtils.swift#L21) | [L21](../../SimpleXChat/FileUtils.swift#L21) |
-| Voice messages | 510 KB | [`MAX_VOICE_SIZE_AUTO_RCV`](../../SimpleXChat/FileUtils.swift#L24) | [L24](../../SimpleXChat/FileUtils.swift#L24) |
-| Video | 1023 KB | [`MAX_VIDEO_SIZE_AUTO_RCV`](../../SimpleXChat/FileUtils.swift#L27) | [L27](../../SimpleXChat/FileUtils.swift#L27) |
+| Images | 510 KB | [`MAX_IMAGE_SIZE_AUTO_RCV`](../../SimpleXChat/FileUtils.swift#L23) | [L23](../../SimpleXChat/FileUtils.swift#L23) |
+| Voice messages | 510 KB | [`MAX_VOICE_SIZE_AUTO_RCV`](../../SimpleXChat/FileUtils.swift#L26) | [L26](../../SimpleXChat/FileUtils.swift#L26) |
+| Video | 1023 KB | [`MAX_VIDEO_SIZE_AUTO_RCV`](../../SimpleXChat/FileUtils.swift#L29) | [L29](../../SimpleXChat/FileUtils.swift#L29) |
 | Other files | Not auto-received | Requires manual acceptance | -- |
 
 ### Behavior
@@ -111,13 +111,13 @@ Defined in [`SimpleXChat/FileUtils.swift`](../../SimpleXChat/FileUtils.swift):
 | Constant | Value | Line |
 |----------|-------|------|
 | `MAX_IMAGE_SIZE` | 261,120 (255 KB) | [L18](../../SimpleXChat/FileUtils.swift#L18) |
-| `MAX_IMAGE_SIZE_AUTO_RCV` | 522,240 (510 KB) | [L21](../../SimpleXChat/FileUtils.swift#L21) |
-| `MAX_VOICE_SIZE_AUTO_RCV` | 522,240 (510 KB) | [L24](../../SimpleXChat/FileUtils.swift#L24) |
-| `MAX_VIDEO_SIZE_AUTO_RCV` | 1,047,552 (1023 KB) | [L27](../../SimpleXChat/FileUtils.swift#L27) |
-| `MAX_FILE_SIZE_XFTP` | 1,073,741,824 (1 GB) | [L30](../../SimpleXChat/FileUtils.swift#L30) |
-| `MAX_FILE_SIZE_LOCAL` | Int64.max (no limit) | [L32](../../SimpleXChat/FileUtils.swift#L32) |
-| `MAX_FILE_SIZE_SMP` | 8,000,000 (~7.6 MB) | [L34](../../SimpleXChat/FileUtils.swift#L34) |
-| `MAX_VOICE_MESSAGE_LENGTH` | 300 s (5 min) | [L36](../../SimpleXChat/FileUtils.swift#L36) |
+| `MAX_IMAGE_SIZE_AUTO_RCV` | 522,240 (510 KB) | [L23](../../SimpleXChat/FileUtils.swift#L23) |
+| `MAX_VOICE_SIZE_AUTO_RCV` | 522,240 (510 KB) | [L26](../../SimpleXChat/FileUtils.swift#L26) |
+| `MAX_VIDEO_SIZE_AUTO_RCV` | 1,047,552 (1023 KB) | [L29](../../SimpleXChat/FileUtils.swift#L29) |
+| `MAX_FILE_SIZE_XFTP` | 1,073,741,824 (1 GB) | [L32](../../SimpleXChat/FileUtils.swift#L32) |
+| `MAX_FILE_SIZE_LOCAL` | Int64.max (no limit) | [L41](../../SimpleXChat/FileUtils.swift#L41) |
+| `MAX_FILE_SIZE_SMP` | 8,000,000 (~7.6 MB) | [L43](../../SimpleXChat/FileUtils.swift#L43) |
+| `MAX_VOICE_MESSAGE_LENGTH` | 300 s (5 min) | [L45](../../SimpleXChat/FileUtils.swift#L45) |
 
 ```swift
 // Image compression target for inline transfer
@@ -144,6 +144,17 @@ public let MAX_VOICE_MESSAGE_LENGTH = TimeInterval(300) // 5 minutes (300 second
 ### Compression Pipeline
 
 1. User selects image (camera or photo library)
+   - a picked, pasted or dropped file is prepared in the core's picture sandbox by one `chat_prepare_image` call
+     (`preparePicture` of SimpleXChat/ImageUtils.swift), which returns the picture to send and its preview;
+     an animation is sent as its file, and one beyond the limits of pictures from others as a file attachment;
+     HEIC/HEIF and camera RAW, which the sandbox does not decode, are decoded by UIImage and resized as below,
+     and any other format the sandbox does not recognise is refused with the alert
+     "This picture format can't be added" / "Save the picture as a file and attach it." (ep, 25 Dec, S61 b),
+     and as a profile picture or a wallpaper with the alert "This picture format can't be used" /
+     "Choose a picture in another format." (ep, 25 Dec, S73 c);
+     in the share extension, the picture is prepared within the memory the extension has left (`shareMemoryMB`),
+     a picture beyond it is offered to send as a file, and a picture in a format the sandbox does not recognise
+     shows the alert "This picture format can't be added" (ep, 25 Dec, S76 b)
 2. Image is compressed to fit within [`MAX_IMAGE_SIZE`](../../SimpleXChat/FileUtils.swift#L18) (255KB):
    - Progressive JPEG compression with decreasing quality
    - Resize if dimensions are too large
@@ -152,13 +163,56 @@ public let MAX_VOICE_MESSAGE_LENGTH = TimeInterval(300) // 5 minutes (300 second
 
 ### Display
 
-- `CIImageView` renders images in chat bubbles with aspect-fit sizing
-- Tapping opens `FullScreenMediaView` with zoom/pan/share capabilities
+- Received pictures and data URIs are decoded in the core's picture sandbox through `chat_image_open`: views show them
+  with `PictureView` (SimpleXChat/ImageUtils.swift), which reads the cache on the main thread and on a miss decodes
+  the picture off it (`loadPicture`); a picture the sandbox refuses is not decoded again in the `PictureScope` of its
+  screen: a chat's is new when the chat opens and the chat list's when the profile changes (`PictureScopes`), each
+  presented screen, and the alert that opens a chat from a link each time it is shown (`showOpenChatAlert`), has its
+  own (`NewPictureScope`), and every scope forgets its refusals when the app returns to the
+  foreground (`clearRefusedPictures` on `UIApplication.willEnterForegroundNotification`, in AppDelegate.swift), not
+  when it only becomes active again
+- The website picture of a link preview is written to a temporary file and prepared in the sandbox as a picture from
+  others, its preview only (`getLinkPreview`); a wallpaper file is decoded in the sandbox as a picked picture
+  (`WallpaperType.uiImage`)
+- `CIImageView` renders images in chat bubbles with aspect-fit sizing, decoded for the pixels of the bubble's width
+  (`pictureBox`), or of the square of the chat list, with the aspect ratio of `mediaSize` (ep, 25 Dec): the stored
+  media size when it is the file's, else the size in the received file's first 16 KB, when the file exists, read off
+  the main thread when the bubble appears (`loadedPictureSize`), the bubble laid out from the next size until the read returns and again when it gives
+  another shape, else the stored media size, else the preview's; a video's and a link preview's without the file's
+  size; fitted to them, a bubble's height within the device's largest 2D texture side (`MAX_TEXTURE_SIDE`),
+  16384 pixels on the Apple3 GPU family and later, 8192 on the A8 GPUs of iPad mini 4 and iPad Air 2, which run the app
+  on iPadOS 15; the preview of a
+  picture is opened for its size only (`previewSize`), and its frame is decoded only while the picture is not shown
+- Tapping opens `FullScreenMediaView` with zoom/pan/share capabilities, with the picture decoded for the pixels of the
+  screen unless the frame shown from the file covers the screen or is the whole picture (`fills`), again for a screen
+  it does not cover, as after a rotation, and decoded whole, within that texture side
+  (`wholePictureRequest`), once a zoom shows more than one screen pixel per pixel of that frame
+  (`loadWholeWhenZoomedPast`); after a swipe, the widest cached frame of the next picture's file, such as its
+  bubble's, is shown in place of its preview, and a narrower frame decoded later, such as the chat list's square,
+  does not replace it (`largestCachedPicture`), while a preview wider than that frame, by its header's width
+  (`previewSize`), is shown in place of the frame, and the frame is kept when that preview does not decode
+  (`swipeTarget`); a played animation is shown from its file frame without either decode; only a frame
+  decoded from the file stops either decode (`fileFrame`), a preview is shown still, never played, an item whose file
+  does not decode is skipped in the swipe's direction, or full screen closes when none remains (`skipUndecodable`), a
+  decode ended by its task's cancellation counting as no failure, and a preview is
+  shown only until the file's frame, and neither decode is made for a file frame decoded for the whole-picture box
+  (`decodedWhole`) or at the file's size (`filePictureSize`: the item's `media` with `sizeFrom` `file`; for an item
+  without `media`, the size in the file's first 16 KB, read on each visit to the item, none when it lies past them);
+  Share, Copy and Save decode it at its own size
+- Previews are decoded in the box their view shows them in (`previewRequest` with a box): a profile picture, a quote
+  (68 pt), a chat list's square, a reaction menu's avatar and a share extension chat's avatar in the box that covers
+  their side (`previewCoverBox`), a square in the shape that `mediaSize` gives its item, compose previews within 80 × 60 pt, also in the share extension, whose picture
+  preview is decoded within 60 pt of height and 4320 pixels of width, so that the extension creates no Metal device; a
+  bubble and the full screen decode them whole
+- Decoded pictures are cached by file and box in at most 128 MiB, previews by data URI and box in at most 64 MiB; for
+  a new box, `PictureView` keeps showing the frame of the same picture, without a decode when it covers that box or is
+  the whole picture (`LoadedPicture.whole`: it does not cover the box it was decoded for), and after that box's decode
+  fails
 - Thumbnail is displayed immediately; full-size loaded on demand for XFTP images
 
 ### Animated Images
 
-- GIFs are handled by `AnimatedImageView`
+- GIF and WebP animations are played by `AnimatedImageView` from the sandbox's frames, at most five at once
 - Displayed inline with animation support
 
 ---
@@ -170,12 +224,12 @@ public let MAX_VOICE_MESSAGE_LENGTH = TimeInterval(300) // 5 minutes (300 second
 1. `ComposeVoiceView` manages the recording UI
 2. `AudioRecPlay` handles `AVAudioRecorder` lifecycle
 3. Recorded in compressed audio format
-4. Maximum duration: [`MAX_VOICE_MESSAGE_LENGTH`](../../SimpleXChat/FileUtils.swift#L36) = 300 seconds (5 minutes)
+4. Maximum duration: [`MAX_VOICE_MESSAGE_LENGTH`](../../SimpleXChat/FileUtils.swift#L45) = 300 seconds (5 minutes)
 5. Waveform data extracted for visualization
 
 ### Transfer
 
-- Voice files up to [`MAX_VOICE_SIZE_AUTO_RCV`](../../SimpleXChat/FileUtils.swift#L24) (510KB) are auto-received
+- Voice files up to [`MAX_VOICE_SIZE_AUTO_RCV`](../../SimpleXChat/FileUtils.swift#L26) (510KB) are auto-received
 - Larger voice files follow standard file transfer flow
 - Voice messages include waveform metadata for UI rendering
 
@@ -207,11 +261,11 @@ public let MAX_VOICE_MESSAGE_LENGTH = TimeInterval(300) // 5 minutes (300 second
 
 ---
 
-## [7. CryptoFile -- At-Rest Encryption](../../SimpleXChat/ChatTypes.swift#L4241)
+## [7. CryptoFile -- At-Rest Encryption](../../SimpleXChat/ChatTypes.swift#L4243)
 
 When [`apiSetEncryptLocalFiles(enable: true)`](../../Shared/Model/SimpleXAPI.swift#L384) is configured, files stored on the device are AES-encrypted.
 
-### [`CryptoFile`](../../SimpleXChat/ChatTypes.swift#L4241) Type
+### [`CryptoFile`](../../SimpleXChat/ChatTypes.swift#L4243) Type
 
 ```swift
 struct CryptoFile {
@@ -225,7 +279,7 @@ struct CryptoFileArgs {
 }
 ```
 
-> Defined in [`ChatTypes.swift` L4241](../../SimpleXChat/ChatTypes.swift#L4241) (`CryptoFile`) and [L4289](../../SimpleXChat/ChatTypes.swift#L4289) (`CryptoFileArgs`).
+> Defined in [`ChatTypes.swift` L4243](../../SimpleXChat/ChatTypes.swift#L4243) (`CryptoFile`) and [L4291](../../SimpleXChat/ChatTypes.swift#L4291) (`CryptoFileArgs`).
 
 ### Encryption Operations (C FFI)
 
@@ -246,17 +300,17 @@ Implemented in [`CryptoFile.swift`](../../SimpleXChat/CryptoFile.swift):
 
 ---
 
-## [8. File Storage Paths](../../SimpleXChat/FileUtils.swift#L199)
+## [8. File Storage Paths](../../SimpleXChat/FileUtils.swift#L201)
 
 ### Directory Structure
 
 | Function | Path | Line |
 |----------|------|------|
-| [`getAppFilesDirectory()`](../../SimpleXChat/FileUtils.swift#L208) | `Documents/files/` | [L208](../../SimpleXChat/FileUtils.swift#L208) |
-| [`getTempFilesDirectory()`](../../SimpleXChat/FileUtils.swift#L199) | `Documents/temp_files/` | [L199](../../SimpleXChat/FileUtils.swift#L199) |
-| [`getWallpaperDirectory()`](../../SimpleXChat/FileUtils.swift#L217) | `Documents/wallpapers/` | [L217](../../SimpleXChat/FileUtils.swift#L217) |
-| [`getAppFilePath(_:)`](../../SimpleXChat/FileUtils.swift#L212) | `Documents/files/{filename}` | [L212](../../SimpleXChat/FileUtils.swift#L212) |
-| [`getWallpaperFilePath(_:)`](../../SimpleXChat/FileUtils.swift#L221) | `Documents/wallpapers/{filename}` | [L221](../../SimpleXChat/FileUtils.swift#L221) |
+| [`getAppFilesDirectory()`](../../SimpleXChat/FileUtils.swift#L210) | `Documents/files/` | [L210](../../SimpleXChat/FileUtils.swift#L210) |
+| [`getTempFilesDirectory()`](../../SimpleXChat/FileUtils.swift#L201) | `Documents/temp_files/` | [L201](../../SimpleXChat/FileUtils.swift#L201) |
+| [`getWallpaperDirectory()`](../../SimpleXChat/FileUtils.swift#L219) | `Documents/wallpapers/` | [L219](../../SimpleXChat/FileUtils.swift#L219) |
+| [`getAppFilePath(_:)`](../../SimpleXChat/FileUtils.swift#L214) | `Documents/files/{filename}` | [L214](../../SimpleXChat/FileUtils.swift#L214) |
+| [`getWallpaperFilePath(_:)`](../../SimpleXChat/FileUtils.swift#L223) | `Documents/wallpapers/{filename}` | [L223](../../SimpleXChat/FileUtils.swift#L223) |
 
 ```swift
 func getAppFilesDirectory() -> URL    // Documents/files/
@@ -323,18 +377,18 @@ Cancels an in-progress upload or download. For XFTP transfers, also requests chu
 
 | Function | Purpose | Line |
 |----------|---------|------|
-| [`cleanupFile(_:)`](../../SimpleXChat/FileUtils.swift#L267) | Remove file associated with a chat item | [L267](../../SimpleXChat/FileUtils.swift#L267) |
-| [`cleanupDirectFile(_:)`](../../SimpleXChat/FileUtils.swift#L260) | Remove file only for direct chats | [L260](../../SimpleXChat/FileUtils.swift#L260) |
-| [`removeFile(_:)`](../../SimpleXChat/FileUtils.swift#L243) | Delete file at URL | [L243](../../SimpleXChat/FileUtils.swift#L243) |
-| [`removeFile(_:)`](../../SimpleXChat/FileUtils.swift#L251) | Delete file by name | [L251](../../SimpleXChat/FileUtils.swift#L251) |
-| [`deleteAppFiles()`](../../SimpleXChat/FileUtils.swift#L108) | Remove all app files (preserving databases) | [L108](../../SimpleXChat/FileUtils.swift#L108) |
-| [`deleteAppDatabaseAndFiles()`](../../SimpleXChat/FileUtils.swift#L86) | Remove everything | [L86](../../SimpleXChat/FileUtils.swift#L86) |
+| [`cleanupFile(_:)`](../../SimpleXChat/FileUtils.swift#L269) | Remove file associated with a chat item | [L269](../../SimpleXChat/FileUtils.swift#L269) |
+| [`cleanupDirectFile(_:)`](../../SimpleXChat/FileUtils.swift#L262) | Remove file only for direct chats | [L262](../../SimpleXChat/FileUtils.swift#L262) |
+| [`removeFile(_:)`](../../SimpleXChat/FileUtils.swift#L245) | Delete file at URL | [L245](../../SimpleXChat/FileUtils.swift#L245) |
+| [`removeFile(_:)`](../../SimpleXChat/FileUtils.swift#L253) | Delete file by name | [L253](../../SimpleXChat/FileUtils.swift#L253) |
+| [`deleteAppFiles()`](../../SimpleXChat/FileUtils.swift#L110) | Remove all app files (preserving databases) | [L110](../../SimpleXChat/FileUtils.swift#L110) |
+| [`deleteAppDatabaseAndFiles()`](../../SimpleXChat/FileUtils.swift#L88) | Remove everything | [L88](../../SimpleXChat/FileUtils.swift#L88) |
 
 - When a `ChatItem` is deleted, its associated file is deleted from disk
 - When a timed message expires, its file is deleted
 - `ChatModel.filesToDelete` queues files for deferred deletion
-- [`deleteAppFiles()`](../../SimpleXChat/FileUtils.swift#L108) removes all files (preserving databases)
-- [`deleteAppDatabaseAndFiles()`](../../SimpleXChat/FileUtils.swift#L86) removes everything
+- [`deleteAppFiles()`](../../SimpleXChat/FileUtils.swift#L110) removes all files (preserving databases)
+- [`deleteAppDatabaseAndFiles()`](../../SimpleXChat/FileUtils.swift#L88) removes everything
 
 ---
 

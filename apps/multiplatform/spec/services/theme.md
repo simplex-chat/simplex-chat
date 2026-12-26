@@ -117,7 +117,7 @@ In-memory reset of a `ThemeModeOverride` state.
 
 **`saveAndApplyThemeOverrides()`** ([line 188](../../common/src/commonMain/kotlin/chat/simplex/common/ui/theme/ThemeManager.kt#L188)):
 
-Imports a complete `ThemeOverrides` (from YAML). Handles wallpaper image import (base64 to file), replaces existing override for the same type, and applies.
+Imports a complete `ThemeOverrides` (from YAML), whose wallpaper image is written to a file before the call (`importFromString`, called off the UI thread in Appearance.kt), replaces existing override for the same type, and applies.
 
 **`currentThemeOverridesForExport()`** ([line 92](../../common/src/commonMain/kotlin/chat/simplex/common/ui/theme/ThemeManager.kt#L92)):
 
@@ -243,7 +243,7 @@ data class ThemeWallpaper(
 Key methods:
 - `toAppWallpaper()`: Converts to runtime `AppWallpaper`.
 - `withFilledWallpaperBase64()`: Embeds the image as base64 for export.
-- `importFromString()`: Saves a base64 image to disk and returns a copy with `imageFile` set.
+- `importFromString()`: With an `image` and no preset, decodes it as a picture from others (`decodeThemeImage`), saves it as a JPEG to a new wallpaper file (`saveWallpaperFile`) and returns a copy with `imageFile` set to that file and `image` cleared, or an empty `ThemeWallpaper()` when the image does not decode or is not saved; otherwise returns a copy whose `imageFile` is the last component of its stored path, or none when that component is empty, `.` or `..` (`wallpaperFileName`, Files.kt).
 - `from(type, background, tint)`: Factory from `WallpaperType`.
 
 <a id="ThemeOverrides"></a>
@@ -447,7 +447,7 @@ Theme overrides are persisted in `themes.yaml` (located in `preferencesDir`).
 
 ### readThemeOverrides
 
-[`Files.kt` line 125](../../common/src/commonMain/kotlin/chat/simplex/common/platform/Files.kt#L125):
+[`Files.kt` line 128](../../common/src/commonMain/kotlin/chat/simplex/common/platform/Files.kt#L128):
 
 ```kotlin
 fun readThemeOverrides(): List<ThemeOverrides>
@@ -461,7 +461,7 @@ fun readThemeOverrides(): List<ThemeOverrides>
 
 ### writeThemeOverrides
 
-[`Files.kt` line 151](../../common/src/commonMain/kotlin/chat/simplex/common/platform/Files.kt#L151):
+[`Files.kt` line 154](../../common/src/commonMain/kotlin/chat/simplex/common/platform/Files.kt#L154):
 
 ```kotlin
 fun writeThemeOverrides(overrides: List<ThemeOverrides>): Boolean

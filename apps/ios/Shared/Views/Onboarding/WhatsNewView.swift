@@ -847,6 +847,7 @@ fileprivate struct CreateUpdateAddressShortLink: View {
                     .navigationBarTitleDisplayMode(.large)
                     .modifier(ThemedBackground(grouped: true))
             }
+            .modifier(NewPictureScope())
         }
     }
 }

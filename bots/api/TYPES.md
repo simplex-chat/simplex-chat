@@ -34,6 +34,8 @@ This file is generated automatically.
 - [CIForwardedFrom](#ciforwardedfrom)
 - [CIGroupInvitation](#cigroupinvitation)
 - [CIGroupInvitationStatus](#cigroupinvitationstatus)
+- [CIMedia](#cimedia)
+- [CIMediaSize](#cimediasize)
 - [CIMention](#cimention)
 - [CIMentionMember](#cimentionmember)
 - [CIMeta](#cimeta)
@@ -1044,6 +1046,25 @@ GroupLink:
 
 ---
 
+## CIMedia
+
+**Record type**:
+- width: int
+- height: int
+- sizeFrom: [CIMediaSize](#cimediasize)
+
+
+---
+
+## CIMediaSize
+
+**Enum type**:
+- "preview"
+- "file"
+
+
+---
+
 ## CIMention
 
 **Record type**:
@@ -1635,6 +1656,7 @@ ContactConnection:
 - quotedItem: [CIQuote](#ciquote)?
 - reactions: [[CIReactionCount](#cireactioncount)]
 - file: [CIFile](#cifile)?
+- media: [CIMedia](#cimedia)?
 
 
 ---

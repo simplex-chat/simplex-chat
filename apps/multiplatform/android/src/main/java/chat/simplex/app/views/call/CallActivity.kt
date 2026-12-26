@@ -331,7 +331,7 @@ fun IncomingCallLockScreenAlert(invitation: RcvCallInvitation, chatModel: ChatMo
   DisposableEffect(Unit) {
     onDispose {
       // Cancel notification whatever happens next since otherwise sound from notification and from inside the app can co-exist
-      ntfManager.cancelCallNotification()
+      ntfManager.cancelCallNotification(invitation)
     }
   }
   IncomingCallLockScreenAlertLayout(
@@ -341,7 +341,7 @@ fun IncomingCallLockScreenAlert(invitation: RcvCallInvitation, chatModel: ChatMo
     rejectCall = { cm.endCall(invitation = invitation) },
     ignoreCall = {
       chatModel.activeCallInvitation.value = null
-      ntfManager.cancelCallNotification()
+      ntfManager.cancelCallNotification(invitation)
     },
     acceptCall = {
       AppLock.recheckAuthState()

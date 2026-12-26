@@ -44,7 +44,7 @@ Defined in [`Utils.kt`](../../common/src/commonMain/kotlin/chat/simplex/common/v
 | `MAX_FILE_SIZE_XFTP` | 1,073,741,824 | 1 GB | [L127](../../common/src/commonMain/kotlin/chat/simplex/common/views/helpers/Utils.kt#L127) | Maximum XFTP transfer size |
 | `MAX_FILE_SIZE_LOCAL` | `Long.MAX_VALUE` | Unlimited | [L129](../../common/src/commonMain/kotlin/chat/simplex/common/views/helpers/Utils.kt#L129) | Local file protocol (no size limit) |
 
-The `getMaxFileSize()` function ([`Utils.kt`](../../common/src/commonMain/kotlin/chat/simplex/common/views/helpers/Utils.kt#L442)) selects the limit based on `FileProtocol`:
+The `getMaxFileSize()` function ([`Utils.kt`](../../common/src/commonMain/kotlin/chat/simplex/common/views/helpers/Utils.kt#L495)) selects the limit based on `FileProtocol`:
 
 ```kotlin
 FileProtocol.XFTP -> MAX_FILE_SIZE_XFTP
@@ -149,9 +149,9 @@ All functions delegate to native C library functions through the chat core JNI b
 | `getAppFilePath` | [L81](../../common/src/commonMain/kotlin/chat/simplex/common/platform/Files.kt#L81) | Resolves file path considering remote hosts |
 | `getWallpaperFilePath` | [L91](../../common/src/commonMain/kotlin/chat/simplex/common/platform/Files.kt#L91) | Resolves wallpaper image path, creates parent directories |
 | `getLoadedFilePath` | [L105](../../common/src/commonMain/kotlin/chat/simplex/common/platform/Files.kt#L105) | Returns path if file exists and is fully loaded |
-| `getLoadedFileSource` | [L115](../../common/src/commonMain/kotlin/chat/simplex/common/platform/Files.kt#L115) | Returns `CryptoFile` source if file is loaded |
-| `readThemeOverrides` | [L125](../../common/src/commonMain/kotlin/chat/simplex/common/platform/Files.kt#L125) | Reads theme overrides from `themes.yaml` |
-| `writeThemeOverrides` | [L151](../../common/src/commonMain/kotlin/chat/simplex/common/platform/Files.kt#L151) | Atomically writes theme overrides to `themes.yaml` |
+| `getLoadedFileSource` | [L116](../../common/src/commonMain/kotlin/chat/simplex/common/platform/Files.kt#L116) | Returns `CryptoFile` source if file is loaded |
+| `readThemeOverrides` | [L128](../../common/src/commonMain/kotlin/chat/simplex/common/platform/Files.kt#L128) | Reads theme overrides from `themes.yaml` |
+| `writeThemeOverrides` | [L154](../../common/src/commonMain/kotlin/chat/simplex/common/platform/Files.kt#L154) | Atomically writes theme overrides to `themes.yaml` |
 | `copyFileToFile` | [L47](../../common/src/commonMain/kotlin/chat/simplex/common/platform/Files.kt#L47) | Copies a `File` to a `URI` destination with toast feedback |
 | `copyBytesToFile` | [L63](../../common/src/commonMain/kotlin/chat/simplex/common/platform/Files.kt#L63) | Copies a `ByteArrayInputStream` to a `URI` destination |
 

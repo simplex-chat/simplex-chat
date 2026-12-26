@@ -48,8 +48,10 @@ extern char *chat_encrypt_file(chat_ctrl ctrl, const char *from_path, const char
 extern char *chat_decrypt_file(const char *from_path, const char *key, const char *nonce, const char *to_path);
 extern char *chat_resize_image_uri(char *ptr, int length, int max_size);
 extern char *chat_resize_image(char *ptr, int length, int max_size, int png);
-extern char *chat_resize_image_file_uri(const char *path, int max_size);
-extern char *chat_resize_image_file(const char *path, int max_size, int png);
+extern char *chat_prepare_image(const char *path, int fd, const char *options);
+extern void *chat_image_open(const char *source, const char *key, const char *nonce, int origin, int max_w, int max_h, int32_t *info);
+extern int chat_image_next_frame(void *image, uint8_t *pixels, int row_bytes, int height, int bgra);
+extern void chat_image_close(void *image);
 
 // As a reference: https://stackoverflow.com/a/60002045
 jstring decode_to_utf8_string(JNIEnv *env, char *string) {
@@ -294,17 +296,35 @@ Java_chat_simplex_common_platform_CoreKt_chatResizeImage(JNIEnv *env, jclass cla
 }
 
 JNIEXPORT jstring JNICALL
-Java_chat_simplex_common_platform_CoreKt_chatResizeImageFileUri(JNIEnv *env, jclass clazz, jstring path, jint maxSize) {
-    const char *_path = encode_to_utf8_chars(env, path);
-    jstring res = decode_to_utf8_string(env, chat_resize_image_file_uri(_path, maxSize));
-    (*env)->ReleaseStringUTFChars(env, path, _path);
+Java_chat_simplex_common_platform_CoreKt_chatPrepareImage(JNIEnv *env, jclass clazz, jstring path, jint fd, jstring options) {
+    const char *_path = path == NULL ? NULL : encode_to_utf8_chars(env, path);
+    const char *_options = encode_to_utf8_chars(env, options);
+    jstring res = decode_to_utf8_string(env, chat_prepare_image(_path, fd, _options));
+    if (path != NULL) (*env)->ReleaseStringUTFChars(env, path, _path);
+    (*env)->ReleaseStringUTFChars(env, options, _options);
     return res;
 }
 
-JNIEXPORT jstring JNICALL
-Java_chat_simplex_common_platform_CoreKt_chatResizeImageFile(JNIEnv *env, jclass clazz, jstring path, jint maxSize, jint png) {
-    const char *_path = encode_to_utf8_chars(env, path);
-    jstring res = decode_to_utf8_string(env, chat_resize_image_file(_path, maxSize, png));
-    (*env)->ReleaseStringUTFChars(env, path, _path);
-    return res;
+JNIEXPORT jlong JNICALL
+Java_chat_simplex_common_platform_CoreKt_chatImageOpen(JNIEnv *env, jclass clazz, jstring source, jstring key, jstring nonce, jint origin, jint maxWidth, jint maxHeight, jintArray info) {
+    const char *_source = encode_to_utf8_chars(env, source);
+    const char *_key = key == NULL ? NULL : encode_to_utf8_chars(env, key);
+    const char *_nonce = nonce == NULL ? NULL : encode_to_utf8_chars(env, nonce);
+    int32_t values[7] = {0};
+    void *image = chat_image_open(_source, _key, _nonce, origin, maxWidth, maxHeight, values);
+    (*env)->SetIntArrayRegion(env, info, 0, 7, values);
+    (*env)->ReleaseStringUTFChars(env, source, _source);
+    if (key != NULL) (*env)->ReleaseStringUTFChars(env, key, _key);
+    if (nonce != NULL) (*env)->ReleaseStringUTFChars(env, nonce, _nonce);
+    return (jlong) (intptr_t) image;
+}
+
+JNIEXPORT jint JNICALL
+Java_chat_simplex_common_platform_CoreKt_chatImageNextFramePixels(JNIEnv *env, jclass clazz, jlong image, jlong pixels, jint rowBytes, jint height, jint bgra) {
+    return chat_image_next_frame((void *) (intptr_t) image, (uint8_t *) (intptr_t) pixels, rowBytes, height, bgra);
+}
+
+JNIEXPORT void JNICALL
+Java_chat_simplex_common_platform_CoreKt_chatImageClose(JNIEnv *env, jclass clazz, jlong image) {
+    chat_image_close((void *) (intptr_t) image);
 }

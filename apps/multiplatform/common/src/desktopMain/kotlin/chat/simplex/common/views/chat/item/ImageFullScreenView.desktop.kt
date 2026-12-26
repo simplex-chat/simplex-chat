@@ -16,9 +16,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import chat.simplex.common.model.CryptoFile
 import chat.simplex.common.platform.*
 import chat.simplex.common.views.helpers.detectCursorMove
-import chat.simplex.common.views.helpers.getBitmapFromByteArray
 import chat.simplex.res.*
 import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
@@ -31,21 +31,20 @@ import kotlin.math.min
 import kotlin.math.pow
 
 private const val WHEEL_ZOOM_STEP = 1.2f
+private const val WHEEL_ZOOM_PAUSE_MS = 300L
 private const val MAC_SCROLL_UNITS_PER_NOTCH = 3f
 private val DRAG_THRESHOLD = 4.dp
 
 internal val pinchZooms = MutableSharedFlow<Float>(extraBufferCapacity = Int.MAX_VALUE)
 
 @Composable
-actual fun FullScreenImageView(modifier: Modifier, data: ByteArray, imageBitmap: ImageBitmap) {
-  // Decoded once, as an animation recomposes this on every frame
-  val still = remember(data) { getBitmapFromByteArray(data, false) ?: MR.images.decentralized.image.toComposeImageBitmap() }
-  val image = rememberAnimatedImage(data, still)
+actual fun FullScreenImageView(modifier: Modifier, file: CryptoFile, animated: Boolean, imageBitmap: ImageBitmap, onZoom: (Float) -> Unit) {
+  val image = if (animated) rememberAnimatedImage(file, imageBitmap) else imageBitmap
   Image(
     image,
     contentDescription = stringResource(MR.strings.image_descr),
     contentScale = ContentScale.Fit,
-    modifier = modifier.zoomable(image),
+    modifier = modifier.zoomable(image, onZoom),
   )
 }
 
@@ -98,11 +97,13 @@ private fun BoxScope.Controls(player: VideoPlayer) {
 }
 
 @Composable
-private fun Modifier.zoomable(content: ImageBitmap): Modifier {
+private fun Modifier.zoomable(content: ImageBitmap, onZoom: (Float) -> Unit = {}): Modifier {
   var scale by remember { mutableStateOf(1f) }
   var translation by remember { mutableStateOf(Offset.Zero) }
   var viewSize by remember { mutableStateOf(IntSize.Zero) }
   var cursor by remember { mutableStateOf<Offset?>(null) }
+  var lastScroll by remember { mutableStateOf(System.nanoTime() / 1_000_000) }
+  var scrollZooms by remember { mutableStateOf(false) }
   val contentSize by rememberUpdatedState(IntSize(content.width, content.height))
   fun panBy(delta: Offset) {
     translation = boundTranslation(translation + delta, viewSize, contentSize, scale)
@@ -112,6 +113,7 @@ private fun Modifier.zoomable(content: ImageBitmap): Modifier {
     val pointer = position - Offset(viewSize.width / 2f, viewSize.height / 2f) - translation
     val shift = pointer * (1 - zoomed / scale)
     scale = zoomed
+    onZoom(zoomed)
     panBy(shift)
   }
   LaunchedEffect(contentSize) { panBy(Offset.Zero) }
@@ -137,7 +139,10 @@ private fun Modifier.zoomable(content: ImageBitmap): Modifier {
           val change = event.changes.first()
           if (change.scrollDelta.y == 0f) continue
           val notches = wheelNotches(change.scrollDelta.y)
-          zoomAt(change.position, WHEEL_ZOOM_STEP.pow(-notches))
+          val now = System.nanoTime() / 1_000_000
+          if (now - lastScroll >= WHEEL_ZOOM_PAUSE_MS) scrollZooms = true
+          lastScroll = now
+          if (scrollZooms) zoomAt(change.position, WHEEL_ZOOM_STEP.pow(-notches))
           change.consume()
         }
       }

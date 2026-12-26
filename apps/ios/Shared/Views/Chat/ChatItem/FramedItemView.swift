@@ -17,13 +17,14 @@ struct FramedItemView: View {
     @EnvironmentObject var m: ChatModel
     @EnvironmentObject var theme: AppTheme
     @Environment(\.chatLayout) private var chatLayout
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.pictureScope) private var pictureScope
     @AppStorage(DEFAULT_CHAT_ITEM_ROUNDNESS) private var roundness = defaultChatItemRoundness
     @ObservedObject var chat: Chat
     @ObservedObject var im: ItemsModel
     var chatItem: ChatItem
     var scrollToItem: (ChatItem.ID) -> Void
     @Binding var scrollToItemId: ChatItem.ID?
-    var preview: UIImage?
     var maxWidth: CGFloat = .infinity
     @State var msgWidth: CGFloat = 0
     var imgWidth: CGFloat? = nil
@@ -196,8 +197,8 @@ struct FramedItemView: View {
             }
         } else {
             switch (chatItem.content.msgContent) {
-            case let .image(text, _):
-                CIImageView(chatItem: chatItem, scrollToItem: scrollToItem, preview: preview, maxWidth: maxWidth, imgWidth: imgWidth, showFullScreenImage: $showFullscreenGallery)
+            case let .image(text, image):
+                CIImageView(chatItem: chatItem, scrollToItem: scrollToItem, preview: image, maxWidth: maxWidth, imgWidth: imgWidth, showFullScreenImage: $showFullscreenGallery)
                     .overlay(DetermineWidth())
                     .if(chatLayout == .terminal) { terminalBlock($0) }
                 if text == "" && !chatItem.meta.isLive {
@@ -212,8 +213,8 @@ struct FramedItemView: View {
                 } else {
                     ciMsgContentView(chatItem)
                 }
-            case let .video(text, _, duration):
-                CIVideoView(chatItem: chatItem, preview: preview, duration: duration, maxWidth: maxWidth, videoWidth: videoWidth, showFullscreenPlayer: $showFullscreenGallery)
+            case let .video(text, image, duration):
+                CIVideoView(chatItem: chatItem, preview: image, duration: duration, maxWidth: maxWidth, videoWidth: videoWidth, showFullscreenPlayer: $showFullscreenGallery)
                 .overlay(DetermineWidth())
                 .if(chatLayout == .terminal) { terminalBlock($0) }
                 if text == "" && !chatItem.meta.isLive {
@@ -239,7 +240,7 @@ struct FramedItemView: View {
             case let .report(text, reason):
                 ciMsgContentView(chatItem, txtPrefix: reason.attrString)
             case let .link(_, preview):
-                CILinkView(linkPreview: preview, maxWidth: maxWidth)
+                CILinkView(linkPreview: preview, maxWidth: maxWidth, media: chatItem.media)
                     .if(chatLayout == .terminal) { terminalBlock($0.frame(maxWidth: maxWidth).padding(.bottom, 8), chatItemFrameContextColor(chatItem, theme)) }
                 ciMsgContentView(chatItem)
             case let .chat(text, chatLink, ownerSig):
@@ -307,30 +308,27 @@ struct FramedItemView: View {
         let backgroundColor = chatItemFrameContextColor(chatItem, theme)
         let v = ZStack(alignment: .topTrailing) {
             switch (qi.content) {
-            case let .image(_, image):
-                if let uiImage = imageFromBase64(image) {
-                    quotedMsgOrGap(qi)
-                        .padding(.trailing, chatLayout == .terminal ? 68 + chatItemTextPadding : 70).frame(minWidth: quoteMinWidth, alignment: .leading)
-                    Image(uiImage: uiImage)
-                        .resizable()
-                        .aspectRatio(contentMode: .fill)
-                        .frame(width: 68, height: 68)
-                        .clipped()
-                        .if(chatLayout == .terminal) { $0.clipShape(RoundedRectangle(cornerRadius: msgRectMaxRadius * roundness)).padding(.trailing, chatItemTextPadding) }
-                } else {
-                    ciQuotedMsgView(qi)
-                }
-            case let .video(_, image, _):
-                if let uiImage = imageFromBase64(image) {
-                    quotedMsgOrGap(qi)
-                    .padding(.trailing, chatLayout == .terminal ? 68 + chatItemTextPadding : 70).frame(minWidth: quoteMinWidth, alignment: .leading)
-                    Image(uiImage: uiImage)
-                    .resizable()
-                    .aspectRatio(contentMode: .fill)
-                    .frame(width: 68, height: 68)
-                    .clipped()
-                    .if(chatLayout == .terminal) { $0.clipShape(RoundedRectangle(cornerRadius: msgRectMaxRadius * roundness)).padding(.trailing, chatItemTextPadding) }
-                } else {
+            case let .image(_, image), let .video(_, image, _):
+                PictureView(previewRequest(image, box: previewCoverBox(68, image, scale: displayScale, in: pictureScope))) { picture in
+                    ZStack(alignment: .topTrailing) {
+                        quotedMsgOrGap(qi)
+                            .padding(.trailing, chatLayout == .terminal ? 68 + chatItemTextPadding : 70).frame(minWidth: quoteMinWidth, alignment: .leading)
+                        Image(uiImage: picture.image)
+                            .resizable()
+                            .aspectRatio(contentMode: .fill)
+                            .frame(width: 68, height: 68)
+                            .clipped()
+                            .if(chatLayout == .terminal) { $0.clipShape(RoundedRectangle(cornerRadius: msgRectMaxRadius * roundness)).padding(.trailing, chatItemTextPadding) }
+                    }
+                } placeholder: {
+                    ZStack(alignment: .topTrailing) {
+                        quotedMsgOrGap(qi)
+                            .padding(.trailing, chatLayout == .terminal ? 68 + chatItemTextPadding : 70).frame(minWidth: quoteMinWidth, alignment: .leading)
+                        Color.clear
+                            .frame(width: 68, height: 68)
+                            .if(chatLayout == .terminal) { $0.padding(.trailing, chatItemTextPadding) }
+                    }
+                } failure: {
                     ciQuotedMsgView(qi)
                 }
             case .file:

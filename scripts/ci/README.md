@@ -15,11 +15,11 @@ The step "Linux matrix" of maybe-release chooses the environments of build-linux
 
 | Run | build-linux | Also |
 |---|---|---|
-| reduced build | ubuntu-22.04 x86_64 | |
-| ready pull request, merge queue | ubuntu-24.04 x86_64 | for a core change: the simulator core in the macOS job, armv7a |
+| reduced build | ubuntu-22.04 x86_64<br>for a core change: ubuntu-24.04-arm aarch64, the picture tests and the aeabi check | for a sandbox change: [sandbox-sanitizers](#sandbox-sanitizers) |
+| ready pull request, merge queue | ubuntu-24.04 x86_64<br>for a core change: ubuntu-24.04-arm aarch64, the picture tests and the aeabi check | for a core change: the simulator core in the macOS job, armv7a<br>for a sandbox change: [sandbox-sanitizers](#sandbox-sanitizers) |
 | push to master or stable in simplex-chat/simplex-chat | ubuntu-22.04 and 24.04, x86_64 and aarch64 | build-macos, the simulator core, the Nix iOS cores for ios-core |
 
-On a push to master or stable in a fork, the release steps and tests are skipped; build-linux saves the -O0 build caches, and on master the Docker image cache, that the fork's dispatches restore.
+On a push to master or stable in a fork, the release steps and tests are skipped; build-linux runs on ubuntu-22.04 x86_64 and on ubuntu-24.04-arm aarch64 and saves the -O0 build caches, and on master the Docker image caches, that the fork's dispatches restore.
 
 On a draft pull request, the tests are selected by a fenced block with the info string `ci-tests` in the description, one hspec match pattern per line; the block is read at each push. `/` runs the whole suite; without a block, the reduced build runs no tests.
 
@@ -37,6 +37,14 @@ and deletes their caches.
 It runs on `pull_request_target` with `actions: write` and checks out no code;
 `test_pull_request_target_workflows_run_no_code_or_text_of_the_pull_request` checks such workflows.
 
+The jobs that build the core check out the submodules recursively with scripts/ci/submodules.sh,
+without wabt's testsuite, gtest, ply, wasm-c-api and uvwasi and simde's munit, which the module's build does not use,
+and the Nix builds check out every submodule recursively and build the flake as `.?submodules=1`, which reads them from the checkout:
+libtiff from gitlab.com and skcms from skia.googlesource.com, the others from GitHub,
+libwebp, wabt and mozjpeg from their forks in simplex-chat, which hold our changes as commits,
+and mozjpeg as the submodule of hs-jpeg-turbo;
+the jobs also check out its libspng, whose test images the test suite reads, and its miniz.
+
 ### Dispatch
 
 ```sh
@@ -53,6 +61,12 @@ Endpoint: https://docs.github.com/en/rest/actions/workflows#create-a-workflow-di
 |---|---|---|
 | `tests` | empty | hspec match patterns, one per line (`\n` in JSON); `/` runs the whole suite, and an empty value builds without tests |
 | `base` | `master` | the branch that the changes are compared with:<br>`stable` for a branch cut from stable<br>the parent branch for a stacked branch |
+| `bench` | `false` | `true`: the build at -O2, then [picture-bench](#picture-benchmark) in build-linux on ubuntu-22.04 x86_64 and ubuntu-24.04-arm, without the iOS simulator and sandbox-sanitizers |
+| `bench_macos` | `false` | with `bench`: also picture-bench in build-macos on macos-latest aarch64, which uses paid minutes, without the macos-15-intel build and the macOS tests |
+| `bench_arm` | `false` | `true`: the job picture-bench-arm builds at -O2 and runs picture-bench on an ubuntu-24.04-arm runner; maybe-release skips the check of changes, so the dispatch runs no other build or test job |
+| `bench_quality` | `false` | with `bench_arm`: in place of the sends, picture-bench prepares the pictures of scripts/ci/picture-quality.tsv, downloaded from Wikimedia Commons and checked by SHA-1, with master's pipeline and the branch's: the largest picture without a size limit, the picture sent within 261120 bytes and the preview within 14000 characters; scripts/ci/picture-quality.py scores each against the source resized by Lanczos with SSIMULACRA 2 of libjxl v0.11.1, and writes the tables and the bytes to the job summary |
+| `bench_previews` | `false` | with `bench_arm`: in place of the sends, picture-bench prepares the preview within 14000 characters of each picture of scripts/ci/picture-quality.tsv and of 7 generated ones, opens it as received with `previewLimits` (header, open and frame, 3 rounds each), writes the times to the job summary, and fails when a preview is refused |
+| `bench_cc` | empty | with `bench` or `bench_arm`: C options, such as `-O3`, for one more run; each becomes an `-optc` option in simplex-chat's `ghc-options` in cabal.project.local, after the package's own `cc-options`; module.c is touched, as Cabal recompiles a C source only when it is newer than its object, and the job prints the `-optc-O` options of its compile, and the sizes of module.o and of the library's archive before and after |
 
 A newer dispatch on the same branch cancels the unfinished jobs of the older one.
 
@@ -61,12 +75,38 @@ Results:
 - Job log: `GET /repos/<owner>/simplex-chat/actions/jobs/<job id>/logs` returns a redirect to a text file, valid for 1 minute (https://docs.github.com/en/rest/actions/workflow-jobs#download-job-logs-for-a-workflow-run). The test summary is printed as "Finished in N seconds" and "N examples, N failures".
 - Generated files: `GET /repos/<owner>/simplex-chat/actions/runs/<run id>/artifacts` lists an artifact `generated-files-<job>` for each job in which a test changed a tracked file or wrote a new file in tests/fixtures (step "Check generated files"). It holds generated-files.patch, which `git apply` applies to the tested commit.
 
+#### Picture benchmark
+
+The benchmark `picture-bench` of simplex-chat.cabal (tests/PictureBench.hs) times sending and showing pictures:
+
+- master's send: two decodes and resizes, to the file of at most 261120 bytes and to the preview data URI of 14000,
+  by master's code kept in tests/Simplex/Chat/Image.hs, as the apps call `chat_resize_image_file` and
+  `chat_resize_image_file_uri` on master;
+- the branch's send: one `chat_prepare_image` call;
+- the branch's show: `chat_image_open` of a picture from others within 1080 × 1920, then its frame.
+
+The pictures: five generated at the start, a 4320 × 4320 baseline JPEG, the same photo as a CMYK JPEG
+with a CMYK profile of 9 grid points per ink, a 4032 × 3024 progressive JPEG,
+a 5120 × 2880 PNG screenshot and a 2000 × 2000 PNG with alpha, and three of tests/fixtures: test.jpg (1280 × 720,
+140 KB), logo-large-rgba.png (1630 × 466, 29 KB) and preview-issue1.png (1200 × 600, 83 KB).
+A picture that master cannot decode is shown only, in a second table:
+the 2048 × 396 lossless WebP of the libwebp submodule, webp_js/test_webp_wasm.webp (1.3 MB).
+Each send is timed in 7 rounds after 2 warm-up rounds, master's and the branch's alternating,
+and each in a child process for its peak RSS, with the apps' RTS options `-A4m -kc4k -xn`:
+VmHWM on Linux, where `ru_maxrss` keeps the parent's peak across `fork` and `exec`, and `ru_maxrss` on macOS.
+The table is written to the job summary.
+An A/B of a library change compares tables of one runner, with the library's commit before and after the change,
+as the runners of one label differ in speed.
+
+Local, after `cbits/media-sandbox/tools/prepare.sh`: `cabal bench picture-bench`, which writes picture-bench.md.
+
 ### Scopes
 
-The reduced build runs build-linux for every scope except ios and ios-core, test-postgres for core,
+The reduced build runs build-linux for every scope except ios and ios-core,
+build-linux on ubuntu-24.04-arm (aarch64) and test-postgres for core,
 and the macOS job for ios, ios-sim and, on a dispatch, ios-core.
 Both builds run Linux apps for kotlin, android, desktop-linux and a core change (`CORE_SOURCES` of packages_release.py),
-and armv7a for android.
+armv7a for android, and the two sanitizer jobs for sandbox-sanitizers.
 
 #### core
 
@@ -74,13 +114,27 @@ and armv7a for android.
 - CI, in build-linux:
   - Docker image (step "Build and cache Docker image"), from the image cache that a push to master saved in the current week or the week before;
   - caches (the steps "Restore ... from cache");
-  - `cabal build -j --enable-tests --ghc-options=-O0` (step "Build CLI");
+  - the module of the picture sandbox generated by cbits/media-sandbox/tools/prepare.sh, then `cabal build -j --enable-tests --ghc-options=-O0` (step "Build CLI"); the library build of the job reuses the module, as prepare.sh generates nothing for the same committed sources;
   - the store service web app, `npm ci` and `npm run build` in apps/simplex-store-service/web with Node.js 22, for the test "serves the built web app" (step "Build badge web app for tests");
   - simplex-chat-test with the selected tests (step "Run tests"), 8 at once (`--jobs=8`), each attempt limited to 35 minutes by `timeout`; an attempt that reaches the limit fails, and "Attempt <n> timed out." is printed;
+  - on ubuntu-24.04-arm (aarch64), in the runs for a pull request, the merge queue and a dispatch,
+    in the reduced build and in the full matrix:
+    the same build, from the -O0 build directory that a push to master or stable saves on that runner,
+    in simplex-chat/simplex-chat or, for a fork's dispatches, in the fork, then `/Media sandbox/` and `/Image resize/` (matrix field `tests`) in place of the `ci-tests` block.
+    Each picture prepared through the sandbox must have the format, size, dimensions and SHA-256 digest
+    of its row in `preparedDigestTable` of tests/ImageTests.hs, the same on every platform that runs these tests;
+    master's pipeline is compared only on the pictures that both refuse (`testRefusedAsMaster`).
+    Then the conversions of cbits/media-sandbox/aeabi.c are compared with GCC's for armv7 (matrix field `aeabi_check`):
+    gcc-arm-linux-gnueabihf and qemu-user are installed in the build container,
+    and cbits/media-sandbox/tools/aeabi-check.c is compiled for armv7 and run under qemu-arm.
+    Each conversion must equal GCC's at 0, ±1, the powers of two, the extremes of int64 and uint64,
+    the rounding boundaries and random values within the range of the result;
+    NaN must give 0, and an infinity the extreme of its sign;
   - step "Check generated files": it fails if a test changed a tracked file or wrote a new file in tests/fixtures, and uploads the change as artifact `generated-files-<job>`. The tests "verify and overwrite schema dump", "verify and overwrite query plans" and the "generate ..." tests of the API docs overwrite their files, so a stale file fails here even when the test passes on retry.
-- App test fixtures: core tests write the core's responses and events that the app tests use to tests/fixtures/api (`/names tests/` to tests/fixtures/api/names; `/contact via address/`, `/should validate link type/` and `/reject contact and notify the sender/` to tests/fixtures/api/connect; `/updated item event has the previous item/`, `/should send updated item with mentions added and removed by edit/`, `/mark call invitation missed when the caller ends the call/`, `/update as new shows the item last and unread/`, `/silent update as new/` and `/live message recorded for the apps/` to tests/fixtures/api/updates; `/record upload/`, `/send and receive small standalone file with extra information/` and `/cancel receiving file before accepting it/` to tests/fixtures/api/files; `/silent, high priority and raised messages recorded for the apps/` to tests/fixtures/api/priority; `/app fixtures:`, `/should prevent removed member with notice from re-joining/` and `/blocked pending member can't be accepted/` to tests/fixtures/api/bans; `/chain addresses in a received message/`, `/chain addresses in group messages are signed/` and `/should sign as-channel post with a chain address/` to tests/fixtures/api/chain-addresses; `/phone link/`, `/received links/` and `/should deliver channel web page to subscribers/` to tests/fixtures/api/links; `/should refuse pending migrations without applying them via C API/` to tests/fixtures/api/migrations; `/start chat recorded for the apps/` to tests/fixtures/api/database); every recording is written, and the run fails after all tests when one differs from the committed file, listing each one; hspec reports that failure under the last test of the run, such as "verify and overwrite query plans"; the rewritten files are committed, and the kotlin and ios scopes run for them.
+- App test fixtures: core tests write the core's responses and events that the app tests use to tests/fixtures/api (`/names tests/` to tests/fixtures/api/names; `/contact via address/`, `/should validate link type/` and `/reject contact and notify the sender/` to tests/fixtures/api/connect; `/updated item event has the previous item/`, `/should send updated item with mentions added and removed by edit/`, `/mark call invitation missed when the caller ends the call/`, `/update as new shows the item last and unread/`, `/silent update as new/` and `/live message recorded for the apps/` to tests/fixtures/api/updates; `/call invitations recorded for the apps/` to tests/fixtures/api/calls; `/record upload/`, `/send and receive small standalone file with extra information/` and `/cancel receiving file before accepting it/` to tests/fixtures/api/files; `/silent, high priority and raised messages recorded for the apps/` to tests/fixtures/api/priority; `/app fixtures:`, `/should prevent removed member with notice from re-joining/` and `/blocked pending member can't be accepted/` to tests/fixtures/api/bans; `/chain addresses in a received message/`, `/chain addresses in group messages are signed/` and `/should sign as-channel post with a chain address/` to tests/fixtures/api/chain-addresses; `/phone link/`, `/received links/` and `/should deliver channel web page to subscribers/` to tests/fixtures/api/links; `/should refuse pending migrations without applying them via C API/` to tests/fixtures/api/migrations; `/start chat recorded for the apps/` to tests/fixtures/api/database); every recording is written, and the run fails after all tests when one differs from the committed file, listing each one; hspec reports that failure under the last test of the run, such as "verify and overwrite query plans"; the rewritten files are committed, and the kotlin and ios scopes run for them.
   - `/read more recorded for the apps/` writes to tests/fixtures/api and tests/fixtures/api/updates.
   - `/previews recorded for the apps/` writes tests/fixtures/api/previews.json, for the iOS previews.
+  - `/media sizes recorded for the apps/` writes tests/fixtures/api/media.
 - CI, in test-postgres, except on stable and v* tags: the steps of build-linux with the matrix parameter `postgres` and these job settings:
   - the Docker image and dependency cache of build-linux, and its own build directory cache `dist-postgres-<target>`;
   - simplex-chat-test built with `--constraint 'simplexmq +client_postgres' --constraint 'simplex-chat +client_postgres'` at -O0 (step "Build CLI");
@@ -92,6 +146,7 @@ and armv7a for android.
 - Local:
   ```sh
   cp scripts/cabal.project.local.linux cabal.project.local
+  cbits/media-sandbox/tools/prepare.sh
   cabal build --enable-tests --ghc-options=-O0
   mkdir -p tests/tmp
   cabal test simplex-chat-test --ghc-options=-O0 --test-option=-m --test-option='/SimpleX chat client/group tests/'
@@ -151,7 +206,8 @@ and armv7a for android.
   the app and its test targets built (step "Build iOS app and tests"),
   SimpleX Unit Tests in a new simulator (step "Run iOS unit tests"),
   then `testPreviews` and `VoicePlaybackTests` on that simulator and its clone (step "Compare iOS snapshots"),
-  with the core's responses from tests/fixtures/api/previews.json ([ios-sim README](ios-sim/README.md), "Snapshots").
+  with the core's responses from tests/fixtures/api/previews.json ([ios-sim README](ios-sim/README.md), "Snapshots")
+  and the previews' pictures decoded by ImageIO in place of the core's picture sandbox.
   A render that differs from its reference fails the job; the renders and diffs are uploaded as `ios-snapshots`.
 - Local, on macOS: `scripts/ci/ios-stub-libs.sh`, then the commands of these steps.
 
@@ -159,7 +215,7 @@ and armv7a for android.
 
 - Globs: `BUILD_CHANGES["ios-core"]` in packages_release.py:
   the Nix files (flake.nix, flake.lock, scripts/nix/**), cabal.project and simplex-chat.cabal,
-  which set the C code of the iOS core and its compiler flags.
+  which set the C code of the iOS core and its compiler flags, and cbits/media-sandbox/**, the picture sandbox's C code in that core.
 - CI, in the macOS job, on a dispatch and on a push to master or stable that changes these files;
   that job has a concurrency group of its own commit, so a later push or dispatch does not cancel it;
   a pull request is tested by a [dispatch](#dispatch) on its branch:
@@ -173,22 +229,23 @@ and armv7a for android.
   code outside the check: [plan](../../plans/2026-12-14-ios-core-cpu.md#decisions)).
   The core with Swift JSON is uploaded as the artifact `ios-core-nix` (14 days),
   the package that scripts/ios/prepare.sh takes for a build on a device.
-- Local, on an Apple-silicon Mac with Nix:
+- Local, on an Apple-silicon Mac with Nix 2.23 or later:
   ```sh
-  nix build '.#hydraJobs.aarch64-darwin."aarch64-darwin-ios:lib:simplex-chat"' '.#hydraJobs.aarch64-darwin."aarch64-darwin:lib:simplex-chat"'
+  git submodule update --init --recursive
+  nix build '.?submodules=1#hydraJobs.aarch64-darwin."aarch64-darwin-ios:lib:simplex-chat"' '.?submodules=1#hydraJobs.aarch64-darwin."aarch64-darwin:lib:simplex-chat"'
   ```
 
 #### app workflows
 
-- Globs: `BUILD_CHANGES["android"]`, `["desktop-linux"]` and `["ios-sim"]` in packages_release.py: each workflow file, the reusable workflow of its job and its scripts in scripts/ci, without their README; for android also `scripts/ci/desktop-linux/earlier-run.sh`, which the Android steps run, the Nix files (flake.nix, flake.lock, scripts/nix/**) and cabal.project, which change the Android core; for desktop-linux also cabal.project, which sets the build of the C code in the core's dependencies, such as the hidden symbols of zstd ([OpenGL](desktop-linux/README.md#opengl)).
+- Globs: `BUILD_CHANGES["android"]`, `["desktop-linux"]` and `["ios-sim"]` in packages_release.py: each workflow file, the reusable workflow of its job and its scripts in scripts/ci, without their README; for android also `scripts/ci/desktop-linux/earlier-run.sh`, which the Android steps run, the Nix files (flake.nix, flake.lock, scripts/nix/**) and cabal.project, which change the Android core; for desktop-linux also cabal.project, which sets the build of the C code in the core's dependencies, such as the hidden symbols of zstd ([OpenGL](desktop-linux/README.md#opengl)); for ios-sim also cbits/media-sandbox/**, the picture sandbox, whose `PictureSandboxTests` run in the app's process only in the macOS job's snapshot tests with the core.
 - CI: build.yml runs each app job as a reusable workflow on one runner, with the inputs off;
   each reuses the cores and backends of earlier runs of the branch, also of a pull request from a fork.
 
   | Job | Runs for | Steps |
   |---|---|---|
-  | `linux-apps` (ubuntu-24.04) | kotlin, android, desktop-linux, a core change (`CORE_SOURCES`) | Kotlin tests and desktop snapshots; the desktop app with its OpenGL check and smoke test; the Android arm64 core and app in the emulator; on a push to master or stable, Kotlin alone |
-  | `android-armv7a` (ubuntu-24.04) | android; a core change in the full matrix | the 32-bit core and app on the API 30 emulator |
-  | `ios` (macos-26) | ios, ios-sim; ios-core on a dispatch or a push; a core change in the full matrix; a push to master or stable | [ios](#ios) for ios; the simulator core, the app, its smoke test with images and the snapshot tests other than the previews, for ios-sim, a core change and a push; the Nix iOS cores for ios-core |
+  | `linux-apps` (ubuntu-24.04) | kotlin, android, desktop-linux, a core change (`CORE_SOURCES`) | Kotlin tests and desktop snapshots; the desktop app with its OpenGL check, the desktop picture tests with the core and the smoke test; the Android arm64 core and app in the emulator, with the picture sandbox tests; on a push to master or stable, Kotlin alone |
+  | `android-armv7a` (ubuntu-24.04) | android; a core change in the full matrix | the 32-bit core and app on the API 30 emulator, with the picture sandbox tests |
+  | `ios` (macos-26) | ios, ios-sim; ios-core on a dispatch or a push; a core change in the full matrix; a push to master or stable | [ios](#ios) for ios; the simulator core, the app, its smoke test with images and the snapshot tests other than the previews, `PictureSandboxTests` among them, for ios-sim, a core change and a push; the Nix iOS cores for ios-core |
 
   The desktop core library comes from the cache that build-linux saves; for a core change, linux-apps waits for it.
   The simulator core is built at -O0 with the GHC, cabal store and build directory that a push to master or stable saves.
@@ -241,6 +298,32 @@ and armv7a for android.
   python3 scripts/ci/vlc-test.py check apps/multiplatform/common/src/commonMain/cpp/desktop/libs/linux-x86_64/vlc tests/fixtures/vlc
   python3 scripts/ci/vlc-test.py audio apps/multiplatform/common/src/commonMain/cpp/desktop/libs/linux-x86_64/vlc tests/fixtures/vlc
   ```
+
+#### sandbox-sanitizers
+
+- Globs: `BUILD_CHANGES["sandbox-sanitizers"]` in packages_release.py:
+  - cbits/media-sandbox/**: the picture sandbox, its submodules with their test images, and the harness in tools;
+  - tests/fixtures/*.jpg, tests/fixtures/*.png, tests/fixtures/gif/*.gif and tests/fixtures/webp/*.webp: the other test images that the harness replays;
+  - scripts/ci/submodules.sh and .github/workflows/build.yml, which check out and run them.
+- CI: the two jobs `sandbox-sanitizers` of build.yml on ubuntu-24.04, one per memory mode (matrix field `memory`),
+  in the reduced build and in the full matrix, except on a dispatch with `bench`:
+  the submodules checked out by scripts/ci/submodules.sh,
+  then `cbits/media-sandbox/tools/sanitize.sh 0 <memory>` (step "Build the sandbox with ASan and UBSan and replay the test images"):
+  the module generated, the host and the module compiled by clang with ASan and UBSan
+  into the replay and the libFuzzer target of tools/fuzz.c,
+  and the test images replayed through header reads, decodes and prepares, under othersLimits and previewLimits:
+  - `bounds`: the memory of 32-bit builds, allocated by calloc, grown by realloc and checked by bounds (`WASM_RT_USE_MMAP=0`);
+  - `guard`: the guard pages of 64-bit builds, with the host's SIGSEGV and SIGBUS handlers in place of ASan's,
+    from a checkout whose `.git` files and directories are removed first (step "Remove the git metadata"),
+    as in the images of the store service, support-bot-light, the support bot and the calculator bot, which CI does not build:
+    there prepare.sh's git commands fail, and it builds wasm2c and generates the module at each call.
+
+  The replay prints how many header reads, decodes and prepares succeeded.
+  A sanitizer report fails the job, and so do fewer decodes than `MIN_DECODED` of sanitize.sh, the decodes of these images.
+  The harness's fuzzing runs only outside CI.
+- Local, on Linux with clang, or the compiler of `SANITIZE_CC`: `cbits/media-sandbox/tools/sanitize.sh 0 bounds`;
+  without a memory argument it builds both, and a number of seconds in place of 0 also fuzzes from the test images
+  for that time in each build, writing each input that libFuzzer reports to cbits/media-sandbox/generated/sanitize/crashes.
 
 #### badge-web
 
@@ -401,7 +484,10 @@ with inputs that are off by default and combine.
 | `claude` | scripted test, then Claude | scripted test, then Claude | scripted test, then Claude |
 | `backend` | also the test backend | also the test backend | also the test backend |
 | `release` | — | also the latest release's onboarding, to tell a branch's failure from the runner's | also the latest release's onboarding, to tell a branch's failure from the runner's |
-| `armv7a` | — | — | also the core library and the app for 32-bit Arm (armeabi-v7a), with the scripted test on API 30, without images |
+| `armv7a` | — | — | also the core library and the app for 32-bit Arm (armeabi-v7a), with the scripted test on API 30, without images, then the picture sandbox tests in the same emulator |
+| `bench` | — | also the time and memory of pictures shown through the core against master's decoders, in the job summary | also the time and memory of pictures shown through the core against master's decoders, in the job summary |
+| `profile` | — | also the core's open, frame and close of a preview and of test.jpg at its full size timed, and of the preview profiled with perf and bpftrace, in the job summary | also the same calls timed in the emulator, also pinned to its fastest and slowest CPUs, with simpleperf; the harness and the core as the artifact `android-picture-profile`, and the app with its test APK as `android-bench-apps`, for a device |
+| `bench_cc` | — | — | with `bench`: also a core with these C options for simplex-chat, such as `-O3`; the times of sending and showing pictures with it, after the default's, in the same emulator; the APKs as the artifact `android-bench-apps` |
 | `previews` | also the app with stub libraries, its unit tests and the previews | — | — |
 
 In the Actions tab: `ios-sim`, `desktop-linux` or `android-emu` → Run workflow, choose the branch and tick the inputs. With the GitHub CLI, each input is a field:

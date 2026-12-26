@@ -51,6 +51,6 @@ class FlatAvatarTest {
     for (chatInfo in listOf(ChatInfo.Direct.sampleData, ChatInfo.Group.sampleData, ChatInfo.Local.sampleData, channel)) {
       assertEquals(0..26, inkAcrossMiddle { ChatInfoImage(chatInfo, 27.dp, Color.Black) }, chatInfo.chatType.name)
     }
-    assertEquals(0..26, inkAcrossMiddle { ProfileImage(27.dp, photo) })
+    FakePictures().use { assertEquals(0..26, inkAcrossMiddle { ProfileImage(27.dp, photo) }) }
   }
 }

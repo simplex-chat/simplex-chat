@@ -28,7 +28,7 @@ import Data.Text.Encoding (encodeUtf8)
 import GHC.Weak (deRefWeak)
 import Simplex.Chat.Controller
 import Simplex.Chat.Library.Commands
-import Simplex.Chat.Messages
+import Simplex.Chat.Messages hiding (CIMedia (..))
 import Simplex.Chat.Messages.CIContent
 import Simplex.Chat.Styled
 import Simplex.Chat.Terminal.Output

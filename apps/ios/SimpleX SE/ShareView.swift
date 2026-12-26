@@ -12,6 +12,8 @@ import SimpleXChat
 struct ShareView: View {
     @ObservedObject var model: ShareModel
     @Environment(\.colorScheme) var colorScheme
+    @Environment(\.displayScale) private var displayScale
+    @Environment(\.pictureScope) private var pictureScope
     @State private var password = String()
     @AppStorage(GROUP_DEFAULT_PROFILE_IMAGE_CORNER_RADIUS, store: groupDefaults) private var radius = defaultProfileImageCorner
 
@@ -24,7 +26,7 @@ struct ShareView: View {
                         let isSelected = model.selected == chat
                         HStack {
                             profileImage(
-                                chatInfoId: chat.chatInfo.id,
+                                image: chat.chatInfo.image,
                                 icon: chatIcon(chat.chatInfo),
                                 size: 30
                             )
@@ -75,6 +77,12 @@ struct ShareView: View {
                     password = String()
                 }
                 Button("Cancel", role: .cancel) { model.completion() }
+            } else if let file = model.tooLargePicture {
+                Button("Send as file") { model.sendAsFile(file) }
+                Button("Cancel", role: .cancel) {
+                    removeFile(file.filePath)
+                    model.completion()
+                }
             } else {
                 Button("Ok") { model.completion() }
             }
@@ -148,14 +156,21 @@ struct ShareView: View {
     }
 
     @ViewBuilder private func imagePreview(_ imgStr: String) -> some View {
-        if let img = imageFromBase64(imgStr) {
+        PictureView(previewRequest(imgStr, box: CGSize(width: 4320, height: 60 * displayScale))) { picture in
             previewArea {
-                Image(uiImage: img)
+                Image(uiImage: picture.image)
                     .resizable()
                     .scaledToFit()
                     .frame(minHeight: 40, maxHeight: 60)
             }
-        } else {
+        } placeholder: {
+            VStack(spacing: 0) {
+                previewArea {
+                    Color.clear
+                        .frame(minHeight: 40, maxHeight: 60)
+                }
+            }
+        } failure: {
             EmptyView()
         }
     }
@@ -163,11 +178,16 @@ struct ShareView: View {
     private func linkPreview(_ linkPreview: LinkPreview) -> some View {
         previewArea {
             HStack(alignment: .center, spacing: 8) {
-                if let uiImage = imageFromBase64(linkPreview.image) {
-                    Image(uiImage: uiImage)
+                PictureView(previewRequest(linkPreview.image, box: CGSize(width: 80 * displayScale, height: 60 * displayScale))) { picture in
+                    Image(uiImage: picture.image)
                         .resizable()
                         .aspectRatio(contentMode: .fit)
                         .frame(maxWidth: 80, maxHeight: 60)
+                } placeholder: {
+                    Color.clear
+                        .frame(maxWidth: 80, maxHeight: 60)
+                } failure: {
+                    EmptyView()
                 }
                 VStack(alignment: .center, spacing: 4) {
                     Text(linkPreview.title)
@@ -209,10 +229,10 @@ struct ShareView: View {
         .background(Material.ultraThin)
     }
 
-    @ViewBuilder private func profileImage(chatInfoId: ChatInfo.ID, icon: Image, size: Double) -> some View {
-        if let uiImage = model.profileImages[chatInfoId] {
-            clipProfileImage(Image(uiImage: uiImage), size: size, radius: radius)
-        } else {
+    @ViewBuilder private func profileImage(image: String?, icon: Image, size: Double) -> some View {
+        PictureView(previewRequest(image, box: previewCoverBox(size, image, scale: displayScale, in: pictureScope))) { picture in
+            clipProfileImage(Image(uiImage: picture.image), size: size, radius: radius)
+        } placeholder: {
             icon
                 .resizable()
                 .foregroundColor(Color(uiColor: .tertiaryLabel))

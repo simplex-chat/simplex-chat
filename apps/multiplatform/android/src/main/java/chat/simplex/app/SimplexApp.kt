@@ -74,6 +74,8 @@ class SimplexApp: Application(), LifecycleEventObserver {
     }
     context = this
     initHaskell(packageName)
+    chatSetTempDirectory(cacheDir.absolutePath)
+    startPreviewWarmUp()
     initMultiplatform()
     reconfigureBroadcastReceivers()
     runMigrations()
@@ -97,6 +99,7 @@ class SimplexApp: Application(), LifecycleEventObserver {
       when (event) {
         Lifecycle.Event.ON_START -> {
           isAppOnForeground = true
+          clearRefusedPictures()
           if (chatModel.chatRunning.value == true) {
             withContext(Dispatchers.Main) {
               kotlin.runCatching {
@@ -200,7 +203,7 @@ class SimplexApp: Application(), LifecycleEventObserver {
       override fun cancelNotificationsForUser(userId: Long) = NtfManager.cancelNotificationsForUser(userId)
       override fun displayNotification(user: UserLike, chatId: String, displayName: String, msgText: String, image: String?, actions: List<Pair<NotificationAction, () -> Unit>>) = NtfManager.displayNotification(user, chatId, displayName, msgText, image, actions.map { it.first })
       override fun androidCreateNtfChannelsMaybeShowAlert() = NtfManager.createNtfChannelsMaybeShowAlert()
-      override fun cancelCallNotification() = NtfManager.cancelCallNotification()
+      override fun cancelCallNotification(invitation: RcvCallInvitation) = NtfManager.cancelCallNotification()
       override fun cancelAllNotifications() = NtfManager.cancelAllNotifications()
       override fun showMessage(title: String, text: String) = NtfManager.showMessage(title, text)
     }

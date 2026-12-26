@@ -135,7 +135,7 @@ export class ChatApi {
     this.eventsLoop = this.runEventsLoop()
     let r: ChatResponse
     try {
-      r = await core.chatSendCmd(ctrl, CC.StartChat.cmdString({mainApp: true, enableSndFiles: true, serviceRequests: false}))
+      r = await core.chatSendCmd(ctrl, CC.StartChat.cmdString({mainApp: true, enableSndFiles: true, serviceRequests: false, mediaSizes: false}))
     } catch (e) {
       await this.stopEventsLoop()
       throw e

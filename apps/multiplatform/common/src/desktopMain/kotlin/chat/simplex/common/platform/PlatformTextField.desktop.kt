@@ -28,17 +28,13 @@ import chat.simplex.common.views.chat.*
 import chat.simplex.common.views.helpers.*
 import chat.simplex.res.*
 import dev.icerock.moko.resources.StringResource
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import java.awt.Image
-import java.awt.Toolkit
-import java.awt.datatransfer.DataFlavor
-import java.awt.datatransfer.UnsupportedFlavorException
-import java.awt.image.BufferedImage
-import java.io.ByteArrayOutputStream
+import kotlinx.coroutines.launch
 import java.io.File
 import java.net.URI
 import java.util.*
-import javax.imageio.ImageIO
 import kotlin.collections.ArrayList
 import kotlin.io.path.*
 import kotlin.math.min
@@ -173,33 +169,14 @@ actual fun PlatformTextField(
               onFilesPasted(parseToFiles(clipboard.getText()))
               true
             } else {
-              // It's much faster to getData instead of getting transferable first
-              val image = try {
-                Toolkit.getDefaultToolkit().systemClipboard.getData(DataFlavor.imageFlavor) as Image
-              } catch (e: UnsupportedFlavorException) {
-                null
-              }
-              if (image != null) {
-                try {
-                  // create BufferedImage from Image
-                  val bi = BufferedImage(image.getWidth(null), image.getHeight(null), BufferedImage.TYPE_INT_ARGB)
-                  val bgr = bi.createGraphics()
-                  bgr.drawImage(image, 0, 0, null)
-                  bgr.dispose()
-                  // create byte array from BufferedImage
-                  val baos = ByteArrayOutputStream()
-                  ImageIO.write(bi, "png", baos)
-                  val bytes = baos.toByteArray()
-                  withBGApi {
-                    val tempFile = File(tmpDir, "${UUID.randomUUID()}.png")
-                    chatModel.filesToDelete.add(tempFile)
-
-                    tempFile.writeBytes(bytes)
-                    composeState.processPickedMedia(listOf(tempFile.toURI()), composeState.value.message.text)
-                  }
-                } catch (e: Exception) {
-                  Log.e(TAG, "Pasting image exception: ${e.stackTraceToString()}")
+              val picture = clipboardPictureFile()
+              if (picture != null) {
+                CoroutineScope(Dispatchers.IO).launch {
+                  composeState.processPickedMedia(listOf(picture.toURI()), composeState.value.message.text, transferred = true)
                 }
+                true
+              } else if (clipboardOffersPictureWithoutText()) {
+                showPictureFormatAlert()
                 true
               } else {
                 false

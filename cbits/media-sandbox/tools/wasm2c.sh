@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+build=$1
+rm -rf "$build"
+mkdir -p "$build/wabt"
+tar -C "$root/wabt" --exclude=./.git --exclude=./third_party/testsuite --exclude=./third_party/gtest -cf - . | tar -C "$build/wabt" -xf -
+cmake -S "$build/wabt" -B "$build/out" -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTS=OFF -DBUILD_LIBWASM=OFF -DWITH_WASI=OFF
+cmake --build "$build/out" --target wasm2c --parallel

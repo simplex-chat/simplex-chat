@@ -30,6 +30,7 @@ import Crypto.Random (ChaChaDRG)
 import qualified Data.Aeson as J
 import qualified Data.Aeson.Types as JT
 import Data.Bifunctor (first)
+import qualified Data.ByteString.Base64 as B64
 import Data.ByteString.Char8 (ByteString)
 import qualified Data.ByteString.Char8 as B
 import qualified Data.ByteString.Lazy.Char8 as LB
@@ -65,6 +66,7 @@ import Simplex.Chat.Messages.Batch (BatchMode (..), MsgBatch (..), batchElements
 import Simplex.Chat.Messages.CIContent
 import Simplex.Chat.Messages.CIContent.Events
 import Simplex.Chat.Operators
+import Simplex.Chat.Picture (Input (..), Limits (..), TimeLimit (..), openHeader, othersLimits, uprightSize)
 import Simplex.Chat.ProfileGenerator (generateRandomProfile)
 import Simplex.Chat.Protocol
 import Simplex.Chat.Store
@@ -3078,19 +3080,20 @@ saveSndChatItems ::
   Bool ->
   CM [Either ChatError (ChatItem c 'MDSnd)]
 saveSndChatItems user cd showGroupAsSender itemsData itemTimed live = do
+  medias <- lift $ mapM (either (\_ -> pure Nothing) (\NewSndChatItemData {content, ciFile} -> itemMedia content ciFile)) itemsData
   createdAt <- liftIO getCurrentTime
   cxt <- chatStoreCxt
   when (contactChatDeleted cd || any (\NewSndChatItemData {content} -> ciRequiresAttention content) (rights itemsData)) $
     void (withStore' $ \db -> updateChatTsStats db cxt user cd createdAt Nothing)
-  lift $ withStoreBatch (\db -> map (bindRight $ createItem db createdAt) itemsData)
+  lift $ withStoreBatch (\db -> zipWith (\media -> bindRight $ createItem db createdAt media) medias itemsData)
   where
-    createItem :: DB.Connection -> UTCTime -> NewSndChatItemData c -> IO (Either ChatError (ChatItem c 'MDSnd))
-    createItem db createdAt NewSndChatItemData {msg = msg@SndMessage {sharedMsgId, signedMsg_}, content, itemTexts = itemTexts@(_, ParsedMarkdown ft_ _), itemMentions, ciFile, quotedItem, itemForwarded, priority} = do
+    createItem :: DB.Connection -> UTCTime -> Maybe CIMedia -> NewSndChatItemData c -> IO (Either ChatError (ChatItem c 'MDSnd))
+    createItem db createdAt media NewSndChatItemData {msg = msg@SndMessage {sharedMsgId, signedMsg_}, content, itemTexts = itemTexts@(_, ParsedMarkdown ft_ _), itemMentions, ciFile, quotedItem, itemForwarded, priority} = do
       let hasLink_ = ciContentHasLink content ft_
           itemTs = roundDownToSecond createdAt
-      ciId <- createNewSndChatItem db user cd showGroupAsSender msg content quotedItem itemForwarded itemTimed live priority hasLink_ itemTs createdAt
+      ciId <- createNewSndChatItem db user cd showGroupAsSender msg content media quotedItem itemForwarded itemTimed live priority hasLink_ itemTs createdAt
       forM_ ciFile $ \CIFile {fileId} -> updateFileTransferChatItemId db fileId ciId createdAt
-      let ci = mkChatItem_ cd showGroupAsSender ciId content itemTexts ciFile quotedItem (Just sharedMsgId) itemForwarded itemTimed live False priority hasLink_ itemTs Nothing (toMsgVerified (signMessagesRequired cd) (MSSVerified <$ signedMsg_)) createdAt
+      let ci = mkChatItem_ cd showGroupAsSender ciId content itemTexts ciFile media quotedItem (Just sharedMsgId) itemForwarded itemTimed live False priority hasLink_ itemTs Nothing (toMsgVerified (signMessagesRequired cd) (MSSVerified <$ signedMsg_)) createdAt
       Right <$> case cd of
         CDGroupSnd g _scope | not (null itemMentions) -> createGroupCIMentions db g ci itemMentions
         _ -> pure ci
@@ -3114,6 +3117,7 @@ ciContentNoParse content = (content, (ciContentToText content, ParsedMarkdown No
 
 saveRcvChatItem' :: (ChatTypeI c, ChatTypeQuotable c) => User -> ChatDirection c 'MDRcv -> RcvMessage -> Maybe SharedMsgId -> UTCTime -> (CIContent 'MDRcv, (Text, ParsedMarkdown)) -> Maybe (CIFile 'MDRcv) -> Maybe CITimed -> Bool -> Map MemberName MsgMention -> CM (ChatItem c 'MDRcv, ChatInfo c)
 saveRcvChatItem' user cd msg@RcvMessage {chatMsgEvent, msgSigned, forwardedByMember} sharedMsgId_ brokerTs (content, ts@(_, ParsedMarkdown ft_ _)) ciFile itemTimed live mentions = do
+  media <- lift $ itemMedia content ciFile
   createdAt <- liftIO getCurrentTime
   cxt <- chatStoreCxt
   withStore' $ \db -> do
@@ -3132,9 +3136,9 @@ saveRcvChatItem' user cd msg@RcvMessage {chatMsgEvent, msgSigned, forwardedByMem
     let showAsGroup = case cd of CDChannelRcv {} -> True; _ -> False
         hasLink_ = ciContentHasLink content ft_
     itemForwarded <- rcvForwardedFrom db user cd msg
-    (ciId, quotedItem) <- createNewRcvChatItem db user cd msg sharedMsgId_ content itemForwarded itemTimed live userMention priority hasLink_ brokerTs createdAt
+    (ciId, quotedItem) <- createNewRcvChatItem db user cd msg sharedMsgId_ content media itemForwarded itemTimed live userMention priority hasLink_ brokerTs createdAt
     forM_ ciFile $ \CIFile {fileId} -> updateFileTransferChatItemId db fileId ciId createdAt
-    let ci = mkChatItem_ cd showAsGroup ciId content ts ciFile quotedItem sharedMsgId_ itemForwarded itemTimed live userMention priority hasLink_ brokerTs forwardedByMember (toMsgVerified (signMessagesRequired cd) msgSigned) createdAt
+    let ci = mkChatItem_ cd showAsGroup ciId content ts ciFile media quotedItem sharedMsgId_ itemForwarded itemTimed live userMention priority hasLink_ brokerTs forwardedByMember (toMsgVerified (signMessagesRequired cd) msgSigned) createdAt
     ci' <- case toChatInfo cd of
       GroupChat g _ | not (null mentions') -> createGroupCIMentions db g ci mentions'
       _ -> pure ci
@@ -3166,19 +3170,74 @@ rcvPriorityAllowed senderBlocked = \case
   CDChannelRcv g _ -> groupFeatureMemberAllowed' SGFMsgPriority GROwner (fullGroupPreferences g)
   _ -> False
 
+itemMedia :: CIContent d -> Maybe (CIFile d) -> CM' (Maybe CIMedia)
+itemMedia content ciFile = ifM (chatReadVar' measureMediaSizes) (pure picture_ $>>= measure) (pure Nothing)
+  where
+    picture_ = ciMsgContent content >>= \mc -> itemPicture mc ciFile
+    measure (file_, image) = pure file_ $>>= fileMedia >>= maybe (previewMedia image) (pure . Just)
+
+itemPicture :: MsgContent -> Maybe (CIFile d) -> Maybe (Maybe CryptoFile, ImageData)
+itemPicture mc ciFile = case mc of
+  MCImage {image} -> Just (file_, image)
+  MCVideo {image} -> Just (Nothing, image)
+  MCLink {preview = LinkPreview {image}} -> Just (Nothing, image)
+  _ -> Nothing
+  where
+    file_ = ciFile >>= \CIFile {fileSource} -> fileSource
+
+updateFileMedia :: User -> AChatItem -> CM AChatItem
+updateFileMedia user aci@(AChatItem cType d cInfo ci@ChatItem {content, file}) = case (ciMsgContent content, file) of
+  (Just MCImage {}, Just CIFile {fileSource = Just source}) ->
+    lift (ifM (chatReadVar' measureMediaSizes) (fileMedia source) (pure Nothing)) >>= \case
+      Just media -> (AChatItem cType d cInfo <$> withStore' (\db -> updateChatItemMedia db user ci media)) `catchAllErrors` \e -> aci <$ eToView e
+      Nothing -> pure aci
+  _ -> pure aci
+
+fileMedia :: CryptoFile -> CM' (Maybe CIMedia)
+fileMedia (CryptoFile path cfArgs) = do
+  fsPath <- toFSFilePath path
+  limits <- asks $ mediaLimits . fileMediaTimeoutMs . config
+  liftIO $ filePictureMedia limits (CryptoFile fsPath cfArgs) `catchOwn'` \_ -> pure Nothing
+
+filePictureMedia :: Limits -> CryptoFile -> IO (Maybe CIMedia)
+filePictureMedia limits file = filePrefix file >>= either (\_ -> pure Nothing) (pictureMedia limits CIMSFile . InputBytes)
+
+filePrefix :: CryptoFile -> IO (Either CF.FTCryptoError ByteString)
+filePrefix file = do
+  size <- CF.getFileContentsSize file
+  runExceptT $ CF.withFile file ReadMode $ \h -> liftIO $ CF.hGet h $ fromInteger $ max 0 $ min mediaPrefixBytes size
+
+previewMedia :: ImageData -> CM' (Maybe CIMedia)
+previewMedia (ImageData uri) = case (,"\xFF\xD8\xFF") <$> T.stripPrefix "data:image/jpg;base64," uri <|> (,"\x89PNG\r\n\x1a\n") <$> T.stripPrefix "data:image/png;base64," uri of
+  Just (encoded, signature) | Right bytes <- B64.decode (encodeUtf8 encoded), signature `B.isPrefixOf` bytes -> do
+    limits <- asks $ mediaLimits . previewMediaTimeoutMs . config
+    liftIO $ pictureMedia limits CIMSPreview (InputBytes bytes) `catchOwn'` \_ -> pure Nothing
+  _ -> pure Nothing
+
+pictureMedia :: Limits -> CIMediaSize -> Input -> IO (Maybe CIMedia)
+pictureMedia limits sizeFrom input = either (\_ -> Nothing) (media . uprightSize . snd) <$> openHeader limits input
+  where
+    media (width, height) = Just CIMedia {width, height, sizeFrom}
+
+mediaPrefixBytes :: Integer
+mediaPrefixBytes = 16384
+
+mediaLimits :: Double -> Limits
+mediaLimits ms = othersLimits {maxFileBytes = fromInteger mediaPrefixBytes, displayTime = TimeLimit ms 0 ms}
+
 -- TODO [mentions] optimize by avoiding unnecessary parsing
-mkChatItem :: (ChatTypeI c, MsgDirectionI d) => ChatDirection c d -> ShowGroupAsSender -> ChatItemId -> CIContent d -> Maybe (CIFile d) -> Maybe (CIQuote c) -> Maybe SharedMsgId -> Maybe CIForwardedFrom -> Maybe CITimed -> Bool -> Bool -> ChatItemTs -> Maybe GroupMemberId -> Maybe MsgVerified -> UTCTime -> ChatItem c d
-mkChatItem cd showGroupAsSender ciId content file quotedItem sharedMsgId itemForwarded itemTimed live userMention itemTs forwardedByMember msgVerified currentTs =
+mkChatItem :: (ChatTypeI c, MsgDirectionI d) => ChatDirection c d -> ShowGroupAsSender -> ChatItemId -> CIContent d -> Maybe (CIFile d) -> Maybe CIMedia -> Maybe (CIQuote c) -> Maybe SharedMsgId -> Maybe CIForwardedFrom -> Maybe CITimed -> Bool -> Bool -> ChatItemTs -> Maybe GroupMemberId -> Maybe MsgVerified -> UTCTime -> ChatItem c d
+mkChatItem cd showGroupAsSender ciId content file media quotedItem sharedMsgId itemForwarded itemTimed live userMention itemTs forwardedByMember msgVerified currentTs =
   let ts@(_, ParsedMarkdown ft_ _) = ciContentTexts content
       hasLink_ = ciContentHasLink content ft_
-   in mkChatItem_ cd showGroupAsSender ciId content ts file quotedItem sharedMsgId itemForwarded itemTimed live userMention MPNormal hasLink_ itemTs forwardedByMember msgVerified currentTs
+   in mkChatItem_ cd showGroupAsSender ciId content ts file media quotedItem sharedMsgId itemForwarded itemTimed live userMention MPNormal hasLink_ itemTs forwardedByMember msgVerified currentTs
 
-mkChatItem_ :: (ChatTypeI c, MsgDirectionI d) => ChatDirection c d -> ShowGroupAsSender -> ChatItemId -> CIContent d -> (Text, ParsedMarkdown) -> Maybe (CIFile d) -> Maybe (CIQuote c) -> Maybe SharedMsgId -> Maybe CIForwardedFrom -> Maybe CITimed -> Bool -> Bool -> MsgPriority -> Bool -> ChatItemTs -> Maybe GroupMemberId -> Maybe MsgVerified -> UTCTime -> ChatItem c d
-mkChatItem_ cd showGroupAsSender ciId content (itemText, ParsedMarkdown formattedText markdownBlocks) file quotedItem sharedMsgId itemForwarded itemTimed live userMention priority hasLink_ itemTs forwardedByMember msgVerified currentTs =
+mkChatItem_ :: (ChatTypeI c, MsgDirectionI d) => ChatDirection c d -> ShowGroupAsSender -> ChatItemId -> CIContent d -> (Text, ParsedMarkdown) -> Maybe (CIFile d) -> Maybe CIMedia -> Maybe (CIQuote c) -> Maybe SharedMsgId -> Maybe CIForwardedFrom -> Maybe CITimed -> Bool -> Bool -> MsgPriority -> Bool -> ChatItemTs -> Maybe GroupMemberId -> Maybe MsgVerified -> UTCTime -> ChatItem c d
+mkChatItem_ cd showGroupAsSender ciId content (itemText, ParsedMarkdown formattedText markdownBlocks) file media quotedItem sharedMsgId itemForwarded itemTimed live userMention priority hasLink_ itemTs forwardedByMember msgVerified currentTs =
   let itemStatus = ciCreateStatus content
       editTimeLimit = userEditTimeLimit $ toChatInfo cd
       meta = mkCIMeta ciId content itemText itemStatus Nothing sharedMsgId itemForwarded Nothing False itemTimed (justTrue live) userMention priority hasLink_ editTimeLimit currentTs itemTs forwardedByMember showGroupAsSender msgVerified currentTs currentTs
-   in ChatItem {chatDir = toCIDirection cd, meta, content, mentions = M.empty, formattedText, markdownBlocks, quotedItem, reactions = [], file}
+   in ChatItem {chatDir = toCIDirection cd, meta, content, mentions = M.empty, formattedText, markdownBlocks, quotedItem, reactions = [], file, media}
 
 ciContentHasLink :: CIContent d -> Maybe MarkdownList -> Bool
 ciContentHasLink content ft_ = case ciMsgContent content of
@@ -3447,11 +3506,12 @@ createChatItems ::
   [(ChatDirection c d, ShowGroupAsSender, [(CIContent d, Maybe SharedMsgId, Maybe MsgSigStatus)])] ->
   CM' [Either ChatError AChatItem]
 createChatItems user itemTs_ dirsCIContents = do
+  medias <- mapM (\(_, _, contents) -> mapM (\(content, _, _) -> itemMedia content Nothing) contents) dirsCIContents
   createdAt <- liftIO getCurrentTime
   let itemTs = fromMaybe (roundDownToSecond createdAt) itemTs_
   cxt <- asks storeCxt
   void . withStoreBatch' $ \db -> map (updateChat db cxt createdAt) dirsCIContents
-  withStoreBatch' $ \db -> concatMap (createACIs db itemTs createdAt) dirsCIContents
+  withStoreBatch' $ \db -> concat $ zipWith (createACIs db itemTs createdAt) medias dirsCIContents
   where
     updateChat :: DB.Connection -> StoreCxt -> UTCTime -> (ChatDirection c d, ShowGroupAsSender, [(CIContent d, Maybe SharedMsgId, Maybe MsgSigStatus)]) -> IO ()
     updateChat db cxt createdAt (cd, _, contents)
@@ -3464,14 +3524,14 @@ createChatItems user itemTs_ dirsCIContents = do
             let unread = length $ filter (\(content, _, _) -> ciRequiresAttention content) contents
              in Just (unread, memberAttentionChange unread itemTs_ (Just m) scope, 0)
           _ -> Nothing
-    createACIs :: DB.Connection -> UTCTime -> UTCTime -> (ChatDirection c d, ShowGroupAsSender, [(CIContent d, Maybe SharedMsgId, Maybe MsgSigStatus)]) -> [IO AChatItem]
-    createACIs db itemTs createdAt (cd, showGroupAsSender, contents) = map createACI contents
+    createACIs :: DB.Connection -> UTCTime -> UTCTime -> [Maybe CIMedia] -> (ChatDirection c d, ShowGroupAsSender, [(CIContent d, Maybe SharedMsgId, Maybe MsgSigStatus)]) -> [IO AChatItem]
+    createACIs db itemTs createdAt medias (cd, showGroupAsSender, contents) = zipWith createACI medias contents
       where
-        createACI (content, sharedMsgId, msgSigned) = do
+        createACI media (content, sharedMsgId, msgSigned) = do
           let hasLink_ = ciContentHasLink content Nothing
               msgVerified = toMsgVerified False msgSigned
-          ciId <- createNewChatItemNoMsg db user cd showGroupAsSender content sharedMsgId hasLink_ msgVerified itemTs createdAt
-          let ci = mkChatItem cd showGroupAsSender ciId content Nothing Nothing Nothing Nothing Nothing False False itemTs Nothing msgVerified createdAt
+          ciId <- createNewChatItemNoMsg db user cd showGroupAsSender content media sharedMsgId hasLink_ msgVerified itemTs createdAt
+          let ci = mkChatItem cd showGroupAsSender ciId content Nothing media Nothing Nothing Nothing Nothing False False itemTs Nothing msgVerified createdAt
           pure $ AChatItem (chatTypeI @c) (msgDirection @d) (toChatInfo cd) ci
 
 -- rcvMem_ Nothing means message from channel - treated same as message from moderator,
@@ -3495,19 +3555,20 @@ createLocalChatItems ::
   UTCTime ->
   CM [ChatItem 'CTLocal 'MDSnd]
 createLocalChatItems user cd itemsData createdAt = do
+  medias <- lift $ mapM (\(content, ciFile, _, _) -> itemMedia content ciFile) $ L.toList itemsData
   cxt <- chatStoreCxt
   void $ withStore' $ \db -> updateChatTsStats db cxt user cd createdAt Nothing
-  (errs, items) <- lift $ partitionEithers <$> withStoreBatch' (\db -> map (createItem db) $ L.toList itemsData)
+  (errs, items) <- lift $ partitionEithers <$> withStoreBatch' (\db -> zipWith (createItem db) medias $ L.toList itemsData)
   unless (null errs) $ toView $ CEvtChatErrors errs
   pure items
   where
-    createItem :: DB.Connection -> (CIContent 'MDSnd, Maybe (CIFile 'MDSnd), Maybe CIForwardedFrom, (Text, ParsedMarkdown)) -> IO (ChatItem 'CTLocal 'MDSnd)
-    createItem db (content, ciFile, itemForwarded, ts@(_, ParsedMarkdown ft_ _)) = do
+    createItem :: DB.Connection -> Maybe CIMedia -> (CIContent 'MDSnd, Maybe (CIFile 'MDSnd), Maybe CIForwardedFrom, (Text, ParsedMarkdown)) -> IO (ChatItem 'CTLocal 'MDSnd)
+    createItem db media (content, ciFile, itemForwarded, ts@(_, ParsedMarkdown ft_ _)) = do
       let hasLink_ = ciContentHasLink content ft_
           itemTs = roundDownToSecond createdAt
-      ciId <- createNewChatItem_ db user cd False Nothing Nothing content (Nothing, Nothing, Nothing, Nothing, Nothing) itemForwarded Nothing False False MPNormal hasLink_ itemTs Nothing Nothing Nothing Nothing createdAt
+      ciId <- createNewChatItem_ db user cd False Nothing Nothing content media (Nothing, Nothing, Nothing, Nothing, Nothing) itemForwarded Nothing False False MPNormal hasLink_ itemTs Nothing Nothing Nothing Nothing createdAt
       forM_ ciFile $ \CIFile {fileId} -> updateFileTransferChatItemId db fileId ciId createdAt
-      pure $ mkChatItem_ cd False ciId content ts ciFile Nothing Nothing itemForwarded Nothing False False MPNormal hasLink_ itemTs Nothing Nothing createdAt
+      pure $ mkChatItem_ cd False ciId content ts ciFile media Nothing Nothing itemForwarded Nothing False False MPNormal hasLink_ itemTs Nothing Nothing createdAt
 
 withUser' :: (User -> CM ChatResponse) -> CM ChatResponse
 withUser' action =

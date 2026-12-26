@@ -41,13 +41,18 @@ external fun chatEncryptFile(ctrl: ChatCtrl, fromPath: String, toPath: String): 
 external fun chatDecryptFile(fromPath: String, key: String, nonce: String, toPath: String): String
 external fun chatResizeImageUri(buffer: ByteBuffer, maxSize: Int): String
 external fun chatResizeImage(buffer: ByteBuffer, maxSize: Int, png: Int): String
-external fun chatResizeImageFileUri(path: String, maxSize: Int): String
-external fun chatResizeImageFile(path: String, maxSize: Int, png: Int): String
-external fun chatResizeImageFdUri(fd: Int, maxSize: Int): String
-external fun chatResizeImageFd(fd: Int, maxSize: Int, png: Int): String
+@JvmName("chatPrepareImage") external fun nativeChatPrepareImage(path: String?, fd: Int, options: String): String
+@JvmName("chatImageOpen") external fun nativeChatImageOpen(source: String, key: String?, nonce: String?, origin: Int, maxWidth: Int, maxHeight: Int, info: IntArray): Long
+external fun chatImageNextFramePixels(image: Long, pixels: Long, rowBytes: Int, height: Int, bgra: Int): Int
+external fun chatImageNextFrameBitmap(image: Long, bitmap: Any): Int
+@JvmName("chatImageClose") external fun nativeChatImageClose(image: Long)
+external fun chatSetTempDirectory(path: String)
 var chatSendCmdRetry: (ChatCtrl, String, Int) -> String = ::nativeChatSendCmdRetry
 var chatParseMarkdown: (String) -> String = ::nativeChatParseMarkdown
 var chatParseUri: (String, Int) -> String = ::nativeChatParseUri
+var chatPrepareImage: (String?, Int, String) -> String = ::nativeChatPrepareImage
+var chatImageOpen: (String, String?, String?, Int, Int, Int, IntArray) -> Long = ::nativeChatImageOpen
+var chatImageClose: (Long) -> Unit = ::nativeChatImageClose
 
 // the code in core's canonical form (prefix and 20 characters, no separators), or null when core rejects it.
 // The check character is verified by core via FFI, not re-implemented here, so the two cannot disagree.

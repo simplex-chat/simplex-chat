@@ -1048,7 +1048,7 @@ struct ChatWallpaperEditorSheet: View {
                 } else {
                     lightImageFile
                 }
-                let filePath = saveWallpaperFile(url: getWallpaperFilePath(imageFile))
+                let filePath = getWallpaperFilePath(imageFile).flatMap { saveWallpaperFile(url: $0) }
                 if currentMode == DefaultThemeMode.light {
                     dark.wallpaper?.imageFile = filePath
                     changedThemes?.dark = dark

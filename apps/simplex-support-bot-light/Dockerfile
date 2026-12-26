@@ -27,7 +27,7 @@ ARG CABAL
 ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-        build-essential ca-certificates curl git libgmp3-dev libnuma-dev \
+        build-essential ca-certificates cmake curl git libgmp3-dev libnuma-dev python3 \
         libsqlite3-dev libssl-dev llvm pkg-config zlib1g-dev && \
     rm -rf /var/lib/apt/lists/*
 
@@ -45,6 +45,7 @@ WORKDIR /src
 COPY cabal.project simplex-chat.cabal README.md PRIVACY.md ./
 COPY scripts/cabal.project.local.linux ./cabal.project.local
 COPY src ./src
+COPY --exclude=**/.git cbits ./cbits
 
 # Cache mounts, not layers: the Haskell store and the build tree survive a
 # source change, which is the difference between minutes and hours. The RTS and
@@ -52,9 +53,10 @@ COPY src ./src
 RUN --mount=type=cache,target=/root/.cabal \
     --mount=type=cache,target=/src/dist-newstyle \
     set -eu; \
+    cbits/media-sandbox/tools/prepare.sh; \
     cabal update; \
     cabal build lib:simplex-chat \
-      --ghc-options='-optl-Wl,-rpath,$ORIGIN -optl-Wl,-soname,libsimplex.so -flink-rts -threaded' \
+      --ghc-options='-optl-Wl,-rpath,$ORIGIN -optl-Wl,-soname,libsimplex.so -optl-Wl,--version-script=cbits/media-sandbox/hidden-symbols.map -flink-rts -threaded' \
       --constraint 'simplexmq +client_library' \
       --constraint 'simplex-chat +client_library'; \
     lib=$(ls -t /src/dist-newstyle/build/*/ghc-${GHC}/simplex-chat-*/build/libHSsimplex-chat-*-inplace-ghc${GHC}.so | head -1); \

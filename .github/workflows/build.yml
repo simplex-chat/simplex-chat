@@ -23,14 +23,38 @@ on:
         description: the branch that the changes are compared with
         type: string
         default: master
+      bench:
+        description: build at -O2 and run picture-bench on Linux x86-64 and Linux aarch64, and with bench_macos on macOS aarch64
+        type: boolean
+        default: false
+      bench_arm:
+        description: "picture-bench-arm builds at -O2 and runs picture-bench on an ubuntu-24.04-arm runner; the dispatch runs no other build or test job"
+        type: boolean
+        default: false
+      bench_cc:
+        description: "with bench or bench_arm: C options of simplex-chat, such as -O3, for one more picture-bench run"
+        type: string
+        default: ""
+      bench_macos:
+        description: "with bench: also build-macos on macos-latest aarch64, which uses paid minutes"
+        type: boolean
+        default: false
+      bench_quality:
+        description: "with bench_arm: picture-bench scores master's and the branch's outputs of scripts/ci/picture-quality.tsv with SSIMULACRA 2, in place of its sends"
+        type: boolean
+        default: false
+      bench_previews:
+        description: "with bench_arm: picture-bench opens the previews of scripts/ci/picture-quality.tsv's pictures and of 7 generated ones as received, with previewLimits, in place of its sends; it fails when one is refused"
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  opt: ${{ github.event_name == 'push' && 'O2' || 'O0' }}
-  ghc_options: ${{ github.event_name != 'push' && '--ghc-options=-O0' || '' }}
+  opt: ${{ (github.event_name == 'push' || inputs.bench) && 'O2' || 'O0' }}
+  ghc_options: ${{ github.event_name != 'push' && !inputs.bench && '--ghc-options=-O0' || '' }}
   release: ${{ startsWith(github.ref, 'refs/tags/v') }}
   branch: ${{ github.base_ref || github.event.merge_group.base_ref || github.ref_name }}
   cache_o0: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/master' || github.ref == 'refs/heads/stable') }}
@@ -91,6 +115,7 @@ jobs:
       ios-sim: ${{ steps.changes.outputs.ios-sim }}
       vlc: ${{ steps.changes.outputs.vlc }}
       store-service: ${{ steps.changes.outputs.store-service }}
+      sandbox-sanitizers: ${{ steps.changes.outputs.sandbox-sanitizers }}
       addon_tag: ${{ steps.addon.outputs.tag }}
       addon_draft: ${{ steps.addon.outputs.draft }}
       libs_latest: ${{ steps.latest_libs.outputs.tag }}
@@ -117,6 +142,7 @@ jobs:
 
       - name: Check changes
         id: changes
+        if: github.event_name != 'workflow_dispatch' || !inputs.bench_arm
         shell: bash
         env:
           BASE_BRANCH: ${{ inputs.base }}
@@ -186,6 +212,17 @@ jobs:
                 should_run: true, ghc: $ghc,
                 hash: "sha256:68434214381cb38287104e629fe8ee720167dd98cbb36ab1cbbab342515fa6ab",
                 vlc_checks: (if $vlc then "check audio" else "" end)
+              } else empty end,
+              if $reduced and $push then {
+                os: "24.04", os_underscore: "24_04", arch: "aarch64", runner: "ubuntu-24.04-arm",
+                should_run: true, ghc: $ghc,
+                hash: "sha256:68434214381cb38287104e629fe8ee720167dd98cbb36ab1cbbab342515fa6ab"
+              } else empty end,
+              if ($push | not) and $haskell then {
+                os: "24.04", os_underscore: "24_04", arch: "aarch64", runner: "ubuntu-24.04-arm",
+                should_run: true, ghc: $ghc,
+                hash: "sha256:68434214381cb38287104e629fe8ee720167dd98cbb36ab1cbbab342515fa6ab",
+                tests: "/Media sandbox/\n/Image resize/", aeabi_check: true
               } else empty end
             ]')
           echo "$matrix" | jq .
@@ -303,8 +340,10 @@ jobs:
       - name: Checkout Code
         if: matrix.should_run == true || matrix.packages == true || matrix.scope_tests == true || matrix.vlc_checks
         uses: actions/checkout@v3
-        with:
-          submodules: recursive
+
+      - name: Checkout submodules
+        if: matrix.should_run == true || matrix.packages == true || matrix.scope_tests == true || matrix.vlc_checks
+        run: scripts/ci/submodules.sh --depth 1
 
       - name: Get UID and GID
         id: ids
@@ -473,6 +512,7 @@ jobs:
         shell: docker exec -t builder sh -eu {0}
         run: |
           scripts/ci/prune-old-builds.sh dist-newstyle
+          cbits/media-sandbox/tools/prepare.sh
           cabal update
           cabal build -j --enable-tests ${{ env.ghc_options }} ${{ env.cabal_targets }}
           mkdir -p /out
@@ -548,7 +588,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}/desktop-core-linux-x86_64.tar.gz
-          key: desktop-core-linux-x86_64-${{ hashFiles('src/**', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'scripts/desktop/build-lib-linux.sh') }}
+          key: desktop-core-linux-x86_64-${{ hashFiles('src/**', 'cbits/**', '!cbits/media-sandbox/generated/**', '.gitmodules', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'scripts/desktop/build-lib-linux.sh') }}
 
       - name: Upload library
         if: needs.maybe-release.outputs.libs_tag && matrix.libs
@@ -696,8 +736,17 @@ jobs:
           docker run -d --name postgres -p 5432:5432 -e POSTGRES_HOST_AUTH_METHOD=trust postgres:17 -c max_connections=3000 -c fsync=off
           timeout 60 sh -c 'until pg_isready -h localhost; do sleep 1; done'
 
+      - name: Run picture benchmark
+        if: matrix.should_run == true && (inputs.bench || matrix.bench) && !matrix.postgres
+        shell: bash
+        env:
+          BENCH_CC: ${{ inputs.bench_cc }}
+          BENCH_QUALITY: ${{ inputs.bench_quality }}
+          BENCH_PREVIEWS: ${{ inputs.bench_previews }}
+        run: scripts/ci/picture-bench.sh docker exec builder
+
       - name: Mount RAM disk for tests
-        if: matrix.should_run == true && matrix.arch == 'x86_64'
+        if: matrix.should_run == true && (matrix.arch == 'x86_64' || matrix.tests)
         shell: bash
         run: |
           mkdir -p tests/tmp
@@ -706,15 +755,27 @@ jobs:
 
       - name: Run tests
         id: tests
-        if: matrix.should_run == true && matrix.arch == 'x86_64'
+        if: matrix.should_run == true && (matrix.arch == 'x86_64' || matrix.tests)
         timeout-minutes: 120
         shell: bash
         env:
           REDUCED: ${{ needs.maybe-release.outputs.reduced }}
-          TESTS: ${{ github.event_name == 'workflow_dispatch' && inputs.tests || '' }}
-          PR_BODY: ${{ github.event.pull_request.draft == true && github.event.pull_request.body || '' }}
+          TESTS: ${{ matrix.tests || (github.event_name == 'workflow_dispatch' && inputs.tests || '') }}
+          PR_BODY: ${{ !matrix.tests && github.event.pull_request.draft == true && github.event.pull_request.body || '' }}
           ATTEMPTS: ${{ (github.ref == 'refs/heads/stable' || startsWith(github.ref, 'refs/tags/v')) && 3 || 1 }}
         run: scripts/ci/run-tests.sh timeout ${{ env.test_timeout || '35m' }} ./simplex-chat-test ${{ !matrix.postgres && '--jobs=8' || '' }}
+
+      - name: Install the armv7 cross compiler and qemu-user
+        if: matrix.should_run == true && matrix.aeabi_check
+        shell: bash
+        run: docker exec -u root builder apt-get install -y gcc-arm-linux-gnueabihf qemu-user
+
+      - name: Compare the conversions of aeabi.c with GCC's on armv7
+        if: matrix.should_run == true && matrix.aeabi_check
+        shell: docker exec -t builder sh -eu {0}
+        run: |
+          arm-linux-gnueabihf-gcc -O2 -march=armv7-a -mfpu=vfpv3-d16 -mfloat-abi=hard -static cbits/media-sandbox/tools/aeabi-check.c -o /tmp/aeabi-check
+          qemu-arm /tmp/aeabi-check
 
       - name: Run store tests
         if: ${{ !cancelled() && steps.tests.outcome != 'skipped' && matrix.postgres == true && needs.maybe-release.outputs.reduced == 'true' && needs.maybe-release.outputs.store-service == 'true' }}
@@ -838,7 +899,7 @@ jobs:
 
       - name: Remove -O2 build directory
         id: remove-o2
-        if: env.cache_o0 == 'true' && matrix.arch == 'x86_64' && !cancelled() && steps.build-cli.outcome == 'success'
+        if: env.cache_o0 == 'true' && (matrix.arch == 'x86_64' || matrix.runner == 'ubuntu-24.04-arm') && !cancelled() && steps.build-cli.outcome == 'success'
         shell: docker exec -t builder sh -eu {0}
         run: find dist-newstyle -mindepth 1 -maxdepth 1 ! -name src -exec rm -rf {} +
 
@@ -872,6 +933,32 @@ jobs:
             !dist-newstyle/src
           key: ${{ steps.keys.outputs.dist }}-O0-${{ env.branch }}-${{ github.sha }}
 
+  picture-bench-arm:
+    name: "picture-bench on ubuntu-24.04-arm"
+    needs: maybe-release
+    if: github.event_name == 'workflow_dispatch' && inputs.bench_arm
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: write
+      packages: write
+    env:
+      image_cache: ghcr.io/${{ github.repository_owner }}/simplex-chat-build-cache:${{ matrix.os }}-${{ matrix.arch }}-ghc${{ matrix.ghc }}
+      opt: O2
+      ghc_options: ""
+      cache_o0: false
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ["24.04"]
+        os_underscore: ["24_04"]
+        arch: [aarch64]
+        runner: ["ubuntu-24.04-arm"]
+        ghc: ["${{ needs.maybe-release.outputs.GHC_VER }}"]
+        hash: ["sha256:68434214381cb38287104e629fe8ee720167dd98cbb36ab1cbbab342515fa6ab"]
+        should_run: [true]
+        bench: [true]
+    steps: *linux-steps
+
 # =================================
 #   Linux PostgreSQL Library Build
 # =================================
@@ -884,6 +971,9 @@ jobs:
     steps:
       - name: Checkout Code
         uses: actions/checkout@v3
+
+      - name: Checkout submodules
+        run: scripts/ci/submodules.sh --depth 1
 
       - name: Get UID and GID
         id: ids
@@ -1032,7 +1122,7 @@ jobs:
   build-macos:
     name: "${{ matrix.os }} (CLI,Desktop), GHC: ${{ matrix.ghc }}"
     needs: maybe-release
-    if: needs.maybe-release.outputs.reduced != 'true' && github.event_name == 'push'
+    if: (needs.maybe-release.outputs.reduced != 'true' && github.event_name == 'push') || (inputs.bench && inputs.bench_macos && needs.maybe-release.outputs.haskell == 'true')
     runs-on: ${{ matrix.os }}
     concurrency:
       group: ${{ github.workflow }}-${{ github.ref }}-macos-${{ matrix.os }}-${{ needs.maybe-release.outputs.libs_tag }}
@@ -1054,14 +1144,16 @@ jobs:
             cli_asset_name: simplex-chat-macos-x86-64
             desktop_asset_name: simplex-desktop-macos-x86_64.dmg
             openssl_dir: "/usr/local/opt"
-            should_run: ${{ needs.maybe-release.outputs.haskell == 'true' }}
+            should_run: ${{ needs.maybe-release.outputs.haskell == 'true' && !inputs.bench }}
             vlc_checks: ${{ needs.maybe-release.outputs.vlc == 'true' && 'check' || '' }}
     steps:
       - name: Checkout Code
         if: matrix.should_run == true
         uses: actions/checkout@v3
-        with:
-          submodules: recursive
+
+      - name: Checkout submodules
+        if: matrix.should_run == true
+        run: scripts/ci/submodules.sh --depth 1
 
       - name: Point Command Line Tools SDK to Xcode SDK
         if: matrix.should_run == true
@@ -1203,6 +1295,7 @@ jobs:
         shell: bash
         run: |
           scripts/ci/prune-old-builds.sh dist-newstyle
+          cbits/media-sandbox/tools/prepare.sh
           cabal build -j --enable-tests ${{ env.ghc_options }}
           path=$(cabal list-bin simplex-chat | tail -n 1)
           echo "bin_path=$path" >> $GITHUB_OUTPUT
@@ -1272,6 +1365,13 @@ jobs:
           github_ref: ${{ github.ref }}
           github_token: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Run picture benchmark
+        if: matrix.should_run == true && inputs.bench
+        shell: bash
+        env:
+          BENCH_CC: ${{ inputs.bench_cc }}
+        run: scripts/ci/picture-bench.sh
+
       - name: Mount RAM disk for tests
         if: matrix.should_run == true && matrix.arch == 'aarch64'
         shell: bash
@@ -1288,9 +1388,20 @@ jobs:
           ln -s /usr/bin/sqlite3 "$RUNNER_TEMP/sqlite3/sqlite3"
           echo "$RUNNER_TEMP/sqlite3" >> "$GITHUB_PATH"
 
+      - name: Run picture sandbox tests
+        if: matrix.should_run == true && matrix.arch == 'x86_64' && !inputs.bench
+        timeout-minutes: 30
+        shell: bash
+        env:
+          TESTS: "/Media sandbox/\n/Image resize/"
+          ATTEMPTS: ${{ (github.ref == 'refs/heads/stable' || startsWith(github.ref, 'refs/tags/v')) && 3 || 1 }}
+        run: |
+          mkdir -p tests/tmp
+          scripts/ci/run-tests.sh "$(cabal list-bin simplex-chat-test ${{ env.ghc_options }} | tail -n 1)"
+
       - name: Run tests
         id: tests
-        if: matrix.should_run == true && matrix.arch == 'aarch64'
+        if: matrix.should_run == true && matrix.arch == 'aarch64' && !inputs.bench
         timeout-minutes: 120
         shell: bash
         run: |
@@ -1411,7 +1522,7 @@ jobs:
     uses: ./.github/workflows/ios.yml
     with:
       stubs: ${{ needs.maybe-release.outputs.ios == 'true' }}
-      core: ${{ needs.maybe-release.outputs.ios-sim == 'true' || (needs.maybe-release.outputs.reduced != 'true' && (needs.maybe-release.outputs.core_changed == 'true' || github.event_name == 'push')) }}
+      core: ${{ (needs.maybe-release.outputs.ios-sim == 'true' || (needs.maybe-release.outputs.reduced != 'true' && (needs.maybe-release.outputs.core_changed == 'true' || github.event_name == 'push'))) && !inputs.bench }}
       nix: ${{ needs.maybe-release.outputs.ios-core == 'true' }}
 
   linux-apps:
@@ -1442,6 +1553,35 @@ jobs:
       cancel-in-progress: ${{ github.event_name != 'push' }}
     uses: ./.github/workflows/android-armv7a.yml
 
+  sandbox-sanitizers:
+    name: "Sandbox under ASan and UBSan, ${{ matrix.memory }}"
+    needs: maybe-release
+    if: needs.maybe-release.outputs.sandbox-sanitizers == 'true' && !inputs.bench
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    concurrency:
+      group: ${{ github.workflow }}-${{ github.ref }}-sandbox-sanitizers-${{ matrix.memory }}
+      cancel-in-progress: ${{ github.event_name != 'push' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        memory: [bounds, guard]
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v3
+
+      - name: Checkout submodules
+        run: scripts/ci/submodules.sh --depth 1
+
+      - name: Remove the git metadata
+        if: matrix.memory == 'guard'
+        run: find . -name .git -prune -exec rm -rf {} +
+
+      - name: Build the sandbox with ASan and UBSan and replay the test images
+        run: cbits/media-sandbox/tools/sanitize.sh 0 ${{ matrix.memory }}
+
 # =========================
 #      Windows Build
 # =========================
@@ -1466,8 +1606,10 @@ jobs:
     steps:
       - name: Checkout Code
         uses: actions/checkout@v3
-        with:
-          submodules: recursive
+
+      - name: Checkout submodules
+        shell: bash
+        run: scripts/ci/submodules.sh --depth 1
 
       - name: Prepare build
         id: prepare
@@ -1497,6 +1639,7 @@ jobs:
           pacboy: >-
             toolchain:p
             cmake:p
+            python:p
 
       - name: Compute cache key prefixes
         id: keys
@@ -1584,11 +1727,26 @@ jobs:
           scripts/ci/prune-old-builds.sh dist-newstyle
           rm -rf dist-newstyle/src/direct-sq* dist-newstyle/src/simplexmq* dist-newstyle/src/hs-jpeg-t* dist-newstyle/src/JuicyPixe*
           sed -i "s/, unix /--, unix /" simplex-chat.cabal
+          cbits/media-sandbox/tools/prepare.sh
           cabal build -j --enable-tests ${{ env.ghc_options }}
           rm -rf dist-newstyle/src/direct-sq* dist-newstyle/src/simplexmq* dist-newstyle/src/hs-jpeg-t* dist-newstyle/src/JuicyPixe*
           path=$(cabal list-bin simplex-chat | tail -n 1)
           echo "bin_path=$path" >> $GITHUB_OUTPUT
           echo "bin_hash=$(echo SHA2-256\(${{ matrix.cli_asset_name }}\)= $(openssl sha256 $path | cut -d' ' -f 2))" >> $GITHUB_OUTPUT
+
+      - name: Run picture sandbox tests
+        if: steps.windows_cli_build.outcome == 'success'
+        timeout-minutes: 30
+        shell: msys2 {0}
+        env:
+          MSYS2_ARG_CONV_EXCL: "*"
+          TESTS: "/Media sandbox/\n/Image resize/"
+          ATTEMPTS: ${{ (github.ref == 'refs/heads/stable' || startsWith(github.ref, 'refs/tags/v')) && 3 || 1 }}
+        run: |
+          export PATH=$PATH:/c/ghcup/bin:$(echo /c/tools/ghc-*/bin || echo):$PWD/dist-newstyle/openssl-3.0.15
+          mkdir -p tests/tmp
+          rm -rf dist-newstyle/src/direct-sq* dist-newstyle/src/simplexmq* dist-newstyle/src/hs-jpeg-t* dist-newstyle/src/JuicyPixe*
+          scripts/ci/run-tests.sh "$(cabal list-bin simplex-chat-test ${{ env.ghc_options }} | tail -n 1)"
 
       - name: Compute dependency cache key
         id: hash-deps
@@ -1961,7 +2119,7 @@ jobs:
             --types "$TYPES" --nodejs "$NODEJS" --mcp "$MCP" --python "$PYTHON"
 
   all-ok:
-    needs: [maybe-release, build-linux, build-linux-postgres, test-postgres, build-macos, ios, linux-apps, android-armv7a, build-windows, releases, publish, record]
+    needs: [maybe-release, build-linux, picture-bench-arm, build-linux-postgres, test-postgres, build-macos, ios, linux-apps, android-armv7a, sandbox-sanitizers, build-windows, releases, publish, record]
     if: always()
     runs-on: ubuntu-latest
     steps:
