@@ -41,6 +41,7 @@ import chat.simplex.common.model.FileProtocol
 import chat.simplex.common.model.LinkPreview
 import chat.simplex.common.model.MsgContent
 import chat.simplex.common.model.NotificationPreviewMode
+import chat.simplex.common.model.RemoteHostInfo
 import chat.simplex.common.model.SimplexLinkMode
 import chat.simplex.common.model.User
 import chat.simplex.common.model.UserLike
@@ -857,6 +858,57 @@ class BackgroundDecodeTest {
       pictures.close()
       clearImageCaches()
       picture.delete()
+    }
+  }
+
+  @Test
+  fun aFullScreenClosedDuringItsRemoteFileRequestLeavesTheFileLoaded() {
+    awaitDecodes()
+    val preview = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.GREEN))
+    val storePath = "test-${UUID.randomUUID()}"
+    val name = "remote-${UUID.randomUUID()}.png"
+    val request = CryptoFile(name, null)
+    val file = CIFile(fileId = 1, fileName = name, fileSize = 1, fileSource = request, fileStatus = CIFileStatus.RcvComplete, fileProtocol = FileProtocol.XFTP)
+    val requested = CountDownLatch(1)
+    val sent = CountDownLatch(1)
+    val host = chatModel.currentRemoteHost.value
+    val user = chatModel.currentUser.value
+    val windowState = simplexWindowState.windowState
+    val sendCmd = chatSendCmdRetry
+    val pictures = FakePictures()
+    try {
+      chatModel.currentRemoteHost.value = RemoteHostInfo(remoteHostId = 1, hostDeviceName = "mobile", storePath = storePath, bindAddress_ = null, bindPort_ = null, sessionState = null)
+      chatModel.currentUser.value = User.sampleData
+      val path = getAppFilePath(name)
+      chatSendCmdRetry = { _, cmd, _ ->
+        if (cmd.startsWith("/get remote file ")) {
+          requested.countDown()
+          sent.await(DECODE_WAIT_SECONDS, TimeUnit.SECONDS)
+          File(path).also { it.parentFile.mkdirs(); it.writeBytes(png(java.awt.Color.BLUE)) }
+        }
+        """{"result": {"type": "cmdOk"}}"""
+      }
+      simplexWindowState.windowState = WindowState(size = DpSize(400.dp, 300.dp))
+      runBlocking(Dispatchers.Swing) {
+        ImageComposeScene(400, 300, Density(1f), coroutineContext = Dispatchers.Unconfined) {
+          ImageFullScreenView({ gallery(path, file, preview, null) }) {}
+        }.use { scene ->
+          scene.renderDecoded(0)
+          assertTrue(requested.await(DECODE_WAIT_SECONDS, TimeUnit.SECONDS), "the file is not requested")
+        }
+      }
+      sent.countDown()
+      until { getLoadedFilePath(file) != null }
+    } finally {
+      sent.countDown()
+      chatSendCmdRetry = sendCmd
+      chatModel.currentRemoteHost.value = host
+      chatModel.currentUser.value = user
+      simplexWindowState.windowState = windowState
+      CIFile.cachedRemoteFileRequests.remove(request)
+      pictures.close()
+      clearImageCaches()
+      File(remoteHostsDir, storePath).deleteRecursively()
     }
   }
 
