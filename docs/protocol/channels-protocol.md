@@ -197,7 +197,7 @@ see [Signing scope](./channels-overview.md#signing-scope-roster-only-content-opt
 | `x.info` | Update member profile | Required (unverified allowed between subscribers) |
 | `x.msg.new` | Content message | Optional |
 | `x.msg.update` | Edit message | Optional |
-| `x.msg.cont` | Continuation of a long message | Never; the head lists its hash |
+| `x.msg.cont` | Continue message | Never |
 | `x.msg.del` | Delete message | Optional |
 
 Senders sign content messages by the rules of [Signed messages](./simplex-chat.md#signed-messages):

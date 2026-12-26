@@ -320,11 +320,11 @@
       "properties": {
         "partLength": {
           "type": "int32",
-          "metadata": {"comment": "the length of the continuation's text, in Unicode code points"}
+          "metadata": {"comment": "in code points"}
         },
         "partHash": {
           "ref": "base64url",
-          "metadata": {"comment": "SHA-256 of the continuation's text in UTF-8"}
+          "metadata": {"comment": "SHA-256 of UTF-8 text"}
         }
       }
     },

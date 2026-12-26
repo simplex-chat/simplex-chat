@@ -352,8 +352,7 @@ See `/definition/msgContent` in [JTD schema](./simplex-chat.schema.json) for mes
 
 Optional `priority` property: -1 is silent (no notification), 0 or absent is normal, 1 is high (notifies as a mention). High priority is accepted only in groups, from the roles allowed by the group preference `msgPriority`; otherwise the message is received as normal.
 
-Optional `moreParts` property lists the length and hash of each text continuation, sent in `x.msg.cont` messages.
-The text then ends with the line `!- ... (long message, upgrade the app)!`, which receiving clients remove.
+Optional `moreParts` property lists the length and hash of each text continuation in `x.msg.cont`.
 
 ### x.msg.update - update of the previously sent message
 
@@ -367,8 +366,7 @@ Optional properties `mentions`, `ttl`, `live`, `scope`, `asGroup` and `moreParts
 
 ### x.msg.cont - continuation of a long message
 
-This message appends `text` to the chat item `msgId`, sent right after `x.msg.new` or `x.msg.update` with `moreParts`.
-Receiving clients append only the continuation that matches the next entry of `moreParts`.
+This message appends `text` to the chat item `msgId` when it matches the next entry of its `moreParts`.
 
 ### x.msg.del - request to delete previously sent message
 
