@@ -428,7 +428,7 @@ Apps, the relay bar (ComposeView.kt:1965-2060, :2227-2251; ComposeView.swift:794
 - `userCantSendReason(allRelaysBroken = noActiveRelays)` returns "can't broadcast", as now
   (ComposeView.kt:1304; ChatModel.kt:1870-1871);
 - a relay with `deliverySuspended` is "suspended" with a red dot in the bar
-  (`RelayStatusIndicator`, AddChannelView.kt:601-631; AddChannelView.swift:487-510),
+  (`RelayStatusIndicator`, AddChannelView.kt:601-632; AddChannelView.swift:487-510),
   and "suspended" in "Chat relays", in the colour of the other statuses
   (`ownerRelayStatusText`, ChannelRelaysView.kt:178-193; ChannelRelaysView.swift:112).
 
