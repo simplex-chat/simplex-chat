@@ -457,7 +457,7 @@ private fun loadedPictureSize(path: String, cryptoArgs: CryptoFileArgs?, scope: 
 @Composable
 fun rememberMediaSize(media: CIMedia?, dataUri: String, preview: ImageBitmap?, file: CIFile? = null): IntSize {
   val scope = LocalPictureScope.current
-  val path = remember(file, media?.sizeFrom, CIFile.cachedRemoteFileRequests.toList()) { if (media?.sizeFrom == CIMediaSize.File) null else getLoadedFilePath(file) }
+  val path = if (file == null || media?.sizeFrom == CIMediaSize.File) null else remember(file, CIFile.cachedRemoteFileRequests.toList()) { getLoadedFilePath(file) }
   val loaded = remember(path) { mutableStateOf(path?.let { loadedPictureSizes[it] }) }
   if (path != null && loaded.value == null) {
     LaunchedEffect(path) {
