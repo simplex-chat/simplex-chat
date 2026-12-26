@@ -140,12 +140,7 @@ fun openPicture(source: String, cryptoArgs: CryptoFileArgs?, origin: PictureOrig
   try {
     val info = IntArray(7)
     val image = chatImageOpen(source, cryptoArgs?.fileKey, cryptoArgs?.fileNonce, origin.code, box.width, box.height, info)
-    when (info[0]) {
-      0, 3, 4 -> PictureResult.Opened(PictureFrames(image, info))
-      1 -> PictureResult.Unsupported
-      5 -> PictureResult.Failed
-      else -> PictureResult.Refused
-    }
+    pictureResult(info[0]) { PictureFrames(image, info) }
   } catch (e: Throwable) {
     Log.e(TAG, "openPicture error: $e")
     PictureResult.Failed
@@ -161,16 +156,18 @@ private fun readPictureSize(source: String, cryptoArgs: CryptoFileArgs?, origin:
   try {
     val info = IntArray(7)
     chatImageOpen(source, cryptoArgs?.fileKey, cryptoArgs?.fileNonce, origin.code, 0, 0, info)
-    when (info[0]) {
-      0, 3, 4 -> PictureResult.Opened(IntSize(info[1], info[2]))
-      1 -> PictureResult.Unsupported
-      5 -> PictureResult.Failed
-      else -> PictureResult.Refused
-    }
+    pictureResult(info[0]) { IntSize(info[1], info[2]) }
   } catch (e: Throwable) {
     Log.e(TAG, "pictureSize error: $e")
     PictureResult.Failed
   }
+
+private inline fun <T> pictureResult(status: Int, opened: () -> T): PictureResult<T> = when (status) {
+  0, 3, 4 -> PictureResult.Opened(opened())
+  1 -> PictureResult.Unsupported
+  5 -> PictureResult.Failed
+  else -> PictureResult.Refused
+}
 
 fun decodePicture(source: String, cryptoArgs: CryptoFileArgs?, origin: PictureOrigin, box: IntSize, pauseBeforeRetry: () -> Boolean = ::pauseBeforePreviewRetry): PictureResult<Pair<ImageBitmap, Boolean>> {
   if (origin == PictureOrigin.OthersPreview) awaitPreviewWarmUp()
