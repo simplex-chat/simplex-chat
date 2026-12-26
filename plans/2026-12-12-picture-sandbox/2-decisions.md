@@ -220,6 +220,12 @@ of the earlier plans on #8315 (plans/2026-11-22-core-webp-decoding.md, 2026-11-2
 - Decision: a GIF that does not move is resized like any other picture when it is sent, on every platform.
 - Shapes: R3
 
+### D66 (C2, 28 Nov). The desktop app's bounds of animations on every platform
+- Decision: the desktop app's bounds of played animations, sides of at most 4096, at most 1920 × 1920 pixels and a
+  file of at most 32 MiB, and its playback apply on every platform; an animation outside the bounds shows its first
+  frame.
+- Shapes: R7
+
 ### D25 (C7, 30 Nov). Frames of animations
 - Decision: animations of 2 to 1,000 frames are played.
 - Shapes: R7
