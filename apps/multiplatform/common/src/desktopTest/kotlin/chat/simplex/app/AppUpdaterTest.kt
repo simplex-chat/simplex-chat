@@ -353,6 +353,7 @@ class AppUpdaterTest {
     System.setProperty(RESOURCES_DIR, resources.path)
     appPrefs.appSkippedUpdate.set("")
     appPrefs.networkUseSocksProxy.set(false)
+    ChatModel.chatRunning.value = true
   }
 
   @AfterTest
@@ -468,6 +469,37 @@ class AppUpdaterTest {
       assertReloadOffered()
       assertEquals(listOf(TEST_RELEASES, "/${uiZipName(installedBase)}"), requests.toList())
       assertEquals(toasts.map { it.first } + "Downloading app update, don't close the app", simplexWindowState.toasts.map { it.first })
+    }
+  }
+
+  @Test
+  fun uiUpdateDownloadedWhileTheChatStartsOffersReloadOnceItRuns() {
+    ChatModel.chatRunning.value = null
+    val zip = uiZip(bundle(nextCode, installedBase))
+    serveUiUpdate(zip)
+    updateCheck(AppUpdatesChannel.INTERNAL) {
+      press(uiDownloadButton(zip.size.toLong()))
+      val staged = uiUpdatesDir.resolve("$nextCode")
+      waitUntil(timeoutMillis = 5_000) { staged.list()?.toSet() == setOf("ui.json", "ui.json.sig", "ui-1.jar") && !tmpDir.resolve(uiZipName(installedBase)).exists() }
+      Thread.sleep(1_500)
+      waitForIdle()
+      onAllNodesWithText("Reload now").assertCountEquals(0)
+      ChatModel.chatRunning.value = true
+      awaitText("Reload now")
+      assertReloadOffered()
+    }
+  }
+
+  @Test
+  fun uiUpdateStagedBeforeTheChatStartsOffersReloadOnceItRuns() {
+    ChatModel.chatRunning.value = null
+    bundleDir(nextCode, installedBase, root = uiUpdatesDir)
+    serveUiUpdate(uiZip(bundle(nextCode, installedBase)))
+    updateCheck(AppUpdatesChannel.INTERNAL) {
+      assertFalse(AlertManager.shared.hasAlertsShown())
+      ChatModel.chatRunning.value = true
+      awaitText("Reload now")
+      assertReloadOffered()
     }
   }
 
