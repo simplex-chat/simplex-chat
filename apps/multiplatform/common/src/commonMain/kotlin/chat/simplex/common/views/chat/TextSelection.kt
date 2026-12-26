@@ -1,5 +1,6 @@
 package chat.simplex.common.views.chat
 
+import chat.simplex.common.ui.theme.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -566,9 +567,9 @@ fun SelectionCopyButton() {
         Modifier
             .offset { manager.copyButtonOffset(draggingDown, gap, buttonSize) }
             .onSizeChanged { buttonSize = it }
-            .background(MaterialTheme.colors.surface, RoundedCornerShape(20.dp))
-            .border(1.dp, MaterialTheme.colors.onSurface.copy(alpha = 0.12f), RoundedCornerShape(20.dp))
-            .clip(RoundedCornerShape(20.dp))
+            .background(surfaceContainerHighColor(), RoundedCornerShape(18.dp))
+            .border(1.dp, outlineVariantColor(), RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(18.dp))
             .clickable {
                 manager.onCopySelection?.invoke()
                 manager.clearSelection()

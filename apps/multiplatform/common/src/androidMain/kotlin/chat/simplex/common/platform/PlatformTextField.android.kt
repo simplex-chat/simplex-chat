@@ -37,6 +37,7 @@ import chat.simplex.common.helpers.toURI
 import chat.simplex.common.model.ChatController.appPrefs
 import chat.simplex.common.model.ChatModel
 import chat.simplex.common.ui.theme.CurrentColors
+import chat.simplex.common.ui.theme.onSurfaceVariantColor
 import chat.simplex.common.views.chat.*
 import chat.simplex.common.views.helpers.*
 import chat.simplex.res.*
@@ -64,12 +65,12 @@ actual fun PlatformTextField(
 ) {
   val cs = composeState.value
   val textColor = MaterialTheme.colors.onBackground
-  val hintColor = MaterialTheme.colors.secondary
-  val padding = PaddingValues(0.dp, 7.dp, 50.dp, 0.dp)
-  val paddingStart = 0
-  val paddingTop = with(LocalDensity.current) { 7.dp.roundToPx() }
-  val paddingEnd = with(LocalDensity.current) { 50.dp.roundToPx() }
-  val paddingBottom = with(LocalDensity.current) { 7.dp.roundToPx() }
+  val hintColor = onSurfaceVariantColor()
+  val padding = PaddingValues(12.dp, 9.dp, 12.dp, 0.dp)
+  val paddingStart = with(LocalDensity.current) { 12.dp.roundToPx() }
+  val paddingTop = with(LocalDensity.current) { 9.dp.roundToPx() }
+  val paddingEnd = with(LocalDensity.current) { 12.dp.roundToPx() }
+  val paddingBottom = with(LocalDensity.current) { 9.dp.roundToPx() }
   var showKeyboard by remember { mutableStateOf(false) }
   var freeFocus by remember { mutableStateOf(false) }
   LaunchedEffect(cs.contextItem) {
@@ -140,7 +141,7 @@ actual fun PlatformTextField(
     editText.hint = placeholder
     editText.setHintTextColor(hintColor.toArgb())
     if (Build.VERSION.SDK_INT >= 29) {
-      editText.textCursorDrawable?.let { DrawableCompat.setTint(it, CurrentColors.value.colors.secondary.toArgb()) }
+      editText.textCursorDrawable?.let { DrawableCompat.setTint(it, CurrentColors.value.colors.primary.toArgb()) }
     } else {
       try {
         val f: Field = TextView::class.java.getDeclaredField("mCursorDrawableRes")
@@ -207,7 +208,7 @@ private fun ComposeOverlay(text: String, textStyle: MutableState<TextStyle>, pad
   Text(
     text,
     Modifier.padding(padding),
-    color = MaterialTheme.colors.secondary,
+    color = onSurfaceVariantColor(),
     style = textStyle.value.copy(fontStyle = FontStyle.Italic)
   )
 }

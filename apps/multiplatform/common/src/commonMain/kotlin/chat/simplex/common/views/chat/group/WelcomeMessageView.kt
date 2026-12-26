@@ -111,7 +111,7 @@ private fun GroupWelcomeLayout(
       }
       SectionTextFooter(
         if (!welcomeTextFitsLimit(wt)) { generalGetString(MR.strings.message_too_large) } else "",
-        color = if (welcomeTextFitsLimit(wt)) MaterialTheme.colors.secondary else Color.Red
+        color = if (welcomeTextFitsLimit(wt)) MaterialTheme.colors.secondary else MaterialTheme.colors.error
       )
 
       Spacer(Modifier.size(8.dp))

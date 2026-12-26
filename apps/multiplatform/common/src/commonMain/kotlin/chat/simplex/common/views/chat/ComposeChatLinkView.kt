@@ -12,6 +12,9 @@ import chat.simplex.common.model.MsgChatLink
 import chat.simplex.common.ui.theme.appColors
 import chat.simplex.common.views.helpers.ProfileImage
 import chat.simplex.common.views.helpers.centeredIn
+import chat.simplex.common.views.chat.item.messageLinkColor
+import chat.simplex.common.views.chat.item.messageSecondaryColor
+import chat.simplex.common.views.chat.item.messageTextColor
 import dev.icerock.moko.resources.compose.painterResource
 import chat.simplex.res.*
 
@@ -22,6 +25,9 @@ fun ComposeChatLinkView(
   cancelPreview: () -> Unit
 ) {
   val sentColor = MaterialTheme.appColors.sentMessage
+  val contentColor = messageTextColor(true)
+  val secondaryColor = messageSecondaryColor(true)
+  val linkColor = messageLinkColor(true)
   Row(
     Modifier
       .fillMaxWidth()
@@ -30,24 +36,24 @@ fun ComposeChatLinkView(
       .padding(start = 8.dp, top = 6.dp, bottom = 6.dp),
     verticalAlignment = Alignment.CenterVertically
   ) {
-    ProfileImage(size = 45.dp, image = chatLink.image, icon = chatLink.iconRes, modifier = Modifier.centeredIn(54.dp))
+    ProfileImage(size = 45.dp, image = chatLink.image, icon = chatLink.iconRes, color = secondaryColor, modifier = Modifier.centeredIn(54.dp))
     Column(
       Modifier.fillMaxWidth().weight(1f).padding(horizontal = 8.dp)
     ) {
-      Text(chatLink.displayName, maxLines = 1, overflow = TextOverflow.Ellipsis)
+      Text(chatLink.displayName, color = contentColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
       chatLink.shortDescription?.let { descr ->
         Text(
           descr,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
           style = MaterialTheme.typography.body2,
-          color = MaterialTheme.colors.secondary,
+          color = secondaryColor,
         )
       }
     }
     if (cancelEnabled) {
       IconButton(onClick = cancelPreview) {
-        Icon(painterResource(MR.images.ic_close), null, tint = MaterialTheme.colors.primary)
+        Icon(painterResource(MR.images.ic_close), null, tint = linkColor)
       }
     }
   }

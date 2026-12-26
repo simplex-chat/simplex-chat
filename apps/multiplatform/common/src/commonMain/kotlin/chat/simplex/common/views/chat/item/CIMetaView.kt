@@ -53,6 +53,8 @@ fun CIMetaView(
   lineHeightColor: Color = metaColor,
   timestampReplaced: Boolean = false,
   statusSpacer: Boolean = true,
+  primaryColor: Color = MaterialTheme.colors.primary,
+  errorColor: Color = MaterialTheme.colors.error,
 ) {
   val timeStyle = LocalTextStyle.current.merge(chatTextStyle(12.sp, lineHeightColor))
   Row(Modifier.padding(start = 3.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -78,7 +80,9 @@ fun CIMetaView(
         showViaProxy = showViaProxy,
         showTimestamp = showTimestamp && !timestampReplaced,
         layout = LocalChatLayout.current,
-        signedFileVerified = chatItem.file?.loaded
+        signedFileVerified = chatItem.file?.loaded,
+        primaryColor = primaryColor,
+        errorColor = errorColor
       )
     }
   }
@@ -100,6 +104,8 @@ private fun CIMetaText(
   layout: ChatLayoutMode,
   showViaProxy: Boolean,
   signedFileVerified: Boolean?,
+  primaryColor: Color,
+  errorColor: Color = MaterialTheme.colors.error,
 ) {
   val showSignature = appPreferences.privacyShowSignature.state.value
   val showEncryption = appPreferences.privacyShowEncryption.state.value
@@ -115,11 +121,11 @@ private fun CIMetaText(
   }
   if (showViaProxy && meta.sentViaProxy == true) {
     Spacer(Modifier.width(4.dp))
-    Icon(painterResource(MR.images.ic_arrow_forward), null, Modifier.height(17.dp), tint = MaterialTheme.colors.secondary)
+    Icon(painterResource(MR.images.ic_arrow_forward), null, Modifier.height(17.dp), tint = color)
   }
-  if (showStatus && (statusSpacer || meta.statusIcon(MaterialTheme.colors.primary, color, paleColor) != null)) {
+  if (showStatus && (statusSpacer || meta.statusIcon(primaryColor, color, paleColor) != null)) {
     Spacer(Modifier.width(4.dp))
-    val statusIcon = meta.statusIcon(MaterialTheme.colors.primary, color, paleColor)
+    val statusIcon = meta.statusIcon(primaryColor, color, paleColor)
     if (statusIcon != null) {
       val (icon, statusColor) = statusIcon
       if (meta.tallStatusIcon) {
@@ -140,7 +146,7 @@ private fun CIMetaText(
     StatusIconText(painterResource(MR.images.ic_verified), color)
   } else if (meta.msgVerified is MsgVerified.SigMissing) {
     Spacer(Modifier.width(4.dp))
-    StatusIconText(painterResource(MR.images.ic_verified_missing), Color.Red)
+    StatusIconText(painterResource(MR.images.ic_verified_missing), errorColor)
   }
 
   if (layout == ChatLayoutMode.Terminal && meta.isLive) {

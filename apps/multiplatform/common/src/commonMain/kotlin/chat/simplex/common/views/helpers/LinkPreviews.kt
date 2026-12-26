@@ -8,6 +8,7 @@ import androidx.compose.material.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.layoutId
 import dev.icerock.moko.resources.compose.painterResource
@@ -22,6 +23,10 @@ import chat.simplex.common.platform.*
 import chat.simplex.common.ui.theme.*
 import chat.simplex.common.views.chat.chatViewScrollState
 import chat.simplex.common.views.chat.item.CHAT_IMAGE_LAYOUT_ID
+import chat.simplex.common.views.chat.item.bubbleContentColor
+import chat.simplex.common.views.chat.item.messageLinkColor
+import chat.simplex.common.views.chat.item.messageSecondaryColor
+import chat.simplex.common.views.chat.item.messageTextColor
 import chat.simplex.common.views.chat.item.fixedMediaWidth
 import chat.simplex.common.views.chat.item.isTallMedia
 import chat.simplex.common.views.chat.item.mediaWidth
@@ -151,6 +156,9 @@ suspend fun getLinkPreview(url: String): LinkPreview? {
 @Composable
 fun ComposeLinkView(linkPreview: LinkPreview?, cancelPreview: () -> Unit, cancelEnabled: Boolean) {
   val sentColor = MaterialTheme.appColors.sentMessage
+  val contentColor = messageTextColor(true)
+  val secondaryColor = messageSecondaryColor(true)
+  val linkColor = messageLinkColor(true)
   Row(
     Modifier.fillMaxWidth().padding(top = 8.dp).background(sentColor),
     verticalAlignment = Alignment.CenterVertically
@@ -162,7 +170,7 @@ fun ComposeLinkView(linkPreview: LinkPreview?, cancelPreview: () -> Unit, cancel
       ) {
         CircularProgressIndicator(
           Modifier.size(16.dp),
-          color = MaterialTheme.colors.secondary,
+          color = bubbleContentColor(sentColor, MaterialTheme.colors.secondary),
           strokeWidth = 2.dp
         )
       }
@@ -178,10 +186,10 @@ fun ComposeLinkView(linkPreview: LinkPreview?, cancelPreview: () -> Unit, cancel
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp)
       ) {
-        Text(linkPreview.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(linkPreview.title, color = contentColor, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(
           linkPreview.uri, maxLines = 1, overflow = TextOverflow.Ellipsis,
-          color = MaterialTheme.colors.secondary,
+          color = secondaryColor,
           fontSize = 12.sp
         )
       }
@@ -191,7 +199,7 @@ fun ComposeLinkView(linkPreview: LinkPreview?, cancelPreview: () -> Unit, cancel
         Icon(
           painterResource(MR.images.ic_close),
           contentDescription = stringResource(MR.strings.icon_descr_cancel_link_preview),
-          tint = MaterialTheme.colors.primary,
+          tint = linkColor,
           modifier = Modifier.padding(10.dp)
         )
       }
@@ -200,7 +208,13 @@ fun ComposeLinkView(linkPreview: LinkPreview?, cancelPreview: () -> Unit, cancel
 }
 
 @Composable
-fun ChatItemLinkView(linkPreview: LinkPreview, showMenu: State<Boolean>, onLongClick: () -> Unit) {
+fun ChatItemLinkView(
+  linkPreview: LinkPreview,
+  showMenu: State<Boolean>,
+  contentColor: Color = LocalContentColor.current,
+  secondaryColor: Color = MaterialTheme.colors.secondary,
+  onLongClick: () -> Unit,
+) {
   val image = remember(linkPreview.image) { base64ToBitmap(linkPreview.image) }
   val tall = isTallMedia(image.width, image.height)
   Column(
@@ -219,11 +233,11 @@ fun ChatItemLinkView(linkPreview: LinkPreview, showMenu: State<Boolean>, onLongC
       contentScale = ContentScale.FillWidth,
     )
     Column(Modifier.padding(top = 6.dp).padding(horizontal = 12.dp)) {
-      Text(linkPreview.title, maxLines = 3, overflow = TextOverflow.Ellipsis, lineHeight = 22.sp, modifier = Modifier.padding(bottom = 4.dp))
+      Text(linkPreview.title, color = contentColor, maxLines = 3, overflow = TextOverflow.Ellipsis, lineHeight = 22.sp, modifier = Modifier.padding(bottom = 4.dp))
       if (linkPreview.description != "") {
-        Text(linkPreview.description, maxLines = 12, overflow = TextOverflow.Ellipsis, fontSize = 14.sp, lineHeight = 20.sp)
+        Text(linkPreview.description, color = contentColor, maxLines = 12, overflow = TextOverflow.Ellipsis, fontSize = 14.sp, lineHeight = 20.sp)
       }
-      Text(linkPreview.uri, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, color = MaterialTheme.colors.secondary)
+      Text(linkPreview.uri, maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, color = secondaryColor)
     }
   }
 }

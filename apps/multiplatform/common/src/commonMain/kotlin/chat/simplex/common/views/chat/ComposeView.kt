@@ -1292,7 +1292,7 @@ fun ComposeView(
       is ComposeContextItem.ForwardingItems -> ContextItemView(contextItem.chatItems, painterResource(MR.images.ic_forward), showSender = false,  chatInfo = chat.chatInfo) {
         composeState.value = composeState.value.copy(contextItem = ComposeContextItem.NoContextItem)
       }
-      is ComposeContextItem.ReportedItem -> ContextItemView(listOf(contextItem.chatItem), painterResource(MR.images.ic_flag), chatInfo = chat.chatInfo, contextIconColor = Color.Red) {
+      is ComposeContextItem.ReportedItem -> ContextItemView(listOf(contextItem.chatItem), painterResource(MR.images.ic_flag), chatInfo = chat.chatInfo, contextIconColor = messageErrorColor(contextItem.chatItem.chatDir.sent)) {
         composeState.value = composeState.value.copy(contextItem = ComposeContextItem.NoContextItem)
       }
     }
@@ -1333,7 +1333,7 @@ fun ComposeView(
   }
 
   @Composable
-  fun AttachmentButton() {
+  fun AttachmentButton(outer: Boolean = false) {
     val isGroupAndProhibitedFiles =
       chatsCtx.secondaryContextFilter == null
           && chat.chatInfo is ChatInfo.Group
@@ -1353,37 +1353,48 @@ fun ComposeView(
           && sendMsgEnabled.value
           && !isGroupAndProhibitedFiles
           && !nextSendGrpInv.value
-    IconButton(
-      attachmentClicked,
-      enabled = attachmentEnabled
-    ) {
-      Icon(
-        painterResource(MR.images.ic_attach_file_filled_500),
+    if (outer) {
+      ComposeOuterActionButton(
+        icon = painterResource(MR.images.ic_add),
         contentDescription = stringResource(MR.strings.attach),
-        tint = if (attachmentEnabled) MaterialTheme.colors.primary else MaterialTheme.colors.secondary,
-        modifier = Modifier
-          .size(28.dp)
-          .clip(CircleShape)
+        enabled = attachmentEnabled,
+        onClick = attachmentClicked
       )
+    } else {
+      IconButton(
+        attachmentClicked,
+        enabled = attachmentEnabled,
+        modifier = Modifier.size(44.dp)
+      ) {
+        Icon(
+          painterResource(MR.images.ic_add),
+          contentDescription = stringResource(MR.strings.attach),
+          tint = if (attachmentEnabled) MaterialTheme.colors.onSurface else MaterialTheme.colors.secondary,
+          modifier = Modifier.size(24.dp)
+        )
+      }
     }
   }
 
   @Composable
-  fun ComposeActionButtons() {
+  fun ComposeTrailingActions(voiceControlsShown: Boolean) {
     val cInfo = chat.chatInfo
     Row(
-      Modifier.padding(start = 3.dp, end = 1.dp, bottom = if (appPlatform.isAndroid) 2.sp.toDp() else 5.sp.toDp() * fontSizeSqrtMultiplier),
-      horizontalArrangement = Arrangement.spacedBy((-8).dp)
+      Modifier.padding(end = 4.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy((-4).dp)
     ) {
       val msg = composeState.value.message.text.trim()
       val showAttachment = cInfo !is ChatInfo.Direct || cInfo.contact.profile.peerType != ChatPeerType.Bot || cInfo.featureEnabled(ChatFeature.Files)
       if (cInfo.useCommands && (!showAttachment || msg.isEmpty() || msg.startsWith("/"))) {
         CommandsButton()
       }
-      if (showAttachment) {
+      if (showAttachment && !voiceControlsShown) {
         AttachmentButton()
       }
-      ComposeEmojiButton(emojiPickerShown, emojiEnabled, ::onEmoji)
+      if (appPlatform.isDesktop) {
+        ComposeEmojiButton(emojiPickerShown, emojiEnabled, ::onEmoji)
+      }
     }
   }
 
@@ -1509,7 +1520,9 @@ fun ComposeView(
   fun SendMsgView_(
     disableSendButton: Boolean,
     placeholder: String? = null,
-    sendToConnect: (() -> Unit)? = null
+    sendToConnect: (() -> Unit)? = null,
+    trailingActions: (@Composable (Boolean) -> Unit)? = null,
+    attachmentAction: (@Composable () -> Unit)? = null,
   ) {
     val timedMessageAllowed = remember(chat.chatInfo) { chat.chatInfo.featureEnabled(ChatFeature.TimedMessages) }
     val sendButtonColor =
@@ -1559,6 +1572,8 @@ fun ComposeView(
       onMessageChange = ::onMessageChange,
       textStyle = textStyle,
       focusRequester = focusRequester,
+      trailingActions = trailingActions,
+      attachmentAction = attachmentAction,
     )
   }
 
@@ -1804,8 +1819,8 @@ fun ComposeView(
       }
     }
 
-    Surface(color = MaterialTheme.colors.background, contentColor = MaterialTheme.colors.onBackground) {
-      Divider()
+    Surface(color = MaterialTheme.colors.background, contentColor = MaterialTheme.colors.onSurface) {
+      Divider(color = outlineVariantColor().copy(alpha = 0.5f))
       if (chat.chatInfo is ChatInfo.Group && chat.chatInfo.groupInfo.nextConnectPrepared) {
         if (chat.chatInfo.groupInfo.businessChat == null) {
           val isChannel = chat.chatInfo.groupInfo.useRelays
@@ -1825,11 +1840,12 @@ fun ComposeView(
         Column {
           ContextSendMessageToConnect(generalGetString(MR.strings.compose_send_direct_message_to_connect))
           Divider()
-          Row(Modifier.padding(end = 8.dp), verticalAlignment = Alignment.Bottom) {
-            ComposeActionButtons()
+          Row(verticalAlignment = Alignment.Bottom) {
             SendMsgView_(
               disableSendButton = disableSendButton,
-              sendToConnect = { withApi { sendMemberContactInvitation() } }
+              sendToConnect = { withApi { sendMemberContactInvitation() } },
+              trailingActions = { voiceControlsShown -> ComposeTrailingActions(voiceControlsShown) },
+              attachmentAction = { AttachmentButton(outer = true) },
             )
           }
         }
@@ -1880,13 +1896,17 @@ fun ComposeView(
           groupDirectInv = chat.chatInfo.contact.groupDirectInv
         )
       } else {
-        Row(Modifier.padding(end = 8.dp), verticalAlignment = Alignment.Bottom) {
-          ComposeActionButtons()
+        Row(verticalAlignment = Alignment.Bottom) {
           val broadcastPlaceholder = (chat.chatInfo as? ChatInfo.Group)?.groupInfo?.let { gi ->
             if (gi.useRelays && gi.membership.memberRole >= GroupMemberRole.Owner && chat.chatInfo.groupChatScope() == null) generalGetString(MR.strings.compose_view_broadcast)
             else null
           }
-          SendMsgView_(disableSendButton = disableSendButton, placeholder = broadcastPlaceholder)
+          SendMsgView_(
+            disableSendButton = disableSendButton,
+            placeholder = broadcastPlaceholder,
+            trailingActions = { voiceControlsShown -> ComposeTrailingActions(voiceControlsShown) },
+            attachmentAction = { AttachmentButton(outer = true) },
+          )
         }
       }
     }
@@ -1949,7 +1969,7 @@ private fun showLinkPreviewsConfirmAlert(socksEnabled: Boolean, onChoice: (Boole
           AlertManager.shared.hideAlert()
           onChoice(true)
         }) {
-          Text(stringResource(MR.strings.link_previews_alert_enable), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = if (socksEnabled) MaterialTheme.colors.primary else Color.Red)
+          Text(stringResource(MR.strings.link_previews_alert_enable), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = if (socksEnabled) MaterialTheme.colors.primary else MaterialTheme.colors.error)
         }
 //        SectionItemView({
 //          AlertManager.shared.hideAlert()
@@ -1975,7 +1995,7 @@ private fun OwnerChannelRelayBar(
   val allBroken = activeCount == 0 && (failedCount + removedCount) == total
   val members = chatModel.groupMembers.value.associateBy { it.groupMemberId }
   val sorted = relays.map { relay -> relay to members[relay.groupMemberId] }.sortedBy { relayDisplayName(it.first) }
-  Column(Modifier.background(MaterialTheme.colors.surface)) {
+  Column(Modifier.background(surfaceContainerHighColor())) {
     RelayBarHeader(relayListExpanded) {
       if (!allBroken && activeCount + failedCount + removedCount < total) {
         RelayProgressIndicator(active = activeCount, total = total)
@@ -2072,7 +2092,7 @@ private fun SubscriberChannelRelayBar(
 ) {
   val errorCount = removedCount + failedCount
   val allBroken = connectedCount == 0 && errorCount == total
-  Column(Modifier.background(MaterialTheme.colors.surface)) {
+  Column(Modifier.background(surfaceContainerHighColor())) {
     RelayBarHeader(relayListExpanded) {
       if (total == 0) {
         Text(generalGetString(MR.strings.relay_bar_no_relays), color = MaterialTheme.colors.secondary)

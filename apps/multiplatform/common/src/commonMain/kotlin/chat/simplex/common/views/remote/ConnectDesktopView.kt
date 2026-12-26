@@ -422,7 +422,7 @@ private fun LinkedDesktopsView(remoteCtrls: SnapshotStateList<RemoteCtrlInfo>) {
         SectionItemViewLongClickable(click = {}, longClick = { showMenu.value = true }) {
           RemoteCtrl(rc)
           DefaultDropdownMenu(showMenu) {
-            ItemAction(stringResource(MR.strings.delete_verb), painterResource(MR.images.ic_delete), color = Color.Red) {
+            ItemAction(stringResource(MR.strings.delete_verb), painterResource(MR.images.ic_delete), color = MaterialTheme.colors.error) {
               unlinkDesktop(remoteCtrls, rc)
               showMenu.value = false
             }

@@ -571,6 +571,8 @@
   <string name="notification_group_report">Report: %s</string>
   <string name="chat_list_all">All</string>
   <string name="chat_list_add_list">Add list</string>
+  <string name="chat_lists_title">Chat lists</string>
+  <string name="chat_list_filter_unread">Unread chats</string>
   <string name="group_reports_active_one">1 report</string>
   <string name="group_reports_active">%d reports</string>
   <string name="group_reports_member_reports">Member reports</string>
@@ -2386,6 +2388,7 @@
   <string name="appearance_font_size">Font size</string>
   <string name="appearance_zoom">Zoom</string>
   <string name="appearance_app_toolbars">App toolbars</string>
+  <string name="appearance_dynamic_colors">Material You colors</string>
   <string name="appearance_in_app_bars_alpha">Transparency</string>
   <string name="appearance_bars_blur_radius">Blur</string>
   <string name="system_mode_toast">System mode</string>

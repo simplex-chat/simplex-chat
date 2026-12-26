@@ -189,8 +189,8 @@ fun DeleteButton(onClick: () -> Unit) {
     painterResource(MR.images.ic_delete),
     stringResource(MR.strings.delete_verb),
     click = onClick,
-    textColor = Color.Red,
-    iconColor = Color.Red,
+    textColor = MaterialTheme.colors.error,
+    iconColor = MaterialTheme.colors.error,
   )
 }
 

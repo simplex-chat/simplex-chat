@@ -26,7 +26,7 @@ actual fun ReactionIcon(text: String, fontSize: TextUnit) {
     val sp = with(LocalDensity.current) { (fontSize.value + 8).sp.toDp() }
     Image(painterResource(MR.images.ic_heart), null, Modifier.size(sp).padding(top = 4.dp, bottom = 2.dp))
   } else {
-    Text(text, fontSize = fontSize, fontFamily = EmojiFont)
+    Text(text, fontSize = fontSize, fontFamily = EmojiFont, lineHeight = fontSize)
   }
 }
 

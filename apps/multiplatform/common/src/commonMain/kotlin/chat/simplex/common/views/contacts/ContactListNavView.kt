@@ -3,6 +3,7 @@ package chat.simplex.common.views.contacts
 import androidx.compose.desktop.ui.tooling.preview.Preview
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -161,7 +162,7 @@ fun DeleteContactAction(chat: Chat, chatModel: ChatModel, showMenu: MutableState
             deleteContactDialog(chat, chatModel)
             showMenu.value = false
         },
-        color = Color.Red
+        color = MaterialTheme.colors.error
     )
 }
 

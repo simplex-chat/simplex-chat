@@ -341,8 +341,8 @@ data class ThemeOverrides (
     )
   }
 
-  fun toColors(base: DefaultTheme, perChatTheme: ThemeColors?, perUserTheme: ThemeColors?, presetWallpaperTheme: ThemeColors?): Colors {
-    val baseColors = when (base) {
+  fun toColors(base: DefaultTheme, perChatTheme: ThemeColors?, perUserTheme: ThemeColors?, presetWallpaperTheme: ThemeColors?, baseColorsOverride: Colors? = null): Colors {
+    val baseColors = baseColorsOverride ?: when (base) {
       DefaultTheme.LIGHT -> LightColorPalette
       DefaultTheme.DARK -> DarkColorPalette
       DefaultTheme.SIMPLEX -> SimplexColorPalette
@@ -358,8 +358,8 @@ data class ThemeOverrides (
     )
   }
 
-  fun toAppColors(base: DefaultTheme, perChatTheme: ThemeColors?, perChatWallpaperType: WallpaperType?, perUserTheme: ThemeColors?, perUserWallpaperType: WallpaperType?, presetWallpaperTheme: ThemeColors?): AppColors {
-    val baseColors = when (base) {
+  fun toAppColors(base: DefaultTheme, perChatTheme: ThemeColors?, perChatWallpaperType: WallpaperType?, perUserTheme: ThemeColors?, perUserWallpaperType: WallpaperType?, presetWallpaperTheme: ThemeColors?, baseAppColorsOverride: AppColors? = null): AppColors {
+    val baseColors = baseAppColorsOverride ?: when (base) {
       DefaultTheme.LIGHT -> LightColorPaletteApp
       DefaultTheme.DARK -> DarkColorPaletteApp
       DefaultTheme.SIMPLEX -> SimplexColorPaletteApp
@@ -598,7 +598,7 @@ data class ThemeModeOverride (
       ThemeModeOverride(
         mode = mode,
         colors = ThemeOverrides(base = base).withFilledColors(base, null, null, null, null, null),
-        wallpaper = ThemeWallpaper(preset = PresetWallpaper.SCHOOL.filename)
+        wallpaper = ThemeWallpaper()
       )
   }
 }
@@ -614,20 +614,60 @@ fun canvasColorForCurrentTheme(): Color {
   val theme = CurrentColors.value
   val c = theme.colors
   return when (theme.base) {
-    DefaultTheme.LIGHT -> c.background.mixWith(c.onBackground, 0.94f)
+    DefaultTheme.LIGHT -> c.background
     DefaultTheme.SIMPLEX -> c.background.darker(0.4f)
     else -> c.background
   }
 }
 
-// Card background color for SectionView. LIGHT: pure white (raised above the
-// off-white canvas). DARK/BLACK/SIMPLEX: founder's mixWith formula (lifts cards
-// above palette bg using onBackground tint).
-fun sectionCardColor(): Color {
-  val theme = CurrentColors.value
-  return if (theme.base == DefaultTheme.LIGHT) Color.White
-  else theme.colors.background.mixWith(theme.colors.onBackground, 0.95f)
-}
+// Card background color for SectionView, using Material 3 surface container tokens.
+fun sectionCardColor(): Color = surfaceContainerLowColor()
+
+private fun tokenColor(light: Color, dark: Color, simplex: Color, black: Color): Color =
+  when (CurrentColors.value.base) {
+    DefaultTheme.LIGHT -> light
+    DefaultTheme.DARK -> dark
+    DefaultTheme.SIMPLEX -> simplex
+    DefaultTheme.BLACK -> black
+  }
+
+fun surfaceContainerLowestColor(): Color =
+  CurrentColors.value.dynamic?.containerLowest
+    ?: tokenColor(M3SurfaceContainerLowestLight, M3SurfaceContainerLowestDark, Color(0xFF0D1322), Color(0xFF0C0C0D))
+
+fun surfaceContainerLowColor(): Color =
+  CurrentColors.value.dynamic?.containerLow
+    ?: tokenColor(M3SurfaceContainerLowLight, M3SurfaceContainerLowDark, Color(0xFF182238), Color(0xFF141416))
+
+fun surfaceContainerColor(): Color =
+  CurrentColors.value.dynamic?.container
+    ?: tokenColor(M3SurfaceContainerLight, M3SurfaceContainerDark, Color(0xFF1C2942), Color(0xFF1B1C1F))
+
+fun surfaceContainerHighColor(): Color =
+  CurrentColors.value.dynamic?.containerHigh
+    ?: tokenColor(M3SurfaceContainerHighLight, M3SurfaceContainerHighDark, Color(0xFF21304D), Color(0xFF222327))
+
+fun surfaceContainerHighestColor(): Color =
+  CurrentColors.value.dynamic?.containerHighest
+    ?: tokenColor(M3SurfaceContainerHighestLight, M3SurfaceContainerHighestDark, Color(0xFF283A5C), Color(0xFF28292D))
+
+fun surfaceVariantColor(): Color =
+  CurrentColors.value.dynamic?.surfaceVariant
+    ?: tokenColor(M3SurfaceVariantLight, M3SurfaceVariantDark, Color(0xFF293449), Color(0xFF2C2D31))
+
+fun onSurfaceVariantColor(): Color =
+  CurrentColors.value.dynamic?.onSurfaceVariant
+    ?: tokenColor(M3OnSurfaceVariantLight, M3OnSurfaceVariantDark, Color(0xFFB9C5DC), Color(0xFFBEBFC5))
+
+fun outlineColor(): Color =
+  CurrentColors.value.dynamic?.outline
+    ?: tokenColor(M3OutlineLight, M3OutlineDark, Color(0xFF4D5C7A), Color(0xFF5C5E65))
+
+fun outlineVariantColor(): Color =
+  CurrentColors.value.dynamic?.outlineVariant
+    ?: tokenColor(M3OutlineVariantLight, M3OutlineVariantDark, Color(0xFF34425E), Color(0xFF4D5059))
+
+fun dialogContainerColor(): Color = surfaceContainerLowColor()
 
 fun Modifier.themedBackground(baseTheme: DefaultTheme = CurrentColors.value.base, bgLayerSize: MutableState<IntSize>?, bgLayer: GraphicsLayer?, overrideColor: Color? = null): Modifier {
   return drawBehind {
@@ -652,14 +692,14 @@ fun themedBackgroundBrush(): Brush = Brush.linearGradient(
   Offset(Float.POSITIVE_INFINITY, 0f)
 )
 
-val DEFAULT_PADDING = 20.dp
-val DEFAULT_ONBOARDING_HORIZONTAL_PADDING = 25.dp
+val DEFAULT_PADDING = 16.dp
+val DEFAULT_ONBOARDING_HORIZONTAL_PADDING = 24.dp
 val DEFAULT_SPACE_AFTER_ICON = 4.dp
 val DEFAULT_PADDING_HALF = DEFAULT_PADDING / 2
 val DEFAULT_BOTTOM_PADDING = 48.dp
 val DEFAULT_BOTTOM_BUTTON_PADDING = 20.dp
-val DEFAULT_MIN_SECTION_ITEM_HEIGHT = 50.dp
-val DEFAULT_MIN_SECTION_ITEM_PADDING_VERTICAL = 15.dp
+val DEFAULT_MIN_SECTION_ITEM_HEIGHT = 56.dp
+val DEFAULT_MIN_SECTION_ITEM_PADDING_VERTICAL = 16.dp
 
 val DEFAULT_WINDOW_WIDTH = 1366.dp
 val DEFAULT_START_MODAL_WIDTH = 388.dp
@@ -668,93 +708,95 @@ val DEFAULT_END_MODAL_WIDTH = 388.dp
 val DEFAULT_MAX_IMAGE_WIDTH = 500.dp
 
 val DarkColorPalette = darkColors(
-  primary = SimplexBlue,  // If this value changes also need to update #0088ff in string resource files
-  primaryVariant = SimplexBlue,
-  secondary = HighOrLowlight,
-  secondaryVariant = DarkGray,
-//  background = Color.Black,
-  surface = Color(0xFF222222),
-//  background = Color(0xFF121212),
-  error = Color.Red,
-  onBackground = Color(0xFFFFFBFA),
-  onSurface = Color(0xFFFFFBFA),
-//  onError: Color = Color.Black,
+  primary = M3PrimaryDark,
+  primaryVariant = M3PrimaryDark,
+  secondary = M3SecondaryDark,
+  secondaryVariant = M3SecondaryDark,
+  background = M3BackgroundDark,
+  surface = M3SurfaceDark,
+  error = M3ErrorDark,
+  onPrimary = M3OnPrimaryDark,
+  onSecondary = M3OnSecondaryDark,
+  onBackground = M3OnBackgroundDark,
+  onSurface = M3OnSurfaceDark,
+  onError = M3OnErrorDark,
 )
 val DarkColorPaletteApp = AppColors(
-  title = SimplexBlue,
-  primaryVariant2 = Color(0xFF18262E),
-  sentMessage = Color(0xFF18262E),
-  sentQuote = Color(0xFF1D3847),
-  receivedMessage = Color(0xff262627),
-  receivedQuote = Color(0xff373739),
+  title = M3PrimaryDark,
+  primaryVariant2 = M3SecondaryContainerDark,
+  sentMessage = M3SentBubbleDark,
+  sentQuote = M3SentQuoteDark,
+  receivedMessage = M3ReceivedBubbleDark,
+  receivedQuote = M3ReceivedQuoteDark,
 )
 
 val LightColorPalette = lightColors(
-  primary = SimplexBlue,  // If this value changes also need to update #0088ff in string resource files
-  primaryVariant = SimplexBlue,
-  secondary = HighOrLowlight,
-  secondaryVariant = LightGray,
-  error = Color.Red,
-//  background = Color.White,
-  surface = Color.White,
-//  onPrimary = Color.White,
-//  onSecondary = Color.Black,
-//  onBackground = Color.Black,
-//  onSurface = Color.Black,
+  primary = M3PrimaryLight,
+  primaryVariant = M3PrimaryLight,
+  secondary = M3SecondaryLight,
+  secondaryVariant = M3SecondaryLight,
+  background = M3BackgroundLight,
+  surface = M3SurfaceLight,
+  error = M3ErrorLight,
+  onPrimary = M3OnPrimaryLight,
+  onSecondary = M3OnSecondaryLight,
+  onBackground = M3OnBackgroundLight,
+  onSurface = M3OnSurfaceLight,
+  onError = M3OnErrorLight,
 )
 val LightColorPaletteApp = AppColors(
-  title = SimplexBlue,
-  primaryVariant2 = Color(0xFFE9F7FF),
-  sentMessage = Color(0xFFE9F7FF),
-  sentQuote = Color(0xFFD6F0FF),
-  receivedMessage = Color(0xfff5f5f6),
-  receivedQuote = Color(0xffececee),
+  title = M3PrimaryLight,
+  primaryVariant2 = M3PrimaryContainerLight,
+  sentMessage = M3SentBubbleLight,
+  sentQuote = M3SentQuoteLight,
+  receivedMessage = M3ReceivedBubbleLight,
+  receivedQuote = M3ReceivedQuoteLight,
 )
 
 val SimplexColorPalette = darkColors(
-  primary = Color(0xFF70F0F9),  // If this value changes also need to update #0088ff in string resource files
-  primaryVariant = Color(0xFF1298A5),
-  secondary = HighOrLowlight,
-  secondaryVariant = Color(0xFF2C464D),
-  background = Color(0xFF111528),
-  //  surface = Color.Black,
-  //  background = Color(0xFF121212),
-  surface = Color(0xFF121C37),
-  error = Color.Red,
-//  onBackground = Color(0xFFFFFBFA),
-//  onSurface = Color(0xFFFFFBFA),
-  //  onError: Color = Color.Black,
+  primary = Color(0xFF8FB8FF),
+  primaryVariant = Color(0xFF6DA4FF),
+  secondary = Color(0xFFAEB9D6),
+  secondaryVariant = Color(0xFF8895B8),
+  background = Color(0xFF10182B),
+  surface = Color(0xFF17213B),
+  error = Color(0xFFFFB4AB),
+  onPrimary = Color(0xFF10203E),
+  onSecondary = Color(0xFF1A2238),
+  onBackground = Color(0xFFE3E7F2),
+  onSurface = Color(0xFFE3E7F2),
+  onError = Color(0xFF690005),
 )
 val SimplexColorPaletteApp = AppColors(
-  title = Color(0xFF267BE5),
-  primaryVariant2 = Color(0xFF172941),
-  sentMessage = Color(0xFF172941),
-  sentQuote = Color(0xFF1C3A57),
-  receivedMessage = Color(0xff25283a),
-  receivedQuote = Color(0xff36394a),
+  title = Color(0xFF8FB8FF),
+  primaryVariant2 = Color(0xFF243553),
+  sentMessage = Color(0xFF315FD1),
+  sentQuote = Color(0xFF24489B),
+  receivedMessage = Color(0xFF1E2A44),
+  receivedQuote = Color(0xFF2A3A59),
 )
 
 val BlackColorPalette = darkColors(
-  primary = Color(0xff0077e0),  // If this value changes also need to update #0088ff in string resource files
-  primaryVariant = Color(0xff0077e0),
-  secondary = HighOrLowlight,
-  secondaryVariant = DarkGray,
-  background = Color(0xff070707),
-  surface = Color(0xff161617),
-  //  background = Color(0xFF121212),
-  //  surface = Color(0xFF121212),
-  error = Color.Red,
-  onBackground = Color(0xFFFFFBFA),
-  onSurface = Color(0xFFFFFBFA),
-  //  onError: Color = Color.Black,
+  primary = Color(0xFF9CBFFF),
+  primaryVariant = Color(0xFF9CBFFF),
+  secondary = Color(0xFFAEB2BD),
+  secondaryVariant = Color(0xFF8E929C),
+  background = Color(0xFF070707),
+  surface = Color(0xFF161617),
+  error = Color(0xFFFFB4AB),
+  onPrimary = Color(0xFF0F1D35),
+  onSecondary = Color(0xFF1D2028),
+  onBackground = Color(0xFFF2F1F4),
+  onSurface = Color(0xFFF2F1F4),
+  onError = Color(0xFF690005),
 )
 val BlackColorPaletteApp = AppColors(
-  title = Color(0xff0077e0),
-  primaryVariant2 = Color(0xff243747),
-  sentMessage = Color(0xFF18262E),
-  sentQuote = Color(0xFF1D3847),
-  receivedMessage = Color(0xff1b1b1b),
-  receivedQuote = Color(0xff29292b),
+  title = Color(0xFF9CBFFF),
+  primaryVariant2 = Color(0xFF243747),
+  sentMessage = Color(0xFF2C58C3),
+  sentQuote = Color(0xFF21418F),
+  receivedMessage = Color(0xFF1B1B1D),
+  receivedQuote = Color(0xFF2A2A2E),
 )
 
 var systemInDarkThemeCurrently: Boolean = isInNightMode()

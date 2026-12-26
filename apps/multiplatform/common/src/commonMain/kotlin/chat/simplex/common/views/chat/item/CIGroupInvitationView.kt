@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.buildAnnotatedString
 import dev.icerock.moko.resources.compose.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
@@ -34,6 +35,8 @@ fun CIGroupInvitationView(
   timedMessagesTTL: Int?
 ) {
   val sent = ci.chatDir.sent
+  val bubbleTextColor = messageTextColor(sent)
+  val bubbleSecondaryColor = messageSecondaryColor(sent)
   val action = !sent && groupInvitation.status == CIGroupInvitationStatus.Pending
   val inProgress = remember { mutableStateOf(false) }
   var progressByTimeout by rememberSaveable { mutableStateOf(false) }
@@ -51,6 +54,7 @@ fun CIGroupInvitationView(
     val p = groupInvitation.groupProfile
     val iconColor =
       if (action && !inProgress.value) if (chatIncognito) Indigo else MaterialTheme.colors.primary
+      else if (sent) bubbleSecondaryColor
       else if (isInDarkTheme()) FileDark else FileLight
 
     Row(
@@ -62,9 +66,9 @@ fun CIGroupInvitationView(
         Modifier.defaultMinSize(minHeight = 54.dp),
         verticalArrangement = Arrangement.Center
       ) {
-        Text(p.displayName, style = MaterialTheme.typography.caption, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(p.displayName, style = MaterialTheme.typography.caption, color = bubbleTextColor, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
         if (p.fullName != "" && p.displayName != p.fullName) {
-          Text(p.fullName, maxLines = 2, overflow = TextOverflow.Ellipsis)
+          Text(p.fullName, color = bubbleTextColor, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
       }
     }
@@ -85,15 +89,17 @@ fun CIGroupInvitationView(
 
   val sentColor = MaterialTheme.appColors.sentMessage
   val receivedColor = MaterialTheme.appColors.receivedMessage
-  ItemWithMeta(meta = { CIMetaView(ci, timedMessagesTTL, showStatus = false, showEdited = false, showViaProxy = false, showTimestamp = showTimestamp) }) { inlineMeta ->
+  ItemWithMeta(meta = {
+    CIMetaView(ci, timedMessagesTTL, metaColor = bubbleSecondaryColor, showStatus = false, showEdited = false, showViaProxy = false, showTimestamp = showTimestamp, primaryColor = if (sent) bubbleTextColor else MaterialTheme.colors.primary)
+  }) { inlineMeta ->
     Surface(
       modifier = Modifier.padding(start = if (inlineMeta == null) CHAT_ITEM_TEXT_PADDING else 0.dp).then(if (action && !inProgress.value) Modifier.clickable(onClick = {
         inProgress.value = true
         joinGroup(groupInvitation.groupId) { inProgress.value = false }
       }) else Modifier),
-      shape = if (inlineMeta == null) terminalCardShape() else RoundedCornerShape(18.dp),
+      shape = if (inlineMeta == null) terminalCardShape() else RectangleShape,
       color = if (sent) sentColor else receivedColor,
-      contentColor = LocalContentColor.current
+      contentColor = bubbleTextColor
     ) {
       Box(
         Modifier
@@ -113,8 +119,8 @@ fun CIGroupInvitationView(
                 .padding(bottom = 4.dp),
             ) {
               groupInfoView()
-              val secondaryColor = MaterialTheme.colors.secondary
-              Divider(Modifier.fillMaxWidth().padding(top = 8.dp))
+              val secondaryColor = bubbleSecondaryColor
+              Divider(Modifier.fillMaxWidth().padding(top = 8.dp), color = secondaryColor.copy(alpha = 0.25f))
               Column(Modifier.padding(top = 8.dp, bottom = 4.dp, start = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 if (groupChat) {
                   Text(if (sent) String.format(stringResource(MR.strings.group_invitation_for_member_only), groupInvitation.localDisplayName) else stringResource(MR.strings.group_invitation_for_you_only), fontSize = 12.sp, color = secondaryColor)
@@ -129,9 +135,9 @@ fun CIGroupInvitationView(
                       }
                     },
                     color = if (inProgress.value)
-                      MaterialTheme.colors.secondary
+                      bubbleSecondaryColor
                     else
-                      if (chatIncognito) Indigo else MaterialTheme.colors.primary,
+                      if (chatIncognito) Indigo else if (sent) bubbleTextColor else MaterialTheme.colors.primary,
                     style = LocalTextStyle.current.merge(bubbleLineHeight(16.sp * INTER_LINE_HEIGHT))
                   )
                 } else {

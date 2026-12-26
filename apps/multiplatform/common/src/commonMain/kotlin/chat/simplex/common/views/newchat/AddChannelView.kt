@@ -483,8 +483,8 @@ private fun ProgressStepView(
           painterResource(MR.images.ic_delete),
           generalGetString(MR.strings.button_cancel_and_delete_channel),
           click = { showCancelAlert() },
-          textColor = Color.Red,
-          iconColor = Color.Red,
+          textColor = MaterialTheme.colors.error,
+          iconColor = MaterialTheme.colors.error,
         )
         val enabled = activeCount > 0
         SettingsActionItem(
@@ -601,7 +601,7 @@ fun chatRelayDisplayName(relay: UserChatRelay): String {
 fun RelayStatusIndicator(status: RelayStatus, connFailed: Boolean = false, memberStatus: GroupMemberStatus? = null) {
   val removed = memberStatus in listOf(GroupMemberStatus.MemLeft, GroupMemberStatus.MemRemoved, GroupMemberStatus.MemGroupDeleted)
   val isRejected = status == RelayStatus.Rejected
-  val color = if (connFailed || removed || isRejected) Color.Red else if (status == RelayStatus.Active) Color.Green else WarningYellow
+  val color = if (connFailed || removed || isRejected) MaterialTheme.colors.error else if (status == RelayStatus.Active) Color.Green else WarningYellow
   val text =
     if (connFailed) generalGetString(MR.strings.relay_status_failed)
     else if (isRejected) generalGetString(MR.strings.relay_status_rejected)
@@ -640,16 +640,17 @@ fun RelayProgressIndicator(active: Int, total: Int) {
     )
   } else {
     val progress = active.toFloat() / total.coerceAtLeast(1).toFloat()
+    val progressColor = MaterialTheme.colors.primary
     Box(Modifier.size(20.dp)) {
       Canvas(Modifier.fillMaxSize()) {
         // Background circle
         drawCircle(
-          color = Color.Gray.copy(alpha = 0.3f),
+          color = outlineVariantColor(),
           style = Stroke(width = 2.5.dp.toPx())
         )
         // Progress arc
         drawArc(
-          color = Color(0xFF2196F3), // accent blue
+          color = progressColor,
           startAngle = -90f,
           sweepAngle = 360f * progress,
           useCenter = false,

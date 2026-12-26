@@ -17,10 +17,12 @@ import chat.simplex.common.platform.base64ToBitmap
 import chat.simplex.res.*
 import chat.simplex.common.ui.theme.*
 import chat.simplex.common.views.helpers.UploadContent
+import chat.simplex.common.views.chat.item.messageLinkColor
 
 @Composable
 fun ComposeImageView(media: ComposePreview.MediaPreview, cancelImages: () -> Unit, cancelEnabled: Boolean) {
   val sentColor = MaterialTheme.appColors.sentMessage
+  val linkColor = messageLinkColor(true)
   Row(
     Modifier
       .padding(top = 8.dp)
@@ -65,7 +67,7 @@ fun ComposeImageView(media: ComposePreview.MediaPreview, cancelImages: () -> Uni
         Icon(
           painterResource(MR.images.ic_close),
           contentDescription = stringResource(MR.strings.icon_descr_cancel_image_preview),
-          tint = MaterialTheme.colors.primary,
+          tint = linkColor,
         )
       }
     }

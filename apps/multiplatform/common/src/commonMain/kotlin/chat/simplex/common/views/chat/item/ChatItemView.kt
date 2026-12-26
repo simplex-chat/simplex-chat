@@ -43,6 +43,7 @@ import kotlin.math.*
 // TODO refactor so that FramedItemView can show all CIContent items if they're deleted (see Swift code)
 
 private val msgRectMaxRadius = 18.dp
+private val msgClusterMinRadius = 4.dp
 private val msgBubbleMaxRadius = msgRectMaxRadius * 1.2f
 val msgTailWidthDp = 9.dp
 private val msgTailMinHeightDp = msgTailWidthDp * 1.254f // ~56deg
@@ -65,8 +66,8 @@ data class ChatItemReactionMenuItem (
   val icon: ImageResource = MR.images.ic_account_circle_filled
 )
 
-private val REACTION_SPACING = 5.dp
-private val REACTION_PADDING = 2.dp
+private val REACTION_SPACING = 4.dp
+private val REACTION_PADDING = 0.dp
 
 // Spec: spec/client/chat-view.md#ChatItemView
 @Composable
@@ -117,6 +118,7 @@ fun ChatItemView(
   preview: Boolean = false,
   swipeOffset: Float = 0f,
   bubbleInteractionSource: MutableInteractionSource = remember { MutableInteractionSource() },
+  bottomSeparated: Boolean = true,
 ) {
   val cInfo = chat.chatInfo
   val uriHandler = LocalUriHandler.current
@@ -159,7 +161,13 @@ fun ChatItemView(
             }
           }
 
-          var modifier = Modifier.padding(horizontal = REACTION_SPACING, vertical = 2.dp).clip(RoundedCornerShape(8.dp))
+          val reactionBackground = if (r.userReacted) surfaceContainerColor() else surfaceContainerHighColor()
+          var modifier = Modifier
+            .padding(horizontal = REACTION_SPACING, vertical = 2.dp)
+            .height(26.dp)
+            .clip(CircleShape)
+            .background(reactionBackground)
+            .border(1.dp, MaterialTheme.colors.surface, CircleShape)
           if (cInfo.featureEnabled(ChatFeature.Reactions)) {
             fun showReactionsMenu() {
               when (cInfo) {
@@ -212,13 +220,13 @@ fun ChatItemView(
               )
               .onRightClick { showReactionsMenu() }
           }
-          Row(modifier.padding(REACTION_PADDING), verticalAlignment = Alignment.CenterVertically) {
-            ReactionIcon(r.reaction.text, fontSize = 12.sp)
+          Row(modifier.padding(horizontal = 7.dp, vertical = REACTION_PADDING), verticalAlignment = Alignment.CenterVertically) {
+            ReactionIcon(r.reaction.text, fontSize = 17.sp)
             DefaultDropdownMenu(showMenu = showReactionMenu) {
               reactionMenuItems.value.forEach { m ->
                 ItemAction(
                   text = m.name,
-                  composable = { ProfileImage(37.dp, m.image, m.icon, modifier = Modifier.centeredIn(44.dp)) },
+                  trailing = { ProfileImage(37.dp, m.image, m.icon, modifier = Modifier.centeredIn(44.dp)) },
                   onClick = {
                     val click = m.onClick
                     if (click != null) {
@@ -227,7 +235,7 @@ fun ChatItemView(
                     }
                   },
                   lineLimit = 1,
-                  color = if (m.onClick == null) MaterialTheme.colors.secondary else MenuTextColor
+                  color = if (m.onClick == null) MaterialTheme.colors.secondary else MaterialTheme.colors.onSurface
                 )
               }
             }
@@ -235,9 +243,10 @@ fun ChatItemView(
               Spacer(Modifier.width(4.dp))
               Text(
                 "${r.totalReacted}",
-                fontSize = 11.5.sp,
-                fontWeight = if (r.userReacted) FontWeight.Bold else FontWeight.Normal,
-                color = if (r.userReacted) MaterialTheme.colors.primary else MaterialTheme.colors.secondary,
+                fontSize = 12.sp,
+                lineHeight = 12.sp,
+                fontWeight = FontWeight.Medium,
+                color = if (r.userReacted) MaterialTheme.colors.onSurface else onSurfaceVariantColor(),
               )
             }
           }
@@ -328,7 +337,7 @@ fun ChatItemView(
           }
           Column(
             Modifier
-              .then(if (layout == ChatLayoutMode.Terminal) Modifier else Modifier.clipChatItem(cItem, itemSeparation.largeGap, revealed.value))
+              .then(if (layout == ChatLayoutMode.Terminal) Modifier else Modifier.clipChatItem(cItem, itemSeparation.largeGap, revealed.value, topSeparated = itemSeparation.largeGap, bottomSeparated = bottomSeparated))
               .hoverable(bubbleInteractionSource)
               .combinedClickable(
                 onLongClick = { showMenu.value = true },
@@ -343,7 +352,7 @@ fun ChatItemView(
             @Composable
             fun framedItemView() {
               val voice = cItem.content.msgContent as? MsgContent.MCVoice
-              FramedItemView(chatsCtx, chat, cItem, uriHandler, imageProvider, linkMode = linkMode, showViaProxy = showViaProxy, showMenu, showTimestamp = showTimestamp, tailVisible = itemSeparation.largeGap, receiveFile, onLinkLongClick, scrollToItem, scrollToItemId, scrollToQuotedItemFromItem, endButton = if (layout == ChatLayoutMode.Terminal && !searchIsNotBlank.value && cItem.meta.itemForwarded?.chatTypeApiIdMsgId != null) { { GoToItemButton(false, bubbleHovered) } } else null, voicePlayback = voice?.let { rememberVoicePlayback(cItem.file, it.duration) })
+              FramedItemView(chatsCtx, chat, cItem, uriHandler, imageProvider, linkMode = linkMode, showViaProxy = showViaProxy, showMenu, showTimestamp = showTimestamp, tailVisible = itemSeparation.largeGap, topSeparated = itemSeparation.largeGap, bottomSeparated = bottomSeparated, receiveFile, onLinkLongClick, scrollToItem, scrollToItemId, scrollToQuotedItemFromItem, endButton = if (layout == ChatLayoutMode.Terminal && !searchIsNotBlank.value && cItem.meta.itemForwarded?.chatTypeApiIdMsgId != null) { { GoToItemButton(false, bubbleHovered) } } else null, voicePlayback = voice?.let { rememberVoicePlayback(cItem.file, it.duration) })
             }
 
             fun deleteMessageQuestionText(): String {
@@ -364,16 +373,27 @@ fun ChatItemView(
                 }
               }
               if (rs.isNotEmpty()) {
-                Row(modifier = Modifier.padding(horizontal = DEFAULT_PADDING).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                  modifier = Modifier
+                    .padding(horizontal = 8.dp, vertical = 8.dp)
+                    .width(320.dp)
+                    .height(56.dp)
+                    .clip(RoundedCornerShape(30.dp))
+                    .background(surfaceContainerHighColor())
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 4.dp),
+                  horizontalArrangement = Arrangement.SpaceEvenly,
+                  verticalAlignment = Alignment.CenterVertically
+                ) {
                   rs.forEach() { r ->
                     Box(
-                      Modifier.size(36.dp).clip(CircleShape).clickable {
+                      Modifier.size(36.dp, 48.dp).clip(CircleShape).clickable {
                         setReaction(cInfo, cItem, true, r)
                         showMenu.value = false
                       },
                       contentAlignment = Alignment.Center
                     ) {
-                      ReactionIcon(r.text, 12.sp)
+                      ReactionIcon(r.text, 26.sp)
                     }
                   }
                 }
@@ -803,11 +823,11 @@ fun ChatItemView(
                   MsgContentItemDropdownMenu()
                 }
                 is CIContent.RcvChatFeatureRejected -> {
-                  CIChatFeatureView(chatsCtx, cInfo, cItem, c.feature, Color.Red, revealed = revealed, showMenu = showMenu)
+                  CIChatFeatureView(chatsCtx, cInfo, cItem, c.feature, MaterialTheme.colors.error, revealed = revealed, showMenu = showMenu)
                   MsgContentItemDropdownMenu()
                 }
                 is CIContent.RcvGroupFeatureRejected -> {
-                  CIChatFeatureView(chatsCtx, cInfo, cItem, c.groupFeature, Color.Red, revealed = revealed, showMenu = showMenu)
+                  CIChatFeatureView(chatsCtx, cInfo, cItem, c.groupFeature, MaterialTheme.colors.error, revealed = revealed, showMenu = showMenu)
                   MsgContentItemDropdownMenu()
                 }
                 is CIContent.SndModerated -> DeletedItem()
@@ -869,7 +889,7 @@ fun CancelFileItemAction(
       showMenu.value = false
       cancelFileAlertDialog(fileId, cancelFile = cancelFile, cancelAction = cancelAction)
     },
-    color = Color.Red
+    color = MaterialTheme.colors.error
   )
 }
 
@@ -936,7 +956,7 @@ fun DeleteItemAction(
         deleteMessageAlertDialog(cItem, questionText, cInfo, deleteMessage = deleteMessage)
       }
     },
-    color = Color.Red
+    color = MaterialTheme.colors.error
   )
 }
 
@@ -954,7 +974,7 @@ fun ModerateItemAction(
       showMenu.value = false
       moderateMessageAlertDialog(cItem, questionText, deleteMessage = deleteMessage)
     },
-    color = Color.Red
+    color = MaterialTheme.colors.error
   )
 }
 
@@ -1063,7 +1083,7 @@ private fun ReportItemAction(
       )
       showMenu.value = false
     },
-    color = Color.Red
+    color = MaterialTheme.colors.error
   )
 }
 
@@ -1121,19 +1141,22 @@ fun showArchiveReportsAlert(ids: List<Long>, allowForAll: Boolean, archiveReport
 @Composable
 fun ItemAction(text: String, icon: Painter, color: Color = Color.Unspecified, onClick: () -> Unit) {
   val finalColor = if (color == Color.Unspecified) {
-    MenuTextColor
+    MaterialTheme.colors.onSurface
   } else color
-  DropdownMenuItem(onClick, contentPadding = PaddingValues(horizontal = DEFAULT_PADDING * 1.5f)) {
+  DropdownMenuItem(onClick, contentPadding = PaddingValues(horizontal = 16.dp)) {
     Row(verticalAlignment = Alignment.CenterVertically) {
+      Icon(icon, null, Modifier.size(24.dp), tint = finalColor)
+      Spacer(Modifier.width(16.dp))
       Text(
         text,
         modifier = Modifier
           .fillMaxWidth()
-          .weight(1F)
-          .padding(end = 15.dp),
-        color = finalColor
+          .weight(1F),
+        color = finalColor,
+        style = MaterialTheme.typography.body1,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
       )
-      Icon(icon, text, tint = finalColor)
     }
   }
 }
@@ -1141,25 +1164,26 @@ fun ItemAction(text: String, icon: Painter, color: Color = Color.Unspecified, on
 @Composable
 fun ItemAction(text: String, icon: ImageBitmap, textColor: Color = Color.Unspecified, iconColor: Color = Color.Unspecified, onClick: () -> Unit) {
   val finalColor = if (textColor == Color.Unspecified) {
-    MenuTextColor
+    MaterialTheme.colors.onSurface
   } else textColor
-  DropdownMenuItem(onClick, contentPadding = PaddingValues(horizontal = DEFAULT_PADDING * 1.5f)) {
+  DropdownMenuItem(onClick, contentPadding = PaddingValues(horizontal = 16.dp)) {
     Row(verticalAlignment = Alignment.CenterVertically) {
+      if (iconColor == Color.Unspecified) {
+        Image(icon, null, Modifier.size(24.dp))
+      } else {
+        Icon(icon, null, Modifier.size(24.dp), tint = iconColor)
+      }
+      Spacer(Modifier.width(16.dp))
       Text(
         text,
         modifier = Modifier
           .fillMaxWidth()
-          .weight(1F)
-          .padding(end = 15.dp),
+          .weight(1F),
         color = finalColor,
+        style = MaterialTheme.typography.body1,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis
       )
-      if (iconColor == Color.Unspecified) {
-        Image(icon, text, Modifier.size(22.dp))
-      } else {
-        Icon(icon, text, Modifier.size(22.dp), tint = iconColor)
-      }
     }
   }
 }
@@ -1167,15 +1191,15 @@ fun ItemAction(text: String, icon: ImageBitmap, textColor: Color = Color.Unspeci
 @Composable
 fun ItemAction(
   text: String,
-  composable: @Composable () -> Unit,
+  trailing: @Composable () -> Unit,
   color: Color = Color.Unspecified,
   onClick: () -> Unit,
   lineLimit: Int = Int.MAX_VALUE
 ) {
   val finalColor = if (color == Color.Unspecified) {
-    MenuTextColor
+    MaterialTheme.colors.onSurface
   } else color
-  DropdownMenuItem(onClick, contentPadding = PaddingValues(horizontal = DEFAULT_PADDING * 1.5f)) {
+  DropdownMenuItem(onClick, contentPadding = PaddingValues(horizontal = 16.dp)) {
     Row(verticalAlignment = Alignment.CenterVertically) {
       Text(
         text,
@@ -1184,10 +1208,11 @@ fun ItemAction(
           .weight(1F)
           .padding(end = 15.dp),
         color = finalColor,
+        style = MaterialTheme.typography.body1,
         maxLines = lineLimit,
         overflow = TextOverflow.Ellipsis
       )
-      composable()
+      trailing()
     }
   }
 }
@@ -1195,19 +1220,22 @@ fun ItemAction(
 @Composable
 fun ItemAction(text: String, icon: ImageVector, onClick: () -> Unit, color: Color = Color.Unspecified) {
   val finalColor = if (color == Color.Unspecified) {
-    MenuTextColor
+    MaterialTheme.colors.onSurface
   } else color
-  DropdownMenuItem(onClick, contentPadding = PaddingValues(horizontal = DEFAULT_PADDING * 1.5f)) {
+  DropdownMenuItem(onClick, contentPadding = PaddingValues(horizontal = 16.dp)) {
     Row(verticalAlignment = Alignment.CenterVertically) {
+      Icon(icon, null, Modifier.size(24.dp), tint = finalColor)
+      Spacer(Modifier.width(16.dp))
       Text(
         text,
         modifier = Modifier
           .fillMaxWidth()
-          .weight(1F)
-          .padding(end = 15.dp),
-        color = finalColor
+          .weight(1F),
+        color = finalColor,
+        style = MaterialTheme.typography.body1,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis
       )
-      Icon(icon, text, tint = finalColor)
     }
   }
 }
@@ -1215,16 +1243,18 @@ fun ItemAction(text: String, icon: ImageVector, onClick: () -> Unit, color: Colo
 @Composable
 fun ItemAction(text: String, color: Color = Color.Unspecified, onClick: () -> Unit) {
   val finalColor = if (color == Color.Unspecified) {
-    MenuTextColor
+    MaterialTheme.colors.onSurface
   } else color
-  DropdownMenuItem(onClick, contentPadding = PaddingValues(horizontal = DEFAULT_PADDING * 1.5f)) {
+  DropdownMenuItem(onClick, contentPadding = PaddingValues(horizontal = 16.dp)) {
     Text(
       text,
       modifier = Modifier
         .fillMaxWidth()
-        .weight(1F)
-        .padding(end = 15.dp),
-      color = finalColor
+        .weight(1F),
+      color = finalColor,
+      style = MaterialTheme.typography.body1,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis
     )
   }
 }
@@ -1246,7 +1276,7 @@ fun Modifier.chatItemOffset(cItem: ChatItem, tailVisible: Boolean, inverted: Boo
 }
 
 @Composable
-fun Modifier.clipChatItem(chatItem: ChatItem? = null, tailVisible: Boolean = false, revealed: Boolean = false): Modifier {
+fun Modifier.clipChatItem(chatItem: ChatItem? = null, tailVisible: Boolean = false, revealed: Boolean = false, topSeparated: Boolean = true, bottomSeparated: Boolean = true): Modifier {
   val chatItemRoundness = remember { appPreferences.chatItemRoundness.state }
   val style = shapeStyle(chatItem, chatItemTailEnabled(), tailVisible, revealed)
   val cornerRoundness = chatItemRoundness.value.coerceIn(0f, 1f)
@@ -1257,7 +1287,11 @@ fun Modifier.clipChatItem(chatItem: ChatItem? = null, tailVisible: Boolean = fal
       // items, dropping long-press on the lower part of the bubble (issue #6991). Clip
       // in the draw pass instead — drawing is clipped identically (the press ripple
       // included), with no effect on hit-test.
-      val shape = chatItemShape(cornerRoundness, LocalDensity.current, style.tailVisible, chatItem?.chatDir?.sent == true)
+      val shape = if (style.tailVisible) {
+        chatItemShape(cornerRoundness, LocalDensity.current, true, chatItem?.chatDir?.sent == true)
+      } else {
+        bubbleClusterShape(cornerRoundness, topSeparated, bottomSeparated, chatItem?.chatDir?.sent == true)
+      }
       this.drawWithCache {
         val path = Path().apply {
           addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache))
@@ -1270,6 +1304,16 @@ fun Modifier.clipChatItem(chatItem: ChatItem? = null, tailVisible: Boolean = fal
     // RoundRect hit-tests correctly — no bug here, keep the antialiased Modifier.clip.
     is ShapeStyle.RoundRect -> this.clip(RoundedCornerShape(style.radius * cornerRoundness))
   }
+}
+
+private fun bubbleClusterShape(roundness: Float, topSeparated: Boolean, bottomSeparated: Boolean, sent: Boolean): Shape {
+  val big = msgRectMaxRadius * roundness
+  val small = msgClusterMinRadius * roundness
+  val topStart = if (topSeparated) big else if (sent) big else small
+  val topEnd = if (topSeparated) big else if (sent) small else big
+  val bottomEnd = if (bottomSeparated) big else if (sent) small else big
+  val bottomStart = if (bottomSeparated) big else if (sent) big else small
+  return RoundedCornerShape(topStart = topStart, topEnd = topEnd, bottomEnd = bottomEnd, bottomStart = bottomStart)
 }
 
 @Composable
@@ -1388,7 +1432,7 @@ fun shapeStyleWithTail(chatItem: ChatItem? = null, tailEnabled: Boolean, tailVis
       return if (tailEnabled) {
         ShapeStyle.Bubble(tail, !chatItem.chatDir.sent)
       } else {
-        ShapeStyle.RoundRect(msgRectMaxRadius)
+        ShapeStyle.Bubble(false, !chatItem.chatDir.sent)
       }
     }
 

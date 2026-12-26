@@ -178,7 +178,7 @@ private fun ShareListToolbar(chatModel: ChatModel, stopped: Boolean, onSearchVal
           Icon(
             painterResource(MR.images.ic_report_filled),
             generalGetString(MR.strings.chat_is_stopped_indication),
-            tint = Color.Red,
+            tint = MaterialTheme.colors.error,
           )
         }
       }

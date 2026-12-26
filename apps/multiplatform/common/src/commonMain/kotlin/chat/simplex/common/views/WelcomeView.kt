@@ -260,27 +260,27 @@ private fun CreateFirstProfileMobile(chatModel: ChatModel, close: () -> Unit) {
 
         Text(
           stringResource(MR.strings.onboarding_your_profile),
-          style = MaterialTheme.typography.h1,
-          fontWeight = FontWeight.Bold,
+          style = MaterialTheme.typography.h2,
+          color = MaterialTheme.colors.onSurface,
           textAlign = TextAlign.Center,
+          lineHeight = 36.sp,
           modifier = Modifier.padding(top = DEFAULT_PADDING_HALF)
         )
         Text(
           stringResource(MR.strings.onboarding_on_your_phone),
-          style = MaterialTheme.typography.h3,
-          fontWeight = FontWeight.Medium,
-          color = MaterialTheme.colors.secondary,
-          lineHeight = 25.sp,
+          style = MaterialTheme.typography.h5,
+          color = onSurfaceVariantColor(),
+          lineHeight = 22.sp,
           textAlign = TextAlign.Center,
-          modifier = Modifier.padding(top = 14.dp)
+          modifier = Modifier.padding(top = 10.dp)
         )
         Text(
           stringResource(MR.strings.onboarding_no_account),
           style = MaterialTheme.typography.body2,
-          color = MaterialTheme.colors.secondary,
+          color = onSurfaceVariantColor(),
           textAlign = TextAlign.Center,
           lineHeight = 20.sp,
-          modifier = Modifier.padding(top = DEFAULT_PADDING_HALF)
+          modifier = Modifier.padding(top = 12.dp)
         )
         Spacer(Modifier.height(DEFAULT_PADDING_HALF))
         ProfileNameField(displayName, stringResource(MR.strings.enter_profile_name), { it.trim() == mkValidName(it) }, focusRequester)
@@ -324,9 +324,9 @@ private fun CreateFirstProfileDesktop(chatModel: ChatModel, close: () -> Unit) {
           Box(Modifier.align(Alignment.CenterHorizontally)) {
             AppBarTitle(stringResource(MR.strings.onboarding_your_profile), bottomPadding = DEFAULT_PADDING, withPadding = false, overrideTitleColor = MaterialTheme.colors.onBackground, textAlign = TextAlign.Center, lineHeight = 42.sp)
           }
-          Text(stringResource(MR.strings.onboarding_on_your_phone), style = MaterialTheme.typography.h3, fontWeight = FontWeight.Medium, color = MaterialTheme.colors.secondary, lineHeight = 25.sp, textAlign = TextAlign.Center)
+          Text(stringResource(MR.strings.onboarding_on_your_phone), style = MaterialTheme.typography.h5, color = onSurfaceVariantColor(), lineHeight = 22.sp, textAlign = TextAlign.Center)
           Spacer(Modifier.height(DEFAULT_PADDING))
-          ReadableText(MR.strings.onboarding_no_account, TextAlign.Center, style = MaterialTheme.typography.body2.copy(color = MaterialTheme.colors.secondary))
+          ReadableText(MR.strings.onboarding_no_account, TextAlign.Center, style = MaterialTheme.typography.body2.copy(color = onSurfaceVariantColor()))
           Spacer(Modifier.height(DEFAULT_PADDING))
           ProfileNameField(displayName, stringResource(MR.strings.enter_profile_name), { it.trim() == mkValidName(it) }, focusRequester)
         }
@@ -416,58 +416,49 @@ fun createProfileOnboarding(chatModel: ChatModel, displayName: String, close: ()
 fun ProfileNameField(name: MutableState<String>, placeholder: String = "", isValid: (String) -> Boolean = { true }, focusRequester: FocusRequester? = null) {
   var valid by rememberSaveable { mutableStateOf(true) }
   var focused by rememberSaveable { mutableStateOf(false) }
-  val strokeColor by remember {
-    derivedStateOf {
-      if (valid) {
-        if (focused) {
-          CurrentColors.value.colors.secondary.copy(alpha = 0.6f)
-        } else {
-          CurrentColors.value.colors.secondary.copy(alpha = 0.3f)
-        }
-      } else Color.Red
-    }
+  val shape = RoundedCornerShape(12.dp)
+  val borderColor = when {
+    !valid && placeholder != "" -> MaterialTheme.colors.error
+    focused -> MaterialTheme.colors.primary
+    else -> Color.Transparent
   }
   val modifier = Modifier
     .fillMaxWidth()
-    .heightIn(min = 50.dp)
+    .heightIn(min = 56.dp)
     .onFocusChanged { focused = it.isFocused }
-  Column(
-    Modifier
-      .fillMaxWidth(),
-    horizontalAlignment = Alignment.CenterHorizontally
+  Box(
+    modifier = Modifier
+      .fillMaxWidth()
+      .heightIn(min = 56.dp)
+      .clip(shape)
+      .background(surfaceContainerHighestColor())
+      .border(1.dp, borderColor, shape)
+      .padding(horizontal = 16.dp),
+    contentAlignment = Alignment.CenterStart
   ) {
     BasicTextField(
       value = name.value,
       onValueChange = { name.value = it },
       modifier = if (focusRequester == null) modifier else modifier.focusRequester(focusRequester),
-      textStyle = TextStyle(fontSize = 18.sp, color = colors.onBackground),
+      textStyle = TextStyle(fontSize = 16.sp, color = MaterialTheme.colors.onSurface),
       singleLine = true,
-      cursorBrush = SolidColor(MaterialTheme.colors.secondary),
+      cursorBrush = SolidColor(MaterialTheme.colors.primary),
       decorationBox = @Composable { innerTextField ->
-        TextFieldDefaults.TextFieldDecorationBox(
-          value = name.value,
-          innerTextField = innerTextField,
-          placeholder = if (placeholder != "") {{ Text(placeholder, style = MaterialTheme.typography.body1.copy(color = MaterialTheme.colors.secondary, lineHeight = 22.sp)) }} else null,
-          contentPadding = PaddingValues(),
-          label = null,
-          visualTransformation = VisualTransformation.None,
-          leadingIcon = null,
-          trailingIcon = if (!valid && placeholder != "") {
-            {
-              IconButton({ showInvalidNameAlert(mkValidName(name.value), name) }, Modifier.size(20.dp)) {
-                Icon(painterResource(MR.images.ic_info), null, tint = MaterialTheme.colors.error)
-              }
+        Row(Modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
+          Box(Modifier.weight(1f)) {
+            if (name.value.isEmpty() && placeholder != "") {
+              Text(placeholder, style = MaterialTheme.typography.body1.copy(color = onSurfaceVariantColor()))
             }
-          } else null,
-          singleLine = true,
-          enabled = true,
-          isError = false,
-          interactionSource = remember { MutableInteractionSource() },
-          colors = TextFieldDefaults.textFieldColors(backgroundColor = Color.Unspecified)
-        )
+            innerTextField()
+          }
+          if (!valid && placeholder != "") {
+            IconButton({ showInvalidNameAlert(mkValidName(name.value), name) }, Modifier.size(40.dp)) {
+              Icon(painterResource(MR.images.ic_info), null, tint = MaterialTheme.colors.error)
+            }
+          }
+        }
       }
     )
-    Divider(color = strokeColor)
   }
   LaunchedEffect(Unit) {
     snapshotFlow { name.value }

@@ -275,7 +275,7 @@ fun ChatStoppedView() {
   SettingsActionItem(
     icon = painterResource(MR.images.ic_report_filled),
     text = stringResource(MR.strings.chat_is_stopped),
-    iconColor = Color.Red,
+    iconColor = MaterialTheme.colors.error,
   )
 }
 
@@ -340,7 +340,7 @@ fun PassphraseField(
   } else painterResource(MR.images.ic_error)
   val iconColor = if (valid) {
     if (showStrength && key.value.isNotEmpty()) PassphraseStrength.check(key.value).color else MaterialTheme.colors.secondary
-  } else Color.Red
+  } else MaterialTheme.colors.error
   val keyboard = LocalSoftwareKeyboardController.current
   val keyboardOptions = KeyboardOptions(
     imeAction = if (keyboardActions.onNext != null) ImeAction.Next else ImeAction.Done,

@@ -154,8 +154,8 @@ fun RTCServersLayout(
             modifier = Modifier
               .height(160.dp)
               .fillMaxWidth(),
-            shape = RoundedCornerShape(10.dp),
-            border = BorderStroke(1.dp, MaterialTheme.colors.secondaryVariant),
+            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(1.dp, outlineVariantColor()),
             contentColor = LocalContentColor.current
           ) {
             SelectionContainer(

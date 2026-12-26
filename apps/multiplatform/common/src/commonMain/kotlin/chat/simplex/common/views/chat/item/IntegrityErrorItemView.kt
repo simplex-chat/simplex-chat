@@ -50,13 +50,18 @@ fun IntegrityErrorItemView(msgError: MsgErrorType, ci: ChatItem, showTimestamp: 
 
 @Composable
 fun CIMsgError(ci: ChatItem, showTimestamp: Boolean, timedMessagesTTL: Int?, onClick: () -> Unit) {
-  ItemWithMeta(meta = { CIMetaView(ci, timedMessagesTTL, showViaProxy = false, showTimestamp = showTimestamp) }) { inlineMeta ->
+  val sent = ci.chatDir.sent
+  val errorColor = messageErrorColor(sent)
+  val secondaryColor = messageSecondaryColor(sent)
+  ItemWithMeta(meta = {
+    CIMetaView(ci, timedMessagesTTL, metaColor = secondaryColor, showViaProxy = false, showTimestamp = showTimestamp, primaryColor = if (sent) messageTextColor(true) else MaterialTheme.colors.primary)
+  }) { inlineMeta ->
     ItemTextCard(ci, 16.sp, inlineMeta, Modifier.clickable(onClick = onClick)) {
       Text(
         buildAnnotatedString {
-          withStyle(SpanStyle(fontStyle = FontStyle.Italic, color = Color.Red)) { append(ci.content.text) }
+          withStyle(SpanStyle(fontStyle = FontStyle.Italic, color = errorColor)) { append(ci.content.text) }
         },
-        style = MaterialTheme.typography.body1.copy(lineHeight = 22.sp).merge(bubbleTextStyle(16.sp, Color.Red)),
+        style = MaterialTheme.typography.body1.copy(lineHeight = 22.sp).merge(bubbleTextStyle(16.sp, errorColor)),
         modifier = Modifier.padding(end = if (inlineMeta != null) 8.dp else 0.dp).alignBy(LastBaseline)
       )
     }

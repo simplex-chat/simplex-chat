@@ -1194,8 +1194,8 @@ fun SynchronizeConnectionButtonForce(syncConnectionForce: () -> Unit) {
     painterResource(MR.images.ic_warning),
     stringResource(MR.strings.renegotiate_encryption),
     click = syncConnectionForce,
-    textColor = Color.Red,
-    iconColor = Color.Red
+    textColor = MaterialTheme.colors.error,
+    iconColor = MaterialTheme.colors.error
   )
 }
 
@@ -1260,8 +1260,8 @@ fun DeleteAndBanButton(onClick: () -> Unit) {
     painterResource(MR.images.ic_back_hand),
     stringResource(MR.strings.delete_and_ban),
     click = onClick,
-    textColor = Color.Red,
-    iconColor = Color.Red,
+    textColor = MaterialTheme.colors.error,
+    iconColor = MaterialTheme.colors.error,
   )
 }
 
@@ -1271,8 +1271,8 @@ private fun DeleteContactButton(onClick: () -> Unit) {
     painterResource(MR.images.ic_delete),
     stringResource(MR.strings.button_delete_contact),
     click = onClick,
-    textColor = Color.Red,
-    iconColor = Color.Red,
+    textColor = MaterialTheme.colors.error,
+    iconColor = MaterialTheme.colors.error,
   )
 }
 

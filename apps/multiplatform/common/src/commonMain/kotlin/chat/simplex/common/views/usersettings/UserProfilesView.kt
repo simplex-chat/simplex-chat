@@ -83,14 +83,14 @@ fun UserProfilesView(m: ChatModel, search: MutableState<String>, profileHidden: 
                 AlertManager.shared.hideAlert()
                 removeUser(m, user, users, true, searchTextOrPassword.value.trim())
               }) {
-                Text(stringResource(MR.strings.users_delete_with_connections), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = Color.Red)
+                Text(stringResource(MR.strings.users_delete_with_connections), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.error)
               }
               SectionItemView({
                 AlertManager.shared.hideAlert()
                 removeUser(m, user, users, false, searchTextOrPassword.value.trim())
               }
               ) {
-                Text(stringResource(MR.strings.users_delete_data_only), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = Color.Red)
+                Text(stringResource(MR.strings.users_delete_data_only), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.error)
               }
             }
           }
@@ -247,7 +247,7 @@ private fun UserView(
           })
         }
       }
-      ItemAction(stringResource(MR.strings.delete_verb), painterResource(MR.images.ic_delete), color = Color.Red, onClick = {
+      ItemAction(stringResource(MR.strings.delete_verb), painterResource(MR.images.ic_delete), color = MaterialTheme.colors.error, onClick = {
         removeUser(user)
         showMenu.value = false
       })
@@ -289,7 +289,7 @@ private fun ProfileActionView(action: UserProfileAction, user: User, doAction: (
     when (action) {
       UserProfileAction.DELETE -> {
         ActionHeader(MR.strings.delete_profile)
-        PasswordAndAction(MR.strings.delete_chat_profile, color = Color.Red)
+        PasswordAndAction(MR.strings.delete_chat_profile, color = MaterialTheme.colors.error)
         if (actionEnabled) {
           SectionTextFooter(stringResource(MR.strings.users_delete_all_chats_deleted))
         }
