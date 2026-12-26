@@ -184,4 +184,4 @@ fun EditCommandChatEmpty() = EditCommandChat { ComposeState(useLinkPreviews = tr
 fun EditCommandChatEdited() = EditCommandChat(focused = true) { editedDraft() }
 
 @Composable
-fun EditCommandChatReply() = EditCommandChat(::replyDraft)
+fun EditCommandChatReply() = EditCommandChat(draft = ::replyDraft)
