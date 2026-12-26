@@ -99,8 +99,7 @@ struct CIImageView: View {
                         })
                 } placeholder: {
                     if let size = mediaSize(chatItem.media, loaded: loadedSize, preview: preview, in: pictureScope) {
-                        let w = smallView ? maxWidth : size.width <= size.height ? maxWidth * 0.75 : maxWidth
-                        Color.clear.frame(width: w, height: smallView ? maxWidth : w * heightRatio(size))
+                        mediaPlaceholder(size, maxWidth: maxWidth, smallView: smallView)
                     }
                 } failure: {
                     EmptyView()
@@ -211,4 +210,9 @@ struct CIImageView: View {
         default: false
         }
     }
+}
+
+func mediaPlaceholder(_ size: CGSize, maxWidth: CGFloat, smallView: Bool) -> some View {
+    let w = smallView ? maxWidth : size.width <= size.height ? maxWidth * 0.75 : maxWidth
+    return Color.clear.frame(width: w, height: smallView ? maxWidth : w * heightRatio(size))
 }

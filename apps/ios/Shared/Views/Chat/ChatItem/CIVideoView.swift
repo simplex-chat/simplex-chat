@@ -96,8 +96,7 @@ struct CIVideoView: View {
                     }
                 } placeholder: {
                     if let size = mediaSize(chatItem.media, preview: preview, in: pictureScope) {
-                        let w = smallView ? maxWidth : size.width <= size.height ? maxWidth * 0.75 : maxWidth
-                        Color.clear.frame(width: w, height: smallView ? maxWidth : w * heightRatio(size))
+                        mediaPlaceholder(size, maxWidth: maxWidth, smallView: smallView)
                     }
                 }
                 if !smallView {
