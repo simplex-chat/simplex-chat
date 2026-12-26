@@ -6,6 +6,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalCursorBlinkEnabled
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
@@ -175,9 +176,11 @@ fun EditCommandChat(focused: Boolean = false, draft: (ChatItem) -> ComposeState)
   val item = remember { recordedItem().let { it.copy(meta = it.meta.copy(itemTs = previewDate, itemStatus = CIStatus.RcvRead(), createdAt = previewDate, updatedAt = previewDate)) } }
   val chat = remember { recordedChat() }
   val composeState = remember { mutableStateOf(draft(item)) }
-  ChatWithItems(listOf(item), remember { mutableStateOf(chat) }, composeState) { focusRequester ->
-    ComposeView(null, ChatModel, ChatModel.chatsContext, chat, composeState, remember { mutableStateOf(false) }, remember { mutableStateOf(null) }, showChooseAttachment = {}, focusRequester = focusRequester)
-    if (focused) LaunchedEffect(Unit) { focusRequester?.requestFocus() }
+  CompositionLocalProvider(LocalCursorBlinkEnabled provides false) {
+    ChatWithItems(listOf(item), remember { mutableStateOf(chat) }, composeState) { focusRequester ->
+      ComposeView(null, ChatModel, ChatModel.chatsContext, chat, composeState, remember { mutableStateOf(false) }, remember { mutableStateOf(null) }, showChooseAttachment = {}, focusRequester = focusRequester)
+      if (focused) LaunchedEffect(Unit) { focusRequester?.requestFocus() }
+    }
   }
 }
 
