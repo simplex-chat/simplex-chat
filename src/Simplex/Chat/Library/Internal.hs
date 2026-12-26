@@ -35,7 +35,7 @@ import qualified Data.ByteString.Char8 as B
 import qualified Data.ByteString.Lazy.Char8 as LB
 import Data.Char (isDigit)
 import Data.Containers.ListUtils (nubOrd)
-import Data.Either (lefts, partitionEithers, rights)
+import Data.Either (partitionEithers, rights)
 import Data.Fixed (div')
 import Data.Foldable (foldr')
 import Data.Functor (($>))
@@ -1441,7 +1441,7 @@ sendHistory user gInfo@GroupInfo {membership} m@GroupMember {activeConn = Just c
     addFwdElement (fwd, vm) els = case vm of
       VMUnsigned ChatMessage {chatVRange, msgId = Just itemMsgId, chatMsgEvent}
         | minEncodedSize chatMsgEvent + 4 > maxForwardBatchLength || B.length (fst el) + 4 > maxForwardBatchLength,
-          Just (headEvt, conts) <- fitLongMsg chatVRange chatMsgEvent ->
+          Just (headEvt, conts) <- fitLongMsg chatVRange maxMoreParts chatMsgEvent ->
             fwdElement (ChatMessage chatVRange (Just itemMsgId) headEvt) : map (fwdElement . ChatMessage chatVRange Nothing . XMsgCont itemMsgId) conts <> els
       _ -> el : els
       where
@@ -2326,7 +2326,7 @@ sendDirectContactMessages user ct events = do
   conn@Connection {connId} <- liftEither $ contactSendConn_ ct
   let idsEvts = L.map (ConnectionId connId,Nothing,) events
       msgFlags = MsgFlags {notification = any eventHasNotification events}
-  sndMsgs_ <- lift $ createSndMessages idsEvts
+  sndMsgs_ <- lift $ createSndMessagesMaxConts maxMoreParts idsEvts
   (sndMsgs', pqEnc_) <- batchSendConnMessagesB BMJson user conn msgFlags sndMsgs_
   forM_ pqEnc_ $ \pqEnc' -> void $ createContactPQSndItem user ct conn pqEnc'
   pure sndMsgs'
@@ -2410,15 +2410,9 @@ sendDirectMemberMessage conn chatMsgEvent groupId = sendDirectMessage_ conn chat
 sendDirectMessage_ :: MsgEncodingI e => Connection -> ChatMsgEvent e -> ConnOrGroupId -> CM (SndMessage, Int64, PQEncryption)
 sendDirectMessage_ conn chatMsgEvent connOrGroupId = do
   when (connDisabled conn) $ throwChatError (CEConnectionDisabled conn)
-  msg@SndMessage {msgConts} <- createSndMessage chatMsgEvent connOrGroupId
+  msg@SndMessage {msgId, msgBody} <- createSndMessage chatMsgEvent connOrGroupId
   -- TODO move compressed body to SndMessage and compress in createSndMessage
-  let msgFlags = MsgFlags {notification = eventHasNotification chatMsgEvent}
-      silent = silentMsgConts [Right msg]
-      msgReq m@SndMessage {msgBody} = msgBatchReq conn msgFlags silent vrValue $ MsgBatch msgBody [m]
-  r :| contRs <- deliverMessages $ L.map msgReq $ msg :| msgConts
-  let contErrs = lefts contRs
-  unless (null contErrs) $ toView $ CEvtChatErrors contErrs
-  (msgDeliveryId, pqEnc') <- msgDelivery r
+  (msgDeliveryId, pqEnc') <- deliverMessage conn chatMsgEvent msgBody msgId
   pure (msg, msgDeliveryId, pqEnc')
 
 createSndMessage :: MsgEncodingI e => ChatMsgEvent e -> ConnOrGroupId -> CM SndMessage
@@ -2426,7 +2420,10 @@ createSndMessage chatMsgEvent connOrGroupId =
   liftEither . runIdentity =<< lift (createSndMessages $ Identity (connOrGroupId, Nothing, chatMsgEvent))
 
 createSndMessages :: forall e t. (MsgEncodingI e, Traversable t) => t (ConnOrGroupId, Maybe MsgSigning, ChatMsgEvent e) -> CM' (t (Either ChatError SndMessage))
-createSndMessages idsEvents = do
+createSndMessages = createSndMessagesMaxConts 0
+
+createSndMessagesMaxConts :: forall e t. (MsgEncodingI e, Traversable t) => Int -> t (ConnOrGroupId, Maybe MsgSigning, ChatMsgEvent e) -> CM' (t (Either ChatError SndMessage))
+createSndMessagesMaxConts maxConts idsEvents = do
   g <- asks random
   vr <- chatVersionRange'
   withStoreBatch $ \db -> fmap (createMsg db g vr) idsEvents
@@ -2434,7 +2431,7 @@ createSndMessages idsEvents = do
     createMsg :: DB.Connection -> TVar ChaChaDRG -> VersionRangeChat -> (ConnOrGroupId, Maybe MsgSigning, ChatMsgEvent e) -> IO (Either ChatError SndMessage)
     createMsg db g vr (connOrGroupId, msgSigning_, evnt) = runExceptT $ do
       withExceptT ChatErrorStore $ createOneBlock `catchError` \case
-        SELargeMsg | SJson <- encoding @e, Just (headEvt, conts) <- fitLongMsg vr evnt -> do
+        SELargeMsg | SJson <- encoding @e, Just (headEvt, conts) <- fitLongMsg vr maxConts evnt -> do
           msg@SndMessage {sharedMsgId} <- createMsg_ msgSigning_ headEvt
           let itemMsgId = case headEvt of XMsgUpdate {msgId} -> msgId; _ -> sharedMsgId
               sentQuote = case headEvt of XMsgNew MsgContainer {quote = Just QuotedMsg {content}} -> Just content; _ -> Nothing
@@ -2448,11 +2445,6 @@ createSndMessages idsEvents = do
         createMsg_ :: Maybe MsgSigning -> ChatMsgEvent e -> ExceptT StoreError IO SndMessage
         createMsg_ signing_ evt = createNewSndMessage db g connOrGroupId evt signing_ $ \sharedMsgId ->
           encodeChatMessage maxEncodedMsgLength ChatMessage {chatVRange = vr, msgId = Just sharedMsgId, chatMsgEvent = evt}
-
-assertOneBlock :: ChatMsgEvent 'Json -> CM ()
-assertOneBlock evt = do
-  vr <- chatVersionRange
-  when (blockRoom vr evt < 0) $ throwError $ ChatErrorStore SELargeMsg
 
 groupMsgSigning :: Bool -> GroupInfoKeys -> ChatMsgEvent e -> Maybe MsgSigning
 groupMsgSigning sign (GIK gInfo@GroupInfo {membership = GroupMember {memberId}} gks) evt
@@ -2671,14 +2663,11 @@ deliverMessage conn chatMsgEvent msgBody msgId = do
 deliverMessage' :: Connection -> MsgFlags -> MsgBody -> MessageId -> CM (Int64, PQEncryption)
 deliverMessage' conn msgFlags msgBody msgId =
   deliverMessages ((conn, msgFlags, (vrValue msgBody, [msgId])) :| []) >>= \case
-    r :| [] -> msgDelivery r
+    r :| [] -> case r of
+      Right ([deliveryId], pqEnc) -> pure (deliveryId, pqEnc)
+      Right (deliveryIds, _) -> throwChatError $ CEInternalError $ "deliverMessage: expected 1 delivery id, got " <> show (length deliveryIds)
+      Left e -> throwError e
     rs -> throwChatError $ CEInternalError $ "deliverMessage: expected 1 result, got " <> show (length rs)
-
-msgDelivery :: Either ChatError ([Int64], PQEncryption) -> CM (Int64, PQEncryption)
-msgDelivery = \case
-  Right ([deliveryId], pqEnc) -> pure (deliveryId, pqEnc)
-  Right (deliveryIds, _) -> throwChatError $ CEInternalError $ "deliverMessage: expected 1 delivery id, got " <> show (length deliveryIds)
-  Left e -> throwError e
 
 -- [MessageId] - SndMessage ids inside MsgBatch, or single message id
 type ChatMsgReq = (Connection, MsgFlags, (ValueOrRef MsgBody, [MessageId]))
@@ -2743,7 +2732,7 @@ sendGroupMessage' = sendGroupMessageMaxLen' (Just maxEncodedMsgLength)
 
 sendGroupMessageMaxLen' :: MsgEncodingI e => Maybe Int -> User -> GroupInfoKeys -> [GroupMember] -> ChatMsgEvent e -> CM SndMessage
 sendGroupMessageMaxLen' maxLen_ _user gInfo@(GIK g _) members chatMsgEvent =
-  sendGroupSignedMessages_ maxLen_ g members MsgFlags {notification = eventHasNotification chatMsgEvent} ((groupMsgSigning False gInfo chatMsgEvent, chatMsgEvent) :| []) >>= \case
+  sendGroupSignedMessagesMaxConts_ 0 maxLen_ g members MsgFlags {notification = eventHasNotification chatMsgEvent} ((groupMsgSigning False gInfo chatMsgEvent, chatMsgEvent) :| []) >>= \case
     ((Right msg) :| [], _) -> pure msg
     _ -> throwChatError $ CEInternalError "sendGroupMessage': expected 1 message"
 
@@ -2870,8 +2859,11 @@ sendGroupMessages_ _user gInfo@(GIK g _) recipientMembers sign events =
   sendGroupSignedMessages_ (Just maxEncodedMsgLength) g recipientMembers MsgFlags {notification = any eventHasNotification events} $ L.map (\evt -> (groupMsgSigning sign gInfo evt, evt)) events
 
 sendGroupSignedMessages_ :: MsgEncodingI e => Maybe Int -> GroupInfo -> [GroupMember] -> MsgFlags -> NonEmpty (Maybe MsgSigning, ChatMsgEvent e) -> CM (NonEmpty (Either ChatError SndMessage), GroupSndResult)
-sendGroupSignedMessages_ maxLen_ gInfo@GroupInfo {groupId} recipientMembers msgFlags signedEvents = do
-  sndMsgs_ <- lift $ createSndMessages idsEvts
+sendGroupSignedMessages_ = sendGroupSignedMessagesMaxConts_ maxMoreParts
+
+sendGroupSignedMessagesMaxConts_ :: MsgEncodingI e => Int -> Maybe Int -> GroupInfo -> [GroupMember] -> MsgFlags -> NonEmpty (Maybe MsgSigning, ChatMsgEvent e) -> CM (NonEmpty (Either ChatError SndMessage), GroupSndResult)
+sendGroupSignedMessagesMaxConts_ maxConts maxLen_ gInfo@GroupInfo {groupId} recipientMembers msgFlags signedEvents = do
+  sndMsgs_ <- lift $ createSndMessagesMaxConts maxConts idsEvts
   let contMsgIds = [msgId | Right SndMessage {msgConts} <- L.toList sndMsgs_, SndMessage {msgId} <- msgConts]
   when (useRelays' gInfo && not (null contMsgIds) && any olderRelay recipientMembers) $ throwError $ ChatErrorStore SELargeMsg
   recipientMembers' <- liftIO $ shuffleMembers recipientMembers

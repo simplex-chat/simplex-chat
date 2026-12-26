@@ -841,7 +841,9 @@ processChatCommand cxt nm = \case
               if changed || fromMaybe False itemLive || priority' /= priority
                 then do
                   let event = XMsgUpdate itemSharedMId mc M.empty (ttl' <$> itemTimed) (justTrue . (live &&) =<< itemLive) Nothing Nothing priority' Nothing Nothing
-                  (SndMessage {msgId, msgConts}, _) <- sendDirectContactMessage user ct event
+                  SndMessage {msgId, msgConts} <- sendDirectContactMessages user ct (event :| []) >>= \case
+                    [r] -> liftEither r
+                    _ -> throwChatError $ CEInternalError "updateChatItem: expected 1 message"
                   ci' <- withFastStore' $ \db -> do
                     when changed $
                       addInitialAndNewCIVersions db itemId (chatItemTs' ci, oldMC) (currentTs, mc)
@@ -1554,14 +1556,10 @@ processChatCommand cxt nm = \case
         pure (ct', sqSecured)
       sendWelcomeMsg user ct ucl UserContactRequest {welcomeSharedMsgId} =
         forM_ (autoReply $ addressSettings ucl) $ \mc -> case welcomeSharedMsgId of
-          Just smId -> do
-            let evt = XMsgUpdate smId mc M.empty Nothing Nothing Nothing Nothing MPNormal Nothing Nothing
-            assertOneBlock evt
-            void $ sendDirectContactMessage user ct evt
+          Just smId ->
+            void $ sendDirectContactMessage user ct $ XMsgUpdate smId mc M.empty Nothing Nothing Nothing Nothing MPNormal Nothing Nothing
           Nothing -> do
-            let evt = XMsgNew $ mcSimple mc
-            assertOneBlock evt
-            (msg, _) <- sendDirectContactMessage user ct evt
+            (msg, _) <- sendDirectContactMessage user ct $ XMsgNew $ mcSimple mc
             ci <- saveSndChatItem user (CDDirectSnd ct) msg (CISndMsgContent mc)
             toView $ CEvtNewChatItems user [AChatItem SCTDirect SMDSnd (DirectChat ct) ci]
   APIRejectContact connReqId notify -> withUser $ \user -> do
@@ -2376,7 +2374,6 @@ processChatCommand cxt nm = \case
         lift . when incognito $ createContactChangedFeatureItems user ct ct'
         forM_ msgContent_ $ \mc -> do
           let evt = XMsgNew $ mcSimple mc
-          assertOneBlock evt
           (msg, _) <- sendDirectContactMessage user ct' evt
           ci <- saveSndChatItem user (CDDirectSnd ct') msg (CISndMsgContent mc)
           toView $ CEvtNewChatItems user [AChatItem SCTDirect SMDSnd (DirectChat ct') ci]
@@ -2752,7 +2749,6 @@ processChatCommand cxt nm = \case
       let mc = MCText msg
       processChatCommand cxt nm $ APISendMessages sendRef True Nothing False [ComposedMessage Nothing Nothing mc mentions MPNormal]
   SendMessageBroadcast mc -> withUser $ \user -> do
-    assertOneBlock $ XMsgNew $ mcSimple mc
     contacts <- withFastStore' $ \db -> getUserContacts db cxt user
     withChatLock "sendMessageBroadcast" $ do
       let ctConns_ = L.nonEmpty $ foldr addContactConn [] contacts
@@ -2769,6 +2765,9 @@ processChatCommand cxt nm = \case
           -- As an improvement, single message record with its sharedMsgId could be created for new "broadcast" entity.
           -- Then all recipients could refer to broadcast message using same sharedMsgId.
           sndMsgs <- lift $ createSndMessages idsEvts
+          case L.head sndMsgs of
+            Left e@(ChatErrorStore SELargeMsg) -> throwError e
+            _ -> pure ()
           let msgReqs_ :: NonEmpty (Either ChatError ChatMsgReq) = L.zipWith (fmap . ctMsgReq) ctConns sndMsgs
           (errs, ctSndMsgs :: [(Contact, SndMessage)]) <-
             partitionEithers . L.toList . zipWith3' combineResults ctConns sndMsgs <$> deliverMessagesB msgReqs_

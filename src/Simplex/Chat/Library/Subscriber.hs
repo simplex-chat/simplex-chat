@@ -780,14 +780,10 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
         _ -> pure ()
       where
         sendAutoReply ct mc = \case
-          Just UserContactRequest {welcomeSharedMsgId = Just smId} -> do
-            let evt = XMsgUpdate smId mc M.empty Nothing Nothing Nothing Nothing MPNormal Nothing Nothing
-            assertOneBlock evt
-            void $ sendDirectContactMessage user ct evt
+          Just UserContactRequest {welcomeSharedMsgId = Just smId} ->
+            void $ sendDirectContactMessage user ct $ XMsgUpdate smId mc M.empty Nothing Nothing Nothing Nothing MPNormal Nothing Nothing
           _ -> do
-            let evt = XMsgNew $ mcSimple mc
-            assertOneBlock evt
-            (msg, _) <- sendDirectContactMessage user ct evt
+            (msg, _) <- sendDirectContactMessage user ct $ XMsgNew $ mcSimple mc
             ci <- saveSndChatItem user (CDDirectSnd ct) msg (CISndMsgContent mc)
             toView $ CEvtNewChatItems user [AChatItem SCTDirect SMDSnd (DirectChat ct) ci]
 
@@ -1369,14 +1365,10 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                 useReply UserContactLink {addressSettings = AddressSettings {autoReply}} = autoReply
             _ -> pure Nothing
         sendGroupAutoReply mc = \case
-          Just UserContactRequest {welcomeSharedMsgId = Just smId} -> do
-            let evt = XMsgUpdate smId mc M.empty Nothing Nothing Nothing Nothing MPNormal Nothing Nothing
-            assertOneBlock evt
-            void $ sendGroupMessage' user g [m] evt
+          Just UserContactRequest {welcomeSharedMsgId = Just smId} ->
+            void $ sendGroupMessage' user g [m] $ XMsgUpdate smId mc M.empty Nothing Nothing Nothing Nothing MPNormal Nothing Nothing
           _ -> do
-            let evt = XMsgNew $ mcSimple mc
-            assertOneBlock evt
-            msg <- sendGroupMessage' user g [m] evt
+            msg <- sendGroupMessage' user g [m] $ XMsgNew $ mcSimple mc
             ci <- saveSndChatItem user (CDGroupSnd gInfo Nothing) msg (CISndMsgContent mc)
             withStore' $ \db -> createGroupSndStatus db (chatItemId' ci) (groupMemberId' m) GSSNew
             toView $ CEvtNewChatItems user [AChatItem SCTGroup SMDSnd (GroupChat gInfo Nothing) ci]

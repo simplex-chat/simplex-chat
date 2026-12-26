@@ -51,11 +51,11 @@ minEncodedSize :: ChatMsgEvent e -> Int
 -- a link, image, video or chat link: content with a preview (D31)
 hasPreview :: MsgContent -> Bool
 -- for an event too large for one block (D27, D41): the head with the start of the text and moreParts,
--- and the texts of the continuations; Nothing without text to split or over maxMoreParts continuations
-splitLongMsg :: VersionRangeChat -> ChatMsgEvent 'Json -> Maybe (ChatMsgEvent 'Json, NonEmpty Text)
--- for an event too large for one block: the event to send and its continuations;
+-- and the texts of the continuations; Nothing without text to split or over the given number of continuations
+splitLongMsg :: VersionRangeChat -> Int -> ChatMsgEvent 'Json -> Maybe (ChatMsgEvent 'Json, NonEmpty Text)
+-- for an event too large for one block: the event to send and its continuations, up to the given number;
 -- a reply with its own preview has its quote's text cut first (D31), any other event is split
-fitLongMsg :: VersionRangeChat -> ChatMsgEvent 'Json -> Maybe (ChatMsgEvent 'Json, [Text])
+fitLongMsg :: VersionRangeChat -> Int -> ChatMsgEvent 'Json -> Maybe (ChatMsgEvent 'Json, [Text])
 -- the bytes that the event leaves in one block, with a msgId of 16 bytes
 blockRoom :: VersionRangeChat -> ChatMsgEvent 'Json -> Int
 -- the longest start of the text within n bytes in a JSON string, and the rest;
@@ -567,12 +567,15 @@ Design choices of the build:
 16. The relay version check of D5 is in `sendGroupSignedMessages_`, where the recipients are known.
     It refuses the whole send before its messages are delivered.
     The rows of that send are already stored; the cleanup of messages deletes them after 30 days.
-17. Every sender of `x.msg.new` and `x.msg.update` through `createSndMessages` splits a message that is too large.
-    Four paths keep one block, as on master (D35), with `assertOneBlock` before they send:
+17. A send splits a message that is too large only where its caller allows continuations:
+    `createSndMessagesMaxConts maxMoreParts` in `sendDirectContactMessages` (sends and direct edits),
+    and `sendGroupSignedMessages_` (group sends and edits).
+    `createSndMessages`, `sendDirectContactMessage` and `sendGroupMessage'` allow none, so these keep one block,
+    as on master (D35):
     - address auto-replies;
     - business chat auto-replies;
     - the first message to a contact connected by invitation;
-    - `/feed`.
+    - `/feed`, which fails at once when its first message is too large.
 18. A signed event is encoded with the limit of any event (D28).
     An element whose message body is within that limit and that is over its batch limit is a batch of its own.
     It is compressed when sent; on master a signed message in that band was not delivered by its sender.
@@ -608,18 +611,17 @@ Design choices of the build:
 - `assertMsgTextLength`: a text over 16,000 characters gives `SELargeMsg`.
   - It applies to sent messages and edits to contacts and groups.
   - It does not apply to notes or forwards.
-- The send and edit call sites are as on master: the split is in `createSndMessages` (D27).
-- `assertOneBlock` before the send (D35), in:
-  - `sendWelcomeMsg`;
-  - `APIConnectPreparedContact`, by invitation;
-  - `SendMessageBroadcast`.
+- The send and group edit call sites are as on master: the split is in `createSndMessagesMaxConts` (D27).
+- A direct edit is sent by `sendDirectContactMessages`, which allows continuations.
+- `SendMessageBroadcast`: `SELargeMsg` when the first contact's message is too large (D35).
 - `prepareSndItemsData`: the item's quote is the message's `sentQuote` when the send cut it (D31).
 
 `Library/Internal.hs`:
-- `createSndMessages`: when `minEncodedSize` of the event is over one block, or its encode fails with `SELargeMsg`,
-  `fitLongMsg`, then the head and its continuations (D27, D41);
-  `sentQuote` is the head's quote;
-- `assertOneBlock`: `SELargeMsg` when `blockRoom` of the event is below 0, with a msgId of a real size (D35);
+- `createSndMessagesMaxConts maxConts`: when `minEncodedSize` of the event is over one block, or its encode fails
+  with `SELargeMsg`, `fitLongMsg` with up to `maxConts` continuations, then the head and its continuations (D27, D41);
+  `sentQuote` is the head's quote; `createSndMessages` allows none;
+- `sendGroupSignedMessagesMaxConts_ maxConts`: as `sendGroupSignedMessages_`, which allows `maxMoreParts`;
+  `sendGroupMessageMaxLen'` allows none;
 - `batchSendConnMessagesB`:
   - the continuations batched as messages after their head (`withMsgConts`), requests by `msgBatchReq`;
   - the results of the heads returned; the continuations that fail are reported as chat errors;
@@ -628,7 +630,6 @@ Design choices of the build:
   - the relay version check (D5);
   - pending rows for the continuations, after their head;
   - the continuations that fail are reported as chat errors;
-- `sendDirectMessage_`: the head and its continuations in one agent call; `msgDelivery` checks the head's delivery;
 - `sendPendingGroupMessages`: the continuations batched after their head (D17); the rows of all of them deleted;
 - `sendGroupMessageFlags`: the error of the one message is thrown as it is, "too large" for an edit over 4 blocks (D38);
 - `quoteContent`: the quoted text cut by `splitAtJsonSize` (D31):
@@ -651,7 +652,6 @@ Design choices of the build:
 - `runDeliveryJobWorker`: the job's body over the limit compressed to it, once per job (D28).
 - `checkSendRcpt`: a receipt also for the continuation that completes its message (section 4, D40).
 - `updateDirectItemsStatus'`, `updateGroupMemSndStatus'`: the reports of blocks by their roles (1.7, D40).
-- `sendAutoReply`, `sendGroupAutoReply`: `assertOneBlock` before the send (D35).
 
 `View.hs`:
 - `CEvtChatItemUpdated` of an item with `itemPartial`, whose new text extends the old: the added text only.
