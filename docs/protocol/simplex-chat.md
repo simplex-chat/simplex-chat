@@ -352,12 +352,8 @@ See `/definition/msgContent` in [JTD schema](./simplex-chat.schema.json) for mes
 
 Optional `priority` property: -1 is silent (no notification), 0 or absent is normal, 1 is high (notifies as a mention). High priority is accepted only in groups, from the roles allowed by the group preference `msgPriority`; otherwise the message is received as normal.
 
-Optional `moreParts` property: the text continues in `x.msg.cont` messages, one for each entry.
-Each entry contains:
-- `partLength`: the length of the continuation's text, in Unicode code points;
-- `partHash`: the SHA-256 hash of the continuation's text in UTF-8.
-
-The text then ends with the line `!- ... (long message, upgrade the app)!` for clients without continuations.
+Optional `moreParts` property lists the length and hash of each text continuation, sent in `x.msg.cont` messages.
+The text then ends with the line `!- ... (long message, upgrade the app)!`, which receiving clients remove.
 
 ### x.msg.update - update of the previously sent message
 
@@ -367,20 +363,12 @@ If the referenced message does not exist, the clients MUST create a new chat ite
 
 Optional `priority` property sets the priority of the chat item, as in `x.msg.new`; an update without it makes the item normal. Optional `asNew` property with the value `true` moves the item to the time of the update and marks it unread, in groups only.
 
-Optional properties `mentions`, `ttl`, `live`, `scope` and `asGroup` are the same as in `x.msg.new`.
-Optional `moreParts` property, as in `x.msg.new`.
+Optional properties `mentions`, `ttl`, `live`, `scope`, `asGroup` and `moreParts` are the same as in `x.msg.new`.
 
 ### x.msg.cont - continuation of a long message
 
-This message continues the text of the preceding `x.msg.new` or `x.msg.update` of the same sender.
-Its `params` property contains:
-- `msgId`: the message ID of the chat item, as `msgId` of `x.msg.update`;
-- `text`: the next text.
-
-Clients send continuations right after the message they continue, in order.
-Receiving clients show the message at once, without its last line for clients without continuations.
-They append the text of each continuation that matches the next entry of `moreParts`, whenever it arrives.
-When the rest is not received, they show the text received.
+This message appends `text` to the chat item `msgId`, sent right after `x.msg.new` or `x.msg.update` with `moreParts`.
+Receiving clients append only the continuation that matches the next entry of `moreParts`.
 
 ### x.msg.del - request to delete previously sent message
 
