@@ -27,10 +27,12 @@ import chat.simplex.common.simplexWindowState
 import chat.simplex.common.views.chat.item.MarkdownFileCopyButton
 import chat.simplex.common.views.chat.item.MarkdownFileView
 import chat.simplex.common.views.chat.item.markdownDocument
+import chat.simplex.common.views.chat.item.plainTextDocument
 import chat.simplex.common.views.helpers.AlertManager
 import chat.simplex.common.views.helpers.LocalAppBarHandler
 import chat.simplex.common.views.helpers.rememberAppBarHandler
 import kotlinx.coroutines.runBlocking
+import org.intellij.markdown.MarkdownElementTypes
 import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.Transferable
 import kotlin.test.Test
@@ -65,6 +67,23 @@ class MarkdownFileViewTest {
     } finally {
       appPrefs.markdownFileTextView.set(textView)
     }
+  }
+
+  @Test
+  fun utf16FilesWithByteOrderMarkAreDecoded() {
+    val text = "alpha\n\u03B2"
+    listOf(Charsets.UTF_16LE to listOf(0xFF, 0xFE), Charsets.UTF_16BE to listOf(0xFE, 0xFF)).forEach { (charset, mark) ->
+      val bytes = mark.map { it.toByte() }.toByteArray() + text.toByteArray(charset)
+      assertEquals(text, plainTextDocument(bytes).text, "$charset")
+    }
+    assertEquals(text, plainTextDocument(text.toByteArray()).text)
+  }
+
+  @Test
+  fun leadingByteOrderMarkIsNotPartOfTheText() {
+    val document = runBlocking { markdownDocument("\uFEFF# title".toByteArray()) }
+    assertEquals("# title", document.text)
+    assertEquals(MarkdownElementTypes.ATX_1, document.formatted?.node?.children?.first()?.type)
   }
 
   @Test

@@ -512,7 +512,7 @@ Blocks (`group/GroupMemberInfoView.kt`, member menu in `GroupChatInfoView.kt`, b
 | `EmojiItemView.kt` | Large emoji-only message |
 | `FramedItemView.kt` | Message bubble frame (quoted item, text, media) |
 | `ImageFullScreenView.kt` | Fullscreen image gallery |
-| `MarkdownFileView.kt` | Markdown file viewer, formatted or as text |
+| `MarkdownFileView.kt` | Viewer of Markdown files (.md, .markdown), formatted or as text, and of plain text files (.txt, .log), as text |
 | `IntegrityErrorItemView.kt` | Message integrity error |
 | `MarkedDeletedItemView.kt` | Marked-as-deleted / moderated message |
 | `TerminalItemView.kt` | Terminal layout: `LocalChatLayout`, sender row rule, `TerminalChatItemRow`, `ItemWithMeta` |

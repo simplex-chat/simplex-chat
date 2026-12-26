@@ -80,10 +80,15 @@ internal class MarkdownLine(val text: String, val lineBreak: Boolean)
 
 internal class MarkdownDocument(val text: String, val lines: List<MarkdownLine>, val formatted: State.Success?, val hasBidiControls: Boolean)
 
-fun isMarkdownFile(file: CIFile): Boolean =
-  file.fileSize <= MAX_MARKDOWN_VIEW_SIZE && file.fileName.substringAfterLast('.', "").lowercase() in listOf("md", "markdown")
+private val MARKDOWN_EXTENSIONS = listOf("md", "markdown")
+private val PLAIN_TEXT_EXTENSIONS = listOf("txt", "log")
 
-fun showMarkdownFile(file: CIFile) {
+private fun fileExtension(file: CIFile): String = file.fileName.substringAfterLast('.', "").lowercase()
+
+fun isTextFile(file: CIFile): Boolean =
+  file.fileSize <= MAX_MARKDOWN_VIEW_SIZE && fileExtension(file) in MARKDOWN_EXTENSIONS + PLAIN_TEXT_EXTENSIONS
+
+fun showTextFile(file: CIFile) {
   withLongRunningApi(slow = 600_000) {
     var filePath = getLoadedFilePath(file)
     if (chatModel.connectedToRemote() && filePath == null) {
@@ -101,7 +106,7 @@ fun showMarkdownFile(file: CIFile) {
       AlertManager.shared.showAlertMsg(generalGetString(MR.strings.error), e.message)
       return@withLongRunningApi
     }
-    val document = markdownDocument(bytes)
+    val document = if (fileExtension(file) in MARKDOWN_EXTENSIONS) markdownDocument(bytes) else plainTextDocument(bytes)
     withContext(Dispatchers.Main) {
       if (appPlatform.isDesktop && ModalManager.center.isTopModalOpen(ModalViewId.MARKDOWN_FILE)) ModalManager.center.closeModal()
       ModalManager.center.showModal(id = ModalViewId.MARKDOWN_FILE, endButtons = { MarkdownFileButtons(file, bytes, document) }) {
@@ -113,8 +118,13 @@ fun showMarkdownFile(file: CIFile) {
 
 internal suspend fun markdownDocument(bytes: ByteArray): MarkdownDocument {
   val text = decodedText(bytes)
+  return textDocument(text, if (text.lines().all { it.length <= MAX_MARKDOWN_LINE_LENGTH }) formattedWithinLimits(text) else null)
+}
+
+internal fun plainTextDocument(bytes: ByteArray): MarkdownDocument = textDocument(decodedText(bytes), formatted = null)
+
+private fun textDocument(text: String, formatted: State.Success?): MarkdownDocument {
   val lines = text.lines()
-  val formatted = if (lines.all { it.length <= MAX_MARKDOWN_LINE_LENGTH }) formattedWithinLimits(text) else null
   return MarkdownDocument(
     text,
     lines.flatMapIndexed { i, line ->
@@ -126,13 +136,17 @@ internal suspend fun markdownDocument(bytes: ByteArray): MarkdownDocument {
   )
 }
 
+private fun hasUtf16Mark(bytes: ByteArray): Boolean =
+  bytes.take(2).map { it.toInt() and 0xFF }.let { it == listOf(0xFF, 0xFE) || it == listOf(0xFE, 0xFF) }
+
 private fun decodedText(bytes: ByteArray): String =
-  Charsets.UTF_8.newDecoder()
+  (if (hasUtf16Mark(bytes)) Charsets.UTF_16 else Charsets.UTF_8).newDecoder()
     .onMalformedInput(CodingErrorAction.REPLACE)
     .onUnmappableCharacter(CodingErrorAction.REPLACE)
     .replaceWith("?")
     .decode(ByteBuffer.wrap(bytes))
     .toString()
+    .removePrefix("\uFEFF")
     .replace(controlChar, "?")
 
 private suspend fun formattedWithinLimits(text: String): State.Success? =
