@@ -426,10 +426,11 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
 
 ### D40. The send error of any part
 - Decision: a sent item shows the send error of any of its messages: the head, a continuation or an edit.
-- An error stays until a later head of the item is sent, its edit's head.
-- A warning replaces only "sending" and "sent".
-- "Sent" of a continuation clears only "sending" and a warning.
-- "Received" stays, except for an error, as on master.
+- An error replaces any status, "received" included.
+- Other statuses of a continuation do not change the status.
+- Other statuses of a head replace any status but "received", as on master; "received" does not replace an error.
+- So an error stays until a later head of the item is sent, its edit's head.
+- The rule is written in master's two status updates, without a type of its own (owner, review of #8555, 2026-12-26).
 - In groups, the same holds for each member's status; the item's own icon is as on master.
 - A member's status follows these rules also after every member received the item.
   The item's icon then stays received, as on master.

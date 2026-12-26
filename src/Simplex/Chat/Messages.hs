@@ -1153,41 +1153,6 @@ ciCreateStatus content = case msgDirection @d of
     | ciRequiresAttention content -> ciStatusNew
     | otherwise -> CISRcvRead
 
-data SndStatusKind = SSKSending | SSKSent | SSKRcvd | SSKWarning | SSKError
-  deriving (Eq)
-
-replacesSndKind :: Bool -> SndStatusKind -> SndStatusKind -> Bool
-replacesSndKind msgCont report status = case report of
-  SSKError -> True
-  SSKWarning -> status `elem` [SSKSending, SSKSent]
-  SSKSent
-    | msgCont -> status `elem` [SSKSending, SSKWarning]
-    | otherwise -> status `elem` [SSKSending, SSKWarning, SSKError]
-  SSKRcvd -> status `elem` [SSKSending, SSKSent, SSKWarning]
-  SSKSending -> status /= SSKRcvd
-
-replacesSndStatus :: Bool -> CIStatus 'MDSnd -> CIStatus 'MDSnd -> Bool
-replacesSndStatus msgCont report status = replacesSndKind msgCont (sndKind report) (sndKind status)
-  where
-    sndKind :: CIStatus 'MDSnd -> SndStatusKind
-    sndKind = \case
-      CISSndSent _ -> SSKSent
-      CISSndRcvd {} -> SSKRcvd
-      CISSndWarning _ -> SSKWarning
-      CISSndError _ -> SSKError
-      CISSndErrorAuth -> SSKError
-      _ -> SSKSending
-
-replacesMemberSndStatus :: Bool -> GroupSndStatus -> GroupSndStatus -> Bool
-replacesMemberSndStatus msgCont report status = replacesSndKind msgCont (sndKind report) (sndKind status)
-  where
-    sndKind = \case
-      GSSSent -> SSKSent
-      GSSRcvd _ -> SSKRcvd
-      GSSWarning _ -> SSKWarning
-      GSSError _ -> SSKError
-      _ -> SSKSending
-
 membersGroupItemStatus :: [(GroupSndStatus, Int)] -> CIStatus 'MDSnd
 membersGroupItemStatus memStatusCounts
   | rcvdOk == total = CISSndRcvd MROk SSPComplete

@@ -193,20 +193,19 @@ public func ChatInfo.ntfsMentionAdded(_ prevItem: ChatItem, _ chatItem: ChatItem
 insertChatItemConts :: DB.Connection -> ChatItemId -> [SndMessage] -> UTCTime -> IO ()
 -- the Bool: the message is a continuation of the item
 getChatItemIdsByAgentMsgId :: DB.Connection -> Int64 -> AgentMsgId -> IO [(ChatItemId, Bool)]
--- Messages.hs: whether a report replaces the status, for an item and for a member
-replacesSndStatus :: Bool -> CIStatus 'MDSnd -> CIStatus 'MDSnd -> Bool
-replacesMemberSndStatus :: Bool -> GroupSndStatus -> GroupSndStatus -> Bool
 ```
 
-| Report | Replaces |
-|---|---|
-| error, of any part | any status |
-| warning, of any part | sending, sent |
-| sent, of a head: the message's or an edit's | sending, warning, error |
-| sent, of a continuation | sending, warning |
-| received, of heads only | sending, sent, warning |
+`updateDirectItemsStatus'` and `updateGroupMemSndStatus'` in Subscriber.hs decide by the current and the new status:
 
-An equal status is no change. Statuses other than sent, received, warning and error count as sending.
+| Current | New | Replaced |
+|---|---|---|
+| any | error | yes |
+| received | not an error | no |
+| error | received | no |
+| other | other, of a head | yes |
+| other | other, of a continuation | no |
+
+An equal status is no change.
 `updateGroupItemsStatus` updates a member's status also on an item received by all members;
 it then neither recounts the item's status nor writes `via_proxy`, as on master.
 
