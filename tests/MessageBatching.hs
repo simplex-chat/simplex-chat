@@ -10,9 +10,10 @@ import Crypto.Number.Serialize (os2ip)
 import Data.ByteString (ByteString)
 import qualified Data.ByteString as B
 import Data.ByteString.Internal (c2w)
-import Data.Either (partitionEithers)
+import Data.Either (partitionEithers, rights)
 import Data.Int (Int64)
 import Data.List.NonEmpty (NonEmpty (..))
+import qualified Data.List.NonEmpty as L
 import Data.String (IsString (..))
 import qualified Data.Text as T
 import Data.Text.Encoding (encodeUtf8)
@@ -25,13 +26,17 @@ import Simplex.Chat.Delivery
   )
 import Simplex.Chat.Messages.Batch
 import Simplex.Chat.Controller (ChatError (..), ChatErrorType (..))
-import Simplex.Chat.Messages (SndMessage (..))
+import Simplex.Chat.Library.Internal (batchNotification, silentMsgConts, withMsgConts)
+import Simplex.Chat.Messages (SndMessage (..), attachMsgConts)
 import Simplex.Chat.Protocol
-  ( ChatMessage (ChatMessage),
+  ( ACMEventTag (..),
+    CMEventTag (XMsgCont_, XMsgNew_),
+    ChatMessage (ChatMessage),
     ChatMsgEvent (XMsgNew),
     FwdSender (FwdChannel),
     GrpMsgForward (GrpMsgForward),
     MsgContent (MCText),
+    SMsgEncoding (SJson),
     VerifiedMsg (VMUnsigned),
     fwdMemberName,
     maxBatchElementCount,
@@ -48,14 +53,18 @@ batchingTests = describe "message batching tests" $ do
   testBinaryBatchingCorrectness
   it "image x.msg.new and x.msg.file.descr should fit into single batch" testImageFitsSingleBatch
   it "splits a batch that exceeds the element count limit" testBatchElementCountLimit
+  it "sends continuations right after their message, the last one with the notification" testBatchContinuations
+  it "sends pending continuations after their message, only the last one with the notification" testPendingContinuations
   it "batches a large element alone when no element limit is given" testLargeElementWithoutLimit
   it "does not create a relay delivery body when every task is oversized" testRelayBatchAllLarge
-  it "classifies a task that fits raw but not as a framed singleton as large" testRelayBatchSingletonOverflow
+  it "batches a task that fits raw but not as a framed singleton alone" testRelayBatchSingletonOverflow
   it "stops a relay delivery batch at the first task that does not fit" testRelayBatchKeepsOrder
+  it "keeps a task over the raw limit that fits alone for the next batch" testRelayBatchOverRawFitsAlone
+  it "batches a history element alone when it does not fit, and drops one over both limits" testHistoryBatchAlone
   it "shortens forwarded member names" testFwdMemberName
 
 instance IsString SndMessage where
-  fromString s = SndMessage {msgId, sharedMsgId = SharedMsgId "", msgBody = s', signedMsg_ = Nothing}
+  fromString s = SndMessage {msgId, sharedMsgId = SharedMsgId "", msgBody = s', signedMsg_ = Nothing, msgConts = [], sentQuote = Nothing}
     where
       s' = encodeUtf8 $ T.pack s
       msgId = fromInteger $ os2ip s'
@@ -151,7 +160,7 @@ testImageFitsSingleBatch = do
 
   let xMsgNewStr = B.replicate xMsgNewRoundedSize 1
       descrStr = B.replicate descrRoundedSize 2
-      msg s = SndMessage {msgId = 0, sharedMsgId = SharedMsgId "", msgBody = s, signedMsg_ = Nothing}
+      msg s = SndMessage {msgId = 0, sharedMsgId = SharedMsgId "", msgBody = s, signedMsg_ = Nothing, msgConts = [], sentQuote = Nothing}
       batched = "[" <> xMsgNewStr <> "," <> descrStr <> "]"
 
   runBatcherTest' BMJson maxEncodedMsgLength [msg xMsgNewStr, msg descrStr] [] [batched]
@@ -163,10 +172,33 @@ testBatchElementCountLimit =
   where
     batched = "[" <> B.intercalate "," (replicate maxBatchElementCount "a") <> "]"
 
+testBatchContinuations :: IO ()
+testBatchContinuations = do
+  let msgs = L.fromList $ map Right ["a", ("hhhh" :: SndMessage) {msgConts = ["cccc", "dddd"]}, "b"]
+  (continuationBatches BMJson 8 msgs, continuationBatches BMBinary 12 msgs)
+    `shouldBe` ( [("[a,hhhh]", True), ("cccc", False), ("[dddd,b]", True)],
+                 [(binaryBatch ["a", "hhhh"], True), ("cccc", False), (binaryBatch ["dddd", "b"], True)]
+               )
+
+testPendingContinuations :: IO ()
+testPendingContinuations =
+  continuationBatches BMJson 8 (L.fromList $ map Right $ attachMsgConts [(msgNew, "a"), (msgNew, "hhhh"), (msgCont, "cccc"), (msgCont, "dddd"), (msgNew, "b")])
+    `shouldBe` [("[a,hhhh]", True), ("cccc", False), ("[dddd,b]", True)]
+  where
+    msgNew = ACMEventTag SJson XMsgNew_
+    msgCont = ACMEventTag SJson XMsgCont_
+
+continuationBatches :: BatchMode -> Int -> NonEmpty (Either ChatError SndMessage) -> [(ByteString, Bool)]
+continuationBatches mode maxLen msgs =
+  [(batchBody, batchNotification silent sndMsgs) | MsgBatch batchBody sndMsgs <- rights $ batchMessages mode (Just maxLen) blocks]
+  where
+    blocks = map snd $ L.toList $ withMsgConts msgs
+    silent = silentMsgConts $ L.toList msgs
+
 testLargeElementWithoutLimit :: IO ()
 testLargeElementWithoutLimit = do
   let large = B.replicate (maxEncodedMsgLength + 1) 1
-      msg s = SndMessage {msgId = 0, sharedMsgId = SharedMsgId "", msgBody = s, signedMsg_ = Nothing}
+      msg s = SndMessage {msgId = 0, sharedMsgId = SharedMsgId "", msgBody = s, signedMsg_ = Nothing, msgConts = [], sentQuote = Nothing}
       batched maxLen_ =
         let (errors, batches) = partitionEithers $ batchMessages BMBinary maxLen_ $ map (Right . msg) ["a", "b", large, "c"]
          in (length errors, map (\(MsgBatch body _) -> body) batches)
@@ -175,8 +207,8 @@ testLargeElementWithoutLimit = do
 
 testRelayBatchAllLarge :: IO ()
 testRelayBatchAllLarge = do
-  let task1 = deliveryTask 1 "one"
-      task2 = deliveryTask 2 "two"
+  let task1 = deliveryTask 1 $ T.replicate maxEncodedMsgLength "1"
+      task2 = deliveryTask 2 $ T.replicate maxEncodedMsgLength "2"
       (body_, accepted, large) = batchDeliveryTasks1 chatInitialVRange 1 (task1 :| [task2])
   body_ `shouldBe` Nothing
   map deliveryTaskId accepted `shouldBe` []
@@ -201,9 +233,9 @@ testRelayBatchSingletonOverflow = do
   let task = deliveryTask 1 "overflow"
       elemLen = B.length $ fwdElement task
       (body_, accepted, large) = batchDeliveryTasks1 chatInitialVRange (elemLen + 2) (task :| [])
-  body_ `shouldBe` Nothing
-  map deliveryTaskId accepted `shouldBe` []
-  map deliveryTaskId large `shouldBe` [1]
+  body_ `shouldBe` Just (encodeBinaryBatch [fwdElement task])
+  map deliveryTaskId accepted `shouldBe` [1]
+  map deliveryTaskId large `shouldBe` []
 
 testRelayBatchKeepsOrder :: IO ()
 testRelayBatchKeepsOrder = do
@@ -215,6 +247,18 @@ testRelayBatchKeepsOrder = do
   map deliveryTaskId accepted `shouldBe` [1]
   map deliveryTaskId large `shouldBe` []
   body_ `shouldBe` Just (encodeBinaryBatch [fwdElement task1])
+
+testRelayBatchOverRawFitsAlone :: IO ()
+testRelayBatchOverRawFitsAlone = do
+  let task1 = deliveryTask 1 "one"
+      task2 = deliveryTask 2 $ T.replicate maxEncodedMsgLength "2"
+      (_, accepted, large) = batchDeliveryTasks1 chatInitialVRange (B.length (fwdElement task2) + 4) (task1 :| [task2])
+  (map deliveryTaskId accepted, map deliveryTaskId large) `shouldBe` ([1], [])
+
+testHistoryBatchAlone :: IO ()
+testHistoryBatchAlone =
+  batchElements 10 [("a", 1), ("bbbb", maxEncodedMsgLength + 1), ("element", 7), ("oversized", maxEncodedMsgLength + 1)]
+    `shouldBe` ([binaryBatch ["a"], binaryBatch ["bbbb"], binaryBatch ["element"]], 1)
 
 fwdElement :: MessageDeliveryTask -> ByteString
 fwdElement MessageDeliveryTask {fwdSender, brokerTs, verifiedMsg} = encodeFwdElement (GrpMsgForward fwdSender brokerTs) verifiedMsg

@@ -11,12 +11,16 @@ module ProtocolTests where
 import qualified Data.Aeson as J
 import Data.ByteString.Char8 (ByteString)
 import qualified Data.ByteString.Char8 as B
+import qualified Data.ByteString.Lazy as LB
 import Data.List (isInfixOf)
 import qualified Data.List.NonEmpty as L
 import Data.Maybe (fromMaybe)
+import qualified Data.Text as T
 import Data.Time.Clock.System (SystemTime (..), systemToUTCTime)
 import Simplex.Chat.Call
-import Simplex.Chat.Library.Internal (decodeLinkUserData, encodeShortLinkData)
+import Simplex.Chat.Library.Internal (decodeLinkUserData, encodeShortLinkData, quoteContent)
+import Simplex.Chat.Messages (CIStatus (..), GroupSndStatus (..), SndCIStatusProgress (..), membersGroupItemStatus)
+import Simplex.Chat.Messages.Batch (encodeBinaryBatch, encodeFwdElement)
 import Simplex.Chat.Protocol
 import Simplex.Chat.Types
 import Simplex.Chat.Types.Preferences
@@ -41,6 +45,70 @@ protocolTests = do
   forwardDepthTests
   preferencesJSONTests
   connectTargetTests
+  longMsgTests
+
+longMsgTests :: Spec
+longMsgTests = describe "Long messages" $ do
+  it "splits 16,000 characters in 2 blocks" $
+    splitsInBlocks 2 $ MCText $ T.replicate 16000 "a"
+  it "splits 12,000 Chinese characters beside an image in 4 blocks" $
+    splitsInBlocks 4 $ MCImage (T.replicate 12000 "中") fullPreview
+  it "splits 15,000 emoji in 4 blocks, and does not split 16,000" $ do
+    splitsInBlocks 4 $ MCText $ T.replicate 15000 "😀"
+    let evt = XMsgNew $ mcSimple $ MCText $ T.replicate 16000 "😀"
+    splitLongMsg supportedChatVRange evt `shouldBe` Nothing
+  it "shows a group message partially received while a member received only its first block" $ do
+    membersGroupItemStatus [(GSSRcvd MROk SSPComplete, 1), (GSSRcvd MROk SSPPartial, 1)] `shouldBe` CISSndRcvd MROk SSPPartial
+    strDecode "snd_rcvd ok partial" `shouldBe` Right (GSSRcvd MROk SSPPartial)
+    strDecode "snd_sent complete" `shouldBe` Right (GSSSent SSPComplete)
+  it "counts the JSON size of each character as aeson encodes it" $
+    filter (\c -> jsonCharSize c /= encodedSize c) (['\0' .. '\x7f'] <> "\x80\x7ff\x800\xd800\xffff\x10000\x10ffff\x2028é中😀") `shouldBe` []
+  it "does not split a message of one block" $ do
+    let evt = XMsgNew $ mcSimple $ MCText "hello"
+    splitLongMsg supportedChatVRange evt `shouldBe` Nothing
+  it "counts an update with the whole text of the item as unchanged" $
+    updateChanged (L.nonEmpty [msgPart " rest"]) (MCText "start") (MCText "start rest") `shouldBe` False
+  it "counts an update that extends the item at a part boundary as changed" $
+    updateChanged (L.nonEmpty [msgPart " more"]) (MCText "start") (MCText "start") `shouldBe` True
+  it "quotes 500 bytes of JSON text in an image reply" $
+    quoteContent (MCImage "" $ ImageData "") (MCText $ T.replicate 1000 "\n") Nothing `shouldBe` MCText (T.replicate 250 "\n")
+  it "splits a group text reply with 3 mentions that quotes an image with a full preview" $ do
+    let replyText = T.replicate 16000 "a"
+        quoted = quoteContent (MCText replyText) (MCImage (T.replicate 2000 "q") fullPreview) Nothing
+        ms = MsgMentions [(T.replicate 50 "x", MsgMention mId), (T.replicate 50 "y", MsgMention mId), (T.replicate 50 "z", MsgMention mId)]
+        evt = XMsgNew (mcQuote (QuotedMsg groupQuotedRef quoted) (MCText replyText) :: MsgContainer) {mentions = ms}
+    Just (_, _, setText) <- pure $ eventText evt
+    blockRoom supportedChatVRange (setText olderAppsLine $ Just maxParts) `shouldBe` 249
+    Just (headEvt, conts) <- pure $ fitLongMsg supportedChatVRange evt
+    all fits (headEvt : map (XMsgCont itemMsgId) conts) `shouldBe` True
+    (\(headText, _, _) -> headText <> T.concat conts) <$> eventText (headStart headEvt) `shouldBe` Just replyText
+  it "cuts the quote of an image reply with a long caption to the room its split leaves" $
+    cutsQuoteInSplit $ MCImage longCaption fullPreview
+  it "cuts the quote of a link reply with a long caption to the room its split leaves" $
+    cutsQuoteInSplit $ MCLink longCaption LinkPreview {uri = "https://simplex.chat", title = "SimpleX Chat", description = "", image = fullPreview, content = Nothing}
+  where
+    cutsQuoteInSplit mc = do
+      Just (headEvt, conts) <- pure $ fitLongMsg supportedChatVRange $ XMsgNew $ mcQuote (QuotedMsg quotedRef $ MCText $ T.replicate 2000 "q") mc
+      all fits (headEvt : map (XMsgCont itemMsgId) conts) `shouldBe` True
+      (\(headText, _, _) -> headText <> T.concat conts) <$> eventText (headStart headEvt) `shouldBe` Just (msgContentText mc)
+      Just QuotedMsg {content = MCText quoted} <- pure $ cmToQuotedMsg $ ACME SJson headEvt
+      T.length quoted `shouldSatisfy` (\n -> n > 0 && n < 2000)
+    longCaption = T.replicate 3000 "c"
+    encodedSize c = fromIntegral (LB.length $ J.encode $ T.singleton c) - 2
+    splitsInBlocks n mc = do
+      Just (headEvt, conts) <- pure $ splitLongMsg supportedChatVRange (XMsgNew $ mcSimple mc)
+      length conts + 1 `shouldBe` n
+      eventMoreParts headEvt `shouldBe` Just (L.map msgPart conts)
+      all fits (headEvt : map (XMsgCont itemMsgId) (L.toList conts)) `shouldBe` True
+      (\(headText, _, _) -> headText <> T.concat (L.toList conts)) <$> eventText (headStart headEvt) `shouldBe` Just (msgContentText mc)
+    itemMsgId = SharedMsgId "\1\2\3\4\5\6\7\8\9\10\11\12\13\14\15\16"
+    fits evt = case encodeChatMessage maxEncodedMsgLength (ChatMessage supportedChatVRange (Just itemMsgId) evt) of
+      ECMEncoded _ -> True
+      ECMLarge -> False
+    fullPreview = ImageData $ "data:image/jpg;base64,/9j/" <> T.replicate 13974 "A"
+    quotedRef = MsgRef {msgId = Just itemMsgId, sentAt = systemToUTCTime $ MkSystemTime 1 0, sent = False, memberId = Nothing}
+    mId = MemberId "\1\2\3\4\5\6\7\8\9\10\11\12"
+    groupQuotedRef = MsgRef {msgId = Just itemMsgId, sentAt = systemToUTCTime $ MkSystemTime 1 0, sent = False, memberId = Just mId}
 
 connectTargetTests :: Spec
 connectTargetTests = describe "Connect target" $
@@ -98,6 +166,15 @@ batchLimitTests = describe "Chat message batch limits" $ do
     batchError (jsonBatch $ maxBatchElementCount + 1) `shouldSatisfy` isInfixOf "too many messages in batch"
   it "rejects compressed blocks that together exceed the element count limit" $
     batchError (compressedBatch 2 maxBatchElementCount) `shouldSatisfy` isInfixOf "too many messages in batch"
+  it "parses a signed forward element in a compressed batch" $ do
+    Right sig <- pure $ C.decodeSignature $ B.replicate 64 '\0'
+    let chatMsg = ChatMessage chatInitialVRange Nothing $ XMsgNew $ mcSimple $ MCText $ T.replicate 1000 "a"
+        msgBody = chatMsgToBody chatMsg
+        fwd = GrpMsgForward FwdChannel $ systemToUTCTime $ MkSystemTime 1 0
+        el = encodeFwdElement fwd $ VMSigned MSSVerified (SignedMsg CBGroup [MsgSignature KRMember sig] msgBody) chatMsg
+    case parseChatMessages $ compressedBatchMsgBody_ $ encodeBinaryBatch [el] of
+      [Right (APMsg _ (ParsedMsg fwd_ signedMsg_ _))] -> (fwd_, signedBody <$> signedMsg_) `shouldBe` (Just fwd, Just msgBody)
+      rs -> expectationFailure $ show (length rs) <> " results"
   where
     jsonBatch n = "[" <> B.intercalate "," (replicate n "{}") <> "]"
     compressedBatch k n = markCompressedBatch . smpEncode . L.fromList $ replicate k (compress1 $ jsonBatch n)
@@ -247,6 +324,9 @@ decodeChatMessageTest = describe "Chat message encoding/decoding" $ do
   it "x.msg.new simple text - silent message" $
     "{\"v\":\"9\",\"event\":\"x.msg.new\",\"params\":{\"content\":{\"text\":\"hello\",\"type\":\"text\"},\"priority\":-1}}"
       #==# XMsgNew ((mcSimple (MCText "hello")) {priority = MPSilent})
+  it "x.msg.new simple text - with more parts" $
+    "{\"v\":\"9\",\"event\":\"x.msg.new\",\"params\":{\"content\":{\"text\":\"hello\",\"type\":\"text\"},\"moreParts\":[{\"partLength\":4,\"partHash\":\"AQID\"}]}}"
+      #==# XMsgNew ((mcSimple (MCText "hello")) {moreParts = Just [MsgPart {partLength = 4, partHash = B64UrlByteString "\1\2\3"}]})
   it "x.msg.new simple text - high priority message" $
     "{\"v\":\"9\",\"event\":\"x.msg.new\",\"params\":{\"content\":{\"text\":\"hello\",\"type\":\"text\"},\"priority\":1}}"
       #==# XMsgNew ((mcSimple (MCText "hello")) {priority = MPHigh})
@@ -258,7 +338,7 @@ decodeChatMessageTest = describe "Chat message encoding/decoding" $ do
     map (allowedPriority False) priorities `shouldBe` [MPSilent, MPNormal, MPNormal]
     map (allowedPriority True) priorities `shouldBe` priorities
   it "x.msg.update priority sets no notification flag" $ do
-    let msgUpdate p = XMsgUpdate (SharedMsgId "\1\2\3\4") (MCText "hello") [] Nothing Nothing Nothing Nothing p Nothing
+    let msgUpdate p = XMsgUpdate (SharedMsgId "\1\2\3\4") (MCText "hello") [] Nothing Nothing Nothing Nothing p Nothing Nothing
     map (eventHasNotification . msgUpdate) [MPSilent, MPNormal, MPHigh] `shouldBe` [False, False, False]
   it "x.msg.new simple link" $
     "{\"v\":\"9\",\"event\":\"x.msg.new\",\"params\":{\"content\":{\"text\":\"https://simplex.chat\",\"type\":\"link\",\"preview\":{\"description\":\"SimpleX Chat\",\"image\":\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgA\",\"title\":\"SimpleX Chat\",\"uri\":\"https://simplex.chat\"}}}}"
@@ -334,16 +414,22 @@ decodeChatMessageTest = describe "Chat message encoding/decoding" $ do
       ##==## ChatMessage chatInitialVRange (Just $ SharedMsgId "\1\2\3\4") (XMsgNew $ (mcForward Nothing (MCText "hello")) {file = Just FileInvitation {fileName = "photo.jpg", fileSize = 12345, fileDigest = Nothing, fileConnReq = Nothing, fileInline = Nothing, fileDescr = Nothing, fileBadge = Nothing}})
   it "x.msg.update" $
     "{\"v\":\"9\",\"event\":\"x.msg.update\",\"params\":{\"msgId\":\"AQIDBA==\", \"content\":{\"text\":\"hello\",\"type\":\"text\"}}}"
-      #==# XMsgUpdate (SharedMsgId "\1\2\3\4") (MCText "hello") [] Nothing Nothing Nothing Nothing MPNormal Nothing
+      #==# XMsgUpdate (SharedMsgId "\1\2\3\4") (MCText "hello") [] Nothing Nothing Nothing Nothing MPNormal Nothing Nothing
   it "x.msg.update - high priority" $
     "{\"v\":\"9\",\"event\":\"x.msg.update\",\"params\":{\"msgId\":\"AQIDBA==\",\"content\":{\"text\":\"hello\",\"type\":\"text\"},\"priority\":1}}"
-      #==# XMsgUpdate (SharedMsgId "\1\2\3\4") (MCText "hello") [] Nothing Nothing Nothing Nothing MPHigh Nothing
+      #==# XMsgUpdate (SharedMsgId "\1\2\3\4") (MCText "hello") [] Nothing Nothing Nothing Nothing MPHigh Nothing Nothing
   it "x.msg.update - as new" $
     "{\"v\":\"9\",\"event\":\"x.msg.update\",\"params\":{\"msgId\":\"AQIDBA==\",\"content\":{\"text\":\"hello\",\"type\":\"text\"},\"asNew\":true}}"
-      #==# XMsgUpdate (SharedMsgId "\1\2\3\4") (MCText "hello") [] Nothing Nothing Nothing Nothing MPNormal (Just True)
+      #==# XMsgUpdate (SharedMsgId "\1\2\3\4") (MCText "hello") [] Nothing Nothing Nothing Nothing MPNormal (Just True) Nothing
   it "x.msg.update - silent as new" $
     "{\"v\":\"9\",\"event\":\"x.msg.update\",\"params\":{\"msgId\":\"AQIDBA==\",\"content\":{\"text\":\"hello\",\"type\":\"text\"},\"priority\":-1,\"asNew\":true}}"
-      #==# XMsgUpdate (SharedMsgId "\1\2\3\4") (MCText "hello") [] Nothing Nothing Nothing Nothing MPSilent (Just True)
+      #==# XMsgUpdate (SharedMsgId "\1\2\3\4") (MCText "hello") [] Nothing Nothing Nothing Nothing MPSilent (Just True) Nothing
+  it "x.msg.update - with more parts" $
+    "{\"v\":\"9\",\"event\":\"x.msg.update\",\"params\":{\"msgId\":\"AQIDBA==\",\"content\":{\"text\":\"hello\",\"type\":\"text\"},\"moreParts\":[{\"partLength\":4,\"partHash\":\"AQID\"}]}}"
+      #==# XMsgUpdate (SharedMsgId "\1\2\3\4") (MCText "hello") [] Nothing Nothing Nothing Nothing MPNormal Nothing (Just [MsgPart {partLength = 4, partHash = B64UrlByteString "\1\2\3"}])
+  it "x.msg.cont" $
+    "{\"v\":\"9\",\"event\":\"x.msg.cont\",\"params\":{\"msgId\":\"AQIDBA==\",\"text\":\"rest\"}}"
+      #==# XMsgCont (SharedMsgId "\1\2\3\4") "rest"
   it "x.msg.update priority is encoded as -1, absent or 1" $ do
     let msgUpdate p = "{\"v\":\"9\",\"event\":\"x.msg.update\",\"params\":{\"msgId\":\"AQIDBA==\",\"content\":{\"text\":\"hello\",\"type\":\"text\"}" <> p <> "}}"
         reencoded (p, p') = case parseChatMessages (msgUpdate $ ",\"priority\":" <> p) of

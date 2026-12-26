@@ -32,6 +32,7 @@ import Simplex.Chat.Remote.Types
 import Simplex.Chat.Types (ImageData (..))
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.File (CryptoFileArgs (..))
+import qualified Simplex.Messaging.Crypto.File as CF
 import Simplex.Messaging.Encoding (smpEncode)
 import Simplex.Messaging.Encoding.String (strEncode)
 import qualified Simplex.Messaging.TMap as TM
@@ -171,6 +172,7 @@ runRemoteTests = do
   it "sends messages" remoteMessageTest
   describe "remote files" $ do
     it "store/get/send/receive files" remoteStoreFileTest
+    it "stores a locally encrypted file without a plain copy on the desktop" remoteStoreEncryptedFileTest
     it "should send files from CLI without /store" remoteCLIFileTest
   it "switches remote hosts" switchRemoteHostTest
   it "indicates remote hosts" indicateRemoteHostTest
@@ -378,7 +380,7 @@ remoteStoreFileTest =
 
       -- the host rejects a traversal name before draining the attachment; only calling the protocol
       -- directly can put such a name on the wire, as /store remote file sanitizes it controller-side
-      runExceptT (remoteStoreFile rhClient "tests/fixtures/test.pdf" "../x") >>= \case
+      runExceptT (remoteStoreFile rhClient (CF.plain "tests/fixtures/test.pdf") "../x") >>= \case
         Left (RPEInvalidBody _) -> pure ()
         r -> fail $ "expected RPEInvalidBody, got " <> show r
       doesFileExist (tmpFile mobile "x") `shouldReturn` False
@@ -651,6 +653,47 @@ multipleProfilesTest = testRemote4 $ \compress mobile desktop bob cath -> do
   (desktop, "[remote: 1, user: alice] ") ^<# "bob> hey"
 
   stopDesktop mobile desktop
+
+remoteStoreEncryptedFileTest :: HasCallStack => ((Bool, Bool), TestParams) -> IO ()
+remoteStoreEncryptedFileTest =
+  testRemote $ \compress mobile desktop -> do
+    let mobileFiles = tmpFile mobile "mobile_files"
+    mobile ##> ("/_files_folder " <> mobileFiles)
+    mobile <## "ok"
+    let desktopHostFiles = tmpFile desktop "remote_hosts_data"
+    desktop ##> ("/remote_hosts_folder " <> desktopHostFiles)
+    desktop <## "ok"
+    startRemote compress mobile desktop
+    rhs <- readTVarIO (Controller.remoteHostSessions $ chatController desktop)
+    desktopHostStore <- case M.lookup (RHId 1) rhs of
+      Just (_, RHSessionConnected {storePath}) -> pure $ desktopHostFiles </> storePath </> remoteFilesFolder
+      _ -> fail "Host session 1 should be started"
+    let text = "a long message text"
+        writeEncrypted name s = do
+          let path = tmpFile desktop name
+          WFResult (CFArgs key nonce) <- chatWriteFile (chatController desktop) path s
+          pure (path, "key=" <> strString key <> " nonce=" <> strString nonce)
+        strString x = LB.unpack $ LB.fromStrict $ strEncode x
+    (path1, args1) <- writeEncrypted "message.md" text
+    desktop ##> ("/store remote file 1 " <> args1 <> " " <> path1)
+    desktop <## "file message.md stored on remote host 1"
+    B.readFile (mobileFiles </> "message.md") `shouldReturn` text
+    doesFileExist (desktopHostStore </> "message.md") `shouldReturn` False
+    doesFileExist path1 `shouldReturn` False
+    (path2, args2) <- writeEncrypted "message_1.md" text
+    desktop ##> ("/store remote file 1 encrypt=on " <> args2 <> " " <> path2)
+    desktop <## "file message_1.md stored on remote host 1"
+    Just (CFArgs key nonce) <- J.decode . LB.pack <$> getTermLine desktop
+    chatReadFile (mobileFiles </> "message_1.md") (strEncode key) (strEncode nonce) `shouldReturn` Right (LB.fromStrict text)
+    chatReadFile (desktopHostStore </> "message_1.md") (strEncode key) (strEncode nonce) `shouldReturn` Right (LB.fromStrict text)
+    doesFileExist path2 `shouldReturn` False
+    let large = B.replicate (1024 * 1024 + 1) 97
+    (path3, args3) <- writeEncrypted "large.md" large
+    desktop ##> ("/store remote file 1 " <> args3 <> " " <> path3)
+    desktop <## "file large.md stored on remote host 1"
+    B.readFile (mobileFiles </> "large.md") `shouldReturn` large
+    doesFileExist (desktopHostStore </> "large.md") `shouldReturn` False
+    stopMobile mobile desktop
 
 -- * Utils
 

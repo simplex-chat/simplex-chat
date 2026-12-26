@@ -56,6 +56,7 @@ import java.nio.file.Files
 import kotlin.math.min
 
 const val MAX_NUMBER_OF_MENTIONS = 3
+const val MAX_MSG_TEXT_LENGTH = 16_000
 
 // Spec: spec/client/compose.md#ComposePreview
 @Serializable
@@ -287,6 +288,18 @@ fun chatItemPreview(chatItem: ChatItem): ComposePreview {
     is MsgContent.MCUnknown, null -> ComposePreview.NoPreview
   }
 }
+
+fun showSendTextAsFileAlert(sendAsFile: () -> Unit) =
+  AlertManager.shared.showAlertDialog(
+    title = generalGetString(MR.strings.message_too_long),
+    text = if ((chatModel.currentRemoteHost.value?.sessionState as? RemoteHostSessionState.Connected)?.hostEncryptsFiles ?: chatController.appPrefs.privacyEncryptLocalFiles.get()) {
+      generalGetString(MR.strings.send_text_as_file)
+    } else {
+      generalGetString(MR.strings.send_text_as_file) + "\n" + generalGetString(MR.strings.text_file_saved_unencrypted)
+    },
+    confirmText = generalGetString(MR.strings.send_as_file),
+    onConfirm = sendAsFile
+  )
 
 // Spec: spec/client/compose.md#AttachmentSelection
 @Composable
@@ -765,7 +778,7 @@ fun ComposeView(
   // toChat is the chat the message was composed in - it differs from the one this view shows only for the live message
   // committed by a chat switch, which has no context item, so the forwarding, editing and reporting branches below
   // cannot run with a different chat. cs is that send's state, captured before the switch replaced it.
-  suspend fun sendMessageAsync(text: String?, live: Boolean, ttl: Int?, sign: Boolean = false, toChat: Chat = chat, cs: ComposeState = composeState.value): List<ChatItem>? {
+  suspend fun sendMessageAsync(text: String?, live: Boolean, ttl: Int?, sign: Boolean = false, toChat: Chat = chat, cs: ComposeState = composeState.value, textFile: CryptoFile? = null): List<ChatItem>? {
     // a send for another chat may not write to composeState, even after that chat is opened again - it was handed over
     fun composeIsForSend(): Boolean = toChat.id == chat.id
     var sent: List<ChatItem>?
@@ -915,8 +928,8 @@ fun ComposeView(
       val files: ArrayList<CryptoFile> = ArrayList()
       val remoteHost = chatModel.currentRemoteHost.value
       when (val preview = cs.preview) {
-        ComposePreview.NoPreview -> msgs.add(MsgContent.MCText(msgText))
-        is ComposePreview.CLinkPreview -> msgs.add(checkLinkPreview(cs))
+        ComposePreview.NoPreview -> if (textFile == null) msgs.add(MsgContent.MCText(msgText))
+        is ComposePreview.CLinkPreview -> if (textFile == null) msgs.add(checkLinkPreview(cs))
         is ComposePreview.ChatLinkPreview -> {
           val linkStr = preview.chatLink.connLinkStr
           val text = if (msgText.isEmpty()) linkStr else "$msgText\n$linkStr"
@@ -992,6 +1005,10 @@ fun ComposeView(
           }
         }
       }
+      if (textFile != null) {
+        files.add(textFile)
+        msgs.add(MsgContent.MCFile(""))
+      }
       val quotedItemId: Long? = when (cs.contextItem) {
         is ComposeContextItem.QuotedItem -> cs.contextItem.chatItem.id
         else -> null
@@ -1004,7 +1021,7 @@ fun ComposeView(
           file = controller.storeRemoteFile(
             rhId = remoteHost.remoteHostId,
             storeEncrypted = if (content is MsgContent.MCVideo) false else null,
-            localPath = file.filePath
+            localFile = file
           )
         }
         val sendResult = send(toChat, content, if (index == 0) quotedItemId else null, file,
@@ -1063,8 +1080,24 @@ fun ComposeView(
   // toChat and composed are for the chat switch, which hands the compose state over to the chat it opened; passing
   // toChat without doing that leaves the sent message in the input
   fun sendMessage(ttl: Int?, sign: Boolean = false, toChat: Chat = chat, composed: ComposeState? = null) {
-    withLongRunningApi(slow = 120_000) {
-      sendMessageAsync(null, false, ttl, sign, toChat, composed ?: composeState.value)
+    val cs = composed ?: composeState.value
+    val text = cs.message.text
+    val textOverLimit = toChat.chatInfo.chatType != ChatType.Local &&
+        (cs.contextItem is ComposeContextItem.NoContextItem || cs.contextItem is ComposeContextItem.QuotedItem) &&
+        cs.liveMessage == null &&
+        (cs.preview is ComposePreview.NoPreview || cs.preview is ComposePreview.CLinkPreview || cs.preview is ComposePreview.MediaPreview || cs.preview is ComposePreview.FilePreview) &&
+        text.codePointCount(0, text.length) > MAX_MSG_TEXT_LENGTH
+    if (textOverLimit) {
+      showSendTextAsFileAlert {
+        withLongRunningApi(slow = 120_000) {
+          val textFile = saveTextFile(text)
+          if (textFile != null) sendMessageAsync("", false, ttl, sign, toChat, cs, textFile)
+        }
+      }
+    } else {
+      withLongRunningApi(slow = 120_000) {
+        sendMessageAsync(null, false, ttl, sign, toChat, composed ?: composeState.value)
+      }
     }
   }
 

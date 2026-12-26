@@ -534,13 +534,15 @@ CREATE TABLE chat_items(
   fwd_from_public_group_id BLOB,
   fwd_from_member_id BLOB,
   fwd_from_shared_msg_id BLOB,
-  item_priority INTEGER NOT NULL DEFAULT 0
+  item_priority INTEGER NOT NULL DEFAULT 0,
+  parts_expected TEXT
 ) STRICT;
 CREATE TABLE chat_item_messages(
   chat_item_id INTEGER NOT NULL REFERENCES chat_items ON DELETE CASCADE,
   message_id INTEGER NOT NULL UNIQUE REFERENCES messages ON DELETE CASCADE,
   created_at TEXT NOT NULL DEFAULT(datetime('now')),
   updated_at TEXT NOT NULL DEFAULT(datetime('now')),
+  msg_part TEXT,
   UNIQUE(chat_item_id, message_id)
 ) STRICT;
 CREATE TABLE calls(

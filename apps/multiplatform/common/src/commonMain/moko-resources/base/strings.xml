@@ -654,6 +654,10 @@
   <string name="maximum_message_size_reached_text">Please reduce the message size and send again.</string>
   <string name="maximum_message_size_reached_non_text">Please reduce the message size or remove media and send again.</string>
   <string name="maximum_message_size_reached_forwarding">You can copy and reduce the message size to send it.</string>
+  <string name="message_too_long">Message is too long</string>
+  <string name="send_text_as_file">Over 16,000 characters. Send the text as a file?</string>
+  <string name="text_file_saved_unencrypted">It will be saved unencrypted: Encrypt local files is off.</string>
+  <string name="send_as_file">Send as file</string>
   <string name="report_compose_reason_header_spam">Report spam: only group moderators will see it.</string>
   <string name="report_compose_reason_header_profile">Report member profile: only group moderators will see it.</string>
   <string name="report_compose_reason_header_community">Report violation: only group moderators will see it.</string>

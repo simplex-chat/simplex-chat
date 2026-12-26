@@ -1078,6 +1078,7 @@ export interface CIMeta {
   itemEdited: boolean
   itemTimed?: CITimed
   itemLive?: boolean
+  itemPartial?: boolean
   userMention: boolean
   priority?: number // int
   hasLink: boolean
@@ -3379,11 +3380,13 @@ export namespace GroupSndStatus {
 
   export interface Sent extends Interface {
     type: "sent"
+    sndProgress: SndCIStatusProgress
   }
 
   export interface Rcvd extends Interface {
     type: "rcvd"
     msgRcptStatus: MsgReceiptStatus
+    sndProgress: SndCIStatusProgress
   }
 
   export interface Error extends Interface {

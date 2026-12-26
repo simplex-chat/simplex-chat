@@ -10,6 +10,7 @@ module Simplex.Chat.Messages.Batch
     BatchMode (..),
     encodeBatchElement,
     encodeFwdElement,
+    encodeFwdElementBodyLen,
     encodeBinaryBatch,
     batchMessages,
     batchDeliveryTasks1,
@@ -55,7 +56,7 @@ data MsgBatch = MsgBatch ByteString [SndMessage]
 -- BMBinary mode: Binary format =<count>(<len:2><body>)*
 -- Preserves original errors in the list.
 -- If a single element is passed, it is returned as is.
--- If an element exceeds maxLen, it is returned as ChatError.
+-- If a message body exceeds maxLen, it is returned as ChatError; a larger element is allowed, as it's usually happening because of extensions like signature, and they rely on subsequent compression.
 -- Elements are encoded with signature prefix via encodeBatchElement.
 batchMessages :: BatchMode -> Maybe Int -> [Either ChatError SndMessage] -> [Either ChatError MsgBatch]
 batchMessages mode maxLen_ = addBatch . foldr addToBatch ([], [], [], 0, 0)
@@ -65,7 +66,7 @@ batchMessages mode maxLen_ = addBatch . foldr addToBatch ([], [], [], 0, 0)
     addToBatch (Left err) acc = (Left err : addBatch acc, [], [], 0, 0) -- step over original error
     addToBatch (Right msg@SndMessage {msgBody, signedMsg_}) acc@(batches, bodies, msgs, len, n)
       | n' <= maxBatchElementCount && batchLen mode len' n' <= maxLen = (batches, body : bodies, msg : msgs, len', n')
-      | maybe True (msgLen <=) maxLen_ = (addBatch acc, [body], [msg], msgLen, 1)
+      | maybe True (B.length msgBody <=) maxLen_ = (addBatch acc, [body], [msg], msgLen, 1)
       | otherwise = (errLarge msg : addBatch acc, [], [], 0, 0)
       where
         body = encodeBatchElement (if mode == BMBinary then signedMsg_ else Nothing) msgBody
@@ -88,16 +89,17 @@ batchDeliveryTasks1 _vr maxLen = toResult . addToBatch ([], [], [], 0, 0) . L.to
     addToBatch :: ([ByteString], [MessageDeliveryTask], [MessageDeliveryTask], Int, Int) -> [MessageDeliveryTask] -> ([ByteString], [MessageDeliveryTask], [MessageDeliveryTask], Int, Int)
     addToBatch acc [] = acc
     addToBatch acc@(msgBodies, accepted, large, len, n) (task : tasks)
-      -- element can't fit even a singleton batch (4-byte binary-batch framing)
-      | msgLen + 4 > maxLen = addToBatch (msgBodies, accepted, task : large, len, n) tasks
+      -- element can't fit even a singleton batch (4-byte binary-batch framing), and its message is over the raw limit
+      | msgLen + 4 > maxLen && bodyLen > maxEncodedMsgLength = addToBatch (msgBodies, accepted, task : large, len, n) tasks
       -- fits: include in batch
       -- batch overhead: '=' + count (2) + 2-byte length prefix per element
       | n + 1 <= maxBatchElementCount && len' + (n + 1) * 2 + 2 <= maxLen = addToBatch (msgBody : msgBodies, task : accepted, large, len', n + 1) tasks
+      | n == 0 = ([msgBody], [task], large, msgLen, 1)
       -- doesn't fit: stop adding further messages
       | otherwise = acc
       where
         MessageDeliveryTask {fwdSender, brokerTs = fwdBrokerTs, verifiedMsg} = task
-        msgBody = encodeFwdElement GrpMsgForward {fwdSender, fwdBrokerTs} verifiedMsg
+        (msgBody, bodyLen) = encodeFwdElementBodyLen GrpMsgForward {fwdSender, fwdBrokerTs} verifiedMsg
         msgLen = B.length msgBody
         len' = len + msgLen
     toResult :: ([ByteString], [MessageDeliveryTask], [MessageDeliveryTask], Int, Int) -> (Maybe ByteString, [MessageDeliveryTask], [MessageDeliveryTask])
@@ -108,13 +110,15 @@ batchDeliveryTasks1 _vr maxLen = toResult . addToBatch ([], [], [], 0, 0) . L.to
 
 -- | Pack pre-encoded elements into binary batches within maxLen, preserving order.
 -- Elements may mix forward ('encodeFwdElement') and authored ('encodeBatchElement')
--- forms; the receiver parses each by prefix. Also returns the count dropped as too large.
-batchElements :: Int -> [ByteString] -> ([ByteString], Int)
+-- forms; the receiver parses each by prefix. Each element comes with the length of its message body.
+-- Also returns the count dropped as too large: over maxLen alone, with a message body over the raw limit.
+batchElements :: Int -> [(ByteString, Int)] -> ([ByteString], Int)
 batchElements maxLen = finish . foldl' addToBatch ([], [], 0, 0, 0)
   where
-    addToBatch (batches, elems, len, n, dropped) el
-      | elLen + 4 > maxLen = (batches, elems, len, n, dropped + 1)
+    addToBatch (batches, elems, len, n, dropped) (el, bodyLen)
+      | elLen + 4 > maxLen && bodyLen > maxEncodedMsgLength = (batches, elems, len, n, dropped + 1)
       | n + 1 <= maxBatchElementCount && len + elLen + (n + 1) * 2 + 2 <= maxLen = (batches, el : elems, len + elLen, n + 1, dropped)
+      | n == 0 = (batches, [el], elLen, 1, dropped)
       | otherwise = (closeBatch elems : batches, [el], elLen, 1, dropped)
       where
         elLen = B.length el
@@ -125,7 +129,10 @@ batchElements maxLen = finish . foldl' addToBatch ([], [], 0, 0, 0)
 
 -- | Encode a batch element for relay groups: ><GrpMsgForward>[/<sigs>]<body>.
 encodeFwdElement :: GrpMsgForward -> VerifiedMsg 'Json -> ByteString
-encodeFwdElement fwd verifiedMsg = ">" <> smpEncode fwd <> encodeBatchElement signedMsg_ msgBody
+encodeFwdElement fwd = fst . encodeFwdElementBodyLen fwd
+
+encodeFwdElementBodyLen :: GrpMsgForward -> VerifiedMsg 'Json -> (ByteString, Int)
+encodeFwdElementBodyLen fwd verifiedMsg = (">" <> smpEncode fwd <> encodeBatchElement signedMsg_ msgBody, B.length msgBody)
   where
     (_, signedMsg_, msgBody) = verifiedMsgParts verifiedMsg
 

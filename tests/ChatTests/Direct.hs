@@ -13,11 +13,12 @@ module ChatTests.Direct where
 
 import ChatClient
 import ChatTests.DBUtils
-import ChatTests.Groups (itemPriority, lastSndEventPriority, lastSndMsgPriority, rcvItemPrioritiesCfg)
+import ChatTests.Groups (agentMsgError, contactAgentConnId, itemAgentMsgIds, itemDeliveryStatuses, itemPriority, lastSndEventPriority, lastSndMsgPriority, msgHead, pendingDeliveries, rcvItemPrioritiesCfg, sndItemStatus)
 import ChatTests.Utils
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (concurrently_, poll, wait)
-import Control.Monad (forM_, void, (>=>))
+import Control.Monad (forM_, replicateM_, void, (>=>))
+import Control.Monad.Except (runExceptT)
 import Data.Aeson (ToJSON)
 import qualified Data.Aeson as J
 import qualified Data.Aeson.KeyMap as KM
@@ -31,20 +32,25 @@ import GHC.Conc (ThreadStatus (..), threadStatus)
 import Simplex.Chat.AppSettings (defaultAppSettings)
 import qualified Simplex.Chat.AppSettings as AS
 import Simplex.Chat.Call
-import Simplex.Chat.Controller (ChatConfig (..), ChatController (..), ChatEvent (CEvtChatItemUpdated), ChatHooks (..), PresetServers (..), defaultChatHooks)
-import Simplex.Chat.Messages (AChatItemUpdate (..), CIMeta (CIMeta, itemText), ChatItem (ChatItem, meta), ChatItemId)
+import Simplex.Chat.Controller (ChatConfig (..), ChatController (..), ChatError (ChatErrorStore), ChatEvent (CEvtChatItemUpdated), ChatHooks (..), ChatResponse (CRApiChat, CRNewChatItems), PresetServers (..), defaultChatHooks)
+import Simplex.Chat.Core (sendChatCmdStr)
+import Simplex.Chat.Messages (AChat (..), AChatItem (..), AChatItemUpdate (..), CChatItem (..), CIMeta (CIMeta, itemText), CIQuote (CIQuote, content), Chat (..), ChatItem (ChatItem, meta, quotedItem, reactions), ChatItemId)
 import Simplex.Chat.Options
-import Simplex.Chat.Protocol (MsgPriority (..), supportedChatVRange)
+import Simplex.Chat.Protocol (ChatMessage (ChatMessage), ChatMsgEvent (XMsgCont, XMsgNew), MsgContent (MCText), MsgPriority (..), blockRoom, chatMsgToBody, mcSimple, msgContentText, supportedChatVRange)
+import Simplex.Chat.Store.Shared (StoreError (SELargeMsg))
 import Simplex.Chat.Terminal.Notification (hideException)
 import Simplex.Chat.Terminal.Output (ChatTerminal (ChatTerminal, activeTo))
-import Simplex.Chat.Types (ContactId, VersionRangeChat, authErrDisableCount, sameVerificationCode, verificationCode, data VersionChat)
+import Simplex.Chat.Types (AgentConnId (..), ContactId, SharedMsgId (..), VersionRangeChat, authErrDisableCount, sameVerificationCode, verificationCode, data VersionChat)
+import Simplex.Messaging.Agent (sendMessages, vrValue)
 import Simplex.Messaging.Agent.Env.SQLite
 import Simplex.Messaging.Agent.RetryInterval
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import Simplex.Messaging.Client (NetworkTimeout (..), defaultNetworkConfig)
 import Control.Concurrent.STM (atomically, modifyTVar', newTVarIO, readTVarIO)
 import qualified Simplex.Messaging.Crypto as C
+import Simplex.Messaging.Crypto.Ratchet (data PQEncOn)
 import Simplex.Messaging.Encoding.String (strEncode)
+import Simplex.Messaging.Protocol (MsgFlags (..))
 import Simplex.Messaging.Server.Env.STM hiding (subscriptions)
 import Simplex.Messaging.Transport
 import Simplex.Messaging.Util (safeDecodeUtf8)
@@ -61,6 +67,7 @@ import Database.SQLite.Simple (Only (..))
 import Simplex.Chat.Options.DB
 import Simplex.Chat.Terminal.Input (updateTermState)
 import Simplex.Chat.Terminal.Output (TerminalState (inputString), mkTermState)
+import Simplex.Messaging.Agent.Store.Common (withConnection)
 import System.Terminal (Key (TabKey))
 #endif
 
@@ -93,6 +100,17 @@ chatDirectTests = do
     it "repeat AUTH errors disable contact" testRepeatAuthErrorsDisableContact
     it "should send multiline message" testMultilineMessage
     it "send large message" testLargeMessage
+    it "send, quote and edit long message" testLongMessage
+    it "link reply quotes what fits beside its preview" testLinkReplyQuote
+    it "send long message in a batch of several" testLongMessageInBatch
+    it "complete long message with its reactions and links" testLongMessageContinued
+    it "forward long message" testForwardLongMessage
+    it "first message by invitation over one block fails as too large" testInvitationMessageTooLarge
+    it "feed post over one block fails as too large" testFeedMessageTooLarge
+    it "show a long message received at its last block, and a continuation's error before it" testLongMessageSndError
+#if !defined(dbPostgres)
+    it "edit of a message without parts does not write its parts" testEditWithoutParts
+#endif
     it "chain addresses in a received message" testChainAddressesMessage
     it "phone link" testPhoneLink
     it "initial chat pagination" testChatPaginationInitial
@@ -1233,6 +1251,181 @@ testLargeMessage =
       alice <## "user profile is changed to alice2 (your 1 contacts are notified)"
       bob <## "contact alice changed to alice2"
       bob <## "use @alice2 <message> to send messages"
+
+testLongMessage :: HasCallStack => TestParams -> IO ()
+testLongMessage =
+  testChat2 aliceProfile bobProfile $
+    \alice bob -> do
+      connectUsers alice bob
+      Right _ <- sendChatCmdStr (chatController alice) ("@bob " <> multilineText 'й' 8)
+      receiveMultiline bob "alice> " 'й' 8 ""
+      longMsgId <- lastItemId alice
+      Left (ChatErrorStore SELargeMsg) <- sendChatCmdStr (chatController alice) ("@bob " <> multilineText 'a' 17)
+      bob `send` "> @alice (ййй) all read"
+      bob <# ("@alice > " <> replicate 120 'й' <> "...")
+      bob <## "      all read"
+      alice <# ("bob> > " <> replicate 120 'й' <> "...")
+      alice <## "      all read"
+      Right (CRApiChat _ (AChat _ Chat {chatItems = [CChatItem _ ChatItem {quotedItem = Just CIQuote {content}}]}) _) <- sendChatCmdStr (chatController bob) "/_get chat @2 count=1"
+      content `shouldBe` MCText (T.pack $ concat $ replicate 7 $ replicate 999 'й' <> "\n")
+      Right _ <- sendChatCmdStr (chatController alice) ("/_update item @2 " <> longMsgId <> " text " <> multilineText 'b' 16)
+      receiveMultiline bob "alice> [edited] " 'b' 16 ""
+
+testLinkReplyQuote :: HasCallStack => TestParams -> IO ()
+testLinkReplyQuote =
+  testChat2 aliceProfile bobProfile $
+    \alice bob -> do
+      connectUsers alice bob
+      alice #> ("@bob " <> replicate 1000 'a')
+      bob <# ("alice> " <> replicate 1000 'a')
+      quotedId <- lastItemId bob
+      Right (CRNewChatItems _ [AChatItem _ _ _ ChatItem {quotedItem = Just CIQuote {content = bobQuote}}]) <-
+        sendChatCmdStr (chatController bob) ("/_send @2 json [{\"quotedItemId\": " <> quotedId <> ", \"msgContent\": " <> linkContent <> "}]")
+      alice <# ("bob> > " <> replicate 120 'a' <> "...")
+      alice <## ("      " <> linkText)
+      Right (CRApiChat _ (AChat _ Chat {chatItems = [CChatItem _ ChatItem {quotedItem = Just CIQuote {content = aliceQuote}}]}) _) <-
+        sendChatCmdStr (chatController alice) "/_get chat @2 count=1"
+      aliceQuote `shouldBe` bobQuote
+      T.length (msgContentText bobQuote) `shouldSatisfy` (\n -> n > 120 && n < 500)
+  where
+    linkText = "https://simplex.chat " <> replicate 879 'b'
+    linkContent = "{\"type\": \"link\", \"text\": \"" <> linkText <> "\", \"preview\": {\"uri\": \"https://simplex.chat\", \"title\": \"SimpleX Chat\", \"description\": \"\", \"image\": \"data:image/jpg;base64,/9j/" <> replicate 13974 'A' <> "\"}}"
+
+testLongMessageInBatch :: HasCallStack => TestParams -> IO ()
+testLongMessageInBatch =
+  testChat2 aliceProfile bobProfile $
+    \alice bob -> do
+      connectUsers alice bob
+      let cm t = "{\"msgContent\": {\"type\": \"text\", \"text\": \"" <> t <> "\"}}"
+      Right _ <- sendChatCmdStr (chatController alice) ("/_send @2 json [" <> cm "first" <> ", " <> cm (intercalate "\\n" $ replicate 16 $ replicate 999 'a') <> ", " <> cm "last" <> "]")
+      bob <# "alice> first"
+      receiveMultiline bob "alice> " 'a' 16 ""
+      bob <# "alice> last"
+
+testLongMessageContinued :: HasCallStack => TestParams -> IO ()
+testLongMessageContinued ps = do
+  updates <- newTVarIO []
+  let hook _ evt = do
+        case evt of
+          Right (CEvtChatItemUpdated _ (AChatItemUpdate _ _ _ ChatItem {meta = CIMeta {itemText}, reactions} _)) -> atomically $ modifyTVar' updates (<> [(itemText, length reactions)])
+          _ -> pure ()
+        pure evt
+  withNewTestChat ps "alice" aliceProfile $ \alice ->
+    withNewTestChatCfg ps testCfg {chatHooks = defaultChatHooks {eventHook = Just hook}} "bob" bobProfile $ \bob -> do
+      connectUsers alice bob
+      [Only (AgentConnId bobConnId)] <- withCCTransaction alice $ \db -> DB.query_ db "SELECT agent_conn_id FROM connections"
+      let ChatController {smpAgent} = chatController alice
+          sendBody sharedId evt =
+            runExceptT (sendMessages smpAgent [(bobConnId, PQEncOn, MsgFlags False, vrValue $ chatMsgToBody $ ChatMessage supportedChatVRange (Just $ SharedMsgId sharedId) evt)])
+              >>= either (fail . show) (const $ pure ())
+      sendBody "\1\2\3\4" $ XMsgNew $ msgHead "start" [" https://simplex.chat"]
+      bob <# "alice> start"
+      bob ##> "+1 alice start"
+      bob <## "added 👍"
+      sendBody "\1\2\3\6" $ XMsgCont (SharedMsgId "\1\2\3\4") " other text"
+      sendBody "\1\2\3\5" $ XMsgCont (SharedMsgId "\1\2\3\4") " https://simplex.chat"
+      bob <## " https://simplex.chat"
+      readTVarIO updates `shouldReturn` [("start https://simplex.chat", 1)]
+      bob #$> ("/_get chat @2 content=link count=100", chat, [(0, "start https://simplex.chat")])
+
+testInvitationMessageTooLarge :: HasCallStack => TestParams -> IO ()
+testInvitationMessageTooLarge =
+  testChat2 aliceProfile bobProfile $
+    \alice bob -> do
+      alice ##> "/_connect 1"
+      (shortLink, fullLink) <- getInvitations alice
+      bob ##> ("/_connect plan 1 " <> shortLink)
+      bob <## "invitation link: ok to connect"
+      contactSLinkData <- getTermLine bob
+      bob ##> ("/_prepare contact 1 " <> fullLink <> " " <> shortLink <> " " <> contactSLinkData)
+      bob <## "alice: contact is prepared"
+      let room = blockRoom supportedChatVRange $ XMsgNew $ mcSimple $ MCText ""
+      Left (ChatErrorStore SELargeMsg) <- sendChatCmdStr (chatController bob) ("/_connect contact @2 text " <> replicate (room + 1) 'a')
+      concurrently_
+        (bob <## "alice (Alice): contact is connected")
+        (alice <## "bob (Bob): contact is connected")
+
+testFeedMessageTooLarge :: HasCallStack => TestParams -> IO ()
+testFeedMessageTooLarge =
+  testChat2 aliceProfile bobProfile $
+    \alice bob -> do
+      connectUsers alice bob
+      let room = blockRoom supportedChatVRange $ XMsgNew $ mcSimple $ MCText ""
+      Left (ChatErrorStore SELargeMsg) <- sendChatCmdStr (chatController alice) ("/feed " <> replicate (room + 1) 'a')
+      alice <##> bob
+
+testLongMessageSndError :: HasCallStack => TestParams -> IO ()
+testLongMessageSndError =
+  testChat2 aliceProfile bobProfile $
+    \alice bob -> do
+      connectUsers alice bob
+      bobConnId <- contactAgentConnId alice "bob"
+      bob ##> "/set receipts all on"
+      bob <## "ok"
+      rcvdId <- sendLong alice bob
+      sndItemStatus alice rcvdId `shouldEventuallyReturn` "snd_rcvd ok complete"
+      itemDeliveryStatuses alice rcvdId `shouldReturn` ["snd_rcvd ok", "snd_sent", "snd_rcvd ok"]
+      [_, cont, _] <- itemAgentMsgIds alice rcvdId
+      agentMsgError alice bobConnId cont
+      alice <## "internal error: test"
+      sndItemStatus alice rcvdId `shouldReturn` "snd_rcvd ok complete"
+      alice #> "@bob hi"
+      bob <# "alice> hi"
+      shortId <- lastItemId alice
+      sndItemStatus alice shortId `shouldEventuallyReturn` "snd_rcvd ok complete"
+      Right _ <- sendChatCmdStr (chatController alice) ("/_update item @2 " <> shortId <> " text hi there")
+      bob <# "alice> [edited] hi there"
+      pendingDeliveries alice shortId `shouldEventuallyReturn` 0
+      editId <- last <$> itemAgentMsgIds alice shortId
+      agentMsgError alice bobConnId editId
+      alice <## "internal error: test"
+      sndItemStatus alice shortId `shouldReturn` "snd_rcvd ok complete"
+      bob ##> "/set receipts all off"
+      bob <## "ok"
+      sentId <- sendLong alice bob
+      sndItemStatus alice sentId `shouldEventuallyReturn` "snd_sent complete"
+      pendingDeliveries alice sentId `shouldEventuallyReturn` 0
+      [_, cont', _] <- itemAgentMsgIds alice sentId
+      agentMsgError alice bobConnId cont'
+      alice <## "internal error: test"
+      takeWhile (/= ' ') <$> sndItemStatus alice sentId `shouldReturn` "snd_error"
+  where
+    sendLong alice bob = do
+      Right _ <- sendChatCmdStr (chatController alice) ("@bob " <> multilineText 'й' 16)
+      receiveLongText bob "alice> " "" $ multilineText 'й' 16
+      lastItemId alice
+
+testForwardLongMessage :: HasCallStack => TestParams -> IO ()
+testForwardLongMessage =
+  testChat3 aliceProfile bobProfile cathProfile $
+    \alice bob cath -> do
+      connectUsers alice bob
+      connectUsers bob cath
+      Right _ <- sendChatCmdStr (chatController alice) ("@bob " <> multilineText 'a' 16)
+      receiveMultiline bob "alice> " 'a' 16 ""
+      longMsgId <- lastItemId bob
+      bob ##> ("/_forward @3 @2 " <> longMsgId)
+      bob <# "@cath <- @alice"
+      bob <## ("      " <> replicate 999 'a')
+      replicateM_ 15 $ bob <## replicate 999 'a'
+      cath <# "bob> -> forwarded"
+      cath <## ("      " <> replicate 999 'a')
+      replicateM_ 15 $ cath <## replicate 999 'a'
+
+#if !defined(dbPostgres)
+testEditWithoutParts :: HasCallStack => TestParams -> IO ()
+testEditWithoutParts =
+  testChat2 aliceProfile bobProfile $
+    \alice bob -> do
+      connectUsers alice bob
+      alice #> "@bob hello"
+      bob <# "alice> hello"
+      alice ##> ("/_update item @2 " <> itemId 1 <> " text hey")
+      alice <# "@bob [edited] hey"
+      bob <# "alice> [edited] hey"
+      queries <- withConnection (chatStore $ chatController bob) $ readTVarIO . DB.slow
+      M.member "UPDATE chat_items SET parts_expected = ? WHERE chat_item_id = ?" queries `shouldBe` False
+#endif
 
 testChainAddressesMessage :: HasCallStack => TestParams -> IO ()
 testChainAddressesMessage ps =

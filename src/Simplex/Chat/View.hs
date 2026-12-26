@@ -454,7 +454,11 @@ chatEventToView hu ChatConfig {logLevel, showReactions, showReceipts, testView} 
     | testView && showReceipts ->
         ttyUser u [sShow (length chatItems) <> " message statuses updated"]
     | otherwise -> []
-  CEvtChatItemUpdated u (AChatItemUpdate _ _ chat item _) -> ttyUser u $ unmuted u chat item $ viewItemUpdate chat item liveItems ts tz
+  CEvtChatItemUpdated u (AChatItemUpdate _ _ chat item@ChatItem {meta = CIMeta {itemText = newText, itemEdited = newEdited}} ChatItem {meta = CIMeta {itemPartial, itemText = prevText, itemEdited = prevEdited}}) ->
+    ttyUser u $ unmuted u chat item $
+      if itemPartial == Just True && newEdited == prevEdited && prevText `T.isPrefixOf` newText
+        then viewItemContinued item prevText
+        else viewItemUpdate chat item liveItems ts tz
   CEvtChatItemNotChanged u ci -> ttyUser u $ viewItemNotChanged ci
   CEvtChatItemReaction u added (ACIReaction _ _ chat reaction) -> ttyUser u $ unmutedReaction u chat reaction $ viewItemReaction showReactions chat reaction added ts tz
   CEvtChatItemsDeleted u deletions byUser timed -> ttyUser u $ viewChatItemsDeleted (unmuted u) deletions byUser timed ts tz testView
@@ -611,6 +615,11 @@ chatEventToView hu ChatConfig {logLevel, showReactions, showReceipts, testView} 
       | chatDirNtf u chat chatDir mention = s
       | testView = map (<> " <muted>") s
       | otherwise = []
+    viewItemContinued :: ChatItem c d -> Text -> [StyledString]
+    viewItemContinued ChatItem {meta = CIMeta {itemText, msgVerified, forwardedByMember}} prevText =
+      forwardedMark forwardedByMember <$> appendLast (msgVerifiedStr msgVerified) (msgPlain addedText)
+      where
+        addedText = maybe itemText (\t -> fromMaybe t $ T.stripPrefix "\n" t) $ T.stripPrefix prevText itemText
 
 userNtf :: User -> Bool
 userNtf User {showNtfs, activeUser} = showNtfs || activeUser
@@ -781,9 +790,7 @@ viewChatItem chat ci@ChatItem {chatDir, meta = meta@CIMeta {itemForwarded, forwa
     withItemDeleted item = case chatItemDeletedText ci (chatInfoMembership chat) of
       Nothing -> item
       Just t -> item <> styled (colored Red) (" [" <> t <> "]")
-    withGroupMsgForwarded item = case forwardedByMember of
-      Nothing -> item
-      Just _ -> item <> styled (colored Yellow) (" [>>]" :: String)
+    withGroupMsgForwarded = forwardedMark forwardedByMember
     withSndFile = withFile viewSentFileInvitation
     withRcvFile = withFile viewReceivedFileInvitation
     withLocalFile = withFile viewLocalFile
@@ -913,6 +920,11 @@ viewItemUpdate chat ChatItem {chatDir, meta = meta@CIMeta {itemForwarded, itemEd
 hideLive :: CIMeta c d -> [StyledString] -> [StyledString]
 hideLive CIMeta {itemLive = Just True} _ = []
 hideLive _ s = s
+
+forwardedMark :: Maybe GroupMemberId -> StyledString -> StyledString
+forwardedMark forwardedByMember s = case forwardedByMember of
+  Nothing -> s
+  Just _ -> s <> styled (colored Yellow) (" [>>]" :: String)
 
 viewItemNotChanged :: AChatItem -> [StyledString]
 viewItemNotChanged (AChatItem _ msgDir _ _) = case msgDir of
@@ -2799,7 +2811,7 @@ viewRemoteHosts = \case
       RHSConnecting _ -> " (connecting)"
       RHSPendingConfirmation {sessionCode} -> " (pending confirmation, code: " <> sessionCode <> ")"
       RHSConfirmed _ -> " (confirmed)"
-      RHSConnected _ -> " (connected)"
+      RHSConnected {} -> " (connected)"
 
 viewRemoteCtrls :: [RemoteCtrlInfo] -> [StyledString]
 viewRemoteCtrls = \case

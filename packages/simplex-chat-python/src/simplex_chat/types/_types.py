@@ -756,6 +756,7 @@ class CIMeta(TypedDict):
     itemEdited: bool
     itemTimed: NotRequired["CITimed"]
     itemLive: NotRequired[bool]
+    itemPartial: NotRequired[bool]
     userMention: bool
     priority: NotRequired[int]  # int
     hasLink: bool
@@ -2372,10 +2373,12 @@ class GroupSndStatus_inactive(TypedDict):
 
 class GroupSndStatus_sent(TypedDict):
     type: Literal["sent"]
+    sndProgress: "SndCIStatusProgress"
 
 class GroupSndStatus_rcvd(TypedDict):
     type: Literal["rcvd"]
     msgRcptStatus: "MsgReceiptStatus"
+    sndProgress: "SndCIStatusProgress"
 
 class GroupSndStatus_error(TypedDict):
     type: Literal["error"]

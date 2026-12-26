@@ -383,7 +383,8 @@ CREATE TABLE test_chat_schema.chat_item_messages (
     chat_item_id bigint NOT NULL,
     message_id bigint NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL
+    updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    msg_part text
 );
 
 
@@ -519,7 +520,8 @@ CREATE TABLE test_chat_schema.chat_items (
     fwd_from_public_group_id bytea,
     fwd_from_member_id bytea,
     fwd_from_shared_msg_id bytea,
-    item_priority smallint DEFAULT 0 NOT NULL
+    item_priority smallint DEFAULT 0 NOT NULL,
+    parts_expected text
 );
 
 
