@@ -2,6 +2,7 @@ package chat.simplex.app
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -826,6 +827,50 @@ class BackgroundDecodeTest {
       clearRefusedPictures()
       picture.delete()
       refusedPicture.delete()
+    }
+  }
+
+  @Test
+  fun rowsReadTheSizesInTheirFilesFirstBytesOneAtATime() {
+    awaitDecodes()
+    val preview = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.RED))
+    val names = List(3) { "sizes-${UUID.randomUUID()}.png" }
+    val paths = names.map(::getAppFilePath)
+    paths.forEach { path -> File(path).also { it.parentFile.mkdirs(); it.writeBytes(png(java.awt.Color.BLUE, 30, 60)) } }
+    val files = names.map { name -> CIFile(fileId = 1, fileName = name, fileSize = 1, fileSource = CryptoFile(name, null), fileStatus = CIFileStatus.RcvComplete, fileProtocol = FileProtocol.XFTP) }
+    val reading = AtomicInteger()
+    val readsAtOnce = Collections.synchronizedList(mutableListOf<Int>())
+    val firstRead = CountDownLatch(1)
+    val pictures = FakePictures()
+    try {
+      val open = chatImageOpen
+      chatImageOpen = { source, key, nonce, origin, maxWidth, maxHeight, info ->
+        if (maxWidth == 0 && maxHeight == 0 && source in paths) {
+          readsAtOnce += reading.incrementAndGet()
+          firstRead.await(DECODE_WAIT_SECONDS, TimeUnit.SECONDS)
+          reading.decrementAndGet()
+        }
+        open(source, key, nonce, origin, maxWidth, maxHeight, info)
+      }
+      ImageComposeScene(width = 402, height = 1000, density = Density(1f), coroutineContext = Dispatchers.Unconfined) {
+        Column {
+          files.forEach { file ->
+            CIImageView(preview, file, media = null, imageProvider = { error("not opened") }, showMenu = mutableStateOf(false), smallView = false, receiveFile = {})
+          }
+        }
+      }.use { scene ->
+        scene.render(0)
+        until { readsAtOnce.isNotEmpty() }
+        Thread.sleep(100)
+        firstRead.countDown()
+        until { readsAtOnce.size == files.size && reading.get() == 0 }
+      }
+      assertEquals(List(files.size) { 1 }, readsAtOnce.toList(), "files read at once")
+    } finally {
+      firstRead.countDown()
+      pictures.close()
+      clearImageCaches()
+      paths.forEach { File(it).delete() }
     }
   }
 
