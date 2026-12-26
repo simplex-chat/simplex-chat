@@ -158,8 +158,8 @@ testReportToRelays ps =
           dan <## "#news: report spam: test report"
           dan <## "relays: new, new"
           concurrentlyN_
-            [ relayRecordsReport bob shortLink "Spam: test report" "spam: test report",
-              relayRecordsReport cath shortLink "Spam: test report" "spam: test report"
+            [ relayRecordsReport bob shortLink "Spam: test report" "spam: test report" "dan",
+              relayRecordsReport cath shortLink "Spam: test report" "spam: test report" "dan"
             ]
           reportStatuses dan `shouldEventuallyReturn` [["snd_rcvd ok complete"], ["snd_rcvd ok complete"]]
           dan ##> "/_get public group report #1"
@@ -202,7 +202,7 @@ testReportAgain ps =
         bob
           <### ( StartsWith "subscribed "
                    : WithTime "* <- #news"
-                   : map ConsoleString (relayReportLines shortLink "Spam: test report" "spam: test report")
+                   : map ConsoleString (relayReportLines shortLink "Spam: test report" "spam: test report" "dan")
                )
         reportStatuses dan `shouldEventuallyReturn` [["snd_rcvd ok complete"]]
         notesCount bob `shouldReturn` [[1]]
@@ -224,13 +224,13 @@ testRelayReportInterval ps =
         dan ##> "/_report public group #1 spam test report"
         dan <## "#news: report spam: test report"
         dan <## "relays: new"
-        relayRecordsReport bob shortLink "Spam: test report" "spam: test report"
+        relayRecordsReport bob shortLink "Spam: test report" "spam: test report" "dan"
         sendRelaysEvent dan 1 (XGrpRelayReport RRSpam "again")
         reportReceipts dan `shouldEventuallyReturn` [["snd_rcvd ok"], ["snd_rcvd ok"]]
         notesCount bob `shouldReturn` [[1]]
         threadDelay 5000000
         sendRelaysEvent dan 1 (XGrpRelayReport RROther "later")
-        relayRecordsReport bob shortLink "Other: later" "other: later"
+        relayRecordsReport bob shortLink "Other: later" "other: later" "dan"
         reportReceipts dan `shouldEventuallyReturn` [["snd_rcvd ok"], ["snd_rcvd ok"], ["snd_rcvd ok"]]
         notesCount bob `shouldReturn` [[2]]
 
@@ -297,7 +297,7 @@ testPublicGroupReportFixture ps = do
         createCCNoteFolder bob
         eventsFixture "public-group-reports/report-updated" events $ do
           apiFixture "public-group-reports/report" dan [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_get public group report #1", "/_report public group #1 spam test report"]}
-          relayRecordsReport bob shortLink "Spam: test report" "spam: test report"
+          relayRecordsReport bob shortLink "Spam: test report" "spam: test report" "dan"
           reportStatuses dan `shouldEventuallyReturn` [["snd_rcvd ok complete"]]
         apiFixture "public-group-reports/received" dan [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_get public group report #1"]}
 
@@ -313,11 +313,12 @@ testReportPosted ps =
           (shortLink, fullLink) <- prepareChannel1Relay "news" alice bob
           memberJoinChannel "news" [bob] [alice] shortLink fullLink dan
           createCCNoteFolder bob
+          withCCTransaction bob $ \db -> DB.execute_ db "UPDATE contact_profiles SET full_name = 'Daniel' WHERE display_name = 'dan'"
           dan ##> "/_report public group #1 spam test report"
           dan <## "#news: report spam: test report"
           dan <## "relays: new"
-          relayRecordsReport bob shortLink "Spam: test report" "spam: test report"
-          let post1 = reportPostText ["*news*", shortLink] "Spam: test report" "*dan*" shortLink
+          relayRecordsReport bob shortLink "Spam: test report" "spam: test report" "dan (Daniel)"
+          let post1 = reportPostText ["*news*", shortLink] "Spam: test report" "*dan* (Daniel)" shortLink
           receivedPosts cath `shouldEventuallyReturn` [("bob", post1)]
           dropOutputs [alice, bob, cath, dan]
           dan ##> "/ad"
@@ -411,7 +412,7 @@ testReportNotPosted ps =
             dan ##> "/_report public group #1 spam test report"
             dan <## "#news: report spam: test report"
             dan <## "relays: new"
-            relayRecordsReport cath shortLink "Spam: test report" "spam: test report"
+            relayRecordsReport cath shortLink "Spam: test report" "spam: test report" "dan"
             threadDelay 2000000
             sentPosts cath `shouldReturn` []
             acceptOperator alice "cath"
@@ -493,21 +494,21 @@ channelFullName cc =
   withCCTransaction cc $ \db ->
     DB.query_ db "SELECT p.full_name FROM group_profiles p JOIN groups g ON g.group_profile_id = p.group_profile_id WHERE g.local_display_name = 'news'"
 
-relayRecordsReport :: HasCallStack => TestCC -> String -> String -> String -> IO ()
-relayRecordsReport relay shortLink reasonLine reportPart = do
+relayRecordsReport :: HasCallStack => TestCC -> String -> String -> String -> String -> IO ()
+relayRecordsReport relay shortLink reasonLine reportPart reporter = do
   relay <# "* <- #news"
-  mapM_ (relay <##) $ relayReportLines shortLink reasonLine reportPart
+  mapM_ (relay <##) $ relayReportLines shortLink reasonLine reportPart reporter
 
-relayReportLines :: String -> String -> String -> [String]
-relayReportLines shortLink reasonLine reportPart =
+relayReportLines :: String -> String -> String -> String -> [String]
+relayReportLines shortLink reasonLine reportPart reporter =
   [ "      news",
     shortLink,
     "",
     reasonLine,
-    "dan",
+    reporter,
     "",
     "/'suspend " <> shortLink <> "'edit",
-    "Report: news " <> shortLink <> " " <> reportPart <> " from dan"
+    "Report: news " <> shortLink <> " " <> reportPart <> " from " <> reporter
   ]
 
 reportStatuses :: TestCC -> IO [[String]]
