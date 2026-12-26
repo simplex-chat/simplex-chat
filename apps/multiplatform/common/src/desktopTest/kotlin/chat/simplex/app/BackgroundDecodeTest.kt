@@ -958,6 +958,35 @@ class BackgroundDecodeTest {
   }
 
   @Test
+  fun aRemoteFileRequestRecomposesNoLinkPreviewAndNoRowSizedByItsFile() {
+    awaitDecodes()
+    val preview = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.RED))
+    val name = "sized-${UUID.randomUUID()}.png"
+    val picture = File(getAppFilePath(name)).also { it.parentFile.mkdirs(); it.writeBytes(png(java.awt.Color.BLUE)) }
+    val file = CIFile(fileId = 1, fileName = name, fileSize = 1, fileSource = CryptoFile(name, null), fileStatus = CIFileStatus.RcvComplete, fileProtocol = FileProtocol.XFTP)
+    val request = CryptoFile("requested-${UUID.randomUUID()}.png", null)
+    val pictures = FakePictures()
+    try {
+      ImageComposeScene(width = 402, height = 1000, density = Density(1f), coroutineContext = Dispatchers.Unconfined) {
+        Column {
+          ChatItemLinkView(LinkPreview("https://simplex.chat", "SimpleX", "", preview), null, mutableStateOf(false)) {}
+          CIImageView(preview, file, media = CIMedia(40, 30, CIMediaSize.File), imageProvider = { error("not opened") }, showMenu = mutableStateOf(false), smallView = false, receiveFile = {})
+        }
+      }.use { scene ->
+        until { scene.renderDecoded(0); !scene.hasInvalidations() }
+        CIFile.cachedRemoteFileRequests[request] = false
+        Snapshot.sendApplyNotifications()
+        assertFalse(scene.hasInvalidations(), "recomposed by a remote file request")
+      }
+    } finally {
+      CIFile.cachedRemoteFileRequests.remove(request)
+      pictures.close()
+      clearImageCaches()
+      picture.delete()
+    }
+  }
+
+  @Test
   fun aNotificationIconIsDecodedOnceOffItsCallersThreadAtTheSizeOfAnIconAndItsRefusalKept() {
     awaitDecodes()
     val icon = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.RED, 600, 400))
