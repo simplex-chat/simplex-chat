@@ -73,6 +73,28 @@ class AnimationPlayerTest {
   }
 
   @Test
+  fun anAnimationThatPlayedShowsItsFirstFrameWhileItWaitsForASlot() = runComposeUiTest {
+    FakePictures().use { pictures ->
+      val stills = List(6) { ImageBitmap(1, 1) }
+      val shown = arrayOfNulls<ImageBitmap>(stills.size)
+      val hidden = mutableStateOf(-1)
+      setContent {
+        for (i in stills.indices) key(i) { shown[i] = rememberAnimatedImage(gif, stills[i]) { hidden.value == i } }
+      }
+      waitUntil(timeoutMillis = 10_000) { stills.indices.count { shown[it] !== stills[it] } == 5 }
+      val waiting = stills.indices.single { shown[it] === stills[it] }
+      val played = stills.indices.first { it != waiting }
+      hidden.value = played
+      waitUntil(timeoutMillis = 10_000) { shown[waiting] !== stills[waiting] }
+      hidden.value = -1
+      Thread.sleep(1_500)
+      waitForIdle()
+      assertEquals(5, pictures.openPictures)
+      assertSame(stills[played], shown[played])
+    }
+  }
+
+  @Test
   fun anAnimationStopsAfterAFrameDecodedInMoreThanASecond() = runComposeUiTest {
     FakePictures().use { pictures ->
       pictures.frameDelayMs = 1_100

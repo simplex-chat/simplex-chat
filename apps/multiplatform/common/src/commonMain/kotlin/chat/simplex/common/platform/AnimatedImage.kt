@@ -42,7 +42,7 @@ fun rememberAnimatedImage(file: CryptoFile, still: ImageBitmap, hidden: () -> Bo
             picture.use { frames -> if (frames.animated) playFrames(frames, hidden, { composed.value }) { frame.value = it } else PictureResult.Refused }
           }
           when (played) {
-            is PictureResult.Opened -> played.value
+            is PictureResult.Opened -> played.value.also { if (!it) frame.value = still }
             PictureResult.Failed -> true.also { scope.fail(refusal, wakes) }
             else -> true.also { scope.refuse(refusal, wakes) }
           }
