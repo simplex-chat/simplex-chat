@@ -353,6 +353,7 @@ class AppUpdaterTest {
     System.setProperty(RESOURCES_DIR, resources.path)
     appPrefs.appSkippedUpdate.set("")
     appPrefs.networkUseSocksProxy.set(false)
+    ChatModel.chatRunning.value = true
   }
 
   @AfterTest
@@ -577,6 +578,20 @@ class AppUpdaterTest {
     runBlocking { setupUpdateChecker().join() }
     assertFalse(older.exists())
     assertEquals(UiUpdateState.REMOVED, uiUpdateState(running))
+    assertEquals(listOf(APP_RELEASES), requests.toList())
+  }
+
+  @Test
+  fun updateCheckWaitsUntilTheChatRuns() {
+    ChatModel.chatRunning.value = null
+    served[APP_RELEASES] = { releases() }
+    appPrefs.appUpdateChannel.set(AppUpdatesChannel.STABLE)
+    val check = setupUpdateChecker()
+    Thread.sleep(1_500)
+    assertTrue(check.isActive)
+    assertEquals(listOf(), requests.toList())
+    ChatModel.chatRunning.value = true
+    runBlocking { check.join() }
     assertEquals(listOf(APP_RELEASES), requests.toList())
   }
 

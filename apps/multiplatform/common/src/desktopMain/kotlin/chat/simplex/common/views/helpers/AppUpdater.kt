@@ -177,6 +177,7 @@ fun setupUpdateChecker() = withLongRunningApi {
   if (appPrefs.appUpdateChannel.get() == AppUpdatesChannel.DISABLED) {
     return@withLongRunningApi
   }
+  while (chatModel.chatRunning.value != true) delay(1_000)
   checkForUpdate()
   createUpdateJob()
 }
