@@ -9,6 +9,7 @@ import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.draganddrop.*
 import androidx.compose.ui.draganddrop.DragData
 import androidx.compose.ui.input.pointer.*
+import chat.simplex.common.views.helpers.showPictureFormatAlert
 import java.io.File
 import java.net.URI
 

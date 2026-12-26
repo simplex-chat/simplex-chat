@@ -5,10 +5,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import boofcv.io.image.ConvertBufferedImage
 import boofcv.struct.image.GrayU8
-import chat.simplex.common.views.helpers.AlertManager
 import chat.simplex.common.views.helpers.MAX_FILE_SIZE_XFTP
 import chat.simplex.common.views.helpers.copyInputStreamToFile
-import chat.simplex.common.views.helpers.generalGetString
 import chat.simplex.res.*
 import org.jetbrains.skia.ColorType
 import java.awt.RenderingHints
@@ -225,9 +223,6 @@ fun offersPicture(transferable: Transferable?): Boolean = transferable?.transfer
 
 internal fun offersPictureWithoutText(transferable: Transferable?): Boolean =
   offersPicture(transferable) && transferable?.transferDataFlavors?.none { it.isFlavorTextType } == true
-
-fun showPictureFormatAlert() =
-  AlertManager.shared.showAlertMsg(generalGetString(MR.strings.picture_format_cannot_be_added), generalGetString(MR.strings.picture_format_cannot_be_added_desc))
 
 fun transferredPictureFile(transferable: Transferable?): File? {
   if (transferable == null) return null

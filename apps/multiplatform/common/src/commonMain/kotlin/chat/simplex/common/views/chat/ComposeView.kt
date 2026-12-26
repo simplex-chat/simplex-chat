@@ -403,7 +403,7 @@ suspend fun MutableState<ComposeState>.processPickedMedia(uris: List<URI>, text:
             UploadContent.SimpleImage(uri)
           }
           PreparedPicture.UnknownFormat -> {
-            if (!AlertManager.shared.hasAlertsShown()) AlertManager.shared.showAlertMsg(MR.strings.picture_format_cannot_be_added, MR.strings.picture_format_cannot_be_added_desc)
+            if (!AlertManager.shared.hasAlertsShown()) showPictureFormatAlert()
             null
           }
           else -> {

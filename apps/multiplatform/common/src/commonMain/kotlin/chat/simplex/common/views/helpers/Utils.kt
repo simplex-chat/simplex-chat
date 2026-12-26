@@ -606,6 +606,13 @@ fun showImageDecodingException() {
   )
 }
 
+fun showPictureFormatAlert() {
+  AlertManager.shared.showAlertMsg(
+    title = generalGetString(MR.strings.picture_format_cannot_be_added),
+    text = generalGetString(MR.strings.picture_format_cannot_be_added_desc)
+  )
+}
+
 fun showVideoDecodingException() {
   AlertManager.shared.showAlertMsg(
     title = generalGetString(MR.strings.image_decoding_exception_title),
