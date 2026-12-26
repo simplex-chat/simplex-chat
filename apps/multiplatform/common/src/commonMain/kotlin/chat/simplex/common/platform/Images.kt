@@ -362,10 +362,10 @@ fun rememberPreview(dataUri: String, box: IntSize = pictureBox): ImageBitmap? {
 }
 
 @Composable
-fun previewCoverBox(side: Dp, dataUri: String): IntSize {
+fun previewCoverBox(side: Dp, dataUri: String, media: CIMedia? = null): IntSize {
   val scope = LocalPictureScope.current
   val pixels = with(LocalDensity.current) { side.roundToPx() }
-  return remember(dataUri, pixels) { squarePictureBox(pixels, previewSize(dataUri, scope)) }
+  return remember(dataUri, pixels, media) { squarePictureBox(pixels, media?.size ?: previewSize(dataUri, scope)) }
 }
 
 @Composable

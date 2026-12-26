@@ -49,7 +49,7 @@ fun CIImageView(
   receiveFile: (Long) -> Unit
 ) {
   val blurred = remember { mutableStateOf(appPrefs.privacyMediaBlurRadius.get() > 0) }
-  val preview = rememberPreview(image, if (smallView) previewCoverBox(smallContentPreviewSide(), image) else pictureBox)
+  val preview = rememberPreview(image, if (smallView) previewCoverBox(smallContentPreviewSide(), image, media) else pictureBox)
   val previewBitmap = preview ?: emptyPicture
   val shownSize = rememberMediaSize(media, image, preview, file)
   var shownWidth by remember { mutableStateOf(0) }

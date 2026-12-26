@@ -22,18 +22,26 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.use
 import androidx.compose.ui.window.WindowState
 import chat.simplex.common.model.API
+import chat.simplex.common.model.CIContent
+import chat.simplex.common.model.CIDirection
 import chat.simplex.common.model.CIFile
 import chat.simplex.common.model.CIFileStatus
 import chat.simplex.common.model.CIMedia
 import chat.simplex.common.model.CIMediaSize
 import chat.simplex.common.model.CR
+import chat.simplex.common.model.Chat
 import chat.simplex.common.model.ChatController
 import chat.simplex.common.model.ChatController.appPrefs
+import chat.simplex.common.model.ChatInfo
+import chat.simplex.common.model.ChatItem
 import chat.simplex.common.model.ChatLayoutMode
+import chat.simplex.common.model.Contact
 import chat.simplex.common.model.CryptoFile
 import chat.simplex.common.model.FileProtocol
 import chat.simplex.common.model.LinkPreview
+import chat.simplex.common.model.MsgContent
 import chat.simplex.common.model.NotificationPreviewMode
+import chat.simplex.common.model.SimplexLinkMode
 import chat.simplex.common.model.User
 import chat.simplex.common.model.UserLike
 import chat.simplex.common.model.json
@@ -42,12 +50,14 @@ import chat.simplex.common.platform.*
 import chat.simplex.common.WakeClock
 import chat.simplex.common.rememberUserPictureScope
 import chat.simplex.common.simplexWindowState
+import chat.simplex.common.ui.theme.SimpleXTheme
 import chat.simplex.common.views.call.RcvCallInvitation
 import chat.simplex.common.views.chat.ProviderMedia
 import chat.simplex.common.views.chat.item.CIImageView
 import chat.simplex.common.views.chat.item.ImageFullScreenView
 import chat.simplex.common.views.chat.item.ImageGalleryProvider
 import chat.simplex.common.views.chat.item.LocalChatLayout
+import chat.simplex.common.views.chatlist.ChatPreviewView
 import chat.simplex.common.views.helpers.CachedChatPicture
 import chat.simplex.common.views.helpers.ChatItemLinkView
 import chat.simplex.common.views.helpers.ProfileImage
@@ -665,6 +675,38 @@ class BackgroundDecodeTest {
       assertEquals(emptyList(), reads.toList())
       val older = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.GREEN, 43, 31))
       ratio { CIImageView(older, null, media = null, imageProvider = { error("not opened") }, showMenu = mutableStateOf(false), smallView = false, receiveFile = {}) }
+      assertEquals(listOf(older), reads.toList())
+    }
+  }
+
+  @Test
+  fun aChatListSquareOfAnItemWithASavedSizeReadsNoPreviewSize() {
+    awaitDecodes()
+    val picture = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.RED, 41, 29))
+    val video = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.BLUE, 29, 41))
+    val link = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.GREEN, 29, 41))
+    val older = "data:image/png;base64," + Base64.getEncoder().encodeToString(png(java.awt.Color.GREEN, 43, 31))
+    val reads = Collections.synchronizedList(mutableListOf<String>())
+    FakePictures().use {
+      val open = chatImageOpen
+      chatImageOpen = { source, key, nonce, origin, maxWidth, maxHeight, info ->
+        if (maxWidth == 0 && maxHeight == 0) reads += source
+        open(source, key, nonce, origin, maxWidth, maxHeight, info)
+      }
+      fun square(content: MsgContent, media: CIMedia?) {
+        val item = ChatItem.getSampleData(1, CIDirection.DirectRcv()).copy(content = CIContent.RcvMsgContent(content), media = media)
+        val chat = Chat(remoteHostId = null, chatInfo = ChatInfo.Direct(Contact.sampleData), chatItems = listOf(item))
+        ImageComposeScene(width = 402, height = 100, density = Density(1f), coroutineContext = Dispatchers.Unconfined) {
+          SimpleXTheme {
+            ChatPreviewView(chat, true, null, null, null, disabled = false, linkMode = SimplexLinkMode.DESCRIPTION, inProgress = false, progressByTimeout = false) {}
+          }
+        }.use { scene -> scene.renderDecoded(0) }
+      }
+      square(MsgContent.MCImage("", picture), CIMedia(1600, 1137, CIMediaSize.File))
+      square(MsgContent.MCVideo("", video, 10), CIMedia(29, 41, CIMediaSize.Preview))
+      square(MsgContent.MCLink("https://simplex.chat", LinkPreview("https://simplex.chat", "SimpleX", "", link)), CIMedia(29, 41, CIMediaSize.Preview))
+      assertEquals(emptyList(), reads.toList())
+      square(MsgContent.MCImage("", older), null)
       assertEquals(listOf(older), reads.toList())
     }
   }

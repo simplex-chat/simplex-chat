@@ -323,7 +323,7 @@ fun ChatPreviewView(
     LaunchedEffect(noMenu.value) { noMenu.value = false }
     when (mc) {
       is MsgContent.MCLink -> SmallContentPreview {
-        val image = rememberPreview(mc.preview.image, previewCoverBox(smallContentPreviewSide(), mc.preview.image)) ?: emptyPicture
+        val image = rememberPreview(mc.preview.image, previewCoverBox(smallContentPreviewSide(), mc.preview.image, ci.media)) ?: emptyPicture
         val blurred = remember { mutableStateOf(appPrefs.privacyMediaBlurRadius.get() > 0) }
         IconButton(
           { openBrowserAlert(mc.preview.uri, uriHandler, clipboard) },
