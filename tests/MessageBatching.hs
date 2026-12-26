@@ -201,7 +201,7 @@ testLargeElementWithoutLimit = do
       msg s = SndMessage {msgId = 0, sharedMsgId = SharedMsgId "", msgBody = s, signedMsg_ = Nothing, msgConts = [], sentQuote = Nothing}
       batched maxLen_ =
         let (errors, batches) = partitionEithers $ batchMessages BMBinary maxLen_ $ map (Right . msg) ["a", "b", large, "c"]
-         in (length errors, [body | MsgBatch body _ <- batches])
+         in (length errors, map (\(MsgBatch body _) -> body) batches)
   batched Nothing `shouldBe` (0, [binaryBatch ["a", "b"], large, "c"])
   batched (Just maxEncodedMsgLength) `shouldBe` (1, [binaryBatch ["a", "b"], "c"])
 
@@ -280,7 +280,7 @@ runBatcherTest mode maxLen msgs expectedErrors expectedBatches =
 runBatcherTest' :: BatchMode -> Int -> [SndMessage] -> [ChatError] -> [ByteString] -> IO ()
 runBatcherTest' mode maxLen msgs expectedErrors expectedBatches = do
   let (errors, batches) = partitionEithers $ batchMessages mode (Just maxLen) (map Right msgs)
-      batchedStrs = [batchBody | MsgBatch batchBody _ <- batches]
+      batchedStrs = map (\(MsgBatch batchBody _) -> batchBody) batches
   testErrors errors `shouldBe` testErrors expectedErrors
   batchedStrs `shouldBe` expectedBatches
   where

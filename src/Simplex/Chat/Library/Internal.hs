@@ -2598,11 +2598,9 @@ batchSendConnMessagesB mode _user conn msgFlags msgs_ = do
 batchSndMessagesJSON :: BatchMode -> Maybe Int -> NonEmpty (Either ChatError SndMessage) -> [Either ChatError MsgBatch]
 batchSndMessagesJSON mode maxLen_ = batchMessages mode maxLen_ . L.toList
 
--- the messages with the continuations of each one after it, as they are sent; True marks a continuation
 withMsgConts :: NonEmpty (Either ChatError SndMessage) -> NonEmpty (Bool, Either ChatError SndMessage)
 withMsgConts = (>>= \msg_ -> (False, msg_) :| either (const []) (\SndMessage {msgConts} -> map (\c -> (True, Right c)) msgConts) msg_)
 
--- the continuations sent without a notification: all but the last of each message
 silentMsgConts :: [Either ChatError SndMessage] -> S.Set MessageId
 silentMsgConts msgs = S.fromList [msgId | Right SndMessage {msgConts} <- msgs, SndMessage {msgId} <- drop 1 $ reverse msgConts]
 
@@ -2610,7 +2608,6 @@ msgBatchReq :: Connection -> MsgFlags -> S.Set MessageId -> (MsgBody -> ValueOrR
 msgBatchReq conn MsgFlags {notification} silent valueOrRef (MsgBatch batchBody sndMsgs) =
   (conn, MsgFlags {notification = notification && batchNotification silent sndMsgs}, (valueOrRef batchBody, map (\SndMessage {msgId} -> msgId) sndMsgs))
 
--- a batch requests the notification of its send, unless all its messages are silent continuations
 batchNotification :: S.Set MessageId -> [SndMessage] -> Bool
 batchNotification silent = not . all (\SndMessage {msgId} -> msgId `S.member` silent)
 
