@@ -3171,13 +3171,18 @@ rcvPriorityAllowed senderBlocked = \case
   _ -> False
 
 itemMedia :: CIContent d -> Maybe (CIFile d) -> CM' (Maybe CIMedia)
-itemMedia content ciFile = ifM (chatReadVar' measureMediaSizes) measure (pure Nothing)
+itemMedia content ciFile = ifM (chatReadVar' measureMediaSizes) (pure picture_ $>>= measure) (pure Nothing)
   where
-    measure = case ciMsgContent content of
-      Just MCImage {image} -> pure file_ $>>= fileMedia >>= maybe (previewMedia image) (pure . Just)
-      Just MCVideo {image} -> previewMedia image
-      Just MCLink {preview = LinkPreview {image}} -> previewMedia image
-      _ -> pure Nothing
+    picture_ = ciMsgContent content >>= \mc -> itemPicture mc ciFile
+    measure (file_, image) = pure file_ $>>= fileMedia >>= maybe (previewMedia image) (pure . Just)
+
+itemPicture :: MsgContent -> Maybe (CIFile d) -> Maybe (Maybe CryptoFile, ImageData)
+itemPicture mc ciFile = case mc of
+  MCImage {image} -> Just (file_, image)
+  MCVideo {image} -> Just (Nothing, image)
+  MCLink {preview = LinkPreview {image}} -> Just (Nothing, image)
+  _ -> Nothing
+  where
     file_ = ciFile >>= \CIFile {fileSource} -> fileSource
 
 updateFileMedia :: User -> AChatItem -> CM AChatItem

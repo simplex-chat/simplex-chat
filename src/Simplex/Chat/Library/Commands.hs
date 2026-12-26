@@ -838,7 +838,7 @@ processChatCommand cxt nm = \case
                 then do
                   let event = XMsgUpdate itemSharedMId mc M.empty (ttl' <$> itemTimed) (justTrue . (live &&) =<< itemLive) Nothing Nothing priority' Nothing
                   (SndMessage {msgId}, _) <- sendDirectContactMessage user ct event
-                  media <- if changed then lift $ itemMedia (CISndMsgContent mc) file else pure oldMedia
+                  media <- if itemPicture mc file /= itemPicture oldMC file then lift $ itemMedia (CISndMsgContent mc) file else pure oldMedia
                   ci' <- withFastStore' $ \db -> do
                     when changed $
                       addInitialAndNewCIVersions db itemId (chatItemTs' ci, oldMC) (currentTs, mc)
@@ -877,7 +877,7 @@ processChatCommand cxt nm = \case
                           reuseSign = case msgVerified of Just (MVSigned _) -> True; _ -> False
                           msgFlags = MsgFlags {notification = updateHasNotification (isJust newTs_) priority' (Just priority)}
                       SndMessage {msgId, signedMsg_} <- sendGroupMessageFlags user g scope recipients (reuseSign || maybe False hasChainAddress ft_) msgFlags event
-                      media <- if changed then lift $ itemMedia (CISndMsgContent mc) file else pure oldMedia
+                      media <- if itemPicture mc file /= itemPicture oldMC file then lift $ itemMedia (CISndMsgContent mc) file else pure oldMedia
                       (cInfo, ci') <- withFastStore' $ \db -> do
                         when changed $
                           addInitialAndNewCIVersions db itemId (chatItemTs' ci, oldMC) (currentTs, mc)
@@ -907,13 +907,15 @@ processChatCommand cxt nm = \case
       unless (null mentions) $ throwCmdError "mentions are not supported in this chat"
       (nf@NoteFolder {noteFolderId}, cci) <- withFastStore $ \db -> (,) <$> getNoteFolder db user chatId <*> getLocalChatItem db user chatId itemId
       case cci of
-        CChatItem SMDSnd ci@ChatItem {content = CISndMsgContent oldMC, file}
+        CChatItem SMDSnd ci@ChatItem {content = CISndMsgContent oldMC, file, media = oldMedia}
           | mc == oldMC -> pure $ CRChatItemNotChanged user (AChatItem SCTLocal SMDSnd (LocalChat nf) ci)
-          | otherwise -> lift (itemMedia (CISndMsgContent mc) file) >>= \media -> withFastStore' $ \db -> do
-              currentTs <- getCurrentTime
-              addInitialAndNewCIVersions db itemId (chatItemTs' ci, oldMC) (currentTs, mc)
-              ci' <- updateLocalChatItem' db user noteFolderId ci {media} (CISndMsgContent mc) True
-              pure $ CRChatItemUpdated user (AChatItem SCTLocal SMDSnd (LocalChat nf) ci')
+          | otherwise -> do
+              media <- if itemPicture mc file /= itemPicture oldMC file then lift $ itemMedia (CISndMsgContent mc) file else pure oldMedia
+              withFastStore' $ \db -> do
+                currentTs <- getCurrentTime
+                addInitialAndNewCIVersions db itemId (chatItemTs' ci, oldMC) (currentTs, mc)
+                ci' <- updateLocalChatItem' db user noteFolderId ci {media} (CISndMsgContent mc) True
+                pure $ CRChatItemUpdated user (AChatItem SCTLocal SMDSnd (LocalChat nf) ci')
         _ -> throwChatError CEInvalidChatItemUpdate
     CTContactRequest -> throwCmdError "not supported"
     CTContactConnection -> throwCmdError "not supported"
