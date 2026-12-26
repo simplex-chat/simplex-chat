@@ -88,6 +88,7 @@ class AnimatedImageView: UIView {
     }
 
     private func stop() {
+        imageView.image = picture.image
         if let playback {
             playback.cancel()
             self.playback = nil

@@ -5611,6 +5611,9 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertTrue(shownImage(views[5]) === firstFrames[5])
         views[0].removeFromSuperview()
         XCTAssertTrue(runLoopUntil(10) { shownImage(views[5]) !== firstFrames[5] })
+        window.addSubview(views[0])
+        RunLoop.main.run(until: Date.now.addingTimeInterval(1))
+        XCTAssertTrue(shownImage(views[0]) === firstFrames[0])
     }
 
     @MainActor
