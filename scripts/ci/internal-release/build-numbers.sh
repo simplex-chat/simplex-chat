@@ -55,14 +55,14 @@ last_release() {
 }
 
 raise() {
-  "$0" show | jq -c --argjson android_step "$1" --argjson last "${2:-null}" '
-    def above(number; step):
+  "$0" show | jq -c --argjson last "${1:-null}" '
+    def above(number):
       ($last.release | number // 0) as $recorded
       | if $recorded - number > 1000 then error("release.json has \($recorded), more than 1000 above \(number) in master")
-        else [number + step, $recorded + 1] | max end;
-    .android.version_code = above(.android.version_code; $android_step)
-    | .desktop.version_code = above(.desktop.version_code; 1)
-    | .ios.build = above(.ios.build; 1)'
+        else [number + 1, $recorded + 1] | max end;
+    .android.version_code = above(.android.version_code)
+    | .desktop.version_code = above(.desktop.version_code)
+    | .ios.build = above(.ios.build)'
 }
 
 offered() {
@@ -133,7 +133,7 @@ case "${1:-}" in
   next)
     last=$(last_release)
     commit=$(git rev-parse HEAD)
-    numbers=$(raise 1 "$last" | jq -c --arg commit "$commit" '. + {commit: $commit}')
+    numbers=$(raise "$last" | jq -c --arg commit "$commit" '. + {commit: $commit}')
     released=$(jq -r '.release.commit // ""' <<< "${last:-null}")
     new=false
     if [ "$released" != "$commit" ] && ! offered "$commit"; then
@@ -154,15 +154,8 @@ case "${1:-}" in
   record)
     record "$2"
     ;;
-  bump)
-    last=$(last_release)
-    numbers=$(raise 2 "$last")
-    record "$numbers" >&2
-    set_numbers "$numbers"
-    jq -r '"\(.android.version_name): android \(.android.version_code), desktop \(.desktop.version_code), ios \(.ios.build)"' <<< "$numbers"
-    ;;
   *)
-    echo "usage: build-numbers.sh show | next | set <numbers> | check <numbers> | record <numbers> | bump" >&2
+    echo "usage: build-numbers.sh show | next | set <numbers> | check <numbers> | record <numbers>" >&2
     exit 1
     ;;
 esac

@@ -1988,8 +1988,26 @@ jobs:
           python3 scripts/ci/packages_release.py record --commit "$GITHUB_SHA" \
             --types "$TYPES" --nodejs "$NODEJS" --mcp "$MCP" --python "$PYTHON"
 
+  release-numbers:
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment: internal-release
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v6
+
+      - name: Record the build numbers in simplex-chat-test
+        env:
+          GH_TOKEN: ${{ secrets.SIMPLEX_CHAT_TEST_TOKEN }}
+        run: |
+          if [ -n "$GH_TOKEN" ]; then
+            scripts/ci/internal-release/build-numbers.sh record "$(scripts/ci/internal-release/build-numbers.sh show)"
+          else
+            echo "::notice title=simplex-chat-test::SIMPLEX_CHAT_TEST_TOKEN is not set: the build numbers are not recorded"
+          fi
+
   all-ok:
-    needs: [maybe-release, build-linux, build-linux-postgres, test-postgres, build-macos, ios, linux-apps, android-armv7a, build-windows, releases, publish, record]
+    needs: [maybe-release, build-linux, build-linux-postgres, test-postgres, build-macos, ios, linux-apps, android-armv7a, build-windows, releases, publish, record, release-numbers]
     if: always()
     runs-on: ubuntu-latest
     steps:

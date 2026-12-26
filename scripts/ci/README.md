@@ -344,6 +344,15 @@ and armv7a for android.
   setup-java's Gradle cache keys without gradle.properties.
 - Local: `scripts/ci/scope-tests.sh internal-release`, with git, jq, openssl 3, zip, unzip and perl.
 
+#### release
+
+- Globs: `SCOPE_CHANGES["release"]` in packages_release.py:
+  scripts/release.py and its tests, and the iOS scripts it runs, update-version.sh and update-pbxproj.sh.
+- CI, in build-linux: `scope-tests.sh release` runs test_release.py:
+  the commands in temporary git repositories, with a repository of release tags in place of simplex-chat
+  and the iOS scripts of the branch; release.json read from a fake response.
+- Local: `scripts/ci/scope-tests.sh release`, with git.
+
 #### relay
 
 - Globs: scripts/relay/**.
@@ -498,16 +507,17 @@ When the list cannot be made within 5 minutes, the release goes without it.
 
 | Number | Of an internal release | Of a public release |
 |---|---|---|
-| `android.version_code`, apps/multiplatform/gradle.properties | one above master's and release.json's | two above master's, as F-Droid uses two version codes, and one above release.json's |
-| `desktop.version_code`, apps/multiplatform/gradle.properties | one above master's and release.json's | one above master's and release.json's |
-| `CURRENT_PROJECT_VERSION`, apps/ios/SimpleX.xcodeproj/project.pbxproj | one above master's and release.json's | one above master's and release.json's |
+| `android.version_code`, apps/multiplatform/gradle.properties | one above master's and release.json's | one above the branch's and release.json's, and two above the last stable release's, as F-Droid uses two version codes |
+| `desktop.version_code`, apps/multiplatform/gradle.properties | one above master's and release.json's | one above the branch's and release.json's |
+| `CURRENT_PROJECT_VERSION`, apps/ios/SimpleX.xcodeproj/project.pbxproj | one above master's and release.json's | one above the branch's and release.json's |
 
 - `build-numbers.sh next` computes them in `start`; each build job writes them with `set`; version names stay master's.
 - `desktop-windows` checks after the msi that it has them (`check`).
 - `ios` and `publish` record them in release.json before any upload (`record`), so no later release reuses them.
 - A release stops when release.json is more than 1000 above master's.
-- A public release takes its numbers from `build-numbers.sh bump`, which records them and prints the commit subject,
-  as `7.1.6: android 402, desktop 179, ios 376`; App Store Connect refuses a build number used before.
+- A public release takes its numbers from scripts/release.py ([App release](../../docs/contributing/RELEASES.md#app-release)),
+  and the job `release-numbers` of build.yml records them in release.json when its tag is pushed,
+  after the approval in the environment internal-release; App Store Connect refuses a build number used before.
 
 ### Jobs
 
@@ -552,13 +562,14 @@ as Windows Installer refuses an msi of another version with the same product cod
 
 ### Setup
 
-1. The environment, with a reviewer, for master only:
+1. The environment, with a reviewer, for master and for the `v*` tags, whose job `release-numbers` records their build numbers:
    ```sh
    gh api -X PUT repos/simplex-chat/simplex-chat/environments/internal-release --input - << EOF
    {"reviewers": [{"type": "User", "id": $(gh api users/<reviewer> --jq .id)}],
     "deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}
    EOF
    gh api -X POST repos/simplex-chat/simplex-chat/environments/internal-release/deployment-branch-policies -f name=master -f type=branch
+   gh api -X POST repos/simplex-chat/simplex-chat/environments/internal-release/deployment-branch-policies -f 'name=v*' -f type=tag
    ```
 2. The secrets of the environment. `gh secret set` reads the value from its standard input, or asks for it:
 

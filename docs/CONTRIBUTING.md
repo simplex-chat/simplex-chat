@@ -64,7 +64,7 @@ You will have to add `/opt/homebrew/opt/openssl@3.0/bin` to your PATH in order t
 
 3. All libraries should be built from `master` branch.
 
-4. To build Desktop and CLI apps, make tag in `master` branch, APK files should be attached to the release.
+4. To build Desktop and CLI apps, make tag in `master` branch, APK files should be attached to the release. Version names, build numbers and the tag: [App release](./contributing/RELEASES.md#app-release).
 
 5. After the public release to App Store and Play Store, merge `master` to `stable`.
 

@@ -61,6 +61,9 @@ case "${1:-}" in
   internal-release)
     python3 scripts/ci/internal-release/test_internal_release.py
     ;;
+  release)
+    python3 scripts/test_release.py
+    ;;
   relay)
     cd scripts/relay
     export COMPOSE_PROJECT_NAME=relay-test
@@ -77,7 +80,7 @@ case "${1:-}" in
     [ "$(docker inspect -f '{{.RestartCount}} {{.State.Running}}' chat-relay)" = "0 true" ]
     ;;
   *)
-    echo "usage: $0 badge-web | ci-scripts | website | mcp | support-bot | support-bot-light | names-page | names-e2e | internal-release | relay" >&2
+    echo "usage: $0 badge-web | ci-scripts | website | mcp | support-bot | support-bot-light | names-page | names-e2e | internal-release | release | relay" >&2
     exit 1
     ;;
 esac

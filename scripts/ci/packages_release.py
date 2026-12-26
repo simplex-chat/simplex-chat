@@ -142,6 +142,7 @@ SCOPE_CHANGES = {
         "scripts/desktop/prepare-vlc-mac.sh",
         "scripts/ios/**",
     ],
+    "release": ["scripts/release.py", "scripts/test_release.py", "scripts/ios/update-version.sh", "scripts/ios/update-pbxproj.sh"],
     "relay": ["scripts/relay/**"],
 }
 CHANGED_ONLY_SCOPES = {"relay"}
