@@ -1588,10 +1588,10 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                   where
                     updateRequestItem (sharedMsgId, mc) =
                       withStore (\db -> getDirectChatItemBySharedMsgId db user contactId sharedMsgId) >>= \case
-                        CChatItem SMDRcv ci@ChatItem {content = CIRcvMsgContent oldMC}
+                        CChatItem SMDRcv ci@ChatItem {content = CIRcvMsgContent oldMC, media = oldMedia}
                           | mc /= oldMC -> do
                               currentTs <- liftIO getCurrentTime
-                              media <- lift $ itemMedia (CIRcvMsgContent mc) Nothing
+                              media <- if itemPicture mc Nothing /= itemPicture oldMC Nothing then lift $ itemMedia (CIRcvMsgContent mc) Nothing else pure oldMedia
                               ci' <- withStore' $ \db -> do
                                 addInitialAndNewCIVersions db (chatItemId' ci) (chatItemTs' ci, oldMC) (currentTs, mc)
                                 updateDirectChatItem' db user contactId ci {media} (CIRcvMsgContent mc) True False Nothing Nothing
@@ -1616,12 +1616,12 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                   where
                     updateRequestItem (sharedMsgId, mc) =
                       withStore (\db -> getGroupChatItemBySharedMsgId db user gInfo (Just $ groupMemberId' clientMember) sharedMsgId) >>= \case
-                        CChatItem SMDRcv ci@ChatItem {chatDir = CIGroupRcv m', content = CIRcvMsgContent oldMC}
+                        CChatItem SMDRcv ci@ChatItem {chatDir = CIGroupRcv m', content = CIRcvMsgContent oldMC, media = oldMedia}
                           | sameMemberId (memberId' clientMember) m' ->
                               if mc /= oldMC
                                 then do
                                   currentTs <- liftIO getCurrentTime
-                                  media <- lift $ itemMedia (CIRcvMsgContent mc) Nothing
+                                  media <- if itemPicture mc Nothing /= itemPicture oldMC Nothing then lift $ itemMedia (CIRcvMsgContent mc) Nothing else pure oldMedia
                                   ci' <- withStore' $ \db -> do
                                     addInitialAndNewCIVersions db (chatItemId' ci) (chatItemTs' ci, oldMC) (currentTs, mc)
                                     updateGroupChatItem db user groupId ci {media} (CIRcvMsgContent mc) True False Nothing

@@ -135,7 +135,7 @@ chatFileTests = do
     it "an edit that replaces a link preview gives the item the new preview's size, and a priority update without measuring keeps it" testMediaSizeEdited
     it "a group edit that replaces a link preview gives the item the new preview's size for its sender and members, and a priority update or a text edit without measuring keeps it" testMediaSizeGroupEdited
     it "a caption edit of an image keeps its file's size on both sides without reading the file again, also without measuring, and an edit of its preview reads the file again, or leaves no size without measuring" testMediaSizeCaptionEdited
-    it "a contact request whose message is replaced gives its item the new preview's size" testMediaSizeRequestUpdated
+    it "a contact request whose message is replaced gives its item the new preview's size, and one whose text alone is replaced without measuring keeps it" testMediaSizeRequestUpdated
     it "the welcome message of an address has its preview's size" testMediaSizeWelcome
     it "note folder items have their picture's size, also after an edit, and a text edit without measuring keeps it" testMediaSizesNotes
     it "nothing is measured without the opt-in, and loading a chat measures nothing" testMediaSizesOff
@@ -2243,19 +2243,24 @@ testMediaSizeRequestUpdated =
     alice ##> "/ad"
     (sLink, _) <- getContactLinks alice True
     measureMedia True alice
-    let sendRequest previewSize = do
-          mc <- either fail pure $ J.eitherDecode $ LB.pack $ linkContentJSON $ previewDataUri previewSize
+    let sendRequest text previewSize = do
+          mc <- either fail pure $ J.eitherDecode $ LB.pack $ linkContentJSON' text $ previewDataUri previewSize
           sendAddressRequest bob sLink $ encodeConnInfo $ XContact bobProfile Nothing (Just $ XContactId "media-request") Nothing (Just (SharedMsgId "media-request-msg", mc))
         receiveRequest = do
           alice <## "bob (Bob) wants to connect to you!"
           alice <## "to accept: /ac bob"
           alice <## "to reject: /rc bob (the sender will NOT be notified)"
-    sendRequest (16, 9)
+    sendRequest "https://simplex.chat" (16, 9)
     alice <# "bob> https://simplex.chat"
     receiveRequest
     lastItemMedia alice 2 `shouldReturn` Just (CIMedia 16 9 CIMSPreview)
-    sendRequest (9, 16)
+    sendRequest "https://simplex.chat" (9, 16)
     alice <# "bob> [edited] https://simplex.chat"
+    receiveRequest
+    lastItemMedia alice 2 `shouldReturn` Just (CIMedia 9 16 CIMSPreview)
+    measureMedia False alice
+    sendRequest "SimpleX Chat" (9, 16)
+    alice <# "bob> [edited] SimpleX Chat"
     receiveRequest
     lastItemMedia alice 2 `shouldReturn` Just (CIMedia 9 16 CIMSPreview)
 
