@@ -98,7 +98,7 @@ chatRelayTests = do
     it "commands reach the relays of the channel, with the link in each form" testOperatorsCommands
     it "suspended delivery: owners get notices, posts and history are not delivered" testOperatorsSuspendDelivery
     it "suspended delivery: an owner of the previous version gets the notice after an update, at the next post" testOperatorsSuspendOwnerUpdated
-    it "suspended delivery: posts received while suspended are left out of history, later edits and the web page" testOperatorsSuspendedPostsNotInHistory
+    it "suspended delivery: posts received while suspended are left out of history, later edits and the web page; edits while suspended are not applied" testOperatorsSuspendedPostsNotInHistory
     it "suspended delivery: owners' deletions are delivered, except of posts received while suspended; edits and profile changes are held" testOperatorsSuspendedDeletions
     it "leave, allow and delete a channel" testOperatorsLeaveDelete
     it "invitations refused after leave and accepted after allow" testOperatorsLeaveAllow
@@ -830,12 +830,16 @@ testOperatorsSuspendedPostsNotInHistory ps = do
           (shortLink, fullLink) <- getGroupLinks alice "news" GRObserver False
           alice #> "#news before"
           bob <# "#news> before"
+          beforeId <- lastItemId alice
           operatorsCommand eve ("/suspend " <> shortLink)
           relayNotices alice `shouldEventuallyReturn` [("bob", "Delivery suspended", "rcv_new")]
           dropOutputs [alice, bob, eve]
           alice #> "#news while suspended"
           bob <# "#news> while suspended"
           suspendedId <- lastItemId alice
+          alice ##> ("/_update item #1 " <> beforeId <> " text before edited")
+          alice <# "#news [edited] before edited"
+          noticeMessages alice `shouldEventuallyReturn` [[3]]
           operatorsCommand eve ("/resume " <> shortLink)
           relayNotices alice `shouldEventuallyReturn` [("bob", "Delivery resumed", "rcv_new"), ("bob", "Delivery suspended", "rcv_new")]
           dropOutputs [alice, bob, eve]
@@ -883,7 +887,6 @@ testOperatorsSuspendedDeletions ps =
           bob <# "#news> [marked deleted] held one"
           alice ##> ("/_update item #1 " <> firstId <> " text first edited")
           alice <# "#news [edited] first edited"
-          bob <# "#news> [edited] first edited"
           updateChannelProfile alice
           channelFullName bob `shouldEventuallyReturn` [["News Daily"]]
           dropOutputs [alice, bob]
