@@ -207,7 +207,6 @@ chatTypesDocsData =
     (ciQuoteType, STRecord, "", [], "", ""),
     (STI "AChatItem" [RecordTypeInfo "AChatItem" [FieldInfo "chatInfo" (ti "ChatInfo"), FieldInfo "chatItem" (ti "ChatItem")]], STRecord, "", [], "", ""),
     (STI "AChatItemUpdate" [RecordTypeInfo "AChatItemUpdate" [FieldInfo "chatInfo" (ti "ChatInfo"), FieldInfo "chatItem" (ti "ChatItem"), FieldInfo "prevChatItem" (ti "ChatItem")]], STRecord, "", [], "", "Updated message, with the message before the update."),
-    ((sti @(ChatItemText 'CTDirect)) {typeName = "AChatItemText"}, STRecord, "", [], "", "Message with updated text: the whole text, its markdown and mentions."),
     (STI "ACIReaction" [RecordTypeInfo "ACIReaction" [FieldInfo "chatInfo" (ti "ChatInfo"), FieldInfo "chatReaction" (ti "CIReaction")]], STRecord, "", [], "", ""),
     -- (STI "JSONObject" [], STRecord, "", [], "Arbitrary JSON object."),
     -- (STI "UTCTime" [], STRecord, "", [], "Timestampe in ISO8601 format as string."),
@@ -479,7 +478,6 @@ data RoleGroupPreference = RoleGroupPreference {enable :: GroupFeatureEnabled, r
 
 deriving instance Generic (Chat c)
 deriving instance Generic (ChatItem c d)
-deriving instance Generic (ChatItemText c)
 deriving instance Generic (CIFile d)
 deriving instance Generic (CIMeta c d)
 deriving instance Generic (CIQuote d)

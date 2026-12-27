@@ -32,9 +32,9 @@ import GHC.Conc (ThreadStatus (..), threadStatus)
 import Simplex.Chat.AppSettings (defaultAppSettings)
 import qualified Simplex.Chat.AppSettings as AS
 import Simplex.Chat.Call
-import Simplex.Chat.Controller (ChatConfig (..), ChatController (..), ChatError (ChatErrorStore), ChatEvent (CEvtChatItemTextUpdated, CEvtChatItemUpdated), ChatHooks (..), ChatResponse (CRApiChat, CRNewChatItems), PresetServers (..), defaultChatHooks)
+import Simplex.Chat.Controller (ChatConfig (..), ChatController (..), ChatError (ChatErrorStore), ChatEvent (CEvtChatItemUpdated), ChatHooks (..), ChatResponse (CRApiChat, CRNewChatItems), PresetServers (..), defaultChatHooks)
 import Simplex.Chat.Core (sendChatCmdStr)
-import Simplex.Chat.Messages (AChat (..), AChatItem (..), AChatItemText (..), AChatItemUpdate (..), CChatItem (..), CIMeta (CIMeta, itemText), CIQuote (CIQuote, content), Chat (..), ChatItem (ChatItem, meta, quotedItem, reactions), ChatItemId, ChatItemText (ChatItemText, addedText, text))
+import Simplex.Chat.Messages (AChat (..), AChatItem (..), AChatItemUpdate (..), CChatItem (..), CIMeta (CIMeta, itemText), CIQuote (CIQuote, content), Chat (..), ChatItem (ChatItem, meta, quotedItem, reactions), ChatItemId)
 import Simplex.Chat.Options
 import Simplex.Chat.Protocol (ChatMessage (ChatMessage), ChatMsgEvent (XMsgCont, XMsgNew), MsgContent (MCText), MsgPriority (..), blockRoom, chatMsgToBody, mcSimple, msgContentText, supportedChatVRange)
 import Simplex.Chat.Store.Shared (StoreError (SELargeMsg))
@@ -1310,7 +1310,8 @@ testLongMessageContinued ps = do
   updates <- newTVarIO []
   let hook _ evt = do
         case evt of
-          Right (CEvtChatItemTextUpdated _ (AChatItemText _ ChatItemText {text, addedText})) -> atomically $ modifyTVar' updates (<> [(text, addedText)])
+          Right (CEvtChatItemUpdated _ (AChatItemUpdate _ _ _ ChatItem {meta = CIMeta {itemText}, reactions} ChatItem {meta = CIMeta {itemText = prevText}})) ->
+            atomically $ modifyTVar' updates (<> [(itemText, prevText, length reactions)])
           _ -> pure ()
         pure evt
   withNewTestChat ps "alice" aliceProfile $ \alice ->
@@ -1328,7 +1329,7 @@ testLongMessageContinued ps = do
       sendBody "\1\2\3\6" $ XMsgCont (SharedMsgId "\1\2\3\4") " other text"
       sendBody "\1\2\3\5" $ XMsgCont (SharedMsgId "\1\2\3\4") " https://simplex.chat"
       bob <## " https://simplex.chat"
-      readTVarIO updates `shouldReturn` [("start https://simplex.chat", Just " https://simplex.chat")]
+      readTVarIO updates `shouldReturn` [("start https://simplex.chat", "start", 1)]
       Right (CRApiChat _ (AChat _ Chat {chatItems = [CChatItem _ ChatItem {reactions}]}) _) <- sendChatCmdStr (chatController bob) "/_get chat @2 count=1"
       length reactions `shouldBe` 1
       bob #$> ("/_get chat @2 content=link count=100", chat, [(0, "start https://simplex.chat")])

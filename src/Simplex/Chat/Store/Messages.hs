@@ -2766,24 +2766,32 @@ getDirectChatItem db User {userId} contactId itemId = ExceptT $ do
     getItem =
       DB.query
         db
-        [sql|
-          SELECT
-            -- ChatItem
-            i.chat_item_id, i.item_ts, i.item_sent, i.item_content, i.item_text, i.item_status, i.via_proxy, i.shared_msg_id,
-            i.item_deleted, i.item_deleted_ts, i.item_edited, i.created_at, i.updated_at,
-            i.fwd_from_tag, i.fwd_from_chat_name, i.fwd_from_msg_dir, i.fwd_from_contact_id, i.fwd_from_group_id, i.fwd_from_chat_item_id,
-            i.fwd_from_group_type, i.fwd_from_group_link, i.fwd_from_public_group_id, i.fwd_from_member_id, i.fwd_from_shared_msg_id,
-            i.timed_ttl, i.timed_delete_at, i.item_live, i.parts_expected IS NOT NULL, i.user_mention, i.item_priority, i.has_link, i.msg_signed,
-            -- CIFile
-            f.file_id, f.file_name, f.file_size, f.file_path, f.file_crypto_key, f.file_crypto_nonce, f.ci_file_status, f.protocol, f.file_expires_at, f.file_max_size, f.file_badge_status,
-            -- DirectQuote
-            ri.chat_item_id, i.quoted_shared_msg_id, i.quoted_sent_at, i.quoted_content, i.quoted_sent
-          FROM chat_items i
-          LEFT JOIN files f ON f.chat_item_id = i.chat_item_id
-          LEFT JOIN chat_items ri ON ri.user_id = i.user_id AND ri.contact_id = i.contact_id AND ri.shared_msg_id = i.quoted_shared_msg_id
-          WHERE i.user_id = ? AND i.contact_id = ? AND i.chat_item_id = ?
-        |]
+        (directChatItemFields <> " " <> directChatItemFrom <> " WHERE i.user_id = ? AND i.contact_id = ? AND i.chat_item_id = ?")
         (userId, contactId, itemId)
+
+directChatItemFields :: Query
+directChatItemFields =
+  [sql|
+    SELECT
+      -- ChatItem
+      i.chat_item_id, i.item_ts, i.item_sent, i.item_content, i.item_text, i.item_status, i.via_proxy, i.shared_msg_id,
+      i.item_deleted, i.item_deleted_ts, i.item_edited, i.created_at, i.updated_at,
+      i.fwd_from_tag, i.fwd_from_chat_name, i.fwd_from_msg_dir, i.fwd_from_contact_id, i.fwd_from_group_id, i.fwd_from_chat_item_id,
+      i.fwd_from_group_type, i.fwd_from_group_link, i.fwd_from_public_group_id, i.fwd_from_member_id, i.fwd_from_shared_msg_id,
+      i.timed_ttl, i.timed_delete_at, i.item_live, i.parts_expected IS NOT NULL, i.user_mention, i.item_priority, i.has_link, i.msg_signed,
+      -- CIFile
+      f.file_id, f.file_name, f.file_size, f.file_path, f.file_crypto_key, f.file_crypto_nonce, f.ci_file_status, f.protocol, f.file_expires_at, f.file_max_size, f.file_badge_status,
+      -- DirectQuote
+      ri.chat_item_id, i.quoted_shared_msg_id, i.quoted_sent_at, i.quoted_content, i.quoted_sent
+  |]
+
+directChatItemFrom :: Query
+directChatItemFrom =
+  [sql|
+    FROM chat_items i
+    LEFT JOIN files f ON f.chat_item_id = i.chat_item_id
+    LEFT JOIN chat_items ri ON ri.user_id = i.user_id AND ri.contact_id = i.contact_id AND ri.shared_msg_id = i.quoted_shared_msg_id
+  |]
 
 getDirectChatItemIdByText :: DB.Connection -> UserId -> Int64 -> SMsgDirection d -> Text -> ExceptT StoreError IO ChatItemId
 getDirectChatItemIdByText db userId contactId msgDir quotedMsg =
@@ -2932,77 +2940,53 @@ setItemParts db parts ci@ChatItem {meta = meta@CIMeta {itemId, itemPartial}}
       pure ci {meta = meta {itemPartial = justTrue $ isJust parts}}
 
 data ItemCont = ItemCont
-  { itemId :: ChatItemId,
-    groupId :: Maybe GroupId,
-    msgContent :: Maybe MsgContent,
+  { groupId :: Maybe GroupId,
     expectedParts :: ExpectedParts,
-    userMention :: Bool,
-    unread :: Bool,
-    deleted :: Bool,
-    priority :: MsgPriority,
-    hasMentions :: Bool,
     hasVersions :: Bool
   }
 
 data ItemContUpdate = ItemContUpdate
   { msgContent :: MsgContent,
+    itemMarkdown :: ParsedMarkdown,
     hasLink :: Bool,
     userMention :: Bool,
     mentions :: Map MemberName CIMention,
     nextParts :: Maybe ExpectedParts
   }
 
-type ItemContRow = (ChatItemId, Text, Text, BoolInt, Bool, Int, MsgPriority, Bool, Bool)
-
-getDirectItemCont :: DB.Connection -> User -> ContactId -> SharedMsgId -> IO (Maybe ItemCont)
-getDirectItemCont db User {userId} contactId sharedMsgId =
-  join
-    <$> maybeFirstRow
-      (toItemCont Nothing)
-      ( DB.query
-          db
-          [sql|
-            SELECT i.chat_item_id, i.item_content, i.parts_expected, i.user_mention, i.item_status = ?, i.item_deleted, i.item_priority,
-              EXISTS (SELECT 1 FROM chat_item_mentions m WHERE m.chat_item_id = i.chat_item_id),
-              EXISTS (SELECT 1 FROM chat_item_versions v WHERE v.chat_item_id = i.chat_item_id)
-            FROM chat_items i
-            WHERE i.user_id = ? AND i.contact_id = ? AND i.shared_msg_id = ? AND i.parts_expected IS NOT NULL
-          |]
-          (CISRcvNew, userId, contactId, sharedMsgId)
-      )
-
-getGroupItemCont :: DB.Connection -> User -> GroupInfo -> Maybe GroupMemberId -> SharedMsgId -> IO (Maybe (ItemCont, Maybe GroupMemberId, Maybe GroupChatScope))
-getGroupItemCont db User {userId} GroupInfo {groupId} groupMemberId_ sharedMsgId =
-  join
-    <$> maybeFirstRow
-      (\(row :. (itemMemberId, scopeTag, scopeMemberId)) -> (,itemMemberId,toGroupChatScope (scopeTag, scopeMemberId)) <$> toItemCont (Just groupId) row)
-      ( DB.query
-          db
-          [sql|
-            SELECT i.chat_item_id, i.item_content, i.parts_expected, i.user_mention, i.item_status = ?, i.item_deleted, i.item_priority,
-              EXISTS (SELECT 1 FROM chat_item_mentions m WHERE m.chat_item_id = i.chat_item_id),
-              EXISTS (SELECT 1 FROM chat_item_versions v WHERE v.chat_item_id = i.chat_item_id),
-              i.group_member_id, i.group_scope_tag, i.group_scope_group_member_id
-            FROM chat_items i
-            WHERE i.user_id = ? AND i.group_id = ? AND i.shared_msg_id = ? AND i.parts_expected IS NOT NULL
-              AND (i.group_member_id = ? OR i.group_member_id IS NULL)
-            ORDER BY i.chat_item_id DESC
-            LIMIT 1
-          |]
-          (CISRcvNew, userId, groupId, sharedMsgId, groupMemberId_)
-      )
-
-toItemCont :: Maybe GroupId -> ItemContRow -> Maybe ItemCont
-toItemCont groupId (itemId, contentText, partsText, BI userMention, unread, itemDeleted, priority, hasMentions, hasVersions) =
-  (\expectedParts -> ItemCont {itemId, groupId, msgContent, expectedParts, userMention, unread, deleted = itemDeleted /= DBCINotDeleted, priority, hasMentions, hasVersions})
-    <$> decodeJSON partsText
+getDirectItemCont :: DB.Connection -> User -> Contact -> SharedMsgId -> ExceptT StoreError IO (Maybe (ItemCont, CChatItem 'CTDirect))
+getDirectItemCont db User {userId} ct@Contact {contactId} sharedMsgId = do
+  currentTs <- liftIO getCurrentTime
+  liftIO (maybeFirstRow id $ DB.query db query (userId, contactId, sharedMsgId)) >>= \case
+    Just (row :. (partsText, hasVersions)) | Just expectedParts <- decodeJSON partsText -> do
+      CChatItem md ci <- liftEither $ toDirectChatItem currentTs row
+      reactions <- liftIO $ getDirectCIReactions db ct sharedMsgId
+      pure $ Just (ItemCont {groupId = Nothing, expectedParts, hasVersions}, CChatItem md ci {reactions})
+    _ -> pure Nothing
   where
-    msgContent = case dbParseACIContent contentText of
-      Right (ACIContent SMDRcv (CIRcvMsgContent mc)) -> Just mc
-      _ -> Nothing
+    query = directChatItemFields <> itemContFields <> directChatItemFrom <> " WHERE i.user_id = ? AND i.contact_id = ? AND i.shared_msg_id = ? AND i.parts_expected IS NOT NULL"
 
-updateItemCont :: DB.Connection -> ItemCont -> ItemContUpdate -> IO ()
-updateItemCont db ItemCont {itemId, groupId, hasMentions, hasVersions} ItemContUpdate {msgContent, hasLink, userMention, mentions, nextParts} = do
+getGroupItemCont :: DB.Connection -> User -> GroupInfo -> Maybe GroupMemberId -> SharedMsgId -> ExceptT StoreError IO (Maybe (ItemCont, CChatItem 'CTGroup, Maybe GroupChatScope))
+getGroupItemCont db User {userId, userContactId} g@GroupInfo {groupId} groupMemberId_ sharedMsgId = do
+  currentTs <- liftIO getCurrentTime
+  liftIO (maybeFirstRow id $ DB.query db query (userId, groupId, sharedMsgId, groupMemberId_)) >>= \case
+    Just (row :. (partsText, hasVersions) :. scopeRow) | Just expectedParts <- decodeJSON partsText -> do
+      cci <- liftIO . groupCIWithReactions db g =<< liftEither (toGroupChatItem currentTs userContactId g row)
+      pure $ Just (ItemCont {groupId = Just groupId, expectedParts, hasVersions}, cci, toGroupChatScope scopeRow)
+    _ -> pure Nothing
+  where
+    query =
+      groupChatItemFields
+        <> itemContFields
+        <> ", i.group_scope_tag, i.group_scope_group_member_id "
+        <> groupChatItemFrom
+        <> " WHERE i.user_id = ? AND i.group_id = ? AND i.shared_msg_id = ? AND i.parts_expected IS NOT NULL AND (i.group_member_id = ? OR i.group_member_id IS NULL) ORDER BY i.chat_item_id DESC LIMIT 1"
+
+itemContFields :: Query
+itemContFields = ", i.parts_expected, EXISTS (SELECT 1 FROM chat_item_versions v WHERE v.chat_item_id = i.chat_item_id) "
+
+updateItemCont :: forall c. DB.Connection -> ItemCont -> ChatItem c 'MDRcv -> ItemContUpdate -> IO (ChatItem c 'MDRcv)
+updateItemCont db ItemCont {groupId, hasVersions} ci@ChatItem {meta = meta@CIMeta {itemId}, mentions = prevMentions} ItemContUpdate {msgContent, itemMarkdown = ParsedMarkdown formattedText markdownBlocks, hasLink, userMention, mentions, nextParts} = do
   currentTs <- getCurrentTime
   DB.execute
     db
@@ -3011,8 +2995,8 @@ updateItemCont db ItemCont {itemId, groupId, hasMentions, hasVersions} ItemContU
       SET item_content = ?, item_text = ?, has_link = ?, user_mention = ?, parts_expected = ?, updated_at = ?
       WHERE chat_item_id = ?
     |]
-    (CIRcvMsgContent msgContent, msgContentText msgContent, BI hasLink, BI userMention, encodeJSON <$> nextParts, currentTs, itemId)
-  when hasMentions $ DB.execute db "DELETE FROM chat_item_mentions WHERE chat_item_id = ?" (Only itemId)
+    (CIRcvMsgContent msgContent, itemText, BI hasLink, BI userMention, encodeJSON <$> nextParts, currentTs, itemId)
+  unless (null prevMentions) $ DB.execute db "DELETE FROM chat_item_mentions WHERE chat_item_id = ?" (Only itemId)
   unless (null mentions) $ forM_ groupId $ \gId -> insertCIMentions db gId itemId mentions
   when hasVersions $
     DB.execute
@@ -3021,7 +3005,11 @@ updateItemCont db ItemCont {itemId, groupId, hasMentions, hasVersions} ItemContU
         UPDATE chat_item_versions SET msg_content = ?
         WHERE chat_item_version_id = (SELECT MAX(chat_item_version_id) FROM chat_item_versions WHERE chat_item_id = ?)
       |]
-      (MCText $ msgContentText msgContent, itemId)
+      (MCText itemText, itemId)
+  let meta' = (meta :: CIMeta c 'MDRcv) {itemText, userMention, itemPartial = justTrue $ isJust nextParts, hasLink = BoolDef hasLink, updatedAt = currentTs}
+  pure (ci :: ChatItem c 'MDRcv) {content = CIRcvMsgContent msgContent, formattedText, markdownBlocks, mentions, meta = meta'}
+  where
+    itemText = msgContentText msgContent
 
 deleteGroupChatItem :: DB.Connection -> User -> GroupInfo -> ChatItem 'CTGroup d -> IO ()
 deleteGroupChatItem db User {userId} g@GroupInfo {groupId} ci = do
@@ -3287,53 +3275,61 @@ getGroupChatItem db User {userId, userContactId} g@GroupInfo {groupId} itemId = 
     getItem =
       DB.query
         db
-        [sql|
-          SELECT
-            -- ChatItem
-            i.chat_item_id, i.item_ts, i.item_sent, i.item_content, i.item_text, i.item_status, i.via_proxy, i.shared_msg_id,
-            i.item_deleted, i.item_deleted_ts, i.item_edited, i.created_at, i.updated_at,
-            i.fwd_from_tag, i.fwd_from_chat_name, i.fwd_from_msg_dir, i.fwd_from_contact_id, i.fwd_from_group_id, i.fwd_from_chat_item_id,
-            i.fwd_from_group_type, i.fwd_from_group_link, i.fwd_from_public_group_id, i.fwd_from_member_id, i.fwd_from_shared_msg_id,
-            i.timed_ttl, i.timed_delete_at, i.item_live, i.parts_expected IS NOT NULL, i.user_mention, i.item_priority, i.has_link, i.msg_signed,
-            -- CIFile
-            f.file_id, f.file_name, f.file_size, f.file_path, f.file_crypto_key, f.file_crypto_nonce, f.ci_file_status, f.protocol, f.file_expires_at, f.file_max_size, f.file_badge_status,
-            -- CIMeta forwardedByMember, showGroupAsSender
-            i.forwarded_by_group_member_id, i.show_group_as_sender,
-            -- GroupMember
-            m.group_member_id, m.group_id, m.index_in_group, m.member_id, m.peer_chat_min_version, m.peer_chat_max_version, m.member_role, m.member_category,
-            m.member_status, m.show_messages, m.member_restriction, m.invited_by, m.invited_by_group_member_id, m.local_display_name, m.contact_id, m.contact_profile_id, p.contact_profile_id,
-            p.display_name, p.full_name, p.short_descr, p.description, p.image, p.contact_link, p.chat_peer_type, p.local_alias, p.preferences, p.preferences_json,
-            p.badge_proof, p.badge_pres_header, p.badge_expiry, p.badge_type, p.badge_verified, p.badge_extra, p.badge_master_key, p.badge_signature, p.badge_key_idx, p.contact_domain, p.contact_domain_proof, p.contact_domain_verified,
-            m.created_at, m.updated_at,
-            m.support_chat_ts, m.support_chat_items_unread, m.support_chat_items_member_attention, m.support_chat_items_mentions, m.support_chat_last_msg_from_member_ts, m.member_pub_key, m.relay_link, m.member_security_code, m.member_security_code_verified_at,
-            -- quoted ChatItem
-            ri.chat_item_id, i.quoted_shared_msg_id, i.quoted_sent_at, i.quoted_content, i.quoted_sent,
-            -- quoted GroupMember
-            rm.group_member_id, rm.group_id, rm.index_in_group, rm.member_id, rm.peer_chat_min_version, rm.peer_chat_max_version, rm.member_role, rm.member_category,
-            rm.member_status, rm.show_messages, rm.member_restriction, rm.invited_by, rm.invited_by_group_member_id, rm.local_display_name, rm.contact_id, rm.contact_profile_id, rp.contact_profile_id,
-            rp.display_name, rp.full_name, rp.short_descr, rp.description, rp.image, rp.contact_link, rp.chat_peer_type, rp.local_alias, rp.preferences, rp.preferences_json,
-            rp.badge_proof, rp.badge_pres_header, rp.badge_expiry, rp.badge_type, rp.badge_verified, rp.badge_extra, rp.badge_master_key, rp.badge_signature, rp.badge_key_idx, rp.contact_domain, rp.contact_domain_proof, rp.contact_domain_verified,
-            rm.created_at, rm.updated_at,
-            rm.support_chat_ts, rm.support_chat_items_unread, rm.support_chat_items_member_attention, rm.support_chat_items_mentions, rm.support_chat_last_msg_from_member_ts, rm.member_pub_key, rm.relay_link, rm.member_security_code, rm.member_security_code_verified_at,
-            -- deleted by GroupMember
-            dbm.group_member_id, dbm.group_id, dbm.index_in_group, dbm.member_id, dbm.peer_chat_min_version, dbm.peer_chat_max_version, dbm.member_role, dbm.member_category,
-            dbm.member_status, dbm.show_messages, dbm.member_restriction, dbm.invited_by, dbm.invited_by_group_member_id, dbm.local_display_name, dbm.contact_id, dbm.contact_profile_id, dbp.contact_profile_id,
-            dbp.display_name, dbp.full_name, dbp.short_descr, dbp.description, dbp.image, dbp.contact_link, dbp.chat_peer_type, dbp.local_alias, dbp.preferences, dbp.preferences_json,
-            dbp.badge_proof, dbp.badge_pres_header, dbp.badge_expiry, dbp.badge_type, dbp.badge_verified, dbp.badge_extra, dbp.badge_master_key, dbp.badge_signature, dbp.badge_key_idx, dbp.contact_domain, dbp.contact_domain_proof, dbp.contact_domain_verified,
-            dbm.created_at, dbm.updated_at,
-            dbm.support_chat_ts, dbm.support_chat_items_unread, dbm.support_chat_items_member_attention, dbm.support_chat_items_mentions, dbm.support_chat_last_msg_from_member_ts, dbm.member_pub_key, dbm.relay_link, dbm.member_security_code, dbm.member_security_code_verified_at
-          FROM chat_items i
-          LEFT JOIN files f ON f.chat_item_id = i.chat_item_id
-          LEFT JOIN group_members m ON m.group_member_id = i.group_member_id
-          LEFT JOIN contact_profiles p ON p.contact_profile_id = COALESCE(m.member_profile_id, m.contact_profile_id)
-          LEFT JOIN chat_items ri ON ri.shared_msg_id = i.quoted_shared_msg_id AND ri.group_id = i.group_id
-          LEFT JOIN group_members rm ON rm.group_member_id = ri.group_member_id
-          LEFT JOIN contact_profiles rp ON rp.contact_profile_id = COALESCE(rm.member_profile_id, rm.contact_profile_id)
-          LEFT JOIN group_members dbm ON dbm.group_member_id = i.item_deleted_by_group_member_id
-          LEFT JOIN contact_profiles dbp ON dbp.contact_profile_id = COALESCE(dbm.member_profile_id, dbm.contact_profile_id)
-          WHERE i.user_id = ? AND i.group_id = ? AND i.chat_item_id = ?
-        |]
+        (groupChatItemFields <> " " <> groupChatItemFrom <> " WHERE i.user_id = ? AND i.group_id = ? AND i.chat_item_id = ?")
         (userId, groupId, itemId)
+
+groupChatItemFields :: Query
+groupChatItemFields =
+  [sql|
+    SELECT
+      -- ChatItem
+      i.chat_item_id, i.item_ts, i.item_sent, i.item_content, i.item_text, i.item_status, i.via_proxy, i.shared_msg_id,
+      i.item_deleted, i.item_deleted_ts, i.item_edited, i.created_at, i.updated_at,
+      i.fwd_from_tag, i.fwd_from_chat_name, i.fwd_from_msg_dir, i.fwd_from_contact_id, i.fwd_from_group_id, i.fwd_from_chat_item_id,
+      i.fwd_from_group_type, i.fwd_from_group_link, i.fwd_from_public_group_id, i.fwd_from_member_id, i.fwd_from_shared_msg_id,
+      i.timed_ttl, i.timed_delete_at, i.item_live, i.parts_expected IS NOT NULL, i.user_mention, i.item_priority, i.has_link, i.msg_signed,
+      -- CIFile
+      f.file_id, f.file_name, f.file_size, f.file_path, f.file_crypto_key, f.file_crypto_nonce, f.ci_file_status, f.protocol, f.file_expires_at, f.file_max_size, f.file_badge_status,
+      -- CIMeta forwardedByMember, showGroupAsSender
+      i.forwarded_by_group_member_id, i.show_group_as_sender,
+      -- GroupMember
+      m.group_member_id, m.group_id, m.index_in_group, m.member_id, m.peer_chat_min_version, m.peer_chat_max_version, m.member_role, m.member_category,
+      m.member_status, m.show_messages, m.member_restriction, m.invited_by, m.invited_by_group_member_id, m.local_display_name, m.contact_id, m.contact_profile_id, p.contact_profile_id,
+      p.display_name, p.full_name, p.short_descr, p.description, p.image, p.contact_link, p.chat_peer_type, p.local_alias, p.preferences, p.preferences_json,
+      p.badge_proof, p.badge_pres_header, p.badge_expiry, p.badge_type, p.badge_verified, p.badge_extra, p.badge_master_key, p.badge_signature, p.badge_key_idx, p.contact_domain, p.contact_domain_proof, p.contact_domain_verified,
+      m.created_at, m.updated_at,
+      m.support_chat_ts, m.support_chat_items_unread, m.support_chat_items_member_attention, m.support_chat_items_mentions, m.support_chat_last_msg_from_member_ts, m.member_pub_key, m.relay_link, m.member_security_code, m.member_security_code_verified_at,
+      -- quoted ChatItem
+      ri.chat_item_id, i.quoted_shared_msg_id, i.quoted_sent_at, i.quoted_content, i.quoted_sent,
+      -- quoted GroupMember
+      rm.group_member_id, rm.group_id, rm.index_in_group, rm.member_id, rm.peer_chat_min_version, rm.peer_chat_max_version, rm.member_role, rm.member_category,
+      rm.member_status, rm.show_messages, rm.member_restriction, rm.invited_by, rm.invited_by_group_member_id, rm.local_display_name, rm.contact_id, rm.contact_profile_id, rp.contact_profile_id,
+      rp.display_name, rp.full_name, rp.short_descr, rp.description, rp.image, rp.contact_link, rp.chat_peer_type, rp.local_alias, rp.preferences, rp.preferences_json,
+      rp.badge_proof, rp.badge_pres_header, rp.badge_expiry, rp.badge_type, rp.badge_verified, rp.badge_extra, rp.badge_master_key, rp.badge_signature, rp.badge_key_idx, rp.contact_domain, rp.contact_domain_proof, rp.contact_domain_verified,
+      rm.created_at, rm.updated_at,
+      rm.support_chat_ts, rm.support_chat_items_unread, rm.support_chat_items_member_attention, rm.support_chat_items_mentions, rm.support_chat_last_msg_from_member_ts, rm.member_pub_key, rm.relay_link, rm.member_security_code, rm.member_security_code_verified_at,
+      -- deleted by GroupMember
+      dbm.group_member_id, dbm.group_id, dbm.index_in_group, dbm.member_id, dbm.peer_chat_min_version, dbm.peer_chat_max_version, dbm.member_role, dbm.member_category,
+      dbm.member_status, dbm.show_messages, dbm.member_restriction, dbm.invited_by, dbm.invited_by_group_member_id, dbm.local_display_name, dbm.contact_id, dbm.contact_profile_id, dbp.contact_profile_id,
+      dbp.display_name, dbp.full_name, dbp.short_descr, dbp.description, dbp.image, dbp.contact_link, dbp.chat_peer_type, dbp.local_alias, dbp.preferences, dbp.preferences_json,
+      dbp.badge_proof, dbp.badge_pres_header, dbp.badge_expiry, dbp.badge_type, dbp.badge_verified, dbp.badge_extra, dbp.badge_master_key, dbp.badge_signature, dbp.badge_key_idx, dbp.contact_domain, dbp.contact_domain_proof, dbp.contact_domain_verified,
+      dbm.created_at, dbm.updated_at,
+      dbm.support_chat_ts, dbm.support_chat_items_unread, dbm.support_chat_items_member_attention, dbm.support_chat_items_mentions, dbm.support_chat_last_msg_from_member_ts, dbm.member_pub_key, dbm.relay_link, dbm.member_security_code, dbm.member_security_code_verified_at
+  |]
+
+groupChatItemFrom :: Query
+groupChatItemFrom =
+  [sql|
+    FROM chat_items i
+    LEFT JOIN files f ON f.chat_item_id = i.chat_item_id
+    LEFT JOIN group_members m ON m.group_member_id = i.group_member_id
+    LEFT JOIN contact_profiles p ON p.contact_profile_id = COALESCE(m.member_profile_id, m.contact_profile_id)
+    LEFT JOIN chat_items ri ON ri.shared_msg_id = i.quoted_shared_msg_id AND ri.group_id = i.group_id
+    LEFT JOIN group_members rm ON rm.group_member_id = ri.group_member_id
+    LEFT JOIN contact_profiles rp ON rp.contact_profile_id = COALESCE(rm.member_profile_id, rm.contact_profile_id)
+    LEFT JOIN group_members dbm ON dbm.group_member_id = i.item_deleted_by_group_member_id
+    LEFT JOIN contact_profiles dbp ON dbp.contact_profile_id = COALESCE(dbm.member_profile_id, dbm.contact_profile_id)
+  |]
 
 getGroupChatItemIdByText :: DB.Connection -> User -> GroupId -> Maybe ContactName -> Text -> ExceptT StoreError IO ChatItemId
 getGroupChatItemIdByText db User {userId, localDisplayName = userName} groupId contactName_ quotedMsg =

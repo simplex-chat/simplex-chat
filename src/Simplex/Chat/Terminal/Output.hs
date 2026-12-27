@@ -190,8 +190,6 @@ chatEventNotification t@ChatTerminal {sendNotification} cc = \case
         chatEventNotification t cc $ CEvtNewChatItems u [AChatItem cType SMDRcv cInfo ci]
   CEvtChatItemUpdated u (AChatItemUpdate _ SMDRcv cInfo ci@ChatItem {chatDir, content = CIRcvMsgContent _, meta = CIMeta {priority}} _) ->
     whenCurrUser cc u $ when (chatDirNtf u cInfo chatDir (isUserMention ci) && priority /= MPSilent) $ setActiveChat t cInfo
-  CEvtChatItemTextUpdated u (AChatItemText _ ChatItemText {chatInfo, notify}) ->
-    whenCurrUser cc u $ when notify $ setActiveChat t chatInfo
   CEvtContactConnected u ct _ -> when (contactNtf u ct False) $ do
     whenCurrUser cc u $ setActiveContact t ct
     sendNtf (viewContactName ct <> "> ", "connected")

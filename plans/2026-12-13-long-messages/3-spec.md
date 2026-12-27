@@ -91,28 +91,7 @@ attachMsgConts :: [(ACMEventTag, SndMessage)] -> [SndMessage]
 ```
 
 `RcvMessage` is as on master.
-
-```haskell
--- the item after a text-only update; for now only continuations send it (D44)
-data ChatItemText (c :: ChatType) = ChatItemText
-  { chatInfo :: ChatInfo c,
-    chatItemId :: ChatItemId,
-    chatDir :: CIDirection c 'MDRcv,
-    forwardedByMember :: Maybe GroupMemberId, -- the forwarder of the message that delivered it: the NSE's entity
-    text :: Text,
-    formattedText :: Maybe MarkdownList,
-    markdownBlocks :: Maybe (NonEmpty MarkdownBlock),
-    mentions :: Map MemberName CIMention,
-    userMention :: Bool, -- the item's flag after the update
-    mentionAdded :: Bool, -- the user's mention turned on in an unread item
-    notify :: Bool, -- mentionAdded, the chat notifies on mentions only, the item not deleted or silent (D37)
-    itemPartial :: Maybe Bool,
-    addedText :: Maybe Text
-  }
-data AChatItemText = forall c. ChatTypeI c => AChatItemText (SChatType c) (ChatItemText c)
--- Controller.hs; the JSON of AChatItemText is that of the record
-CEvtChatItemTextUpdated {user :: User, chatItemText :: AChatItemText}
-```
+A continuation is sent to the apps as `CEvtChatItemUpdated`, with the item before and after it (D44).
 
 ### 1.3. Store, `Store/Messages.hs`
 
@@ -122,45 +101,44 @@ data ExpectedParts = ExpectedParts
   {nextParts :: NonEmpty MsgPart, headMentions :: Map MemberName MsgMention, headEdit :: Bool}
 -- Store/Messages.hs: Nothing when the item is complete; no write when both are Nothing
 setItemParts :: DB.Connection -> Maybe ExpectedParts -> ChatItem c d -> IO (ChatItem c d)
--- the columns of the item that expects a continuation, read by one query:
--- by shared message id, with parts_expected IS NOT NULL;
--- in a group, of the member or of the group (group_member_id NULL)
+-- the item queries of master, as field and join pieces, as groupInfoQuery is
+directChatItemFields, directChatItemFrom, groupChatItemFields, groupChatItemFrom :: Query
+-- the parts columns added to the item query: parts_expected and whether the item has versions
+itemContFields :: Query
 data ItemCont = ItemCont
-  { itemId :: ChatItemId,
-    groupId :: Maybe GroupId,
-    msgContent :: Maybe MsgContent, -- Nothing for an item without message content
+  { groupId :: Maybe GroupId,
     expectedParts :: ExpectedParts,
-    userMention :: Bool,
-    unread :: Bool,
-    deleted :: Bool,
-    priority :: MsgPriority,
-    hasMentions :: Bool,
     hasVersions :: Bool
   }
-getDirectItemCont :: DB.Connection -> User -> ContactId -> SharedMsgId -> IO (Maybe ItemCont)
--- with the item's member and its scope
+-- the item that expects a continuation, by shared message id, with parts_expected IS NOT NULL, in one query;
+-- then its reactions
+getDirectItemCont ::
+  DB.Connection -> User -> Contact -> SharedMsgId -> ExceptT StoreError IO (Maybe (ItemCont, CChatItem 'CTDirect))
+-- of the member or of the group (group_member_id NULL), with its scope; then its mentions and reactions
 getGroupItemCont ::
   DB.Connection -> User -> GroupInfo -> Maybe GroupMemberId -> SharedMsgId ->
-  IO (Maybe (ItemCont, Maybe GroupMemberId, Maybe GroupChatScope))
+  ExceptT StoreError IO (Maybe (ItemCont, CChatItem 'CTGroup, Maybe GroupChatScope))
 data ItemContUpdate = ItemContUpdate
   { msgContent :: MsgContent,
+    itemMarkdown :: ParsedMarkdown,
     hasLink :: Bool,
     userMention :: Bool,
     mentions :: Map MemberName CIMention,
     nextParts :: Maybe ExpectedParts -- Nothing when complete
   }
 -- one UPDATE of the row; the mention rows replaced when the item had or has mentions;
--- the last version's text when the item has versions
-updateItemCont :: DB.Connection -> ItemCont -> ItemContUpdate -> IO ()
+-- the last version's text when the item has versions; the item after the update
+updateItemCont :: DB.Connection -> ItemCont -> ChatItem c 'MDRcv -> ItemContUpdate -> IO (ChatItem c 'MDRcv)
 -- the scope of a row's group_scope_tag and group_scope_group_member_id; master's two copies use it too
 toGroupChatScope :: (Maybe GroupChatScopeTag, Maybe GroupMemberId) -> Maybe GroupChatScope
 ```
 
 `itemPartial` is `parts_expected IS NOT NULL` in the queries of one item.
-A continuation is one transaction: the lookup and the UPDATE, in a contact chat and in a group's main scope.
+A continuation is one transaction: in a contact chat, the item query, its reactions and the UPDATE;
+in a group's main scope, the item query, its mentions, its reactions and the UPDATE.
 An item with versions adds the version's UPDATE; mentions add their resolution and rows;
 a member support scope adds its scope's member and, for an added mention, its unread count.
-A continuation that is not expected or does not match costs the lookup only.
+A continuation that is not expected costs the item query only.
 The new text is parsed once, by `parsedMsgContent`.
 A continuation does not change the item's status: an item read before its rest arrives stays read (D43).
 The mention rows are replaced, not added to: a cut inside a mention can make the set lose a name (D45).
@@ -187,8 +165,9 @@ continueDirectMessage :: Contact -> SharedMsgId -> Text -> CM Bool
 -- the Bool argument: the notification that the sender requested for the block
 continueGroupMessage ::
   GroupInfo -> Maybe GroupMember -> RcvMessage -> Bool -> SharedMsgId -> Text -> CM (Maybe DeliveryTaskContext, Bool)
--- the next part matched and the text appended, or the log of a continuation dropped
-continuedItem :: Text -> ItemCont -> Either (CM ()) (MsgContent, ParsedMarkdown, Maybe ExpectedParts)
+-- the next part matched and the text appended to the item, or the log of a continuation dropped
+continuedItem ::
+  Text -> ItemCont -> CChatItem c -> Either (CM ()) (ChatItem c 'MDRcv, MsgContent, ParsedMarkdown, Maybe ExpectedParts)
 ```
 
 ### 1.5. Apps, the text as a file (D12, D15)
@@ -247,28 +226,14 @@ public func ChatInfo.ntfsMentionAdded(_ prevItem: ChatItem, _ chatItem: ChatItem
 // AChatItemUpdate.showNotification (the NSE) and chatItemUpdate (the app): raised || as new || ntfsMentionAdded
 ```
 
-A continuation, `chatItemTextUpdated` (D44):
+A continuation is an update of the item (D44); the apps handle it as any update.
+Android and desktop apply updates in the background queue of new items, `withBGApi`, so an update follows its item:
 
 ```kotlin
-// model/ChatModel.kt
-class ChatItemText(...) // the record of section 1.2
-fun MsgContent.withText(text: String): MsgContent
-// the received item with the record's text, markdown, mentions and userMention
-fun ChatItem.withText(itemText: ChatItemText): ChatItem
-// the loaded item and the chat preview's item replaced; mentionAdded adds 1 to unreadMentions in the main scope
-suspend fun ChatsContext.updateChatItemText(rhId: Long?, itemText: ChatItemText)
-// model/SimpleXAPI.kt: an inactive user's unread count + 1 for mentionAdded in a mentions-only chat;
-// notify: NtfManager.notifyTextUpdated, from the record's chat, markdown and text
-```
-
-```swift
-// SimpleXChat/ChatTypes.swift: ChatItemText, MsgContent.withText, ChatItem.withText, as Kotlin
-// Shared/Model/ChatModel.swift
-func updateChatItemText(_ itemText: ChatItemText)
-// SimpleXChat/Notifications.swift: the notification from the chat, the sender and the text; the item form wraps it
-public func createTextUpdatedNtf(_ user: any UserLike, _ itemText: ChatItemText, _ badgeCount: Int)
-  -> UNMutableNotificationContent
-// SimpleX NSE: NSENotificationData.textUpdated for notify, by the entity of forwardedByMember or the sender
+// model/SimpleXAPI.kt, processReceivedMsg
+is CR.ChatItemUpdated -> withBGApi {
+  if (r.chatItemUpdate != null) chatItemUpdateNotify(rhId, r.user, r.chatItemUpdate)
+}
 ```
 
 ### 1.7. The delivery status of the blocks (D40)
@@ -458,7 +423,7 @@ sequenceDiagram
   R->>S: one transaction: getDirectItemCont or getGroupItemCont, the item that expects it
   R->>R: msgPart t1 == p1, at any time; the text appended and parsed; the mentions resolved
   R->>S: updateItemCont: the text appended, parts [p2]
-  R->>R: chatItemTextUpdated, with the text added
+  R->>R: chatItemUpdated, the item before and after
   N->>R: x.msg.cont, text t2
   R->>S: updateItemCont: parts Nothing, complete
   Note over R: a relay or an admin creates a delivery task for each block when it arrives
@@ -574,8 +539,8 @@ Sends compress to 13,380 bytes when the chat's connection has post-quantum suppo
 - Relays and admins forward `x.msg.cont` as `x.msg.update`: `isForwardedGroupMsg`.
 - The API:
   - `itemPartial` is in the item's meta while the rest is expected, also when the rest never comes (D26);
-  - the item's text grows in `chatItemTextUpdated` events, and the last one has no `itemPartial` (D44);
-  - each of them has the item's whole text, its markdown and mentions, and the text the continuation added;
+  - the item's text grows in `chatItemUpdated` events, and the last one has no `itemPartial` (D44);
+  - each of them has the item before and after the continuation, as an edit has;
   - the completed item is unchanged, with the whole text.
 - Docs:
   - `docs/protocol/simplex-chat.md` and `docs/protocol/simplex-chat.schema.json`: `moreParts` and `x.msg.cont`;
@@ -588,17 +553,16 @@ Bots:
     So the plugin holds the start and passes the whole text.
   - `passLive` passes the member's held items, as they are, before that member's next message.
     So a start whose rest never comes reaches Claude with the next message (D26).
-  - `onTextUpdate` replaces the text of a held item, and passes it when the rest has arrived.
-    A continuation of an item not held, as one passed before its rest arrived, is ignored.
+  - `onUpdate` keeps each partial version of a held item, and passes it when the rest has arrived.
+    A continuation of an item passed before its rest arrived is an update of a passed prompt.
   - A held item that Claude already has, as an edit of a long message, is passed as an edit (`release`).
-  - The tools' watch replaces the text of a collected item (`ChatItemsWatch.updateText`).
+  - The tools' watch replaces a collected item with its update (`ChatItemsWatch.update`).
   - The tools leave out a partial item only until a later item of its sender arrives (`withoutPending`, D26);
     history returns it as it is.
-  - The plugin reads the event through a local type, `ChatItemText` (`src/messages.ts`).
   - The plugin builds against the published `@simplex-chat/types` (`package.json`).
     So `isLive` reads the field through a local type.
 - The directory bot reads a new item as a command (`apps/simplex-directory-service/src/Directory/Events.hs`).
-  - It ignores updates, and text updates.
+  - It ignores updates, so it acts on the start of a long message.
   - Its commands fit one block.
 - The support bot needs no change: its cards cut each message at 200 characters.
 
@@ -682,8 +646,9 @@ Design choices of the build:
 20. `headStart` calls `eventText` only for an event with `moreParts`, which the parser keeps only within 3 parts
     and on content with text (`validMoreParts`).
     For a received message without them, both return at a pattern match and build nothing.
-21. A continuation reads and writes only the columns it changes, in one transaction, and loads no item (D44).
-    The sender of the event is the message's sender: the query matched the item by that member, or it is a channel post.
+21. A continuation is one transaction (D44): the item with its parts in one query, its mentions and reactions,
+    and one UPDATE of the columns it changes; the item after it is built from the item before it.
+    The sender is checked against the item's direction, as an edit's is.
 22. The commands that take a file read `key=<key> nonce=<nonce> <path>` with one parser, `cryptoFileP` (D46).
 
 `Protocol.hs` (section 1.1 and section 4):
@@ -752,10 +717,9 @@ Design choices of the build:
 - `updateDirectItemsStatus'`, `updateGroupMemSndStatus'`: the reports of blocks by their roles (1.7, D40).
 
 `View.hs`:
-- `CEvtChatItemTextUpdated`: the added text only, without the marks of the item;
-  muted by the item's `userMention`, as an update of the item is.
-- `Terminal/Output.hs`: `notify` of the event sets the active chat, as a new message does.
-- `CEvtChatItemUpdated` is as on master, so an edit of a partial item shows as an edit.
+- `CEvtChatItemUpdated` of a partial item whose text only grows, with the same edit mark (`continuedText`):
+  the added text only, without the marks of the item; other updates as on master,
+  so an edit of a partial item shows as an edit.
 
 `Library/Commands.hs`, D46:
 - `cryptoFileP` reads `key=<key> nonce=<nonce> <path>`, as `Remote.hs` writes it;
@@ -766,9 +730,7 @@ Design choices of the build:
 - `createGroupCIMentions` writes its rows by `insertCIMentions`, which `updateItemCont` uses too.
 
 `Library/Subscriber.hs`, continuations (D44):
-- `continueDirectMessage`, `continueGroupMessage`: one transaction, then `CEvtChatItemTextUpdated`.
-- `notify` of the event: the user's mention added to an unread item, in a chat that notifies on mentions only,
-  of an item neither deleted nor silent (D37).
+- `continueDirectMessage`, `continueGroupMessage`: one transaction, then `CEvtChatItemUpdated`.
 
 Plugin `src/messages.ts`:
 - `isLive`: true for `itemPartial` (section 4).
@@ -860,7 +822,7 @@ Kotlin `model/ChatModel.kt`, `views/chat/ChatItemInfoView.kt`; iOS `SimpleXChat/
   - the recipient's query stats have no write of `parts_expected` after the edit of an ordinary message.
 - "complete long message with its reactions and links" (R3, D20, D22, D44):
   - a continuation that does not match is dropped without an error event;
-  - the text update has the whole text and the added text, and the item keeps the reaction to the start;
+  - the update has the whole text after the start, and the item in it keeps the reaction to the start;
   - a link in the continuation is found by the link filter.
 - "forward of a note over 16,000 characters fails as too large" (D42).
 
@@ -939,8 +901,7 @@ Bots (U4, D20, D26):
   - "passes an edit of a long message as an edit, with its whole text";
   - "passes the start of a member's long message whose rest never comes before that member's next message".
 - plugin `messages.test.ts`:
-  - "leaves out a long message until a later message of its sender";
-  - "mentions the agent when the rest of a long message does".
+  - "leaves out a long message until a later message of its sender".
 
 Apps:
 - R11, D15, D16: the same title, text and buttons in both apps; Send as file calls its action.
@@ -971,7 +932,8 @@ Apps:
   - `mentionInContinuationDoesNotNotifyAgainInModeAll`: only the head's notification;
   - `mentionAddedByEditNotifiesInModeMentions`, on `updates/group-mention`;
   - `mentionEditsInAnotherProfileChangeItsUnreadCount`: the added mention also notifies in another profile.
-- R3, D37: iOS `ChatItemUpdateTests.testExtensionShowsAddedMention`, for the NSE: `notify` of the text updates.
+- R3, D37: iOS `ChatItemUpdateTests.testExtensionShowsAddedMention`, for the NSE:
+  `showNotification` of the continuations.
 - D46: `RemoteTests` "should send files from CLI to a host that encrypts files": `/f` from the desktop arrives whole.
 
 Device test plan, for what the unit tests do not reach:

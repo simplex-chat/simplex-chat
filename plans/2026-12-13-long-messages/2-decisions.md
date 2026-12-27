@@ -470,18 +470,17 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
 - Place: the SimpleX group of the session, the owner's review of how continuations reach the apps in #8555.
 - Shapes: R3; part 3, section 1.3.
 
-### D44. A continuation reaches apps and bots as a text update
-- Decision: a continuation reaches the apps and bots as its own event, `chatItemTextUpdated`,
-  not as an update of the whole item.
-- The event contains what changed and what its consumers need:
-  - the item's whole text, its markdown and mentions;
-  - whether the continuation added a mention of the user to an unread item, and whether to notify;
-  - whether the rest is still expected;
-  - the text the continuation added.
-- The event is not specific to continuations; for now only continuations send it.
-- The core reads and writes only the columns that a continuation changes, in one transaction.
-- Date: 2026-12-26.
-- Place: the SimpleX group of the session, the owner's review of how continuations reach the apps in #8555.
+### D44. A continuation reaches apps and bots as an update of the item
+- Decision: a continuation reaches the apps and bots as `chatItemUpdated`, with the item before and after it,
+  as an edit does.
+- The apps and bots handle it as any update: counters and notifications from the two items.
+- The core finds the item with its parts in one query, loads its mentions and reactions, and writes it in one update,
+  in one transaction.
+- A separate event for text-only updates is left to separate work, as an optimisation.
+- Date: 2026-12-26; changed 2026-12-27.
+- Place:
+  - the SimpleX group of the session, the owner's review of how continuations reach the apps in #8555;
+  - the change: the owner's review of the separate event's record and its processing.
 - Shapes: U4 and R3; part 3, sections 1.3, 4 and 6.
 
 ### D45. Each block is cut where it is full
