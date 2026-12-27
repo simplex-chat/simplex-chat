@@ -44,6 +44,34 @@ Every other messaging network assigns users an identifier: Signal and WhatsApp u
 
 No. Nobody can contact you unless you share a one-time link or your address. An address is optional and can be changed or deleted without losing contacts.
 
+## Is SimpleX suitable for families and non-technical people?
+
+Yes. Each person installs the app and creates a profile with any name, and no phone number or email address is needed. To connect, one person creates a one-time link in the app and sends it over any messenger or email, or shows its QR code in person or in a video call. The other person opens the link or scans the code with the app. Nobody can find family members or contact them unless they share a link or an address, and many families use SimpleX with their children for this reason. Family members can talk in a group and call each other. Details: [Quick start](https://simplex.chat/docs/guide/readme.md), [Making connections](https://simplex.chat/docs/guide/making-connections.md).
+
+## Can I use SimpleX on my phone and computer?
+
+Yes. SimpleX Chat has apps for iOS, Android, Linux, macOS and Windows. The desktop app can have its own chat profiles, and it can also use the chat profiles of your phone. To link them, scan the QR code of the desktop app with the phone while both devices are on the same local network. The profiles, contacts and messages stay on the phone, and the desktop app shows them while the devices are connected. The devices connect without a server, and the connection is protected by quantum-resistant encryption. Each chat profile is stored on one device and is not synchronized between devices. Details: [Linked devices](https://simplex.chat/docs/guide/linked-devices.md), [FAQ](https://simplex.chat/faq.md#why-cant-i-use-the-same-profile-on-different-devices).
+
+## How large can groups be, and what about communities?
+
+SimpleX has groups for conversations and channels for large audiences. Group messages are end-to-end encrypted, and the member list is stored only on members' devices, so servers have no information about the group. The sender's app sends each message to every member, which suits groups of people who know each other, such as a family or a club. The largest public groups in [SimpleX Directory](https://simplex.chat/directory.md) have thousands of members. In a channel, the owner and contributors post to any number of subscribers through chat relays, and the relays do not see the subscribers' IP addresses. Channel posts are not end-to-end encrypted, because anyone with the channel link can join. Details: [Groups](https://simplex.chat/docs/guide/secret-groups.md), [Channels](https://simplex.chat/docs/guide/channels.md), [channels whitepaper](https://simplex.chat/docs/protocol/channels-overview.md).
+
+## Does SimpleX support voice and video calls?
+
+Yes. You can make audio and video calls with your contacts in the apps for iOS, Android and desktop. Calls are end-to-end encrypted when both devices support it, and the call screen shows the encryption status. By default, calls go through a relay server, so your contact does not see your IP address. In the call settings, you can use your own relay servers or allow peer-to-peer calls. Group calls are not supported. Details: [Audio and video calls](https://simplex.chat/docs/guide/audio-video-calls.md).
+
+## Can I keep work and personal conversations separate?
+
+Yes. One app can have any number of chat profiles, for example one for family and one for work. Each profile has its own name, contacts, groups and SimpleX address, and all profiles receive messages at the same time. You can hide a profile with a password and mute it. Incognito mode is a separate feature, which shares a new random name with a contact, group or channel in place of your profile name. Details: [Chat profiles](https://simplex.chat/docs/guide/chat-profiles.md).
+
+## How do backups and moving to a new phone work?
+
+All data is stored on your device, and the app data is not included in iOS or Android backups. To keep a copy, set a database passphrase and export the chat database to a file in the app settings. Export it regularly, because importing an old copy can disrupt conversations with some contacts. To move to a new phone or computer, use "Migrate to another device" in the app settings. The app encrypts your profiles, contacts, messages and files, and uploads them to file servers. The new device downloads them after you scan the QR code or paste the link, and enter the passphrase. Use the database on one device only, because two copies break the decryption of messages. Details: [Managing data](https://simplex.chat/docs/guide/managing-data.md).
+
+## Does SimpleX hide my IP address?
+
+Yes. Since v6.0 (August 2024), the apps send messages by private message routing by default. Your app sends each message through a forwarding server, so neither your contact nor the server that your contact chose to receive messages sees your IP address. To also hide your IP address from the servers that your app connects to, use Tor through a SOCKS proxy, such as Orbot. Details: [FAQ](https://simplex.chat/faq.md#does-simplex-protect-my-ip-address), [private message routing](https://simplex.chat/blog/20240604-simplex-chat-v5.8-private-message-routing-chat-themes.md#private-message-routing).
+
 ## Who controls the network?
 
 Nobody alone. Anyone can run servers. SimpleX Chat and Flux are preset in the app, and when both are enabled the app uses servers of both operators in each conversation. The SimpleX Network Consortium, an agreement between the non-profit SimpleX Network Foundation and SimpleX Chat, licenses the protocol to the foundation permanently, so it stays available regardless of who owns the company. Details: [blog](https://simplex.chat/blog/20260430-simplex-channels-v6-5-consortium-crowdfunding-freedom-of-speech.md).
