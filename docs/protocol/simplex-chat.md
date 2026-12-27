@@ -610,7 +610,7 @@ Media frames are encrypted with AES-256-GCM using the key agreed via X25519 DH k
 
 Clients send the range of chat protocol versions they support in `v` property of JSON messages,
 and use the highest version supported by both sides of a connection.
-SimpleX Chat clients support versions 9 to 23. Version 13 is not used.
+SimpleX Chat clients support versions 9 to 24. Version 13 is not used.
 
 | Version | Date | Changes |
 |---|---|---|
@@ -636,6 +636,7 @@ SimpleX Chat clients support versions 9 to 23. Version 13 is not used.
 | 21 | 2026-09-27 | bot command keywords with any characters |
 | 22 | 2026-10-10 | signed `x.grp.relay.inv`, `x.grp.inv` via member connections |
 | 23 | 2026-10-20 | link notices, chain address links, message priority, updates as new, edit time limits |
+| 24 | 2026-12-27 | long messages: `moreParts`, `x.msg.cont` |
 
 ## Threat model
 

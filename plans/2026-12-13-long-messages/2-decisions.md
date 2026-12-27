@@ -131,12 +131,14 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
 
 ### D11 (Q6). Types and signatures
 - Decision: the types and signatures of part 3 are confirmed, to be checked in the code.
-- The protocol version of continuations is chat version 23, as it is not released yet.
+- The protocol version of continuations is chat version 24, a version of their own:
+  a beta is released with version 23 without continuations.
 - The owner reviews the types again in the committed code (Q9).
-- Date: 2026-12-13.
+- Date: 2026-12-13; changed 2026-12-27.
 - Place:
   - the decision page, Q6, option A, with a note;
-  - Q9, with a note.
+  - Q9, with a note;
+  - the change: the SimpleX group of the session, the owner's answer on the beta release.
 - Shapes: part 3, section 1.
 
 ### D12. A text over the limit as a file

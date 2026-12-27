@@ -27,7 +27,7 @@ data ChatMsgEvent (e :: MsgEncoding) where
 
 XMsgCont_ :: CMEventTag 'Json -- "x.msg.cont"
 
-msgContVersion = VersionChat 23 -- unreleased (D11)
+msgContVersion = VersionChat 24 -- unreleased (D11)
 maxMoreParts = 3 -- 4 blocks, sent and received (D2, D14)
 olderAppsLine = "\n!- ... (long message, upgrade the app)!" -- the end of every head (D10)
 
@@ -549,7 +549,7 @@ Sends compress to 13,380 bytes when the chat's connection has post-quantum suppo
 
 ```json
 {
-  "v": "9-23",
+  "v": "9-24",
   "msgId": "<item>",
   "event": "x.msg.new",
   "params": {
@@ -557,7 +557,7 @@ Sends compress to 13,380 bytes when the chat's connection has post-quantum suppo
     "moreParts": [{"partLength": 800, "partHash": "<SHA-256 of the rest, base64url>"}]
   }
 }
-{"v": "9-23", "msgId": "<own>", "event": "x.msg.cont", "params": {"msgId": "<item>", "text": "<rest>"}}
+{"v": "9-24", "msgId": "<own>", "event": "x.msg.cont", "params": {"msgId": "<item>", "text": "<rest>"}}
 ```
 
 - `moreParts` is omitted for a message of one block, so such messages are encoded as now.

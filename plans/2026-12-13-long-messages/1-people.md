@@ -400,6 +400,6 @@ data MsgPart = MsgPart {partLength :: Int, partHash :: B64UrlByteString} -- a co
 MsgContainer {..., moreParts :: Maybe (NonEmpty MsgPart)} -- also in x.msg.update (D22)
 XMsgCont :: {msgId :: SharedMsgId, contText :: Text} -> ChatMsgEvent 'Json -- "x.msg.cont"
 maxMoreParts = 3 -- 4 blocks, sent and received (D2, D14)
-msgContVersion = VersionChat 23 -- unreleased (D11)
+msgContVersion = VersionChat 24 -- unreleased (D11)
 CIMeta {..., itemPartial :: Maybe Bool} -- the rest is expected (D20)
 ```
