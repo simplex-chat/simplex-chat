@@ -111,13 +111,13 @@ stateDiagram-v2
   Running --> Refused: watchdog at the deadline
   Running --> Refused: trap, guard-page fault, call depth limit
   Running --> Refused: invalid input
-  Running --> Refused: another signature of no decoded format, a BigTIFF included, in a prepare (ep, 24 Dec, S1 b)
   Running --> Unsupported: a HEIC/HEIF or camera RAW signature, a TIFF matched as camera RAW (ep, 24 Dec, S1 b)
-  Running --> Unsupported: another signature of no decoded format, in chat_image_open (awaiting ep's re-approval)
+  Running --> UnknownFormat: another signature of no decoded format, a BigTIFF included (ep, 24 Dec, S1 b)
   Running --> Failed: the host's memory, a replaced signal handler, a read of the input
   Done --> [*]
   Refused --> [*]
   Unsupported --> [*]
+  UnknownFormat --> [*]
   Failed --> [*]
 ```
 
@@ -126,6 +126,7 @@ stateDiagram-v2
 | Waiting | the caller's thread, blocked | a host thread takes the request |
 | Running | a host thread with an 8 MiB stack, which holds wasm2c's call depth limit of 128 | the module returns, traps, or the watchdog interrupts it |
 | Done, Refused, Unsupported | the caller's thread | the result is returned |
+| UnknownFormat | the caller's thread | `FUnknownFormat` returned: `unknownFormat` from `chat_prepare_image` (ep, 25 Dec, S72 b), status 1 from `chat_image_open` (awaiting ep's re-approval), and the error "unsupported image format" from `prepareOne`, which `chat_resize_image` and the CLI call |
 | Failed | the caller's thread | `FTransient`, status 5, returned; the funnels keep no refusal of the picture (R6) |
 
 An animation in an app, by the timing of master's desktop player (AnimatedImage.desktop.kt:24-31, :130-141, :194):
