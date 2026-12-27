@@ -140,7 +140,6 @@ systemctl start simplex-relay
 
 ### Operators' group
 
-A relay has at most one operators' group, named `Relay operators`.
 Create the group on one relay, then join it from your other relays.
 
 To create the group, stop the service and run the relay with `--relay-operators-group-create`:
@@ -150,16 +149,11 @@ systemctl stop simplex-relay
 sudo -u relay simplex-chat-relay --relay --headless -d /home/relay/relay --relay-operators-group-create
 ```
 
-The relay prints the group link:
-
-```
-Operators' group link, for the first owner: https://smp4.simplex.im/g#...
-```
+The relay prints the group link.
 
 Join the group via this link in the SimpleX Chat app: the first person who joins becomes an owner.
 Later members who join via this link wait for the owners' review; the link stays.
 Then stop the relay with Ctrl+C and start the service again.
-Owners invite the team from the app.
 
 To add another relay, an owner creates a group link in the app, and that relay runs once with this link:
 
@@ -171,32 +165,15 @@ sudo -u relay simplex-chat-relay --relay --headless -d /home/relay/relay --relay
 The relay prints `Joining the operators' group` and joins as a member;
 it completes joining after the service starts again and an owner accepts it in the app.
 
-With `--relay-operators-group-delete`, the relay leaves its operators' group, deletes it,
-and prints `Operators' group deleted`.
-The group stays for its other members.
-
-A relay with an operators' group prints `the relay has an operators' group` for `--relay-operators-group-create`
-and `--relay-operators-group-join`; to switch groups, run it with `--relay-operators-group-delete`,
-then with `--relay-operators-group-join`.
-A relay that was removed from its operators' group, or whose operators' group was deleted,
-can create or join another one.
+To switch groups, run the relay with `--relay-operators-group-delete`, then with `--relay-operators-group-join`.
 
 ### Reports
 
 Subscribers can report a channel to its relays, with a reason and an optional text.
-The relay accepts one report from a subscriber of a channel in 12 hours.
-It records each report as a message in its notes chat, and writes one line to the journal:
-
-```
-Report: News Daily https://smp4.simplex.im/c#... spam: ‹text› from alice https://smp4.simplex.im/a#...
-```
+The relay records each report as a message in its notes chat, and writes one line to the journal.
 
 A relay with an operators' group also posts the report to this group.
-The message has the channel's name, full name, short description, welcome message and link, the reason and the text,
-the reporter's name, full name and address, and the command `/suspend` with the channel link.
-In this message and in the notes chat, a command in these fields is replaced with `<user command removed>`.
-The relays of a channel post a report in turn, 10 seconds apart:
-a relay does not post a report of the same channel, reporter and reason that its operators' group already has.
+In this message and in the notes chat, a command in the report's fields is replaced with `<user command removed>`.
 
 ### Commands
 
@@ -215,13 +192,9 @@ A relay runs a message only when the whole message is one command.
 | `/notice ‹link› ‹text›` | sends the text to the channel's owners |
 
 While the delivery is suspended, the relay stores the messages of the channel and does not deliver them,
-also after `/resume`, except the owners' deletions, the deletion of the channel and the relay's removal from it;
-a message of a member's chat with admins received while the delivery is suspended is delivered
-when its sender edits it after `/resume`.
-The posts received while the delivery is suspended stay undelivered, also after `/resume`:
-the relay delivers no edit or deletion of them, and the history after `/resume` and the web page of the channel
-leave them out.
-While the delivery is suspended, new subscribers join without the history.
+also after `/resume`, except the owners' deletions, the deletion of the channel and the relay's removal from it.
+The history after `/resume` and the web page of the channel leave out the posts received
+while the delivery is suspended.
 
 ## Run with Docker
 

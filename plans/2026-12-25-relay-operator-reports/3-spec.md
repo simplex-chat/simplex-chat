@@ -850,7 +850,7 @@ Core:
 | `bots/src/API/Docs/*` | the commands, responses, event and types, or their entries in the undocumented lists; generated files |
 
 Documents: `docs/protocol/simplex-chat.md` (messages, version 24), `docs/protocol/simplex-chat.schema.json`,
-`docs/protocol/channels-protocol.md` (the report, the notice), `docs/CHAT-RELAY.md`
+`docs/protocol/channels-protocol.md` (the notice), `docs/CHAT-RELAY.md`
 (options, the operators' group, the reports in the notes chat and the output, the commands),
 `docs/guide/channels.md` (a channel report, suspended delivery for owners),
 `scripts/ci/README.md` (the new fixture tests).

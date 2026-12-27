@@ -595,12 +595,10 @@
       "discriminator": "type",
       "mapping": {
         "suspended": {
-          "properties": {},
-          "metadata": {"comment": "the relay suspended the delivery of the channel"}
+          "properties": {}
         },
         "resumed": {
-          "properties": {},
-          "metadata": {"comment": "the relay resumed the delivery of the channel"}
+          "properties": {}
         },
         "text": {
           "properties": {
