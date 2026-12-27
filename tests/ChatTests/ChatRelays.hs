@@ -97,6 +97,7 @@ chatRelayTests = do
     it "commands reach the relays of the channel, with the link in each form" testOperatorsCommands
     it "suspended delivery: owners get notices, posts and history are not delivered" testOperatorsSuspendDelivery
     it "suspended delivery: an owner of the previous version gets the notice after an update, at the next post" testOperatorsSuspendOwnerUpdated
+    it "suspended delivery: posts received while suspended are left out of history and the web page" testOperatorsSuspendedPostsNotInHistory
     it "leave, allow and delete a channel" testOperatorsLeaveDelete
     it "invitations refused after leave and accepted after allow" testOperatorsLeaveAllow
     it "relay notices recorded for the apps" testRelayNoticesFixture
@@ -802,6 +803,36 @@ testOperatorsSuspendOwnerUpdated ps =
           channelPosts dan `shouldReturn` []
           dropOutputs [alice, bob, dan, eve]
 
+testOperatorsSuspendedPostsNotInHistory :: HasCallStack => TestParams -> IO ()
+testOperatorsSuspendedPostsNotInHistory ps = do
+  let webDir = tmpPath ps </> "web_news"
+  withNewTestChatOpts ps testOpts {markRead = False} "alice" aliceProfile $ \alice ->
+    withOperatorsRelayCfgOpts ps testCfg (relayWebTestOpts "relay.example.com" webDir Nothing) "bob" bobProfile $ \bob ->
+      withNewTestChat ps "dan" danProfile $ \dan ->
+        withNewTestChat ps "eve" eveProfile $ \eve -> do
+          setupOperatorsGroup bob eve [] []
+          _ <- setupRelay alice bob
+          createChannelWithRelayWeb "news" alice bob
+          alice ##> "/show link #news"
+          (shortLink, fullLink) <- getGroupLinks alice "news" GRObserver False
+          alice #> "#news before"
+          bob <# "#news> before"
+          operatorsCommand eve ("/suspend " <> shortLink)
+          relayNotices alice `shouldEventuallyReturn` [("bob", "Delivery suspended", "rcv_new")]
+          dropOutputs [alice, bob, eve]
+          alice #> "#news while suspended"
+          bob <# "#news> while suspended"
+          operatorsCommand eve ("/resume " <> shortLink)
+          relayNotices alice `shouldEventuallyReturn` [("bob", "Delivery resumed", "rcv_new"), ("bob", "Delivery suspended", "rcv_new")]
+          dropOutputs [alice, bob, eve]
+          memberJoinChannel "news" [bob] [alice] shortLink fullLink dan
+          alice #> "#news after resume"
+          (sort <$> channelPosts dan) `shouldEventuallyReturn` [["after resume"], ["before"]]
+          channelPosts bob `shouldReturn` [["before"], ["while suspended"], ["after resume"]]
+          p <- waitPreviewWith webDir (any ((== MCText "after resume") . content) . messages)
+          map content (messages p) `shouldBe` [MCText "before", MCText "after resume"]
+          dropOutputs [alice, bob, dan, eve]
+
 testOperatorsLeaveDelete :: HasCallStack => TestParams -> IO ()
 testOperatorsLeaveDelete ps =
   withNewTestChat ps "alice" aliceProfile $ \alice ->
@@ -993,10 +1024,13 @@ withOperatorsRelay :: HasCallStack => TestParams -> String -> Profile -> (HasCal
 withOperatorsRelay ps = withOperatorsRelayCfg ps testCfg
 
 withOperatorsRelayCfg :: HasCallStack => TestParams -> ChatConfig -> String -> Profile -> (HasCallStack => TestCC -> IO a) -> IO a
-withOperatorsRelayCfg ps cfg dbPrefix p runTest = do
+withOperatorsRelayCfg ps cfg = withOperatorsRelayCfgOpts ps cfg relayTestOpts
+
+withOperatorsRelayCfgOpts :: HasCallStack => TestParams -> ChatConfig -> ChatOpts -> String -> Profile -> (HasCallStack => TestCC -> IO a) -> IO a
+withOperatorsRelayCfgOpts ps cfg opts dbPrefix p runTest = do
   ccVar <- newEmptyTMVarIO
   q <- newTQueueIO
-  withNewTestChatCfgOpts ps cfg {chatHooks = relayChatHooks ccVar q (chatHooks cfg)} relayTestOpts dbPrefix p $ \cc ->
+  withNewTestChatCfgOpts ps cfg {chatHooks = relayChatHooks ccVar q (chatHooks cfg)} opts dbPrefix p $ \cc ->
     withAsync (runRelayOperatorsCommands ccVar q) $ \_ -> runTest cc
 
 withOperatorsRelayRestart :: HasCallStack => TestParams -> String -> (HasCallStack => TestCC -> IO a) -> IO a

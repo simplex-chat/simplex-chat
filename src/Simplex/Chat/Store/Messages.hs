@@ -654,7 +654,11 @@ createNewChatItem_ db User {userId} chatDirection showGroupAsSender msgId_ share
       _ -> (Nothing, Nothing)
     includeInHistory :: Bool
     includeInHistory = case groupScope of
-      Just Nothing -> isJust mcTag_ && mcTag_ /= Just MCReport_
+      Just Nothing -> isJust mcTag_ && mcTag_ /= Just MCReport_ && not deliverySuspended
+      _ -> False
+    deliverySuspended :: Bool
+    deliverySuspended = case toChatInfo chatDirection of
+      GroupChat GroupInfo {relayDeliverySuspended} _ -> isTrue relayDeliverySuspended
       _ -> False
     itemViewed :: Bool
     itemViewed = case msgDirection @d of

@@ -451,7 +451,8 @@ with `notice` of type `suspended`, `resumed`, or `text` with the field `text`.
 
 A relay that suspended the delivery of a channel stores the owners' messages and does not forward them,
 also after it resumes the delivery, and sends no history to new subscribers.
-Its status in the channel stays unchanged, and its web preview of the channel is updated as before.
+Its status in the channel stays unchanged,
+and its web preview of the channel leaves out the messages received while the delivery was suspended.
 It sends `suspended` to all current owners when it suspends the delivery, and again to an owner
 whose message it does not forward; it sends `resumed` to all current owners when it resumes the delivery.
 
