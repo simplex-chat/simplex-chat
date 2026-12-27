@@ -60,6 +60,15 @@ class ChatItemUpdateTest {
   }
 
   @Test
+  fun editRightAfterItsMessageReplacesIt() = recorded("updates/direct-edit") { (received, edited) ->
+    listChat(received)
+    openChat(received)
+    receive(received)
+    receive(edited)
+    assertEquals(listOf("hello there"), loadedTexts())
+  }
+
+  @Test
   fun updateOfItemNotLoadedInsertsNothing() = recorded("updates/direct-edit") { (received, edited, next, earlierEdited) ->
     listChat(received)
     receive(received)
@@ -112,6 +121,35 @@ class ChatItemUpdateTest {
     assertNotified("hello again")
     assertEquals("hello again", previewText())
     assertEquals(Triple(1, 0, 1), counts())
+  }
+
+  @Test
+  fun itemOfTheLoadedPreviewIsNotCountedAgain() = recorded("updates/direct-edit") { (received) ->
+    loadChat(received)
+    receive(received)
+    assertNotified("hello")
+    assertEquals(Triple(1, 0, 1), counts())
+  }
+
+  @Test
+  fun itemAfterTheLoadedPreviewIsCounted() = recorded("updates/direct-edit") { (received, _, next) ->
+    loadChat(received)
+    receive(next)
+    assertNotified("how are you")
+    assertEquals(Triple(2, 0, 2), counts())
+  }
+
+  @Test
+  fun itemBelowALaterSentPreviewIsCounted() = recorded("updates/direct-edit") { (received, _, next) ->
+    loadChat(received)
+    val sent = (json.decodeFromString<API>(Json.parseToJsonElement(fixtureText("files/send-text")).jsonObject.getValue("commands").jsonObject.values.single().toString()).result as CR.NewChatItems).chatItems.single().chatItem
+    withContext(Dispatchers.Main) {
+      ChatModel.addSentChatItem(ChatModel.chatsContext, null, chatInfo(received), sent.copy(meta = sent.meta.copy(itemId = 10)))
+    }
+    assertEquals(10L, chat().chatItems.last().id)
+    receive(next)
+    assertNotified("how are you")
+    assertEquals(Triple(2, 0, 2), counts())
   }
 
   @Test
@@ -229,6 +267,12 @@ class ChatItemUpdateTest {
 
   private suspend fun listChat(event: API) = withContext(Dispatchers.Main) {
     ChatModel.chatsContext.updateChat(null, chatInfo(event))
+  }
+
+  private suspend fun loadChat(event: API) = withContext(Dispatchers.Main) {
+    val item = (event.result as CR.NewChatItems).chatItems.single()
+    ChatModel.chatsContext.updateChats(listOf(Chat(null, item.chatInfo, listOf(item.chatItem), Chat.ChatStats(unreadCount = 1, minUnreadItemId = item.chatItem.id))))
+    ChatModel.users[0] = UserInfo(User.sampleData, 1)
   }
 
   private fun openChat(event: API) {
