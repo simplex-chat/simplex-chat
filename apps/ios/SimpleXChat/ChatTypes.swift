@@ -3986,22 +3986,6 @@ public struct AChatItemUpdate: Decodable, Hashable {
     }
 }
 
-public struct ChatItemText: Decodable, Hashable {
-    public var chatInfo: ChatInfo
-    public var chatItemId: Int64
-    public var chatDir: CIDirection
-    public var forwardedByMember: Int64?
-    public var text: String
-    public var formattedText: [FormattedText]?
-    public var markdownBlocks: [MarkdownBlock]?
-    public var mentions: [String: CIMention]
-    public var userMention: Bool
-    public var mentionAdded: Bool
-    public var notify: Bool
-    public var itemPartial: Bool?
-    public var addedText: String?
-}
-
 public struct CIMentionMember: Decodable, Hashable {
     public var groupMemberId: Int64
     public var displayName: String
@@ -4095,18 +4079,6 @@ public struct ChatItem: Identifiable, Decodable, Hashable {
 
     public func isAsNew(from prevItem: ChatItem) -> Bool {
         meta.itemTs != prevItem.meta.itemTs
-    }
-
-    public func withText(_ itemText: ChatItemText) -> ChatItem {
-        guard case let .rcvMsgContent(mc) = content else { return self }
-        var ci = self
-        ci.content = .rcvMsgContent(msgContent: mc.withText(itemText.text))
-        ci.formattedText = itemText.formattedText
-        ci.markdownBlocks = itemText.markdownBlocks
-        ci.mentions = itemText.mentions
-        ci.meta.itemText = itemText.text
-        ci.meta.userMention = itemText.userMention
-        return ci
     }
 
     public var isDeletedContent: Bool {
@@ -5610,20 +5582,6 @@ public enum MsgContent: Equatable, Hashable {
         case let .report(text, _): return text
         case let .chat(text, _, _): return text
         case let .unknown(_, text): return text
-        }
-    }
-
-    public func withText(_ text: String) -> MsgContent {
-        switch self {
-        case .text: .text(text)
-        case let .link(_, preview): .link(text: text, preview: preview)
-        case let .image(_, image): .image(text: text, image: image)
-        case let .video(_, image, duration): .video(text: text, image: image, duration: duration)
-        case let .voice(_, duration): .voice(text: text, duration: duration)
-        case .file: .file(text)
-        case let .report(_, reason): .report(text: text, reason: reason)
-        case let .chat(_, chatLink, ownerSig): .chat(text: text, chatLink: chatLink, ownerSig: ownerSig)
-        case let .unknown(type, _): .unknown(type: type, text: text)
         }
     }
 

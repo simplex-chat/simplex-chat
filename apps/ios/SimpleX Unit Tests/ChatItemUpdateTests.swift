@@ -241,7 +241,7 @@ final class ChatItemUpdateTests: XCTestCase {
     }
 
     func testExtensionShowsAddedMention() throws {
-        XCTAssertEqual(try textUpdates("updates/group-continued-mention").map(\.notify), [true, false, false])
+        XCTAssertEqual(try updates("updates/group-continued-mention").map(\.showNotification), [true, false, false])
         XCTAssertEqual(try updates("updates/group-mention").map(\.showNotification), [true, false])
     }
 
@@ -272,13 +272,6 @@ final class ChatItemUpdateTests: XCTestCase {
     private func updates(_ fixture: String) throws -> [AChatItemUpdate] {
         try recordedEvents(fixture).compactMap { event -> AChatItemUpdate? in
             if case let .chatItemUpdated(_, update) = event { return update }
-            return nil
-        }
-    }
-
-    private func textUpdates(_ fixture: String) throws -> [ChatItemText] {
-        try recordedEvents(fixture).compactMap { event -> ChatItemText? in
-            if case let .chatItemTextUpdated(_, itemText) = event { return itemText }
             return nil
         }
     }

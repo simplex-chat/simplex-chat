@@ -1248,7 +1248,6 @@ indirect enum ChatEvent: Decodable, ChatAPIResult {
     case newChatItems(user: UserRef, chatItems: [AChatItem])
     case chatItemsStatusesUpdated(user: UserRef, chatItems: [AChatItem])
     case chatItemUpdated(user: UserRef, chatItemUpdate: AChatItemUpdate)
-    case chatItemTextUpdated(user: UserRef, chatItemText: ChatItemText)
     case chatItemReaction(user: UserRef, added: Bool, reaction: ACIReaction)
     case chatItemsDeleted(user: UserRef, chatItemDeletions: [ChatItemDeletion], byUser: Bool)
     // group events
@@ -1335,7 +1334,6 @@ indirect enum ChatEvent: Decodable, ChatAPIResult {
         case .newChatItems: "newChatItems"
         case .chatItemsStatusesUpdated: "chatItemsStatusesUpdated"
         case .chatItemUpdated: "chatItemUpdated"
-        case .chatItemTextUpdated: "chatItemTextUpdated"
         case .chatItemReaction: "chatItemReaction"
         case .chatItemsDeleted: "chatItemsDeleted"
         case .groupChatItemsDeleted: "groupChatItemsDeleted"
@@ -1420,7 +1418,6 @@ indirect enum ChatEvent: Decodable, ChatAPIResult {
             let itemsString = chatItems.map { chatItem in String(describing: chatItem) }.joined(separator: "\n")
             return withUser(u, itemsString)
         case let .chatItemUpdated(u, chatItemUpdate): return withUser(u, String(describing: chatItemUpdate))
-        case let .chatItemTextUpdated(u, chatItemText): return withUser(u, String(describing: chatItemText))
         case let .chatItemReaction(u, added, reaction): return withUser(u, "added: \(added)\n\(String(describing: reaction))")
         case let .chatItemsDeleted(u, items, byUser):
             let itemsString = items.map { item in

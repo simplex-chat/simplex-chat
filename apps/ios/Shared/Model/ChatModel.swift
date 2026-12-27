@@ -892,25 +892,6 @@ final class ChatModel: ObservableObject {
         }
     }
 
-    func updateChatItemText(_ itemText: ChatItemText) {
-        let cInfo = itemText.chatInfo
-        if cInfo.groupChatScope() == nil, let chat = getChat(cInfo.id) {
-            if let pItem = chat.chatItems.last, pItem.id == itemText.chatItemId {
-                chat.chatItems = [pItem.withText(itemText)]
-            }
-            if itemText.mentionAdded {
-                unreadCollector.changeUnreadCounter(cInfo.id, by: 0, unreadMentions: 1, unreadSilent: 0, unreadHighPriority: 0)
-            }
-        }
-        if cInfo.id == chatId {
-            for ciIM in [im, secondaryIM] {
-                if let ciIM, let i = ciIM.reversedChatItems.firstIndex(where: { $0.id == itemText.chatItemId }), getCIItemsModel(cInfo, ciIM.reversedChatItems[i]) === ciIM {
-                    _updateChatItem(ciIM: ciIM, at: i, with: ciIM.reversedChatItems[i].withText(itemText))
-                }
-            }
-        }
-    }
-
     func updateChatItem(_ cInfo: ChatInfo, _ cItem: ChatItem, status: CIStatus? = nil) {
         if let ciIM = getCIItemsModel(cInfo, cItem),
            let i = getChatItemIndex(ciIM, cItem) {

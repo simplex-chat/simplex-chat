@@ -774,33 +774,6 @@ object ChatModel {
       return itemAdded
     }
 
-    suspend fun updateChatItemText(rhId: Long?, itemText: ChatItemText) {
-      val cInfo = itemText.chatInfo
-      if (cInfo.groupChatScope() == null) {
-        val i = getChatIndex(rhId, cInfo.id)
-        val lastItem = if (i >= 0) chats[i].chatItems.lastOrNull()?.takeIf { it.id == itemText.chatItemId } else null
-        val mentionCounted = i >= 0 && itemText.mentionAdded && secondaryContextFilter == null
-        if (lastItem != null || mentionCounted) {
-          val chat = chats[i]
-          val wasUnread = chat.unreadTag
-          chats[i] = chat.copy(
-            chatItems = if (lastItem != null) arrayListOf(lastItem.withText(itemText)) else chat.chatItems,
-            chatStats = if (mentionCounted) chat.chatStats.copy(unreadMentions = chat.chatStats.unreadMentions + 1) else chat.chatStats
-          )
-          if (mentionCounted) updateChatTagReadInPrimaryContext(chats[i], wasUnread)
-        }
-      }
-      withContext(Dispatchers.Main) {
-        if (chatId.value == cInfo.id) {
-          val items = chatItems.value
-          val itemIndex = items.indexOfFirst { it.id == itemText.chatItemId }
-          if (itemIndex >= 0 && chatItemBelongsToScope(cInfo, items[itemIndex])) {
-            items[itemIndex] = items[itemIndex].withText(itemText)
-          }
-        }
-      }
-    }
-
     private fun replaceLoadedChatItem(cItem: ChatItem): Boolean {
       if (cItem.isDeletedContent || cItem.meta.itemDeleted != null) {
         AudioPlayer.stop(cItem)
@@ -3696,23 +3669,6 @@ class AChatItemUpdate (
 )
 
 @Serializable
-class ChatItemText (
-  val chatInfo: ChatInfo,
-  val chatItemId: Long,
-  val chatDir: CIDirection,
-  val forwardedByMember: Long? = null,
-  val text: String,
-  val formattedText: List<FormattedText>? = null,
-  val markdownBlocks: List<MarkdownBlock>? = null,
-  val mentions: Map<String, CIMention>,
-  val userMention: Boolean,
-  val mentionAdded: Boolean,
-  val notify: Boolean,
-  val itemPartial: Boolean? = null,
-  val addedText: String? = null
-)
-
-@Serializable
 class ACIReaction(
   val chatInfo: ChatInfo,
   val chatReaction: CIReaction
@@ -3785,19 +3741,6 @@ data class ChatItem (
   val isRcvNew: Boolean get() = meta.isRcvNew
 
   fun isAsNew(prevItem: ChatItem): Boolean = meta.itemTs != prevItem.meta.itemTs
-
-  fun withText(itemText: ChatItemText): ChatItem =
-    if (content is CIContent.RcvMsgContent) {
-      copy(
-        content = CIContent.RcvMsgContent(content.msgContent.withText(itemText.text)),
-        formattedText = itemText.formattedText,
-        markdownBlocks = itemText.markdownBlocks,
-        mentions = itemText.mentions,
-        meta = meta.copy(itemText = itemText.text, userMention = itemText.userMention)
-      )
-    } else {
-      this
-    }
 
   val allowAddReaction: Boolean get() =
     meta.itemDeleted == null && !isLiveDummy && (reactions.count { it.userReacted } < 3)
@@ -5253,19 +5196,6 @@ sealed class MsgContent {
     when (this) {
       is MCVoice -> true
       else -> false
-    }
-
-  fun withText(text: String): MsgContent =
-    when (this) {
-      is MCText -> MCText(text)
-      is MCLink -> MCLink(text, preview)
-      is MCImage -> MCImage(text, image)
-      is MCVideo -> MCVideo(text, image, duration)
-      is MCVoice -> MCVoice(text, duration)
-      is MCFile -> MCFile(text)
-      is MCReport -> MCReport(text, reason)
-      is MCChat -> MCChat(text, chatLink, ownerSig)
-      is MCUnknown -> MCUnknown(type, text, json)
     }
 
   val isMediaOrFileAttachment: Boolean get() =
