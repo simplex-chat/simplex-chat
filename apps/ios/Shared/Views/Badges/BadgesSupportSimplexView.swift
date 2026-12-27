@@ -17,6 +17,7 @@ struct BadgesSupportSimplexView: View {
     // reserve nav-bar space like a NavigationLink push does, so the title lands too close to the top
     var showsAsSheet: Bool = false
     var servedByAppStore: Bool? = nil
+    var browserAllowed: Bool? = nil
     @State private var whyBuiltActive = false
     @State private var howItWorksActive = false
     @State private var chooseLevelActive = false
@@ -51,7 +52,7 @@ struct BadgesSupportSimplexView: View {
                         chooseLevelButton()
                             .padding(.vertical, 10)
                         Group {
-                            if badgeBrowserAllowed {
+                            if browserAllowed ?? badgeBrowserAllowed {
                                 buyInBrowserButton()
                             } else {
                                 RedeemCodeButton()
@@ -232,7 +233,7 @@ struct PhoneSupporterHero: View {
 struct BadgesSupportSimplexView_Previews: PreviewProvider {
     static var previews: some View {
         NavigationView {
-            BadgesSupportSimplexView(servedByAppStore: true)
+            BadgesSupportSimplexView(servedByAppStore: true, browserAllowed: false)
         }
     }
 }

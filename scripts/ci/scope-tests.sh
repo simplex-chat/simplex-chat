@@ -58,8 +58,23 @@ case "${1:-}" in
     ulimit -c 0
     ENS_CONTRACTS_DIR="$tools/ens-contracts" ANVIL="$tools/anvil" scripts/store-service/dev/contract-run.sh
     ;;
+  relay)
+    cd scripts/relay
+    export COMPOSE_PROJECT_NAME=relay-test
+    cp .env.example .env
+    echo RELAY_OWN_SERVER_DOMAINS=simplex.im >> .env
+    sudo mkdir -p /var/www/relay-web-channels/channel out
+    sudo chown -R 1000:1000 /var/www/relay-web-channels out
+    sudo rm -f out/relay-address.txt
+    docker compose build
+    trap 'docker compose logs relay; docker compose down -v' EXIT
+    docker compose up -d
+    timeout 300 sh -c 'until [ -s out/relay-address.txt ]; do sleep 5; done'
+    sleep 30
+    [ "$(docker inspect -f '{{.RestartCount}} {{.State.Running}}' chat-relay)" = "0 true" ]
+    ;;
   *)
-    echo "usage: $0 badge-web | ci-scripts | website | mcp | support-bot | support-bot-light | names-page | names-e2e" >&2
+    echo "usage: $0 badge-web | ci-scripts | website | mcp | support-bot | support-bot-light | names-page | names-e2e | relay" >&2
     exit 1
     ;;
 esac

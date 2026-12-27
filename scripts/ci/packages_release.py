@@ -11,7 +11,7 @@ check-pins        check the pins of the packages against the published releases
 download          download a release asset and check its digest
 download-pinned   download a pinned asset and check its pin
 changes           print whether the changes since a commit touch the chat core, the add-on, each build of build.yml and each scope of scope-tests.sh
-scopes            print every scope of scope-tests.sh
+scopes            print every scope of scope-tests.sh, except those tested only when changed
 build-plan        print the platforms to test the packages on, none when build.yml builds the core for the pull request
 prepare           update pins and versions of the packages
 publish-plan      print the package versions that are not published yet
@@ -74,8 +74,8 @@ BUILD_CHANGES = {
         ".github/actions/**",
         ".github/changelog_conf.json",
     ],
-    "kotlin": ["apps/multiplatform/**", "tests/fixtures/api/**", "Dockerfile*", ".github/workflows/build.yml", ".github/actions/**"],
-    "ios": ["apps/ios/**", "tests/fixtures/api/**", "scripts/ci/ios-stub-libs.sh"],
+    "kotlin": ["apps/multiplatform/**", "tests/fixtures/api/**", ".github/workflows/build.yml", ".github/workflows/linux-apps.yml", ".github/actions/**"],
+    "ios": ["apps/ios/**", "tests/fixtures/api/**", "scripts/ci/ios-stub-libs.sh", "scripts/ci/ios-sim/snapshots.sh", ".github/workflows/ios.yml"],
     "ios-core": ["flake.nix", "flake.lock", "scripts/nix/**", "cabal.project", "simplex-chat.cabal"],
     "packages": [
         "packages/simplex-chat-nodejs/**",
@@ -85,6 +85,8 @@ BUILD_CHANGES = {
     ],
     "android": [
         ".github/workflows/android-emu.yml",
+        ".github/workflows/linux-apps.yml",
+        ".github/workflows/android-armv7a.yml",
         "scripts/ci/android/**",
         ":!scripts/ci/android/README.md",
         "scripts/ci/desktop-linux/earlier-run.sh",
@@ -93,8 +95,8 @@ BUILD_CHANGES = {
         "scripts/nix/**",
         "cabal.project",
     ],
-    "desktop-linux": [".github/workflows/desktop-linux.yml", "scripts/ci/desktop-linux/**", ":!scripts/ci/desktop-linux/README.md", "cabal.project"],
-    "ios-sim": [".github/workflows/ios-sim.yml", "scripts/ci/ios-sim/**", ":!scripts/ci/ios-sim/README.md"],
+    "desktop-linux": [".github/workflows/desktop-linux.yml", ".github/workflows/linux-apps.yml", "scripts/ci/desktop-linux/**", ":!scripts/ci/desktop-linux/README.md", "cabal.project"],
+    "ios-sim": [".github/workflows/ios-sim.yml", ".github/workflows/ios.yml", "scripts/ci/ios-sim/**", ":!scripts/ci/ios-sim/README.md"],
     "vlc": [
         "scripts/desktop/*vlc*",
         "scripts/ci/vlc-test.py",
@@ -124,7 +126,9 @@ SCOPE_CHANGES = {
     "support-bot-light": ["apps/simplex-support-bot-light/**", "packages/simplex-chat-python/**"],
     "names-page": ["apps/simplex-domains", "tests/fixtures/store-service/rest-api/**"],
     "names-e2e": ["apps/simplex-store-service/**", "tests/Bots/StoreService/**", "tests/fixtures/store-service/rest-api/**", "apps/simplex-domains", "scripts/store-service/**"],
+    "relay": ["scripts/relay/**"],
 }
+CHANGED_ONLY_SCOPES = {"relay"}
 CABAL_FILE = "simplex-chat.cabal"
 CABAL_VERSION = re.compile(r"^(version:\s*)(\S+)", re.M)
 TYPES_SOURCES = [f"{TYPES_DIR}/src"]
@@ -1087,7 +1091,7 @@ def main(argv: list[str]) -> None:
     elif args.command == "changes":
         changes(args.base)
     elif args.command == "scopes":
-        print(f"scopes={' '.join(SCOPE_CHANGES)}")
+        print(f"scopes={' '.join(scope for scope in SCOPE_CHANGES if scope not in CHANGED_ONLY_SCOPES)}")
     elif args.command == "build-plan":
         print_build_plan(args)
     elif args.command == "prepare":

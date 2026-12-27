@@ -21,8 +21,8 @@ These approaches are not mutually exclusive, most likely they need to be combine
 
 As the group design remains decentralized, some members can obviously modify the code of the client software to post content in violation of their current permissions. But as the same restrictions would be applied by other clients, they simply won't see this content, and the scoring mechanics can further penalize it.
 
-Both solutions rely on group state being consistent, so some of the improvements for group consistency from [the previous RFC](./2023-05-02-groups.md) are required for them to work reliably.
+Both solutions rely on group state being consistent, so some of the improvements for group consistency from [the previous RFC](./rejected/2023-05-02-groups.md) are required for them to work reliably.
 
 The actual scoring mechanics require formalization. The initial point can be made the same as on some combination of Reddit and Habr.com ideas, and then tweaked to take into account that the reputation scores are community-wide and group-wide.
 
-Once SimpleX adds [identity layer](./2021-12-11-identity.md), the discovery server can start supporting the reputation scoring for the identity across multiple communities for people who opt in into it.
+Once SimpleX adds [identity layer](./rejected/2021-12-11-identity.md), the discovery server can start supporting the reputation scoring for the identity across multiple communities for people who opt in into it.

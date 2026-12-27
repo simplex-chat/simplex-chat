@@ -41,7 +41,7 @@ package entropy
     flags: +DoNotGetEntropy
 EOF
 
-cabal build -j lib:simplex-chat
+cabal build -j --ghc-options=-O0 lib:simplex-chat
 
 build_dir=dist-newstyle/build/aarch64-osx/ghc-$ghc_ver/simplex-chat-$version/build
 ls -la "$build_dir"/libHSsimplex-chat-*

@@ -7,6 +7,7 @@ final class MarkdownFileTests: XCTestCase {
     @MainActor
     func testCopyAsksAbove128KB() async throws {
         let text = "alpha\n\ngamma"
+        defer { UIPasteboard.general.items = [] }
         UIPasteboard.general.string = "unchanged"
         copyMarkdownFile(CIFile.getSample(fileSize: 131_072), text)
         XCTAssertEqual(UIPasteboard.general.string, text)

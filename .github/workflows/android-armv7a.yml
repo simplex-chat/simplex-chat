@@ -1,0 +1,157 @@
+name: android-armv7a
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  JAVA_VER: 17
+  CORE32_PKG: android-core-armeabi-v7a.tar.gz
+  APK32: android-foss-armeabi-v7a-debug.apk
+
+jobs:
+  armv7a:
+    name: Android armv7a
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+        with:
+          submodules: recursive
+          fetch-depth: 0
+          filter: tree:0
+
+      - name: Show runner
+        run: |
+          lsb_release -ds
+          nproc
+          free -h
+          df -h /
+
+      # artifacts are named after the sources they are built from, so a run uses one that an earlier run uploaded
+      - name: Artifact names
+        id: names
+        run: echo "core32=android-core-armeabi-v7a-${{ hashFiles('src/**', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'flake.nix', 'flake.lock', 'scripts/nix/**', 'scripts/ci/android/build-core.sh') }}" >> "$GITHUB_OUTPUT"
+
+      - name: Find core library
+        id: core32
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/ci/desktop-linux/earlier-run.sh "${{ steps.names.outputs.core32 }}"
+
+      - name: Restore Nix store from cache
+        if: steps.core32.outputs.run-id == ''
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/nix-cache
+          key: nix-android-armv7a-${{ hashFiles('flake.nix', 'flake.lock', 'cabal.project', 'scripts/nix/**') }}
+          restore-keys: nix-android-armv7a-
+
+      - name: Build core library
+        id: build-core
+        if: steps.core32.outputs.run-id == ''
+        env:
+          NIX_CACHE_DIR: /home/runner/nix-cache
+        run: scripts/ci/android/build-core.sh ~/core/${{ env.CORE32_PKG }} armv7a
+
+      - name: Upload core library
+        if: steps.build-core.outcome == 'success'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.names.outputs.core32 }}
+          path: ~/core/${{ env.CORE32_PKG }}
+          compression-level: 0
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Download core library
+        if: steps.core32.outputs.run-id != ''
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ steps.names.outputs.core32 }}
+          path: ~/core
+          run-id: ${{ steps.core32.outputs.run-id }}
+          github-token: ${{ github.token }}
+
+      - name: Install core library
+        run: scripts/ci/android/install-core.sh ~/core/${{ env.CORE32_PKG }} armeabi-v7a
+
+      - name: Setup Java
+        uses: actions/setup-java@v5
+        with:
+          distribution: corretto
+          java-version: ${{ env.JAVA_VER }}
+
+      - name: Restore Gradle cache
+        id: gradle-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: gradle-android-${{ hashFiles('apps/multiplatform/**/*.gradle.kts', 'apps/multiplatform/gradle.properties', 'apps/multiplatform/gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: |
+            gradle-android-
+            gradle-
+
+      - name: Build app
+        id: build
+        working-directory: apps/multiplatform
+        run: |
+          printf 'application_id.suffix=.debug\napp.name=SimpleX Debug\n' > local.properties
+          ./gradlew --no-daemon --console=plain -Psimplex.assets.dir=../../assets -Pandroid.injected.build.abi=armeabi-v7a :android:assembleFossDebug
+          mkdir -p "$RUNNER_TEMP/apk"
+          ls -la android/build/intermediates/apk/foss/debug
+          cp "android/build/intermediates/apk/foss/debug/$APK32" "$RUNNER_TEMP/apk"
+          unzip -l "$RUNNER_TEMP/apk/$APK32" | grep -E ' lib/'
+
+      - name: Save Gradle cache
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.gradle-cache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper
+          key: ${{ steps.gradle-cache.outputs.cache-primary-key }}
+
+      - name: Upload app
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-app-armeabi-v7a
+          path: ${{ runner.temp }}/apk/${{ env.APK32 }}
+          compression-level: 0
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Check core imports
+        run: python3 scripts/ci/android/check-imports.py "$RUNNER_TEMP/apk/$APK32" armeabi-v7a "$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/arm-linux-androideabi/26"
+
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libpulse0 libegl1
+          dpkg-query -W libpulse0 libegl1
+
+      - name: Install emulator and system image
+        run: scripts/ci/android/install-sdk.sh "$RUNNER_TEMP/android-sdk" 30
+
+      - name: Boot emulator
+        run: scripts/ci/android/emulator.sh start "$RUNNER_TEMP/smoke-test"
+
+      - name: Run smoke test
+        env:
+          APP_PACKAGE: chat.simplex.app.debug
+        run: scripts/ci/android/smoke-test.sh "$RUNNER_TEMP/apk/$APK32" "$RUNNER_TEMP/smoke-test"
+
+      - name: Upload smoke test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-armv7a-smoke-test
+          path: ${{ runner.temp }}/smoke-test
+          retention-days: 3
+          if-no-files-found: warn
