@@ -2069,6 +2069,7 @@ class Format_chainAddressLink(TypedDict):
 class Format_command(TypedDict):
     type: Literal["command"]
     commandStr: str
+    edit: bool
 
 class Format_mention(TypedDict):
     type: Literal["mention"]

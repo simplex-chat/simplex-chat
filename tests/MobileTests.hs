@@ -217,7 +217,7 @@ testPreviewsFixture ps = do
     execChatCommand' (APIAcceptConditions conditionsId $ L.fromList [opId | ServerOperator {operatorId = DBEntityId opId, enabled = True} <- serverOperators]) 0 `runReaderT` cc
   Right (CRUserServers _ userServers) <- execChatCommand' (APIGetUserServers 1) 0 `runReaderT` cc
   let userServersJSON = LB.unpack $ J.encode userServers
-  responses <- fixtureResponses cc FixtureRequests {frMarkdown = "hello" : chainAddressTexts, frUris = [], frCommands = startCommands <> previewCommands <> ["/_validate_servers 1 " <> userServersJSON]}
+  responses <- fixtureResponses cc FixtureRequests {frMarkdown = "hello" : "/filter 2" : "Which one is faster?" : chainAddressTexts, frUris = [], frCommands = startCommands <> previewCommands <> ["/_validate_servers 1 " <> userServersJSON]}
   servers <- mapM (\s -> (JK.fromString s J..=) <$> (either fail pure (J.eitherDecode $ chatParseServer $ BS.pack s) :: IO J.Value)) serverAddresses
   validNames <- mapM (\n -> (JK.fromString n J..=) <$> (peekCString =<< cChatValidName =<< newCString n)) [""]
   jsonLengths <- mapM (\s -> (JK.fromString s J..=) . (fromIntegral :: CInt -> Int) <$> (cChatJsonLength =<< newCString s)) [""]
