@@ -16,6 +16,23 @@ class AChatItem(TypedDict):
     chatInfo: "ChatInfo"
     chatItem: "ChatItem"
 
+# Message with updated text: the whole text, its markdown and mentions.
+
+class AChatItemText(TypedDict):
+    chatInfo: "ChatInfo"
+    chatItemId: int  # int64
+    chatDir: "CIDirection"
+    forwardedByMember: NotRequired[int]  # int64
+    text: str
+    formattedText: NotRequired[list["FormattedText"]]
+    markdownBlocks: NotRequired[list["MarkdownBlock"]]  # non-empty
+    mentions: dict[str, "CIMention"]
+    userMention: bool
+    mentionAdded: bool
+    notify: bool
+    itemPartial: NotRequired[bool]
+    addedText: NotRequired[str]
+
 # Updated message, with the message before the update.
 
 class AChatItemUpdate(TypedDict):

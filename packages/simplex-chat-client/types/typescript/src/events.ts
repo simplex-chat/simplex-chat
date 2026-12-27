@@ -14,6 +14,7 @@ export type ChatEvent =
   | CEvt.ChatItemReaction
   | CEvt.ChatItemsDeleted
   | CEvt.ChatItemUpdated
+  | CEvt.ChatItemTextUpdated
   | CEvt.GroupChatItemsDeleted
   | CEvt.ChatItemsStatusesUpdated
   | CEvt.ReceivedGroupInvitation
@@ -71,6 +72,7 @@ export namespace CEvt {
     | "chatItemReaction"
     | "chatItemsDeleted"
     | "chatItemUpdated"
+    | "chatItemTextUpdated"
     | "groupChatItemsDeleted"
     | "chatItemsStatusesUpdated"
     | "receivedGroupInvitation"
@@ -186,6 +188,12 @@ export namespace CEvt {
     type: "chatItemUpdated"
     user: T.User
     chatItemUpdate: T.AChatItemUpdate
+  }
+
+  export interface ChatItemTextUpdated extends Interface {
+    type: "chatItemTextUpdated"
+    user: T.User
+    chatItemText: T.AChatItemText
   }
 
   export interface GroupChatItemsDeleted extends Interface {
