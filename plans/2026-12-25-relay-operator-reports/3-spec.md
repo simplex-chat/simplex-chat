@@ -842,7 +842,7 @@ Android and desktop, `apps/multiplatform/common/src/commonMain/kotlin/chat/simpl
 | `views/chat/group/ChannelReportView.kt`, new | the report view, with "Report again" |
 | `commonMain/moko-resources/base/strings.xml` | the strings of part 1 |
 | `desktopTest`: `PublicGroupReportTest.kt`, new; `SnapshotTest.kt` | fixture replay; previews of the row states, the two views, the notice items and the relay bar with suspended relays |
-| `desktopTest`: `LinkAlertsTest.kt`, `ModerationTest.kt` | the parameter `openChannelReport` of `GroupChatInfoLayout` |
+| `desktopTest`: `LinkAlertsTest.kt`, `ModerationTest.kt` | the parameter `openChannelReport` of `GroupChatInfoLayout`; in `ModerationTest.kt`, the report row, the report screen over the limit, the relay bar with relays suspended and removed, the menu of the notice item |
 | `apps/multiplatform/spec`, `product` | the views, the API and the impact map |
 
 iOS, `apps/ios`:
@@ -859,6 +859,7 @@ iOS, `apps/ios`:
 | `Shared/Views/Chat/Group/GroupChatInfoView.swift` | the row after `channelRelaysButton()`, a `NavigationLink` |
 | `Shared/Views/Chat/Group/ReportChannelView.swift`, `ChannelReportView.swift`, new | the two views; `project.pbxproj` |
 | `SimpleX Unit Tests/PublicGroupReportTests.swift`, new; `SimpleX Snapshots` | fixture replay; previews, as on Kotlin |
+| `SimpleX Unit Tests/ModerationTests.swift` | the report row, the report screen over the limit, the relay bar with relays suspended and removed |
 | `SimpleX Unit Tests/RecordedCore.swift` | `singleFieldJSON` keeps the value of the field `notice` of an object with the tag `relayNotice` unconverted, with its `type` (RecordedCore.swift:84-97 exempts by tag value; this rule exempts by field) |
 | `spec`, `product`, `CODE.md` document map | the views, the API and the impact map |
 

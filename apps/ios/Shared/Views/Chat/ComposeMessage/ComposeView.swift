@@ -2117,10 +2117,8 @@ func sanitizeMessage(
     return (message: updatedMsg, parsedMsg: updatedParsedMsg, sanitizedPos: sanitizedPos)
 }
 
-private func previewOwnerChannelCompose(suspended: Int, expanded: Bool) -> some View {
-    let groupInfo = previewGroup(.owner, channel: true)
-    let relaysModel = ChannelRelaysModel()
-    relaysModel.set(groupId: groupInfo.groupId, groupRelays: previewChannelRelayMembers.enumerated().map { i, m in
+func previewOwnerChannelRelays(suspended: Int) -> [GroupRelay] {
+    previewChannelRelayMembers.enumerated().map { i, m in
         GroupRelay(
             groupRelayId: m.groupMemberId,
             groupMemberId: m.groupMemberId,
@@ -2128,7 +2126,13 @@ private func previewOwnerChannelCompose(suspended: Int, expanded: Bool) -> some 
             relayStatus: .active,
             deliverySuspended: i < suspended
         )
-    })
+    }
+}
+
+private func previewOwnerChannelCompose(suspended: Int, expanded: Bool) -> some View {
+    let groupInfo = previewGroup(.owner, channel: true)
+    let relaysModel = ChannelRelaysModel()
+    relaysModel.set(groupId: groupInfo.groupId, groupRelays: previewOwnerChannelRelays(suspended: suspended))
     let chatModel = ChatModel()
     chatModel.groupMembers = previewChannelRelayMembers.map { GMember($0) }
     return ComposeView(

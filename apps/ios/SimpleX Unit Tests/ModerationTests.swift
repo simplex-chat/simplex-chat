@@ -20,6 +20,7 @@ final class ModerationTests: RecordedAPITestCase {
         ChatModel.shared.groupMembers = []
         ChatModel.shared.groupMembersIndexes = [:]
         ChatModel.shared.userAddress = nil
+        ChannelRelaysModel.shared.reset()
         AlertManager.shared.presentAlert = false
         try await super.tearDown()
     }
@@ -799,6 +800,67 @@ final class ModerationTests: RecordedAPITestCase {
         let item = ChatItem.getSample(1, .directRcv, .now, "hello")
         try await hosting(composeView(groupChat(groupInfo), ComposeState(contextItem: .reportedItem(chatItem: item, reason: .content)))) {
             try await waitFor { self.accessibilityElement("Report content: only group moderators will see it.") != nil }
+        }
+    }
+
+    @MainActor
+    func testChannelReportRowNeedsRelayThatCanReceiveIt() async throws {
+        try recorded("public-group-reports/report")
+        let groupInfo = previewGroup(.observer, channel: true)
+        ChatModel.shared.groupMembers = previewChannelRelayMembers.map { GMember($0) }
+        try await hosting(groupInfoView(groupInfo)) {
+            try await waitFor { self.accessibilityElement("Report channel to operators") != nil }
+        }
+        ChatModel.shared.groupMembers = previewChannelRelayMembers.map { m in
+            var relay = m
+            relay.activeConn = nil
+            return GMember(relay)
+        }
+        try await hosting(groupInfoView(groupInfo)) {
+            try await waitFor { self.accessibilityElement("Clear conversation") != nil }
+            XCTAssertNil(accessibilityElement("Report channel to operators"))
+        }
+    }
+
+    @MainActor
+    func testChannelOwnerHasNoReportRow() async throws {
+        try recorded("public-group-reports/report")
+        ChatModel.shared.groupMembers = previewChannelRelayMembers.map { GMember($0) }
+        try await hosting(groupInfoView(previewGroup(.owner, channel: true)), loads: ["/_get link #1"]) {
+            try await waitFor { self.accessibilityElement("Clear conversation") != nil }
+            XCTAssertNil(accessibilityElement("Report channel to operators"))
+        }
+    }
+
+    @MainActor
+    func testChannelReportOver300CharactersIsNotSent() async throws {
+        var sent = 0
+        try await hosting(ReportChannelView(reason: .constant(.spam), text: .constant(String(repeating: "a", count: 301)), send: { sent += 1 })) {
+            try await waitFor { self.accessibilityElement("Message too large") != nil }
+            let send = try XCTUnwrap(accessibilityElement("Send"))
+            XCTAssertTrue(send.accessibilityTraits.contains(.notEnabled))
+        }
+        try await hosting(ReportChannelView(reason: .constant(.spam), text: .constant(String(repeating: "a", count: 300)), send: { sent += 1 })) {
+            try await activate("Send")
+            try await waitFor { sent == 1 }
+            XCTAssertNil(accessibilityElement("Message too large"))
+        }
+    }
+
+    @MainActor
+    func testOwnerCantBroadcastWithRelaysSuspendedAndRemoved() async throws {
+        try recorded("public-group-reports/report")
+        let groupInfo = previewGroup(.owner, channel: true)
+        let relays = Array(previewOwnerChannelRelays(suspended: 1).prefix(2))
+        ChannelRelaysModel.shared.set(groupId: groupInfo.groupId, groupRelays: relays)
+        ChatModel.shared.groupMembers = previewChannelRelayMembers.prefix(2).map { m in
+            var relay = m
+            if m.groupMemberId == relays[1].groupMemberId { relay.memberStatus = .memRemoved }
+            return GMember(relay)
+        }
+        try await hosting(composeView(groupChat(groupInfo), ComposeState())) {
+            try await waitFor { self.accessibilityLabels().contains { $0.contains("No active relays") } }
+            XCTAssertTrue(accessibilityLabels().contains { $0.contains("can't broadcast") })
         }
     }
 

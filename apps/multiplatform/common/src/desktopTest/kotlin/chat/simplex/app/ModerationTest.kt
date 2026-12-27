@@ -8,11 +8,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.ClipboardManager
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.longClick
@@ -26,6 +29,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.rightClick
+import androidx.compose.ui.text.AnnotatedString
 import chat.simplex.common.model.*
 import chat.simplex.common.platform.chatParseMarkdown
 import chat.simplex.common.ui.theme.SimpleXTheme
@@ -40,6 +44,7 @@ import chat.simplex.common.views.chat.deleteContactDialog
 import chat.simplex.common.views.chat.group.*
 import chat.simplex.common.views.chat.item.FramedItemView
 import chat.simplex.common.views.chat.item.MarkedDeletedItemView
+import chat.simplex.common.views.chat.item.PreviewChatItemView
 import chat.simplex.common.views.chat.item.markedDeletedText
 import chat.simplex.common.views.chatlist.ArchiveContactAction
 import chat.simplex.common.views.chatlist.DeleteAndBanAction
@@ -63,6 +68,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.Instant
+import kotlinx.serialization.decodeFromString
 import java.time.format.FormatStyle
 import kotlin.test.*
 
@@ -86,6 +92,7 @@ class ModerationTest : RecordedApiTest() {
     ChatModel.groupMembers.value = emptyList()
     ChatModel.groupMembersIndexes.value = emptyMap()
     ChatModel.userAddress.value = null
+    ChannelRelaysModel.reset()
   }
 
   @Test
@@ -718,6 +725,75 @@ class ModerationTest : RecordedApiTest() {
     val reported = ComposeContextItem.ReportedItem(ChatItem.getSampleData(dir = CIDirection.DirectRcv()), ReportReason.Content)
     showView { ComposeViewFor(chat, ComposeState(contextItem = reported, useLinkPreviews = false)) }
     onNodeWithText("Report content: only group moderators will see it.").assertExists()
+  }
+
+  @Test
+  fun channelReportRowNeedsRelayThatCanReceiveIt() = recorded("public-group-reports/report") {
+    chatParseMarkdown = { _ -> "{}" }
+    ChatModel.groupMembers.value = previewChannelRelayMembers
+    showGroupInfo(previewSubscriberChannelInfo, mutableStateOf(null))
+    onNodeWithText("Report channel to operators").assertExists()
+    ChatModel.groupMembers.value = previewChannelRelayMembers.map { it.copy(activeConn = null) }
+    waitForIdle()
+    onNodeWithText("Clear chat").assertExists()
+    onNodeWithText("Report channel to operators").assertDoesNotExist()
+  }
+
+  @Test
+  fun channelOwnerHasNoReportRow() = recorded("public-group-reports/report") {
+    chatParseMarkdown = { _ -> "{}" }
+    ChatModel.groupMembers.value = previewChannelRelayMembers
+    showGroupInfo(previewChannelInfo, mutableStateOf(null))
+    onNodeWithText("Clear chat").assertExists()
+    onNodeWithText("Report channel to operators").assertDoesNotExist()
+  }
+
+  @Test
+  fun channelReportOver300CharactersIsNotSent() = recorded("public-group-reports/report") {
+    var sent = 0
+    val text = mutableStateOf("a".repeat(301))
+    showView { ReportChannelView(remember { mutableStateOf<ReportReason?>(ReportReason.Spam) }, text, send = { sent++ }, close = {}) }
+    onNodeWithText("Message too large").assertExists()
+    press("Send")
+    assertEquals(0, sent)
+    text.value = "a".repeat(300)
+    waitForIdle()
+    onNodeWithText("Message too large").assertDoesNotExist()
+    press("Send")
+    assertEquals(1, sent)
+  }
+
+  @Test
+  fun ownerCantBroadcastWithRelaysSuspendedAndRemoved() = recorded("public-group-reports/report") {
+    chatParseMarkdown = { _ -> "{}" }
+    val (suspended, removed) = previewOwnerChannelRelays(suspended = 1)
+    ChannelRelaysModel.set(previewChannelInfo.groupId, listOf(suspended, removed))
+    ChatModel.groupMembers.value = previewChannelRelayMembers.take(2).map {
+      if (it.groupMemberId == removed.groupMemberId) it.copy(memberStatus = GroupMemberStatus.MemRemoved) else it
+    }
+    showView { ComposeViewFor(groupChat(previewChannelInfo), ComposeState(useLinkPreviews = false)) }
+    onNodeWithText("No active relays").assertExists()
+    onNodeWithText("can't broadcast").assertExists()
+  }
+
+  @Test
+  fun relayNoticeMenuCopiesNoticeWithoutReply() = recorded("public-group-reports/report") {
+    val copied = mutableListOf<String>()
+    val clipboard = object : ClipboardManager {
+      override fun setText(annotatedString: AnnotatedString) { copied += annotatedString.text }
+      override fun getText(): AnnotatedString? = null
+    }
+    val notice = json.decodeFromString<List<API>>(fixtureText("public-group-reports/relay-notices"))
+      .mapNotNull { (it.result as? CR.NewChatItems)?.chatItems?.single()?.chatItem }
+      .first { it.content.text == "Notice: Test *notice*" }
+    setContent {
+      CompositionLocalProvider(LocalClipboardManager provides clipboard) { PreviewChatItemView(notice) }
+    }
+    onNode(hasText("Notice: Test", substring = true), useUnmergedTree = true).performMouseInput { rightClick() }
+    onNodeWithText("Delete").assertExists()
+    onNodeWithText("Reply").assertDoesNotExist()
+    press("Copy")
+    waitUntil(timeoutMillis = 5_000) { copied == listOf("Notice: Test *notice*") }
   }
 
   @Test
