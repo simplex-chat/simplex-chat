@@ -137,6 +137,16 @@ static inline int64_t ceil_div(int64_t side, int64_t divisor)
   return (side + divisor - 1) / divisor;
 }
 
+static inline uint64_t unsigned_at(const uint8_t *bytes, int n, int little_endian)
+{
+  uint64_t value = 0;
+  int i;
+
+  for (i = 0; i < n; i++)
+    value = value << 8 | bytes[little_endian ? n - 1 - i : i];
+  return value;
+}
+
 void unpremultiply(uint8_t *pixels, size_t count);
 
 void premultiply(uint8_t *p, uint32_t layout, size_t count);

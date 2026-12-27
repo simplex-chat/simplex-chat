@@ -221,16 +221,6 @@ static toff_t input_size(thandle_t handle)
   return ((Input *)handle)->size;
 }
 
-static uint64_t unsigned_at(const uint8_t *bytes, int n, int little_endian)
-{
-  uint64_t value = 0;
-  int i;
-
-  for (i = 0; i < n; i++)
-    value = value << 8 | bytes[little_endian ? n - 1 - i : i];
-  return value;
-}
-
 static const char *failure(void)
 {
   return guest_message(reported[0] ? reported : "invalid TIFF");

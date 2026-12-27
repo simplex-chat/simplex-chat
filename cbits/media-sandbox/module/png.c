@@ -71,11 +71,6 @@ static void close_png(Png *p)
   free(p->block);
 }
 
-static uint32_t big_endian(const uint8_t *bytes)
-{
-  return (uint32_t)bytes[0] << 24 | (uint32_t)bytes[1] << 16 | (uint32_t)bytes[2] << 8 | bytes[3];
-}
-
 static void empty_chunk(Png *p, const uint8_t *type)
 {
   const uLong crc = crc32(crc32(0, Z_NULL, 0), type, 4);
@@ -112,7 +107,7 @@ static const char *next_chunk(Png *p)
     memcpy(header, p->block + (at - p->block_start), CHUNK_HEADER_SIZE);
   else
     input_read(at, header, CHUNK_HEADER_SIZE);
-  length = big_endian(header);
+  length = (uint32_t)unsigned_at(header, 4, 0);
   p->chunk_end = at + CHUNK_OVERHEAD + length;
   if (length > PNG_UINT_31_MAX || !chunk_type(header + 4))
     return NULL;

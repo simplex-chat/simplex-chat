@@ -337,13 +337,9 @@ const char *resize_rows(uint32_t width, uint32_t height, uint32_t resized_width,
 
 static int field(const uint8_t *tiff, size_t size, int little_endian, uint64_t at, int n, uint64_t *value)
 {
-  int i;
-
   if (at > size || size - at < (uint64_t)n)
     return 0;
-  *value = 0;
-  for (i = 0; i < n; i++)
-    *value = *value * 256 + tiff[at + (little_endian ? n - 1 - i : i)];
+  *value = unsigned_at(tiff + at, n, little_endian);
   return 1;
 }
 
@@ -427,16 +423,6 @@ static uint8_t *crop_square(const uint8_t *pixels, uint32_t *width, uint32_t *he
   return output;
 }
 
-static uint64_t unsigned_be(const uint8_t *p, size_t n)
-{
-  uint64_t value = 0;
-  size_t i;
-
-  for (i = 0; i < n; i++)
-    value = value * 256 + p[i];
-  return value;
-}
-
 static int icc_primaries(const uint8_t *profile, size_t size, int64_t primaries[9])
 {
   static const char *const tags[3] = {"rXYZ", "gXYZ", "bXYZ"};
@@ -446,7 +432,7 @@ static int icc_primaries(const uint8_t *profile, size_t size, int64_t primaries[
 
   if (size < 132 || memcmp(profile + 16, "RGB ", 4) || memcmp(profile + 20, "XYZ ", 4))
     return 0;
-  table_size = 12 * unsigned_be(profile + 128, 4);
+  table_size = 12 * unsigned_at(profile + 128, 4, 0);
   if (132 + table_size > size)
     return 0;
   table = profile + 132;
@@ -455,12 +441,12 @@ static int icc_primaries(const uint8_t *profile, size_t size, int64_t primaries[
       ;
     if (at >= table_size)
       return 0;
-    offset = unsigned_be(table + at + 4, 4);
-    tag_size = unsigned_be(table + at + 8, 4);
+    offset = unsigned_at(table + at + 4, 4, 0);
+    tag_size = unsigned_at(table + at + 8, 4, 0);
     if (tag_size < 20 || offset + tag_size > size || memcmp(profile + offset, "XYZ ", 4))
       return 0;
     for (i = 0; i < 3; i++)
-      primaries[t * 3 + i] = (int32_t)(uint32_t)unsigned_be(profile + offset + 8 + 4 * i, 4);
+      primaries[t * 3 + i] = (int32_t)(uint32_t)unsigned_at(profile + offset + 8 + 4 * i, 4, 0);
   }
   return 1;
 }

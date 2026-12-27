@@ -112,13 +112,9 @@ static const char *read_whole(size_t size)
 
 static uint32_t dib_field(const uint8_t *dib, size_t size, uint32_t info_size, uint32_t offset, uint32_t length)
 {
-  uint32_t value = 0;
-
   if (offset + length > info_size || offset + length > size)
     return 0;
-  while (length--)
-    value = value << 8 | dib[offset + length];
-  return value;
+  return (uint32_t)unsigned_at(dib + offset, (int)length, 1);
 }
 
 static void write_le32(uint8_t *bytes, uint64_t value)
