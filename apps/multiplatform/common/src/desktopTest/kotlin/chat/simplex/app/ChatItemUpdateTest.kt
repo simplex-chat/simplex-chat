@@ -60,6 +60,15 @@ class ChatItemUpdateTest {
   }
 
   @Test
+  fun editRightAfterItsMessageReplacesIt() = recorded("updates/direct-edit") { (received, edited) ->
+    listChat(received)
+    openChat(received)
+    receive(received)
+    receive(edited)
+    assertEquals(listOf("hello there"), loadedTexts())
+  }
+
+  @Test
   fun updateOfItemNotLoadedInsertsNothing() = recorded("updates/direct-edit") { (received, edited, next, earlierEdited) ->
     listChat(received)
     receive(received)
