@@ -1261,6 +1261,38 @@ SEARCH i USING INDEX idx_chat_items_groups_history (user_id=? AND group_id=? AND
 SEARCH s USING COVERING INDEX idx_group_snd_item_statuses_chat_item_id_group_member_id (chat_item_id=? AND group_member_id=?) LEFT-JOIN
 
 Query: 
+            SELECT i.chat_item_id, i.item_content, i.parts_expected, i.user_mention, i.item_status = ?, i.item_deleted, i.item_priority,
+              EXISTS (SELECT 1 FROM chat_item_mentions m WHERE m.chat_item_id = i.chat_item_id),
+              EXISTS (SELECT 1 FROM chat_item_versions v WHERE v.chat_item_id = i.chat_item_id)
+            FROM chat_items i
+            WHERE i.user_id = ? AND i.contact_id = ? AND i.shared_msg_id = ? AND i.parts_expected IS NOT NULL
+          
+Plan:
+SEARCH i USING INDEX idx_chat_items_direct_shared_msg_id (user_id=? AND contact_id=? AND shared_msg_id=?)
+CORRELATED SCALAR SUBQUERY 1
+SEARCH m USING COVERING INDEX idx_chat_item_mentions_chat_item_id (chat_item_id=?)
+CORRELATED SCALAR SUBQUERY 2
+SEARCH v USING COVERING INDEX idx_chat_item_versions_chat_item_id (chat_item_id=?)
+
+Query: 
+            SELECT i.chat_item_id, i.item_content, i.parts_expected, i.user_mention, i.item_status = ?, i.item_deleted, i.item_priority,
+              EXISTS (SELECT 1 FROM chat_item_mentions m WHERE m.chat_item_id = i.chat_item_id),
+              EXISTS (SELECT 1 FROM chat_item_versions v WHERE v.chat_item_id = i.chat_item_id),
+              i.group_member_id, i.group_scope_tag, i.group_scope_group_member_id
+            FROM chat_items i
+            WHERE i.user_id = ? AND i.group_id = ? AND i.shared_msg_id = ? AND i.parts_expected IS NOT NULL
+              AND (i.group_member_id = ? OR i.group_member_id IS NULL)
+            ORDER BY i.chat_item_id DESC
+            LIMIT 1
+          
+Plan:
+SEARCH i USING INDEX idx_chat_items_group_id_shared_msg_id (group_id=? AND shared_msg_id=?)
+CORRELATED SCALAR SUBQUERY 1
+SEARCH m USING COVERING INDEX idx_chat_item_mentions_chat_item_id (chat_item_id=?)
+CORRELATED SCALAR SUBQUERY 2
+SEARCH v USING COVERING INDEX idx_chat_item_versions_chat_item_id (chat_item_id=?)
+
+Query: 
             SELECT ldn_suffix FROM display_names
             WHERE user_id = ? AND ldn_base = ?
             ORDER BY ldn_suffix DESC
@@ -4919,6 +4951,15 @@ SCALAR SUBQUERY 1
 SEARCH p USING INDEX idx_badge_purchases_store_receipt (badge_store_receipt_id=?)
 
 Query: 
+        UPDATE chat_item_versions SET msg_content = ?
+        WHERE chat_item_version_id = (SELECT MAX(chat_item_version_id) FROM chat_item_versions WHERE chat_item_id = ?)
+      
+Plan:
+SEARCH chat_item_versions USING INTEGER PRIMARY KEY (rowid=?)
+SCALAR SUBQUERY 1
+SEARCH chat_item_versions USING COVERING INDEX idx_chat_item_versions_chat_item_id (chat_item_id=?)
+
+Query: 
         UPDATE chat_items
         SET item_deleted = 1, item_deleted_ts = ?, item_deleted_by_group_member_id = ?, item_content = ?, item_text = ?, updated_at = ?
         WHERE user_id = ? AND group_id = ? AND chat_item_id = ?
@@ -5947,6 +5988,14 @@ Plan:
 SEARCH chat_item_versions USING INTEGER PRIMARY KEY (rowid=?)
 SCALAR SUBQUERY 1
 SEARCH chat_item_versions USING COVERING INDEX idx_chat_item_versions_chat_item_id (chat_item_id=?)
+
+Query: 
+      UPDATE chat_items
+      SET item_content = ?, item_text = ?, has_link = ?, user_mention = ?, parts_expected = ?, updated_at = ?
+      WHERE chat_item_id = ?
+    
+Plan:
+SEARCH chat_items USING INTEGER PRIMARY KEY (rowid=?)
 
 Query: 
       UPDATE chat_items
