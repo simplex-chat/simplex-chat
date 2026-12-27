@@ -2958,6 +2958,7 @@ export namespace Format {
   export interface Command extends Interface {
     type: "command"
     commandStr: string
+    edit: boolean
   }
 
   export interface Mention extends Interface {
