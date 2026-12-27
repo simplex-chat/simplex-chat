@@ -787,6 +787,10 @@ testGroupLongMessageLost =
       bob <# "#team alice> start"
       bob <# "#team alice> hello"
       lastItemsPartial bob 2 `shouldReturn` [("start", False, Just True), ("hello", False, Nothing)]
+      agentSendBody alice bobConnId $ chatMsgToBody $ ChatMessage supportedChatVRange (Just $ SharedMsgId "\1\2\3\5") $
+        XMsgUpdate (SharedMsgId "\1\2\3\4") (MCText "start") M.empty Nothing Nothing Nothing Nothing MPNormal Nothing Nothing
+      bob <# "#team alice> start"
+      lastItemsPartial bob 2 `shouldReturn` [("start", False, Nothing), ("hello", False, Nothing)]
 
 testGroupLongMessageLinks :: HasCallStack => TestParams -> IO ()
 testGroupLongMessageLinks =
@@ -814,6 +818,9 @@ testGroupLongMessageLinks =
       sendBody "\1\2\3\7" $ XMsgCont (SharedMsgId "\1\2\3\6") link
       alice <## (' ' : inv)
       alice #$> ("/_get chat #1 count=100 search=start", chat, [(0, "start")])
+      sendBody "\1\2\3\8" $ XMsgNew $ msgHead (T.pack inv) [" rest"]
+      alice <# "#team bob> SimpleX links: received, prohibited"
+      lastItemsPartial alice 1 `shouldReturn` [("SimpleX links: received, prohibited", False, Nothing)]
 
 testGroupLongMessageDropped :: HasCallStack => TestParams -> IO ()
 testGroupLongMessageDropped =

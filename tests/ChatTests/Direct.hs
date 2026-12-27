@@ -1374,10 +1374,13 @@ testLongMessageSndError =
       agentMsgError alice bobConnId cont
       alice <## "internal error: test"
       sndItemStatus alice rcvdId `shouldReturn` "snd_rcvd ok complete"
+      Right _ <- sendChatCmdStr (chatController alice) ("/_update item @2 " <> rcvdId <> " text " <> multilineText 'b' 16)
+      receiveLongText bob "alice> [edited] " "" $ multilineText 'b' 16
       alice #> "@bob hi"
       bob <# "alice> hi"
       shortId <- lastItemId alice
       sndItemStatus alice shortId `shouldEventuallyReturn` "snd_rcvd ok complete"
+      drop 3 <$> itemDeliveryStatuses alice rcvdId `shouldReturn` ["snd_sent", "snd_sent"]
       Right _ <- sendChatCmdStr (chatController alice) ("/_update item @2 " <> shortId <> " text hi there")
       bob <# "alice> [edited] hi there"
       pendingDeliveries alice shortId `shouldEventuallyReturn` 0

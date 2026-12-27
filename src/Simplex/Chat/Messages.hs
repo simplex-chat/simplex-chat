@@ -1270,7 +1270,7 @@ attachMsgConts = uncurry (<>) . foldr addMsg ([], [])
     addMsg (ACMEventTag _ XMsgCont_, cont) (conts, msgs) = (cont : conts, msgs)
     addMsg (_, msg) (conts, msgs) = ([], msg {msgConts = conts} : msgs)
 
-data ExpectedParts = ExpectedParts {nextParts :: NonEmpty MsgPart, headMentions :: Map MemberName MsgMention}
+data ExpectedParts = ExpectedParts {nextParts :: NonEmpty MsgPart, headMentions :: Map MemberName MsgMention, headEdit :: Bool}
 
 data MsgPartRole = MPRFirst | MPRMiddle | MPRLast
   deriving (Eq, Show)

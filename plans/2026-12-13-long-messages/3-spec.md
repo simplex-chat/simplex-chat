@@ -117,8 +117,9 @@ CEvtChatItemTextUpdated {user :: User, chatItemText :: AChatItemText}
 ### 1.3. Store, `Store/Messages.hs`
 
 ```haskell
--- Messages.hs: the parts still expected and the head's mentions, the JSON of parts_expected
-data ExpectedParts = ExpectedParts {nextParts :: NonEmpty MsgPart, headMentions :: Map MemberName MsgMention}
+-- Messages.hs: the parts still expected, the head's mentions and whether it is an edit, the JSON of parts_expected
+data ExpectedParts = ExpectedParts
+  {nextParts :: NonEmpty MsgPart, headMentions :: Map MemberName MsgMention, headEdit :: Bool}
 -- Store/Messages.hs: Nothing when the item is complete; no write when both are Nothing
 setItemParts :: DB.Connection -> Maybe ExpectedParts -> ChatItem c d -> IO (ChatItem c d)
 -- the columns of the item that expects a continuation, read by one query:
@@ -181,7 +182,7 @@ silentMsgConts :: [Either ChatError SndMessage] -> Set MessageId
 -- the agent request of a batch, for one connection; silent when all its messages are silent continuations
 msgBatchReq :: Connection -> MsgFlags -> Set MessageId -> (MsgBody -> ValueOrRef MsgBody) -> MsgBatch -> ChatMsgReq
 
--- Library/Subscriber.hs, local in processAgentMessageConn; the result Bool: the message completed, for its receipt
+-- Library/Subscriber.hs, local in processAgentMessageConn; the result Bool: a new message completed, for its receipt
 continueDirectMessage :: Contact -> SharedMsgId -> Text -> CM Bool
 -- the Bool argument: the notification that the sender requested for the block
 continueGroupMessage ::
@@ -567,6 +568,7 @@ Sends compress to 13,380 bytes when the chat's connection has post-quantum suppo
 - Delivery receipts (D40): the recipient decides after processing a message.
   It sends one for `x.msg.new`, as on master, and for the `x.msg.cont` that completes its message
   (`continueDirectMessage` and `continueGroupMessage` return whether they completed it).
+  The continuations of an edit get none, as edits on master (`headEdit`).
 - The head and the last continuation request the message's notification, from the sender and from relays.
   The continuations between them do not (D17).
 - Relays and admins forward `x.msg.cont` as `x.msg.update`: `isForwardedGroupMsg`.
@@ -746,7 +748,7 @@ Design choices of the build:
 - `continueGroupMessage`: the group's rule on SimpleX links in the main scope, as for the head.
 - `messageUpdate`, `groupMessageUpdate`: `setItemParts` from the update; `updateChanged`.
 - `runDeliveryJobWorker`: the job's body over the limit compressed to it, once per job (D28).
-- `checkSendRcpt`: a receipt also for the continuation that completes its message (section 4, D40).
+- `checkSendRcpt`: a receipt also for the continuation that completes a new message (section 4, D40).
 - `updateDirectItemsStatus'`, `updateGroupMemSndStatus'`: the reports of blocks by their roles (1.7, D40).
 
 `View.hs`:
@@ -835,7 +837,8 @@ Kotlin `model/ChatModel.kt`, `views/chat/ChatItemInfoView.kt`; iOS `SimpleXChat/
   - 8 lines of 999 Cyrillic characters received whole, in 2 blocks;
   - 17,000 refused with `SELargeMsg`;
   - a text reply quotes 14,000 bytes of JSON: 7 lines, read from the API response (D31);
-  - an edit sends the whole new text.
+  - an edit sends the whole new text;
+  - an edit of 17,000 characters refused with `SELargeMsg`.
 - "link reply quotes what fits beside its preview" (D31):
   - a link reply with a full preview and a 900-character text quotes less than 500 characters;
   - the sender's item and the recipient's item have the same quote.
@@ -850,6 +853,7 @@ Kotlin `model/ChatModel.kt`, `views/chat/ChatItemInfoView.kt`; iOS `SimpleXChat/
 - "show a long message received at its last block, and a continuation's error before it" (R12, D40):
   - with receipts: received; the receipts are of the first and the last block, the middle one is sent;
   - then a middle block's injected error: still received;
+  - then its edit of two blocks: no receipt of either block, as edits on master;
   - a message of one block, received, then its edit's injected error: still received, as on master;
   - without receipts: sent; then a middle block's injected error: error.
 - "edit of a message without parts does not write its parts" (D26), SQLite only:
@@ -867,7 +871,8 @@ Kotlin `model/ChatModel.kt`, `views/chat/ChatItemInfoView.kt`; iOS `SimpleXChat/
 - "send long message" (R2, R3, R4, D24):
   - two members receive 15,999 characters whole;
   - the notification with the first and the last block;
-  - then an edit of 15,999 characters.
+  - then an edit of 15,999 characters;
+  - then an edit of 16,000 emoji, over 4 blocks, refused with `SELargeMsg` (D38).
 - "keep a long message partial with its start when the rest is lost" (R9, D9, D26):
   - a head without its continuation, then another message;
   - the start keeps its text, without "edited", with `itemPartial`.
@@ -931,7 +936,11 @@ Kotlin `model/ChatModel.kt`, `views/chat/ChatItemInfoView.kt`; iOS `SimpleXChat/
 Bots (U4, D20, D26):
 - plugin `sessions.test.ts`:
   - "passes a long message once, with its whole text";
+  - "passes an edit of a long message as an edit, with its whole text";
   - "passes the start of a member's long message whose rest never comes before that member's next message".
+- plugin `messages.test.ts`:
+  - "leaves out a long message until a later message of its sender";
+  - "mentions the agent when the rest of a long message does".
 
 Apps:
 - R11, D15, D16: the same title, text and buttons in both apps; Send as file calls its action.
@@ -944,6 +953,8 @@ Apps:
   - Send shows the alert, with the same text as without an image, and the second line, as encryption is off;
   - Send as file sends the image without its text, then the text file, in this order;
   - the text file is named `message_<yyyyMMdd_HHmmss>.md`.
+- R11, D39: Kotlin `LongMessageAlertTest.linkWithTextOverLimitSentAsFile`, in `ComposeView`:
+  - Send as file of a text with a link preview sends only the text file.
 - R11, D15: Kotlin `LongMessageAlertTest.imageWithTextOverLimitCancelled`, in `ComposeView`:
   - Cancel sends nothing and keeps the text and the image.
 - R11, D30: on a linked desktop, the second line follows the phone's setting, not the desktop's.

@@ -319,6 +319,7 @@ Source: D2, D3 and D7.
 - The sender's long message is "partially sent" and "partially received" with its first block,
   and "sent" and "received" with its last block.
 - An error of any block replaces the status, except "received" of the last block.
+  The first block's error does not replace its own partial status.
 - In a group, each member's delivery status follows these rules;
   the message is "received" when every member received every block.
 - Messages of one block and edits are as today.
