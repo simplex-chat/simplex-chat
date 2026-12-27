@@ -9510,6 +9510,10 @@ Query: SELECT image FROM contact_profiles WHERE display_name = ? LIMIT 1
 Plan:
 SEARCH contact_profiles USING INDEX contact_profiles_index (display_name=?)
 
+Query: SELECT include_in_history FROM chat_items WHERE chat_item_id = ?
+Plan:
+SEARCH chat_items USING INTEGER PRIMARY KEY (rowid=?)
+
 Query: SELECT index_in_group, member_relations_vector FROM group_members WHERE local_display_name = ?
 Plan:
 SCAN group_members
@@ -9600,6 +9604,10 @@ SEARCH users
 Query: SELECT max(connection_id) FROM connections
 Plan:
 SEARCH connections
+
+Query: SELECT max(group_member_id) FROM group_members WHERE member_role = 'relay'
+Plan:
+SEARCH group_members
 
 Query: SELECT member_id FROM group_members WHERE local_display_name = ?
 Plan:
@@ -10154,6 +10162,10 @@ Plan:
 SEARCH contact_profiles USING INDEX contact_profiles_index (display_name=?)
 
 Query: UPDATE contact_profiles SET full_name = '' WHERE display_name = 'dan'
+Plan:
+SEARCH contact_profiles USING INDEX contact_profiles_index (display_name=?)
+
+Query: UPDATE contact_profiles SET full_name = 'Daniel' WHERE display_name = 'dan'
 Plan:
 SEARCH contact_profiles USING INDEX contact_profiles_index (display_name=?)
 
