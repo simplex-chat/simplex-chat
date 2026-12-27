@@ -740,7 +740,7 @@ testOperatorsCommands ps =
               let nameReply = "Delivery resumed: news #x <user command removed>\n\n/'suspend " <> shortLink <> "'edit"
               operatorsCommand eve ("/resume " <> shortLink)
               relayReplies eve `shouldEventuallyReturn` sort (replies4 <> fromBoth nameReply)
-              [s | FormattedText (Just Command {}) s <- fromMaybe [] $ parseMaybeMarkdownList $ T.pack nameReply] `shouldBe` [T.pack $ "/'suspend " <> shortLink <> "'"]
+              [s | FormattedText (Just Command {}) s <- fromMaybe [] $ parseMaybeMarkdownList $ T.pack nameReply] `shouldBe` [T.pack $ "/'suspend " <> shortLink <> "'edit"]
               dropOutputs [alice, bob, cath, dan, eve, frank]
   where
     flatten (n, (t, s)) = (n, t, s)
