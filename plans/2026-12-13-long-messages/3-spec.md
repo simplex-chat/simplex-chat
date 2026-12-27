@@ -321,6 +321,9 @@ state: complete (parts_expected NULL)
   event: a head with more than 3 entries
     the head shown as it is, with olderAppsLine, as older apps show it
     next: complete
+  event: a head whose item has no message content, as one rejected, blocked or moderated
+    no parts kept
+    next: complete
   event: x.msg.cont
     dropped with a log
 
@@ -348,7 +351,8 @@ When the rest never comes, the item keeps the text received and `itemPartial`.
 
 An update is unchanged (`updateChanged`) when every part it lists matches the item's text after its start,
 and its start with those texts makes the item's content.
-It is not marked "edited" and adds no version; its parts are still set, as for a change of priority.
+It is not marked "edited" and adds no version.
+An update without parts of a partial item ends it, also with the same text.
 
 ### 2.2. The sender
 
@@ -380,8 +384,8 @@ createSndMessages: the event encoded once, as on master
       the rows of the continuations follow the head's row; they are sent in the order of the rows
       read back, each x.msg.cont row joins the message before it as a continuation (attachMsgConts)
       so only the head and the last continuation request a notification (D17)
-    a message sent alone
-      the head and its continuations, each a message of its own, in one agent call
+    an edit to a contact
+      sent by sendDirectContactMessages, as the batched send above
       the head's failure is thrown, as on master; a continuation's is reported as a chat error
 ```
 
@@ -437,8 +441,7 @@ sequenceDiagram
   C->>C: saveSndChatItems: one item for each head, with the whole text and the quote as sent
 ```
 
-A message sent alone, such as an edit to a contact, is delivered with its continuations in one agent call,
-each a message of its own (`sendDirectMessage_`).
+An edit to a contact is sent by `sendDirectContactMessages`: its continuations are batched as messages after its head.
 
 ### 3.2. Receiving
 
@@ -585,7 +588,10 @@ Bots:
     So a start whose rest never comes reaches Claude with the next message (D26).
   - `onTextUpdate` replaces the text of a held item, and passes it when the rest has arrived.
     A continuation of an item not held, as one passed before its rest arrived, is ignored.
+  - A held item that Claude already has, as an edit of a long message, is passed as an edit (`release`).
   - The tools' watch replaces the text of a collected item (`ChatItemsWatch.updateText`).
+  - The tools leave out a partial item only until a later item of its sender arrives (`withoutPending`, D26);
+    history returns it as it is.
   - The plugin reads the event through a local type, `ChatItemText` (`src/messages.ts`).
   - The plugin builds against the published `@simplex-chat/types` (`package.json`).
     So `isLive` reads the field through a local type.

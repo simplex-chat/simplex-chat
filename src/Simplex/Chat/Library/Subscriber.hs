@@ -2164,14 +2164,14 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
         updateRcvChatItem = do
           cci <- withStore $ \db -> getDirectChatItemBySharedMsgId db user contactId sharedMsgId
           case cci of
-            CChatItem SMDRcv ci@ChatItem {meta = meta@CIMeta {itemTs, itemForwarded, itemLive, priority}, content = CIRcvMsgContent oldMC, file}
+            CChatItem SMDRcv ci@ChatItem {meta = meta@CIMeta {itemTs, itemForwarded, itemLive, itemPartial, priority}, content = CIRcvMsgContent oldMC, file}
               | not (withinEditTimeLimit (receiverEditTimeLimit $ contactMsgEditTimeLimit ct sharedMsgId) itemTs brokerTs) ->
                   messageError "x.msg.update: edit too late"
               | isNothing itemForwarded && allowedContentUpdate oldMC mc file -> do
                   let parts = eventMoreParts updateEvent
                       changed = updateChanged parts mc oldMC
                       priority' = allowedPriority False priority_
-                  if changed || fromMaybe False itemLive || priority' /= priority
+                  if changed || fromMaybe False itemLive || priority' /= priority || (isJust itemPartial && isNothing parts)
                     then do
                       (ciR, ci') <- withStore' $ \db -> do
                         when changed $
@@ -2498,7 +2498,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                     Nothing -> createInternalChatItem user cd (CIRcvGroupEvent RGEMsgBadSignature) (Just brokerTs) $> Nothing
               | otherwise = action
         updateCI :: ChatDirection 'CTGroup 'MDRcv -> ChatItem 'CTGroup 'MDRcv -> MsgContent -> Maybe Bool -> CM (Maybe DeliveryTaskContext)
-        updateCI cd ci@ChatItem {meta = meta@CIMeta {itemTs, itemDeleted, priority}, file} oldMC itemLive
+        updateCI cd ci@ChatItem {meta = meta@CIMeta {itemTs, itemDeleted, itemPartial, priority}, file} oldMC itemLive
           | not (withinEditTimeLimit (receiverEditTimeLimit $ memberMsgEditTimeLimit gInfo (maybe GROwner memberRole' itemMember_) sharedMsgId) itemTs brokerTs) =
               messageError "x.msg.update: edit too late" $> Nothing
           | not (allowedContentUpdate oldMC mc file) =
@@ -2509,7 +2509,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                   shown = isNothing itemDeleted && not (maybe False memberBlocked itemMember_)
                   priority' = if isJust itemDeleted then priority else allowedPriority (rcvPriorityAllowed memberBlocked cd) priority_
                   newTs_ = if asNew_ == Just True && isNothing scopeInfo && shown then asNewItemTs (chatItemTs' ci) brokerTs else Nothing
-              if changed || fromMaybe False itemLive || priority' /= priority || isJust newTs_
+              if changed || fromMaybe False itemLive || priority' /= priority || isJust newTs_ || (isJust itemPartial && isNothing parts)
                 then do
                   (cInfo, ci') <- withStore' $ \db -> do
                     when changed $

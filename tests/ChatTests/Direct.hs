@@ -1271,6 +1271,8 @@ testLongMessage =
       content `shouldBe` MCText (T.pack $ concat $ replicate 7 $ replicate 999 'й' <> "\n")
       Right _ <- sendChatCmdStr (chatController alice) ("/_update item @2 " <> longMsgId <> " text " <> multilineText 'b' 16)
       receiveLongText bob "alice> [edited] " "" $ multilineText 'b' 16
+      Left (ChatErrorStore SELargeMsg) <- sendChatCmdStr (chatController alice) ("/_update item @2 " <> longMsgId <> " text " <> multilineText 'c' 17)
+      alice <##> bob
 
 testLinkReplyQuote :: HasCallStack => TestParams -> IO ()
 testLinkReplyQuote =

@@ -3199,8 +3199,9 @@ saveRcvChatItem' user cd msg@RcvMessage {chatMsgEvent, msgSigned, forwardedByMem
     ci' <- case toChatInfo cd of
       GroupChat g _ | not (null mentions') -> createGroupCIMentions db g ci mentions'
       _ -> pure ci
-    ci'' <- case chatMsgEvent of
-      ACME _ event -> setItemParts db ((`ExpectedParts` mentions) <$> eventMoreParts event) ci'
+    ci'' <- case (chatMsgEvent, content) of
+      (ACME _ event, CIRcvMsgContent _) -> setItemParts db ((`ExpectedParts` mentions) <$> eventMoreParts event) ci'
+      _ -> pure ci'
     pure (ci'', cInfo')
   where
     groupMentions db g membership = do

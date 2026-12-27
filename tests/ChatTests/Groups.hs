@@ -772,6 +772,9 @@ testGroupLongMessage =
       concurrently_
         (receiveLongText bob "#team alice> [edited] " "" $ multilineText 'b' 16)
         (receiveLongText cath "#team alice> [edited] " "" $ multilineText 'b' 16)
+      Left (ChatErrorStore SELargeMsg) <- sendChatCmdStr (chatController alice) ("/_update item #1 " <> longMsgId <> " text " <> replicate 16000 '😀')
+      alice #> "#team hi"
+      [bob, cath] *<# "#team alice> hi"
 
 testGroupLongMessageLost :: HasCallStack => TestParams -> IO ()
 testGroupLongMessageLost =
