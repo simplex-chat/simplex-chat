@@ -300,8 +300,8 @@ the store service and the relay call them, each with its own `ManagedGroupStore`
 - The link stays: it is not deleted after the first owner joins.
 - Commands run with `execChatCommand'` in the given controller, as `sendChatCmd` runs them (Core.hs);
   Core.hs imports the module.
-- The log lines say "managed group …" for both services, such as "managed group profile update failed: ‹response›"
-  (ManagedGroup.hs:137-185).
+- The module's log lines name the group "managed group" for both services,
+  such as "managed group profile update failed: ‹response›" (ManagedGroup.hs:137-185).
 
 The module is in the library without the flag `client_library`, with `Simplex.Chat.Bot` (simplex-chat.cabal:109-113);
 `relayChatHooks` and `runRelayOperatorsCommands` are in Core.hs.
