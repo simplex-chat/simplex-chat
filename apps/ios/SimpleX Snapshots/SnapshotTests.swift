@@ -861,6 +861,15 @@ private func waitUntil(_ seconds: TimeInterval, _ condition: () -> Bool) async -
     return true
 }
 
+private func runLoopUntil(_ seconds: TimeInterval, _ condition: () -> Bool) -> Bool {
+    let deadline = Date.now.addingTimeInterval(seconds)
+    while !condition() {
+        if Date.now > deadline { return false }
+        RunLoop.main.run(until: Date.now.addingTimeInterval(0.02))
+    }
+    return true
+}
+
 private func layoutCheckDir(_ env: [String: String]) -> URL {
     URL(fileURLWithPath: env["SNAPSHOT_DIR"] ?? NSTemporaryDirectory() + "snapshots", isDirectory: true)
         .deletingLastPathComponent()
@@ -1269,6 +1278,7 @@ private func renderScene(_ scene: SnapshotScene, _ theme: AppTheme, dark: Bool, 
     window.endEditing(true)
     if scene.alert {
         host.presentedViewController?.view.superview?.subviews.forEach { $0.isHidden = false }
+        awaitAlertImage(host.presentedViewController, scene: scene.name)
     }
     removeAnimations(window.layer)
     let format = UIGraphicsImageRendererFormat.default()
@@ -1309,6 +1319,19 @@ private func drawStatusBar(dark: Bool) {
 private func removeAnimations(_ layer: CALayer) {
     layer.removeAllAnimations()
     layer.sublayers?.forEach(removeAnimations)
+}
+
+@MainActor
+private func awaitAlertImage(_ alert: UIViewController?, scene: String) {
+    guard let profileImage = alert.flatMap({ Mirror(reflecting: $0).descendant("profileImage") as? UIView }) else { return }
+    let format = UIGraphicsImageRendererFormat.default()
+    format.scale = 1
+    let renderer = UIGraphicsImageRenderer(bounds: profileImage.bounds, format: format)
+    let blank = renderer.image { _ in }.pngData()
+    let drawn = { renderer.image { profileImage.layer.render(in: $0.cgContext) }.pngData() != blank }
+    if !runLoopUntil(10, drawn) {
+        XCTFail("\(scene): the alert image was not drawn within 10 s")
+    }
 }
 
 private func settle() {
