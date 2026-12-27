@@ -33,9 +33,9 @@ olderAppsLine = "\n!- ... (long message, upgrade the app)!" -- the end of every 
 
 -- the length and SHA-256 of a continuation's text
 msgPart :: Text -> MsgPart
--- the text and the continuations of x.msg.new and x.msg.update, with the setter of both
-eventText ::
-  ChatMsgEvent e -> Maybe (Text, Maybe (NonEmpty MsgPart), Text -> Maybe (NonEmpty MsgPart) -> ChatMsgEvent e)
+-- the text of x.msg.new and x.msg.update, and the same event with a new text and moreParts
+eventText :: ChatMsgEvent e -> Maybe Text
+setEventText :: Text -> Maybe (NonEmpty MsgPart) -> ChatMsgEvent e -> ChatMsgEvent e
 -- moreParts of x.msg.new or x.msg.update: a pattern match, checked before eventText
 eventMoreParts :: ChatMsgEvent e -> Maybe (NonEmpty MsgPart)
 -- in the parser of x.msg.new and x.msg.update: parts kept only within maxMoreParts and on content with text
@@ -50,12 +50,10 @@ headStart :: ChatMsgEvent e -> ChatMsgEvent e
 minEncodedSize :: ChatMsgEvent e -> Int
 -- a link, image, video or chat link: content with a preview (D31)
 hasPreview :: MsgContent -> Bool
--- for an event too large for one block (D27, D41): the head with the start of the text and moreParts,
--- and the texts of the continuations; Nothing without text to split or over the given number of continuations
-splitLongMsg :: VersionRangeChat -> Int -> ChatMsgEvent 'Json -> Maybe (ChatMsgEvent 'Json, NonEmpty Text)
--- for an event too large for one block: the event to send and its continuations, up to the given number;
--- a reply with its own preview has its quote's text cut first (D31), any other event is split
-fitLongMsg :: VersionRangeChat -> Int -> ChatMsgEvent 'Json -> Maybe (ChatMsgEvent 'Json, [Text])
+-- for an event too large for one block (D27, D41): the event to send and the texts of up to 3 continuations;
+-- a reply with its own preview has its quote's text cut first (D31), any other event is split;
+-- Nothing without text to split or over 3 continuations
+fitLongMsg :: VersionRangeChat -> ChatMsgEvent 'Json -> Maybe (ChatMsgEvent 'Json, [Text])
 -- the bytes that the event leaves in one block, with a msgId of 16 bytes
 blockRoom :: VersionRangeChat -> ChatMsgEvent 'Json -> Int
 -- the longest start of the text within n bytes in a JSON string, and the rest;
@@ -69,7 +67,7 @@ splittableText :: MsgContent -> Maybe Text
 2. Otherwise the quote's text is cut to the room in a head with an empty start, and the reply is split.
 3. When that split needs more than 4 blocks, the quote's text is empty, and the reply is split.
 
-`splitLongMsg` in one pass:
+The split, in one pass:
 - each block has `maxEncodedMsgLength` bytes, signed or not (D28);
 - the head's room is reserved for 3 entries, whatever the number of continuations;
 - the size of a character is its size in the JSON string, from aeson (`splitAtJsonSize`);
@@ -102,8 +100,11 @@ data ItemContinuations (d :: MsgDirection) where
     ItemContinuations 'MDRcv
   -- the message ids of the blocks of a new long message, the head first
   SndContinuations :: {blockMsgIds :: NonEmpty MessageId} -> ItemContinuations 'MDSnd
--- Store/Messages.hs: Nothing when the item is complete; no write when both are Nothing
-setItemContinuations :: DB.Connection -> Maybe (ItemContinuations 'MDRcv) -> ChatItem c 'MDRcv -> IO (ChatItem c 'MDRcv)
+-- Store/Messages.hs: the parts still expected, the mentions of the text and whether it is an edit's;
+-- NULL when the item is complete; no write when the item has no parts and is complete
+setItemContinuations ::
+  DB.Connection -> Maybe (NonEmpty MsgPart) -> Map MemberName MsgMention -> Bool -> ChatItem c 'MDRcv ->
+  IO (ChatItem c 'MDRcv)
 -- the received item that expects a continuation, by shared message id
 getDirectItemCont ::
   DB.Connection -> User -> ContactId -> SharedMsgId -> IO (Maybe (ChatItemId, ItemContinuations 'MDRcv))
@@ -111,17 +112,13 @@ getDirectItemCont ::
 getGroupItemCont ::
   DB.Connection -> User -> GroupInfo -> Maybe GroupMemberId -> SharedMsgId ->
   IO (Maybe (ChatItemId, ItemContinuations 'MDRcv))
-data ItemContUpdate = ItemContUpdate
-  { msgContent :: MsgContent,
-    itemMarkdown :: ParsedMarkdown,
-    hasLink :: Bool,
-    userMention :: Bool,
-    continuations :: Maybe (ItemContinuations 'MDRcv) -- Nothing when complete
-  }
+-- the new content, its markdown, link and mention flags, and the parts still expected (Nothing when complete);
 -- one UPDATE of the row; the last version's text; the continuation's message linked to the item, as an edit's;
 -- the item after the update;
 -- in a group, master's updateGroupCIMentions then replaces the mention rows when they changed
-updateItemCont :: DB.Connection -> MessageId -> ChatItem c 'MDRcv -> ItemContUpdate -> IO (ChatItem c 'MDRcv)
+updateItemCont ::
+  DB.Connection -> MessageId -> ChatItem c 'MDRcv -> MsgContent -> ParsedMarkdown -> Bool -> Bool ->
+  Maybe (ItemContinuations 'MDRcv) -> IO (ChatItem c 'MDRcv)
 ```
 
 `itemPartial` is `item_continuations IS NOT NULL AND item_sent = 0` in the queries of one item.
@@ -611,7 +608,7 @@ Design choices of the build:
     It refuses the whole send before its messages are delivered.
     The rows of that send are already stored; the cleanup of messages deletes them after 30 days.
 17. A send splits a message that is too large only where its caller allows continuations:
-    `createSndMessagesMaxConts maxMoreParts` in `sendDirectContactMessages` (sends and direct edits),
+    `createSndMessagesSplit True` in `sendDirectContactMessages` (sends and direct edits),
     and `sendGroupSignedMessages_` (group sends and edits).
     `createSndMessages`, `sendDirectContactMessage` and `sendGroupMessage'` allow none, so these keep one block,
     as on master (D35):
@@ -659,17 +656,17 @@ Design choices of the build:
   - It applies to messages sent, forwarded or edited to contacts and groups (D42):
     in `sendContactContentMessages`, `sendGroupContentMessages` and the edits.
   - It does not apply to notes.
-- The send and group edit call sites are as on master: the split is in `createSndMessagesMaxConts` (D27).
+- The send and group edit call sites are as on master: the split is in `createSndMessagesSplit` (D27).
 - A direct edit is sent by `sendDirectContactMessages`, which allows continuations.
 - `SendMessageBroadcast`: `SELargeMsg` when the first contact's message is too large (D35).
 - `prepareSndItemsData`: the item's quote is the message's `sentQuote` when the send cut it (D31).
 
 `Library/Internal.hs`:
-- `createSndMessagesMaxConts maxConts`: when `minEncodedSize` of the event is over one block, or its encode fails
-  with `SELargeMsg`, `fitLongMsg` with up to `maxConts` continuations, then the head and its continuations (D27, D41);
-  `sentQuote` is the head's quote; `createSndMessages` allows none;
-- `sendGroupSignedMessagesMaxConts_ maxConts`: as `sendGroupSignedMessages_`, which allows `maxMoreParts`;
-  `sendGroupMessageMaxLen'` allows none;
+- `createSndMessagesSplit splitLong`: when it is True and `minEncodedSize` of the event is over one block,
+  or its encode fails with `SELargeMsg`, `fitLongMsg`, then the head and its continuations (D27, D41);
+  `sentQuote` is the head's quote; every continuation but the last is `silent`; `createSndMessages` does not split;
+- `sendGroupSignedMessagesSplit_ splitLong`: as `sendGroupSignedMessages_`, which splits;
+  `sendGroupMessageMaxLen'` does not;
 - `batchSendConnMessagesB`:
   - the continuations batched as messages after their head (`withMsgConts`), flags by `batchMsgFlags`;
   - the results of the heads returned; the continuations that fail are reported as chat errors;

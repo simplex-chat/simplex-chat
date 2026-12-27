@@ -1441,7 +1441,7 @@ sendHistory user gInfo@GroupInfo {membership} m@GroupMember {activeConn = Just c
     addFwdElement (fwd, vm) els = case vm of
       VMUnsigned ChatMessage {chatVRange, msgId = Just itemMsgId, chatMsgEvent}
         | minEncodedSize chatMsgEvent + 4 > maxForwardBatchLength || B.length (fst el) + 4 > maxForwardBatchLength,
-          Just (headEvt, conts) <- fitLongMsg chatVRange maxMoreParts chatMsgEvent ->
+          Just (headEvt, conts) <- fitLongMsg chatVRange chatMsgEvent ->
             fwdElement (ChatMessage chatVRange (Just itemMsgId) headEvt) : map (fwdElement . ChatMessage chatVRange Nothing . XMsgCont itemMsgId) conts <> els
       _ -> el : els
       where
@@ -2326,7 +2326,7 @@ sendDirectContactMessages user ct events = do
   conn@Connection {connId} <- liftEither $ contactSendConn_ ct
   let idsEvts = L.map (ConnectionId connId,Nothing,) events
       msgFlags = MsgFlags {notification = any eventHasNotification events}
-  sndMsgs_ <- lift $ createSndMessagesMaxConts maxMoreParts idsEvts
+  sndMsgs_ <- lift $ createSndMessagesSplit True idsEvts
   (sndMsgs', pqEnc_) <- batchSendConnMessagesB BMJson user conn msgFlags sndMsgs_
   forM_ pqEnc_ $ \pqEnc' -> void $ createContactPQSndItem user ct conn pqEnc'
   pure sndMsgs'
@@ -2420,10 +2420,10 @@ createSndMessage chatMsgEvent connOrGroupId =
   liftEither . runIdentity =<< lift (createSndMessages $ Identity (connOrGroupId, Nothing, chatMsgEvent))
 
 createSndMessages :: forall e t. (MsgEncodingI e, Traversable t) => t (ConnOrGroupId, Maybe MsgSigning, ChatMsgEvent e) -> CM' (t (Either ChatError SndMessage))
-createSndMessages = createSndMessagesMaxConts 0
+createSndMessages = createSndMessagesSplit False
 
-createSndMessagesMaxConts :: forall e t. (MsgEncodingI e, Traversable t) => Int -> t (ConnOrGroupId, Maybe MsgSigning, ChatMsgEvent e) -> CM' (t (Either ChatError SndMessage))
-createSndMessagesMaxConts maxConts idsEvents = do
+createSndMessagesSplit :: forall e t. (MsgEncodingI e, Traversable t) => Bool -> t (ConnOrGroupId, Maybe MsgSigning, ChatMsgEvent e) -> CM' (t (Either ChatError SndMessage))
+createSndMessagesSplit splitLong idsEvents = do
   g <- asks random
   vr <- chatVersionRange'
   withStoreBatch $ \db -> fmap (createMsg db g vr) idsEvents
@@ -2431,7 +2431,7 @@ createSndMessagesMaxConts maxConts idsEvents = do
     createMsg :: DB.Connection -> TVar ChaChaDRG -> VersionRangeChat -> (ConnOrGroupId, Maybe MsgSigning, ChatMsgEvent e) -> IO (Either ChatError SndMessage)
     createMsg db g vr (connOrGroupId, msgSigning_, evnt) = runExceptT $ do
       withExceptT ChatErrorStore $ createOneBlock `catchError` \case
-        SELargeMsg | SJson <- encoding @e, Just (headEvt, conts) <- fitLongMsg vr maxConts evnt -> do
+        SELargeMsg | splitLong, SJson <- encoding @e, Just (headEvt, conts) <- fitLongMsg vr evnt -> do
           msg@SndMessage {sharedMsgId} <- createMsg_ msgSigning_ headEvt
           let itemMsgId = case headEvt of XMsgUpdate {msgId} -> msgId; _ -> sharedMsgId
               sentQuote = case headEvt of XMsgNew MsgContainer {quote = Just QuotedMsg {content}} -> Just content; _ -> Nothing
@@ -2731,7 +2731,7 @@ sendGroupMessage' = sendGroupMessageMaxLen' (Just maxEncodedMsgLength)
 
 sendGroupMessageMaxLen' :: MsgEncodingI e => Maybe Int -> User -> GroupInfoKeys -> [GroupMember] -> ChatMsgEvent e -> CM SndMessage
 sendGroupMessageMaxLen' maxLen_ _user gInfo@(GIK g _) members chatMsgEvent =
-  sendGroupSignedMessagesMaxConts_ 0 maxLen_ g members MsgFlags {notification = eventHasNotification chatMsgEvent} ((groupMsgSigning False gInfo chatMsgEvent, chatMsgEvent) :| []) >>= \case
+  sendGroupSignedMessagesSplit_ False maxLen_ g members MsgFlags {notification = eventHasNotification chatMsgEvent} ((groupMsgSigning False gInfo chatMsgEvent, chatMsgEvent) :| []) >>= \case
     ((Right msg) :| [], _) -> pure msg
     _ -> throwChatError $ CEInternalError "sendGroupMessage': expected 1 message"
 
@@ -2858,11 +2858,11 @@ sendGroupMessages_ _user gInfo@(GIK g _) recipientMembers sign events =
   sendGroupSignedMessages_ (Just maxEncodedMsgLength) g recipientMembers MsgFlags {notification = any eventHasNotification events} $ L.map (\evt -> (groupMsgSigning sign gInfo evt, evt)) events
 
 sendGroupSignedMessages_ :: MsgEncodingI e => Maybe Int -> GroupInfo -> [GroupMember] -> MsgFlags -> NonEmpty (Maybe MsgSigning, ChatMsgEvent e) -> CM (NonEmpty (Either ChatError SndMessage), GroupSndResult)
-sendGroupSignedMessages_ = sendGroupSignedMessagesMaxConts_ maxMoreParts
+sendGroupSignedMessages_ = sendGroupSignedMessagesSplit_ True
 
-sendGroupSignedMessagesMaxConts_ :: MsgEncodingI e => Int -> Maybe Int -> GroupInfo -> [GroupMember] -> MsgFlags -> NonEmpty (Maybe MsgSigning, ChatMsgEvent e) -> CM (NonEmpty (Either ChatError SndMessage), GroupSndResult)
-sendGroupSignedMessagesMaxConts_ maxConts maxLen_ gInfo@GroupInfo {groupId} recipientMembers msgFlags signedEvents = do
-  sndMsgs_ <- lift $ createSndMessagesMaxConts maxConts idsEvts
+sendGroupSignedMessagesSplit_ :: MsgEncodingI e => Bool -> Maybe Int -> GroupInfo -> [GroupMember] -> MsgFlags -> NonEmpty (Maybe MsgSigning, ChatMsgEvent e) -> CM (NonEmpty (Either ChatError SndMessage), GroupSndResult)
+sendGroupSignedMessagesSplit_ splitLong maxLen_ gInfo@GroupInfo {groupId} recipientMembers msgFlags signedEvents = do
+  sndMsgs_ <- lift $ createSndMessagesSplit splitLong idsEvts
   let contMsgIds = [msgId | Right SndMessage {msgConts} <- L.toList sndMsgs_, SndMessage {msgId} <- msgConts]
   when (useRelays' gInfo && not (null contMsgIds) && any olderRelay recipientMembers) $ throwError $ ChatErrorStore SELargeMsg
   recipientMembers' <- liftIO $ shuffleMembers recipientMembers
@@ -3196,7 +3196,7 @@ saveRcvChatItem' user cd msg@RcvMessage {chatMsgEvent, msgSigned, forwardedByMem
       GroupChat g _ | not (null mentions') -> createGroupCIMentions db g ci mentions'
       _ -> pure ci
     ci'' <- case (chatMsgEvent, content) of
-      (ACME _ event, CIRcvMsgContent _) -> setItemContinuations db ((\ps -> RcvContinuations ps mentions $ case event of XMsgUpdate {} -> True; _ -> False) <$> eventMoreParts event) ci'
+      (ACME _ event, CIRcvMsgContent _) -> setItemContinuations db (eventMoreParts event) mentions (case event of XMsgUpdate {} -> True; _ -> False) ci'
       _ -> pure ci'
     pure (ci'', cInfo')
   where

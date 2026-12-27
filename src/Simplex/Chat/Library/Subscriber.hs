@@ -598,7 +598,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               case headStart event of
                 XMsgNew mc -> newContentMessage ct'' mc msg msgMeta
                 XMsgFileDescr sharedMsgId fileDescr fileExpires fileBadge -> messageFileDescription ct'' sharedMsgId fileDescr fileExpires fileBadge
-                XMsgUpdate sharedMsgId mContent _ ttl live _msgScope _ priority_ _ _ -> messageUpdate ct'' sharedMsgId mContent msg msgMeta ttl live priority_
+                XMsgUpdate sharedMsgId mContent _ ttl live _msgScope _ priority_ _ parts -> messageUpdate ct'' sharedMsgId mContent msg msgMeta ttl live priority_ parts
                 XMsgCont sharedMsgId contText -> continueDirectMessage ct'' msg sharedMsgId contText >>= \completed -> when completed $ atomically $ writeTVar msgCompleted True
                 XMsgDel sharedMsgId _ _ _ -> messageDelete ct'' sharedMsgId msg msgMeta
                 XMsgReact sharedMsgId _ _ reaction add -> directMsgReaction ct'' sharedMsgId reaction add msg msgMeta
@@ -1103,10 +1103,10 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                   MsgContainer {scope, asGroup} = mc
               -- file description is always allowed, to allow sending files to support scope
               XMsgFileDescr sharedMsgId fileDescr fileExpires fileBadge -> groupMessageFileDescription gInfo' (Just m'') sharedMsgId fileDescr fileExpires fileBadge msg
-              XMsgUpdate sharedMsgId mContent mentions ttl live msgScope asGroup_ priority_ asNew_ _ ->
+              XMsgUpdate sharedMsgId mContent mentions ttl live msgScope asGroup_ priority_ asNew_ parts ->
                 checkSendAsGroup asGroup_ $
                   memberCanSend (Just m'') msgScope $
-                    groupMessageUpdate gInfo' (Just m'') sharedMsgId mContent mentions msgScope msg brokerTs ttl live asGroup_ priority_ asNew_
+                    groupMessageUpdate gInfo' (Just m'') sharedMsgId mContent mentions msgScope msg brokerTs ttl live asGroup_ priority_ asNew_ parts
               XMsgCont sharedMsgId contText -> do
                 (ctx_, completed) <- continueGroupMessage gInfo' (Just m'') msg notification sharedMsgId contText
                 when completed $ atomically $ writeTVar msgCompleted True
@@ -2138,8 +2138,8 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
           let fileDescr' = if needsBadge then dummyFileDescr <$ fileDescr else fileDescr
           pure $ mkValidFileInvitation mc fInv {fileDescr = fileDescr'}
 
-    messageUpdate :: Contact -> SharedMsgId -> MsgContent -> RcvMessage -> MsgMeta -> Maybe Int -> Maybe Bool -> MsgPriority -> CM ()
-    messageUpdate ct@Contact {contactId} sharedMsgId mc msg@RcvMessage {msgId, chatMsgEvent = ACME _ updateEvent} msgMeta ttl live_ priority_ = do
+    messageUpdate :: Contact -> SharedMsgId -> MsgContent -> RcvMessage -> MsgMeta -> Maybe Int -> Maybe Bool -> MsgPriority -> Maybe (NonEmpty MsgPart) -> CM ()
+    messageUpdate ct@Contact {contactId} sharedMsgId mc msg@RcvMessage {msgId} msgMeta ttl live_ priority_ parts = do
       updateRcvChatItem `catchCINotFound` \_ -> do
         -- This patches initial sharedMsgId into chat item when locally deleted chat item
         -- received an update from the sender, so that it can be referenced later (e.g. by broadcast delete).
@@ -2170,7 +2170,6 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               | isNothing itemForwarded && allowedContentUpdate oldMC mc file -> do
                   let changed = updateChanged parts mc oldMC
                       priority' = allowedPriority False priority_
-                      parts = eventMoreParts updateEvent
                   if changed || fromMaybe False itemLive || priority' /= priority || (isJust itemPartial && isNothing parts)
                     then do
                       (ciR, ci') <- withStore' $ \db -> do
@@ -2179,7 +2178,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                         reactions <- getDirectCIReactions db ct sharedMsgId
                         let ciR = (ci :: ChatItem 'CTDirect 'MDRcv) {reactions}
                             edited = changed && itemLive /= Just True
-                        (ciR,) <$> (updateDirectChatItem' db user contactId ciR {meta = (meta :: CIMeta 'CTDirect 'MDRcv) {priority = priority'}} content edited live Nothing (Just msgId) >>= setItemContinuations db ((\ps -> RcvContinuations ps M.empty True) <$> parts))
+                        (ciR,) <$> (updateDirectChatItem' db user contactId ciR {meta = (meta :: CIMeta 'CTDirect 'MDRcv) {priority = priority'}} content edited live Nothing (Just msgId) >>= setItemContinuations db parts M.empty True)
                       toView $ CEvtChatItemUpdated user (AChatItemUpdate SCTDirect SMDRcv (DirectChat ct) ci' ciR)
                       startUpdatedTimedItemThread user (ChatRef CTDirect contactId Nothing) ci ci'
                     else toView $ CEvtChatItemNotChanged user (AChatItem SCTDirect SMDRcv (DirectChat ct) ci)
@@ -2199,7 +2198,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
           Right nextConts -> do
             cci <- getDirectCIWithReactions db user ct itemId
             forM (continuedItem contText cci) $ \(ci, mc', md@(ParsedMarkdown ft _)) -> do
-              ci' <- liftIO $ updateItemCont db msgId ci ItemContUpdate {msgContent = mc', itemMarkdown = md, hasLink = msgContentHasLink mc' ft, userMention = False, continuations = nextConts}
+              ci' <- liftIO $ updateItemCont db msgId ci mc' md (msgContentHasLink mc' ft) False nextConts
               pure (ci', ci, itemEdit)
 
     continuedParts :: Text -> ItemContinuations 'MDRcv -> Either (CM ()) (Maybe (ItemContinuations 'MDRcv))
@@ -2413,8 +2412,8 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
           reactions <- maybe (pure []) (\sharedMsgId -> withStore' $ \db -> getGroupCIReactions db gInfo' memberId_ sharedMsgId) sharedMsgId_
           groupMsgToView cInfo ci' {reactions}
 
-    groupMessageUpdate :: GroupInfo -> Maybe GroupMember -> SharedMsgId -> MsgContent -> Map MemberName MsgMention -> Maybe MsgScope -> RcvMessage -> UTCTime -> Maybe Int -> Maybe Bool -> Maybe Bool -> MsgPriority -> Maybe Bool -> CM (Maybe DeliveryTaskContext)
-    groupMessageUpdate gInfo@GroupInfo {groupId} m_ sharedMsgId mc mentions msgScope_ msg@RcvMessage {msgId, msgSigned, signedMsg_, signedByGMId_, chatMsgEvent = ACME _ updateEvent} brokerTs ttl_ live_ asGroup_ priority_ asNew_
+    groupMessageUpdate :: GroupInfo -> Maybe GroupMember -> SharedMsgId -> MsgContent -> Map MemberName MsgMention -> Maybe MsgScope -> RcvMessage -> UTCTime -> Maybe Int -> Maybe Bool -> Maybe Bool -> MsgPriority -> Maybe Bool -> Maybe (NonEmpty MsgPart) -> CM (Maybe DeliveryTaskContext)
+    groupMessageUpdate gInfo@GroupInfo {groupId} m_ sharedMsgId mc mentions msgScope_ msg@RcvMessage {msgId, msgSigned, signedMsg_, signedByGMId_} brokerTs ttl_ live_ asGroup_ priority_ asNew_ parts
       | maybe False (blockedForUser gInfo) m_ = blockedMemberMessage gInfo msgScope_ msg
       | Just m <- m_, prohibitedSimplexLinks gInfo m mc ft_ =
           messageWarning ("x.msg.update ignored: feature not allowed " <> groupFeatureNameText GFSimplexLinks) $> Nothing
@@ -2498,7 +2497,6 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                   shown = isNothing itemDeleted && not (maybe False memberBlocked itemMember_)
                   priority' = if isJust itemDeleted then priority else allowedPriority (rcvPriorityAllowed memberBlocked cd) priority_
                   newTs_ = if asNew_ == Just True && isNothing scopeInfo && shown then asNewItemTs (chatItemTs' ci) brokerTs else Nothing
-                  parts = eventMoreParts updateEvent
               if changed || fromMaybe False itemLive || priority' /= priority || isJust newTs_ || (isJust itemPartial && isNothing parts)
                 then do
                   (cInfo, ci') <- withStore' $ \db -> do
@@ -2509,7 +2507,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                     ciMentions <- getRcvCIMentions db user gInfo ft_ mentions
                     ci' <- updateGroupChatItem db user groupId ci {meta = (meta :: CIMeta 'CTGroup 'MDRcv) {priority = priority', msgVerified = toMsgVerified (groupFeatureAllowed SGFSignMessages gInfo) msgSigned}, reactions} content edited live $ Just msgId
                     updateChatItemSignedMsg db (chatItemId' ci) signedMsg_ signedByGMId_
-                    ci'' <- updateGroupCIMentions db gInfo ci' ciMentions >>= updateGroupCIUserMention db cxt user gInfo scopeInfo >>= setItemContinuations db ((\ps -> RcvContinuations ps mentions True) <$> parts)
+                    ci'' <- updateGroupCIMentions db gInfo ci' ciMentions >>= updateGroupCIUserMention db cxt user gInfo scopeInfo >>= setItemContinuations db parts mentions True
                     case newTs_ of
                       Just newTs -> do
                         currentTs <- getCurrentTime
@@ -2549,7 +2547,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               liftIO $ do
                 mentions <- getRcvCIMentions db user gInfo ft $ if senderBlocked then M.empty else itemMentions
                 let userMention' = userMention || userMentioned membership senderBlocked False mentions
-                ci' <- updateItemCont db msgId ci ItemContUpdate {msgContent = mc', itemMarkdown = md, hasLink = msgContentHasLink mc' ft, userMention = userMention', continuations = nextConts}
+                ci' <- updateItemCont db msgId ci mc' md (msgContentHasLink mc' ft) userMention' nextConts
                 ci'' <- updateGroupCIMentions db gInfo ci' mentions
                 when (itemStatus == CISRcvNew && not userMention && userMention') $
                   forM_ scopeInfo $ \si -> updateGroupScopeUnreadStats db cxt user gInfo si (0, 0, -1)
@@ -4242,8 +4240,8 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                 MsgContainer {scope} = mc
             -- file description is always allowed, to allow sending files to support scope
             XMsgFileDescr sharedMsgId fileDescr fileExpires fileBadge -> void $ groupMessageFileDescription gInfo author_ sharedMsgId fileDescr fileExpires fileBadge rcvMsg
-            XMsgUpdate sharedMsgId mContent mentions ttl live msgScope asGroup_ priority_ asNew_ _ ->
-              void $ memberCanSend author_ msgScope $ groupMessageUpdate gInfo author_ sharedMsgId mContent mentions msgScope rcvMsg msgTs ttl live asGroup_ priority_ asNew_
+            XMsgUpdate sharedMsgId mContent mentions ttl live msgScope asGroup_ priority_ asNew_ parts ->
+              void $ memberCanSend author_ msgScope $ groupMessageUpdate gInfo author_ sharedMsgId mContent mentions msgScope rcvMsg msgTs ttl live asGroup_ priority_ asNew_ parts
             XMsgCont sharedMsgId contText -> void $ continueGroupMessage gInfo author_ rcvMsg False sharedMsgId contText
             XMsgDel sharedMsgId memId scope_ _ -> void $ groupMessageDelete gInfo author_ sharedMsgId memId scope_ False rcvMsg msgTs
             XMsgReact sharedMsgId memId scope_ reaction add -> withAuthor XMsgReact_ $ \author -> void $ groupMsgReaction gInfo author sharedMsgId memId scope_ reaction add rcvMsg msgTs

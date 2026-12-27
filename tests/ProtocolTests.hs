@@ -56,11 +56,11 @@ longMsgTests = describe "Long messages" $ do
   it "splits 15,000 emoji in 4 blocks, and does not split 16,000" $ do
     splitsInBlocks 4 $ MCText $ T.replicate 15000 "😀"
     let evt = XMsgNew $ mcSimple $ MCText $ T.replicate 16000 "😀"
-    splitLongMsg supportedChatVRange maxMoreParts evt `shouldBe` Nothing
+    fitLongMsg supportedChatVRange evt `shouldBe` Nothing
   it "fills the first block of a text with lines" $ do
     let multiline = T.intercalate "\n" $ replicate 16 $ T.replicate 999 "a"
         evt = XMsgNew $ mcSimple $ MCText multiline
-    Just (headEvt, _) <- pure $ splitLongMsg supportedChatVRange maxMoreParts evt
+    Just (headEvt, _) <- pure $ fitLongMsg supportedChatVRange evt
     eventText (headStart headEvt) `shouldBe` Just (fst $ splitAtJsonSize (blockRoom supportedChatVRange $ setEventText olderAppsLine (Just placeholderParts) evt) multiline)
   it "shows a group message partially received while a member received only its first block" $ do
     membersGroupItemStatus [(GSSRcvd MROk SSPComplete, 1), (GSSRcvd MROk SSPPartial, 1)] `shouldBe` CISSndRcvd MROk SSPPartial
@@ -70,7 +70,7 @@ longMsgTests = describe "Long messages" $ do
     filter (\c -> jsonCharSize c /= encodedSize c) (['\0' .. '\x7f'] <> "\x80\x7ff\x800\xd800\xffff\x10000\x10ffff\x2028é中😀") `shouldBe` []
   it "does not split a message of one block" $ do
     let evt = XMsgNew $ mcSimple $ MCText "hello"
-    splitLongMsg supportedChatVRange maxMoreParts evt `shouldBe` Nothing
+    fitLongMsg supportedChatVRange evt `shouldBe` Nothing
   it "counts an update with the whole text of the item as unchanged" $
     updateChanged (L.nonEmpty [msgPart " rest"]) (MCText "start") (MCText "start rest") `shouldBe` False
   it "counts an update that extends the item at a part boundary as changed" $
@@ -83,7 +83,7 @@ longMsgTests = describe "Long messages" $ do
         ms = MsgMentions [(T.replicate 50 "x", MsgMention mId), (T.replicate 50 "y", MsgMention mId), (T.replicate 50 "z", MsgMention mId)]
         evt = XMsgNew (mcQuote (QuotedMsg groupQuotedRef quoted) (MCText replyText) :: MsgContainer) {mentions = ms}
     blockRoom supportedChatVRange (setEventText olderAppsLine (Just placeholderParts) evt) `shouldBe` 249
-    Just (headEvt, conts) <- pure $ fitLongMsg supportedChatVRange maxMoreParts evt
+    Just (headEvt, conts) <- pure $ fitLongMsg supportedChatVRange evt
     all fits (headEvt : map (XMsgCont itemMsgId) conts) `shouldBe` True
     (<> T.concat conts) <$> eventText (headStart headEvt) `shouldBe` Just replyText
   it "cuts the quote of an image reply with a long caption to the room its split leaves" $
@@ -95,7 +95,7 @@ longMsgTests = describe "Long messages" $ do
     minEncodedSize evt `shouldSatisfy` (< fromIntegral (LB.length $ J.encode $ ChatMessage supportedChatVRange (Just itemMsgId) evt))
   where
     cutsQuoteInSplit mc = do
-      Just (headEvt, conts) <- pure $ fitLongMsg supportedChatVRange maxMoreParts $ XMsgNew $ mcQuote (QuotedMsg quotedRef $ MCText $ T.replicate 2000 "q") mc
+      Just (headEvt, conts) <- pure $ fitLongMsg supportedChatVRange $ XMsgNew $ mcQuote (QuotedMsg quotedRef $ MCText $ T.replicate 2000 "q") mc
       all fits (headEvt : map (XMsgCont itemMsgId) conts) `shouldBe` True
       (<> T.concat conts) <$> eventText (headStart headEvt) `shouldBe` Just (msgContentText mc)
       Just QuotedMsg {content = MCText quoted} <- pure $ cmToQuotedMsg $ ACME SJson headEvt
@@ -103,11 +103,11 @@ longMsgTests = describe "Long messages" $ do
     longCaption = T.replicate 3000 "c"
     encodedSize c = fromIntegral (LB.length $ J.encode $ T.singleton c) - 2
     splitsInBlocks n mc = do
-      Just (headEvt, conts) <- pure $ splitLongMsg supportedChatVRange maxMoreParts (XMsgNew $ mcSimple mc)
+      Just (headEvt, conts) <- pure $ fitLongMsg supportedChatVRange (XMsgNew $ mcSimple mc)
       length conts + 1 `shouldBe` n
-      eventMoreParts headEvt `shouldBe` Just (L.map msgPart conts)
-      all fits (headEvt : map (XMsgCont itemMsgId) (L.toList conts)) `shouldBe` True
-      (<> T.concat (L.toList conts)) <$> eventText (headStart headEvt) `shouldBe` Just (msgContentText mc)
+      eventMoreParts headEvt `shouldBe` L.nonEmpty (map msgPart conts)
+      all fits (headEvt : map (XMsgCont itemMsgId) conts) `shouldBe` True
+      (<> T.concat conts) <$> eventText (headStart headEvt) `shouldBe` Just (msgContentText mc)
     itemMsgId = SharedMsgId "\1\2\3\4\5\6\7\8\9\10\11\12\13\14\15\16"
     fits evt = case encodeChatMessage maxEncodedMsgLength (ChatMessage supportedChatVRange (Just itemMsgId) evt) of
       ECMEncoded _ -> True

@@ -70,7 +70,6 @@ module Simplex.Chat.Store.Messages
     updateGroupCIMentions,
     updateGroupCIUserMention,
     setItemContinuations,
-    ItemContUpdate (..),
     getDirectItemCont,
     getGroupItemCont,
     updateItemCont,
@@ -2924,20 +2923,12 @@ updateGroupCIUserMention db cxt user@User {userId} g@GroupInfo {membership} scop
       Just CIQuote {chatDir = CIQGroupSnd} -> True
       _ -> False
 
-setItemContinuations :: DB.Connection -> Maybe (ItemContinuations 'MDRcv) -> ChatItem c 'MDRcv -> IO (ChatItem c 'MDRcv)
-setItemContinuations db parts ci@ChatItem {meta = meta@CIMeta {itemId, itemPartial}}
+setItemContinuations :: DB.Connection -> Maybe (NonEmpty MsgPart) -> Map MemberName MsgMention -> Bool -> ChatItem c 'MDRcv -> IO (ChatItem c 'MDRcv)
+setItemContinuations db parts mentions edit ci@ChatItem {meta = meta@CIMeta {itemId, itemPartial}}
   | isNothing parts && isNothing itemPartial = pure ci
   | otherwise = do
-      DB.execute db "UPDATE chat_items SET item_continuations = ? WHERE chat_item_id = ?" (encodeJSON <$> parts, itemId)
+      DB.execute db "UPDATE chat_items SET item_continuations = ? WHERE chat_item_id = ?" (encodeJSON . (\ps -> RcvContinuations ps mentions edit) <$> parts, itemId)
       pure ci {meta = meta {itemPartial = justTrue $ isJust parts}}
-
-data ItemContUpdate = ItemContUpdate
-  { msgContent :: MsgContent,
-    itemMarkdown :: ParsedMarkdown,
-    hasLink :: Bool,
-    userMention :: Bool,
-    continuations :: Maybe (ItemContinuations 'MDRcv)
-  }
 
 getDirectItemCont :: DB.Connection -> User -> ContactId -> SharedMsgId -> IO (Maybe (ChatItemId, ItemContinuations 'MDRcv))
 getDirectItemCont db User {userId} contactId sharedMsgId =
@@ -2967,8 +2958,8 @@ getGroupItemCont db User {userId} GroupInfo {groupId} groupMemberId_ sharedMsgId
 toItemCont :: (ChatItemId, Text) -> Maybe (ChatItemId, ItemContinuations 'MDRcv)
 toItemCont (itemId, conts) = (itemId,) <$> decodeJSON conts
 
-updateItemCont :: forall c. DB.Connection -> MessageId -> ChatItem c 'MDRcv -> ItemContUpdate -> IO (ChatItem c 'MDRcv)
-updateItemCont db msgId ci@ChatItem {meta = meta@CIMeta {itemId}} ItemContUpdate {msgContent, itemMarkdown = ParsedMarkdown formattedText markdownBlocks, hasLink, userMention, continuations} = do
+updateItemCont :: forall c. DB.Connection -> MessageId -> ChatItem c 'MDRcv -> MsgContent -> ParsedMarkdown -> Bool -> Bool -> Maybe (ItemContinuations 'MDRcv) -> IO (ChatItem c 'MDRcv)
+updateItemCont db msgId ci@ChatItem {meta = meta@CIMeta {itemId}} msgContent (ParsedMarkdown formattedText markdownBlocks) hasLink userMention continuations = do
   currentTs <- getCurrentTime
   DB.execute
     db

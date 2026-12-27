@@ -1176,8 +1176,8 @@ minEncodedSize = \case
       MCVideo {image = ImageData i} -> lengthWord8 i
       _ -> 0
 
-fitLongMsg :: VersionRangeChat -> Int -> ChatMsgEvent 'Json -> Maybe (ChatMsgEvent 'Json, [Text])
-fitLongMsg vr maxConts = \case
+fitLongMsg :: VersionRangeChat -> ChatMsgEvent 'Json -> Maybe (ChatMsgEvent 'Json, [Text])
+fitLongMsg vr = \case
   XMsgNew mc@MsgContainer {content, quote = Just QuotedMsg {msgRef, content = qc}}
     | hasPreview content, Just qt <- splittableText qc ->
         let withQuote t = XMsgNew (mc :: MsgContainer) {quote = Just QuotedMsg {msgRef, content = (qc {text = t} :: MsgContent)}}
@@ -1189,25 +1189,13 @@ fitLongMsg vr maxConts = \case
               else splitText (cutQuote $ blockRoom vr $ setEventText olderAppsLine (Just placeholderParts) noQuote) <|> splitText noQuote
   evt -> splitText evt
   where
-    splitText = fmap (fmap L.toList) . splitLongMsg vr maxConts
-
-hasPreview :: MsgContent -> Bool
-hasPreview = \case
-  MCLink {} -> True
-  MCImage {} -> True
-  MCVideo {} -> True
-  MCChat {} -> True
-  _ -> False
-
-splitLongMsg :: VersionRangeChat -> Int -> ChatMsgEvent 'Json -> Maybe (ChatMsgEvent 'Json, L.NonEmpty Text)
-splitLongMsg vr maxConts evt = do
-  t <- eventText evt
-  let headRoom = blockRoom vr (setEventText olderAppsLine (Just placeholderParts) evt)
-      (start, rest) = splitAtJsonSize headRoom t
-  guard $ headRoom >= 0
-  conts <- L.nonEmpty =<< contTexts maxConts rest
-  pure (setEventText (start <> olderAppsLine) (Just $ L.map msgPart conts) evt, conts)
-  where
+    splitText ev = do
+      t <- eventText ev
+      let headRoom = blockRoom vr (setEventText olderAppsLine (Just placeholderParts) ev)
+          (start, rest) = splitAtJsonSize headRoom t
+      guard $ headRoom >= 0
+      conts <- L.nonEmpty =<< contTexts maxMoreParts rest
+      pure (setEventText (start <> olderAppsLine) (Just $ L.map msgPart conts) ev, L.toList conts)
     contRoom = blockRoom vr (XMsgCont placeholderMsgId "")
     contTexts :: Int -> Text -> Maybe [Text]
     contTexts n r
@@ -1216,6 +1204,14 @@ splitLongMsg vr maxConts evt = do
       | otherwise = (c :) <$> contTexts (n - 1) r'
       where
         (c, r') = splitAtJsonSize contRoom r
+
+hasPreview :: MsgContent -> Bool
+hasPreview = \case
+  MCLink {} -> True
+  MCImage {} -> True
+  MCVideo {} -> True
+  MCChat {} -> True
+  _ -> False
 
 blockRoom :: VersionRangeChat -> ChatMsgEvent 'Json -> Int
 blockRoom vr e = case chatToAppMessage ChatMessage {chatVRange = vr, msgId = Just placeholderMsgId, chatMsgEvent = e} of
