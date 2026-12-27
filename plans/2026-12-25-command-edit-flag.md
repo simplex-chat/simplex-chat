@@ -107,6 +107,10 @@ ep, 2026-12-25:
 - quotes of replies: as built;
 - the docs: no statement on older apps.
 
+ep, 2026-12-27:
+- a tap while a send is in progress: nothing, on all platforms,
+  as while a live message or a voice recording is in progress.
+
 ## Tests
 
 - `/SimpleX chat markdown/`: the texts of the table, and their markdown text equal to the parsed text.
