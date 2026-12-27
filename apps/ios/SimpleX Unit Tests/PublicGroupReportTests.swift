@@ -41,6 +41,7 @@ final class PublicGroupReportTests: RecordedAPITestCase {
         }
         XCTAssertEqual(notices.map(\.content.text), ["Delivery suspended", "Delivery resumed", "Notice: Test *notice*", "Relay notice"])
         XCTAssertTrue(notices.allSatisfy(\.isRelayNotice))
+        XCTAssertTrue(notices.allSatisfy { !$0.isReport && $0.content.msgContent == nil && $0.meta.itemDeleted == nil && !$0.isDeletedContent && $0.mergeCategory == nil })
         XCTAssertNotNil(notices[2].formattedText)
         let updates = events.filter {
             if case .groupRelayUpdated = $0 { true } else { false }

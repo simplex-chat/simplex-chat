@@ -833,17 +833,26 @@ final class ModerationTests: RecordedAPITestCase {
     }
 
     @MainActor
-    func testChannelReportOver300CharactersIsNotSent() async throws {
+    func testChannelReportSendNeedsReasonAndTextWithinLimit() async throws {
         var sent = 0
-        try await hosting(ReportChannelView(reason: .constant(.spam), text: .constant(String(repeating: "a", count: 301)), send: { sent += 1 })) {
-            try await waitFor { self.accessibilityElement("Message too large") != nil }
-            let send = try XCTUnwrap(accessibilityElement("Send"))
-            XCTAssertTrue(send.accessibilityTraits.contains(.notEnabled))
-        }
-        try await hosting(ReportChannelView(reason: .constant(.spam), text: .constant(String(repeating: "a", count: 300)), send: { sent += 1 })) {
-            try await activate("Send")
-            try await waitFor { sent == 1 }
-            XCTAssertNil(accessibilityElement("Message too large"))
+        let cases: [(ReportReason?, String, Bool)] = [
+            (nil, "", false),
+            (.spam, "", true),
+            (.spam, String(repeating: "a", count: 301), false),
+            (.spam, String(repeating: "a", count: 300), true)
+        ]
+        for (reason, text, enabled) in cases {
+            let sentBefore = sent
+            try await hosting(ReportChannelView(reason: .constant(reason), text: .constant(text), send: { sent += 1 })) {
+                try await waitFor { self.accessibilityElement("Send") != nil }
+                XCTAssertEqual(accessibilityElement("Message too large") != nil, text.count > 300)
+                if enabled {
+                    try await activate("Send")
+                    try await waitFor { sent == sentBefore + 1 }
+                } else {
+                    XCTAssertTrue(try XCTUnwrap(accessibilityElement("Send")).accessibilityTraits.contains(.notEnabled))
+                }
+            }
         }
     }
 

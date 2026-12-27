@@ -749,18 +749,27 @@ class ModerationTest : RecordedApiTest() {
   }
 
   @Test
-  fun channelReportOver300CharactersIsNotSent() = recorded("public-group-reports/report") {
+  fun channelReportSendNeedsReasonAndTextWithinLimit() = recorded("public-group-reports/report") {
     var sent = 0
-    val text = mutableStateOf("a".repeat(301))
-    showView { ReportChannelView(remember { mutableStateOf<ReportReason?>(ReportReason.Spam) }, text, send = { sent++ }, close = {}) }
-    onNodeWithText("Message too large").assertExists()
+    val reason = mutableStateOf<ReportReason?>(null)
+    val text = mutableStateOf("")
+    showView { ReportChannelView(reason, text, send = { sent++ }, close = {}) }
     press("Send")
     assertEquals(0, sent)
+    reason.value = ReportReason.Spam
+    waitForIdle()
+    press("Send")
+    assertEquals(1, sent)
+    text.value = "a".repeat(301)
+    waitForIdle()
+    onNodeWithText("Message too large").assertExists()
+    press("Send")
+    assertEquals(1, sent)
     text.value = "a".repeat(300)
     waitForIdle()
     onNodeWithText("Message too large").assertDoesNotExist()
     press("Send")
-    assertEquals(1, sent)
+    assertEquals(2, sent)
   }
 
   @Test

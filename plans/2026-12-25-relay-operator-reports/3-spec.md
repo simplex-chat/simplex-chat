@@ -852,7 +852,7 @@ Android and desktop, `apps/multiplatform/common/src/commonMain/kotlin/chat/simpl
 | `views/chat/group/ChannelReportView.kt`, new | the report view, with "Report again" |
 | `commonMain/moko-resources/base/strings.xml` | the strings of part 1 |
 | `desktopTest`: `PublicGroupReportTest.kt`, new; `SnapshotTest.kt` | fixture replay; previews of the row states, the two views, the notice items and the relay bar with suspended relays |
-| `desktopTest`: `LinkAlertsTest.kt`, `ModerationTest.kt` | the parameter `openChannelReport` of `GroupChatInfoLayout`; in `ModerationTest.kt`, the report row, the report screen over the limit, the relay bar with relays suspended and removed, the menu of the notice item |
+| `desktopTest`: `LinkAlertsTest.kt`, `ModerationTest.kt` | the parameter `openChannelReport` of `GroupChatInfoLayout`; in `ModerationTest.kt`, the report row, "Send" of the report screen, the relay bar with relays suspended and removed, the menu of the notice item |
 | `apps/multiplatform/spec`, `product` | the views, the API and the impact map |
 
 iOS, `apps/ios`:
@@ -868,8 +868,8 @@ iOS, `apps/ios`:
 | `Shared/Views/NewChat/AddChannelView.swift`, `Shared/Views/Chat/Group/ChannelRelaysView.swift` | "suspended" of a relay with `deliverySuspended` |
 | `Shared/Views/Chat/Group/GroupChatInfoView.swift` | the row after `channelRelaysButton()`, a `NavigationLink` |
 | `Shared/Views/Chat/Group/ReportChannelView.swift`, `ChannelReportView.swift`, new | the two views; `project.pbxproj` |
-| `SimpleX Unit Tests/PublicGroupReportTests.swift`, new; `SimpleX Snapshots` | fixture replay; previews, as on Kotlin |
-| `SimpleX Unit Tests/ModerationTests.swift` | the report row, the report screen over the limit, the relay bar with relays suspended and removed |
+| `SimpleX Unit Tests/PublicGroupReportTests.swift`, new; `SimpleX Snapshots` | fixture replay, with the properties of the notice items that select their menu; previews, as on Kotlin |
+| `SimpleX Unit Tests/ModerationTests.swift` | the report row, "Send" of the report screen, the relay bar with relays suspended and removed |
 | `SimpleX Unit Tests/RecordedCore.swift` | `singleFieldJSON` keeps the value of the field `notice` of an object with the tag `relayNotice` unconverted, with its `type` (RecordedCore.swift:84-97 exempts by tag value; this rule exempts by field) |
 | `spec`, `product`, `CODE.md` document map | the views, the API and the impact map |
 
@@ -899,7 +899,7 @@ Relay clients of these tests run with `relayChatHooks` and `runRelayOperatorsCom
 | R15 | `runRelayOperatorsGroupOption`: create makes the group and a link; the link stays after the first owner joins and after a restart; create and join with an operators' group: no change; join; join with a channel link: no group; delete as owner and as member: the group stays for the other members; delete, then join of another group; after the relay's removal from its group: join of another group, and delete |
 | R16 | the command menu is in the group profile; the first member via the link becomes owner; the second member via the link is held for review, and an owner accepts it; after a restart with the owner gone, a member via the link is still held for review; an owner's change of the command menu is restored; a member who joins via a link of another group of the relay user gets the role of that link |
 | R17 | Kotlin and iOS: with every relay `deliverySuspended`, the bar "All relays suspended", its expanded text and "can't broadcast"; with one of two, "1 relays not active", the row "suspended" and posting allowed; with one suspended and one removed, "No active relays" and "can't broadcast" |
-| R18 | `/notice ‹link› ‹text›`: owners get the item with the text, its markdown parsed; Kotlin and iOS: the item in a frame with the header "Only owners see it"; Kotlin: copy in its menu and no reply |
+| R18 | `/notice ‹link› ‹text›`: owners get the item with the text, its markdown parsed; Kotlin and iOS: the item in a frame with the header "Only owners see it", copy in its menu and no reply; Kotlin opens the menu; iOS checks the item's properties that select the menu with copy and delete (`menu` in ChatView.swift) |
 | | an unknown notice: item with `CRNUnknown`; the same item read as the known notice by a version with that tag |
 | | `ProtocolTests`: encodings of the two messages, `ChatRelayNotice` with each type and an unknown one, `relayCommandP` with both link schemes and with a notice text |
 
