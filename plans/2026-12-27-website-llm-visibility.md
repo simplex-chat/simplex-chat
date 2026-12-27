@@ -38,7 +38,7 @@ seven questions after "Can people find or contact me without my consent?".
 | Does SimpleX support voice and video calls? | docs/guide/audio-video-calls.md<br>`APISendCallInvitation ContactId` in src/Simplex/Chat/Controller.hs |
 | Can I keep work and personal conversations separate? | docs/guide/chat-profiles.md<br>blog/20230204-simplex-chat-v4-5-user-chat-profiles.md |
 | How do backups and moving to a new phone work? | docs/guide/managing-data.md<br>docs/guide/chat-profiles.md |
-| Does SimpleX hide my IP address? | blog/20240814-simplex-chat-vision-funding-v6-private-routing-new-user-experience.md<br>blog/20240604-simplex-chat-v5.8-private-message-routing-chat-themes.md<br>docs/FAQ.md, "Does SimpleX protect my IP address?"<br>docs/guide/app-settings.md, "Use SOCKS proxy" |
+| Does SimpleX hide my IP address? | blog/20240814-simplex-chat-vision-funding-v6-private-routing-new-user-experience.md<br>blog/20240604-simplex-chat-v5.8-private-message-routing-chat-themes.md<br>docs/guide/app-settings.md, "Advanced network settings" and "Use SOCKS proxy"<br>`SMPProxyMode.default = Always` in apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/model/SimpleXAPI.kt<br>`GROUP_DEFAULT_NETWORK_SMP_PROXY_MODE` in apps/ios/SimpleXChat/AppGroup.swift |
 
 `website/src/llms/llms-txt.njk`: the entry of answers.md names everyday use.
 
