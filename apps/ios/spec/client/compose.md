@@ -69,7 +69,7 @@ ComposeView
 
 | Function | Line | Description |
 |----------|------|-------------|
-| [`body`](../../Shared/Views/Chat/ComposeMessage/ComposeView.swift#L462) | L462 | Main view body |
+| [`body`](../../Shared/Views/Chat/ComposeMessage/ComposeView.swift#L472) | L472 | Main view body |
 | [`sendMessageView()`](../../Shared/Views/Chat/ComposeMessage/ComposeView.swift#L882) | L882 | Builds the send-message UI |
 | [`sendMessage(ttl:)`](../../Shared/Views/Chat/ComposeMessage/ComposeView.swift#L1298) | L1298 | Entry point: initiates send |
 | [`sendMessageAsync()`](../../Shared/Views/Chat/ComposeMessage/ComposeView.swift#L1307) | L1307 | Async send implementation |
@@ -83,7 +83,7 @@ ComposeView
 | Function | Line | Description |
 |----------|------|-------------|
 | [`saveCurrentDraft()`](../../Shared/Views/Chat/ComposeMessage/ComposeView.swift#L1690) | L1690 | Saves compose state to `ChatModel.draft` |
-| [`clearCurrentDraft()`](../../Shared/Views/Chat/ComposeMessage/ComposeView.swift#L1988) | L1988 | Clears persisted draft |
+| [`clearCurrentDraft()`](../../Shared/Views/Chat/ComposeMessage/ComposeView.swift#L1998) | L1998 | Clears persisted draft |
 
 - When navigating away from a chat, compose state is saved to `ChatModel.draft` / `ChatModel.draftChatId`
 - When returning to the same chat, draft is restored
