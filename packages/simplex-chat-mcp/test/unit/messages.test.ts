@@ -8,7 +8,7 @@ import {T} from "@simplex-chat/types"
 import {core} from "simplex-chat"
 import {Action, Actions, ConnectAction, DownloadAction, Mode, SendAction, Standing} from "../../src/actions"
 import {cardText} from "../../src/control"
-import {Changes, ChatItemsWatch, Collected, awaitResponses, nextChange, quoteLine, replyText, toMessage, toReplyTo, withItemText, withoutPending} from "../../src/messages"
+import {Changes, ChatItemsWatch, Collected, awaitResponses, nextChange, quoteLine, replyText, toMessage, toReplyTo, withoutPending} from "../../src/messages"
 import {AgentTools, classifyPlan} from "../../src/tools"
 import {FakeChat, actionsWith, contact, data, direct, event, fakeHooks, fileItem, group, groupChat, item, member, settled, signal, user} from "./fixtures"
 
@@ -202,14 +202,6 @@ describe("responses", () => {
     const fromAlice = event(chatInfo, item(32, "Crest", alice))
     expect(withoutPending([start, fromBob])).toEqual([fromBob])
     expect(withoutPending([start, fromBob, fromAlice])).toEqual([start, fromBob, fromAlice])
-  })
-
-  it("mentions the agent when the rest of a long message does", () => {
-    const chatInfo = groupChat(group(15, "Trail"))
-    const alice = {type: "groupRcv", groupMember: member(44, "Alice")} as T.CIDirection
-    const start = event(chatInfo, item(30, "Ridge", alice, {partial: true}))
-    const whole = withItemText(start, {chatInfo, chatItemId: 30, chatDir: alice, text: "Ridge @agent", mentions: {}, userMention: true})
-    expect(toMessage(chatInfo, whole.chatItem, {name: "agent", type: "agent"}, new Set<number>(), data).mentions_me).toBe(true)
   })
 
   it("ends idle seconds after the last response", async () => {

@@ -1127,8 +1127,6 @@ describe("session channel", () => {
 
   const received = (...items: T.ChatItem[]): ChatEvent => ({type: "newChatItems", user, chatItems: items.map(ci => event(sessionGroup, ci))}) as unknown as ChatEvent
   const updated = (ci: T.ChatItem, edited = true): ChatEvent => ({type: "chatItemUpdated", user, chatItemUpdate: {...event(sessionGroup, {...ci, meta: {...ci.meta, itemEdited: edited}}), prevChatItem: ci}}) as unknown as ChatEvent
-  const textUpdated = (chatItemId: number, text: string, sender: T.GroupMember, partial?: boolean): ChatEvent =>
-    ({type: "chatItemTextUpdated", user, chatItemText: {chatInfo: sessionGroup, chatItemId, chatDir: from(sender), text, mentions: {}, userMention: false, mentionAdded: false, notify: false, ...(partial === undefined ? {} : {itemPartial: partial})}}) as unknown as ChatEvent
 
   it("passes an edit of a passed prompt with the same item and edited, with the quote line of a reply, once per new text, and nothing for an edit to a command, of a message not passed, of User's message or an update with the same text", async () => {
     const chat = new FakeChat()
@@ -1212,8 +1210,8 @@ describe("session channel", () => {
     const chat = new FakeChat()
     const {hub, lines} = await channel(chat)
     await hub["onEvent"](received(item(55, "Run the", from(invitedAlice), {partial: true})))
-    await hub["onEvent"](textUpdated(55, "Run the unit", invitedAlice, true))
-    await hub["onEvent"](textUpdated(55, "Run the unit tests", invitedAlice))
+    await hub["onEvent"](updated(item(55, "Run the unit", from(invitedAlice), {partial: true}), false))
+    await hub["onEvent"](updated(item(55, "Run the unit tests", from(invitedAlice)), false))
     await until(() => lines.length === 1)
     expect(lines).toEqual([{prompt: {text: "Run the unit tests", from: "Alice", item: 55}}])
   })
@@ -1222,10 +1220,10 @@ describe("session channel", () => {
     const chat = new FakeChat()
     const {hub, lines} = await channel(chat)
     await hub["onEvent"](received(item(58, "Run the", from(invitedAlice), {partial: true})))
-    await hub["onEvent"](textUpdated(58, "Run the tests", invitedAlice))
+    await hub["onEvent"](updated(item(58, "Run the tests", from(invitedAlice)), false))
     await until(() => lines.length === 1)
     await hub["onEvent"](updated(item(58, "Run all", from(invitedAlice), {partial: true})))
-    await hub["onEvent"](textUpdated(58, "Run all tests", invitedAlice))
+    await hub["onEvent"](updated(item(58, "Run all tests", from(invitedAlice))))
     await until(() => lines.length === 2)
     expect(lines).toEqual([
       {prompt: {text: "Run the tests", from: "Alice", item: 58}},

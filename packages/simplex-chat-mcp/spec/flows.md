@@ -1997,8 +1997,8 @@ Notes:
 - A live message that never gets its final version, as when the sender's app closes while they type, reaches Claude at its last text before that member's next message, and not before another member's. Its final version, when it arrives later, reaches Claude as an edit. The hub uses no timer ([`Session.passLive`, `keepLive`, `pass`](../src/hub.ts)).
 - A live message deleted before it is sent passes nothing, unless the member sends another message first.
 - The start of a long message, with `itemPartial`, is kept as a live message ([`isLive`](../src/messages.ts)).
-  Its continuations arrive as `chatItemTextUpdated`, which replaces its text; the last one passes it whole
-  ([`Session.onTextUpdate`](../src/hub.ts)).
+  Its continuations arrive as updates of the item; the last one passes it whole
+  ([`Session.onUpdate`](../src/hub.ts)).
 
 Source: [`Session.onMessage`, `onUpdate`, `pass`, `keepLive`, `passLive`, `replyTo`, `prompt`, `deliver`, `bounded`, `Hub.onEvent`](../src/hub.ts), [`channelNotification`](../src/session.ts).
 
