@@ -85,7 +85,16 @@ class LongMessageAlertTest : RecordedApiTest() {
   }
 
   @Test
-  fun imageWithTextOverLimitSentAsFile() = sendImageWithTextOverLimit {
+  fun linkWithTextOverLimitSentAsFile() = sendTextOverLimit({ ComposePreview.CLinkPreview(LinkPreview.sampleData) }) {
+    press("Send as file")
+    runCatching { waitUntil(timeoutMillis = 5_000) { synchronized(unrecorded) { unrecorded.isNotEmpty() } } }
+    val requests = synchronized(unrecorded) { unrecorded.toList().also { unrecorded.clear() } }
+    val sent = requests.map { Json.parseToJsonElement(it.substringAfter(" json ")).jsonArray.single().jsonObject }
+    assertEquals(listOf("file"), sent.map { it.getValue("msgContent").jsonObject.getValue("type").jsonPrimitive.content })
+  }
+
+  @Test
+  fun imageWithTextOverLimitSentAsFile() = sendTextOverLimit(::imagePreview) {
     press("Send as file")
     runCatching { waitUntil(timeoutMillis = 5_000) { synchronized(unrecorded) { unrecorded.size == 2 } } }
     val requests = synchronized(unrecorded) { unrecorded.toList().also { unrecorded.clear() } }
@@ -99,25 +108,28 @@ class LongMessageAlertTest : RecordedApiTest() {
   }
 
   @Test
-  fun imageWithTextOverLimitCancelled() = sendImageWithTextOverLimit { composeState ->
+  fun imageWithTextOverLimitCancelled() = sendTextOverLimit(::imagePreview) { composeState ->
     press("Cancel")
     assertEquals(textOverLimit, composeState.value.message.text)
     assertIs<ComposePreview.MediaPreview>(composeState.value.preview)
     assertEquals(listOf(), synchronized(unrecorded) { unrecorded.toList() })
   }
 
-  private fun sendImageWithTextOverLimit(test: ComposeUiTest.(MutableState<ComposeState>) -> Unit) = recorded("updates/update-response") {
+  private fun imagePreview(): ComposePreview {
+    val image = File.createTempFile("image", ".gif").apply { writeBytes("GIF89a".toByteArray()); deleteOnExit() }
+    return ComposePreview.MediaPreview(listOf(""), listOf(UploadContent.AnimatedImage(image.toURI())))
+  }
+
+  private fun sendTextOverLimit(preview: () -> ComposePreview, test: ComposeUiTest.(MutableState<ComposeState>) -> Unit) = recorded("updates/update-response") {
     chatParseMarkdown = { _ -> "{}" }
     val encryptFiles = ChatController.appPrefs.privacyEncryptLocalFiles.get()
     ChatController.appPrefs.privacyEncryptLocalFiles.set(false)
     try {
       File(getAppFilePath("")).mkdirs()
-      val image = File.createTempFile("image", ".gif").apply { writeBytes("GIF89a".toByteArray()); deleteOnExit() }
       val chat = Chat(remoteHostId = null, chatInfo = ChatInfo.Direct.sampleData, chatItems = emptyList())
       runBlocking { withContext(Dispatchers.Main) { ChatModel.chatsContext.addChat(chat) } }
       ChatModel.chatId.value = chat.id
-      val preview = ComposePreview.MediaPreview(listOf(""), listOf(UploadContent.AnimatedImage(image.toURI())))
-      val composeState = mutableStateOf(ComposeState(message = ComposeMessage(textOverLimit), preview = preview, useLinkPreviews = false))
+      val composeState = mutableStateOf(ComposeState(message = ComposeMessage(textOverLimit), preview = preview(), useLinkPreviews = false))
       setContent {
         SimpleXTheme {
           ComposeView(null, ChatModel, ChatModel.chatsContext, chat, composeState, remember { mutableStateOf(false) }, remember { mutableStateOf(null) }, {}, remember { FocusRequester() })

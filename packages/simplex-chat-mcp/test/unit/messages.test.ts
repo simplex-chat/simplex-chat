@@ -8,7 +8,7 @@ import {T} from "@simplex-chat/types"
 import {core} from "simplex-chat"
 import {Action, Actions, ConnectAction, DownloadAction, Mode, SendAction, Standing} from "../../src/actions"
 import {cardText} from "../../src/control"
-import {Changes, ChatItemsWatch, Collected, awaitResponses, nextChange, quoteLine, replyText, toMessage, toReplyTo} from "../../src/messages"
+import {Changes, ChatItemsWatch, Collected, awaitResponses, nextChange, quoteLine, replyText, toMessage, toReplyTo, withoutPending} from "../../src/messages"
 import {AgentTools, classifyPlan} from "../../src/tools"
 import {FakeChat, actionsWith, contact, data, direct, event, fakeHooks, fileItem, group, groupChat, item, member, settled, signal, user} from "./fixtures"
 
@@ -194,6 +194,16 @@ describe("next change", () => {
 })
 
 describe("responses", () => {
+  it("leaves out a long message until a later message of its sender", () => {
+    const chatInfo = groupChat(group(15, "Trail"))
+    const [alice, bob] = [member(44, "Alice"), member(45, "Bob")].map(m => ({type: "groupRcv", groupMember: m}) as T.CIDirection)
+    const start = event(chatInfo, item(30, "Ridge", alice, {partial: true}))
+    const fromBob = event(chatInfo, item(31, "Trail", bob))
+    const fromAlice = event(chatInfo, item(32, "Crest", alice))
+    expect(withoutPending([start, fromBob])).toEqual([fromBob])
+    expect(withoutPending([start, fromBob, fromAlice])).toEqual([start, fromBob, fromAlice])
+  })
+
   it("ends idle seconds after the last response", async () => {
     jest.useFakeTimers()
     const collected = new Collected()
