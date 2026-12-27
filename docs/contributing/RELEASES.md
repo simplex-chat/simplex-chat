@@ -140,6 +140,9 @@ A version pinned in the same commit that bumps `simplex-chat` or `@simplex-chat/
    `python3 scripts/release.py beta | stable | stable new [android] [desktop] [ios]`.
    It writes the next version, build numbers and iOS core library names, and prints the commit subject.
    Run again with a platform, it raises that platform's number, for a failed upload.
+   For `stable` and `stable new` with desktop, it copies the latest `<release>` of the flatpak metadata
+   (scripts/flatpak/chat.simplex.simplex.metainfo.xml) with the new version, date and "New in";
+   its link and notes, when they change, are edited before the commit, and a second run keeps them.
 
    | Command | Last tags | Version | iOS | Tag |
    |---|---|---|---|---|
@@ -149,7 +152,7 @@ A version pinned in the same commit that bumps `simplex-chat` or `@simplex-chat/
    | `stable` | v7.1.10 | 7.1.11 | 7.1.11 | v7.1.11 |
 
 2. When the uploads are processed: commit with that subject, `python3 scripts/release.py tag`, push both.
-3. The tag run records the build numbers in release.json of simplex-chat-test (job `release-numbers`, after approval).
+3. The tag run records the build numbers in release.json of simplex-chat-test (job `release-numbers`).
 
 ## Local publication
 

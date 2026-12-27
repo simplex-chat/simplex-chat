@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 
 import contextlib
+import datetime
 import io
 import json
 import os
@@ -20,6 +21,7 @@ import release  # noqa: E402
 OLD_CORE = "7.1.7.0-OLD"
 NEW_CORE = "7.2.0.0-NEW"
 LIBRARIES = "apps/ios/Libraries/ios"
+TODAY = "2026-12-27"
 
 
 def properties(android: int, desktop: int, name: str) -> str:
@@ -38,6 +40,23 @@ def pbxproj(build: int, version: str, core: str = OLD_CORE) -> str:
     settings = "".join(f"\t\t\t\tCURRENT_PROJECT_VERSION = {build};\n\t\t\t\tMARKETING_VERSION = {version};\n" for _ in range(10))
     libraries = "".join(f"\t\t\t\tlibHSsimplex-chat-{core}{suffix}.a,\n" for suffix in ["", "-ghc9.14.2"] for _ in range(4))
     return settings + libraries
+
+
+def flatpak_entry(version: str, date: str, new_in: str) -> str:
+    return (
+        f'    <release version="{version}" date="{date}">\n'
+        '      <url type="details">https://simplex.chat/blog/</url>\n'
+        "      <description>\n"
+        f"        <p>New in {new_in}:</p>\n"
+        "        <p>Notes.</p>\n"
+        "      </description>\n"
+        "    </release>\n"
+    )
+
+
+def metainfo(*entries: str) -> str:
+    releases = "".join(entries) + flatpak_entry("7.1.10", "2026-12-18", "v7.1-7.1.10")
+    return f"<component>\n  <releases>\n{releases}  </releases>\n</component>\n"
 
 
 class Repo:
@@ -78,6 +97,7 @@ class ReleaseTest(unittest.TestCase):
         for script in ["update-version.sh", "update-pbxproj.sh"]:
             (self.upstream.path / "scripts/ios").mkdir(parents=True, exist_ok=True)
             shutil.copy2(SCRIPTS / "ios" / script, self.upstream.path / "scripts/ios" / script)
+        self.upstream.write(release.METAINFO, metainfo())
         self.upstream.release(407, 180, 378, "7.1.9", "7.1.9", "7.1.9: android 407, desktop 180, ios 378")
         self.upstream.git("tag", "-m", "", "v7.1.9")
         self.stable = self.upstream.release(409, 181, 379, "7.1.10", "7.1.10", "7.1.10: android 409, desktop 181, ios 379")
@@ -86,7 +106,8 @@ class ReleaseTest(unittest.TestCase):
         subprocess.run(["git", "clone", "-q", str(self.upstream.path), str(self.repo.path)], check=True)
         self.prepare_core()
         self.recorded = release.Builds(416, 188, 386)
-        for name, value in {"ROOT": self.repo.path, "REPOSITORY": str(self.upstream.path)}.items():
+        today = mock.Mock(today=lambda: datetime.date.fromisoformat(TODAY))
+        for name, value in {"ROOT": self.repo.path, "REPOSITORY": str(self.upstream.path), "date": today}.items():
             patch = mock.patch.object(release, name, value)
             patch.start()
             self.addCleanup(patch.stop)
@@ -104,9 +125,10 @@ class ReleaseTest(unittest.TestCase):
             code = release.main(list(args))
         return code, stdout.getvalue(), stderr.getvalue()
 
-    def assert_files(self, android: int, desktop: int, ios: int, name: str, ios_name: str, core: str = NEW_CORE) -> None:
+    def assert_files(self, android: int, desktop: int, ios: int, name: str, ios_name: str, core: str = NEW_CORE, flatpak: tuple = ()) -> None:
         self.assertEqual(self.repo.read(release.PROPERTIES), properties(android, desktop, name))
         self.assertEqual(self.repo.read(release.PBXPROJ), pbxproj(ios, ios_name, core))
+        self.assertEqual(self.repo.read(release.METAINFO), metainfo(*flatpak))
 
     def assert_unchanged(self) -> None:
         self.assertEqual(self.repo.git("status", "--porcelain", "--untracked-files=no"), "")
@@ -136,14 +158,14 @@ class ReleaseTest(unittest.TestCase):
         self.upstream_release(420, 192, 390, "7.2-beta.3", "7.2", "v7.2.0-beta.3")
         self.repo.git("pull", "-q")
         self.assertEqual(self.run_release("stable", "new")[:2], (0, "7.2: android 421, desktop 193, ios 391\n"))
-        self.assert_files(421, 193, 391, "7.2", "7.2")
+        self.assert_files(421, 193, 391, "7.2", "7.2", flatpak=(flatpak_entry("7.2.0", TODAY, "v7.2"),))
 
     def test_stable_raises_the_patch_of_the_last_stable_release_two_above_its_android_code(self):
         self.upstream_release(420, 192, 390, "7.2-beta.3", "7.2", "v7.2.0-beta.3")
         self.repo.git("fetch", "-q", "--tags")
         self.recorded = None
         self.assertEqual(self.run_release("stable")[:2], (0, "7.1.11: android 411, desktop 182, ios 380\n"))
-        self.assert_files(411, 182, 380, "7.1.11", "7.1.11")
+        self.assert_files(411, 182, 380, "7.1.11", "7.1.11", flatpak=(flatpak_entry("7.1.11", TODAY, "v7.1-7.1.11"),))
 
     def test_beta_is_two_above_a_stable_release_made_on_another_branch(self):
         self.upstream_release(417, 189, 387, "7.2-beta.0", "7.2", "v7.2.0-beta.0")
@@ -170,7 +192,25 @@ class ReleaseTest(unittest.TestCase):
         shutil.rmtree(self.repo.path / "apps/ios/Libraries")
         self.recorded = None
         self.assertEqual(self.run_release("stable", "android", "desktop")[:2], (0, "7.1.11: android 411, desktop 182\n"))
-        self.assert_files(411, 182, 379, "7.1.11", "7.1.10", OLD_CORE)
+        self.assert_files(411, 182, 379, "7.1.11", "7.1.10", OLD_CORE, (flatpak_entry("7.1.11", TODAY, "v7.1-7.1.11"),))
+
+    def test_a_second_run_of_a_stable_release_keeps_its_edited_flatpak_release(self):
+        self.run_release("stable")
+        edited = self.repo.read(release.METAINFO).replace("Notes.", "Edited notes.", 1)
+        self.repo.write(release.METAINFO, edited)
+        self.assertEqual(self.run_release("stable")[:2], (0, "7.1.11: android 418, desktop 190, ios 388\n"))
+        self.assertEqual(self.repo.read(release.METAINFO), edited)
+
+    def test_a_stable_release_without_desktop_adds_no_flatpak_release(self):
+        self.assertEqual(self.run_release("stable", "android", "ios")[:2], (0, "7.1.11: android 417, ios 387\n"))
+        self.assertEqual(self.repo.read(release.METAINFO), metainfo())
+
+    def test_a_stable_release_whose_latest_flatpak_release_has_another_form_changes_nothing(self):
+        latest = flatpak_entry("7.1.10", "2026-12-18", "v7.1-7.1.10").replace('">', '" type="stable">', 1)
+        self.repo.write(release.METAINFO, metainfo(latest))
+        self.repo.git("commit", "-q", "-am", "flatpak: release type")
+        self.assertEqual(self.run_release("stable"), (1, "", f"error: {release.METAINFO} has no release to copy\n"))
+        self.assert_unchanged()
 
     def test_ios_without_the_prepared_core_changes_nothing(self):
         shutil.rmtree(self.repo.path / "apps/ios/Libraries")

@@ -517,7 +517,7 @@ When the list cannot be made within 5 minutes, the release goes without it.
 - A release stops when release.json is more than 1000 above master's.
 - A public release takes its numbers from scripts/release.py ([App release](../../docs/contributing/RELEASES.md#app-release)),
   and the job `release-numbers` of build.yml records them in release.json when its tag is pushed,
-  after the approval in the environment internal-release; App Store Connect refuses a build number used before.
+  in the environment release-numbers, without approval; App Store Connect refuses a build number used before.
 
 ### Jobs
 
@@ -562,14 +562,13 @@ as Windows Installer refuses an msi of another version with the same product cod
 
 ### Setup
 
-1. The environment, with a reviewer, for master and for the `v*` tags, whose job `release-numbers` records their build numbers:
+1. The environment, with a reviewer, for master only:
    ```sh
    gh api -X PUT repos/simplex-chat/simplex-chat/environments/internal-release --input - << EOF
    {"reviewers": [{"type": "User", "id": $(gh api users/<reviewer> --jq .id)}],
     "deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}
    EOF
    gh api -X POST repos/simplex-chat/simplex-chat/environments/internal-release/deployment-branch-policies -f name=master -f type=branch
-   gh api -X POST repos/simplex-chat/simplex-chat/environments/internal-release/deployment-branch-policies -f 'name=v*' -f type=tag
    ```
 2. The secrets of the environment. `gh secret set` reads the value from its standard input, or asks for it:
 
@@ -587,7 +586,7 @@ as Windows Installer refuses an msi of another version with the same product cod
    | `ANDROID_TEST_KEYSTORE` | the keystore of the test key, in base64 | `base64 < test.jks \| gh secret set ANDROID_TEST_KEYSTORE --env internal-release` |
    | `ANDROID_TEST_KEYSTORE_PASSWORD` | its password, also of the key, as a PKCS12 keystore has one password | `gh secret set ANDROID_TEST_KEYSTORE_PASSWORD --env internal-release` |
    | `ANDROID_TEST_KEY_ALIAS` | the alias of the test key | `gh secret set ANDROID_TEST_KEY_ALIAS --env internal-release --body <alias>` |
-   | `SIMPLEX_CHAT_TEST_TOKEN` | a fine-grained token, resource owner simplex-chat, repository simplex-chat-test only, permission Contents read and write | `gh secret set SIMPLEX_CHAT_TEST_TOKEN --env internal-release` |
+   | `SIMPLEX_CHAT_TEST_TOKEN` | a fine-grained token, resource owner simplex-chat, repository simplex-chat-test only, permission Contents read and write; also a secret of the environment release-numbers (step 7) | `gh secret set SIMPLEX_CHAT_TEST_TOKEN --env internal-release` |
    | `DESKTOP_UI_UPDATE_KEY` | the Ed25519 key that signs the UI updates, PEM; its public key, `openssl pkey -in ui-update.pem -pubout -outform DER \| base64`, is `desktop.ui_update_key` in apps/multiplatform/gradle.properties; made with OpenSSL 3, as the openssl of macOS, LibreSSL 3.3.6, lacks Ed25519 | `openssl genpkey -algorithm ed25519 -out ui-update.pem`, then `gh secret set DESKTOP_UI_UPDATE_KEY --env internal-release < ui-update.pem` |
 
    The macOS jobs use the repository secrets `APPLE_SIMPLEX_SIGNING_KEYCHAIN`, `APPLE_SIMPLEX_NOTARIZATION_APPLE_ID` and `APPLE_SIMPLEX_NOTARIZATION_PASSWORD` of build.yml, and the iOS job the repository secret `SIMPLEX_ART_SSH_KEY`.
@@ -598,6 +597,16 @@ as Windows Installer refuses an msi of another version with the same product cod
    or uploads fail with `TOS_NOT_ACCEPTED`.
    Google's sharing certificate and the test key are in website/src/.well-known/assetlinks.json.
 6. Every account that can push to simplex-chat-test can publish releases that Internal desktop apps offer.
+7. The environment release-numbers, of the job `release-numbers` of build.yml, without a reviewer, for the `v*` tags,
+   which only the bypass list of the tags ruleset can create or update,
+   with the secret `SIMPLEX_CHAT_TEST_TOKEN` of step 2:
+   ```sh
+   gh api -X PUT repos/simplex-chat/simplex-chat/environments/release-numbers --input - << EOF
+   {"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}
+   EOF
+   gh api -X POST repos/simplex-chat/simplex-chat/environments/release-numbers/deployment-branch-policies -f 'name=v*' -f type=tag
+   gh secret set SIMPLEX_CHAT_TEST_TOKEN --env release-numbers
+   ```
 
 ### Running by hand
 
