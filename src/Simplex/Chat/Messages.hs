@@ -1207,7 +1207,7 @@ instance StrEncoding GroupSndStatus where
     GSSForwarded -> "snd_forwarded"
     GSSInactive -> "snd_inactive"
     GSSSent sndProgress -> "snd_sent " <> strEncode sndProgress
-    GSSRcvd msgRcptStatus sndProgress -> "snd_rcvd " <> strEncode msgRcptStatus <> " " <> strEncode sndProgress
+    GSSRcvd msgRcptStatus sndProgress -> "snd_rcvd " <> strEncode (msgRcptStatus, sndProgress)
     GSSError sndErr -> "snd_error " <> strEncode sndErr
     GSSWarning sndErr -> "snd_warning " <> strEncode sndErr
     GSSInvalid {} -> "invalid"
