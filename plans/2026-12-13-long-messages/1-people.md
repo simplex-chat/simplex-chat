@@ -218,6 +218,7 @@ Source: D2, D3 and D7.
 
 - The recipient's core creates the item from the head at once, as an ordinary message with the start of the text.
 - It adds each continuation to the item in place, without "edited" and without a notification.
+  The item's read status does not change (D43).
 - The apps notify once when an update adds a mention of the user, a continuation or an edit (D37):
   - only in a chat with notifications for mentions only;
   - only while the item is unread.
@@ -232,7 +233,7 @@ Source: D2, D3 and D7.
 - An update with the same whole text, such as a change of priority, is not marked "edited" and adds no version.
 - It accepts up to 4 blocks, as sent.
 - A head that announces more is shown as its head, as older apps show it.
-- Source: D7, D14, D20, D22, D24, D25, D26, D37 and D44.
+- Source: D7, D14, D20, D22, D24, D25, D26, D37, D43 and D44.
 
 ### R4 (U3)
 

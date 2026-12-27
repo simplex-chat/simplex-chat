@@ -98,11 +98,12 @@ data ChatItemText (c :: ChatType) = ChatItemText
   { chatInfo :: ChatInfo c,
     chatItemId :: ChatItemId,
     chatDir :: CIDirection c 'MDRcv,
-    forwardedByMember :: Maybe GroupMemberId, -- the item's forwarder: the NSE's connection entity
+    forwardedByMember :: Maybe GroupMemberId, -- the forwarder of the message that delivered it: the NSE's entity
     text :: Text,
     formattedText :: Maybe MarkdownList,
     markdownBlocks :: Maybe (NonEmpty MarkdownBlock),
     mentions :: Map MemberName CIMention,
+    userMention :: Bool, -- the item's flag after the update
     mentionAdded :: Bool, -- the user's mention turned on in an unread item
     notify :: Bool, -- mentionAdded, the chat notifies on mentions only, the item not deleted or silent (D37)
     itemPartial :: Maybe Bool,
@@ -133,8 +134,7 @@ data ItemCont = ItemCont
     deleted :: Bool,
     priority :: MsgPriority,
     hasMentions :: Bool,
-    hasVersions :: Bool,
-    forwardedByMember :: Maybe GroupMemberId
+    hasVersions :: Bool
   }
 getDirectItemCont :: DB.Connection -> User -> ContactId -> SharedMsgId -> IO (Maybe ItemCont)
 -- with the item's member and its scope
@@ -161,6 +161,7 @@ An item with versions adds the version's UPDATE; mentions add their resolution a
 a member support scope adds its scope's member and, for an added mention, its unread count.
 A continuation that is not expected or does not match costs the lookup only.
 The new text is parsed once, by `parsedMsgContent`.
+A continuation does not change the item's status: an item read before its rest arrives stays read (D43).
 The mention rows are replaced, not added to: a cut inside a mention can make the set lose a name (D45).
 
 ### 1.4. Sending and receiving
@@ -251,7 +252,7 @@ A continuation, `chatItemTextUpdated` (D44):
 // model/ChatModel.kt
 class ChatItemText(...) // the record of section 1.2
 fun MsgContent.withText(text: String): MsgContent
-// the received item with the record's text, markdown and mentions; userMention || mentionAdded
+// the received item with the record's text, markdown, mentions and userMention
 fun ChatItem.withText(itemText: ChatItemText): ChatItem
 // the loaded item and the chat preview's item replaced; mentionAdded adds 1 to unreadMentions in the main scope
 suspend fun ChatsContext.updateChatItemText(rhId: Long?, itemText: ChatItemText)
@@ -744,7 +745,8 @@ Design choices of the build:
 
 `View.hs`:
 - `CEvtChatItemTextUpdated`: the added text only, without the marks of the item;
-  muted unless it adds the user's mention.
+  muted by the item's `userMention`, as an update of the item is.
+- `Terminal/Output.hs`: `notify` of the event sets the active chat, as a new message does.
 - `CEvtChatItemUpdated` is as on master, so an edit of a partial item shows as an edit.
 
 `Library/Commands.hs`, D46:
@@ -883,8 +885,9 @@ Kotlin `model/ChatModel.kt`, `views/chat/ChatItemInfoView.kt`; iOS `SimpleXChat/
   - the same, with one member's blocks forwarded by the host.
 - "mention the user in a continuation" (R3, D37, D44), recorded as fixture `updates/group-continued-mention`:
   - mode mentions only: a head without the mention, then its continuation with it, shown unmuted;
-  - the same with the item read before its continuation, shown muted;
-  - mode all: the same.
+  - the same with the item read before its continuation, shown unmuted;
+  - mode all: the same;
+  - mode mentions only: a head with the mention, then its continuation without one, shown unmuted.
 - "show a long message received by each member at its last block" (R12, D40):
   - both members' statuses are received, and so is the message.
 - "send signed message over one block only by its signature whole" (R1, D28):

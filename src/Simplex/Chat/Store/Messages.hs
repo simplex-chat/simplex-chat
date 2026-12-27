@@ -2941,8 +2941,7 @@ data ItemCont = ItemCont
     deleted :: Bool,
     priority :: MsgPriority,
     hasMentions :: Bool,
-    hasVersions :: Bool,
-    forwardedByMember :: Maybe GroupMemberId
+    hasVersions :: Bool
   }
 
 data ItemContUpdate = ItemContUpdate
@@ -2953,7 +2952,7 @@ data ItemContUpdate = ItemContUpdate
     nextParts :: Maybe ExpectedParts
   }
 
-type ItemContRow = (ChatItemId, Text, Text, BoolInt, Bool, Int, MsgPriority) :. (Bool, Bool, Maybe GroupMemberId)
+type ItemContRow = (ChatItemId, Text, Text, BoolInt, Bool, Int, MsgPriority, Bool, Bool)
 
 getDirectItemCont :: DB.Connection -> User -> ContactId -> SharedMsgId -> IO (Maybe ItemCont)
 getDirectItemCont db User {userId} contactId sharedMsgId =
@@ -2965,8 +2964,7 @@ getDirectItemCont db User {userId} contactId sharedMsgId =
           [sql|
             SELECT i.chat_item_id, i.item_content, i.parts_expected, i.user_mention, i.item_status = ?, i.item_deleted, i.item_priority,
               EXISTS (SELECT 1 FROM chat_item_mentions m WHERE m.chat_item_id = i.chat_item_id),
-              EXISTS (SELECT 1 FROM chat_item_versions v WHERE v.chat_item_id = i.chat_item_id),
-              i.forwarded_by_group_member_id
+              EXISTS (SELECT 1 FROM chat_item_versions v WHERE v.chat_item_id = i.chat_item_id)
             FROM chat_items i
             WHERE i.user_id = ? AND i.contact_id = ? AND i.shared_msg_id = ? AND i.parts_expected IS NOT NULL
           |]
@@ -2984,7 +2982,7 @@ getGroupItemCont db User {userId} GroupInfo {groupId} groupMemberId_ sharedMsgId
             SELECT i.chat_item_id, i.item_content, i.parts_expected, i.user_mention, i.item_status = ?, i.item_deleted, i.item_priority,
               EXISTS (SELECT 1 FROM chat_item_mentions m WHERE m.chat_item_id = i.chat_item_id),
               EXISTS (SELECT 1 FROM chat_item_versions v WHERE v.chat_item_id = i.chat_item_id),
-              i.forwarded_by_group_member_id, i.group_member_id, i.group_scope_tag, i.group_scope_group_member_id
+              i.group_member_id, i.group_scope_tag, i.group_scope_group_member_id
             FROM chat_items i
             WHERE i.user_id = ? AND i.group_id = ? AND i.shared_msg_id = ? AND i.parts_expected IS NOT NULL
               AND (i.group_member_id = ? OR i.group_member_id IS NULL)
@@ -2995,8 +2993,8 @@ getGroupItemCont db User {userId} GroupInfo {groupId} groupMemberId_ sharedMsgId
       )
 
 toItemCont :: Maybe GroupId -> ItemContRow -> Maybe ItemCont
-toItemCont groupId ((itemId, contentText, partsText, BI userMention, unread, itemDeleted, priority) :. (hasMentions, hasVersions, forwardedByMember)) =
-  (\expectedParts -> ItemCont {itemId, groupId, msgContent, expectedParts, userMention, unread, deleted = itemDeleted /= DBCINotDeleted, priority, hasMentions, hasVersions, forwardedByMember})
+toItemCont groupId (itemId, contentText, partsText, BI userMention, unread, itemDeleted, priority, hasMentions, hasVersions) =
+  (\expectedParts -> ItemCont {itemId, groupId, msgContent, expectedParts, userMention, unread, deleted = itemDeleted /= DBCINotDeleted, priority, hasMentions, hasVersions})
     <$> decodeJSON partsText
   where
     msgContent = case dbParseACIContent contentText of

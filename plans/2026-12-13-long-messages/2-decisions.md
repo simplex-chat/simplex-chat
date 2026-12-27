@@ -454,19 +454,19 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
 - Place: the SimpleX group of the session, the owner's review of the encodes of #8555.
 - Shapes: part 3, sections 1.1 and 4.
 
-### D43. A continuation keeps the status of the item
-- Decision: a continuation does not change the status of the received item it completes;
-  an item read before its rest arrives stays read, as an edited item stays read.
-- Date: 2026-12-26.
-- Place: the SimpleX group of the session, the owner's review of how continuations reach the apps in #8555.
-- Shapes: part 3, section 1.3.
-
 ### D42. Forwards have the same 16,000-character limit
 - Decision: a forwarded message to a contact or a group is refused when its text is over 16,000 characters,
   as a sent one is; notes keep no limit.
 - Date: 2026-12-26.
 - Place: the SimpleX group of the session, the owner's answer to choice 2 of the part 3 choices of #8555.
 - Shapes: R10; part 3, section 6.
+
+### D43. A continuation keeps the status of the item
+- Decision: a continuation does not change the status of the received item it completes;
+  an item read before its rest arrives stays read, as an edited item stays read.
+- Date: 2026-12-26.
+- Place: the SimpleX group of the session, the owner's review of how continuations reach the apps in #8555.
+- Shapes: R3; part 3, section 1.3.
 
 ### D44. A continuation reaches apps and bots as a text update
 - Decision: a continuation reaches the apps and bots as its own event, `chatItemTextUpdated`,

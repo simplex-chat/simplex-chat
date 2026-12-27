@@ -906,13 +906,19 @@ testGroupLongMessageMention ps = do
         alice <# "#team bob> hi <muted>"
         alice #$> ("/_read chat #1", id, "ok")
         sendRawBody bob bobToAlice "\1\2\3\7" $ XMsgCont (SharedMsgId "\1\2\3\6") " @alice"
-        alice <## " @alice <muted>"
+        alice <## " @alice"
         alice ##> "/unmute #team"
         alice <## "ok"
         sendRawBody bob bobToAlice "\1\2\3\8" $ mentionHead "hey"
         alice <# "#team bob> hey"
         sendRawBody bob bobToAlice "\1\2\3\9" $ XMsgCont (SharedMsgId "\1\2\3\8") " @alice"
         alice <## " @alice"
+      alice ##> "/unmute mentions #team"
+      alice <## "ok"
+      sendRawBody bob bobToAlice "\1\2\3\10" $ XMsgNew (msgHead "hi @alice" [" more"] :: MsgContainer) {mentions = MsgMentions $ M.singleton "alice" $ MsgMention aliceMemberId}
+      alice <# "#team bob> hi @alice"
+      sendRawBody bob bobToAlice "\1\2\3\11" $ XMsgCont (SharedMsgId "\1\2\3\10") " more"
+      alice <## " more"
 
 testGroupLongMessageRcvd :: HasCallStack => TestParams -> IO ()
 testGroupLongMessageRcvd =

@@ -506,6 +506,7 @@ data ChatItemText (c :: ChatType) = ChatItemText
     formattedText :: Maybe MarkdownList,
     markdownBlocks :: Maybe (NonEmpty MarkdownBlock),
     mentions :: Map MemberName CIMention,
+    userMention :: Bool,
     mentionAdded :: Bool,
     notify :: Bool,
     itemPartial :: Maybe Bool,

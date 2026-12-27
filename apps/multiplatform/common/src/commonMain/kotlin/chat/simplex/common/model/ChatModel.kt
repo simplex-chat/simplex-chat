@@ -791,10 +791,12 @@ object ChatModel {
         }
       }
       withContext(Dispatchers.Main) {
-        val items = chatItems.value
-        val itemIndex = items.indexOfFirst { it.id == itemText.chatItemId }
-        if (itemIndex >= 0 && chatItemBelongsToScope(cInfo, items[itemIndex])) {
-          items[itemIndex] = items[itemIndex].withText(itemText)
+        if (chatId.value == cInfo.id) {
+          val items = chatItems.value
+          val itemIndex = items.indexOfFirst { it.id == itemText.chatItemId }
+          if (itemIndex >= 0 && chatItemBelongsToScope(cInfo, items[itemIndex])) {
+            items[itemIndex] = items[itemIndex].withText(itemText)
+          }
         }
       }
     }
@@ -3703,6 +3705,7 @@ class ChatItemText (
   val formattedText: List<FormattedText>? = null,
   val markdownBlocks: List<MarkdownBlock>? = null,
   val mentions: Map<String, CIMention>,
+  val userMention: Boolean,
   val mentionAdded: Boolean,
   val notify: Boolean,
   val itemPartial: Boolean? = null,
@@ -3790,7 +3793,7 @@ data class ChatItem (
         formattedText = itemText.formattedText,
         markdownBlocks = itemText.markdownBlocks,
         mentions = itemText.mentions,
-        meta = meta.copy(itemText = itemText.text, userMention = meta.userMention || itemText.mentionAdded)
+        meta = meta.copy(itemText = itemText.text, userMention = itemText.userMention)
       )
     } else {
       this

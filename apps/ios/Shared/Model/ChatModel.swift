@@ -902,9 +902,11 @@ final class ChatModel: ObservableObject {
                 unreadCollector.changeUnreadCounter(cInfo.id, by: 0, unreadMentions: 1, unreadSilent: 0, unreadHighPriority: 0)
             }
         }
-        for ciIM in [im, secondaryIM] {
-            if let ciIM, let i = ciIM.reversedChatItems.firstIndex(where: { $0.id == itemText.chatItemId }), getCIItemsModel(cInfo, ciIM.reversedChatItems[i]) === ciIM {
-                _updateChatItem(ciIM: ciIM, at: i, with: ciIM.reversedChatItems[i].withText(itemText))
+        if cInfo.id == chatId {
+            for ciIM in [im, secondaryIM] {
+                if let ciIM, let i = ciIM.reversedChatItems.firstIndex(where: { $0.id == itemText.chatItemId }), getCIItemsModel(cInfo, ciIM.reversedChatItems[i]) === ciIM {
+                    _updateChatItem(ciIM: ciIM, at: i, with: ciIM.reversedChatItems[i].withText(itemText))
+                }
             }
         }
     }

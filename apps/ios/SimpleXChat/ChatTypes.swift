@@ -3995,6 +3995,7 @@ public struct ChatItemText: Decodable, Hashable {
     public var formattedText: [FormattedText]?
     public var markdownBlocks: [MarkdownBlock]?
     public var mentions: [String: CIMention]
+    public var userMention: Bool
     public var mentionAdded: Bool
     public var notify: Bool
     public var itemPartial: Bool?
@@ -4104,7 +4105,7 @@ public struct ChatItem: Identifiable, Decodable, Hashable {
         ci.markdownBlocks = itemText.markdownBlocks
         ci.mentions = itemText.mentions
         ci.meta.itemText = itemText.text
-        ci.meta.userMention = ci.meta.userMention || itemText.mentionAdded
+        ci.meta.userMention = itemText.userMention
         return ci
     }
 
