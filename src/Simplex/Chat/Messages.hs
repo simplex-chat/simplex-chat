@@ -1165,10 +1165,10 @@ membersGroupItemStatus memStatusCounts
   where
     total = sum $ map snd memStatusCounts
     rcvdOk = fromMaybe 0 $ lookup (GSSRcvd MROk SSPComplete) memStatusCounts
-    rcvdOkPartial = fromMaybe 0 $ lookup (GSSRcvd MROk SSPPartial) memStatusCounts
     rcvdBad = fromMaybe 0 $ lookup (GSSRcvd MRBadMsgHash SSPComplete) memStatusCounts
-    rcvdBadPartial = fromMaybe 0 $ lookup (GSSRcvd MRBadMsgHash SSPPartial) memStatusCounts
     sent = fromMaybe 0 $ lookup (GSSSent SSPComplete) memStatusCounts
+    rcvdOkPartial = fromMaybe 0 $ lookup (GSSRcvd MROk SSPPartial) memStatusCounts
+    rcvdBadPartial = fromMaybe 0 $ lookup (GSSRcvd MRBadMsgHash SSPPartial) memStatusCounts
     sentPartial = fromMaybe 0 $ lookup (GSSSent SSPPartial) memStatusCounts
 
 data SndCIStatusProgress
