@@ -222,14 +222,7 @@ public func ChatInfo.ntfsMentionAdded(_ prevItem: ChatItem, _ chatItem: ChatItem
 ```
 
 A continuation is an update of the item (D44); the apps handle it as any update.
-Android and desktop apply updates in the background queue of new items, `withBGApi`, so an update follows its item:
-
-```kotlin
-// model/SimpleXAPI.kt, processReceivedMsg
-is CR.ChatItemUpdated -> withBGApi {
-  if (r.chatItemUpdate != null) chatItemUpdateNotify(rhId, r.user, r.chatItemUpdate)
-}
-```
+Android and desktop apply it as master does; #8683 applies new items in the receive loop, so an update follows its item.
 
 ### 1.7. The delivery status of the blocks (D40)
 
