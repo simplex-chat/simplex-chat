@@ -37,6 +37,7 @@ Subscriber's app:
 | Report view, relay rows | ‹relay name›, without a tick before ✓, then ✓ or ✓✓ |
 | Report view, footer | "✓ sent · ✓✓ recorded by the relay" |
 | Report view, R6 | footer "No relay received the report in 24 hours.", in place of the legend, and the button "Report again" |
+| The row opened, the report not loaded | alert "Error loading details" |
 
 Subscriber's app on desktop, light theme.
 Channel info:

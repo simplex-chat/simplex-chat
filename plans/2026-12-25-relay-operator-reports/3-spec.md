@@ -300,6 +300,8 @@ the store service and the relay call them, each with its own `ManagedGroupStore`
 - The link stays: it is not deleted after the first owner joins.
 - Commands run with `execChatCommand'` in the given controller, as `sendChatCmd` runs them (Core.hs);
   Core.hs imports the module.
+- The log lines say "managed group …" for both services, such as "managed group profile update failed: ‹response›"
+  (ManagedGroup.hs:137-185).
 
 The module is in the library without the flag `client_library`, with `Simplex.Chat.Bot` (simplex-chat.cabal:109-113);
 `relayChatHooks` and `runRelayOperatorsCommands` are in Core.hs.
@@ -467,7 +469,7 @@ APIReportPublicGroup g reason text:
   not useRelays, membership owner or not current       -> error
   reason not spam, content, other                      -> error
   text longer than 300 characters                      -> error
-  text with more than 8 lines                          -> error
+  text with more than 8 lines                          -> error "report text has more than 8 lines"
   a stored report without reportAgain                  -> error "already reported"
   report relays empty                                  -> error "no relays to report to"
   otherwise -> sendGroupMessage' to report relays: XGrpRelayReport reason text
@@ -723,6 +725,15 @@ The relay adds no commands (section 1).
 | `--relay-operators-group-delete` | `APILeaveGroup`, `APIDeleteChat`; "Operators' group deleted" printed |
 
 All are valid only with `--relay`, and mutually exclusive.
+Help texts (Options.hs:334-336):
+- `--relay-operators-group-create`:
+  "Create the relay operators' group and print its link for the first owner (requires --relay)";
+- `--relay-operators-group-join LINK`: "Join the relay operators' group via LINK (requires --relay)";
+- `--relay-operators-group-delete`: "Leave and delete the relay operators' group (requires --relay)".
+
+Without `--relay`, the error is "--relay-operators-group-create, --relay-operators-group-join
+and --relay-operators-group-delete options require --relay option" (Options.hs:393).
+
 `runRelayOperatorsGroupOption` runs them in `runSimplexChat` after `askCreateRelayAddress` (Core.hs:99-101);
 the texts of part 1 are printed with `putStrLn` unless `testView`, as the relay address is printed (Core.hs:196-197),
 and another response with `printResponseEvent` (Core.hs:198).
