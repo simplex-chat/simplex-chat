@@ -21,6 +21,7 @@ import Simplex.Chat.Call
 import Simplex.Chat.Library.Internal (decodeLinkUserData, encodeShortLinkData, quoteContent)
 import Simplex.Chat.Messages (CIStatus (..), GroupSndStatus (..), SndCIStatusProgress (..), membersGroupItemStatus)
 import Simplex.Chat.Messages.Batch (encodeBinaryBatch, encodeFwdElement)
+import Simplex.Chat.Messages.Parts
 import Simplex.Chat.Protocol
 import Simplex.Chat.Types
 import Simplex.Chat.Types.Preferences

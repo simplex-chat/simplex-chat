@@ -60,6 +60,7 @@ library
       Simplex.Chat.Messages.Batch
       Simplex.Chat.Messages.CIContent
       Simplex.Chat.Messages.CIContent.Events
+      Simplex.Chat.Messages.Parts
       Simplex.Chat.Mobile
       Simplex.Chat.Mobile.Badges
       Simplex.Chat.Mobile.File

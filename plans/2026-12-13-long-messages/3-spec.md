@@ -33,13 +33,16 @@ olderAppsLine = "\n!- ... (long message, upgrade the app)!" -- the end of every 
 
 -- the length and SHA-256 of a continuation's text
 msgPart :: Text -> MsgPart
+-- in the parser of x.msg.new and x.msg.update: parts kept only within maxMoreParts and on content with text
+validMoreParts :: MsgContent -> Maybe (NonEmpty MsgPart) -> Maybe (NonEmpty MsgPart)
+
+-- Messages/Parts.hs: the split of a long message and the reading of its head, apart from the protocol;
+-- validMoreParts and splittableText stay in Protocol.hs for its parser
 -- the text of x.msg.new and x.msg.update, and the same event with a new text and moreParts
 eventText :: ChatMsgEvent e -> Maybe Text
 setEventText :: Text -> Maybe (NonEmpty MsgPart) -> ChatMsgEvent e -> ChatMsgEvent e
 -- moreParts of x.msg.new or x.msg.update: a pattern match, checked before eventText
 eventMoreParts :: ChatMsgEvent e -> Maybe (NonEmpty MsgPart)
--- in the parser of x.msg.new and x.msg.update: parts kept only within maxMoreParts and on content with text
-validMoreParts :: MsgContent -> Maybe (NonEmpty MsgPart) -> Maybe (NonEmpty MsgPart)
 -- the texts after the start that match the parts, in order, up to the first that does not match
 partsAfter :: Text -> NonEmpty MsgPart -> Text -> [Text]
 -- an update differs from the item: its start and the item's texts that match its parts against the item's content

@@ -36,7 +36,8 @@ import Simplex.Chat.Controller (ChatConfig (..), ChatController (..), ChatError 
 import Simplex.Chat.Core (sendChatCmdStr)
 import Simplex.Chat.Messages (AChat (..), AChatItem (..), AChatItemUpdate (..), CChatItem (..), CIMeta (CIMeta, itemText), CIQuote (CIQuote, content), Chat (..), ChatItem (ChatItem, meta, quotedItem, reactions), ChatItemId)
 import Simplex.Chat.Options
-import Simplex.Chat.Protocol (ChatMessage (ChatMessage), ChatMsgEvent (XMsgCont, XMsgNew), MsgContent (MCText), MsgPriority (..), blockRoom, chatMsgToBody, mcSimple, msgContentText, supportedChatVRange)
+import Simplex.Chat.Messages.Parts (blockRoom)
+import Simplex.Chat.Protocol (ChatMessage (ChatMessage), ChatMsgEvent (XMsgCont, XMsgNew), MsgContent (MCText), MsgPriority (..), chatMsgToBody, mcSimple, msgContentText, supportedChatVRange)
 import Simplex.Chat.Store.Shared (StoreError (SELargeMsg))
 import Simplex.Chat.Terminal.Notification (hideException)
 import Simplex.Chat.Terminal.Output (ChatTerminal (ChatTerminal, activeTo))

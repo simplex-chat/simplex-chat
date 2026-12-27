@@ -64,6 +64,7 @@ import Simplex.Chat.Messages
 import Simplex.Chat.Messages.Batch (BatchMode (..), MsgBatch (..), batchElements, batchMessages, encodeBatchElement, encodeBinaryBatch, encodeFwdElement, encodeFwdElementBodyLen)
 import Simplex.Chat.Messages.CIContent
 import Simplex.Chat.Messages.CIContent.Events
+import Simplex.Chat.Messages.Parts (eventMoreParts, eventText, fitLongMsg, hasPreview, headStart, minEncodedSize, partsAfter, splitAtJsonSize)
 import Simplex.Chat.Operators
 import Simplex.Chat.ProfileGenerator (generateRandomProfile)
 import Simplex.Chat.Protocol
