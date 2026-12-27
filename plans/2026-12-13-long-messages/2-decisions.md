@@ -474,8 +474,7 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
 - Decision: a continuation reaches the apps and bots as `chatItemUpdated`, with the item before and after it,
   as an edit does.
 - The apps and bots handle it as any update: counters and notifications from the two items.
-- The core finds the item with its parts in one query, loads its mentions and reactions, and writes it in one update,
-  in one transaction.
+- The core finds the item's parts, loads the item as master does, and writes it in one update, in one transaction.
 - A separate event for text-only updates is left to separate work, as an optimisation.
 - Date: 2026-12-26; changed 2026-12-27.
 - Place:

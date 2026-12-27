@@ -101,22 +101,15 @@ data ExpectedParts = ExpectedParts
   {nextParts :: NonEmpty MsgPart, headMentions :: Map MemberName MsgMention, headEdit :: Bool}
 -- Store/Messages.hs: Nothing when the item is complete; no write when both are Nothing
 setItemParts :: DB.Connection -> Maybe ExpectedParts -> ChatItem c d -> IO (ChatItem c d)
--- the item queries of master, as field and join pieces, as groupInfoQuery is
-directChatItemFields, directChatItemFrom, groupChatItemFields, groupChatItemFrom :: Query
--- the parts columns added to the item query: parts_expected and whether the item has versions
-itemContFields :: Query
 data ItemCont = ItemCont
-  { expectedParts :: ExpectedParts,
+  { itemId :: ChatItemId,
+    expectedParts :: ExpectedParts,
     hasVersions :: Bool
   }
--- the item that expects a continuation, by shared message id, with parts_expected IS NOT NULL, in one query;
--- then its reactions
-getDirectItemCont ::
-  DB.Connection -> User -> Contact -> SharedMsgId -> ExceptT StoreError IO (Maybe (ItemCont, CChatItem 'CTDirect))
--- of the member or of the group (group_member_id NULL), with its scope; then its mentions and reactions
-getGroupItemCont ::
-  DB.Connection -> User -> GroupInfo -> Maybe GroupMemberId -> SharedMsgId ->
-  ExceptT StoreError IO (Maybe (ItemCont, CChatItem 'CTGroup, Maybe GroupChatScope))
+-- the item that expects a continuation, by shared message id, with parts_expected IS NOT NULL
+getDirectItemCont :: DB.Connection -> User -> ContactId -> SharedMsgId -> IO (Maybe ItemCont)
+-- of the member or of the group (group_member_id NULL), with its scope
+getGroupItemCont :: DB.Connection -> User -> GroupInfo -> Maybe GroupMemberId -> SharedMsgId -> IO (Maybe (ItemCont, Maybe GroupChatScope))
 data ItemContUpdate = ItemContUpdate
   { msgContent :: MsgContent,
     itemMarkdown :: ParsedMarkdown,
@@ -132,12 +125,11 @@ toGroupChatScope :: (Maybe GroupChatScopeTag, Maybe GroupMemberId) -> Maybe Grou
 ```
 
 `itemPartial` is `parts_expected IS NOT NULL` in the queries of one item.
-A continuation is one transaction: in a contact chat, the item query, its reactions and the UPDATE;
-in a group's main scope, the item query, its mentions, its reactions and the UPDATE.
+A continuation is one transaction: the lookup; when its part matches, the item loaded by master's
+`getDirectCIWithReactions` or `getGroupCIWithReactions`; the UPDATE.
 An item with versions adds the version's UPDATE; mentions add their resolution and rows;
 a member support scope adds its scope's member and, for an added mention, its unread count.
-A continuation that is not expected costs the item query only;
-one that does not match costs also the item's reactions and, in a group, its mentions.
+A continuation that is not expected or does not match costs the lookup only.
 The new text is parsed once, by `parsedMsgContent`.
 A continuation does not change the item's status: an item read before its rest arrives stays read (D43).
 The mention rows are replaced, not added to: a cut inside a mention can make the set lose a name (D45).
@@ -165,8 +157,8 @@ continueDirectMessage :: Contact -> SharedMsgId -> Text -> CM Bool
 continueGroupMessage ::
   GroupInfo -> Maybe GroupMember -> RcvMessage -> Bool -> SharedMsgId -> Text -> CM (Maybe DeliveryTaskContext, Bool)
 -- the next part matched and the text appended to the item, or the log of a continuation dropped
-continuedItem ::
-  Text -> ItemCont -> CChatItem c -> Either (CM ()) (ChatItem c 'MDRcv, MsgContent, ParsedMarkdown, Maybe ExpectedParts)
+continuedParts :: Text -> ItemCont -> Either (CM ()) (Maybe ExpectedParts)
+continuedItem :: Text -> CChatItem c -> Either (CM ()) (ChatItem c 'MDRcv, MsgContent, ParsedMarkdown)
 ```
 
 ### 1.5. Apps, the text as a file (D12, D15)
@@ -646,7 +638,7 @@ Design choices of the build:
 20. `headStart` calls `eventText` only for an event with `moreParts`, which the parser keeps only within 3 parts
     and on content with text (`validMoreParts`).
     For a received message without them, both return at a pattern match and build nothing.
-21. A continuation is one transaction (D44): the item with its parts in one query, its mentions and reactions,
+21. A continuation is one transaction (D44): the lookup of its parts, the item loaded as master loads it,
     and one UPDATE of the columns it changes; the item after it is built from the item before it.
     The sender is checked against the item's direction, as an edit's is.
 22. The commands that take a file read `key=<key> nonce=<nonce> <path>` with one parser, `cryptoFileP` (D46).
