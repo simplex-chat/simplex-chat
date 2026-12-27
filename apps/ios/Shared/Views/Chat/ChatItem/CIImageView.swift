@@ -23,7 +23,9 @@ struct CIImageView: View {
     var smallView: Bool = false
     @Binding var showFullScreenImage: Bool
     @State private var blurred: Bool = UserDefaults.standard.integer(forKey: DEFAULT_PRIVACY_MEDIA_BLUR_RADIUS) > 0
-    @State private var loadedSize: CGSize?
+    @State private var loaded: (item: ChatItem.ID, size: CGSize?)?
+
+    private var loadedSize: CGSize? { loaded?.item == chatItem.id ? loaded?.size : nil }
 
     var body: some View {
         let file = chatItem.file
@@ -110,7 +112,7 @@ struct CIImageView: View {
             showFullScreenImage = false
         }
         .task(id: file) {
-            loadedSize = await loadedPictureSize(chatItem.media, file, in: pictureScope)
+            loaded = (chatItem.id, await loadedPictureSize(chatItem.media, file, in: pictureScope))
         }
     }
 

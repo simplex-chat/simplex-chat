@@ -3301,6 +3301,70 @@ final class PictureSandboxTests: XCTestCase {
         XCTAssertEqual(reads, [path, refusedPath])
     }
 
+    @MainActor
+    func testChatListSquareOfAPictureReplacingTheLastOneTakesTheShapeOfItsPreviewThenOfItsFilesFirstBytes() throws {
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        let firstName = "last-\(UUID().uuidString).png"
+        let secondName = "last-\(UUID().uuidString).png"
+        try XCTUnwrap(picture(CGSize(width: 300, height: 600), .green).pngData()).write(to: getAppFilePath(firstName))
+        try XCTUnwrap(picture(CGSize(width: 300, height: 400), .blue).pngData()).write(to: getAppFilePath(secondName))
+        defer {
+            removeFile(firstName)
+            removeFile(secondName)
+        }
+        let firstPath = getAppFilePath(firstName).path
+        let secondPath = getAppFilePath(secondName).path
+        func item(_ id: Int64, _ name: String) throws -> ChatItem {
+            ChatItem(
+                chatDir: .directRcv,
+                meta: CIMeta.getSample(id, .now, "", .rcvRead),
+                content: .rcvMsgContent(msgContent: .image(text: "", image: try previewUri(picture(CGSize(width: 40, height: 30), UIColor(hue: .random(in: 0...1), saturation: 1, brightness: 1, alpha: 1))))),
+                file: CIFile.getSample(fileId: 9601 + id, fileName: name, filePath: name)
+            )
+        }
+        let release = DispatchSemaphore(value: 0)
+        let lock = NSLock()
+        var boxes: [String: [[Int32]]] = [:]
+        func opened(_ path: String) -> [[Int32]] {
+            lock.lock()
+            defer { lock.unlock() }
+            return boxes[path] ?? []
+        }
+        let open = chatImageOpen
+        chatImageOpen = { source, key, nonce, origin, width, height, info in
+            if let source {
+                let path = String(cString: source)
+                if width != 0 || height != 0 {
+                    lock.lock()
+                    boxes[path, default: []].append([width, height])
+                    lock.unlock()
+                } else if path == secondPath {
+                    release.wait()
+                }
+            }
+            return open(source, key, nonce, origin, width, height, info)
+        }
+        defer { chatImageOpen = open }
+        defer { release.signal() }
+        let chat = Chat(chatInfo: .direct(contact: Contact.sampleData), chatItems: [try item(1, firstName)])
+        let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: windowScene)
+        window.rootViewController = UIHostingController(rootView: ChatPreviewView(chat: chat, progressByTimeout: .constant(false)).environment(\.displayScale, 3).environment(\.dynamicTypeSize, .large).environmentObject(ChatModel.shared).environmentObject(snapshotTheme(false).toAppTheme()))
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        XCTAssertTrue(runLoopUntil(5) { opened(firstPath).contains([114, 228]) && !pictureDecodesPending }, "\(opened(firstPath))")
+        chat.chatItems = [try item(2, secondName)]
+        XCTAssertTrue(runLoopUntil(5) { !opened(secondPath).isEmpty }, "\(opened(secondPath))")
+        RunLoop.main.run(until: Date.now.addingTimeInterval(0.3))
+        XCTAssertEqual(opened(secondPath), [[152, 114]])
+        release.signal()
+        XCTAssertTrue(runLoopUntil(5) { opened(secondPath) == [[152, 114], [114, 152]] }, "\(opened(secondPath))")
+    }
+
     func testPreviewHeaderReadsSucceedAndPrintTheirFootprint() throws {
         let jpeg = try XCTUnwrap(stride(from: 320, through: 40, by: -8).lazy.compactMap { side in
             self.noise(CGSize(width: side, height: side * 3 / 4)).jpegData(compressionQuality: 0.8).flatMap { $0.count <= 11_000 ? $0 : nil }
