@@ -207,15 +207,19 @@ A relay runs a message only when the whole message is one command.
 
 | Command | The relay |
 |---|---|
-| `/suspend ‹link›` | suspends the delivery of the channel's posts and sends a notice to the channel's owners |
+| `/suspend ‹link›` | suspends the delivery of the channel's messages and sends a notice to the channel's owners |
 | `/resume ‹link›` | resumes the delivery and sends a notice to the channel's owners |
 | `/leave ‹link›` | leaves the channel and refuses its later invitations |
 | `/allow ‹link›` | accepts the channel's later invitations |
 | `/delete ‹link›` | deletes the channel after the relay has left it; only owners of the operators' group give this command |
 | `/notice ‹link› ‹text›` | sends the text to the channel's owners |
 
-While the delivery is suspended, the relay stores the owners' posts and does not deliver them, also after `/resume`,
-and new subscribers join without the history.
+While the delivery is suspended, the relay stores the messages of the channel and does not deliver them,
+also after `/resume`, except the owners' deletions of posts, the deletion of the channel
+and the relay's removal from it.
+New subscribers join without the history.
+After `/resume`, the history and the web page of the channel leave out the posts received
+while the delivery was suspended.
 
 ## Run with Docker
 

@@ -449,10 +449,12 @@ sent when the relay's server accepted the message, received when the relay's rec
 A relay sends `x.grp.relay.notice` to the current owners of a channel of chat version 24 or later,
 with `notice` of type `suspended`, `resumed`, or `text` with the field `text`.
 
-A relay that suspended the delivery of a channel stores the owners' messages and does not forward them,
-also after it resumes the delivery, and sends no history to new subscribers.
+A relay that suspended the delivery of a channel stores the messages it receives in the channel
+and does not forward them, also after it resumes the delivery,
+except `x.msg.del` of an owner, `x.grp.del`, and `x.grp.mem.del` that removes the relay;
+it sends no history to new subscribers.
 Its status in the channel stays unchanged,
-and its web preview of the channel leaves out the messages received while the delivery was suspended.
+and its history and web preview of the channel leave out the posts received while the delivery was suspended.
 It sends `suspended` to all current owners when it suspends the delivery, and again to an owner
 whose message it does not forward; it sends `resumed` to all current owners when it resumes the delivery.
 

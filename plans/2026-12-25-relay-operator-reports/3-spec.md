@@ -362,13 +362,15 @@ the messages of member connections are processed under the same lock (Subscriber
 so delivery tasks are not created from a group read before the flag was set.
 
 While suspended:
-- owners' posts are received and stored; delivery tasks are created only for relay removal,
-  as for a relay that does not serve the group (`MSG` in Subscriber.hs:1036-1040: the flag added to that condition);
-  posts received while suspended are not delivered after `/resume`;
-- the items of these posts are saved with `include_in_history` 0 (`createNewChatItem_`, Store/Messages.hs:655-662:
-  the flag of the group in the chat direction), so the history after `/resume` (`getGroupHistoryItems`, :3828-3855)
-  and the web page of the group (`getGroupWebPreviewItems`, :3857-3873) leave them out;
-- a message of an owner that gives delivery tasks, before that filter, is answered with `sendRelayNotice`
+- the messages of the group are received and stored; delivery tasks are created only for relay removal,
+  as for a relay that does not serve the group, and for the `x.msg.del` of an owner
+  (`MSG` in Subscriber.hs:1036-1040: the flag added; `processAChatMsg` pairs each task with whether its message
+  is `x.msg.del`, :1057-1072); messages received while suspended are not delivered after `/resume`;
+- the items of the posts are saved with `include_in_history` 0 (`createNewChatItem_`, Store/Messages.hs:652-655:
+  the flag of the group in the chat direction added), so the history after `/resume`
+  (`getGroupHistoryItems`, :3821-3848) and the web page of the group (`getGroupWebPreviewItems`, :3850-3866)
+  leave them out;
+- a message of an owner that gives delivery tasks that the suspension holds is answered with `sendRelayNotice`
   `CRNSuspended` to that owner; its version is recorded from the message before (`updateMemberChatVRange`
   in `saveGroupRcvMsg`, Internal.hs:1909-1919, :3001); an owner who updated the app during the suspension
   gets the notice at its next post;
@@ -376,7 +378,8 @@ While suspended:
 - the relay status, link checks and roster acknowledgement are unchanged.
 
 Delivery workers keep the group they read at their start (Subscriber.hs:4335-4347, :4429-4440);
-the flag changes no field that they check, and the tasks of a group with suspended delivery are not created.
+the flag changes no field that they check, and while delivery is suspended only the tasks of relay removal
+and of the owners' `x.msg.del` are created.
 
 ### The relay's own status: `/leave` and `/delete`
 
@@ -811,7 +814,7 @@ Core:
 | `src/Simplex/Chat/Core.hs` | `runRelayOperatorsGroupOption` in `runSimplexChat`; `relayChatHooks`, `runRelayOperatorsCommands` |
 | `src/Simplex/Chat/Terminal/Main.hs` | `simplexChatCLI` with `--relay`: `relayChatHooks` in the config, `runRelayOperatorsCommands` raced with the CLI; `runHeadless` prints `CEvtCustomChatEvent` |
 | `src/Simplex/Chat/Library/Commands.hs` | handlers and parsers of section 4; `setRelayDeliverySuspended`; `relayCommandP`, replies; link check writes `relay_report_send_order` |
-| `src/Simplex/Chat/Library/Subscriber.hs` | `x.grp.relay.report`, `x.grp.relay.notice`; the notice to an owner's post while suspended; `checkSendRcpt`; report statuses on `SENT` and `RCVD`; the suspension flag in `MSG` and in `sendHistory`; the delayed `postPublicGroupReport` |
+| `src/Simplex/Chat/Library/Subscriber.hs` | `x.grp.relay.report`, `x.grp.relay.notice`; the notice to an owner's post while suspended; `checkSendRcpt`; report statuses on `SENT` and `RCVD`; the suspension flag in `MSG`, with the `x.msg.del` of an owner delivered, and in `sendHistory`; the delayed `postPublicGroupReport` |
 | `src/Simplex/Chat/Library/Internal.hs` | `sendRelayNotice` with its member parameter; `getRelayOperatorsGroup`, `operatorsGroupProfile`; `reportPost`, `removeCommands`, `mergeReportLines`, `reportLine`, `reportPostSharedMsgId`, `recordPublicGroupReport`, `getPublicGroupReport`, `postPublicGroupReport`; the shared msg ID of `createSndMessages` and `sendGroupSignedMessages_` |
 | `src/Simplex/Chat/Store/Messages.hs` | the parameter `Maybe SharedMsgId` of `createNewSndMessage`; Nothing: a random ID, as now; `include_in_history` 0 for an item of a group with suspended delivery |
 | `src/Simplex/Chat/Store/Shared.hs`, `Store/Connections.hs` | `groups.relay_delivery_suspended` and `groups.public_group_reported_at` in the queries of `GroupInfo` |
@@ -887,7 +890,7 @@ Relay clients of these tests run with `relayChatHooks` and `runRelayOperatorsCom
 | R9 | relays 1 and 2 of operators' group A and relay 3 of operators' group B: one post in each group, and one item in the notes chat of each relay; the post in A is by the relay at place 0 |
 | R10 | the exact post text with and without each optional field; an `x.grp.relay.report` with a text of 400 characters, sent to the relays by `sendRelaysEvent` (tests/ChatTests/Groups.hs:14255-14263), is posted with its first 300; a text of 10 lines is recorded with the lines from the 8th on joined into the 8th; a command in each of the channel's name, full name, short description and welcome message, the text, and the reporter's name and full name, and a command after a code span opened in another field, is replaced with `<user command removed>`, the last line kept as the only command; the printed line has no line breaks; a code block left open in the welcome message, and in lines 2 to 8 of the text, is closed before the blank line, and the last line is the only command |
 | R11 | `/suspend ‹link›` with the link of the post, in the other scheme, and with the full address of a server of `shortLinkPresetServers`: the two relays of the group reply, a relay without the group stays silent; a command from a member, from a relay member, and a command quoted in a post: no reply and no change; a channel name with a command and a `#`: the reply has `<user command removed>`, and its command line, after a blank line, is its only command |
-| R13 | owners get the notice items, unread, with `chat_ts` of the group updated; subscribers get none; an owner's post is not delivered by the relay with suspended delivery, also after `/resume`; after `/resume` the next post is; a subscriber who joins while delivery is suspended gets no history; the relay's status is unchanged; a subscriber who joins after `/resume` gets the history without the posts received while suspended, and the web page lacks them; an owner of version 23 who updates during the suspension gets the notice item after the next post; an owner with the item gets no second one after a post |
+| R13 | owners get the notice items, unread, with `chat_ts` of the group updated; subscribers get none; an owner's post is not delivered by the relay with suspended delivery, also after `/resume`; after `/resume` the next post is; a subscriber who joins while delivery is suspended gets no history; the relay's status is unchanged; a subscriber who joins after `/resume` gets the history without the posts received while suspended, and the web page lacks them; while suspended, an owner's deletions of posts delivered before are delivered, without a notice to the owner, and the owner's edit and profile change are not; an owner of version 23 who updates during the suspension gets the notice item after the next post; an owner with the item gets no second one after a post |
 | R14 | `/leave`: the reply, subscribers see the relay leave, a new invitation is refused; `/allow`: the next invitation is accepted; `/delete` of a current row: the reply "Leave the channel first"; of a left row with a pending `relay_removed` job: "Still leaving"; after the job: the group is deleted, and the owner adds the relay again; `/delete` from an admin that is not an owner: the reply "Only owners of the operators' group can delete a channel." and no change |
 | R15 | `runRelayOperatorsGroupOption`: create makes the group and a link; the link stays after the first owner joins and after a restart; create and join with an operators' group: no change; join; delete as owner and as member: the group stays for the other members; delete, then join of another group; after the relay's removal from its group: join of another group, and delete |
 | R16 | the command menu is in the group profile; the first member via the link becomes owner; the second member via the link is held for review, and an owner accepts it; after a restart with the owner gone, a member via the link is still held for review; an owner's change of the command menu is restored; a member who joins via a link of another group of the relay user gets the role of that link |

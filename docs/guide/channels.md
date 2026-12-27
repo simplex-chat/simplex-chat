@@ -163,9 +163,10 @@ and "can't broadcast" in the message field of members who can post.
 A chat relay can suspend the delivery of the channel. The owner then sees a
 message of the relay, "Delivery suspended", with the header **Only owners see
 it**, and the relay is shown as **suspended** in the bar and in **Chat relays**.
-The relay does not deliver the posts sent while its delivery is suspended, also
-after it resumes the delivery with "Delivery resumed". When every relay has
-suspended the delivery, the bar shows "All relays suspended" and, when opened,
+The relay does not deliver the messages sent while its delivery is suspended,
+also after it resumes the delivery with "Delivery resumed", except the owners'
+deletions of posts, the deletion of the channel and the removal of the relay.
+When every relay has suspended the delivery, the bar shows "All relays suspended" and, when opened,
 "Delivery suspended. Please add other relays.", and the message field shows
 "can't broadcast". A relay can also send the owner a notice with a text, shown
 as "Notice: …".

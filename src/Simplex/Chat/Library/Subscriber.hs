@@ -1030,16 +1030,20 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
           -- possible improvement is to choose scope based on event (some events specify scope)
           (gInfo', m', scopeInfo) <- mkGroupChatScope gInfo m
           checkIntegrityCreateItem (CDGroupRcv gInfo' scopeInfo m') msgMeta `catchAllErrors` \_ -> pure ()
-          newDeliveryTasks <- reverse <$> foldM (processAChatMsg gInfo' scopeInfo m' tags eInfo) [] aChatMsgs
+          newTasks <- reverse <$> foldM (processAChatMsg gInfo' scopeInfo m' tags eInfo) [] aChatMsgs
+          let newDeliveryTasks = map snd newTasks
           shouldDelConns <-
             if isUserGrpFwdRelay gInfo'
               then do
                 let suspended = isTrue $ relayDeliverySuspended gInfo'
+                    ownerMsg = memberRole' m' == GROwner
+                    deliveredWhileSuspended (msgDel, t) = relayRemovedNewTask t || (ownerMsg && msgDel)
                     tasks
-                      | not (relayServesGroup gInfo') || suspended = filter relayRemovedNewTask newDeliveryTasks
+                      | not (relayServesGroup gInfo') = filter relayRemovedNewTask newDeliveryTasks
+                      | suspended = map snd $ filter deliveredWhileSuspended newTasks
                       | blockedByAdmin m = mapMaybe moderatorsTask newDeliveryTasks
                       | otherwise = newDeliveryTasks
-                when (suspended && memberRole' m' == GROwner && not (null newDeliveryTasks)) $
+                when (suspended && ownerMsg && not (all deliveredWhileSuspended newTasks)) $
                   sendRelayNotice user (GIK gInfo' gks) (Just $ groupMemberId' m') CRNSuspended `catchAllErrors` eToView
                 createDeliveryTasks gInfo' m' tasks
               else pure False
@@ -1054,9 +1058,9 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             GroupMember ->
             TVar [Text] ->
             Text ->
-            [NewMessageDeliveryTask] ->
+            [(Bool, NewMessageDeliveryTask)] ->
             Either String AParsedMsg ->
-            CM [NewMessageDeliveryTask]
+            CM [(Bool, NewMessageDeliveryTask)]
           processAChatMsg gInfo' scopeInfo m' tags eInfo newDeliveryTasks = \case
             Right (APMsg enc (parsedMsg@(ParsedMsg fwd_ _ ChatMessage {chatMsgEvent}))) -> do
               let tag = toCMEventTag chatMsgEvent
@@ -1072,7 +1076,10 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                   logInfo $ "group msg=" <> tshow tag <> " " <> eInfo
                   newTask_ <- join <$> withVerifiedMsg gInfo' scopeInfo m' parsedMsg brokerTs
                     (\verifiedMsg -> processEvent gInfo' m' verifiedMsg `catchAllErrors` \e -> eToView e $> Nothing)
-                  pure $ maybe id (:) newTask_ newDeliveryTasks
+                  let msgDel = case chatMsgEvent of
+                        XMsgDel {} -> True
+                        _ -> False
+                  pure $ maybe id ((:) . (msgDel,)) newTask_ newDeliveryTasks
             Left e -> do
               atomically $ modifyTVar' tags ("error" :)
               logInfo $ "group msg=error " <> eInfo <> " " <> tshow e

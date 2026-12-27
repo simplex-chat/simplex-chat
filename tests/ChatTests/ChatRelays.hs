@@ -98,6 +98,7 @@ chatRelayTests = do
     it "suspended delivery: owners get notices, posts and history are not delivered" testOperatorsSuspendDelivery
     it "suspended delivery: an owner of the previous version gets the notice after an update, at the next post" testOperatorsSuspendOwnerUpdated
     it "suspended delivery: posts received while suspended are left out of history and the web page" testOperatorsSuspendedPostsNotInHistory
+    it "suspended delivery: owners' deletions are delivered, edits and profile changes are held" testOperatorsSuspendedDeletions
     it "leave, allow and delete a channel" testOperatorsLeaveDelete
     it "invitations refused after leave and accepted after allow" testOperatorsLeaveAllow
     it "relay notices recorded for the apps" testRelayNoticesFixture
@@ -831,6 +832,45 @@ testOperatorsSuspendedPostsNotInHistory ps = do
           channelPosts bob `shouldReturn` [["before"], ["while suspended"], ["after resume"]]
           p <- waitPreviewWith webDir (any ((== MCText "after resume") . content) . messages)
           map content (messages p) `shouldBe` [MCText "before", MCText "after resume"]
+          dropOutputs [alice, bob, dan, eve]
+
+testOperatorsSuspendedDeletions :: HasCallStack => TestParams -> IO ()
+testOperatorsSuspendedDeletions ps =
+  withNewTestChatOpts ps testOpts {markRead = False} "alice" aliceProfile $ \alice ->
+    withOperatorsRelay ps "bob" bobProfile $ \bob ->
+      withNewTestChat ps "dan" danProfile $ \dan ->
+        withNewTestChat ps "eve" eveProfile $ \eve -> do
+          setupOperatorsGroup bob eve [] []
+          (shortLink, fullLink) <- prepareChannel1Relay "news" alice bob
+          memberJoinChannel "news" [bob] [alice] shortLink fullLink dan
+          let post t = do
+                alice #> ("#news " <> t)
+                bob <# ("#news> " <> t)
+                dan <# ("#news> " <> t <> " [>>]")
+                lastItemId alice
+          firstId <- post "first"
+          secondId <- post "second"
+          thirdId <- post "third"
+          operatorsCommand eve ("/suspend " <> shortLink)
+          relayNotices alice `shouldEventuallyReturn` [("bob", "Delivery suspended", "rcv_new")]
+          dropOutputs [alice, bob, eve]
+          alice #$> ("/_delete item #1 " <> secondId <> " broadcast", id, "message marked deleted")
+          bob <# "#news> [marked deleted] second"
+          dan <# "#news> [marked deleted] second"
+          alice ##> ("/_update item #1 " <> firstId <> " text first edited")
+          alice <# "#news [edited] first edited"
+          bob <# "#news> [edited] first edited"
+          updateChannelProfile alice
+          channelFullName bob `shouldEventuallyReturn` [["News Daily"]]
+          dropOutputs [alice, bob]
+          alice #$> ("/_delete item #1 " <> thirdId <> " broadcast", id, "message marked deleted")
+          bob <# "#news> [marked deleted] third"
+          dan <# "#news> [marked deleted] third"
+          channelPosts dan `shouldReturn` [["first"], ["second"], ["third"]]
+          channelFullName dan `shouldReturn` [[""]]
+          noticeMessages alice `shouldEventuallyReturn` [[3]]
+          threadDelay 1000000
+          noticeMessages alice `shouldReturn` [[3]]
           dropOutputs [alice, bob, dan, eve]
 
 testOperatorsLeaveDelete :: HasCallStack => TestParams -> IO ()
