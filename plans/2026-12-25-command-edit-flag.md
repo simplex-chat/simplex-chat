@@ -50,7 +50,6 @@ flag    = 1*("a".."z")
 - `parsedMarkdown`: the rule of one command of the whole line does not apply to a line that starts with `/'`.
 - JSON: `edit` is encoded always and decoded as false when absent, as `singleStar` of `Bold`.
 - Generated files: bot API types (bots/api/TYPES.md, TypeScript and Python types).
-- bots/README.md: the flag in the section on commands in messages.
 
 ### Apps
 
