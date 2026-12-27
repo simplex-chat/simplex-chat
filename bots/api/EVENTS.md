@@ -232,8 +232,6 @@ Message was updated by another user.
 
 `chatItemUpdate` has `prevChatItem`, the message before the update. When the bot deleted the message locally, the update creates it again, and it is sent in [NewChatItems](#newchatitems) event.
 
-It is also sent for each continuation of a long message, and `itemPartial` is true while more text is expected.
-
 **Record type**:
 - type: "chatItemUpdated"
 - user: [User](./TYPES.md#user)
