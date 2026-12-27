@@ -42,11 +42,11 @@ Every other messaging network assigns users an identifier: Signal and WhatsApp u
 
 ## Can people find or contact me without my consent?
 
-No. Nobody can contact you unless you share a one-time link or your address. An address is optional and can be changed or deleted without losing contacts.
+No. Nobody can contact you unless you share a one-time link or your address. Members of groups you join can also send you contact requests, when direct messages are allowed in the group. An address is optional and can be changed or deleted without losing contacts.
 
 ## Is SimpleX suitable for families and non-technical people?
 
-Yes. Each person installs the app and creates a profile with any name, and no phone number or email address is needed. To connect, one person creates a one-time link in the app and sends it over any messenger or email, or shows its QR code in person or in a video call. The other person opens the link or scans the code with the app. Nobody can find family members or contact them unless they share a link or an address, and many families use SimpleX with their children for this reason. Family members can talk in a group and call each other. Details: [Quick start](https://simplex.chat/docs/guide/readme.md), [Making connections](https://simplex.chat/docs/guide/making-connections.md).
+Yes. Each person installs the app and creates a profile with any name, and no phone number or email address is needed. To connect, one person creates a one-time link in the app and sends it over any messenger or email, or shows its QR code in person or in a video call. The other person opens the link or scans the code with the app. Nobody can find family members or contact them unless they share a link or an address, and many families use SimpleX with their children for this reason. Members of groups they join can also send them contact requests, when direct messages are allowed in the group. Family members can talk in a group and call each other. Details: [Quick start](https://simplex.chat/docs/guide/readme.md), [Making connections](https://simplex.chat/docs/guide/making-connections.md).
 
 ## Can I use SimpleX on my phone and computer?
 

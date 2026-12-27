@@ -29,6 +29,7 @@ It links an old users group.
 
 `website/src/_includes/llms/answers.md`, served at `/llms/answers.md` and in `/llms-full.txt`:
 seven questions after "Can people find or contact me without my consent?".
+That answer and the answer for families name contact requests from group members, from docs/guide/making-connections.md.
 
 | Question | Sources |
 |---|---|
