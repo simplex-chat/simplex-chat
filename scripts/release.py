@@ -23,7 +23,7 @@ USAGE = """usage: python3 scripts/release.py beta | stable | stable new [android
 """
 TAG = re.compile(r"v(\d+)\.(\d+)\.(\d+)(?:-beta\.(\d+))?")
 NAME = re.compile(r"(\d+)\.(\d+)(?:\.(\d+))?(?:-beta\.(\d+))?")
-FLATPAK_RELEASE = re.compile(r'^ *<release version="([^"]*)" date="[^"]*">\n.*?^ *</release>\n', re.M | re.S)
+FLATPAK_RELEASE = re.compile(r'^ *<releases>\r?\n( *<release version="([^"]*)" date="[^"]*">\r?\n.*?^ *</release>\r?\n)', re.M | re.S)
 NEW_IN = re.compile(r"New in v\d+(?:\.\d+)*(?:-v?\d+(?:\.\d+)*)?")
 
 
@@ -202,17 +202,17 @@ def set_properties(version: Version, numbers: Builds, platforms: list[str]) -> N
     path.write_bytes(properties.encode())
 
 
-def flatpak_metainfo(version: Version, today: str) -> str:
+def flatpak_metainfo(version: Version) -> str:
     metainfo = (ROOT / METAINFO).read_bytes().decode()
     latest = FLATPAK_RELEASE.search(metainfo)
     if latest is None:
-        raise Failure(f"{METAINFO} has no release")
+        raise Failure(f"{METAINFO} has no release to copy")
     release = version.tag.removeprefix("v")
-    if latest[1] == release:
+    if latest[2] == release:
         return metainfo
-    entry = re.sub(r'version="[^"]*" date="[^"]*"', f'version="{release}" date="{today}"', latest[0], count=1)
+    entry = re.sub(r'version="[^"]*" date="[^"]*"', f'version="{release}" date="{date.today().isoformat()}"', latest[1], count=1)
     entry = NEW_IN.sub(f"New in v{version.major}.{version.minor}" + (f"-{version.name}" if version.patch else ""), entry, count=1)
-    return metainfo[: latest.start()] + entry + metainfo[latest.start() :]
+    return metainfo[: latest.start(1)] + entry + metainfo[latest.start(1) :]
 
 
 def assign(kind: str, platforms: list[str]) -> str:
@@ -223,7 +223,7 @@ def assign(kind: str, platforms: list[str]) -> str:
     head = committed_builds("HEAD")
     working = builds((ROOT / PROPERTIES).read_text(), (ROOT / PBXPROJ).read_text())
     numbers = next_builds(platforms, head, working, recorded_builds(), android_floor)
-    metainfo = flatpak_metainfo(version, date.today().isoformat()) if version.beta is None and "desktop" in platforms else None
+    metainfo = flatpak_metainfo(version) if version.beta is None and "desktop" in platforms else None
     if "ios" in platforms:
         run_script("scripts/ios/update-pbxproj.sh")
         run_script("scripts/ios/update-version.sh", str(numbers.ios), version.ios_name)

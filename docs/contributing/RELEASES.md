@@ -139,10 +139,10 @@ A version pinned in the same commit that bumps `simplex-chat` or `@simplex-chat/
 1. After `git fetch --tags`, with the iOS core prepared by `scripts/ios/prepare.sh`:
    `python3 scripts/release.py beta | stable | stable new [android] [desktop] [ios]`.
    It writes the next version, build numbers and iOS core library names, and prints the commit subject.
+   Run again with a platform, it raises that platform's number, for a failed upload.
    For `stable` and `stable new` with desktop, it copies the latest `<release>` of the flatpak metadata
    (scripts/flatpak/chat.simplex.simplex.metainfo.xml) with the new version, date and "New in";
-   its notes, when they change, are edited before the commit, and a second run keeps them.
-   Run again with a platform, it raises that platform's number, for a failed upload.
+   its link and notes, when they change, are edited before the commit, and a second run keeps them.
 
    | Command | Last tags | Version | iOS | Tag |
    |---|---|---|---|---|

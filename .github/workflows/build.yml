@@ -1997,7 +1997,7 @@ jobs:
     environment: release-numbers
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
 
       - name: Record the build numbers in simplex-chat-test
         env:

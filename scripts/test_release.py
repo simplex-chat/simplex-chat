@@ -205,10 +205,11 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(self.run_release("stable", "android", "ios")[:2], (0, "7.1.11: android 417, ios 387\n"))
         self.assertEqual(self.repo.read(release.METAINFO), metainfo())
 
-    def test_a_stable_release_without_a_flatpak_release_to_copy_changes_nothing(self):
-        self.repo.write(release.METAINFO, "<component/>\n")
-        self.repo.git("commit", "-q", "-am", "flatpak: no releases")
-        self.assertEqual(self.run_release("stable"), (1, "", f"error: {release.METAINFO} has no release\n"))
+    def test_a_stable_release_whose_latest_flatpak_release_has_another_form_changes_nothing(self):
+        latest = flatpak_entry("7.1.10", "2026-12-18", "v7.1-7.1.10").replace('">', '" type="stable">', 1)
+        self.repo.write(release.METAINFO, metainfo(latest))
+        self.repo.git("commit", "-q", "-am", "flatpak: release type")
+        self.assertEqual(self.run_release("stable"), (1, "", f"error: {release.METAINFO} has no release to copy\n"))
         self.assert_unchanged()
 
     def test_ios_without_the_prepared_core_changes_nothing(self):

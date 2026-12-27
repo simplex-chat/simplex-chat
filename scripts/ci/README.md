@@ -586,7 +586,7 @@ as Windows Installer refuses an msi of another version with the same product cod
    | `ANDROID_TEST_KEYSTORE` | the keystore of the test key, in base64 | `base64 < test.jks \| gh secret set ANDROID_TEST_KEYSTORE --env internal-release` |
    | `ANDROID_TEST_KEYSTORE_PASSWORD` | its password, also of the key, as a PKCS12 keystore has one password | `gh secret set ANDROID_TEST_KEYSTORE_PASSWORD --env internal-release` |
    | `ANDROID_TEST_KEY_ALIAS` | the alias of the test key | `gh secret set ANDROID_TEST_KEY_ALIAS --env internal-release --body <alias>` |
-   | `SIMPLEX_CHAT_TEST_TOKEN` | a fine-grained token, resource owner simplex-chat, repository simplex-chat-test only, permission Contents read and write | `gh secret set SIMPLEX_CHAT_TEST_TOKEN --env internal-release` |
+   | `SIMPLEX_CHAT_TEST_TOKEN` | a fine-grained token, resource owner simplex-chat, repository simplex-chat-test only, permission Contents read and write; also a secret of the environment release-numbers (step 7) | `gh secret set SIMPLEX_CHAT_TEST_TOKEN --env internal-release` |
    | `DESKTOP_UI_UPDATE_KEY` | the Ed25519 key that signs the UI updates, PEM; its public key, `openssl pkey -in ui-update.pem -pubout -outform DER \| base64`, is `desktop.ui_update_key` in apps/multiplatform/gradle.properties; made with OpenSSL 3, as the openssl of macOS, LibreSSL 3.3.6, lacks Ed25519 | `openssl genpkey -algorithm ed25519 -out ui-update.pem`, then `gh secret set DESKTOP_UI_UPDATE_KEY --env internal-release < ui-update.pem` |
 
    The macOS jobs use the repository secrets `APPLE_SIMPLEX_SIGNING_KEYCHAIN`, `APPLE_SIMPLEX_NOTARIZATION_APPLE_ID` and `APPLE_SIMPLEX_NOTARIZATION_PASSWORD` of build.yml, and the iOS job the repository secret `SIMPLEX_ART_SSH_KEY`.
@@ -598,7 +598,8 @@ as Windows Installer refuses an msi of another version with the same product cod
    Google's sharing certificate and the test key are in website/src/.well-known/assetlinks.json.
 6. Every account that can push to simplex-chat-test can publish releases that Internal desktop apps offer.
 7. The environment release-numbers, of the job `release-numbers` of build.yml, without a reviewer, for the `v*` tags,
-   which only the bypass list of the tags ruleset can create, with the secret `SIMPLEX_CHAT_TEST_TOKEN` of step 2:
+   which only the bypass list of the tags ruleset can create or update,
+   with the secret `SIMPLEX_CHAT_TEST_TOKEN` of step 2:
    ```sh
    gh api -X PUT repos/simplex-chat/simplex-chat/environments/release-numbers --input - << EOF
    {"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}
