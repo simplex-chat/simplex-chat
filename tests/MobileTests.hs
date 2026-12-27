@@ -755,7 +755,7 @@ testImageOpenCApi ps = do
 
 testPreviewMemoryCApi :: TestParams -> IO ()
 testPreviewMemoryCApi ps = do
-  (0 : 2048 : 2048 : _, previewImage) <- imageOpen ("data:image/tiff;base64," <> BS.unpack (B64.encode tiledTiff)) Nothing 2 (4320, 4320)
+  (0 : 2048 : 2048 : _, previewImage) <- retryWhileRefused $ imageOpen ("data:image/tiff;base64," <> BS.unpack (B64.encode tiledTiff)) Nothing 2 (4320, 4320)
   fst <$> nextImageFrame previewImage (2048, 2048) 0 `shouldReturn` (-1)
   cChatImageClose previewImage
   tiffPath <- writeTmp ps "tile.tif" tiledTiff
