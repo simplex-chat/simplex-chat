@@ -103,6 +103,7 @@ class ChatItemUpdateTest {
     listChat(events[0])
     openChat(events[0])
     receive(events[0])
+    assertEventually(listOf("hello")) { loadedTexts() }
     receive(events[1])
     assertNotified("hello @alice")
     assertEquals(listOf("hello @alice"), loadedTexts())
