@@ -916,8 +916,8 @@ hideLive CIMeta {itemLive = Just True} _ = []
 hideLive _ s = s
 
 continuedText :: ChatItem c d -> ChatItem c d -> Maybe Text
-continuedText ChatItem {meta = CIMeta {itemPartial = Just True, itemEdited = prevEdited, itemText = prevText}} ChatItem {meta = CIMeta {itemEdited, itemText}}
-  | itemEdited == prevEdited, Just added <- T.stripPrefix prevText itemText, not (T.null added) = Just $ fromMaybe added $ T.stripPrefix "\n" added
+continuedText ChatItem {meta = CIMeta {itemPartial = Just True, itemEdited = prevEdited, itemText = prevText}} ChatItem {meta = CIMeta {itemEdited, itemText, itemLive}}
+  | itemEdited == prevEdited, itemLive /= Just True, Just added <- T.stripPrefix prevText itemText, not (T.null added) = Just $ fromMaybe added $ T.stripPrefix "\n" added
 continuedText _ _ = Nothing
 
 viewItemNotChanged :: AChatItem -> [StyledString]

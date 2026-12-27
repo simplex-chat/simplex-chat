@@ -2890,14 +2890,11 @@ updateGroupChatItem_ db User {userId} groupId ChatItem {content, meta} msgId_ = 
 
 createGroupCIMentions :: forall d. DB.Connection -> GroupInfo -> ChatItem 'CTGroup d -> Map MemberName CIMention -> IO (ChatItem 'CTGroup d)
 createGroupCIMentions db GroupInfo {groupId} ci mentions = do
-  insertCIMentions db groupId (chatItemId' ci) mentions
-  pure (ci :: ChatItem 'CTGroup d) {mentions}
-
-insertCIMentions :: DB.Connection -> GroupId -> ChatItemId -> Map MemberName CIMention -> IO ()
-insertCIMentions db groupId ciId mentions =
   DB.executeMany db "INSERT INTO chat_item_mentions (chat_item_id, group_id, member_id, display_name) VALUES (?, ?, ?, ?)" rows
+  pure (ci :: ChatItem 'CTGroup d) {mentions}
   where
     rows = map (\(name, CIMention {memberId}) -> (ciId, groupId, memberId, name)) $ M.assocs mentions
+    ciId = chatItemId' ci
 
 updateGroupCIMentions :: forall d. DB.Connection -> GroupInfo -> ChatItem 'CTGroup d -> Map MemberName CIMention -> IO (ChatItem 'CTGroup d)
 updateGroupCIMentions db g ci@ChatItem {mentions} mentions'
@@ -2940,8 +2937,7 @@ setItemParts db parts ci@ChatItem {meta = meta@CIMeta {itemId, itemPartial}}
       pure ci {meta = meta {itemPartial = justTrue $ isJust parts}}
 
 data ItemCont = ItemCont
-  { groupId :: Maybe GroupId,
-    expectedParts :: ExpectedParts,
+  { expectedParts :: ExpectedParts,
     hasVersions :: Bool
   }
 
@@ -2950,7 +2946,6 @@ data ItemContUpdate = ItemContUpdate
     itemMarkdown :: ParsedMarkdown,
     hasLink :: Bool,
     userMention :: Bool,
-    mentions :: Map MemberName CIMention,
     nextParts :: Maybe ExpectedParts
   }
 
@@ -2959,9 +2954,8 @@ getDirectItemCont db User {userId} ct@Contact {contactId} sharedMsgId = do
   currentTs <- liftIO getCurrentTime
   liftIO (maybeFirstRow id $ DB.query db query (userId, contactId, sharedMsgId)) >>= \case
     Just (row :. (partsText, hasVersions)) | Just expectedParts <- decodeJSON partsText -> do
-      CChatItem md ci <- liftEither $ toDirectChatItem currentTs row
-      reactions <- liftIO $ getDirectCIReactions db ct sharedMsgId
-      pure $ Just (ItemCont {groupId = Nothing, expectedParts, hasVersions}, CChatItem md ci {reactions})
+      cci <- liftIO . directCIWithReactions db ct =<< liftEither (toDirectChatItem currentTs row)
+      pure $ Just (ItemCont {expectedParts, hasVersions}, cci)
     _ -> pure Nothing
   where
     query = directChatItemFields <> itemContFields <> directChatItemFrom <> " WHERE i.user_id = ? AND i.contact_id = ? AND i.shared_msg_id = ? AND i.parts_expected IS NOT NULL"
@@ -2972,7 +2966,7 @@ getGroupItemCont db User {userId, userContactId} g@GroupInfo {groupId} groupMemb
   liftIO (maybeFirstRow id $ DB.query db query (userId, groupId, sharedMsgId, groupMemberId_)) >>= \case
     Just (row :. (partsText, hasVersions) :. scopeRow) | Just expectedParts <- decodeJSON partsText -> do
       cci <- liftIO . groupCIWithReactions db g =<< liftEither (toGroupChatItem currentTs userContactId g row)
-      pure $ Just (ItemCont {groupId = Just groupId, expectedParts, hasVersions}, cci, toGroupChatScope scopeRow)
+      pure $ Just (ItemCont {expectedParts, hasVersions}, cci, toGroupChatScope scopeRow)
     _ -> pure Nothing
   where
     query =
@@ -2986,7 +2980,7 @@ itemContFields :: Query
 itemContFields = ", i.parts_expected, EXISTS (SELECT 1 FROM chat_item_versions v WHERE v.chat_item_id = i.chat_item_id) "
 
 updateItemCont :: forall c. DB.Connection -> ItemCont -> ChatItem c 'MDRcv -> ItemContUpdate -> IO (ChatItem c 'MDRcv)
-updateItemCont db ItemCont {groupId, hasVersions} ci@ChatItem {meta = meta@CIMeta {itemId}, mentions = prevMentions} ItemContUpdate {msgContent, itemMarkdown = ParsedMarkdown formattedText markdownBlocks, hasLink, userMention, mentions, nextParts} = do
+updateItemCont db ItemCont {hasVersions} ci@ChatItem {meta = meta@CIMeta {itemId}} ItemContUpdate {msgContent, itemMarkdown = ParsedMarkdown formattedText markdownBlocks, hasLink, userMention, nextParts} = do
   currentTs <- getCurrentTime
   DB.execute
     db
@@ -2996,8 +2990,6 @@ updateItemCont db ItemCont {groupId, hasVersions} ci@ChatItem {meta = meta@CIMet
       WHERE chat_item_id = ?
     |]
     (CIRcvMsgContent msgContent, itemText, BI hasLink, BI userMention, encodeJSON <$> nextParts, currentTs, itemId)
-  unless (null prevMentions) $ DB.execute db "DELETE FROM chat_item_mentions WHERE chat_item_id = ?" (Only itemId)
-  unless (null mentions) $ forM_ groupId $ \gId -> insertCIMentions db gId itemId mentions
   when hasVersions $
     DB.execute
       db
@@ -3007,7 +2999,7 @@ updateItemCont db ItemCont {groupId, hasVersions} ci@ChatItem {meta = meta@CIMet
       |]
       (MCText itemText, itemId)
   let meta' = (meta :: CIMeta c 'MDRcv) {itemText, userMention, itemPartial = justTrue $ isJust nextParts, hasLink = BoolDef hasLink, updatedAt = currentTs}
-  pure (ci :: ChatItem c 'MDRcv) {content = CIRcvMsgContent msgContent, formattedText, markdownBlocks, mentions, meta = meta'}
+  pure (ci :: ChatItem c 'MDRcv) {content = CIRcvMsgContent msgContent, formattedText, markdownBlocks, meta = meta'}
   where
     itemText = msgContentText msgContent
 

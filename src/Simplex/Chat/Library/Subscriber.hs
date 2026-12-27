@@ -2195,7 +2195,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
           pure $ isNothing itemPartial && not headEdit
       where
         continueDirectItem db ic@ItemCont {expectedParts = ExpectedParts {headEdit}} (ci, mc', md@(ParsedMarkdown ft _), nextParts) = do
-          ci' <- updateItemCont db ic ci ItemContUpdate {msgContent = mc', itemMarkdown = md, hasLink = msgContentHasLink mc' ft, userMention = False, mentions = M.empty, nextParts}
+          ci' <- updateItemCont db ic ci ItemContUpdate {msgContent = mc', itemMarkdown = md, hasLink = msgContentHasLink mc' ft, userMention = False, nextParts}
           pure (ci', ci, headEdit)
 
     continuedItem :: Text -> ItemCont -> CChatItem c -> Either (CM ()) (ChatItem c 'MDRcv, MsgContent, ParsedMarkdown, Maybe ExpectedParts)
@@ -2542,10 +2542,11 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             liftIO $ do
               mentions <- getRcvCIMentions db user gInfo ft $ if senderBlocked then M.empty else headMentions
               let userMention' = userMention || userMentioned membership senderBlocked False mentions
-              ci' <- updateItemCont db ic ci ItemContUpdate {msgContent = mc', itemMarkdown = md, hasLink = msgContentHasLink mc' ft, userMention = userMention', mentions, nextParts}
+              ci' <- updateItemCont db ic ci ItemContUpdate {msgContent = mc', itemMarkdown = md, hasLink = msgContentHasLink mc' ft, userMention = userMention', nextParts}
+              ci'' <- updateGroupCIMentions db gInfo ci' mentions
               when (itemStatus == CISRcvNew && not userMention && userMention') $
                 forM_ scopeInfo $ \si -> updateGroupScopeUnreadStats db cxt user gInfo si (0, 0, -1)
-              pure (ci', ci, scopeInfo, headEdit)
+              pure (ci'', ci, scopeInfo, headEdit)
           where
             continued r@(ChatItem {chatDir}, mc', ParsedMarkdown ft _, _)
               | not (validSender m_ chatDir) = Left $ messageError "x.msg.cont: member attempted to continue a message of another member"

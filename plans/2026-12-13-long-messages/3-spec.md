@@ -106,8 +106,7 @@ directChatItemFields, directChatItemFrom, groupChatItemFields, groupChatItemFrom
 -- the parts columns added to the item query: parts_expected and whether the item has versions
 itemContFields :: Query
 data ItemCont = ItemCont
-  { groupId :: Maybe GroupId,
-    expectedParts :: ExpectedParts,
+  { expectedParts :: ExpectedParts,
     hasVersions :: Bool
   }
 -- the item that expects a continuation, by shared message id, with parts_expected IS NOT NULL, in one query;
@@ -123,11 +122,10 @@ data ItemContUpdate = ItemContUpdate
     itemMarkdown :: ParsedMarkdown,
     hasLink :: Bool,
     userMention :: Bool,
-    mentions :: Map MemberName CIMention,
     nextParts :: Maybe ExpectedParts -- Nothing when complete
   }
--- one UPDATE of the row; the mention rows replaced when the item had or has mentions;
--- the last version's text when the item has versions; the item after the update
+-- one UPDATE of the row; the last version's text when the item has versions; the item after the update;
+-- in a group, master's updateGroupCIMentions then replaces the mention rows when they changed
 updateItemCont :: DB.Connection -> ItemCont -> ChatItem c 'MDRcv -> ItemContUpdate -> IO (ChatItem c 'MDRcv)
 -- the scope of a row's group_scope_tag and group_scope_group_member_id; master's two copies use it too
 toGroupChatScope :: (Maybe GroupChatScopeTag, Maybe GroupMemberId) -> Maybe GroupChatScope
@@ -138,7 +136,8 @@ A continuation is one transaction: in a contact chat, the item query, its reacti
 in a group's main scope, the item query, its mentions, its reactions and the UPDATE.
 An item with versions adds the version's UPDATE; mentions add their resolution and rows;
 a member support scope adds its scope's member and, for an added mention, its unread count.
-A continuation that is not expected costs the item query only.
+A continuation that is not expected costs the item query only;
+one that does not match costs also the item's reactions and, in a group, its mentions.
 The new text is parsed once, by `parsedMsgContent`.
 A continuation does not change the item's status: an item read before its rest arrives stays read (D43).
 The mention rows are replaced, not added to: a cut inside a mention can make the set lose a name (D45).
@@ -575,7 +574,8 @@ ALTER TABLE chat_items ADD COLUMN parts_expected TEXT;
 ALTER TABLE chat_item_messages ADD COLUMN msg_part TEXT;
 ```
 
-- `parts_expected`: the JSON of the parts still expected and the head's mentions; NULL on a complete item.
+- `parts_expected`: the JSON of the parts still expected, the head's mentions and whether the head is an edit;
+  NULL on a complete item.
 - It is read with the item's shared message id, by the existing indexes of that lookup, so it needs no index (D26).
 - `msg_part`: "first", "middle" or "last" on the rows of a sent long message's blocks;
   NULL on every other row, edits' continuations included, with no backfill (D40).
@@ -717,9 +717,10 @@ Design choices of the build:
 - `updateDirectItemsStatus'`, `updateGroupMemSndStatus'`: the reports of blocks by their roles (1.7, D40).
 
 `View.hs`:
-- `CEvtChatItemUpdated` of a partial item whose text only grows, with the same edit mark (`continuedText`):
-  the added text only, without the marks of the item; other updates as on master,
-  so an edit of a partial item shows as an edit.
+- `CEvtChatItemUpdated` of a partial item, not live, whose text only grows, with the same edit mark
+  (`continuedText`): the added text only, without the marks of the item; other updates as on master,
+  so an edit of a partial item shows as an edit, unless the item was edited before and the new text
+  starts with the old one; a live item's continuations are hidden as its updates are.
 
 `Library/Commands.hs`, D46:
 - `cryptoFileP` reads `key=<key> nonce=<nonce> <path>`, as `Remote.hs` writes it;
@@ -837,10 +838,12 @@ Kotlin `model/ChatModel.kt`, `views/chat/ChatItemInfoView.kt`; iOS `SimpleXChat/
   - then an edit of 16,000 emoji, over 4 blocks, refused with `SELargeMsg` (D38).
 - "keep a long message partial with its start when the rest is lost" (R9, D9, D26):
   - a head without its continuation, then another message;
-  - the start keeps its text, without "edited", with `itemPartial`.
+  - the start keeps its text, without "edited", with `itemPartial`;
+  - then an update with the same text and no parts ends it.
 - "drop continuations with SimpleX links where the group prohibits them, in the main scope only" (R6, 2.1):
   - in the main scope the continuation is dropped, and the item keeps its start;
-  - in a member support scope it completes the item.
+  - in a member support scope it completes the item;
+  - a head with a prohibited SimpleX link is rejected and keeps no parts.
 - "drop continuations that do not match the next part of the long message" (R3, R9, D22):
   - a continuation without a head;
   - a continuation of a later part;
