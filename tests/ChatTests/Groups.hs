@@ -916,7 +916,7 @@ testGroupLongMessageMention ps = do
       alice ##> "/unmute mentions #team"
       alice <## "ok"
       sendRawBody bob bobToAlice "\1\2\3\10" $ XMsgNew (msgHead "hi @alice" [" more"] :: MsgContainer) {mentions = MsgMentions $ M.singleton "alice" $ MsgMention aliceMemberId}
-      alice <# "#team bob> hi @alice"
+      alice <# "#team bob!> hi @alice"
       sendRawBody bob bobToAlice "\1\2\3\11" $ XMsgCont (SharedMsgId "\1\2\3\10") " more"
       alice <## " more"
 
@@ -17419,7 +17419,7 @@ testChannelLongPostLateContinuation ps =
       forward oldTs "\1\2\3\4" (XMsgNew $ msgHead "start" [" rest"])
       bob <# "#team> start [>>]"
       forward lateTs "\1\2\3\5" (XMsgCont (SharedMsgId "\1\2\3\4") " rest")
-      bob <## " rest [>>]"
+      bob <## " rest"
       bob #$> ("/_get chat #1 count=100 search=start", chat, [(0, "start rest")])
 
 testChannelLongPostIncompleteHistory :: HasCallStack => TestParams -> IO ()
@@ -17438,7 +17438,7 @@ testChannelLongPostIncompleteHistory ps =
       cath <# "#team> start [>>]"
       sendBody "\1\2\3\5" (XMsgCont (SharedMsgId "\1\2\3\4") " rest")
       relay <## " rest"
-      bob <## " rest [>>]"
+      bob <## " rest"
       alice #> "#team hello"
       relay <# "#team> hello"
       [bob, cath] *<# "#team> hello [>>]"

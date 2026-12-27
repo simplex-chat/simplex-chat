@@ -1411,8 +1411,7 @@ testForwardLongMessage =
       bob <# "@cath <- @alice"
       bob <## ("      " <> replicate 999 'a')
       replicateM_ 15 $ bob <## replicate 999 'a'
-      cath <# "bob> -> forwarded"
-      receiveLongText cath "      " "" $ multilineText 'a' 16
+      receiveLongText cath "bob> -> forwarded" "" $ "      " <> multilineText 'a' 16
 
 testForwardNoteTooLong :: HasCallStack => TestParams -> IO ()
 testForwardNoteTooLong =
