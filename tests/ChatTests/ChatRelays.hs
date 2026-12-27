@@ -93,6 +93,7 @@ chatRelayTests = do
     it "owner's change of the command menu and of member review is restored" testOperatorsGroupProfileRestored
     it "member via another group link gets the role of that link" testOperatorsGroupOtherLink
     it "relay keeps its group, joins it, and deletes it as member and as owner" testOperatorsGroupJoinDelete
+    it "relay given a channel link joins no operators' group" testOperatorsGroupJoinChannelLink
     it "relay removed from its group joins another, then deletes it" testOperatorsGroupAfterRemoval
     it "commands reach the relays of the channel, with the link in each form" testOperatorsCommands
     it "suspended delivery: owners get notices, posts and history are not delivered" testOperatorsSuspendDelivery
@@ -643,6 +644,17 @@ testOperatorsGroupJoinDelete ps =
         memberState (namedOperatorsMembers alice) "bob" `shouldEventuallyReturn` Just ("owner", "left")
         memberState (namedOperatorsMembers alice) "alice" `shouldReturn` Just ("owner", "current")
         dropOutputs [bob, alice, dan]
+
+testOperatorsGroupJoinChannelLink :: HasCallStack => TestParams -> IO ()
+testOperatorsGroupJoinChannelLink ps =
+  withNewTestChat ps "alice" aliceProfile $ \alice ->
+    withOperatorsRelay ps "bob" bobProfile $ \bob ->
+      withOperatorsRelay ps "dan" danProfile $ \dan -> do
+        (shortLink, _) <- prepareChannel1Relay "news" alice bob
+        operatorsGroupOption dan $ ROGJoin $ shortLinkContact shortLink
+        operatorsGroupRow dan `shouldReturn` [(Nothing, 0)]
+        groupsCount dan `shouldReturn` [[0]]
+        dropOutputs [alice, bob, dan]
 
 testOperatorsGroupAfterRemoval :: HasCallStack => TestParams -> IO ()
 testOperatorsGroupAfterRemoval ps =

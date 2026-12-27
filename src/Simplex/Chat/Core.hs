@@ -239,6 +239,8 @@ runRelayOperatorsGroupOption cc@ChatController {chatStore, config = cfg@ChatConf
                 void $ sendChatCmd cc $ APIDeleteChat (ChatRef CTGroup groupId Nothing) (CDMFull True) Nothing
                 printResponse r
           r -> printResponse r
+      r@(Right CRConnectionPlan {connectionPlan = CPGroupLink (GLPOk (Just GroupShortLinkInfo {direct = False}) _ _) _}) ->
+        printResponse r >> out "not a group link: the operators' group needs a group link"
       r -> printResponse r
   ROGDelete ->
     withTransaction chatStore (`getRelayOperatorsGroupId` user) >>= \case

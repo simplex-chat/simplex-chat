@@ -199,6 +199,7 @@ Relay command line output:
 |---|---|
 | `--relay-operators-group-create` | `Operators' group link, for the first owner: ‹link›` |
 | `--relay-operators-group-join` | `Joining the operators' group` |
+| `--relay-operators-group-join` with a channel link | the link's plan, `group link: ok to connect via relays`, then `not a group link: the operators' group needs a group link` |
 | `--relay-operators-group-delete` | `Operators' group deleted` |
 | `--relay-operators-group-create` or `--relay-operators-group-join`, a relay with a group | `the relay has an operators' group` |
 | `--relay-operators-group-delete`, a relay without a group | `the relay has no operators' group` |
