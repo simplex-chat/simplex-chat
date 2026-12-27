@@ -120,6 +120,7 @@ export interface ChatItemText {
   text: string
   formattedText?: T.FormattedText[]
   mentions: {[name: string]: T.CIMention}
+  userMention: boolean
   itemPartial?: boolean
   addedText?: string
 }
@@ -131,11 +132,11 @@ export function itemTextOf(event: ChatEvent): ChatItemText | undefined {
 }
 
 // spec: spec/architecture.md#messages-chatitemtext
-export function withItemText(ci: T.AChatItem, {text, formattedText, mentions, itemPartial}: ChatItemText): T.AChatItem {
+export function withItemText(ci: T.AChatItem, {text, formattedText, mentions, userMention, itemPartial}: ChatItemText): T.AChatItem {
   const {chatItem} = ci
   const {content, meta} = chatItem
   if (content.type !== "rcvMsgContent") return ci
-  const meta_: T.CIMeta & {itemPartial?: boolean} = {...meta, itemPartial}
+  const meta_: T.CIMeta & {itemPartial?: boolean} = {...meta, userMention, itemPartial}
   return {...ci, chatItem: {...chatItem, content: {...content, msgContent: {...content.msgContent, text}}, formattedText, mentions, meta: meta_}}
 }
 

@@ -265,7 +265,7 @@ Hooks are bound in [`startAgent`](../src/serve.ts), where `actions` is created: 
 | <a id="messages-collected"></a>`Collected` | collected items, change signal, IDs of the items over the first 100, time of the last change |
 | <a id="messages-changes"></a>`Changes` | set of wake callbacks |
 | <a id="messages-chatitemswatch"></a>`ChatItemsWatch` | listeners per chat reference; received message items gathered by `collect`, with the new text of a gathered item from `updateText` |
-| <a id="messages-chatitemtext"></a>`ChatItemText`, `itemTextOf`, `withItemText` | the item's new text of `chatItemTextUpdated`, typed here until `@simplex-chat/types` has it; the item with that text, its markdown, mentions and `itemPartial` |
+| <a id="messages-chatitemtext"></a>`ChatItemText`, `itemTextOf`, `withItemText` | the item's new text of `chatItemTextUpdated`, typed here until `@simplex-chat/types` has it; the item with that text, its markdown, mentions, `userMention` and `itemPartial` |
 | <a id="messages-chatref"></a>`chatRef`, `anyScopeChatRef`, `isChatRef` | `@N` and `#N` references: of the main conversation, or also of a group's member chat |
 | <a id="messages-tomessage"></a>`toMessage`, `messageFile`, `receivedFileError`, `receivedPath` | chat item to `Message`; where a received file is: its download path or its forwarded path |
 | <a id="messages-toreplyto"></a>`toReplyTo`, `replyText`, `quoteLine` | the quoted message of a reply: its ID, its sender by direction, its type other than text and its text, or its file name for an empty text; the text without bidi controls, cut to its first line, up to 200 characters with `…`; the quote line `> ` of the channel |
