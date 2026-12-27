@@ -110,8 +110,8 @@ batchDeliveryTasks1 _vr maxLen = toResult . addToBatch ([], [], [], 0, 0) . L.to
 
 -- | Pack pre-encoded elements into binary batches within maxLen, preserving order.
 -- Elements may mix forward ('encodeFwdElement') and authored ('encodeBatchElement')
--- forms; the receiver parses each by prefix. Each element comes with the length of its message body.
--- Also returns the count dropped as too large: over maxLen alone, with a message body over the raw limit.
+-- forms; the receiver parses each by prefix. Also returns the count dropped as too large.
+-- Each element comes with the length of its message body; too large is over maxLen alone, with a message body over the raw limit.
 batchElements :: Int -> [(ByteString, Int)] -> ([ByteString], Int)
 batchElements maxLen = finish . foldl' addToBatch ([], [], 0, 0, 0)
   where

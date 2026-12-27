@@ -2168,9 +2168,9 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               | not (withinEditTimeLimit (receiverEditTimeLimit $ contactMsgEditTimeLimit ct sharedMsgId) itemTs brokerTs) ->
                   messageError "x.msg.update: edit too late"
               | isNothing itemForwarded && allowedContentUpdate oldMC mc file -> do
-                  let parts = eventMoreParts updateEvent
-                      changed = updateChanged parts mc oldMC
+                  let changed = updateChanged parts mc oldMC
                       priority' = allowedPriority False priority_
+                      parts = eventMoreParts updateEvent
                   if changed || fromMaybe False itemLive || priority' /= priority || (isJust itemPartial && isNothing parts)
                     then do
                       (ciR, ci') <- withStore' $ \db -> do
@@ -2497,11 +2497,11 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
           | not (allowedContentUpdate oldMC mc file) =
               messageError "x.msg.update: invalid message update" $> Nothing
           | otherwise = do
-              let parts = eventMoreParts updateEvent
-                  changed = updateChanged parts mc oldMC
+              let changed = updateChanged parts mc oldMC
                   shown = isNothing itemDeleted && not (maybe False memberBlocked itemMember_)
                   priority' = if isJust itemDeleted then priority else allowedPriority (rcvPriorityAllowed memberBlocked cd) priority_
                   newTs_ = if asNew_ == Just True && isNothing scopeInfo && shown then asNewItemTs (chatItemTs' ci) brokerTs else Nothing
+                  parts = eventMoreParts updateEvent
               if changed || fromMaybe False itemLive || priority' /= priority || isJust newTs_ || (isJust itemPartial && isNothing parts)
                 then do
                   (cInfo, ci') <- withStore' $ \db -> do
@@ -4362,16 +4362,15 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
     updateGroupMemSndStatus' :: DB.Connection -> ChatItemId -> Maybe MsgPartRole -> GroupMemberId -> GroupSndStatus -> IO Bool
     updateGroupMemSndStatus' db itemId partRole_ groupMemberId newStatus =
       runExceptT (getGroupSndStatus db itemId groupMemberId) >>= \case
-        Right memStatus -> case (memStatus, partRole_) of
-          (GSSRcvd {}, Nothing) -> pure False
-          (_, Nothing)
-            | memStatus == newStatus -> pure False
-            | otherwise -> updateGroupSndStatus db itemId groupMemberId newStatus $> True
-          (_, Just partRole) -> case partStatus partRole of
-            Just partStatus'
-              | partStatus' /= memStatus && replacesPartStatus partRole memStatus partStatus' ->
-                  updateGroupSndStatus db itemId groupMemberId partStatus' $> True
-            _ -> pure False
+        Right memStatus | Just partRole <- partRole_ -> case partStatus partRole of
+          Just partStatus'
+            | partStatus' /= memStatus && replacesPartStatus partRole memStatus partStatus' ->
+                updateGroupSndStatus db itemId groupMemberId partStatus' $> True
+          _ -> pure False
+        Right (GSSRcvd _ _) -> pure False
+        Right memStatus
+          | memStatus == newStatus -> pure False
+          | otherwise -> updateGroupSndStatus db itemId groupMemberId newStatus $> True
         _ -> pure False
       where
         partStatus :: MsgPartRole -> Maybe GroupSndStatus

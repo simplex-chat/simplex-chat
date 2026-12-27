@@ -381,7 +381,6 @@ quoteContent mc qmc ciFile_
       -- MCVoice _ voice -> MCVoice qTextOrFile voice
       _ -> maybe qmc (\t -> qmc {text = takeQuoted t} :: MsgContent) $ splittableText qmc
   where
-    takeQuoted = fst . splitAtJsonSize (if replaceContent || hasPreview qmc then 500 else 14000)
     -- if the message we're quoting with is one of the "large" MsgContents
     -- we replace the quote's content with MCText
     replaceContent = case mc of
@@ -399,6 +398,7 @@ quoteContent mc qmc ciFile_
     getFileName CIFile {fileName} = fileName
     qFileName = maybe qText (T.pack . getFileName) ciFile_
     qTextOrFile = if T.null qText then qFileName else qText
+    takeQuoted = fst . splitAtJsonSize (if replaceContent || hasPreview qmc then 500 else 14000)
 
 prohibitedGroupContent :: GroupInfo -> GroupMember -> Maybe GroupChatScopeInfo -> MsgContent -> Maybe MarkdownList -> Maybe f -> Bool -> Maybe GroupFeature
 prohibitedGroupContent gInfo@GroupInfo {membership = mem@GroupMember {memberRole = userRole}} m scopeInfo mc ft file_ sent
@@ -1430,11 +1430,11 @@ sendHistory user gInfo@GroupInfo {membership} m@GroupMember {activeConn = Just c
   -- (regular groups only; never channels) is an authored element -- all batch together in order.
   let fwdEls = foldr addFwdElement [] $ filter (\(GrpMsgForward {fwdSender}, _) -> validFwdSender fwdSender) (concat fwdMsgsByItem)
   welcomeEl <- welcomeElement
-  let (batches, dropped) = batchElements maxForwardBatchLength (fwdEls <> maybe [] (\el -> [(el, B.length el)]) welcomeEl)
-      (tooLarge, bodies) = partitionEithers $ map (compressToLimit maxForwardBatchLength) batches
-      dropped' = dropped + length tooLarge
-  when (dropped' > 0) $ toView $ CEvtChatErrors [ChatError $ CEInternalError ("sendHistory: dropped " <> show dropped' <> " oversized history messages")]
-  forM_ bodies $ \body ->
+  let (batches', dropped') = batchElements maxForwardBatchLength (fwdEls <> maybe [] (\el -> [(el, B.length el)]) welcomeEl)
+      (tooLarge, batches) = partitionEithers $ map (compressToLimit maxForwardBatchLength) batches'
+      dropped = dropped' + length tooLarge
+  when (dropped > 0) $ toView $ CEvtChatErrors [ChatError $ CEInternalError ("sendHistory: dropped " <> show dropped <> " oversized history messages")]
+  forM_ batches $ \body ->
     void $ withAgent $ \a -> sendMessages a [(aConnId conn, PQEncOff, MsgFlags False, VRValue Nothing body)]
   where
     addFwdElement :: (GrpMsgForward, VerifiedMsg 'Json) -> [(ByteString, Int)] -> [(ByteString, Int)]
@@ -1562,27 +1562,27 @@ sendHistory user gInfo@GroupInfo {membership} m@GroupMember {activeConn = Just c
                   fwdSender = maybe FwdChannel (\am -> FwdMember (memberId' am) (memberShortenedName am)) member_
                   fwd = GrpMsgForward {fwdSender, fwdBrokerTs = itemTs}
               -- signed items forward the author's original bytes so the signature stays valid; unsigned re-encode current content
-              (contentVM, conts) <- case signedMsg_ of
+              contentVM <- case signedMsg_ of
                 Just sm@SignedMsg {signedBody}
-                  | Right chatMsg@ChatMessage {chatMsgEvent} <- (J.eitherDecodeStrict' signedBody :: Either String (ChatMessage 'Json)) ->
-                      pure (VMSigned MSSVerified sm chatMsg, receivedConts chatMsgEvent)
+                  | Right chatMsg <- (J.eitherDecodeStrict' signedBody :: Either String (ChatMessage 'Json)) ->
+                      pure $ VMSigned MSSVerified sm chatMsg
                 _ -> do
                   -- TODO [knocking] send history to other scopes too?
                   (chatMsgEvent, _) <- withStore $ \db -> prepareGroupMsg db user gInfo Nothing showGroupAsSender mc' mentions'' quotedItemId_ Nothing fInv_ itemTimed False (allowedPriority False priority)
-                  pure (VMUnsigned ChatMessage {chatVRange = senderVRange, msgId = itemSharedMsgId, chatMsgEvent}, [])
+                  pure $ VMUnsigned ChatMessage {chatVRange = senderVRange, msgId = itemSharedMsgId, chatMsgEvent}
               fileDescrEvents <- case (fInvDescr_, itemSharedMsgId) of
                 (Just (_, fileDescrText, fileExpires, descrBadge), Just msgId) -> do
                   partSize <- asks $ xftpDescrPartSize . config
                   let parts = splitFileDescr partSize (maybe partSize (const badgeDescrPartSize) descrBadge) fileDescrText
                   pure . L.toList $ L.map (\fd@FileDescr {fileDescrComplete} -> XMsgFileDescr msgId fd fileExpires (if fileDescrComplete then descrBadge else Nothing)) parts
                 _ -> pure []
-              let contVMs = maybe [] (\sharedMsgId -> map (VMUnsigned . ChatMessage senderVRange Nothing . XMsgCont sharedMsgId) conts) itemSharedMsgId
-                  fileDescrVMs = map (VMUnsigned . ChatMessage senderVRange Nothing) fileDescrEvents
+              let fileDescrVMs = map (VMUnsigned . ChatMessage senderVRange Nothing) fileDescrEvents
+                  contVMs = maybe [] (\sharedMsgId -> map (VMUnsigned . ChatMessage senderVRange Nothing . XMsgCont sharedMsgId) $ receivedConts contentVM) itemSharedMsgId
               pure $ map ((,) fwd) (contentVM : contVMs <> fileDescrVMs)
           where
-            receivedConts headEvt = case (eventText $ headStart headEvt, splittableText mc) of
-              (Just (start, Just parts, _), Just t) -> partsAfter start parts t
-              _ -> []
+            receivedConts (VMSigned _ _ ChatMessage {chatMsgEvent})
+              | (Just (start, Just parts, _), Just t) <- (eventText $ headStart chatMsgEvent, splittableText mc) = partsAfter start parts t
+            receivedConts _ = []
 
 memberShortenedName :: GroupMember -> ContactName
 memberShortenedName GroupMember {memberProfile = LocalProfile {displayName}} = fwdMemberName displayName
@@ -2562,11 +2562,10 @@ batchSendConnMessages gInfo user conn msgFlags msgs =
 
 batchSendConnMessagesB :: BatchMode -> User -> Connection -> MsgFlags -> NonEmpty (Either ChatError SndMessage) -> CM ([Either ChatError SndMessage], Maybe PQEncryption)
 batchSendConnMessagesB mode _user conn msgFlags msgs_ = do
-  let blocks = withMsgConts msgs_
-      batched_ = batchSndMessagesJSON mode (Just maxEncodedMsgLength) $ L.map snd blocks
+  let batched_ = batchSndMessagesJSON mode (Just maxEncodedMsgLength) $ L.map snd blocks
   case L.nonEmpty batched_ of
     Just batched' -> do
-      let msgReqs = L.map (fmap $ msgBatchReq conn msgFlags (silentMsgConts $ L.toList msgs_) vrValue) batched'
+      let msgReqs = L.map (fmap msgBatchReq_) batched'
       delivered <- deliverMessagesB msgReqs
       let results = zip (map fst $ L.toList blocks) $ concat $ L.zipWith flattenMsgs batched' delivered
           msgs' = [r | (False, r) <- results]
@@ -2577,12 +2576,19 @@ batchSendConnMessagesB mode _user conn msgFlags msgs_ = do
       pure (msgs', pqEnc)
     Nothing -> pure ([], Nothing)
   where
+    msgBatchReq_ :: MsgBatch -> ChatMsgReq
+    msgBatchReq_ (MsgBatch batchBody sndMsgs) =
+      (conn, batchMsgFlags silent msgFlags msgIds, (vrValue batchBody, msgIds))
+      where
+        msgIds = map (\SndMessage {msgId} -> msgId) sndMsgs
     flattenMsgs :: Either ChatError MsgBatch -> Either ChatError ([Int64], PQEncryption) -> [Either ChatError SndMessage]
     flattenMsgs (Right (MsgBatch _ sndMsgs)) (Right _) = map Right sndMsgs
     flattenMsgs (Right (MsgBatch _ sndMsgs)) (Left ce) = replicate (length sndMsgs) (Left ce)
     flattenMsgs (Left ce) _ = [Left ce] -- restore original ChatError
     findLastPQEnc :: NonEmpty (Either ChatError ([Int64], PQEncryption)) -> Maybe PQEncryption
     findLastPQEnc = foldr' (\x acc -> case x of Right (_, pqEnc) -> Just pqEnc; Left _ -> acc) Nothing
+    blocks = withMsgConts msgs_
+    silent = silentMsgConts $ L.toList msgs_
 
 batchSndMessagesJSON :: BatchMode -> Maybe Int -> NonEmpty (Either ChatError SndMessage) -> [Either ChatError MsgBatch]
 batchSndMessagesJSON mode maxLen_ = batchMessages mode maxLen_ . L.toList
@@ -2593,12 +2599,8 @@ withMsgConts = (>>= \msg_ -> (False, msg_) :| either (const []) (\SndMessage {ms
 silentMsgConts :: [Either ChatError SndMessage] -> S.Set MessageId
 silentMsgConts msgs = S.fromList [msgId | Right SndMessage {msgConts} <- msgs, SndMessage {msgId} <- drop 1 $ reverse msgConts]
 
-msgBatchReq :: Connection -> MsgFlags -> S.Set MessageId -> (MsgBody -> ValueOrRef MsgBody) -> MsgBatch -> ChatMsgReq
-msgBatchReq conn MsgFlags {notification} silent valueOrRef (MsgBatch batchBody sndMsgs) =
-  (conn, MsgFlags {notification = notification && batchNotification silent sndMsgs}, (valueOrRef batchBody, map (\SndMessage {msgId} -> msgId) sndMsgs))
-
-batchNotification :: S.Set MessageId -> [SndMessage] -> Bool
-batchNotification silent = not . all (\SndMessage {msgId} -> msgId `S.member` silent)
+batchMsgFlags :: S.Set MessageId -> MsgFlags -> [MessageId] -> MsgFlags
+batchMsgFlags silent MsgFlags {notification} msgIds = MsgFlags {notification = notification && not (all (`S.member` silent) msgIds)}
 
 compressToLimit :: MonadError ChatError m => Int -> MsgBody -> m MsgBody
 compressToLimit maxLen s
@@ -2890,7 +2892,6 @@ sendGroupSignedMessagesMaxConts_ maxConts maxLen_ gInfo@GroupInfo {groupId} reci
   where
     events = L.map snd signedEvents
     idsEvts = L.map (\(signing, evt) -> (GroupId groupId, signing, evt)) signedEvents
-    olderRelay m = isRelay m && not (m `supportsVersion` msgContVersion)
     shuffleMembers :: [GroupMember] -> IO [GroupMember]
     shuffleMembers ms = do
       let (adminMs, otherMs) = partition isAdmin ms
@@ -2917,14 +2918,12 @@ sendGroupSignedMessagesMaxConts_ maxConts maxLen_ gInfo@GroupInfo {groupId} reci
     prepareMsgReqs msgs (toSendBin, toSendJson) =
       batchReqs 1 BMBinary toSendBin <> batchReqs 2 BMJson toSendJson
       where
-        blocks = L.map snd $ withMsgConts msgs
-        silent = silentMsgConts $ L.toList msgs
         batchReqs _ _ [] = ([], [])
         batchReqs n mode toSend' = case L.nonEmpty (batchSndMessagesJSON mode maxLen_ blocks) of
-          Just batched -> foldMembers (n * (length batched + length blocks)) (\conn memIdx_ i -> msgBatchReq conn msgFlags silent (vrValue_ memIdx_ i)) batched toSend'
+          Just batched -> foldMembers (n * (length batched + length blocks)) msgBatchMBR batched toSend'
           Nothing -> ([], [])
-        foldMembers :: forall a. Int -> (Connection -> Maybe Int -> Int -> a -> ChatMsgReq) -> NonEmpty (Either ChatError a) -> [(GroupMember, Connection)] -> ([GroupMemberId], [Either ChatError ChatMsgReq])
-        foldMembers lastRef mkReq mbs mems = snd $ foldr' foldMsgBodies (lastMemIdx_, ([], [])) mems
+        foldMembers :: forall a. Int -> (Maybe Int -> Int -> a -> (ValueOrRef MsgBody, [MessageId])) -> NonEmpty (Either ChatError a) -> [(GroupMember, Connection)] -> ([GroupMemberId], [Either ChatError ChatMsgReq])
+        foldMembers lastRef mkMb mbs mems = snd $ foldr' foldMsgBodies (lastMemIdx_, ([], [])) mems
           where
             lastMemIdx_ = let len = length mems in if len > 1 then Just len else Nothing
             foldMsgBodies :: (GroupMember, Connection) -> (Maybe Int, ([GroupMemberId], [Either ChatError ChatMsgReq])) -> (Maybe Int, ([GroupMemberId], [Either ChatError ChatMsgReq]))
@@ -2933,29 +2932,30 @@ sendGroupSignedMessagesMaxConts_ maxConts maxLen_ gInfo@GroupInfo {groupId} reci
               where
                 addBody :: Either ChatError a -> (Int, ([GroupMemberId], [Either ChatError ChatMsgReq])) -> (Int, ([GroupMemberId], [Either ChatError ChatMsgReq]))
                 addBody mb (i, (memIds, reqs)) =
-                  let req = mkReq conn memIdx_ i <$> mb
+                  let req = (\b@(_, msgIds) -> (conn, batchMsgFlags silent msgFlags msgIds, b)) . mkMb memIdx_ i <$> mb
                    in (i - 1, (groupMemberId : memIds, req : reqs))
+        msgBatchMBR :: Maybe Int -> Int -> MsgBatch -> (ValueOrRef MsgBody, [MessageId])
+        msgBatchMBR memIdx_ i (MsgBatch batchBody sndMsgs) = (vrValue_ memIdx_ i batchBody, map (\SndMessage {msgId} -> msgId) sndMsgs)
         vrValue_ memIdx_ i v = case memIdx_ of
           Nothing -> VRValue Nothing v -- sending to one member, do not reference bodies
           Just 1 -> VRValue (Just i) v
           Just _ -> VRRef i
+        blocks = L.map snd $ withMsgConts msgs
+        silent = silentMsgConts $ L.toList msgs
     preparePending :: NonEmpty (Either ChatError SndMessage) -> [GroupMember] -> ([GroupMemberId], [Either ChatError (GroupMemberId, MessageId)])
     preparePending msgs_ =
       foldr' foldMsgs ([], [])
       where
         foldMsgs :: GroupMember -> ([GroupMemberId], [Either ChatError (GroupMemberId, MessageId)]) -> ([GroupMemberId], [Either ChatError (GroupMemberId, MessageId)])
         foldMsgs GroupMember {groupMemberId} memIdsReqs =
-          foldr' addMsg memIdsReqs msgs_
+          foldr' (\msg_ (memIds, reqs) -> (groupMemberId : memIds, fmap pendingReq msg_ : reqs)) memIdsReqs (L.map snd $ withMsgConts msgs_)
           where
-            addMsg msg_ acc = addPending msg_ $ case msg_ of
-              Right SndMessage {msgConts} -> foldr (addPending . Right) acc msgConts
-              Left _ -> acc
-            addPending msg_ (memIds, reqs) = (groupMemberId : memIds, fmap pendingReq msg_ : reqs)
             pendingReq :: SndMessage -> (GroupMemberId, MessageId)
             pendingReq SndMessage {msgId} = (groupMemberId, msgId)
     createPendingMsg :: DB.Connection -> (GroupMemberId, MessageId) -> IO (Either ChatError ())
     createPendingMsg db (groupMemberId, msgId) =
       createPendingGroupMessage db groupMemberId msgId $> Right ()
+    olderRelay m = isRelay m && not (m `supportsVersion` msgContVersion)
 
 batchMode :: GroupInfo -> GroupMember -> BatchMode
 batchMode gInfo m

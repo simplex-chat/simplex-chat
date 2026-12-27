@@ -565,10 +565,9 @@ setSupportChatMemberAttention db cxt user g m memberAttention = do
       pure $ either (const m) id m_ -- Left shouldn't happen, but types require it
 
 createNewSndChatItem :: DB.Connection -> User -> ChatDirection c 'MDSnd -> ShowGroupAsSender -> SndMessage -> CIContent 'MDSnd -> Maybe (CIQuote c) -> Maybe CIForwardedFrom -> Maybe CITimed -> Bool -> MsgPriority -> Bool -> UTCTime -> UTCTime -> IO ChatItemId
-createNewSndChatItem db user chatDirection showGroupAsSender SndMessage {msgId, sharedMsgId, signedMsg_, msgConts} ciContent quotedItem itemForwarded timed live priority hasLink itemTs createdAt = do
-  ciId <- createNewChatItem_ db user chatDirection showGroupAsSender createdByMsgId (Just sharedMsgId) ciContent quoteRow itemForwarded timed live False priority hasLink itemTs Nothing (toMsgVerified (signMessagesRequired chatDirection) (MSSVerified <$ signedMsg_)) signedMsg_ Nothing createdAt
-  forM_ (L.nonEmpty msgConts) $ \conts -> insertItemContinuations db ciId msgId conts createdAt
-  pure ciId
+createNewSndChatItem db user chatDirection showGroupAsSender SndMessage {msgId, sharedMsgId, signedMsg_, msgConts} ciContent quotedItem itemForwarded timed live priority hasLink itemTs createdAt =
+  createNewChatItem_ db user chatDirection showGroupAsSender createdByMsgId (Just sharedMsgId) ciContent quoteRow itemForwarded timed live False priority hasLink itemTs Nothing (toMsgVerified (signMessagesRequired chatDirection) (MSSVerified <$ signedMsg_)) signedMsg_ Nothing createdAt
+    >>= \ciId -> ciId <$ forM_ (L.nonEmpty msgConts) (\conts -> insertItemContinuations db ciId msgId conts createdAt)
   where
     createdByMsgId = if msgId == 0 then Nothing else Just msgId
     quoteRow :: NewQuoteRow
@@ -1557,7 +1556,7 @@ getGroupChatScopeInfo db cxt user GroupInfo {membership} = \case
 
 getGroupChatScopeForItem_ :: DB.Connection -> ChatItemId -> ExceptT StoreError IO (Maybe GroupChatScope)
 getGroupChatScopeForItem_ db itemId =
-  ExceptT . firstRow toGroupChatScope (SEChatItemNotFound itemId) $
+  ExceptT . firstRow toScope (SEChatItemNotFound itemId) $
     DB.query
       db
       [sql|
@@ -1566,11 +1565,13 @@ getGroupChatScopeForItem_ db itemId =
         WHERE chat_item_id = ?
       |]
       (Only itemId)
-
-toGroupChatScope :: (Maybe GroupChatScopeTag, Maybe GroupMemberId) -> Maybe GroupChatScope
-toGroupChatScope = \case
-  (Just GCSTMemberSupport_, groupMemberId_) -> Just $ GCSMemberSupport groupMemberId_
-  (Nothing, _) -> Nothing
+  where
+    toScope (scopeTag, scopeMemberId) =
+      case (scopeTag, scopeMemberId) of
+        (Just GCSTMemberSupport_, Just gmId) -> Just $ GCSMemberSupport gmId
+        (Just GCSTMemberSupport_, Nothing) -> Just $ GCSMemberSupport Nothing
+        (Nothing, Nothing) -> Nothing
+        (Nothing, Just _) -> Nothing -- shouldn't happen
 
 getGroupChatLast_ :: DB.Connection -> User -> GroupInfo -> Maybe GroupChatScopeInfo -> Maybe MsgContentTag -> Int -> Text -> ChatStats -> ExceptT StoreError IO (Chat 'CTGroup)
 getGroupChatLast_ db user g scopeInfo_ contentFilter count search stats = do
@@ -2980,6 +2981,11 @@ getGroupItemCont db User {userId} GroupInfo {groupId} groupMemberId_ sharedMsgId
         LIMIT 1
       |]
 
+toGroupChatScope :: (Maybe GroupChatScopeTag, Maybe GroupMemberId) -> Maybe GroupChatScope
+toGroupChatScope = \case
+  (Just GCSTMemberSupport_, groupMemberId_) -> Just $ GCSMemberSupport groupMemberId_
+  (Nothing, _) -> Nothing
+
 toItemCont :: (ChatItemId, Text, Bool) -> Maybe ItemCont
 toItemCont (itemId, partsText, hasVersions) = (\continuations -> ItemCont {itemId, continuations, hasVersions}) <$> decodeJSON partsText
 
@@ -3744,7 +3750,12 @@ getTimedItems db User {userId} startTimedThreadCutoff =
       (itemId, Just contactId, Nothing, Nothing, Nothing, deleteAt) ->
         Just ((ChatRef CTDirect contactId Nothing, itemId), deleteAt)
       (itemId, Nothing, Just groupId, scopeTag_, scopeGMId_, deleteAt) ->
-        Just ((ChatRef CTGroup groupId (toGroupChatScope (scopeTag_, scopeGMId_)), itemId), deleteAt)
+        let scope = case (scopeTag_, scopeGMId_) of
+              (Nothing, Nothing) -> Nothing
+              (Just GCSTMemberSupport_, Just groupMemberId) -> Just $ GCSMemberSupport (Just groupMemberId)
+              (Just GCSTMemberSupport_, Nothing) -> Just $ GCSMemberSupport Nothing
+              (Nothing, Just _) -> Nothing -- should not happen
+         in Just ((ChatRef CTGroup groupId scope, itemId), deleteAt)
       _ -> Nothing
 
 getChatItemTTL :: DB.Connection -> User -> IO Int64

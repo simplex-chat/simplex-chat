@@ -124,7 +124,7 @@ data ItemContUpdate = ItemContUpdate
 -- one UPDATE of the row; the last version's text when the item has versions; the item after the update;
 -- in a group, master's updateGroupCIMentions then replaces the mention rows when they changed
 updateItemCont :: DB.Connection -> ItemCont -> ChatItem c 'MDRcv -> ItemContUpdate -> IO (ChatItem c 'MDRcv)
--- the scope of a row's group_scope_tag and group_scope_group_member_id; master's two copies use it too
+-- the scope of a row's group_scope_tag and group_scope_group_member_id
 toGroupChatScope :: (Maybe GroupChatScopeTag, Maybe GroupMemberId) -> Maybe GroupChatScope
 ```
 

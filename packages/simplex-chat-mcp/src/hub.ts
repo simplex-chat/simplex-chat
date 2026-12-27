@@ -835,11 +835,11 @@ export class Session {
 
   // spec: spec/architecture.md#hub-session-onupdate
   private edit(ci: T.AChatItem, member: T.GroupMember, text: string): void {
-    const {itemId} = ci.chatItem.meta
+    const {meta} = ci.chatItem
     this.queue(async () => {
-      if (itemId === this.data.goal?.item) await this.editGoal(ci, member, text)
+      if (meta.itemId === this.data.goal?.item) await this.editGoal(ci, member, text)
       if (parseCommand(text) !== undefined || parseGoal(text) !== undefined) return
-      const earlier = this.prompted.get(itemId)
+      const earlier = this.prompted.get(meta.itemId)
       if (earlier !== undefined && earlier !== text) await this.prompt(ci, text, member, undefined, this.replyTo(ci), "edit")
     })
   }

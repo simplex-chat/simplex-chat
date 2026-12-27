@@ -26,7 +26,7 @@ import Simplex.Chat.Delivery
   )
 import Simplex.Chat.Messages.Batch
 import Simplex.Chat.Controller (ChatError (..), ChatErrorType (..))
-import Simplex.Chat.Library.Internal (batchNotification, silentMsgConts, withMsgConts)
+import Simplex.Chat.Library.Internal (batchMsgFlags, silentMsgConts, withMsgConts)
 import Simplex.Chat.Messages (SndMessage (..), attachMsgConts)
 import Simplex.Chat.Protocol
   ( ACMEventTag (..),
@@ -45,6 +45,7 @@ import Simplex.Chat.Protocol
   )
 import Simplex.Chat.Types (SharedMsgId (..), chatInitialVRange)
 import Simplex.Messaging.Encoding (Large (..), smpEncodeList)
+import Simplex.Messaging.Protocol (MsgFlags (..))
 import Test.Hspec
 
 batchingTests :: Spec
@@ -190,7 +191,7 @@ testPendingContinuations =
 
 continuationBatches :: BatchMode -> Int -> NonEmpty (Either ChatError SndMessage) -> [(ByteString, Bool)]
 continuationBatches mode maxLen msgs =
-  [(batchBody, batchNotification silent sndMsgs) | MsgBatch batchBody sndMsgs <- rights $ batchMessages mode (Just maxLen) blocks]
+  [(batchBody, notification) | MsgBatch batchBody sndMsgs <- rights $ batchMessages mode (Just maxLen) blocks, let MsgFlags {notification} = batchMsgFlags silent (MsgFlags True) $ map (\SndMessage {msgId} -> msgId) sndMsgs]
   where
     blocks = map snd $ L.toList $ withMsgConts msgs
     silent = silentMsgConts $ L.toList msgs

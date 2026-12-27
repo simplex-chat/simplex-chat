@@ -1094,10 +1094,10 @@ fun ComposeView(
           if (textFile != null) sendMessageAsync("", false, ttl, sign, toChat, cs, textFile)
         }
       }
-    } else {
-      withLongRunningApi(slow = 120_000) {
-        sendMessageAsync(null, false, ttl, sign, toChat, composed ?: composeState.value)
-      }
+      return
+    }
+    withLongRunningApi(slow = 120_000) {
+      sendMessageAsync(null, false, ttl, sign, toChat, composed ?: composeState.value)
     }
   }
 
