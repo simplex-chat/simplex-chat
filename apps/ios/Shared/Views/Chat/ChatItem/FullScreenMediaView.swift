@@ -108,9 +108,17 @@ struct FullScreenMediaView: View {
                         loadWholeWhenZoomedPast(screen)
                     }
                 } else if !Task.isCancelled, fileFrame(showNext ? nextImage : image) == nil {
-                    undecodable = id
-                    if !showNext {
-                        skipUndecodable(screen)
+                    if let frame = largestCachedPicture(chatItem.file) {
+                        if showNext {
+                            nextImage = frame
+                        } else {
+                            image = frame
+                        }
+                    } else {
+                        undecodable = id
+                        if !showNext {
+                            skipUndecodable(screen)
+                        }
                     }
                 }
             }

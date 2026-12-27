@@ -193,7 +193,8 @@ public let MAX_VOICE_MESSAGE_LENGTH = TimeInterval(300) // 5 minutes (300 second
   (`previewSize`), is shown in place of the frame, and the frame is kept when that preview does not decode
   (`swipeTarget`); a played animation is shown from its file frame without either decode; only a frame
   decoded from the file stops either decode (`fileFrame`), a preview is shown still, never played, an item whose file
-  does not decode is skipped in the swipe's direction, or full screen closes when none remains (`skipUndecodable`), a
+  does not decode shows the widest cached frame of its file in place of its preview, and one without such a frame is
+  skipped in the swipe's direction, or full screen closes when none remains (`skipUndecodable`), a
   decode ended by its task's cancellation counting as no failure, and a preview is
   shown only until the file's frame, and neither decode is made for a file frame decoded for the whole-picture box
   (`decodedWhole`) or at the file's size (`filePictureSize`: the item's `media` with `sizeFrom` `file`; for an item

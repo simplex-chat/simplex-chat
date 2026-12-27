@@ -4414,6 +4414,69 @@ final class PictureSandboxTests: XCTestCase {
     }
 
     @MainActor
+    func testGallerySwipeKeepsAnItemWhoseFileDoesNotDecodeWithItsCachedFrameInPlaceOfAWiderPreview() throws {
+        try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
+        defer { clearRefusedPictures() }
+        let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let screenWidth = Int32((390 * windowScene.screen.scale).rounded(.up))
+        let shown = ChatItem.getSample(1, .directRcv, .now, "")
+        for (fileId, status) in [(9544, 2), (9545, 5)] as [(Int64, Int32)] {
+            let name = "swipe-failed-\(UUID().uuidString).jpg"
+            try XCTUnwrap(picture(CGSize(width: 400, height: 300), .red).jpegData(compressionQuality: 0.9)).write(to: getAppFilePath(name))
+            defer { removeFile(name) }
+            let file = CIFile.getSample(fileId: fileId, fileName: name, filePath: name)
+            XCTAssertNotNil(decodedPicture(file, box: CGSize(width: 20, height: 20)))
+            let previewWidth = Int.random(in: 40...400)
+            let preview = try previewUri(picture(CGSize(width: previewWidth, height: 44), .green))
+            let next = ChatItem(chatDir: .directRcv, meta: CIMeta.getSample(2, .now, "", .rcvRead), content: .rcvMsgContent(msgContent: .image(text: "", image: preview)), file: file)
+            let items = ItemsModel.shared.reversedChatItems
+            ItemsModel.shared.reversedChatItems = [next, shown]
+            defer { ItemsModel.shared.reversedChatItems = items }
+            let path = getAppFilePath(name).path
+            var widths: [Int32] = []
+            let lock = NSLock()
+            func opened() -> [Int32] {
+                lock.lock()
+                defer { lock.unlock() }
+                return widths
+            }
+            let open = chatImageOpen
+            chatImageOpen = { source, key, nonce, origin, width, height, info in
+                guard let source, String(cString: source) == path, width != 0 else { return open(source, key, nonce, origin, width, height, info) }
+                lock.lock()
+                widths.append(width)
+                lock.unlock()
+                info?.pointee.status = status
+                return nil
+            }
+            defer { chatImageOpen = open }
+            var target: (ChatItem, LoadedPicture?, URL?)?
+            let swiped = expectation(description: "swiped")
+            Task {
+                target = await FullScreenMediaView.swipeTarget(ChatModel.shared, from: shown.id, previous: false, in: appPictureScope, box: CGSize(width: 390, height: 700))
+                swiped.fulfill()
+            }
+            wait(for: [swiped], timeout: 5)
+            let (item, image, _) = try XCTUnwrap(target)
+            XCTAssertEqual(item.id, next.id)
+            XCTAssertEqual(image?.image.size, CGSize(width: previewWidth, height: 44))
+            var visible = true
+            let window = UIWindow(windowScene: windowScene)
+            window.rootViewController = UIHostingController(rootView: FullScreenMediaView(chatItem: item, image: image, showView: Binding(get: { visible }, set: { visible = $0 })).environmentObject(ChatModel.shared))
+            window.frame = CGRect(x: 0, y: 0, width: 390, height: 700)
+            window.isHidden = false
+            defer {
+                window.isHidden = true
+                window.rootViewController = nil
+            }
+            XCTAssertTrue(runLoopUntil(5) { opened() == [screenWidth] && !pictureDecodesPending }, "\(opened())")
+            RunLoop.main.run(until: Date.now.addingTimeInterval(1))
+            XCTAssertTrue(visible, "status \(status)")
+            XCTAssertGreaterThan(pixels(windowImage(window), of: (255, 0, 0)), 50_000, "status \(status)")
+        }
+    }
+
+    @MainActor
     func testGallerySwipeShowsThePreviewThenThePicture() throws {
         try FileManager.default.createDirectory(at: getAppFilesDirectory(), withIntermediateDirectories: true)
         let name = "swipe-\(UUID().uuidString).jpg"
