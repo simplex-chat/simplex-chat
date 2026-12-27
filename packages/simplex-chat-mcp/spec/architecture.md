@@ -273,8 +273,8 @@ Hooks are bound in [`startAgent`](../src/serve.ts), where `actions` is created: 
 | <a id="messages-getchat"></a>`getChat`, `receivingFiles`, `markRead` | `/_get chat REF PAGINATION` by `sendChatCmd`, with ` search=TEXT` when a search is given, which the client's `apiGetChat` does not send, and `apiChatItemsRead`, by chat reference; the IDs of a chat's files in status `rcvAccepted`, `rcvTransfer` or `rcvWarning`, paged |
 | <a id="messages-followedbyothers"></a>`followedByOthers` | whether an item outside a given block follows an item of a chat: `getChat` after the item, one more item than the block has; true when the read fails |
 | <a id="messages-unreaditems"></a>`unreadItems` | unread items of a chat after its `initial` read, paged |
-| <a id="messages-historyitems"></a>`historyItems` | message items of a chat before an item, or at its end, paged; new and live items, and items with `itemDeleted`, left out; a partial item kept as it is |
-| <a id="messages-withoutpending"></a>`withoutPending`, `sameSender` | items without those still arriving: a live item, and a partial item that no later item of its sender follows (D26) |
+| <a id="messages-historyitems"></a>`historyItems` | message items of a chat before an item, or at its end, paged; new and live items, and items with `itemDeleted`, left out |
+| <a id="messages-withoutpending"></a>`withoutPending`, `sameSender` | items without live ones and without partial ones that no later item of their sender follows |
 | <a id="messages-matchingitems"></a>`matchingItems` | the newest message items of a chat whose text contains a given text, before a given item or at the chat's end, up to a count; pages of 100, each `before` the oldest item read, until the count, the chat's start or 10 pages; items with `itemDeleted` left out |
 | <a id="messages-reportprogress"></a>`reportProgress`, `nextChange`, `awaitResponses` | waits |
 | <a id="messages-duration"></a>`duration` | a time rounded to whole milliseconds: `41 ms`, `2.0 s`, `42 s`, `4 min 12 s`, `1 h 5 min`, for the step lines and the end line of the plugin |
@@ -989,8 +989,8 @@ The hooks module is heard once it calls either tool.
 | <a id="hub-session-readagents"></a>`Session.onAgents` and its parts | [below](#hub-session-readagents-details) |
 | <a id="hub-session-requestmode"></a>`Session.requestMode`, `askMode` | `requests` applies at once. The hub then ends pending `mode` cards and clears `hostDeclined`. `host` is remembered and asked as a `mode` action while an approver is in the group and `hostDeclined` is unset. The request is forgotten after a rejected or expired card, and `hostDeclined` is set after a rejection. |
 | <a id="hub-session-online"></a>`Session.onLine` | the writer of the session's attachments. The approved tools are sent to a new writer, the reminder of the goal is dropped, and the held prompts are woken at each change. |
-| <a id="hub-session-onmessage"></a>`Session.onMessage`, `pass`, `repliedCard`, `replyTo` | [below](#hub-session-onmessage-details) |
-| <a id="hub-session-onupdate"></a>`Session.onUpdate`, `keepLive`, `passLive`, `release`, `edit`, `bounded` | [below](#hub-session-onupdate-details) |
+| <a id="hub-session-onmessage"></a>`Session.onMessage`, `pass`, `repliedCard`, `replyTo` | A reply of an approver to a pending question or plan card, found by `repliedCard`, answers the card through `Control.reply` and is no prompt; a reply of another member is a prompt. A new message of a member first passes that member's pending live messages by `passLive`. A message typed in live mode is kept by `keepLive` and waits for its final version. Other messages go to `pass`. `pass` answers a `/` command or a `/goal` message from a member who is not an approver with the one refusal, found by `refusesCommand` and posted on the `delivery` chain. A `/goal` message of `User` is dropped, and an approver's goes to `goalCommand` on the `delivery` chain ([api.md](api.md#goals)). The remaining one-line `/` texts go to `Control`, and other messages go to `prompt` on the `delivery` chain, in arrival order. The `replyTo` of a reply is computed here from its quote, with the hub's profile name as Claude's name and Claude's own text without its end line by `withoutEndLine`, and passed with the message and its file. |
+| <a id="hub-session-onupdate"></a>`Session.onUpdate`, `keepLive`, `passLive`, `bounded` | An update of a member's received message in the group. `keepLive` keeps a live version in `liveItems`, by item, with its current text. The first version after live of a pending item goes to `pass`, as a new message. `passLive` passes each pending live message of a member, other than the given item, at its current text, and drops it from `liveItems`. Any other update is handled on the `delivery` chain: an update of the goal's message goes first to `editGoal` ([api.md](api.md#goals)); then an update to a `/` command or a `/goal` message passes nothing, and any other goes to `prompt` as an edit, with the quote line of a reply and without the file, when the item is in `prompted` with another text. So the final version of a live message passed by `passLive` is an edit. An update of a message never passed and an update with the same text pass nothing. `bounded` keeps the newest 100 entries of `prompted` and `liveItems`. |
 | <a id="hub-session-onreaction"></a>`Session.onReaction` | An added reaction of a member whose role sends, other than `User`, to a received or sent message, is handled on the `delivery` chain. One of the apps' eight emoji goes to `prompt` as the text EMOJI. Any other reaction goes to `refuseReaction`. The `replyTo` of an emoji is computed from the reacted item, with the item's file name for an empty text, the hub's profile name as Claude's name and Claude's own text without its end line by `withoutEndLine`. The item's file is not passed. |
 | <a id="hub-session-claimpending"></a>`Session.claimPending` | When a connection of `connect` recorded in the last day completes, its record is removed and its chat is claimed. |
 | <a id="hub-session-permission"></a>`Session.permission` | a `permission` action in mode `requests`, marked `toolApproved` when its tool is approved for the session. Its verdict is written to the attachments, and the action is removed when decided. Its creation wakes the prompts of the PermissionRequest hook that wait in `relayed`. |
@@ -1159,35 +1159,6 @@ The hooks module is heard once it calls either tool.
   Before that, it closes the agents' turns with `Agents.closeTurns` and posts the messages that this releases;
   its promise includes those posts.
 - `endDescribing` sets a waiting description update at once at the hub's stop.
-
-<a id="hub-session-onmessage-details"></a>A member's new message:
-- An approver's reply to a pending question or plan card (`repliedCard`) answers it through `Control.reply`.
-  Another member's reply is a prompt.
-- It first passes the member's pending live messages (`passLive`).
-- A live message, or the start of a long message with `itemPartial`, waits in `keepLive` for its final version.
-- `pass`:
-  - a `/` command or `/goal` of a member who is not an approver gets one refusal (`refusesCommand`);
-  - `/goal` of `User` is dropped, and an approver's goes to `goalCommand` ([api.md](api.md#goals));
-  - other one-line `/` texts go to `Control`;
-  - other messages go to `prompt`, in arrival order.
-- Refusals, goals and prompts are handled on the `delivery` chain.
-- `replyTo` is computed from the quote, with the hub's profile name as Claude's name
-  and Claude's text without its end line (`withoutEndLine`), and passed with the message and its file.
-
-<a id="hub-session-onupdate-details"></a>An update of a member's received message:
-- `keepLive` keeps a live version, or one with `itemPartial`, in `liveItems` by item, with its current text.
-- The first version after live of a pending item goes to `pass` as a new message.
-- `passLive` passes the member's other pending live messages at their current text and drops them.
-- `release` passes a pending item that leaves `liveItems` as an edit, by `edit`, when `prompted` has it
-  or it is the goal's message, and otherwise by `pass`: so an edit of a passed long message is an edit.
-- Other updates, on the `delivery` chain:
-  - the goal's message goes first to `editGoal` ([api.md](api.md#goals));
-  - a `/` command or `/goal` message passes nothing;
-  - another goes to `prompt` as an edit, with a reply's quote line and without the file,
-    when `prompted` has another text for it.
-- So the final version of a live message passed by `passLive` is an edit.
-- An update of a message never passed, or with the same text, passes nothing.
-- `bounded` keeps the newest 100 entries of `prompted` and `liveItems`.
 
 <a id="hub-session-withdraw-details"></a>The withdrawal of a prompt:
 - `Hub.onEvent` passes each deletion of `chatItemsDeleted`, with the item's mark, to `Session.onDeleted`.

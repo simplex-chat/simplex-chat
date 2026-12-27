@@ -979,12 +979,10 @@ The hub handles live and updated messages in the same order ([`Session.onMessage
 on newChatItems in the session group, from a member:
   first, each pending live message of that member -> handled as a new message, at its current text
   a message typed in live mode                    -> kept in liveItems with its text, nothing passed
-  the start of a long message, itemPartial        -> kept in liveItems with its text, nothing passed
 on chatItemUpdated in the session group, outside a member support scope:
   not a member's received message                 -> ignored
-  a live version, or itemPartial                  -> kept in liveItems with its text, nothing passed
-  the first version after live of a pending item  -> handled as a new message, or as below when in prompted;
-                                                     so a long message whose rest arrived, at its whole text
+  a live version                                  -> kept in liveItems with its text, nothing passed
+  the first version after live of a pending item  -> handled as a new message
   the goal's message                              -> the edit of Goals, below, on the delivery chain; then, for another text, as here
   a / command, or "/goal ..."                     -> ignored
   the item not in prompted                        -> ignored: a message of User, a command or a message not passed
