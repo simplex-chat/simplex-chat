@@ -315,7 +315,7 @@ class ChatItemUpdateTest {
     ChatModel.chatId.value = chatInfo(event).id
   }
 
-  private suspend fun receive(event: API) = receiveEvent(event)
+  private suspend fun receive(event: API) = ChatController.processReceivedMsg(event)
 
   private fun chatInfo(event: API): ChatInfo = (event.result as CR.NewChatItems).chatItems.single().chatInfo
 
@@ -337,15 +337,6 @@ class ChatItemUpdateTest {
 
 internal fun recorded(fixture: String, test: suspend (List<API>) -> Unit) = runBlocking {
   test(json.decodeFromString(fixtureText(fixture)))
-}
-
-internal suspend fun receiveEvent(event: API) {
-  ChatController.processReceivedMsg(event)
-  repeat(2) {
-    withBGApi {}.join()
-    withContext(Dispatchers.Main) {}
-  }
-  withBGApi {}.join()
 }
 
 internal fun recordingNtfManager(record: (String) -> Unit): NtfManager = object : NtfManager() {

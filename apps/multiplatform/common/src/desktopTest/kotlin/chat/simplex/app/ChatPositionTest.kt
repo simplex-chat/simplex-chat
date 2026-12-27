@@ -464,7 +464,7 @@ class ChatPositionTest {
 
     suspend fun process(vararg events: API) {
       for (event in events) {
-        receiveEvent(event)
+        ChatController.processReceivedMsg(event)
         val added = (event.result as? CR.NewChatItems)?.chatItems?.single()?.chatItem ?: continue
         withTimeout(5_000) { while (ChatModel.chatsContext.chatItems.value.none { it.id == added.id }) delay(10) }
       }

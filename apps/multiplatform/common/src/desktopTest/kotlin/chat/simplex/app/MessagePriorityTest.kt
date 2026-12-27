@@ -159,7 +159,7 @@ class MessagePriorityTest {
     ChatModel.chatsContext.updateChat(null, (event.result as CR.NewChatItems).chatItems.single().chatInfo)
   }
 
-  private suspend fun receive(event: API) = receiveEvent(event)
+  private suspend fun receive(event: API) = ChatController.processReceivedMsg(event)
 
   private fun statusIcon(text: String): Pair<ImageResource, Color>? =
     ChatModel.chatsContext.chatItems.value.single { it.text == text }.meta.statusIcon(primary, secondary, secondary)
