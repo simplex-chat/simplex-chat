@@ -1261,6 +1261,7 @@ testLongMessage =
       Right _ <- sendChatCmdStr (chatController alice) ("@bob " <> multilineText 'й' 8)
       receiveLongText bob "alice> " "" $ multilineText 'й' 8
       longMsgId <- lastItemId alice
+      bobLongMsgId <- lastItemId bob
       Left (ChatErrorStore SELargeMsg) <- sendChatCmdStr (chatController alice) ("@bob " <> multilineText 'a' 17)
       bob `send` "> @alice (ййй) all read"
       bob <# ("@alice > " <> replicate 120 'й' <> "...")
@@ -1273,6 +1274,8 @@ testLongMessage =
       receiveLongText bob "alice> [edited] " "" $ multilineText 'b' 16
       Left (ChatErrorStore SELargeMsg) <- sendChatCmdStr (chatController alice) ("/_update item @2 " <> longMsgId <> " text " <> multilineText 'c' 17)
       alice <##> bob
+      bob #$> ("/_delete item @2 " <> bobLongMsgId <> " internal", id, "message deleted")
+      withCCTransaction bob (\db -> DB.query_ db "SELECT count(1) FROM messages WHERE chat_msg_event = 'x.msg.cont'") `shouldReturn` [Only (0 :: Int)]
 
 testLinkReplyQuote :: HasCallStack => TestParams -> IO ()
 testLinkReplyQuote =

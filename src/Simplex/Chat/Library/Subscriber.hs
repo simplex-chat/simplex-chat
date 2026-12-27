@@ -599,7 +599,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                 XMsgNew mc -> newContentMessage ct'' mc msg msgMeta
                 XMsgFileDescr sharedMsgId fileDescr fileExpires fileBadge -> messageFileDescription ct'' sharedMsgId fileDescr fileExpires fileBadge
                 XMsgUpdate sharedMsgId mContent _ ttl live _msgScope _ priority_ _ _ -> messageUpdate ct'' sharedMsgId mContent msg msgMeta ttl live priority_
-                XMsgCont sharedMsgId contText -> continueDirectMessage ct'' sharedMsgId contText >>= \completed -> when completed $ atomically $ writeTVar msgCompleted True
+                XMsgCont sharedMsgId contText -> continueDirectMessage ct'' msg sharedMsgId contText >>= \completed -> when completed $ atomically $ writeTVar msgCompleted True
                 XMsgDel sharedMsgId _ _ _ -> messageDelete ct'' sharedMsgId msg msgMeta
                 XMsgReact sharedMsgId _ _ reaction add -> directMsgReaction ct'' sharedMsgId reaction add msg msgMeta
                 -- TODO discontinue XFile
@@ -2185,8 +2185,8 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                     else toView $ CEvtChatItemNotChanged user (AChatItem SCTDirect SMDRcv (DirectChat ct) ci)
             _ -> messageError "x.msg.update: contact attempted invalid message update"
 
-    continueDirectMessage :: Contact -> SharedMsgId -> Text -> CM Bool
-    continueDirectMessage ct sharedMsgId contText =
+    continueDirectMessage :: Contact -> RcvMessage -> SharedMsgId -> Text -> CM Bool
+    continueDirectMessage ct RcvMessage {msgId} sharedMsgId contText =
       withStore (\db -> liftIO (getDirectItemCont db user (contactId' ct) sharedMsgId) >>= mapM (continueDirectItem db)) >>= \case
         Nothing -> False <$ logInfo "x.msg.cont: no parts expected"
         Just (Left rejected) -> False <$ rejected
@@ -2194,27 +2194,24 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
           toView $ CEvtChatItemUpdated user (AChatItemUpdate SCTDirect SMDRcv (DirectChat ct) ci' ci)
           pure $ isNothing itemPartial && not headEdit
       where
-        continueDirectItem db ic@ItemCont {itemId, continuations = RcvContinuations {headEdit}} = case continuedParts contText ic of
+        continueDirectItem db (itemId, conts@RcvContinuations {headEdit}) = case continuedParts contText conts of
           Left rejected -> pure $ Left rejected
-          Right nextParts -> do
+          Right nextConts -> do
             cci <- getDirectCIWithReactions db user ct itemId
             forM (continuedItem contText cci) $ \(ci, mc', md@(ParsedMarkdown ft _)) -> do
-              ci' <- liftIO $ updateItemCont db ic ci ItemContUpdate {msgContent = mc', itemMarkdown = md, hasLink = msgContentHasLink mc' ft, userMention = False, nextParts}
+              ci' <- liftIO $ updateItemCont db msgId ci ItemContUpdate {msgContent = mc', itemMarkdown = md, hasLink = msgContentHasLink mc' ft, userMention = False, continuations = nextConts}
               pure (ci', ci, headEdit)
 
-    continuedParts :: Text -> ItemCont -> Either (CM ()) (Maybe (ItemContinuations 'MDRcv))
-    continuedParts contText ItemCont {continuations = RcvContinuations {nextParts = part :| parts, headMentions, headEdit}}
+    continuedParts :: Text -> ItemContinuations 'MDRcv -> Either (CM ()) (Maybe (ItemContinuations 'MDRcv))
+    continuedParts contText RcvContinuations {nextParts = part :| parts, headMentions, headEdit}
       | msgPart contText /= part = Left $ logInfo "x.msg.cont: continuation does not match the message"
       | otherwise = Right $ (\ps -> RcvContinuations ps headMentions headEdit) <$> L.nonEmpty parts
 
     continuedItem :: Text -> CChatItem c -> Either (CM ()) (ChatItem c 'MDRcv, MsgContent, ParsedMarkdown)
     continuedItem contText = \case
       CChatItem SMDRcv ci@ChatItem {content = CIRcvMsgContent mc}
-        | Just mc' <- continuedContent contText mc -> Right (ci, mc', parsedMsgContent mc')
+        | Just t <- splittableText mc, let mc' = mc {text = t <> contText} :: MsgContent -> Right (ci, mc', parsedMsgContent mc')
       _ -> Left $ logInfo "x.msg.cont: no text to continue"
-
-    continuedContent :: Text -> MsgContent -> Maybe MsgContent
-    continuedContent contText mc = (\t -> mc {text = t <> contText} :: MsgContent) <$> splittableText mc
 
     messageDelete :: Contact -> SharedMsgId -> RcvMessage -> MsgMeta -> CM ()
     messageDelete ct@Contact {contactId} sharedMsgId _rcvMessage msgMeta = do
@@ -2531,7 +2528,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               CDChannelRcv _ s -> (s, Nothing, True)
 
     continueGroupMessage :: GroupInfo -> Maybe GroupMember -> RcvMessage -> Bool -> SharedMsgId -> Text -> CM (Maybe DeliveryTaskContext, Bool)
-    continueGroupMessage gInfo@GroupInfo {membership} m_ msg notify sharedMsgId contText
+    continueGroupMessage gInfo@GroupInfo {membership} m_ msg@RcvMessage {msgId} notify sharedMsgId contText
       | maybe False (blockedForUser gInfo) m_ = (,False) <$> blockedMemberMessage gInfo Nothing msg
       | otherwise =
           withStore (\db -> liftIO (getGroupItemCont db user gInfo (groupMemberId' <$> m_) sharedMsgId) >>= mapM (continueGroupItem db)) >>= \case
@@ -2543,24 +2540,24 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               pure (Just (infoToDeliveryContext gInfo scopeInfo (isChannelDir chatDir) :: DeliveryTaskContext) {updateNotification = notify && completed}, completed && not headEdit)
       where
         senderBlocked = maybe False memberBlocked m_
-        continueGroupItem db (ic@ItemCont {itemId, continuations = RcvContinuations {headMentions, headEdit}}, scope) = case continuedParts contText ic of
+        continueGroupItem db (itemId, conts@RcvContinuations {headMentions, headEdit}) = case continuedParts contText conts of
           Left rejected -> pure $ Left rejected
-          Right nextParts -> do
+          Right nextConts -> do
             cci <- getGroupCIWithReactions db user gInfo itemId
-            forM (continued =<< continuedItem contText cci) $ \(ci@ChatItem {meta = CIMeta {itemStatus, userMention}}, mc', md@(ParsedMarkdown ft _)) -> do
-              scopeInfo <- mapM (getGroupChatScopeInfo db cxt user gInfo) scope
+            scopeInfo <- getGroupChatScopeInfoForItem db cxt user gInfo itemId
+            forM (continued scopeInfo =<< continuedItem contText cci) $ \(ci@ChatItem {meta = CIMeta {itemStatus, userMention}}, mc', md@(ParsedMarkdown ft _)) ->
               liftIO $ do
                 mentions <- getRcvCIMentions db user gInfo ft $ if senderBlocked then M.empty else headMentions
                 let userMention' = userMention || userMentioned membership senderBlocked False mentions
-                ci' <- updateItemCont db ic ci ItemContUpdate {msgContent = mc', itemMarkdown = md, hasLink = msgContentHasLink mc' ft, userMention = userMention', nextParts}
+                ci' <- updateItemCont db msgId ci ItemContUpdate {msgContent = mc', itemMarkdown = md, hasLink = msgContentHasLink mc' ft, userMention = userMention', continuations = nextConts}
                 ci'' <- updateGroupCIMentions db gInfo ci' mentions
                 when (itemStatus == CISRcvNew && not userMention && userMention') $
                   forM_ scopeInfo $ \si -> updateGroupScopeUnreadStats db cxt user gInfo si (0, 0, -1)
                 pure (ci'', ci, scopeInfo, headEdit)
           where
-            continued r@(ChatItem {chatDir}, mc', ParsedMarkdown ft _)
+            continued scopeInfo r@(ChatItem {chatDir}, mc', ParsedMarkdown ft _)
               | not (validSender m_ chatDir) = Left $ messageError "x.msg.cont: member attempted to continue a message of another member"
-              | isNothing scope && maybe False (\m -> prohibitedSimplexLinks gInfo m mc' ft) m_ =
+              | isNothing scopeInfo && maybe False (\m -> prohibitedSimplexLinks gInfo m mc' ft) m_ =
                   Left $ messageWarning ("x.msg.cont ignored: feature not allowed " <> groupFeatureNameText GFSimplexLinks)
               | otherwise = Right r
 

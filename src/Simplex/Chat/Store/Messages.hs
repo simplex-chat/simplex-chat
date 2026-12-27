@@ -50,14 +50,13 @@ module Simplex.Chat.Store.Messages
     getDirectChat,
     getGroupChat,
     getGroupChatScopeInfoForItem,
-    getGroupChatScopeInfo,
     getLocalChat,
     getDirectChatItemLast,
     getAllChatItems,
     getAChatItem,
     updateDirectChatItem,
     updateDirectChatItem',
-    insertChatItemConts,
+    insertChatItemMessages,
     addInitialAndNewCIVersions,
     createChatItemVersion,
     deleteDirectChatItem,
@@ -71,7 +70,6 @@ module Simplex.Chat.Store.Messages
     updateGroupCIMentions,
     updateGroupCIUserMention,
     setItemContinuations,
-    ItemCont (..),
     ItemContUpdate (..),
     getDirectItemCont,
     getGroupItemCont,
@@ -689,12 +687,12 @@ ciTimedRow _ = (Nothing, Nothing)
 insertChatItemMessage_ :: DB.Connection -> ChatItemId -> MessageId -> UTCTime -> IO ()
 insertChatItemMessage_ db ciId msgId ts = DB.execute db "INSERT INTO chat_item_messages (chat_item_id, message_id, created_at, updated_at) VALUES (?,?,?,?)" (ciId, msgId, ts, ts)
 
-insertChatItemConts :: DB.Connection -> ChatItemId -> [SndMessage] -> UTCTime -> IO ()
-insertChatItemConts db ciId conts ts = forM_ conts $ \SndMessage {msgId} -> insertChatItemMessage_ db ciId msgId ts
+insertChatItemMessages :: DB.Connection -> ChatItemId -> [SndMessage] -> UTCTime -> IO ()
+insertChatItemMessages db ciId conts ts = forM_ conts $ \SndMessage {msgId} -> insertChatItemMessage_ db ciId msgId ts
 
 insertItemContinuations :: DB.Connection -> ChatItemId -> MessageId -> NonEmpty SndMessage -> UTCTime -> IO ()
 insertItemContinuations db ciId headMsgId conts ts = do
-  insertChatItemConts db ciId (L.toList conts) ts
+  insertChatItemMessages db ciId (L.toList conts) ts
   DB.execute db "UPDATE chat_items SET item_continuations = ? WHERE chat_item_id = ?" (encodeJSON blocks, ciId)
   where
     blocks = SndContinuations $ L.cons headMsgId $ L.map (\SndMessage {msgId} -> msgId) conts
@@ -2938,59 +2936,44 @@ setItemContinuations db parts ci@ChatItem {meta = meta@CIMeta {itemId, itemParti
       DB.execute db "UPDATE chat_items SET item_continuations = ? WHERE chat_item_id = ?" (encodeJSON <$> parts, itemId)
       pure ci {meta = meta {itemPartial = justTrue $ isJust parts}}
 
-data ItemCont = ItemCont
-  { itemId :: ChatItemId,
-    continuations :: ItemContinuations 'MDRcv,
-    hasVersions :: Bool
-  }
-
 data ItemContUpdate = ItemContUpdate
   { msgContent :: MsgContent,
     itemMarkdown :: ParsedMarkdown,
     hasLink :: Bool,
     userMention :: Bool,
-    nextParts :: Maybe (ItemContinuations 'MDRcv)
+    continuations :: Maybe (ItemContinuations 'MDRcv)
   }
 
-getDirectItemCont :: DB.Connection -> User -> ContactId -> SharedMsgId -> IO (Maybe ItemCont)
+getDirectItemCont :: DB.Connection -> User -> ContactId -> SharedMsgId -> IO (Maybe (ChatItemId, ItemContinuations 'MDRcv))
 getDirectItemCont db User {userId} contactId sharedMsgId =
   join <$> maybeFirstRow toItemCont (DB.query db query (userId, contactId, sharedMsgId))
   where
     query =
       [sql|
-        SELECT i.chat_item_id, i.item_continuations,
-          EXISTS (SELECT 1 FROM chat_item_versions v WHERE v.chat_item_id = i.chat_item_id)
-        FROM chat_items i
-        WHERE i.user_id = ? AND i.contact_id = ? AND i.shared_msg_id = ? AND i.item_continuations IS NOT NULL AND i.item_sent = 0
+        SELECT chat_item_id, item_continuations
+        FROM chat_items
+        WHERE user_id = ? AND contact_id = ? AND shared_msg_id = ? AND item_continuations IS NOT NULL AND item_sent = 0
       |]
 
-getGroupItemCont :: DB.Connection -> User -> GroupInfo -> Maybe GroupMemberId -> SharedMsgId -> IO (Maybe (ItemCont, Maybe GroupChatScope))
+getGroupItemCont :: DB.Connection -> User -> GroupInfo -> Maybe GroupMemberId -> SharedMsgId -> IO (Maybe (ChatItemId, ItemContinuations 'MDRcv))
 getGroupItemCont db User {userId} GroupInfo {groupId} groupMemberId_ sharedMsgId =
-  join <$> maybeFirstRow toCont (DB.query db query (userId, groupId, sharedMsgId, groupMemberId_))
+  join <$> maybeFirstRow toItemCont (DB.query db query (userId, groupId, sharedMsgId, groupMemberId_))
   where
-    toCont (row :. scopeRow) = (,toGroupChatScope scopeRow) <$> toItemCont row
     query =
       [sql|
-        SELECT i.chat_item_id, i.item_continuations,
-          EXISTS (SELECT 1 FROM chat_item_versions v WHERE v.chat_item_id = i.chat_item_id),
-          i.group_scope_tag, i.group_scope_group_member_id
-        FROM chat_items i
-        WHERE i.user_id = ? AND i.group_id = ? AND i.shared_msg_id = ? AND i.item_continuations IS NOT NULL AND i.item_sent = 0
-          AND (i.group_member_id = ? OR i.group_member_id IS NULL)
-        ORDER BY i.chat_item_id DESC
+        SELECT chat_item_id, item_continuations
+        FROM chat_items
+        WHERE user_id = ? AND group_id = ? AND shared_msg_id = ? AND item_continuations IS NOT NULL AND item_sent = 0
+          AND (group_member_id = ? OR group_member_id IS NULL)
+        ORDER BY chat_item_id DESC
         LIMIT 1
       |]
 
-toGroupChatScope :: (Maybe GroupChatScopeTag, Maybe GroupMemberId) -> Maybe GroupChatScope
-toGroupChatScope = \case
-  (Just GCSTMemberSupport_, groupMemberId_) -> Just $ GCSMemberSupport groupMemberId_
-  (Nothing, _) -> Nothing
+toItemCont :: (ChatItemId, Text) -> Maybe (ChatItemId, ItemContinuations 'MDRcv)
+toItemCont (itemId, conts) = (itemId,) <$> decodeJSON conts
 
-toItemCont :: (ChatItemId, Text, Bool) -> Maybe ItemCont
-toItemCont (itemId, partsText, hasVersions) = (\continuations -> ItemCont {itemId, continuations, hasVersions}) <$> decodeJSON partsText
-
-updateItemCont :: forall c. DB.Connection -> ItemCont -> ChatItem c 'MDRcv -> ItemContUpdate -> IO (ChatItem c 'MDRcv)
-updateItemCont db ItemCont {hasVersions} ci@ChatItem {meta = meta@CIMeta {itemId}} ItemContUpdate {msgContent, itemMarkdown = ParsedMarkdown formattedText markdownBlocks, hasLink, userMention, nextParts} = do
+updateItemCont :: forall c. DB.Connection -> MessageId -> ChatItem c 'MDRcv -> ItemContUpdate -> IO (ChatItem c 'MDRcv)
+updateItemCont db msgId ci@ChatItem {meta = meta@CIMeta {itemId}} ItemContUpdate {msgContent, itemMarkdown = ParsedMarkdown formattedText markdownBlocks, hasLink, userMention, continuations} = do
   currentTs <- getCurrentTime
   DB.execute
     db
@@ -2999,16 +2982,16 @@ updateItemCont db ItemCont {hasVersions} ci@ChatItem {meta = meta@CIMeta {itemId
       SET item_content = ?, item_text = ?, has_link = ?, user_mention = ?, item_continuations = ?, updated_at = ?
       WHERE chat_item_id = ?
     |]
-    (CIRcvMsgContent msgContent, itemText, BI hasLink, BI userMention, encodeJSON <$> nextParts, currentTs, itemId)
-  when hasVersions $
-    DB.execute
-      db
-      [sql|
-        UPDATE chat_item_versions SET msg_content = ?
-        WHERE chat_item_version_id = (SELECT MAX(chat_item_version_id) FROM chat_item_versions WHERE chat_item_id = ?)
-      |]
-      (MCText itemText, itemId)
-  let meta' = (meta :: CIMeta c 'MDRcv) {itemText, userMention, itemPartial = justTrue $ isJust nextParts, hasLink = BoolDef hasLink, updatedAt = currentTs}
+    (CIRcvMsgContent msgContent, itemText, BI hasLink, BI userMention, encodeJSON <$> continuations, currentTs, itemId)
+  DB.execute
+    db
+    [sql|
+      UPDATE chat_item_versions SET msg_content = ?
+      WHERE chat_item_version_id = (SELECT MAX(chat_item_version_id) FROM chat_item_versions WHERE chat_item_id = ?)
+    |]
+    (MCText itemText, itemId)
+  insertChatItemMessage_ db itemId msgId currentTs
+  let meta' = (meta :: CIMeta c 'MDRcv) {itemText, userMention, itemPartial = justTrue $ isJust continuations, hasLink = BoolDef hasLink, updatedAt = currentTs}
   pure (ci :: ChatItem c 'MDRcv) {content = CIRcvMsgContent msgContent, formattedText, markdownBlocks, meta = meta'}
   where
     itemText = msgContentText msgContent
@@ -3040,11 +3023,11 @@ updateGroupChatItemModerated db User {userId} GroupInfo {groupId} ci m@GroupMemb
       db
       [sql|
         UPDATE chat_items
-        SET item_deleted = 1, item_deleted_ts = ?, item_deleted_by_group_member_id = ?, item_content = ?, item_text = ?, updated_at = ?
+        SET item_deleted = 1, item_deleted_ts = ?, item_deleted_by_group_member_id = ?, item_content = ?, item_text = ?, updated_at = ?, item_continuations = NULL
         WHERE user_id = ? AND group_id = ? AND chat_item_id = ?
       |]
       (deletedTs, groupMemberId, toContent, toText, currentTs, userId, groupId, itemId)
-  pure ci {content = toContent, meta = (meta ci) {itemText = toText, itemDeleted = Just (CIModerated (Just deletedTs) m), editable = False, deletable = False}, formattedText = Nothing, markdownBlocks = Nothing}
+  pure ci {content = toContent, meta = (meta ci) {itemText = toText, itemDeleted = Just (CIModerated (Just deletedTs) m), editable = False, deletable = False, itemPartial = Nothing}, formattedText = Nothing, markdownBlocks = Nothing}
 
 deleteMemberCIs :: DB.Connection -> User -> GroupInfo -> GroupMember -> IO ()
 deleteMemberCIs db User {userId} GroupInfo {groupId, membership} member = do

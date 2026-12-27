@@ -100,39 +100,38 @@ A continuation is sent to the apps as `CEvtChatItemUpdated`, with the item befor
 data ItemContinuations (d :: MsgDirection) where
   -- the parts still expected, the head's mentions and whether the head is an edit
   RcvContinuations ::
-    {nextParts :: NonEmpty MsgPart, headMentions :: Map MemberName MsgMention, headEdit :: Bool} -> ItemContinuations 'MDRcv
+    {nextParts :: NonEmpty MsgPart, headMentions :: Map MemberName MsgMention, headEdit :: Bool} ->
+    ItemContinuations 'MDRcv
   -- the message ids of the blocks of a new long message, the head first
   SndContinuations :: {blockMsgIds :: NonEmpty MessageId} -> ItemContinuations 'MDSnd
 -- Store/Messages.hs: Nothing when the item is complete; no write when both are Nothing
 setItemContinuations :: DB.Connection -> Maybe (ItemContinuations 'MDRcv) -> ChatItem c 'MDRcv -> IO (ChatItem c 'MDRcv)
-data ItemCont = ItemCont
-  { itemId :: ChatItemId,
-    continuations :: ItemContinuations 'MDRcv,
-    hasVersions :: Bool
-  }
 -- the received item that expects a continuation, by shared message id
-getDirectItemCont :: DB.Connection -> User -> ContactId -> SharedMsgId -> IO (Maybe ItemCont)
--- of the member or of the group (group_member_id NULL), with its scope
-getGroupItemCont :: DB.Connection -> User -> GroupInfo -> Maybe GroupMemberId -> SharedMsgId -> IO (Maybe (ItemCont, Maybe GroupChatScope))
+getDirectItemCont ::
+  DB.Connection -> User -> ContactId -> SharedMsgId -> IO (Maybe (ChatItemId, ItemContinuations 'MDRcv))
+-- of the member or of the group (group_member_id NULL)
+getGroupItemCont ::
+  DB.Connection -> User -> GroupInfo -> Maybe GroupMemberId -> SharedMsgId ->
+  IO (Maybe (ChatItemId, ItemContinuations 'MDRcv))
 data ItemContUpdate = ItemContUpdate
   { msgContent :: MsgContent,
     itemMarkdown :: ParsedMarkdown,
     hasLink :: Bool,
     userMention :: Bool,
-    nextParts :: Maybe (ItemContinuations 'MDRcv) -- Nothing when complete
+    continuations :: Maybe (ItemContinuations 'MDRcv) -- Nothing when complete
   }
--- one UPDATE of the row; the last version's text when the item has versions; the item after the update;
+-- one UPDATE of the row; the last version's text; the continuation's message linked to the item, as an edit's;
+-- the item after the update;
 -- in a group, master's updateGroupCIMentions then replaces the mention rows when they changed
-updateItemCont :: DB.Connection -> ItemCont -> ChatItem c 'MDRcv -> ItemContUpdate -> IO (ChatItem c 'MDRcv)
--- the scope of a row's group_scope_tag and group_scope_group_member_id
-toGroupChatScope :: (Maybe GroupChatScopeTag, Maybe GroupMemberId) -> Maybe GroupChatScope
+updateItemCont :: DB.Connection -> MessageId -> ChatItem c 'MDRcv -> ItemContUpdate -> IO (ChatItem c 'MDRcv)
 ```
 
 `itemPartial` is `item_continuations IS NOT NULL AND item_sent = 0` in the queries of one item.
 A continuation is one transaction: the lookup; when its part matches, the item loaded by master's
-`getDirectCIWithReactions` or `getGroupCIWithReactions`; the UPDATE.
-An item with versions adds the version's UPDATE; mentions add their resolution and rows;
-a member support scope adds its scope's member and, for an added mention, its unread count.
+`getDirectCIWithReactions` or `getGroupCIWithReactions`, and in a group its scope, by master's
+`getGroupChatScopeInfoForItem`; the UPDATE; the UPDATE of the last version, which matches no row without versions;
+the link of the continuation's message to the item, as for an edit, so that deleting the item deletes it.
+Mentions add their resolution and rows; a member support scope adds, for an added mention, its unread count.
 A continuation that is not expected or does not match costs the lookup only.
 The new text is parsed once, by `parsedMsgContent`.
 A continuation does not change the item's status: an item read before its rest arrives stays read (D43).
@@ -152,16 +151,16 @@ batchElements :: Int -> [(ByteString, Int)] -> ([ByteString], Int)
 withMsgConts :: NonEmpty (Either ChatError SndMessage) -> NonEmpty (Bool, Either ChatError SndMessage)
 -- the continuations sent without a notification: all but the last of each message (D17)
 silentMsgConts :: [Either ChatError SndMessage] -> Set MessageId
--- the agent request of a batch, for one connection; silent when all its messages are silent continuations
-msgBatchReq :: Connection -> MsgFlags -> Set MessageId -> (MsgBody -> ValueOrRef MsgBody) -> MsgBatch -> ChatMsgReq
+-- the flags of a batch's request: silent when all its messages are silent continuations
+batchMsgFlags :: Set MessageId -> MsgFlags -> [MessageId] -> MsgFlags
 
 -- Library/Subscriber.hs, local in processAgentMessageConn; the result Bool: a new message completed, for its receipt
-continueDirectMessage :: Contact -> SharedMsgId -> Text -> CM Bool
+continueDirectMessage :: Contact -> RcvMessage -> SharedMsgId -> Text -> CM Bool
 -- the Bool argument: the notification that the sender requested for the block
 continueGroupMessage ::
   GroupInfo -> Maybe GroupMember -> RcvMessage -> Bool -> SharedMsgId -> Text -> CM (Maybe DeliveryTaskContext, Bool)
 -- the next part matched and the text appended to the item, or the log of a continuation dropped
-continuedParts :: Text -> ItemCont -> Either (CM ()) (Maybe ExpectedParts)
+continuedParts :: Text -> ItemContinuations 'MDRcv -> Either (CM ()) (Maybe (ItemContinuations 'MDRcv))
 continuedItem :: Text -> CChatItem c -> Either (CM ()) (ChatItem c 'MDRcv, MsgContent, ParsedMarkdown)
 ```
 
@@ -234,7 +233,7 @@ data GroupSndStatus = ... | GSSSent {sndProgress :: SndCIStatusProgress}
 -- Store/Messages.hs: the rows of a new long message's continuations and the item's SndContinuations
 insertItemContinuations :: DB.Connection -> ChatItemId -> MessageId -> NonEmpty SndMessage -> UTCTime -> IO ()
 -- the rows of an edit's continuations
-insertChatItemConts :: DB.Connection -> ChatItemId -> [SndMessage] -> UTCTime -> IO ()
+insertChatItemMessages :: DB.Connection -> ChatItemId -> [SndMessage] -> UTCTime -> IO ()
 -- the role of the reported message by its place in the item's SndContinuations: the first, the last or another;
 -- Nothing for a message not in them
 getChatItemIdsByAgentMsgId :: DB.Connection -> Int64 -> AgentMsgId -> IO [(ChatItemId, Maybe MsgPartRole)]
@@ -678,10 +677,10 @@ Design choices of the build:
 - `sendGroupSignedMessagesMaxConts_ maxConts`: as `sendGroupSignedMessages_`, which allows `maxMoreParts`;
   `sendGroupMessageMaxLen'` allows none;
 - `batchSendConnMessagesB`:
-  - the continuations batched as messages after their head (`withMsgConts`), requests by `msgBatchReq`;
+  - the continuations batched as messages after their head (`withMsgConts`), flags by `batchMsgFlags`;
   - the results of the heads returned; the continuations that fail are reported as chat errors;
 - `sendGroupSignedMessages_`:
-  - the continuations batched as messages after their head, requests by `msgBatchReq`;
+  - the continuations batched as messages after their head, flags by `batchMsgFlags`;
   - the relay version check (D5);
   - pending rows for the continuations, after their head;
   - the continuations that fail are reported as chat errors;
@@ -720,7 +719,7 @@ Design choices of the build:
 
 `Store/Messages.hs` (section 1.3):
 - `getPendingGroupMessages`: also reads `chat_msg_event`, and returns the rows through `attachMsgConts`.
-- `createGroupCIMentions` writes its rows by `insertCIMentions`, which `updateItemCont` uses too.
+- `updateGroupChatItemModerated`: clears `item_continuations`, as a moderated item takes no continuation.
 
 `Library/Subscriber.hs`, continuations (D44):
 - `continueDirectMessage`, `continueGroupMessage`: one transaction, then `CEvtChatItemUpdated`.
