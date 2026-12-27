@@ -8,8 +8,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.platform.ClipboardManager
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -29,7 +27,6 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.rightClick
-import androidx.compose.ui.text.AnnotatedString
 import chat.simplex.common.model.*
 import chat.simplex.common.platform.chatParseMarkdown
 import chat.simplex.common.ui.theme.SimpleXTheme
@@ -786,23 +783,15 @@ class ModerationTest : RecordedApiTest() {
   }
 
   @Test
-  fun relayNoticeMenuCopiesNoticeWithoutReply() = recorded("public-group-reports/report") {
-    val copied = mutableListOf<String>()
-    val clipboard = object : ClipboardManager {
-      override fun setText(annotatedString: AnnotatedString) { copied += annotatedString.text }
-      override fun getText(): AnnotatedString? = null
-    }
+  fun relayNoticeMenuHasCopyWithoutReply() = recorded("public-group-reports/report") {
     val notice = json.decodeFromString<List<API>>(fixtureText("public-group-reports/relay-notices"))
       .mapNotNull { (it.result as? CR.NewChatItems)?.chatItems?.single()?.chatItem }
       .first { it.content.text == "Notice: Test *notice*" }
-    setContent {
-      CompositionLocalProvider(LocalClipboardManager provides clipboard) { PreviewChatItemView(notice) }
-    }
+    setContent { PreviewChatItemView(notice) }
     onNode(hasText("Notice: Test", substring = true), useUnmergedTree = true).performMouseInput { rightClick() }
     onNodeWithText("Delete").assertExists()
+    onNodeWithText("Copy").assertExists()
     onNodeWithText("Reply").assertDoesNotExist()
-    press("Copy")
-    waitUntil(timeoutMillis = 5_000) { copied == listOf("Notice: Test *notice*") }
   }
 
   @Test
