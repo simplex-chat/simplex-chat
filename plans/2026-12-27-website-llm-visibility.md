@@ -15,7 +15,7 @@ AI assistants answer everyday questions about SimpleX without the facts that sim
 They name only the 2022 and 2024 security audits.
 The timeline and the summary of llms.txt omit the 2026 audit.
 
-simplex.chat publishes no structured data.
+simplex.chat describes the organization, the apps and the FAQ only in page text.
 
 Text extractors join the words on both sides of a line break, for example "You OwnThe Network" on the home page.
 
@@ -73,7 +73,7 @@ flowchart LR
 - Organization `sameAs`: the profiles linked in the footer.
 - SoftwareApplication `downloadUrl`: App Store, Google Play, F-Droid, Flathub and `/downloads/`.
 - `faqPage`: a Question for each `###` heading, with the HTML up to the next heading as its Answer, and links made absolute.
-- `jsonLd`: JSON with `<` written as `<`.
+- `jsonLd`: JSON in which each `<` is written as a Unicode escape.
 
 ### Spaces at line breaks
 
@@ -106,5 +106,6 @@ flowchart LR
 
 - The site is built with `website/web.sh` from master and from the branch, and the outputs are compared file by file.
 - `/llms/answers.md`, `/llms/timeline.md`, `/llms.txt` and `/llms-full.txt` contain the new text, and every simplex.chat link of the new answers exists in the output.
-- Every JSON-LD block parses as JSON, its types and properties are in the schema.org vocabulary, and Google's required properties are present.
+- Every JSON-LD block parses as JSON, and its types and properties are in the schema.org vocabulary.
+  Google shows no rich result for FAQPage, and its rich result for SoftwareApplication requires a rating, which the page does not show.
 - On each page whose HTML differs by the spaces, the boxes of all elements are the same on master and on the branch, at widths of 390, 1024 and 1440 pixels and in a landscape phone window.
