@@ -98,9 +98,9 @@ A continuation is sent to the apps as `CEvtChatItemUpdated`, with the item befor
 ```haskell
 -- Messages.hs: the JSON of chat_items.item_continuations, by the item's direction
 data ItemContinuations (d :: MsgDirection) where
-  -- the parts still expected, the head's mentions and whether the head is an edit
+  -- the parts still expected, the mentions of the whole text and whether the text is an edit's
   RcvContinuations ::
-    {nextParts :: NonEmpty MsgPart, headMentions :: Map MemberName MsgMention, headEdit :: Bool} ->
+    {nextParts :: NonEmpty MsgPart, itemMentions :: Map MemberName MsgMention, itemEdit :: Bool} ->
     ItemContinuations 'MDRcv
   -- the message ids of the blocks of a new long message, the head first
   SndContinuations :: {blockMsgIds :: NonEmpty MessageId} -> ItemContinuations 'MDSnd
@@ -522,7 +522,7 @@ Sends compress to 13,380 bytes when the chat's connection has post-quantum suppo
 - Delivery receipts (D40): the recipient decides after processing a message.
   It sends one for `x.msg.new`, as on master, and for the `x.msg.cont` that completes its message
   (`continueDirectMessage` and `continueGroupMessage` return whether they completed it).
-  The continuations of an edit get none, as edits on master (`headEdit`).
+  The continuations of an edit get none, as edits on master (`itemEdit`).
 - The head and the last continuation request the message's notification, from the sender and from relays.
   The continuations between them do not (D17).
 - Relays and admins forward `x.msg.cont` as `x.msg.update`: `isForwardedGroupMsg`.
@@ -564,7 +564,7 @@ ALTER TABLE chat_items ADD COLUMN item_continuations TEXT;
 ```
 
 - `item_continuations`: the JSON of `ItemContinuations`:
-  - on a received item, the parts still expected, the head's mentions and whether the head is an edit;
+  - on a received item, the parts still expected, the mentions of the whole text and whether the text is an edit's;
     NULL on a complete item;
   - on a sent long message, the message ids of its blocks, the head first; NULL on every other sent item,
     with no backfill (D40).

@@ -1250,18 +1250,18 @@ attachMsgConts = uncurry (<>) . foldr addMsg ([], [])
     addMsg (_, msg) (conts, msgs) = ([], msg {msgConts = conts} : msgs)
 
 data ItemContinuations (d :: MsgDirection) where
-  RcvContinuations :: {nextParts :: NonEmpty MsgPart, headMentions :: Map MemberName MsgMention, headEdit :: Bool} -> ItemContinuations 'MDRcv
+  RcvContinuations :: {nextParts :: NonEmpty MsgPart, itemMentions :: Map MemberName MsgMention, itemEdit :: Bool} -> ItemContinuations 'MDRcv
   SndContinuations :: {blockMsgIds :: NonEmpty MessageId} -> ItemContinuations 'MDSnd
 
 instance FromJSON (ItemContinuations 'MDRcv) where
-  parseJSON = J.withObject "RcvContinuations" $ \o -> RcvContinuations <$> o .: "nextParts" <*> o .: "headMentions" <*> o .: "headEdit"
+  parseJSON = J.withObject "RcvContinuations" $ \o -> RcvContinuations <$> o .: "nextParts" <*> o .: "itemMentions" <*> o .: "itemEdit"
 
 instance FromJSON (ItemContinuations 'MDSnd) where
   parseJSON v = SndContinuations <$> J.parseJSON v
 
 instance ToJSON (ItemContinuations d) where
   toJSON = \case
-    RcvContinuations {nextParts, headMentions, headEdit} -> J.object ["nextParts" .= nextParts, "headMentions" .= headMentions, "headEdit" .= headEdit]
+    RcvContinuations {nextParts, itemMentions, itemEdit} -> J.object ["nextParts" .= nextParts, "itemMentions" .= itemMentions, "itemEdit" .= itemEdit]
     SndContinuations {blockMsgIds} -> J.toJSON blockMsgIds
 
 data MsgPartRole = MPRFirst | MPRMiddle | MPRLast

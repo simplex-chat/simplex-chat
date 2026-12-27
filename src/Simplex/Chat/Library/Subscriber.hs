@@ -2190,22 +2190,22 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
       withStore (\db -> liftIO (getDirectItemCont db user (contactId' ct) sharedMsgId) >>= mapM (continueDirectItem db)) >>= \case
         Nothing -> False <$ logInfo "x.msg.cont: no parts expected"
         Just (Left rejected) -> False <$ rejected
-        Just (Right (ci'@ChatItem {meta = CIMeta {itemPartial}}, ci, headEdit)) -> do
+        Just (Right (ci'@ChatItem {meta = CIMeta {itemPartial}}, ci, itemEdit)) -> do
           toView $ CEvtChatItemUpdated user (AChatItemUpdate SCTDirect SMDRcv (DirectChat ct) ci' ci)
-          pure $ isNothing itemPartial && not headEdit
+          pure $ isNothing itemPartial && not itemEdit
       where
-        continueDirectItem db (itemId, conts@RcvContinuations {headEdit}) = case continuedParts contText conts of
+        continueDirectItem db (itemId, conts@RcvContinuations {itemEdit}) = case continuedParts contText conts of
           Left rejected -> pure $ Left rejected
           Right nextConts -> do
             cci <- getDirectCIWithReactions db user ct itemId
             forM (continuedItem contText cci) $ \(ci, mc', md@(ParsedMarkdown ft _)) -> do
               ci' <- liftIO $ updateItemCont db msgId ci ItemContUpdate {msgContent = mc', itemMarkdown = md, hasLink = msgContentHasLink mc' ft, userMention = False, continuations = nextConts}
-              pure (ci', ci, headEdit)
+              pure (ci', ci, itemEdit)
 
     continuedParts :: Text -> ItemContinuations 'MDRcv -> Either (CM ()) (Maybe (ItemContinuations 'MDRcv))
-    continuedParts contText RcvContinuations {nextParts = part :| parts, headMentions, headEdit}
+    continuedParts contText RcvContinuations {nextParts = part :| parts, itemMentions, itemEdit}
       | msgPart contText /= part = Left $ logInfo "x.msg.cont: continuation does not match the message"
-      | otherwise = Right $ (\ps -> RcvContinuations ps headMentions headEdit) <$> L.nonEmpty parts
+      | otherwise = Right $ (\ps -> RcvContinuations ps itemMentions itemEdit) <$> L.nonEmpty parts
 
     continuedItem :: Text -> CChatItem c -> Either (CM ()) (ChatItem c 'MDRcv, MsgContent, ParsedMarkdown)
     continuedItem contText = \case
@@ -2534,26 +2534,26 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
           withStore (\db -> liftIO (getGroupItemCont db user gInfo (groupMemberId' <$> m_) sharedMsgId) >>= mapM (continueGroupItem db)) >>= \case
             Nothing -> (Nothing, False) <$ logInfo "x.msg.cont: no parts expected"
             Just (Left rejected) -> (Nothing, False) <$ rejected
-            Just (Right (ci'@ChatItem {chatDir, meta = CIMeta {itemPartial}}, ci, scopeInfo, headEdit)) -> do
+            Just (Right (ci'@ChatItem {chatDir, meta = CIMeta {itemPartial}}, ci, scopeInfo, itemEdit)) -> do
               toView $ CEvtChatItemUpdated user (AChatItemUpdate SCTGroup SMDRcv (GroupChat gInfo scopeInfo) ci' ci)
               let completed = isNothing itemPartial
-              pure (Just (infoToDeliveryContext gInfo scopeInfo (isChannelDir chatDir) :: DeliveryTaskContext) {updateNotification = notify && completed}, completed && not headEdit)
+              pure (Just (infoToDeliveryContext gInfo scopeInfo (isChannelDir chatDir) :: DeliveryTaskContext) {updateNotification = notify && completed}, completed && not itemEdit)
       where
         senderBlocked = maybe False memberBlocked m_
-        continueGroupItem db (itemId, conts@RcvContinuations {headMentions, headEdit}) = case continuedParts contText conts of
+        continueGroupItem db (itemId, conts@RcvContinuations {itemMentions, itemEdit}) = case continuedParts contText conts of
           Left rejected -> pure $ Left rejected
           Right nextConts -> do
             cci <- getGroupCIWithReactions db user gInfo itemId
             scopeInfo <- getGroupChatScopeInfoForItem db cxt user gInfo itemId
             forM (continued scopeInfo =<< continuedItem contText cci) $ \(ci@ChatItem {meta = CIMeta {itemStatus, userMention}}, mc', md@(ParsedMarkdown ft _)) ->
               liftIO $ do
-                mentions <- getRcvCIMentions db user gInfo ft $ if senderBlocked then M.empty else headMentions
+                mentions <- getRcvCIMentions db user gInfo ft $ if senderBlocked then M.empty else itemMentions
                 let userMention' = userMention || userMentioned membership senderBlocked False mentions
                 ci' <- updateItemCont db msgId ci ItemContUpdate {msgContent = mc', itemMarkdown = md, hasLink = msgContentHasLink mc' ft, userMention = userMention', continuations = nextConts}
                 ci'' <- updateGroupCIMentions db gInfo ci' mentions
                 when (itemStatus == CISRcvNew && not userMention && userMention') $
                   forM_ scopeInfo $ \si -> updateGroupScopeUnreadStats db cxt user gInfo si (0, 0, -1)
-                pure (ci'', ci, scopeInfo, headEdit)
+                pure (ci'', ci, scopeInfo, itemEdit)
           where
             continued scopeInfo r@(ChatItem {chatDir}, mc', ParsedMarkdown ft _)
               | not (validSender m_ chatDir) = Left $ messageError "x.msg.cont: member attempted to continue a message of another member"

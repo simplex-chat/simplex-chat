@@ -504,7 +504,7 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
 
 ### D47. One column of continuations, by the item's direction
 - Decision: an item's continuations are stored in one column, `item_continuations`, as JSON by the item's direction:
-  - a received item: the parts still expected, the head's mentions and whether the head is an edit;
+  - a received item: the parts still expected, the mentions of the whole text and whether the text is an edit's;
   - a sent long message: the message ids of its blocks, the head first.
 - A block's role in the delivery status (D40) is its place in the sent item's list.
 - Date: 2026-12-27.
