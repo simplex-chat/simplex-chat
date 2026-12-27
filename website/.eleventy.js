@@ -437,7 +437,7 @@ module.exports = function (ty) {
     const locale = lang || (this.page || this.ctx.page)?.url?.split("/")[1]
     const strings = translations[key] || {}
     if (strings.en === undefined) unknownStrings.add(key)
-    return strings[locale] ?? strings.en ?? key
+    return (strings[locale] ?? strings.en ?? key).replaceAll("<br>", " <br>")
   })
 
   ty.addFilter("translated", (lang, url) => {

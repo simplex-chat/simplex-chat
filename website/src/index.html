@@ -153,7 +153,7 @@ active_home: true
             </div>
             <div class="area">
                 <div class="content">
-                    <h1>{{ "index-hero-h1" | i18n({}, lang) | replace("<br>", " <br>") | safe }}</h1>
+                    <h1>{{ "index-hero-h1" | i18n({}, lang) | safe }}</h1>
                     <h2 class="gradient-text">{{ "index-hero-h2" | i18n({}, lang) | safe }}</h2>
                     <p>{{ "index-hero-p1" | i18n({}, lang) | safe }}</p>
                     <p class="invest">{{ "index-hero-own-part" | i18n({}, lang) | safe }} <a class="gradient-text" href="https://wefunder.com/simplex.chat?utm_source=home" target="_blank" rel="noopener">{{ "index-hero-invest" | i18n({}, lang) | safe }}</a></p>
@@ -170,7 +170,7 @@ active_home: true
                                     <img class="no-border" src="/img/design_3/socials/apple.png" alt="">
                                     <img class="no-border" src="/img/design_3/socials/windows.png" alt="">
                                 </div>
-                                <p>Download<br>Desktop App</p>
+                                <p>Download <br>Desktop App</p>
                             </div>
                         </a>
                         <a class="apple-store-btn hidden" href="https://apps.apple.com/us/app/simplex-chat/id1605771084" target="_blank" rel="noopener"><img src="/img/new/apple_store.svg" alt="App Store"></a>
@@ -216,7 +216,7 @@ active_home: true
             <section id="nextweb" class="page-3 page">
                 <div class="area">
                     <div class="text-container">
-                        <h2>{{ "index-nextweb-h2" | i18n({}, lang) | replace("<br>", " <br>") | safe }}</h2>
+                        <h2>{{ "index-nextweb-h2" | i18n({}, lang) | safe }}</h2>
                         <p>{{ "index-nextweb-p1" | i18n({}, lang) | safe }}</p>
                         <p>{{ "index-nextweb-p2" | i18n({}, lang) }}</p>
                         <a class="gradient-text" href="{{ '' if lang == 'en' else '/' ~ lang }}/why">{{ "why-footer-link" | i18n({}, lang) | safe }}</a>
