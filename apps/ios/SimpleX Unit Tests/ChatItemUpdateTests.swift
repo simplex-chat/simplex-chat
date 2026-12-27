@@ -85,6 +85,7 @@ final class ChatItemUpdateTests: XCTestCase {
     @MainActor
     func testMentionInContinuationNotifiesInModeMentions() async throws {
         let events = try recordedEvents("updates/group-continued-mention")
+        try await Task.sleep(nanoseconds: 1_100_000_000)
         try listChat(events[0])
         try openChat(events[0])
         await processReceivedMsg(events[0])
