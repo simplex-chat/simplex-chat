@@ -1442,7 +1442,7 @@ testEditWithoutParts =
       alice <# "@bob [edited] hey"
       bob <# "alice> [edited] hey"
       queries <- withConnection (chatStore $ chatController bob) $ readTVarIO . DB.slow
-      M.member "UPDATE chat_items SET parts_expected = ? WHERE chat_item_id = ?" queries `shouldBe` False
+      M.member "UPDATE chat_items SET item_continuations = ? WHERE chat_item_id = ?" queries `shouldBe` False
 #endif
 
 testChainAddressesMessage :: HasCallStack => TestParams -> IO ()

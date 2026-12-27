@@ -96,17 +96,21 @@ A continuation is sent to the apps as `CEvtChatItemUpdated`, with the item befor
 ### 1.3. Store, `Store/Messages.hs`
 
 ```haskell
--- Messages.hs: the parts still expected, the head's mentions and whether it is an edit, the JSON of parts_expected
-data ExpectedParts = ExpectedParts
-  {nextParts :: NonEmpty MsgPart, headMentions :: Map MemberName MsgMention, headEdit :: Bool}
+-- Messages.hs: the JSON of chat_items.item_continuations, by the item's direction
+data ItemContinuations (d :: MsgDirection) where
+  -- the parts still expected, the head's mentions and whether the head is an edit
+  RcvContinuations ::
+    {nextParts :: NonEmpty MsgPart, headMentions :: Map MemberName MsgMention, headEdit :: Bool} -> ItemContinuations 'MDRcv
+  -- the message ids of the blocks of a new long message, the head first
+  SndContinuations :: {blockMsgIds :: NonEmpty MessageId} -> ItemContinuations 'MDSnd
 -- Store/Messages.hs: Nothing when the item is complete; no write when both are Nothing
-setItemParts :: DB.Connection -> Maybe ExpectedParts -> ChatItem c d -> IO (ChatItem c d)
+setItemContinuations :: DB.Connection -> Maybe (ItemContinuations 'MDRcv) -> ChatItem c 'MDRcv -> IO (ChatItem c 'MDRcv)
 data ItemCont = ItemCont
   { itemId :: ChatItemId,
-    expectedParts :: ExpectedParts,
+    continuations :: ItemContinuations 'MDRcv,
     hasVersions :: Bool
   }
--- the item that expects a continuation, by shared message id, with parts_expected IS NOT NULL
+-- the received item that expects a continuation, by shared message id
 getDirectItemCont :: DB.Connection -> User -> ContactId -> SharedMsgId -> IO (Maybe ItemCont)
 -- of the member or of the group (group_member_id NULL), with its scope
 getGroupItemCont :: DB.Connection -> User -> GroupInfo -> Maybe GroupMemberId -> SharedMsgId -> IO (Maybe (ItemCont, Maybe GroupChatScope))
@@ -115,7 +119,7 @@ data ItemContUpdate = ItemContUpdate
     itemMarkdown :: ParsedMarkdown,
     hasLink :: Bool,
     userMention :: Bool,
-    nextParts :: Maybe ExpectedParts -- Nothing when complete
+    nextParts :: Maybe (ItemContinuations 'MDRcv) -- Nothing when complete
   }
 -- one UPDATE of the row; the last version's text when the item has versions; the item after the update;
 -- in a group, master's updateGroupCIMentions then replaces the mention rows when they changed
@@ -124,7 +128,7 @@ updateItemCont :: DB.Connection -> ItemCont -> ChatItem c 'MDRcv -> ItemContUpda
 toGroupChatScope :: (Maybe GroupChatScopeTag, Maybe GroupMemberId) -> Maybe GroupChatScope
 ```
 
-`itemPartial` is `parts_expected IS NOT NULL` in the queries of one item.
+`itemPartial` is `item_continuations IS NOT NULL AND item_sent = 0` in the queries of one item.
 A continuation is one transaction: the lookup; when its part matches, the item loaded by master's
 `getDirectCIWithReactions` or `getGroupCIWithReactions`; the UPDATE.
 An item with versions adds the version's UPDATE; mentions add their resolution and rows;
@@ -230,14 +234,16 @@ is CR.ChatItemUpdated -> withBGApi {
 ### 1.7. The delivery status of the blocks (D40)
 
 ```haskell
--- Messages.hs: the role of a block of a new long message, in chat_item_messages.msg_part
-data MsgPartRole = MPRFirst | MPRMiddle | MPRLast -- "first", "middle", "last"
+-- Messages.hs: the role of a block of a new long message
+data MsgPartRole = MPRFirst | MPRMiddle | MPRLast
 data GroupSndStatus = ... | GSSSent {sndProgress :: SndCIStatusProgress}
   | GSSRcvd {msgRcptStatus :: MsgReceiptStatus, sndProgress :: SndCIStatusProgress} | ...
--- Store/Messages.hs: the rows of a new long message's blocks, with their roles
-insertChatItemParts :: DB.Connection -> ChatItemId -> MessageId -> NonEmpty SndMessage -> UTCTime -> IO ()
--- the rows of an edit's continuations, without roles
+-- Store/Messages.hs: the rows of a new long message's continuations and the item's SndContinuations
+insertItemContinuations :: DB.Connection -> ChatItemId -> MessageId -> NonEmpty SndMessage -> UTCTime -> IO ()
+-- the rows of an edit's continuations
 insertChatItemConts :: DB.Connection -> ChatItemId -> [SndMessage] -> UTCTime -> IO ()
+-- the role of the reported message by its place in the item's SndContinuations: the first, the last or another;
+-- Nothing for a message not in them
 getChatItemIdsByAgentMsgId :: DB.Connection -> Int64 -> AgentMsgId -> IO [(ChatItemId, Maybe MsgPartRole)]
 ```
 
@@ -271,7 +277,7 @@ An equal status is no change.
 ### 2.1. A received item
 
 ```
-state: complete (parts_expected NULL)
+state: complete (item_continuations NULL)
   event: x.msg.new or x.msg.update with moreParts, at most 3 entries
     the item created or edited with the start of the text (headStart)
     next: partial {moreParts}
@@ -299,7 +305,7 @@ state: partial {p : ps}
     the item edited with its start (headStart)
     next: partial {its moreParts}, or complete without them
   event: any other message of the author, or the author's leaving or removal
-    processed as now; parts_expected is not changed (D26)
+    processed as now; item_continuations is not changed (D26)
     next: partial {p : ps}
 ```
 
@@ -409,7 +415,7 @@ sequenceDiagram
   participant S as Store
   N->>R: x.msg.new with moreParts [p1, p2]
   R->>R: headStart; newContentMessage or newGroupContentMessage, as now
-  R->>S: saveRcvChatItem': the item, then setItemParts [p1, p2] with the head's mentions
+  R->>S: saveRcvChatItem': the item, then setItemContinuations [p1, p2] with the head's mentions
   N->>R: x.msg.cont, text t1
   R->>S: one transaction: getDirectItemCont or getGroupItemCont, the item that expects it
   R->>R: msgPart t1 == p1, at any time; the text appended and parsed; the mentions resolved
@@ -562,16 +568,17 @@ Bots:
 Migration `M20261213_long_messages`, SQLite and PostgreSQL:
 
 ```sql
-ALTER TABLE chat_items ADD COLUMN parts_expected TEXT;
-ALTER TABLE chat_item_messages ADD COLUMN msg_part TEXT;
+ALTER TABLE chat_items ADD COLUMN item_continuations TEXT;
 ```
 
-- `parts_expected`: the JSON of the parts still expected, the head's mentions and whether the head is an edit;
-  NULL on a complete item.
-- It is read with the item's shared message id, by the existing indexes of that lookup, so it needs no index (D26).
-- `msg_part`: "first", "middle" or "last" on the rows of a sent long message's blocks;
-  NULL on every other row, edits' continuations included, with no backfill (D40).
-- It is read with the row by the existing lookup of a delivery report, so it needs no index.
+- `item_continuations`: the JSON of `ItemContinuations`:
+  - on a received item, the parts still expected, the head's mentions and whether the head is an edit;
+    NULL on a complete item;
+  - on a sent long message, the message ids of its blocks, the head first; NULL on every other sent item,
+    with no backfill (D40).
+- A continuation reads it with the item's shared message id, by the existing indexes of that lookup,
+  so it needs no index (D26).
+- A delivery report reads it by the item's primary key, joined to the existing lookup of the report's message.
 - The signed head for history is the item's stored signed body, as on master (`item_msg_body`).
 - `chat_schema.sql` and the query plans are regenerated by CI.
 
@@ -692,7 +699,7 @@ Design choices of the build:
   - to 14,000 bytes otherwise;
 - `sendHistory`: section 3.4, with `fitLongMsg`, without the whole encode when `minEncodedSize` is over the limit (D41);
   each batch over the limit compressed to it (D28);
-- `saveRcvChatItem'`: `setItemParts` for an item created from a head.
+- `saveRcvChatItem'`: `setItemContinuations` for an item created from a head.
 
 `Library/Subscriber.hs`:
 - the dispatch of received messages:
@@ -703,7 +710,7 @@ Design choices of the build:
   - `x.msg.cont` goes to `continueDirectMessage` or `continueGroupMessage`;
   - `x.msg.new` and `x.msg.update` are processed with `headStart`.
 - `continueGroupMessage`: the group's rule on SimpleX links in the main scope, as for the head.
-- `messageUpdate`, `groupMessageUpdate`: `setItemParts` from the update; `updateChanged`.
+- `messageUpdate`, `groupMessageUpdate`: `setItemContinuations` from the update; `updateChanged`.
 - `runDeliveryJobWorker`: the job's body over the limit compressed to it, once per job (D28).
 - `checkSendRcpt`: a receipt also for the continuation that completes a new message (section 4, D40).
 - `updateDirectItemsStatus'`, `updateGroupMemSndStatus'`: the reports of blocks by their roles (1.7, D40).
@@ -812,7 +819,7 @@ Kotlin `model/ChatModel.kt`, `views/chat/ChatItemInfoView.kt`; iOS `SimpleXChat/
   - a message of one block, received, then its edit's injected error: still received, as on master;
   - without receipts: sent; then a middle block's injected error: error.
 - "edit of a message without parts does not write its parts" (D26), SQLite only:
-  - the recipient's query stats have no write of `parts_expected` after the edit of an ordinary message.
+  - the recipient's query stats have no write of `item_continuations` after the edit of an ordinary message.
 - "complete long message with its reactions and links" (R3, D20, D22, D44):
   - a continuation that does not match is dropped without an error event;
   - the update has the whole text after the start, and the item in it keeps the reaction to the start;

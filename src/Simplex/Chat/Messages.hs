@@ -20,7 +20,7 @@ module Simplex.Chat.Messages where
 
 import Control.Applicative ((<|>))
 import Control.Monad (mfilter, (>=>))
-import Data.Aeson (FromJSON, ToJSON, (.:))
+import Data.Aeson (FromJSON, ToJSON, (.:), (.=))
 import qualified Data.Aeson as J
 import qualified Data.Aeson.Encoding as JE
 import qualified Data.Aeson.TH as JQ
@@ -1248,25 +1248,23 @@ attachMsgConts = uncurry (<>) . foldr addMsg ([], [])
     addMsg (ACMEventTag _ XMsgCont_, cont) (conts, msgs) = (cont : conts, msgs)
     addMsg (_, msg) (conts, msgs) = ([], msg {msgConts = conts} : msgs)
 
-data ExpectedParts = ExpectedParts {nextParts :: NonEmpty MsgPart, headMentions :: Map MemberName MsgMention, headEdit :: Bool}
+data ItemContinuations (d :: MsgDirection) where
+  RcvContinuations :: {nextParts :: NonEmpty MsgPart, headMentions :: Map MemberName MsgMention, headEdit :: Bool} -> ItemContinuations 'MDRcv
+  SndContinuations :: {blockMsgIds :: NonEmpty MessageId} -> ItemContinuations 'MDSnd
+
+instance FromJSON (ItemContinuations 'MDRcv) where
+  parseJSON = J.withObject "RcvContinuations" $ \o -> RcvContinuations <$> o .: "nextParts" <*> o .: "headMentions" <*> o .: "headEdit"
+
+instance FromJSON (ItemContinuations 'MDSnd) where
+  parseJSON v = SndContinuations <$> J.parseJSON v
+
+instance ToJSON (ItemContinuations d) where
+  toJSON = \case
+    RcvContinuations {nextParts, headMentions, headEdit} -> J.object ["nextParts" .= nextParts, "headMentions" .= headMentions, "headEdit" .= headEdit]
+    SndContinuations {blockMsgIds} -> J.toJSON blockMsgIds
 
 data MsgPartRole = MPRFirst | MPRMiddle | MPRLast
   deriving (Eq, Show)
-
-instance FromField MsgPartRole where fromField = fromTextField_ textDecode
-
-instance ToField MsgPartRole where toField = toField . textEncode
-
-instance TextEncoding MsgPartRole where
-  textDecode = \case
-    "first" -> Just MPRFirst
-    "middle" -> Just MPRMiddle
-    "last" -> Just MPRLast
-    _ -> Nothing
-  textEncode = \case
-    MPRFirst -> "first"
-    MPRMiddle -> "middle"
-    MPRLast -> "last"
 
 data NewRcvMessage e = NewRcvMessage
   { chatMsgEvent :: ChatMsgEvent e,
@@ -1514,8 +1512,6 @@ instance ChatTypeI c => ToJSON (CIDeleted c) where
 $(JQ.deriveJSON (sumTypeJSON $ dropPrefix "CIFF") ''CIForwardedFrom)
 
 $(JQ.deriveJSON defaultJSON ''CITimed)
-
-$(JQ.deriveJSON defaultJSON ''ExpectedParts)
 
 $(JQ.deriveJSON (enumJSON $ dropPrefix "SSP") ''SndCIStatusProgress)
 

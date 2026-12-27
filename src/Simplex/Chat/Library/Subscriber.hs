@@ -2179,7 +2179,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                         reactions <- getDirectCIReactions db ct sharedMsgId
                         let ciR = (ci :: ChatItem 'CTDirect 'MDRcv) {reactions}
                             edited = changed && itemLive /= Just True
-                        (ciR,) <$> (updateDirectChatItem' db user contactId ciR {meta = (meta :: CIMeta 'CTDirect 'MDRcv) {priority = priority'}} content edited live Nothing (Just msgId) >>= setItemParts db ((\ps -> ExpectedParts ps M.empty True) <$> parts))
+                        (ciR,) <$> (updateDirectChatItem' db user contactId ciR {meta = (meta :: CIMeta 'CTDirect 'MDRcv) {priority = priority'}} content edited live Nothing (Just msgId) >>= setItemContinuations db ((\ps -> RcvContinuations ps M.empty True) <$> parts))
                       toView $ CEvtChatItemUpdated user (AChatItemUpdate SCTDirect SMDRcv (DirectChat ct) ci' ciR)
                       startUpdatedTimedItemThread user (ChatRef CTDirect contactId Nothing) ci ci'
                     else toView $ CEvtChatItemNotChanged user (AChatItem SCTDirect SMDRcv (DirectChat ct) ci)
@@ -2194,7 +2194,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
           toView $ CEvtChatItemUpdated user (AChatItemUpdate SCTDirect SMDRcv (DirectChat ct) ci' ci)
           pure $ isNothing itemPartial && not headEdit
       where
-        continueDirectItem db ic@ItemCont {itemId, expectedParts = ExpectedParts {headEdit}} = case continuedParts contText ic of
+        continueDirectItem db ic@ItemCont {itemId, continuations = RcvContinuations {headEdit}} = case continuedParts contText ic of
           Left rejected -> pure $ Left rejected
           Right nextParts -> do
             cci <- getDirectCIWithReactions db user ct itemId
@@ -2202,10 +2202,10 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               ci' <- liftIO $ updateItemCont db ic ci ItemContUpdate {msgContent = mc', itemMarkdown = md, hasLink = msgContentHasLink mc' ft, userMention = False, nextParts}
               pure (ci', ci, headEdit)
 
-    continuedParts :: Text -> ItemCont -> Either (CM ()) (Maybe ExpectedParts)
-    continuedParts contText ItemCont {expectedParts = ExpectedParts {nextParts = part :| parts, headMentions, headEdit}}
+    continuedParts :: Text -> ItemCont -> Either (CM ()) (Maybe (ItemContinuations 'MDRcv))
+    continuedParts contText ItemCont {continuations = RcvContinuations {nextParts = part :| parts, headMentions, headEdit}}
       | msgPart contText /= part = Left $ logInfo "x.msg.cont: continuation does not match the message"
-      | otherwise = Right $ (\ps -> ExpectedParts ps headMentions headEdit) <$> L.nonEmpty parts
+      | otherwise = Right $ (\ps -> RcvContinuations ps headMentions headEdit) <$> L.nonEmpty parts
 
     continuedItem :: Text -> CChatItem c -> Either (CM ()) (ChatItem c 'MDRcv, MsgContent, ParsedMarkdown)
     continuedItem contText = \case
@@ -2512,7 +2512,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                     ciMentions <- getRcvCIMentions db user gInfo ft_ mentions
                     ci' <- updateGroupChatItem db user groupId ci {meta = (meta :: CIMeta 'CTGroup 'MDRcv) {priority = priority', msgVerified = toMsgVerified (groupFeatureAllowed SGFSignMessages gInfo) msgSigned}, reactions} content edited live $ Just msgId
                     updateChatItemSignedMsg db (chatItemId' ci) signedMsg_ signedByGMId_
-                    ci'' <- updateGroupCIMentions db gInfo ci' ciMentions >>= updateGroupCIUserMention db cxt user gInfo scopeInfo >>= setItemParts db ((\ps -> ExpectedParts ps mentions True) <$> parts)
+                    ci'' <- updateGroupCIMentions db gInfo ci' ciMentions >>= updateGroupCIUserMention db cxt user gInfo scopeInfo >>= setItemContinuations db ((\ps -> RcvContinuations ps mentions True) <$> parts)
                     case newTs_ of
                       Just newTs -> do
                         currentTs <- getCurrentTime
@@ -2543,7 +2543,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               pure (Just (infoToDeliveryContext gInfo scopeInfo (isChannelDir chatDir) :: DeliveryTaskContext) {updateNotification = notify && completed}, completed && not headEdit)
       where
         senderBlocked = maybe False memberBlocked m_
-        continueGroupItem db (ic@ItemCont {itemId, expectedParts = ExpectedParts {headMentions, headEdit}}, scope) = case continuedParts contText ic of
+        continueGroupItem db (ic@ItemCont {itemId, continuations = RcvContinuations {headMentions, headEdit}}, scope) = case continuedParts contText ic of
           Left rejected -> pure $ Left rejected
           Right nextParts -> do
             cci <- getGroupCIWithReactions db user gInfo itemId

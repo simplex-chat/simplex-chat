@@ -330,8 +330,9 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
 - Decision: the start of an edit of a long message replaces the item's text at once.
 - Its continuations complete it in place, as for a new message (D20).
 - Relays forward each block of an edit as it arrives.
-- Date: 2026-12-15.
-- Place: the SimpleX group of the session, the redesign after the review of #8555.
+- Date: 2026-12-15; kept 2026-12-27 over a delayed text and a delayed whole edit.
+- Place: the SimpleX group of the session, the redesign after the review of #8555;
+  kept in the owner's review of the block roles of #8555.
 - Shapes:
   - R3, R4 and R6;
   - flows 4.1 and 4.3;
@@ -500,6 +501,15 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
 - Date: 2026-12-26.
 - Place: the SimpleX group of the session, the owner's answer to choice 7 of the part 3 choices of #8555.
 - Shapes: part 3, sections 6 and 7.
+
+### D47. One column of continuations, by the item's direction
+- Decision: an item's continuations are stored in one column, `item_continuations`, as JSON by the item's direction:
+  - a received item: the parts still expected, the head's mentions and whether the head is an edit;
+  - a sent long message: the message ids of its blocks, the head first.
+- A block's role in the delivery status (D40) is its place in the sent item's list.
+- Date: 2026-12-27.
+- Place: the SimpleX group of the session, the owner's review of the block roles of #8555.
+- Shapes: part 3, sections 1.3, 1.7 and 5.
 
 ### D3. An update sends the whole message
 - Decision: an edit or another update sends the whole message.
