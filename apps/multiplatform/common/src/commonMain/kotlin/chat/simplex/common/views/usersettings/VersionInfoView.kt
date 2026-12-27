@@ -16,6 +16,7 @@ import chat.simplex.common.model.CoreVersionInfo
 import chat.simplex.common.platform.ColumnWithScrollBar
 import chat.simplex.common.platform.appPlatform
 import chat.simplex.common.platform.chatModel
+import chat.simplex.common.platform.isUiUpdateRunning
 import chat.simplex.common.ui.theme.DEFAULT_PADDING_HALF
 import chat.simplex.common.views.helpers.AppBarTitle
 import chat.simplex.res.*
@@ -38,7 +39,7 @@ fun VersionInfoView(
           Text(String.format(stringResource(MR.strings.app_version_code), BuildConfigCommon.ANDROID_VERSION_CODE))
         } else {
           Text(String.format(stringResource(MR.strings.app_version_name), BuildConfigCommon.DESKTOP_VERSION_NAME))
-          Text(String.format(stringResource(MR.strings.app_version_code), BuildConfigCommon.DESKTOP_VERSION_CODE))
+          Text(String.format(stringResource(if (isUiUpdateRunning()) MR.strings.app_version_code_ui_update else MR.strings.app_version_code), BuildConfigCommon.DESKTOP_VERSION_CODE))
         }
         versionInfo.value?.let { info ->
           Text(String.format(stringResource(MR.strings.core_version), info.version))

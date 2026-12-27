@@ -126,6 +126,23 @@ SCOPE_CHANGES = {
     "support-bot-light": ["apps/simplex-support-bot-light/**", "packages/simplex-chat-python/**"],
     "names-page": ["apps/simplex-domains", "tests/fixtures/store-service/rest-api/**"],
     "names-e2e": ["apps/simplex-store-service/**", "tests/Bots/StoreService/**", "tests/fixtures/store-service/rest-api/**", "apps/simplex-domains", "scripts/store-service/**"],
+    "internal-release": [
+        ".github/workflows/internal-release.yml",
+        "scripts/ci/internal-release/**",
+        "scripts/ci/desktop-linux/ui-update.py",
+        "apps/multiplatform/common/src/desktopTest/kotlin/chat/simplex/app/AppUpdaterTest.kt",
+        ".github/workflows/linux-apps.yml",
+        ".github/workflows/ios.yml",
+        "scripts/ci/ios-sim/**",
+        "scripts/ci/ios-stub-libs.sh",
+        "scripts/ci/desktop-linux/earlier-run.sh",
+        "scripts/ci/build-desktop-mac.sh",
+        "scripts/desktop/build-lib-mac.sh",
+        "scripts/desktop/build-libpq-mac.sh",
+        "scripts/desktop/prepare-vlc-mac.sh",
+        "scripts/ios/**",
+    ],
+    "release": ["scripts/release.py", "scripts/test_release.py", "scripts/ios/update-version.sh", "scripts/ios/update-pbxproj.sh"],
     "relay": ["scripts/relay/**"],
 }
 CHANGED_ONLY_SCOPES = {"relay"}
