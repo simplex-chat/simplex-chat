@@ -98,7 +98,9 @@ flowchart LR
 
 - the three Trail of Bits audits, with links to their posts;
 - "Messages in direct chats and groups are end-to-end encrypted", from docs/guide/privacy-security.md and docs/guide/channels.md;
-- the link of the SimpleX users group from README.md.
+- the link of the SimpleX users group from README.md;
+- messages routed via the preset servers of SimpleX Chat and Flux, or your own servers, from docs/guide/app-settings.md;
+- X in place of Twitter, with the link of the footer.
 
 ## Verification
 
