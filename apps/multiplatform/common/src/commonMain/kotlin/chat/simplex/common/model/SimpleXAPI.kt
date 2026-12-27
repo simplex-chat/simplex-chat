@@ -3187,7 +3187,7 @@ object ChatController {
         }
       is CR.ChatItemUpdated ->
         if (r.chatItemUpdate != null) chatItemUpdateNotify(rhId, r.user, r.chatItemUpdate)
-      is CR.ChatItemTextUpdated -> chatItemTextUpdated(rhId, r.user, r.chatItemText)
+      is CR.ChatItemTextUpdated -> withBGApi { chatItemTextUpdated(rhId, r.user, r.chatItemText) }
       is CR.ChatItemReaction -> {
         if (active(r.user)) {
           withContext(Dispatchers.Main) {
