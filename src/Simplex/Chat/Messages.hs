@@ -1238,16 +1238,10 @@ data SndMessage = SndMessage
     msgBody :: MsgBody,
     signedMsg_ :: Maybe SignedMsg,
     msgConts :: [SndMessage],
-    sentQuote :: Maybe MsgContent
+    sentQuote :: Maybe MsgContent,
+    silent :: Bool
   }
   deriving (Show)
-
-attachMsgConts :: [(ACMEventTag, SndMessage)] -> [SndMessage]
-attachMsgConts = uncurry (<>) . foldr addMsg ([], [])
-  where
-    addMsg :: (ACMEventTag, SndMessage) -> ([SndMessage], [SndMessage]) -> ([SndMessage], [SndMessage])
-    addMsg (ACMEventTag _ XMsgCont_, cont) (conts, msgs) = (cont : conts, msgs)
-    addMsg (_, msg) (conts, msgs) = ([], msg {msgConts = conts} : msgs)
 
 data ItemContinuations (d :: MsgDirection) where
   RcvContinuations :: {nextParts :: NonEmpty MsgPart, itemMentions :: Map MemberName MsgMention, itemEdit :: Bool} -> ItemContinuations 'MDRcv

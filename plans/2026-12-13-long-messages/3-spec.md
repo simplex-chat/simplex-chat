@@ -83,11 +83,9 @@ splittableText :: MsgContent -> Maybe Text
 data CIMeta c d = CIMeta {..., itemPartial :: Maybe Bool}
 
 -- the continuations of a message that its encode found too large; empty for any other message;
--- the quote as sent, for such a message (D31)
-data SndMessage = SndMessage {..., msgConts :: [SndMessage], sentQuote :: Maybe MsgContent}
-
--- pending messages with their event tags, in order: each x.msg.cont joins the message before it (D17)
-attachMsgConts :: [(ACMEventTag, SndMessage)] -> [SndMessage]
+-- the quote as sent, for such a message (D31);
+-- silent: a continuation before the last, which requests no notification (D17)
+data SndMessage = SndMessage {..., msgConts :: [SndMessage], sentQuote :: Maybe MsgContent, silent :: Bool}
 ```
 
 `RcvMessage` is as on master.
@@ -149,10 +147,8 @@ batchElements :: Int -> [(ByteString, Int)] -> ([ByteString], Int)
 -- Library/Internal.hs: the messages with the continuations of each one after it, batched as messages;
 -- True marks a continuation
 withMsgConts :: NonEmpty (Either ChatError SndMessage) -> NonEmpty (Bool, Either ChatError SndMessage)
--- the continuations sent without a notification: all but the last of each message (D17)
-silentMsgConts :: [Either ChatError SndMessage] -> Set MessageId
--- the flags of a batch's request: silent when all its messages are silent continuations
-batchMsgFlags :: Set MessageId -> MsgFlags -> [MessageId] -> MsgFlags
+-- the flags of a batch's request: no notification when all its messages are silent
+batchMsgFlags :: MsgFlags -> [SndMessage] -> MsgFlags
 
 -- Library/Subscriber.hs, local in processAgentMessageConn; the result Bool: a new message completed, for its receipt
 continueDirectMessage :: Contact -> RcvMessage -> SharedMsgId -> Text -> CM Bool
@@ -335,7 +331,7 @@ createSndMessages: the event encoded once, as on master
       the item's status follows the reports of all its messages (1.7, D40)
     rows pending for a member
       the rows of the continuations follow the head's row; they are sent in the order of the rows
-      read back, each x.msg.cont row joins the message before it as a continuation (attachMsgConts)
+      read back, an x.msg.cont row followed by an x.msg.cont row is silent,
       so only the head and the last continuation request a notification (D17)
     an edit to a contact
       sent by sendDirectContactMessages, as the batched send above
@@ -716,7 +712,7 @@ Design choices of the build:
   `/file`, `/image`, `/_upload`, `/_download` and `/store remote file` use it.
 
 `Store/Messages.hs` (section 1.3):
-- `getPendingGroupMessages`: also reads `chat_msg_event`, and returns the rows through `attachMsgConts`.
+- `getPendingGroupMessages`: also reads `chat_msg_event`, and marks a continuation followed by a continuation silent.
 - `updateGroupChatItemModerated`: clears `item_continuations`, as a moderated item takes no continuation.
 
 `Library/Subscriber.hs`, continuations (D44):

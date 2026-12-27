@@ -267,7 +267,7 @@ createNewSndMessage db gVar connOrGroupId chatMsgEvent msgSigning_ encodeMessage
           ((MDSnd, toCMEventTag chatMsgEvent, DB.Binary msgBody, (\SignedMsg {chatBinding} -> chatBinding) <$> signedMsg_, DB.Binary . smpEncode . signatures <$> signedMsg_, connId_, groupId_)
            :. (DB.Binary sharedMsgId, Just (BI True), createdAt, createdAt))
         msgId <- insertedRowId db
-        pure $ Right SndMessage {msgId, sharedMsgId = SharedMsgId sharedMsgId, msgBody, signedMsg_, msgConts = [], sentQuote = Nothing}
+        pure $ Right SndMessage {msgId, sharedMsgId = SharedMsgId sharedMsgId, msgBody, signedMsg_, msgConts = [], sentQuote = Nothing, silent = False}
   where
     (connId_, groupId_) = case connOrGroupId of
       ConnectionId connId -> (Just connId, Nothing)
@@ -382,7 +382,7 @@ createPendingGroupMessage db groupMemberId messageId = do
 
 getPendingGroupMessages :: DB.Connection -> Int64 -> IO [SndMessage]
 getPendingGroupMessages db groupMemberId =
-  attachMsgConts . map pendingGroupMessage
+  (\rows -> zipWith pendingGroupMessage rows $ map (\(_, _, _, _, _, tag) -> isCont tag) (drop 1 rows) <> [False])
     <$> DB.query
       db
       [sql|
@@ -394,9 +394,13 @@ getPendingGroupMessages db groupMemberId =
       |]
       (Only groupMemberId)
   where
-    pendingGroupMessage (msgId, sharedMsgId, msgBody, chatBinding_ :: Maybe ChatBinding, sigs_ :: Maybe ByteString, cmEventTag) =
+    pendingGroupMessage (msgId, sharedMsgId, msgBody, chatBinding_ :: Maybe ChatBinding, sigs_ :: Maybe ByteString, tag) nextCont =
       let signedMsg_ = SignedMsg <$> chatBinding_ <*> (sigs_ >>= eitherToMaybe . smpDecode) <*> pure msgBody
-       in (cmEventTag, SndMessage {msgId, sharedMsgId, msgBody, signedMsg_, msgConts = [], sentQuote = Nothing})
+       in SndMessage {msgId, sharedMsgId, msgBody, signedMsg_, msgConts = [], sentQuote = Nothing, silent = isCont tag && nextCont}
+    isCont :: ACMEventTag -> Bool
+    isCont = \case
+      ACMEventTag _ XMsgCont_ -> True
+      _ -> False
 
 deletePendingGroupMessage :: DB.Connection -> Int64 -> MessageId -> IO ()
 deletePendingGroupMessage db groupMemberId messageId =

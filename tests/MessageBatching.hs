@@ -26,17 +26,14 @@ import Simplex.Chat.Delivery
   )
 import Simplex.Chat.Messages.Batch
 import Simplex.Chat.Controller (ChatError (..), ChatErrorType (..))
-import Simplex.Chat.Library.Internal (batchMsgFlags, silentMsgConts, withMsgConts)
-import Simplex.Chat.Messages (SndMessage (..), attachMsgConts)
+import Simplex.Chat.Library.Internal (batchMsgFlags, withMsgConts)
+import Simplex.Chat.Messages (SndMessage (..))
 import Simplex.Chat.Protocol
-  ( ACMEventTag (..),
-    CMEventTag (XMsgCont_, XMsgNew_),
-    ChatMessage (ChatMessage),
+  ( ChatMessage (ChatMessage),
     ChatMsgEvent (XMsgNew),
     FwdSender (FwdChannel),
     GrpMsgForward (GrpMsgForward),
     MsgContent (MCText),
-    SMsgEncoding (SJson),
     VerifiedMsg (VMUnsigned),
     fwdMemberName,
     maxBatchElementCount,
@@ -55,7 +52,6 @@ batchingTests = describe "message batching tests" $ do
   it "image x.msg.new and x.msg.file.descr should fit into single batch" testImageFitsSingleBatch
   it "splits a batch that exceeds the element count limit" testBatchElementCountLimit
   it "sends continuations right after their message, the last one with the notification" testBatchContinuations
-  it "sends pending continuations after their message, only the last one with the notification" testPendingContinuations
   it "batches a large element alone when no element limit is given" testLargeElementWithoutLimit
   it "does not create a relay delivery body when every task is oversized" testRelayBatchAllLarge
   it "batches a task that fits raw but not as a framed singleton alone" testRelayBatchSingletonOverflow
@@ -65,7 +61,7 @@ batchingTests = describe "message batching tests" $ do
   it "shortens forwarded member names" testFwdMemberName
 
 instance IsString SndMessage where
-  fromString s = SndMessage {msgId, sharedMsgId = SharedMsgId "", msgBody = s', signedMsg_ = Nothing, msgConts = [], sentQuote = Nothing}
+  fromString s = SndMessage {msgId, sharedMsgId = SharedMsgId "", msgBody = s', signedMsg_ = Nothing, msgConts = [], sentQuote = Nothing, silent = False}
     where
       s' = encodeUtf8 $ T.pack s
       msgId = fromInteger $ os2ip s'
@@ -161,7 +157,7 @@ testImageFitsSingleBatch = do
 
   let xMsgNewStr = B.replicate xMsgNewRoundedSize 1
       descrStr = B.replicate descrRoundedSize 2
-      msg s = SndMessage {msgId = 0, sharedMsgId = SharedMsgId "", msgBody = s, signedMsg_ = Nothing, msgConts = [], sentQuote = Nothing}
+      msg s = SndMessage {msgId = 0, sharedMsgId = SharedMsgId "", msgBody = s, signedMsg_ = Nothing, msgConts = [], sentQuote = Nothing, silent = False}
       batched = "[" <> xMsgNewStr <> "," <> descrStr <> "]"
 
   runBatcherTest' BMJson maxEncodedMsgLength [msg xMsgNewStr, msg descrStr] [] [batched]
@@ -175,31 +171,22 @@ testBatchElementCountLimit =
 
 testBatchContinuations :: IO ()
 testBatchContinuations = do
-  let msgs = L.fromList $ map Right ["a", ("hhhh" :: SndMessage) {msgConts = ["cccc", "dddd"]}, "b"]
+  let msgs = L.fromList $ map Right ["a", ("hhhh" :: SndMessage) {msgConts = [("cccc" :: SndMessage) {silent = True}, "dddd"]}, "b"]
   (continuationBatches BMJson 8 msgs, continuationBatches BMBinary 12 msgs)
     `shouldBe` ( [("[a,hhhh]", True), ("cccc", False), ("[dddd,b]", True)],
                  [(binaryBatch ["a", "hhhh"], True), ("cccc", False), (binaryBatch ["dddd", "b"], True)]
                )
 
-testPendingContinuations :: IO ()
-testPendingContinuations =
-  continuationBatches BMJson 8 (L.fromList $ map Right $ attachMsgConts [(msgNew, "a"), (msgNew, "hhhh"), (msgCont, "cccc"), (msgCont, "dddd"), (msgNew, "b")])
-    `shouldBe` [("[a,hhhh]", True), ("cccc", False), ("[dddd,b]", True)]
-  where
-    msgNew = ACMEventTag SJson XMsgNew_
-    msgCont = ACMEventTag SJson XMsgCont_
-
 continuationBatches :: BatchMode -> Int -> NonEmpty (Either ChatError SndMessage) -> [(ByteString, Bool)]
 continuationBatches mode maxLen msgs =
-  [(batchBody, notification) | MsgBatch batchBody sndMsgs <- rights $ batchMessages mode (Just maxLen) blocks, let MsgFlags {notification} = batchMsgFlags silent (MsgFlags True) $ map (\SndMessage {msgId} -> msgId) sndMsgs]
+  [(batchBody, notification) | MsgBatch batchBody sndMsgs <- rights $ batchMessages mode (Just maxLen) blocks, let MsgFlags {notification} = batchMsgFlags (MsgFlags True) sndMsgs]
   where
     blocks = map snd $ L.toList $ withMsgConts msgs
-    silent = silentMsgConts $ L.toList msgs
 
 testLargeElementWithoutLimit :: IO ()
 testLargeElementWithoutLimit = do
   let large = B.replicate (maxEncodedMsgLength + 1) 1
-      msg s = SndMessage {msgId = 0, sharedMsgId = SharedMsgId "", msgBody = s, signedMsg_ = Nothing, msgConts = [], sentQuote = Nothing}
+      msg s = SndMessage {msgId = 0, sharedMsgId = SharedMsgId "", msgBody = s, signedMsg_ = Nothing, msgConts = [], sentQuote = Nothing, silent = False}
       batched maxLen_ =
         let (errors, batches) = partitionEithers $ batchMessages BMBinary maxLen_ $ map (Right . msg) ["a", "b", large, "c"]
          in (length errors, map (\(MsgBatch body _) -> body) batches)
