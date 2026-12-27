@@ -1,6 +1,7 @@
 # Desktop app CI on Linux
 
 `.github/workflows/desktop-linux.yml` runs the Kotlin and desktop steps of the Linux apps job (`.github/workflows/linux-apps.yml`): it builds the desktop app from the branch on a GitHub runner (Ubuntu 24.04), starts it twice in Debian 13 with Mesa's OpenGL ([OpenGL](#opengl)), runs its JVM tests (`:common:desktopTest`), and drives the app on a virtual display: onboarding to the chat list, then the chat list with the toolbar at the bottom (the default) and at the top. On request it also runs Claude Code driving the same path, a test backend, and the latest release as a baseline.
+The smoke test also checks the update channels and UI updates ([Scripts](#scripts)).
 
 ## Running it
 
@@ -17,6 +18,7 @@ Every run takes the core library built from the branch's own Haskell code, and b
 | Kotlin tests | `:common:desktopTest` with the snapshots, and the desktop and Android compilations and Android unit tests that `build.yml` runs | 6.5–8.5 min |
 | desktop core | restored from the cache, waited for, or `scripts/desktop/build-lib-linux.sh` via `build-core.sh` | built: about 24 min |
 | desktop app | the app (`:desktop:createDistributable`) with the VLC bundle of `scripts/desktop/prepare-vlc-linux.sh`, `opengl-test.sh`, `smoke-test.sh` | build 0.4 after the Kotlin tests, 4.5 without them, OpenGL test 1.7, smoke test 3.3–5.2 |
+| UI updates | the app's jars with the next build number, staged by `ui-update.py` in the smoke test | build 2.4, cases about 13 |
 | Claude (opt-in) | after the smoke test: the distributable at the first screen with new app data, then Claude Code drives it | about 4 min, Claude 3 |
 | backend (opt-in) | `build-backend.sh`: `simplex-chat`, `simplex-directory-service`, and `smp-server` from the simplexmq commit `cabal.project` pins | about 30 min, skipped when reused |
 | release (opt-in) | the latest release's .deb for this Ubuntu, onboarding only, to tell a branch's failure from the runner's | 1.5 min |
@@ -26,7 +28,19 @@ Queueing for a runner adds from under a minute to 20 minutes. Results are artifa
 ## Scripts
 
 - `ui`: the UI driver. Compose for Desktop has no accessibility tree on Linux, so it finds text on screenshots by OCR (tesseract) and acts with xdotool on an Xvfb display. `ui` alone prints its commands: start (with app settings), shot, text, find, wait, click, right-click, click-text, scroll, type, key, avatar (a profile image's colour), ink (a text's height), do (several in a row), stop. `screen-text.py`, `screen-colour.py` and `screen-ink.py` are its helpers.
-- `smoke-test.sh <app dir> <out dir> [start|onboarding|setup|backend]`: the scripted cases; the default is onboarding, a local group, both layouts, and `tests/fixtures/test.jpg` and `logo-large-rgba.png` picked in the file dialog, resized by the core, previewed and sent in the group. `setup` also creates a local group and makes the test SMP server the app's only names server; `backend` does that, connects to the seeded name, and checks both layouts.
+- `smoke-test.sh <app dir> <out dir> [start|onboarding|setup|backend]`: the scripted cases;
+  the default is onboarding, a local group, both layouts,
+  and `tests/fixtures/test.jpg` and `logo-large-rgba.png` picked in the file dialog, resized by the core, previewed and sent in the group.
+  `setup` also creates a local group and makes the test SMP server the app's only names server;
+  `backend` does that, connects to the seeded name, and goes on as the default case after the local group.
+  The default case also checks:
+  - update channels: Alpha is offered only while "Allow alpha builds" is on in Developer tools,
+    and turning it off resets the channel to Stable; `ui start` sends the app's HTTPS requests to a closed proxy port,
+    so its update checks fail at every run, whatever releases GitHub has;
+  - UI updates, with `UI_UPDATE_JARS` (the job's jars with the next build number) and `UI_UPDATE_KEY_FILE`:
+    updates staged by `ui-update.py` run after a restart, and are confirmed, marked failed or removed.
+- `ui-update.py <app dir> <jars dir> <key> <build number> <update dir> [--without <entry>]`:
+  stages the jars as a UI update, as the app stages a downloaded one: `ui.json` and its signature.
 - `opengl-test.sh <app dir> <out dir>`: two starts of the app with Mesa's OpenGL, in a Debian 13 container ([OpenGL](#opengl)).
 - `backend.sh start <tar.gz> <dir>` / `stop <dir>`: the test backend, below.
 - `claude-test.sh`, `claude-test.md` (the prompt), `claude-scope` (whether the prompt uses the test backend, and optionally the session's turns and budget), `claude-guard.py`, `claude-usage.py`: the Claude steps.
