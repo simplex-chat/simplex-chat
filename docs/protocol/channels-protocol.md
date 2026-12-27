@@ -453,6 +453,8 @@ A relay that suspended the delivery of a channel stores the messages it receives
 and does not forward them, also after it resumes the delivery,
 except `x.msg.del` of an owner, `x.grp.del`, and `x.grp.mem.del` that removes the relay;
 it sends no history to new subscribers.
+It forwards no `x.msg.update` or `x.msg.del` of a post received while the delivery was suspended,
+also after it resumes the delivery.
 Its status in the channel stays unchanged,
 and its history and web preview of the channel leave out the posts received while the delivery was suspended.
 It sends `suspended` to all current owners when it suspends the delivery, and again to an owner

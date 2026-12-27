@@ -99,7 +99,7 @@ chatRelayTests = do
     it "suspended delivery: owners get notices, posts and history are not delivered" testOperatorsSuspendDelivery
     it "suspended delivery: an owner of the previous version gets the notice after an update, at the next post" testOperatorsSuspendOwnerUpdated
     it "suspended delivery: posts received while suspended are left out of history, later edits and the web page" testOperatorsSuspendedPostsNotInHistory
-    it "suspended delivery: owners' deletions are delivered, edits and profile changes are held" testOperatorsSuspendedDeletions
+    it "suspended delivery: owners' deletions are delivered, except of posts received while suspended; edits and profile changes are held" testOperatorsSuspendedDeletions
     it "leave, allow and delete a channel" testOperatorsLeaveDelete
     it "invitations refused after leave and accepted after allow" testOperatorsLeaveAllow
     it "relay notices recorded for the apps" testRelayNoticesFixture
@@ -870,9 +870,17 @@ testOperatorsSuspendedDeletions ps =
           operatorsCommand eve ("/suspend " <> shortLink)
           relayNotices alice `shouldEventuallyReturn` [("bob", "Delivery suspended", "rcv_new")]
           dropOutputs [alice, bob, eve]
+          let heldPost t = do
+                alice #> ("#news " <> t)
+                bob <# ("#news> " <> t)
+                lastItemId alice
+          heldOneId <- heldPost "held one"
+          heldTwoId <- heldPost "held two"
           alice #$> ("/_delete item #1 " <> secondId <> " broadcast", id, "message marked deleted")
           bob <# "#news> [marked deleted] second"
           dan <# "#news> [marked deleted] second"
+          alice #$> ("/_delete item #1 " <> heldOneId <> " broadcast", id, "message marked deleted")
+          bob <# "#news> [marked deleted] held one"
           alice ##> ("/_update item #1 " <> firstId <> " text first edited")
           alice <# "#news [edited] first edited"
           bob <# "#news> [edited] first edited"
@@ -884,9 +892,17 @@ testOperatorsSuspendedDeletions ps =
           dan <# "#news> [marked deleted] third"
           channelPosts dan `shouldReturn` [["first"], ["second"], ["third"]]
           channelFullName dan `shouldReturn` [[""]]
-          noticeMessages alice `shouldEventuallyReturn` [[3]]
+          noticeMessages alice `shouldEventuallyReturn` [[5]]
           threadDelay 1000000
-          noticeMessages alice `shouldReturn` [[3]]
+          noticeMessages alice `shouldReturn` [[5]]
+          operatorsCommand eve ("/resume " <> shortLink)
+          relayNotices alice `shouldEventuallyReturn` [("bob", "Delivery resumed", "rcv_new"), ("bob", "Delivery suspended", "rcv_new")]
+          dropOutputs [alice, bob, eve]
+          alice #$> ("/_delete item #1 " <> heldTwoId <> " broadcast", id, "message marked deleted")
+          bob <# "#news> [marked deleted] held two"
+          alice #> "#news after resume"
+          bob <# "#news> after resume"
+          dan <# "#news> after resume [>>]"
           dropOutputs [alice, bob, dan, eve]
 
 testOperatorsLeaveDelete :: HasCallStack => TestParams -> IO ()
