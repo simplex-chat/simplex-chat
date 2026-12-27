@@ -65,6 +65,7 @@ module Simplex.Chat.Store.Messages
     setChatItemTs,
     setGroupChatItemAsNew,
     updateChatItemSignedMsg,
+    getChatItemInHistory,
     createGroupCIMentions,
     updateGroupCIMentions,
     updateGroupCIUserMention,
@@ -184,7 +185,7 @@ import Simplex.Chat.Store.Shared
 import Simplex.Chat.Types
 import Simplex.Chat.Types.Shared
 import Simplex.Messaging.Agent.Protocol (AgentMsgId, ConnId, MsgMeta (..), UserId)
-import Simplex.Messaging.Agent.Store.AgentStore (firstRow, firstRow', maybeFirstRow)
+import Simplex.Messaging.Agent.Store.AgentStore (firstRow, firstRow', fromOnlyBI, maybeFirstRow)
 import Simplex.Messaging.Agent.Store.Common (withSavepoint)
 import Simplex.Messaging.Agent.Store.DB (BoolInt (..))
 import qualified Simplex.Messaging.Agent.Store.DB as DB
@@ -2850,6 +2851,10 @@ updateChatItemSignedMsg db itemId signedMsg_ signedByGMId_ =
       Just SignedMsg {chatBinding, signatures, signedBody} ->
         (Just (DB.Binary signedBody), Just chatBinding, Just (DB.Binary (smpEncode signatures)), signedByGMId_)
       Nothing -> (Nothing, Nothing, Nothing, Nothing)
+
+getChatItemInHistory :: DB.Connection -> ChatItemId -> IO Bool
+getChatItemInHistory db itemId =
+  fromMaybe False <$> maybeFirstRow fromOnlyBI (DB.query db "SELECT include_in_history FROM chat_items WHERE chat_item_id = ?" (Only itemId))
 
 -- this function assumes that the group item with correct chat direction already exists,
 -- it should be checked before calling it

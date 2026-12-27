@@ -2395,7 +2395,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
           groupMsgToView cInfo ci' {reactions}
 
     groupMessageUpdate :: GroupInfo -> Maybe GroupMember -> SharedMsgId -> MsgContent -> Map MemberName MsgMention -> Maybe MsgScope -> RcvMessage -> UTCTime -> Maybe Int -> Maybe Bool -> Maybe Bool -> MsgPriority -> Maybe Bool -> CM (Maybe DeliveryTaskContext)
-    groupMessageUpdate gInfo@GroupInfo {groupId} m_ sharedMsgId mc mentions msgScope_ msg@RcvMessage {msgId, msgSigned, signedMsg_, signedByGMId_} brokerTs ttl_ live_ asGroup_ priority_ asNew_
+    groupMessageUpdate gInfo@GroupInfo {groupId, membership} m_ sharedMsgId mc mentions msgScope_ msg@RcvMessage {msgId, msgSigned, signedMsg_, signedByGMId_} brokerTs ttl_ live_ asGroup_ priority_ asNew_
       | maybe False (blockedForUser gInfo) m_ = blockedMemberMessage gInfo msgScope_ msg
       | Just m <- m_, prohibitedSimplexLinks gInfo m mc ft_ =
           messageWarning ("x.msg.update ignored: feature not allowed " <> groupFeatureNameText GFSimplexLinks) $> Nothing
@@ -2498,7 +2498,9 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                       Nothing -> pure (GroupChat gInfo scopeInfo, ci'')
                   toView $ CEvtChatItemUpdated user (AChatItemUpdate SCTGroup SMDRcv cInfo ci' ci)
                   startUpdatedTimedItemThread user (ChatRef CTGroup groupId $ toChatScope <$> scopeInfo) ci ci'
-                  pure $ Just (infoToDeliveryContext gInfo scopeInfo sentAsGroup :: DeliveryTaskContext) {updateNotification = updateHasNotification (isJust newTs_) priority' (Just priority)}
+                  savedWhileSuspended >>= \case
+                    True -> pure Nothing
+                    False -> pure $ Just (infoToDeliveryContext gInfo scopeInfo sentAsGroup :: DeliveryTaskContext) {updateNotification = updateHasNotification (isJust newTs_) priority' (Just priority)}
                 else do
                   toView $ CEvtChatItemNotChanged user (AChatItem SCTGroup SMDRcv (GroupChat gInfo scopeInfo) ci)
                   pure Nothing
@@ -2506,6 +2508,10 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             (scopeInfo, itemMember_, sentAsGroup) = case cd of
               CDGroupRcv _ s m -> (s, Just m, False)
               CDChannelRcv _ s -> (s, Nothing, True)
+            savedWhileSuspended
+              | useRelays' gInfo && isRelay membership && isNothing scopeInfo && msgContentTag oldMC /= MCReport_ =
+                  withStore' $ \db -> not <$> getChatItemInHistory db (chatItemId' ci)
+              | otherwise = pure False
 
     groupMessageDelete :: GroupInfo -> Maybe GroupMember -> SharedMsgId -> Maybe MemberId -> Maybe MsgScope -> Bool -> RcvMessage -> UTCTime -> CM (Maybe DeliveryTaskContext)
     groupMessageDelete gInfo@GroupInfo {membership} m_ sharedMsgId sndMemberId_ scope_ onlyHistory rcvMsg brokerTs =

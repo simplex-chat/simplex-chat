@@ -98,7 +98,7 @@ chatRelayTests = do
     it "commands reach the relays of the channel, with the link in each form" testOperatorsCommands
     it "suspended delivery: owners get notices, posts and history are not delivered" testOperatorsSuspendDelivery
     it "suspended delivery: an owner of the previous version gets the notice after an update, at the next post" testOperatorsSuspendOwnerUpdated
-    it "suspended delivery: posts received while suspended are left out of history and the web page" testOperatorsSuspendedPostsNotInHistory
+    it "suspended delivery: posts received while suspended are left out of history, later edits and the web page" testOperatorsSuspendedPostsNotInHistory
     it "suspended delivery: owners' deletions are delivered, edits and profile changes are held" testOperatorsSuspendedDeletions
     it "leave, allow and delete a channel" testOperatorsLeaveDelete
     it "invitations refused after leave and accepted after allow" testOperatorsLeaveAllow
@@ -835,13 +835,17 @@ testOperatorsSuspendedPostsNotInHistory ps = do
           dropOutputs [alice, bob, eve]
           alice #> "#news while suspended"
           bob <# "#news> while suspended"
+          suspendedId <- lastItemId alice
           operatorsCommand eve ("/resume " <> shortLink)
           relayNotices alice `shouldEventuallyReturn` [("bob", "Delivery resumed", "rcv_new"), ("bob", "Delivery suspended", "rcv_new")]
           dropOutputs [alice, bob, eve]
           memberJoinChannel "news" [bob] [alice] shortLink fullLink dan
+          alice ##> ("/_update item #1 " <> suspendedId <> " text while suspended edited")
+          alice <# "#news [edited] while suspended edited"
+          bob <# "#news> [edited] while suspended edited"
           alice #> "#news after resume"
           (sort <$> channelPosts dan) `shouldEventuallyReturn` [["after resume"], ["before"]]
-          channelPosts bob `shouldReturn` [["before"], ["while suspended"], ["after resume"]]
+          channelPosts bob `shouldReturn` [["before"], ["while suspended edited"], ["after resume"]]
           p <- waitPreviewWith webDir (any ((== MCText "after resume") . content) . messages)
           map content (messages p) `shouldBe` [MCText "before", MCText "after resume"]
           dropOutputs [alice, bob, dan, eve]
