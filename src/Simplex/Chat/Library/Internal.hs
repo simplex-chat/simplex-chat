@@ -1581,7 +1581,7 @@ sendHistory user gInfo@GroupInfo {membership} m@GroupMember {activeConn = Just c
               pure $ map ((,) fwd) (contentVM : contVMs <> fileDescrVMs)
           where
             receivedConts (VMSigned _ _ ChatMessage {chatMsgEvent})
-              | (Just (start, Just parts, _), Just t) <- (eventText $ headStart chatMsgEvent, splittableText mc) = partsAfter start parts t
+              | Just parts <- eventMoreParts chatMsgEvent, Just start <- eventText (headStart chatMsgEvent), Just t <- splittableText mc = partsAfter start parts t
             receivedConts _ = []
 
 memberShortenedName :: GroupMember -> ContactName

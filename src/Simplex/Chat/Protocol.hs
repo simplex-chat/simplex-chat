@@ -1114,14 +1114,20 @@ olderAppsLine = "\n!- ... (long message, upgrade the app)!"
 msgPart :: Text -> MsgPart
 msgPart t = MsgPart {partLength = T.length t, partHash = B64UrlByteString $ C.sha256Hash $ encodeUtf8 t}
 
-eventText :: ChatMsgEvent e -> Maybe (Text, Maybe (L.NonEmpty MsgPart), Text -> Maybe (L.NonEmpty MsgPart) -> ChatMsgEvent e)
+eventText :: ChatMsgEvent e -> Maybe Text
 eventText = \case
-  XMsgNew mc@MsgContainer {content, moreParts} -> textOf content moreParts $ \c ps -> XMsgNew (mc :: MsgContainer) {content = c, moreParts = ps}
-  XMsgUpdate {msgId, content, mentions, ttl, live, scope, asGroup, priority, asNew, moreParts} ->
-    textOf content moreParts $ \c ps -> XMsgUpdate {msgId, content = c, mentions, ttl, live, scope, asGroup, priority, asNew, moreParts = ps}
+  XMsgNew MsgContainer {content} -> splittableText content
+  XMsgUpdate {content} -> splittableText content
   _ -> Nothing
+
+setEventText :: Text -> Maybe (L.NonEmpty MsgPart) -> ChatMsgEvent e -> ChatMsgEvent e
+setEventText t ps = \case
+  XMsgNew mc@MsgContainer {content} -> XMsgNew (mc :: MsgContainer) {content = withText content, moreParts = ps}
+  XMsgUpdate {msgId, content, mentions, ttl, live, scope, asGroup, priority, asNew} ->
+    XMsgUpdate {msgId, content = withText content, mentions, ttl, live, scope, asGroup, priority, asNew, moreParts = ps}
+  ev -> ev
   where
-    textOf c ps setContent = (\t -> (t, ps, \t' -> setContent (c {text = t'} :: MsgContent))) <$> splittableText c
+    withText c = c {text = t} :: MsgContent
 
 eventMoreParts :: ChatMsgEvent e -> Maybe (L.NonEmpty MsgPart)
 eventMoreParts = \case
@@ -1152,10 +1158,10 @@ updateChanged parts mc oldMC = case (parts, splittableText mc, splittableText ol
 
 headStart :: ChatMsgEvent e -> ChatMsgEvent e
 headStart ev
-  | isJust (eventMoreParts ev) = fromMaybe ev $ do
-      (t, parts, setText) <- eventText ev
-      (`setText` parts) <$> T.stripSuffix olderAppsLine t
+  | isJust parts, Just t <- T.stripSuffix olderAppsLine =<< eventText ev = setEventText t parts ev
   | otherwise = ev
+  where
+    parts = eventMoreParts ev
 
 minEncodedSize :: ChatMsgEvent e -> Int
 minEncodedSize = \case
@@ -1180,9 +1186,7 @@ fitLongMsg vr maxConts = \case
             room = blockRoom vr noQuote
          in if room >= 0
               then Just (cutQuote room, [])
-              else do
-                (_, _, setText) <- eventText noQuote
-                splitText (cutQuote $ blockRoom vr $ setText olderAppsLine $ Just placeholderParts) <|> splitText noQuote
+              else splitText (cutQuote $ blockRoom vr $ setEventText olderAppsLine (Just placeholderParts) noQuote) <|> splitText noQuote
   evt -> splitText evt
   where
     splitText = fmap (fmap L.toList) . splitLongMsg vr maxConts
@@ -1197,12 +1201,12 @@ hasPreview = \case
 
 splitLongMsg :: VersionRangeChat -> Int -> ChatMsgEvent 'Json -> Maybe (ChatMsgEvent 'Json, L.NonEmpty Text)
 splitLongMsg vr maxConts evt = do
-  (t, _, setText) <- eventText evt
-  let headRoom = blockRoom vr (setText olderAppsLine $ Just placeholderParts)
+  t <- eventText evt
+  let headRoom = blockRoom vr (setEventText olderAppsLine (Just placeholderParts) evt)
       (start, rest) = splitAtJsonSize headRoom t
   guard $ headRoom >= 0
   conts <- L.nonEmpty =<< contTexts maxConts rest
-  pure (setText (start <> olderAppsLine) (Just $ L.map msgPart conts), conts)
+  pure (setEventText (start <> olderAppsLine) (Just $ L.map msgPart conts) evt, conts)
   where
     contRoom = blockRoom vr (XMsgCont placeholderMsgId "")
     contTexts :: Int -> Text -> Maybe [Text]
