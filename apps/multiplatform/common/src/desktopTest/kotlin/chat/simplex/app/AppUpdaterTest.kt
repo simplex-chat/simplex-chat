@@ -834,6 +834,7 @@ class AppUpdaterTest {
 
   private fun ComposeUiTest.assertReloadOffered() {
     onNodeWithText("Reload now").assertExists()
+    onNodeWithText("Reload the app's interface to use it.").assertExists()
     onAllNodesWithText("Update available: $internalTag").assertCountEquals(0)
   }
 

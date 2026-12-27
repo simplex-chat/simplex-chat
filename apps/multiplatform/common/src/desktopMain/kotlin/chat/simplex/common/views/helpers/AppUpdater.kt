@@ -671,7 +671,7 @@ private fun UiUpdateOffer.Download.downloadAndStage(): Boolean {
 private fun showUiUpdateStagedAlert() {
   AlertManager.shared.showAlertDialog(
     title = generalGetString(MR.strings.app_check_for_updates_installed_successfully_title),
-    text = generalGetString(MR.strings.app_check_for_updates_installed_successfully_desc),
+    text = generalGetString(MR.strings.app_check_for_updates_reload_ui_desc),
     confirmText = generalGetString(MR.strings.app_check_for_updates_button_reload),
     onConfirm = { withApi { reloadUiOrAlert() } },
     dismissText = generalGetString(MR.strings.ok)
