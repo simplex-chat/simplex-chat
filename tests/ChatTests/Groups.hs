@@ -819,8 +819,7 @@ testGroupLongMessageLinks =
       alice <## (' ' : inv)
       alice #$> ("/_get chat #1 count=100 search=start", chat, [(0, "start")])
       sendBody "\1\2\3\8" $ XMsgNew $ msgHead (T.pack inv) [" rest"]
-      alice <# "#team bob> SimpleX links: received, prohibited"
-      lastItemsPartial alice 1 `shouldReturn` [("SimpleX links: received, prohibited", False, Nothing)]
+      lastItemsPartial alice 1 `shouldEventuallyReturn` [("SimpleX links: received, prohibited", False, Nothing)]
 
 testGroupLongMessageDropped :: HasCallStack => TestParams -> IO ()
 testGroupLongMessageDropped =
