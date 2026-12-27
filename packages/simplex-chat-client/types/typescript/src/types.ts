@@ -16,23 +16,6 @@ export interface AChatItem {
   chatInfo: ChatInfo
   chatItem: ChatItem
 }
-// Message with updated text: the whole text, its markdown and mentions.
-
-export interface AChatItemText {
-  chatInfo: ChatInfo
-  chatItemId: number // int64
-  chatDir: CIDirection
-  forwardedByMember?: number // int64
-  text: string
-  formattedText?: FormattedText[]
-  markdownBlocks?: MarkdownBlock[]
-  mentions: {[key: string]: CIMention}
-  userMention: boolean
-  mentionAdded: boolean
-  notify: boolean
-  itemPartial?: boolean
-  addedText?: string
-}
 // Updated message, with the message before the update.
 
 export interface AChatItemUpdate {

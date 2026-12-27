@@ -19,7 +19,6 @@ This file is generated automatically.
   - [ChatItemReaction](#chatitemreaction)
   - [ChatItemsDeleted](#chatitemsdeleted)
   - [ChatItemUpdated](#chatitemupdated)
-  - [ChatItemTextUpdated](#chatitemtextupdated)
   - [GroupChatItemsDeleted](#groupchatitemsdeleted)
   - [ChatItemsStatusesUpdated](#chatitemsstatusesupdated)
 
@@ -233,24 +232,12 @@ Message was updated by another user.
 
 `chatItemUpdate` has `prevChatItem`, the message before the update. When the bot deleted the message locally, the update creates it again, and it is sent in [NewChatItems](#newchatitems) event.
 
+It is also sent for each continuation of a long message, and `itemPartial` is true while more text is expected.
+
 **Record type**:
 - type: "chatItemUpdated"
 - user: [User](./TYPES.md#user)
 - chatItemUpdate: [AChatItemUpdate](./TYPES.md#achatitemupdate)
-
----
-
-
-### ChatItemTextUpdated
-
-Message text was updated by another user, with no other change.
-
-It is sent for each continuation of a long message: `addedText` is the text it added, and `itemPartial` is true while more text is expected.
-
-**Record type**:
-- type: "chatItemTextUpdated"
-- user: [User](./TYPES.md#user)
-- chatItemText: [AChatItemText](./TYPES.md#achatitemtext)
 
 ---
 

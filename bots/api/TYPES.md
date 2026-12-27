@@ -5,7 +5,6 @@ This file is generated automatically.
 - [ACIReaction](#acireaction)
 - [AChat](#achat)
 - [AChatItem](#achatitem)
-- [AChatItemText](#achatitemtext)
 - [AChatItemUpdate](#achatitemupdate)
 - [AddRelayResult](#addrelayresult)
 - [AddressSettings](#addresssettings)
@@ -296,28 +295,6 @@ This file is generated automatically.
 **Record type**:
 - chatInfo: [ChatInfo](#chatinfo)
 - chatItem: [ChatItem](#chatitem)
-
-
----
-
-## AChatItemText
-
-Message with updated text: the whole text, its markdown and mentions.
-
-**Record type**:
-- chatInfo: [ChatInfo](#chatinfo)
-- chatItemId: int64
-- chatDir: [CIDirection](#cidirection)
-- forwardedByMember: int64?
-- text: string
-- formattedText: [[FormattedText](#formattedtext)]?
-- markdownBlocks: [[MarkdownBlock](#markdownblock)]?
-- mentions: {string : [CIMention](#cimention)}
-- userMention: bool
-- mentionAdded: bool
-- notify: bool
-- itemPartial: bool?
-- addedText: string?
 
 
 ---
