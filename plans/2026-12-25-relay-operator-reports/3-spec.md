@@ -854,7 +854,7 @@ iOS, `apps/ios`:
 |---|---|
 | `SimpleXChat/ChatTypes.swift` | the types of section 1; the text of `RcvGroupEvent.relayNotice`; `ChatItem.isRelayNotice` added; `mergeCategory` and `showNotification` with a case added |
 | `Shared/Model/AppAPITypes.swift`, `Shared/Model/SimpleXAPI.swift` | the commands, the response, the event |
-| `Shared/Model/ChatModel.swift` | `PublicGroupReportModel`: the report of the channel whose report view is open, updated by the event |
+| `Shared/Model/ChatModel.swift` | `PublicGroupReportModel`: the report of the channel whose report screen or report view is open, updated by the event |
 | `Shared/Views/Chat/ChatItemInfoView.swift` | `MemberDeliveryStatusView`, a view at file scope with the status icon and its alert text as parameters, for the relay rows of the report view |
 | `Shared/Views/Chat/ComposeMessage/ComposeView.swift` | `ownerRelayState` with `suspendedCount`; `ownerChannelRelayBar` |
 | `Shared/Views/Chat/ChatItemView.swift`, `ChatItem/FramedItemView.swift`, `ChatView.swift` | the notice item in a frame, its header and menu |
@@ -892,7 +892,7 @@ Relay clients of these tests run with `relayChatHooks` and `runRelayOperatorsCom
 | R15 | `runRelayOperatorsGroupOption`: create makes the group and a link; the link stays after the first owner joins and after a restart; create and join with an operators' group: no change; join; delete as owner and as member: the group stays for the other members; delete, then join of another group; after the relay's removal from its group: join of another group, and delete |
 | R16 | the command menu is in the group profile; the first member via the link becomes owner; the second member via the link is held for review, and an owner accepts it; after a restart with the owner gone, a member via the link is still held for review; an owner's change of the command menu is restored; a member who joins via a link of another group of the relay user gets the role of that link |
 | R17 | Kotlin and iOS: with every relay `deliverySuspended`, the bar "All relays suspended", its expanded text and "can't broadcast"; with one of two, "1 relays not active", the row "suspended" and posting allowed; with one suspended and one removed, "No active relays" and "can't broadcast" |
-| R18 | `/notice ‹link› ‹text›`: owners get the item with the text, its markdown parsed; Kotlin and iOS: the item in a frame with the header "Only owners see it", copy in its menu and no reply |
+| R18 | `/notice ‹link› ‹text›`: owners get the item with the text, its markdown parsed; Kotlin and iOS: the item in a frame with the header "Only owners see it"; Kotlin: copy in its menu and no reply |
 | | an unknown notice: item with `CRNUnknown`; the same item read as the known notice by a version with that tag |
 | | `ProtocolTests`: encodings of the two messages, `ChatRelayNotice` with each type and an unknown one, `relayCommandP` with both link schemes and with a notice text |
 
