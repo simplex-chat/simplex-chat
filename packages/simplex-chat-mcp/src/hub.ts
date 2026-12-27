@@ -822,13 +822,8 @@ export class Session {
     if (chatDir.type !== "groupRcv" || content.type !== "rcvMsgContent") return
     const {text} = content.msgContent
     if (isLive(ci.chatItem)) return this.keepLive(ci)
-    if (this.liveItems.delete(meta.itemId)) return this.pass(ci, chatDir.groupMember, text)
-    this.queue(async () => {
-      if (meta.itemId === this.data.goal?.item) await this.editGoal(ci, chatDir.groupMember, text)
-      if (parseCommand(text) !== undefined || parseGoal(text) !== undefined) return
-      const earlier = this.prompted.get(meta.itemId)
-      if (earlier !== undefined && earlier !== text) await this.prompt(ci, text, chatDir.groupMember, undefined, this.replyTo(ci), "edit")
-    })
+    if (this.liveItems.delete(meta.itemId)) return this.release(ci, chatDir.groupMember, text)
+    this.edit(ci, chatDir.groupMember, text)
   }
 
   // spec: spec/architecture.md#hub-session-ontextupdate
@@ -839,7 +834,25 @@ export class Session {
     const {chatDir} = ci.chatItem
     if (isLive(ci.chatItem)) return this.keepLive(ci)
     this.liveItems.delete(itemText.chatItemId)
-    if (chatDir.type === "groupRcv") this.pass(ci, chatDir.groupMember, itemText.text)
+    if (chatDir.type === "groupRcv") this.release(ci, chatDir.groupMember, itemText.text)
+  }
+
+  // spec: spec/architecture.md#hub-session-onupdate
+  private release(ci: T.AChatItem, member: T.GroupMember, text: string): void {
+    const {itemId} = ci.chatItem.meta
+    if (this.prompted.has(itemId) || itemId === this.data.goal?.item) this.edit(ci, member, text)
+    else this.pass(ci, member, text)
+  }
+
+  // spec: spec/architecture.md#hub-session-onupdate
+  private edit(ci: T.AChatItem, member: T.GroupMember, text: string): void {
+    const {itemId} = ci.chatItem.meta
+    this.queue(async () => {
+      if (itemId === this.data.goal?.item) await this.editGoal(ci, member, text)
+      if (parseCommand(text) !== undefined || parseGoal(text) !== undefined) return
+      const earlier = this.prompted.get(itemId)
+      if (earlier !== undefined && earlier !== text) await this.prompt(ci, text, member, undefined, this.replyTo(ci), "edit")
+    })
   }
 
   // spec: spec/architecture.md#hub-session-onmessage
@@ -881,7 +894,7 @@ export class Session {
       const {chatDir, content} = live.chatItem
       if (id === itemId || chatDir.type !== "groupRcv" || chatDir.groupMember.groupMemberId !== groupMemberId || content.type !== "rcvMsgContent") continue
       this.liveItems.delete(id)
-      this.pass(live, chatDir.groupMember, content.msgContent.text)
+      this.release(live, chatDir.groupMember, content.msgContent.text)
     }
   }
 

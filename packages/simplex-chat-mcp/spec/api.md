@@ -983,7 +983,7 @@ on newChatItems in the session group, from a member:
 on chatItemUpdated in the session group, outside a member support scope:
   not a member's received message                 -> ignored
   a live version, or itemPartial                  -> kept in liveItems with its text, nothing passed
-  the first version after live of a pending item  -> handled as a new message
+  the first version after live of a pending item  -> handled as a new message, or as below when in prompted
   the goal's message                              -> the edit of Goals, below, on the delivery chain; then, for another text, as here
   a / command, or "/goal ..."                     -> ignored
   the item not in prompted                        -> ignored: a message of User, a command or a message not passed
@@ -992,7 +992,8 @@ on chatItemUpdated in the session group, outside a member support scope:
 on chatItemTextUpdated in the session group, outside a member support scope:
   the item not in liveItems                       -> ignored
   itemPartial                                     -> kept in liveItems with its new text, nothing passed
-  the rest of a long message arrived              -> handled as a new message, at its whole text
+  the rest of a long message arrived              -> handled as a new message, at its whole text;
+                                                     an edit of a passed message, as an edit above
 on chatItemUpdated in the Main group              -> ignored
 ```
 

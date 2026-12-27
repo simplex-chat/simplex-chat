@@ -28,10 +28,9 @@ import {
   getChat,
   historyItems,
   isChatRef,
-  itemTextOf,
-  isLive,
   isMessageItem,
   isNew,
+  itemTextOf,
   markRead,
   matchingItems,
   missingFile,
@@ -45,6 +44,7 @@ import {
   unreadItems,
   utcMinutes,
   viewName,
+  withoutPending,
 } from "./messages"
 
 // spec: spec/architecture.md#tools-inputs
@@ -1131,7 +1131,7 @@ export class AgentTools {
     }
     const snapshot = chatItems.filter(isMessageItem).map((chatItem): T.AChatItem => action.messages.items.find(copy => copy.chatItem.meta.itemId === chatItem.meta.itemId) ?? {chatInfo, chatItem})
     const later = action.messages.items.filter(({chatItem}) => !chatItems.some(({meta}) => meta.itemId === chatItem.meta.itemId))
-    const items = [...snapshot, ...later].filter(({chatItem}) => !isLive(chatItem))
+    const items = withoutPending([...snapshot, ...later])
     if (call.signal.aborted) return undefined
     await markRead(this.agent.chat, chat, items.filter(({chatItem}) => isNew(chatItem)).map(({chatItem}) => chatItem.meta.itemId))
     if (call.signal.aborted) return undefined
@@ -1281,7 +1281,7 @@ export class AgentTools {
       const stopProgress = reportProgress(call, () => `${action.responses.items.length + action.responses.overflow.size} responses in ${action.chat}; waiting until ${utcMinutes(deadline)}.`)
       const finished = await awaitResponses(action.responses, deadline, idle, call).finally(stopProgress)
       if (!finished || call.signal.aborted) return undefined
-      const returned = action.responses.items.filter(({chatItem}) => !isLive(chatItem)).slice(0, limit)
+      const returned = withoutPending(action.responses.items).slice(0, limit)
       await markRead(this.agent.chat, action.chat, returned.map(({chatItem}) => chatItem.meta.itemId))
       return {
         chat: action.chat,
@@ -1624,7 +1624,7 @@ export class AgentTools {
       const skipped = items.filter(({content}) => content.type !== "rcvMsgContent").map(({meta}) => meta.itemId)
       const later = arrived.items.filter(a => !unread.some(u => u.chatItem.meta.itemId === a.chatItem.meta.itemId))
       arrived.items.splice(0, arrived.items.length, ...unread, ...later)
-      const fresh = (): T.AChatItem[] => arrived.items.filter(({chatItem}) => !isLive(chatItem))
+      const fresh = (): T.AChatItem[] => withoutPending(arrived.items)
       if (fresh().length === 0 && wait > 0) {
         const deadline = Date.now() + wait * 1000
         const stopProgress = reportProgress(call, () => `No new messages in ${chat}; waiting until ${utcMinutes(deadline)}.`)

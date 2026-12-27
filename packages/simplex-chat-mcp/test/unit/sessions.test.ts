@@ -1218,6 +1218,21 @@ describe("session channel", () => {
     expect(lines).toEqual([{prompt: {text: "Run the unit tests", from: "Alice", item: 55}}])
   })
 
+  it("passes an edit of a long message as an edit, with its whole text", async () => {
+    const chat = new FakeChat()
+    const {hub, lines} = await channel(chat)
+    await hub["onEvent"](received(item(58, "Run the", from(invitedAlice), {partial: true})))
+    await hub["onEvent"](textUpdated(58, "Run the tests", invitedAlice))
+    await until(() => lines.length === 1)
+    await hub["onEvent"](updated(item(58, "Run all", from(invitedAlice), {partial: true})))
+    await hub["onEvent"](textUpdated(58, "Run all tests", invitedAlice))
+    await until(() => lines.length === 2)
+    expect(lines).toEqual([
+      {prompt: {text: "Run the tests", from: "Alice", item: 58}},
+      {prompt: {text: "Run all tests", from: "Alice", item: 58, edited: true}},
+    ])
+  })
+
   it("passes the start of a member's long message whose rest never comes before that member's next message", async () => {
     const chat = new FakeChat()
     const {hub, lines} = await channel(chat)

@@ -274,7 +274,8 @@ Hooks are bound in [`startAgent`](../src/serve.ts), where `actions` is created: 
 | <a id="messages-getchat"></a>`getChat`, `receivingFiles`, `markRead` | `/_get chat REF PAGINATION` by `sendChatCmd`, with ` search=TEXT` when a search is given, which the client's `apiGetChat` does not send, and `apiChatItemsRead`, by chat reference; the IDs of a chat's files in status `rcvAccepted`, `rcvTransfer` or `rcvWarning`, paged |
 | <a id="messages-followedbyothers"></a>`followedByOthers` | whether an item outside a given block follows an item of a chat: `getChat` after the item, one more item than the block has; true when the read fails |
 | <a id="messages-unreaditems"></a>`unreadItems` | unread items of a chat after its `initial` read, paged |
-| <a id="messages-historyitems"></a>`historyItems` | message items of a chat before an item, or at its end, paged; new and live items, and items with `itemDeleted`, left out |
+| <a id="messages-historyitems"></a>`historyItems` | message items of a chat before an item, or at its end, paged; new and live items, and items with `itemDeleted`, left out; a partial item kept as it is |
+| <a id="messages-withoutpending"></a>`withoutPending`, `sameSender` | items without those still arriving: a live item, and a partial item that no later item of its sender follows (D26) |
 | <a id="messages-matchingitems"></a>`matchingItems` | the newest message items of a chat whose text contains a given text, before a given item or at the chat's end, up to a count; pages of 100, each `before` the oldest item read, until the count, the chat's start or 10 pages; items with `itemDeleted` left out |
 | <a id="messages-reportprogress"></a>`reportProgress`, `nextChange`, `awaitResponses` | waits |
 | <a id="messages-duration"></a>`duration` | a time rounded to whole milliseconds: `41 ms`, `2.0 s`, `42 s`, `4 min 12 s`, `1 h 5 min`, for the step lines and the end line of the plugin |
@@ -991,8 +992,8 @@ The hooks module is heard once it calls either tool.
 | <a id="hub-session-requestmode"></a>`Session.requestMode`, `askMode` | `requests` applies at once. The hub then ends pending `mode` cards and clears `hostDeclined`. `host` is remembered and asked as a `mode` action while an approver is in the group and `hostDeclined` is unset. The request is forgotten after a rejected or expired card, and `hostDeclined` is set after a rejection. |
 | <a id="hub-session-online"></a>`Session.onLine` | the writer of the session's attachments. The approved tools are sent to a new writer, the reminder of the goal is dropped, and the held prompts are woken at each change. |
 | <a id="hub-session-onmessage"></a>`Session.onMessage`, `pass`, `repliedCard`, `replyTo` | [below](#hub-session-onmessage-details) |
-| <a id="hub-session-onupdate"></a>`Session.onUpdate`, `keepLive`, `passLive`, `bounded` | [below](#hub-session-onupdate-details) |
-| <a id="hub-session-ontextupdate"></a>`Session.onTextUpdate` | the new text of an item in `liveItems`, from the continuation of a long message: kept by `keepLive` while `itemPartial`, then passed by `pass` with its whole text and dropped. An item not in `liveItems` is ignored. |
+| <a id="hub-session-onupdate"></a>`Session.onUpdate`, `keepLive`, `passLive`, `release`, `edit`, `bounded` | [below](#hub-session-onupdate-details) |
+| <a id="hub-session-ontextupdate"></a>`Session.onTextUpdate` | the new text of an item in `liveItems`, from the continuation of a long message: kept by `keepLive` while `itemPartial`, then passed by `release` with its whole text and dropped. An item not in `liveItems` is ignored. |
 | <a id="hub-session-onreaction"></a>`Session.onReaction` | An added reaction of a member whose role sends, other than `User`, to a received or sent message, is handled on the `delivery` chain. One of the apps' eight emoji goes to `prompt` as the text EMOJI. Any other reaction goes to `refuseReaction`. The `replyTo` of an emoji is computed from the reacted item, with the item's file name for an empty text, the hub's profile name as Claude's name and Claude's own text without its end line by `withoutEndLine`. The item's file is not passed. |
 | <a id="hub-session-claimpending"></a>`Session.claimPending` | When a connection of `connect` recorded in the last day completes, its record is removed and its chat is claimed. |
 | <a id="hub-session-permission"></a>`Session.permission` | a `permission` action in mode `requests`, marked `toolApproved` when its tool is approved for the session. Its verdict is written to the attachments, and the action is removed when decided. Its creation wakes the prompts of the PermissionRequest hook that wait in `relayed`. |
@@ -1180,6 +1181,8 @@ The hooks module is heard once it calls either tool.
 - `keepLive` keeps a live version, or one with `itemPartial`, in `liveItems` by item, with its current text.
 - The first version after live of a pending item goes to `pass` as a new message.
 - `passLive` passes the member's other pending live messages at their current text and drops them.
+- `release` passes a pending item that leaves `liveItems` as an edit, by `edit`, when `prompted` has it
+  or it is the goal's message, and otherwise by `pass`: so an edit of a passed long message is an edit.
 - Other updates, on the `delivery` chain:
   - the goal's message goes first to `editGoal` ([api.md](api.md#goals));
   - a `/` command or `/goal` message passes nothing;
