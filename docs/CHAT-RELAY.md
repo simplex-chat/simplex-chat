@@ -215,12 +215,12 @@ A relay runs a message only when the whole message is one command.
 | `/notice ‹link› ‹text›` | sends the text to the channel's owners |
 
 While the delivery is suspended, the relay stores the messages of the channel and does not deliver them,
-except the owners' deletions, the deletion of the channel and the relay's removal from it.
+also after `/resume`, except the owners' deletions, the deletion of the channel and the relay's removal from it;
+a message of a member's chat with admins received while the delivery is suspended is delivered
+when its sender edits it after `/resume`.
 The posts received while the delivery is suspended stay undelivered, also after `/resume`:
 the relay delivers no edit or deletion of them, and the history after `/resume` and the web page of the channel
 leave them out.
-A message of a member's chat with admins received while the delivery is suspended is delivered
-when its sender edits it after `/resume`.
 While the delivery is suspended, new subscribers join without the history.
 
 ## Run with Docker

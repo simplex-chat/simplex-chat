@@ -379,8 +379,9 @@ While suspended:
   whose `include_in_history`, read by `getChatItemInHistory`, new in Store/Messages.hs, is 0);
   in a channel's main scope, `include_in_history` 0 marks these posts, the items without message content and reports
   (`createNewChatItem_`; migration M20250122 set 1 for the earlier content items other than reports);
-- every item of a member support scope has `include_in_history` 0, so a message of that scope received while
-  suspended is delivered when its sender edits it after `/resume`: the recipients create it from the edit
+- `itemSavedWhileSuspended` is False in a member support scope, whose items all have `include_in_history` 0,
+  so a message of that scope received while suspended is delivered when its sender edits it
+  after `/resume`: the recipients create it from the edit
   (`catchCINotFound` in `groupMessageUpdate`, Subscriber.hs:2384);
 - a message of an owner that gives delivery tasks that the suspension holds is answered with `sendRelayNotice`
   `CRNSuspended` to that owner; its version is recorded from the message before (`updateMemberChatVRange`
