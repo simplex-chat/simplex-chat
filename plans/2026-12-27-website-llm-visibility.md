@@ -42,6 +42,9 @@ seven questions after "Can people find or contact me without my consent?".
 
 `website/src/llms/llms-txt.njk`: the entry of answers.md names everyday use.
 
+`docs/FAQ.md`, "Does SimpleX protect my IP address?": private message routing for all servers is the default from version 6.2 on Android and desktop, and from version 7.1 on iOS.
+Sources: the default `NetCfg.smpProxyMode` in SimpleXAPI.kt, `Always` since v6.2.0; the iOS group default in AppGroup.swift, `always` since v7.1.0.
+
 ### The 2026 security audit
 
 - `website/src/_includes/llms/timeline.md`: the row "November 2026", with the audit post and its findings.
