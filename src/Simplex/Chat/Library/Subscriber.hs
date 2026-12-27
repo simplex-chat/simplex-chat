@@ -2210,7 +2210,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
     continuedItem :: Text -> CChatItem c -> Either (CM ()) (ChatItem c 'MDRcv, MsgContent, ParsedMarkdown)
     continuedItem contText = \case
       CChatItem SMDRcv ci@ChatItem {content = CIRcvMsgContent mc}
-        | Just t <- splittableText mc, let mc' = mc {text = t <> contText} :: MsgContent -> Right (ci, mc', parsedMsgContent mc')
+        | Just t <- splittableText mc, let mc' = (mc {text = t <> contText} :: MsgContent) -> Right (ci, mc', parsedMsgContent mc')
       _ -> Left $ logInfo "x.msg.cont: no text to continue"
 
     messageDelete :: Contact -> SharedMsgId -> RcvMessage -> MsgMeta -> CM ()
