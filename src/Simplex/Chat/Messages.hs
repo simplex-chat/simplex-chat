@@ -501,6 +501,7 @@ data ChatItemText (c :: ChatType) = ChatItemText
   { chatInfo :: ChatInfo c,
     chatItemId :: ChatItemId,
     chatDir :: CIDirection c 'MDRcv,
+    forwardedByMember :: Maybe GroupMemberId,
     text :: Text,
     formattedText :: Maybe MarkdownList,
     markdownBlocks :: Maybe (NonEmpty MarkdownBlock),

@@ -90,6 +90,7 @@ enum NSEChatEvent: Decodable, ChatAPIResult {
     case receivedContactRequest(user: UserRef, contactRequest: UserContactRequest)
     case newChatItems(user: UserRef, chatItems: [AChatItem])
     case chatItemUpdated(user: UserRef, chatItemUpdate: AChatItemUpdate)
+    case chatItemTextUpdated(user: UserRef, chatItemText: ChatItemText)
     case duplicateGroupMessage(user: UserRef, member: GroupMember)
     case rcvFileSndCancelled(user: UserRef, chatItem: AChatItem, rcvFileTransfer: RcvFileTransfer)
     case sndFileComplete(user: UserRef, chatItem: AChatItem, sndFileTransfer: SndFileTransfer)
@@ -104,6 +105,7 @@ enum NSEChatEvent: Decodable, ChatAPIResult {
         case .receivedContactRequest: "receivedContactRequest"
         case .newChatItems: "newChatItems"
         case .chatItemUpdated: "chatItemUpdated"
+        case .chatItemTextUpdated: "chatItemTextUpdated"
         case .duplicateGroupMessage: "duplicateGroupMessage"
         case .rcvFileSndCancelled: "rcvFileSndCancelled"
         case .sndFileComplete: "sndFileComplete"
@@ -122,6 +124,7 @@ enum NSEChatEvent: Decodable, ChatAPIResult {
             let itemsString = chatItems.map { chatItem in String(describing: chatItem) }.joined(separator: "\n")
             return withUser(u, itemsString)
         case let .chatItemUpdated(u, chatItemUpdate): return withUser(u, String(describing: chatItemUpdate))
+        case let .chatItemTextUpdated(u, chatItemText): return withUser(u, String(describing: chatItemText))
         case let .duplicateGroupMessage(u, member): return withUser(u, String(describing: member))
         case let .rcvFileSndCancelled(u, chatItem, _): return withUser(u, String(describing: chatItem))
         case let .sndFileComplete(u, chatItem, _): return withUser(u, String(describing: chatItem))

@@ -1,6 +1,6 @@
 import {existsSync} from "fs"
 import {extname, join} from "path"
-import {CC, T} from "@simplex-chat/types"
+import {CC, ChatEvent, T} from "@simplex-chat/types"
 import {api} from "simplex-chat"
 import {fileError, oneLine} from "./log"
 
@@ -108,7 +108,36 @@ export class Changes {
 
 type ItemChange = "new" | "updated" | "deleted"
 
-type ItemListener = (item: T.AChatItem, change: ItemChange) => void
+type ItemEvent = {change: ItemChange; item: T.AChatItem} | {change: "text"; itemText: ChatItemText}
+
+type ItemListener = (event: ItemEvent) => void
+
+// spec: spec/architecture.md#messages-chatitemtext
+export interface ChatItemText {
+  chatInfo: T.ChatInfo
+  chatItemId: number
+  chatDir: T.CIDirection
+  text: string
+  formattedText?: T.FormattedText[]
+  mentions: {[name: string]: T.CIMention}
+  itemPartial?: boolean
+  addedText?: string
+}
+
+// spec: spec/architecture.md#messages-chatitemtext
+export function itemTextOf(event: ChatEvent): ChatItemText | undefined {
+  const e = event as ChatEvent | {type: "chatItemTextUpdated"; chatItemText: ChatItemText}
+  return e.type === "chatItemTextUpdated" ? e.chatItemText : undefined
+}
+
+// spec: spec/architecture.md#messages-chatitemtext
+export function withItemText(ci: T.AChatItem, {text, formattedText, mentions, itemPartial}: ChatItemText): T.AChatItem {
+  const {chatItem} = ci
+  const {content, meta} = chatItem
+  if (content.type !== "rcvMsgContent") return ci
+  const meta_: T.CIMeta & {itemPartial?: boolean} = {...meta, itemPartial}
+  return {...ci, chatItem: {...chatItem, content: {...content, msgContent: {...content.msgContent, text}}, formattedText, mentions, meta: meta_}}
+}
 
 // spec: spec/architecture.md#messages-chatitemswatch
 export class ChatItemsWatch {
@@ -126,38 +155,50 @@ export class ChatItemsWatch {
 
   // spec: spec/api.md#message-object
   collect(chat: string, collected: Collected, accepts: (item: T.ChatItem) => boolean = () => true): () => void {
-    return this.listen(chat, (item, change) => {
-      if (item.chatItem.content.type !== "rcvMsgContent" || !accepts(item.chatItem)) return
-      const {itemId} = item.chatItem.meta
-      const i = collected.items.findIndex(({chatItem}) => chatItem.meta.itemId === itemId)
-      const overflowDeleted = change === "deleted" && collected.overflow.has(itemId)
-      if (change !== "new" && i < 0 && !overflowDeleted) return
-      if (overflowDeleted) collected.overflow.delete(itemId)
-      else if (change === "deleted") collected.items.splice(i, 1)
-      else if (i >= 0) collected.items[i] = item
-      else if (collected.items.length < maxCollected) collected.items.push(item)
-      else collected.overflow.add(itemId)
+    return this.listen(chat, event => {
+      if (event.change === "text") {
+        const {itemText} = event
+        const i = collected.items.findIndex(({chatItem}) => chatItem.meta.itemId === itemText.chatItemId)
+        if (i < 0) return
+        collected.items[i] = withItemText(collected.items[i], itemText)
+      } else {
+        const {item, change} = event
+        if (item.chatItem.content.type !== "rcvMsgContent" || !accepts(item.chatItem)) return
+        const {itemId} = item.chatItem.meta
+        const i = collected.items.findIndex(({chatItem}) => chatItem.meta.itemId === itemId)
+        const overflowDeleted = change === "deleted" && collected.overflow.has(itemId)
+        if (change !== "new" && i < 0 && !overflowDeleted) return
+        if (overflowDeleted) collected.overflow.delete(itemId)
+        else if (change === "deleted") collected.items.splice(i, 1)
+        else if (i >= 0) collected.items[i] = item
+        else if (collected.items.length < maxCollected) collected.items.push(item)
+        else collected.overflow.add(itemId)
+      }
       collected.lastAt = Date.now()
       collected.changes.notify()
     })
   }
 
   deliver(items: T.AChatItem[]): void {
-    for (const item of items) this.notify(item, "new")
+    for (const item of items) this.notify(item.chatInfo, {change: "new", item})
   }
 
   update(item: T.AChatItem): void {
-    this.notify(item, "updated")
+    this.notify(item.chatInfo, {change: "updated", item})
+  }
+
+  updateText(itemText: ChatItemText): void {
+    this.notify(itemText.chatInfo, {change: "text", itemText})
   }
 
   remove(items: T.AChatItem[]): void {
-    for (const item of items) this.notify(item, "deleted")
+    for (const item of items) this.notify(item.chatInfo, {change: "deleted", item})
   }
 
-  private notify(item: T.AChatItem, change: ItemChange): void {
-    const chat = chatRef(item.chatInfo)
+  private notify(chatInfo: T.ChatInfo, event: ItemEvent): void {
+    const chat = chatRef(chatInfo)
     if (chat === undefined) return
-    for (const listener of [...this.listeners.get(chat) ?? []]) listener(item, change)
+    for (const listener of [...this.listeners.get(chat) ?? []]) listener(event)
   }
 }
 

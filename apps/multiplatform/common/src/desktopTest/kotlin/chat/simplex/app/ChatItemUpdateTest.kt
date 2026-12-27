@@ -101,9 +101,13 @@ class ChatItemUpdateTest {
   @Test
   fun mentionInContinuationNotifiesInModeMentions() = recorded("updates/group-continued-mention") { events ->
     listChat(events[0])
+    openChat(events[0])
     receive(events[0])
     receive(events[1])
     assertNotified("hello @alice")
+    assertEquals(listOf("hello @alice"), loadedTexts())
+    assertEquals("hello @alice", previewText())
+    assertEquals(1, chat().chatStats.unreadMentions)
   }
 
   @Test

@@ -37,15 +37,18 @@ abstract class NtfManager {
   )
 
   fun notifyMessageReceived(rhId: Long?, user: UserLike, cInfo: ChatInfo, cItem: ChatItem) {
-    if (
-      cItem.showNotification &&
-      cInfo.ntfsEnabled(cItem) &&
-      (
-          allowedToShowNotification() ||
-              chatModel.chatId.value != cInfo.id ||
-              chatModel.remoteHostId() != rhId)
-    ) {
-      displayNotification(user = user, chatId = cInfo.id, displayName = cInfo.displayName, msgText = hideSecrets(cItem, cInfo.isChannel))
+    if (cItem.showNotification && cInfo.ntfsEnabled(cItem)) {
+      notifyMessageText(rhId, user, cInfo, hideSecrets(cItem, cInfo.isChannel))
+    }
+  }
+
+  fun notifyTextUpdated(rhId: Long?, user: UserLike, itemText: ChatItemText) {
+    notifyMessageText(rhId, user, itemText.chatInfo, itemText.formattedText?.let { hideSecrets(it) } ?: itemText.text)
+  }
+
+  private fun notifyMessageText(rhId: Long?, user: UserLike, cInfo: ChatInfo, msgText: String) {
+    if (allowedToShowNotification() || chatModel.chatId.value != cInfo.id || chatModel.remoteHostId() != rhId) {
+      displayNotification(user = user, chatId = cInfo.id, displayName = cInfo.displayName, msgText = msgText)
     }
   }
 
@@ -134,15 +137,7 @@ abstract class NtfManager {
   private fun hideSecrets(cItem: ChatItem, isChannel: Boolean = false): String {
     val md = cItem.formattedText
     return if (md != null) {
-      var res = ""
-      for (ft in md) {
-        res += when (ft.format) {
-          is Format.Secret -> "..."
-          is Format.Markup -> ft.format.token.previewText
-          is Format.Escape -> ""
-          else -> ft.text
-        }
-      }
+      val res = hideSecrets(md)
       if (cItem.content.msgContent is MsgContent.MCReport) generalGetString(MR.strings.notification_group_report).format(res) else res
     } else {
       val mc = cItem.content.msgContent
@@ -152,5 +147,18 @@ abstract class NtfManager {
         cItem.text(isChannel)
       }
     }
+  }
+
+  private fun hideSecrets(md: List<FormattedText>): String {
+    var res = ""
+    for (ft in md) {
+      res += when (ft.format) {
+        is Format.Secret -> "..."
+        is Format.Markup -> ft.format.token.previewText
+        is Format.Escape -> ""
+        else -> ft.text
+      }
+    }
+    return res
   }
 }

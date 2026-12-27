@@ -2817,6 +2817,8 @@ func processReceivedMsg(_ res: ChatEvent) async {
         }
     case let .chatItemUpdated(user, update):
         await chatItemUpdate(user, update)
+    case let .chatItemTextUpdated(user, itemText):
+        await chatItemTextUpdated(user, itemText)
     case let .chatItemReaction(user, _, r):
         if active(user) {
             await MainActor.run {
@@ -3313,6 +3315,18 @@ func chatItemUpdate(_ user: any UserLike, _ update: AChatItemUpdate) async {
     }
     if notify && cItem.showNotification {
         NtfManager.shared.notifyMessageReceived(user, cInfo, cItem)
+    }
+}
+
+func chatItemTextUpdated(_ user: any UserLike, _ itemText: ChatItemText) async {
+    let m = ChatModel.shared
+    if active(user) {
+        await MainActor.run { m.updateChatItemText(itemText) }
+    } else if itemText.mentionAdded && itemText.chatInfo.chatSettings?.enableNtfs == .mentions {
+        await MainActor.run { m.increaseUnreadCounter(user: user) }
+    }
+    if itemText.notify {
+        NtfManager.shared.notifyTextUpdated(user, itemText)
     }
 }
 

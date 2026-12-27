@@ -2194,13 +2194,14 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
           toView $ CEvtChatItemTextUpdated user $ AChatItemText SCTDirect itemText
           pure $ isNothing itemPartial
       where
-        continueDirectItem db ic@ItemCont {itemId} (mc', ParsedMarkdown ft blocks, nextParts) = do
+        continueDirectItem db ic@ItemCont {itemId, forwardedByMember} (mc', ParsedMarkdown ft blocks, nextParts) = do
           updateItemCont db ic ItemContUpdate {msgContent = mc', hasLink = msgContentHasLink mc' ft, userMention = False, mentions = M.empty, nextParts}
           pure
             ChatItemText
               { chatInfo = DirectChat ct,
                 chatItemId = itemId,
                 chatDir = CIDirectRcv,
+                forwardedByMember,
                 text = msgContentText mc',
                 formattedText = ft,
                 markdownBlocks = blocks,
@@ -2548,7 +2549,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               pure (Just (infoToDeliveryContext gInfo scopeInfo (isChannelDir chatDir) :: DeliveryTaskContext) {updateNotification = notify && completed}, completed)
       where
         senderBlocked = maybe False memberBlocked m_
-        continueGroupItem db (ic@ItemCont {itemId, userMention, unread, deleted, priority, expectedParts = ExpectedParts {headMentions}}, itemMemberId, scope) =
+        continueGroupItem db (ic@ItemCont {itemId, userMention, unread, deleted, priority, forwardedByMember, expectedParts = ExpectedParts {headMentions}}, itemMemberId, scope) =
           forM continued $ \(chatDir, mc', ParsedMarkdown ft blocks, nextParts) -> do
             scopeInfo <- mapM (getGroupChatScopeInfo db cxt user gInfo) scope
             liftIO $ do
@@ -2562,6 +2563,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                     { chatInfo = GroupChat gInfo scopeInfo,
                       chatItemId = itemId,
                       chatDir,
+                      forwardedByMember,
                       text = msgContentText mc',
                       formattedText = ft,
                       markdownBlocks = blocks,

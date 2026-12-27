@@ -64,9 +64,17 @@ public func createContactConnectedNtf(_ user: any UserLike, _ contact: Contact, 
 
 // Spec: spec/services/notifications.md#createMessageReceivedNtf
 public func createMessageReceivedNtf(_ user: any UserLike, _ cInfo: ChatInfo, _ cItem: ChatItem, _ badgeCount: Int) -> UNMutableNotificationContent {
+    createMessageReceivedNtf(user, cInfo, cItem.chatDir, hideSecrets(cItem, isChannel: cInfo.isChannel), badgeCount)
+}
+
+public func createTextUpdatedNtf(_ user: any UserLike, _ itemText: ChatItemText, _ badgeCount: Int) -> UNMutableNotificationContent {
+    createMessageReceivedNtf(user, itemText.chatInfo, itemText.chatDir, itemText.formattedText.map { hideSecrets($0) } ?? itemText.text, badgeCount)
+}
+
+private func createMessageReceivedNtf(_ user: any UserLike, _ cInfo: ChatInfo, _ chatDir: CIDirection, _ msgText: String, _ badgeCount: Int) -> UNMutableNotificationContent {
     let previewMode = ntfPreviewModeGroupDefault.get()
     var title: String
-    if case let .group(groupInfo, _) = cInfo, case let .groupRcv(groupMember) = cItem.chatDir {
+    if case let .group(groupInfo, _) = cInfo, case let .groupRcv(groupMember) = chatDir {
         title = groupMsgNtfTitle(groupInfo, groupMember, hideContent: previewMode == .hidden)
     } else {
         title = previewMode == .hidden ? contactHidden : "\(cInfo.chatViewName):"
@@ -74,7 +82,7 @@ public func createMessageReceivedNtf(_ user: any UserLike, _ cInfo: ChatInfo, _ 
     return createNotification(
         categoryIdentifier: ntfCategoryMessageReceived,
         title: title,
-        body: previewMode == .message ? hideSecrets(cItem, isChannel: cInfo.isChannel) : NSLocalizedString("new message", comment: "notification"),
+        body: previewMode == .message ? msgText : NSLocalizedString("new message", comment: "notification"),
         targetContentIdentifier: cInfo.id,
         userInfo: ["userId": user.userId],
 //            userInfo: ["chatId": cInfo.id, "chatItemId": cItem.id]
@@ -199,15 +207,7 @@ public func createNotification(
 // Spec: spec/services/notifications.md#hideSecrets
 func hideSecrets(_ cItem: ChatItem, isChannel: Bool = false) -> String {
     if let md = cItem.formattedText {
-        var res = ""
-        for ft in md {
-            switch ft.format {
-            case .secret: res = res + "..."
-            case let .markup(token): res = res + token.previewText
-            case .escape: ()
-            default: res = res + ft.text
-            }
-        }
+        let res = hideSecrets(md)
         if case .report = cItem.content.msgContent {
             return String.localizedStringWithFormat(NSLocalizedString("Report: %@", comment: "report in notification"), res)
         }
@@ -220,4 +220,17 @@ func hideSecrets(_ cItem: ChatItem, isChannel: Bool = false) -> String {
             return cItem.text(isChannel: isChannel)
         }
     }
+}
+
+func hideSecrets(_ md: [FormattedText]) -> String {
+    var res = ""
+    for ft in md {
+        switch ft.format {
+        case .secret: res = res + "..."
+        case let .markup(token): res = res + token.previewText
+        case .escape: ()
+        default: res = res + ft.text
+        }
+    }
+    return res
 }

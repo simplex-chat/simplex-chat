@@ -12,7 +12,7 @@ import {openCore} from "./core"
 import {SessionFile, hubFolder, readSessionFile, sessionFolder, writeSessionFile} from "./files"
 import {chatErrorOf, errorText, log, logError, oneLine} from "./log"
 import {BoardSession, MainGroup, SessionGroups, createMainGroup, findMainGroup} from "./main-group"
-import {Changes, ChatItemsWatch, ReplyTo, ToolCall, duration, firstLine, followedByOthers, getChat, isLive, liveLineMs, nextChange, quoteLine, shortened, small, storedName, teammateStopLine, toReplyTo, usageLimit, utcMinutes, validName, viewName} from "./messages"
+import {Changes, ChatItemText, ChatItemsWatch, ReplyTo, ToolCall, duration, firstLine, followedByOthers, getChat, isLive, itemTextOf, liveLineMs, nextChange, quoteLine, shortened, small, storedName, teammateStopLine, toReplyTo, usageLimit, utcMinutes, validName, viewName, withItemText} from "./messages"
 import {AgentEvent, AgentMessage, AskRequest, AttachLine, Decision, Failure, Limits, MonitorEvent, OwnerState, PermissionRequest, Prompt, ResetReply, Step, TaskEnd, TeammateFailure, TextBatch, TurnRequest, Waiting, WorkflowRun} from "./protocol"
 import {waitForCancelledCards} from "./serve"
 import {Machine, machineParts, machineState, weekParts} from "./status-line"
@@ -829,6 +829,17 @@ export class Session {
       const earlier = this.prompted.get(meta.itemId)
       if (earlier !== undefined && earlier !== text) await this.prompt(ci, text, chatDir.groupMember, undefined, this.replyTo(ci), "edit")
     })
+  }
+
+  // spec: spec/architecture.md#hub-session-ontextupdate
+  onTextUpdate(itemText: ChatItemText): void {
+    const live = this.liveItems.get(itemText.chatItemId)
+    if (live === undefined) return
+    const ci = withItemText(live, itemText)
+    const {chatDir} = ci.chatItem
+    if (isLive(ci.chatItem)) return this.keepLive(ci)
+    this.liveItems.delete(itemText.chatItemId)
+    if (chatDir.type === "groupRcv") this.pass(ci, chatDir.groupMember, itemText.text)
   }
 
   // spec: spec/architecture.md#hub-session-onmessage
@@ -2144,6 +2155,8 @@ export class Hub implements SessionGroups {
     }
     if (event.type === "chatItemReaction") sessions.find(({control}) => isGroupMessage(event.reaction, control.groupId))?.onReaction(event)
     if (event.type === "chatItemUpdated") sessions.find(({control}) => isGroupMessage(event.chatItemUpdate, control.groupId))?.onUpdate(event.chatItemUpdate)
+    const itemText = itemTextOf(event)
+    if (itemText !== undefined) sessions.find(({control}) => isGroupMessage(itemText, control.groupId))?.onTextUpdate(itemText)
     if (event.type === "chatItemsDeleted") {
       for (const deletion of event.chatItemDeletions) sessions.find(({control}) => isGroupMessage(deletion.deletedChatItem, control.groupId))?.onDeleted(deletion)
     }

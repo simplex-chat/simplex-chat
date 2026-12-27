@@ -39,7 +39,7 @@ An image with a long text is the main case (D4).
   - Outcome: sees the message as soon as its first block arrives.
   - The message is completed as the rest arrives, with one notification.
   - Claude acts on the whole text.
-  - Other bots are not changed: they act on its start, and its rest arrives as updates.
+  - Other bots act on its start, and its rest arrives as text updates (D44).
 - U5: anyone replying to a long message.
   - Outcome: the reply is sent.
 - U6: a channel owner whose relay has an older version.
@@ -225,14 +225,14 @@ Source: D2, D3 and D7.
 - It accepts a continuation whenever it arrives, with no edit time limit.
 - While the rest is expected, the item carries the mark `itemPartial` in the API.
   So Claude's plugin acts on the whole text.
-  Other bots are not changed: they act on the start, and the rest arrives as updates.
+  Other bots act on the start, and the rest arrives as text updates, each with the text it added (D44).
   The mark stays when the rest never comes (D26).
   Claude's plugin stops waiting for it at the author's next message.
 - An edit's start replaces the item's text at once, and its continuations complete it in place.
 - An update with the same whole text, such as a change of priority, is not marked "edited" and adds no version.
 - It accepts up to 4 blocks, as sent.
 - A head that announces more is shown as its head, as older apps show it.
-- Source: D7, D14, D20, D22, D24, D25, D26 and D37.
+- Source: D7, D14, D20, D22, D24, D25, D26, D37 and D44.
 
 ### R4 (U3)
 

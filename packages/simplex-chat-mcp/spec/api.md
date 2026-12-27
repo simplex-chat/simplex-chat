@@ -989,6 +989,10 @@ on chatItemUpdated in the session group, outside a member support scope:
   the item not in prompted                        -> ignored: a message of User, a command or a message not passed
   the same text as in prompted                    -> ignored
   another text                                    -> the prompt with the new text, the same item and edited (4.5)
+on chatItemTextUpdated in the session group, outside a member support scope:
+  the item not in liveItems                       -> ignored
+  itemPartial                                     -> kept in liveItems with its new text, nothing passed
+  the rest of a long message arrived              -> handled as a new message, at its whole text
 on chatItemUpdated in the Main group              -> ignored
 ```
 

@@ -257,6 +257,11 @@ class NtfManager: NSObject, UNUserNotificationCenterDelegate, ObservableObject {
         }
     }
 
+    func notifyTextUpdated(_ user: any UserLike, _ itemText: ChatItemText) {
+        logger.debug("NtfManager.notifyTextUpdated")
+        addNotification(createTextUpdatedNtf(user, itemText, 0))
+    }
+
     // Spec: spec/services/notifications.md#notifyCallInvitation
     func notifyCallInvitation(_ invitation: RcvCallInvitation) {
         logger.debug("NtfManager.notifyCallInvitation")

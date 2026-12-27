@@ -28,6 +28,7 @@ import {
   getChat,
   historyItems,
   isChatRef,
+  itemTextOf,
   isLive,
   isMessageItem,
   isNew,
@@ -984,6 +985,8 @@ export class AgentTools {
   // spec: spec/architecture.md#tools-agenttools-onevent
   onEvent(event: ChatEvent): void {
     const {watch} = this.agent
+    const itemText = itemTextOf(event)
+    if (itemText !== undefined) return watch.updateText(itemText)
     switch (event.type) {
       case "newChatItems":
         this.onNewItems(event.chatItems)

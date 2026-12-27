@@ -3187,6 +3187,7 @@ object ChatController {
         }
       is CR.ChatItemUpdated ->
         if (r.chatItemUpdate != null) chatItemUpdateNotify(rhId, r.user, r.chatItemUpdate)
+      is CR.ChatItemTextUpdated -> chatItemTextUpdated(rhId, r.user, r.chatItemText)
       is CR.ChatItemReaction -> {
         if (active(r.user)) {
           withContext(Dispatchers.Main) {
@@ -3917,6 +3918,20 @@ object ChatController {
       }
       if (createdChat || notify) ntfManager.notifyMessageReceived(rh, user, cInfo, cItem)
     }
+  }
+
+  private suspend fun chatItemTextUpdated(rh: Long?, user: UserLike, itemText: ChatItemText) {
+    if (activeUser(rh, user)) {
+      withContext(Dispatchers.Main) {
+        chatModel.chatsContext.updateChatItemText(rh, itemText)
+      }
+      withContext(Dispatchers.Main) {
+        chatModel.secondaryChatsContext.value?.updateChatItemText(rh, itemText)
+      }
+    } else if (itemText.mentionAdded && itemText.chatInfo.chatSettings?.enableNtfs == MsgFilter.Mentions) {
+      withContext(Dispatchers.Main) { chatModel.chatsContext.increaseUnreadCounter(rh, user) }
+    }
+    if (itemText.notify) ntfManager.notifyTextUpdated(rh, user, itemText)
   }
 
   suspend fun switchUIRemoteHost(rhId: Long?) = showProgressIfNeeded {
@@ -6987,6 +7002,7 @@ sealed class CR {
   @Serializable @SerialName("chatMsgContent") class ChatMsgContent(val user: UserRef, val msgContent: MsgContent): CR()
   @Serializable @SerialName("chatItemsStatusesUpdated") class ChatItemsStatusesUpdated(val user: UserRef, val chatItems: List<AChatItem>): CR()
   @Serializable @SerialName("chatItemUpdated") class ChatItemUpdated(val user: UserRef, val chatItem: AChatItem? = null, val chatItemUpdate: AChatItemUpdate? = null): CR()
+  @Serializable @SerialName("chatItemTextUpdated") class ChatItemTextUpdated(val user: UserRef, val chatItemText: ChatItemText): CR()
   @Serializable @SerialName("chatItemNotChanged") class ChatItemNotChanged(val user: UserRef, val chatItem: AChatItem): CR()
   @Serializable @SerialName("chatItemReaction") class ChatItemReaction(val user: UserRef, val added: Boolean, val reaction: ACIReaction): CR()
   @Serializable @SerialName("reactionMembers") class ReactionMembers(val user: UserRef, val memberReactions: List<MemberReaction>): CR()
@@ -7194,6 +7210,7 @@ sealed class CR {
     is ChatMsgContent -> "chatMsgContent"
     is ChatItemsStatusesUpdated -> "chatItemsStatusesUpdated"
     is ChatItemUpdated -> "chatItemUpdated"
+    is ChatItemTextUpdated -> "chatItemTextUpdated"
     is ChatItemNotChanged -> "chatItemNotChanged"
     is ChatItemReaction -> "chatItemReaction"
     is ReactionMembers -> "reactionMembers"
@@ -7391,6 +7408,7 @@ sealed class CR {
     is ChatMsgContent -> withUser(user, msgContent.toString())
     is ChatItemsStatusesUpdated -> withUser(user, chatItems.joinToString("\n") { json.encodeToString(it) })
     is ChatItemUpdated -> withUser(user, "chatItem: ${json.encodeToString(chatItem)}\nchatItemUpdate: ${json.encodeToString(chatItemUpdate)}")
+    is ChatItemTextUpdated -> withUser(user, json.encodeToString(chatItemText))
     is ChatItemNotChanged -> withUser(user, json.encodeToString(chatItem))
     is ChatItemReaction -> withUser(user, "added: $added\n${json.encodeToString(reaction)}")
     is ReactionMembers -> withUser(user, "memberReactions: ${json.encodeToString(memberReactions)}")

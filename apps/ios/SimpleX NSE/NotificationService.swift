@@ -29,6 +29,7 @@ public enum NSENotificationData {
     case contactConnected(_ user: any UserLike, _ contact: Contact)
     case contactRequest(_ user: any UserLike, _ contactRequest: UserContactRequest)
     case messageReceived(_ user: any UserLike, _ cInfo: ChatInfo, _ cItem: ChatItem, _ unreadChange: Int)
+    case textUpdated(_ user: any UserLike, _ itemText: ChatItemText)
     case callInvitation(_ invitation: RcvCallInvitation)
     case msgInfo(NtfMsgAckInfo)
     case silentMsg
@@ -48,6 +49,7 @@ public enum NSENotificationData {
         case let .contactConnected(user, contact): createContactConnectedNtf(user, contact, badgeCount)
         case let .contactRequest(user, contactRequest): createContactRequestNtf(user, contactRequest, badgeCount)
         case let .messageReceived(user, cInfo, cItem, _): createMessageReceivedNtf(user, cInfo, cItem, badgeCount)
+        case let .textUpdated(user, itemText): createTextUpdatedNtf(user, itemText, badgeCount)
         case let .callInvitation(invitation): createCallInvitationNtf(invitation, badgeCount)
         case .msgInfo: UNMutableNotificationContent()
         case .silentMsg: UNMutableNotificationContent()
@@ -62,6 +64,7 @@ public enum NSENotificationData {
         case .contactConnected: self
         case .contactRequest: self
         case .messageReceived: self
+        case .textUpdated: self
         case .callInvitation: self
         case .msgInfo: nil
         case .silentMsg: nil
@@ -73,6 +76,7 @@ public enum NSENotificationData {
     var newMsgNtf: NSENotificationData? {
         switch self {
         case .messageReceived: self
+        case .textUpdated: self
         default: nil
         }
     }
@@ -801,6 +805,12 @@ class NotificationService: UNNotificationServiceExtension {
                     seenChatIds.insert(chat.id)
                     chatsNames.append(chat.chatViewName)
                 }
+            case let .textUpdated(user, itemText):
+                if seenChatIds.isEmpty { userId = user.userId }
+                if !seenChatIds.contains(itemText.chatInfo.id) {
+                    seenChatIds.insert(itemText.chatInfo.id)
+                    chatsNames.append(itemText.chatInfo.chatViewName)
+                }
             default: ()
             }
         }
@@ -1086,6 +1096,9 @@ func receivedMsgNtf(_ res: NSEChatEvent) async -> (String, NSENotificationData)?
             .noNtf
         }
         return (itemNtfEntityId(cInfo, cItem), ntf)
+    case let .chatItemTextUpdated(user, itemText):
+        let ntf: NSENotificationData = itemText.notify ? .textUpdated(user, itemText) : .noNtf
+        return (ntfEntityId(itemText.chatInfo, itemText.forwardedByMember ?? itemText.chatDir.groupMemberId), ntf)
     case let .duplicateGroupMessage(_, member):
         return (member.id, .noNtf)
     case let .rcvFileSndCancelled(_, aChatItem, _):
@@ -1111,8 +1124,11 @@ func receivedMsgNtf(_ res: NSEChatEvent) async -> (String, NSENotificationData)?
 }
 
 func itemNtfEntityId(_ cInfo: ChatInfo, _ cItem: ChatItem) -> String {
-    if case let .group(groupInfo, _) = cInfo,
-       let memberId = cItem.meta.forwardedByMember ?? cItem.chatDir.groupMemberId {
+    ntfEntityId(cInfo, cItem.meta.forwardedByMember ?? cItem.chatDir.groupMemberId)
+}
+
+func ntfEntityId(_ cInfo: ChatInfo, _ memberId: Int64?) -> String {
+    if case let .group(groupInfo, _) = cInfo, let memberId {
         groupMemberEntityId(groupInfo.groupId, memberId)
     } else {
         cInfo.id
