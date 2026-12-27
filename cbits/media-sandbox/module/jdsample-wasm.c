@@ -4,12 +4,9 @@
 #include "jsimd.h"
 
 #include <wasm_simd128.h>
+#include "jsimd-wasm.h"
 
 #ifdef WITH_SIMD
-
-typedef struct {
-  v128_t low, high;
-} Wide;
 
 static inline Wide widened(const JSAMPLE *samples)
 {

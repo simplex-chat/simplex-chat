@@ -6,7 +6,7 @@
 #include "jsimddct.h"
 
 #include <wasm_simd128.h>
-#include "jdct-wasm.h"
+#include "jsimd-wasm.h"
 
 #ifdef WITH_SIMD
 

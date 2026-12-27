@@ -1,5 +1,5 @@
-#ifndef SANDBOX_JDCT_WASM_H
-#define SANDBOX_JDCT_WASM_H
+#ifndef SANDBOX_JSIMD_WASM_H
+#define SANDBOX_JSIMD_WASM_H
 
 #include <stdint.h>
 #include <wasm_simd128.h>
