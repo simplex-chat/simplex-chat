@@ -6,6 +6,7 @@ import subprocess
 import sys
 import urllib.error
 import urllib.request
+from datetime import date
 from pathlib import Path
 from typing import Iterable, NamedTuple, Optional
 
@@ -14,6 +15,7 @@ REPOSITORY = "https://github.com/simplex-chat/simplex-chat.git"
 RECORD = "https://api.github.com/repos/simplex-chat/simplex-chat-test/contents/release.json"
 PROPERTIES = "apps/multiplatform/gradle.properties"
 PBXPROJ = "apps/ios/SimpleX.xcodeproj/project.pbxproj"
+METAINFO = "scripts/flatpak/chat.simplex.simplex.metainfo.xml"
 KINDS = ("beta", "stable", "stable new", "tag")
 PLATFORMS = ("android", "desktop", "ios")
 USAGE = """usage: python3 scripts/release.py beta | stable | stable new [android] [desktop] [ios]
@@ -21,6 +23,8 @@ USAGE = """usage: python3 scripts/release.py beta | stable | stable new [android
 """
 TAG = re.compile(r"v(\d+)\.(\d+)\.(\d+)(?:-beta\.(\d+))?")
 NAME = re.compile(r"(\d+)\.(\d+)(?:\.(\d+))?(?:-beta\.(\d+))?")
+FLATPAK_RELEASE = re.compile(r'^ *<release version="([^"]*)" date="[^"]*">\n.*?^ *</release>\n', re.M | re.S)
+NEW_IN = re.compile(r"New in v\d+(?:\.\d+)*(?:-v?\d+(?:\.\d+)*)?")
 
 
 class Failure(Exception):
@@ -198,6 +202,19 @@ def set_properties(version: Version, numbers: Builds, platforms: list[str]) -> N
     path.write_bytes(properties.encode())
 
 
+def flatpak_metainfo(version: Version, today: str) -> str:
+    metainfo = (ROOT / METAINFO).read_bytes().decode()
+    latest = FLATPAK_RELEASE.search(metainfo)
+    if latest is None:
+        raise Failure(f"{METAINFO} has no release")
+    release = version.tag.removeprefix("v")
+    if latest[1] == release:
+        return metainfo
+    entry = re.sub(r'version="[^"]*" date="[^"]*"', f'version="{release}" date="{today}"', latest[0], count=1)
+    entry = NEW_IN.sub(f"New in v{version.major}.{version.minor}" + (f"-{version.name}" if version.patch else ""), entry, count=1)
+    return metainfo[: latest.start()] + entry + metainfo[latest.start() :]
+
+
 def assign(kind: str, platforms: list[str]) -> str:
     commits = release_commits()
     stable = last_stable(commits)
@@ -206,10 +223,13 @@ def assign(kind: str, platforms: list[str]) -> str:
     head = committed_builds("HEAD")
     working = builds((ROOT / PROPERTIES).read_text(), (ROOT / PBXPROJ).read_text())
     numbers = next_builds(platforms, head, working, recorded_builds(), android_floor)
+    metainfo = flatpak_metainfo(version, date.today().isoformat()) if version.beta is None and "desktop" in platforms else None
     if "ios" in platforms:
         run_script("scripts/ios/update-pbxproj.sh")
         run_script("scripts/ios/update-version.sh", str(numbers.ios), version.ios_name)
     set_properties(version, numbers, platforms)
+    if metainfo is not None:
+        (ROOT / METAINFO).write_bytes(metainfo.encode())
     return subject(version, head, numbers)
 
 

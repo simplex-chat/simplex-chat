@@ -1994,7 +1994,7 @@ jobs:
   release-numbers:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
-    environment: internal-release
+    environment: release-numbers
     steps:
       - name: Checkout Code
         uses: actions/checkout@v6
