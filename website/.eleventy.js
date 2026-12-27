@@ -432,12 +432,13 @@ module.exports = function (ty) {
   ty.addPlugin(pluginRss)
 
   const unknownStrings = new Set()
+  const unspacedLineBreak = /(?<!^|[\s\p{Script_Extensions=Han}\p{Script_Extensions=Hiragana}\p{Script_Extensions=Katakana}](?:<\/[a-z]+>)*)<br>/gu
 
   ty.addFilter("i18n", function (key, _data, lang) {
     const locale = lang || (this.page || this.ctx.page)?.url?.split("/")[1]
     const strings = translations[key] || {}
     if (strings.en === undefined) unknownStrings.add(key)
-    return (strings[locale] ?? strings.en ?? key).replaceAll("<br>", " <br>")
+    return (strings[locale] ?? strings.en ?? key).replace(unspacedLineBreak, " <br>")
   })
 
   ty.addFilter("translated", (lang, url) => {

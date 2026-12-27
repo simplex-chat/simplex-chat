@@ -73,11 +73,10 @@ flowchart LR
 
 ### Spaces at line breaks
 
-Home page: `index-nextweb-h2` gets a space before `<br>`, as the hero heading does.
-
-Every page, in a separate commit:
-
-- `.eleventy.js`, filter `i18n`: a space before each `<br>` of translated strings, which replaces the two `replace` filters of the home page.
+- `.eleventy.js`, filter `i18n`: a space before each `<br>` of translated strings, which replaces the `replace` filter of the home page's hero heading. No space is added:
+  - at the start of a string;
+  - after a space;
+  - after a Chinese or Japanese character or punctuation mark, also when closing tags are between them.
 - A space before `<br>` after a word in templates:
   - the desktop app button of the home page;
   - the hero heading, the users heading, the closing heading and the closing line of the crowdfunding page;
@@ -86,7 +85,7 @@ Every page, in a separate commit:
 
 ```mermaid
 flowchart LR
-  T["string of langs/*.json"] --> I["filter i18n"] --> R["a space before each br tag"] --> P["page HTML"]
+  T["string of langs/*.json"] --> I["filter i18n"] --> R["a space before each br tag after a word"] --> P["page HTML"]
 ```
 
 ### F-Droid description
