@@ -70,7 +70,7 @@ All data is stored on your device, and the app data is not included in iOS or An
 
 ## Does SimpleX hide my IP address?
 
-Yes. Your contacts do not see your IP address, because messages pass through servers. Since v6.0 (August 2024), when your contact's server is not one of the servers in your app's network settings, your app sends the message through one of your servers, so the server your contact chose does not see your IP address either. To also hide your IP address from the servers that your app connects to, use Tor through a SOCKS proxy, such as Orbot. Details: [FAQ](https://simplex.chat/faq.md#does-simplex-protect-my-ip-address), [private message routing](https://simplex.chat/blog/20240604-simplex-chat-v5.8-private-message-routing-chat-themes.md#private-message-routing).
+Yes. Your contacts do not see your IP address, because messages pass through servers. Your app sends each message through one of your servers, so the server that your contact chose does not see your IP address either. This private message routing is on by default since v6.0 (August 2024), and current versions use it for every message. To also hide your IP address from the servers that your app connects to, use Tor through a SOCKS proxy, such as Orbot. Details: [FAQ](https://simplex.chat/faq.md#does-simplex-protect-my-ip-address), [private message routing](https://simplex.chat/blog/20240604-simplex-chat-v5.8-private-message-routing-chat-themes.md#private-message-routing).
 
 ## Who controls the network?
 
