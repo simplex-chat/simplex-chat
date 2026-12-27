@@ -2544,7 +2544,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
           withStore (\db -> liftIO (getGroupItemCont db user gInfo (groupMemberId' <$> m_) sharedMsgId) >>= mapM (continueGroupItem db)) >>= \case
             Nothing -> (Nothing, False) <$ logInfo "x.msg.cont: no parts expected"
             Just (Left rejected) -> (Nothing, False) <$ rejected
-            Just (Right itemText@ChatItemText {chatInfo = GroupChat _ scopeInfo, chatDir, itemPartial}) -> do
+            Just (Right (itemText@ChatItemText {chatDir, itemPartial}, scopeInfo)) -> do
               toView $ CEvtChatItemTextUpdated user $ AChatItemText SCTGroup itemText
               let completed = isNothing itemPartial
               pure (Just (infoToDeliveryContext gInfo scopeInfo (isChannelDir chatDir) :: DeliveryTaskContext) {updateNotification = notify && completed}, completed)
@@ -2560,21 +2560,23 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               updateItemCont db ic ItemContUpdate {msgContent = mc', hasLink = msgContentHasLink mc' ft, userMention = userMention', mentions, nextParts}
               when mentionAdded $ forM_ scopeInfo $ \si -> updateGroupScopeUnreadStats db cxt user gInfo si (0, 0, -1)
               pure
-                ChatItemText
-                  { chatInfo = GroupChat gInfo scopeInfo,
-                    chatItemId = itemId,
-                    chatDir,
-                    forwardedByMember,
-                    text = msgContentText mc',
-                    formattedText = ft,
-                    markdownBlocks = blocks,
-                    mentions,
-                    userMention = userMention',
-                    mentionAdded,
-                    notify = mentionAdded && enableNtfs == MFMentions && not deleted && priority /= MPSilent,
-                    itemPartial = justTrue $ isJust nextParts,
-                    addedText = Just contText
-                  }
+                ( ChatItemText
+                    { chatInfo = GroupChat gInfo scopeInfo,
+                      chatItemId = itemId,
+                      chatDir,
+                      forwardedByMember,
+                      text = msgContentText mc',
+                      formattedText = ft,
+                      markdownBlocks = blocks,
+                      mentions,
+                      userMention = userMention',
+                      mentionAdded,
+                      notify = mentionAdded && enableNtfs == MFMentions && not deleted && priority /= MPSilent,
+                      itemPartial = justTrue $ isJust nextParts,
+                      addedText = Just contText
+                    },
+                  scopeInfo
+                )
           where
             continued = do
               (mc', md@(ParsedMarkdown ft _), nextParts) <- continuedItem contText ic
