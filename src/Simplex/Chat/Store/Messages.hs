@@ -2581,9 +2581,9 @@ getAllChatItems db cxt user@User {userId} pagination search_ = do
           )
           (userId, CISRcvNew)
 
-getChatItemIdsByAgentMsgId :: DB.Connection -> Int64 -> AgentMsgId -> IO [(ChatItemId, Maybe MsgPartRole)]
+getChatItemIdsByAgentMsgId :: DB.Connection -> Int64 -> AgentMsgId -> IO [(ChatItemId, MessageId, Maybe (ItemContinuations 'MDSnd))]
 getChatItemIdsByAgentMsgId db connId msgId =
-  map toPartRole
+  map (\(itemId, msgId', conts_) -> (itemId, msgId', decodeJSON =<< conts_))
     <$> DB.query
       db
       [sql|
@@ -2597,15 +2597,6 @@ getChatItemIdsByAgentMsgId db connId msgId =
         )
       |]
       (connId, msgId)
-  where
-    toPartRole :: (ChatItemId, MessageId, Maybe Text) -> (ChatItemId, Maybe MsgPartRole)
-    toPartRole (itemId, msgId', blocks_) = (itemId, partRole msgId' =<< decodeJSON =<< blocks_)
-    partRole :: MessageId -> ItemContinuations 'MDSnd -> Maybe MsgPartRole
-    partRole msgId' SndContinuations {blockMsgIds}
-      | msgId' == L.head blockMsgIds = Just MPRFirst
-      | msgId' == L.last blockMsgIds = Just MPRLast
-      | msgId' `elem` blockMsgIds = Just MPRMiddle
-      | otherwise = Nothing
 
 updateDirectChatItemStatus :: forall d. MsgDirectionI d => DB.Connection -> User -> Contact -> ChatItemId -> CIStatus d -> ExceptT StoreError IO (ChatItem 'CTDirect d)
 updateDirectChatItemStatus db user@User {userId} ct@Contact {contactId} itemId itemStatus = do
@@ -2747,10 +2738,10 @@ getDirectChatItemBySharedMsgId db user@User {userId} contactId sharedMsgId = do
   itemId <- getDirectChatItemIdBySharedMsgId_ db userId contactId sharedMsgId
   getDirectChatItem db user contactId itemId
 
-getDirectChatItemsByAgentMsgId :: DB.Connection -> User -> ContactId -> Int64 -> AgentMsgId -> IO [(CChatItem 'CTDirect, Maybe MsgPartRole)]
+getDirectChatItemsByAgentMsgId :: DB.Connection -> User -> ContactId -> Int64 -> AgentMsgId -> IO [(CChatItem 'CTDirect, MessageId, Maybe (ItemContinuations 'MDSnd))]
 getDirectChatItemsByAgentMsgId db user contactId connId msgId = do
   itemIds <- getChatItemIdsByAgentMsgId db connId msgId
-  catMaybes <$> mapM (\(itemId, partRole) -> eitherToMaybe . fmap (,partRole) <$> runExceptT (getDirectChatItem db user contactId itemId)) itemIds
+  catMaybes <$> mapM (\(itemId, msgId', conts_) -> eitherToMaybe . fmap (,msgId',conts_) <$> runExceptT (getDirectChatItem db user contactId itemId)) itemIds
 
 getDirectChatItemIdBySharedMsgId_ :: DB.Connection -> UserId -> Int64 -> SharedMsgId -> ExceptT StoreError IO Int64
 getDirectChatItemIdBySharedMsgId_ db userId contactId sharedMsgId =
@@ -3247,10 +3238,10 @@ getGroupMemberCIBySharedMsgId db user@User {userId} g@GroupInfo {groupId} member
         (GCUserMember, userId, groupId, memberId, sharedMsgId)
   getGroupCIWithReactions db user g itemId
 
-getGroupChatItemsByAgentMsgId :: DB.Connection -> User -> GroupInfo -> Int64 -> AgentMsgId -> IO [(CChatItem 'CTGroup, Maybe MsgPartRole)]
+getGroupChatItemsByAgentMsgId :: DB.Connection -> User -> GroupInfo -> Int64 -> AgentMsgId -> IO [(CChatItem 'CTGroup, MessageId, Maybe (ItemContinuations 'MDSnd))]
 getGroupChatItemsByAgentMsgId db user g connId msgId = do
   itemIds <- getChatItemIdsByAgentMsgId db connId msgId
-  catMaybes <$> mapM (\(itemId, partRole) -> eitherToMaybe . fmap (,partRole) <$> runExceptT (getGroupChatItem db user g itemId)) itemIds
+  catMaybes <$> mapM (\(itemId, msgId', conts_) -> eitherToMaybe . fmap (,msgId',conts_) <$> runExceptT (getGroupChatItem db user g itemId)) itemIds
 
 getGroupChatItem :: DB.Connection -> User -> GroupInfo -> ChatItemId -> ExceptT StoreError IO (CChatItem 'CTGroup)
 getGroupChatItem db User {userId, userContactId} g@GroupInfo {groupId} itemId = ExceptT $ do

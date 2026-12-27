@@ -1354,7 +1354,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
         updateGroupItemsErrorStatus :: DB.Connection -> AgentMsgId -> GroupMemberId -> GroupSndStatus -> IO ()
         updateGroupItemsErrorStatus db msgId groupMemberId newStatus = do
           itemIds <- getChatItemIdsByAgentMsgId db connId msgId
-          forM_ itemIds $ \(itemId, partRole_) -> updateGroupMemSndStatus' db itemId partRole_ groupMemberId newStatus
+          forM_ itemIds $ \(itemId, msgId', conts_) -> updateGroupMemSndStatus' db itemId msgId' conts_ groupMemberId newStatus
         getAutoReplyMsg = do
           let GroupInfo {businessChat} = gInfo
               GroupMember {memberId = joiningMemberId} = m
@@ -4326,42 +4326,43 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
       items <- liftIO $ getDirectChatItemsByAgentMsgId db user contactId connId msgId
       catMaybes <$> mapM updateItem items
       where
-        updateItem :: (CChatItem 'CTDirect, Maybe MsgPartRole) -> ExceptT StoreError IO (Maybe (ChatItem 'CTDirect 'MDSnd))
+        updateItem :: (CChatItem 'CTDirect, MessageId, Maybe (ItemContinuations 'MDSnd)) -> ExceptT StoreError IO (Maybe (ChatItem 'CTDirect 'MDSnd))
         updateItem = \case
-          (CChatItem SMDSnd ChatItem {meta = CIMeta {itemStatus = CISSndRcvd _ _}}, Nothing) -> pure Nothing
-          (CChatItem SMDSnd ChatItem {meta = CIMeta {itemId, itemStatus}}, Nothing)
+          (CChatItem SMDSnd ChatItem {meta = CIMeta {itemId, itemStatus}}, msgId', Just SndContinuations {blockMsgIds})
+            | msgId' `elem` blockMsgIds -> case partStatus msgId' blockMsgIds of
+                Just partStatus'
+                  | partStatus' /= itemStatus && replacesPartStatus (msgId' == L.head blockMsgIds) itemStatus partStatus' ->
+                      Just <$> updateDirectChatItemStatus db user ct itemId partStatus'
+                _ -> pure Nothing
+          (CChatItem SMDSnd ChatItem {meta = CIMeta {itemStatus = CISSndRcvd _ _}}, _, _) -> pure Nothing
+          (CChatItem SMDSnd ChatItem {meta = CIMeta {itemId, itemStatus}}, _, _)
             | itemStatus == newStatus -> pure Nothing
             | otherwise -> Just <$> updateDirectChatItemStatus db user ct itemId newStatus
-          (CChatItem SMDSnd ChatItem {meta = CIMeta {itemId, itemStatus}}, Just partRole) -> case partStatus partRole of
-            Just partStatus'
-              | partStatus' /= itemStatus && replacesPartStatus partRole itemStatus partStatus' ->
-                  Just <$> updateDirectChatItemStatus db user ct itemId partStatus'
-            _ -> pure Nothing
           _ -> pure Nothing
-        partStatus :: MsgPartRole -> Maybe (CIStatus 'MDSnd)
-        partStatus partRole = case (partRole, newStatus) of
-          (MPRFirst, CISSndSent _) -> Just $ CISSndSent SSPPartial
-          (MPRFirst, CISSndRcvd rcptStatus _) -> Just $ CISSndRcvd rcptStatus SSPPartial
-          (MPRMiddle, CISSndError _) -> Just newStatus
-          (MPRMiddle, _) -> Nothing
+        partStatus :: MessageId -> NonEmpty MessageId -> Maybe (CIStatus 'MDSnd)
+        partStatus msgId' blockMsgIds = case newStatus of
+          CISSndSent _ | msgId' == L.head blockMsgIds -> Just $ CISSndSent SSPPartial
+          CISSndRcvd rcptStatus _ | msgId' == L.head blockMsgIds -> Just $ CISSndRcvd rcptStatus SSPPartial
+          CISSndError _ -> Just newStatus
+          _ | msgId' /= L.head blockMsgIds && msgId' /= L.last blockMsgIds -> Nothing
           _ -> Just newStatus
-        replacesPartStatus :: MsgPartRole -> CIStatus 'MDSnd -> CIStatus 'MDSnd -> Bool
-        replacesPartStatus partRole prevStatus partStatus' = case (prevStatus, partStatus') of
+        replacesPartStatus :: Bool -> CIStatus 'MDSnd -> CIStatus 'MDSnd -> Bool
+        replacesPartStatus firstBlock prevStatus partStatus' = case (prevStatus, partStatus') of
           (CISSndRcvd _ SSPComplete, _) -> False
-          (CISSndSent SSPPartial, CISSndError _) -> partRole /= MPRFirst
-          (CISSndRcvd _ SSPPartial, CISSndError _) -> partRole /= MPRFirst
+          (CISSndSent SSPPartial, CISSndError _) -> not firstBlock
+          (CISSndRcvd _ SSPPartial, CISSndError _) -> not firstBlock
           (_, CISSndError _) -> True
           (CISSndError _, _) -> False
           (CISSndRcvd _ SSPPartial, CISSndRcvd _ SSPComplete) -> True
           (CISSndRcvd {}, _) -> False
           _ -> True
 
-    updateGroupMemSndStatus' :: DB.Connection -> ChatItemId -> Maybe MsgPartRole -> GroupMemberId -> GroupSndStatus -> IO Bool
-    updateGroupMemSndStatus' db itemId partRole_ groupMemberId newStatus =
+    updateGroupMemSndStatus' :: DB.Connection -> ChatItemId -> MessageId -> Maybe (ItemContinuations 'MDSnd) -> GroupMemberId -> GroupSndStatus -> IO Bool
+    updateGroupMemSndStatus' db itemId msgId' conts_ groupMemberId newStatus =
       runExceptT (getGroupSndStatus db itemId groupMemberId) >>= \case
-        Right memStatus | Just partRole <- partRole_ -> case partStatus partRole of
+        Right memStatus | Just SndContinuations {blockMsgIds} <- conts_, msgId' `elem` blockMsgIds -> case partStatus blockMsgIds of
           Just partStatus'
-            | partStatus' /= memStatus && replacesPartStatus partRole memStatus partStatus' ->
+            | partStatus' /= memStatus && replacesPartStatus (msgId' == L.head blockMsgIds) memStatus partStatus' ->
                 updateGroupSndStatus db itemId groupMemberId partStatus' $> True
           _ -> pure False
         Right (GSSRcvd _ _) -> pure False
@@ -4370,18 +4371,18 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
           | otherwise -> updateGroupSndStatus db itemId groupMemberId newStatus $> True
         _ -> pure False
       where
-        partStatus :: MsgPartRole -> Maybe GroupSndStatus
-        partStatus partRole = case (partRole, newStatus) of
-          (MPRFirst, GSSSent _) -> Just $ GSSSent SSPPartial
-          (MPRFirst, GSSRcvd rcptStatus _) -> Just $ GSSRcvd rcptStatus SSPPartial
-          (MPRMiddle, GSSError _) -> Just newStatus
-          (MPRMiddle, _) -> Nothing
+        partStatus :: NonEmpty MessageId -> Maybe GroupSndStatus
+        partStatus blockMsgIds = case newStatus of
+          GSSSent _ | msgId' == L.head blockMsgIds -> Just $ GSSSent SSPPartial
+          GSSRcvd rcptStatus _ | msgId' == L.head blockMsgIds -> Just $ GSSRcvd rcptStatus SSPPartial
+          GSSError _ -> Just newStatus
+          _ | msgId' /= L.head blockMsgIds && msgId' /= L.last blockMsgIds -> Nothing
           _ -> Just newStatus
-        replacesPartStatus :: MsgPartRole -> GroupSndStatus -> GroupSndStatus -> Bool
-        replacesPartStatus partRole prevStatus partStatus' = case (prevStatus, partStatus') of
+        replacesPartStatus :: Bool -> GroupSndStatus -> GroupSndStatus -> Bool
+        replacesPartStatus firstBlock prevStatus partStatus' = case (prevStatus, partStatus') of
           (GSSRcvd _ SSPComplete, _) -> False
-          (GSSSent SSPPartial, GSSError _) -> partRole /= MPRFirst
-          (GSSRcvd _ SSPPartial, GSSError _) -> partRole /= MPRFirst
+          (GSSSent SSPPartial, GSSError _) -> not firstBlock
+          (GSSRcvd _ SSPPartial, GSSError _) -> not firstBlock
           (_, GSSError _) -> True
           (GSSError _, _) -> False
           (GSSRcvd _ SSPPartial, GSSRcvd _ SSPComplete) -> True
@@ -4400,12 +4401,12 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
       pure $ map (gItem scopeInfo) cis
       where
         gItem scopeInfo ci = AChatItem SCTGroup SMDSnd (GroupChat gInfo scopeInfo) ci
-        updateItem :: (CChatItem 'CTGroup, Maybe MsgPartRole) -> ExceptT StoreError IO (Maybe (ChatItem 'CTGroup 'MDSnd))
+        updateItem :: (CChatItem 'CTGroup, MessageId, Maybe (ItemContinuations 'MDSnd)) -> ExceptT StoreError IO (Maybe (ChatItem 'CTGroup 'MDSnd))
         updateItem = \case
-          (CChatItem SMDSnd ChatItem {meta = CIMeta {itemStatus = CISSndRcvd _ SSPComplete}}, _) -> pure Nothing
-          (CChatItem SMDSnd ChatItem {meta = CIMeta {itemId, itemStatus}}, partRole_) -> do
+          (CChatItem SMDSnd ChatItem {meta = CIMeta {itemStatus = CISSndRcvd _ SSPComplete}}, _, _) -> pure Nothing
+          (CChatItem SMDSnd ChatItem {meta = CIMeta {itemId, itemStatus}}, msgId', conts_) -> do
             forM_ viaProxy_ $ \viaProxy -> liftIO $ setGroupSndViaProxy db itemId groupMemberId viaProxy
-            memStatusChanged <- liftIO $ updateGroupMemSndStatus' db itemId partRole_ groupMemberId newMemStatus
+            memStatusChanged <- liftIO $ updateGroupMemSndStatus' db itemId msgId' conts_ groupMemberId newMemStatus
             if memStatusChanged
               then do
                 memStatusCounts <- liftIO $ getGroupSndStatusCounts db itemId

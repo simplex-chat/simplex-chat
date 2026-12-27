@@ -506,7 +506,7 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
 - Decision: an item's continuations are stored in one column, `item_continuations`, as JSON by the item's direction:
   - a received item: the parts still expected, the mentions of the whole text and whether the text is an edit's;
   - a sent long message: the message ids of its blocks, the head first.
-- A block's role in the delivery status (D40) is its place in the sent item's list.
+- The delivery status of a block (D40) is decided from its place in the sent item's list, with no type in between.
 - Date: 2026-12-27.
 - Place: the SimpleX group of the session, the owner's review of the block roles of #8555.
 - Shapes: part 3, sections 1.3, 1.7 and 5.

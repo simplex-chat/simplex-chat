@@ -226,23 +226,21 @@ Android and desktop apply it as master does; #8683 applies new items in the rece
 ### 1.7. The delivery status of the blocks (D40)
 
 ```haskell
--- Messages.hs: the role of a block of a new long message
-data MsgPartRole = MPRFirst | MPRMiddle | MPRLast
 data GroupSndStatus = ... | GSSSent {sndProgress :: SndCIStatusProgress}
   | GSSRcvd {msgRcptStatus :: MsgReceiptStatus, sndProgress :: SndCIStatusProgress} | ...
 -- Store/Messages.hs: the rows of a new long message's continuations and the item's SndContinuations
 insertItemContinuations :: DB.Connection -> ChatItemId -> MessageId -> NonEmpty SndMessage -> UTCTime -> IO ()
 -- the rows of an edit's continuations
 insertChatItemMessages :: DB.Connection -> ChatItemId -> [SndMessage] -> UTCTime -> IO ()
--- the role of the reported message by its place in the item's SndContinuations: the first, the last or another;
--- Nothing for a message not in them
-getChatItemIdsByAgentMsgId :: DB.Connection -> Int64 -> AgentMsgId -> IO [(ChatItemId, Maybe MsgPartRole)]
+-- the reported message's id and the item's SndContinuations, if any
+getChatItemIdsByAgentMsgId ::
+  DB.Connection -> Int64 -> AgentMsgId -> IO [(ChatItemId, MessageId, Maybe (ItemContinuations 'MDSnd))]
 ```
 
-`updateDirectItemsStatus'` and `updateGroupMemSndStatus'` in Subscriber.hs: a report of a block without a role is as on master.
-A report of a block with a role is first mapped by the role:
+`updateDirectItemsStatus'` and `updateGroupMemSndStatus'` in Subscriber.hs: a report of a message not in the item's
+`blockMsgIds` is as on master. A report of a block is first mapped by its place in `blockMsgIds`:
 
-| Role | "sent" | "received" | warning | error |
+| Block | "sent" | "received" | warning | error |
 |---|---|---|---|---|
 | first | partially sent | partially received | warning | error |
 | middle | no change | no change | no change | error |
@@ -651,7 +649,7 @@ Design choices of the build:
 `Messages.hs`:
 - `CIMeta`, `mkCIMeta`: `itemPartial`.
 - `SndMessage`: `msgConts`.
-- `MsgPartRole`; `GroupSndStatus` with `sndProgress`; `membersGroupItemStatus` counts partial statuses (1.7).
+- `GroupSndStatus` with `sndProgress`; `membersGroupItemStatus` counts partial statuses (1.7).
 
 `Messages/Batch.hs`:
 - an element over the limit, with its message body within the raw limit, is a batch of its own (D28), in:
@@ -705,7 +703,7 @@ Design choices of the build:
 - `messageUpdate`, `groupMessageUpdate`: `setItemContinuations` from the update; `updateChanged`.
 - `runDeliveryJobWorker`: the job's body over the limit compressed to it, once per job (D28).
 - `checkSendRcpt`: a receipt also for the continuation that completes a new message (section 4, D40).
-- `updateDirectItemsStatus'`, `updateGroupMemSndStatus'`: the reports of blocks by their roles (1.7, D40).
+- `updateDirectItemsStatus'`, `updateGroupMemSndStatus'`: the reports of blocks by their place in `blockMsgIds` (1.7, D40).
 
 `View.hs`:
 - `CEvtChatItemUpdated` of a partial item, not live, whose text only grows, with the same edit mark

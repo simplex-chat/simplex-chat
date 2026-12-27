@@ -1264,9 +1264,6 @@ instance ToJSON (ItemContinuations d) where
     RcvContinuations {nextParts, itemMentions, itemEdit} -> J.object ["nextParts" .= nextParts, "itemMentions" .= itemMentions, "itemEdit" .= itemEdit]
     SndContinuations {blockMsgIds} -> J.toJSON blockMsgIds
 
-data MsgPartRole = MPRFirst | MPRMiddle | MPRLast
-  deriving (Eq, Show)
-
 data NewRcvMessage e = NewRcvMessage
   { chatMsgEvent :: ChatMsgEvent e,
     verifiedMsg :: VerifiedMsg e,
