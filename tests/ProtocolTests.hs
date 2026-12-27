@@ -58,11 +58,11 @@ longMsgTests = describe "Long messages" $ do
     let evt = XMsgNew $ mcSimple $ MCText $ T.replicate 16000 "😀"
     splitLongMsg supportedChatVRange maxMoreParts evt `shouldBe` Nothing
   it "fills the first block of a text with lines" $ do
-    let text = T.intercalate "\n" $ replicate 16 $ T.replicate 999 "a"
-        evt = XMsgNew $ mcSimple $ MCText text
+    let multiline = T.intercalate "\n" $ replicate 16 $ T.replicate 999 "a"
+        evt = XMsgNew $ mcSimple $ MCText multiline
     Just (_, _, setText) <- pure $ eventText evt
     Just (headEvt, _) <- pure $ splitLongMsg supportedChatVRange maxMoreParts evt
-    (\(headText, _, _) -> headText) <$> eventText (headStart headEvt) `shouldBe` Just (fst $ splitAtJsonSize (blockRoom supportedChatVRange $ setText olderAppsLine $ Just maxParts) text)
+    (\(headText, _, _) -> headText) <$> eventText (headStart headEvt) `shouldBe` Just (fst $ splitAtJsonSize (blockRoom supportedChatVRange $ setText olderAppsLine $ Just maxParts) multiline)
   it "shows a group message partially received while a member received only its first block" $ do
     membersGroupItemStatus [(GSSRcvd MROk SSPComplete, 1), (GSSRcvd MROk SSPPartial, 1)] `shouldBe` CISSndRcvd MROk SSPPartial
     strDecode "snd_rcvd ok partial" `shouldBe` Right (GSSRcvd MROk SSPPartial)
