@@ -27,6 +27,8 @@ expect fun isAppVisibleAndFocused(): Boolean
 
 expect fun appLinkSchemeRegistered(): Boolean
 
+expect fun isUiUpdateRunning(): Boolean
+
 val appVersionInfo: Pair<String, Int?> = if (appPlatform == AppPlatform.ANDROID)
   BuildConfigCommon.ANDROID_VERSION_NAME to BuildConfigCommon.ANDROID_VERSION_CODE
 else
@@ -71,12 +73,14 @@ fun runMigrations() {
 enum class AppUpdatesChannel {
   DISABLED,
   STABLE,
-  BETA;
+  BETA,
+  INTERNAL;
 
   val text: String
     get() = when (this) {
       DISABLED -> generalGetString(MR.strings.app_check_for_updates_disabled)
       STABLE -> generalGetString(MR.strings.app_check_for_updates_stable)
       BETA -> generalGetString(MR.strings.app_check_for_updates_beta)
+      INTERNAL -> generalGetString(MR.strings.app_check_for_updates_internal)
     }
 }

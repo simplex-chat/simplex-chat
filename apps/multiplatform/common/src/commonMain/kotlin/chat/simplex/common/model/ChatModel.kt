@@ -557,17 +557,18 @@ object ChatModel {
     }
 
     fun updateChats(newChats: List<Chat>, keepingChatId: String? = null) {
+      val loadedChats = newChats.map { it.copy(countedItemId = it.chatItems.lastOrNull()?.id) }
       if (keepingChatId != null) {
         val chatToKeep = getChat(keepingChatId)
         val indexToRemove = newChats.indexOfFirst { it.id == keepingChatId }
         if (chatToKeep != null && indexToRemove != -1) {
-          val remainingNewChats = newChats.toMutableList().apply { removeAt(indexToRemove) }
+          val remainingNewChats = loadedChats.toMutableList().apply { removeAt(indexToRemove) }
           chats.replaceAll(listOf(chatToKeep) + remainingNewChats)
         } else {
-          chats.replaceAll(newChats)
+          chats.replaceAll(loadedChats)
         }
       } else {
-        chats.replaceAll(newChats)
+        chats.replaceAll(loadedChats)
       }
       popChatCollector.clear()
 
@@ -631,7 +632,7 @@ object ChatModel {
           chats[i] = chat.copy(
             chatItems = arrayListOf(previewItem(cInfo, chat, cItem)),
             chatStats =
-            if (cItem.meta.itemStatus is CIStatus.RcvNew && secondaryContextFilter == null) {
+            if (cItem.meta.itemStatus is CIStatus.RcvNew && secondaryContextFilter == null && (chat.countedItemId == null || cItem.id > chat.countedItemId)) {
               if (cInfo.countedForUser(cItem)) increaseUnreadCounter(rhId, currentUser.value!!)
               chat.chatStats.copy(unreadCount = chat.chatStats.unreadCount + 1, unreadMentions = if (cItem.meta.userMention) chat.chatStats.unreadMentions + 1 else chat.chatStats.unreadMentions, unreadSilent = if (cItem.meta.silent) chat.chatStats.unreadSilent + 1 else chat.chatStats.unreadSilent, unreadHighPriority = if (cItem.meta.highPriority) chat.chatStats.unreadHighPriority + 1 else chat.chatStats.unreadHighPriority)
             } else
@@ -1594,7 +1595,9 @@ data class Chat(
   val remoteHostId: Long?,
   val chatInfo: ChatInfo,
   val chatItems: List<ChatItem>,
-  val chatStats: ChatStats = ChatStats()
+  val chatStats: ChatStats = ChatStats(),
+  @Transient
+  val countedItemId: Long? = null
 ) {
   @Transient
   var popTs: Instant? = null
@@ -2005,6 +2008,8 @@ sealed class ChatInfo: SomeChat, NamedChat {
     is Group -> groupInfo.groupProfile.groupPreferences?.commands?.isNotEmpty() ?: false
     else -> false
   }
+
+  val commandsTappable: Boolean get() = useCommands && sndReady
 
   val menuCommands: List<ChatBotCommand> get() = when(this) {
     is Direct ->
@@ -5555,7 +5560,7 @@ sealed class Format {
   }
   @Serializable @SerialName("simplexName") class SimplexName(val nameInfo: SimplexNameInfo): Format()
   @Serializable @SerialName("chainAddressLink") class ChainAddressLink(val showText: String?, val chainAddress: ChainAddress, val shortAddress: String, val amount: String?, val walletUri: String): Format()
-  @Serializable @SerialName("command") class Command(val commandStr: String): Format()
+  @Serializable @SerialName("command") class Command(val commandStr: String, val edit: Boolean = false): Format()
   @Serializable @SerialName("mention") class Mention(val memberName: String): Format()
   @Serializable @SerialName("modal") class Modal(val modalName: String, val text: String): Format() {
     companion object {

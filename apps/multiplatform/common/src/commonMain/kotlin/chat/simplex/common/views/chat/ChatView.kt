@@ -1025,7 +1025,7 @@ fun ChatLayout(
         val chatInfo = chat?.chatInfo
         val oneHandUI = remember { appPrefs.oneHandUI.state }
         val chatBottomBar = remember { appPrefs.chatBottomBar.state }
-        val composeViewFocusRequester = remember { if (appPlatform.isDesktop) FocusRequester() else null }
+        val composeViewFocusRequester = remember { FocusRequester() }
         AdaptingBottomPaddingLayout(Modifier, CHAT_COMPOSE_LAYOUT_ID, composeViewHeight) {
           if (chat != null) {
             val selectionManager = LocalSelectionManager.current
@@ -1043,7 +1043,7 @@ fun ChatLayout(
                 }
               ) {
                 ChatItemsList(
-                  chatsCtx, remoteHostId, chat, unreadCount, composeState, composeViewHeight, searchValue,
+                  chatsCtx, remoteHostId, chat, unreadCount, composeState, composeViewFocusRequester, composeViewHeight, searchValue,
                   useLinkPreviews, linkMode, scrollToItemId, selectedChatItems, showMemberInfo, showChatInfo = info, loadMessages, deleteMessage, deleteMessages, archiveReports,
                   receiveFile, cancelFile, joinGroup, acceptCall, acceptFeature, openDirectChat, forwardItem,
                   updateContactStats, updateMemberStats, syncContactConnection, syncMemberConnection, findModelChat, findModelMember,
@@ -1060,7 +1060,7 @@ fun ChatLayout(
                     chatsCtx = chatsCtx,
                     rhId = remoteHostId,
                     composeState = composeState,
-                    composeViewFocusRequester = composeViewFocusRequester,
+                    composeViewFocusRequester = if (appPlatform.isDesktop) composeViewFocusRequester else null,
                     chatInfo = chatInfo,
                   )
                 }
@@ -1771,6 +1771,7 @@ fun BoxScope.ChatItemsList(
   chat: Chat,
   unreadCount: State<Int>,
   composeState: MutableState<ComposeState>,
+  composeViewFocusRequester: FocusRequester,
   composeViewHeight: State<Dp>,
   searchValue: State<String>,
   useLinkPreviews: Boolean,
@@ -1827,6 +1828,13 @@ fun BoxScope.ChatItemsList(
   val searchValueIsNotBlank = remember { derivedStateOf { searchValue.value.isNotBlank() || contentFilter.value != null } }
   val revealedItems = rememberSaveable(stateSaver = serializableSaver()) { mutableStateOf(setOf<Long>()) }
   val extendedItems = rememberSaveable(chatInfo.id, stateSaver = serializableSaver()) { mutableStateOf(setOf<Long>()) }
+  val replaceDraftWithCommand: (String) -> Unit = remember(composeState, useLinkPreviews, composeViewFocusRequester) {
+    { cmd ->
+      composeState.value = ComposeState(message = ComposeMessage(cmd), useLinkPreviews = useLinkPreviews, maxFileSize = composeState.value.maxFileSize)
+      try { composeViewFocusRequester.requestFocus() } catch (_: IllegalStateException) {}
+    }
+  }
+  val editCommandMsg = if (remember(composeState) { derivedStateOf { composeState.value.commandReplacesDraft } }.value) replaceDraftWithCommand else null
   // not using reversedChatItems inside to prevent possible derivedState bug in Compose when one derived state access can cause crash asking another derived state
   val mergedItems = remember(developerTools) {
     derivedStateOf {
@@ -2421,7 +2429,7 @@ fun BoxScope.ChatItemsList(
   }
 
   val manager = LocalSelectionManager.current
-  val modifier = if (appPlatform.isDesktop && manager != null) SelectionHandler(manager, listState, mergedItems, revealedItems, linkMode) else Modifier
+  val modifier = if (appPlatform.isDesktop && manager != null) SelectionHandler(manager, listState, mergedItems, revealedItems, linkMode, chatInfo.commandsTappable) else Modifier
 
   LazyColumnWithScrollBar(
     modifier.align(Alignment.BottomCenter),
@@ -2496,9 +2504,9 @@ fun BoxScope.ChatItemsList(
               if (top != null) scope.launch { listState.value.placeTopOfRow(item.id, top) }
             }
           }
-          ItemContext(selectionIndex = index, readMore = if (item.id in extendedItems.value) null else readMore, longText = remember(item.id) { mutableStateOf(false) })
+          ItemContext(selectionIndex = index, readMore = if (item.id in extendedItems.value) null else readMore, longText = remember(item.id) { mutableStateOf(false) }, editCommandMsg = editCommandMsg)
         } else {
-          ItemContext(selectionIndex = index)
+          ItemContext(selectionIndex = index, editCommandMsg = editCommandMsg)
         }
         CompositionLocalProvider(LocalItemContext provides itemContext) {
           ChatViewListItem(index == 0, rememberUpdatedState(range), showAvatar, item, itemSeparation, prevItemSeparationLargeGap, terminalGap, isRevealed) {
