@@ -3,7 +3,7 @@
 Part 3, for the agents who implement the work and for code reviewers.
 It follows [1-people.md](1-people.md) and [2-decisions.md](2-decisions.md).
 [questions.md](questions.md) lists the answered questions; none is open.
-The text file of D12, D15 and D16 is built with the alert texts of D16.
+The text as a file (U8, R11) is built in #8685, from master (D49).
 Paths are as in part 1; this part describes the code as built on `ep/long-messages-2x`.
 
 ## 1. Types
@@ -99,7 +99,8 @@ A continuation is sent to the apps as `CEvtChatItemUpdated`, with the item befor
 -- Messages.hs: the JSON of chat_items.item_continuations, by the item's direction
 data ItemContinuations (d :: MsgDirection) where
   -- the parts still expected and the mentions of the whole text
-  RcvContinuations :: {nextParts :: NonEmpty MsgPart, itemMentions :: Map MemberName MsgMention} -> ItemContinuations 'MDRcv
+  RcvContinuations ::
+    {nextParts :: NonEmpty MsgPart, itemMentions :: Map MemberName MsgMention} -> ItemContinuations 'MDRcv
   -- the message ids of the blocks of a new long message, the head first
   SndContinuations :: {blockMsgIds :: NonEmpty MessageId} -> ItemContinuations 'MDSnd
 -- Store/Messages.hs: the parts still expected and the mentions of the text;
@@ -160,45 +161,7 @@ continuedItem :: Text -> CChatItem c -> Either (CM ()) (ChatItem c 'MDRcv, MsgCo
 
 ### 1.5. Apps, the text as a file (D12, D15)
 
-```kotlin
-// views/chat/ComposeView.kt
-const val MAX_MSG_TEXT_LENGTH = 16_000
-// the second line MR.strings.text_file_saved_unencrypted while files are not encrypted (D30):
-// RemoteHostSessionState.Connected.hostEncryptsFiles of a linked phone, else appPrefs.privacyEncryptLocalFiles
-fun showSendTextAsFileAlert(sendAsFile: () -> Unit)
-// the composed message without its text, then textFile
-suspend fun sendMessageAsync(..., textFile: CryptoFile? = null): List<ChatItem>?
-// views/helpers/Utils.kt: generateNewFileName("message", "md", dir), message_<yyyyMMdd_HHmmss>.md (D29);
-// dir: app files, encrypted as set; tmpDir for a remote host, always encrypted with writeCryptoFile (D36)
-fun saveTextFile(text: String): CryptoFile?
-// model/SimpleXAPI.kt: the file with its key and nonce (D36)
-suspend fun storeRemoteFile(rhId: Long, storeEncrypted: Boolean?, localFile: CryptoFile): CryptoFile?
-```
-
-```haskell
--- Controller.hs: /store remote file <rhId>[ encrypt=on|off][ key=<key> nonce=<nonce>] <path> (D36)
-StoreRemoteFile {remoteHostId :: RemoteHostId, storeEncrypted :: Maybe Bool, localFile :: CryptoFile}
--- Remote/Types.hs: the phone's file encryption, for the alert (D30)
-RHSConnected {sessionCode :: Text, hostEncryptsFiles :: Bool}
--- Remote.hs: an encrypted file to a phone that does not encrypt is uploaded decrypted, then deleted;
--- to a phone that encrypts, it is uploaded as it is and kept encrypted (D36)
-storeRemoteFile :: RemoteHostId -> Maybe Bool -> CryptoFile -> CM CryptoFile
--- Remote/Protocol.hs, Remote/Transport.hs: the upload reads the file through CryptoFileHandle
-remoteStoreFile :: RemoteHostClient -> CryptoFile -> FilePath -> ExceptT RemoteProtocolError IO FilePath
-type EncryptedFile = ((CryptoFileHandle, Word32), LC.SbState)
-```
-
-```swift
-// Shared/Views/Chat/ComposeMessage/ComposeView.swift
-let MAX_MSG_TEXT_LENGTH = 16_000
-// UIAlertController: Cancel, Send as file as preferredAction;
-// the second line while privacyEncryptLocalFilesGroupDefault is off (D30)
-func showSendTextAsFileAlert(_ sendAsFile: @escaping () -> Void)
-private func sendMessageAsync(..., textFile: CryptoFile? = nil) async -> ChatItem?
-// SimpleXChat/ImageUtils.swift: generateNewFileName("message", "md"), message_<yyyyMMdd_HHmmss>.md (D29);
-// app files, encrypted as set
-public func saveTextFile(_ text: String) -> CryptoFile?
-```
+Built in #8685, from master (D49): `plans/2026-12-28-text-as-file.md` of that pull request.
 
 ### 1.6. Apps, an added mention (D37)
 
@@ -346,24 +309,7 @@ A text between one block and 16,000 characters is refused there by the core, whi
 
 ### 2.4. Send in the apps
 
-```
-compose state: a new or quoted message to a contact or a group
-  conditions:
-    no live message
-    the text over MAX_MSG_TEXT_LENGTH code points
-    the attachment, one of:
-      none
-      a link
-      images
-      videos
-      a file
-  Send: the alert; nothing is sent
-    Encrypt local files off: the alert's second line, "It will be saved unencrypted: Encrypt local files is off."
-    Cancel: the composed message stays
-    Send as file: saveTextFile; sendMessageAsync with text "" and textFile
-otherwise
-  Send: sendMessageAsync, as today
-```
+Built in #8685 (D49): the apps offer the text as a file when the core refuses a new message as too large.
 
 ## 3. Flows
 
@@ -449,15 +395,7 @@ The continuations in history have no envelope msgId, as file descriptions there.
 
 ### 3.5. The text as a file (D15)
 
-```mermaid
-flowchart LR
-  S["Send"] --> C{"new or quoted, text over 16,000 code points?"}
-  C -- no --> M["sendMessageAsync, as today"]
-  C -- yes --> A["the alert; a second line while Encrypt local files is off (D30)"]
-  A -- Cancel --> K["the composed message stays"]
-  A -- "Send as file" --> F["saveTextFile: message_yyyyMMdd_HHmmss.md, UTC (D29)"]
-  F --> T["sendMessageAsync: the attachment without its text, then the text file"]
-```
+Built in #8685 (D49).
 
 ### 3.6. An element over its batch limit (D28)
 
@@ -632,7 +570,6 @@ Design choices of the build:
 21. A continuation is one transaction (D44): the lookup of its parts, the item loaded as master loads it,
     and one UPDATE of the columns it changes; the item after it is built from the item before it.
     The sender is checked against the item's direction, as an edit's is.
-22. The commands that take a file read `key=<key> nonce=<nonce> <path>` with one parser, `cryptoFileP` (D46).
 
 `Protocol.hs` (section 1.1 and section 4):
 - the types and tags;
@@ -705,10 +642,6 @@ Design choices of the build:
   so an edit of a partial item shows as an edit, unless the item was edited before and the new text
   starts with the old one; a live item's continuations are hidden as its updates are.
 
-`Library/Commands.hs`, D46:
-- `cryptoFileP` reads `key=<key> nonce=<nonce> <path>`, as `Remote.hs` writes it;
-  `/file`, `/image`, `/_upload`, `/_download` and `/store remote file` use it.
-
 `Store/Messages.hs` (section 1.3):
 - `getPendingGroupMessages`: also reads `chat_msg_event`, and marks a continuation followed by a continuation silent.
 - `updateGroupChatItemModerated`: clears `item_continuations`, as a moderated item takes no continuation.
@@ -718,16 +651,6 @@ Design choices of the build:
 
 Plugin `src/messages.ts`:
 - `isLive`: true for `itemPartial` (section 4).
-
-Kotlin `views/chat/ComposeView.kt`, `views/helpers/Utils.kt`:
-- `showSendTextAsFileAlert`: the second line while Encrypt local files is off (D30);
-- `sendMessage`, `sendMessageAsync` (sections 1.5 and 2.4):
-  - the check on Send;
-  - with `textFile`, no text message: the attachment without its text, then `MCFile("")` with the text file;
-  - a quote goes with the first message.
-
-iOS `ComposeView.swift`, `SimpleXChat/ImageUtils.swift`:
-- `sendMessage`, `sendMessageAsync`: as Kotlin.
 
 Kotlin `model/ChatModel.kt`, `views/chat/ChatItemInfoView.kt`; iOS `SimpleXChat/ChatTypes.swift`, `ChatItemInfoView.swift`:
 - `GroupSndStatus` sent and received with `sndProgress`; a partial one shows the pale icon of a partial message status
@@ -890,27 +813,7 @@ Bots (U4, D20, D26):
   - "leaves out a long message until a later message of its sender".
 
 Apps:
-- R11, D15, D16: the same title, text and buttons in both apps; Send as file calls its action.
-  - Kotlin `LongMessageAlertTest.textOverLimitAlert`.
-  - iOS `LongMessageTests.testTextOverLimitAlert`.
-- R11, D30: with Encrypt local files off, the alert's text has the second line.
-  - Kotlin `LongMessageAlertTest.textOverLimitAlertUnencrypted`.
-  - iOS `LongMessageTests.testTextOverLimitAlertUnencrypted`.
-- R11, D15, D16, D29, D30: Kotlin `LongMessageAlertTest.imageWithTextOverLimitSentAsFile`, in `ComposeView`:
-  - Send shows the alert, with the same text as without an image, and the second line, as encryption is off;
-  - Send as file sends the image without its text, then the text file, in this order;
-  - the text file is named `message_<yyyyMMdd_HHmmss>.md`.
-- R11, D39: Kotlin `LongMessageAlertTest.linkWithTextOverLimitSentAsFile`, in `ComposeView`:
-  - Send as file of a text with a link preview sends only the text file.
-- R11, D15: Kotlin `LongMessageAlertTest.imageWithTextOverLimitCancelled`, in `ComposeView`:
-  - Cancel sends nothing and keeps the text and the image.
-- R11, D30: on a linked desktop, the second line follows the phone's setting, not the desktop's.
-  - Kotlin `LongMessageAlertTest.textOverLimitAlertLinkedPhoneEncrypts`: no second line.
-  - Kotlin `LongMessageAlertTest.textOverLimitAlertLinkedPhoneUnencrypted`: the second line.
-- R11, D36: `RemoteTests` "stores a locally encrypted file without a plain copy on the desktop":
-  - to a phone that does not encrypt: the phone has the plain text; the desktop has no file left;
-  - stored encrypted: the phone's file and the desktop's copy read with the same key;
-  - an encrypted file over 1 MB to a phone that does not encrypt: the phone has the plain text.
+- R11 and its decisions are tested in #8685.
 - R3, D37, D44: on the recorded events, Kotlin `ChatItemUpdateTest` and iOS `ChatItemUpdateTests`:
   - `mentionInContinuationNotifiesInModeMentions`: one notification with the whole text;
     the loaded item and the preview with the whole text; one unread mention;
@@ -920,26 +823,19 @@ Apps:
   - `mentionEditsInAnotherProfileChangeItsUnreadCount`: the added mention also notifies in another profile.
 - R3, D37: iOS `ChatItemUpdateTests.testExtensionShowsAddedMention`, for the NSE:
   `showNotification` of the continuations.
-- D46: `RemoteTests` "should send files from CLI to a host that encrypts files": `/f` from the desktop arrives whole.
 
 Device test plan, for what the unit tests do not reach:
 
-- R11, D15, on an iPhone: a text over 16,000 characters with an image.
-  - Send shows the alert.
-  - Send as file sends the image without its text, then the text file, named `message_<yyyyMMdd_HHmmss>.md`.
-  - Cancel keeps the text and the image.
-  - It is not a unit test:
-    - the send button has no label of its own (`SendMessageView.swift`, `sendMessageButton`);
-    - the unit-test build links the core as stubs (`scripts/ci/ios-stub-libs.sh`), so images are not resized there.
 - R2, R3, D17, D20, on an iPhone, with the app in the background: a long message from a contact and a long channel post.
   - One notification each, with the start of the text.
   - The message is whole when opened.
 
 ## 8. Order of work
 
-One pull request:
+This pull request:
 - the protocol;
 - the core;
-- the text file offer in both apps;
 - the tests;
 - the protocol docs.
+
+#8685, merged first: the text file offer in both apps and the encrypted upload from a linked desktop (D49).

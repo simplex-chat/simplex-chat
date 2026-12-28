@@ -1,7 +1,7 @@
 # Long messages: decisions
 
 The owner's decisions.
-D1 to D4, D7 to D20 and D22 to D48 were made for this plan.
+D1 to D4, D7 to D20 and D22 to D49 were made for this plan.
 D5 was made for `plans/2026-12-05-message-parts/` of the branch `ep/message-parts`, as its D9.
 It covers a case that this plan has too: a channel relay of an older version.
 
@@ -161,13 +161,13 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
 
 ### D16 (Q11). The alert's texts, the same in both apps
 - Decision:
-  - the title is "Message is too long";
-  - the text names the limit, then asks: "Over 16,000 characters. Send the text as a file?";
+  - the title is "Message is too large!";
+  - the text asks: "Send the text as a file?";
   - the text is the same with an image, a video or a file.
 - Both apps show the same title, text and buttons:
   - Cancel on the left closes the alert;
   - Send as file on the right is the default action.
-- Date: 2026-12-13; changed 2026-12-20.
+- Date: 2026-12-13; changed 2026-12-20 and 2026-12-28 (D49).
 - Place:
   - the decision page, Q11, option C, with a note that the apps must show the same alert, as Android does;
   - the change: the owner's review of #8555.
@@ -518,6 +518,16 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
 - Date: 2026-12-28.
 - Place: the SimpleX group of the session, the owner's review of #8555.
 - Shapes: part 3, sections 1.1, 1.3 and 4.
+
+### D49. The text as a file, in a pull request of its own
+- Decision: the offer to send the text as a file (D12) is built in #8685, from master, and merged first.
+  - It comes whenever the core refuses a new message as too large, not at a count of characters.
+  - The alert's title is "Message is too large!" and its text "Send the text as a file?", in both apps;
+    D16 is changed by it.
+  - The encrypted upload from a linked desktop (D36) and the parser of D46 go with it.
+- Date: 2026-12-28.
+- Place: the SimpleX group of the session, the owner's review of #8555, option A of the alert's text.
+- Shapes: R11; part 3, sections 1.5, 2.4, 3.5 and 8.
 
 ### D3. An update sends the whole message
 - Decision: an edit or another update sends the whole message.

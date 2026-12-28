@@ -99,9 +99,9 @@ A long post to a channel with an older relay:
 
 A text over the limit:
 - Today: refused as above; the app offers nothing more.
-- After, over 16,000 characters:
-  - an alert on Send offers to send the text as a file, after the image if there is one (D12, D15);
-  - its texts and buttons are the same in both apps (D16).
+- After, when the core refuses it as too large (#8685, D49):
+  - an alert offers to send the text as a file, after the image if there is one (D12, D15);
+  - its texts and buttons are the same in both apps (D16, D49).
 
 16,000 characters in 4 blocks:
 
@@ -291,18 +291,17 @@ Source: D2, D3 and D7.
 
 ### R11 (U8)
 
-- A new message to a contact or a group with a text over 16,000 characters (R10) is not sent.
-- An alert on Send, before anything is sent, offers to send the text as a file instead.
+- Built in #8685, from master, and merged first (D49).
+- A new message to a contact or a group that the core refuses as too large is not sent;
+  with this pull request, that is a text over 16,000 characters (R10) or over 4 blocks (R1).
+- An alert offers to send the text as a file instead.
 - The file is named `message_<yyyyMMdd_HHmmss>.md`, with the time of sending in UTC, as images are named.
 - With an image, a video or a file, the attachment is sent first without a caption, then the text file.
 - The link preview of the composed message is not sent.
 - Cancel keeps the composed message.
-- A text of 16,000 characters or fewer that is over 4 blocks (R1) is refused as today:
-  - "Message is too large!" (Kotlin `model/SimpleXAPI.kt:1286-1296`);
-  - "Error sending message" (`Shared/Model/SimpleXAPI.swift:587-601, 648-654`).
 - The alert is the same in both apps:
-  - the title: "Message is too long";
-  - the text: "Over 16,000 characters. Send the text as a file?", also with an attachment;
+  - the title: "Message is too large!";
+  - the text: "Send the text as a file?";
   - while "Encrypt local files" is off, a second line: "It will be saved unencrypted: Encrypt local files is off.";
   - Cancel on the left;
   - Send as file on the right, as the default action.
@@ -311,7 +310,7 @@ Source: D2, D3 and D7.
   - It encrypts the text file from memory and uploads it.
   - A phone that encrypts files stores it encrypted, and the desktop keeps its encrypted copy.
   - A phone that does not stores it plain, and the desktop keeps no copy.
-- Source: D12, D15, D16, D29, D30, D36 and D39.
+- Source: D12, D15, D16, D29, D30, D36, D39 and D49.
 
 ### R12 (U1, U2, U3)
 

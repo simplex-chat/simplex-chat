@@ -32,7 +32,6 @@ import Simplex.Chat.Remote.Types
 import Simplex.Chat.Types (ImageData (..))
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.File (CryptoFileArgs (..))
-import qualified Simplex.Messaging.Crypto.File as CF
 import Simplex.Messaging.Encoding (smpEncode)
 import Simplex.Messaging.Encoding.String (strEncode)
 import qualified Simplex.Messaging.TMap as TM
@@ -172,9 +171,7 @@ runRemoteTests = do
   it "sends messages" remoteMessageTest
   describe "remote files" $ do
     it "store/get/send/receive files" remoteStoreFileTest
-    it "stores a locally encrypted file without a plain copy on the desktop" remoteStoreEncryptedFileTest
     it "should send files from CLI without /store" remoteCLIFileTest
-    it "should send files from CLI to a host that encrypts files" remoteCLIEncryptedFileTest
   it "switches remote hosts" switchRemoteHostTest
   it "indicates remote hosts" indicateRemoteHostTest
   it "works with multiple profiles" multipleProfilesTest
@@ -381,7 +378,7 @@ remoteStoreFileTest =
 
       -- the host rejects a traversal name before draining the attachment; only calling the protocol
       -- directly can put such a name on the wire, as /store remote file sanitizes it controller-side
-      runExceptT (remoteStoreFile rhClient (CF.plain "tests/fixtures/test.pdf") "../x") >>= \case
+      runExceptT (remoteStoreFile rhClient "tests/fixtures/test.pdf" "../x") >>= \case
         Left (RPEInvalidBody _) -> pure ()
         r -> fail $ "expected RPEInvalidBody, got " <> show r
       doesFileExist (tmpFile mobile "x") `shouldReturn` False
@@ -560,41 +557,6 @@ remoteCLIFileTest = testRemote3 $ \compress mobile desktop bob -> withXFTPServer
 
   stopMobile mobile desktop
 
-remoteCLIEncryptedFileTest :: HasCallStack => ((Bool, Bool), TestParams) -> IO ()
-remoteCLIEncryptedFileTest = testRemote3 $ \compress mobile desktop bob -> withXFTPServer mobile $ do
-  mobile ##> ("/_files_folder " <> tmpFile mobile "mobile_files")
-  mobile <## "ok"
-  mobile ##> "/_files_encrypt on"
-  mobile <## "ok"
-  let bobFiles = tmpFile bob "bob_files/"
-  createDirectoryIfMissing True bobFiles
-
-  startRemote compress mobile desktop
-  contactBob desktop bob
-
-  desktop `send` "/f @bob tests/fixtures/test.jpg"
-  desktop <# "/f @bob test.jpg"
-  desktop <## "use /fc 1 to cancel sending"
-
-  bob <# "alice> sends file test.jpg (136.5 KiB / 139737 bytes)"
-  bob <## "use /fr 1 [<dir>/ | <path>] to receive it"
-  bob ##> ("/fr 1 " <> bobFiles)
-  concurrentlyN_
-    [ do
-        desktop <## "completed uploading file 1 (test.jpg) for bob",
-      do
-        bob
-          <### [ ConsoleString ("saving file 1 from alice to " <> bobFiles <> "test.jpg"),
-                 "started receiving file 1 (test.jpg) from alice"
-               ]
-        bob <## "completed receiving file 1 (test.jpg) from alice"
-    ]
-
-  src <- B.readFile "tests/fixtures/test.jpg"
-  B.readFile (bobFiles </> "test.jpg") `shouldReturn` src
-
-  stopMobile mobile desktop
-
 switchRemoteHostTest :: HasCallStack => ((Bool, Bool), TestParams) -> IO ()
 switchRemoteHostTest = testRemote3 $ \compress mobile desktop bob -> do
   startRemote compress mobile desktop
@@ -689,47 +651,6 @@ multipleProfilesTest = testRemote4 $ \compress mobile desktop bob cath -> do
   (desktop, "[remote: 1, user: alice] ") ^<# "bob> hey"
 
   stopDesktop mobile desktop
-
-remoteStoreEncryptedFileTest :: HasCallStack => ((Bool, Bool), TestParams) -> IO ()
-remoteStoreEncryptedFileTest =
-  testRemote $ \compress mobile desktop -> do
-    let mobileFiles = tmpFile mobile "mobile_files"
-    mobile ##> ("/_files_folder " <> mobileFiles)
-    mobile <## "ok"
-    let desktopHostFiles = tmpFile desktop "remote_hosts_data"
-    desktop ##> ("/remote_hosts_folder " <> desktopHostFiles)
-    desktop <## "ok"
-    startRemote compress mobile desktop
-    rhs <- readTVarIO (Controller.remoteHostSessions $ chatController desktop)
-    desktopHostStore <- case M.lookup (RHId 1) rhs of
-      Just (_, RHSessionConnected {storePath}) -> pure $ desktopHostFiles </> storePath </> remoteFilesFolder
-      _ -> fail "Host session 1 should be started"
-    let text = "a long message text"
-        writeEncrypted name s = do
-          let path = tmpFile desktop name
-          WFResult (CFArgs key nonce) <- chatWriteFile (chatController desktop) path s
-          pure (path, "key=" <> strString key <> " nonce=" <> strString nonce)
-        strString x = LB.unpack $ LB.fromStrict $ strEncode x
-    (path1, args1) <- writeEncrypted "message.md" text
-    desktop ##> ("/store remote file 1 " <> args1 <> " " <> path1)
-    desktop <## "file message.md stored on remote host 1"
-    B.readFile (mobileFiles </> "message.md") `shouldReturn` text
-    doesFileExist (desktopHostStore </> "message.md") `shouldReturn` False
-    doesFileExist path1 `shouldReturn` False
-    (path2, args2) <- writeEncrypted "message_1.md" text
-    desktop ##> ("/store remote file 1 encrypt=on " <> args2 <> " " <> path2)
-    desktop <## "file message_1.md stored on remote host 1"
-    Just (CFArgs key nonce) <- J.decode . LB.pack <$> getTermLine desktop
-    chatReadFile (mobileFiles </> "message_1.md") (strEncode key) (strEncode nonce) `shouldReturn` Right (LB.fromStrict text)
-    chatReadFile (desktopHostStore </> "message_1.md") (strEncode key) (strEncode nonce) `shouldReturn` Right (LB.fromStrict text)
-    doesFileExist path2 `shouldReturn` False
-    let large = B.replicate (1024 * 1024 + 1) 97
-    (path3, args3) <- writeEncrypted "large.md" large
-    desktop ##> ("/store remote file 1 " <> args3 <> " " <> path3)
-    desktop <## "file large.md stored on remote host 1"
-    B.readFile (mobileFiles </> "large.md") `shouldReturn` large
-    doesFileExist (desktopHostStore </> "large.md") `shouldReturn` False
-    stopMobile mobile desktop
 
 -- * Utils
 
