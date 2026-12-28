@@ -26,7 +26,7 @@ import Simplex.Chat.Delivery
   )
 import Simplex.Chat.Messages.Batch
 import Simplex.Chat.Controller (ChatError (..), ChatErrorType (..))
-import Simplex.Chat.Library.Internal (batchMsgFlags, withMsgConts)
+import Simplex.Chat.Library.Internal (batchMsgFlags, msgsAndConts)
 import Simplex.Chat.Messages (SndMessage (..))
 import Simplex.Chat.Protocol
   ( ChatMessage (ChatMessage),
@@ -181,7 +181,7 @@ continuationBatches :: BatchMode -> Int -> NonEmpty (Either ChatError SndMessage
 continuationBatches mode maxLen msgs =
   [(batchBody, notification) | MsgBatch batchBody sndMsgs <- rights $ batchMessages mode (Just maxLen) blocks, let MsgFlags {notification} = batchMsgFlags (MsgFlags True) sndMsgs]
   where
-    blocks = map snd $ L.toList $ withMsgConts msgs
+    blocks = map snd $ L.toList $ msgsAndConts msgs
 
 testLargeElementWithoutLimit :: IO ()
 testLargeElementWithoutLimit = do

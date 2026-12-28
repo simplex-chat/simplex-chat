@@ -146,7 +146,7 @@ batchElements :: Int -> [(ByteString, Int)] -> ([ByteString], Int)
 
 -- Library/Internal.hs: the messages with the continuations of each one after it, batched as messages;
 -- True marks a continuation
-withMsgConts :: NonEmpty (Either ChatError SndMessage) -> NonEmpty (Bool, Either ChatError SndMessage)
+msgsAndConts :: NonEmpty (Either ChatError SndMessage) -> NonEmpty (Bool, Either ChatError SndMessage)
 -- the flags of a batch's request: no notification when all its messages are silent
 batchMsgFlags :: MsgFlags -> [SndMessage] -> MsgFlags
 
@@ -325,7 +325,7 @@ createSndMessages: the event encoded once, as on master
     a channel with a relay below msgContVersion
       SELargeMsg for the whole send; the stored rows stay until the cleanup of messages after 30 days
     a batched send
-      the continuations are batched as messages after their head, in one agent call (withMsgConts)
+      the continuations are batched as messages after their head, in one agent call (msgsAndConts)
       a batch of continuations before the last requests no notification (D17)
       a continuation refused at send time is reported as a chat error; the results are of the heads
       the item's status follows the reports of all its messages (1.7, D40)
@@ -383,7 +383,7 @@ sequenceDiagram
   I->>I: too large: fitLongMsg; the head and its continuations stored in one transaction
   I->>I: a reply with its own preview: its quote's text cut first (D31)
   I->>I: a channel with continuations and a relay below msgContVersion: SELargeMsg
-  I->>I: withMsgConts: each head followed by its continuations, as messages
+  I->>I: msgsAndConts: each head followed by its continuations, as messages
   I->>B: batchMessages, as on master: a signed element over the limit by its signature in its own batch
   I->>I: deliverMessagesB: a body over the limit compressed to it, as on master
   I->>A: the batches in one call; a batch of continuations before the last without a notification
@@ -671,7 +671,7 @@ Design choices of the build:
 - `sendGroupSignedMessagesSplit_ splitLong`: as `sendGroupSignedMessages_`, which splits;
   `sendGroupMessageMaxLen'` does not;
 - `batchSendConnMessagesB`:
-  - the continuations batched as messages after their head (`withMsgConts`), flags by `batchMsgFlags`;
+  - the continuations batched as messages after their head (`msgsAndConts`), flags by `batchMsgFlags`;
   - the results of the heads returned; the continuations that fail are reported as chat errors;
 - `sendGroupSignedMessages_`:
   - the continuations batched as messages after their head, flags by `batchMsgFlags`;

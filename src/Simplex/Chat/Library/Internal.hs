@@ -2589,7 +2589,7 @@ batchSendConnMessagesB mode _user conn msgFlags msgs_ = do
     flattenMsgs (Left ce) _ = [Left ce] -- restore original ChatError
     findLastPQEnc :: NonEmpty (Either ChatError ([Int64], PQEncryption)) -> Maybe PQEncryption
     findLastPQEnc = foldr' (\x acc -> case x of Right (_, pqEnc) -> Just pqEnc; Left _ -> acc) Nothing
-    blocks = withMsgConts msgs_
+    blocks = msgsAndConts msgs_
 
 batchMsgFlags :: MsgFlags -> [SndMessage] -> MsgFlags
 batchMsgFlags MsgFlags {notification} sndMsgs = MsgFlags {notification = notification && not (all (\SndMessage {silent} -> silent) sndMsgs)}
@@ -2597,8 +2597,8 @@ batchMsgFlags MsgFlags {notification} sndMsgs = MsgFlags {notification = notific
 batchSndMessagesJSON :: BatchMode -> Maybe Int -> NonEmpty (Either ChatError SndMessage) -> [Either ChatError MsgBatch]
 batchSndMessagesJSON mode maxLen_ = batchMessages mode maxLen_ . L.toList
 
-withMsgConts :: NonEmpty (Either ChatError SndMessage) -> NonEmpty (Bool, Either ChatError SndMessage)
-withMsgConts = (>>= \msg_ -> (False, msg_) :| either (const []) (\SndMessage {msgConts} -> map (\c -> (True, Right c)) msgConts) msg_)
+msgsAndConts :: NonEmpty (Either ChatError SndMessage) -> NonEmpty (Bool, Either ChatError SndMessage)
+msgsAndConts =(>>= \msg_ -> (False, msg_) :| either (const []) (\SndMessage {msgConts} -> map (\c -> (True, Right c)) msgConts) msg_)
 
 compressToLimit :: MonadError ChatError m => Int -> MsgBody -> m MsgBody
 compressToLimit maxLen s
@@ -2938,14 +2938,14 @@ sendGroupSignedMessagesSplit_ splitLong maxLen_ gInfo@GroupInfo {groupId} recipi
           Nothing -> VRValue Nothing v -- sending to one member, do not reference bodies
           Just 1 -> VRValue (Just i) v
           Just _ -> VRRef i
-        blocks = L.map snd $ withMsgConts msgs
+        blocks = L.map snd $ msgsAndConts msgs
     preparePending :: NonEmpty (Either ChatError SndMessage) -> [GroupMember] -> ([GroupMemberId], [Either ChatError (GroupMemberId, MessageId)])
     preparePending msgs_ =
       foldr' foldMsgs ([], [])
       where
         foldMsgs :: GroupMember -> ([GroupMemberId], [Either ChatError (GroupMemberId, MessageId)]) -> ([GroupMemberId], [Either ChatError (GroupMemberId, MessageId)])
         foldMsgs GroupMember {groupMemberId} memIdsReqs =
-          foldr' (\msg_ (memIds, reqs) -> (groupMemberId : memIds, fmap pendingReq msg_ : reqs)) memIdsReqs (L.map snd $ withMsgConts msgs_)
+          foldr' (\msg_ (memIds, reqs) -> (groupMemberId : memIds, fmap pendingReq msg_ : reqs)) memIdsReqs (L.map snd $ msgsAndConts msgs_)
           where
             pendingReq :: SndMessage -> (GroupMemberId, MessageId)
             pendingReq SndMessage {msgId} = (groupMemberId, msgId)
