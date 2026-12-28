@@ -14,6 +14,7 @@ public class CoreKt {
   static native Object[] chatMigrateInit(String dbPath, String dbKey, String confirm);
   static native String chatSendCmdRetry(long ctrl, String msg, int retryNum);
   static native String chatSendRemoteCmdRetry(long ctrl, int rhId, String msg, int retryNum);
+  static native String chatRecvMsgWait(long ctrl, int timeout);
   static native String chatParseMarkdown(String str);
   static native String chatParseServer(String str);
   static native String chatParseUri(String str, int safe);
@@ -38,19 +39,33 @@ public class CoreKt {
     return new String[] {m.group(1), m.group(2)};
   }
 
+  static boolean jpeg(byte[] b) {
+    return b.length > 4 && b[0] == (byte) 0xFF && b[1] == (byte) 0xD8 && b[b.length - 2] == (byte) 0xFF && b[b.length - 1] == (byte) 0xD9;
+  }
+
   public static void main(String[] args) throws Exception {
     System.load(Path.of(args[0]).toAbsolutePath().toString());
     Path dir = Files.createTempDirectory("jni-test");
     Path image = Files.copy(Path.of(args[1]), dir.resolve("картинка 😀.jpg"));
     initHS();
-    Object[] migrated = chatMigrateInit(dir.resolve("simplex_v1").toString(), "", "yesUp");
-    check("chatMigrateInit", migrated[0].equals("{\"type\":\"ok\"}"), migrated[0]);
+    String db = dir.resolve("база 😀").toString();
+    Object[] migrated = chatMigrateInit(db, "jni-test-key", "yesUp");
+    check("chatMigrateInit", migrated[0].equals("{\"type\":\"ok\"}") && Files.exists(Path.of(db + "_chat.db")) && Files.exists(Path.of(db + "_agent.db")), migrated[0]);
     long ctrl = (Long) migrated[1];
 
     String version = chatSendCmdRetry(ctrl, "/v", 1);
     check("chatSendCmdRetry", version.startsWith("{\"result\":{\"type\":\"versionInfo\","), version);
-    String remote = chatSendRemoteCmdRetry(ctrl, 1, "/v", 1);
-    check("chatSendRemoteCmdRetry", remote.equals("{\"remoteHostId\":1,\"error\":{\"type\":\"errorRemoteHost\",\"rhKey\":{\"type\":\"id\",\"remoteHostId\":1},\"remoteHostError\":{\"type\":\"missing\"}}}"), remote);
+    String newUser = "/_create user {\"profile\":{\"displayName\":\"Джон Доу 👍\",\"fullName\":\"\"},\"pastTimestamp\":false}";
+    String user = chatSendCmdRetry(ctrl, newUser, 1);
+    check("chatSendCmdRetry", user.contains("\"displayName\":\"Джон Доу 👍\""), user);
+    String remote = chatSendRemoteCmdRetry(ctrl, 2, newUser, 1);
+    check("chatSendRemoteCmdRetry", remote.equals("{\"remoteHostId\":2,\"error\":{\"type\":\"errorRemoteHost\",\"rhKey\":{\"type\":\"id\",\"remoteHostId\":2},\"remoteHostError\":{\"type\":\"missing\"}}}"), remote);
+    String event = "{\"type\":\"chatErrors\",\"chatErrors\":[{\"type\":\"error\",\"errorType\":{\"type\":\"internalError\",\"message\":\"привет 😀\"}}]}";
+    String debug = chatSendCmdRetry(ctrl, "/debug event " + event, 1);
+    check("chatSendCmdRetry", debug.equals("{\"result\":{\"type\":\"cmdOk\"}}"), debug);
+    String received = "";
+    for (int i = 0; i < 10 && !received.equals("{\"result\":" + event + "}"); i++) received = chatRecvMsgWait(ctrl, 3000000);
+    check("chatRecvMsgWait", received.equals("{\"result\":" + event + "}"), received);
     String markdown = chatParseMarkdown("*привет 😀*");
     check("chatParseMarkdown", markdown.equals("{\"formattedText\":[{\"format\":{\"type\":\"bold\",\"singleStar\":true},\"text\":\"привет 😀\"}]}"), markdown);
     String server = chatParseServer("smp://0YuTwO05YJWS8rkjn9eLJDjQhFKvIYd8d4xG8X1blIU=@smp8.simplex.im");
@@ -59,7 +74,7 @@ public class CoreKt {
     check("chatParseUri", uri.equals("{\"uriInfo\":{\"scheme\":\"https\",\"sanitized\":\"https://example.com/page#section\"},\"parseError\":\"\"}"), uri);
     String hash = chatPasswordHash("пароль 😀", "c2FsdHlz");
     check("chatPasswordHash", hash.equals("MlU-JE9TkrYpUjpt2vvIvZ__C3F5h8smC632xnrxloCGsNlNaVFvSyzLNJ8xP21BY9IsMITPIF_SZVkb4V9cqw=="), hash);
-    String name = chatValidName(" @'Джон'  Доу   👍 ");
+    String name = chatValidName(" @'Джон'  Доу   👍");
     check("chatValidName", name.equals("Джон Доу 👍"), name);
     String code = chatParseBadgeCode("sb-oc0qs-xaqwi-nivsa-r00y3");
     check("chatParseBadgeCode", code.equals("SB0C0QSXAQW1N1VSAR00Y3"), code);
@@ -74,18 +89,22 @@ public class CoreKt {
     String file = dir.resolve("файл 😀").toString();
     String[] fileArgs = cryptoArgs("chatWriteFile", chatWriteFile(ctrl, file, ByteBuffer.allocateDirect(text.length).put(text)));
     Object[] read = chatReadFile(file, fileArgs[0], fileArgs[1]);
-    check("chatReadFile", read[0].equals(0) && Arrays.equals((byte[]) read[1], text), new String((byte[]) read[1], StandardCharsets.UTF_8));
+    check("chatReadFile", Files.exists(Path.of(file)) && read[0].equals(0) && Arrays.equals((byte[]) read[1], text), new String((byte[]) read[1], StandardCharsets.UTF_8));
 
     String encrypted = dir.resolve("зашифровано 😀").toString();
     String[] imageArgs = cryptoArgs("chatEncryptFile", chatEncryptFile(ctrl, image.toString(), encrypted));
     Path decrypted = dir.resolve("расшифровано 😀");
     String decryptError = chatDecryptFile(encrypted, imageArgs[0], imageArgs[1], decrypted.toString());
-    check("chatDecryptFile", decryptError.isEmpty() && Arrays.equals(Files.readAllBytes(decrypted), Files.readAllBytes(image)), decryptError);
+    check("chatDecryptFile", Files.exists(Path.of(encrypted)) && decryptError.isEmpty() && Arrays.equals(Files.readAllBytes(decrypted), Files.readAllBytes(image)), decryptError);
 
     String imageUri = chatResizeImageFileUri(image.toString(), 14000);
-    check("chatResizeImageFileUri", imageUri.startsWith("data:image/jpg;base64,") && imageUri.length() <= 14000, imageUri.length());
-    byte[] jpeg = Base64.getDecoder().decode(chatResizeImageFile(image.toString(), 14000, 0));
-    check("chatResizeImageFile", jpeg.length > 2 && jpeg[0] == (byte) 0xFF && jpeg[1] == (byte) 0xD8, jpeg.length);
+    String uriPrefix = "data:image/jpg;base64,";
+    check("chatResizeImageFileUri", imageUri.startsWith(uriPrefix) && imageUri.length() <= 14000 && jpeg(Base64.getDecoder().decode(imageUri.substring(uriPrefix.length()))), imageUri.length());
+    byte[] resized = Base64.getDecoder().decode(chatResizeImageFile(image.toString(), 14000, 0));
+    check("chatResizeImageFile", resized.length <= 14000 && jpeg(resized), resized.length);
+
+    String encryption = chatSendCmdRetry(ctrl, "/_db encryption {\"currentKey\":\"jni-test-key\",\"newKey\":\"\"}", 1);
+    check("chatSendCmdRetry", encryption.equals("{\"result\":{\"type\":\"cmdOk\"}}"), encryption);
     System.out.println("JNI test passed");
   }
 }

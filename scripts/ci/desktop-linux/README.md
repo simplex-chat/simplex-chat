@@ -42,7 +42,7 @@ Queueing for a runner adds from under a minute to 20 minutes. Results are artifa
     updates staged by `ui-update.py` run after a restart, and are confirmed, marked failed or removed.
 - `ui-update.py <app dir> <jars dir> <key> <build number> <update dir> [--without <entry>]`:
   stages the jars as a UI update, as the app stages a downloaded one: `ui.json` and its signature.
-- `jni-test.java <libapp-lib.so> <image>`: each function of the app's JNI library that takes strings, with its result,
+- `jni-test.java <libapp-lib.so> <image>`: each function of the app's JNI library that takes strings,
   and a null string ([JNI library](#jni-library)).
 - `opengl-test.sh <app dir> <out dir>`: two starts of the app with Mesa's OpenGL, in a Debian 13 container ([OpenGL](#opengl)).
 - `backend.sh start <tar.gz> <dir>` / `stop <dir>`: the test backend, below.
@@ -55,12 +55,15 @@ The step "Test JNI library with -Xcheck:jni and NMT" runs `jni-test.java` in Jav
 and the options `-Xcheck:jni` and `-XX:NativeMemoryTracking=summary`.
 The program loads the distributable's `libapp-lib.so`, as the app does, starts the core's runtime (`initHS`)
 and opens a new database.
-It then calls each function of the library that takes strings, and `chatJsonLength` with a null string,
-for which the core receives an empty string.
-Each result is compared with the expected one.
+It then calls each function of the library that takes strings, `chatJsonLength` with a null string,
+for which the core receives an empty string, and `chatRecvMsgWait` for an event that a command emits.
 Among the strings are texts in Cyrillic and Japanese and with emoji,
 whose UTF-8 bytes must be passed to the core unchanged, and paths with such names,
 where files are written and read, encrypted and decrypted, back to the same bytes.
+Each result is compared in full, except these, checked by their form: the prefix of the version response,
+the display name of the created user, the host and key hash of the server address, the pattern of the files' keys,
+and the prefix, JPEG markers and size bound of the resized images.
+The last command decrypts the database with the key it was opened with, so it fails if the key was altered.
 Its class has the package and the JVM class name of the app's CoreBindings.kt, `chat.simplex.common.platform.CoreKt`,
 as the names of the library's functions contain them.
 When a string is released through a call that the JVM's checks reject, the JVM ends the program with a fatal error,
