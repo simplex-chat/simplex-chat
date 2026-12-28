@@ -74,10 +74,13 @@ test('changed paragraphs are shown with their neighbours and the title, the rest
   assert.deepStrictEqual(kinds(removed), ['same', 'same', 'same', 'del', 'same', 'same']);
   assert.strictEqual(
     changesHtml(removed),
-    '<h1 id="t" class="same">T</h1>' +
-      gap('<p class="same">A.</p>') +
-      '<p class="same">B.</p><p class="del"><del>Old.</del></p><p class="same">C.</p>' +
-      gap('<p class="same">D.</p>')
+    '<h1 id="t" class="same">T</h1><p class="same">A.</p><p class="same">B.</p><p class="del"><del>Old.</del></p><p class="same">C.</p><p class="same">D.</p>'
+  );
+  const long = 'word '.repeat(90).trim();
+  const longAlone = diffBlocks(policy('# T', long, 'B.', 'Old.'), policy('# T', long, 'B.'));
+  assert.strictEqual(
+    changesHtml(longAlone),
+    `<h1 id="t" class="same">T</h1>${gap(`<p class="same">${long}</p>`)}<p class="same">B.</p><p class="del"><del>Old.</del></p>`
   );
   const first = diffBlocks(policy('Intro.', 'A.', 'B.', 'C.', 'D.'), policy('Intro.', 'A.', 'B.', 'C.', 'D.', 'New.'));
   assert.strictEqual(

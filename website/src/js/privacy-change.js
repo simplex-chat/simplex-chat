@@ -1,6 +1,7 @@
 const COMMIT = /^[0-9a-f]{7,40}$/i
 const SAFE_LINK = /^(https?:|mailto:|\/|#)/i
 const SIMILAR = 0.5
+const SHORT_GAP = 400
 
 let changes = []
 
@@ -217,7 +218,8 @@ function shownChanges(all) {
     if (i + 1 < all.length) shown[i + 1] = true
     if (heading >= 0) shown[heading] = true
   })
-  return shown
+  const hidden = shown.map((s, i) => !s && (i === 0 || shown[i - 1]) && (i + 1 === all.length || shown[i + 1]))
+  return shown.map((s, i) => s || (hidden[i] && all[i].block.text.length <= SHORT_GAP))
 }
 
 function blocksHtml(run) {
