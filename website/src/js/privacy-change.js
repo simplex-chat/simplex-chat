@@ -275,10 +275,15 @@ function versionLink(commit) {
   return `<a href="https://github.com/simplex-chat/simplex-chat/blob/${commit}/PRIVACY.md">${commit.slice(0, 7)}</a>`
 }
 
-function render(versions) {
-  const n = changes.filter((change) => change.kind !== "same").length
-  const count = n === 0 ? "No changes" : n === 1 ? "1 changed paragraph" : `${n} changed paragraphs`
-  document.getElementById("status").innerHTML = `${count} from version ${versionLink(versions.from)} to ${versionLink(versions.to)}.`
+function updatedDate(blocks) {
+  const updated = blocks.find((block) => block.text.startsWith("Updated "))
+  return updated && updated.text.slice("Updated ".length)
+}
+
+function render(versions, fromDate, toDate) {
+  const changed = changes.some((change) => change.kind !== "same")
+  const period = fromDate && toDate ? ` from ${fromDate} to ${toDate}` : ""
+  document.getElementById("status").innerHTML = `${changed ? "Changes" : "No changes"}${period} (${versionLink(versions.from)} … ${versionLink(versions.to)})`
   const container = document.getElementById("changes")
   container.innerHTML = changesHtml(changes)
   container.onclick = openGap
@@ -299,14 +304,16 @@ async function loadChanges() {
     return
   }
   status.textContent = "Loading…"
+  let texts
   try {
-    const [from, to] = await Promise.all([fetchPolicy(versions.from), fetchPolicy(versions.to)])
-    changes = diffBlocks(policyBlocks(from), policyBlocks(to))
+    texts = await Promise.all([fetchPolicy(versions.from), fetchPolicy(versions.to)])
   } catch (e) {
     status.textContent = "The policy versions could not be loaded from GitHub."
     return
   }
-  render(versions)
+  const [from, to] = texts.map(policyBlocks)
+  changes = diffBlocks(from, to)
+  render(versions, updatedDate(from), updatedDate(to))
 }
 
 document.addEventListener("DOMContentLoaded", loadChanges)

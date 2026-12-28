@@ -6,7 +6,7 @@ const vm = require('node:vm');
 
 const page = { URLSearchParams, document: { addEventListener() {} }, window: { addEventListener() {} } };
 vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../src/js/privacy-change.js'), 'utf8'), page);
-const { parseVersions, policyBlocks, diffBlocks, changesHtml, inlineHtml } = page;
+const { parseVersions, policyBlocks, diffBlocks, changesHtml, inlineHtml, updatedDate } = page;
 
 const plain = (value) => JSON.parse(JSON.stringify(value));
 const policy = (...lines) => policyBlocks(['---', 'layout: layouts/privacy.html', '---', ...lines].join('\n'));
@@ -20,6 +20,11 @@ test('the versions come from the fragment', () => {
   assert.strictEqual(parseVersions('#from=5cb85b9'), null);
   assert.strictEqual(parseVersions('#from=5cb85b9&to=master'), null);
   assert.strictEqual(parseVersions(''), null);
+});
+
+test('the date of a version is its Updated line', () => {
+  assert.strictEqual(updatedDate(policy('# T', 'Text.', 'Updated December 28, 2026')), 'December 28, 2026');
+  assert.strictEqual(updatedDate(policy('# T', 'Text.')), undefined);
 });
 
 test('the paragraphs are the non-empty lines after the front matter', () => {
