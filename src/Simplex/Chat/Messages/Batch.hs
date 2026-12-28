@@ -204,7 +204,7 @@ batchProfilesWithBody maxLen body labeled =
     -- a refreshed count byte.
     buildBody [] = body
     buildBody acceptedPairs =
-      let prefixedNew = mconcat [smpEncode (Large e) | (_, e) <- acceptedPairs]
+      let prefixedNew = mconcat [smpEncode (Large (e :: ByteString)) | (_, e) <- acceptedPairs]
           newCount = initCount + length acceptedPairs
           tail_ = if initEmpty then B.empty else B.drop 2 body
        in buildBytes $ mconcat ["=", BB.word8 (fromIntegral newCount), prefixedNew, BB.bytes tail_]
