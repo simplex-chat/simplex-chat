@@ -637,8 +637,9 @@ fun ComposeView(
     }
   }
 
-  suspend fun send(chat: Chat, mc: MsgContent, quoted: Long?, file: CryptoFile? = null, live: Boolean = false, ttl: Int?, mentions: Map<String, Long>, sign: Boolean = false, onLargeMsg: (() -> Unit)? = null): ChatItem? {
+  suspend fun send(chat: Chat, mc: MsgContent, quoted: Long?, file: CryptoFile? = null, live: Boolean = false, ttl: Int?, mentions: Map<String, Long>, sign: Boolean = false, onLargeMsg: (() -> Unit)? = null, quoteOptional: Boolean = false): ChatItem? {
     val cInfo = chat.chatInfo
+    var quoteTooLarge = false
     val chatItems = if (chat.chatInfo.chatType == ChatType.Local)
       chatModel.controller.apiCreateChatItems(
         rh = chat.remoteHostId,
@@ -656,8 +657,9 @@ fun ComposeView(
         ttl = ttl,
         sign = sign,
         composedMessages = listOf(ComposedMessage(file, quoted, mc, mentions)),
-        onLargeMsg = onLargeMsg
+        onLargeMsg = if (quoteOptional && quoted != null) { { quoteTooLarge = true } } else onLargeMsg
       )
+    if (quoteTooLarge) return send(chat, mc, null, file, live, ttl, mentions, sign, onLargeMsg)
     if (!chatItems.isNullOrEmpty()) {
       chatItems.forEach { aChatItem ->
         withContext(Dispatchers.Main) {
@@ -1036,7 +1038,8 @@ fun ComposeView(
           ttl = ttl,
           mentions = cs.memberMentions,
           sign = sign,
-          onLargeMsg = if (offerTextFile && index == msgs.lastIndex) { { largeMsg = true } } else null
+          onLargeMsg = if (offerTextFile && index == msgs.lastIndex) { { largeMsg = true } } else null,
+          quoteOptional = textFile != null
         )
         sent = if (sendResult != null) listOf(sendResult) else null
         if (sent == null && index == msgs.lastIndex && cs.liveMessage == null) {
