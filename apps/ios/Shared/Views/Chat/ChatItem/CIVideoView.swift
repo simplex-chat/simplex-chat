@@ -29,7 +29,7 @@ struct CIVideoView: View {
     @State private var urlDecrypted: URL?
     @State private var decryptionInProgress: Bool = false
     @Binding private var showFullScreenPlayer: Bool
-    @State private var timeObserver: Any? = nil
+    @State private var timeObserver: (owner: AVPlayer, token: Any)?
     @State private var fullScreenTimeObserver: Any? = nil
     @State private var publisher: AnyCancellable? = nil
     private var sizeMultiplier: CGFloat { smallView ? 0.38 : 1 }
@@ -55,6 +55,8 @@ struct CIVideoView: View {
                             smallVideoView(urlDecrypted, file, preview)
                         } else if let player {
                             videoView(player, urlDecrypted, file, preview, duration)
+                        } else {
+                            videoViewEncrypted(file, preview, duration)
                         }
                     } else if file.loaded {
                         if smallView {
@@ -133,9 +135,11 @@ struct CIVideoView: View {
         if smallView {
             showFullScreenPlayer = urlDecrypted != nil
         } else if let urlDecrypted {
+            let inlinePlayer = player ?? AVPlayer(url: urlDecrypted)
+            player = inlinePlayer
             m.stopPreviousRecPlay = urlDecrypted
             videoPlaying = true
-            player?.play()
+            inlinePlayer.play()
         }
     }
 
@@ -146,15 +150,14 @@ struct CIVideoView: View {
         }
         url = nil
         urlDecrypted = nil
+        removeObserver()
+        player?.pause()
         player = nil
+        fullPlayer?.pause()
         fullPlayer = nil
         if let newUrl {
             let decrypted = file?.fileSource?.cryptoArgs == nil ? newUrl : file?.fileSource?.decryptedGet()
             urlDecrypted = decrypted
-            if let decrypted = decrypted {
-                player = VideoPlayerView.getOrCreatePlayer(decrypted, false)
-                fullPlayer = AVPlayer(url: decrypted)
-            }
             url = newUrl
         }
     }
@@ -185,10 +188,7 @@ struct CIVideoView: View {
                         playPauseIcon(canBePlayed ? "play.fill" : "play.slash")
                             .simultaneousGesture(TapGesture().onEnded {
                                 decrypt(file: file) {
-                                    if urlDecrypted != nil {
-                                        videoPlaying = true
-                                        player?.play()
-                                    }
+                                    playVideo()
                                 }
                             })
                             .disabled(!canBePlayed)
@@ -244,7 +244,7 @@ struct CIVideoView: View {
             fileStatusIcon()
         }
         .onAppear {
-            addObserver(player, url)
+            addObserver(player)
         }
         .onDisappear {
             removeObserver()
@@ -481,7 +481,9 @@ struct CIVideoView: View {
             .onAppear {
                 DispatchQueue.main.asyncAfter(deadline: .now()) {
                     // Prevent feedback loop - setting `ChatModel`s property causes `onAppear` to be called on iOS17+
+                    guard showFullScreenPlayer, fullScreenTimeObserver == nil else { return }
                     if m.stopPreviousRecPlay != url { m.stopPreviousRecPlay = url }
+                    if fullPlayer == nil { fullPlayer = AVPlayer(url: url) }
                     if let player = fullPlayer {
                         player.play()
                         var played = false
@@ -507,31 +509,32 @@ struct CIVideoView: View {
                 fullPlayer?.pause()
                 fullPlayer?.seek(to: CMTime.zero)
                 publisher?.cancel()
+                publisher = nil
+                fullPlayer = nil
             }
         }
     }
 
     private func decrypt(file: CIFile, completed: (() -> Void)? = nil) {
+        if urlDecrypted != nil {
+            completed?()
+            return
+        }
         if decryptionInProgress { return }
         decryptionInProgress = true
         Task {
             urlDecrypted = await file.fileSource?.decryptedGetOrCreate(&ChatModel.shared.filesToDelete)
             await MainActor.run {
-                if let decrypted = urlDecrypted {
-                    if !smallView {
-                        player = VideoPlayerView.getOrCreatePlayer(decrypted, false)
-                    }
-                    fullPlayer = AVPlayer(url: decrypted)
-                }
                 decryptionInProgress = false
                 completed?()
             }
         }
     }
 
-    private func addObserver(_ player: AVPlayer, _ url: URL) {
-        timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.01, preferredTimescale: CMTimeScale(NSEC_PER_SEC)), queue: .main) { time in
-            if let item = player.currentItem {
+    private func addObserver(_ player: AVPlayer) {
+        removeObserver()
+        let token = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 4), queue: .main) { [weak player] _ in
+            if let player, let item = player.currentItem {
                 let dur = CMTimeGetSeconds(item.duration)
                 if !dur.isInfinite && !dur.isNaN {
                     duration = wholeSeconds(dur)
@@ -543,11 +546,12 @@ struct CIVideoView: View {
                 }
             }
         }
+        timeObserver = (player, token)
     }
 
     private func removeObserver() {
         if let timeObserver = timeObserver {
-            player?.removeTimeObserver(timeObserver)
+            timeObserver.owner.removeTimeObserver(timeObserver.token)
         }
         timeObserver = nil
     }
