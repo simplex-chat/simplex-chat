@@ -58,8 +58,9 @@ and opens a new database.
 It then calls each function of the library that takes strings, and `chatJsonLength` with a null string,
 for which the core receives an empty string.
 Each result is compared with the expected one.
-Among the strings are texts in Cyrillic and Japanese and with emoji, whose UTF-8 bytes the core must receive unchanged,
-and paths with such names, where files are written and read, encrypted and decrypted, back to the same bytes.
+Among the strings are texts in Cyrillic and Japanese and with emoji,
+whose UTF-8 bytes must be passed to the core unchanged, and paths with such names,
+where files are written and read, encrypted and decrypted, back to the same bytes.
 Its class has the package and the JVM class name of the app's CoreBindings.kt, `chat.simplex.common.platform.CoreKt`,
 as the names of the library's functions contain them.
 When a string is released through a call that the JVM's checks reject, the JVM ends the program with a fatal error,
