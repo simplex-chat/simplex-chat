@@ -56,18 +56,20 @@ and the options `-Xcheck:jni` and `-XX:NativeMemoryTracking=summary`.
 The program loads the distributable's `libapp-lib.so`, as the app does, starts the core's runtime (`initHS`)
 and opens a new database.
 It then calls each function of the library that takes strings, `chatJsonLength` with a null string,
-for which the core receives an empty string, and `chatRecvMsgWait` for an event that a command emits.
+for which the core receives an empty string, and `chatRecvMsgWait` for an event emitted on a command.
 Among the strings are texts in Cyrillic and Japanese and with emoji,
 whose UTF-8 bytes must be passed to the core unchanged, and paths with such names,
 where files are written and read, encrypted and decrypted, back to the same bytes.
 Each result is compared in full, except these, checked by their form: the prefix of the version response,
 the display name of the created user, the host and key hash of the server address, the pattern of the files' keys,
 and the prefix, JPEG markers and size bound of the resized images.
-The last command decrypts the database with the key it was opened with, so it fails if the key was altered.
+Last, the database is decrypted with the key passed to `chatMigrateInit`,
+and an error is returned when that key was altered on its way to the core.
 Its class has the package and the JVM class name of the app's CoreBindings.kt, `chat.simplex.common.platform.CoreKt`,
 as the names of the library's functions contain them.
 When a string is released through a call that the JVM's checks reject, the JVM ends the program with a fatal error,
-and the step fails. The step also fails on a result other than the expected one. The step is limited to 5 minutes.
+and the step fails. The step also fails on a result that differs from the expected value or form.
+The step is limited to 5 minutes.
 
 ## OpenGL
 
