@@ -1076,8 +1076,8 @@ instance StrEncoding SndError where
     SndErrQuota -> "quota"
     SndErrExpired -> "expired"
     SndErrRelay srvErr -> "relay " <> strEncode srvErr
-    SndErrProxy proxy srvErr -> "proxy " <> strEncode (T.pack proxy) <> " " <> strEncode srvErr
-    SndErrProxyRelay proxy srvErr -> "proxy_relay " <> strEncode (T.pack proxy) <> " " <> strEncode srvErr
+    SndErrProxy proxy srvErr -> "proxy " <> strEncode (T.pack proxy, srvErr)
+    SndErrProxyRelay proxy srvErr -> "proxy_relay " <> strEncode (T.pack proxy, srvErr)
     SndErrOther e -> "other " <> strEncode e
   strP =
     A.takeWhile1 (/= ' ') >>= \case

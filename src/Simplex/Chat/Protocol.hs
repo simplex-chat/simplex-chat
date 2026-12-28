@@ -1129,7 +1129,7 @@ parseChatMessages msg = checkBatchLimit $ case B.head msg of
     decodeBinaryBatch s = case parseAll smpListP s of
       Left e -> [Left e]
       Right msgs -> map parseBatchElement msgs
-    parseBatchElement :: Large -> Either String AParsedMsg
+    parseBatchElement :: Large ByteString -> Either String AParsedMsg
     parseBatchElement (Large s) = parseAll (elementP Nothing) s
     elementP :: Maybe GrpMsgForward -> A.Parser AParsedMsg
     elementP fwd = A.peekChar' >>= \case

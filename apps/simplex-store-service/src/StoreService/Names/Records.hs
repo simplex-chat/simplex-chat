@@ -178,7 +178,7 @@ relayEdit rs@Records {rsPendingAfter, rsEditsPerYear, rsNow} req@EditRequest {er
   where
     signed = L.map (\change -> (changeDigest rs erLabelHash change, change)) erChanges
     -- one change hashes as edits stored before requests took two, so their repeats still match
-    bodyHash = Hex32 $ sha256Hash $ buildBytes $ foldMap (\(digest, SignedChange {scSignature}) -> BB.bytes digest <> smpEncode scSignature) signed
+    bodyHash = Hex32 $ sha256Hash $ buildBytes $ mconcat [BB.bytes digest <> smpEncode scSignature | (digest, SignedChange {scSignature}) <- L.toList signed]
 
 newEdit :: Records -> TVar Bool -> EditRequest -> Address -> BodyHash -> IO EditAnswer
 newEdit rs timer req signer bodyHash =

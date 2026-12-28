@@ -35,7 +35,7 @@ import Simplex.Chat.Messages
 import Simplex.Chat.Protocol
 import Data.Maybe (fromMaybe, isJust)
 import Simplex.Chat.Types (GroupMember (..), LocalProfile (..), VersionRangeChat)
-import Simplex.Messaging.Encoding (Large (..), LargeBuilder (..), SizedBuilder, buildBytes, builderLength, smpEncode, smpEncodeList)
+import Simplex.Messaging.Encoding (Large (..), SizedBuilder, Tail (..), buildBytes, builderLength, smpEncode, smpEncodeList)
 import qualified Simplex.Messaging.Encoding.Builder as BB
 
 data BatchMode = BMJson | BMBinary
@@ -50,7 +50,7 @@ encodeBatchElement signedMsg_ body = buildBytes $ batchElement signedMsg_ body
 batchElement :: Maybe SignedMsg -> ByteString -> SizedBuilder
 batchElement Nothing body = BB.bytes body
 batchElement (Just SignedMsg {chatBinding, signatures}) body =
-  "/" <> smpEncode (chatBinding, signatures) <> BB.bytes body
+  "/" <> smpEncode (chatBinding, signatures, Tail body)
 
 data MsgBatch = MsgBatch ByteString [SndMessage]
 
@@ -137,13 +137,13 @@ encodeFwdElement fwd verifiedMsg = ">" <> smpEncode fwd <> batchElement signedMs
 encodeBatch :: BatchMode -> [(ByteString, SizedBuilder)] -> ByteString
 encodeBatch _ [] = mempty
 encodeBatch _ [(msg, _)] = msg
-encodeBatch BMJson msgs = buildBytes $ "[" <> BB.intercalate "," (map snd msgs) <> "]"
+encodeBatch BMJson msgs = buildBytes $ mconcat ["[", BB.joinWith "," (map snd msgs), "]"]
 encodeBatch BMBinary msgs = encodeBinaryBatch $ map snd msgs
 
 -- Always uses batch format (no single-element shortcut) since elements may have F prefix.
 encodeBinaryBatch :: [SizedBuilder] -> ByteString
 encodeBinaryBatch [] = mempty
-encodeBinaryBatch msgs = buildBytes $ "=" <> smpEncodeList (map LargeBuilder msgs)
+encodeBinaryBatch msgs = buildBytes $ "=" <> smpEncodeList (map Large msgs)
 
 -- Returns length the batch would have if encoded.
 -- `len` - the total length of all `n` encoded elements (including signature prefixes)
@@ -204,10 +204,10 @@ batchProfilesWithBody maxLen body labeled =
     -- a refreshed count byte.
     buildBody [] = body
     buildBody acceptedPairs =
-      let prefixedNew = foldMap (smpEncode . Large . snd) acceptedPairs
+      let prefixedNew = mconcat [smpEncode (Large e) | (_, e) <- acceptedPairs]
           newCount = initCount + length acceptedPairs
           tail_ = if initEmpty then B.empty else B.drop 2 body
-       in buildBytes $ "=" <> BB.word8 (fromIntegral newCount) <> prefixedNew <> BB.bytes tail_
+       in buildBytes $ mconcat ["=", BB.word8 (fromIntegral newCount), prefixedNew, BB.bytes tail_]
 
 -- | Pack labeled profile elements into one or more (batch, senders)
 -- pairs, each bounded by 'maxLen', plus a list of senders whose element
