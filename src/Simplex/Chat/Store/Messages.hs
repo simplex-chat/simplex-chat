@@ -2923,11 +2923,11 @@ updateGroupCIUserMention db cxt user@User {userId} g@GroupInfo {membership} scop
       Just CIQuote {chatDir = CIQGroupSnd} -> True
       _ -> False
 
-setItemContinuations :: DB.Connection -> Maybe (NonEmpty MsgPart) -> Map MemberName MsgMention -> Bool -> ChatItem c 'MDRcv -> IO (ChatItem c 'MDRcv)
-setItemContinuations db parts mentions edit ci@ChatItem {meta = meta@CIMeta {itemId, itemPartial}}
+setItemContinuations :: DB.Connection -> Maybe (NonEmpty MsgPart) -> Map MemberName MsgMention -> ChatItem c 'MDRcv -> IO (ChatItem c 'MDRcv)
+setItemContinuations db parts mentions ci@ChatItem {meta = meta@CIMeta {itemId, itemPartial}}
   | isNothing parts && isNothing itemPartial = pure ci
   | otherwise = do
-      DB.execute db "UPDATE chat_items SET item_continuations = ? WHERE chat_item_id = ?" (encodeJSON . (\ps -> RcvContinuations ps mentions edit) <$> parts, itemId)
+      DB.execute db "UPDATE chat_items SET item_continuations = ? WHERE chat_item_id = ?" (encodeJSON . (`RcvContinuations` mentions) <$> parts, itemId)
       pure ci {meta = meta {itemPartial = justTrue $ isJust parts}}
 
 getDirectItemCont :: DB.Connection -> User -> ContactId -> SharedMsgId -> IO (Maybe (ChatItemId, ItemContinuations 'MDRcv))

@@ -987,6 +987,9 @@
           "properties": {
             "msgId": {"ref": "base64url"},
             "text": {"type": "string"}
+          },
+          "optionalProperties": {
+            "update": {"type": "boolean"}
           }
         }
       },

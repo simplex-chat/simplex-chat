@@ -368,6 +368,8 @@ Optional properties `mentions`, `ttl`, `live`, `scope`, `asGroup` and `moreParts
 
 This message appends `text` to the chat item `msgId` when it matches the next entry of its `moreParts`.
 
+Optional `update` property with the value `true` marks a continuation of `x.msg.update`.
+
 ### x.msg.del - request to delete previously sent message
 
 This message is used to delete previously sent chat items. Receiving clients MUST implement it as soft-delete, replacing the original chat item with a special chat item indicating that "message is deleted" that can be fully deleted by the user. If the referenced message does not exist or was sent by the different user than the one sending `x.msg.del`, the receiving clients MUST ignore this message. Clients are also RECOMMENDED to limit the time during which message deletion is allowed, both for senders and for the recipients.

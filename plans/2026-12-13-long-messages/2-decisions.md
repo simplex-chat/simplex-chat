@@ -1,7 +1,7 @@
 # Long messages: decisions
 
 The owner's decisions.
-D1 to D4, D7 to D20 and D22 to D46 were made for this plan.
+D1 to D4, D7 to D20 and D22 to D48 were made for this plan.
 D5 was made for `plans/2026-12-05-message-parts/` of the branch `ep/message-parts`, as its D9.
 It covers a case that this plan has too: a channel relay of an older version.
 
@@ -504,12 +504,20 @@ A block is one SMP message, of up to 15,602 bytes of JSON.
 
 ### D47. One column of continuations, by the item's direction
 - Decision: an item's continuations are stored in one column, `item_continuations`, as JSON by the item's direction:
-  - a received item: the parts still expected, the mentions of the whole text and whether the text is an edit's;
+  - a received item: the parts still expected and the mentions of the whole text;
   - a sent long message: the message ids of its blocks, the head first.
 - The delivery status of a block (D40) is decided from its place in the sent item's list, with no type in between.
 - Date: 2026-12-27.
 - Place: the SimpleX group of the session, the owner's review of the block roles of #8555.
 - Shapes: part 3, sections 1.3, 1.7 and 5.
+
+### D48. A continuation of an update says so
+- Decision: `x.msg.cont` has the property `"update": true` when it continues `x.msg.update`;
+  it is omitted when it continues `x.msg.new`.
+- The recipient reads it from the continuation, for the delivery receipt of D40, instead of storing it on the item.
+- Date: 2026-12-28.
+- Place: the SimpleX group of the session, the owner's review of #8555.
+- Shapes: part 3, sections 1.1, 1.3 and 4.
 
 ### D3. An update sends the whole message
 - Decision: an edit or another update sends the whole message.

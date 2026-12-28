@@ -111,7 +111,8 @@ fitLongMsg vr = \case
       guard $ room >= 0 && null more
       parts <- L.nonEmpty $ map msgPart conts
       pure (setEventText (start <> olderAppsLine) parts ev, conts)
-    contRoom = blockRoom vr (XMsgCont placeholderMsgId "")
+      where
+        contRoom = blockRoom vr $ XMsgCont placeholderMsgId (case ev of XMsgUpdate {} -> True; _ -> False) ""
 
 hasPreview :: MsgContent -> Bool
 hasPreview = \case

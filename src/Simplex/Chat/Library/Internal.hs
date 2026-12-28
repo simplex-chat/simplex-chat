@@ -1443,7 +1443,7 @@ sendHistory user gInfo@GroupInfo {membership} m@GroupMember {activeConn = Just c
       VMUnsigned ChatMessage {chatVRange, msgId = Just itemMsgId, chatMsgEvent}
         | minEncodedSize chatMsgEvent + 4 > maxForwardBatchLength || B.length (fst el) + 4 > maxForwardBatchLength,
           Just (headEvt, conts) <- fitLongMsg chatVRange chatMsgEvent ->
-            fwdElement (ChatMessage chatVRange (Just itemMsgId) headEvt) : map (fwdElement . ChatMessage chatVRange Nothing . XMsgCont itemMsgId) conts <> els
+            fwdElement (ChatMessage chatVRange (Just itemMsgId) headEvt) : map (fwdElement . ChatMessage chatVRange Nothing . XMsgCont itemMsgId False) conts <> els
       _ -> el : els
       where
         el = encodeFwdElementBodyLen fwd vm
@@ -1578,12 +1578,13 @@ sendHistory user gInfo@GroupInfo {membership} m@GroupMember {activeConn = Just c
                   pure . L.toList $ L.map (\fd@FileDescr {fileDescrComplete} -> XMsgFileDescr msgId fd fileExpires (if fileDescrComplete then descrBadge else Nothing)) parts
                 _ -> pure []
               let fileDescrVMs = map (VMUnsigned . ChatMessage senderVRange Nothing) fileDescrEvents
-                  contVMs = maybe [] (\sharedMsgId -> map (VMUnsigned . ChatMessage senderVRange Nothing . XMsgCont sharedMsgId) $ receivedConts contentVM) itemSharedMsgId
+                  contVMs = maybe [] (\sharedMsgId -> map (VMUnsigned . ChatMessage senderVRange Nothing) $ receivedConts sharedMsgId contentVM) itemSharedMsgId
               pure $ map ((,) fwd) (contentVM : contVMs <> fileDescrVMs)
           where
-            receivedConts (VMSigned _ _ ChatMessage {chatMsgEvent})
-              | Just parts <- eventMoreParts chatMsgEvent, Just start <- eventText (headStart chatMsgEvent), Just t <- splittableText mc = partsAfter start parts t
-            receivedConts _ = []
+            receivedConts sharedMsgId (VMSigned _ _ ChatMessage {chatMsgEvent})
+              | Just parts <- eventMoreParts chatMsgEvent, Just start <- eventText (headStart chatMsgEvent), Just t <- splittableText mc =
+                  map (XMsgCont sharedMsgId $ case chatMsgEvent of XMsgUpdate {} -> True; _ -> False) $ partsAfter start parts t
+            receivedConts _ _ = []
 
 memberShortenedName :: GroupMember -> ContactName
 memberShortenedName GroupMember {memberProfile = LocalProfile {displayName}} = fwdMemberName displayName
@@ -2434,9 +2435,9 @@ createSndMessagesSplit splitLong idsEvents = do
       withExceptT ChatErrorStore $ createOneBlock `catchError` \case
         SELargeMsg | splitLong, SJson <- encoding @e, Just (headEvt, conts) <- fitLongMsg vr evnt -> do
           msg@SndMessage {sharedMsgId} <- createMsg_ msgSigning_ headEvt
-          let itemMsgId = case headEvt of XMsgUpdate {msgId} -> msgId; _ -> sharedMsgId
+          let (itemMsgId, update) = case headEvt of XMsgUpdate {msgId} -> (msgId, True); _ -> (sharedMsgId, False)
               sentQuote = case headEvt of XMsgNew MsgContainer {quote = Just QuotedMsg {content}} -> Just content; _ -> Nothing
-          msgConts <- mapM (createMsg_ Nothing . XMsgCont itemMsgId) conts
+          msgConts <- mapM (createMsg_ Nothing . XMsgCont itemMsgId update) conts
           pure msg {msgConts = silentButLast msgConts, sentQuote}
         e -> throwError e
       where
@@ -3197,8 +3198,7 @@ saveRcvChatItem' user cd msg@RcvMessage {chatMsgEvent, msgSigned, forwardedByMem
       GroupChat g _ | not (null mentions') -> createGroupCIMentions db g ci mentions'
       _ -> pure ci
     ci'' <- case (chatMsgEvent, content) of
-      (ACME _ (XMsgNew MsgContainer {moreParts}), CIRcvMsgContent _) -> setItemContinuations db moreParts mentions False ci'
-      (ACME _ XMsgUpdate {moreParts}, CIRcvMsgContent _) -> setItemContinuations db moreParts mentions True ci'
+      (ACME _ event, CIRcvMsgContent _) -> setItemContinuations db (eventMoreParts event) mentions ci'
       _ -> pure ci'
     pure (ci'', cInfo')
   where

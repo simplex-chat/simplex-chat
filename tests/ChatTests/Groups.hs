@@ -812,10 +812,10 @@ testGroupLongMessageLinks =
           link = T.pack $ ' ' : inv
       sendBody "\1\2\3\4" $ XMsgNew $ msgHead "start" [link]
       alice <# "#team bob> start"
-      sendBody "\1\2\3\5" $ XMsgCont (SharedMsgId "\1\2\3\4") link
+      sendBody "\1\2\3\5" $ XMsgCont (SharedMsgId "\1\2\3\4") False link
       sendBody "\1\2\3\6" $ XMsgNew (msgHead "help" [link] :: MsgContainer) {scope = Just $ MSMember bobMemberId}
       alice <# "#team (support: bob) bob> help"
-      sendBody "\1\2\3\7" $ XMsgCont (SharedMsgId "\1\2\3\6") link
+      sendBody "\1\2\3\7" $ XMsgCont (SharedMsgId "\1\2\3\6") False link
       alice <## (' ' : inv)
       alice #$> ("/_get chat #1 count=100 search=start", chat, [(0, "start")])
       sendBody "\1\2\3\8" $ XMsgNew $ msgHead (T.pack inv) [" rest"]
@@ -828,12 +828,12 @@ testGroupLongMessageDropped =
       createGroup2 "team" alice bob
       bobConnId <- relayConnIdToMember alice "bob"
       let sendBody sharedId evt = agentSendBody alice bobConnId $ chatMsgToBody $ ChatMessage supportedChatVRange (Just $ SharedMsgId sharedId) evt
-      sendBody "\1\1\1\1" $ XMsgCont (SharedMsgId "\9\9\9\9") "without head"
+      sendBody "\1\1\1\1" $ XMsgCont (SharedMsgId "\9\9\9\9") False "without head"
       sendBody "\2\2\2\2" $ XMsgNew $ msgHead "start" [" second", " third"]
-      sendBody "\3\3\3\3" $ XMsgCont (SharedMsgId "\2\2\2\2") " third"
-      sendBody "\4\4\4\4" $ XMsgCont (SharedMsgId "\9\9\9\9") " of another head"
-      sendBody "\5\5\5\5" $ XMsgCont (SharedMsgId "\2\2\2\2") " other text"
-      sendBody "\6\6\6\6" $ XMsgCont (SharedMsgId "\2\2\2\2") " second"
+      sendBody "\3\3\3\3" $ XMsgCont (SharedMsgId "\2\2\2\2") False " third"
+      sendBody "\4\4\4\4" $ XMsgCont (SharedMsgId "\9\9\9\9") False " of another head"
+      sendBody "\5\5\5\5" $ XMsgCont (SharedMsgId "\2\2\2\2") False " other text"
+      sendBody "\6\6\6\6" $ XMsgCont (SharedMsgId "\2\2\2\2") False " second"
       sendBody "\7\7\7\7" $ XMsgNew $ msgHead "announced" [" 1", " 2", " 3", " 4"]
       bob <# "#team alice> start"
       bob <## " second"
@@ -853,7 +853,7 @@ testGroupLongMessageEdited =
       bob <# "#team alice> start"
       sendBody "\1\2\3\5" $ XMsgUpdate (SharedMsgId "\1\2\3\4") newHead M.empty Nothing Nothing Nothing Nothing MPNormal Nothing moreParts
       bob <# "#team alice> [edited] new"
-      sendBody "\1\2\3\6" $ XMsgCont (SharedMsgId "\1\2\3\4") " text"
+      sendBody "\1\2\3\6" $ XMsgCont (SharedMsgId "\1\2\3\4") True " text"
       bob <## " text"
       bob #$> ("/_get chat #1 count=1", chat, [(0, "new text")])
 
@@ -868,9 +868,9 @@ testGroupLongMessagesInterleaved =
       cath <# "#team alice> alice start"
       sendRawBody bob bobToCath "\2\2\2\2" $ XMsgNew $ msgHead "bob start" [" bob rest"]
       cath <# "#team bob> bob start"
-      sendRawBody alice aliceToCath "\1\2\3\5" $ XMsgCont (SharedMsgId "\1\2\3\4") " alice rest"
+      sendRawBody alice aliceToCath "\1\2\3\5" $ XMsgCont (SharedMsgId "\1\2\3\4") False " alice rest"
       cath <## " alice rest"
-      sendRawBody bob bobToCath "\2\2\2\3" $ XMsgCont (SharedMsgId "\2\2\2\2") " bob rest"
+      sendRawBody bob bobToCath "\2\2\2\3" $ XMsgCont (SharedMsgId "\2\2\2\2") False " bob rest"
       cath <## " bob rest"
       cath #$> ("/_get chat #1 count=2", chat, [(0, "alice start alice rest"), (0, "bob start bob rest")])
 
@@ -887,9 +887,9 @@ testGroupLongMessagesInterleavedForwarded =
       sendRawBody bob bobToAlice "\2\2\2\2" $ XMsgNew $ msgHead "bob start" [" bob rest"]
       alice <# "#team bob> bob start"
       cath <# "#team bob> bob start [>>]"
-      sendRawBody alice aliceToCath "\1\2\3\5" $ XMsgCont (SharedMsgId "\1\2\3\4") " alice rest"
+      sendRawBody alice aliceToCath "\1\2\3\5" $ XMsgCont (SharedMsgId "\1\2\3\4") False " alice rest"
       cath <## " alice rest"
-      sendRawBody bob bobToAlice "\2\2\2\3" $ XMsgCont (SharedMsgId "\2\2\2\2") " bob rest"
+      sendRawBody bob bobToAlice "\2\2\2\3" $ XMsgCont (SharedMsgId "\2\2\2\2") False " bob rest"
       alice <## " bob rest"
       cath <## " bob rest"
       cath #$> ("/_get chat #1 count=2", chat, [(0, "alice start alice rest"), (0, "bob start bob rest")])
@@ -909,24 +909,24 @@ testGroupLongMessageMention ps = do
       eventsFixture "updates/group-continued-mention" events $ do
         sendRawBody bob bobToAlice "\1\2\3\4" $ mentionHead "hello"
         alice <# "#team bob> hello <muted>"
-        sendRawBody bob bobToAlice "\1\2\3\5" $ XMsgCont (SharedMsgId "\1\2\3\4") " @alice"
+        sendRawBody bob bobToAlice "\1\2\3\5" $ XMsgCont (SharedMsgId "\1\2\3\4") False " @alice"
         alice <## " @alice"
         sendRawBody bob bobToAlice "\1\2\3\6" $ mentionHead "hi"
         alice <# "#team bob> hi <muted>"
         alice #$> ("/_read chat #1", id, "ok")
-        sendRawBody bob bobToAlice "\1\2\3\7" $ XMsgCont (SharedMsgId "\1\2\3\6") " @alice"
+        sendRawBody bob bobToAlice "\1\2\3\7" $ XMsgCont (SharedMsgId "\1\2\3\6") False " @alice"
         alice <## " @alice"
         alice ##> "/unmute #team"
         alice <## "ok"
         sendRawBody bob bobToAlice "\1\2\3\8" $ mentionHead "hey"
         alice <# "#team bob> hey"
-        sendRawBody bob bobToAlice "\1\2\3\9" $ XMsgCont (SharedMsgId "\1\2\3\8") " @alice"
+        sendRawBody bob bobToAlice "\1\2\3\9" $ XMsgCont (SharedMsgId "\1\2\3\8") False " @alice"
         alice <## " @alice"
       alice ##> "/unmute mentions #team"
       alice <## "ok"
       sendRawBody bob bobToAlice "\1\2\3\10" $ XMsgNew (msgHead "hi @alice" [" more"] :: MsgContainer) {mentions = MsgMentions $ M.singleton "alice" $ MsgMention aliceMemberId}
       alice <# "#team bob!> hi @alice"
-      sendRawBody bob bobToAlice "\1\2\3\11" $ XMsgCont (SharedMsgId "\1\2\3\10") " more"
+      sendRawBody bob bobToAlice "\1\2\3\11" $ XMsgCont (SharedMsgId "\1\2\3\10") False " more"
       alice <## " more"
 
 testGroupLongMessageRcvd :: HasCallStack => TestParams -> IO ()
@@ -17365,9 +17365,9 @@ testChannelLongPostEachBlock ps =
       let sendBody sharedId evt = agentSendBody alice relayConnId $ chatMsgToBody $ ChatMessage supportedChatVRange (Just $ SharedMsgId sharedId) evt
       sendBody "\1\2\3\4" (XMsgNew (msgHead "start" [" more", " rest"] :: MsgContainer) {asGroup = Just True})
       lastItemsPartial bob 1 `shouldEventuallyReturn` [("start", False, Just True)]
-      sendBody "\1\2\3\5" (XMsgCont (SharedMsgId "\1\2\3\4") " more")
+      sendBody "\1\2\3\5" (XMsgCont (SharedMsgId "\1\2\3\4") False " more")
       lastItemsPartial bob 1 `shouldEventuallyReturn` [("start more", False, Just True)]
-      sendBody "\1\2\3\6" (XMsgCont (SharedMsgId "\1\2\3\4") " rest")
+      sendBody "\1\2\3\6" (XMsgCont (SharedMsgId "\1\2\3\4") False " rest")
       lastItemsPartial bob 1 `shouldEventuallyReturn` [("start more rest", False, Nothing)]
       relay <# "#team> start"
       relay <## " more"
@@ -17392,7 +17392,7 @@ testChannelLongPostTwoRelays ps =
           dan <# "#team> start [>>]"
           forward cath cathConnId "\1\2\3\5" (XMsgNew $ mcSimple $ MCText "hello")
           dan <# "#team> hello [>>]"
-          forward cath cathConnId "\1\2\3\6" (XMsgCont (SharedMsgId "\1\2\3\4") " rest")
+          forward cath cathConnId "\1\2\3\6" (XMsgCont (SharedMsgId "\1\2\3\4") False " rest")
           dan <## " rest"
 
 testChannelLongPostBadHash :: HasCallStack => TestParams -> IO ()
@@ -17406,7 +17406,7 @@ testChannelLongPostBadHash ps =
             relays <- withStore' $ \db -> getGroupRelayMembers db cxt user gInfo
             (sent, _) <- sendGroupMessages_ user g relays True (XMsgNew (msgHead "start" [" rest"]) :| [])
             case sent of
-              Right (SndMessage _ headMsgId _ _ _ _ _) :| [] -> forM_ [" forged", " rest"] $ \t -> sendGroupMessages_ user g relays False (XMsgCont headMsgId t :| [])
+              Right (SndMessage _ headMsgId _ _ _ _ _) :| [] -> forM_ [" forged", " rest"] $ \t -> sendGroupMessages_ user g relays False (XMsgCont headMsgId False t :| [])
               _ -> fail "signed head not sent"
       runExceptT sendHeadAndContinuation `runReaderT` chatController alice >>= either (fail . show) pure
     relay <# "#team alice> start (signed)"
@@ -17427,7 +17427,7 @@ testChannelLongPostLateContinuation ps =
           lateTs = addUTCTime (4 * 86400) oldTs
       forward oldTs "\1\2\3\4" (XMsgNew $ msgHead "start" [" rest"])
       bob <# "#team> start [>>]"
-      forward lateTs "\1\2\3\5" (XMsgCont (SharedMsgId "\1\2\3\4") " rest")
+      forward lateTs "\1\2\3\5" (XMsgCont (SharedMsgId "\1\2\3\4") False " rest")
       bob <## " rest"
       bob #$> ("/_get chat #1 count=100 search=start", chat, [(0, "start rest")])
 
@@ -17445,7 +17445,7 @@ testChannelLongPostIncompleteHistory ps =
       bob <# "#team> start [>>]"
       memberJoinChannel "team" [relay] [alice] shortLink fullLink cath
       cath <# "#team> start [>>]"
-      sendBody "\1\2\3\5" (XMsgCont (SharedMsgId "\1\2\3\4") " rest")
+      sendBody "\1\2\3\5" (XMsgCont (SharedMsgId "\1\2\3\4") False " rest")
       relay <## " rest"
       bob <## " rest"
       alice #> "#team hello"

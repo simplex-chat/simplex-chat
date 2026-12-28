@@ -1331,8 +1331,8 @@ testLongMessageContinued ps = do
       bob <# "alice> start"
       bob ##> "+1 alice start"
       bob <## "added 👍"
-      sendBody "\1\2\3\6" $ XMsgCont (SharedMsgId "\1\2\3\4") " other text"
-      sendBody "\1\2\3\5" $ XMsgCont (SharedMsgId "\1\2\3\4") " https://simplex.chat"
+      sendBody "\1\2\3\6" $ XMsgCont (SharedMsgId "\1\2\3\4") False " other text"
+      sendBody "\1\2\3\5" $ XMsgCont (SharedMsgId "\1\2\3\4") False " https://simplex.chat"
       bob <## " https://simplex.chat"
       readTVarIO updates `shouldReturn` [("start https://simplex.chat", "start", 1)]
       Right (CRApiChat _ (AChat _ Chat {chatItems = [CChatItem _ ChatItem {reactions}]}) _) <- sendChatCmdStr (chatController bob) "/_get chat @2 count=1"

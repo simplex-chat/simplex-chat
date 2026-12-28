@@ -22,8 +22,9 @@ data MsgContainer = MsgContainer {..., moreParts :: Maybe (NonEmpty MsgPart)}
 data ChatMsgEvent (e :: MsgEncoding) where
   ...
   XMsgUpdate :: {..., moreParts :: Maybe (NonEmpty MsgPart)} -> ChatMsgEvent 'Json
-  XMsgCont :: {msgId :: SharedMsgId, contText :: Text} -> ChatMsgEvent 'Json
-  -- JSON: "msgId", "text"; msgId is the item's: the head's for x.msg.new, the msgId of x.msg.update
+  XMsgCont :: {msgId :: SharedMsgId, update :: Bool, contText :: Text} -> ChatMsgEvent 'Json
+  -- JSON: "msgId", "update" only when true, "text"; msgId is the item's: the head's for x.msg.new,
+  -- the msgId of x.msg.update; update: a continuation of x.msg.update (D48)
 
 XMsgCont_ :: CMEventTag 'Json -- "x.msg.cont"
 
@@ -97,17 +98,14 @@ A continuation is sent to the apps as `CEvtChatItemUpdated`, with the item befor
 ```haskell
 -- Messages.hs: the JSON of chat_items.item_continuations, by the item's direction
 data ItemContinuations (d :: MsgDirection) where
-  -- the parts still expected, the mentions of the whole text and whether the text is an edit's
-  RcvContinuations ::
-    {nextParts :: NonEmpty MsgPart, itemMentions :: Map MemberName MsgMention, itemEdit :: Bool} ->
-    ItemContinuations 'MDRcv
+  -- the parts still expected and the mentions of the whole text
+  RcvContinuations :: {nextParts :: NonEmpty MsgPart, itemMentions :: Map MemberName MsgMention} -> ItemContinuations 'MDRcv
   -- the message ids of the blocks of a new long message, the head first
   SndContinuations :: {blockMsgIds :: NonEmpty MessageId} -> ItemContinuations 'MDSnd
--- Store/Messages.hs: the parts still expected, the mentions of the text and whether it is an edit's;
+-- Store/Messages.hs: the parts still expected and the mentions of the text;
 -- NULL when the item is complete; no write when the item has no parts and is complete
 setItemContinuations ::
-  DB.Connection -> Maybe (NonEmpty MsgPart) -> Map MemberName MsgMention -> Bool -> ChatItem c 'MDRcv ->
-  IO (ChatItem c 'MDRcv)
+  DB.Connection -> Maybe (NonEmpty MsgPart) -> Map MemberName MsgMention -> ChatItem c 'MDRcv -> IO (ChatItem c 'MDRcv)
 -- the received item that expects a continuation, by shared message id
 getDirectItemCont ::
   DB.Connection -> User -> ContactId -> SharedMsgId -> IO (Maybe (ChatItemId, ItemContinuations 'MDRcv))
@@ -150,7 +148,7 @@ msgsAndConts :: NonEmpty (Either ChatError SndMessage) -> NonEmpty (Bool, Either
 -- the flags of a batch's request: no notification when all its messages are silent
 batchMsgFlags :: MsgFlags -> [SndMessage] -> MsgFlags
 
--- Library/Subscriber.hs, local in processAgentMessageConn; the result Bool: a new message completed, for its receipt
+-- Library/Subscriber.hs, local in processAgentMessageConn; the result Bool: the item completed
 continueDirectMessage :: Contact -> RcvMessage -> SharedMsgId -> Text -> CM Bool
 -- the Bool argument: the notification that the sender requested for the block
 continueGroupMessage ::
@@ -511,12 +509,13 @@ Sends compress to 13,380 bytes when the chat's connection has post-quantum suppo
 - `moreParts` is omitted for a message of one block, so such messages are encoded as now.
 - The line for older apps (D10) is a newline and `!- ... (long message, upgrade the app)!`.
 - `msgId` of `x.msg.cont` is the item's: the envelope msgId of `x.msg.new`, or `msgId` of `x.msg.update`.
+- `"update": true` marks a continuation of `x.msg.update`; it is omitted for `x.msg.new` (D48).
 - `x.msg.cont` is not signable content, so it is never signed (D22).
 - `XMsgCont_` has no notification of its own (D17).
 - Delivery receipts (D40): the recipient decides after processing a message.
   It sends one for `x.msg.new`, as on master, and for the `x.msg.cont` that completes its message
   (`continueDirectMessage` and `continueGroupMessage` return whether they completed it).
-  The continuations of an edit get none, as edits on master (`itemEdit`).
+  The continuations of an edit, with `"update": true`, get none, as edits on master.
 - The head and the last continuation request the message's notification, from the sender and from relays.
   The continuations between them do not (D17).
 - Relays and admins forward `x.msg.cont` as `x.msg.update`: `isForwardedGroupMsg`.
@@ -558,8 +557,7 @@ ALTER TABLE chat_items ADD COLUMN item_continuations TEXT;
 ```
 
 - `item_continuations`: the JSON of `ItemContinuations`, an object of its fields:
-  - on a received item, the parts still expected, the mentions of the whole text and whether the text is an edit's;
-    NULL on a complete item;
+  - on a received item, the parts still expected and the mentions of the whole text; NULL on a complete item;
   - on a sent long message, the message ids of its blocks, the head first; NULL on every other sent item,
     with no backfill (D40).
 - A continuation reads it with the item's shared message id, by the existing indexes of that lookup,

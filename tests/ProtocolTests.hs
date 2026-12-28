@@ -85,7 +85,7 @@ longMsgTests = describe "Long messages" $ do
         evt = XMsgNew (mcQuote (QuotedMsg groupQuotedRef quoted) (MCText replyText) :: MsgContainer) {mentions = ms}
     blockRoom supportedChatVRange (setEventText olderAppsLine placeholderParts evt) `shouldBe` 249
     Just (headEvt, conts) <- pure $ fitLongMsg supportedChatVRange evt
-    all fits (headEvt : map (XMsgCont itemMsgId) conts) `shouldBe` True
+    all fits (headEvt : map (XMsgCont itemMsgId False) conts) `shouldBe` True
     (<> T.concat conts) <$> eventText (headStart headEvt) `shouldBe` Just replyText
   it "cuts the quote of an image reply with a long caption to the room its split leaves" $
     cutsQuoteInSplit $ MCImage longCaption fullPreview
@@ -97,7 +97,7 @@ longMsgTests = describe "Long messages" $ do
   where
     cutsQuoteInSplit mc = do
       Just (headEvt, conts) <- pure $ fitLongMsg supportedChatVRange $ XMsgNew $ mcQuote (QuotedMsg quotedRef $ MCText $ T.replicate 2000 "q") mc
-      all fits (headEvt : map (XMsgCont itemMsgId) conts) `shouldBe` True
+      all fits (headEvt : map (XMsgCont itemMsgId False) conts) `shouldBe` True
       (<> T.concat conts) <$> eventText (headStart headEvt) `shouldBe` Just (msgContentText mc)
       Just QuotedMsg {content = MCText quoted} <- pure $ cmToQuotedMsg $ ACME SJson headEvt
       T.length quoted `shouldSatisfy` (\n -> n > 0 && n < 2000)
@@ -107,7 +107,7 @@ longMsgTests = describe "Long messages" $ do
       Just (headEvt, conts) <- pure $ fitLongMsg supportedChatVRange (XMsgNew $ mcSimple mc)
       length conts + 1 `shouldBe` n
       eventMoreParts headEvt `shouldBe` L.nonEmpty (map msgPart conts)
-      all fits (headEvt : map (XMsgCont itemMsgId) conts) `shouldBe` True
+      all fits (headEvt : map (XMsgCont itemMsgId False) conts) `shouldBe` True
       (<> T.concat conts) <$> eventText (headStart headEvt) `shouldBe` Just (msgContentText mc)
     itemMsgId = SharedMsgId "\1\2\3\4\5\6\7\8\9\10\11\12\13\14\15\16"
     fits evt = case encodeChatMessage maxEncodedMsgLength (ChatMessage supportedChatVRange (Just itemMsgId) evt) of
@@ -440,7 +440,10 @@ decodeChatMessageTest = describe "Chat message encoding/decoding" $ do
       #==# XMsgUpdate (SharedMsgId "\1\2\3\4") (MCText "hello") [] Nothing Nothing Nothing Nothing MPNormal Nothing (Just [MsgPart {partLength = 4, partHash = B64UrlByteString "\1\2\3"}])
   it "x.msg.cont" $
     "{\"v\":\"9\",\"event\":\"x.msg.cont\",\"params\":{\"msgId\":\"AQIDBA==\",\"text\":\"rest\"}}"
-      #==# XMsgCont (SharedMsgId "\1\2\3\4") "rest"
+      #==# XMsgCont (SharedMsgId "\1\2\3\4") False "rest"
+  it "x.msg.cont - of an update" $
+    "{\"v\":\"9\",\"event\":\"x.msg.cont\",\"params\":{\"msgId\":\"AQIDBA==\",\"update\":true,\"text\":\"rest\"}}"
+      #==# XMsgCont (SharedMsgId "\1\2\3\4") True "rest"
   it "x.msg.update priority is encoded as -1, absent or 1" $ do
     let msgUpdate p = "{\"v\":\"9\",\"event\":\"x.msg.update\",\"params\":{\"msgId\":\"AQIDBA==\",\"content\":{\"text\":\"hello\",\"type\":\"text\"}" <> p <> "}}"
         reencoded (p, p') = case parseChatMessages (msgUpdate $ ",\"priority\":" <> p) of

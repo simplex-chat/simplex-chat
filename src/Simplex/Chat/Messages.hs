@@ -1244,21 +1244,21 @@ data SndMessage = SndMessage
   deriving (Show)
 
 data ItemContinuations (d :: MsgDirection) where
-  RcvContinuations :: {nextParts :: NonEmpty MsgPart, itemMentions :: Map MemberName MsgMention, itemEdit :: Bool} -> ItemContinuations 'MDRcv
+  RcvContinuations :: {nextParts :: NonEmpty MsgPart, itemMentions :: Map MemberName MsgMention} -> ItemContinuations 'MDRcv
   SndContinuations :: {blockMsgIds :: NonEmpty MessageId} -> ItemContinuations 'MDSnd
 
 instance FromJSON (ItemContinuations 'MDRcv) where
-  parseJSON = J.withObject "RcvContinuations" $ \o -> RcvContinuations <$> o .: "nextParts" <*> o .: "itemMentions" <*> o .: "itemEdit"
+  parseJSON = J.withObject "RcvContinuations" $ \o -> RcvContinuations <$> o .: "nextParts" <*> o .: "itemMentions"
 
 instance FromJSON (ItemContinuations 'MDSnd) where
   parseJSON = J.withObject "SndContinuations" $ \o -> SndContinuations <$> o .: "blockMsgIds"
 
 instance ToJSON (ItemContinuations d) where
   toJSON = \case
-    RcvContinuations {nextParts, itemMentions, itemEdit} -> J.object ["nextParts" .= nextParts, "itemMentions" .= itemMentions, "itemEdit" .= itemEdit]
+    RcvContinuations {nextParts, itemMentions} -> J.object ["nextParts" .= nextParts, "itemMentions" .= itemMentions]
     SndContinuations {blockMsgIds} -> J.object ["blockMsgIds" .= blockMsgIds]
   toEncoding = \case
-    RcvContinuations {nextParts, itemMentions, itemEdit} -> J.pairs $ "nextParts" .= nextParts <> "itemMentions" .= itemMentions <> "itemEdit" .= itemEdit
+    RcvContinuations {nextParts, itemMentions} -> J.pairs $ "nextParts" .= nextParts <> "itemMentions" .= itemMentions
     SndContinuations {blockMsgIds} -> J.pairs $ "blockMsgIds" .= blockMsgIds
 
 data NewRcvMessage e = NewRcvMessage
