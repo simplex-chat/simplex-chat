@@ -1433,6 +1433,7 @@ services:
     environment:
       ADDR: ${ADDR?&quot;Please specify the domain.&quot;}
       PASS: ${PASS:-}
+      ACCEPT_REPORTS: ${ACCEPT_REPORTS:-}
     volumes:
       - ./smp_configs:/etc/opt/simplex
       - ./smp_state:/var/opt/simplex
@@ -1457,6 +1458,8 @@ volumes:
 <p>Change variables according to your preferences.</p>
 <pre><code class="language-env"># Mandatory
 ADDR=your_ip_or_addr
+# Whether the server accepts reports about links on the page /report: on or off
+ACCEPT_REPORTS=on
 
 # Optional
 #PASS='123123'
@@ -1487,6 +1490,7 @@ services:
       WEB_MANUAL: ${WEB_MANUAL:-1}
       ADDR: ${ADDR?&quot;Please specify the domain.&quot;}
       PASS: ${PASS:-}
+      ACCEPT_REPORTS: ${ACCEPT_REPORTS:-}
     volumes:
       - ./smp_configs:/etc/opt/simplex
       - ./smp_state:/var/opt/simplex
@@ -1501,6 +1505,8 @@ services:
 <p>Change variables according to your preferences.</p>
 <pre><code class="language-env"># Mandatory
 ADDR=your_ip_or_addr
+# Whether the server accepts reports about links on the page /report: on or off
+ACCEPT_REPORTS=on
 
 # Optional
 #PASS='123123'
@@ -1752,6 +1758,25 @@ static_path: /var/opt/simplex/www
 https: 443
 cert: /etc/opt/simplex/web.crt
 key: /etc/opt/simplex/web.key
+
+# Accept reports about links on the page /report: on or off.
+# Reports are accepted when this setting is missing.
+accept_reports: on
+
+# Password of the page /admin to review reports about links (16 characters or more).
+# admin_password:
+# Token in the address of this page, /admin?token=... (16 characters or more: letters, digits, - and _).
+# With it, /admin without the token is answered as a page that does not exist.
+# admin_page_token:
+
+# Each new report is sent to this address as a JSON POST request, retried until it is accepted.
+# report_webhook: https://hooks.example.com/smp
+# Authorization of these requests: basic &lt;user&gt;:&lt;password&gt; or bearer &lt;token&gt;.
+# http is allowed with it only to localhost.
+# report_webhook_auth: basic &lt;user&gt;:&lt;password&gt;
+
+# Text shown on the page /report after a report is sent.
+# report_confirmation: Thank you for your report.
 </code></pre>
 <h2 id="server-security" tabindex="-1">Server security</h2>
 <h3 id="initialization" tabindex="-1">Initialization</h3>
@@ -1979,7 +2004,10 @@ own_server_domains: &lt;your domain suffixes if using `log_stats: on`&gt;
 </li>
 </ol>
 <h2 id="server-information-page" tabindex="-1">Server information page</h2>
-<p>SMP server <strong>SHOULD</strong> be configured to serve Web page with server information that can include admin info, server info, provider info, etc. It will also serve connection links, generated using the mobile/desktop apps. Run the following commands as <code>root</code> user.</p>
+<p>SMP server <strong>SHOULD</strong> be configured to serve Web page with server information that can include admin info, server info,
+provider info, etc. It will also serve connection links, generated using the mobile/desktop apps, and the page <code>/report</code>
+where anybody who opens a link can report it to you. Operators <strong>SHOULD</strong> accept reports: see <code>accept_reports</code> and the
+page <code>/admin</code> in <a href="#further-configuration">Further configuration</a>. Run the following commands as <code>root</code> user.</p>
 <p><em>Please note:</em> this configuration is supported since <code>v6.1.0-beta.2</code>.</p>
 <ol>
 <li>
@@ -2342,6 +2370,11 @@ control_port: 5224
 <tr>
 <td><code>delete</code></td>
 <td>Delete known queue. Useful for content moderation.</td>
+<td>-</td>
+</tr>
+<tr>
+<td><code>reports</code></td>
+<td><code>reports on</code> or <code>reports off</code>: accept reports about links until restart.</td>
 <td>-</td>
 </tr>
 <tr>
