@@ -291,6 +291,18 @@ fun chatItemPreview(chatItem: ChatItem): ComposePreview {
   }
 }
 
+fun showSendTextAsFileAlert(sendAsFile: () -> Unit) =
+  AlertManager.shared.showAlertDialog(
+    title = generalGetString(MR.strings.maximum_message_size_title),
+    text = if ((chatModel.currentRemoteHost.value?.sessionState as? RemoteHostSessionState.Connected)?.hostEncryptsFiles ?: chatController.appPrefs.privacyEncryptLocalFiles.get()) {
+      generalGetString(MR.strings.send_text_as_file)
+    } else {
+      generalGetString(MR.strings.send_text_as_file) + "\n" + generalGetString(MR.strings.text_file_saved_unencrypted)
+    },
+    confirmText = generalGetString(MR.strings.send_as_file),
+    onConfirm = sendAsFile
+  )
+
 // Spec: spec/client/compose.md#AttachmentSelection
 @Composable
 expect fun AttachmentSelection(
@@ -625,7 +637,7 @@ fun ComposeView(
     }
   }
 
-  suspend fun send(chat: Chat, mc: MsgContent, quoted: Long?, file: CryptoFile? = null, live: Boolean = false, ttl: Int?, mentions: Map<String, Long>, sign: Boolean = false): ChatItem? {
+  suspend fun send(chat: Chat, mc: MsgContent, quoted: Long?, file: CryptoFile? = null, live: Boolean = false, ttl: Int?, mentions: Map<String, Long>, sign: Boolean = false, onLargeMsg: (() -> Unit)? = null): ChatItem? {
     val cInfo = chat.chatInfo
     val chatItems = if (chat.chatInfo.chatType == ChatType.Local)
       chatModel.controller.apiCreateChatItems(
@@ -643,7 +655,8 @@ fun ComposeView(
         live = live,
         ttl = ttl,
         sign = sign,
-        composedMessages = listOf(ComposedMessage(file, quoted, mc, mentions))
+        composedMessages = listOf(ComposedMessage(file, quoted, mc, mentions)),
+        onLargeMsg = onLargeMsg
       )
     if (!chatItems.isNullOrEmpty()) {
       chatItems.forEach { aChatItem ->
@@ -768,11 +781,12 @@ fun ComposeView(
   // toChat is the chat the message was composed in - it differs from the one this view shows only for the live message
   // committed by a chat switch, which has no context item, so the forwarding, editing and reporting branches below
   // cannot run with a different chat. cs is that send's state, captured before the switch replaced it.
-  suspend fun sendMessageAsync(text: String?, live: Boolean, ttl: Int?, sign: Boolean = false, toChat: Chat = chat, cs: ComposeState = composeState.value): List<ChatItem>? {
+  suspend fun sendMessageAsync(text: String?, live: Boolean, ttl: Int?, sign: Boolean = false, toChat: Chat = chat, cs: ComposeState = composeState.value, textFile: CryptoFile? = null): List<ChatItem>? {
     // a send for another chat may not write to composeState, even after that chat is opened again - it was handed over
     fun composeIsForSend(): Boolean = toChat.id == chat.id
     var sent: List<ChatItem>?
     var lastMessageFailedToSend: ComposeState? = null
+    var largeMsg = false
     val msgText = text ?: cs.message.text
 
     suspend fun forwardItem(rhId: Long?, forwardedItem: List<ChatItem>, fromChatInfo: ChatInfo, ttl: Int?): List<ChatItem>? {
@@ -918,8 +932,8 @@ fun ComposeView(
       val files: ArrayList<CryptoFile> = ArrayList()
       val remoteHost = chatModel.currentRemoteHost.value
       when (val preview = cs.preview) {
-        ComposePreview.NoPreview -> msgs.add(MsgContent.MCText(msgText))
-        is ComposePreview.CLinkPreview -> msgs.add(checkLinkPreview(cs))
+        ComposePreview.NoPreview -> if (textFile == null) msgs.add(MsgContent.MCText(msgText))
+        is ComposePreview.CLinkPreview -> if (textFile == null) msgs.add(checkLinkPreview(cs))
         is ComposePreview.ChatLinkPreview -> {
           val linkStr = preview.chatLink.connLinkStr
           val text = if (msgText.isEmpty()) linkStr else "$msgText\n$linkStr"
@@ -995,6 +1009,12 @@ fun ComposeView(
           }
         }
       }
+      if (textFile != null) {
+        files.add(textFile)
+        msgs.add(MsgContent.MCFile(""))
+      }
+      val offerTextFile = textFile == null && !live && cs.liveMessage == null && msgText.isNotEmpty() &&
+          (cs.preview is ComposePreview.NoPreview || cs.preview is ComposePreview.CLinkPreview || cs.preview is ComposePreview.MediaPreview || cs.preview is ComposePreview.FilePreview)
       val quotedItemId: Long? = when (cs.contextItem) {
         is ComposeContextItem.QuotedItem -> cs.contextItem.chatItem.id
         else -> null
@@ -1007,14 +1027,15 @@ fun ComposeView(
           file = controller.storeRemoteFile(
             rhId = remoteHost.remoteHostId,
             storeEncrypted = if (content is MsgContent.MCVideo) false else null,
-            localPath = file.filePath
+            localFile = file
           )
         }
         val sendResult = send(toChat, content, if (index == 0) quotedItemId else null, file,
           live = if (content !is MsgContent.MCVoice && index == msgs.lastIndex) live else false,
           ttl = ttl,
           mentions = cs.memberMentions,
-          sign = sign
+          sign = sign,
+          onLargeMsg = if (offerTextFile && index == msgs.lastIndex) { { largeMsg = true } } else null
         )
         sent = if (sendResult != null) listOf(sendResult) else null
         if (sent == null && index == msgs.lastIndex && cs.liveMessage == null) {
@@ -1057,6 +1078,14 @@ fun ComposeView(
             chatModel.draft.value = lastFailed
             chatModel.draftChatId.value = draftChatId(chat.id, chatScope)
           }
+        }
+      }
+    }
+    if (largeMsg && lastFailed != null) {
+      showSendTextAsFileAlert {
+        withLongRunningApi(slow = 120_000) {
+          val textFile = saveTextFile(msgText)
+          if (textFile != null) sendMessageAsync("", false, ttl, sign, toChat, lastFailed, textFile)
         }
       }
     }

@@ -30,7 +30,7 @@ import Data.Functor (($>))
 import Data.List.NonEmpty (NonEmpty, nonEmpty)
 import qualified Data.List.NonEmpty as L
 import qualified Data.Map.Strict as M
-import Data.Maybe (fromMaybe, isJust)
+import Data.Maybe (fromMaybe, isJust, isNothing)
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Text.Encoding (decodeLatin1, encodeUtf8)
@@ -55,7 +55,7 @@ import Simplex.FileTransfer.Description (FileDigest (..))
 import Simplex.Messaging.Agent
 import Simplex.Messaging.Agent.Protocol (AgentErrorType (RCP))
 import qualified Simplex.Messaging.Crypto as C
-import Simplex.Messaging.Crypto.File (CryptoFile (..), CryptoFileArgs (..))
+import Simplex.Messaging.Crypto.File (CryptoFile (..), CryptoFileArgs (..), CryptoFileHandle (..))
 import qualified Simplex.Messaging.Crypto.File as CF
 import Simplex.Messaging.Encoding.String (StrEncoding (..))
 import qualified Simplex.Messaging.TMap as TM
@@ -69,7 +69,7 @@ import Simplex.RemoteControl.Types
 import System.FilePath (takeDirectory, takeFileName, (</>))
 import UnliftIO
 import UnliftIO.Concurrent (forkIO)
-import UnliftIO.Directory (canonicalizePath, copyFile, createDirectoryIfMissing, doesDirectoryExist, removeDirectoryRecursive, renameFile)
+import UnliftIO.Directory (canonicalizePath, copyFile, createDirectoryIfMissing, doesDirectoryExist, removeDirectoryRecursive, removeFile, renameFile)
 
 remoteFilesFolder :: String
 remoteFilesFolder = "simplex_v1_files"
@@ -215,8 +215,8 @@ startRemoteHost rh_ rcAddrPrefs_ port_ = do
         RHSessionConfirmed _ RHPendingSession {rchClient} -> Right ((), RHSessionConnected {rchClient, tls, rhClient, pollAction, storePath})
         _ -> Left $ ChatErrorRemoteHost rhKey RHEBadState
       chatWriteVar currentRemoteHost $ Just remoteHostId -- this is required for commands to be passed to remote host
-      let RemoteHostClient {encryption = RemoteCrypto {compression}} = rhClient
-          remoteHost = rhi {sessionState = Just RHSConnected {sessionCode}} :: RemoteHostInfo
+      let RemoteHostClient {encryption = RemoteCrypto {compression}, encryptHostFiles} = rhClient
+          remoteHost = rhi {sessionState = Just RHSConnected {sessionCode, hostEncryptsFiles = encryptHostFiles}} :: RemoteHostInfo
       toView $ CEvtRemoteHostConnected {remoteHost, compression}
     upsertRemoteHost :: RCHostPairing -> Maybe RemoteHostInfo -> Maybe RCCtrlAddress -> Text -> SessionSeq -> RemoteHostSessionState -> CM RemoteHostInfo
     upsertRemoteHost pairing'@RCHostPairing {knownHost = kh_} rhi_ rcAddr_ hostDeviceName sseq state = do
@@ -325,7 +325,7 @@ switchRemoteHost rhId_ = do
     rh <- withStore (`getRemoteHost` rhId)
     sessions <- chatReadVar remoteHostSessions
     case M.lookup rhKey sessions of
-      Just (_, RHSessionConnected {tls}) -> pure $ remoteHostInfo rh $ Just RHSConnected {sessionCode = tlsSessionCode tls}
+      Just (_, s@RHSessionConnected {}) -> pure $ remoteHostInfo rh $ Just $ rhsSessionState s
       _ -> throwError $ ChatErrorRemoteHost rhKey RHEInactive
   rhi_ <$ chatWriteVar currentRemoteHost rhId_
 
@@ -344,19 +344,25 @@ deleteRemoteHost rhId = do
     Nothing -> logWarn "Local file store not available while deleting remote host"
   withStore' (`deleteRemoteHostRecord` rhId)
 
-storeRemoteFile :: RemoteHostId -> Maybe Bool -> FilePath -> CM CryptoFile
-storeRemoteFile rhId encrypted_ localPath = do
+storeRemoteFile :: RemoteHostId -> Maybe Bool -> CryptoFile -> CM CryptoFile
+storeRemoteFile rhId encrypted_ localFile@CryptoFile {filePath = localPath, cryptoArgs} = do
   c@RemoteHostClient {encryptHostFiles, storePath} <- getRemoteHostClient rhId
   let encrypt = fromMaybe encryptHostFiles encrypted_
-  cf@CryptoFile {filePath} <- if encrypt then encryptLocalFile else pure $ CF.plain localPath
-  filePath' <- liftRH rhId $ remoteStoreFile c filePath (takeFileName localPath)
-  hf_ <- chatReadVar remoteHostsFolder
-  forM_ hf_ $ \hf -> do
-    let rhf = hf </> storePath </> remoteFilesFolder
-        hPath = rhf </> takeFileName filePath'
-    createDirectoryIfMissing True rhf
-    (if encrypt then renameFile else copyFile) filePath hPath
-  pure (cf :: CryptoFile) {filePath = filePath'}
+  case cryptoArgs of
+    Just _ | not encrypt -> do
+      filePath' <- liftRH rhId $ remoteStoreFile c localFile (takeFileName localPath)
+      removeFile localPath
+      pure $ CF.plain filePath'
+    _ -> do
+      cf@CryptoFile {filePath} <- if encrypt && isNothing cryptoArgs then encryptLocalFile else pure localFile
+      filePath' <- liftRH rhId $ remoteStoreFile c (CF.plain filePath) (takeFileName localPath)
+      hf_ <- chatReadVar remoteHostsFolder
+      forM_ hf_ $ \hf -> do
+        let rhf = hf </> storePath </> remoteFilesFolder
+            hPath = rhf </> takeFileName filePath'
+        createDirectoryIfMissing True rhf
+        (if encrypt then renameFile else copyFile) filePath hPath
+      pure (cf :: CryptoFile) {filePath = filePath'}
   where
     encryptLocalFile :: CM CryptoFile
     encryptLocalFile = do
@@ -382,7 +388,7 @@ processRemoteCommand remoteHostId c cmd s retryNum = case cmd of
   where
     sendFile cmdName chatName (CryptoFile path cfArgs) = do
       -- don't encrypt in host if already encrypted locally
-      CryptoFile path' cfArgs' <- storeRemoteFile remoteHostId (cfArgs $> False) path
+      CryptoFile path' cfArgs' <- storeRemoteFile remoteHostId (cfArgs $> False) (CF.plain path)
       let f = CryptoFile path' (cfArgs <|> cfArgs') -- use local or host encryption
       chatRemoteSend $ B.unwords [cmdName, B.pack (chatNameStr chatName), cryptoFileStr f]
     cryptoFileStr CryptoFile {filePath, cryptoArgs} =
@@ -596,12 +602,12 @@ handleGetFile User {userId} RemoteFile {userId = commandUserId, fileId, sent, fi
   withStore $ \db -> do
     cf <- getLocalCryptoFile db commandUserId fileId sent
     unless (cf == cf') $ throwError $ SEFileNotFound fileId
-  liftRC (tryAllErrors $ getFileInfo path) >>= \case
+  liftRC (tryAllErrors $ getFileInfo $ CF.plain path) >>= \case
     Left e -> lift $ reply (RRProtocolError e) $ \_ _ -> pure ()
     Right (fileSize, fileDigest) ->
       lift . withFile path ReadMode $ \h -> do
         reply RRFile {fileSize, fileDigest} $ \sfKN send -> void . runExceptT $ do
-          encFile <- prepareEncryptedFile sfKN (h, fileSize)
+          encFile <- prepareEncryptedFile sfKN (CFHandle h Nothing, fileSize)
           liftIO $ sendEncryptedFile encFile send
 
 listRemoteCtrls :: CM [RemoteCtrlInfo]
