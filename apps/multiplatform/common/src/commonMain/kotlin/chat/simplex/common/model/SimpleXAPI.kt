@@ -218,6 +218,7 @@ class AppPreferences {
   val appUpdateChannel = mkEnumPreference(SHARED_PREFS_APP_UPDATE_CHANNEL, AppUpdatesChannel.DISABLED) { AppUpdatesChannel.entries.firstOrNull { it.name == this } }
   val appSkippedUpdate = mkStrPreference(SHARED_PREFS_APP_SKIPPED_UPDATE, "")
   val appUpdateNoticeShown = mkBoolPreference(SHARED_PREFS_APP_UPDATE_NOTICE_SHOWN, false)
+  val allowInternalBuilds = mkBoolPreference(SHARED_PREFS_ALLOW_INTERNAL_BUILDS, false)
 
   val onboardingStage = mkEnumPreference(SHARED_PREFS_ONBOARDING_STAGE, OnboardingStage.OnboardingComplete) { OnboardingStage.values().firstOrNull { it.name == this } }
   val migrationToStage = mkStrPreference(SHARED_PREFS_MIGRATION_TO_STAGE, null)
@@ -457,6 +458,7 @@ class AppPreferences {
     private const val SHARED_PREFS_APP_UPDATE_CHANNEL = "AppUpdateChannel"
     private const val SHARED_PREFS_APP_SKIPPED_UPDATE = "AppSkippedUpdate"
     private const val SHARED_PREFS_APP_UPDATE_NOTICE_SHOWN = "AppUpdateNoticeShown"
+    private const val SHARED_PREFS_ALLOW_INTERNAL_BUILDS = "AllowInternalBuilds"
     private const val SHARED_PREFS_ONBOARDING_STAGE = "OnboardingStage"
     const val SHARED_PREFS_MIGRATION_TO_STAGE = "MigrationToStage"
     const val SHARED_PREFS_MIGRATION_FROM_STAGE = "MigrationFromStage"
@@ -576,6 +578,12 @@ object ChatController {
     stopReceiver()
     chatCtrl = ctrl
     if (wasRunning && ctrl != null) startReceiver()
+  }
+
+  fun handOffForReload() {
+    reloadedChatCtrl = chatCtrl
+    reloadedChatDbEncrypted = chatModel.chatDbEncrypted.value
+    setChatCtrl(null)
   }
 
   suspend fun getAgentSubsTotal(rh: Long?): Pair<SMPServerSubs, Boolean>? {
@@ -731,7 +739,7 @@ object ChatController {
       val users = listUsers(null)
       chatModel.users.clear()
       chatModel.users.addAll(users)
-      if (!chatRunning) {
+      if (!chatRunning || chatModel.chatRunning.value != true) {
         chatModel.currentUser.value = user
         chatModel.localUserCreated.value = true
         getUserChatData(null)
@@ -849,6 +857,7 @@ object ChatController {
     Log.d(TAG, "ChatController startReceiver")
     if (receiverJob != null || chatCtrl == null) return
     receiverJob = CoroutineScope(Dispatchers.IO).launch {
+      val receiver = coroutineContext.job
       var releaseLock: (() -> Unit) = {}
       while (isActive) {
         /** Global [ctrl] can be null. It's needed for having the same [ChatModel] that already made in [ChatController] without the need
@@ -868,11 +877,12 @@ object ChatController {
             delay(30000)
             release()
           }
-          val msg = recvMsg(ctrl)
+          val msg = if (appPlatform.isDesktop) parseRecvMsg(runInterruptible { takeChatEvent(ctrl, MESSAGE_TIMEOUT, receiver) }) else recvMsg(ctrl)
           releaseLock = getWakeLock(timeout = 60000)
           if (msg != null) {
             val finishedWithoutTimeout = withTimeoutOrNull(60_000L) {
               processReceivedMsg(msg)
+              chatEventProcessed(receiver)
               messagesChannel.trySend(msg)
             }
             if (finishedWithoutTimeout == null) {
@@ -1024,8 +1034,9 @@ object ChatController {
   }
 
   // Spec: spec/api.md#recvMsg
-  fun recvMsg(ctrl: ChatCtrl): API? {
-    val rStr = chatRecvMsgWait(ctrl, MESSAGE_TIMEOUT)
+  fun recvMsg(ctrl: ChatCtrl): API? = parseRecvMsg(chatRecvMsgWait(ctrl, MESSAGE_TIMEOUT))
+
+  private fun parseRecvMsg(rStr: String): API? {
     return if (rStr == "") {
       null
     } else {
@@ -1276,15 +1287,19 @@ object ChatController {
 
   suspend fun apiReorderChatTags(rh: Long?, tagIds: List<Long>) = sendCommandOkResp(rh, CC.ApiReorderChatTags(tagIds))
 
-  suspend fun apiSendMessages(rh: Long?, type: ChatType, id: Long, scope: GroupChatScope?, sendAsGroup: Boolean = false, live: Boolean = false, ttl: Int? = null, sign: Boolean = false, composedMessages: List<ComposedMessage>): List<AChatItem>? {
+  suspend fun apiSendMessages(rh: Long?, type: ChatType, id: Long, scope: GroupChatScope?, sendAsGroup: Boolean = false, live: Boolean = false, ttl: Int? = null, sign: Boolean = false, composedMessages: List<ComposedMessage>, onLargeMsg: (() -> Unit)? = null): List<AChatItem>? {
     val cmd = CC.ApiSendMessages(type, id, scope, sendAsGroup, live, ttl, sign, composedMessages)
-    return processSendMessageCmd(rh, cmd)
+    return processSendMessageCmd(rh, cmd, onLargeMsg)
   }
 
-  private suspend fun processSendMessageCmd(rh: Long?, cmd: CC): List<AChatItem>? {
+  private suspend fun processSendMessageCmd(rh: Long?, cmd: CC, onLargeMsg: (() -> Unit)? = null): List<AChatItem>? {
     val r = sendCmd(rh, cmd)
     return when {
       r is API.Result && r.res is CR.NewChatItems -> r.res.chatItems
+      r is API.Error && r.err is ChatError.ChatErrorStore && r.err.storeError is StoreError.LargeMsg && onLargeMsg != null -> {
+        onLargeMsg()
+        null
+      }
       r is API.Error && r.err is ChatError.ChatErrorStore && r.err.storeError is StoreError.LargeMsg && cmd is CC.ApiSendMessages -> {
         val mc = cmd.composedMessages.last().msgContent
         AlertManager.shared.showAlertMsg(
@@ -2788,8 +2803,8 @@ object ChatController {
 
   suspend fun deleteRemoteHost(rhId: Long): Boolean = sendCommandOkResp(null, CC.DeleteRemoteHost(rhId))
 
-  suspend fun storeRemoteFile(rhId: Long, storeEncrypted: Boolean?, localPath: String): CryptoFile? {
-    val r = sendCmd(null, CC.StoreRemoteFile(rhId, storeEncrypted, localPath))
+  suspend fun storeRemoteFile(rhId: Long, storeEncrypted: Boolean?, localFile: CryptoFile): CryptoFile? {
+    val r = sendCmd(null, CC.StoreRemoteFile(rhId, storeEncrypted, localFile))
     if (r is API.Result && r.res is CR.RemoteFileStored) return r.res.remoteFileSource
     apiErrorAlert("storeRemoteFile", generalGetString(MR.strings.error_alert_title), r)
     return null
@@ -3142,7 +3157,7 @@ object ChatController {
             chatModel.chatsContext.updateChatInfo(rhId, r.chatInfo)
           }
         }
-      is CR.NewChatItems -> withBGApi {
+      is CR.NewChatItems -> {
         r.chatItems.forEach { chatItem ->
           val cInfo = chatItem.chatInfo
           val cItem = chatItem.chatItem
@@ -3167,7 +3182,7 @@ object ChatController {
                 || (mc is MsgContent.MCVideo && file.fileSize <= MAX_VIDEO_SIZE_AUTO_RCV)
                 || (mc is MsgContent.MCVoice && file.fileSize <= MAX_VOICE_SIZE_AUTO_RCV && file.fileStatus !is CIFileStatus.RcvAccepted))
           ) {
-            receiveFile(rhId, r.user, file.fileId, auto = true)
+            withBGApi { receiveFile(rhId, r.user, file.fileId, auto = true) }
           }
           ntfManager.notifyMessageReceived(rhId, r.user, cInfo, cItem)
         }
@@ -3751,10 +3766,10 @@ object ChatController {
     }
   }
 
-  private fun cleanupFile(aChatItem: AChatItem) {
+  internal fun cleanupFile(aChatItem: AChatItem) {
     val cItem = aChatItem.chatItem
     val mc = cItem.content.msgContent
-    val fileName = cItem.file?.fileName
+    val fileName = cItem.file?.fileSource?.filePath
     if (
       mc is MsgContent.MCFile
       && fileName != null
@@ -4250,7 +4265,7 @@ sealed class CC {
   class SwitchRemoteHost (val remoteHostId: Long?): CC()
   class StopRemoteHost(val remoteHostKey: Long?): CC()
   class DeleteRemoteHost(val remoteHostId: Long): CC()
-  class StoreRemoteFile(val remoteHostId: Long, val storeEncrypted: Boolean?, val localPath: String): CC()
+  class StoreRemoteFile(val remoteHostId: Long, val storeEncrypted: Boolean?, val localFile: CryptoFile): CC()
   class GetRemoteFile(val remoteHostId: Long, val file: RemoteFile): CC()
   class ConnectRemoteCtrl(val xrcpInvitation: String): CC()
   class FindKnownRemoteCtrl(): CC()
@@ -4479,7 +4494,8 @@ sealed class CC {
     is StoreRemoteFile ->
       "/store remote file $remoteHostId " +
           (if (storeEncrypted == null) "" else "encrypt=${onOff(storeEncrypted)} ") +
-          localPath
+          (localFile.cryptoArgs?.let { "key=${it.fileKey} nonce=${it.fileNonce} " } ?: "") +
+          localFile.filePath
     is GetRemoteFile -> "/get remote file $remoteHostId ${json.encodeToString(file)}"
     is ConnectRemoteCtrl -> "/connect remote ctrl $xrcpInvitation"
     is FindKnownRemoteCtrl -> "/find remote ctrl"
@@ -6724,7 +6740,7 @@ sealed class RemoteHostSessionState {
   @Serializable @SerialName("connecting") class Connecting(val invitation: String): RemoteHostSessionState()
   @Serializable @SerialName("pendingConfirmation") class PendingConfirmation(val sessionCode: String): RemoteHostSessionState()
   @Serializable @SerialName("confirmed") data class Confirmed(val sessionCode: String): RemoteHostSessionState()
-  @Serializable @SerialName("connected") data class Connected(val sessionCode: String): RemoteHostSessionState()
+  @Serializable @SerialName("connected") data class Connected(val sessionCode: String, val hostEncryptsFiles: Boolean): RemoteHostSessionState()
 }
 
 @Serializable

@@ -121,6 +121,6 @@ resolverNamesConfig port =
   NamesConfig
     { resolverEndpoint = "http://127.0.0.1:" <> show port,
       resolverAuth = Nothing,
-      resolverTimeoutMs = 1000,
+      resolverTimeoutMs = 5000,
       resolverMaxResponseBytes = 65536
     }

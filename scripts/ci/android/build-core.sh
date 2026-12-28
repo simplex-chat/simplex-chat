@@ -32,6 +32,10 @@ experimental-features = nix-command flakes
 substituters = https://cache.nixos.org https://cache.zw3rk.com https://cache.iog.io
 trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= loony-tools:pr9m4BkM/5/eSTZlkQyRt57Jz7OMBxNSUiMC4FkcNfk= hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ=
 EOF
+  if [ -n "${NIX_CACHE_DIR:-}" ]; then
+    mkdir -p "$NIX_CACHE_DIR"
+    echo "extra-substituters = file://$NIX_CACHE_DIR?trusted=true" >> ~/.config/nix/nix.conf
+  fi
   sh "$tmp/install" --no-daemon
   # shellcheck disable=SC1091
   . "$HOME/.nix-profile/etc/profile.d/nix.sh"
@@ -50,6 +54,11 @@ for job in "${jobs[@]}"; do
   echo "$job built in $(((SECONDS - started) / 60)) min"
   unzip -o "$RUNNER_TEMP"/result/pkg-*.zip -d "$pkg"
 done
+if [ -n "${NIX_CACHE_SAVE:-}" ]; then
+  started=$SECONDS
+  nix copy --all --to "file://$NIX_CACHE_SAVE?compression=none"
+  echo "store copied to $NIX_CACHE_SAVE in $(((SECONDS - started) / 60)) min: $(du -sh "$NIX_CACHE_SAVE" | cut -f1)"
+fi
 ls -la "$pkg"
 tar -C "$pkg" -czf "$out" .
 ls -la "$out"

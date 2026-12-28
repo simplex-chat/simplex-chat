@@ -110,8 +110,8 @@ fun CIFileView(
           showFileErrorAlert(file.fileStatus.sndFileError)
         file.fileStatus is CIFileStatus.SndWarning ->
           showFileErrorAlert(file.fileStatus.sndFileError, temporary = true)
-        isMarkdownFile(file) && file.loaded ->
-          showMarkdownFile(file)
+        isTextFile(file) && file.loaded ->
+          showTextFile(file)
         file.forwardingAllowed() -> {
           withLongRunningApi(slow = 600_000) {
             var filePath = getLoadedFilePath(file)
@@ -190,7 +190,7 @@ fun CIFileView(
 
   val showOpenSaveMenu = rememberSaveable(file?.fileId) { mutableStateOf(false) }
   val ext = file?.fileSource?.filePath?.substringAfterLast(".")?.takeIf { it.isNotBlank() }
-  val loadedFilePath = if (appPlatform.isAndroid && file?.fileSource != null && !isMarkdownFile(file)) getLoadedFilePath(file) else null
+  val loadedFilePath = if (appPlatform.isAndroid && file?.fileSource != null && !isTextFile(file)) getLoadedFilePath(file) else null
   if (loadedFilePath != null && file?.fileSource != null) {
     val encrypted = file.fileSource.cryptoArgs != null
     SaveOrOpenFileMenu(showOpenSaveMenu, encrypted, ext, File(loadedFilePath).toURI(), file.fileSource, saveFile = { fileAction() })
@@ -231,10 +231,7 @@ fun CIFileView(
       }
       if (file != null) {
         Column(if (layout == ChatLayoutMode.Terminal) Modifier else Modifier.alignBy(LastBaseline)) {
-          Text(
-            file.fileName,
-            maxLines = 1
-          )
+          Text(shownFileName(file.fileName))
           Text(
             buildAnnotatedString {
               append(formatBytes(file.fileSize))
@@ -259,6 +256,13 @@ const val FILE_ICON_INK_INSET = 85f / 960f
 fun RowScope.fileIconOnBaseline(iconSize: TextUnit): Modifier {
   val density = LocalDensity.current
   return Modifier.alignBy { it.measuredHeight - with(density) { (iconSize * FILE_ICON_INK_INSET).toPx().toInt() } }
+}
+
+private val fileNameControlChar = Regex("[\\p{Cc}\\p{Cf}\\u2028\\u2029&&[^\\u200C\\u200D]]")
+
+private fun shownFileName(fileName: String): String {
+  val name = fileName.replace(fileNameControlChar) { unicodeMarker(it.value) }
+  return if (name.length > 80) name.take(40) + "…" + name.takeLast(39) else name
 }
 
 // the core decides whether a received file is above the size the sender's badge allows

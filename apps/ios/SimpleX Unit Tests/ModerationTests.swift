@@ -895,7 +895,7 @@ final class ModerationTests: RecordedAPITestCase {
             try await press("Archive")
             try await assertRequested { $0 == "/_delete @3 archive" }
             try await waitFor { AlertManager.shared.presentAlert }
-            AlertManager.shared.presentAlert = false
+            try await dismissAppAlert()
             try await swipe("More")
             try await press("Clear")
             try await waitFor { AlertManager.shared.presentAlert }
@@ -976,6 +976,7 @@ final class ModerationTests: RecordedAPITestCase {
                 try await assertTexts(["bob", "Clear", "Leave", "Archive reports", "Cancel"])
                 try await press(option)
                 try await waitFor { AlertManager.shared.presentAlert }
+                try await dismissAppAlert()
             }
         }
     }
@@ -1313,6 +1314,20 @@ final class ModerationTests: RecordedAPITestCase {
     }
 
     @MainActor
+    private func dismissAppAlert() async throws {
+        try? await waitFor { self.appAlert().map { !$0.isBeingPresented } ?? false }
+        AlertManager.shared.presentAlert = false
+        try await waitFor { self.appAlert() == nil }
+    }
+
+    @MainActor
+    private func appAlert() -> UIAlertController? {
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+            .filter { !$0.isKeyWindow }
+            .compactMap { $0.rootViewController?.presentedViewController as? UIAlertController }.first
+    }
+
+    @MainActor
     private func swipeAction(_ title: String, row: String?) -> (UIContextualAction, UIView)? {
         _ = accessibilityEnabled
         guard let window = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first?.windows.first(where: { $0.isKeyWindow }) else { return nil }
@@ -1387,7 +1402,7 @@ private func allViews(_ view: UIView) -> [UIView] {
     [view] + view.subviews.flatMap(allViews)
 }
 
-private let accessibilityEnabled: Void = {
+let accessibilityEnabled: Void = {
     let root = ProcessInfo.processInfo.environment["IPHONE_SIMULATOR_ROOT"] ?? ""
     guard let lib = dlopen(root + "/usr/lib/libAccessibility.dylib", RTLD_NOW) else { return }
     typealias SetEnabled = @convention(c) (Int32) -> Void
@@ -1397,7 +1412,7 @@ private let accessibilityEnabled: Void = {
 }()
 
 @MainActor
-private func findAccessibilityElement(_ root: NSObject, _ match: (NSObject) -> Bool) -> NSObject? {
+func findAccessibilityElement(_ root: NSObject, _ match: (NSObject) -> Bool) -> NSObject? {
     var visited = Set<ObjectIdentifier>()
     var queue = [root]
     while !queue.isEmpty {

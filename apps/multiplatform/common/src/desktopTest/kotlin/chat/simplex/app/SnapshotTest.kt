@@ -227,6 +227,13 @@ private val linkScenes = listOf(
   SnapshotScene("OpenLink.CleanWebLinkAlert") { OpenCleanWebLinkAlertPreview() },
 )
 
+private val commandScenes = listOf(
+  SnapshotScene("Commands.EditFlag", chatItemFontScales) { EditCommandMessage() },
+  SnapshotScene("Commands.EditFlagChat") { EditCommandChatEmpty() },
+  SnapshotScene("Commands.EditFlagChatEdited") { EditCommandChatEdited() },
+  SnapshotScene("Commands.EditFlagChatReply") { EditCommandChatReply() },
+)
+
 private val previewsCallingCore = listOf(
   "AddChannelView.PreviewAddChannelView",
   "AddGroupView.PreviewAddGroupLayout",
@@ -286,7 +293,7 @@ class SnapshotTest {
       for (base in listOf(DefaultTheme.LIGHT, DefaultTheme.DARK)) {
         ThemeManager.applyTheme(base.themeName)
         val themeName = base.name.lowercase()
-        for (scene in previewScenes + avatarScenes + roundnessScenes + chainAddressScenes + linkScenes) {
+        for (scene in previewScenes + avatarScenes + roundnessScenes + chainAddressScenes + linkScenes + commandScenes) {
           appPrefs.chatItemRoundness.set(scene.roundness)
           Locale.setDefault(scene.locale)
           for (scale in scene.fontScales) {

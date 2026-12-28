@@ -1,10 +1,23 @@
 # CI on GitHub's runners
 
-Three workflows build the apps from a branch's own code and test them, when asked, for a pull request that changes their CI files or cabal.project, `android-emu` also for one that changes the Nix files, `desktop-linux` also for one that changes the desktop app's JNI library, and `ios-sim` also for one in the ios scope or with a core change ([app workflows](#app-workflows)): `ios-sim` (the iOS app in a simulator on a macOS runner), `desktop-linux` (the desktop app on a Linux runner) and `android-emu` (the Android app in an emulator on a Linux runner). Each runs a scripted smoke test and, on request, a Claude session that follows a test plan, and a test backend (relay, directory, names server, peers). Details: [iOS](ios-sim/README.md), [desktop](desktop-linux/README.md), [Android](android/README.md).
+`build.yml` tests the apps in three jobs, one runner each ([app workflows](#app-workflows)):
+Linux apps (`linux-apps.yml`: Kotlin, desktop and Android arm64), Android armv7a (`android-armv7a.yml`)
+and macOS (`ios.yml`).
+The workflows `ios-sim`, `desktop-linux` and `android-emu` run the same jobs by hand, on any branch:
+a scripted smoke test and, on request, Claude following a test plan, with a test backend.
+Details: [iOS](ios-sim/README.md), [desktop](desktop-linux/README.md), [Android](android/README.md).
 
 ## Reduced build
 
-GitHub runs the reduced build of `build.yml` on a dispatch (workflow_dispatch), on each push to a draft pull request and on a push to master or stable in a fork. Once the pull request is marked ready for review, GitHub runs the full matrix, as on a push to master or stable in simplex-chat/simplex-chat.
+GitHub runs the reduced build on a dispatch, on each push to a draft pull request
+and on a push to master or stable in a fork; once a pull request is ready for review, the full matrix.
+The step "Linux matrix" of maybe-release chooses the environments of build-linux:
+
+| Run | build-linux | Also |
+|---|---|---|
+| reduced build | ubuntu-22.04 x86_64 | |
+| ready pull request, merge queue | ubuntu-24.04 x86_64 | for a core change: the simulator core in the macOS job, armv7a |
+| push to master or stable in simplex-chat/simplex-chat | ubuntu-22.04 and 24.04, x86_64 and aarch64 | build-macos, the simulator core, the Nix iOS cores for ios-core |
 
 On a push to master or stable in a fork, the release steps and tests are skipped; build-linux saves the -O0 build caches, and on master the Docker image cache, that the fork's dispatches restore.
 
@@ -12,7 +25,17 @@ On a draft pull request, the tests are selected by a fenced block with the info 
 
 GitHub runs `build.yml` on every pull request: the jobs of its changed scopes run, and the others are skipped. In the merge queue of any branch, GitHub runs `build.yml` on the queue's commit (`merge_group`) as on a pull request ready for review, with the scopes of its changes over the commit before it in the queue. A queue run keys its build caches by the full ref of its target branch, such as `refs/heads/master`, and restores the newest cache of its toolchain through the fallback key.
 
-The last job, `all-ok`, runs in every run, a cancelled one included, as GitHub counts a skipped job as passed; it fails when another job failed or was cancelled, and passes when every other job passed or was skipped; it is the one check for the branch protection of each branch to require. Every other job of `build.yml` is in its `needs`, as `test_all_ok_needs_every_other_job_of_build_yml` of test_packages_release.py checks.
+The last job, `all-ok`, runs in every run, as GitHub counts a skipped job as passed.
+It passes only when every other job passed or was skipped,
+and names the others, such as `abandoned` jobs that no runner took.
+It is the one check for branch protection to require;
+`test_all_ok_needs_every_other_job_of_build_yml` checks that its `needs` lists every other job.
+
+A newer push to a pull request cancels its older run.
+When a pull request is closed, `pr-cleanup` cancels its runs, those of its merge queue included,
+and deletes their caches.
+It runs on `pull_request_target` with `actions: write` and checks out no code;
+`test_pull_request_target_workflows_run_no_code_or_text_of_the_pull_request` checks such workflows.
 
 ### Dispatch
 
@@ -31,7 +54,7 @@ Endpoint: https://docs.github.com/en/rest/actions/workflows#create-a-workflow-di
 | `tests` | empty | hspec match patterns, one per line (`\n` in JSON); `/` runs the whole suite, and an empty value builds without tests |
 | `base` | `master` | the branch that the changes are compared with:<br>`stable` for a branch cut from stable<br>the parent branch for a stacked branch |
 
-When a newer dispatch on the same branch starts build-linux, test-postgres or build-ios, GitHub cancels the unfinished job of the older one (`cancel-in-progress`).
+A newer dispatch on the same branch cancels the unfinished jobs of the older one.
 
 Results:
 - Run and jobs: `GET /repos/<owner>/simplex-chat/actions/runs?head_sha=<commit>&event=workflow_dispatch` returns the run id; `GET /repos/<owner>/simplex-chat/actions/runs/<run id>/jobs` returns each step with its start, end and conclusion.
@@ -40,7 +63,10 @@ Results:
 
 ### Scopes
 
-The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every scope except ios and ios-core, the Linux job test-postgres (ubuntu-22.04 x86_64) for core, and the macOS job build-ios (macos-latest) for ios and ios-core. The reduced build and the full matrix run an app workflow for its scope: android-emu for android, desktop-linux for desktop-linux and ios-sim for ios-sim, and for ios or a core change with the input `previews`.
+The reduced build runs build-linux for every scope except ios and ios-core, test-postgres for core,
+and the macOS job for ios, ios-sim and, on a dispatch, ios-core.
+Both builds run Linux apps for kotlin, android, desktop-linux and a core change (`CORE_SOURCES` of packages_release.py),
+and armv7a for android.
 
 #### core
 
@@ -50,10 +76,11 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
   - caches (the steps "Restore ... from cache");
   - `cabal build -j --enable-tests --ghc-options=-O0` (step "Build CLI");
   - the store service web app, `npm ci` and `npm run build` in apps/simplex-store-service/web with Node.js 22, for the test "serves the built web app" (step "Build badge web app for tests");
-  - simplex-chat-test with the selected tests (step "Run tests"), each attempt limited to 35 minutes by `timeout`; an attempt that reaches the limit fails, and "Attempt <n> timed out." is printed;
+  - simplex-chat-test with the selected tests (step "Run tests"), 8 at once (`--jobs=8`), each attempt limited to 35 minutes by `timeout`; an attempt that reaches the limit fails, and "Attempt <n> timed out." is printed;
   - step "Check generated files": it fails if a test changed a tracked file or wrote a new file in tests/fixtures, and uploads the change as artifact `generated-files-<job>`. The tests "verify and overwrite schema dump", "verify and overwrite query plans" and the "generate ..." tests of the API docs overwrite their files, so a stale file fails here even when the test passes on retry.
-- App test fixtures: core tests write the core's responses and events that the app tests use to tests/fixtures/api (`/names tests/` to tests/fixtures/api/names; `/contact via address/`, `/should validate link type/` and `/reject contact and notify the sender/` to tests/fixtures/api/connect; `/updated item event has the previous item/`, `/should send updated item with mentions added and removed by edit/`, `/mark call invitation missed when the caller ends the call/`, `/update as new shows the item last and unread/`, `/silent update as new/` and `/live message recorded for the apps/` to tests/fixtures/api/updates; `/record upload/` and `/send and receive small standalone file with extra information/` to tests/fixtures/api/files; `/silent, high priority and raised messages recorded for the apps/` to tests/fixtures/api/priority; `/app fixtures:`, `/should prevent removed member with notice from re-joining/` and `/blocked pending member can't be accepted/` to tests/fixtures/api/bans; `/chain addresses in a received message/`, `/chain addresses in group messages are signed/` and `/should sign as-channel post with a chain address/` to tests/fixtures/api/chain-addresses; `/phone link/` to tests/fixtures/api/links; `/should refuse pending migrations without applying them via C API/` to tests/fixtures/api/migrations; `/start chat recorded for the apps/` to tests/fixtures/api/database); every recording is written, and the run fails after all tests when one differs from the committed file, listing each one; hspec reports that failure under the last test of the run, such as "verify and overwrite query plans"; the rewritten files are committed, and the kotlin and ios scopes run for them.
+- App test fixtures: core tests write the core's responses and events that the app tests use to tests/fixtures/api (`/names tests/` to tests/fixtures/api/names; `/contact via address/`, `/should validate link type/` and `/reject contact and notify the sender/` to tests/fixtures/api/connect; `/updated item event has the previous item/`, `/should send updated item with mentions added and removed by edit/`, `/mark call invitation missed when the caller ends the call/`, `/update as new shows the item last and unread/`, `/silent update as new/` and `/live message recorded for the apps/` to tests/fixtures/api/updates; `/record upload/`, `/send and receive small standalone file with extra information/` and `/cancel receiving file before accepting it/` to tests/fixtures/api/files; `/silent, high priority and raised messages recorded for the apps/` to tests/fixtures/api/priority; `/app fixtures:`, `/should prevent removed member with notice from re-joining/` and `/blocked pending member can't be accepted/` to tests/fixtures/api/bans; `/chain addresses in a received message/`, `/chain addresses in group messages are signed/` and `/should sign as-channel post with a chain address/` to tests/fixtures/api/chain-addresses; `/phone link/`, `/received links/` and `/should deliver channel web page to subscribers/` to tests/fixtures/api/links; `/should refuse pending migrations without applying them via C API/` to tests/fixtures/api/migrations; `/start chat recorded for the apps/` to tests/fixtures/api/database); every recording is written, and the run fails after all tests when one differs from the committed file, listing each one; hspec reports that failure under the last test of the run, such as "verify and overwrite query plans"; the rewritten files are committed, and the kotlin and ios scopes run for them.
   - `/read more recorded for the apps/` writes to tests/fixtures/api and tests/fixtures/api/updates.
+  - `/previews recorded for the apps/` writes tests/fixtures/api/previews.json, for the iOS previews.
 - CI, in test-postgres, except on stable and v* tags: the steps of build-linux with the matrix parameter `postgres` and these job settings:
   - the Docker image and dependency cache of build-linux, and its own build directory cache `dist-postgres-<target>`;
   - simplex-chat-test built with `--constraint 'simplexmq +client_postgres' --constraint 'simplex-chat +client_postgres'` at -O0 (step "Build CLI");
@@ -85,13 +112,33 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
 #### kotlin
 
 - Globs: `BUILD_CHANGES["kotlin"]` in packages_release.py.
-- CI: Gradle in the Docker container of build-linux (step "Build and test Kotlin apps", matrix field `kotlin`), then step "Compare desktop snapshots": a preview render that differs from its reference ([desktop snapshots](../../docs/contributing/TESTS.md#desktop-snapshots)) fails the job, and the renders and diff images are uploaded as `desktop-snapshots-ubuntu-<os>`, in `snapshots/` and `snapshots-diff/`.
+- CI: the Linux apps job, steps "Build and test Kotlin apps", "Compare desktop snapshots"
+  and "Shrink and obfuscate the Android app";
+  a render that differs from its reference ([desktop snapshots](../../docs/contributing/TESTS.md#desktop-snapshots))
+  fails the job, and the renders and diffs are uploaded as `desktop-snapshots`.
+  On a push to master or stable, the job runs these steps alone.
+- CI, R8: step "Shrink and obfuscate the Android app" runs R8 on the release builds of both flavors,
+  as releases are built, and fails on an R8 error;
+  when the job also builds the Android app, the step runs it on the google flavor only,
+  as the app's release APK runs it on foss.
+  On a `v*` tag, which runs no Linux apps job, build-linux runs a step of the same name,
+  and its step "Upload Android mappings" adds R8's mapping of each flavor to the release:
+
+  | Asset | Decodes |
+  |---|---|
+  | `simplex-android-foss-mapping.txt.gz` | the release's APKs and F-Droid's APKs, of both ABIs |
+  | `simplex-android-google-mapping.txt.gz` | the app from Google Play; the bundle also contains it for Play Console |
+
+  The mapping decodes a stack trace of its build: `retrace <mapping.txt> <trace>`,
+  with retrace of the Android SDK's command-line tools.
 - Local:
   ```sh
   cd apps/multiplatform
   ./gradlew --no-daemon --max-workers=1 -Psimplex.assets.dir=../../assets :common:desktopTest :desktop:compileKotlinJvm -x :desktop:cmakeBuildAndCopy :android:compileGoogleDebugKotlin :android:testFossDebugUnitTest
+  ./gradlew --no-daemon --max-workers=1 -Dorg.gradle.jvmargs="-Xmx4096m -Dfile.encoding=UTF-8" -Psimplex.assets.dir=../../assets :android:minifyFossReleaseWithR8 :android:minifyGoogleReleaseWithR8
   ```
-  JDK 17 and an Android SDK in ANDROID_HOME are required, and on Linux fontconfig's `fc-cache` for `FallbackFontTest` and, for the snapshots, the fonts of desktop-linux's app job, as installed by Dockerfile.build.
+  JDK 17 and an Android SDK in ANDROID_HOME are required, and on Linux fontconfig's `fc-cache` for `FallbackFontTest`
+  and, for the snapshots, the fonts of the step "Install tools" of the Linux apps job.
 
 #### ios
 
@@ -99,20 +146,24 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
   - apps/ios/**
   - tests/fixtures/api/**
   - scripts/ci/ios-stub-libs.sh
-- CI: build-ios: stub libraries, then xcodebuild for the iOS Simulator without signing (step "Build iOS app"), then the target SimpleX Unit Tests, hosted by the app, in a new simulator (step "Run iOS unit tests"). The stubs of `chat_migrate_init` and `chat_migrate_init_key` return an empty string, so the app opens its database error screen and calls the core no more.
-- CI, previews: some previews call the core, so build.yml runs ios-sim with the input `previews`,
-  also for a change of `CORE_SOURCES` of packages_release.py, except on pushes:
-  its smoke test with only `testPreviews` and `VoicePlaybackTests` of SimpleX Snapshots, at the three content sizes.
-  A render that differs from its reference fails the job;
-  the renders and diff images are in the artifact `ios-sim-smoke-test`, in `snapshots/` and `snapshots-diff/`.
-- Local, on macOS: `scripts/ci/ios-stub-libs.sh`, then the commands of the steps "Build iOS app" and "Run iOS unit tests" of build-ios.
+  - scripts/ci/ios-sim/snapshots.sh
+- CI: the macOS job (`ios.yml`), with stub libraries in place of the core:
+  the app and its test targets built (step "Build iOS app and tests"),
+  SimpleX Unit Tests in a new simulator (step "Run iOS unit tests"),
+  then `testPreviews` and `VoicePlaybackTests` on that simulator and its clone (step "Compare iOS snapshots"),
+  with the core's responses from tests/fixtures/api/previews.json ([ios-sim README](ios-sim/README.md), "Snapshots").
+  A render that differs from its reference fails the job; the renders and diffs are uploaded as `ios-snapshots`.
+- Local, on macOS: `scripts/ci/ios-stub-libs.sh`, then the commands of these steps.
 
 #### ios-core
 
 - Globs: `BUILD_CHANGES["ios-core"]` in packages_release.py:
   the Nix files (flake.nix, flake.lock, scripts/nix/**), cabal.project and simplex-chat.cabal,
   which set the C code of the iOS core and its compiler flags.
-- CI, in build-ios: Nix 2.35.6 with the zw3rk Hydra's cache,
+- CI, in the macOS job, on a dispatch and on a push to master or stable that changes these files;
+  that job has a concurrency group of its own commit, so a later push or dispatch does not cancel it;
+  a pull request is tested by a [dispatch](#dispatch) on its branch:
+  Nix 2.35.6 with the zw3rk Hydra's cache,
   then `aarch64-darwin-ios:lib:simplex-chat` of flake.nix, the iOS core that Hydra builds for releases
   (step "Build iOS core with Nix"),
   and `aarch64-darwin:lib:simplex-chat`, the same core with tagged JSON
@@ -129,8 +180,18 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
 
 #### app workflows
 
-- Globs: `BUILD_CHANGES["android"]`, `["desktop-linux"]` and `["ios-sim"]` in packages_release.py: each workflow file and its scripts in scripts/ci, without their README; for android also `scripts/ci/desktop-linux/earlier-run.sh`, which android-emu runs, the Nix files (flake.nix, flake.lock, scripts/nix/**) and cabal.project, which change the Android core; for desktop-linux also cabal.project, which sets the build of the C code in the core's dependencies, such as the hidden symbols of zstd ([OpenGL](desktop-linux/README.md#opengl)), and the desktop app's JNI library, apps/multiplatform/common/src/commonMain/cpp/desktop/**, which the app job builds and tests ([JNI library](desktop-linux/README.md#jni-library)).
-- CI: the jobs android-emu, desktop-linux and ios-sim of build.yml run the workflow of their scope as a reusable workflow, with the inputs off; android-emu also builds and tests the 32-bit core and app (`armv7a`), and ios-sim also runs for the ios scope or a core change, with `previews` unless its own CI files changed ([ios](#ios)). Each reuses the cores and backends that earlier runs of the pull request's branch built, also for a pull request from a fork.
+- Globs: `BUILD_CHANGES["android"]`, `["desktop-linux"]` and `["ios-sim"]` in packages_release.py: each workflow file, the reusable workflow of its job and its scripts in scripts/ci, without their README; for android also `scripts/ci/desktop-linux/earlier-run.sh`, which the Android steps run, the Nix files (flake.nix, flake.lock, scripts/nix/**) and cabal.project, which change the Android core; for desktop-linux also cabal.project, which sets the build of the C code in the core's dependencies, such as the hidden symbols of zstd ([OpenGL](desktop-linux/README.md#opengl)).
+- CI: build.yml runs each app job as a reusable workflow on one runner, with the inputs off;
+  each reuses the cores and backends of earlier runs of the branch, also of a pull request from a fork.
+
+  | Job | Runs for | Steps |
+  |---|---|---|
+  | `linux-apps` (ubuntu-24.04) | kotlin, android, desktop-linux, a core change (`CORE_SOURCES`) | Kotlin tests and desktop snapshots; the desktop app with its [JNI](desktop-linux/README.md#jni-library) and OpenGL checks and smoke test; the Android arm64 core and app in the emulator; on a push to master or stable, Kotlin alone |
+  | `android-armv7a` (ubuntu-24.04) | android; a core change in the full matrix | the 32-bit core and app on the API 30 emulator |
+  | `ios` (macos-26) | ios, ios-sim; ios-core on a dispatch or a push; a core change in the full matrix; a push to master or stable | [ios](#ios) for ios; the simulator core, the app, its smoke test with images and the snapshot tests other than the previews, for ios-sim, a core change and a push; the Nix iOS cores for ios-core |
+
+  The desktop core library comes from the cache that build-linux saves; for a core change, linux-apps waits for it.
+  The simulator core is built at -O0 with the GHC, cabal store and build directory that a push to master or stable saves.
 - Local: [Starting a run](#starting-a-run), on the pushed branch.
 
 #### packages
@@ -159,8 +220,8 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
   | Job | Environment | Commands |
   |---|---|---|
   | build-linux | ubuntu-22.04 x86_64 | `audio` |
-  | build-linux-full | ubuntu-24.04 x86_64 | `check audio` |
-  | build-linux-push | ubuntu-24.04 aarch64 | `check audio` |
+  | build-linux | ubuntu-24.04 x86_64 | `check audio` |
+  | build-linux | ubuntu-24.04 aarch64 | `check audio` |
   | build-macos | macos-latest aarch64<br>macos-15-intel x86_64 | `check` |
   | build-windows | windows-latest x86_64 | `check` |
 
@@ -169,7 +230,9 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
     then the voice message test file and the call sounds played with the arguments of `vlcFactory`,
     with decoded and played audio; the voice message test file is played again at rate 2,
     which ends within three quarters of the time at rate 1 and loads the `scaletempo` filter, which keeps the pitch.
-  - build-linux, and in the full matrix build-linux-full, run for a change of the vlc scope alone; build-macos and build-windows run when the core changed, so a change of only vlc-test.py or RecAndPlay.desktop.kt is tested on macOS and Windows at the next push to master or stable.
+  - build-linux runs for a change of the vlc scope alone, build-windows for a core change, build-macos on a push;
+    a change of only vlc-test.py or RecAndPlay.desktop.kt reaches macOS and Windows
+    at the next push to master or stable.
   - On Ubuntu 22.04 the avcodec plugin of the Linux bundle does not load: the bundled libpango-1.0.so.0 requires a HarfBuzz newer than that of Ubuntu 22.04, which the bundle takes from the system. There the step runs only `vlc-test.py audio`.
 - Test media: tests/fixtures/vlc, 2-second files of the formats the apps send and an FLV file, made with FFmpeg by `python3 scripts/ci/vlc-test.py media tests/fixtures/vlc`.
 - Local, with Python 3.10 or newer:
@@ -270,6 +333,51 @@ The reduced build runs the Linux job build-linux (ubuntu-22.04 x86_64) for every
   - on a failure, the run's folder (logs, the service's database, Playwright's results and traces) uploaded as the artifact `names-e2e`, kept 14 days (step "Names page cases' results").
 - Local: `scripts/ci/scope-tests.sh names-e2e`, with Docker; or contract-run.sh with anvil and the compiled contracts, as the README states.
 
+#### internal-release
+
+- Globs: `SCOPE_CHANGES["internal-release"]` in packages_release.py:
+  internal-release.yml and its scripts, ui-update.py and AppUpdaterTest.kt, whose base hashes must agree,
+  and the workflows and scripts of the macOS jobs, for the bash check.
+- CI, in build-linux: `scope-tests.sh internal-release` runs test_internal_release.py:
+  the release scripts in temporary git repositories with fake tools;
+  the macOS jobs' scripts free of bash newer than macOS's 3.2;
+  setup-java's Gradle cache keys without gradle.properties.
+- Local: `scripts/ci/scope-tests.sh internal-release`, with git, jq, openssl 3, zip, unzip and perl.
+
+#### release
+
+- Globs: `SCOPE_CHANGES["release"]` in packages_release.py:
+  scripts/release.py and its tests, and the iOS scripts it runs, update-version.sh and update-pbxproj.sh.
+- CI, in build-linux: `scope-tests.sh release` runs test_release.py:
+  the commands in temporary git repositories, with a repository of release tags in place of simplex-chat
+  and the iOS scripts of the branch; release.json read from a fake response.
+- Local: `scripts/ci/scope-tests.sh release`, with git.
+
+#### relay
+
+- Globs: scripts/relay/**.
+- CI, in build-linux, for a change of these files,
+  and not at a push to master or stable (`CHANGED_ONLY_SCOPES` in packages_release.py):
+  `scope-tests.sh relay` (step "Test changed scopes"), the steps of docs/CHAT-RELAY.md, "Run with Docker":
+  - .env made from .env.example, with `RELAY_OWN_SERVER_DOMAINS` set;
+  - the image built by `docker compose build`, from the commit of `CHAT_REF` in the Dockerfile;
+  - the containers started by `docker compose up -d`; the relay creates its address on a preset SMP server.
+  The test passes when the address is written to out/relay-address.txt within 5 minutes,
+  and the relay container runs 30 seconds later without a restart.
+- Outside dependencies: the Docker Hub images docker/dockerfile (the Dockerfile's syntax line), ubuntu, debian,
+  postgres and burningalchemist/sql_exporter, the Ubuntu and Debian package archives, ghcup and its downloads, Hackage,
+  GitHub (simplex-chat and the repositories of its cabal.project) and a preset SMP server.
+- The image is built from the pinned commit, not from the branch:
+  a pull request that adds a relay option to both the core and entrypoint.py fails this test
+  when the test passes the option, so a `RELAY_*` variable that adds an option is also set in scope-tests.sh,
+  and the entrypoint change goes in the later pull request that moves the pin.
+- Local: `scripts/ci/scope-tests.sh relay`, with Docker and sudo;
+  it writes .env and out/ in scripts/relay, and /var/www/relay-web-channels.
+  With the Compose project relay-test (`COMPOSE_PROJECT_NAME`),
+  the test's volume and network are separate from a relay's;
+  the containers have the relay's fixed names, so `up` fails while a relay's containers exist on the machine,
+  and `docker compose build` replaces the image chat-relay:latest.
+
 #### Scopes lacking CI tests
 
 | Scope | Paths | CI |
@@ -292,11 +400,20 @@ For a scope lacking CI tests, in the pull request that changes it:
 4. This file, "Scopes": a subsection for the scope, in place of its row in "Scopes lacking CI tests".
 5. Checks: `python3 scripts/ci/test_packages_release.py`, the new case of scope-tests.sh locally, then a dispatch of the reduced build.
 
-The scope commands run in build-linux after the core tests, with Node 22 and Python 3.12 (steps "Setup Node.js" and "Setup Python"). For a scope that needs other versions, a setup step is added before "Test changed scopes", conditioned on the scope name in `needs.maybe-release.outputs.scopes`. A scope that needs macOS is a BUILD_CHANGES entry with a separate maybe-release output, as ios is, and a step in build-ios; the `if` of build-ios includes that output. A scope tested in several environments is a BUILD_CHANGES entry with its own output and a step in the build job of each environment, as vlc is, so that a run takes one runner per environment.
+The scope commands run in build-linux after the core tests, with Node 22 and Python 3.12
+(steps "Setup Node.js" and "Setup Python").
+For a scope that needs other versions, a setup step is added before "Test changed scopes",
+conditioned on the scope name in `needs.maybe-release.outputs.scopes`.
+A scope that needs macOS is a BUILD_CHANGES entry with a separate maybe-release output, as ios is,
+and a step in `ios.yml`, enabled by the `if` and an input of the job ios in build.yml.
+A scope tested in several environments is a BUILD_CHANGES entry with its own output
+and a step in the build job of each environment, as vlc is, so that a run takes one runner per environment.
 
 ## Starting a run
 
-Pushes start none of the app workflows. build.yml runs each for a pull request that changes its CI files or cabal.project, android-emu also for one that changes the Nix files, desktop-linux also for one that changes the desktop app's JNI library, and ios-sim also for one in the [ios](#ios) scope or with a core change ([app workflows](#app-workflows)); otherwise a run is started by hand, on any branch, with inputs that are off by default and combine.
+build.yml runs the app jobs for the pull requests of their scopes and on pushes to master or stable
+([app workflows](#app-workflows)); otherwise a run is started by hand, on any branch,
+with inputs that are off by default and combine.
 
 | Input | iOS | Desktop | Android |
 |---|---|---|---|
@@ -305,6 +422,7 @@ Pushes start none of the app workflows. build.yml runs each for a pull request t
 | `backend` | also the test backend | also the test backend | also the test backend |
 | `release` | — | also the latest release's onboarding, to tell a branch's failure from the runner's | also the latest release's onboarding, to tell a branch's failure from the runner's |
 | `armv7a` | — | — | also the core library and the app for 32-bit Arm (armeabi-v7a), with the scripted test on API 30, without images |
+| `previews` | also the app with stub libraries, its unit tests and the previews | — | — |
 
 In the Actions tab: `ios-sim`, `desktop-linux` or `android-emu` → Run workflow, choose the branch and tick the inputs. With the GitHub CLI, each input is a field:
 
@@ -317,7 +435,7 @@ gh workflow run android-emu.yml --ref <branch> -f claude=true
 
 A newer run of a workflow on the same branch cancels the older one.
 
-Each run uploads the app it built, for manual tests, as an artifact kept 14 days: `ios-sim-app` (SimpleX.app.tar.gz, for the iOS simulator on an Apple-silicon Mac), `desktop-app` (desktop-app.tar.gz, for Linux x86-64) and `android-app` (the debug APK, arm64-v8a only), with `armv7a` also `android-app-armeabi-v7a` (the debug APK, armeabi-v7a only, installed beside the released app as SimpleX Debug). The run's page lists it under Artifacts; `gh run download <run id> -n <artifact>` downloads it.
+Each run uploads the app it built, for manual tests, as an artifact kept 14 days: `ios-sim-app` (SimpleX.app.tar.gz, for the iOS simulator on an Apple-silicon Mac), `desktop-app` (desktop-app.tar.gz, for Linux x86-64) and `android-app` (the release APK, shrunk and obfuscated by R8 and signed with a key made for the run, arm64-v8a only), with `armv7a` also `android-app-armeabi-v7a` (the debug APK, armeabi-v7a only, installed beside the released app as SimpleX Debug). The run's page lists it under Artifacts; `gh run download <run id> -n <artifact>` downloads it.
 
 `scripts/ci/wait-runs.py [<commit>]` waits until every run for a commit, HEAD by default, has completed, then prints each run and the jobs that did not succeed. If the commit has no runs, it waits for the first one, without a time limit.
 
@@ -327,11 +445,173 @@ An agent that runs these workflows in a fork follows [app-tests-agent.md](app-te
 
 | Run | iOS | Desktop | Android |
 |---|---|---|---|
-| Scripted test, builds reused | about 25 min, plus the wait for a macOS runner, which the team's builds share (minutes to an hour) | about 13 min | about 15 min |
+| Scripted test, builds reused | about 25 min, plus the wait for a macOS runner, which the team's builds share (minutes to an hour) | about 15 min | about 15 min |
 | The core rebuilt, after Haskell changes | 30–45 min more | about 25 min more | about 27 min more |
 | With the test backend | 20–45 min more when it is rebuilt, then about 10 min to start | about 30 min more when it is rebuilt, then a few minutes to start | as desktop, whose backend it shares |
 | With Claude on the smoke plan | 10–15 min more | about 4 min more | about 5 min more |
 
-## The Claude job
+## The Claude steps
 
-It needs the GitHub environment `app-sim-claude` with the secret `CLAUDE_CODE_OAUTH_TOKEN`, a Claude subscription token. The environment's branch rule alone decides which branches may use it: on a branch it doesn't allow, a run that asks for Claude fails at the Claude job's environment check, and the scripted test runs as usual. Each run spends the subscription's usage limits; the job summary gives its tokens and cost estimated at API prices.
+They need the GitHub environment `app-sim-claude` with the secret `CLAUDE_CODE_OAUTH_TOKEN`,
+a Claude subscription token, and run after the scripted test.
+The environment's branch rule decides which branches may use it:
+elsewhere, a run that asks for Claude fails at the job's environment check, before the scripted test.
+The job summary gives the tokens and the cost at API prices.
+
+## Internal releases
+
+`internal-release.yml` releases master's latest commit to the testers: TestFlight's internal group,
+a Google Play internal sharing link, and a simplex-chat/simplex-chat-test release with the desktop apps and test APKs.
+It commits nothing to master.
+
+```mermaid
+flowchart LR
+  D[02:00 UTC: master's latest commit,<br>not the commit of release.json<br>and not approved or rejected before] --> R
+  P[Person: manual run] --> R[internal-release.yml:<br>build numbers above master's<br>and release.json's]
+  N[release.json of simplex-chat-test] -->|build numbers| R
+  R --> C[Android core libraries]
+  R --> B[desktop and iOS builds,<br>macOS apps signed and notarized on master]
+  C --> AB[Android build]
+  C --> S[linux-apps.yml and ios.yml<br>on the commit]
+  R --> S
+  B --> Q[report: each build and test]
+  AB --> Q
+  S --> Q
+  Q -->|approval, iOS archive built| I[TestFlight internal testing]
+  Q -->|approval, Android built| A[Play internal app sharing]
+  Q -->|approval, a desktop or Android build| T[simplex-chat-test release:<br>the builds that passed]
+  A -->|link| T
+  I -->|build numbers,<br>before the upload| N
+  T -->|build numbers,<br>before the release| N
+  I --> X[release files deleted]
+  T --> X
+```
+
+### Start
+
+| Starts on | Does |
+|---|---|
+| 02:00 UTC, when master's latest commit is not the commit of release.json in simplex-chat-test, and no scheduled run of it was approved or rejected<br>a manual run | builds the commit with the release scripts of build.yml and runs the app workflows on it, then signs and uploads the apps that were built |
+
+A release does not wait for build.yml; the job `report` shows build.yml's result on the commit,
+waiting for it up to 3 hours (build-passed.sh), and a failure does not stop the release.
+A newer run replaces one waiting for an earlier run, so the latest commit is released.
+
+The job `start` summarizes the commit, its changes since the last approved release, the build numbers
+and who started it.
+It also writes the testers' change list (changes.sh): the commit subjects since the last approved release,
+at most 50, with `(#NNNN)` as links to the pull requests.
+When the list cannot be made within 5 minutes, the release goes without it.
+
+### Build numbers
+
+| Number | Of an internal release | Of a public release |
+|---|---|---|
+| `android.version_code`, apps/multiplatform/gradle.properties | one above master's and release.json's | one above the branch's and release.json's, and two above the last stable release's, as F-Droid uses two version codes |
+| `desktop.version_code`, apps/multiplatform/gradle.properties | one above master's and release.json's | one above the branch's and release.json's |
+| `CURRENT_PROJECT_VERSION`, apps/ios/SimpleX.xcodeproj/project.pbxproj | one above master's and release.json's | one above the branch's and release.json's |
+
+- `build-numbers.sh next` computes them in `start`; each build job writes them with `set`; version names stay master's.
+- `desktop-windows` checks after the msi that it has them (`check`).
+- `ios` and `publish` record them in release.json before any upload (`record`), so no later release reuses them.
+- A release stops when release.json is more than 1000 above master's.
+- A public release takes its numbers from scripts/release.py ([App release](../../docs/contributing/RELEASES.md#app-release)),
+  and the job `release-numbers` of build.yml records them in release.json when its tag is pushed,
+  in the environment release-numbers, without approval; App Store Connect refuses a build number used before.
+
+### Jobs
+
+The builds run the scripts of build.yml's tag builds.
+The Android, macOS, Windows and iOS jobs reuse the core of the last approved release when its name,
+a hash of the core's sources, scripts and toolchain, is the same (approved-run.sh), and build it otherwise;
+each uploads the core it used for the next release.
+No build waits for a test.
+Each build job outputs the SHA-256 of its uploads (digests.py), and `ios` and `publish` check them before uploading.
+Core builds restore build.yml's caches (cabal store, GHC, build directories) and save their own.
+
+Publishing:
+- `report` lists each build and test, and build.yml, before the approval.
+- After approval, `ios` uploads to TestFlight when the archive was built,
+  and `publish` makes the release from the builds that passed; its notes name the missing ones.
+- `clean-up` deletes the run's release files after a rejection or when no upload failed.
+
+Each action is pinned to the commit of its tag.
+
+| Job | Builds or does | Core library | Secrets |
+|---|---|---|---|
+| `android-core-arm64`, `android-core-armv7a` | the Android core library of arm64-v8a and of armeabi-v7a: from the last approved release, or built by scripts/ci/android/build-core.sh | | |
+| `test-android`, `test-desktop`, `test-ios` | on the commit, as manual runs of android-emu, desktop-linux and ios-sim do: linux-apps.yml with `android`, linux-apps.yml with `kotlin` and `desktop`, and ios.yml with `core`, its job limited to 210 minutes (`timeout`) | `test-android`: the core of `android-core-arm64` (`android-core`); the others their own | |
+| `desktop-linux` | the desktop deb of Ubuntu 22.04 and 24.04, x86_64 and aarch64, and the AppImage of 22.04: scripts/desktop/make-deb-linux.sh and make-appimage-linux.sh in the Dockerfile.build container (scripts/ci/internal-release/build-linux-packages.sh), named by scripts/ci/internal-release/name-linux-packages.sh | built by scripts/ci/desktop-linux/build-core.sh in the container; then install-core.sh | |
+| `desktop-macos` | the dmg of aarch64 and x86_64, and `simplex-desktop-macos-aarch64-postgres.dmg` with the PostgreSQL backend (`DATABASE_BACKEND`) and libpq built for macOS 11.0 from PostgreSQL's source (scripts/desktop/build-libpq-mac.sh), in the app: scripts/ci/build-desktop-mac.sh, signed with the Developer ID and notarized on master; unsigned elsewhere (scripts/ci/internal-release/build-macos-dmg.sh) | from the last approved release, or built by scripts/ci/internal-release/build-core.sh with scripts/desktop/build-lib-mac.sh | `APPLE_SIMPLEX_*`, the repository secrets of build.yml |
+| `desktop-windows` | the msi: `packageMsi` | from the last approved release, or built by scripts/ci/internal-release/build-core.sh with scripts/desktop/build-lib-windows.sh | |
+| `android-build` | the foss APKs (`assembleFossRelease`) and the Play bundle (`bundleGoogleRelease`), unsigned | the cores of `android-core-arm64` and `android-core-armv7a`, by the names in their outputs, checked against their digests | |
+| `ios-build` | the iOS archive: scripts/ci/internal-release/ios-archive.sh, with the brand assets of simplex-chat-art, and each bundle signed ad hoc with its entitlements | from the last approved release, or built by the Nix job `aarch64-darwin-ios:lib:simplex-chat` | `SIMPLEX_ART_SSH_KEY`, a repository secret: a read-only deploy key of simplex-chat-art; without it, the archive lacks the illustrations that the app draws with the compilation condition SIMPLEX_ASSETS |
+| `ios` | the build numbers written to release.json; the archive exported with the certificate of `IOS_DISTRIBUTION_CERTIFICATE`, named by its SHA-1 in ExportOptions.plist, and uploaded for internal testing only (`testFlightInternalTestingOnly`) | | `SIMPLEX_CHAT_TEST_TOKEN`, `IOS_*`, `APP_STORE_CONNECT_*` |
+| `publish` | the build numbers written to release.json; the Play bundle signed with a key made for the run and uploaded to Google Play's internal app sharing (scripts/ci/internal-release/google-play.sh), whose link, valid for 60 days, is in the job summary and the release notes; the `ui.json` of each `simplex-desktop-ui-<base>.zip` signed; the test APKs signed as `simplex-aarch64.apk` and `simplex-armv7a.apk`; in simplex-chat-test, `release.json` with the version names, the build numbers and the commit, and the release `<desktop.version_name>-<desktop.version_code>` with the desktop apps, their UI updates and the APKs, and the change list in its notes. A failed Play upload leaves the link out of the release and fails the job, with Google's reply as its error | | `GOOGLE_PLAY_SERVICE_ACCOUNT`, `DESKTOP_UI_UPDATE_KEY`, `ANDROID_TEST_*`, `SIMPLEX_CHAT_TEST_TOKEN` |
+
+A step without its secrets skips with a notice, so the workflow runs in a fork without keys.
+`ios` is skipped while `MARKETING_VERSION` is not above the App Store's, as the TestFlight train is closed.
+
+Each desktop build writes `core-hash` into the app, and ui-zip.py saves `simplex-desktop-ui-<base>.zip`:
+the app's own jars and `ui.json`. An Internal app with the same base offers it first in its update alert.
+The PostgreSQL build writes `<core-hash>-postgres`, so its base differs from the SQLite build's,
+and its app offers only the packages named with `-postgres`.
+
+An internal msi has version `<major>.<minor>.<desktop.version_code>` (`SIMPLEX_INTERNAL_RELEASE`),
+as Windows Installer refuses an msi of another version with the same product code; a public msi replaces it.
+
+### Setup
+
+1. The environment, with a reviewer, for master only:
+   ```sh
+   gh api -X PUT repos/simplex-chat/simplex-chat/environments/internal-release --input - << EOF
+   {"reviewers": [{"type": "User", "id": $(gh api users/<reviewer> --jq .id)}],
+    "deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}
+   EOF
+   gh api -X POST repos/simplex-chat/simplex-chat/environments/internal-release/deployment-branch-policies -f name=master -f type=branch
+   ```
+2. The secrets of the environment. `gh secret set` reads the value from its standard input, or asks for it:
+
+   | Secret | Value | Command |
+   |---|---|---|
+   | `IOS_DISTRIBUTION_CERTIFICATE` | a distribution certificate of the team, of either type, Apple Distribution or iOS Distribution, with its private key, a .p12 file, in base64; the export signs with it by its SHA-1, and the three profiles below are made for it | `base64 < distribution.p12 \| gh secret set IOS_DISTRIBUTION_CERTIFICATE --env internal-release` |
+   | `IOS_DISTRIBUTION_CERTIFICATE_PASSWORD` | the password of the .p12 file | `gh secret set IOS_DISTRIBUTION_CERTIFICATE_PASSWORD --env internal-release` |
+   | `IOS_PROFILE_APP` | the App Store profile of chat.simplex.app, in base64 | `base64 < app.mobileprovision \| gh secret set IOS_PROFILE_APP --env internal-release` |
+   | `IOS_PROFILE_NSE` | the App Store profile of chat.simplex.app.SimpleX-NSE, in base64 | `base64 < nse.mobileprovision \| gh secret set IOS_PROFILE_NSE --env internal-release` |
+   | `IOS_PROFILE_SE` | the App Store profile of chat.simplex.app.SimpleX-SE, in base64 | `base64 < se.mobileprovision \| gh secret set IOS_PROFILE_SE --env internal-release` |
+   | `APP_STORE_CONNECT_KEY` | a team key of App Store Connect with the role Developer, the .p8 file | `gh secret set APP_STORE_CONNECT_KEY --env internal-release < AuthKey_<key id>.p8` |
+   | `APP_STORE_CONNECT_KEY_ID` | its key ID | `gh secret set APP_STORE_CONNECT_KEY_ID --env internal-release --body <key id>` |
+   | `APP_STORE_CONNECT_ISSUER_ID` | the issuer ID of the team keys | `gh secret set APP_STORE_CONNECT_ISSUER_ID --env internal-release --body <issuer id>` |
+   | `GOOGLE_PLAY_SERVICE_ACCOUNT` | the JSON key of a service account with the permissions "View app information (read-only)" and "Release apps to testing tracks" for chat.simplex.app; the second authorizes uploads to internal app sharing | `gh secret set GOOGLE_PLAY_SERVICE_ACCOUNT --env internal-release < service-account.json` |
+   | `ANDROID_TEST_KEYSTORE` | the keystore of the test key, in base64 | `base64 < test.jks \| gh secret set ANDROID_TEST_KEYSTORE --env internal-release` |
+   | `ANDROID_TEST_KEYSTORE_PASSWORD` | its password, also of the key, as a PKCS12 keystore has one password | `gh secret set ANDROID_TEST_KEYSTORE_PASSWORD --env internal-release` |
+   | `ANDROID_TEST_KEY_ALIAS` | the alias of the test key | `gh secret set ANDROID_TEST_KEY_ALIAS --env internal-release --body <alias>` |
+   | `SIMPLEX_CHAT_TEST_TOKEN` | a fine-grained token, resource owner simplex-chat, repository simplex-chat-test only, permission Contents read and write; also a secret of the environment release-numbers (step 7) | `gh secret set SIMPLEX_CHAT_TEST_TOKEN --env internal-release` |
+   | `DESKTOP_UI_UPDATE_KEY` | the Ed25519 key that signs the UI updates, PEM; its public key, `openssl pkey -in ui-update.pem -pubout -outform DER \| base64`, is `desktop.ui_update_key` in apps/multiplatform/gradle.properties; made with OpenSSL 3, as the openssl of macOS, LibreSSL 3.3.6, lacks Ed25519 | `openssl genpkey -algorithm ed25519 -out ui-update.pem`, then `gh secret set DESKTOP_UI_UPDATE_KEY --env internal-release < ui-update.pem` |
+
+   The macOS jobs use the repository secrets `APPLE_SIMPLEX_SIGNING_KEYCHAIN`, `APPLE_SIMPLEX_NOTARIZATION_APPLE_ID` and `APPLE_SIMPLEX_NOTARIZATION_PASSWORD` of build.yml, and the iOS job the repository secret `SIMPLEX_ART_SSH_KEY`.
+3. App Store Connect: a TestFlight internal group that receives new builds automatically, testers with the role Developer.
+4. TestFlight's beta app description links https://github.com/simplex-chat/simplex-chat-test/releases/latest.
+5. Google Play: the Developer API enabled; the service account invited with the two permissions above;
+   the internal app sharing terms accepted at https://play.google.com/console/internal-app-sharing/,
+   or uploads fail with `TOS_NOT_ACCEPTED`.
+   Google's sharing certificate and the test key are in website/src/.well-known/assetlinks.json.
+6. Every account that can push to simplex-chat-test can publish releases that Internal desktop apps offer.
+7. The environment release-numbers, of the job `release-numbers` of build.yml, without a reviewer, for the `v*` tags,
+   which only the bypass list of the tags ruleset can create or update,
+   with the secret `SIMPLEX_CHAT_TEST_TOKEN` of step 2:
+   ```sh
+   gh api -X PUT repos/simplex-chat/simplex-chat/environments/release-numbers --input - << EOF
+   {"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}
+   EOF
+   gh api -X POST repos/simplex-chat/simplex-chat/environments/release-numbers/deployment-branch-policies -f 'name=v*' -f type=tag
+   gh secret set SIMPLEX_CHAT_TEST_TOKEN --env release-numbers
+   ```
+
+### Running by hand
+
+- `gh workflow run internal-release.yml --ref master`: releases master's latest commit with the next build numbers.
+- A failed run: "Re-run failed jobs" keeps its builds and numbers; a new run builds with the next numbers.
+- A failed build needed in the release: "Cancel workflow" while it waits for approval,
+  then "Re-run this job" on that build; the jobs after it, the approval included, run again.
+- In a fork, `gh workflow run internal-release.yml --ref <branch>` runs up to the signing steps.

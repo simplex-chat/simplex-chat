@@ -338,10 +338,10 @@ mkStoreServiceOpts ps secretKey =
     { coreOptions =
         coreOpts
           { dbOptions =
-              (dbOptions testCoreOpts)
 #if defined(dbPostgres)
-                {dbSchemaPrefix = testSchemaPrefix ps serviceDbPrefix}
+              testClientDBOpts ps serviceDbPrefix
 #else
+              (dbOptions testCoreOpts)
                 {dbFilePrefix = tmpPath ps </> serviceDbPrefix}
 #endif
           },
