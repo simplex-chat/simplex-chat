@@ -1251,12 +1251,12 @@ instance FromJSON (ItemContinuations 'MDRcv) where
   parseJSON = J.withObject "RcvContinuations" $ \o -> RcvContinuations <$> o .: "nextParts" <*> o .: "itemMentions" <*> o .: "itemEdit"
 
 instance FromJSON (ItemContinuations 'MDSnd) where
-  parseJSON v = SndContinuations <$> J.parseJSON v
+  parseJSON = J.withObject "SndContinuations" $ \o -> SndContinuations <$> o .: "blockMsgIds"
 
 instance ToJSON (ItemContinuations d) where
   toJSON = \case
     RcvContinuations {nextParts, itemMentions, itemEdit} -> J.object ["nextParts" .= nextParts, "itemMentions" .= itemMentions, "itemEdit" .= itemEdit]
-    SndContinuations {blockMsgIds} -> J.toJSON blockMsgIds
+    SndContinuations {blockMsgIds} -> J.object ["blockMsgIds" .= blockMsgIds]
 
 data NewRcvMessage e = NewRcvMessage
   { chatMsgEvent :: ChatMsgEvent e,

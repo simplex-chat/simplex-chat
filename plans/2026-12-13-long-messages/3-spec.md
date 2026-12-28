@@ -557,7 +557,7 @@ Migration `M20261213_long_messages`, SQLite and PostgreSQL:
 ALTER TABLE chat_items ADD COLUMN item_continuations TEXT;
 ```
 
-- `item_continuations`: the JSON of `ItemContinuations`:
+- `item_continuations`: the JSON of `ItemContinuations`, an object of its fields:
   - on a received item, the parts still expected, the mentions of the whole text and whether the text is an edit's;
     NULL on a complete item;
   - on a sent long message, the message ids of its blocks, the head first; NULL on every other sent item,
