@@ -1,8 +1,13 @@
 package chat.simplex.common.platform;
 
 import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.Base64;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class CoreKt {
   static native void initHS();
@@ -23,31 +28,64 @@ public class CoreKt {
   static native String chatResizeImageFileUri(String path, int maxSize);
   static native String chatResizeImageFile(String path, int maxSize, int png);
 
+  static void check(String function, boolean passed, Object result) {
+    if (!passed) throw new AssertionError(function + ": " + result);
+  }
+
+  static String[] cryptoArgs(String function, String result) {
+    Matcher m = Pattern.compile("^\\{\"type\":\"result\",\"cryptoArgs\":\\{\"fileKey\":\"([^\"]+)\",\"fileNonce\":\"([^\"]+)\"\\}\\}$").matcher(result);
+    check(function, m.matches(), result);
+    return new String[] {m.group(1), m.group(2)};
+  }
+
   public static void main(String[] args) throws Exception {
     System.load(Path.of(args[0]).toAbsolutePath().toString());
-    String image = args[1];
-    String dir = Files.createTempDirectory("jni-test").toString();
+    Path dir = Files.createTempDirectory("jni-test");
+    Path image = Files.copy(Path.of(args[1]), dir.resolve("картинка 😀.jpg"));
     initHS();
-    Object[] migrated = chatMigrateInit(dir + "/simplex_v1", "", "yesUp");
-    if (!migrated[0].equals("{\"type\":\"ok\"}")) throw new AssertionError(migrated[0]);
+    Object[] migrated = chatMigrateInit(dir.resolve("simplex_v1").toString(), "", "yesUp");
+    check("chatMigrateInit", migrated[0].equals("{\"type\":\"ok\"}"), migrated[0]);
     long ctrl = (Long) migrated[1];
-    chatSendCmdRetry(ctrl, "/v", 1);
-    chatSendRemoteCmdRetry(ctrl, 1, "/v", 1);
-    chatParseMarkdown("*hello*");
-    chatParseServer("smp://localhost");
-    chatParseUri("https://simplex.chat", 1);
-    chatPasswordHash("password", "salt");
-    chatValidName("alice");
-    chatParseBadgeCode("code");
-    chatJsonLength("hello");
-    chatWriteFile(ctrl, dir + "/file", ByteBuffer.allocateDirect(1));
-    chatReadFile(dir + "/file", "key", "nonce");
-    chatEncryptFile(ctrl, image, dir + "/encrypted");
-    chatDecryptFile(dir + "/encrypted", "key", "nonce", dir + "/decrypted");
-    chatResizeImageFileUri(image, 14000);
-    chatResizeImageFile(image, 14000, 0);
-    int nullLength = chatJsonLength(null);
-    if (nullLength != 0) throw new AssertionError("chatJsonLength(null) = " + nullLength);
+
+    String version = chatSendCmdRetry(ctrl, "/v", 1);
+    check("chatSendCmdRetry", version.startsWith("{\"result\":{\"type\":\"versionInfo\","), version);
+    String remote = chatSendRemoteCmdRetry(ctrl, 1, "/v", 1);
+    check("chatSendRemoteCmdRetry", remote.equals("{\"remoteHostId\":1,\"error\":{\"type\":\"errorRemoteHost\",\"rhKey\":{\"type\":\"id\",\"remoteHostId\":1},\"remoteHostError\":{\"type\":\"missing\"}}}"), remote);
+    String markdown = chatParseMarkdown("*привет 😀*");
+    check("chatParseMarkdown", markdown.equals("{\"formattedText\":[{\"format\":{\"type\":\"bold\",\"singleStar\":true},\"text\":\"привет 😀\"}]}"), markdown);
+    String server = chatParseServer("smp://0YuTwO05YJWS8rkjn9eLJDjQhFKvIYd8d4xG8X1blIU=@smp8.simplex.im");
+    check("chatParseServer", server.contains("\"hostnames\":[\"smp8.simplex.im\"]") && server.contains("\"keyHash\":\"0YuTwO05YJWS8rkjn9eLJDjQhFKvIYd8d4xG8X1blIU=\""), server);
+    String uri = chatParseUri("https://example.com/page?ref=123#section", 1);
+    check("chatParseUri", uri.equals("{\"uriInfo\":{\"scheme\":\"https\",\"sanitized\":\"https://example.com/page#section\"},\"parseError\":\"\"}"), uri);
+    String hash = chatPasswordHash("пароль 😀", "c2FsdHlz");
+    check("chatPasswordHash", hash.equals("MlU-JE9TkrYpUjpt2vvIvZ__C3F5h8smC632xnrxloCGsNlNaVFvSyzLNJ8xP21BY9IsMITPIF_SZVkb4V9cqw=="), hash);
+    String name = chatValidName(" @'Джон'  Доу   👍 ");
+    check("chatValidName", name.equals("Джон Доу 👍"), name);
+    String code = chatParseBadgeCode("sb-oc0qs-xaqwi-nivsa-r00y3");
+    check("chatParseBadgeCode", code.equals("SB0C0QSXAQW1N1VSAR00Y3"), code);
+    int japanese = chatJsonLength("こんにちは！");
+    check("chatJsonLength", japanese == 18, japanese);
+    int emoji = chatJsonLength("привет 😀");
+    check("chatJsonLength", emoji == 17, emoji);
+    int empty = chatJsonLength(null);
+    check("chatJsonLength", empty == 0, empty);
+
+    byte[] text = "привет 😀".getBytes(StandardCharsets.UTF_8);
+    String file = dir.resolve("файл 😀").toString();
+    String[] fileArgs = cryptoArgs("chatWriteFile", chatWriteFile(ctrl, file, ByteBuffer.allocateDirect(text.length).put(text)));
+    Object[] read = chatReadFile(file, fileArgs[0], fileArgs[1]);
+    check("chatReadFile", read[0].equals(0) && Arrays.equals((byte[]) read[1], text), new String((byte[]) read[1], StandardCharsets.UTF_8));
+
+    String encrypted = dir.resolve("зашифровано 😀").toString();
+    String[] imageArgs = cryptoArgs("chatEncryptFile", chatEncryptFile(ctrl, image.toString(), encrypted));
+    Path decrypted = dir.resolve("расшифровано 😀");
+    String decryptError = chatDecryptFile(encrypted, imageArgs[0], imageArgs[1], decrypted.toString());
+    check("chatDecryptFile", decryptError.isEmpty() && Arrays.equals(Files.readAllBytes(decrypted), Files.readAllBytes(image)), decryptError);
+
+    String imageUri = chatResizeImageFileUri(image.toString(), 14000);
+    check("chatResizeImageFileUri", imageUri.startsWith("data:image/jpg;base64,") && imageUri.length() <= 14000, imageUri.length());
+    byte[] jpeg = Base64.getDecoder().decode(chatResizeImageFile(image.toString(), 14000, 0));
+    check("chatResizeImageFile", jpeg.length > 2 && jpeg[0] == (byte) 0xFF && jpeg[1] == (byte) 0xD8, jpeg.length);
     System.out.println("JNI test passed");
   }
 }

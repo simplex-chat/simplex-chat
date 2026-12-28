@@ -42,7 +42,7 @@ Queueing for a runner adds from under a minute to 20 minutes. Results are artifa
     updates staged by `ui-update.py` run after a restart, and are confirmed, marked failed or removed.
 - `ui-update.py <app dir> <jars dir> <key> <build number> <update dir> [--without <entry>]`:
   stages the jars as a UI update, as the app stages a downloaded one: `ui.json` and its signature.
-- `jni-test.java <libapp-lib.so> <image>`: each function of the app's JNI library that takes strings,
+- `jni-test.java <libapp-lib.so> <image>`: each function of the app's JNI library that takes strings, with its result,
   and a null string ([JNI library](#jni-library)).
 - `opengl-test.sh <app dir> <out dir>`: two starts of the app with Mesa's OpenGL, in a Debian 13 container ([OpenGL](#opengl)).
 - `backend.sh start <tar.gz> <dir>` / `stop <dir>`: the test backend, below.
@@ -55,12 +55,15 @@ The step "Test JNI library with -Xcheck:jni and NMT" runs `jni-test.java` in Jav
 and the options `-Xcheck:jni` and `-XX:NativeMemoryTracking=summary`.
 The program loads the distributable's `libapp-lib.so`, as the app does, starts the core's runtime (`initHS`)
 and opens a new database.
-It then calls each function of the library that takes strings, and `chatJsonLength` with a null string,
-for which the core receives an empty string.
-Its class has the package and the name of the app's Core.kt, `chat.simplex.common.platform.CoreKt`,
+It then calls each function of the library that takes strings and compares each result with the core's answer
+to the strings it was given: texts in Cyrillic and Japanese and with emoji,
+whose UTF-8 bytes the core must receive unchanged, and paths with such names,
+where files are written and read, encrypted and decrypted, back to the same bytes.
+`chatJsonLength` with a null string returns 0, as the core receives an empty string.
+Its class has the package and the class name of the app's CoreBindings.kt, `@file:JvmName("CoreKt")`,
 as the names of the library's functions contain them.
-When a string is released through a call that the JVM's checks reject, the JVM ends the program with a fatal error,
-and the step fails. The step is limited to 5 minutes.
+The step fails on another result, and when a string is released through a call that the JVM's checks reject,
+as the JVM ends the program with a fatal error. The step is limited to 5 minutes.
 
 ## OpenGL
 
