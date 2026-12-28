@@ -27,8 +27,8 @@ import Control.Monad (guard)
 import qualified Data.Aeson as J
 import qualified Data.ByteString.Char8 as B
 import qualified Data.ByteString.Lazy.Char8 as LB
+import Data.List (unfoldr)
 import qualified Data.List.NonEmpty as L
-import Data.Maybe (isJust)
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Text.Foreign (lengthWord8)
@@ -41,11 +41,11 @@ eventText = \case
   XMsgUpdate {content} -> splittableText content
   _ -> Nothing
 
-setEventText :: Text -> Maybe (L.NonEmpty MsgPart) -> ChatMsgEvent e -> ChatMsgEvent e
+setEventText :: Text -> L.NonEmpty MsgPart -> ChatMsgEvent e -> ChatMsgEvent e
 setEventText t ps = \case
-  XMsgNew mc@MsgContainer {content} -> XMsgNew (mc :: MsgContainer) {content = withText content, moreParts = ps}
+  XMsgNew mc@MsgContainer {content} -> XMsgNew (mc :: MsgContainer) {content = withText content, moreParts = Just ps}
   XMsgUpdate {msgId, content, mentions, ttl, live, scope, asGroup, priority, asNew} ->
-    XMsgUpdate {msgId, content = withText content, mentions, ttl, live, scope, asGroup, priority, asNew, moreParts = ps}
+    XMsgUpdate {msgId, content = withText content, mentions, ttl, live, scope, asGroup, priority, asNew, moreParts = Just ps}
   ev -> ev
   where
     withText c = c {text = t} :: MsgContent
@@ -67,19 +67,15 @@ partsAfter start parts t = maybe [] (matching $ L.toList parts) $ T.stripPrefix 
 
 updateChanged :: Maybe (L.NonEmpty MsgPart) -> MsgContent -> MsgContent -> Bool
 updateChanged parts mc oldMC = case (parts, splittableText mc, splittableText oldMC) of
-  (Just ps, Just start, Just t)
-    | length conts == length ps -> (mc {text = start <> T.concat conts} :: MsgContent) /= oldMC
-    | otherwise -> True
+  (Just ps, Just start, Just t) -> length conts /= length ps || (mc {text = start <> T.concat conts} :: MsgContent) /= oldMC
     where
       conts = partsAfter start ps t
   _ -> mc /= oldMC
 
 headStart :: ChatMsgEvent e -> ChatMsgEvent e
 headStart ev
-  | isJust parts, Just t <- T.stripSuffix olderAppsLine =<< eventText ev = setEventText t parts ev
+  | Just ps <- eventMoreParts ev, Just t <- T.stripSuffix olderAppsLine =<< eventText ev = setEventText t ps ev
   | otherwise = ev
-  where
-    parts = eventMoreParts ev
 
 minEncodedSize :: ChatMsgEvent e -> Int
 minEncodedSize = \case
@@ -98,30 +94,24 @@ fitLongMsg :: VersionRangeChat -> ChatMsgEvent 'Json -> Maybe (ChatMsgEvent 'Jso
 fitLongMsg vr = \case
   XMsgNew mc@MsgContainer {content, quote = Just QuotedMsg {msgRef, content = qc}}
     | hasPreview content, Just qt <- splittableText qc ->
-        let withQuote t = XMsgNew (mc :: MsgContainer) {quote = Just QuotedMsg {msgRef, content = (qc {text = t} :: MsgContent)}}
-            cutQuote n = withQuote $ fst $ splitAtJsonSize n qt
-            noQuote = withQuote ""
+        let cutQuote n = XMsgNew (mc :: MsgContainer) {quote = Just QuotedMsg {msgRef, content = (qc {text = fst $ splitAtJsonSize n qt} :: MsgContent)}}
+            noQuote = cutQuote 0
             room = blockRoom vr noQuote
          in if room >= 0
               then Just (cutQuote room, [])
-              else splitText (cutQuote $ blockRoom vr $ setEventText olderAppsLine (Just placeholderParts) noQuote) <|> splitText noQuote
+              else splitText (cutQuote $ headRoom noQuote) <|> splitText noQuote
   evt -> splitText evt
   where
+    headRoom = blockRoom vr . setEventText olderAppsLine placeholderParts
     splitText ev = do
       t <- eventText ev
-      let headRoom = blockRoom vr (setEventText olderAppsLine (Just placeholderParts) ev)
-          (start, rest) = splitAtJsonSize headRoom t
-      guard $ headRoom >= 0
-      conts <- L.nonEmpty =<< contTexts maxMoreParts rest
-      pure (setEventText (start <> olderAppsLine) (Just $ L.map msgPart conts) ev, L.toList conts)
+      let room = headRoom ev
+          (start, rest) = splitAtJsonSize room t
+          (conts, more) = splitAt maxMoreParts $ unfoldr (\r -> if T.null r then Nothing else Just $ splitAtJsonSize contRoom r) rest
+      guard $ room >= 0 && null more
+      parts <- L.nonEmpty $ map msgPart conts
+      pure (setEventText (start <> olderAppsLine) parts ev, conts)
     contRoom = blockRoom vr (XMsgCont placeholderMsgId "")
-    contTexts :: Int -> Text -> Maybe [Text]
-    contTexts n r
-      | T.null r = Just []
-      | n == 0 = Nothing
-      | otherwise = (c :) <$> contTexts (n - 1) r'
-      where
-        (c, r') = splitAtJsonSize contRoom r
 
 hasPreview :: MsgContent -> Bool
 hasPreview = \case
@@ -149,15 +139,10 @@ splitAtJsonSize n s
   | otherwise = T.splitAt (length $ takeWhile (<= n) $ scanl1 (+) $ map jsonCharSize $ T.unpack s) s
 
 jsonCharSize :: Char -> Int
-jsonCharSize = \case
-  '"' -> 2
-  '\\' -> 2
-  '\n' -> 2
-  '\r' -> 2
-  '\t' -> 2
-  c
-    | c < '\x20' -> 6
-    | c < '\x80' -> 1
-    | c < '\x800' -> 2
-    | c < '\x10000' -> 3
-    | otherwise -> 4
+jsonCharSize c
+  | c `elem` ['"', '\\', '\n', '\r', '\t'] = 2
+  | c < '\x20' = 6
+  | c < '\x80' = 1
+  | c < '\x800' = 2
+  | c < '\x10000' = 3
+  | otherwise = 4

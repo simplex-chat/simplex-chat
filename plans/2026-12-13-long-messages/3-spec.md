@@ -40,7 +40,7 @@ validMoreParts :: MsgContent -> Maybe (NonEmpty MsgPart) -> Maybe (NonEmpty MsgP
 -- validMoreParts and splittableText stay in Protocol.hs for its parser
 -- the text of x.msg.new and x.msg.update, and the same event with a new text and moreParts
 eventText :: ChatMsgEvent e -> Maybe Text
-setEventText :: Text -> Maybe (NonEmpty MsgPart) -> ChatMsgEvent e -> ChatMsgEvent e
+setEventText :: Text -> NonEmpty MsgPart -> ChatMsgEvent e -> ChatMsgEvent e
 -- moreParts of x.msg.new or x.msg.update: a pattern match, checked before eventText
 eventMoreParts :: ChatMsgEvent e -> Maybe (NonEmpty MsgPart)
 -- the texts after the start that match the parts, in order, up to the first that does not match
@@ -60,7 +60,7 @@ fitLongMsg :: VersionRangeChat -> ChatMsgEvent 'Json -> Maybe (ChatMsgEvent 'Jso
 -- the bytes that the event leaves in one block, with a msgId of 16 bytes
 blockRoom :: VersionRangeChat -> ChatMsgEvent 'Json -> Int
 -- the longest start of the text within n bytes in a JSON string, and the rest;
--- a text of up to n / 6 characters is whole without a scan, as a character takes at most 6 bytes in JSON
+-- a text of up to n / 6 bytes in UTF-8 is whole without a scan, as a byte takes at most 6 bytes in JSON
 splitAtJsonSize :: Int -> Text -> (Text, Text)
 splittableText :: MsgContent -> Maybe Text
 ```

@@ -62,7 +62,7 @@ longMsgTests = describe "Long messages" $ do
     let multiline = T.intercalate "\n" $ replicate 16 $ T.replicate 999 "a"
         evt = XMsgNew $ mcSimple $ MCText multiline
     Just (headEvt, _) <- pure $ fitLongMsg supportedChatVRange evt
-    eventText (headStart headEvt) `shouldBe` Just (fst $ splitAtJsonSize (blockRoom supportedChatVRange $ setEventText olderAppsLine (Just placeholderParts) evt) multiline)
+    eventText (headStart headEvt) `shouldBe` Just (fst $ splitAtJsonSize (blockRoom supportedChatVRange $ setEventText olderAppsLine placeholderParts evt) multiline)
   it "shows a group message partially received while a member received only its first block" $ do
     membersGroupItemStatus [(GSSRcvd MROk SSPComplete, 1), (GSSRcvd MROk SSPPartial, 1)] `shouldBe` CISSndRcvd MROk SSPPartial
     strDecode "snd_rcvd ok partial" `shouldBe` Right (GSSRcvd MROk SSPPartial)
@@ -83,7 +83,7 @@ longMsgTests = describe "Long messages" $ do
         quoted = quoteContent (MCText replyText) (MCImage (T.replicate 2000 "q") fullPreview) Nothing
         ms = MsgMentions [(T.replicate 50 "x", MsgMention mId), (T.replicate 50 "y", MsgMention mId), (T.replicate 50 "z", MsgMention mId)]
         evt = XMsgNew (mcQuote (QuotedMsg groupQuotedRef quoted) (MCText replyText) :: MsgContainer) {mentions = ms}
-    blockRoom supportedChatVRange (setEventText olderAppsLine (Just placeholderParts) evt) `shouldBe` 249
+    blockRoom supportedChatVRange (setEventText olderAppsLine placeholderParts evt) `shouldBe` 249
     Just (headEvt, conts) <- pure $ fitLongMsg supportedChatVRange evt
     all fits (headEvt : map (XMsgCont itemMsgId) conts) `shouldBe` True
     (<> T.concat conts) <$> eventText (headStart headEvt) `shouldBe` Just replyText

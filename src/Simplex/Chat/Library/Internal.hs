@@ -3197,7 +3197,8 @@ saveRcvChatItem' user cd msg@RcvMessage {chatMsgEvent, msgSigned, forwardedByMem
       GroupChat g _ | not (null mentions') -> createGroupCIMentions db g ci mentions'
       _ -> pure ci
     ci'' <- case (chatMsgEvent, content) of
-      (ACME _ event, CIRcvMsgContent _) -> setItemContinuations db (eventMoreParts event) mentions (case event of XMsgUpdate {} -> True; _ -> False) ci'
+      (ACME _ (XMsgNew MsgContainer {moreParts}), CIRcvMsgContent _) -> setItemContinuations db moreParts mentions False ci'
+      (ACME _ XMsgUpdate {moreParts}, CIRcvMsgContent _) -> setItemContinuations db moreParts mentions True ci'
       _ -> pure ci'
     pure (ci'', cInfo')
   where
