@@ -35,6 +35,7 @@ import Data.ByteArray (ScrubbedBytes)
 import qualified Data.ByteArray as BA
 import Data.ByteString.Char8 (ByteString)
 import qualified Data.ByteString.Char8 as B
+import qualified Data.ByteString.Short as SB
 import Data.Char (ord)
 import Data.Int (Int64)
 import Data.List.NonEmpty (NonEmpty)
@@ -191,6 +192,8 @@ data ChatConfig = ChatConfig
     channelSubscriberRole :: GroupMemberRole, -- TODO [relays] starting role should be communicated in protocol from owner to relays
     relayChecksInterval :: NominalDiffTime,
     relayInactiveTTL :: NominalDiffTime,
+    ownServerDomains :: [HostName],
+    relayChecksConcurrency :: Int,
     relayRequestRetryInterval :: RetryInterval,
     relayRequestExpiry :: (Int, NominalDiffTime),
     highlyAvailable :: Bool,
@@ -697,7 +700,7 @@ data ChatCommand
   | SwitchRemoteHost (Maybe RemoteHostId) -- Switch current remote host
   | StopRemoteHost RHKey -- Shut down a running session
   | DeleteRemoteHost RemoteHostId -- Unregister remote host and remove its data
-  | StoreRemoteFile {remoteHostId :: RemoteHostId, storeEncrypted :: Maybe Bool, localPath :: FilePath}
+  | StoreRemoteFile {remoteHostId :: RemoteHostId, storeEncrypted :: Maybe Bool, localFile :: CryptoFile}
   | GetRemoteFile {remoteHostId :: RemoteHostId, file :: RemoteFile}
   | ConnectRemoteCtrl {remoteInvitation :: RCSignedInvitation} -- Connect new or existing controller via OOB data
   | FindKnownRemoteCtrl -- Start listening for announcements from all existing controllers
@@ -1648,7 +1651,7 @@ throwDBError :: DatabaseError -> CM ()
 throwDBError = throwError . ChatErrorDatabase
 
 chatErrorAgent :: AgentErrorType -> ChatError
-chatErrorAgent e = ChatErrorAgent e (AgentConnId B.empty) Nothing
+chatErrorAgent e = ChatErrorAgent e (AgentConnId SB.empty) Nothing
 
 -- TODO review errors, some of it can be covered by HTTP2 errors
 data RemoteHostError

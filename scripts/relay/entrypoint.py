@@ -72,11 +72,14 @@ def main():
     domain = require("RELAY_WEB_DOMAIN")
     conn = require("DB_CONN")
     image_file = os.environ.get("RELAY_IMAGE_FILE")
+    own_server_domains = os.environ.get("RELAY_OWN_SERVER_DOMAINS")
 
     os.makedirs(f"{WEB_ROOT}/channel", exist_ok=True)
     os.makedirs("/out", exist_ok=True)
 
-    common = [BIN, "--relay", "--headless", "--user-display-name", name]
+    common = [BIN, "--relay", "--headless", "--yes-migrate", "--user-display-name", name]
+    if own_server_domains:
+        common += ["--own-server-domains", own_server_domains]
 
     # Only applied when the address is created, which the one-shot below does.
     address_server = os.environ.get("RELAY_ADDRESS_SERVER")

@@ -557,12 +557,12 @@ func apiReorderChatTags(tagIds: [Int64]) async throws {
     try await sendCommandOkResp(.apiReorderChatTags(tagIds: tagIds))
 }
 
-func apiSendMessages(type: ChatType, id: Int64, scope: GroupChatScope?, sendAsGroup: Bool = false, live: Bool = false, ttl: Int? = nil, sign: Bool = false, composedMessages: [ComposedMessage]) async -> [ChatItem]? {
+func apiSendMessages(type: ChatType, id: Int64, scope: GroupChatScope?, sendAsGroup: Bool = false, live: Bool = false, ttl: Int? = nil, sign: Bool = false, composedMessages: [ComposedMessage], onLargeMsg: (() -> Void)? = nil) async -> [ChatItem]? {
     let cmd: ChatCommand = .apiSendMessages(type: type, id: id, scope: scope, sendAsGroup: sendAsGroup, live: live, ttl: ttl, sign: sign, composedMessages: composedMessages)
-    return await processSendMessageCmd(toChatType: type, cmd: cmd)
+    return await processSendMessageCmd(toChatType: type, cmd: cmd, onLargeMsg: onLargeMsg)
 }
 
-private func processSendMessageCmd(toChatType: ChatType, cmd: ChatCommand) async -> [ChatItem]? {
+private func processSendMessageCmd(toChatType: ChatType, cmd: ChatCommand, onLargeMsg: (() -> Void)? = nil) async -> [ChatItem]? {
     let chatModel = ChatModel.shared
     let r: APIResult<ChatResponse1>
     if toChatType == .direct {
@@ -584,7 +584,9 @@ private func processSendMessageCmd(toChatType: ChatType, cmd: ChatCommand) async
             await beginFileUploadTasks(cItems)
             return cItems
         }
-        if let networkErrorAlert = networkErrorAlert(r) {
+        if let onLargeMsg, case .errorStore(storeError: .largeMsg) = r.unexpected {
+            onLargeMsg()
+        } else if let networkErrorAlert = networkErrorAlert(r) {
             await MainActor.run { showAlert(networkErrorAlert) }
         } else {
             sendMessageErrorAlert(r.unexpected)
@@ -598,7 +600,11 @@ private func processSendMessageCmd(toChatType: ChatType, cmd: ChatCommand) async
             await beginFileUploadTasks(cItems)
             return cItems
         }
-        sendMessageErrorAlert(r.unexpected)
+        if let onLargeMsg, case .errorStore(storeError: .largeMsg) = r.unexpected {
+            onLargeMsg()
+        } else {
+            sendMessageErrorAlert(r.unexpected)
+        }
         return nil
     }
 }

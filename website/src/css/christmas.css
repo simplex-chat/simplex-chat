@@ -1,0 +1,131 @@
+.sd-christmas {
+    display: none;
+}
+
+html.christmas .sd-sale-banner:not(.sd-plain) .sd-lead,
+html.christmas .sd-sale-banner:not(.sd-plain) .sd-tail {
+    display: none;
+}
+
+html.christmas .sd-sale-banner:not(.sd-plain) .sd-christmas {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+html.christmas .sd-sale-banner:not(.sd-plain) {
+    padding: 10px 18px;
+    border-radius: 20px;
+    background: linear-gradient(90deg, #ffb55d 0%, #fff494 50%, #fbffdd 100%);
+    -webkit-background-clip: border-box;
+    background-clip: border-box;
+    -webkit-text-fill-color: #000000;
+    color: #000000;
+    font-size: 17px;
+    font-weight: 700;
+    line-height: 20px;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.25);
+}
+
+html.christmas .sd-sale-banner.sd-compact {
+    padding: 6px 14px;
+    font-size: 15px;
+}
+
+html.christmas .sd-sale-banner.sd-compact .sd-christmas {
+    gap: 6px;
+}
+
+html.christmas .sd-sale-banner.sd-compact .sd-christmas svg {
+    width: 18px;
+    height: 18px;
+}
+
+html.christmas .sd-sale-banner.sd-hidden {
+    display: none;
+}
+
+@media screen and (min-width: 1016px), screen and (max-width: 1015px) and (orientation: landscape) {
+    html.christmas .sd-sale-banner:not(.sd-plain) {
+        --sd-shift: max(0px,
+            50% + var(--cover-socials-w, 435px) + 54px - 50vw,
+            50% + 24px + var(--sec-vwu) * 4 + var(--sec-vhu) * 129.96 * 0.4914 - var(--sec-w) / 2);
+    }
+
+    html.christmas .sd-sale-banner.sd-above {
+        left: 30px;
+        bottom: calc(72px + var(--cover-bottom-ext, 0px));
+        transform: none;
+    }
+
+    html.christmas[dir="rtl"] .sd-sale-banner.sd-above {
+        left: auto;
+        right: 30px;
+    }
+}
+
+@media screen and (max-width: 1015px) and (orientation: portrait) {
+    html.christmas section.cover {
+        --cover-phone-top: calc(var(--cover-text-b) + 16px + 40px + 16px + var(--cover-area-off));
+    }
+
+    html.christmas .sd-sale-banner {
+        display: block;
+        top: calc(var(--cover-text-b) + 16px);
+    }
+}
+
+.christmas-snow {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 13;
+    pointer-events: none;
+}
+
+html.christmas header#navbar > a.logo::after,
+html.christmas #mobile-header a.logo::after {
+    content: "";
+    position: absolute;
+    background: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 86'><linearGradient id='hat' x1='0' y1='0' x2='1' y2='1'><stop offset='0' stop-color='%23f0504a'/><stop offset='1' stop-color='%23b8202a'/></linearGradient><path d='M14 70Q26 20 64 10Q90 4 95 33Q83 22 72 29Q80 48 84 70Z' fill='url(%23hat)'/><rect x='6' y='62' width='86' height='20' rx='10' fill='white'/><circle cx='94' cy='35' r='9' fill='white'/></svg>") center / contain no-repeat;
+    filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.18));
+    transform: rotate(14deg);
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.3s;
+}
+
+html.christmas.hero-in-view header#navbar > a.logo::after,
+html.christmas.hero-in-view #mobile-header a.logo::after {
+    opacity: 1;
+}
+
+html.christmas header#navbar > a.logo::after {
+    top: 0;
+    right: 23px;
+    width: 38px;
+    height: 33px;
+}
+
+html.christmas[dir="rtl"] header#navbar > a.logo::after {
+    right: 29px;
+}
+
+@media screen and (max-width: 1015px) {
+    html.christmas header#navbar > a.logo::after {
+        content: none;
+    }
+}
+
+html.christmas #mobile-header a.logo {
+    position: relative;
+}
+
+html.christmas #mobile-header a.logo::after {
+    top: -15px;
+    left: 3px;
+    width: 34px;
+    height: 29px;
+}

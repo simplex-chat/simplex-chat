@@ -20,15 +20,19 @@ import Data.List (find, isPrefixOf)
 import qualified Data.Map.Strict as M
 import Data.Word (Word32)
 import Simplex.Chat.Controller (ChatCommand (..), ChatConfig (..), versionNumber)
-import Simplex.Chat.Files (safeFileNameStr)
+import Simplex.Chat.Files (mediaFileName, safeFileNameStr)
+import Simplex.Chat.Messages (CIFile (..), CIFileStatus (..), FileProtocol (..), allowedContentUpdate)
 import Simplex.Chat.Library.Commands (parseChatCommand)
 import qualified Simplex.Chat.Controller as Controller
 import Simplex.Chat.Mobile.File
+import Simplex.Chat.Protocol (MsgContent (MCFile, MCImage, MCText, MCVideo, MCVoice))
 import Simplex.Chat.Remote (remoteFilesFolder, validRemoteFileName)
 import Simplex.Chat.Remote.Protocol (encryptEncodeHTTP2Body, parseDecryptHTTP2Body, remoteStoreFile)
 import Simplex.Chat.Remote.Types
+import Simplex.Chat.Types (ImageData (..))
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.File (CryptoFileArgs (..))
+import qualified Simplex.Messaging.Crypto.File as CF
 import Simplex.Messaging.Encoding (smpEncode)
 import Simplex.Messaging.Encoding.String (strEncode)
 import qualified Simplex.Messaging.TMap as TM
@@ -61,6 +65,52 @@ remoteTests = describe "Remote" $ do
       filter (not . sanitized) fileNames `shouldBe` []
     it "sanitizes to a name with no directory components" $ \_ ->
       filter (not . bareName) fileNames `shouldBe` []
+    it "replaces backslashes" $ \_ ->
+      filter (elem '\\' . safeFileNameStr) ["..\\..\\x", "a\\b.txt", "\\"] `shouldBe` []
+    it "replaces control and format characters" $ \_ ->
+      map safeFileNameStr ["a\nx.txt", "a\r\nx.txt", "a\x85x.txt", "a\x2028x.txt", "a\x202Ex.txt", "a\x2067x\x2069.txt", "a\x200Fx.txt", "a\x061Cx.txt", "a\x200Bx.txt", "a\x2064x.txt", "\xFEFFx.txt", "a\x1F468\x200D\x1F469.txt", "\x0645\x06CC\x200C\x062E\x0648\x0627\x0647\x0645.txt"]
+        `shouldBe` ["a_x.txt", "a__x.txt", "a_x.txt", "a_x.txt", "a_x.txt", "a_x_.txt", "a_x.txt", "a_x.txt", "a_x.txt", "a_x.txt", "_x.txt", "a\x1F468\x200D\x1F469.txt", "\x0645\x06CC\x200C\x062E\x0648\x0627\x0647\x0645.txt"]
+    it "gives media files the extension of their content type" $ \_ ->
+      map
+        (uncurry mediaFileName)
+        [ (image, "IMG_1.jpg"),
+          (image, "IMG_1.WEBP"),
+          (image, "IMG_1.heic"),
+          (image, "test.pdf"),
+          (image, "test.pdf.jpg"),
+          (image, "test"),
+          (video, "video_1.3gp"),
+          (video, "video_1.mkv"),
+          (video, "video_1.divx"),
+          (video, "test.txt"),
+          (video, "test.txt.mp4"),
+          (video, "VIDEO_1.MP4"),
+          (video, "test.dif"),
+          (voice, "voice_1.m4a"),
+          (voice, "test.pdf"),
+          (voice, "test.pdf.m4a"),
+          (image, "test.pdf."),
+          (image, safeFileNameStr "x/"),
+          (MCFile "", "test.pdf")
+        ]
+        `shouldBe` ["IMG_1.jpg", "IMG_1.WEBP", "IMG_1.heic", "test.pdf.jpg", "test.pdf.jpg", "test.jpg", "video_1.3gp", "video_1.mkv", "video_1.divx", "test.txt.mp4", "test.txt.mp4", "VIDEO_1.MP4", "test.dif.mp4", "voice_1.m4a", "test.pdf.m4a", "test.pdf.m4a", "test.pdf..jpg", "_.jpg", "test.pdf"]
+    it "accepts media file extensions in ASCII only" $ \_ ->
+      map (uncurry mediaFileName) [(video, "test.m\x212Av"), (image, "test.g\x130\&f")]
+        `shouldBe` ["test.m\x212Av.mp4", "test.g\x130\&f.jpg"]
+    it "keeps media file names with the added extension within 255 bytes" $ \_ ->
+      map (mediaFileName image) [replicate 251 'a', replicate 252 'a', replicate 126 '\x448']
+        `shouldBe` [replicate 251 'a' <> ".jpg", replicate 251 'a' <> ".jpg", replicate 125 '\x448' <> ".jpg"]
+    it "allows items with files to change content type only to a type without media" $ \_ -> do
+      map
+        (\(oldMC, mc) -> allowedContentUpdate oldMC mc (Just $ rcvFile "test.jpg"))
+        [ (image, MCImage "edited" (ImageData "")),
+          (MCFile "", image),
+          (image, MCText "edited"),
+          (image, MCFile "edited"),
+          (video, voice)
+        ]
+        `shouldBe` [True, False, True, True, False]
+      allowedContentUpdate (MCText "") image Nothing `shouldBe` True
   describe "skipped keys" $ do
     it "keeps the most recent skipped keys" $ \_ -> do
       (_, pk) <- atomically . C.generateKeyPair =<< C.newRandom
@@ -105,6 +155,10 @@ remoteTests = describe "Remote" $ do
     fileNames = ["", ".", "..", "...", "../x", "../../etc/passwd", "/etc/cron.d/x", "a/b", "x/", "test.pdf", ".hidden", "a b.tar.gz"]
     sanitized n = let n' = safeFileNameStr n in n' /= "" && n' /= "." && n' /= ".."
     bareName n = let n' = safeFileNameStr n in n' == takeFileName n'
+    image = MCImage "" (ImageData "")
+    video = MCVideo "" (ImageData "") 10
+    voice = MCVoice "" 10
+    rcvFile n = CIFile {fileId = 1, fileName = n, fileSize = 1, fileSource = Nothing, fileStatus = CIFSRcvInvitation, fileProtocol = FPXFTP, fileExpires = Nothing, fileProhibited = Nothing}
 
 runRemoteTests :: SpecWith ((Bool, Bool), TestParams)
 runRemoteTests = do
@@ -118,7 +172,9 @@ runRemoteTests = do
   it "sends messages" remoteMessageTest
   describe "remote files" $ do
     it "store/get/send/receive files" remoteStoreFileTest
+    it "stores a locally encrypted file without a plain copy on the desktop" remoteStoreEncryptedFileTest
     it "should send files from CLI without /store" remoteCLIFileTest
+    it "should send files from CLI to a host that encrypts files" remoteCLIEncryptedFileTest
   it "switches remote hosts" switchRemoteHostTest
   it "indicates remote hosts" indicateRemoteHostTest
   it "works with multiple profiles" multipleProfilesTest
@@ -325,7 +381,7 @@ remoteStoreFileTest =
 
       -- the host rejects a traversal name before draining the attachment; only calling the protocol
       -- directly can put such a name on the wire, as /store remote file sanitizes it controller-side
-      runExceptT (remoteStoreFile rhClient "tests/fixtures/test.pdf" "../x") >>= \case
+      runExceptT (remoteStoreFile rhClient (CF.plain "tests/fixtures/test.pdf") "../x") >>= \case
         Left (RPEInvalidBody _) -> pure ()
         r -> fail $ "expected RPEInvalidBody, got " <> show r
       doesFileExist (tmpFile mobile "x") `shouldReturn` False
@@ -504,6 +560,41 @@ remoteCLIFileTest = testRemote3 $ \compress mobile desktop bob -> withXFTPServer
 
   stopMobile mobile desktop
 
+remoteCLIEncryptedFileTest :: HasCallStack => ((Bool, Bool), TestParams) -> IO ()
+remoteCLIEncryptedFileTest = testRemote3 $ \compress mobile desktop bob -> withXFTPServer mobile $ do
+  mobile ##> ("/_files_folder " <> tmpFile mobile "mobile_files")
+  mobile <## "ok"
+  mobile ##> "/_files_encrypt on"
+  mobile <## "ok"
+  let bobFiles = tmpFile bob "bob_files/"
+  createDirectoryIfMissing True bobFiles
+
+  startRemote compress mobile desktop
+  contactBob desktop bob
+
+  desktop `send` "/f @bob tests/fixtures/test.jpg"
+  desktop <# "/f @bob test.jpg"
+  desktop <## "use /fc 1 to cancel sending"
+
+  bob <# "alice> sends file test.jpg (136.5 KiB / 139737 bytes)"
+  bob <## "use /fr 1 [<dir>/ | <path>] to receive it"
+  bob ##> ("/fr 1 " <> bobFiles)
+  concurrentlyN_
+    [ do
+        desktop <## "completed uploading file 1 (test.jpg) for bob",
+      do
+        bob
+          <### [ ConsoleString ("saving file 1 from alice to " <> bobFiles <> "test.jpg"),
+                 "started receiving file 1 (test.jpg) from alice"
+               ]
+        bob <## "completed receiving file 1 (test.jpg) from alice"
+    ]
+
+  src <- B.readFile "tests/fixtures/test.jpg"
+  B.readFile (bobFiles </> "test.jpg") `shouldReturn` src
+
+  stopMobile mobile desktop
+
 switchRemoteHostTest :: HasCallStack => ((Bool, Bool), TestParams) -> IO ()
 switchRemoteHostTest = testRemote3 $ \compress mobile desktop bob -> do
   startRemote compress mobile desktop
@@ -598,6 +689,47 @@ multipleProfilesTest = testRemote4 $ \compress mobile desktop bob cath -> do
   (desktop, "[remote: 1, user: alice] ") ^<# "bob> hey"
 
   stopDesktop mobile desktop
+
+remoteStoreEncryptedFileTest :: HasCallStack => ((Bool, Bool), TestParams) -> IO ()
+remoteStoreEncryptedFileTest =
+  testRemote $ \compress mobile desktop -> do
+    let mobileFiles = tmpFile mobile "mobile_files"
+    mobile ##> ("/_files_folder " <> mobileFiles)
+    mobile <## "ok"
+    let desktopHostFiles = tmpFile desktop "remote_hosts_data"
+    desktop ##> ("/remote_hosts_folder " <> desktopHostFiles)
+    desktop <## "ok"
+    startRemote compress mobile desktop
+    rhs <- readTVarIO (Controller.remoteHostSessions $ chatController desktop)
+    desktopHostStore <- case M.lookup (RHId 1) rhs of
+      Just (_, RHSessionConnected {storePath}) -> pure $ desktopHostFiles </> storePath </> remoteFilesFolder
+      _ -> fail "Host session 1 should be started"
+    let text = "a long message text"
+        writeEncrypted name s = do
+          let path = tmpFile desktop name
+          WFResult (CFArgs key nonce) <- chatWriteFile (chatController desktop) path s
+          pure (path, "key=" <> strString key <> " nonce=" <> strString nonce)
+        strString x = LB.unpack $ LB.fromStrict $ strEncode x
+    (path1, args1) <- writeEncrypted "message.md" text
+    desktop ##> ("/store remote file 1 " <> args1 <> " " <> path1)
+    desktop <## "file message.md stored on remote host 1"
+    B.readFile (mobileFiles </> "message.md") `shouldReturn` text
+    doesFileExist (desktopHostStore </> "message.md") `shouldReturn` False
+    doesFileExist path1 `shouldReturn` False
+    (path2, args2) <- writeEncrypted "message_1.md" text
+    desktop ##> ("/store remote file 1 encrypt=on " <> args2 <> " " <> path2)
+    desktop <## "file message_1.md stored on remote host 1"
+    Just (CFArgs key nonce) <- J.decode . LB.pack <$> getTermLine desktop
+    chatReadFile (mobileFiles </> "message_1.md") (strEncode key) (strEncode nonce) `shouldReturn` Right (LB.fromStrict text)
+    chatReadFile (desktopHostStore </> "message_1.md") (strEncode key) (strEncode nonce) `shouldReturn` Right (LB.fromStrict text)
+    doesFileExist path2 `shouldReturn` False
+    let large = B.replicate (1024 * 1024 + 1) 97
+    (path3, args3) <- writeEncrypted "large.md" large
+    desktop ##> ("/store remote file 1 " <> args3 <> " " <> path3)
+    desktop <## "file large.md stored on remote host 1"
+    B.readFile (mobileFiles </> "large.md") `shouldReturn` large
+    doesFileExist (desktopHostStore </> "large.md") `shouldReturn` False
+    stopMobile mobile desktop
 
 -- * Utils
 
