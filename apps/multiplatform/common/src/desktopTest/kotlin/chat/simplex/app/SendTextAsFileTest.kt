@@ -14,6 +14,7 @@ import chat.simplex.common.model.*
 import chat.simplex.common.platform.chatParseMarkdown
 import chat.simplex.common.platform.getAppFilePath
 import chat.simplex.common.ui.theme.SimpleXTheme
+import chat.simplex.common.views.chat.ComposeContextItem
 import chat.simplex.common.views.chat.ComposeMessage
 import chat.simplex.common.views.chat.ComposePreview
 import chat.simplex.common.views.chat.ComposeState
@@ -109,6 +110,27 @@ class SendTextAsFileTest : RecordedApiTest() {
   }
 
   @Test
+  fun replyWithLargeTextSentAsFileWithoutQuoteWhenTooLarge() = sendLargeText(
+    { ComposePreview.NoPreview },
+    contextItem = ComposeContextItem.QuotedItem(ChatItem.getSampleData(id = 5)),
+    recordedKey = { if (it.contains(largeText) || it.contains("\"quotedItemId\":")) largeTextSend else it }
+  ) {
+    press("Send as file")
+    runCatching { waitUntil(timeoutMillis = 5_000) { synchronized(unrecorded) { unrecorded.isNotEmpty() } } }
+    val requests = synchronized(unrecorded) { unrecorded.toList().also { unrecorded.clear() } }
+    val sent = requests.map { Json.parseToJsonElement(it.substringAfter(" json ")).jsonArray.single().jsonObject }
+    assertEquals(listOf("file"), sent.map { it.getValue("msgContent").jsonObject.getValue("type").jsonPrimitive.content })
+    assertFalse(sent.single().containsKey("quotedItemId"))
+    assertFalse(shownTexts().contains("Message is too large!"))
+  }
+
+  @Test
+  fun groupWithoutFilesKeepsTooLargeAlert() = sendLargeText({ ComposePreview.NoPreview }, groupWithoutFiles, listOf("Message is too large!", "Please reduce the message size and send again.")) { composeState ->
+    assertEquals(largeText, composeState.value.message.text)
+    assertFalse(shownTexts().contains("Send as file"))
+  }
+
+  @Test
   fun imageWithLargeTextCancelled() = sendLargeText(::imagePreview) { composeState ->
     press("Cancel")
     assertEquals(largeText, composeState.value.message.text)
@@ -121,17 +143,29 @@ class SendTextAsFileTest : RecordedApiTest() {
     return ComposePreview.MediaPreview(listOf(""), listOf(UploadContent.AnimatedImage(image.toURI())))
   }
 
-  private fun sendLargeText(preview: () -> ComposePreview, test: ComposeUiTest.(MutableState<ComposeState>) -> Unit) =
-    recorded("files/send-large-text", recordedKey = { if (it.contains(largeText)) largeTextSend else it }) {
+  private val groupWithoutFiles = ChatInfo.Group(
+    GroupInfo.sampleData.copy(fullGroupPreferences = FullGroupPreferences.sampleData.copy(files = RoleGroupPreference(GroupFeatureEnabled.OFF))),
+    groupChatScope = null
+  )
+
+  private fun sendLargeText(
+    preview: () -> ComposePreview,
+    chatInfo: ChatInfo = ChatInfo.Direct.sampleData,
+    alert: List<String> = listOf("Message is too large!", "Send the text as a file?\nIt will be saved unencrypted: Encrypt local files is off.", "Send as file"),
+    contextItem: ComposeContextItem = ComposeContextItem.NoContextItem,
+    recordedKey: (String) -> String = { if (it.contains(largeText)) largeTextSend else it },
+    test: ComposeUiTest.(MutableState<ComposeState>) -> Unit
+  ) =
+    recorded("files/send-large-text", recordedKey = recordedKey) {
       chatParseMarkdown = { _ -> "{}" }
       val encryptFiles = ChatController.appPrefs.privacyEncryptLocalFiles.get()
       ChatController.appPrefs.privacyEncryptLocalFiles.set(false)
       try {
         File(getAppFilePath("")).mkdirs()
-        val chat = Chat(remoteHostId = null, chatInfo = ChatInfo.Direct.sampleData, chatItems = emptyList())
+        val chat = Chat(remoteHostId = null, chatInfo = chatInfo, chatItems = emptyList())
         runBlocking { withContext(Dispatchers.Main) { ChatModel.chatsContext.addChat(chat) } }
         ChatModel.chatId.value = chat.id
-        val composeState = mutableStateOf(ComposeState(message = ComposeMessage(largeText), preview = preview(), useLinkPreviews = false))
+        val composeState = mutableStateOf(ComposeState(message = ComposeMessage(largeText), preview = preview(), contextItem = contextItem, useLinkPreviews = false))
         setContent {
           SimpleXTheme {
             ComposeView(null, ChatModel, ChatModel.chatsContext, chat, composeState, remember { mutableStateOf(false) }, remember { mutableStateOf(null) }, {}, remember { FocusRequester() })
@@ -139,7 +173,7 @@ class SendTextAsFileTest : RecordedApiTest() {
           }
         }
         onAllNodesWithContentDescription("Send Message").onFirst().performClick()
-        waitUntil(timeoutMillis = 5_000) { shownTexts().containsAll(listOf("Message is too large!", "Send the text as a file?\nIt will be saved unencrypted: Encrypt local files is off.", "Send as file")) }
+        waitUntil(timeoutMillis = 5_000) { shownTexts().containsAll(alert) }
         test(composeState)
       } finally {
         ChatController.appPrefs.privacyEncryptLocalFiles.set(encryptFiles)
