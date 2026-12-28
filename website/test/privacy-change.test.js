@@ -93,6 +93,10 @@ test('paragraphs are paired by similarity and kind', () => {
   assert.deepStrictEqual(kinds(diffBlocks(policy('One two three four.'), policy('Five six seven eight.'))), ['del', 'ins']);
   assert.deepStrictEqual(kinds(diffBlocks(policy('#### Old heading'), policy('Old heading'))), ['del', 'ins']);
   assert.deepStrictEqual(kinds(diffBlocks(policy('A one two.', 'B one two.'), policy('New.', 'A one two!', 'B one two!'))), ['ins', 'mod', 'mod']);
+  assert.strictEqual(
+    changesHtml(diffBlocks(policy('Updated November 1, 2026'), policy('Updated December 28, 2026'))),
+    '<p class="mod">Updated <del>November 1</del> <ins>December 28</ins>, 2026</p>'
+  );
 });
 
 test('lists and heading anchors', () => {

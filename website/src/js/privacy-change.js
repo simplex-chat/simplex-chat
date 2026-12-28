@@ -94,10 +94,10 @@ function pairBlocks(removed, added) {
   let next = 0
   for (const block of removed) {
     let partner = -1
-    let best = SIMILAR
+    let best = 0
     for (let j = next; j < added.length; j++) {
       const s = similarity(block, added[j])
-      if (s > best) {
+      if (s >= SIMILAR && s > best) {
         best = s
         partner = j
       }
