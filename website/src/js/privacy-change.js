@@ -135,13 +135,35 @@ function similarity(a, b) {
   return (2 * common) / (wordsA.length + wordsB.length)
 }
 
+function wordTokens(text) {
+  const tokens = []
+  for (const part of text.split(/(\s+)/)) {
+    if (!part) continue
+    if (/^\s+$/.test(part) && tokens.length) tokens[tokens.length - 1] += part
+    else tokens.push(part)
+  }
+  return tokens
+}
+
 function wordSegments(from, to) {
-  const segments = []
-  for (const op of diffSequences(from.split(/(\s+)/), to.split(/(\s+)/), (a, b) => a === b)) {
-    const text = op.kind === "ins" ? op.b : op.a
-    const last = segments[segments.length - 1]
+  const runs = []
+  for (const op of diffSequences(wordTokens(from), wordTokens(to), (a, b) => a.trim() === b.trim())) {
+    const text = op.kind === "del" ? op.a : op.b
+    const last = runs[runs.length - 1]
     if (last && last.kind === op.kind) last.text += text
-    else segments.push({ kind: op.kind, text })
+    else runs.push({ kind: op.kind, text })
+  }
+  const segments = []
+  const push = (kind, text) => {
+    const last = segments[segments.length - 1]
+    if (!text) return
+    if (last && last.kind === kind) last.text += text
+    else segments.push({ kind, text })
+  }
+  for (const { kind, text } of runs) {
+    const words = kind === "same" ? text : text.trimEnd()
+    push(kind, words)
+    push("same", text.slice(words.length))
   }
   return segments
 }
@@ -191,40 +213,63 @@ function blockHtml(change) {
 }
 
 function shownChanges(all) {
-  const shown = all.map((change) => change.kind !== "same")
+  const shown = all.map(() => false)
   let heading = -1
   all.forEach((change, i) => {
     if (change.block.tag[0] === "h") heading = i
-    else if (shown[i] && heading >= 0) shown[heading] = true
+    if (change.kind === "same") return
+    shown[i] = true
+    if (i > 0) shown[i - 1] = true
+    if (i + 1 < all.length) shown[i + 1] = true
+    if (heading >= 0) shown[heading] = true
   })
   return shown
 }
 
-function changesHtml(all, whole) {
-  const shown = whole ? all.map(() => true) : shownChanges(all)
+function blocksHtml(run) {
   const parts = []
   let inList = false
-  let previous = -1
-  const endList = () => {
-    if (inList) parts.push("</ul>")
-    inList = false
+  for (const change of run) {
+    const li = change.block.tag === "li"
+    if (li && !inList) parts.push("<ul>")
+    if (!li && inList) parts.push("</ul>")
+    inList = li
+    parts.push(blockHtml(change))
+  }
+  if (inList) parts.push("</ul>")
+  return parts.join("")
+}
+
+function gapHtml(run) {
+  const label = run.length === 1 ? "Show 1 unchanged paragraph" : `Show ${run.length} unchanged paragraphs`
+  return `<div class="gap"><button type="button" class="gap-button">${label}</button><div class="gap-content" hidden>${blocksHtml(run)}</div></div>`
+}
+
+function changesHtml(all) {
+  const shown = shownChanges(all)
+  const parts = []
+  let run = []
+  let hidden = false
+  const flush = () => {
+    if (run.length) parts.push(hidden ? gapHtml(run) : blocksHtml(run))
+    run = []
   }
   all.forEach((change, i) => {
-    if (!shown[i]) return
-    if (previous >= 0 && i > previous + 1) {
-      endList()
-      parts.push('<p class="gap">…</p>')
+    if (!shown[i] !== hidden) {
+      flush()
+      hidden = !shown[i]
     }
-    if (change.block.tag === "li" && !inList) {
-      parts.push("<ul>")
-      inList = true
-    }
-    if (change.block.tag !== "li") endList()
-    parts.push(blockHtml(change))
-    previous = i
+    run.push(change)
   })
-  endList()
+  flush()
   return parts.join("")
+}
+
+function openGap(e) {
+  const button = e.target.closest(".gap-button")
+  if (!button) return
+  button.hidden = true
+  button.parentElement.querySelector(".gap-content").hidden = false
 }
 
 function versionLink(commit) {
@@ -235,7 +280,9 @@ function render(versions) {
   const n = changes.filter((change) => change.kind !== "same").length
   const count = n === 0 ? "No changes" : n === 1 ? "1 changed paragraph" : `${n} changed paragraphs`
   document.getElementById("status").innerHTML = `${count} from version ${versionLink(versions.from)} to ${versionLink(versions.to)}.`
-  document.getElementById("changes").innerHTML = changesHtml(changes, document.getElementById("whole").checked)
+  const container = document.getElementById("changes")
+  container.innerHTML = changesHtml(changes)
+  container.onclick = openGap
 }
 
 async function fetchPolicy(commit) {
@@ -261,7 +308,6 @@ async function loadChanges() {
     return
   }
   render(versions)
-  document.getElementById("whole").onchange = () => render(versions)
 }
 
 document.addEventListener("DOMContentLoaded", loadChanges)

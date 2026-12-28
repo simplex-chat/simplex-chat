@@ -38,18 +38,43 @@ test('a changed paragraph shows its changed words under its heading', () => {
   );
   assert.deepStrictEqual(kinds(changes), ['same', 'mod']);
   assert.strictEqual(
-    changesHtml(changes, false),
-    '<h1 id="t" class="same">T</h1><p class="mod">SimpleX does not <del>have</del><ins>collect</ins> information.</p>'
+    changesHtml(changes),
+    '<h1 id="t" class="same">T</h1><p class="mod">SimpleX does not <del>have</del> <ins>collect</ins> information.</p>'
   );
 });
 
-test('added and removed paragraphs, with a gap for the omitted text', () => {
-  const added = diffBlocks(policy('# T', 'A.', 'B.'), policy('# T', 'A.', 'New.', 'B.'));
-  assert.deepStrictEqual(kinds(added), ['same', 'same', 'ins', 'same']);
-  assert.strictEqual(changesHtml(added, false), '<h1 id="t" class="same">T</h1><p class="gap">…</p><p class="ins"><ins>New.</ins></p>');
-  const removed = diffBlocks(policy('# T', 'A.', 'Old.', 'B.'), policy('# T', 'A.', 'B.'));
-  assert.deepStrictEqual(kinds(removed), ['same', 'same', 'del', 'same']);
-  assert.strictEqual(changesHtml(removed, false), '<h1 id="t" class="same">T</h1><p class="gap">…</p><p class="del"><del>Old.</del></p>');
+test('changed words are grouped, with the spaces outside the marks', () => {
+  const changes = diffBlocks(
+    policy('Reported by the users or discovered by the operators themselves.'),
+    policy('Reported or discovered by the operators themselves. The blocking or removal decisions are made by people.')
+  );
+  assert.strictEqual(
+    changesHtml(changes),
+    '<p class="mod">Reported <del>by the users</del> or discovered by the operators themselves. <ins>The blocking or removal decisions are made by people.</ins></p>'
+  );
+});
+
+test('added and removed paragraphs are shown with their neighbours, the rest behind a button', () => {
+  const added = diffBlocks(policy('# T', 'A.', 'B.', 'C.', 'D.', 'E.'), policy('# T', 'A.', 'B.', 'C.', 'D.', 'New.', 'E.'));
+  assert.deepStrictEqual(kinds(added), ['same', 'same', 'same', 'same', 'same', 'ins', 'same']);
+  assert.strictEqual(
+    changesHtml(added),
+    '<h1 id="t" class="same">T</h1>' +
+      '<div class="gap"><button type="button" class="gap-button">Show 3 unchanged paragraphs</button>' +
+      '<div class="gap-content" hidden><p class="same">A.</p><p class="same">B.</p><p class="same">C.</p></div></div>' +
+      '<p class="same">D.</p><p class="ins"><ins>New.</ins></p><p class="same">E.</p>'
+  );
+  const removed = diffBlocks(policy('# T', 'A.', 'B.', 'Old.', 'C.', 'D.'), policy('# T', 'A.', 'B.', 'C.', 'D.'));
+  assert.deepStrictEqual(kinds(removed), ['same', 'same', 'same', 'del', 'same', 'same']);
+  assert.strictEqual(
+    changesHtml(removed),
+    '<h1 id="t" class="same">T</h1>' +
+      '<div class="gap"><button type="button" class="gap-button">Show 1 unchanged paragraph</button>' +
+      '<div class="gap-content" hidden><p class="same">A.</p></div></div>' +
+      '<p class="same">B.</p><p class="del"><del>Old.</del></p><p class="same">C.</p>' +
+      '<div class="gap"><button type="button" class="gap-button">Show 1 unchanged paragraph</button>' +
+      '<div class="gap-content" hidden><p class="same">D.</p></div></div>'
+  );
 });
 
 test('paragraphs are paired by similarity and kind', () => {
@@ -59,16 +84,15 @@ test('paragraphs are paired by similarity and kind', () => {
   assert.deepStrictEqual(kinds(diffBlocks(policy('A one two.', 'B one two.'), policy('New.', 'A one two!', 'B one two!'))), ['ins', 'mod', 'mod']);
 });
 
-test('the whole document keeps the lists and the heading anchors', () => {
+test('lists and heading anchors', () => {
   const changes = diffBlocks(
     policy('## Privacy Policy', '- a', '- one two b', 'Text.'),
     policy('## Privacy Policy', '- a', '- one two c', 'Text.')
   );
   assert.strictEqual(
-    changesHtml(changes, true),
+    changesHtml(changes),
     '<h2 id="privacy-policy" class="same">Privacy Policy</h2><ul><li class="same">a</li><li class="mod">one two <del>b</del><ins>c</ins></li></ul><p class="same">Text.</p>'
   );
-  assert.strictEqual(changesHtml(changes, false), '<h2 id="privacy-policy" class="same">Privacy Policy</h2><p class="gap">…</p><ul><li class="mod">one two <del>b</del><ins>c</ins></li></ul>');
 });
 
 test('inline markdown of the policy', () => {
