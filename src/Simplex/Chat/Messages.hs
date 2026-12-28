@@ -1257,6 +1257,9 @@ instance ToJSON (ItemContinuations d) where
   toJSON = \case
     RcvContinuations {nextParts, itemMentions, itemEdit} -> J.object ["nextParts" .= nextParts, "itemMentions" .= itemMentions, "itemEdit" .= itemEdit]
     SndContinuations {blockMsgIds} -> J.object ["blockMsgIds" .= blockMsgIds]
+  toEncoding = \case
+    RcvContinuations {nextParts, itemMentions, itemEdit} -> J.pairs $ "nextParts" .= nextParts <> "itemMentions" .= itemMentions <> "itemEdit" .= itemEdit
+    SndContinuations {blockMsgIds} -> J.pairs $ "blockMsgIds" .= blockMsgIds
 
 data NewRcvMessage e = NewRcvMessage
   { chatMsgEvent :: ChatMsgEvent e,
