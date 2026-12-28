@@ -109,6 +109,12 @@ class SendTextAsFileTest : RecordedApiTest() {
   }
 
   @Test
+  fun groupWithoutFilesKeepsTooLargeAlert() = sendLargeText({ ComposePreview.NoPreview }, groupWithoutFiles, listOf("Message is too large!", "Please reduce the message size and send again.")) { composeState ->
+    assertEquals(largeText, composeState.value.message.text)
+    assertFalse(shownTexts().contains("Send as file"))
+  }
+
+  @Test
   fun imageWithLargeTextCancelled() = sendLargeText(::imagePreview) { composeState ->
     press("Cancel")
     assertEquals(largeText, composeState.value.message.text)
@@ -121,14 +127,24 @@ class SendTextAsFileTest : RecordedApiTest() {
     return ComposePreview.MediaPreview(listOf(""), listOf(UploadContent.AnimatedImage(image.toURI())))
   }
 
-  private fun sendLargeText(preview: () -> ComposePreview, test: ComposeUiTest.(MutableState<ComposeState>) -> Unit) =
+  private val groupWithoutFiles = ChatInfo.Group(
+    GroupInfo.sampleData.copy(fullGroupPreferences = FullGroupPreferences.sampleData.copy(files = RoleGroupPreference(GroupFeatureEnabled.OFF))),
+    groupChatScope = null
+  )
+
+  private fun sendLargeText(
+    preview: () -> ComposePreview,
+    chatInfo: ChatInfo = ChatInfo.Direct.sampleData,
+    alert: List<String> = listOf("Message is too large!", "Send the text as a file?\nIt will be saved unencrypted: Encrypt local files is off.", "Send as file"),
+    test: ComposeUiTest.(MutableState<ComposeState>) -> Unit
+  ) =
     recorded("files/send-large-text", recordedKey = { if (it.contains(largeText)) largeTextSend else it }) {
       chatParseMarkdown = { _ -> "{}" }
       val encryptFiles = ChatController.appPrefs.privacyEncryptLocalFiles.get()
       ChatController.appPrefs.privacyEncryptLocalFiles.set(false)
       try {
         File(getAppFilePath("")).mkdirs()
-        val chat = Chat(remoteHostId = null, chatInfo = ChatInfo.Direct.sampleData, chatItems = emptyList())
+        val chat = Chat(remoteHostId = null, chatInfo = chatInfo, chatItems = emptyList())
         runBlocking { withContext(Dispatchers.Main) { ChatModel.chatsContext.addChat(chat) } }
         ChatModel.chatId.value = chat.id
         val composeState = mutableStateOf(ComposeState(message = ComposeMessage(largeText), preview = preview(), useLinkPreviews = false))
@@ -139,7 +155,7 @@ class SendTextAsFileTest : RecordedApiTest() {
           }
         }
         onAllNodesWithContentDescription("Send Message").onFirst().performClick()
-        waitUntil(timeoutMillis = 5_000) { shownTexts().containsAll(listOf("Message is too large!", "Send the text as a file?\nIt will be saved unencrypted: Encrypt local files is off.", "Send as file")) }
+        waitUntil(timeoutMillis = 5_000) { shownTexts().containsAll(alert) }
         test(composeState)
       } finally {
         ChatController.appPrefs.privacyEncryptLocalFiles.set(encryptFiles)

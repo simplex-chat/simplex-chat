@@ -1590,7 +1590,8 @@ struct ComposeView: View {
         let msgText = text ?? composeState.message
         let liveMessage = composeState.liveMessage
         let mentions = composeState.memberMentions
-        let onLargeMsg: (() -> Void)? = textFile == nil && !live && liveMessage == nil && !msgText.isEmpty ? { largeMsg = true } : nil
+        let filesAllowed = im.secondaryIMFilter != nil || chat.groupFeatureEnabled(.files)
+        let onLargeMsg: (() -> Void)? = textFile == nil && !live && liveMessage == nil && !msgText.isEmpty && filesAllowed ? { largeMsg = true } : nil
         if !live {
             if liveMessage != nil { composeState = composeState.copy(liveMessage: nil) }
             await sending()
@@ -1662,6 +1663,10 @@ struct ComposeView: View {
             if let textFile {
                 sent = await send(.file(""), quoted: sent == nil ? quoted : nil, file: textFile, ttl: ttl, mentions: [:], sign: sign)
             }
+        }
+        if textFile != nil && sent == nil {
+            await MainActor.run { composeState.inProgress = false }
+            return nil
         }
         if largeMsg {
             await MainActor.run {

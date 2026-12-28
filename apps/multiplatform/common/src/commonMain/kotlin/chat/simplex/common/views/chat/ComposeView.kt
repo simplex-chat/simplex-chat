@@ -1014,6 +1014,7 @@ fun ComposeView(
         msgs.add(MsgContent.MCFile(""))
       }
       val offerTextFile = textFile == null && !live && cs.liveMessage == null && msgText.isNotEmpty() &&
+          (chatsCtx.secondaryContextFilter != null || toChat.groupFeatureEnabled(GroupFeature.Files)) &&
           (cs.preview is ComposePreview.NoPreview || cs.preview is ComposePreview.CLinkPreview || cs.preview is ComposePreview.MediaPreview || cs.preview is ComposePreview.FilePreview)
       val quotedItemId: Long? = when (cs.contextItem) {
         is ComposeContextItem.QuotedItem -> cs.contextItem.chatItem.id
@@ -1030,7 +1031,7 @@ fun ComposeView(
             localFile = file
           )
         }
-        val sendResult = send(toChat, content, if (index == 0) quotedItemId else null, file,
+        val sendResult = if (file == null && files.getOrNull(index) != null) null else send(toChat, content, if (index == 0) quotedItemId else null, file,
           live = if (content !is MsgContent.MCVoice && index == msgs.lastIndex) live else false,
           ttl = ttl,
           mentions = cs.memberMentions,
@@ -1080,12 +1081,12 @@ fun ComposeView(
           }
         }
       }
-    }
-    if (largeMsg && lastFailed != null) {
-      showSendTextAsFileAlert {
-        withLongRunningApi(slow = 120_000) {
-          val textFile = saveTextFile(msgText)
-          if (textFile != null) sendMessageAsync("", false, ttl, sign, toChat, lastFailed, textFile)
+      if (largeMsg && lastFailed != null && chatIsOpen && composeState.value == lastFailed) {
+        showSendTextAsFileAlert {
+          withLongRunningApi(slow = 120_000) {
+            val textFile = saveTextFile(msgText)
+            if (textFile != null) sendMessageAsync("", false, ttl, sign, toChat, lastFailed, textFile)
+          }
         }
       }
     }
