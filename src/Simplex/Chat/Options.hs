@@ -73,6 +73,7 @@ data CoreChatOpts = CoreChatOpts
     chatRelay :: Bool,
     webPreviewConfig :: Maybe WebPreviewConfig,
     ownServerDomains :: [HostName],
+    relayChecksConcurrency :: Int,
     chatRelayServer :: Maybe SMPServerWithAuth,
     headless :: Bool,
     highlyAvailable :: Bool,
@@ -306,6 +307,15 @@ coreChatOptsP appDir defaultDbName = do
           <> help "Comma-separated domains of own servers and their subdomains: the relay stops delivering messages of channels whose links on these servers are deleted or blocked (relay only)"
           <> value []
       )
+  relayChecksConcurrency <-
+    option
+      (auto >>= \n -> if n > 0 then pure n else readerError "COUNT must be positive")
+      ( long "relay-checks-concurrency"
+          <> metavar "COUNT"
+          <> help "Channel links the relay reads at once when it checks them (relay only)"
+          <> value 8
+          <> showDefault
+      )
   chatRelayServer <-
     optional $
       option
@@ -365,6 +375,7 @@ coreChatOptsP appDir defaultDbName = do
         chatRelay,
         webPreviewConfig,
         ownServerDomains,
+        relayChecksConcurrency,
         chatRelayServer = case chatRelayServer of
           Just _ | not chatRelay -> errorWithoutStackTrace "--relay-address-server option requires --relay option"
           _ -> chatRelayServer,

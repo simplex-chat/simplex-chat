@@ -1603,6 +1603,7 @@ class Connection(TypedDict):
     viaUserContactLink: NotRequired[int]  # int64
     viaGroupLink: bool
     groupLinkId: NotRequired[str]
+    viaShortLink: NotRequired[str]
     xContactId: NotRequired[str]
     customUserProfileId: NotRequired[int]  # int64
     connType: "ConnType"
@@ -2067,6 +2068,7 @@ class Format_chainAddressLink(TypedDict):
 class Format_command(TypedDict):
     type: Literal["command"]
     commandStr: str
+    edit: bool
 
 class Format_mention(TypedDict):
     type: Literal["mention"]

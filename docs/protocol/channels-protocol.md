@@ -82,7 +82,7 @@ and when the owner adds a relay to it (see [Relay addition](#relay-addition)).
    The owner takes the relay's member key from the root key of the link,
    and adds the relay link to the channel link's user data.
 
-Relays retrieve the link data of the channels they serve, every 15 minutes by default.
+Relays retrieve the link data of the channels they serve, several at once, 5 minutes after the previous pass by default.
 A relay whose link is listed sets its own status to active,
 and an active relay whose link is not listed sets it to inactive.
 A relay deletes the connections of a channel after it is inactive for a day, by default.

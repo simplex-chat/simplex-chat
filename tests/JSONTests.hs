@@ -14,7 +14,7 @@ import qualified Data.ByteString.Lazy.Char8 as LB
 import GHC.Generics (Generic)
 import Generic.Random (genericArbitraryU)
 import JSONFixtures
-import Simplex.Chat.Markdown (Format (Bold), MarkdownBlock (UnknownBlock), ParsedMarkdown (..), parsedMarkdown)
+import Simplex.Chat.Markdown (Format (Bold, Command), MarkdownBlock (UnknownBlock), ParsedMarkdown (..), parsedMarkdown)
 import Simplex.Chat.Remote.Protocol (owsf2tagged)
 import Simplex.Chat.Types (BoolDef (..))
 import Simplex.Messaging.Parsers
@@ -100,6 +100,11 @@ markdownBlocksJSONTests = do
   it "should decode bold without singleStar" $ do
     J.eitherDecode "{\"type\":\"bold\"}" `shouldBe` Right (Bold $ BoolDef False)
     (JT.parseEither J.parseJSON . owsf2tagged =<< J.eitherDecode "{\"_owsf\":true,\"bold\":{}}") `shouldBe` Right (Bold $ BoolDef False)
+  it "should encode the edit flag of commands and decode commands without it" $ do
+    J.encode (parsedMarkdown "/'cmd args'edit") `shouldBe` "{\"formattedText\":[{\"format\":{\"type\":\"command\",\"commandStr\":\"cmd args\",\"edit\":true},\"text\":\"/'cmd args'edit\"}]}"
+    J.encode (parsedMarkdown "/cmd") `shouldBe` "{\"formattedText\":[{\"format\":{\"type\":\"command\",\"commandStr\":\"cmd\",\"edit\":false},\"text\":\"/cmd\"}]}"
+    J.eitherDecode "{\"type\":\"command\",\"commandStr\":\"cmd\"}" `shouldBe` Right (Command "cmd" $ BoolDef False)
+    (JT.parseEither J.parseJSON . owsf2tagged =<< J.eitherDecode "{\"_owsf\":true,\"command\":{\"commandStr\":\"cmd\"}}") `shouldBe` Right (Command "cmd" $ BoolDef False)
 
 jsonTests :: Spec
 jsonTests = do

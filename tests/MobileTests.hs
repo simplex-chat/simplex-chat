@@ -217,7 +217,7 @@ testPreviewsFixture ps = do
     execChatCommand' (APIAcceptConditions conditionsId $ L.fromList [opId | ServerOperator {operatorId = DBEntityId opId, enabled = True} <- serverOperators]) 0 `runReaderT` cc
   Right (CRUserServers _ userServers) <- execChatCommand' (APIGetUserServers 1) 0 `runReaderT` cc
   let userServersJSON = LB.unpack $ J.encode userServers
-  responses <- fixtureResponses cc FixtureRequests {frMarkdown = "hello" : chainAddressTexts, frUris = [], frCommands = startCommands <> previewCommands <> ["/_validate_servers 1 " <> userServersJSON]}
+  responses <- fixtureResponses cc FixtureRequests {frMarkdown = "hello" : "/filter 2" : "Which one is faster?" : chainAddressTexts, frUris = [], frCommands = startCommands <> previewCommands <> ["/_validate_servers 1 " <> userServersJSON]}
   servers <- mapM (\s -> (JK.fromString s J..=) <$> (either fail pure (J.eitherDecode $ chatParseServer $ BS.pack s) :: IO J.Value)) serverAddresses
   validNames <- mapM (\n -> (JK.fromString n J..=) <$> (peekCString =<< cChatValidName =<< newCString n)) [""]
   jsonLengths <- mapM (\s -> (JK.fromString s J..=) . (fromIntegral :: CInt -> Int) <$> (cChatJsonLength =<< newCString s)) [""]
@@ -484,7 +484,19 @@ testChatParseServer _ = do
 
 testChatParseUri :: TestParams -> IO ()
 testChatParseUri _ = do
-  pure ()
+  "https://example.com/page?name=abc" `sanitizedAs` Nothing
+  "https://example.com/page?name=abc&ref=123" `sanitizedAs` Just "https://example.com/page?name=abc"
+  "https://example.com/page?ref=123#section" `sanitizedAs` Just "https://example.com/page#section"
+  "https://user:pass@example.com:8080/page?ref=123" `sanitizedAs` Just "https://user:pass@example.com:8080/page"
+  "https://user%40name@example.com/page?ref=123" `sanitizedAs` Just "https://user%40name@example.com/page"
+  "https://ex%61mple.com/page?ref=123" `sanitizedAs` Just "https://ex%61mple.com/page"
+  "https://[::ffff:1.2.3.4]/page?ref=123" `sanitizedAs` Just "https://[::ffff:1.2.3.4]/page"
+  "https://example.com/a%2Fb?ref=123" `sanitizedAs` Just "https://example.com/a%2Fb"
+  where
+    s `sanitizedAs` res = mapM_ (\safe -> parsedSanitized (chatParseUri safe s) `shouldBe` Just res) [False, True]
+    parsedSanitized r = case J.decode r of
+      Just ParsedUri {uriInfo = Just UriInfo {sanitized}} -> Just sanitized
+      _ -> Nothing
 
 -- Generate a server keypair and issue a badge credential via the C FFI,
 -- constructing the request from the typed records, then verify the issued
