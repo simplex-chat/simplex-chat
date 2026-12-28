@@ -1,3 +1,4 @@
+{-# LANGUAGE DataKinds #-}
 {-# LANGUAGE DeriveAnyClass #-}
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE ExplicitNamespaces #-}
@@ -273,8 +274,8 @@ encryptEncodeHTTP2Body corrId cmdKN RemoteCrypto {sessionCode, signatures, compr
             idsig = sign idPrivKey $ CH.hashUpdate hc ssig
         pure $ toBuilder $ smpEncode (ssig, idsig)
       _ -> pure mempty
-    sign :: C.PrivateKeyEd25519 -> CH.Context SHA512 -> ByteString
-    sign k = C.signatureBytes . C.sign' k . BA.convert . CH.hashFinalize
+    sign :: C.PrivateKeyEd25519 -> CH.Context SHA512 -> C.Signature 'C.Ed25519
+    sign k = C.sign' k . BA.convert . CH.hashFinalize
 
 maxCommandBodySize :: Int
 maxCommandBodySize = mb 64
@@ -315,7 +316,7 @@ parseDecryptHTTP2Body maxSize rc@RemoteCrypto {sessionCode, signatures, compress
         ssig <- getSig
         idsig <- getSig
         verifySig sessPubKey ssig hc
-        verifySig idPubKey idsig $ CH.hashUpdate hc $ C.signatureBytes ssig
+        verifySig idPubKey idsig $ CH.hashUpdate hc ssig
       _ -> pure ()
       where
         getSig = do

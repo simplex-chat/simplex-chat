@@ -22,6 +22,7 @@ import Control.Monad
 import Control.Monad.Except
 import Control.Monad.IO.Unlift
 import Control.Monad.Reader
+import qualified Data.ByteArray as BA
 import Data.ByteString.Char8 (ByteString)
 import qualified Data.ByteString.Char8 as B
 import qualified Data.ByteString.Lazy.Char8 as LB
@@ -1706,7 +1707,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                   dropRequest invId
                   eToView $ ChatError (CEInternalError "no short link key for relay address")
                 Just privKey -> do
-                  let sig = C.signatureBytes $ C.sign' privKey challenge
+                  let sig = BA.convert $ C.sign' privKey challenge
                       msg = XGrpRelayTest challenge (Just sig)
                   subMode <- chatReadVar subscriptionMode
                   let chatV = vr cxt `peerConnChatVersion` chatVRange

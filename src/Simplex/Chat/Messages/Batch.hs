@@ -137,7 +137,7 @@ encodeFwdElement fwd verifiedMsg = ">" <> smpEncode fwd <> batchElement signedMs
 encodeBatch :: BatchMode -> [(ByteString, SizedBuilder)] -> ByteString
 encodeBatch _ [] = mempty
 encodeBatch _ [(msg, _)] = msg
-encodeBatch BMJson msgs = buildBytes $ "[" <> BB.joinWith "," (map snd msgs) <> "]"
+encodeBatch BMJson msgs = buildBytes $ "[" <> BB.intercalate "," (map snd msgs) <> "]"
 encodeBatch BMBinary msgs = encodeBinaryBatch $ map snd msgs
 
 -- Always uses batch format (no single-element shortcut) since elements may have F prefix.

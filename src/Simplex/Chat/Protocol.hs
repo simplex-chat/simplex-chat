@@ -461,7 +461,7 @@ instance ToField ChatBinding where toField = toField . decodeLatin1 . buildBytes
 instance FromField ChatBinding where fromField = fromTextField_ $ eitherToMaybe . smpDecode . encodeUtf8
 
 instance Encoding MsgSignature where
-  smpEncode (MsgSignature keyRef sig) = smpEncode (keyRef, C.signatureBytes sig)
+  smpEncode (MsgSignature keyRef sig) = smpEncode (keyRef, sig)
   smpP = MsgSignature <$> smpP <*> (C.decodeSignature <$?> smpP)
 
 -- Wire format: <binding:1> <sigCount:1> (<keyRef><sig:64>)* <body>
