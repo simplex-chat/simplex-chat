@@ -136,13 +136,7 @@ function similarity(a, b) {
 }
 
 function wordTokens(text) {
-  const tokens = []
-  for (const part of text.split(/(\s+)/)) {
-    if (!part) continue
-    if (/^\s+$/.test(part) && tokens.length) tokens[tokens.length - 1] += part
-    else tokens.push(part)
-  }
-  return tokens
+  return text.match(/\s*(?:[\p{L}\p{N}]+|[^\s\p{L}\p{N}])|\s+$/gu) || []
 }
 
 function wordSegments(from, to) {
@@ -161,9 +155,9 @@ function wordSegments(from, to) {
     else segments.push({ kind, text })
   }
   for (const { kind, text } of runs) {
-    const words = kind === "same" ? text : text.trimEnd()
+    const words = kind === "same" ? text : text.trimStart()
+    push("same", text.slice(0, text.length - words.length))
     push(kind, words)
-    push("same", text.slice(words.length))
   }
   return segments
 }

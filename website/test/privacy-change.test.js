@@ -102,7 +102,15 @@ test('lists and heading anchors', () => {
   );
   assert.strictEqual(
     changesHtml(changes),
-    '<h2 id="privacy-policy" class="same">Privacy Policy</h2><ul><li class="same">a</li><li class="mod">one two <del>b</del><ins>c</ins></li></ul><p class="same">Text.</p>'
+    '<h2 id="privacy-policy" class="same">Privacy Policy</h2><ul><li class="same">a</li><li class="mod">one two <del>b</del> <ins>c</ins></li></ul><p class="same">Text.</p>'
+  );
+});
+
+test('punctuation is compared apart from the words', () => {
+  const changes = diffBlocks(policy('Preset servers and the number of badges.'), policy('Preset servers, the number of badges, and app stores.'));
+  assert.strictEqual(
+    changesHtml(changes),
+    '<p class="mod">Preset servers <del>and</del><ins>,</ins> the number of badges<ins>, and app stores</ins>.</p>'
   );
 });
 
