@@ -2606,6 +2606,7 @@ ChainAddressLink:
 Command:
 - type: "command"
 - commandStr: string
+- edit: bool
 
 Mention:
 - type: "mention"

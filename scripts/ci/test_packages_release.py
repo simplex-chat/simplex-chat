@@ -524,6 +524,9 @@ class ChangesTest(GitRepoTest):
     def test_nix_change_runs_the_android_workflow_and_builds_the_ios_core(self):
         self.assertEqual(self.builds("flake.lock", "scripts/nix/sha256map.nix"), {"android", "ios-core"})
 
+    def test_desktop_jni_library_change_builds_kotlin(self):
+        self.assertEqual(self.builds("apps/multiplatform/common/src/commonMain/cpp/desktop/simplex-api.c"), {"kotlin"})
+
     def test_dependency_change_builds_the_core_and_runs_the_android_and_desktop_workflows(self):
         self.assertEqual(self.builds("cabal.project"), {"haskell", "android", "desktop-linux", "store-service", "ios-core"})
 
@@ -616,6 +619,30 @@ class ChangesTest(GitRepoTest):
     def test_store_service_test_or_script_change_builds_the_core_and_tests_the_names_page_against_the_service(self):
         self.assertEqual(self.builds("tests/Bots/StoreService/FakeStripe.hs", "scripts/store-service/dev/contract-run.sh"), {"haskell", "store-service"})
         self.assertEqual(self.values["scopes"], "names-e2e")
+
+    def test_internal_release_change_tests_its_scope(self):
+        self.assertEqual(self.builds(".github/workflows/internal-release.yml", "scripts/ci/internal-release/publish.sh"), set())
+        self.assertEqual(self.values["scopes"], "internal-release")
+
+    def test_release_script_change_tests_its_scope(self):
+        self.assertEqual(self.builds("scripts/release.py"), set())
+        self.assertEqual(self.values["scopes"], "release")
+
+    def test_ios_version_script_change_tests_the_internal_release_and_release_scopes(self):
+        self.assertEqual(self.builds("scripts/ios/update-version.sh"), set())
+        self.assertEqual(self.values["scopes"], "internal-release release")
+
+    def test_ui_update_script_change_runs_the_desktop_workflow_and_tests_the_internal_release_scope(self):
+        self.assertEqual(self.builds("scripts/ci/desktop-linux/ui-update.py"), {"desktop-linux"})
+        self.assertEqual(self.values["scopes"], "internal-release")
+
+    def test_macos_script_change_tests_the_internal_release_scope(self):
+        self.assertEqual(self.builds("scripts/ios/copy-assets.sh", "scripts/desktop/prepare-vlc-mac.sh"), {"haskell", "vlc"})
+        self.assertEqual(self.values["scopes"], "internal-release")
+
+    def test_app_updater_test_change_builds_kotlin_and_tests_the_internal_release_scope(self):
+        self.assertEqual(self.builds("apps/multiplatform/common/src/desktopTest/kotlin/chat/simplex/app/AppUpdaterTest.kt"), {"kotlin"})
+        self.assertEqual(self.values["scopes"], "internal-release")
 
     def test_core_badge_or_payment_change_builds_the_core_and_tests_the_store_service(self):
         self.assertEqual(self.builds("src/Simplex/Chat/Badges.hs", "src/Simplex/Chat/PaymentService/Types.hs"), {"haskell", "store-service"})

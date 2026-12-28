@@ -421,6 +421,7 @@ This configuration provides quick and easy way to setup your SMP server: Caddy w
       environment:
         ADDR: ${ADDR?"Please specify the domain."}
         PASS: ${PASS:-}
+        ACCEPT_REPORTS: ${ACCEPT_REPORTS:-}
       volumes:
         - ./smp_configs:/etc/opt/simplex
         - ./smp_state:/var/opt/simplex
@@ -448,6 +449,8 @@ This configuration provides quick and easy way to setup your SMP server: Caddy w
   ```env
   # Mandatory
   ADDR=your_ip_or_addr
+  # Whether the server accepts reports about links on the page /report: on or off
+  ACCEPT_REPORTS=on
 
   # Optional
   #PASS='123123'
@@ -485,6 +488,7 @@ This configuration allows you to retain the ability to manage 80 and 443 ports y
         WEB_MANUAL: ${WEB_MANUAL:-1}
         ADDR: ${ADDR?"Please specify the domain."}
         PASS: ${PASS:-}
+        ACCEPT_REPORTS: ${ACCEPT_REPORTS:-}
       volumes:
         - ./smp_configs:/etc/opt/simplex
         - ./smp_state:/var/opt/simplex
@@ -502,6 +506,8 @@ This configuration allows you to retain the ability to manage 80 and 443 ports y
   ```env
   # Mandatory
   ADDR=your_ip_or_addr
+  # Whether the server accepts reports about links on the page /report: on or off
+  ACCEPT_REPORTS=on
 
   # Optional
   #PASS='123123'
@@ -781,6 +787,25 @@ static_path: /var/opt/simplex/www
 https: 443
 cert: /etc/opt/simplex/web.crt
 key: /etc/opt/simplex/web.key
+
+# Accept reports about links on the page /report: on or off.
+# Reports are accepted when this setting is missing.
+accept_reports: on
+
+# Password of the page /admin to review reports about links (16 characters or more).
+# admin_password:
+# Token in the address of this page, /admin?token=... (16 characters or more: letters, digits, - and _).
+# With it, /admin without the token is answered as a page that does not exist.
+# admin_page_token:
+
+# Each new report is sent to this address as a JSON POST request, retried until it is accepted.
+# report_webhook: https://hooks.example.com/smp
+# Authorization of these requests: basic <user>:<password> or bearer <token>.
+# http is allowed with it only to localhost.
+# report_webhook_auth: basic <user>:<password>
+
+# Text shown on the page /report after a report is sent.
+# report_confirmation: Thank you for your report.
 ```
 
 ## Server security
@@ -1038,7 +1063,10 @@ SMP-server versions starting from `v5.8.0-beta.0` can be configured to PROXY smp
 
 ## Server information page
 
-SMP server **SHOULD** be configured to serve Web page with server information that can include admin info, server info, provider info, etc. It will also serve connection links, generated using the mobile/desktop apps. Run the following commands as `root` user.
+SMP server **SHOULD** be configured to serve Web page with server information that can include admin info, server info,
+provider info, etc. It will also serve connection links, generated using the mobile/desktop apps, and the page `/report`
+where anybody who opens a link can report it to you. Operators **SHOULD** accept reports: see `accept_reports` and the
+page `/admin` in [Further configuration](#further-configuration). Run the following commands as `root` user.
 
 _Please note:_ this configuration is supported since `v6.1.0-beta.2`.
 
@@ -1447,6 +1475,7 @@ Here's the full list of commands, their descriptions and who can access them.
 | `threads`        | Threads information. Useful for debugging.                                      | yes                        |
 | `server-info`    | Aggregated server information.                                                   | -                          |
 | `delete`         | Delete known queue. Useful for content moderation.                              | -                          |
+| `reports`        | `reports on` or `reports off`: accept reports about links until restart.         | -                          |
 | `save`           | Save queues/messages from memory.                                               | yes                        |
 | `help`           | Help menu.                                                                      | -                          |
 | `quit`           | Exit the control port.                                                          | -                          |
