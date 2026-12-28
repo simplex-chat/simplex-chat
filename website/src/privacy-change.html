@@ -9,8 +9,11 @@ permalink: /privacy/change/index.html
   #article del { background: #FADBD8; }
   .dark #article ins { background: #1E5A33; }
   .dark #article del { background: #6B2A2A; }
-  #article .gap-button { display: block; width: 100%; margin: 1.2rem 0; padding: 10px; border: 1px dashed #0053D0; border-radius: 8px; background: #F3FAFF; color: #0053D0; font-size: 16px; cursor: pointer; }
-  .dark #article .gap-button { border-color: #70F0F9; background: #0B2A59; color: #70F0F9; }
+  #article .gap-line { display: flex; align-items: center; gap: 12px; }
+  #article .gap-line::before, #article .gap-line::after { content: ""; flex: 1; border-top: 1px solid #D0D7DE; }
+  .dark #article .gap-line::before, .dark #article .gap-line::after { border-color: rgba(255, 255, 255, 0.2); }
+  #article .gap-link { padding: 0; border: 0; background: none; font: inherit; color: #0053D0; cursor: pointer; }
+  .dark #article .gap-link { color: #70F0F9; }
 </style>
 <h1>Privacy Policy Changes</h1>
 <p id="status">Loading…</p>

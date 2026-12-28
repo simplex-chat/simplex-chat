@@ -54,14 +54,15 @@ test('changed words are grouped, with the spaces outside the marks', () => {
   );
 });
 
-test('added and removed paragraphs are shown with their neighbours, the rest behind a button', () => {
+const gap = (html) => `<div class="gap"><p class="gap-line"><button type="button" class="gap-link">Expand</button></p><div class="gap-content" hidden>${html}</div></div>`;
+
+test('changed paragraphs are shown with their neighbours and the title, the rest behind a link', () => {
   const added = diffBlocks(policy('# T', 'A.', 'B.', 'C.', 'D.', 'E.'), policy('# T', 'A.', 'B.', 'C.', 'D.', 'New.', 'E.'));
   assert.deepStrictEqual(kinds(added), ['same', 'same', 'same', 'same', 'same', 'ins', 'same']);
   assert.strictEqual(
     changesHtml(added),
     '<h1 id="t" class="same">T</h1>' +
-      '<div class="gap"><button type="button" class="gap-button">Show 3 unchanged paragraphs</button>' +
-      '<div class="gap-content" hidden><p class="same">A.</p><p class="same">B.</p><p class="same">C.</p></div></div>' +
+      gap('<p class="same">A.</p><p class="same">B.</p><p class="same">C.</p>') +
       '<p class="same">D.</p><p class="ins"><ins>New.</ins></p><p class="same">E.</p>'
   );
   const removed = diffBlocks(policy('# T', 'A.', 'B.', 'Old.', 'C.', 'D.'), policy('# T', 'A.', 'B.', 'C.', 'D.'));
@@ -69,11 +70,16 @@ test('added and removed paragraphs are shown with their neighbours, the rest beh
   assert.strictEqual(
     changesHtml(removed),
     '<h1 id="t" class="same">T</h1>' +
-      '<div class="gap"><button type="button" class="gap-button">Show 1 unchanged paragraph</button>' +
-      '<div class="gap-content" hidden><p class="same">A.</p></div></div>' +
+      gap('<p class="same">A.</p>') +
       '<p class="same">B.</p><p class="del"><del>Old.</del></p><p class="same">C.</p>' +
-      '<div class="gap"><button type="button" class="gap-button">Show 1 unchanged paragraph</button>' +
-      '<div class="gap-content" hidden><p class="same">D.</p></div></div>'
+      gap('<p class="same">D.</p>')
+  );
+  const first = diffBlocks(policy('Intro.', 'A.', 'B.', 'C.', 'D.'), policy('Intro.', 'A.', 'B.', 'C.', 'D.', 'New.'));
+  assert.strictEqual(
+    changesHtml(first),
+    '<p class="same">Intro.</p>' +
+      gap('<p class="same">A.</p><p class="same">B.</p><p class="same">C.</p>') +
+      '<p class="same">D.</p><p class="ins"><ins>New.</ins></p>'
   );
 });
 

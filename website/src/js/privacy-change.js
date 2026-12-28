@@ -213,7 +213,7 @@ function blockHtml(change) {
 }
 
 function shownChanges(all) {
-  const shown = all.map(() => false)
+  const shown = all.map((change, i) => i === 0)
   let heading = -1
   all.forEach((change, i) => {
     if (change.block.tag[0] === "h") heading = i
@@ -241,8 +241,7 @@ function blocksHtml(run) {
 }
 
 function gapHtml(run) {
-  const label = run.length === 1 ? "Show 1 unchanged paragraph" : `Show ${run.length} unchanged paragraphs`
-  return `<div class="gap"><button type="button" class="gap-button">${label}</button><div class="gap-content" hidden>${blocksHtml(run)}</div></div>`
+  return `<div class="gap"><p class="gap-line"><button type="button" class="gap-link">Expand</button></p><div class="gap-content" hidden>${blocksHtml(run)}</div></div>`
 }
 
 function changesHtml(all) {
@@ -266,10 +265,10 @@ function changesHtml(all) {
 }
 
 function openGap(e) {
-  const button = e.target.closest(".gap-button")
-  if (!button) return
-  button.hidden = true
-  button.parentElement.querySelector(".gap-content").hidden = false
+  const link = e.target.closest(".gap-link")
+  if (!link) return
+  const gap = link.closest(".gap")
+  gap.replaceWith(...gap.querySelector(".gap-content").children)
 }
 
 function versionLink(commit) {
