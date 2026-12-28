@@ -8,11 +8,12 @@ const page = { URLSearchParams, document: { addEventListener() {} }, window: { a
 vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../src/js/privacy-change.js'), 'utf8'), page);
 const { parseVersions, policyBlocks, diffBlocks, changesHtml, inlineHtml } = page;
 
+const plain = (value) => JSON.parse(JSON.stringify(value));
 const policy = (...lines) => policyBlocks(['---', 'layout: layouts/privacy.html', '---', ...lines].join('\n'));
-const kinds = (changes) => changes.map((change) => change.kind);
+const kinds = (changes) => plain(changes.map((change) => change.kind));
 
 test('the versions come from the fragment', () => {
-  assert.deepStrictEqual(parseVersions('#from=5cb85b9&to=cc5f9c252f7fe005db09b640fd597b5c3b8a836d'), {
+  assert.deepStrictEqual(plain(parseVersions('#from=5cb85b9&to=cc5f9c252f7fe005db09b640fd597b5c3b8a836d')), {
     from: '5cb85b9',
     to: 'cc5f9c252f7fe005db09b640fd597b5c3b8a836d',
   });
@@ -22,7 +23,7 @@ test('the versions come from the fragment', () => {
 });
 
 test('the paragraphs are the non-empty lines after the front matter', () => {
-  assert.deepStrictEqual(policy('# Title', '', 'Text.', '- item', '#### Sub'), [
+  assert.deepStrictEqual(plain(policy('# Title', '', 'Text.', '- item', '#### Sub')), [
     { tag: 'h1', text: 'Title' },
     { tag: 'p', text: 'Text.' },
     { tag: 'li', text: 'item' },
@@ -60,14 +61,14 @@ test('paragraphs are paired by similarity and kind', () => {
 
 test('the whole document keeps the lists and the heading anchors', () => {
   const changes = diffBlocks(
-    policy('## Privacy Policy', '- a', '- b', 'Text.'),
-    policy('## Privacy Policy', '- a', '- c', 'Text.')
+    policy('## Privacy Policy', '- a', '- one two b', 'Text.'),
+    policy('## Privacy Policy', '- a', '- one two c', 'Text.')
   );
   assert.strictEqual(
     changesHtml(changes, true),
-    '<h2 id="privacy-policy" class="same">Privacy Policy</h2><ul><li class="same">a</li><li class="mod"><del>b</del><ins>c</ins></li></ul><p class="same">Text.</p>'
+    '<h2 id="privacy-policy" class="same">Privacy Policy</h2><ul><li class="same">a</li><li class="mod">one two <del>b</del><ins>c</ins></li></ul><p class="same">Text.</p>'
   );
-  assert.strictEqual(changesHtml(changes, false), '<h2 id="privacy-policy" class="same">Privacy Policy</h2><p class="gap">…</p><ul><li class="mod"><del>b</del><ins>c</ins></li></ul>');
+  assert.strictEqual(changesHtml(changes, false), '<h2 id="privacy-policy" class="same">Privacy Policy</h2><p class="gap">…</p><ul><li class="mod">one two <del>b</del><ins>c</ins></li></ul>');
 });
 
 test('inline markdown of the policy', () => {
