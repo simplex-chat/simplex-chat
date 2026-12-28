@@ -3810,7 +3810,7 @@ processChatCommand cxt nm = \case
     pure CRRemoteHostStarted {remoteHost_, invitation = decodeLatin1 $ strEncode inv, ctrlPort = show port, localAddrs}
   StopRemoteHost rh_ -> closeRemoteHost rh_ >> ok_
   DeleteRemoteHost rh -> deleteRemoteHost rh >> ok_
-  StoreRemoteFile rh encrypted_ localPath -> CRRemoteFileStored rh <$> storeRemoteFile rh encrypted_ localPath
+  StoreRemoteFile rh encrypted_ localFile -> CRRemoteFileStored rh <$> storeRemoteFile rh encrypted_ localFile
   GetRemoteFile rh rf -> getRemoteFile rh rf >> ok_
   ConnectRemoteCtrl inv -> withUser_ $ do
     (remoteCtrl_, ctrlAppInfo) <- connectRemoteCtrlURI inv
@@ -7280,7 +7280,7 @@ chatCommandP =
       "/start remote host " *> (StartRemoteHost <$> ("new" $> Nothing <|> (Just <$> ((,) <$> A.decimal <*> (" multicast=" *> onOffP <|> pure False)))) <*> optional (A.space *> rcCtrlAddressP) <*> optional (" port=" *> A.decimal)),
       "/stop remote host " *> (StopRemoteHost <$> ("new" $> RHNew <|> RHId <$> A.decimal)),
       "/delete remote host " *> (DeleteRemoteHost <$> A.decimal),
-      "/store remote file " *> (StoreRemoteFile <$> A.decimal <*> optional (" encrypt=" *> onOffP) <* A.space <*> filePath),
+      "/store remote file " *> (StoreRemoteFile <$> A.decimal <*> optional (" encrypt=" *> onOffP) <* A.space <*> cryptoFileP),
       "/get remote file " *> (GetRemoteFile <$> A.decimal <* A.space <*> jsonP),
       ("/connect remote ctrl " <|> "/crc ") *> (ConnectRemoteCtrl <$> strP),
       "/find remote ctrl" $> FindKnownRemoteCtrl,
@@ -7445,7 +7445,7 @@ chatCommandP =
     stringP = T.unpack . safeDecodeUtf8 <$> A.takeByteString
     filePath = stringP
     cryptoFileP = do
-      cfArgs <- optional $ CFArgs <$> (" key=" *> strP <* A.space) <*> (" nonce=" *> strP)
+      cfArgs <- optional $ CFArgs <$> ("key=" *> strP <* A.space) <*> ("nonce=" *> strP <* A.space)
       path <- filePath
       pure $ CryptoFile path cfArgs
     connMsgsP = L.fromList <$> connMsgP `A.sepBy1'` A.char ','
