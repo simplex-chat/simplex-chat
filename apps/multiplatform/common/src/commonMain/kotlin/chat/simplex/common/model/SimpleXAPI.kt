@@ -1287,15 +1287,19 @@ object ChatController {
 
   suspend fun apiReorderChatTags(rh: Long?, tagIds: List<Long>) = sendCommandOkResp(rh, CC.ApiReorderChatTags(tagIds))
 
-  suspend fun apiSendMessages(rh: Long?, type: ChatType, id: Long, scope: GroupChatScope?, sendAsGroup: Boolean = false, live: Boolean = false, ttl: Int? = null, sign: Boolean = false, composedMessages: List<ComposedMessage>): List<AChatItem>? {
+  suspend fun apiSendMessages(rh: Long?, type: ChatType, id: Long, scope: GroupChatScope?, sendAsGroup: Boolean = false, live: Boolean = false, ttl: Int? = null, sign: Boolean = false, composedMessages: List<ComposedMessage>, onLargeMsg: (() -> Unit)? = null): List<AChatItem>? {
     val cmd = CC.ApiSendMessages(type, id, scope, sendAsGroup, live, ttl, sign, composedMessages)
-    return processSendMessageCmd(rh, cmd)
+    return processSendMessageCmd(rh, cmd, onLargeMsg)
   }
 
-  private suspend fun processSendMessageCmd(rh: Long?, cmd: CC): List<AChatItem>? {
+  private suspend fun processSendMessageCmd(rh: Long?, cmd: CC, onLargeMsg: (() -> Unit)? = null): List<AChatItem>? {
     val r = sendCmd(rh, cmd)
     return when {
       r is API.Result && r.res is CR.NewChatItems -> r.res.chatItems
+      r is API.Error && r.err is ChatError.ChatErrorStore && r.err.storeError is StoreError.LargeMsg && onLargeMsg != null -> {
+        onLargeMsg()
+        null
+      }
       r is API.Error && r.err is ChatError.ChatErrorStore && r.err.storeError is StoreError.LargeMsg && cmd is CC.ApiSendMessages -> {
         val mc = cmd.composedMessages.last().msgContent
         AlertManager.shared.showAlertMsg(
@@ -2799,8 +2803,8 @@ object ChatController {
 
   suspend fun deleteRemoteHost(rhId: Long): Boolean = sendCommandOkResp(null, CC.DeleteRemoteHost(rhId))
 
-  suspend fun storeRemoteFile(rhId: Long, storeEncrypted: Boolean?, localPath: String): CryptoFile? {
-    val r = sendCmd(null, CC.StoreRemoteFile(rhId, storeEncrypted, localPath))
+  suspend fun storeRemoteFile(rhId: Long, storeEncrypted: Boolean?, localFile: CryptoFile): CryptoFile? {
+    val r = sendCmd(null, CC.StoreRemoteFile(rhId, storeEncrypted, localFile))
     if (r is API.Result && r.res is CR.RemoteFileStored) return r.res.remoteFileSource
     apiErrorAlert("storeRemoteFile", generalGetString(MR.strings.error_alert_title), r)
     return null
@@ -4261,7 +4265,7 @@ sealed class CC {
   class SwitchRemoteHost (val remoteHostId: Long?): CC()
   class StopRemoteHost(val remoteHostKey: Long?): CC()
   class DeleteRemoteHost(val remoteHostId: Long): CC()
-  class StoreRemoteFile(val remoteHostId: Long, val storeEncrypted: Boolean?, val localPath: String): CC()
+  class StoreRemoteFile(val remoteHostId: Long, val storeEncrypted: Boolean?, val localFile: CryptoFile): CC()
   class GetRemoteFile(val remoteHostId: Long, val file: RemoteFile): CC()
   class ConnectRemoteCtrl(val xrcpInvitation: String): CC()
   class FindKnownRemoteCtrl(): CC()
@@ -4490,7 +4494,8 @@ sealed class CC {
     is StoreRemoteFile ->
       "/store remote file $remoteHostId " +
           (if (storeEncrypted == null) "" else "encrypt=${onOff(storeEncrypted)} ") +
-          localPath
+          (localFile.cryptoArgs?.let { "key=${it.fileKey} nonce=${it.fileNonce} " } ?: "") +
+          localFile.filePath
     is GetRemoteFile -> "/get remote file $remoteHostId ${json.encodeToString(file)}"
     is ConnectRemoteCtrl -> "/connect remote ctrl $xrcpInvitation"
     is FindKnownRemoteCtrl -> "/find remote ctrl"
@@ -6735,7 +6740,7 @@ sealed class RemoteHostSessionState {
   @Serializable @SerialName("connecting") class Connecting(val invitation: String): RemoteHostSessionState()
   @Serializable @SerialName("pendingConfirmation") class PendingConfirmation(val sessionCode: String): RemoteHostSessionState()
   @Serializable @SerialName("confirmed") data class Confirmed(val sessionCode: String): RemoteHostSessionState()
-  @Serializable @SerialName("connected") data class Connected(val sessionCode: String): RemoteHostSessionState()
+  @Serializable @SerialName("connected") data class Connected(val sessionCode: String, val hostEncryptsFiles: Boolean): RemoteHostSessionState()
 }
 
 @Serializable

@@ -85,6 +85,7 @@ chatFileTests = do
     it "delete agent file when file user is missing during upload" testXFTPMissingUserDuringUpload
     it "complete upload before chat is suspended" testXFTPSuspendDuringUpload
     it "record upload: send text" testXFTPRecordSendText
+    it "record upload: send large text" testXFTPRecordSendLargeText
     it "record upload: send file" testXFTPRecordSendFile
     it "record upload: send group file" testXFTPRecordSendGroupFile
     it "record upload: complete" testXFTPRecordUploadComplete
@@ -1281,6 +1282,14 @@ testXFTPRecordSendText =
   testChat2 aliceProfile bobProfile $ \alice bob -> do
     connectUsers alice bob
     apiFixture "files/send-text" alice [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_send @2 json [{\"msgContent\": {\"type\": \"text\", \"text\": \"hi\"}}]"]}
+    bob <# "alice> hi"
+
+testXFTPRecordSendLargeText :: HasCallStack => TestParams -> IO ()
+testXFTPRecordSendLargeText =
+  testChat2 aliceProfile bobProfile $ \alice bob -> do
+    connectUsers alice bob
+    apiFixture "files/send-large-text" alice [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_send @2 json [{\"msgContent\": {\"type\": \"text\", \"text\": \"" <> replicate 16001 'a' <> "\"}}]"]}
+    alice #> "@bob hi"
     bob <# "alice> hi"
 
 testXFTPRecordSendFile :: HasCallStack => TestParams -> IO ()

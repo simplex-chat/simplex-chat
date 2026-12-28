@@ -329,6 +329,17 @@ func chatItemPreview(chatItem: ChatItem) -> ComposePreview {
     }
 }
 
+func showSendTextAsFileAlert(_ sendAsFile: @escaping () -> Void) {
+    let sendText = NSLocalizedString("Send the text as a file?", comment: "alert message")
+    let message = privacyEncryptLocalFilesGroupDefault.get()
+        ? sendText
+        : sendText + "\n" + NSLocalizedString("It will be saved unencrypted: Encrypt local files is off.", comment: "alert message")
+    let sendAction = UIAlertAction(title: NSLocalizedString("Send as file", comment: "alert action"), style: .default) { _ in sendAsFile() }
+    let alert = alertController(NSLocalizedString("Message is too large!", comment: "alert title"), message: message, actions: [cancelAlertAction, sendAction])
+    alert.preferredAction = sendAction
+    getTopViewController()?.present(alert, animated: true)
+}
+
 // Spec: spec/client/compose.md#UploadContent
 enum UploadContent: Equatable {
     case simpleImage(image: UIImage)
@@ -1573,11 +1584,13 @@ struct ComposeView: View {
     }
 
     // Spec: spec/client/compose.md#sendMessageAsync
-    private func sendMessageAsync(_ text: String?, live: Bool, ttl: Int?, sign: Bool = false) async -> ChatItem? {
+    private func sendMessageAsync(_ text: String?, live: Bool, ttl: Int?, sign: Bool = false, textFile: CryptoFile? = nil) async -> ChatItem? {
         var sent: ChatItem?
+        var largeMsg = false
         let msgText = text ?? composeState.message
         let liveMessage = composeState.liveMessage
         let mentions = composeState.memberMentions
+        let onLargeMsg: (() -> Void)? = textFile == nil && !live && liveMessage == nil && !msgText.isEmpty ? { largeMsg = true } : nil
         if !live {
             if liveMessage != nil { composeState = composeState.copy(liveMessage: nil) }
             await sending()
@@ -1602,9 +1615,13 @@ struct ComposeView: View {
 
             switch (composeState.preview) {
             case .noPreview:
-                sent = await send(.text(msgText), quoted: quoted, live: live, ttl: ttl, mentions: mentions, sign: sign)
+                if textFile == nil {
+                    sent = await send(.text(msgText), quoted: quoted, live: live, ttl: ttl, mentions: mentions, sign: sign, onLargeMsg: onLargeMsg)
+                }
             case .linkPreview:
-                sent = await send(checkLinkPreview(), quoted: quoted, live: live, ttl: ttl, mentions: mentions, sign: sign)
+                if textFile == nil {
+                    sent = await send(checkLinkPreview(), quoted: quoted, live: live, ttl: ttl, mentions: mentions, sign: sign, onLargeMsg: onLargeMsg)
+                }
             case let .chatLinkPreview(chatLink, ownerSig):
                 let linkStr = chatLink.connLinkStr
                 let text = msgText.isEmpty ? linkStr : msgText + "\n" + linkStr
@@ -1630,7 +1647,8 @@ struct ComposeView: View {
                 if msgs.isEmpty {
                     msgs = [ComposedMessage(quotedItemId: quoted, msgContent: .text(msgText))]
                 }
-                sent = await send(msgs, live: live, ttl: ttl, sign: sign).last
+                let lastIsVideo = if case .video = media.last?.1 { true } else { false }
+                sent = await send(msgs, live: live, ttl: ttl, sign: sign, onLargeMsg: lastIsVideo ? nil : onLargeMsg).last
 
             case let .voicePreview(recordingFileName, duration):
                 stopPlayback.toggle()
@@ -1638,9 +1656,25 @@ struct ComposeView: View {
                 sent = await send(.voice(text: msgText, duration: duration), quoted: quoted, file: file, ttl: ttl, mentions: mentions, sign: sign)
             case let .filePreview(_, file):
                 if let savedFile = saveFileFromURL(file) {
-                    sent = await send(.file(msgText), quoted: quoted, file: savedFile, live: live, ttl: ttl, mentions: mentions, sign: sign)
+                    sent = await send(.file(msgText), quoted: quoted, file: savedFile, live: live, ttl: ttl, mentions: mentions, sign: sign, onLargeMsg: onLargeMsg)
                 }
             }
+            if let textFile {
+                sent = await send(.file(""), quoted: sent == nil ? quoted : nil, file: textFile, ttl: ttl, mentions: [:], sign: sign)
+            }
+        }
+        if largeMsg {
+            await MainActor.run {
+                composeState.inProgress = false
+                showSendTextAsFileAlert {
+                    Task {
+                        if let textFile = saveTextFile(msgText) {
+                            _ = await sendMessageAsync("", live: false, ttl: ttl, sign: sign, textFile: textFile)
+                        }
+                    }
+                }
+            }
+            return nil
         }
         await MainActor.run {
             let wasForwarding = composeState.forwarding
@@ -1781,16 +1815,17 @@ struct ComposeView: View {
             )
         }
 
-        func send(_ mc: MsgContent, quoted: Int64?, file: CryptoFile? = nil, live: Bool = false, ttl: Int?, mentions: [String: Int64], sign: Bool = false) async -> ChatItem? {
+        func send(_ mc: MsgContent, quoted: Int64?, file: CryptoFile? = nil, live: Bool = false, ttl: Int?, mentions: [String: Int64], sign: Bool = false, onLargeMsg: (() -> Void)? = nil) async -> ChatItem? {
             await send(
                 [ComposedMessage(fileSource: file, quotedItemId: quoted, msgContent: mc, mentions: mentions)],
                 live: live,
                 ttl: ttl,
-                sign: sign
+                sign: sign,
+                onLargeMsg: onLargeMsg
             ).first
         }
 
-        func send(_ msgs: [ComposedMessage], live: Bool, ttl: Int?, sign: Bool = false) async -> [ChatItem] {
+        func send(_ msgs: [ComposedMessage], live: Bool, ttl: Int?, sign: Bool = false, onLargeMsg: (() -> Void)? = nil) async -> [ChatItem] {
             if let chatItems = chat.chatInfo.chatType == .local
                 ? await apiCreateChatItems(noteFolderId: chat.chatInfo.apiId, composedMessages: msgs)
                 : await apiSendMessages(
@@ -1801,7 +1836,8 @@ struct ComposeView: View {
                     live: live,
                     ttl: ttl,
                     sign: sign,
-                    composedMessages: msgs
+                    composedMessages: msgs,
+                    onLargeMsg: onLargeMsg
                 ) {
                 await MainActor.run {
                     chatModel.removeLiveDummy(animated: false)

@@ -1003,6 +1003,7 @@ public enum StoreError: Decodable, Hashable {
     case groupRelayNotFound(groupRelayId: Int64)
     case groupRelayNotFoundByMemberId(groupMemberId: Int64)
     case dBException(message: String)
+    case largeMsg
 }
 
 public enum DatabaseError: Decodable, Hashable {
