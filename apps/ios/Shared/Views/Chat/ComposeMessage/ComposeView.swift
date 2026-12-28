@@ -1590,7 +1590,8 @@ struct ComposeView: View {
         let msgText = text ?? composeState.message
         let liveMessage = composeState.liveMessage
         let mentions = composeState.memberMentions
-        let onLargeMsg: (() -> Void)? = textFile == nil && !live && liveMessage == nil && !msgText.isEmpty ? { largeMsg = true } : nil
+        let filesAllowed = im.secondaryIMFilter != nil || chat.groupFeatureEnabled(.files)
+        let onLargeMsg: (() -> Void)? = textFile == nil && !live && liveMessage == nil && !msgText.isEmpty && filesAllowed ? { largeMsg = true } : nil
         if !live {
             if liveMessage != nil { composeState = composeState.copy(liveMessage: nil) }
             await sending()
@@ -1648,7 +1649,7 @@ struct ComposeView: View {
                     msgs = [ComposedMessage(quotedItemId: quoted, msgContent: .text(msgText))]
                 }
                 let lastIsVideo = if case .video = media.last?.1 { true } else { false }
-                sent = await send(msgs, live: live, ttl: ttl, sign: sign, onLargeMsg: lastIsVideo ? nil : onLargeMsg).last
+                sent = await send(msgs, live: live, ttl: ttl, sign: sign, onLargeMsg: lastIsVideo ? nil : onLargeMsg, quoteOptional: textFile != nil && quoted != nil).last
 
             case let .voicePreview(recordingFileName, duration):
                 stopPlayback.toggle()
@@ -1656,12 +1657,16 @@ struct ComposeView: View {
                 sent = await send(.voice(text: msgText, duration: duration), quoted: quoted, file: file, ttl: ttl, mentions: mentions, sign: sign)
             case let .filePreview(_, file):
                 if let savedFile = saveFileFromURL(file) {
-                    sent = await send(.file(msgText), quoted: quoted, file: savedFile, live: live, ttl: ttl, mentions: mentions, sign: sign, onLargeMsg: onLargeMsg)
+                    sent = await send(.file(msgText), quoted: quoted, file: savedFile, live: live, ttl: ttl, mentions: mentions, sign: sign, onLargeMsg: onLargeMsg, quoteOptional: textFile != nil)
                 }
             }
             if let textFile {
-                sent = await send(.file(""), quoted: sent == nil ? quoted : nil, file: textFile, ttl: ttl, mentions: [:], sign: sign)
+                sent = await send(.file(""), quoted: sent == nil ? quoted : nil, file: textFile, ttl: ttl, mentions: [:], sign: sign, quoteOptional: true)
             }
+        }
+        if textFile != nil && sent == nil {
+            await MainActor.run { composeState.inProgress = false }
+            return nil
         }
         if largeMsg {
             await MainActor.run {
@@ -1815,17 +1820,19 @@ struct ComposeView: View {
             )
         }
 
-        func send(_ mc: MsgContent, quoted: Int64?, file: CryptoFile? = nil, live: Bool = false, ttl: Int?, mentions: [String: Int64], sign: Bool = false, onLargeMsg: (() -> Void)? = nil) async -> ChatItem? {
+        func send(_ mc: MsgContent, quoted: Int64?, file: CryptoFile? = nil, live: Bool = false, ttl: Int?, mentions: [String: Int64], sign: Bool = false, onLargeMsg: (() -> Void)? = nil, quoteOptional: Bool = false) async -> ChatItem? {
             await send(
                 [ComposedMessage(fileSource: file, quotedItemId: quoted, msgContent: mc, mentions: mentions)],
                 live: live,
                 ttl: ttl,
                 sign: sign,
-                onLargeMsg: onLargeMsg
+                onLargeMsg: onLargeMsg,
+                quoteOptional: quoteOptional && quoted != nil
             ).first
         }
 
-        func send(_ msgs: [ComposedMessage], live: Bool, ttl: Int?, sign: Bool = false, onLargeMsg: (() -> Void)? = nil) async -> [ChatItem] {
+        func send(_ msgs: [ComposedMessage], live: Bool, ttl: Int?, sign: Bool = false, onLargeMsg: (() -> Void)? = nil, quoteOptional: Bool = false) async -> [ChatItem] {
+            var quoteTooLarge = false
             if let chatItems = chat.chatInfo.chatType == .local
                 ? await apiCreateChatItems(noteFolderId: chat.chatInfo.apiId, composedMessages: msgs)
                 : await apiSendMessages(
@@ -1837,7 +1844,7 @@ struct ComposeView: View {
                     ttl: ttl,
                     sign: sign,
                     composedMessages: msgs,
-                    onLargeMsg: onLargeMsg
+                    onLargeMsg: quoteOptional ? { quoteTooLarge = true } : onLargeMsg
                 ) {
                 await MainActor.run {
                     chatModel.removeLiveDummy(animated: false)
@@ -1846,6 +1853,10 @@ struct ComposeView: View {
                     }
                 }
                 return chatItems
+            }
+            if quoteTooLarge {
+                let unquoted = msgs.map { ComposedMessage(fileSource: $0.fileSource, msgContent: $0.msgContent, mentions: $0.mentions) }
+                return await send(unquoted, live: live, ttl: ttl, sign: sign, onLargeMsg: onLargeMsg)
             }
             for msg in msgs {
                 if let file = msg.fileSource {
