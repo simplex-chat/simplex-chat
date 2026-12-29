@@ -28,6 +28,8 @@ import chat.simplex.common.model.ChatController
 import chat.simplex.common.model.ChatController.appPrefs
 import chat.simplex.common.model.ChatModel
 import chat.simplex.common.model.Contact
+import chat.simplex.common.model.NetworkProxy
+import chat.simplex.common.model.NetworkProxyAuth
 import chat.simplex.common.platform.AppUpdatesChannel
 import chat.simplex.common.platform.DesktopPlatform
 import chat.simplex.common.platform.PlatformInterface
@@ -57,8 +59,14 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import java.io.ByteArrayOutputStream
+import java.io.Closeable
+import java.io.DataInputStream
 import java.io.File
+import java.io.IOException
+import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
 import java.nio.file.Files
 import java.security.KeyPairGenerator
 import java.security.MessageDigest
@@ -80,6 +88,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.concurrent.thread
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.seconds
 
@@ -1072,6 +1081,54 @@ class AppUpdaterTest {
   }
 
   @Test
+  fun updateChecksUseTheProxyOfTheNetworkSettings() {
+    served[APP_RELEASES] = { releases() }
+    val networkProxy = appPrefs.networkProxy.get()
+    try {
+      appPrefs.networkUseSocksProxy.set(true)
+      appPrefs.appUpdateChannel.set(AppUpdatesChannel.STABLE)
+      for (proxy in listOf(
+        NetworkProxy(host = "127.0.0.1"),
+        NetworkProxy(auth = NetworkProxyAuth.USERNAME, username = "user", password = "password"),
+        NetworkProxy(auth = NetworkProxyAuth.USERNAME, username = "user", password = "password", host = "127.0.0.1", port = 1080)
+      )) {
+        appPrefs.networkProxy.set(proxy)
+        checkForUpdate()
+      }
+      assertEquals(listOf(), requests.toList())
+      appPrefs.networkUseSocksProxy.set(false)
+      checkForUpdate()
+      assertEquals(listOf(APP_RELEASES), requests.toList())
+    } finally {
+      appPrefs.networkProxy.set(networkProxy)
+    }
+  }
+
+  @Test
+  fun updateChecksAuthenticateToTheProxyAsConfigured() {
+    served[APP_RELEASES] = { releases() }
+    val networkProxy = appPrefs.networkProxy.get()
+    FakeSocksProxy().use { socks ->
+      try {
+        appPrefs.networkUseSocksProxy.set(true)
+        appPrefs.appUpdateChannel.set(AppUpdatesChannel.STABLE)
+        appPrefs.networkProxy.set(NetworkProxy(auth = NetworkProxyAuth.USERNAME, username = "user", password = "password", host = "127.0.0.1", port = socks.port))
+        checkForUpdate()
+        appPrefs.networkProxy.set(NetworkProxy(host = "127.0.0.1", port = socks.port))
+        checkForUpdate()
+        checkForUpdate()
+      } finally {
+        appPrefs.networkProxy.set(networkProxy)
+      }
+      assertEquals(listOf(APP_RELEASES, APP_RELEASES, APP_RELEASES), requests.toList())
+      val (named, isolated, isolatedAgain) = socks.credentials
+      assertEquals("user" to "password", named)
+      assertTrue(isolated.first.isNotEmpty() && isolated.second.isNotEmpty())
+      assertTrue(isolated != isolatedAgain && isolated != named)
+    }
+  }
+
+  @Test
   fun anotherKindOfBuildIsRefusedWithItsLink() {
     val refused = AppSource.entries.flatMap { source -> AppUpdatesChannel.entries.filter(source::needsReinstall).map { source to it } }.toSet()
     assertEquals(
@@ -1228,4 +1285,49 @@ class AppUpdaterTest {
   private fun restoreProperty(name: String, value: String?) {
     if (value == null) System.clearProperty(name) else System.setProperty(name, value)
   }
+}
+
+private class FakeSocksProxy : Closeable {
+  private val server = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
+  val port: Int = server.localPort
+  val credentials = CopyOnWriteArrayList<Pair<String, String>>()
+
+  init {
+    thread(isDaemon = true) {
+      while (!server.isClosed) {
+        val client = try { server.accept() } catch (e: IOException) { break }
+        thread(isDaemon = true) { runCatching { client.use(::relay) } }
+      }
+    }
+  }
+
+  private fun relay(client: Socket) {
+    val input = DataInputStream(client.getInputStream())
+    val output = client.getOutputStream()
+    input.readUnsignedByte()
+    val methods = ByteArray(input.readUnsignedByte()).also(input::readFully)
+    if (2.toByte() !in methods) {
+      output.write(byteArrayOf(5, 0xFF.toByte()))
+      return
+    }
+    output.write(byteArrayOf(5, 2))
+    input.readUnsignedByte()
+    val username = String(ByteArray(input.readUnsignedByte()).also(input::readFully))
+    val password = String(ByteArray(input.readUnsignedByte()).also(input::readFully))
+    credentials += username to password
+    output.write(byteArrayOf(1, 0))
+    input.readFully(ByteArray(3))
+    val host = when (input.readUnsignedByte()) {
+      1 -> InetAddress.getByAddress(ByteArray(4).also(input::readFully)).hostAddress
+      3 -> String(ByteArray(input.readUnsignedByte()).also(input::readFully))
+      else -> InetAddress.getByAddress(ByteArray(16).also(input::readFully)).hostAddress
+    }
+    Socket(host, input.readUnsignedShort()).use { target ->
+      output.write(byteArrayOf(5, 0, 0, 1, 0, 0, 0, 0, 0, 0))
+      thread(isDaemon = true) { runCatching { client.getInputStream().copyTo(target.getOutputStream()) } }
+      runCatching { target.getInputStream().copyTo(output) }
+    }
+  }
+
+  override fun close() = server.close()
 }

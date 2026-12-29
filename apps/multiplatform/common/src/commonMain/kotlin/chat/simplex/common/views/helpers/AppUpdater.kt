@@ -11,22 +11,29 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextAlign
 import chat.simplex.common.BuildConfigCommon
 import chat.simplex.common.model.ChatController.appPrefs
-import chat.simplex.common.model.ChatController.getNetCfg
+import chat.simplex.common.model.NetworkProxy
+import chat.simplex.common.model.NetworkProxyAuth
 import chat.simplex.common.model.json
 import chat.simplex.common.platform.*
 import chat.simplex.common.ui.theme.WarningOrange
 import chat.simplex.common.views.onboarding.ReadMoreButton
 import chat.simplex.res.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.Clock
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
+import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
+import java.net.Authenticator
 import java.net.InetSocketAddress
+import java.net.PasswordAuthentication
 import java.net.Proxy
 import java.security.MessageDigest
+import java.util.UUID
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
 
@@ -217,21 +224,42 @@ internal fun chooseInternalRelease(installedCode: Int, releases: List<GitHubRele
 
 private fun getGitHubReleases(repo: String): List<GitHubRelease> {
   val request = Request.Builder().url("$gitHubApiUrl/repos/$repo/releases").addHeader("User-agent", "curl").build()
-  val releases = setupHttpClient().newCall(request).execute().use { response -> json.decodeFromString<List<GitHubRelease>>(response.body!!.string()) }
+  val releases = executeThroughProxy(setupHttpClient().newCall(request)).use { response -> json.decodeFromString<List<GitHubRelease>>(response.body!!.string()) }
   return releases.filter { r -> !r.draft }
 }
 
 internal fun setupHttpClient(): OkHttpClient {
-  val netCfg = getNetCfg()
-  var proxy: Proxy? = null
-  if (netCfg.useSocksProxy && netCfg.socksProxy != null) {
-    val hostname = netCfg.socksProxy.substringBefore(":").ifEmpty { "localhost" }
-    val port = netCfg.socksProxy.substringAfter(":").toIntOrNull()
-    if (port != null) {
-      proxy = Proxy(Proxy.Type.SOCKS, InetSocketAddress(hostname, port))
+  val client = OkHttpClient.Builder().followRedirects(true)
+  if (!appPrefs.networkUseSocksProxy.get()) return client.build()
+  val proxy = appPrefs.networkProxy.get()
+  return client.proxy(Proxy(Proxy.Type.SOCKS, InetSocketAddress(proxyHost(proxy), proxy.port))).build()
+}
+
+internal fun executeThroughProxy(call: Call): Response = runBlocking {
+  proxyAuthenticatorMutex.withLock {
+    try {
+      Authenticator.setDefault(proxyAuthenticator())
+      call.execute()
+    } finally {
+      Authenticator.setDefault(null)
     }
   }
-  return OkHttpClient.Builder().proxy(proxy).followRedirects(true).build()
+}
+
+private fun proxyHost(proxy: NetworkProxy): String = proxy.host.trim(' ', '[', ']')
+
+private fun proxyAuthenticator(): Authenticator? {
+  if (!appPrefs.networkUseSocksProxy.get()) return null
+  val proxy = appPrefs.networkProxy.get()
+  val (username, password) = when (proxy.auth) {
+    NetworkProxyAuth.USERNAME -> if (proxy.username.isNotEmpty() && proxy.password.isNotEmpty()) proxy.username to proxy.password else return null
+    NetworkProxyAuth.ISOLATE -> UUID.randomUUID().toString() to UUID.randomUUID().toString()
+  }
+  val host = proxyHost(proxy)
+  return object : Authenticator() {
+    override fun getPasswordAuthentication(): PasswordAuthentication? =
+      if (requestingHost == host && requestingPort == proxy.port) PasswordAuthentication(username, password.toCharArray()) else null
+  }
 }
 
 private fun skipRelease(release: GitHubRelease) {
