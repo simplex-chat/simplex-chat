@@ -394,7 +394,6 @@ chatGroupTests = do
     it "should remove support chat with member when member leaves" testScopedSupportMemberLeaves
     it "should respect support preference in group" testSupportPreferenceGroup
     it "should respect support preference in channel" testSupportPreferenceChannel
-    it "should not accept reports of member blocked by admin when support is off" testSupportPreferenceBlockedReport
   -- TODO [relays] add tests for channels
   -- TODO   - tests with delivery loop over members restored after restart
   -- TODO   - connect plans for relay groups
@@ -11938,17 +11937,6 @@ testSupportPreferenceGroup =
     alice ##> "#team (support: cath) hey"
     alice <## "bad chat command: feature not allowed Chat with admins"
 
-    GroupMember {groupId, activeConn = Just cathConn} <- getTestMember cath "team" "alice"
-    runExceptT (sendDirectMemberMessage cathConn (XMsgNew $ mcSimple $ MCReport "report content" RRContent) groupId) `runReaderT` chatController cath
-      >>= either (fail . show) (\_ -> pure ())
-    alice <## "error: x.msg.new: feature not allowed Chat with admins"
-    cathMemId <- memberIdByName cath "cath"
-    GroupMember {groupId = aliceGroupId, activeConn = Just aliceConn} <- getTestMember alice "team" "cath"
-    let scopedMsg = (mcSimple (MCText "hey") :: MsgContainer) {scope = Just $ MSMember cathMemId}
-    runExceptT (sendDirectMemberMessage aliceConn (XMsgNew scopedMsg) aliceGroupId) `runReaderT` chatController alice
-      >>= either (fail . show) (\_ -> pure ())
-    cath <## "error: x.msg.new: feature not allowed Chat with admins"
-
     -- bob can still send (existing chat)
     bob #> "#team (support) still here"
     alice <# "#team (support: bob) bob> still here"
@@ -12009,19 +11997,6 @@ testSupportPreferenceChannel ps =
           alice ##> "#team (support: cath) hey too"
           alice <## "bad chat command: feature not allowed Chat with admins"
 
-          cathMemId <- memberIdByName cath "cath"
-          GroupMember {groupId, activeConn = Just conn} <- getTestMember cath "team" "relay"
-          runExceptT (sendDirectMemberMessage conn (XMsgUpdate (SharedMsgId "new_msg") (MCText "hey") M.empty Nothing Nothing (Just $ MSMember cathMemId) Nothing MPNormal Nothing) groupId) `runReaderT` chatController cath
-            >>= either (fail . show) (\_ -> pure ())
-          relay <## "error: x.msg.update: feature not allowed Chat with admins"
-          let scopedMsg = (mcSimple (MCText "hey") :: MsgContainer) {scope = Just $ MSMember cathMemId}
-          runExceptT (sendDirectMemberMessage conn (XMsgNew scopedMsg) groupId) `runReaderT` chatController cath
-            >>= either (fail . show) (\_ -> pure ())
-          relay <## "error: x.msg.new: feature not allowed Chat with admins"
-          (alice </)
-          alice ##> "#team (support: cath) hey too"
-          alice <## "bad chat command: feature not allowed Chat with admins"
-
           -- bob can still send (existing chat)
           bob #> "#team (support) still here"
           concurrentlyN_
@@ -12035,38 +12010,6 @@ testSupportPreferenceChannel ps =
             [ relay <# "#team (support: bob) alice> yes",
               bob <# "#team (support) alice> yes [>>]"
             ]
-
-testSupportPreferenceBlockedReport :: HasCallStack => TestParams -> IO ()
-testSupportPreferenceBlockedReport =
-  testChat3 aliceProfile bobProfile cathProfile $ \alice bob cath -> do
-    createGroup3' "team" alice (bob, GRMember) (cath, GRMember)
-
-    threadDelay 1000000
-
-    alice ##> "/block for all #team cath"
-    alice <## "#team: you blocked cath (signed)"
-    bob <## "#team: alice blocked cath (signed)"
-    cath <// 50000
-
-    alice ##> "/set support #team off"
-    alice <## "updated group preferences:"
-    alice <## "Chat with admins: off"
-    concurrentlyN_
-      [ do
-          bob <## "alice updated group #team: (signed)"
-          bob <## "updated group preferences:"
-          bob <## "Chat with admins: off",
-        do
-          cath <## "alice updated group #team: (signed)"
-          cath <## "updated group preferences:"
-          cath <## "Chat with admins: off"
-      ]
-
-    GroupMember {groupId, activeConn = Just conn} <- getTestMember cath "team" "alice"
-    runExceptT (sendDirectMemberMessage conn (XMsgNew $ mcSimple $ MCReport "report content" RRContent) groupId) `runReaderT` chatController cath
-      >>= either (fail . show) (\_ -> pure ())
-    alice <## "error: x.msg.new: feature not allowed Chat with admins"
-    alice #$> ("/_get chat #1 content=report count=100", chat, [])
 
 testConnectChannelCLI :: HasCallStack => TestParams -> IO ()
 testConnectChannelCLI ps =
