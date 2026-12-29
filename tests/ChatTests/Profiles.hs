@@ -179,8 +179,6 @@ chatProfileTests = do
     describe "group preferences for specific member role" $ do
       it "direct messages" testGroupPrefsDirectForRole
       it "files & media" testGroupPrefsFilesForRole
-      it "files & media in message updates" testGroupPrefsFilesUpdate
-      it "files & media in caption updates" testGroupPrefsFilesCaptionUpdate
       it "SimpleX links" testGroupPrefsSimplexLinksForRole
       it "SimpleX links in link previews" testGroupPrefsSimplexLinksPreview
       it "SimpleX links in link preview updates" testGroupPrefsSimplexLinksPreviewUpdate
@@ -4122,61 +4120,6 @@ testGroupPrefsFilesForRole = testChat3 aliceProfile bobProfile cathProfile $
       cc <## "alice updated group #team: (signed)"
       cc <## "updated group preferences:"
       cc <## "Files and media: on for owners"
-
-testGroupPrefsFilesUpdate :: HasCallStack => TestParams -> IO ()
-testGroupPrefsFilesUpdate = testChat3 aliceProfile bobProfile cathProfile $
-  \alice bob cath -> do
-    createGroupFilesForOwners alice bob cath
-    bob #> "#team hello"
-    [alice, cath] *<# "#team bob> hello"
-    bobItemId <- lastItemId bob
-    bob ##> ("/_update item #1 " <> bobItemId <> " json {\"msgContent\": " <> T.unpack (encodeJSON $ MCImage "hello" testPreviewImage) <> ", \"mentions\": {}}")
-    bob <# "#team [edited] hello"
-    bob #> "#team ok"
-    [alice, cath] *<# "#team bob> ok"
-    alice #> "#team hi"
-    [bob, cath] *<# "#team alice> hi"
-    aliceItemId <- lastItemId alice
-    alice ##> ("/_update item #1 " <> aliceItemId <> " json {\"msgContent\": " <> T.unpack (encodeJSON $ MCImage "hi" testPreviewImage) <> ", \"mentions\": {}}")
-    alice <# "#team [edited] hi"
-    [bob, cath] *<# "#team alice> [edited] hi"
-
-testGroupPrefsFilesCaptionUpdate :: HasCallStack => TestParams -> IO ()
-testGroupPrefsFilesCaptionUpdate = testChat3 aliceProfile bobProfile cathProfile $
-  \alice bob cath -> do
-    createGroup3 "team" alice bob cath
-    threadDelay 1000000
-    bob ##> ("/_send #1 json [{\"msgContent\": " <> T.unpack (encodeJSON $ MCImage "photo" testPreviewImage) <> "}]")
-    bob <# "#team photo"
-    [alice, cath] *<# "#team bob> photo"
-    bobItemId <- lastItemId bob
-    alice ##> "/set files #team on owner"
-    alice <## "updated group preferences:"
-    alice <## "Files and media: on for owners"
-    forM_ [bob, cath] $ \cc -> do
-      cc <## "alice updated group #team: (signed)"
-      cc <## "updated group preferences:"
-      cc <## "Files and media: on for owners"
-    threadDelay 1000000
-    bob ##> ("/_update item #1 " <> bobItemId <> " json {\"msgContent\": " <> T.unpack (encodeJSON $ MCImage "new caption" testPreviewImage) <> ", \"mentions\": {}}")
-    bob <# "#team [edited] new caption"
-    [alice, cath] *<# "#team bob> [edited] new caption"
-
-createGroupFilesForOwners :: HasCallStack => TestCC -> TestCC -> TestCC -> IO ()
-createGroupFilesForOwners alice bob cath = do
-  createGroup3 "team" alice bob cath
-  threadDelay 1000000
-  alice ##> "/set files #team on owner"
-  alice <## "updated group preferences:"
-  alice <## "Files and media: on for owners"
-  forM_ [bob, cath] $ \cc -> do
-    cc <## "alice updated group #team: (signed)"
-    cc <## "updated group preferences:"
-    cc <## "Files and media: on for owners"
-  threadDelay 1000000
-
-testPreviewImage :: ImageData
-testPreviewImage = ImageData "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAIAQMAAAD+wSzIAAAABlBMVEX///+/v7+jQ3Y5AAAADklEQVQI12P4AIX8EAgALgAD/aNpbtEAAAAASUVORK5CYII="
 
 testGroupPrefsSimplexLinksForRole :: HasCallStack => TestParams -> IO ()
 testGroupPrefsSimplexLinksForRole = testChat3 aliceProfile bobProfile cathProfile $

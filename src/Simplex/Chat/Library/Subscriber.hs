@@ -2457,8 +2457,6 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
         updateCI cd ci@ChatItem {meta = meta@CIMeta {itemTs, itemDeleted, priority}, file} oldMC itemLive
           | not (withinEditTimeLimit (receiverEditTimeLimit $ memberMsgEditTimeLimit gInfo (maybe GROwner memberRole' itemMember_) sharedMsgId) itemTs brokerTs) =
               messageError "x.msg.update: edit too late" $> Nothing
-          | Just f <- prohibited_ =
-              messageWarning ("x.msg.update ignored: feature not allowed " <> groupFeatureNameText f) $> Nothing
           | not (allowedContentUpdate oldMC mc file) =
               messageError "x.msg.update: invalid message update" $> Nothing
           | otherwise = do
@@ -2495,9 +2493,6 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             (scopeInfo, itemMember_, sentAsGroup) = case cd of
               CDGroupRcv _ s m -> (s, Just m, False)
               CDChannelRcv _ s -> (s, Nothing, True)
-            prohibited_
-              | (oldMC :: MsgContent) {text = ""} == (mc :: MsgContent) {text = ""} = Nothing
-              | otherwise = m_ >>= \m -> prohibitedGroupContent gInfo m scopeInfo mc ft_ (Nothing :: Maybe String) False
 
     groupMessageDelete :: GroupInfo -> Maybe GroupMember -> SharedMsgId -> Maybe MemberId -> Maybe MsgScope -> Bool -> RcvMessage -> UTCTime -> CM (Maybe DeliveryTaskContext)
     groupMessageDelete gInfo@GroupInfo {membership} m_ sharedMsgId sndMemberId_ scope_ onlyHistory rcvMsg brokerTs =
