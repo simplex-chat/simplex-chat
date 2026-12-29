@@ -137,7 +137,7 @@ encodeFwdElement fwd verifiedMsg = ">" <> smpEncode fwd <> batchElement signedMs
 encodeBatch :: BatchMode -> [(ByteString, SizedBuilder)] -> ByteString
 encodeBatch _ [] = mempty
 encodeBatch _ [(msg, _)] = msg
-encodeBatch BMJson msgs = buildBytes $ mconcat ["[", BB.joinWith "," (map snd msgs), "]"]
+encodeBatch BMJson msgs = buildBytes $ "[" <> BB.joinWith "," (map snd msgs) <> "]"
 encodeBatch BMBinary msgs = encodeBinaryBatch $ map snd msgs
 
 -- Always uses batch format (no single-element shortcut) since elements may have F prefix.
@@ -202,12 +202,13 @@ batchProfilesWithBody maxLen body labeled =
     -- Assemble the final body once: existing tail (sans '=' + count) with
     -- the accepted elements (each length-prefixed) inserted in front, and
     -- a refreshed count byte.
+    buildBody :: [(GroupMember, ByteString)] -> ByteString
     buildBody [] = body
     buildBody acceptedPairs =
-      let prefixedNew = mconcat [smpEncode (Large (e :: ByteString)) | (_, e) <- acceptedPairs]
+      let prefixedNew = foldMap (smpEncode . Large . snd) acceptedPairs
           newCount = initCount + length acceptedPairs
           tail_ = if initEmpty then B.empty else B.drop 2 body
-       in buildBytes $ mconcat ["=", BB.word8 (fromIntegral newCount), prefixedNew, BB.bytes tail_]
+       in buildBytes $ "=" <> BB.word8 (fromIntegral newCount) <> prefixedNew <> BB.bytes tail_
 
 -- | Pack labeled profile elements into one or more (batch, senders)
 -- pairs, each bounded by 'maxLen', plus a list of senders whose element
