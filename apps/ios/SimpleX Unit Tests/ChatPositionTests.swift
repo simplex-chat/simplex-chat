@@ -36,6 +36,56 @@ final class ChatPositionTests: XCTestCase {
     }
 
     @MainActor
+    func testFloatingDateAfterQuickReturnAndNormalScroll() async throws {
+        let im = ChatModel.shared.im
+        let model = FloatingButtonModel(im: im)
+        let state = EndlessScrollView<MergedItem>.ListState()
+        let old = Date(timeIntervalSince1970: 1700000000)
+        im.reversedChatItems = (1...6).reversed().map { id in
+            ChatItem.getSample(Int64(id), .groupRcv(groupMember: GroupMember.sampleData), old, "history", .rcvRead)
+        }
+        state.items = MergedItems.create(im, []).items
+        guard state.items.count >= 4 else { return XCTFail("Expected four rows") }
+        @MainActor func show(_ index: Int) {
+            state.firstVisibleItemIndex = index
+            state.visibleItems = [index, index + 1].map {
+                .init(index: $0, item: state.items[$0], view: UIView(), offset: 0)
+            }
+            model.updateOnListChange(state)
+        }
+        show(2)
+        try await Task.sleep(nanoseconds: 80_000_000)
+        show(0)
+        try await Task.sleep(nanoseconds: 500_000_000)
+        show(0)
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(model.date, Calendar.current.startOfDay(for: old))
+        XCTAssertFalse(model.isDateVisible, "Date appeared on a subsequent layout at the latest message")
+        try await Task.sleep(nanoseconds: 1_200_000_000)
+        show(2)
+        try await Task.sleep(nanoseconds: 500_000_000)
+        show(2)
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertFalse(model.isNearBottom)
+        XCTAssertTrue(model.isDateVisible, "Date should appear when scrolling in history")
+        try await Task.sleep(nanoseconds: 1_200_000_000)
+        XCTAssertFalse(model.isDateVisible, "Date should hide once scrolling stops")
+    }
+
+    @MainActor
+    func testReturningToBottomCancelsPendingFloatingButtonChange() async throws {
+        let model = FloatingButtonModel(im: ChatModel.shared.im)
+        let state = EndlessScrollView<MergedItem>.ListState()
+        state.firstVisibleItemIndex = 2
+        model.updateOnListChange(state)
+        state.firstVisibleItemIndex = 0
+        model.updateOnListChange(state)
+        try await Task.sleep(nanoseconds: 500_000_000)
+        XCTAssertTrue(model.isNearBottom)
+        XCTAssertFalse(model.isDateVisible)
+    }
+
+    @MainActor
     func testNewRowBelowKeepsTheScreen() async throws {
         let events = try recordedEvents("priority/high")
         try await openChat(events[0])
