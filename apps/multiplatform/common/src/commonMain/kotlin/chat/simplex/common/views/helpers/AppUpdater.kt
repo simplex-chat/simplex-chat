@@ -143,12 +143,13 @@ fun setupUpdateChecker() = withLongRunningApi {
 }
 
 fun resumeUpdateChecker() {
-  val wait = appPrefs.appUpdateCheckedAt.get()?.let { it + UPDATE_CHECK_INTERVAL - Clock.System.now() }
-  if (wait == null || !wait.isPositive()) {
+  val now = Clock.System.now()
+  val checkedAt = appPrefs.appUpdateCheckedAt.get()
+  if (checkedAt == null || checkedAt > now || now - checkedAt >= UPDATE_CHECK_INTERVAL) {
     setupUpdateChecker()
   } else if (appPrefs.appUpdateChannel.get() != AppUpdatesChannel.DISABLED) {
     updateCheckerJob.cancel()
-    createUpdateJob(wait)
+    createUpdateJob(checkedAt + UPDATE_CHECK_INTERVAL - now)
   }
 }
 
@@ -164,19 +165,19 @@ expect fun removeAlphaUiUpdates()
 
 expect fun checkForUpdate()
 
-internal fun checkForRelease(choose: (AppUpdatesChannel) -> GitHubRelease?, offer: (AppUpdatesChannel, GitHubRelease) -> Unit) {
+internal fun <T> checkForRelease(choose: (AppUpdatesChannel) -> T?, release: (T) -> GitHubRelease, offer: (AppUpdatesChannel, T) -> Unit) {
   Log.d(TAG, "Checking for update")
   try {
     val channel = appPrefs.appUpdateChannel.get()
     if (channel == AppUpdatesChannel.DISABLED) return
-    val release = choose(channel)
     appPrefs.appUpdateCheckedAt.set(Clock.System.now())
-    if (release == null || release.tagName == appPrefs.appSkippedUpdate.get()) {
+    val update = choose(channel)
+    if (update == null || release(update).tagName == appPrefs.appSkippedUpdate.get()) {
       Log.d(TAG, "Skipping update because of the same version or skipped version")
       return
     }
     if (appPrefs.appUpdateChannel.get() != channel) return
-    offer(channel, release)
+    offer(channel, update)
   } catch (e: Exception) {
     Log.e(TAG, "Failed to get the latest release: ${e.stackTraceToString()}")
   }
@@ -276,18 +277,12 @@ internal fun showReleaseAlert(release: GitHubRelease, downloads: @Composable () 
   )
 }
 
-internal enum class AppSource(val certificate: String) {
-  ALPHA_APKS("44:F3:7D:0F:26:CD:85:0E:7F:69:40:AD:F4:84:95:E7:D6:11:DD:E0:BE:C2:66:CB:1D:99:9D:29:31:26:6F:05"),
-  ALPHA_PLAY("0E:F8:E0:64:6D:DC:A0:7E:21:2D:C3:84:D9:AB:19:EB:8A:3E:40:C6:A8:53:C6:35:40:31:7D:10:67:56:C0:17"),
-  RELEASE_APKS("3C:52:C4:FD:3C:AD:1C:07:C9:B0:0A:70:80:E3:58:FA:B9:FE:FC:B8:AF:5A:EC:14:77:65:F1:6D:0F:21:AD:85"),
-  PLAY_STORE("5E:3E:DC:C2:00:FB:A8:D5:F4:88:F3:CA:4C:32:5B:05:78:C5:6A:9C:03:A1:CC:B5:92:9C:D7:5C:7E:57:E2:4D"),
-  F_DROID("AE:C1:95:DC:FD:46:14:BD:3A:91:EC:26:D1:D5:14:C8:75:71:C5:CC:8D:CF:48:08:3F:92:83:14:3C:A2:B9:A6");
-
-  val checkedChannels: Set<AppUpdatesChannel> get() = when (this) {
-    ALPHA_APKS, ALPHA_PLAY -> setOf(AppUpdatesChannel.INTERNAL)
-    RELEASE_APKS -> setOf(AppUpdatesChannel.STABLE, AppUpdatesChannel.BETA)
-    PLAY_STORE, F_DROID -> emptySet()
-  }
+internal enum class AppSource(val certificate: String, val checkedChannels: Set<AppUpdatesChannel>) {
+  ALPHA_APKS("44:F3:7D:0F:26:CD:85:0E:7F:69:40:AD:F4:84:95:E7:D6:11:DD:E0:BE:C2:66:CB:1D:99:9D:29:31:26:6F:05", setOf(AppUpdatesChannel.INTERNAL)),
+  ALPHA_PLAY("0E:F8:E0:64:6D:DC:A0:7E:21:2D:C3:84:D9:AB:19:EB:8A:3E:40:C6:A8:53:C6:35:40:31:7D:10:67:56:C0:17", setOf(AppUpdatesChannel.INTERNAL)),
+  RELEASE_APKS("3C:52:C4:FD:3C:AD:1C:07:C9:B0:0A:70:80:E3:58:FA:B9:FE:FC:B8:AF:5A:EC:14:77:65:F1:6D:0F:21:AD:85", setOf(AppUpdatesChannel.STABLE, AppUpdatesChannel.BETA)),
+  PLAY_STORE("5E:3E:DC:C2:00:FB:A8:D5:F4:88:F3:CA:4C:32:5B:05:78:C5:6A:9C:03:A1:CC:B5:92:9C:D7:5C:7E:57:E2:4D", setOf()),
+  F_DROID("AE:C1:95:DC:FD:46:14:BD:3A:91:EC:26:D1:D5:14:C8:75:71:C5:CC:8D:CF:48:08:3F:92:83:14:3C:A2:B9:A6", setOf());
 
   val listedChannels: List<AppUpdatesChannel> get() =
     AppUpdatesChannel.entries.filter { it == AppUpdatesChannel.DISABLED || checksUpdates(it) || needsReinstall(it) }
@@ -297,11 +292,15 @@ internal enum class AppSource(val certificate: String) {
   fun needsReinstall(channel: AppUpdatesChannel): Boolean =
     channel != AppUpdatesChannel.DISABLED && (channel == AppUpdatesChannel.INTERNAL) != checksUpdates(AppUpdatesChannel.INTERNAL)
 
-  fun link(release: GitHubRelease, apk: String): ReleaseLink? = when (this) {
+  fun offer(release: GitHubRelease, apk: String): ReleaseOffer? = when (this) {
     ALPHA_APKS, RELEASE_APKS -> release.assets.firstOrNull { it.name == apk }?.let { asset ->
-      ReleaseLink(generalGetString(MR.strings.app_check_for_updates_button_download).format(asset.name, formatBytes(asset.size)), asset.browserDownloadUrl)
+      ReleaseOffer(
+        generalGetString(MR.strings.app_check_for_updates_button_download).format(asset.name, formatBytes(asset.size)),
+        asset.browserDownloadUrl,
+        release.body.substringBeforeLast(PLAY_SHARING_NOTES).trimEnd()
+      )
     }
-    ALPHA_PLAY -> PLAY_SHARING_LINK.find(release.body)?.let { ReleaseLink(generalGetString(MR.strings.app_check_for_updates_button_install), it.value) }
+    ALPHA_PLAY -> PLAY_SHARING_LINK.find(release.body)?.let { ReleaseOffer(generalGetString(MR.strings.app_check_for_updates_button_install), it.value, release.body) }
     PLAY_STORE, F_DROID -> null
   }
 
@@ -310,13 +309,15 @@ internal enum class AppSource(val certificate: String) {
   }
 }
 
-internal class ReleaseLink(val label: String, val url: String)
+internal class ReleaseOffer(val label: String, val url: String, val notes: String)
 
 internal fun certificateFingerprint(certificate: ByteArray): String =
   MessageDigest.getInstance("SHA-256").digest(certificate).joinToString(":") { "%02X".format(it) }
 
 private val PLAY_SHARING_LINK = Regex("https://play\\.google\\.com/apps/test/\\S+")
+private const val PLAY_SHARING_NOTES = "Google Play, internal app sharing"
 private const val ALPHA_RELEASES_PAGE = "https://github.com/simplex-chat/simplex-chat-test/releases/latest"
+private const val BETA_RELEASES_PAGE = "https://github.com/simplex-chat/simplex-chat/releases"
 private const val DOWNLOADS_PAGE = "https://simplex.chat/downloads/"
 
 internal fun apkAssetName(is64Bit: Boolean): String = if (is64Bit) "simplex-aarch64.apk" else "simplex-armv7a.apk"
@@ -330,10 +331,18 @@ internal fun selectUpdateChannel(source: AppSource, channel: AppUpdatesChannel) 
   }
 }
 
+private class SourceUpdate(val release: GitHubRelease, val offer: ReleaseOffer)
+
+private fun sourceUpdate(source: AppSource, channel: AppUpdatesChannel, apk: String): SourceUpdate? {
+  val offers = HashMap<String, ReleaseOffer>()
+  val release = channelRelease(channel) { r -> source.offer(r, apk)?.also { offers[r.tagName] = it } != null } ?: return null
+  return SourceUpdate(release, offers.getValue(release.tagName))
+}
+
 internal fun checkForSourceUpdate(source: AppSource, apk: String) =
-  checkForRelease({ channel -> if (source.checksUpdates(channel)) channelRelease(channel) { source.link(it, apk) != null } else null }) { _, release ->
-    val link = source.link(release, apk) ?: return@checkForRelease
-    showReleaseAlert(release) {
+  checkForRelease({ channel -> if (source.checksUpdates(channel)) sourceUpdate(source, channel, apk) else null }, SourceUpdate::release) { _, update ->
+    val link = update.offer
+    showReleaseAlert(update.release.copy(body = link.notes)) {
       val uriHandler = LocalUriHandler.current
       SectionItemView({
         AlertManager.shared.hideAlert()
@@ -345,7 +354,11 @@ internal fun checkForSourceUpdate(source: AppSource, apk: String) =
   }
 
 internal fun showReinstallAlert(channel: AppUpdatesChannel) {
-  val link = if (channel == AppUpdatesChannel.INTERNAL) ALPHA_RELEASES_PAGE else DOWNLOADS_PAGE
+  val link = when (channel) {
+    AppUpdatesChannel.INTERNAL -> ALPHA_RELEASES_PAGE
+    AppUpdatesChannel.BETA -> BETA_RELEASES_PAGE
+    else -> DOWNLOADS_PAGE
+  }
   AlertManager.shared.showAlertDialogButtonsColumn(
     generalGetString(MR.strings.app_check_for_updates_reinstall_title).format(channel.text),
     text = generalGetString(MR.strings.app_check_for_updates_reinstall_desc).format(link),

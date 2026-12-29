@@ -64,7 +64,7 @@ actual fun removeAlphaUiUpdates() {
   }
 }
 
-actual fun checkForUpdate() = checkForRelease({ channelRelease(it) }) { channel, release ->
+actual fun checkForUpdate() = checkForRelease({ channelRelease(it) }, { it }) { channel, release ->
   val uiUpdate = if (channel == AppUpdatesChannel.INTERNAL) uiUpdateOffer(release) else null
   if (uiUpdate is UiUpdateOffer.Staged) {
     whenChatRuns { if (appPrefs.appUpdateChannel.get() == channel) showUiUpdateStagedAlert() }

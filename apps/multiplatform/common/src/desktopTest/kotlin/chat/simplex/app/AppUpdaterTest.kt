@@ -45,6 +45,7 @@ import chat.simplex.common.views.usersettings.DeveloperView
 import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
+import kotlinx.datetime.Clock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -79,6 +80,8 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.seconds
 
 private const val APP_RELEASES = "/repos/simplex-chat/simplex-chat/releases"
 private const val TEST_RELEASES = "/repos/simplex-chat/simplex-chat-test/releases"
@@ -428,6 +431,7 @@ class AppUpdaterTest {
     runBlocking { setupUpdateChecker().join() }
     checkForUpdate()
     assertEquals(listOf(), requests.toList())
+    assertNull(appPrefs.appUpdateCheckedAt.get())
     assertFalse(AlertManager.shared.hasAlertsShown())
   }
 
@@ -832,6 +836,7 @@ class AppUpdaterTest {
     served[TEST_RELEASES] = { releases(releaseJson(internalTag, assets = androidApks, body = "Alpha build\n\nGoogle Play, internal app sharing, valid for 60 days: $PLAY_SHARING\nBefore installing, turn on internal app sharing.")) }
     sourceCheck(AppSource.ALPHA_PLAY, apkAssetName(is64Bit = true), AppUpdatesChannel.INTERNAL) {
       onAllNodes(hasText("Download", substring = true)).assertCountEquals(0)
+      onNodeWithText("Before installing", substring = true).assertExists()
       press("Install update")
       assertEquals(listOf(PLAY_SHARING), opened.toList())
     }
@@ -970,7 +975,84 @@ class AppUpdaterTest {
       press("Remind later")
       assertNotNull(appPrefs.appUpdateCheckedAt.get())
       assertFalse(AlertManager.shared.hasAlertsShown())
+      resumeUpdateChecker()
+      Thread.sleep(1_000)
+      assertEquals(listOf(TEST_RELEASES), requests.toList())
     }
+  }
+
+  @Test
+  fun aFailedCheckIsRetriedADayLater() {
+    appPrefs.appUpdateChannel.set(AppUpdatesChannel.INTERNAL)
+    resumeUpdateChecker()
+    awaitCondition { requests.isNotEmpty() }
+    resumeUpdateChecker()
+    Thread.sleep(1_000)
+    assertEquals(listOf(TEST_RELEASES), requests.toList())
+  }
+
+  @Test
+  fun aCheckTimeInTheFutureIsDue() {
+    served[TEST_RELEASES] = { releases() }
+    appPrefs.appUpdateChannel.set(AppUpdatesChannel.INTERNAL)
+    appPrefs.appUpdateCheckedAt.set(Clock.System.now() + 1.hours)
+    resumeUpdateChecker()
+    awaitCondition { requests.isNotEmpty() }
+    assertEquals(listOf(TEST_RELEASES), requests.toList())
+  }
+
+  @Test
+  fun aStartWaitsForTheRestOfTheDay() {
+    served[TEST_RELEASES] = { releases() }
+    appPrefs.appUpdateChannel.set(AppUpdatesChannel.INTERNAL)
+    appPrefs.appUpdateCheckedAt.set(Clock.System.now() - 24.hours + 2.seconds)
+    resumeUpdateChecker()
+    Thread.sleep(500)
+    assertEquals(listOf(), requests.toList())
+    awaitCondition { requests.isNotEmpty() }
+    assertEquals(listOf(TEST_RELEASES), requests.toList())
+  }
+
+  @Test
+  fun aStartWhileDisabledSchedulesNoCheck() {
+    served[TEST_RELEASES] = { releases() }
+    appPrefs.appUpdateChannel.set(AppUpdatesChannel.DISABLED)
+    appPrefs.appUpdateCheckedAt.set(Clock.System.now() - 24.hours + 1.seconds)
+    resumeUpdateChecker()
+    appPrefs.appUpdateChannel.set(AppUpdatesChannel.INTERNAL)
+    Thread.sleep(2_000)
+    assertEquals(listOf(), requests.toList())
+  }
+
+  @Test
+  fun aSkippedAlphaIsNotOffered() {
+    served[TEST_RELEASES] = { releases(releaseJson(internalTag, assets = androidApks)) }
+    appPrefs.appSkippedUpdate.set(internalTag)
+    appPrefs.appUpdateChannel.set(AppUpdatesChannel.INTERNAL)
+    checkForSourceUpdate(AppSource.ALPHA_APKS, apkAssetName(is64Bit = true))
+    assertEquals(listOf(TEST_RELEASES), requests.toList())
+    assertFalse(AlertManager.shared.hasAlertsShown())
+  }
+
+  @Test
+  fun apkInstallsAreShownTheNotesWithoutThePlayInstructions() {
+    served[TEST_RELEASES] = { releases(releaseJson(internalTag, assets = androidApks, body = "Alpha build\n\nGoogle Play, internal app sharing, valid for 60 days: $PLAY_SHARING\nBefore installing, turn on internal app sharing.")) }
+    sourceCheck(AppSource.ALPHA_APKS, apkAssetName(is64Bit = true), AppUpdatesChannel.INTERNAL) {
+      onNodeWithText("Alpha build", substring = true).assertExists()
+      onAllNodes(hasText("Google Play", substring = true)).assertCountEquals(0)
+    }
+  }
+
+  @Test
+  fun choosingBetaOnAnAlphaInstallLinksTheBetaReleases() = runComposeUiTest {
+    appPrefs.appUpdateChannel.set(AppUpdatesChannel.INTERNAL)
+    showAlerts()
+    selectUpdateChannel(AppSource.ALPHA_APKS, AppUpdatesChannel.BETA)
+    waitForIdle()
+    onNodeWithText("Reinstall the app for Beta builds").assertExists()
+    press("Open")
+    assertEquals(listOf("https://github.com/simplex-chat/simplex-chat/releases"), opened.toList())
+    assertEquals(AppUpdatesChannel.INTERNAL, appPrefs.appUpdateChannel.get())
   }
 
   @Test
