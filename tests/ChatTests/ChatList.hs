@@ -6,14 +6,23 @@ module ChatTests.ChatList where
 
 import ChatClient
 import ChatTests.DBUtils
+import ChatTests.Groups (prepareChannel, setupRelay)
+import ChatTests.Profiles (connectBusinessCustomer)
 import ChatTests.Utils
+import Control.Concurrent.STM (newTVarIO)
+import Control.Monad.Except (runExceptT)
+import qualified Data.ByteString.Char8 as B
+import qualified Data.Text as T
 import Data.Time.Clock (getCurrentTime)
 import Data.Time.Format.ISO8601 (iso8601Show)
-import Simplex.Chat.Controller (ChatResponse (CRApiChat, CRApiChats))
+import Simplex.Chat.Controller (ChatConfig (chatHooks), ChatHooks (eventHook), ChatResponse (CRApiChat, CRApiChats), defaultChatHooks, storeCxt)
 import Simplex.Chat.Core (sendChatCmdStr)
 import Simplex.Chat.Messages (AChat (..), Chat (..), ChatStats (..))
 import Simplex.Chat.Options (ChatOpts (..), CoreChatOpts (..))
-import Simplex.Chat.Types (IntDef (..))
+import Simplex.Chat.Store.Shared (createContact)
+import Simplex.Chat.Types (IntDef (..), Profile (contactLink, fullName))
+import Simplex.Chat.Types.Shared (GroupMemberRole (..))
+import Simplex.Messaging.Encoding.String (strDecode)
 import Test.Hspec hiding (it)
 
 chatListTests :: SpecWith TestParams
@@ -29,6 +38,7 @@ chatListTests = do
   it "counts of a member support scope with silent items" testSupportScopeUnreadSilent
   it "filter favorite or unread" testFilterFavoriteOrUnread
   it "sort and filter chats of all types" testPaginationAllChatTypes
+  it "chat list recorded for the apps" testChatListRecordings
 
 testPaginationLast :: HasCallStack => TestParams -> IO ()
 testPaginationLast =
@@ -348,3 +358,136 @@ testPaginationAllChatTypes =
       getChats_ alice queryUnread []
       getChats_ alice ("before=" <> ts2 <> " count=10 " <> queryUnread) []
       getChats_ alice ("after=" <> ts2 <> " count=10 " <> queryUnread) []
+
+testChatListRecordings :: HasCallStack => TestParams -> IO ()
+testChatListRecordings ps = do
+  events <- newTVarIO []
+  withNewTestChatCfgOpts ps testCfg {chatHooks = defaultChatHooks {eventHook = Just $ \_ evt -> evt <$ recordItemEvent events evt}} testOpts {markRead = False} "alice" aliceProfile $ \alice ->
+    withNewTestChat ps "bob" bobProfile $ \bob ->
+      withNewTestChat ps "cath" cathProfile {fullName = T.pack "Catherine Smith"} $ \cath ->
+        withNewTestChat ps "dan" danProfile $ \dan ->
+          withNewTestChat ps "eve" eveProfile $ \eve ->
+            withNewTestChat ps "biz" businessProfile $ \biz ->
+              withRelay ps $ \relay -> do
+                alice ##> "/c"
+                _ <- getInvitation alice
+                alice ##> "/_set alias :1 grace"
+                alice <## "connection 1 alias updated: grace"
+                connectUsers alice bob
+                connectUsers alice cath
+                connectUsers alice dan
+                bobName <- showName bob
+                cathName <- showName cath
+                createGroup2' "team" alice (bob, GRAdmin) False
+                addMember "team" alice cath GRAdmin
+                cath ##> "/j team"
+                concurrentlyN_
+                  [ alice <## "#team: cath joined the group",
+                    do
+                      cath <## "#team: you joined the group"
+                      cath <## ("#team: member " <> bobName <> " is connected"),
+                    do
+                      bob <## ("#team: alice added " <> cathName <> " to the group (connecting...)")
+                      bob <## "#team: new member cath is connected"
+                  ]
+                createGroup2' "club" alice (bob, GRAdmin) False
+                alice ##> "/_group 1 {\"displayName\": \"ops\", \"fullName\": \"Operations\"}"
+                alice <## "group #ops (Operations) is created"
+                alice <## "to add members use /a ops <name> or /create link #ops"
+                fullAddMember "ops" "Operations" alice cath GRAdmin
+                cath ##> "/j ops"
+                concurrentlyN_
+                  [ alice <## "#ops: cath joined the group",
+                    cath <## "#ops: you joined the group"
+                  ]
+                biz ##> "/ad"
+                bizLink <- getContactLink biz True
+                biz ##> "/auto_accept on business"
+                biz <## "auto_accept on, business"
+                connectBusinessCustomer biz alice bizLink "alice" "Alice"
+                relayLink <- setupRelay alice relay
+                _ <- prepareChannel "news" alice relay
+                alice ##> "/ad"
+                aliceLink <- getContactLink alice True
+                eve ##> ("/c " <> aliceLink)
+                alice <#? eve
+                withCCUser alice $ \user -> withCCTransaction alice $ \db ->
+                  runExceptT (createContact db (storeCxt $ chatController alice) user frankProfile {contactLink = either error Just $ strDecode $ B.pack relayLink})
+                    >>= either (fail . show) pure
+                createCCNoteFolder alice
+                alice >* "buy milk"
+                alice ##> "/_settings @2 {\"enableNtfs\":\"all\",\"favorite\":true}"
+                alice <## "ok"
+                alice ##> "/_settings @3 {\"enableNtfs\":\"none\",\"favorite\":false}"
+                alice <## "ok"
+                alice ##> "/_settings #1 {\"enableNtfs\":\"mentions\",\"favorite\":false}"
+                alice <## "ok"
+                alice ##> "/_settings #3 {\"enableNtfs\":\"mentions\",\"favorite\":false}"
+                alice <## "ok"
+                alice ##> "/_set alias @3 kitty"
+                alice <## "contact cath alias updated: kitty"
+                alice ##> "/_set alias #3 night shift"
+                alice <## "group #ops alias updated: night shift"
+                alice ##> "/_create tag {\"text\":\"work\"}"
+                alice <## "[{\"chatTagId\":1,\"chatTagText\":\"work\"}]"
+                alice ##> "/_create tag {\"text\":\"friends\"}"
+                alice <##. "[{\"chatTagId\":"
+                alice ##> "/_tags @2 1"
+                alice <## "chat tags updated"
+                alice ##> "/_tags #1 1"
+                alice <## "chat tags updated"
+                alice ##> "/_tags #3 1"
+                alice <## "chat tags updated"
+                alice ##> "/_tags #2 2"
+                alice <## "chat tags updated"
+                dan #> "@alice bye"
+                alice <# "dan> bye"
+                alice ##> "/_delete @4 archive"
+                alice <## "dan: contact is deleted"
+                cath ##> "/_send #2 json [{\"msgContent\": {\"type\": \"text\", \"text\": \"deploy\"}, \"priority\": 1}]"
+                cath <# "#ops !! deploy"
+                alice <# "#ops cath!!> deploy"
+                bob ##> "/_send #2 json [{\"msgContent\": {\"type\": \"text\", \"text\": \"working\"}, \"priority\": -1}]"
+                bob <# "#club working"
+                alice <# "#club bob> working"
+                cath #> "@alice ping"
+                alice <# "cath> ping <muted>"
+                cath #> "#team morning"
+                morningId <- lastItemId cath
+                alice <# "#team cath> morning <muted>"
+                bob <# "#team cath> morning"
+                bob #> "#team @alice please review"
+                alice <# "#team bob!> @alice please review"
+                cath <# "#team bob> @alice please review"
+                bob #> "@alice hi alice"
+                alice <# "bob> hi alice"
+                bob #> "@alice are you there?"
+                alice <# "bob> are you there?"
+                alice ##> "/_unread chat *1 on"
+                alice <## "ok"
+                alice ##> "/create user alisa"
+                showActiveUser alice "alisa"
+                connectUsers alice dan
+                dan #> "@alisa hi alisa"
+                alice <# "dan> hi alisa"
+                alice ##> "/hide user my_password"
+                alice <## "current user alisa:"
+                alice <## "messages are hidden (use /tail to view)"
+                alice <## "profile is hidden"
+                alice ##> "/user alice"
+                showActiveUser alice "alice (Alice)"
+                apiFixture "chat-list/chats" alice [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_get chats 1 pcc=on", "/users", "/_get tags 1"]}
+                eventsFixture "chat-list/events" events $ do
+                  bob #> "#club lunch?"
+                  alice <# "#club bob> lunch?"
+                  cath #> "@alice call me"
+                  alice <# "cath> call me <muted>"
+                  cath #> "#ops deploy done"
+                  alice <# "#ops cath> deploy done <muted>"
+                  cath ##> ("/_update item #1 " <> morningId <> " as_new=on json {\"msgContent\": {\"type\": \"text\", \"text\": \"morning again\"}, \"mentions\": {}, \"priority\": 0}")
+                  cath <# "#team [edited] morning again"
+                  alice <# "#team cath> [edited] morning again <muted>"
+                  bob <# "#team cath> [edited] morning again"
+                apiFixture "chat-list/sent" alice [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_send @3 text call you later"]}
+                cath <# "alice> call you later"
+                dropOutputs [alice, bob, cath, dan, eve, biz, relay]
