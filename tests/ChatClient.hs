@@ -694,6 +694,7 @@ smpServerCfg p =
       controlPortUserAuth = Nothing,
       controlPortAdminAuth = Nothing,
       dailyBlockQueueQuota = 20,
+      acceptReports = True,
       messageExpiration = Just defaultMessageExpiration,
       expireMessagesOnStart = False,
       expireMessagesOnSend = False,
