@@ -54,14 +54,14 @@ final class ChatListRulesTests: RecordedAPITestCase {
     func testMovesWithinTwoSecondsAreGatheredIntoOneReorderLatestFirst() async throws {
         let events = try recordedEvents("chat-list/events")
         let initial = labels()
-        let start = ProcessInfo.processInfo.systemUptime
         await receive(events[0])
         let afterLunch = moved(initial, "club")
         try await assertOrder(afterLunch)
+        let start = ProcessInfo.processInfo.systemUptime
         await receive(events[1])
         await receive(events[2])
         try await assertOrder(moved(afterLunch, "ops", "cath"))
-        XCTAssertGreaterThanOrEqual(ProcessInfo.processInfo.systemUptime - start, 1.9)
+        XCTAssertGreaterThanOrEqual(ProcessInfo.processInfo.systemUptime - start, 1.8)
     }
 
     @MainActor
@@ -77,14 +77,14 @@ final class ChatListRulesTests: RecordedAPITestCase {
     func testSentItemMovesItsChatWithTheGatheredMoves() async throws {
         let events = try recordedEvents("chat-list/events")
         let initial = labels()
-        let start = ProcessInfo.processInfo.systemUptime
         await receive(events[0])
         let afterLunch = moved(initial, "club")
         try await assertOrder(afterLunch)
+        let start = ProcessInfo.processInfo.systemUptime
         let (cInfo, sent) = try sentItem()
         ChatModel.shared.addChatItem(cInfo, sent)
         try await assertOrder(moved(afterLunch, "cath"))
-        XCTAssertGreaterThanOrEqual(ProcessInfo.processInfo.systemUptime - start, 1.9)
+        XCTAssertGreaterThanOrEqual(ProcessInfo.processInfo.systemUptime - start, 1.8)
     }
 
     @MainActor

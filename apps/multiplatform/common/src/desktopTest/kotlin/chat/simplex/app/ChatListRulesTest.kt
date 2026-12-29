@@ -72,14 +72,14 @@ class ChatListRulesTest {
   fun movesWithinTwoSecondsAreGatheredIntoOneReorderLatestFirst() = recorded("chat-list/events") { (lunch, callMe, deployDone) ->
     loadChats()
     val initial = labels()
-    val start = System.nanoTime()
     receive(lunch)
     val afterLunch = moved(initial, "club")
     assertEventually(afterLunch) { labels() }
+    val start = System.nanoTime()
     receive(callMe)
     receive(deployDone)
     assertEventually(moved(afterLunch, "ops", "cath")) { labels() }
-    assertTrue(System.nanoTime() - start >= 1_900_000_000L)
+    assertTrue(System.nanoTime() - start >= 1_800_000_000L)
   }
 
   @Test
