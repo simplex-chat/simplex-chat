@@ -1459,12 +1459,15 @@ sendHistory user gInfo@GroupInfo {membership} m@GroupMember {activeConn = Just c
       | otherwise = do
           let GroupInfo {groupProfile = GroupProfile {description}} = gInfo
           fmap (\descr -> XMsgNew $ mcSimple (MCText descr)) description
-    historyQuote :: CIQuote 'CTGroup -> QuotedMsg
-    historyQuote CIQuote {chatDir, sharedMsgId, sentAt, content} =
-      let (sent, memberId) = case chatDir of
-            CIQGroupSnd -> (True, Just $ memberId' membership)
-            CIQGroupRcv m_ -> (False, memberId' <$> m_)
-       in QuotedMsg {msgRef = MsgRef {msgId = sharedMsgId, sentAt, sent, memberId}, content}
+    historyQuote :: CIQuote 'CTGroup -> CM QuotedMsg
+    historyQuote CIQuote {chatDir, itemId, sharedMsgId, sentAt, content} = do
+      (sent, memberId) <- case (chatDir, itemId) of
+        (CIQGroupSnd, Just qId) -> do
+          CChatItem _ ChatItem {meta = CIMeta {showGroupAsSender}} <- withStore $ \db -> getGroupChatItem db user gInfo qId
+          pure (True, if showGroupAsSender then Nothing else Just $ memberId' membership)
+        (CIQGroupSnd, Nothing) -> pure (True, Nothing)
+        (CIQGroupRcv m_, _) -> pure (False, memberId' <$> m_)
+      pure QuotedMsg {msgRef = MsgRef {msgId = sharedMsgId, sentAt, sent, memberId}, content}
     itemForwardMsgs :: (CChatItem 'CTGroup, (Maybe SignedMsg, Maybe GroupMemberId)) -> CM [(GrpMsgForward, VerifiedMsg 'Json)]
     itemForwardMsgs (cci, (signedMsg_, signedByGMId_)) = case cci of
       (CChatItem SMDRcv ci@ChatItem {content = CIRcvMsgContent mc, file})
@@ -1565,7 +1568,8 @@ sendHistory user gInfo@GroupInfo {membership} m@GroupMember {activeConn = Just c
                       pure $ VMSigned MSSVerified sm chatMsg
                 _ -> do
                   -- TODO [knocking] send history to other scopes too?
-                  let mc'' = (maybe mcSimple (mcQuote . historyQuote) quotedItem mc') {mentions = MsgMentions mentions'', file = fInv_, ttl = ttl' <$> itemTimed, asGroup = justTrue showGroupAsSender, priority = allowedPriority False priority}
+                  quote_ <- mapM historyQuote quotedItem
+                  let mc'' = (maybe mcSimple mcQuote quote_ mc') {mentions = MsgMentions mentions'', file = fInv_, ttl = ttl' <$> itemTimed, asGroup = justTrue showGroupAsSender, priority = allowedPriority False priority}
                   pure $ VMUnsigned ChatMessage {chatVRange = senderVRange, msgId = itemSharedMsgId, chatMsgEvent = XMsgNew mc''}
               fileDescrEvents <- case (fInvDescr_, itemSharedMsgId) of
                 (Just (_, fileDescrText, fileExpires, descrBadge), Just msgId) -> do

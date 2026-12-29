@@ -286,6 +286,7 @@ chatGroupTests = do
     it "cancelled files without text are excluded" testGroupHistoryFileCancelNoText
     it "quoted messages" testGroupHistoryQuotes
     it "reply to deleted message is sent with its quote" testGroupHistoryQuoteDeletedMessage
+    it "reply to message sent as group quotes the group" testGroupHistoryQuoteAsGroup
     it "deleted message is not included" testGroupHistoryDeletedMessage
     it "disappearing message is sent as disappearing" testGroupHistoryDisappearingMessage
     it "welcome message (group description) is sent after history" testGroupHistoryWelcomeMessage
@@ -8765,6 +8766,44 @@ testGroupHistoryQuoteDeletedMessage =
       r <- chat' <$> getTermLine cath
       r `shouldContain` [((0, "hello"), Just (0, "hey!"))]
       r `shouldNotContain` [((0, "hey!"), Nothing)]
+
+testGroupHistoryQuoteAsGroup :: HasCallStack => TestParams -> IO ()
+testGroupHistoryQuoteAsGroup =
+  testChat3 aliceProfile bobProfile cathProfile $
+    \alice bob cath -> do
+      createGroup2 "team" alice bob
+
+      threadDelay 1000000
+
+      alice ##> "/_send #1(as_group=on) text hi"
+      alice <# "#team hi"
+      bob <# "#team> hi"
+      hiId <- lastItemId alice
+
+      threadDelay 1000000
+
+      alice ##> ("/_send #1 json [{\"quotedItemId\": " <> hiId <> ", \"msgContent\": {\"type\": \"text\", \"text\": \"hello\"}}]")
+      alice <# "#team > alice hi"
+      alice <## "      hello"
+      bob <# "#team alice> > hi"
+      bob <## "      hello"
+
+      connectUsers alice cath
+      addMember "team" alice cath GRAdmin
+      cath ##> "/j team"
+      concurrentlyN_
+        [ alice <## "#team: cath joined the group",
+          cath
+            <### [ "#team: you joined the group",
+                   WithTime "#team> hi [>>]",
+                   WithTime "#team alice> > hi [>>]",
+                   "      hello [>>]",
+                   "#team: member bob (Bob) is connected"
+                 ],
+          do
+            bob <## "#team: alice added cath (Catherine) to the group (connecting...)"
+            bob <## "#team: new member cath is connected"
+        ]
 
 testGroupHistoryDeletedMessage :: HasCallStack => TestParams -> IO ()
 testGroupHistoryDeletedMessage =
