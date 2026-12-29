@@ -56,24 +56,25 @@ fun showAppUpdateNotice() {
   )
 }
 
+actual fun removeAlphaUiUpdates() {
   try {
     removeUiUpdates()
   } catch (e: Exception) {
     Log.e(TAG, "UI updates not removed: ${e.stackTraceToString()}")
   }
+}
 
-actual fun checkForUpdate() {
-    val release = channelRelease(channel)
+actual fun checkForUpdate() = checkForRelease({ channelRelease(it) }) { channel, release ->
   val uiUpdate = if (channel == AppUpdatesChannel.INTERNAL) uiUpdateOffer(release) else null
   if (uiUpdate is UiUpdateOffer.Staged) {
     whenChatRuns { if (appPrefs.appUpdateChannel.get() == channel) showUiUpdateStagedAlert() }
-    return
+    return@checkForRelease
   }
   val assets = chooseGitHubReleaseAssets(release)
   // No need to show an alert if no suitable packages were found. But for Flatpak users it's useful to see release notes anyway
   if (assets.isEmpty() && uiUpdate == null && !isRunningFromFlatpak()) {
     Log.d(TAG, "No assets to download for current system")
-    return
+    return@checkForRelease
   }
   fun showUpdateAlert(uiDownload: UiUpdateOffer.Download?) {
     showReleaseAlert(release) {
