@@ -334,6 +334,7 @@ class AppUpdaterTest {
   private val locale = Locale.getDefault()
   private val updateChannel = appPrefs.appUpdateChannel.get()
   private val skippedUpdate = appPrefs.appSkippedUpdate.get()
+  private val updateCheckedAt = appPrefs.appUpdateCheckedAt.get()
   private val socksProxy = appPrefs.networkUseSocksProxy.get()
   private val allowInternalBuilds = appPrefs.allowInternalBuilds.get()
   private val developerTools = appPrefs.developerTools.get()
@@ -361,6 +362,7 @@ class AppUpdaterTest {
     resources.resolve("core-hash").writeText("core-1\n")
     System.setProperty(RESOURCES_DIR, resources.path)
     appPrefs.appSkippedUpdate.set("")
+    appPrefs.appUpdateCheckedAt.set(null)
     appPrefs.networkUseSocksProxy.set(false)
     ChatModel.chatRunning.value = true
   }
@@ -385,6 +387,7 @@ class AppUpdaterTest {
     AppBarHandler.appBarMaxHeightPx = appBarHeight
     appPrefs.appUpdateChannel.set(updateChannel)
     appPrefs.appSkippedUpdate.set(skippedUpdate)
+    appPrefs.appUpdateCheckedAt.set(updateCheckedAt)
     appPrefs.networkUseSocksProxy.set(socksProxy)
     appPrefs.allowInternalBuilds.set(allowInternalBuilds)
     appPrefs.developerTools.set(developerTools)
@@ -896,8 +899,83 @@ class AppUpdaterTest {
   }
 
   @Test
+  fun channelsListedAndCheckedForEachSource() {
+    val all = AppUpdatesChannel.entries
+    assertEquals(
+      mapOf(
+        AppSource.ALPHA_APKS to setOf(AppUpdatesChannel.INTERNAL),
+        AppSource.ALPHA_PLAY to setOf(AppUpdatesChannel.INTERNAL),
+        AppSource.RELEASE_APKS to setOf(AppUpdatesChannel.STABLE, AppUpdatesChannel.BETA),
+        AppSource.PLAY_STORE to setOf(),
+        AppSource.F_DROID to setOf()
+      ),
+      AppSource.entries.associateWith { source -> all.filter(source::checksUpdates).toSet() }
+    )
+    assertEquals(
+      mapOf(
+        AppSource.ALPHA_APKS to all,
+        AppSource.ALPHA_PLAY to all,
+        AppSource.RELEASE_APKS to all,
+        AppSource.PLAY_STORE to listOf(AppUpdatesChannel.DISABLED, AppUpdatesChannel.INTERNAL),
+        AppSource.F_DROID to listOf(AppUpdatesChannel.DISABLED, AppUpdatesChannel.INTERNAL)
+      ),
+      AppSource.entries.associateWith { it.listedChannels }
+    )
+  }
+
+  @Test
+  fun selectingAChannelOfTheInstallSavesItAndChecks() {
+    served[APP_RELEASES] = { releases() }
+    appPrefs.appUpdateChannel.set(AppUpdatesChannel.DISABLED)
+    selectUpdateChannel(AppSource.RELEASE_APKS, AppUpdatesChannel.STABLE)
+    assertEquals(AppUpdatesChannel.STABLE, appPrefs.appUpdateChannel.get())
+    awaitCondition { appPrefs.appUpdateCheckedAt.get() != null }
+    assertEquals(listOf(APP_RELEASES), requests.toList())
+    assertFalse(AlertManager.shared.hasAlertsShown())
+  }
+
+  @Test
+  fun selectingAnotherKindOfBuildKeepsTheChannel() {
+    appPrefs.appUpdateChannel.set(AppUpdatesChannel.INTERNAL)
+    selectUpdateChannel(AppSource.ALPHA_APKS, AppUpdatesChannel.STABLE)
+    assertEquals(AppUpdatesChannel.INTERNAL, appPrefs.appUpdateChannel.get())
+    assertTrue(AlertManager.shared.hasAlertsShown())
+    assertEquals(listOf(), requests.toList())
+  }
+
+  @Test
+  fun theNewestAlphaWithTheBuildOfTheInstallIsOffered() {
+    served[TEST_RELEASES] = { releases(releaseJson("${BuildConfigCommon.DESKTOP_VERSION_NAME}-${nextCode + 1}"), releaseJson(internalTag, assets = androidApks)) }
+    sourceCheck(AppSource.ALPHA_APKS, apkAssetName(is64Bit = true), AppUpdatesChannel.INTERNAL) {
+      onNodeWithText("Update available: $internalTag").assertExists()
+    }
+  }
+
+  @Test
+  fun aStartChecksAtMostOncePerDay() {
+    served[TEST_RELEASES] = { releases() }
+    appPrefs.appUpdateChannel.set(AppUpdatesChannel.INTERNAL)
+    resumeUpdateChecker()
+    awaitCondition { appPrefs.appUpdateCheckedAt.get() != null }
+    resumeUpdateChecker()
+    Thread.sleep(1_000)
+    assertEquals(listOf(TEST_RELEASES), requests.toList())
+  }
+
+  @Test
+  fun remindLaterPostponesTheNextCheck() {
+    served[TEST_RELEASES] = { releases(releaseJson(internalTag, assets = androidApks)) }
+    sourceCheck(AppSource.ALPHA_APKS, apkAssetName(is64Bit = true), AppUpdatesChannel.INTERNAL) {
+      appPrefs.appUpdateCheckedAt.set(null)
+      press("Remind later")
+      assertNotNull(appPrefs.appUpdateCheckedAt.get())
+      assertFalse(AlertManager.shared.hasAlertsShown())
+    }
+  }
+
+  @Test
   fun anotherKindOfBuildIsRefusedWithItsLink() {
-    val refused = AppSource.entries.flatMap { source -> AppUpdatesChannel.entries.filter(source::refuses).map { source to it } }.toSet()
+    val refused = AppSource.entries.flatMap { source -> AppUpdatesChannel.entries.filter(source::needsReinstall).map { source to it } }.toSet()
     assertEquals(
       setOf(
         AppSource.ALPHA_APKS to AppUpdatesChannel.STABLE,
@@ -951,6 +1029,14 @@ class AppUpdaterTest {
   }
 
   private fun apkButton(name: String) = "Download $name (${formatBytes(androidApks.toMap().getValue(name))})"
+
+  private fun awaitCondition(condition: () -> Boolean) {
+    val deadline = System.currentTimeMillis() + 5_000
+    while (!condition()) {
+      assertTrue(System.currentTimeMillis() < deadline, "the condition is not met within 5 seconds")
+      Thread.sleep(50)
+    }
+  }
 
   private fun disallowInternalBuilds(channel: AppUpdatesChannel) = runComposeUiTest {
     appPrefs.developerTools.set(true)

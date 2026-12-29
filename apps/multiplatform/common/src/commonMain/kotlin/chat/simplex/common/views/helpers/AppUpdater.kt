@@ -18,6 +18,7 @@ import chat.simplex.common.ui.theme.WarningOrange
 import chat.simplex.common.views.onboarding.ReadMoreButton
 import chat.simplex.res.*
 import kotlinx.coroutines.*
+import kotlinx.datetime.Clock
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
@@ -26,6 +27,8 @@ import okhttp3.Request
 import java.net.InetSocketAddress
 import java.net.Proxy
 import java.security.MessageDigest
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.hours
 
 data class SemVer(
   val major: Int,
@@ -123,28 +126,71 @@ data class GitHubAsset(
   val isAppImage: Boolean = name.lowercase().contains(".appimage")
 )
 
-internal var updateCheckerJob: Job = Job()
+private val UPDATE_CHECK_INTERVAL = 24.hours
+
+private var updateCheckerJob: Job = Job()
 fun stopUpdateChecker() = updateCheckerJob.cancel()
-expect fun setupUpdateChecker(): Job
-internal fun createUpdateJob() {
+fun setupUpdateChecker() = withLongRunningApi {
+  updateCheckerJob.cancel()
+  if (appPrefs.appUpdateChannel.get() != AppUpdatesChannel.INTERNAL) {
+    removeAlphaUiUpdates()
+  }
+  if (appPrefs.appUpdateChannel.get() == AppUpdatesChannel.DISABLED) {
+    return@withLongRunningApi
+  }
+  checkForUpdate()
+  createUpdateJob()
+}
+
+fun resumeUpdateChecker() {
+  val wait = appPrefs.appUpdateCheckedAt.get()?.let { it + UPDATE_CHECK_INTERVAL - Clock.System.now() }
+  if (wait == null || !wait.isPositive()) {
+    setupUpdateChecker()
+  } else if (appPrefs.appUpdateChannel.get() != AppUpdatesChannel.DISABLED) {
+    updateCheckerJob.cancel()
+    createUpdateJob(wait)
+  }
+}
+
+private fun createUpdateJob(wait: Duration = UPDATE_CHECK_INTERVAL) {
   updateCheckerJob = withLongRunningApi {
-    delay(24 * 60 * 60 * 1000)
+    delay(wait)
     checkForUpdate()
     createUpdateJob()
   }
 }
 
+expect fun removeAlphaUiUpdates()
+
 expect fun checkForUpdate()
+
+internal fun checkForRelease(choose: (AppUpdatesChannel) -> GitHubRelease?, offer: (AppUpdatesChannel, GitHubRelease) -> Unit) {
+  Log.d(TAG, "Checking for update")
+  try {
+    val channel = appPrefs.appUpdateChannel.get()
+    if (channel == AppUpdatesChannel.DISABLED) return
+    val release = choose(channel)
+    appPrefs.appUpdateCheckedAt.set(Clock.System.now())
+    if (release == null || release.tagName == appPrefs.appSkippedUpdate.get()) {
+      Log.d(TAG, "Skipping update because of the same version or skipped version")
+      return
+    }
+    if (appPrefs.appUpdateChannel.get() != channel) return
+    offer(channel, release)
+  } catch (e: Exception) {
+    Log.e(TAG, "Failed to get the latest release: ${e.stackTraceToString()}")
+  }
+}
 
 private const val RELEASES_REPO = "simplex-chat/simplex-chat"
 private const val INTERNAL_BUILDS_REPO = "simplex-chat/simplex-chat-test"
 internal var gitHubApiUrl = "https://api.github.com"
 
-internal fun channelRelease(channel: AppUpdatesChannel): GitHubRelease? {
+internal fun channelRelease(channel: AppUpdatesChannel, hasBuild: (GitHubRelease) -> Boolean = { true }): GitHubRelease? {
   return when (channel) {
-    AppUpdatesChannel.STABLE -> chooseStableRelease(installedSemVer() ?: return null, getGitHubReleases(RELEASES_REPO))
-    AppUpdatesChannel.BETA -> chooseBetaRelease(installedSemVer() ?: return null, getGitHubReleases(RELEASES_REPO))
-    AppUpdatesChannel.INTERNAL -> chooseInternalRelease(BuildConfigCommon.DESKTOP_VERSION_CODE, getGitHubReleases(INTERNAL_BUILDS_REPO))
+    AppUpdatesChannel.STABLE -> chooseStableRelease(installedSemVer() ?: return null, getGitHubReleases(RELEASES_REPO).filter(hasBuild))
+    AppUpdatesChannel.BETA -> chooseBetaRelease(installedSemVer() ?: return null, getGitHubReleases(RELEASES_REPO).filter(hasBuild))
+    AppUpdatesChannel.INTERNAL -> chooseInternalRelease(BuildConfigCommon.DESKTOP_VERSION_CODE, getGitHubReleases(INTERNAL_BUILDS_REPO).filter(hasBuild))
     AppUpdatesChannel.DISABLED -> null
   }
 }
@@ -221,6 +267,7 @@ internal fun showReleaseAlert(release: GitHubRelease, downloads: @Composable () 
 
         SectionItemView({
           AlertManager.shared.hideAlert()
+          appPrefs.appUpdateCheckedAt.set(Clock.System.now())
         }) {
           Text(generalGetString(MR.strings.app_check_for_updates_button_remind_later), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary)
         }
@@ -236,16 +283,19 @@ internal enum class AppSource(val certificate: String) {
   PLAY_STORE("5E:3E:DC:C2:00:FB:A8:D5:F4:88:F3:CA:4C:32:5B:05:78:C5:6A:9C:03:A1:CC:B5:92:9C:D7:5C:7E:57:E2:4D"),
   F_DROID("AE:C1:95:DC:FD:46:14:BD:3A:91:EC:26:D1:D5:14:C8:75:71:C5:CC:8D:CF:48:08:3F:92:83:14:3C:A2:B9:A6");
 
-  val alpha: Boolean get() = this == ALPHA_APKS || this == ALPHA_PLAY
-
-  fun refuses(channel: AppUpdatesChannel): Boolean =
-    channel != AppUpdatesChannel.DISABLED && (channel == AppUpdatesChannel.INTERNAL) != alpha
-
-  fun checks(channel: AppUpdatesChannel): Boolean = when (this) {
-    ALPHA_APKS, ALPHA_PLAY -> channel == AppUpdatesChannel.INTERNAL
-    RELEASE_APKS -> channel == AppUpdatesChannel.STABLE || channel == AppUpdatesChannel.BETA
-    PLAY_STORE, F_DROID -> false
+  val checkedChannels: Set<AppUpdatesChannel> get() = when (this) {
+    ALPHA_APKS, ALPHA_PLAY -> setOf(AppUpdatesChannel.INTERNAL)
+    RELEASE_APKS -> setOf(AppUpdatesChannel.STABLE, AppUpdatesChannel.BETA)
+    PLAY_STORE, F_DROID -> emptySet()
   }
+
+  val listedChannels: List<AppUpdatesChannel> get() =
+    AppUpdatesChannel.entries.filter { it == AppUpdatesChannel.DISABLED || checksUpdates(it) || needsReinstall(it) }
+
+  fun checksUpdates(channel: AppUpdatesChannel): Boolean = channel in checkedChannels
+
+  fun needsReinstall(channel: AppUpdatesChannel): Boolean =
+    channel != AppUpdatesChannel.DISABLED && (channel == AppUpdatesChannel.INTERNAL) != checksUpdates(AppUpdatesChannel.INTERNAL)
 
   fun link(release: GitHubRelease, apk: String): ReleaseLink? = when (this) {
     ALPHA_APKS, RELEASE_APKS -> release.assets.firstOrNull { it.name == apk }?.let { asset ->
@@ -271,14 +321,18 @@ private const val DOWNLOADS_PAGE = "https://simplex.chat/downloads/"
 
 internal fun apkAssetName(is64Bit: Boolean): String = if (is64Bit) "simplex-aarch64.apk" else "simplex-armv7a.apk"
 
-internal fun checkForSourceUpdate(source: AppSource, apk: String) {
-  Log.d(TAG, "Checking for update")
-  try {
-    val channel = appPrefs.appUpdateChannel.get()
-    val release = if (source.checks(channel)) channelRelease(channel) else null
-    if (release == null || release.tagName == appPrefs.appSkippedUpdate.get()) return
-    val link = source.link(release, apk) ?: return
-    if (appPrefs.appUpdateChannel.get() != channel) return
+internal fun selectUpdateChannel(source: AppSource, channel: AppUpdatesChannel) {
+  if (source.needsReinstall(channel)) {
+    showReinstallAlert(channel)
+  } else {
+    appPrefs.appUpdateChannel.set(channel)
+    setupUpdateChecker()
+  }
+}
+
+internal fun checkForSourceUpdate(source: AppSource, apk: String) =
+  checkForRelease({ channel -> if (source.checksUpdates(channel)) channelRelease(channel) { source.link(it, apk) != null } else null }) { _, release ->
+    val link = source.link(release, apk) ?: return@checkForRelease
     showReleaseAlert(release) {
       val uriHandler = LocalUriHandler.current
       SectionItemView({
@@ -288,10 +342,7 @@ internal fun checkForSourceUpdate(source: AppSource, apk: String) {
         Text(link.label, Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary)
       }
     }
-  } catch (e: Exception) {
-    Log.e(TAG, "Failed to get the latest release: ${e.stackTraceToString()}")
   }
-}
 
 internal fun showReinstallAlert(channel: AppUpdatesChannel) {
   val link = if (channel == AppUpdatesChannel.INTERNAL) ALPHA_RELEASES_PAGE else DOWNLOADS_PAGE

@@ -208,7 +208,7 @@ desktop/src/jvmMain/kotlin/chat/simplex/desktop/ -- Desktop app (1 file)
 | Calls | CallActivity (separate Activity) + CallService | In-window call view |
 | Video playback | ExoPlayer | VLC (VLCJ) |
 | Authentication | Android BiometricPrompt | Passcode only |
-| Auto-update | Play Store / manual APK; AppUpdater checks the source of the installed app's signing certificate | Built-in AppUpdater |
+| Auto-update | Play Store / manual APK; AppUpdater checks for updates at the source of the installed build, found by its signing certificate | Built-in AppUpdater |
 | Window management | Standard Activity lifecycle | StoreWindowState persistence |
 | Entry point | SimplexApp (Application) + MainActivity | Main.kt → initHaskell() → showApp() |
 

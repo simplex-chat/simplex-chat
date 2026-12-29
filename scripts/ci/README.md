@@ -596,7 +596,7 @@ as Windows Installer refuses an msi of another version with the same product cod
    the internal app sharing terms accepted at https://play.google.com/console/internal-app-sharing/,
    or uploads fail with `TOS_NOT_ACCEPTED`.
    Google's sharing certificate and the test key are in website/src/.well-known/assetlinks.json,
-   and in `AppSource` of views/helpers/AppUpdater.kt, which tells Android installs apart;
+   and in `AppSource` of views/helpers/AppUpdater.kt, by which the app finds the source of an Android install;
    AppUpdaterTest checks that both list the same keys.
 6. Every account that can push to simplex-chat-test can publish releases
    that Internal desktop apps and alpha Android apps offer.

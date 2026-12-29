@@ -4,7 +4,6 @@ import android.content.pm.PackageManager
 import android.content.pm.Signature
 import android.os.Build
 import android.os.Process
-import chat.simplex.common.model.ChatController.appPrefs
 import chat.simplex.common.platform.*
 
 internal val appSource: AppSource? by lazy {
@@ -16,14 +15,7 @@ internal val appSource: AppSource? by lazy {
   }
 }
 
-actual fun setupUpdateChecker() = withLongRunningApi {
-  updateCheckerJob.cancel()
-  if (appPrefs.appUpdateChannel.get() == AppUpdatesChannel.DISABLED) {
-    return@withLongRunningApi
-  }
-  checkForUpdate()
-  createUpdateJob()
-}
+actual fun removeAlphaUiUpdates() {}
 
 actual fun checkForUpdate() {
   appSource?.let { checkForSourceUpdate(it, apkAssetName(Process.is64Bit())) }

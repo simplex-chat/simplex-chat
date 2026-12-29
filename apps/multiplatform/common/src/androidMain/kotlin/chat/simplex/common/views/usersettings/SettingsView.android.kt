@@ -30,13 +30,8 @@ actual fun AdvancedSettingsAppSection(
     val source = appSource
     if (source != null) {
       val selectedChannel = remember { appPrefs.appUpdateChannel.state }
-      ExposedDropDownSettingRow(stringResource(MR.strings.app_check_for_updates), AppUpdatesChannel.entries.map { it to it.text }, selectedChannel) {
-        if (source.refuses(it)) {
-          showReinstallAlert(it)
-        } else {
-          appPrefs.appUpdateChannel.set(it)
-          setupUpdateChecker()
-        }
+      ExposedDropDownSettingRow(stringResource(MR.strings.app_check_for_updates), source.listedChannels.map { it to it.text }, selectedChannel) {
+        selectUpdateChannel(source, it)
       }
     }
   }
