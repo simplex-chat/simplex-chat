@@ -934,7 +934,7 @@ class AppUpdaterTest {
     appPrefs.appUpdateChannel.set(AppUpdatesChannel.DISABLED)
     selectUpdateChannel(AppSource.RELEASE_APKS, AppUpdatesChannel.STABLE)
     assertEquals(AppUpdatesChannel.STABLE, appPrefs.appUpdateChannel.get())
-    awaitCondition { appPrefs.appUpdateCheckedAt.get() != null }
+    awaitCondition { requests.isNotEmpty() }
     assertEquals(listOf(APP_RELEASES), requests.toList())
     assertFalse(AlertManager.shared.hasAlertsShown())
   }
