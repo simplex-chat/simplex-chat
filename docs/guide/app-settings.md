@@ -291,6 +291,22 @@ not known, and in the desktop app and other Android builds in every country.
 
 Thank you for your support!
 
+## Check for updates
+
+On Android and desktop, tap the app version at the end of **Advanced settings** in the app settings, then
+choose in **Check for updates**:
+
+- **Disabled**: updates are not checked.
+- **Stable** or **Beta**: the releases at api.github.com, on desktop and on Android installs from GitHub or
+  the SimpleX F-Droid repository.
+- **Google Play** or **F-Droid**, in place of Stable on installs from these stores: checked by Google Play
+  on the device, or at f-droid.org.
+- **Alpha**: the alpha builds at api.github.com, on alpha installs, and on desktop when alpha builds are
+  allowed in the developer options.
+
+Updates are checked once a day, and the line under the choice says where. A choice of builds that cannot
+update the installed app shows the steps to reinstall it.
+
 ## Developer tools
 
 This page has options that normally are only needed for app developers and can be used to debug the app in case something is not working.

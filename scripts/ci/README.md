@@ -341,7 +341,7 @@ and armv7a for android.
   and the workflows and scripts of the macOS jobs, for the bash check.
 - CI, in build-linux: `scope-tests.sh internal-release` runs test_internal_release.py:
   the release scripts in temporary git repositories with fake tools;
-  the Play paragraph of publish.sh's notes, at the start of which the notes of alpha APK installs are cut (AppUpdater.kt);
+  the Play paragraph of publish.sh's notes, where the notes of alpha APK installs are cut (AppUpdater.kt);
   the macOS jobs' scripts free of bash newer than macOS's 3.2;
   setup-java's Gradle cache keys without gradle.properties.
 - Local: `scripts/ci/scope-tests.sh internal-release`, with git, jq, openssl 3, zip, unzip and perl.
