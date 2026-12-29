@@ -13,4 +13,5 @@
   The subscription indicator's state is kept in memory beside the database,
   so that it is not read from the database every second. Shapes R1, R4.
 - D3, 29 December 2026, in conversation.
-  This pull request moves only the subscription indicator; the servers summary is not moved.
+  This pull request moves only the subscription indicator, without actions or events;
+  the servers summary is not moved.
