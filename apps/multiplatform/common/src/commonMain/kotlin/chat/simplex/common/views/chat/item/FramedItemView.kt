@@ -320,6 +320,8 @@ fun FramedItemView(
                   }
                   FramedItemHeader(text, true, painterResource(MR.images.ic_flag))
                 }
+              } else if (ci.isRelayNotice) {
+                FramedItemHeader(stringResource(MR.strings.relay_notice_visibility), true, painterResource(MR.images.ic_warning), iconColor = WarningOrange)
               } else if (ci.meta.itemDeleted != null) {
                 when (ci.meta.itemDeleted) {
                   is CIDeleted.Moderated -> {

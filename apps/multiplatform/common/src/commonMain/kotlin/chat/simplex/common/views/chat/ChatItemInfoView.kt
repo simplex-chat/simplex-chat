@@ -392,54 +392,6 @@ fun ChatItemInfoView(chatRh: Long?, ci: ChatItem, ciInfo: ChatItemInfo, devTools
   }
 
   @Composable
-  fun MemberDeliveryStatusView(member: GroupMember, status: GroupSndStatus, sentViaProxy: Boolean?) {
-    SectionItemView(
-      padding = PaddingValues(horizontal = 0.dp)
-    ) {
-      MemberProfileImage(size = 30.dp, member, modifier = Modifier.centeredIn(36.dp))
-      Spacer(Modifier.width(DEFAULT_SPACE_AFTER_ICON))
-      NameWithBadge(
-        member.chatViewName,
-        member.nameBadge,
-        Modifier.weight(10f, fill = true),
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis
-      )
-      Spacer(Modifier.fillMaxWidth().weight(1f))
-      if (sentViaProxy == true) {
-        Box(
-          Modifier.size(36.dp),
-          contentAlignment = Alignment.Center
-        ) {
-          Icon(
-            painterResource(MR.images.ic_arrow_forward),
-            contentDescription = null,
-            tint = CurrentColors.value.colors.secondary
-          )
-        }
-      }
-      val (icon, statusColor) = status.statusIcon(MaterialTheme.colors.primary, CurrentColors.value.colors.secondary)
-      var modifier = Modifier.size(36.dp).clip(RoundedCornerShape(20.dp))
-      val info = status.statusInto
-      if (info != null) {
-        modifier = modifier.clickable {
-          AlertManager.shared.showAlertMsg(
-            title = info.first,
-            text = info.second
-          )
-        }
-      }
-      Box(modifier, contentAlignment = Alignment.Center) {
-        Icon(
-          painterResource(icon),
-          contentDescription = null,
-          tint = statusColor
-        )
-      }
-    }
-  }
-
-  @Composable
   fun DeliveryTab(memberDeliveryStatuses: List<MemberDeliveryStatus>) {
     ColumnWithScrollBar {
       Details()
@@ -449,7 +401,7 @@ fun ChatItemInfoView(chatRh: Long?, ci: ChatItem, ciInfo: ChatItemInfo, devTools
         SectionView(contentPadding = PaddingValues(horizontal = DEFAULT_PADDING)) {
           Text(stringResource(MR.strings.delivery), style = MaterialTheme.typography.h2, modifier = Modifier.padding(bottom = DEFAULT_PADDING))
           mss.forEach { (member, status, sentViaProxy) ->
-            MemberDeliveryStatusView(member, status, sentViaProxy)
+            MemberDeliveryStatusView(member, status.statusIcon(MaterialTheme.colors.primary, CurrentColors.value.colors.secondary), status.statusInto, sentViaProxy)
           }
         }
       } else {
@@ -574,6 +526,54 @@ fun ChatItemInfoView(chatRh: Long?, ci: ChatItem, ciInfo: ChatItemInfo, devTools
       }
     } else {
       HistoryTab()
+    }
+  }
+}
+
+@Composable
+fun MemberDeliveryStatusView(member: GroupMember, statusIcon: Pair<ImageResource, Color>?, statusInfo: Pair<String, String>?, sentViaProxy: Boolean?) {
+  SectionItemView(
+    padding = PaddingValues(horizontal = 0.dp)
+  ) {
+    MemberProfileImage(size = 30.dp, member, modifier = Modifier.centeredIn(36.dp))
+    Spacer(Modifier.width(DEFAULT_SPACE_AFTER_ICON))
+    NameWithBadge(
+      member.chatViewName,
+      member.nameBadge,
+      Modifier.weight(10f, fill = true),
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis
+    )
+    Spacer(Modifier.fillMaxWidth().weight(1f))
+    if (sentViaProxy == true) {
+      Box(
+        Modifier.size(36.dp),
+        contentAlignment = Alignment.Center
+      ) {
+        Icon(
+          painterResource(MR.images.ic_arrow_forward),
+          contentDescription = null,
+          tint = CurrentColors.value.colors.secondary
+        )
+      }
+    }
+    var modifier = Modifier.size(36.dp).clip(RoundedCornerShape(20.dp))
+    if (statusInfo != null) {
+      modifier = modifier.clickable {
+        AlertManager.shared.showAlertMsg(
+          title = statusInfo.first,
+          text = statusInfo.second
+        )
+      }
+    }
+    Box(modifier, contentAlignment = Alignment.Center) {
+      if (statusIcon != null) {
+        Icon(
+          painterResource(statusIcon.first),
+          contentDescription = null,
+          tint = statusIcon.second
+        )
+      }
     }
   }
 }

@@ -22,6 +22,7 @@ For architecture, design rationale, security properties, and threat model, see [
   - [Message deduplication](#message-deduplication)
   - [Channel-as-sender messages](#channel-as-sender-messages)
   - [Member support scope](#member-support-scope)
+  - [Relay notices](#relay-notices)
 
 
 ## Protocol
@@ -427,3 +428,11 @@ Channels support a **member support scope** - a private side-channel between a s
 A support-scoped message includes the target member's ID. The delivery pipeline uses a separate job scope for support messages, loading only the scoped member and moderators rather than all subscribers.
 
 Support scope messages are visible only to the subscriber who initiated the support conversation and to the channel's moderators. Other subscribers cannot see them. This allows subscribers to report issues, appeal moderation decisions, or communicate with administrators without revealing their identity to other subscribers.
+
+### Relay notices
+
+A relay that suspended the delivery of a channel stores the messages it receives in the channel
+and does not forward them, also after it resumes the delivery,
+except `x.msg.del` of an owner, `x.grp.del`, and `x.grp.mem.del` that removes the relay;
+it sends no history to new subscribers.
+Its history and web preview of the channel leave out the posts received while the delivery was suspended.

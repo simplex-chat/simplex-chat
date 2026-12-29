@@ -484,15 +484,16 @@ func chatRelayDisplayName(_ relay: UserChatRelay) -> String {
     return relay.address
 }
 
-func relayStatusIndicator(_ status: RelayStatus, connFailed: Bool = false, memberStatus: GroupMemberStatus? = nil) -> some View {
+func relayStatusIndicator(_ status: RelayStatus, connFailed: Bool = false, memberStatus: GroupMemberStatus? = nil, suspended: Bool = false) -> some View {
     let removed = memberStatus.map { [.memLeft, .memRemoved, .memGroupDeleted].contains($0) } ?? false
     let isRejected = status == .rejected
-    let color: Color = connFailed || removed || isRejected ? .red : (status == .active ? .green : .yellow)
+    let color: Color = connFailed || removed || isRejected || suspended ? .red : (status == .active ? .green : .yellow)
     let text: LocalizedStringKey =
         connFailed ? "failed"
         : isRejected ? "rejected"
         : memberStatus == .memLeft ? "removed by operator"
         : removed ? "removed"
+        : suspended ? "suspended"
         : status.text
     return HStack(spacing: 4) {
         Circle()

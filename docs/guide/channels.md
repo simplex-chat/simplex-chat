@@ -160,6 +160,10 @@ works, the app shows "Add relays to restore message delivery." to the owner and
 "Waiting for channel owner to add relays." to other members in the opened bar,
 and "can't broadcast" in the message field of members who can post.
 
+A chat relay can suspend the delivery of the channel. The relay does not deliver
+the posts sent while its delivery is suspended, also after it resumes the
+delivery.
+
 The relays that the app can use are in **Network & servers**: in the **Chat
 relays** section of a server operator, and in **Your servers**. To add your own
 relay, open **Your servers**, tap **Add server**, then **Chat relay**, paste the
@@ -232,6 +236,15 @@ The owner also edits the channel's name, image and short description with
 **Edit channel profile**, and the message for new subscribers with **Add welcome
 message** (**Welcome message** once it is added). Profile changes are sent to
 subscribers.
+
+## Report a channel
+
+As a subscriber, you can report a channel to the operators of its chat relays:
+
+1. Tap **Report channel to operators** in the chat info.
+2. Choose **Spam**, **Content** or **Other**, and add a text of up to 300
+   characters and 8 lines, if you want.
+3. Tap **Send**.
 
 ## Leave or delete a channel
 

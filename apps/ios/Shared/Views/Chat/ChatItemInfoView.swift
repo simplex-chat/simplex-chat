@@ -516,7 +516,14 @@ struct ChatItemInfoView: View {
             let mss = membersStatuses(memberDeliveryStatuses)
             if !mss.isEmpty {
                 ForEach(mss, id: \.0.groupMemberId) { memberStatus in
-                    memberDeliveryStatusView(memberStatus.0, memberStatus.1, memberStatus.2)
+                    MemberDeliveryStatusView(
+                        member: memberStatus.0,
+                        statusIcon: memberStatus.1.statusIcon(theme.colors.secondary, theme.colors.primary),
+                        statusInfo: memberStatus.1.statusInfo,
+                        sentViaProxy: memberStatus.2
+                    ) { title, text in
+                        alert = .alert(title: title, text: text)
+                    }
                 }
             } else {
                 Text("No delivery information")
@@ -533,32 +540,6 @@ struct ChatItemInfoView: View {
                 return nil
             }
         })
-    }
-
-    private func memberDeliveryStatusView(_ member: GroupMember, _ status: GroupSndStatus, _ sentViaProxy: Bool?) -> some View {
-        HStack{
-            MemberProfileImage(member, size: 30)
-                .padding(.trailing, 2)
-            NameWithBadge(Text(member.chatViewName), member.nameBadge)
-                .lineLimit(1)
-            Spacer()
-            if sentViaProxy == true {
-                Image(systemName: "arrow.forward")
-                    .foregroundColor(theme.colors.secondary).opacity(0.67)
-            }
-            let v = Group {
-                let (image, statusColor) = status.statusIcon(theme.colors.secondary, theme.colors.primary)
-                image.foregroundColor(statusColor)
-            }
-
-            if let (title, text) = status.statusInfo {
-                v.onTapGesture {
-                    alert = .alert(title: title, text: text)
-                }
-            } else {
-                v
-            }
-        }
     }
 
     private func itemInfoShareText() -> String {
@@ -646,6 +627,42 @@ struct ChatItemInfoView: View {
             }
         }
         return shareText.joined(separator: "\n")
+    }
+}
+
+struct MemberDeliveryStatusView: View {
+    @EnvironmentObject var theme: AppTheme
+    var member: GroupMember
+    var statusIcon: (Image, Color)?
+    var statusInfo: (String, String)?
+    var sentViaProxy: Bool?
+    var showStatusInfo: (String, String) -> Void
+
+    var body: some View {
+        HStack{
+            MemberProfileImage(member, size: 30)
+                .padding(.trailing, 2)
+            NameWithBadge(Text(member.chatViewName), member.nameBadge)
+                .lineLimit(1)
+            Spacer()
+            if sentViaProxy == true {
+                Image(systemName: "arrow.forward")
+                    .foregroundColor(theme.colors.secondary).opacity(0.67)
+            }
+            let v = Group {
+                if let (image, statusColor) = statusIcon {
+                    image.foregroundColor(statusColor)
+                }
+            }
+
+            if let (title, text) = statusInfo {
+                v.onTapGesture {
+                    showStatusInfo(title, text)
+                }
+            } else {
+                v
+            }
+        }
     }
 }
 

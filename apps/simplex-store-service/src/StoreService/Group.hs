@@ -12,9 +12,8 @@ module StoreService.Group
     runCmd,
     NamesOn,
     inertGroupConfig,
-    GroupEvent (..),
-    GroupAction (..),
-    groupEvent,
+    GroupEvent,
+    StoreGroupEvent (..),
     reportToGroup,
     hasTracker,
     refreshTracker,
@@ -23,8 +22,6 @@ module StoreService.Group
     trackerDecision,
     codeInTracker,
     fmtTime,
-    noOwnerHint,
-    orphanHint,
   )
 where
 
@@ -36,7 +33,7 @@ import StoreService.Names.Store (CmdSource (..), groupNameCodesIssuedSince)
 import StoreService.Names.Turns (Turns)
 import StoreService.Store (CodeTracker (..), ManagedGroup (..), RevokeResult (..), clearCodeGroupItems, getCodeTracker, getEditableTrackers, getManagedGroup, insertManagedGroup, markOwnerBootstrapped, setCodeGroupItem)
 import StoreService.Store.Invoices (truncateToSecond)
-import Control.Concurrent.STM (TMVar, TQueue, atomically, flushTQueue, readTMVar, readTQueue, readTVarIO, writeTQueue)
+import Control.Concurrent.STM (TMVar, TQueue, atomically, readTQueue, readTVarIO, writeTQueue)
 import Control.Logger.Simple (logError, logNote, logWarn)
 import Control.Monad (forM_, forever, mfilter, replicateM, unless, void)
 import Control.Monad.Except (runExceptT)
@@ -44,7 +41,6 @@ import Data.Bifunctor (bimap)
 import Data.Either (partitionEithers)
 import Data.Functor (($>), (<&>))
 import Data.Int (Int64)
-import Data.List (sortOn)
 import Data.List.NonEmpty (NonEmpty (..))
 import qualified Data.Map.Strict as M
 import Data.Maybe (fromMaybe, isJust, isNothing, listToMaybe, mapMaybe)
@@ -56,23 +52,24 @@ import Data.Time.Format (defaultTimeLocale, formatTime)
 import GHC.Stack (HasCallStack, withFrozenCallStack)
 import Simplex.Chat.Badges.Code (BadgeCode, formatBadgeCode, formatNameCode, parseBadgeCode)
 import Simplex.Chat.Badges.Types (BadgeCodePaymentStatus (..))
+import Simplex.Chat.Bot.ManagedGroup (ManagedGroupConfig (ManagedGroupConfig), ManagedGroupEvent (..), ManagedGroupStore (ManagedGroupStore), createManagedGroup, logUncaught, managedGroupAcceptance, runManagedGroup)
+import qualified Simplex.Chat.Bot.ManagedGroup as MG
 import Simplex.Chat.Bot.Store (withDB')
 import Simplex.Chat.Controller
 import Simplex.Chat.Core (sendChatCmd)
-import Simplex.Chat.Markdown (viewName)
 import Simplex.Chat.Messages
-import Simplex.Chat.Messages.CIContent (CIContent (..), ciContentToText)
+import Simplex.Chat.Messages.CIContent (ciContentToText)
 import Simplex.Chat.Protocol (MsgContent (..), MsgPriority (..))
 import Simplex.Chat.Store.Messages (getGroupChatItem)
-import Simplex.Chat.Store.Profiles (GroupLinkInfo (..))
+import Simplex.Chat.Store.Profiles (GroupLinkInfo)
 import Simplex.Chat.Store.Shared (StoreError (..), getGroupInfo)
 import Simplex.Chat.Types
 import Simplex.Chat.Types.Preferences (GroupPreferences (..), emptyGroupPrefs)
-import Simplex.Chat.Types.Shared (GroupAcceptance (..), GroupMemberRole (..))
+import Simplex.Chat.Types.Shared (GroupAcceptance, GroupMemberRole)
 import Simplex.Chat.View (simplexChatContact)
-import Simplex.Messaging.Agent.Protocol (CreatedConnLink (..), UserId)
+import Simplex.Messaging.Agent.Protocol (CreatedConnLink (..))
 import Simplex.Messaging.Encoding.String (StrEncoding, strEncode)
-import Simplex.Messaging.Util (catchOwn', safeDecodeUtf8, tshow, ($>>=))
+import Simplex.Messaging.Util (safeDecodeUtf8, tshow, ($>>=))
 import System.Exit (exitFailure)
 
 buildGroupProfile :: GroupConfig -> GroupProfile
@@ -96,12 +93,11 @@ ensureManagedGroup cc gc =
     -- The service stops instead, so a restart retries rather than leaving the group unserved.
     Left _ -> logError "badge group lookup failed, stopping" >> exitFailure
     -- The join link is a bearer secret, so it is never logged.
-    Right (Just ManagedGroup {mgGroupId, mgOwnerBootstrapped}) ->
+    Right (Just ManagedGroup {mgGroupId}) ->
       sendChatCmd cc (APIGroupInfo mgGroupId) >>= \case
         Right CRGroupInfo {groupInfo = GroupInfo {membership, groupProfile = p}}
           | memberCurrent membership -> do
               forM_ (inertGroupConfig gc p) logWarn
-              syncServiceProfile cc mgGroupId mgOwnerBootstrapped p
               logNote "badge group ready"
               pure (Just mgGroupId)
           | otherwise -> groupGone
@@ -112,70 +108,28 @@ ensureManagedGroup cc gc =
     Right Nothing ->
       readTVarIO (currentUser cc) >>= \case
         Nothing -> logError "badge group not created: no current user" >> pure Nothing
-        Just User {userId} -> createManagedGroup cc gc userId
+        Just user ->
+          createManagedGroup cc serviceGroupStore user (buildGroupProfile gc) >>= \case
+            Right (GroupInfo {groupId}, _) -> do
+              logNote "badge group created; its join link is in group_link of sx_badge_service_group"
+              pure (Just groupId)
+            Left e -> logError ("badge " <> e) >> pure Nothing
   where
     groupGone = do
       logError "badge group was deleted or the service was removed from it; delete the sx_badge_service_group row and restart to create a new group"
       pure Nothing
 
-createManagedGroup :: ChatController -> GroupConfig -> UserId -> IO (Maybe GroupId)
-createManagedGroup cc gc userId =
-  sendChatCmd cc (APINewGroup userId False (buildGroupProfile gc)) >>= \case
-    Right CRGroupCreated {groupInfo = g@GroupInfo {groupId}} ->
-      sendChatCmd cc (APICreateGroupLink groupId GRMember) >>= \case
-        Right CRGroupLinkCreated {groupLink = GroupLink {connLinkContact}} -> do
-          now <- truncateToSecond <$> getCurrentTime
-          let linkText = groupLinkText connLinkContact
-          withDB' "insertManagedGroup" cc (\db -> insertManagedGroup db groupId linkText now >> clearCodeGroupItems db) >>= \case
-            Right () -> do
-              logNote "badge group created; its join link is in group_link of sx_badge_service_group"
-              pure (Just groupId)
-            Left _ -> logError ("badge group " <> tshow groupId <> " not recorded - " <> orphanHint (groupName' g)) >> pure Nothing
-        r -> logError ("badge group " <> tshow groupId <> " link failed: " <> tshow r <> " - " <> orphanHint (groupName' g)) >> pure Nothing
-    r -> logError ("badge group creation failed: " <> tshow r) >> pure Nothing
-
--- The next start creates another group, so a partly created one is left for the operator to delete.
-orphanHint :: GroupName -> Text
-orphanHint gName = "delete this orphan group with /d #" <> viewName gName <> " in --run-cli mode"
-
--- An existing group gets the current commands, so an upgrade that changes them reaches its members.
-syncServiceProfile :: ChatController -> GroupId -> Bool -> GroupProfile -> IO ()
-syncServiceProfile cc groupId ownerSetUp groupProfile =
-  unless (p' == groupProfile) $
-    sendChatCmd cc (APIUpdateGroupProfile groupId p') >>= \case
-      Right CRGroupUpdated {} -> logNote "badge group profile updated"
-      r -> logError ("badge group profile update failed: " <> tshow r)
+serviceGroupStore :: ManagedGroupStore
+serviceGroupStore = ManagedGroupStore getServiceGroup setServiceGroup markOwnerBootstrapped
   where
-    p' = serviceProfile ownerSetUp groupProfile
+    getServiceGroup db = fmap (\ManagedGroup {mgGroupId, mgOwnerBootstrapped} -> MG.ManagedGroup mgGroupId mgOwnerBootstrapped) <$> getManagedGroup db
+    setServiceGroup db groupId connLinkContact = do
+      now <- truncateToSecond <$> getCurrentTime
+      insertManagedGroup db groupId (groupLinkText connLinkContact) now
+      clearCodeGroupItems db
 
-restoreServiceProfile :: ChatController -> GroupId -> IO ()
-restoreServiceProfile cc groupId =
-  withDB' "getManagedGroup" cc getManagedGroup >>= \case
-    Right (Just ManagedGroup {mgOwnerBootstrapped}) ->
-      sendChatCmd cc (APIGroupInfo groupId) >>= \case
-        Right CRGroupInfo {groupInfo = GroupInfo {groupProfile}} -> syncServiceProfile cc groupId mgOwnerBootstrapped groupProfile
-        r -> logError ("badge group info failed: " <> tshow r)
-    _ -> pure ()
-
-serviceProfile :: Bool -> GroupProfile -> GroupProfile
-serviceProfile ownerSetUp p@GroupProfile {groupPreferences, memberAdmission} =
-  p {groupPreferences = Just (prefs {commands = Just groupCommands} :: GroupPreferences), memberAdmission = admission}
-  where
-    prefs = fromMaybe emptyGroupPrefs groupPreferences
-    admission
-      | ownerSetUp = Just (fromMaybe emptyGroupMemberAdmission memberAdmission) {review = Just MCAll}
-      | otherwise = memberAdmission
-
--- The first joiner is not held for review, as nobody could approve them before the group has an owner.
 joinerAcceptance :: TMVar ChatController -> GroupInfo -> GroupLinkInfo -> Profile -> IO (Either GroupRejectionReason (GroupAcceptance, GroupMemberRole))
-joinerAcceptance startedCC GroupInfo {groupId} GroupLinkInfo {memberRole} _ = do
-  cc <- atomically $ readTMVar startedCC
-  withDB' "getManagedGroup" cc getManagedGroup <&> \managed -> Right (acceptance managed, memberRole)
-  where
-    acceptance = \case
-      Right (Just ManagedGroup {mgGroupId, mgOwnerBootstrapped}) | mgGroupId == groupId && mgOwnerBootstrapped -> GAPendingReview
-      Right _ -> GAAccepted
-      Left _ -> GAPendingReview
+joinerAcceptance startedCC = managedGroupAcceptance startedCC serviceGroupStore
 
 -- Config is applied only at creation, since a group rename is broadcast to every member.
 inertGroupConfig :: GroupConfig -> GroupProfile -> Maybe Text
@@ -198,110 +152,39 @@ groupLinkText (CCLink cReq sLnk_) = maybe (strEncodeTxt (simplexChatContact cReq
 strEncodeTxt :: StrEncoding a => a -> Text
 strEncodeTxt = safeDecodeUtf8 . strEncode
 
-data GroupEvent
-  = GEInGroup GroupId GroupAction
-  | GETracker Int64 BadgeCode
+type GroupEvent = ManagedGroupEvent StoreGroupEvent
+
+data StoreGroupEvent
+  = GETracker Int64 BadgeCode
   | GEReport Text
   deriving (Eq, Show)
-
-data GroupAction
-  = GAJoined
-  | GAProfileUpdated
-  | GACommand GroupMemberRole Text
-  deriving (Eq, Show)
-
--- Support-scope, moderated or blocked, and live items are ignored: the reply would go to the main group,
--- moderation or blocking without Full Delete keeps the content, and a live item holds only partial text.
-groupEvent :: ChatEvent -> Maybe GroupEvent
-groupEvent = \case
-  CEvtJoinedGroupMember {groupInfo = GroupInfo {groupId}} -> Just $ GEInGroup groupId GAJoined
-  CEvtGroupUpdated {toGroup = GroupInfo {groupId}} -> Just $ GEInGroup groupId GAProfileUpdated
-  CEvtNewChatItems {chatItems = AChatItem _ _ (GroupChat GroupInfo {groupId} scope) ChatItem {chatDir = CIGroupRcv m, content = CIRcvMsgContent (MCText t), meta = CIMeta {itemDeleted, itemLive}} : _}
-    | isNothing scope && isNothing itemDeleted && itemLive /= Just True -> Just $ GEInGroup groupId (GACommand (memberRole' m) t)
-  _ -> Nothing
 
 -- A refresh reads the code's count when it runs, so the last one queued shows every claim before it.
 coalesceTrackerRefreshes :: [GroupEvent] -> [GroupEvent]
 coalesceTrackerRefreshes = snd . foldr keepLast (S.empty, [])
   where
     keepLast ev (seen, kept) = case ev of
-      GETracker badgeCodeId _
+      MGEOther (GETracker badgeCodeId _)
         | badgeCodeId `S.member` seen -> (seen, kept)
         | otherwise -> (S.insert badgeCodeId seen, ev : kept)
       _ -> (seen, ev : kept)
 
-logUncaught :: HasCallStack => IO () -> IO ()
-logUncaught a = a `catchOwn'` withFrozenCallStack (logError . tshow)
-
-handleGroupEvent :: ChatController -> Turns -> Maybe Int -> (MoneyCmd -> IO (Either Text Text)) -> (NameListCmd -> IO (Either Text Text)) -> (SaleCmd -> IO (Either Text Text)) -> GroupId -> GroupEvent -> IO ()
-handleGroupEvent cc turns nameCodesPerDay_ runMoney runNameList runSale groupId ev = logUncaught (handle ev)
-  where
-    handle = \case
-      GEInGroup gid action
-        | gid /= groupId -> pure ()
-        | otherwise -> case action of
-            GAJoined -> promoteOwner cc groupId
-            GAProfileUpdated -> restoreServiceProfile cc groupId
-            GACommand role t -> case groupCmdAction role t of
-              RunCmd cmd -> runGroupCmd cc turns nameCodesPerDay_ runMoney runNameList runSale groupId cmd
-              ReplyText txt -> void $ sendGroupText cc groupId "command reply" txt
-              IgnoreMsg -> pure ()
-      GETracker badgeCodeId code -> updateTracker cc groupId badgeCodeId code
-      GEReport report -> void $ sendGroupText cc groupId "report" report
-
 reportToGroup :: Maybe (TQueue GroupEvent) -> Text -> IO ()
-reportToGroup q_ report = forM_ q_ $ \q -> atomically $ writeTQueue q $ GEReport report
-
-promoteFirstOwner :: ChatController -> GroupInfo -> GroupMember -> IO ()
-promoteFirstOwner cc g@GroupInfo {groupId, groupProfile} member =
-  -- The flag is set before promoting, so a retry cannot promote a second owner.
-  withDB' "markOwnerBootstrapped" cc (`markOwnerBootstrapped` groupId) >>= \case
-    Right True -> do
-      sendChatCmd cc (APIMembersRole groupId (groupMemberId' member :| []) GROwner) >>= \case
-        -- The core returns no members when every store update failed.
-        Right CRMembersRoleUser {members = _ : _} -> logNote $ "badge group owner promoted: member " <> tshow (groupMemberId' member)
-        r -> logError $ "badge group owner promotion failed: " <> tshow r <> " - " <> noOwnerHint (groupName' g)
-      syncServiceProfile cc groupId True groupProfile
-    _ -> pure ()
+reportToGroup q_ report = forM_ q_ $ \q -> atomically $ writeTQueue q $ MGEOther $ GEReport report
 
 -- Nothing is a group that is not served, so its events are drained.
 runGroupLane :: ChatController -> Turns -> Maybe Int -> (MoneyCmd -> IO (Either Text Text)) -> (NameListCmd -> IO (Either Text Text)) -> (SaleCmd -> IO (Either Text Text)) -> TQueue GroupEvent -> Maybe GroupId -> IO ()
-runGroupLane cc turns nameCodesPerDay_ runMoney runNameList runSale q groupId_ = case groupId_ of
-  Just groupId -> do
-    promoteOwner cc groupId
-    -- Reconciling precedes the first batch, so queued events write after the correction.
-    reconcileTrackers cc groupId
-    forever $ do
-      evs <- atomically $ (:) <$> readTQueue q <*> flushTQueue q
-      mapM_ (handleGroupEvent cc turns nameCodesPerDay_ runMoney runNameList runSale groupId) (coalesceTrackerRefreshes evs)
+runGroupLane cc turns nameCodesPerDay_ runMoney runNameList runSale q = \case
+  Just _ -> runManagedGroup cc (ManagedGroupConfig serviceGroupStore groupCommands (reconcileTrackers cc) runCommand runEvent coalesceTrackerRefreshes) q
   Nothing -> forever $ void $ atomically (readTQueue q)
-
--- The earliest joined member is promoted, not the one who just joined, so a join the lane never handled
--- (under --run-cli, or lost in a crash) or a failed attempt never hands the group to a later joiner.
-promoteOwner :: ChatController -> GroupId -> IO ()
-promoteOwner cc groupId =
-  withDB' "getManagedGroup" cc getManagedGroup >>= \case
-    Right (Just ManagedGroup {mgOwnerBootstrapped}) ->
-      sendChatCmd cc (APIListMembers groupId) >>= \case
-        Right CRGroupMembers {group = Group {groupInfo = groupInfo@GroupInfo {groupProfile}, members}}
-          -- An owner made by hand only needs the flag set, or promoting would add a second owner.
-          | any (\m -> memberRole' m == GROwner && memberCurrent m) members -> do
-              unless mgOwnerBootstrapped $ void $ withDB' "markOwnerBootstrapped" cc (`markOwnerBootstrapped` groupId)
-              syncServiceProfile cc groupId True groupProfile
-          -- A crash between setting the flag and promoting leaves no owner, and only the operator may retry.
-          | mgOwnerBootstrapped -> logError $ noOwnerHint (groupName' groupInfo)
-          | otherwise -> mapM_ (promoteFirstOwner cc groupInfo) $ listToMaybe $ sortOn groupMemberId' $ filter joined members
-        r -> logError $ "badge group members not listed: " <> tshow r
-    _ -> pure ()
   where
-    -- A member still joining cannot act yet, so it is not a candidate.
-    joined m = memberStatus m `elem` [GSMemConnected, GSMemComplete]
-
--- The live local name, quoted as --run-cli parses it, can differ from the configured one after a name clash or a rename.
-noOwnerHint :: GroupName -> Text
-noOwnerHint gName =
-  "the badge group has no member owner, make one with /mr #" <> viewName gName <> " <member> owner in --run-cli mode"
-    <> ", or a member pending review with /accept member #" <> viewName gName <> " @<member> owner in --run-cli mode"
+    runCommand groupId role t = case groupCmdAction role t of
+      RunCmd cmd -> runGroupCmd cc turns nameCodesPerDay_ runMoney runNameList runSale groupId cmd
+      ReplyText txt -> void $ sendGroupText cc groupId "command reply" txt
+      IgnoreMsg -> pure ()
+    runEvent groupId = \case
+      GETracker badgeCodeId code -> updateTracker cc groupId badgeCodeId code
+      GEReport report -> void $ sendGroupText cc groupId "report" report
 
 runGroupCmd :: ChatController -> Turns -> Maybe Int -> (MoneyCmd -> IO (Either Text Text)) -> (NameListCmd -> IO (Either Text Text)) -> (SaleCmd -> IO (Either Text Text)) -> GroupId -> GroupCmd -> IO ()
 runGroupCmd cc turns nameCodesPerDay_ runMoney runNameList runSale groupId = \case
@@ -441,7 +324,7 @@ hasTracker redeemLimit = redeemLimit > singleUse
 -- Without a lane (--run-cli, or no [group]) it runs here, before the response.
 refreshTracker :: ChatController -> Maybe (TQueue GroupEvent) -> Int64 -> BadgeCode -> IO ()
 refreshTracker cc trackerQ_ badgeCodeId code = case trackerQ_ of
-  Just q -> atomically $ writeTQueue q (GETracker badgeCodeId code)
+  Just q -> atomically $ writeTQueue q (MGEOther $ GETracker badgeCodeId code)
   Nothing -> logUncaught $ withManagedGroup cc $ \groupId -> updateTracker cc groupId badgeCodeId code
 
 updateTracker :: ChatController -> GroupId -> Int64 -> BadgeCode -> IO ()

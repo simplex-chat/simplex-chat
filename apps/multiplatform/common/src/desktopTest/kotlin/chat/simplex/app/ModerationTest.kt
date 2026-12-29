@@ -13,6 +13,7 @@ import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.longClick
@@ -40,6 +41,7 @@ import chat.simplex.common.views.chat.deleteContactDialog
 import chat.simplex.common.views.chat.group.*
 import chat.simplex.common.views.chat.item.FramedItemView
 import chat.simplex.common.views.chat.item.MarkedDeletedItemView
+import chat.simplex.common.views.chat.item.PreviewChatItemView
 import chat.simplex.common.views.chat.item.markedDeletedText
 import chat.simplex.common.views.chatlist.ArchiveContactAction
 import chat.simplex.common.views.chatlist.DeleteAndBanAction
@@ -63,6 +65,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.Instant
+import kotlinx.serialization.decodeFromString
 import java.time.format.FormatStyle
 import kotlin.test.*
 
@@ -86,6 +89,7 @@ class ModerationTest : RecordedApiTest() {
     ChatModel.groupMembers.value = emptyList()
     ChatModel.groupMembersIndexes.value = emptyMap()
     ChatModel.userAddress.value = null
+    ChannelRelaysModel.reset()
   }
 
   @Test
@@ -721,6 +725,76 @@ class ModerationTest : RecordedApiTest() {
   }
 
   @Test
+  fun channelReportRowNeedsRelayThatCanReceiveIt() = recorded("public-group-reports/report") {
+    chatParseMarkdown = { _ -> "{}" }
+    ChatModel.groupMembers.value = previewChannelRelayMembers
+    showGroupInfo(previewSubscriberChannelInfo, mutableStateOf(null))
+    onNodeWithText("Report channel to operators").assertExists()
+    ChatModel.groupMembers.value = previewChannelRelayMembers.map { it.copy(activeConn = null) }
+    waitForIdle()
+    onNodeWithText("Clear chat").assertExists()
+    onNodeWithText("Report channel to operators").assertDoesNotExist()
+  }
+
+  @Test
+  fun channelOwnerHasNoReportRow() = recorded("public-group-reports/report") {
+    chatParseMarkdown = { _ -> "{}" }
+    ChatModel.groupMembers.value = previewChannelRelayMembers
+    showGroupInfo(previewChannelInfo, mutableStateOf(null))
+    onNodeWithText("Clear chat").assertExists()
+    onNodeWithText("Report channel to operators").assertDoesNotExist()
+  }
+
+  @Test
+  fun channelReportSendNeedsReasonAndTextWithinLimit() = recorded("public-group-reports/report") {
+    var sent = 0
+    val reason = mutableStateOf<ReportReason?>(null)
+    val text = mutableStateOf("")
+    showView { ReportChannelView(reason, text, send = { sent++ }, close = {}) }
+    press("Send")
+    assertEquals(0, sent)
+    reason.value = ReportReason.Spam
+    waitForIdle()
+    press("Send")
+    assertEquals(1, sent)
+    text.value = "a".repeat(301)
+    waitForIdle()
+    onNodeWithText("Message too large").assertExists()
+    press("Send")
+    assertEquals(1, sent)
+    text.value = "a".repeat(300)
+    waitForIdle()
+    onNodeWithText("Message too large").assertDoesNotExist()
+    press("Send")
+    assertEquals(2, sent)
+  }
+
+  @Test
+  fun ownerCantBroadcastWithRelaysSuspendedAndRemoved() = recorded("public-group-reports/report") {
+    chatParseMarkdown = { _ -> "{}" }
+    val (suspended, removed) = previewOwnerChannelRelays(suspended = 1)
+    ChannelRelaysModel.set(previewChannelInfo.groupId, listOf(suspended, removed))
+    ChatModel.groupMembers.value = previewChannelRelayMembers.take(2).map {
+      if (it.groupMemberId == removed.groupMemberId) it.copy(memberStatus = GroupMemberStatus.MemRemoved) else it
+    }
+    showView { ComposeViewFor(groupChat(previewChannelInfo), ComposeState(useLinkPreviews = false)) }
+    onNodeWithText("No active relays").assertExists()
+    onNodeWithText("can't broadcast").assertExists()
+  }
+
+  @Test
+  fun relayNoticeMenuHasCopyWithoutReply() = recorded("public-group-reports/report") {
+    val notice = json.decodeFromString<List<API>>(fixtureText("public-group-reports/relay-notices"))
+      .mapNotNull { (it.result as? CR.NewChatItems)?.chatItems?.single()?.chatItem }
+      .first { it.content.text == "Notice: Test *notice*" }
+    setContent { PreviewChatItemView(notice) }
+    onNode(hasText("Notice: Test", substring = true), useUnmergedTree = true).performMouseInput { rightClick() }
+    onNodeWithText("Delete").assertExists()
+    onNodeWithText("Copy").assertExists()
+    onNodeWithText("Reply").assertDoesNotExist()
+  }
+
+  @Test
   fun composeJoinsPreparedGroup() = recorded("bans/connect-group-notice") {
     chatParseMarkdown = { _ -> "{}" }
     val chat = (recordedResult("/_get chat #2 count=0") as CR.ApiChat).chat
@@ -1077,6 +1151,7 @@ class ModerationTest : RecordedApiTest() {
             manageWebPage = {},
             onSearchClicked = {},
             setSimplexName = {},
+            openChannelReport = {},
             deletingItems = remember { mutableStateOf(false) }
           )
         }

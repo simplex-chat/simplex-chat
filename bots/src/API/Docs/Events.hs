@@ -211,6 +211,7 @@ undocumentedEvents =
     "CEvtNewRemoteHost",
     "CEvtNoMemberContactCreating",
     "CEvtNtfMessage",
+    "CEvtPublicGroupReportUpdated",
     "CEvtRcvFileAcceptedSndCancelled", -- only sent with legacy SMP files when they are cancelled
     "CEvtRcvFileProgressXFTP",
     "CEvtRcvStandaloneFileComplete",

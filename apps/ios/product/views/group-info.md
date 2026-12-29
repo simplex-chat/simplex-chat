@@ -199,6 +199,16 @@ New view accessible from channel info, showing relay members (role == `.relay`):
 | Footer | "Chat relays forward messages to channel subscribers." |
 
 Owner sees relay status from `apiGetGroupRelays`; non-owner sees connection status only.
+A relay with `deliverySuspended` is shown as "suspended".
+
+### Channel Report (`ChannelReportNavLink`, `ReportChannelView`, `ChannelReportView`)
+
+| Element | Condition | Description |
+|---|---|---|
+| "Report channel to operators" row | Channel, current membership, not owner, `publicGroupReportedAt` absent, a relay member with `sendMsgEnabled` | NavigationLink to the report screen |
+| "You reported this channel" row | Channel, `publicGroupReportedAt` set | NavigationLink to the report view |
+| Report screen | No stored report, or "Report again" | Reasons "Spam", "Content", "Other"; text "Your report", at most 300 characters and 8 lines, with "Message too large" in red in the footer over either limit; footer "The report is sent to chat relay operators."; "Send", enabled with a reason and a text within the limits |
+| Report view | Stored report | ‹reason› · ‹time›; the text; a row per relay with ✓ sent or ✓✓ recorded by the relay; the legend, or "No relay received the report in 24 hours." and "Report again" when `reportAgain` |
 
 ### Channel Link View (`GroupLinkView` with `isChannel: true`)
 
@@ -250,3 +260,5 @@ Owner sees relay status from `apiGetGroupRelays`; non-owner sees connection stat
 - `Shared/Views/Chat/Group/GroupMentions.swift` -- @mention support in groups
 - `Shared/Views/Chat/Group/ChannelMembersView.swift` -- Channel owners/subscribers list
 - `Shared/Views/Chat/Group/ChannelRelaysView.swift` -- Channel relay status list
+- `Shared/Views/Chat/Group/ReportChannelView.swift` -- Report screen of a channel subscriber
+- `Shared/Views/Chat/Group/ChannelReportView.swift` -- Report view of a channel subscriber

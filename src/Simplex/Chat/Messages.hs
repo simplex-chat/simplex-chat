@@ -1451,6 +1451,15 @@ data MemberDeliveryStatus = MemberDeliveryStatus
   }
   deriving (Eq, Show)
 
+data PublicGroupReport = PublicGroupReport
+  { reason :: ReportReason,
+    text :: Text,
+    sentAt :: UTCTime,
+    relays :: [MemberDeliveryStatus],
+    reportAgain :: Bool
+  }
+  deriving (Show)
+
 data CIModeration = CIModeration
   { moderationId :: Int64,
     moderatorMember :: GroupMember,
@@ -1509,6 +1518,8 @@ instance ToField GroupSndStatus where toField = toField . decodeLatin1 . strEnco
 instance FromField GroupSndStatus where fromField = fromTextField_ $ eitherToMaybe . strDecode . encodeUtf8
 
 $(JQ.deriveJSON defaultJSON ''MemberDeliveryStatus)
+
+$(JQ.deriveJSON defaultJSON ''PublicGroupReport)
 
 $(JQ.deriveJSON defaultJSON ''ChatItemVersion)
 

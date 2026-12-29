@@ -92,12 +92,13 @@ import Simplex.Messaging.Version hiding (version)
 -- 21 - command keywords with any characters (2026-09-27)
 -- 22 - owner-signed relay invitations, group invitations via member connections (2026-10-10)
 -- 23 - link notices restricting reconnection via links, chain address links, message priority, updates as new, edit time limits (2026-10-20)
+-- 24 - reports of public groups to relay operators, relay notices (2026-12-24)
 
 -- This should not be used directly in code, instead use `maxVersion chatVRange` from ChatConfig.
 -- This indirection is needed for backward/forward compatibility testing.
 -- Testing with real app versions is still needed, as tests use the current code with different version ranges, not the old code.
 currentChatVersion :: VersionChat
-currentChatVersion = VersionChat 23
+currentChatVersion = VersionChat 24
 
 -- This should not be used directly in code, instead use `chatVRange` from ChatConfig (see comment above)
 supportedChatVRange :: VersionRangeChat
@@ -153,6 +154,9 @@ groupInvVersion = VersionChat 22
 
 linkNoticeVersion :: VersionChat
 linkNoticeVersion = VersionChat 23
+
+relayReportsVersion :: VersionChat
+relayReportsVersion = VersionChat 24
 
 data ConnectionEntity
   = RcvDirectMsgConnection {entityConnection :: Connection, contact :: Maybe Contact}
@@ -265,6 +269,13 @@ data RelayCapabilities = RelayCapabilities
 defaultRelayCapabilities :: RelayCapabilities
 defaultRelayCapabilities = RelayCapabilities {webDomain = Nothing}
 
+data ChatRelayNotice
+  = CRNSuspended
+  | CRNResumed
+  | CRNText {text :: Text}
+  | CRNUnknown {tag :: Text, json :: J.Object}
+  deriving (Eq, Show)
+
 $(pure [])
 
 instance FromJSON LinkContent where
@@ -290,6 +301,21 @@ instance FromJSON RelayCapabilities where
   parseJSON = $(JQ.mkParseJSON defaultJSON ''RelayCapabilities)
   omittedField = Just defaultRelayCapabilities
 
+instance FromJSON ChatRelayNotice where
+  parseJSON v@(J.Object j) =
+    $(JQ.mkParseJSON (taggedObjectJSON $ dropPrefix "CRN") ''ChatRelayNotice) v
+      <|> CRNUnknown <$> j .: "type" <*> pure j
+  parseJSON invalid =
+    JT.prependFailure "bad ChatRelayNotice, " (JT.typeMismatch "Object" invalid)
+
+instance ToJSON ChatRelayNotice where
+  toJSON = \case
+    CRNUnknown _ j -> J.Object j
+    v -> $(JQ.mkToJSON (taggedObjectJSON $ dropPrefix "CRN") ''ChatRelayNotice) v
+  toEncoding = \case
+    CRNUnknown _ j -> JE.value $ J.Object j
+    v -> $(JQ.mkToEncoding (taggedObjectJSON $ dropPrefix "CRN") ''ChatRelayNotice) v
+
 instance StrEncoding ReportReason where
   strEncode = \case
     RRSpam -> "spam"
@@ -313,6 +339,10 @@ instance FromJSON ReportReason where
 instance ToJSON ReportReason where
   toJSON = strToJSON
   toEncoding = strToJEncoding
+
+instance FromField ReportReason where fromField = fromTextField_ $ eitherToMaybe . strDecode . encodeUtf8
+
+instance ToField ReportReason where toField = toField . safeDecodeUtf8 . strEncode
 
 data LinkNotice = LinkNotice
   { ttl :: Maybe Int64
@@ -514,6 +544,8 @@ data ChatMsgEvent (e :: MsgEncoding) where
   XGrpRelayNew :: ShortLinkContact -> ChatMsgEvent 'Json
   XGrpRelayReject :: RelayRejectionReason -> ChatMsgEvent 'Json
   XGrpRelayCap :: RelayCapabilities -> ChatMsgEvent 'Json
+  XGrpRelayReport :: ReportReason -> Text -> ChatMsgEvent 'Json
+  XGrpRelayNotice :: ChatRelayNotice -> ChatMsgEvent 'Json
   XGrpMemNew :: MemberInfo -> Maybe MsgScope -> Maybe MemberRestrictions -> ChatMsgEvent 'Json
   XGrpMemIntro :: MemberInfo -> Maybe MemberRestrictions -> ChatMsgEvent 'Json
   XGrpMemInv :: MemberId -> IntroInvitation -> ChatMsgEvent 'Json
@@ -1195,6 +1227,8 @@ data CMEventTag (e :: MsgEncoding) where
   XGrpRelayNew_ :: CMEventTag 'Json
   XGrpRelayReject_ :: CMEventTag 'Json
   XGrpRelayCap_ :: CMEventTag 'Json
+  XGrpRelayReport_ :: CMEventTag 'Json
+  XGrpRelayNotice_ :: CMEventTag 'Json
   XGrpMemNew_ :: CMEventTag 'Json
   XGrpMemIntro_ :: CMEventTag 'Json
   XGrpMemInv_ :: CMEventTag 'Json
@@ -1258,6 +1292,8 @@ instance MsgEncodingI e => StrEncoding (CMEventTag e) where
     XGrpRelayNew_ -> "x.grp.relay.new"
     XGrpRelayReject_ -> "x.grp.relay.reject"
     XGrpRelayCap_ -> "x.grp.relay.cap"
+    XGrpRelayReport_ -> "x.grp.relay.report"
+    XGrpRelayNotice_ -> "x.grp.relay.notice"
     XGrpMemNew_ -> "x.grp.mem.new"
     XGrpMemIntro_ -> "x.grp.mem.intro"
     XGrpMemInv_ -> "x.grp.mem.inv"
@@ -1322,6 +1358,8 @@ instance StrEncoding ACMEventTag where
         "x.grp.relay.new" -> XGrpRelayNew_
         "x.grp.relay.reject" -> XGrpRelayReject_
         "x.grp.relay.cap" -> XGrpRelayCap_
+        "x.grp.relay.report" -> XGrpRelayReport_
+        "x.grp.relay.notice" -> XGrpRelayNotice_
         "x.grp.mem.new" -> XGrpMemNew_
         "x.grp.mem.intro" -> XGrpMemIntro_
         "x.grp.mem.inv" -> XGrpMemInv_
@@ -1382,6 +1420,8 @@ toCMEventTag msg = case msg of
   XGrpRelayNew _ -> XGrpRelayNew_
   XGrpRelayReject _ -> XGrpRelayReject_
   XGrpRelayCap _ -> XGrpRelayCap_
+  XGrpRelayReport {} -> XGrpRelayReport_
+  XGrpRelayNotice _ -> XGrpRelayNotice_
   XGrpMemNew {} -> XGrpMemNew_
   XGrpMemIntro _ _ -> XGrpMemIntro_
   XGrpMemInv _ _ -> XGrpMemInv_
@@ -1572,6 +1612,8 @@ appJsonToCM fwdDepth AppMessageJson {v, msgId, event, params} = do
         pure $ XGrpRelayTest challenge sig_
       XGrpRelayNew_ -> XGrpRelayNew <$> p "relayLink"
       XGrpRelayReject_ -> XGrpRelayReject <$> p "reason"
+      XGrpRelayReport_ -> XGrpRelayReport <$> p "reason" <*> p "text"
+      XGrpRelayNotice_ -> XGrpRelayNotice <$> p "notice"
       XGrpMemNew_ -> XGrpMemNew <$> p "memberInfo" <*> opt "scope" <*> opt "memberRestrictions"
       XGrpMemIntro_ -> XGrpMemIntro <$> p "memberInfo" <*> opt "memberRestrictions"
       XGrpMemInv_ -> XGrpMemInv <$> p "memberId" <*> p "memberIntro"
@@ -1648,6 +1690,8 @@ chatToAppMessage chatMsg@ChatMessage {chatVRange, msgId, chatMsgEvent} = case en
         ["challenge" .= B64UrlByteString challenge]
       XGrpRelayNew relayLink -> o ["relayLink" .= relayLink]
       XGrpRelayReject reason -> o ["reason" .= reason]
+      XGrpRelayReport reason text -> o ["reason" .= reason, "text" .= text]
+      XGrpRelayNotice notice -> o ["notice" .= notice]
       XGrpMemNew memInfo scope memRestrictions -> o $ ("memberRestrictions" .=? memRestrictions) $ ("scope" .=? scope) ["memberInfo" .= memInfo]
       XGrpMemIntro memInfo memRestrictions -> o $ ("memberRestrictions" .=? memRestrictions) ["memberInfo" .= memInfo]
       XGrpMemInv memId memIntro -> o ["memberId" .= memId, "memberIntro" .= memIntro]

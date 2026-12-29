@@ -131,7 +131,7 @@
             "localDisplayName": "biz",
             "memberCategory": "user",
             "memberChatVRange": {
-              "maxVersion": 23,
+              "maxVersion": 24,
               "minVersion": 9
             },
             "memberContactId": 1,
@@ -176,6 +176,7 @@
             "memberStatus": "creator",
             "updatedAt": "1970-01-01T00:00:00Z"
           },
+          "relayDeliverySuspended": false,
           "updatedAt": "1970-01-01T00:00:00Z",
           "useRelays": false,
           "userMemberProfileSentAt": "1970-01-01T00:00:00Z"
@@ -385,7 +386,7 @@
             "localDisplayName": "biz",
             "memberCategory": "user",
             "memberChatVRange": {
-              "maxVersion": 23,
+              "maxVersion": 24,
               "minVersion": 9
             },
             "memberContactId": 1,
@@ -430,6 +431,7 @@
             "memberStatus": "deleted",
             "updatedAt": "1970-01-01T00:00:00Z"
           },
+          "relayDeliverySuspended": false,
           "updatedAt": "1970-01-01T00:00:00Z",
           "useRelays": false,
           "userMemberProfileSentAt": "1970-01-01T00:00:00Z"
@@ -641,7 +643,7 @@
               "localDisplayName": "biz",
               "memberCategory": "user",
               "memberChatVRange": {
-                "maxVersion": 23,
+                "maxVersion": 24,
                 "minVersion": 9
               },
               "memberContactId": 1,
@@ -686,6 +688,7 @@
               "memberStatus": "creator",
               "updatedAt": "1970-01-01T00:00:00Z"
             },
+            "relayDeliverySuspended": false,
             "updatedAt": "1970-01-01T00:00:00Z",
             "useRelays": false,
             "userMemberProfileSentAt": "1970-01-01T00:00:00Z"
@@ -695,7 +698,7 @@
               "activeConn": {
                 "agentConnId": "agentConnId",
                 "authErrCounter": 0,
-                "connChatVersion": 23,
+                "connChatVersion": 24,
                 "connId": 2,
                 "connLevel": 0,
                 "connStatus": {
@@ -707,7 +710,7 @@
                 "entityId": 2,
                 "localAlias": "",
                 "peerChatVRange": {
-                  "maxVersion": 23,
+                  "maxVersion": 24,
                   "minVersion": 9
                 },
                 "pqEncryption": false,
@@ -728,7 +731,7 @@
               "localDisplayName": "bob_1",
               "memberCategory": "invitee",
               "memberChatVRange": {
-                "maxVersion": 23,
+                "maxVersion": 24,
                 "minVersion": 9
               },
               "memberContactProfileId": 2,
@@ -979,7 +982,7 @@
               "localDisplayName": "biz",
               "memberCategory": "user",
               "memberChatVRange": {
-                "maxVersion": 23,
+                "maxVersion": 24,
                 "minVersion": 9
               },
               "memberContactId": 1,
@@ -1024,6 +1027,7 @@
               "memberStatus": "creator",
               "updatedAt": "1970-01-01T00:00:00Z"
             },
+            "relayDeliverySuspended": false,
             "updatedAt": "1970-01-01T00:00:00Z",
             "useRelays": false,
             "userMemberProfileSentAt": "1970-01-01T00:00:00Z"
@@ -1033,7 +1037,7 @@
               "activeConn": {
                 "agentConnId": "agentConnId",
                 "authErrCounter": 0,
-                "connChatVersion": 23,
+                "connChatVersion": 24,
                 "connId": 3,
                 "connLevel": 0,
                 "connStatus": {
@@ -1045,7 +1049,7 @@
                 "entityId": 4,
                 "localAlias": "",
                 "peerChatVRange": {
-                  "maxVersion": 23,
+                  "maxVersion": 24,
                   "minVersion": 9
                 },
                 "pqEncryption": false,
@@ -1066,7 +1070,7 @@
               "localDisplayName": "cath_1",
               "memberCategory": "invitee",
               "memberChatVRange": {
-                "maxVersion": 23,
+                "maxVersion": 24,
                 "minVersion": 9
               },
               "memberContactProfileId": 3,
@@ -1316,7 +1320,7 @@
               "localDisplayName": "biz",
               "memberCategory": "user",
               "memberChatVRange": {
-                "maxVersion": 23,
+                "maxVersion": 24,
                 "minVersion": 9
               },
               "memberContactId": 1,
@@ -1361,6 +1365,7 @@
               "memberStatus": "creator",
               "updatedAt": "1970-01-01T00:00:00Z"
             },
+            "relayDeliverySuspended": false,
             "updatedAt": "1970-01-01T00:00:00Z",
             "useRelays": false,
             "userMemberProfileSentAt": "1970-01-01T00:00:00Z"
@@ -1370,7 +1375,7 @@
               "activeConn": {
                 "agentConnId": "agentConnId",
                 "authErrCounter": 0,
-                "connChatVersion": 23,
+                "connChatVersion": 24,
                 "connId": 4,
                 "connLevel": 0,
                 "connStatus": {
@@ -1382,7 +1387,7 @@
                 "entityId": 6,
                 "localAlias": "",
                 "peerChatVRange": {
-                  "maxVersion": 23,
+                  "maxVersion": 24,
                   "minVersion": 9
                 },
                 "pqEncryption": false,
@@ -1403,7 +1408,7 @@
               "localDisplayName": "dan_1",
               "memberCategory": "invitee",
               "memberChatVRange": {
-                "maxVersion": 23,
+                "maxVersion": 24,
                 "minVersion": 9
               },
               "memberContactProfileId": 4,

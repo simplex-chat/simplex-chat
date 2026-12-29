@@ -2031,6 +2031,39 @@ export namespace ChatRef {
   }
 }
 
+export type ChatRelayNotice = 
+  | ChatRelayNotice.Suspended
+  | ChatRelayNotice.Resumed
+  | ChatRelayNotice.Text
+  | ChatRelayNotice.Unknown
+
+export namespace ChatRelayNotice {
+  export type Tag = "suspended" | "resumed" | "text" | "unknown"
+
+  interface Interface {
+    type: Tag
+  }
+
+  export interface Suspended extends Interface {
+    type: "suspended"
+  }
+
+  export interface Resumed extends Interface {
+    type: "resumed"
+  }
+
+  export interface Text extends Interface {
+    type: "text"
+    text: string
+  }
+
+  export interface Unknown extends Interface {
+    type: "unknown"
+    tag: string
+    json: object
+  }
+}
+
 export interface ChatSettings {
   enableNtfs: MsgFilter
   sendRcpts?: boolean
@@ -3093,6 +3126,8 @@ export interface GroupInfo {
   groupId: number // int64
   useRelays: boolean
   relayOwnStatus?: RelayStatus
+  relayDeliverySuspended: boolean
+  publicGroupReportedAt?: string // ISO-8601 timestamp
   localDisplayName: string
   groupProfile: GroupProfile
   localAlias: string
@@ -3328,6 +3363,7 @@ export interface GroupRelay {
   relayStatus: RelayStatus
   relayLink?: string
   relayCap: RelayCapabilities
+  deliverySuspended: boolean
 }
 
 export interface GroupShortLinkData {
@@ -4489,6 +4525,7 @@ export type RcvGroupEvent =
   | RcvGroupEvent.MemberProfileUpdated
   | RcvGroupEvent.NewMemberPendingReview
   | RcvGroupEvent.MsgBadSignature
+  | RcvGroupEvent.RelayNotice
 
 export namespace RcvGroupEvent {
   export type Tag = 
@@ -4509,6 +4546,7 @@ export namespace RcvGroupEvent {
     | "memberProfileUpdated"
     | "newMemberPendingReview"
     | "msgBadSignature"
+    | "relayNotice"
 
   interface Interface {
     type: Tag
@@ -4596,6 +4634,11 @@ export namespace RcvGroupEvent {
 
   export interface MsgBadSignature extends Interface {
     type: "msgBadSignature"
+  }
+
+  export interface RelayNotice extends Interface {
+    type: "relayNotice"
+    notice: ChatRelayNotice
   }
 }
 

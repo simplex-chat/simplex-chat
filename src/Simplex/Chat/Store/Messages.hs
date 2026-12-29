@@ -65,6 +65,7 @@ module Simplex.Chat.Store.Messages
     setChatItemTs,
     setGroupChatItemAsNew,
     updateChatItemSignedMsg,
+    getChatItemInHistory,
     createGroupCIMentions,
     updateGroupCIMentions,
     updateGroupCIUserMention,
@@ -184,7 +185,7 @@ import Simplex.Chat.Store.Shared
 import Simplex.Chat.Types
 import Simplex.Chat.Types.Shared
 import Simplex.Messaging.Agent.Protocol (AgentMsgId, ConnId, MsgMeta (..), UserId)
-import Simplex.Messaging.Agent.Store.AgentStore (firstRow, firstRow', maybeFirstRow)
+import Simplex.Messaging.Agent.Store.AgentStore (firstRow, firstRow', fromOnlyBI, maybeFirstRow)
 import Simplex.Messaging.Agent.Store.Common (withSavepoint)
 import Simplex.Messaging.Agent.Store.DB (BoolInt (..))
 import qualified Simplex.Messaging.Agent.Store.DB as DB
@@ -242,9 +243,9 @@ deleteGroupChatItemsMessages db User {userId} GroupInfo {groupId} = do
   DB.execute db "DELETE FROM chat_item_reactions WHERE group_id = ?" (Only groupId)
   DB.execute db "DELETE FROM chat_items WHERE user_id = ? AND group_id = ? AND item_content_tag != 'chatBanner'" (userId, groupId)
 
-createNewSndMessage :: MsgEncodingI e => DB.Connection -> TVar ChaChaDRG -> ConnOrGroupId -> ChatMsgEvent e -> Maybe MsgSigning -> (SharedMsgId -> EncodedChatMessage) -> ExceptT StoreError IO SndMessage
-createNewSndMessage db gVar connOrGroupId chatMsgEvent msgSigning_ encodeMessage =
-  createWithRandomId' db gVar $ \sharedMsgId ->
+createNewSndMessage :: MsgEncodingI e => DB.Connection -> TVar ChaChaDRG -> ConnOrGroupId -> ChatMsgEvent e -> Maybe MsgSigning -> Maybe SharedMsgId -> (SharedMsgId -> EncodedChatMessage) -> ExceptT StoreError IO SndMessage
+createNewSndMessage db gVar connOrGroupId chatMsgEvent msgSigning_ sharedMsgId_ encodeMessage =
+  createWithMsgId $ \sharedMsgId ->
     case encodeMessage (SharedMsgId sharedMsgId) of
       ECMLarge -> pure $ Left SELargeMsg
       ECMEncoded msgBody -> do
@@ -263,6 +264,9 @@ createNewSndMessage db gVar connOrGroupId chatMsgEvent msgSigning_ encodeMessage
         msgId <- insertedRowId db
         pure $ Right SndMessage {msgId, sharedMsgId = SharedMsgId sharedMsgId, msgBody, signedMsg_}
   where
+    createWithMsgId create = case sharedMsgId_ of
+      Just (SharedMsgId msgIdBytes) -> ExceptT $ create msgIdBytes
+      Nothing -> createWithRandomId' db gVar create
     (connId_, groupId_) = case connOrGroupId of
       ConnectionId connId -> (Just connId, Nothing)
       GroupId groupId -> (Nothing, Just groupId)
@@ -651,7 +655,11 @@ createNewChatItem_ db User {userId} chatDirection showGroupAsSender msgId_ share
       _ -> (Nothing, Nothing)
     includeInHistory :: Bool
     includeInHistory = case groupScope of
-      Just Nothing -> isJust mcTag_ && mcTag_ /= Just MCReport_
+      Just Nothing -> isJust mcTag_ && mcTag_ /= Just MCReport_ && not deliverySuspended
+      _ -> False
+    deliverySuspended :: Bool
+    deliverySuspended = case toChatInfo chatDirection of
+      GroupChat GroupInfo {relayDeliverySuspended} _ -> isTrue relayDeliverySuspended
       _ -> False
     itemViewed :: Bool
     itemViewed = case msgDirection @d of
@@ -2843,6 +2851,10 @@ updateChatItemSignedMsg db itemId signedMsg_ signedByGMId_ =
       Just SignedMsg {chatBinding, signatures, signedBody} ->
         (Just (DB.Binary signedBody), Just chatBinding, Just (DB.Binary (smpEncode signatures)), signedByGMId_)
       Nothing -> (Nothing, Nothing, Nothing, Nothing)
+
+getChatItemInHistory :: DB.Connection -> ChatItemId -> IO Bool
+getChatItemInHistory db itemId =
+  fromMaybe False <$> maybeFirstRow fromOnlyBI (DB.query db "SELECT include_in_history FROM chat_items WHERE chat_item_id = ?" (Only itemId))
 
 -- this function assumes that the group item with correct chat direction already exists,
 -- it should be checked before calling it

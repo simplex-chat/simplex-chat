@@ -5,6 +5,7 @@
 module Simplex.Chat.Terminal.Main where
 
 import Control.Concurrent (forkIO, threadDelay)
+import Control.Concurrent.Async (race_)
 import Control.Concurrent.STM
 import Control.Monad
 import Data.Maybe (fromMaybe)
@@ -22,10 +23,15 @@ import System.IO (BufferMode (..), hSetBuffering, stdout)
 import System.Terminal (withTerminal)
 
 simplexChatCLI :: ChatConfig -> Maybe (ServiceName -> ChatConfig -> ChatOpts -> IO ()) -> IO ()
-simplexChatCLI cfg server_ = do
+simplexChatCLI cfg@ChatConfig {chatHooks} server_ = do
   appDir <- getAppUserDataDirectory "simplex"
-  opts <- getChatOpts appDir "simplex_v1"
-  simplexChatCLI' cfg opts server_
+  opts@ChatOpts {coreOptions = CoreChatOpts {chatRelay}} <- getChatOpts appDir "simplex_v1"
+  if chatRelay
+    then do
+      ccVar <- newEmptyTMVarIO
+      q <- newTQueueIO
+      race_ (runRelayOperatorsCommands ccVar q) $ simplexChatCLI' cfg {chatHooks = relayChatHooks ccVar q chatHooks} opts server_
+    else simplexChatCLI' cfg opts server_
 
 simplexChatCLI' :: ChatConfig -> ChatOpts -> Maybe (ServiceName -> ChatConfig -> ChatOpts -> IO ()) -> IO ()
 simplexChatCLI' cfg opts@ChatOpts {chatCmd, chatCmdLog, chatCmdDelay, chatServerPort, coreOptions = CoreChatOpts {headless}} server_ = do
@@ -50,6 +56,7 @@ simplexChatCLI' cfg opts@ChatOpts {chatCmd, chatCmdLog, chatCmdDelay, chatServer
       (rh, r) <- atomically $ readTBQueue $ outputQ cc
       case r of
         Left _ -> printResponseEvent (rh, Just user) cfg r
+        Right CEvtCustomChatEvent {} -> printResponseEvent (rh, Just user) cfg r
         Right _ -> pure ()
     runCommand user cc = do
       when (chatCmdLog /= CCLNone) . void . forkIO . forever $ do

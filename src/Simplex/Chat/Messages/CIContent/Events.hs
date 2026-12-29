@@ -6,6 +6,7 @@ module Simplex.Chat.Messages.CIContent.Events where
 
 import Data.Aeson (FromJSON (..), ToJSON (..))
 import qualified Data.Aeson.TH as J
+import Simplex.Chat.Protocol (ChatRelayNotice)
 import Simplex.Chat.Types
 import Simplex.Chat.Types.Shared
 import Simplex.Messaging.Agent.Protocol (RatchetSyncState (..), SwitchPhase (..))
@@ -33,6 +34,7 @@ data RcvGroupEvent
   | RGEMemberProfileUpdated {fromProfile :: Profile, toProfile :: Profile} -- CRGroupMemberUpdated
   | RGENewMemberPendingReview
   | RGEMsgBadSignature
+  | RGERelayNotice {notice :: ChatRelayNotice}
   deriving (Show)
 
 data SndGroupEvent

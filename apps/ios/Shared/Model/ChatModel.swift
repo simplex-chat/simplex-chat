@@ -375,6 +375,28 @@ class ChannelRelaysModel: ObservableObject {
     }
 }
 
+class PublicGroupReportModel: ObservableObject {
+    static let shared = PublicGroupReportModel()
+    @Published var groupId: Int64? = nil
+    @Published var report: PublicGroupReport? = nil
+
+    func set(groupId: Int64, report: PublicGroupReport?) {
+        self.groupId = groupId
+        self.report = report
+    }
+
+    func update(_ groupInfo: GroupInfo, _ report: PublicGroupReport) {
+        if groupId == groupInfo.groupId {
+            self.report = report
+        }
+    }
+
+    func reset() {
+        groupId = nil
+        report = nil
+    }
+}
+
 // The badge of whichever profile it was last loaded for, kept current by the badgeChanged event so
 // that a screen already open shows what the renewal worker did with no command behind it.
 class BadgeModel: ObservableObject {

@@ -238,6 +238,12 @@ struct GroupChatInfoView: View {
                         if groupInfo.useRelays && (groupInfo.isOwner || members.contains(where: { $0.wrapped.memberRole == .relay })) {
                             channelRelaysButton()
                         }
+                        if groupInfo.useRelays && (
+                            groupInfo.publicGroupReportedAt != nil
+                            || (!groupInfo.isOwner && groupInfo.membership.memberCurrent && members.contains(where: { $0.wrapped.memberRole == .relay && $0.wrapped.sendMsgEnabled }))
+                        ) {
+                            ChannelReportNavLink(groupInfo: groupInfo)
+                        }
                         clearChatButton()
                         if groupInfo.canDelete {
                             deleteGroupButton()
@@ -758,6 +764,67 @@ struct GroupChatInfoView: View {
                 .navigationBarTitleDisplayMode(.large)
         } label: {
             Label("Chat relays", systemImage: "externaldrive.connected.to.line.below")
+        }
+    }
+
+    struct ChannelReportNavLink: View {
+        @EnvironmentObject var chatModel: ChatModel
+        @ObservedObject private var reportModel = PublicGroupReportModel.shared
+        var groupInfo: GroupInfo
+        @State private var navLinkActive = false
+        @State private var reportAgain = false
+        @State private var reason: ReportReason? = nil
+        @State private var text = ""
+
+        var body: some View {
+            NavigationLink(isActive: $navLinkActive) {
+                channelReport()
+                    .modifier(ThemedBackground(grouped: true))
+                    .navigationBarTitleDisplayMode(.large)
+            } label: {
+                let label: LocalizedStringKey = groupInfo.publicGroupReportedAt != nil ? "You reported this channel" : "Report channel to operators"
+                Label(label, systemImage: "flag")
+            }
+            .onChange(of: navLinkActive) { active in
+                if active {
+                    reportModel.reset()
+                    reportAgain = false
+                    reason = nil
+                    text = ""
+                    Task {
+                        if let (gInfo, report) = await apiGetPublicGroupReport(groupInfo.groupId) {
+                            await MainActor.run {
+                                chatModel.updateGroup(gInfo)
+                                reportModel.set(groupId: gInfo.groupId, report: report)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        @ViewBuilder private func channelReport() -> some View {
+            if reportModel.groupId != groupInfo.groupId {
+                ProgressView()
+            } else if let report = reportModel.report, !reportAgain {
+                ChannelReportView(report: report, relayMember: { chatModel.getGroupMember($0)?.wrapped }) {
+                    reportAgain = true
+                }
+            } else {
+                ReportChannelView(reason: $reason, text: $text) {
+                    if let r = reason {
+                        Task {
+                            if let (gInfo, report) = await apiReportPublicGroup(groupInfo.groupId, reason: r, text: text) {
+                                await MainActor.run {
+                                    chatModel.updateGroup(gInfo)
+                                    reportModel.set(groupId: gInfo.groupId, report: report)
+                                    reportAgain = false
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -1371,6 +1438,38 @@ struct GroupChatInfoView_Members_Previews: PreviewProvider {
         )
         .environmentObject(chatModel)
         .frame(height: 1800)
+    }
+}
+
+private func previewSubscriberChannelInfo(_ groupInfo: GroupInfo) -> some View {
+    var owner = GroupMember.sampleData
+    owner.groupMemberId = 2
+    owner.memberRole = .owner
+    let chatModel = ChatModel()
+    chatModel.groupMembers = ([owner] + previewChannelRelayMembers).map { GMember($0) }
+    return GroupChatInfoView(
+        chat: Chat(chatInfo: .group(groupInfo: groupInfo, groupChatScope: nil), chatItems: []),
+        groupInfo: Binding.constant(groupInfo),
+        scrollToItemId: Binding.constant(nil),
+        composeState: Binding.constant(ComposeState()),
+        onSearch: {},
+        localAlias: ""
+    )
+    .environmentObject(chatModel)
+    .frame(height: 1450)
+}
+
+struct GroupChatInfoView_SubscriberChannel_Previews: PreviewProvider {
+    static var previews: some View {
+        previewSubscriberChannelInfo(previewGroup(.observer, channel: true))
+    }
+}
+
+struct GroupChatInfoView_SubscriberChannelReported_Previews: PreviewProvider {
+    static var previews: some View {
+        var groupInfo = previewGroup(.observer, channel: true)
+        groupInfo.publicGroupReportedAt = previewDate
+        return previewSubscriberChannelInfo(groupInfo)
     }
 }
 

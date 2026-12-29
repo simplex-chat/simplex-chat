@@ -20,6 +20,7 @@ module Simplex.Chat.Store.Delivery
     deleteDoneDeliveryTasks,
     createMsgDeliveryJob,
     getPendingDeliveryJobScopes,
+    hasPendingRelayRemovedJob,
     getNextDeliveryJob,
     updateDeliveryJobStatus,
     setDeliveryJobErrStatus,
@@ -33,7 +34,7 @@ import qualified Data.Aeson as J
 import Data.ByteString.Char8 (ByteString)
 import Data.Int (Int64)
 import qualified Data.List.NonEmpty as L
-import Data.Maybe (isNothing)
+import Data.Maybe (fromMaybe, isNothing)
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Time.Clock (UTCTime, getCurrentTime)
@@ -283,6 +284,23 @@ getPendingDeliveryJobScopes db =
       WHERE failed = 0 AND job_status = ?
     |]
     (Only DJSPending)
+
+hasPendingRelayRemovedJob :: DB.Connection -> GroupInfo -> IO Bool
+hasPendingRelayRemovedJob db GroupInfo {groupId} =
+  fromMaybe False
+    <$> maybeFirstRow
+      fromOnly
+      ( DB.query
+          db
+          [sql|
+            SELECT EXISTS (
+              SELECT 1 FROM delivery_jobs
+              WHERE group_id = ? AND job_scope_spec_tag = ? AND job_status = ? AND failed = 0
+              LIMIT 1
+            )
+          |]
+          (groupId, DJSTRelayRemoved, DJSPending)
+      )
 
 type MessageDeliveryJobRow = (Only Int64) :. DeliveryJobScopeRow :. (Maybe Text, Binary ByteString, BoolInt, Maybe GroupMemberId)
 

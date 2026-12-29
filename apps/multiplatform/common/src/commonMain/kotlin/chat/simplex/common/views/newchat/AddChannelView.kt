@@ -598,15 +598,16 @@ fun chatRelayDisplayName(relay: UserChatRelay): String {
 }
 
 @Composable
-fun RelayStatusIndicator(status: RelayStatus, connFailed: Boolean = false, memberStatus: GroupMemberStatus? = null) {
+fun RelayStatusIndicator(status: RelayStatus, connFailed: Boolean = false, memberStatus: GroupMemberStatus? = null, suspended: Boolean = false) {
   val removed = memberStatus in listOf(GroupMemberStatus.MemLeft, GroupMemberStatus.MemRemoved, GroupMemberStatus.MemGroupDeleted)
   val isRejected = status == RelayStatus.Rejected
-  val color = if (connFailed || removed || isRejected) Color.Red else if (status == RelayStatus.Active) Color.Green else WarningYellow
+  val color = if (connFailed || removed || isRejected || suspended) Color.Red else if (status == RelayStatus.Active) Color.Green else WarningYellow
   val text =
     if (connFailed) generalGetString(MR.strings.relay_status_failed)
     else if (isRejected) generalGetString(MR.strings.relay_status_rejected)
     else if (memberStatus == GroupMemberStatus.MemLeft) generalGetString(MR.strings.relay_conn_status_removed_by_operator)
     else if (removed) generalGetString(MR.strings.relay_conn_status_removed)
+    else if (suspended) generalGetString(MR.strings.relay_delivery_suspended)
     else status.text
   Row(
     verticalAlignment = Alignment.CenterVertically,

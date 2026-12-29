@@ -11,7 +11,7 @@
 module Bots.StoreService.GroupIntegrationTests (badgeGroupIntegrationTests, namesBootTests, namesCodesChatTests, namesRefundChatTests, namesWorkerBootTests) where
 
 import StoreService.Config (BadgeIssuerKey (..), ChainConfig (cChainId, cController, cServiceKey), GroupConfig (..), ListenerConfig (lBadgesPort), NamesConfig (nChain), ServiceConfig (devAcceptUnverifiedStoreReceipts, listener, names), readServiceConfig)
-import StoreService.Group (GroupAction (..), GroupEvent (..), codeInTracker, ensureManagedGroup, fmtTime, joinerAcceptance)
+import StoreService.Group (GroupEvent, StoreGroupEvent (..), codeInTracker, ensureManagedGroup, fmtTime, joinerAcceptance)
 import StoreService.Group.Command (maxUses)
 import StoreService.Names.Codes (issueNameCode, prepaidCodeHash, revokeNameCode)
 import StoreService.Names.Abi (addressWord, selector, uint256)
@@ -66,6 +66,7 @@ import Simplex.Chat.Badges (BadgeType (..))
 import Simplex.Chat.Badges.Ledger (addMonths)
 import Simplex.Chat.Badges.Code (NamePrepaidCode, formatBadgeCode, formatNameCode, nameLength, nameLengthInt, namePrepaidCodeLength, parseBadgeCode, parseNameCode, randomBadgeCode, randomNamePrepaidCode)
 import Simplex.Chat.Badges.Types (BadgeCodePaymentStatus (..))
+import Simplex.Chat.Bot.ManagedGroup (ManagedGroupEvent (..))
 import Simplex.Chat.StoreService
 import Simplex.Chat.Controller (ChatCommand (APIDeleteChatItem, APIGroupInfo), ChatConfig (..), ChatController (..), ChatResponse (CRChatItemsDeleted, CRCustomChatResponse, CRGroupCreated, CRGroupInfo))
 import Simplex.Chat.Core (sendChatCmd, sendChatCmdStr)
@@ -1341,14 +1342,14 @@ testOtherGroupEventIgnored :: HasCallStack => TestParams -> IO ()
 testOtherGroupEventIgnored ps = do
   svc <- prepareGroupService ps
   runGroupService svc $ \cc env gid -> do
-    atomically $ writeTQueue (groupEventQ env) (GEInGroup (gid + 1) (GACommand GROwner "/issue legend"))
+    atomically $ writeTQueue (groupEventQ env) (MGECommand (gid + 1) GROwner "/issue legend")
     awaitLane cc env
     queryColumn cc "SELECT badge_type FROM sx_badge_service_badge_codes" () `shouldReturn` ["supporter" :: Text]
 
 testReportPosted :: HasCallStack => TestParams -> IO ()
 testReportPosted ps =
   withGroupOwner ps $ \_ _ env alice -> do
-    atomically $ writeTQueue (groupEventQ env) (GEReport "store metrics: the listener on port 9300 failed")
+    atomically $ writeTQueue (groupEventQ env) (MGEOther $ GEReport "store metrics: the listener on port 9300 failed")
     awaitOnConsole alice "store metrics: the listener on port 9300 failed"
 
 testBulkIssue :: HasCallStack => TestParams -> IO ()
@@ -1838,7 +1839,7 @@ replayRefresh cc env codeText uses = case parseBadgeCode codeText of
   Nothing -> error $ "not a badge code: " <> T.unpack codeText
   Just code -> do
     badgeCodeId <- trackedCodeId cc uses
-    atomically $ writeTQueue (groupEventQ env) (GETracker badgeCodeId code)
+    atomically $ writeTQueue (groupEventQ env) (MGEOther $ GETracker badgeCodeId code)
 
 getStoredGroup :: ChatController -> IO (Maybe ManagedGroup)
 getStoredGroup cc = withTransaction (chatStore cc) getManagedGroup
@@ -1863,7 +1864,7 @@ awaitLane :: HasCallStack => ChatController -> ServiceState -> IO ()
 awaitLane cc env = do
   ManagedGroup {mgGroupId} <- storedGroup cc
   issued <- codeCount cc
-  atomically $ writeTQueue (groupEventQ env) (GEInGroup mgGroupId (GACommand GROwner "/issue supporter"))
+  atomically $ writeTQueue (groupEventQ env) (MGECommand mgGroupId GROwner "/issue supporter")
   pollUntilTrue $ (> issued) <$> codeCount cc
 
 -- The lane's reply to awaitLane's command reaches each member after every message the lane sent before it.
@@ -1874,7 +1875,7 @@ awaitLaneOnConsoles cc env members = awaitLane cc env >> forM_ members (`awaitOn
 settleLane :: HasCallStack => ChatController -> ServiceState -> Int64 -> IO Text
 settleLane cc env gid = do
   anchoredBefore <- anchored
-  atomically $ writeTQueue (groupEventQ env) (GEInGroup gid (GACommand GROwner ("/issue supporter uses " <> tshow settleUses)))
+  atomically $ writeTQueue (groupEventQ env) (MGECommand gid GROwner ("/issue supporter uses " <> tshow settleUses))
   pollUntilTrue $ (> anchoredBefore) <$> anchored
   extractCode <$> queryOne cc "no settling tracker" settledSql (Only settleUses)
   where

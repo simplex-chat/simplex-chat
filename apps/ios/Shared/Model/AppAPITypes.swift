@@ -76,6 +76,8 @@ enum ChatCommand: ChatCmdProtocol {
     case apiNewPublicGroup(userId: Int64, incognito: Bool, relayIds: [Int64], groupProfile: GroupProfile)
     case apiGetGroupRelays(groupId: Int64)
     case apiAddGroupRelays(groupId: Int64, relayIds: [Int64])
+    case apiGetPublicGroupReport(groupId: Int64)
+    case apiReportPublicGroup(groupId: Int64, reason: ReportReason, text: String)
     case apiAddMember(groupId: Int64, contactId: Int64, memberRole: GroupMemberRole)
     case apiJoinGroup(groupId: Int64)
     case apiAcceptMember(groupId: Int64, groupMemberId: Int64, memberRole: GroupMemberRole)
@@ -296,6 +298,8 @@ enum ChatCommand: ChatCmdProtocol {
             case let .apiNewPublicGroup(userId, incognito, relayIds, groupProfile): return "/_public group \(userId) incognito=\(onOff(incognito)) \(relayIds.map(String.init).joined(separator: ",")) \(encodeJSON(groupProfile))"
             case let .apiGetGroupRelays(groupId): return "/_get relays #\(groupId)"
             case let .apiAddGroupRelays(groupId, relayIds): return "/_add relays #\(groupId) \(relayIds.map(String.init).joined(separator: ","))"
+            case let .apiGetPublicGroupReport(groupId): return "/_get public group report #\(groupId)"
+            case let .apiReportPublicGroup(groupId, reason, text): return "/_report public group #\(groupId) \(reason)" + (text.isEmpty ? "" : " \(text)")
             case let .apiAddMember(groupId, contactId, memberRole): return "/_add #\(groupId) \(contactId) \(memberRole)"
             case let .apiJoinGroup(groupId): return "/_join #\(groupId)"
             case let .apiAcceptMember(groupId, groupMemberId, memberRole): return "/_accept member #\(groupId) \(groupMemberId) \(memberRole.rawValue)"
@@ -506,6 +510,8 @@ enum ChatCommand: ChatCmdProtocol {
             case .apiNewPublicGroup: return "apiNewPublicGroup"
             case .apiGetGroupRelays: return "apiGetGroupRelays"
             case .apiAddGroupRelays: return "apiAddGroupRelays"
+            case .apiGetPublicGroupReport: return "apiGetPublicGroupReport"
+            case .apiReportPublicGroup: return "apiReportPublicGroup"
             case .apiAddMember: return "apiAddMember"
             case .apiJoinGroup: return "apiJoinGroup"
             case .apiAcceptMember: return "apiAcceptMember"
@@ -1053,6 +1059,7 @@ indirect enum ChatResponse2: Decodable, ChatAPIResult {
     case publicGroupCreated(user: UserRef, groupInfo: GroupInfo, groupLink: GroupLink, groupRelays: [GroupRelay])
     case publicGroupCreationFailed(user: UserRef, addRelayResults: [AddRelayResult])
     case groupRelays(user: UserRef, groupInfo: GroupInfo, groupRelays: [GroupRelay])
+    case publicGroupReport(user: UserRef, groupInfo: GroupInfo, report: PublicGroupReport?)
     case groupRelaysAdded(user: UserRef, groupInfo: GroupInfo, groupLink: GroupLink, groupRelays: [GroupRelay])
     case groupRelaysAddFailed(user: UserRef, addRelayResults: [AddRelayResult])
     case sentGroupInvitation(user: UserRef, groupInfo: GroupInfo, contact: Contact, member: GroupMember)
@@ -1117,6 +1124,7 @@ indirect enum ChatResponse2: Decodable, ChatAPIResult {
         case .publicGroupCreated: "publicGroupCreated"
         case .publicGroupCreationFailed: "publicGroupCreationFailed"
         case .groupRelays: "groupRelays"
+        case .publicGroupReport: "publicGroupReport"
         case .groupRelaysAdded: "groupRelaysAdded"
         case .groupRelaysAddFailed: "groupRelaysAddFailed"
         case .sentGroupInvitation: "sentGroupInvitation"
@@ -1175,6 +1183,7 @@ indirect enum ChatResponse2: Decodable, ChatAPIResult {
         case let .publicGroupCreated(u, groupInfo, groupLink, groupRelays): return withUser(u, "groupInfo: \(groupInfo)\ngroupLink: \(groupLink)\ngroupRelays: \(groupRelays)")
         case let .publicGroupCreationFailed(u, addRelayResults): return withUser(u, "addRelayResults: \(addRelayResults)")
         case let .groupRelays(u, groupInfo, groupRelays): return withUser(u, "groupInfo: \(groupInfo)\ngroupRelays: \(groupRelays)")
+        case let .publicGroupReport(u, groupInfo, report): return withUser(u, "groupInfo: \(groupInfo)\nreport: \(String(describing: report))")
         case let .groupRelaysAdded(u, groupInfo, groupLink, groupRelays): return withUser(u, "groupInfo: \(groupInfo)\ngroupLink: \(groupLink)\ngroupRelays: \(groupRelays)")
         case let .groupRelaysAddFailed(u, addRelayResults): return withUser(u, "addRelayResults: \(addRelayResults)")
         case let .sentGroupInvitation(u, groupInfo, contact, member): return withUser(u, "groupInfo: \(groupInfo)\ncontact: \(contact)\nmember: \(member)")
@@ -1271,6 +1280,7 @@ indirect enum ChatEvent: Decodable, ChatAPIResult {
     case groupUpdated(user: UserRef, toGroup: GroupInfo)
     case groupLinkDataUpdated(user: UserRef, groupInfo: GroupInfo, groupLink: GroupLink, groupRelays: [GroupRelay], relaysChanged: Bool)
     case groupRelayUpdated(user: UserRef, groupInfo: GroupInfo, member: GroupMember, groupRelay: GroupRelay)
+    case publicGroupReportUpdated(user: UserRef, groupInfo: GroupInfo, report: PublicGroupReport)
     case newMemberContactReceivedInv(user: UserRef, contact: Contact, groupInfo: GroupInfo, member: GroupMember)
     // receiving file events
     case rcvFileAccepted(user: UserRef, chatItem: AChatItem)
@@ -1356,6 +1366,7 @@ indirect enum ChatEvent: Decodable, ChatAPIResult {
         case .groupUpdated: "groupUpdated"
         case .groupLinkDataUpdated: "groupLinkDataUpdated"
         case .groupRelayUpdated: "groupRelayUpdated"
+        case .publicGroupReportUpdated: "publicGroupReportUpdated"
         case .newMemberContactReceivedInv: "newMemberContactReceivedInv"
         case .rcvFileAccepted: "rcvFileAccepted"
         case .rcvFileAcceptedSndCancelled: "rcvFileAcceptedSndCancelled"
@@ -1444,6 +1455,7 @@ indirect enum ChatEvent: Decodable, ChatAPIResult {
         case let .groupUpdated(u, toGroup): return withUser(u, String(describing: toGroup))
         case let .groupLinkDataUpdated(u, groupInfo, groupLink, groupRelays, relaysChanged): return withUser(u, "groupInfo: \(groupInfo)\ngroupLink: \(groupLink)\ngroupRelays: \(groupRelays)\nrelaysChanged: \(relaysChanged)")
         case let .groupRelayUpdated(u, groupInfo, member, groupRelay): return withUser(u, "groupInfo: \(groupInfo)\nmember: \(member)\ngroupRelay: \(groupRelay)")
+        case let .publicGroupReportUpdated(u, groupInfo, report): return withUser(u, "groupInfo: \(groupInfo)\nreport: \(report)")
         case let .newMemberContactReceivedInv(u, contact, groupInfo, member): return withUser(u, "contact: \(contact)\ngroupInfo: \(groupInfo)\nmember: \(member)")
         case let .rcvFileAccepted(u, chatItem): return withUser(u, String(describing: chatItem))
         case .rcvFileAcceptedSndCancelled: return noDetails

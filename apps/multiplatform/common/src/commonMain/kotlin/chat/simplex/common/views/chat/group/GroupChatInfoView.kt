@@ -207,6 +207,7 @@ fun ModalData.GroupChatInfoView(
             )
           }
       },
+      openChannelReport = { showChannelReport(rhId, groupInfo) },
       onSearchClicked = onSearchClicked,
       deletingItems = deletingItems
     )
@@ -632,6 +633,7 @@ fun ModalData.GroupChatInfoLayout(
   manageGroupLink: () -> Unit,
   manageWebPage: () -> Unit,
   setSimplexName: () -> Unit,
+  openChannelReport: () -> Unit,
   close: () -> Unit = { ModalManager.closeAllModalsEverywhere()},
   onSearchClicked: () -> Unit,
   deletingItems: State<Boolean>
@@ -915,6 +917,11 @@ fun ModalData.GroupChatInfoLayout(
       SectionView {
         if (groupInfo.useRelays && (groupInfo.isOwner || activeSortedMembers.any { it.memberRole == GroupMemberRole.Relay })) {
           ChannelRelaysButton(chat.remoteHostId, groupInfo, showMemberInfo)
+        }
+        if (groupInfo.useRelays && groupInfo.publicGroupReportedAt != null) {
+          ChannelReportButton(MR.strings.you_reported_this_channel, openChannelReport)
+        } else if (groupInfo.useRelays && !groupInfo.isOwner && groupInfo.membership.memberCurrent && activeSortedMembers.any { it.memberRole == GroupMemberRole.Relay && it.sendMsgEnabled }) {
+          ChannelReportButton(MR.strings.report_channel_to_operators, openChannelReport)
         }
         ClearChatButton(clearChat)
         if (groupInfo.canDelete) {
@@ -1439,6 +1446,15 @@ private fun ChannelRelaysButton(rhId: Long?, groupInfo: GroupInfo, showMemberInf
 }
 
 @Composable
+private fun ChannelReportButton(titleId: StringResource, onClick: () -> Unit) {
+  SettingsActionItem(
+    painterResource(MR.images.ic_flag),
+    stringResource(titleId),
+    onClick
+  )
+}
+
+@Composable
 fun EditGroupProfileButton(titleId: StringResource = MR.strings.button_edit_group_profile, onClick: () -> Unit) {
   SettingsActionItem(
     painterResource(MR.images.ic_edit),
@@ -1572,8 +1588,31 @@ fun PreviewBusinessChatInfoLayout() {
   }
 }
 
+@Preview
 @Composable
-private fun ModalData.GroupChatInfoLayoutPreview(chat: Chat, groupInfo: GroupInfo, members: List<GroupMember>) {
+fun PreviewSubscriberChannelInfoLayout() {
+  val modalData = remember { ModalData().apply { appBarHandler.listState = LazyListState(Int.MAX_VALUE) } }
+  SimpleXTheme {
+    ModalView(close = {}, cardScreen = true) {
+      modalData.GroupChatInfoLayoutPreview(previewGroupChat(previewSubscriberChannelInfo), previewSubscriberChannelInfo, previewSubscriberChannelMembers, deletingItems = false)
+    }
+  }
+}
+
+@Preview
+@Composable
+fun PreviewSubscriberChannelInfoLayoutReported() {
+  val modalData = remember { ModalData().apply { appBarHandler.listState = LazyListState(Int.MAX_VALUE) } }
+  SimpleXTheme {
+    ModalView(close = {}, cardScreen = true) {
+      val groupInfo = previewSubscriberChannelInfo.copy(publicGroupReportedAt = previewDate)
+      modalData.GroupChatInfoLayoutPreview(previewGroupChat(groupInfo), groupInfo, previewSubscriberChannelMembers, deletingItems = false)
+    }
+  }
+}
+
+@Composable
+private fun ModalData.GroupChatInfoLayoutPreview(chat: Chat, groupInfo: GroupInfo, members: List<GroupMember>, deletingItems: Boolean = true) {
   GroupChatInfoLayout(
     chat = chat,
     groupInfo = groupInfo,
@@ -1604,7 +1643,8 @@ private fun ModalData.GroupChatInfoLayoutPreview(chat: Chat, groupInfo: GroupInf
     manageWebPage = {},
     onSearchClicked = {},
     setSimplexName = {},
-    deletingItems = remember { mutableStateOf(true) }
+    openChannelReport = {},
+    deletingItems = remember { mutableStateOf(deletingItems) }
   )
 }
 
@@ -1621,6 +1661,22 @@ val previewChannelInfo = previewOwnerGroupInfo.copy(
   useRelays = true,
   groupProfile = GroupProfile.sampleData.copy(displayName = "news", fullName = "News", publicGroup = PublicGroupProfile(GroupType.Channel, groupLink = "", publicGroupId = "news"))
 )
+
+val previewSubscriberChannelInfo = previewChannelInfo.copy(
+  membership = GroupMember.sampleData.copy(memberRole = GroupMemberRole.Observer, memberProfile = LocalProfile.sampleData.copy(displayName = "bob", fullName = "Bob"))
+)
+
+val previewChannelRelayMembers = (1L..3L).map { i ->
+  GroupMember.sampleData.copy(
+    groupMemberId = 10 + i,
+    memberId = "relay$i",
+    memberRole = GroupMemberRole.Relay,
+    localDisplayName = "SimpleX Chat Relay $i",
+    memberProfile = LocalProfile.sampleData.copy(displayName = "SimpleX Chat Relay $i", fullName = "")
+  )
+}
+
+private val previewSubscriberChannelMembers = listOf(GroupMember.sampleData.copy(groupMemberId = 2, memberRole = GroupMemberRole.Owner)) + previewChannelRelayMembers
 
 val previewBanMember = GroupMember.sampleData.copy(groupMemberId = 2, activeConn = Connection.sampleData.copy(peerChatVRange = VersionRange(1, LINK_NOTICE_VERSION)))
 

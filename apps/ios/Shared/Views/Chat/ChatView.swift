@@ -2312,7 +2312,7 @@ struct ChatView: View {
             let alignment: Alignment = alignEnd ? .trailing : .leading
             let markedDeleted = ci.meta.itemDeleted != nil && (!revealed || ci.isDeletedContent)
             let live = composeState.liveMessage != nil
-            let canReply = ci.meta.itemDeleted == nil && !ci.isLiveDummy && !live && !ci.localNote && selectedChatItems == nil && chat.chatInfo.sendMsgEnabled
+            let canReply = ci.meta.itemDeleted == nil && !ci.isLiveDummy && !live && !ci.localNote && !ci.isRelayNotice && selectedChatItems == nil && chat.chatInfo.sendMsgEnabled
             return ZStack(alignment: .trailing) {
                 Image(systemName: "arrowshape.turn.up.left")
                     .font(.system(size: 18))
@@ -2585,6 +2585,9 @@ struct ChatView: View {
                 deleteButton(ci)
             } else if ci.mergeCategory != nil && ((range?.count ?? 0) > 1 || revealed) {
                 if revealed { shrinkButton() } else { expandButton() }
+                deleteButton(ci)
+            } else if ci.isRelayNotice {
+                copyButton(ci)
                 deleteButton(ci)
             } else if ci.showLocalDelete {
                 deleteButton(ci)
