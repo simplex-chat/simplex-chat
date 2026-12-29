@@ -150,8 +150,8 @@ struct CIFileView: View {
     }
 
     private func openFile(_ file: CIFile, _ fileSource: CryptoFile) {
-        if isMarkdownFile(file) {
-            showMarkdownFile(file)
+        if isTextFile(file) {
+            showTextFile(file)
         } else {
             saveCryptoFile(fileSource)
         }

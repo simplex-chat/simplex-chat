@@ -126,6 +126,7 @@ import Simplex.Messaging.Crypto.File (CryptoFile (..), CryptoFileArgs (..))
 import qualified Simplex.Messaging.Crypto.File as CF
 import Simplex.Messaging.Crypto.Ratchet (E2ERatchetParamsUri (..), InitialKeys (..), PQEncryption (..), PQSupport (..), data IKPQOff, data IKPQOn, data PQSupportOff, data PQSupportOn)
 import Simplex.Messaging.Encoding
+import qualified Simplex.Messaging.Encoding.Builder as BB
 import Simplex.Messaging.Encoding.String
 import Simplex.Messaging.Parsers (base64P)
 import Simplex.Messaging.Protocol (AProtoServerWithAuth (..), AProtocolType (..), ErrorType (NAME), MsgFlags (..), NamePricing (..), NameRecord (..), NameRegistration (..), NameReservedReason (..), NameResponse (..), NtfServer, ProtoServerWithAuth (..), ProtocolServer, ProtocolType (..), ProtocolTypeI (..), SProtocolType (..), SubscriptionMode (..), USDCents (..), UserProtocol, userProtocol)
@@ -1288,7 +1289,7 @@ processChatCommand cxt nm = \case
         ownerSig <-
           pure signingKeys $>>= \memberPrivKey ->
             mkLinkOwnerSig memberPrivKey groupLink (Just memberId) <$$> shareChatBinding user toSendRef
-        let text = safeDecodeUtf8 $ strEncode groupLink
+        let text = safeDecodeUtf8 $ strEncodeBytes groupLink
         pure $ CRChatMsgContent user MCChat {text, chatLink = MCLGroup groupLink gp, ownerSig}
   APIShareChatMsgContent _ _ -> throwCmdError "sharing is only supported for public groups"
   APIShareMyAddress toSendRef -> withUser $ \user -> do
@@ -1302,7 +1303,7 @@ processChatCommand cxt nm = \case
             mkLinkOwnerSig privKey connLink Nothing <$$> shareChatBinding user toSendRef
         let business = businessAddress addressSettings
             profile = userProfileDirect user Nothing Nothing True
-            text = safeDecodeUtf8 $ strEncode connLink
+            text = safeDecodeUtf8 $ strEncodeBytes connLink
         pure $ CRChatMsgContent user MCChat {text, chatLink = MCLContact {connLink, profile, business}, ownerSig}
   APIUserRead userId -> withUserId userId $ \user -> withFastStore' (`setUserChatsRead` user) >> ok user
   UserRead -> withUser $ \User {userId} -> processChatCommand cxt nm $ APIUserRead userId
@@ -1564,7 +1565,7 @@ processChatCommand cxt nm = \case
       rejectCReq user = do
         cReq@UserContactRequest {agentInvitationId = AgentInvId invId, contactId_} <-
           withFastStore $ \db -> getContactRequest db user connReqId
-        withAgent $ \a -> rejectContact a NRMInteractive (aUserId user) invId (if notify then Just (strEncode CRRUserRejected) else Nothing)
+        withAgent $ \a -> rejectContact a NRMInteractive (aUserId user) invId (if notify then Just (strEncodeBytes CRRUserRejected) else Nothing)
         ct_ <-
           withFastStore $ \db -> do
             ct_ <- forM contactId_ $ \contactId -> do
@@ -1783,7 +1784,7 @@ processChatCommand cxt nm = \case
       aUserServer :: AProtoServerWithAuth -> CM (AUserServer p)
       aUserServer (AProtoServerWithAuth p' srv) = case testEquality p p' of
         Just Refl -> pure $ AUS SDBNew $ newUserServer srv
-        Nothing -> throwCmdError $ "incorrect server protocol: " <> B.unpack (strEncode srv)
+        Nothing -> throwCmdError $ "incorrect server protocol: " <> B.unpack (strEncodeBytes srv)
   APITestProtoServer userId srv@(AProtoServerWithAuth _ server) -> withUserId userId $ \user -> do
     r <- lift $ withAgent' $ \a -> testProtocolServer a nm (aUserId user) server
     pure $ uncurry (CRServerTestResult user srv) $ either ((,Nothing) . Just) (Nothing,) r
@@ -3589,7 +3590,7 @@ processChatCommand cxt nm = \case
     pure $ CRMemberContactAccepted user ct'
     where
       connectMemberContact user gInfo mConn Contact {activeConn} GroupDirectInvitation {groupDirectInvLink = cReq} =
-        withInvitationLock "connect" (strEncode cReq) $ do
+        withInvitationLock "connect" (strEncodeBytes cReq) $ do
           subMode <- chatReadVar subscriptionMode
           case activeConn of
             -- Nothing is legacy branch for exisiting contacts without prepared connection;
@@ -3848,10 +3849,10 @@ processChatCommand cxt nm = \case
   SwitchRemoteHost rh_ -> CRCurrentRemoteHost <$> switchRemoteHost rh_
   StartRemoteHost rh_ ca_ bp_ -> do
     (localAddrs, remoteHost_, inv@RCSignedInvitation {invitation = RCInvitation {port}}) <- startRemoteHost rh_ ca_ bp_
-    pure CRRemoteHostStarted {remoteHost_, invitation = decodeLatin1 $ strEncode inv, ctrlPort = show port, localAddrs}
+    pure CRRemoteHostStarted {remoteHost_, invitation = decodeLatin1 $ strEncodeBytes inv, ctrlPort = show port, localAddrs}
   StopRemoteHost rh_ -> closeRemoteHost rh_ >> ok_
   DeleteRemoteHost rh -> deleteRemoteHost rh >> ok_
-  StoreRemoteFile rh encrypted_ localPath -> CRRemoteFileStored rh <$> storeRemoteFile rh encrypted_ localPath
+  StoreRemoteFile rh encrypted_ localFile -> CRRemoteFileStored rh <$> storeRemoteFile rh encrypted_ localFile
   GetRemoteFile rh rf -> getRemoteFile rh rf >> ok_
   ConnectRemoteCtrl inv -> withUser_ $ do
     (remoteCtrl_, ctrlAppInfo) <- connectRemoteCtrlURI inv
@@ -4018,7 +4019,7 @@ processChatCommand cxt nm = \case
       _ -> throwCmdError "not supported"
     connectViaInvitation :: User -> IncognitoEnabled -> CreatedLinkInvitation -> Maybe ContactId -> CM (Connection, Maybe Profile)
     connectViaInvitation user@User {userId} incognito (CCLink cReq@(CRInvitationUri crData e2e) sLnk_) contactId_ =
-      withInvitationLock "connect" (strEncode cReq) $ do
+      withInvitationLock "connect" (strEncodeBytes cReq) $ do
         subMode <- chatReadVar subscriptionMode
         lift (withAgent' (`connRequestAgentVersion` cReq)) >>= \case
           Nothing -> throwChatError CEInvalidConnReq
@@ -4055,7 +4056,7 @@ processChatCommand cxt nm = \case
                   CRInvitationUri crData {crScheme = simplexChat} e2e
                 )
     connectViaContact :: User -> Maybe PreparedChatEntity -> IncognitoEnabled -> CreatedLinkContact -> Maybe SharedMsgId -> Maybe (SharedMsgId, MsgContent) -> CM ConnectViaContactResult
-    connectViaContact user@User {userId} preparedEntity_ incognito (CCLink cReq@(CRContactUri crData@ConnReqUriData {crClientData} e2e) sLnk) welcomeSharedMsgId msg_ = withInvitationLock "connectViaContact" (strEncode cReq) $ do
+    connectViaContact user@User {userId} preparedEntity_ incognito (CCLink cReq@(CRContactUri crData@ConnReqUriData {crClientData} e2e) sLnk) welcomeSharedMsgId msg_ = withInvitationLock "connectViaContact" (strEncodeBytes cReq) $ do
       let groupLinkId = crClientData >>= decodeJSON >>= \(CRDataGroup gli) -> Just gli
       -- groupLinkId is Nothing for business chats
       when (isJust msg_ && isJust groupLinkId) $ throwChatError CEConnReqMessageProhibited
@@ -4122,7 +4123,7 @@ processChatCommand cxt nm = \case
     connectContactViaAddress :: User -> IncognitoEnabled -> Contact -> CreatedLinkContact -> CM ChatResponse
     connectContactViaAddress user@User {userId} incognito ct@Contact {contactId, activeConn} (CCLink cReq shortLink) = do
       checkLinkNotice cReq
-      withInvitationLock "connectContactViaAddress" (strEncode cReq) $
+      withInvitationLock "connectContactViaAddress" (strEncodeBytes cReq) $
         case activeConn of
           Nothing -> do
             let pqSup = PQSupportOn
@@ -5034,18 +5035,18 @@ processChatCommand cxt nm = \case
     serverShortLink = \case
       CSLInvitation _ srv lnkId linkKey -> CSLInvitation SLSServer srv lnkId linkKey
       CSLContact _ ct srv linkKey -> CSLContact SLSServer ct srv linkKey
-    mkLinkOwnerSig :: ConnectionModeI m => C.PrivateKeyEd25519 -> ConnShortLink m -> Maybe MemberId -> (ChatBinding, ByteString) -> LinkOwnerSig
+    mkLinkOwnerSig :: ConnectionModeI m => C.PrivateKeyEd25519 -> ConnShortLink m -> Maybe MemberId -> (ChatBinding, SizedBuilder) -> LinkOwnerSig
     mkLinkOwnerSig privKey connLink ownerMemberId (cbTag, bindingData) =
       let ownerId = (\MemberId {unMemberId} -> B64UrlByteString unMemberId) <$> ownerMemberId
-          cb = encodeChatBinding cbTag bindingData
-          ownerSig = C.sign' privKey $ cb <> smpEncode connLink
+          cb = buildBytes $ encodeChatBinding cbTag bindingData
+          ownerSig = C.sign' privKey . buildBytes $ BB.bytes cb <> smpEncode connLink
        in LinkOwnerSig {ownerId, chatBinding = B64UrlByteString cb, ownerSig}
-    shareChatBinding :: User -> SendRef -> CM (Maybe (ChatBinding, ByteString))
+    shareChatBinding :: User -> SendRef -> CM (Maybe (ChatBinding, SizedBuilder))
     shareChatBinding u = \case
       SRDirect contactId -> do
         ct <- withFastStore $ \db -> getContact db cxt u contactId
         forM (contactConn ct) $ \conn ->
-          (CBDirect,) . codeAD <$> withAgent (`getConnectionVerifyCodes` aConnId conn)
+          (CBDirect,) . BB.bytes . codeAD <$> withAgent (`getConnectionVerifyCodes` aConnId conn)
       SRGroup toGroupId _ asGroup -> do
         GroupInfo {groupProfile = GroupProfile {publicGroup}, membership = m} <- withFastStore $ \db -> getGroupInfo db cxt u toGroupId
         pure $ mkBinding m <$> publicGroup
@@ -5056,7 +5057,7 @@ processChatCommand cxt nm = \case
     verifyLinkOwner :: ConnectionModeI m => C.PublicKeyEd25519 -> [OwnerAuth] -> ConnShortLink m -> Maybe LinkOwnerSig -> Maybe OwnerVerification
     verifyLinkOwner rootKey owners connLink =
       fmap $ \LinkOwnerSig {ownerId, chatBinding = B64UrlByteString bindingBytes, ownerSig} ->
-        let signedData = bindingBytes <> smpEncode connLink
+        let signedData = buildBytes $ BB.bytes bindingBytes <> smpEncode connLink
             findOwner (B64UrlByteString oId) = find (\OwnerAuth {ownerId = oId'} -> oId' == oId) owners
          in case maybe (Just rootKey) (fmap ownerKey . findOwner) ownerId of
               Nothing -> OVFailed "unknown owner"
@@ -5481,7 +5482,7 @@ verifyEntityDomain user nm nameType SimplexDomainClaim {domain = StrJSON domain,
             Just (StrJSON oid) -> ownerKey <$> find (\OwnerAuth {ownerId} -> ownerId == oid) owners
       pure $ maybe False (\k -> C.verify' k signature proofPayload) ownerKey_
       where
-        proofPayload = strEncode (Str "simplex_domain_v1", presHeader, domain, ct, srv, key)
+        proofPayload = strEncodeBytes (Str "simplex_domain_v1", presHeader, domain, ct, srv, key)
 
 data ConnectViaContactResult
   = CVRConnectedContact Contact
@@ -6252,7 +6253,7 @@ derivedBadgeAlert now p@UserBadgePurchase {purchaseKind, shown} shownCred b = ca
   where
     endsAt = L.paidThrough b
     issueFailed = (\BadgeIssueError {failedSince} -> alertOf BAIssueFailed failedSince) <$> shownIssueError now p shownCred
-    alertOf kind date = BadgeAlert {kind, episode = safeDecodeUtf8 $ strEncode date, date, price = Nothing}
+    alertOf kind date = BadgeAlert {kind, episode = safeDecodeUtf8 $ strEncodeBytes date, date, price = Nothing}
 
 -- | Only an annual plan is reminded of: with no way to turn reminders off, a monthly one would come every month.
 renewalReminderAt :: BadgeSubscription -> StatementEntry -> Maybe UTCTime
@@ -7325,7 +7326,7 @@ chatCommandP =
       "/start remote host " *> (StartRemoteHost <$> ("new" $> Nothing <|> (Just <$> ((,) <$> A.decimal <*> (" multicast=" *> onOffP <|> pure False)))) <*> optional (A.space *> rcCtrlAddressP) <*> optional (" port=" *> A.decimal)),
       "/stop remote host " *> (StopRemoteHost <$> ("new" $> RHNew <|> RHId <$> A.decimal)),
       "/delete remote host " *> (DeleteRemoteHost <$> A.decimal),
-      "/store remote file " *> (StoreRemoteFile <$> A.decimal <*> optional (" encrypt=" *> onOffP) <* A.space <*> filePath),
+      "/store remote file " *> (StoreRemoteFile <$> A.decimal <*> optional (" encrypt=" *> onOffP) <* A.space <*> cryptoFileP),
       "/get remote file " *> (GetRemoteFile <$> A.decimal <* A.space <*> jsonP),
       ("/connect remote ctrl " <|> "/crc ") *> (ConnectRemoteCtrl <$> strP),
       "/find remote ctrl" $> FindKnownRemoteCtrl,
@@ -7490,7 +7491,7 @@ chatCommandP =
     stringP = T.unpack . safeDecodeUtf8 <$> A.takeByteString
     filePath = stringP
     cryptoFileP = do
-      cfArgs <- optional $ CFArgs <$> (" key=" *> strP <* A.space) <*> (" nonce=" *> strP)
+      cfArgs <- optional $ CFArgs <$> ("key=" *> strP <* A.space) <*> ("nonce=" *> strP <* A.space)
       path <- filePath
       pure $ CryptoFile path cfArgs
     connMsgsP = L.fromList <$> connMsgP `A.sepBy1'` A.char ','

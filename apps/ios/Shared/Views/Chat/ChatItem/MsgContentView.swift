@@ -29,6 +29,7 @@ struct MsgContentView: View {
     @ObservedObject var chat: Chat
     @Environment(\.showTimestamp) var showTimestamp: Bool
     @Environment(\.containerBackground) var containerBackground: UIColor
+    @Environment(\.editCommand) private var editCommand
     @Environment(\.chatLayout) private var chatLayout
     @EnvironmentObject var theme: AppTheme
     var text: String
@@ -154,9 +155,9 @@ struct MsgContentView: View {
             if mt.isLive {
                 s.append(typingIndicator(mt.recent))
             }
-            t = Text(AttributedString(s)) + reserveSpaceForMeta(mt)
+            t = textWithSymbols(s) + reserveSpaceForMeta(mt)
         } else {
-            t = Text(AttributedString(s))
+            t = textWithSymbols(s)
         }
         let bodyFont = UIFont.preferredFont(forTextStyle: textStyle)
         let box = chatLayout == .terminal ? terminalLineBox(font, messageColor.opacity(textAlpha), theme, capsOf: font.pointSize > bodyFont.pointSize ? bodyFont : nil) : nil
@@ -194,16 +195,16 @@ struct MsgContentView: View {
             if mt.isLive {
                 s.append(typingIndicator(mt.recent))
             }
-            t = Text(AttributedString(s)) + reserveSpaceForMeta(mt)
+            t = textWithSymbols(s) + reserveSpaceForMeta(mt)
         } else {
-            t = Text(AttributedString(s))
+            t = textWithSymbols(s)
         }
         let box = chatLayout == .terminal ? terminalLineBox(UIFont.preferredFont(forTextStyle: textStyle), messageColor, theme) : nil
         return msgTextView(r, t, box)
     }
 
     @ViewBuilder private func msgTextView(_ r: MsgTextResult, _ t: Text, _ box: TerminalLineBox?) -> some View {
-        let v = msgTextResultView(r, t, showSecrets: $showSecrets, sendCommand: { cmd in sendCommandMsg(chat, cmd) }, openModal: openModal, lineSpacing: box?.spacing ?? 0)
+        let v = msgTextResultView(r, t, showSecrets: $showSecrets, sendCommand: { cmd in sendCommandMsg(chat, cmd) }, editCommand: editCommand, openModal: openModal, lineSpacing: box?.spacing ?? 0)
         if let box {
             v.modifier(box)
         } else {
@@ -246,13 +247,14 @@ func msgTextResultView(
     _ t: Text,
     showSecrets: Binding<Set<Int>>? = nil,
     sendCommand: ((String) -> Void)? = nil,
+    editCommand: ((String) -> Bool)? = nil,
     openModal: ((Format) -> Void)? = nil,
     centered: Bool = false,
     smallFont: Bool = false,
     lineSpacing: CGFloat = 0
 ) -> some View {
     t.if(r.hasSecrets, transform: hiddenSecretsView)
-        .if(r.handleTaps) { $0.overlay(handleTextTaps(r.string, showSecrets: showSecrets, sendCommand: sendCommand, openModal: openModal, centered: centered, smallFont: smallFont, lineSpacing: lineSpacing)) }
+        .if(r.handleTaps) { $0.overlay(handleTextTaps(r.string, showSecrets: showSecrets, sendCommand: sendCommand, editCommand: editCommand, openModal: openModal, centered: centered, smallFont: smallFont, lineSpacing: lineSpacing)) }
 }
 
 // smallFont parameter is used to pad height, otherwise CTFrameGetLines fails to see them as lines - it's needed if font is not .body
@@ -261,6 +263,7 @@ private func handleTextTaps(
     _ s: NSAttributedString,
     showSecrets: Binding<Set<Int>>? = nil,
     sendCommand: ((String) -> Void)? = nil,
+    editCommand: ((String) -> Bool)? = nil,
     openModal: ((Format) -> Void)? = nil,
     centered: Bool,
     smallFont: Bool,
@@ -340,6 +343,8 @@ private func handleTextTaps(
                     }
                 } else if let sendCommand, let cmd = attrs[commandAttrKey] as? String {
                     sendCommand(cmd)
+                } else if let editCommand, let cmd = attrs[editCommandAttrKey] as? String {
+                    _ = editCommand(cmd)
                 } else if let openModal, let fmt = attrs[modalAttrKey] as? Format {
                     openModal(fmt)
                 }
@@ -356,6 +361,32 @@ func characterIndex(in line: CTLine, at point: CGPoint) -> CFIndex {
     let start = CTLineGetOffsetForStringIndex(line, caret - 1, nil)
     let end = CTLineGetOffsetForStringIndex(line, caret, nil)
     return (min(start, end) ..< max(start, end)).contains(point.x) ? caret - 1 : caret
+}
+
+func textWithSymbols(_ s: NSAttributedString) -> Text {
+    var t = Text(verbatim: "")
+    s.enumerateAttribute(symbolAttrKey, in: NSRange(location: 0, length: s.length)) { symbol, range, _ in
+        let part = s.attributedSubstring(from: range)
+        if let symbol = symbol as? String, let font = part.attribute(.font, at: 0, effectiveRange: nil) as? UIFont, let color = part.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? UIColor {
+            t = t + Text(Image(systemName: symbol)).font(Font(font as CTFont)).foregroundColor(Color(color))
+        } else {
+            t = t + Text(AttributedString(part))
+        }
+    }
+    return t
+}
+
+private func symbolRunDelegate(_ symbol: String, _ font: UIFont) -> CTRunDelegate? {
+    let width = UnsafeMutablePointer<CGFloat>.allocate(capacity: 1)
+    width.initialize(to: UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(font: font))?.size.width ?? 0)
+    var callbacks = CTRunDelegateCallbacks(
+        version: kCTRunDelegateVersion1,
+        dealloc: { $0.deallocate() },
+        getAscent: { _ in 0 },
+        getDescent: { _ in 0 },
+        getWidth: { $0.assumingMemoryBound(to: CGFloat.self).pointee }
+    )
+    return CTRunDelegateCreate(&callbacks, width)
 }
 
 func hiddenSecretsView<V: View>(_ v: V) -> some View {
@@ -384,6 +415,9 @@ private let simplexLinkAttrKey = NSAttributedString.Key("chat.simplex.app.simple
 private let secretAttrKey = NSAttributedString.Key("chat.simplex.app.secret")
 
 private let commandAttrKey = NSAttributedString.Key("chat.simplex.app.command")
+private let editCommandAttrKey = NSAttributedString.Key("chat.simplex.app.editCommand")
+private let symbolAttrKey = NSAttributedString.Key("chat.simplex.app.symbol")
+private let runDelegateAttrKey = NSAttributedString.Key(kCTRunDelegateAttributeName as String)
 private let nameAttrKey = NSAttributedString.Key("chat.simplex.app.name")
 private let modalAttrKey = NSAttributedString.Key("chat.simplex.app.modal")
 let chainAddressAttrKey = NSAttributedString.Key("chat.simplex.app.chainAddress")
@@ -504,6 +538,7 @@ func fullMessage(_ items: [ChatItem], _ opened: ChatItem) -> FullMessage {
 
 struct FullMessageView: View {
     @EnvironmentObject var theme: AppTheme
+    @Environment(\.editCommand) private var editCommand
     @ObservedObject var chat: Chat
     @ObservedObject var im: ItemsModel
     let chatItem: ChatItem
@@ -532,6 +567,13 @@ struct FullMessageView: View {
                     cardColor: item.chatDir.sent ? theme.appColors.sentQuote : theme.appColors.receivedQuote
                 )
                 .environment(\.containerBackground, UIColor(theme.colors.background))
+                .environment(\.editCommand, editCommand.map { edit in
+                    { (cmd: String) in
+                        let edited = edit(cmd)
+                        if edited { close() }
+                        return edited
+                    }
+                })
                 .multilineTextAlignment(rtl ? .trailing : .leading)
                 .frame(maxWidth: .infinity, alignment: rtl ? .trailing : .leading)
                 .padding()
@@ -936,13 +978,25 @@ func messageText(
                     attrs[.font] = italic
                     t = viaHost(smpHosts)
                 }
-            case let .command(cmdStr):
+            case let .command(cmdStr, edit):
                 if !preview && commands {
-                    snippet = snippet ?? UIFont.monospacedSystemFont(ofSize: descr.pointSize, weight: .regular)
-                    attrs[.font] = snippet
+                    let mono = snippet ?? UIFont.monospacedSystemFont(ofSize: descr.pointSize, weight: .regular)
+                    snippet = mono
+                    attrs[.font] = mono
                     t = "/" + cmdStr
                     attrs[.foregroundColor] = uiLinkColor
-                    attrs[commandAttrKey] = t
+                    if edit {
+                        attrs[editCommandAttrKey] = t
+                        let cmd = NSMutableAttributedString(string: t + "\u{2060}", attributes: attrs)
+                        let s = t as NSString
+                        cmd.addAttribute(.kern, value: descr.pointSize / 4, range: s.rangeOfComposedCharacterSequence(at: s.length - 1))
+                        res.append(cmd)
+                        attrs[symbolAttrKey] = "pencil"
+                        attrs[runDelegateAttrKey] = symbolRunDelegate("pencil", mono)
+                        t = "\u{FFFC}"
+                    } else {
+                        attrs[commandAttrKey] = t
+                    }
                     handleTaps = true
                 }
             case let .mention(memberName):

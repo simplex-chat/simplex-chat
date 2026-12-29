@@ -861,6 +861,15 @@ private func waitUntil(_ seconds: TimeInterval, _ condition: () -> Bool) async -
     return true
 }
 
+private func runLoopUntil(_ seconds: TimeInterval, _ condition: () -> Bool) -> Bool {
+    let deadline = Date.now.addingTimeInterval(seconds)
+    while !condition() {
+        if Date.now > deadline { return false }
+        RunLoop.main.run(until: Date.now.addingTimeInterval(0.02))
+    }
+    return true
+}
+
 private func layoutCheckDir(_ env: [String: String]) -> URL {
     URL(fileURLWithPath: env["SNAPSHOT_DIR"] ?? NSTemporaryDirectory() + "snapshots", isDirectory: true)
         .deletingLastPathComponent()
@@ -1119,6 +1128,10 @@ private func previewScenes() -> [SnapshotScene] {
         SnapshotScene(DeleteGroupKeepDialog_Previews.self),
         SnapshotScene(DetermineWidth_Previews.self),
         SnapshotScene(DeveloperView_Previews.self),
+        SnapshotScene(EditCommand_Previews.self, allSizes: true),
+        SnapshotScene(EditCommandChat_Previews.self, device: true),
+        SnapshotScene(EditCommandChatEdited_Previews.self, device: true),
+        SnapshotScene(EditCommandChatReply_Previews.self, device: true),
         SnapshotScene(EmojiItemView_Previews.self, allSizes: true),
         SnapshotScene(FramedCIVoiceView_Previews.self, allSizes: true),
         SnapshotScene(FramedItemView_Deleted_Previews.self, allSizes: true),
@@ -1269,6 +1282,7 @@ private func renderScene(_ scene: SnapshotScene, _ theme: AppTheme, dark: Bool, 
     window.endEditing(true)
     if scene.alert {
         host.presentedViewController?.view.superview?.subviews.forEach { $0.isHidden = false }
+        awaitAlertImage(host.presentedViewController, scene: scene.name)
     }
     removeAnimations(window.layer)
     let format = UIGraphicsImageRendererFormat.default()
@@ -1309,6 +1323,19 @@ private func drawStatusBar(dark: Bool) {
 private func removeAnimations(_ layer: CALayer) {
     layer.removeAllAnimations()
     layer.sublayers?.forEach(removeAnimations)
+}
+
+@MainActor
+private func awaitAlertImage(_ alert: UIViewController?, scene: String) {
+    guard let profileImage = alert.flatMap({ Mirror(reflecting: $0).descendant("profileImage") as? UIView }) else { return }
+    let format = UIGraphicsImageRendererFormat.default()
+    format.scale = 1
+    let renderer = UIGraphicsImageRenderer(bounds: profileImage.bounds, format: format)
+    let blank = renderer.image { _ in }.pngData()
+    let drawn = { renderer.image { profileImage.layer.render(in: $0.cgContext) }.pngData() != blank }
+    if !runLoopUntil(10, drawn) {
+        XCTFail("\(scene): the alert image was not drawn within 10 s")
+    }
 }
 
 private func settle() {
@@ -1621,6 +1648,30 @@ struct ClassicChainAddresses_Previews: PreviewProvider {
 struct TerminalChainAddresses_Previews: PreviewProvider {
     static var previews: some View {
         SnapshotFixtures().chainAddresses(terminal: true)
+    }
+}
+
+struct EditCommand_Previews: PreviewProvider {
+    static var previews: some View {
+        SnapshotFixtures().editCommand()
+    }
+}
+
+struct EditCommandChat_Previews: PreviewProvider {
+    static var previews: some View {
+        SnapshotFixtures().editCommandChat { _ in nil }
+    }
+}
+
+struct EditCommandChatEdited_Previews: PreviewProvider {
+    static var previews: some View {
+        SnapshotFixtures().editCommandChat { _ in ComposeState(message: "/filter 2") }
+    }
+}
+
+struct EditCommandChatReply_Previews: PreviewProvider {
+    static var previews: some View {
+        SnapshotFixtures().editCommandChat { item in ComposeState(message: "Which one is faster?", contextItem: .quotedItem(chatItem: item)) }
     }
 }
 
@@ -2179,6 +2230,12 @@ private final class SnapshotFixtures {
                 .codeBlock(language: nil, content: SegmentRange(from: 4, to: 5))
             ]
         ),
+        "Change /'filter 2'edit or keep /'filter 1'": ParsedMarkdown(formattedText: [
+            FormattedText(text: "Change "),
+            FormattedText(text: "/'filter 2'edit", format: .command(commandStr: "filter 2", edit: true)),
+            FormattedText(text: " or keep "),
+            FormattedText(text: "/'filter 1'", format: .command(commandStr: "filter 1", edit: false))
+        ]),
         "# מה חדש\nגרסה חדשה של האפליקציה\n## תכונות\n| שינוי |\n|---|": ParsedMarkdown(
             formattedText: [
                 FormattedText(text: "# ", format: .markup(token: .headingMark(level: 1))),
@@ -2489,6 +2546,33 @@ private final class SnapshotFixtures {
             chatRows(direct, texts.enumerated().map { i, text in parsed(msg(.directRcv, text, Double(i - texts.count - 2))) }, terminal: terminal)
             chatRows(teamChat, [parsed(signed), parsed(msg(.groupRcv(groupMember: alice), "thanks, or ltc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66snwfdv", -1))], terminal: terminal)
         }
+    }
+
+    func editCommand() -> some View {
+        var bot = contact
+        bot.profile.peerType = .bot
+        return chatRows(.direct(contact: bot), [msg(.directRcv, "Change /'filter 2'edit or keep /'filter 1'", -1)], terminal: false)
+    }
+
+    func editCommandChat(_ draft: (ChatItem) -> ComposeState?) -> some View {
+        var bot = contact
+        bot.profile.peerType = .bot
+        nextId = 8
+        let item = msg(.directRcv, "Change /'filter 2'edit or keep /'filter 1'", -1)
+        let chatModel = ChatModel()
+        chatModel.chatId = "@1"
+        chatModel.draft = draft(item)
+        chatModel.draftChatId = "@1"
+        let im = ItemsModel.shared
+        im.reversedChatItems = [item]
+        return ChatView(
+            chat: Chat(chatInfo: .direct(contact: bot), chatItems: []),
+            im: im,
+            mergedItems: BoxedValue(MergedItems.create(im, [])),
+            floatingButtonModel: FloatingButtonModel(im: im),
+            scrollToItemId: Binding.constant(nil)
+        )
+        .environmentObject(chatModel)
     }
 
     func spacingEdgeItems() -> [ChatItem] {

@@ -37,14 +37,14 @@ import Simplex.Chat.Options
 import Simplex.Chat.Protocol (MsgPriority (..), supportedChatVRange)
 import Simplex.Chat.Terminal.Notification (hideException)
 import Simplex.Chat.Terminal.Output (ChatTerminal (ChatTerminal, activeTo))
-import Simplex.Chat.Types (ContactId, VersionRangeChat, authErrDisableCount, sameVerificationCode, verificationCode, data VersionChat)
+import Simplex.Chat.Types (ChatPeerType (..), ContactId, Profile (peerType), VersionRangeChat, authErrDisableCount, sameVerificationCode, verificationCode, data VersionChat)
 import Simplex.Messaging.Agent.Env.SQLite
 import Simplex.Messaging.Agent.RetryInterval
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import Simplex.Messaging.Client (NetworkTimeout (..), defaultNetworkConfig)
 import Control.Concurrent.STM (atomically, modifyTVar', newTVarIO, readTVarIO)
 import qualified Simplex.Messaging.Crypto as C
-import Simplex.Messaging.Encoding.String (strEncode)
+import Simplex.Messaging.Encoding.String (strEncodeBytes)
 import Simplex.Messaging.Server.Env.STM hiding (subscriptions)
 import Simplex.Messaging.Transport
 import Simplex.Messaging.Util (safeDecodeUtf8)
@@ -95,6 +95,7 @@ chatDirectTests = do
     it "send large message" testLargeMessage
     it "chain addresses in a received message" testChainAddressesMessage
     it "phone link" testPhoneLink
+    it "commands with the edit flag from a bot" testBotEditCommand
     it "initial chat pagination" testChatPaginationInitial
   describe "batch send messages" $ do
     it "send multiple messages api" testSendMulti
@@ -1290,6 +1291,17 @@ testPhoneLink ps =
   withNewTestChat ps "alice" aliceProfile $ \alice ->
     apiFixture "links/phone" alice [] FixtureRequests {frMarkdown = ["+44 7700 900123"], frUris = [], frCommands = []}
 
+testBotEditCommand :: HasCallStack => TestParams -> IO ()
+testBotEditCommand ps = do
+  events <- newTVarIO []
+  withNewTestChat ps "bob" (bobProfile :: Profile) {peerType = Just CPTBot} $ \bob ->
+    withNewTestChatCfgOpts ps testCfg {chatHooks = defaultChatHooks {eventHook = Just $ \_ evt -> evt <$ recordItemEvent events evt}} testOpts {markRead = False} "alice" aliceProfile $ \alice -> do
+      connectUsers alice bob
+      eventsFixture "commands/edit-flag" events $ do
+        bob #> "@alice Change /'filter 2'edit or keep /'filter 1'"
+        alice <# "bob> Change /'filter 2'edit or keep /'filter 1'"
+        (length <$> readTVarIO events) `shouldEventuallyReturn` 1
+
 testSendMulti :: HasCallStack => TestParams -> IO ()
 testSendMulti =
   testChat2 aliceProfile bobProfile $
@@ -2372,8 +2384,8 @@ testSignedServiceRequest =
     alice <### ["chat started", "subscribed 1 connections on server localhost"]
     g <- C.newRandom
     (pub, priv :: C.PrivateKeyEd25519) <- atomically $ C.generateKeyPair g
-    let signKey = B.unpack $ strEncode $ C.StoredPrivateKey priv
-        pubStr = B.unpack $ strEncode pub
+    let signKey = B.unpack $ strEncodeBytes $ C.StoredPrivateKey priv
+        pubStr = B.unpack $ strEncodeBytes pub
     concurrently_
       ( do
           bob ##> ("/_service_request 1 " <> sLink <> " sign_key=" <> signKey <> " {\"ping\":1}")

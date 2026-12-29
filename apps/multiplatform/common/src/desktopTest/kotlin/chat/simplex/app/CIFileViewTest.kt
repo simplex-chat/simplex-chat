@@ -1,16 +1,24 @@
 package chat.simplex.app
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.unit.LayoutDirection
 import chat.simplex.common.model.*
+import chat.simplex.common.model.ChatController.appPrefs
+import chat.simplex.common.platform.appFilesDir
 import chat.simplex.common.ui.theme.SimpleXTheme
 import chat.simplex.common.views.chat.item.CIFileView
+import chat.simplex.common.views.helpers.ModalManager
 import kotlinx.datetime.Instant
 import org.jetbrains.skia.EncodedImageFormat
+import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertFalse
 
@@ -33,6 +41,41 @@ class CIFileViewTest {
     val name = "${Char(0x05D0)}invoice.pdf.exe"
     setContent { fileView(name) }
     onNodeWithText(name).assertExists()
+  }
+
+  @OptIn(ExperimentalTestApi::class)
+  @Test
+  fun testTextAndLogFilesOpenAsText() {
+    val textView = appPrefs.markdownFileTextView.get()
+    appPrefs.markdownFileTextView.set(false)
+    appFilesDir.mkdirs()
+    try {
+      listOf("notes.txt", "app.LOG").forEach { name ->
+        val stored = File(appFilesDir, name).apply { writeText("# title\n*text*") }
+        runComposeUiTest {
+          try {
+            setContent {
+              SimpleXTheme {
+                Box {
+                  CIFileView(CIFile.getSample(fileName = name, fileSize = stored.length(), filePath = name), meta, chatTTL = null, showViaProxy = false, showTimestamp = true, showMenu = mutableStateOf(false), receiveFile = {})
+                  ModalManager.center.showInView()
+                }
+              }
+            }
+            onNodeWithText(name).performClick()
+            waitUntil(timeoutMillis = 5_000) { onAllNodesWithText("# title").fetchSemanticsNodes().isNotEmpty() }
+            onNodeWithText("*text*").assertExists()
+            onNodeWithContentDescription("Text view").assertDoesNotExist()
+            onNodeWithContentDescription("Formatted view").assertDoesNotExist()
+          } finally {
+            runOnIdle { ModalManager.center.closeModals() }
+            stored.delete()
+          }
+        }
+      }
+    } finally {
+      appPrefs.markdownFileTextView.set(textView)
+    }
   }
 
   @Test

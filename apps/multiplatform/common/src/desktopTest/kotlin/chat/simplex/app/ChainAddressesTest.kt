@@ -152,7 +152,7 @@ class ChainAddressesTest : RecordedApiTest() {
     assertEquals(listOf(true, false), chat.chatItems.map { it.messageSigned })
     assertEquals(
       listOf("donate ₿\u00A0bc1q2g…\u20605d4u", "thanks, or ⚠${noBreakSpace}LTC\u00A0ltc1q2…\u2060wfdv (not signed)"),
-      chat.chatItems.map { item -> itemDisplay(item, SimplexLinkMode.DESCRIPTION)!!.parts.joinToString("") { it.first } }
+      chat.chatItems.map { item -> itemDisplay(item, SimplexLinkMode.DESCRIPTION, commands = false)!!.parts.joinToString("") { it.first } }
     )
     setContent {
       Column {

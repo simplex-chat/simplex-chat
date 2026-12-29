@@ -21,6 +21,10 @@ on:
       backend:
         type: boolean
         default: false
+      timeout:
+        description: Minutes the job may run
+        type: number
+        default: 360
 
 permissions:
   contents: read
@@ -40,7 +44,7 @@ jobs:
   ios:
     name: macOS (iOS)
     runs-on: macos-26
-    timeout-minutes: 360
+    timeout-minutes: ${{ inputs.timeout }}
     environment:
       name: ${{ inputs.claude && 'app-sim-claude' || '' }}
       deployment: false
@@ -49,7 +53,7 @@ jobs:
       CLAUDE_CODE_VERSION: 2.1.300
     steps:
       - name: Checkout code
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
 
@@ -158,7 +162,7 @@ jobs:
 
       - name: Upload iOS snapshots
         if: ${{ !cancelled() && (steps.ios-snapshots.outcome == 'failure' || (steps.ios-snapshots.outcome == 'success' && github.event_name == 'workflow_dispatch')) }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: ios-snapshots
           path: ${{ runner.temp }}/ios-snapshots
@@ -203,7 +207,7 @@ jobs:
       - name: Restore toolchain from cache
         id: restore-toolchain
         if: ${{ !cancelled() && steps.toolchain-key.outcome == 'success' }}
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: |
             ~/.ghcup/ghc/${{ env.GHC_VER }}
@@ -214,14 +218,14 @@ jobs:
       - name: Setup Haskell
         id: setup-haskell
         if: ${{ !cancelled() && (env.BUILD_CORE == 'true' || env.BUILD_BACKEND == 'true') }}
-        uses: simplex-chat/setup-haskell-action@v2
+        uses: simplex-chat/setup-haskell-action@d9b5b3fcf7ca56b8fe585c9b77d3b0ce466affd2
         with:
           ghc-version: ${{ env.GHC_VER }}
           cabal-version: ${{ env.CABAL_VER }}
 
       - name: Save toolchain to cache
         if: ${{ !cancelled() && github.event_name == 'push' && steps.setup-haskell.outcome == 'success' && steps.restore-toolchain.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: |
             ~/.ghcup/ghc/${{ env.GHC_VER }}
@@ -240,7 +244,7 @@ jobs:
       - name: Restore core build from cache
         id: core-cache
         if: ${{ !cancelled() && env.BUILD_CORE == 'true' }}
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: |
             ${{ steps.setup-haskell.outputs.cabal-store }}
@@ -266,7 +270,7 @@ jobs:
 
       - name: Save core build to cache
         if: ${{ !cancelled() && github.event_name == 'push' && steps.build-core.outcome == 'success' }}
-        uses: actions/cache/save@v4
+        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
         with:
           path: |
             ${{ steps.setup-haskell.outputs.cabal-store }}
@@ -275,7 +279,7 @@ jobs:
 
       - name: Upload core library
         if: ${{ !cancelled() && steps.build-core.outcome == 'success' }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: ${{ steps.names.outputs.core }}
           path: ~/Downloads/${{ env.CORE_PKG }}
@@ -285,7 +289,7 @@ jobs:
 
       - name: Download core library
         if: ${{ !cancelled() && (inputs.core || inputs.claude) && env.BUILD_CORE != 'true' }}
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: ${{ steps.names.outputs.core }}
           path: ~/Downloads
@@ -306,7 +310,7 @@ jobs:
 
       - name: Upload backend
         if: ${{ !cancelled() && steps.build-backend.outcome == 'success' }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: ${{ steps.names.outputs.backend }}
           path: ~/Downloads/${{ env.BACKEND_PKG }}
@@ -316,7 +320,7 @@ jobs:
 
       - name: Download backend
         if: ${{ !cancelled() && inputs.backend && env.BUILD_BACKEND != 'true' }}
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: ${{ steps.names.outputs.backend }}
           path: ~/Downloads
@@ -358,7 +362,7 @@ jobs:
 
       - name: Upload app
         if: ${{ !cancelled() && steps.app.outcome == 'success' }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: ios-sim-app
           path: ${{ runner.temp }}/SimpleX.app.tar.gz
@@ -384,7 +388,7 @@ jobs:
 
       - name: Upload smoke test results
         if: ${{ !cancelled() && steps.smoke.outcome != 'skipped' }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: ios-sim-smoke-test
           path: ${{ runner.temp }}/smoke-test
@@ -396,24 +400,11 @@ jobs:
         if: ${{ !cancelled() && inputs.nix }}
         timeout-minutes: 300
         shell: bash
-        run: |
-          curl --proto '=https' --tlsv1.2 -sSf -o "$RUNNER_TEMP/install" https://releases.nixos.org/nix/nix-2.35.6/install
-          echo "6f7bf206efb54cd4941fb274930dbc74fdfc16fcb06757ef261c8d7d69cfd60e  $RUNNER_TEMP/install" | shasum -a 256 -c
-          cat > "$RUNNER_TEMP/nix.conf" << EOF
-          experimental-features = nix-command flakes
-          max-jobs = auto
-          cores = 0
-          substituters = https://cache.nixos.org https://cache.zw3rk.com https://cache.iog.io
-          trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= loony-tools:pr9m4BkM/5/eSTZlkQyRt57Jz7OMBxNSUiMC4FkcNfk= hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ=
-          EOF
-          sh "$RUNNER_TEMP/install" --daemon --yes --no-channel-add --nix-extra-conf-file "$RUNNER_TEMP/nix.conf"
-          /nix/var/nix/profiles/default/bin/nix build -L --out-link "$RUNNER_TEMP/result" '.#hydraJobs.aarch64-darwin."aarch64-darwin-ios:lib:simplex-chat"'
-          mkdir "$RUNNER_TEMP/core"
-          cp "$RUNNER_TEMP"/result/pkg-ios-aarch64-swift-json.zip "$RUNNER_TEMP/core"
+        run: scripts/ci/ios-nix-core.sh "$RUNNER_TEMP/core"
 
       - name: Upload iOS core
         if: ${{ !cancelled() && steps.ios-core.outcome == 'success' }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: ios-core-nix
           path: ${{ runner.temp }}/core/pkg-ios-aarch64-swift-json.zip
@@ -468,7 +459,7 @@ jobs:
 
       - name: Upload Claude test results
         if: ${{ !cancelled() && steps.claude-smoke.outcome != 'skipped' }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: ios-sim-claude-test
           path: ${{ runner.temp }}/claude-test
@@ -477,7 +468,7 @@ jobs:
 
       - name: Upload backend logs
         if: ${{ !cancelled() && steps.backend.outcome != 'skipped' }}
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: ios-sim-backend-logs
           path: |

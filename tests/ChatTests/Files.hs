@@ -85,6 +85,7 @@ chatFileTests = do
     it "delete agent file when file user is missing during upload" testXFTPMissingUserDuringUpload
     it "complete upload before chat is suspended" testXFTPSuspendDuringUpload
     it "record upload: send text" testXFTPRecordSendText
+    it "record upload: send large text" testXFTPRecordSendLargeText
     it "record upload: send file" testXFTPRecordSendFile
     it "record upload: send group file" testXFTPRecordSendGroupFile
     it "record upload: complete" testXFTPRecordUploadComplete
@@ -875,7 +876,7 @@ testXFTPFileTransferEncrypted =
       alice <## "completed uploading file 1 (test.pdf) for bob"
       bob <## "completed receiving file 1 (test.pdf) from alice"
       Just (CFArgs key nonce) <- J.decode . LB.pack <$> getTermLine bob
-      Right dest <- chatReadFile (bobDir <> "test.pdf") (strEncode key) (strEncode nonce)
+      Right dest <- chatReadFile (bobDir <> "test.pdf") (strEncodeBytes key) (strEncodeBytes nonce)
       LB.length dest `shouldBe` fromIntegral srcLen
       LB.toStrict dest `shouldBe` src
 
@@ -1283,6 +1284,14 @@ testXFTPRecordSendText =
     apiFixture "files/send-text" alice [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_send @2 json [{\"msgContent\": {\"type\": \"text\", \"text\": \"hi\"}}]"]}
     bob <# "alice> hi"
 
+testXFTPRecordSendLargeText :: HasCallStack => TestParams -> IO ()
+testXFTPRecordSendLargeText =
+  testChat2 aliceProfile bobProfile $ \alice bob -> do
+    connectUsers alice bob
+    apiFixture "files/send-large-text" alice [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_send @2 json [{\"msgContent\": {\"type\": \"text\", \"text\": \"" <> replicate 16001 'a' <> "\"}}]"]}
+    alice #> "@bob hi"
+    bob <# "alice> hi"
+
 testXFTPRecordSendFile :: HasCallStack => TestParams -> IO ()
 testXFTPRecordSendFile =
   testChat2 aliceProfile bobProfile $ \alice bob -> do
@@ -1636,7 +1645,7 @@ testXFTPRcvRelaysNotApproved ps = do
           _ -> pure ()
         pure evt
       fileStatus' :: MsgDirectionI d => ChatItem c d -> Maybe B.ByteString
-      fileStatus' ChatItem {file} = (\CIFile {fileStatus} -> strEncode fileStatus) <$> file
+      fileStatus' ChatItem {file} = (\CIFile {fileStatus} -> strEncodeBytes fileStatus) <$> file
   withNewTestChat ps "alice" aliceProfile $ \alice ->
     withNewTestChatCfg ps testCfg {chatHooks = defaultChatHooks {eventHook = Just hook}} "bob" bobProfile $ \bob -> withXFTPServer ps $ do
       connectUsers alice bob

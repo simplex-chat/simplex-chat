@@ -217,7 +217,7 @@ testPreviewsFixture ps = do
     execChatCommand' (APIAcceptConditions conditionsId $ L.fromList [opId | ServerOperator {operatorId = DBEntityId opId, enabled = True} <- serverOperators]) 0 `runReaderT` cc
   Right (CRUserServers _ userServers) <- execChatCommand' (APIGetUserServers 1) 0 `runReaderT` cc
   let userServersJSON = LB.unpack $ J.encode userServers
-  responses <- fixtureResponses cc FixtureRequests {frMarkdown = "hello" : chainAddressTexts, frUris = [], frCommands = startCommands <> previewCommands <> ["/_validate_servers 1 " <> userServersJSON]}
+  responses <- fixtureResponses cc FixtureRequests {frMarkdown = "hello" : "/filter 2" : "Which one is faster?" : chainAddressTexts, frUris = [], frCommands = startCommands <> previewCommands <> ["/_validate_servers 1 " <> userServersJSON]}
   servers <- mapM (\s -> (JK.fromString s J..=) <$> (either fail pure (J.eitherDecode $ chatParseServer $ BS.pack s) :: IO J.Value)) serverAddresses
   validNames <- mapM (\n -> (JK.fromString n J..=) <$> (peekCString =<< cChatValidName =<< newCString n)) [""]
   jsonLengths <- mapM (\s -> (JK.fromString s J..=) . (fromIntegral :: CInt -> Int) <$> (cChatJsonLength =<< newCString s)) [""]
@@ -344,7 +344,7 @@ testMediaApi ps = do
   cc <- newStablePtr c
   key <- atomically $ C.randomBytes 32 g
   frame <- atomically $ C.randomBytes 100 g
-  let keyStr = strEncode key
+  let keyStr = strEncodeBytes key
       reserved = B.replicate (C.authTagSize + C.gcmIVSize) 0
       frame' = frame <> reserved
   Right encrypted <- runExceptT $ chatEncryptMedia cc keyStr frame'
@@ -359,7 +359,7 @@ testMediaCApi ps = do
   cc <- newStablePtr c
   key <- atomically $ C.randomBytes 32 g
   frame <- atomically $ C.randomBytes 100 g
-  let keyStr = strEncode key
+  let keyStr = strEncodeBytes key
       reserved = B.replicate (C.authTagSize + C.gcmIVSize) 0
       frame' = frame <> reserved
   encrypted <- test (cChatEncryptMedia cc) keyStr frame'
@@ -627,4 +627,4 @@ jDecode :: FromJSON a => String -> IO (Maybe a)
 jDecode = pure . J.decode . LB.pack
 
 encodedCString :: StrEncoding a => a -> IO CString
-encodedCString = newCAString . BS.unpack . strEncode
+encodedCString = newCAString . BS.unpack . strEncodeBytes
