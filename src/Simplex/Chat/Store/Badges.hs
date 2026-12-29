@@ -63,6 +63,7 @@ import Control.Concurrent.STM (TVar, atomically)
 import Control.Monad (forM, forM_, join, when)
 import Crypto.Random (ChaChaDRG)
 import qualified Data.Aeson as J
+import qualified Data.ByteString.Base64.URL as U
 import Data.ByteString.Char8 (ByteString)
 import qualified Data.ByteString.Lazy.Char8 as LB
 import Data.Int (Int64)
@@ -83,7 +84,7 @@ import Simplex.Messaging.Agent.Protocol (UserId)
 import Simplex.Messaging.Agent.Store.DB (Binary (..), BoolInt (..), fromTextField_)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import qualified Simplex.Messaging.Crypto as C
-import Simplex.Messaging.Encoding.String (TextEncoding (..), strEncode)
+import Simplex.Messaging.Encoding.String (TextEncoding (..))
 import Simplex.Messaging.Util (decodeJSON, maybeFirstRow, maybeFirstRow', safeDecodeUtf8)
 
 #if defined(dbPostgres)
@@ -570,7 +571,7 @@ storeBadgeIssuance db g badgePurchaseId entryId credential now =
   getIssuedPeriod db badgePurchaseId entryId >>= \case
     Nothing -> pure False
     Just (periodStart, periodEnd) -> do
-      issuanceId <- safeDecodeUtf8 . strEncode <$> atomically (C.randomBytes 16 g)
+      issuanceId <- safeDecodeUtf8 . U.encode <$> atomically (C.randomBytes 16 g)
       DB.execute
         db
         [sql|
