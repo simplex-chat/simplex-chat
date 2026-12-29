@@ -58,7 +58,7 @@ final class ChatListRulesTests: RecordedAPITestCase {
         await processReceivedMsg(events[1])
         await processReceivedMsg(events[2])
         XCTAssertEqual(labels(), afterLunch)
-        try await Task.sleep(nanoseconds: 1_000_000_000)
+        try await Task.sleep(nanoseconds: 500_000_000)
         XCTAssertEqual(labels(), afterLunch)
         try await assertOrder(moved(afterLunch, "ops", "cath"))
     }

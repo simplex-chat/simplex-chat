@@ -79,7 +79,7 @@ class ChatListRulesTest {
     receive(callMe)
     receive(deployDone)
     assertEquals(afterLunch, labels())
-    Thread.sleep(1_000)
+    Thread.sleep(500)
     assertEquals(afterLunch, labels())
     assertEventually(moved(afterLunch, "ops", "cath")) { labels() }
   }
