@@ -69,7 +69,7 @@ import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.BBS (bbsKeyGen)
 import Simplex.Messaging.Client (data NRMInteractive)
 import Simplex.Messaging.Crypto.Ratchet (data IKPQOff, data PQEncOff, data PQSupportOff)
-import Simplex.Messaging.Encoding.String (strDecode, strEncode)
+import Simplex.Messaging.Encoding.String (strDecode, strEncodeBytes)
 import Simplex.Messaging.Protocol (MsgFlags (..), SubscriptionMode (..))
 import Simplex.Messaging.Server.Env.STM hiding (subscriptions)
 import Simplex.Messaging.Transport
@@ -13538,7 +13538,7 @@ testRelayLinkBlockedOwnServer ps =
           (shortLink, fullLink) <- prepareChannel1Relay "team" alice bob
           memberJoinChannel "team" [bob] [alice] shortLink fullLink cath
           [Only (Binary sndId)] <- withCCAgentTransaction alice $ \db -> DB.query_ db "SELECT snd_id FROM rcv_queues WHERE link_id IS NOT NULL"
-          let linkQueue = B.unpack $ strEncode (sndId :: ByteString)
+          let linkQueue = B.unpack $ strEncodeBytes (sndId :: ByteString)
               blockLink = do
                 [_, r] <- controlPortCommands ["auth admin", "block " <> linkQueue <> " reason=spam"]
                 r `shouldStartWith` "ok, queue blocked"

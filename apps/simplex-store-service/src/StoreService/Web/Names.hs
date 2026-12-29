@@ -13,6 +13,7 @@ import Control.Monad.IO.Class (liftIO)
 import Data.Aeson ((.=))
 import qualified Data.Aeson as J
 import qualified Data.Aeson.TH as JQ
+import qualified Data.ByteString.Base64.URL as B64U
 import qualified Data.ByteString.Lazy as LB
 import Data.Int (Int64)
 import Data.List.NonEmpty (NonEmpty (..))
@@ -113,7 +114,7 @@ nameCheckApp http OrdersEnv {oeStore, oeConfig = NamesConfig {nDappOrigins = dap
     listedOrHeld label = anyM [unavailableName oeUnavailable label, isJust <$> withTransaction oeStore (`labelHolder` labelHash label)]
 
 sessionHandler :: HttpEnv -> Request -> Respond -> IO ResponseReceived
-sessionHandler http _ respond = newSession http >>= \session -> respond $ jsonResponse status200 $ J.object ["session" .= decodeLatin1 (strEncode session)]
+sessionHandler http _ respond = newSession http >>= \session -> respond $ jsonResponse status200 $ J.object ["session" .= decodeLatin1 (B64U.encode session)]
 
 data NameRequest = NameRequest
   { binding :: RequestKeyBinding,
