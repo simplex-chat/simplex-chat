@@ -317,8 +317,8 @@ data ProofPresHeader
   deriving (Eq, Show)
 
 instance ToJSON ProofPresHeader where
-  toJSON = toJSON . BBSPresHeader . buildBytes . strEncode
-  toEncoding = toEncoding . BBSPresHeader . buildBytes . strEncode
+  toJSON = toJSON . BBSPresHeader . strEncodeBytes
+  toEncoding = toEncoding . BBSPresHeader . strEncodeBytes
 
 instance FromJSON ProofPresHeader where
   parseJSON v = parseJSON v >>= \(BBSPresHeader ph) -> either fail pure $ strDecode ph
@@ -349,7 +349,7 @@ instance StrEncoding ProofPresHeader where
       PHUnknownTag c -> PHUnknown c <$> A.takeByteString
 
 acceptedProof :: Maybe ProofPresHeader -> BadgeProof -> Bool
-acceptedProof expected_ b@BadgeProof {presHeader = BBSPresHeader ph} = unboundProof b || any ((ph ==) . buildBytes . strEncode) expected_
+acceptedProof expected_ b@BadgeProof {presHeader = BBSPresHeader ph} = unboundProof b || any ((ph ==) . strEncodeBytes) expected_
 
 acceptedBadge :: Maybe ProofPresHeader -> Maybe BadgeProof -> Maybe BadgeProof -> Maybe BadgeProof
 acceptedBadge expected_ stored_ received_ = if all (acceptedProof expected_) received_ then received_ else stored_
@@ -417,7 +417,7 @@ badgeMessages (BadgeMasterKey ms) info = ms : badgeInfoMessages info
 
 badgeInfoMessages :: BadgeInfo -> [ByteString]
 badgeInfoMessages BadgeInfo {badgeType, badgeExpiry, badgeExtra} =
-  [buildBytes $ strEncode badgeExpiry, encodeUtf8 (textEncode badgeType), encodeUtf8 badgeExtra]
+  [strEncodeBytes badgeExpiry, encodeUtf8 (textEncode badgeType), encodeUtf8 badgeExtra]
 
 -- Payment verification (stub - always passes)
 
@@ -445,7 +445,7 @@ generateBadgeProof pk (BadgeCredential keyIdx masterKey signature badgeInfo) ph 
 
 -- application-level proof generation with a semantic presentation header
 badgeProof :: BBSPublicKey -> BadgeCredential -> ProofPresHeader -> IO (Either String BadgeProof)
-badgeProof pk cred ph = generateBadgeProof pk cred (BBSPresHeader . buildBytes $ strEncode ph)
+badgeProof pk cred ph = generateBadgeProof pk cred (BBSPresHeader $ strEncodeBytes ph)
 
 -- Recipient-side: verify a badge proof with the configured key its index points to.
 -- Nothing means the key index is not in the configured keys (this app version can't verify it).
@@ -463,7 +463,7 @@ verifyBadgeWith pk (BadgeProof _ ph proof badgeInfo) =
 
 instance FromField ProofPresHeader where fromField = blobFieldDecoder strDecode
 
-instance ToField ProofPresHeader where toField = toField . Binary . buildBytes . strEncode
+instance ToField ProofPresHeader where toField = toField . Binary . strEncodeBytes
 
 instance FromField BadgeType where fromField = fromTextField_ textDecode
 

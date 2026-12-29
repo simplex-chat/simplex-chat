@@ -57,7 +57,8 @@ import Simplex.Messaging.Agent.Protocol (AgentErrorType (RCP))
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.File (CryptoFile (..), CryptoFileArgs (..), CryptoFileHandle (..))
 import qualified Simplex.Messaging.Crypto.File as CF
-import Simplex.Messaging.Encoding.String (StrEncoding (..), buildBytes)
+import qualified Simplex.Messaging.Encoding.Builder as BB
+import Simplex.Messaging.Encoding.String (StrEncoding (..), buildBytes, strEncodeBytes)
 import qualified Simplex.Messaging.TMap as TM
 import Simplex.Messaging.Transport (TLS, TransportPeer (..), closeConnection, tlsUniq)
 import Simplex.Messaging.Transport.HTTP2.Client (HTTP2ClientError, closeHTTP2Client)
@@ -159,7 +160,7 @@ startRemoteHost rh_ rcAddrPrefs_ port_ = do
   let rhs = RHPendingSession {rhKey, rchClient, rhsWaitSession, remoteHost_}
   withRemoteHostSession rhKey sseq $ \case
     RHSessionStarting ->
-      let inv = decodeLatin1 . buildBytes $ strEncode invitation
+      let inv = decodeLatin1 $ strEncodeBytes invitation
        in Right ((), RHSessionConnecting inv rhs)
     _ -> Left $ ChatErrorRemoteHost rhKey RHEBadState
   (localAddrs, remoteHost_, invitation) <$ atomically (putTMVar cmdOk ())
@@ -393,7 +394,7 @@ processRemoteCommand remoteHostId c cmd s retryNum = case cmd of
       chatRemoteSend $ B.unwords [cmdName, B.pack (chatNameStr chatName), cryptoFileStr f]
     cryptoFileStr CryptoFile {filePath, cryptoArgs} =
       buildBytes $
-        maybe "" (\(CFArgs key nonce) -> "key=" <> strEncode key <> " nonce=" <> strEncode nonce <> " ") cryptoArgs
+        maybe "" (\(CFArgs key nonce) -> "key=" <> strEncode key <> " nonce=" <> strEncode nonce <> BB.char ' ') cryptoArgs
           <> strEncode (T.pack filePath)
     chatRemoteSend cmd' = either throwError pure =<< liftRH remoteHostId (remoteSend c cmd' retryNum)
 

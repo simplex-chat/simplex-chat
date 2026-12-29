@@ -47,7 +47,7 @@ import Simplex.Messaging.Agent.Protocol (SConnectionMode (..), UserConnLinkData 
 import Simplex.Messaging.Agent.RetryInterval
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import Simplex.Messaging.Client (data NRMInteractive)
-import Simplex.Messaging.Encoding.String (StrEncoding (..), buildBytes)
+import Simplex.Messaging.Encoding.String (StrEncoding (..), buildBytes, strEncodeBytes)
 import Simplex.Messaging.Protocol (SubscriptionMode (..))
 import Simplex.Messaging.Server.Env.STM hiding (subscriptions)
 import Simplex.Messaging.Transport
@@ -4428,7 +4428,7 @@ slSimplexScheme :: String -> String
 slSimplexScheme sl = T.unpack $ T.replace "https://localhost/" "simplex:/" (T.pack sl) <> "?h=localhost"
 
 connViaShortLink :: Connection -> Maybe String
-connViaShortLink Connection {viaShortLink} = B.unpack . buildBytes . strEncode <$> viaShortLink
+connViaShortLink Connection {viaShortLink} = B.unpack . strEncodeBytes <$> viaShortLink
 
 testShareAddressViaChat :: HasCallStack => TestParams -> IO ()
 testShareAddressViaChat =

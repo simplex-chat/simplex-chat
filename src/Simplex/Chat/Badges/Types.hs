@@ -468,7 +468,7 @@ instance StrEncoding BadgeIssueFailure where
       codeP = A.takeByteString >>= maybe (fail "bad StoreServiceErrorCode") pure . textDecode . safeDecodeUtf8
       restP = safeDecodeUtf8 <$> (A.space *> A.takeByteString)
 
-instance ToField BadgeIssueFailure where toField = toField . decodeLatin1 . buildBytes . strEncode
+instance ToField BadgeIssueFailure where toField = toField . decodeLatin1 . strEncodeBytes
 
 instance FromField BadgeIssueFailure where fromField = fromTextField_ $ eitherToMaybe . strDecode . encodeUtf8
 

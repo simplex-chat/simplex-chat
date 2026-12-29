@@ -39,6 +39,7 @@ import Simplex.Chat.Protocol
   )
 import Simplex.Chat.Types (SharedMsgId (..), chatInitialVRange)
 import Simplex.Messaging.Encoding (Large (..), SizedBuilder, buildBytes, builderLength, smpEncodeList)
+import qualified Simplex.Messaging.Encoding.Builder as BB
 import Test.Hspec
 
 batchingTests :: Spec
@@ -137,7 +138,7 @@ testBinaryBatchingCorrectness = describe "Binary batching correctness tests" $ d
 
 -- Helper to construct expected binary batch output
 binaryBatch :: [ByteString] -> ByteString
-binaryBatch msgs = buildBytes $ "=" <> smpEncodeList (map Large msgs)
+binaryBatch msgs = buildBytes $ BB.char '=' <> smpEncodeList (map Large msgs)
 
 testImageFitsSingleBatch :: IO ()
 testImageFitsSingleBatch = do

@@ -261,7 +261,7 @@ encryptEncodeHTTP2Body corrId cmdKN RemoteCrypto {sessionCode, signatures, compr
   let s'
         | compression = LB.fromStrict $ Z1.compress 3 $ LB.toStrict s
         | otherwise = s
-  ct <- liftError PRERemoteControl $ RC.rcEncryptBody cmdKN $ LB.Chunk (buildBytes $ smpEncode sessionCode) s'
+  ct <- liftError PRERemoteControl $ RC.rcEncryptBody cmdKN $ LB.Chunk (smpEncodeBytes sessionCode) s'
   let ctLen = encodeWord32 (fromIntegral $ LB.length ct)
       signed = LB.fromStrict (encodeWord32 corrId <> ctLen) <> ct
   sigs <- bodySignatures signed

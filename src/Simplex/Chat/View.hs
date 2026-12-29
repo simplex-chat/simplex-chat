@@ -129,7 +129,7 @@ chatResponseToView hu cfg@ChatConfig {logLevel, showReactions, showFullLinks, te
   CRApiChats u chats -> ttyUser u $ if testView then testViewChats chats else [viewJSON chats]
   CRChats chats -> viewChats ts tz chats
   CRApiChat u chat _ -> ttyUser u $ if testView then testViewChat chat else [viewJSON chat]
-  CRChatContentTypes cts -> [plain $ "Chat content types: " <> T.intercalate ", " (map (safeDecodeUtf8 . buildBytes . strEncode) cts)]
+  CRChatContentTypes cts -> [plain $ "Chat content types: " <> T.intercalate ", " (map (safeDecodeUtf8 . strEncodeBytes) cts)]
   CRChatTags u tags -> ttyUser u [viewJSON tags]
   CRServerTestResult u srv testFailure info -> ttyUser u $ viewServerTestResult srv testFailure <> maybe [] viewServerInfo info
     where
@@ -299,10 +299,10 @@ chatResponseToView hu cfg@ChatConfig {logLevel, showReactions, showFullLinks, te
   CRRemoteHostList hs -> viewRemoteHosts hs
   CRRemoteHostStarted {remoteHost_, invitation, localAddrs = RCCtrlAddress {address} :| addrs, ctrlPort} ->
     [plain $ maybe ("new remote host" <> started) (\RemoteHostInfo {remoteHostId = rhId} -> "remote host " <> show rhId <> started) remoteHost_]
-      <> [plain $ "other addresses: " <> intercalate " " (map (\RCCtrlAddress {address = a} -> B.unpack (buildBytes $ strEncode a)) addrs) | not (null addrs)]
+      <> [plain $ "other addresses: " <> intercalate " " (map (\RCCtrlAddress {address = a} -> B.unpack (strEncodeBytes a)) addrs) | not (null addrs)]
       <> ["Remote session invitation:", plain invitation]
     where
-      started = " started on " <> B.unpack (buildBytes $ strEncode address) <> ":" <> ctrlPort
+      started = " started on " <> B.unpack (strEncodeBytes address) <> ":" <> ctrlPort
   CRRemoteFileStored rhId (CryptoFile filePath cfArgs_) ->
     [plain $ "file " <> filePath <> " stored on remote host " <> show rhId]
       <> maybe [] ((: []) . cryptoFileArgsStr testView) cfArgs_
@@ -485,13 +485,13 @@ chatEventToView hu ChatConfig {logLevel, showReactions, showReceipts, testView} 
   CEvtServiceRequest u (AgentInvId reqId) sigKey_ req ->
     ttyUser u $
       [plain $ "service request " <> safeDecodeUtf8 (U.encode $ SB.fromShort reqId)]
-        <> maybe [] (\k -> [plain $ "signed by " <> safeDecodeUtf8 (buildBytes $ strEncode k)]) sigKey_
+        <> maybe [] (\k -> [plain $ "signed by " <> safeDecodeUtf8 (strEncodeBytes k)]) sigKey_
         <> ["request: " <> viewJSON req]
   CEvtServiceReplySent (AgentConnId cId) -> [plain $ "service reply sent, connection id: " <> safeDecodeUtf8 (U.encode $ SB.fromShort cId)]
   CEvtBadgeChanged u st -> ttyUser u $ viewUserBadgeState st
   CEvtBadgeAlert u alert -> ttyUser u $ viewBadgeAlert alert
   CEvtStorePurchaseCredited u invoiceId -> ttyUser u ["store purchase credited: invoice " <> plain invoiceId]
-  CEvtStorePurchaseRefused u invoiceId refusal -> ttyUser u ["store purchase refused: invoice " <> plain invoiceId <> ", " <> plain (safeDecodeUtf8 . buildBytes $ strEncode refusal)]
+  CEvtStorePurchaseRefused u invoiceId refusal -> ttyUser u ["store purchase refused: invoice " <> plain invoiceId <> ", " <> plain (safeDecodeUtf8 $ strEncodeBytes refusal)]
   CEvtContactRequestRejected u Contact {localDisplayName = c} _reason -> ttyUser u [ttyContact c <> ": contact request rejected"]
   CEvtRcvFileStart u ci -> ttyUser u $ receivingFile_' hu testView "started" ci
   CEvtRcvFileComplete u ci -> ttyUser u $ receivingFile_' hu testView "completed" ci
@@ -676,10 +676,10 @@ viewUsersList us =
           _ -> ""
 
 showSMPServer :: SMPServer -> Text
-showSMPServer ProtocolServer {host} = safeDecodeUtf8 . buildBytes $ strEncode host
+showSMPServer ProtocolServer {host} = safeDecodeUtf8 $ strEncodeBytes host
 
 viewHostEvent :: AProtocolType -> TransportHost -> String
-viewHostEvent p h = map toUpper (B.unpack . buildBytes $ strEncode p) <> " host " <> B.unpack (buildBytes $ strEncode h)
+viewHostEvent p h = map toUpper (B.unpack $ strEncodeBytes p) <> " host " <> B.unpack (strEncodeBytes h)
 
 viewChats :: CurrentTime -> TimeZone -> [AChat] -> [StyledString]
 viewChats ts tz = concatMap chatPreview . reverse
@@ -1685,7 +1685,7 @@ viewUserServers UserOperatorServers {operator, smpServers, xftpServers, chatRela
             <> map (plain . ("    " <>) . viewServer) srvs
       | otherwise = []
       where
-        viewServer UserServer {server, preset, tested, enabled} = safeDecodeUtf8 (buildBytes $ strEncode server) <> serverInfo
+        viewServer UserServer {server, preset, tested, enabled} = safeDecodeUtf8 (strEncodeBytes server) <> serverInfo
           where
             serverInfo = if null serverInfo_ then "" else parens $ T.intercalate ", " serverInfo_
             serverInfo_ = ["preset" | preset] <> testedInfo <> ["disabled" | not enabled]
@@ -1707,7 +1707,7 @@ viewUserServers UserOperatorServers {operator, smpServers, xftpServers, chatRela
       where
         viewChatRelay UserChatRelay {relayProfile = RelayProfile {displayName, fullName, shortDescr}, address, preset, tested, enabled} = displayName <> optionalFullName displayName fullName shortDescr <> relayAddress <> relayInfo
           where
-            relayAddress = ": " <> safeDecodeUtf8 (buildBytes $ strEncode address)
+            relayAddress = ": " <> safeDecodeUtf8 (strEncodeBytes address)
             relayInfo = if null relayInfo_ then "" else parens $ T.intercalate ", " relayInfo_
             relayInfo_ = ["preset" | preset] <> testedInfo <> ["disabled" | not enabled]
             testedInfo = maybe [] (\t -> ["test: " <> if t then "passed" else "failed"]) tested
@@ -1722,7 +1722,7 @@ serversUserHelp =
   ]
 
 protocolName :: ProtocolTypeI p => SProtocolType p -> StyledString
-protocolName = plain . map toUpper . T.unpack . decodeLatin1 . buildBytes . strEncode
+protocolName = plain . map toUpper . T.unpack . decodeLatin1 . strEncodeBytes
 
 viewServerTestResult :: AProtoServerWithAuth -> Maybe ProtocolTestFailure -> [StyledString]
 viewServerTestResult (AProtoServerWithAuth p _) = \case
@@ -1868,7 +1868,7 @@ viewUserBadgeState = maybe [] viewBadge
 
 viewBadgeIssueError :: BadgeIssueError -> [StyledString]
 viewBadgeIssueError BadgeIssueError {failedSince, lastAttemptAt, reason} =
-  [plain $ "renewal failing since " <> day failedSince <> ", last " <> dayTime lastAttemptAt <> ": " <> safeDecodeUtf8 (buildBytes $ strEncode reason)]
+  [plain $ "renewal failing since " <> day failedSince <> ", last " <> dayTime lastAttemptAt <> ": " <> safeDecodeUtf8 (strEncodeBytes reason)]
 
 viewBadgeAlert :: BadgeAlert -> [StyledString]
 viewBadgeAlert BadgeAlert {kind, date} = [plain $ "badge alert: " <> textEncode kind <> " " <> day date]
@@ -1879,7 +1879,7 @@ viewOpenStorePurchase OpenStorePurchase {invoiceId, transactionRef, creditError}
     "store purchase open: invoice "
       <> fromMaybe "none" invoiceId
       <> maybe "" (", transaction " <>) transactionRef
-      <> maybe "" ((", not credited: " <>) . safeDecodeUtf8 . buildBytes . strEncode) creditError
+      <> maybe "" ((", not credited: " <>) . safeDecodeUtf8 . strEncodeBytes) creditError
 
 viewBadgeLedger :: [StatementEntry] -> [StyledString]
 viewBadgeLedger [] = ["no ledger entries"]
@@ -2513,7 +2513,7 @@ ttyMsgContent = \case
       MCLInvitation {invLink, profile = Profile {displayName}} ->
         ("one-time link of @", displayName, [enc invLink])
     enc :: StrEncoding a => a -> Text
-    enc = safeDecodeUtf8 . buildBytes . strEncode
+    enc = safeDecodeUtf8 . strEncodeBytes
 
 prependFirst :: StyledString -> [StyledString] -> [StyledString]
 prependFirst s [] = [s]
@@ -2794,7 +2794,7 @@ viewRemoteHosts = \case
     ctrlBinds Nothing Nothing = ""
     ctrlBinds rca_ port_ = mconcat [" [", maybe "" rca rca_, maybe "" port port_, "]"]
       where
-        rca RCCtrlAddress {interface, address} = interface <> " " <> decodeLatin1 (buildBytes $ strEncode address)
+        rca RCCtrlAddress {interface, address} = interface <> " " <> decodeLatin1 (strEncodeBytes address)
         port p = ":" <> tshow p
     viewSessionState = \case
       RHSStarting -> " (starting)"

@@ -279,7 +279,7 @@ processAgentMsgSndFile _corrId aFileId msg = flip allFinally (when sndFileEnded 
                   rfds' -> do
                     -- we have 1 chunk - use it as URI whether it is redirect or not
                     ft' <- maybe (pure ft) (\fId -> withStore $ \db -> getFileTransferMeta db user fId) xftpRedirectFor
-                    toView $ CEvtSndStandaloneFileComplete user ft' $ map (decodeLatin1 . buildBytes . strEncode . FD.fileDescriptionURI) rfds'
+                    toView $ CEvtSndStandaloneFileComplete user ft' $ map (decodeLatin1 . strEncodeBytes . FD.fileDescriptionURI) rfds'
             Just (AChatItem _ d cInfo _ci@ChatItem {meta = CIMeta {itemSharedMsgId = msgId_, itemDeleted, showGroupAsSender}}) ->
               case (msgId_, itemDeleted) of
                 (Just sharedMsgId, Nothing) -> do
@@ -346,7 +346,7 @@ processAgentMsgSndFile _corrId aFileId msg = flip allFinally (when sndFileEnded 
           sendFileError (agentFileError e) (tshow e) cxt ft
       where
         fileDescrText :: FilePartyI p => ValidFileDescription p -> T.Text
-        fileDescrText = safeDecodeUtf8 . buildBytes . strEncode
+        fileDescrText = safeDecodeUtf8 . strEncodeBytes
         sendFileDescriptions :: ConnOrGroupId -> NonEmpty (Connection, SndFileTransfer, RcvFileDescrText) -> SharedMsgId -> Maybe UTCTime -> Maybe BadgeProof -> CM (Maybe (NonEmpty (Either ChatError ([Int64], PQEncryption))))
         sendFileDescriptions connOrGroupId connsTransfersDescrs sharedMsgId fileExpires descrBadge = do
           lift . void . withStoreBatch' $ \db -> L.map (\(_, sft, rfdText) -> updateSndFTDescrXFTP db user sft rfdText) connsTransfersDescrs
@@ -4059,7 +4059,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                     ownConnReq <- withStore $ \db -> getConnReqInv db connId
                     -- in case both members sent x.grp.direct.inv before receiving other's for processing,
                     -- only the one who received greater connReq joins, the other creates items and waits for confirmation
-                    if buildBytes (strEncode connReq) > buildBytes (strEncode ownConnReq)
+                    if strEncodeBytes connReq > strEncodeBytes ownConnReq
                       then joinExistingContact subMode mCt
                       else createItems mCt m
                   else joinExistingContact subMode mCt

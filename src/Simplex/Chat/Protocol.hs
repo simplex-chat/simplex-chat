@@ -456,7 +456,7 @@ instance Encoding ChatBinding where
       'C' -> pure CBChannel
       c -> fail $ "invalid ChatBinding: " <> show c
 
-instance ToField ChatBinding where toField = toField . decodeLatin1 . buildBytes . smpEncode
+instance ToField ChatBinding where toField = toField . decodeLatin1 . smpEncodeBytes
 
 instance FromField ChatBinding where fromField = fromTextField_ $ eitherToMaybe . smpDecode . encodeUtf8
 
@@ -636,7 +636,7 @@ data FileChunk = FileChunk {chunkNo :: Integer, chunkBytes :: ByteString} | File
 instance Encoding FileChunk where
   smpEncode = \case
     FileChunk {chunkNo, chunkBytes} -> smpEncode ('F', fromIntegral chunkNo :: Word32, Tail chunkBytes)
-    FileChunkCancel -> smpEncode 'C'
+    FileChunkCancel -> BB.char 'C'
   smpP =
     smpP >>= \case
       'F' -> do
@@ -651,7 +651,7 @@ newtype InlineFileChunk = IFC {unIFC :: FileChunk}
 instance Encoding InlineFileChunk where
   smpEncode (IFC chunk) = case chunk of
     FileChunk {chunkNo, chunkBytes} -> smpEncode (w2c $ fromIntegral chunkNo, Tail chunkBytes)
-    FileChunkCancel -> smpEncode '\NUL'
+    FileChunkCancel -> BB.char '\NUL'
   smpP = do
     c <- A.anyChar
     IFC <$> case c of
@@ -756,7 +756,7 @@ instance ToJSON MsgContentTag where
 
 instance FromField MsgContentTag where fromField = fromTextField_ $ eitherToMaybe . strDecode . encodeUtf8
 
-instance ToField MsgContentTag where toField = toField . safeDecodeUtf8 . buildBytes . strEncode
+instance ToField MsgContentTag where toField = toField . safeDecodeUtf8 . strEncodeBytes
 
 -- Wire JSON 1:1 with parsed form. The three discriminator fields `quote`, `parent`,
 -- and `forward` are independent and may co-occur (e.g. a comment that quotes another
@@ -856,7 +856,7 @@ msgContentText = \case
   MCReport {text, reason} ->
     if T.null text then msg else msg <> ": " <> text
     where
-      msg = "report " <> safeDecodeUtf8 (buildBytes $ strEncode reason)
+      msg = "report " <> safeDecodeUtf8 (strEncodeBytes reason)
   MCChat {text} -> text
   MCUnknown {text} -> text
 
@@ -1087,7 +1087,7 @@ encodeChatMessage maxSize msg = do
       if B.length body > maxSize
         then ECMLarge
         else ECMEncoded body
-    AMBinary m -> ECMEncoded . buildBytes $ strEncode m
+    AMBinary m -> ECMEncoded $ strEncodeBytes m
 
 parseChatMessages :: ByteString -> [Either String AParsedMsg]
 parseChatMessages "" = [Left "empty string"]
@@ -1150,7 +1150,7 @@ compressedBatchMsgBody_ :: MsgBody -> ByteString
 compressedBatchMsgBody_ = markCompressedBatch . smpEncode . (L.:| []) . compress1
 
 markCompressedBatch :: SizedBuilder -> ByteString
-markCompressedBatch = buildBytes . ("X" <>)
+markCompressedBatch = buildBytes . (BB.char 'X' <>)
 {-# INLINE markCompressedBatch #-}
 
 justTrue :: Bool -> Maybe Bool
@@ -1415,7 +1415,7 @@ toCMEventTag msg = case msg of
   BFileChunk _ _ -> BFileChunk_
 
 instance MsgEncodingI e => TextEncoding (CMEventTag e) where
-  textEncode = decodeLatin1 . buildBytes . strEncode
+  textEncode = decodeLatin1 . strEncodeBytes
   textDecode = eitherToMaybe . strDecode . encodeUtf8
 
 instance TextEncoding ACMEventTag where
@@ -1611,7 +1611,7 @@ appJsonToCM fwdDepth AppMessageJson {v, msgId, event, params} = do
 
 chatToAppMessage :: forall e. MsgEncodingI e => ChatMessage e -> AppMessage e
 chatToAppMessage chatMsg@ChatMessage {chatVRange, msgId, chatMsgEvent} = case encoding @e of
-  SBinary -> AMBinary AppMessageBinary {msgId = Nothing, tag = B.head . buildBytes $ strEncode tag, body = chatMsgBinaryToBody chatMsg}
+  SBinary -> AMBinary AppMessageBinary {msgId = Nothing, tag = B.head $ strEncodeBytes tag, body = chatMsgBinaryToBody chatMsg}
   SJson -> AMJson AppMessageJson {v = Just $ ChatVersionRange chatVRange, msgId, event = textEncode tag, params = params chatMsgEvent}
   where
     tag = toCMEventTag chatMsgEvent
@@ -1685,7 +1685,7 @@ chatToAppMessage chatMsg@ChatMessage {chatVRange, msgId, chatMsgEvent} = case en
 
 chatMsgBinaryToBody :: ChatMessage 'Binary -> ByteString
 chatMsgBinaryToBody ChatMessage {chatMsgEvent} = case chatMsgEvent of
-  BFileChunk (SharedMsgId msgId) chunk -> buildBytes $ smpEncode (msgId, IFC chunk)
+  BFileChunk (SharedMsgId msgId) chunk -> smpEncodeBytes (msgId, IFC chunk)
 
 chatMsgToBody :: forall e. MsgEncodingI e => ChatMessage e -> ByteString
 chatMsgToBody chatMsg = case encoding @e of

@@ -120,7 +120,7 @@ import Simplex.Messaging.Agent.Store.Common (DBStore, withTransaction)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.BBS (BBSPublicKey (..), bbsPublicKey)
-import Simplex.Messaging.Encoding.String (buildBytes, strEncode, textEncode)
+import Simplex.Messaging.Encoding.String (strEncodeBytes, textEncode)
 import Simplex.Messaging.Names.Record (USDCents)
 import Simplex.Messaging.SimplexName (SimplexTLD)
 import Simplex.Messaging.Util (catchOwn, catchOwn', raceAny_, safeDecodeUtf8, stateTVar', tshow)
@@ -353,7 +353,7 @@ startNames cc@ChatController {chatStore} turns phases waiters providers report u
   readTVarIO (currentUser cc) >>= \case
     Nothing -> putStrLn "No current user" >> exitFailure
     Just user -> do
-      logNote $ "names: on, TLD " <> safeDecodeUtf8 (buildBytes $ strEncode nTLD) <> ", chain " <> tshow cChainId <> ", price floor " <> tshow nMinPriceCentsPerYear <> " cents a year" <> codesOnlyNote
+      logNote $ "names: on, TLD " <> safeDecodeUtf8 (strEncodeBytes nTLD) <> ", chain " <> tshow cChainId <> ", price floor " <> tshow nMinPriceCentsPerYear <> " cents a year" <> codesOnlyNote
       ne@NamesEnv {neContracts} <- newNamesEnv cc user nc chatStore turns phases waiters providers report unavailable sanctions
       logNamePolicy nc neContracts
       pure ne
@@ -379,7 +379,7 @@ logNamePolicy NamesConfig {nCommunity} ct =
   where
     logTerms what sold = \case
       Nothing -> logWarn $ "names: the name policy has no " <> what <> " the service takes, so " <> sold <> " cannot be ordered until the owner sets them"
-      Just Terms {tmLink, tmHash} -> logNote $ "names: " <> what <> " " <> tmLink <> ", hash " <> safeDecodeUtf8 (buildBytes $ strEncode tmHash)
+      Just Terms {tmLink, tmHash} -> logNote $ "names: " <> what <> " " <> tmLink <> ", hash " <> safeDecodeUtf8 (strEncodeBytes tmHash)
 
 -- | The workers resume every registration in their phases, and the ended sweep and the terms fetch run at the start and then hourly.
 namesLanes :: TVar UTCTime -> TVar UTCTime -> NamesEnv -> IO [IO ()]

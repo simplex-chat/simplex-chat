@@ -1289,7 +1289,7 @@ data MsgMetaJSON = MsgMetaJSON
 msgMetaToJson :: MsgMeta -> MsgMetaJSON
 msgMetaToJson MsgMeta {integrity, recipient = (rcvId, rcvTs), broker = (serverId, serverTs), sndMsgId = sndId} =
   MsgMetaJSON
-    { integrity = (decodeLatin1 . buildBytes . strEncode) integrity,
+    { integrity = (decodeLatin1 . strEncodeBytes) integrity,
       rcvId,
       rcvTs,
       serverId = (decodeLatin1 . B64.encode . SB.fromShort . unMsgId) serverId,
@@ -1320,7 +1320,7 @@ serializeMsgDeliveryStatus = \case
   MDSSndPending -> "snd_pending"
   MDSSndAgent -> "snd_agent"
   MDSSndSent -> "snd_sent"
-  MDSSndRcvd status -> "snd_rcvd " <> safeDecodeUtf8 (buildBytes $ strEncode status)
+  MDSSndRcvd status -> "snd_rcvd " <> safeDecodeUtf8 (strEncodeBytes status)
   MDSSndRead -> "snd_read"
 
 msgDeliveryStatusT :: Text -> Maybe AMsgDeliveryStatus
@@ -1496,7 +1496,7 @@ instance ToJSON (CIStatus d) where
   toJSON = J.toJSON . jsonCIStatus
   toEncoding = J.toEncoding . jsonCIStatus
 
-instance MsgDirectionI d => ToField (CIStatus d) where toField = toField . decodeLatin1 . buildBytes . strEncode
+instance MsgDirectionI d => ToField (CIStatus d) where toField = toField . decodeLatin1 . strEncodeBytes
 
 instance (Typeable d, MsgDirectionI d) => FromField (CIStatus d) where fromField = fromTextField_ $ eitherToMaybe . strDecode . encodeUtf8
 
@@ -1504,7 +1504,7 @@ instance FromField ACIStatus where fromField = fromTextField_ $ eitherToMaybe . 
 
 $(JQ.deriveJSON (sumTypeJSON $ dropPrefix "GSS") ''GroupSndStatus)
 
-instance ToField GroupSndStatus where toField = toField . decodeLatin1 . buildBytes . strEncode
+instance ToField GroupSndStatus where toField = toField . decodeLatin1 . strEncodeBytes
 
 instance FromField GroupSndStatus where fromField = fromTextField_ $ eitherToMaybe . strDecode . encodeUtf8
 
@@ -1530,7 +1530,7 @@ instance ToJSON (CIFileStatus d) where
   toJSON = J.toJSON . jsonCIFileStatus
   toEncoding = J.toEncoding . jsonCIFileStatus
 
-instance MsgDirectionI d => ToField (CIFileStatus d) where toField = toField . decodeLatin1 . buildBytes . strEncode
+instance MsgDirectionI d => ToField (CIFileStatus d) where toField = toField . decodeLatin1 . strEncodeBytes
 
 instance FromField ACIFileStatus where fromField = fromTextField_ $ eitherToMaybe . strDecode . encodeUtf8
 

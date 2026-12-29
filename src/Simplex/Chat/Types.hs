@@ -1037,7 +1037,7 @@ data GroupRejectionReason
 
 instance FromField GroupRejectionReason where fromField = blobFieldDecoder strDecode
 
-instance ToField GroupRejectionReason where toField = toField . buildBytes . strEncode
+instance ToField GroupRejectionReason where toField = toField . strEncodeBytes
 
 instance StrEncoding GroupRejectionReason where
   strEncode = \case

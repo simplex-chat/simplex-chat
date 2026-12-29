@@ -127,13 +127,13 @@ groupDirectoryEntry now g@GroupInfo {groupProfile, chatTs, createdAt, groupSumma
       description' = case publicGroup of
         Just PublicGroupProfile {groupType = gt', groupLink = sLnk} ->
           let gtStr = case gt' of GTChannel -> "channel"; _ -> "group"
-              linkLine = "Link to join the " <> gtStr <> " " <> displayName <> ": " <> decodeUtf8 (buildBytes $ strEncode sLnk)
+              linkLine = "Link to join the " <> gtStr <> " " <> displayName <> ": " <> decodeUtf8 (strEncodeBytes sLnk)
            in Just $ maybe linkLine (<> "\n\n" <> linkLine) description
         Nothing -> case connLinkContact <$> gLink_ of
           Just gLink@(CCLink cReq sLnk_)
             | not (maybe False (descriptionContainsLink gLink) description) ->
-                let linkText = maybe (strEncode $ simplexChatContact cReq) strEncode sLnk_
-                    linkLine = groupLinkLine displayName . decodeUtf8 $ buildBytes linkText
+                let linkText = maybe (strEncodeBytes $ simplexChatContact cReq) strEncodeBytes sLnk_
+                    linkLine = groupLinkLine displayName $ decodeUtf8 linkText
                  in Just $ maybe linkLine (<> "\n\n" <> linkLine) description
           _ -> description
       shortDescr' = toFormattedText <$> shortDescr
@@ -169,9 +169,9 @@ groupDirectoryEntry now g@GroupInfo {groupProfile, chatTs, createdAt, groupSumma
               (,".jpg") <$> T.stripPrefix "data:image/jpg;base64," img
                 <|> (,".png") <$> T.stripPrefix "data:image/png;base64," img
           linkHash = case connFullLink of
-            Just fl -> strEncode fl
-            Nothing -> maybe "" strEncode connShortLink
-          imgName = B.unpack $ B64URL.encodeUnpadded $ BA.convert $ (CH.hash :: ByteString -> Digest MD5) (buildBytes linkHash)
+            Just fl -> strEncodeBytes fl
+            Nothing -> maybe "" strEncodeBytes connShortLink
+          imgName = B.unpack $ B64URL.encodeUnpadded $ BA.convert $ (CH.hash :: ByteString -> Digest MD5) linkHash
           imgFile = listingImageFolder </> imgName <> imgExt
        in case B64.decode $ encodeUtf8 img' of
             Right img'' -> Just (imgFile, img'')
