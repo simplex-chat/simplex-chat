@@ -173,7 +173,7 @@ import Simplex.Messaging.Agent.Store.DB (Binary (..), BoolInt (..), FromField (.
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import Simplex.Messaging.Crypto (sha256Hash)
 import Simplex.Messaging.Crypto.Secp256k1 (RecoverableSignature)
-import Simplex.Messaging.Encoding (Encoding (..), Large (..))
+import Simplex.Messaging.Encoding (Encoding (..), Large (..), buildBytes)
 import Simplex.Messaging.Encoding.String (TextEncoding (..), textToJSON)
 import Simplex.Messaging.Eth.Address (Address, unAddress)
 import Simplex.Messaging.Names.Record (USDCents)
@@ -784,7 +784,7 @@ initialVersion = 1
 -- | No two different orders encode the same.
 orderHash :: Address -> OrderFields -> OrderTerms -> OrderHash
 orderHash owner OrderFields {ofLabelHash = LabelHash lh, ofLength, ofDuration, ofCommitment, ofSealed, ofAgreedTerms} terms =
-  Hex32 $ sha256Hash $ smpEncode (tag, lh, num (nameLengthInt ofLength), int64 ofDuration, unAddress owner, unHex32 ofCommitment, Large $ encodeUtf8 ofSealed, textEncode ofAgreedTerms) <> payment
+  Hex32 $ sha256Hash $ buildBytes $ smpEncode (tag, lh, num (nameLengthInt ofLength), int64 ofDuration, unAddress owner, unHex32 ofCommitment, Large $ encodeUtf8 ofSealed, textEncode ofAgreedTerms) <> payment
   where
     (tag, payment) = case terms of
       OTInvoice method price -> ("name-invoice" :: ByteString, smpEncode (textEncode method, num price))

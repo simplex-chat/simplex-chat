@@ -25,8 +25,8 @@ import Simplex.Chat.Badges.Code (nameLengthInt)
 import Simplex.Messaging.Crypto (keccak256, sha256Hash)
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.Secp256k1 (RecoverableSignature (..))
-import Simplex.Messaging.Encoding (EncList (..), Encoding (..))
-import Simplex.Messaging.Encoding.String (StrEncoding (..), TextEncoding (..))
+import Simplex.Messaging.Encoding (EncList (..), smpEncodeBytes)
+import Simplex.Messaging.Encoding.String (StrEncoding (..), TextEncoding (..), strEncodeBytes)
 import Simplex.Messaging.Eth.Address (Address, recoverAddress)
 import Simplex.Messaging.SimplexName (LabelHash (..), SimplexTLD (..), labelHash)
 import Simplex.Messaging.SystemTime (RoundedSystemTime (..), SystemSeconds)
@@ -221,18 +221,18 @@ testRequestVectors = do
       key = C.publicKey pk
       now = posixSecondsToUTCTime $ fromIntegral timestamp
   bindings <- forM bindingVectors $ \(scope, fields, digest, signature, text) -> do
-    smpEncode (owner, key, EncList scope, roundedSeconds bindingExpires) `shouldBe` hx fields
+    smpEncodeBytes (owner, key, EncList scope, roundedSeconds bindingExpires) `shouldBe` hx fields
     personalDigest ("SimpleX names binding" <> hx fields) `shouldBe` hx digest
     binding <- either fail pure (strDecode $ encodeUtf8 text :: Either String RequestKeyBinding)
-    smpEncode binding `shouldBe` hx fields <> hx signature
-    decodeLatin1 (strEncode binding) `shouldBe` text
+    smpEncodeBytes binding `shouldBe` hx fields <> hx signature
+    decodeLatin1 (strEncodeBytes binding) `shouldBe` text
     checkBinding now NCTFind binding `shouldReturn` Right owner
     pure $ J.object ["scope" .= map textEncode scope, "fields" .= fields, "digest" .= digest, "signature" .= signature, "text" .= text]
   forM_ (drop 1 bindingVectors) $ \(_, _, _, _, text) ->
     either fail (checkBinding now NCTCancel) (strDecode $ encodeUtf8 text) `shouldReturn` Left "the binding's scope excludes the command"
   requestMessage requestSession "/api/names" (encodeUtf8 requestBody) `shouldBe` hx requestSigned
   let signature = C.sign' pk $ hx requestSigned
-  decodeLatin1 (strEncode signature) `shouldBe` requestSignature
+  decodeLatin1 (strEncodeBytes signature) `shouldBe` requestSignature
   C.verify' key signature (hx requestSigned) `shouldBe` True
   writeFixture "store-service/rest-api/vectors-requests" $
     J.object
@@ -242,7 +242,7 @@ testRequestVectors = do
         "bindings" .= bindings,
         "request"
           .= J.object
-            [ "session" .= decodeLatin1 (strEncode requestSession),
+            [ "session" .= decodeLatin1 (strEncodeBytes requestSession),
               "path" .= ("/api/names" :: Text),
               "body" .= requestBody,
               "signed" .= requestSigned,
