@@ -289,6 +289,7 @@ chatGroupTests = do
     it "reply to message sent as group quotes the group" testGroupHistoryQuoteAsGroup
     it "reply to moderated message is sent without quote" testGroupHistoryQuoteModeratedMessage
     it "reply to edited message is sent with the quote members saw" testGroupHistoryQuoteEditedMessage
+    it "reply to message of member blocked by admin is sent without quote" testGroupHistoryQuoteBlockedMember
     it "deleted message is not included" testGroupHistoryDeletedMessage
     it "disappearing message is sent as disappearing" testGroupHistoryDisappearingMessage
     it "welcome message (group description) is sent after history" testGroupHistoryWelcomeMessage
@@ -8895,6 +8896,49 @@ testGroupHistoryQuoteEditedMessage =
       r <- chat' <$> getTermLine cath
       r `shouldContain` [((0, "hey there!"), Nothing)]
       r `shouldContain` [((0, "hello"), Just (0, "hey!"))]
+
+testGroupHistoryQuoteBlockedMember :: HasCallStack => TestParams -> IO ()
+testGroupHistoryQuoteBlockedMember =
+  testChat3 aliceProfile bobProfile cathProfile $
+    \alice bob cath -> do
+      createGroup2 "team" alice bob
+
+      threadDelay 1000000
+
+      bob #> "#team hey!"
+      alice <# "#team bob> hey!"
+
+      threadDelay 1000000
+
+      alice `send` "> #team @bob (hey) hello"
+      alice <# "#team > bob hey!"
+      alice <## "      hello"
+      bob <# "#team alice!> > bob hey!"
+      bob <## "      hello"
+
+      alice ##> "/block for all #team bob"
+      alice <## "#team: you blocked bob (signed)"
+      bob <// 50000
+
+      connectUsers alice cath
+      addMember "team" alice cath GRAdmin
+      cath ##> "/j team"
+      concurrentlyN_
+        [ alice <## "#team: cath joined the group",
+          cath
+            <### [ "#team: you joined the group",
+                   WithTime "#team alice> hello [>>]",
+                   "#team: member bob (Bob) is connected"
+                 ],
+          do
+            bob <## "#team: alice added cath (Catherine) to the group (connecting...)"
+            bob <## "#team: new member cath is connected"
+        ]
+
+      cath ##> "/_get chat #1 count=100"
+      r <- chat' <$> getTermLine cath
+      r `shouldContain` [((0, "hello"), Nothing)]
+      r `shouldNotContain` [((0, "hey!"), Nothing)]
 
 testGroupHistoryDeletedMessage :: HasCallStack => TestParams -> IO ()
 testGroupHistoryDeletedMessage =

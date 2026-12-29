@@ -1470,7 +1470,9 @@ sendHistory user gInfo@GroupInfo {membership} m@GroupMember {activeConn = Just c
     quoteSender ChatItem {chatDir = CIGroupSnd, meta = CIMeta {showGroupAsSender}}
       | showGroupAsSender = Just (True, Nothing)
       | otherwise = Just (True, Just $ memberId' membership)
-    quoteSender ChatItem {chatDir = CIGroupRcv m'} = Just (False, Just $ memberId' m')
+    quoteSender ChatItem {chatDir = CIGroupRcv m'}
+      | blockedByAdmin m' = Nothing
+      | otherwise = Just (False, Just $ memberId' m')
     quoteSender ChatItem {chatDir = CIChannelRcv} = Just (False, Nothing)
     itemForwardMsgs :: (CChatItem 'CTGroup, (Maybe SignedMsg, Maybe GroupMemberId)) -> CM [(GrpMsgForward, VerifiedMsg 'Json)]
     itemForwardMsgs (cci, (signedMsg_, signedByGMId_)) = case cci of
