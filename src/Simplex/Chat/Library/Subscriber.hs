@@ -832,7 +832,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                     -- GSMemLeft (not GSMemRejected): owner UI treats this identically to an explicit /leave from the relay; GSMemRejected has knocking-admission semantics.
                     (relay', m') <- withStore $ \db -> do
                       relay <- getGroupRelayByGMId db (groupMemberId' m)
-                      relay' <- if relayStatus relay `elem` ([RSNew, RSInvited] :: [RelayStatus])
+                      relay' <- if relayStatus relay == RSNew || relayStatus relay == RSInvited
                         then liftIO $ updateRelayStatus db relay RSRejected
                         else pure relay
                       liftIO $ updateGroupMemberStatus db userId m GSMemLeft

@@ -3511,12 +3511,13 @@ processChatCommand cxt nm = \case
     ccLink' <- setShortLinkType CCTGroup <$> shortenCreatedLink ccLink
     gVar <- asks random
     withGroupLock "createGroupLink" groupId $ do
-      gLink <- deleteConnOnError connId . withFastStore $ \db -> createGroupLink db gVar user gInfo connId ccLink' groupLinkId mRole subMode
-      GroupInfo {groupProfile = p} <- withFastStore $ \db -> getGroupInfo db cxt user groupId
+      (g@(GIK GroupInfo {groupProfile = p} _), gLink@GroupLink {shortLinkDataSet}) <- deleteConnOnError connId $ do
+        g@(GIK gInfo' _) <- withFastStore $ \db -> getGroupInfoKeys db cxt user groupId
+        assertUserGroupRole gInfo' GRAdmin
+        (g,) <$> withFastStore (\db -> createGroupLink db gVar user gInfo' connId ccLink' groupLinkId mRole subMode)
       ChatConfig {updateGroupLinksFromApp} <- asks config
-      when (p /= groupProfile && not updateGroupLinksFromApp) $
-        (withFastStore (\db -> getGroupInfoKeys db cxt user groupId) >>= \g -> setGroupLinkDataAsync user g gLink)
-          `catchAllErrors` eToView
+      when (p /= groupProfile && shortLinkDataSet && not updateGroupLinksFromApp) $
+        setGroupLinkDataAsync user g gLink `catchAllErrors` eToView
       pure $ CRGroupLinkCreated user gInfo gLink
   APIGroupLinkMemberRole groupId mRole' -> withUser $ \user -> withGroupLock "groupLinkMemberRole" groupId $ do
     gInfo <- withFastStore $ \db -> getGroupInfo db cxt user groupId
@@ -4569,7 +4570,10 @@ processChatCommand cxt nm = \case
               gVar <- asks random
               subMode <- chatReadVar subscriptionMode
               (relayMember, conn, groupRelay) <- withGroupLock "addGroupRelays" (groupId' gInfo) $ do
-                existingRelays <- withFastStore' (`getGroupRelays` gInfo)
+                (gInfo', existingRelays) <- withFastStore $ \db -> do
+                  gi <- getGroupInfo db cxt user (groupId' gInfo)
+                  (gi,) <$> liftIO (getGroupRelays db gi)
+                assertUserGroupRole gInfo' GROwner
                 when (any (\GroupRelay {userChatRelay = UserChatRelay {chatRelayId = DBEntityId rId}} -> rId == newRelayId) existingRelays) $
                   throwCmdError "relay is already in the group"
                 (connId, _) <- withAgent $ \a -> prepareConnectionToJoin a (aUserId user) True cReq PQSupportOff
