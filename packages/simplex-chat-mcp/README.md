@@ -1,4 +1,4 @@
-# SimpleX Chat plugin for Claude Code
+# Run your agents from SimpleX Chat
 
 Your Claude Code can now chat on SimpleX.
 
