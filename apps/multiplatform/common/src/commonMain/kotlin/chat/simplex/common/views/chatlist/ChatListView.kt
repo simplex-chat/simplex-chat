@@ -647,9 +647,7 @@ private fun ChatListToolbar(userPickerState: MutableStateFlow<AnimatedViewState>
         }
       } else {
         val users by remember { derivedStateOf { chatModel.users.filter { u -> u.user.activeUser || !u.user.hidden } } }
-        val allRead = users
-          .filter { u -> !u.user.activeUser && !u.user.hidden }
-          .all { u -> u.unreadCount == 0 }
+        val allRead = allRead(users)
         UserProfileButton(chatModel.currentUser.value?.profile?.image, allRead) {
             userPickerState.value = AnimatedViewState.VISIBLE
         }
@@ -691,6 +689,11 @@ private fun ChatListToolbar(userPickerState: MutableStateFlow<AnimatedViewState>
     buttons = { barButtons.forEach { it() } }
   )
 }
+
+fun allRead(users: List<UserInfo>): Boolean =
+  users
+    .filter { u -> !u.user.activeUser && !u.user.hidden }
+    .all { u -> u.unreadCount == 0 }
 
 @Composable
 fun SubscriptionStatusIndicator(click: (() -> Unit)) {

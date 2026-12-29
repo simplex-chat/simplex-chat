@@ -595,10 +595,7 @@ struct ChatListView: View {
                 }
                 .listStyle(.plain)
                 .onChange(of: chatModel.chatId) { currentChatId in
-                    if let chatId = chatModel.chatToTop, currentChatId != chatId {
-                        chatModel.chatToTop = nil
-                        chatModel.popChat(chatId)
-                    }
+                    Self.popChatToTop(chatModel, currentChatId: currentChatId)
                     stopAudioPlayer()
                 }
                 .onChange(of: chatModel.currentUser?.userId) { _ in
@@ -715,7 +712,18 @@ struct ChatListView: View {
     
     // Spec: spec/client/chat-list.md#searchString
     func searchString() -> String {
+        Self.searchString(searchText, showingLink: searchShowingSimplexLink)
+    }
+
+    static func searchString(_ searchText: String, showingLink searchShowingSimplexLink: Bool) -> String {
         searchShowingSimplexLink ? "" : searchText.trimmingCharacters(in: .whitespaces).localizedLowercase
+    }
+
+    static func popChatToTop(_ chatModel: ChatModel, currentChatId: String?) {
+        if let chatId = chatModel.chatToTop, currentChatId != chatId {
+            chatModel.chatToTop = nil
+            chatModel.popChat(chatId)
+        }
     }
 }
 
