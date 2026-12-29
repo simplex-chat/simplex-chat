@@ -1232,7 +1232,7 @@
   <string name="app_check_for_updates_notice_desc">To be notified about the new releases, turn on periodic check for Stable or Beta versions.</string>
   <string name="app_check_for_updates_notice_disable">Disable</string>
   <string name="app_check_for_updates_reinstall_title">Reinstall the app for %s builds</string>
-  <string name="app_check_for_updates_reinstall_desc">This app can\'t be updated with these builds, as they are signed with another key. Export the chat database, remove the app, install it from %s, then import the database.</string>
+  <string name="app_check_for_updates_reinstall_desc">These builds are signed with another key. Export the chat database, remove the app, install it from %s and import the database.</string>
 
   <string name="show_dev_options">Show:</string>
   <string name="hide_dev_options">Hide:</string>

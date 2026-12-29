@@ -595,8 +595,11 @@ as Windows Installer refuses an msi of another version with the same product cod
 5. Google Play: the Developer API enabled; the service account invited with the two permissions above;
    the internal app sharing terms accepted at https://play.google.com/console/internal-app-sharing/,
    or uploads fail with `TOS_NOT_ACCEPTED`.
-   Google's sharing certificate and the test key are in website/src/.well-known/assetlinks.json.
-6. Every account that can push to simplex-chat-test can publish releases that Internal desktop apps offer.
+   Google's sharing certificate and the test key are in website/src/.well-known/assetlinks.json,
+   and in `AppSource` of views/helpers/AppUpdater.kt, which tells Android installs apart;
+   AppUpdaterTest checks that both list the same keys.
+6. Every account that can push to simplex-chat-test can publish releases
+   that Internal desktop apps and alpha Android apps offer.
 7. The environment release-numbers, of the job `release-numbers` of build.yml, without a reviewer, for the `v*` tags,
    which only the bypass list of the tags ruleset can create or update,
    with the secret `SIMPLEX_CHAT_TEST_TOKEN` of step 2:

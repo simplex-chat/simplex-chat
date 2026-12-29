@@ -193,7 +193,7 @@ private fun skipRelease(release: GitHubRelease) {
   appPrefs.appSkippedUpdate.set(release.tagName)
 }
 
-fun showReleaseAlert(release: GitHubRelease, downloads: @Composable () -> Unit) {
+internal fun showReleaseAlert(release: GitHubRelease, downloads: @Composable () -> Unit) {
   val lines = ArrayList<String>()
   for (line in release.body.lines()) {
     if (line == "Commits:") break

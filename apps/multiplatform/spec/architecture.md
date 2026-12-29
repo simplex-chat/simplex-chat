@@ -210,6 +210,7 @@ SimplexApp.onCreate()
   +-- initMultiplatform()                // Set up ntfManager, platform callbacks
   +-- reconfigureBroadcastReceivers()
   +-- runMigrations()                    // Theme migration, version code tracking
+  +-- setupUpdateChecker()
   +-- initChatControllerOnStart()        // -> initChatController() -> chatMigrateInit -> startChat
 ```
 
