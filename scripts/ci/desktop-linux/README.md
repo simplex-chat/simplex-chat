@@ -57,7 +57,7 @@ The program loads the distributable's `libapp-lib.so`, as the app does, starts t
 and opens a new database.
 It then calls each function of the library that takes strings, and `chatJsonLength` with a null string,
 for which the core receives an empty string.
-Its class has the package and the name of the app's Core.kt, `chat.simplex.common.platform.CoreKt`,
+Its class has the package and the JVM class name of the app's CoreBindings.kt, `chat.simplex.common.platform.CoreKt`,
 as the names of the library's functions contain them.
 When a string is released through a call that the JVM's checks reject, the JVM ends the program with a fatal error,
 and the step fails. The step is limited to 5 minutes.
