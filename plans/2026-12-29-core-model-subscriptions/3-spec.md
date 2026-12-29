@@ -1,427 +1,443 @@
-# Subscription status from the core's model: specification
+# Subscription indicator from the core's model: implementation
 
 Part 3 of the plan. People: [1-people.md](1-people.md). Decisions: [2-decisions.md](2-decisions.md).
 Open questions: [questions.md](questions.md).
 
-Paths: `K` is `apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/`,
-`I` is `apps/ios/`, `M` is `src/Simplex/Chat/Model/`.
-Line numbers are of simplex-chat master at `e34dc95a4b` and of simplexmq at `3c607d362b`, the commit of cabal.project.
+This pull request moves the subscription indicator only: R1, R3, R4 and R5 for the indicator, and R6.
+The servers summary is a later part; section 8 states the layout rules for nested data that this design keeps open.
+The indicator needs no action of the apps and no events: its writer reads the agent's state in STM.
 
-Step 1 is the indicator (R1, R3, R4, R5, R6). Step 2 is the servers summary (R2, R4, R5, R6),
-the recommended answer to Q1; the sections mark what belongs to step 2.
+Paths: `K` is `apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/`, `I` is `apps/ios/`,
+`M` is `src/Simplex/Chat/Model/`. Line numbers are of simplex-chat `e34dc95a4b` and simplexmq `3c607d362b`.
+Comments in the code below are for the reader of this plan; the committed code has none,
+except the first line of each generated file.
+
+```mermaid
+flowchart LR
+  subgraph core["Core, Haskell threads"]
+    agent["Agent: currentSubs, smpClients (TVars)"]
+    users["usersHidden (TVar), currentUser (TVar)"]
+    writer["Model writer: one thread"]
+  end
+  subgraph c["Store, C memory of the core"]
+    back["back version"]
+    front["front version"]
+  end
+  subgraph app["App, main thread"]
+    root["SubsTotalModel"]
+    view["Indicator view, as today"]
+  end
+  agent --> writer
+  users --> writer
+  writer -->|"chat_model_apply: one block per change"| back
+  back <-->|"chat_model_swap: exchange"| front
+  front -->|"read in place"| root
+  root --> view
+```
 
 ## 1. Types
 
-### simplexmq
+### 1.1 simplexmq, `src/Simplex/Messaging/Agent/Client.hs`
 
 ```haskell
--- src/Simplex/Messaging/Agent/Client.hs: the IO function of :2687-2705 replaced; the only definition
-getAgentSubsTotal :: AgentClient -> [UserId] -> STM (SMPServerSubs, Bool)
+data SMPServerSubs = SMPServerSubs
+  { ssActive :: Int,
+    ssPending :: Int
+  }
+  deriving (Eq, Show, Generic)          -- :2674-2678; Eq and Generic are new
 
-data SMPServerSubs = SMPServerSubs {ssActive :: Int, ssPending :: Int}
-  deriving (Eq, Show, Generic)          -- Eq and Generic are new
-
--- step 2: Eq and Generic added to the deriving clauses of ServerSessions (Client.hs:2680-2685) and, in
--- src/Simplex/Messaging/Agent/Stats.hs, of AgentSMPServerStatsData, AgentXFTPServerStatsData,
--- AgentNtfServerStatsData and OptionalInt
+getAgentSubsTotal :: AgentClient -> [UserId] -> STM (SMPServerSubs, Bool)   -- :2687; was IO
 ```
 
-The body reads, in one transaction, the map of `currentSubs` (`TSessionSubs.hs:54-56`),
-the `activeSubs` and `pendingSubs` of each session of a counted user (`TSessionSubs.hs:58-64`, sizes only),
-the map of `smpClients` (`Client.hs:357`) and the `sessionVar` of the counted users' clients
-until the first connected one, as `hasSession` of :2699-2705 does.
-The transaction's read set is therefore every value that the result depends on, and nothing else.
-
-### Core, Haskell
+### 1.2 Core, Haskell
 
 ```haskell
--- src/Simplex/Chat/Controller.hs, ChatController (:312-362): new fields
-usersHidden :: TVar (Map UserId Bool),        -- agent user id -> the user is hidden; every user of the database
-modelAsync :: TVar (Maybe (Async ())),        -- the model's writer, and in step 2 its action thread
-userServersVersion :: TVar Int,               -- step 2: incremented when a user's servers are saved
+-- src/Simplex/Chat/Controller.hs, ChatController (:312-362), two new fields after contactMergeEnabled
+    usersHidden :: TVar (Map UserId Bool),          -- agent user id -> viewPwdHash is set, for every user
+    modelWriterAsync :: TVar (Maybe (Async ()))
 
--- ChatCommand, StartChat (:393): new field, parsed as " model=on|off", default off
-StartChat {mainApp :: Bool, enableSndFiles :: Bool, serviceRequests :: Bool, model :: Bool}
+-- ChatCommand (:393), one new field
+  | StartChat {mainApp :: Bool, enableSndFiles :: Bool, serviceRequests :: Bool, model :: Bool}
 ```
 
 ```haskell
--- src/Simplex/Chat/Model.hs, module Simplex.Chat.Model: the roots of the model, each one entity with id 0
-data SubsTotal = SubsTotal {subs :: SMPServerSubs, hasSession :: Bool}
+-- src/Simplex/Chat/Model.hs, new module Simplex.Chat.Model
+data SubsTotal = SubsTotal
+  { subs :: SMPServerSubs,
+    hasSession :: Bool
+  }
   deriving (Eq, Show, Generic)
 
-data Root a where
+instance ModelValue SMPServerSubs
+instance ModelValue SubsTotal
+
+data Root a where                      -- an entity of the model with id 0; its type id is rootTypeId
   RSubsTotal :: Root SubsTotal
-  RServersSummary :: Root PresentedServersSummary   -- step 2
 
 data ARoot = forall a. ModelValue a => ARoot (Root a)
 
-roots :: [ARoot]                       -- in type id order: the type id of a root is its position
+roots :: [ARoot]
+roots = [ARoot RSubsTotal]
+
 rootTypeId :: Root a -> Word32
+rootTypeId = \case
+  RSubsTotal -> 0
 
--- step 2: actions of the apps; the apps call one generated function per constructor
-data ModelAction
-  = ServersSummaryShown Bool
-  | AppVisible Bool
-  deriving (Show, Generic)
-
-runModel :: CM' ()                     -- the writer; in step 2 with the action thread (concurrently_)
-countedUserIds :: Maybe UserId -> Map UserId Bool -> [UserId]
-  -- the active user's agent id and the agent ids of the users that are not hidden, as Commands.hs:3864
+data ModelWrite
+  = MWPut Word32 Int64 ByteString      -- type id, entity id, block
+  | MWDelete Word32 Int64
 ```
 
 ```haskell
--- M/Layout.hs, module Simplex.Chat.Model.Layout: the C layout of a Haskell type, used by the writer at run time
--- and by the generator in the tests, so that the four languages share one layout
+-- src/Simplex/Chat/Model/Layout.hs, new module Simplex.Chat.Model.Layout
 data Shape
-  = SInt                               -- Haskell Int; C int64_t
-  | SInt64                             -- Haskell Int64; C int64_t
+  = SInt                               -- Haskell Int: C int64_t
   | SBool                              -- C uint8_t, 0 or 1
-  | SText                              -- Text, and server addresses by their StrEncoding; C chat_model_text
-  | STime                              -- UTCTime; C chat_model_time
-  | SMaybe Shape
-  | SList Shape
-  | SRecord Text [(Text, Shape)]       -- Haskell type name; fields in declaration order
+  | SRecord Text [(Text, Shape)]       -- type name; fields in declaration order
   deriving (Eq, Show)
 
 data Layout = Layout {size :: Int, align :: Int}
 
-shapeLayout :: Shape -> Layout
-fieldOffsets :: [(Text, Shape)] -> [(Text, Shape, Int)]
+newtype BlockWriter = BlockWriter (Ptr Word8)      -- section 8 adds the cursor of variable data
+newtype BlockReader = BlockReader (Ptr Word8)
 
 class ModelValue a where
   valueShape :: Proxy a -> Shape
-  pokeValue :: BlockWriter -> Int -> a -> IO ()   -- the fixed part at the offset; variable data appended to the block
+  pokeValue :: BlockWriter -> Int -> a -> IO ()
   peekValue :: BlockReader -> Int -> IO a
-  -- defaults through GHC.Generics for types of one constructor with selectors;
-  -- a sum type has no instance, so a model type with alternatives fails to compile until its layout is designed
+  default valueShape :: (Generic a, GRecord (Rep a)) => Proxy a -> Shape
+  default pokeValue :: (Generic a, GRecord (Rep a)) => BlockWriter -> Int -> a -> IO ()
+  default peekValue :: (Generic a, GRecord (Rep a)) => BlockReader -> Int -> IO a
 
-encodeBlock :: ModelValue a => a -> IO ByteString   -- pinned; the root at offset 0, padding bytes zero
-decodeBlock :: ModelValue a => Ptr Word8 -> Int -> IO a
+class GRecord f where                  -- GHC.Generics: one constructor with selectors
+  gName :: Text
+  gFields :: [(Text, Shape)]
+  gPoke :: BlockWriter -> [Int] -> f p -> IO ()     -- field offsets from fieldOffsets
+  gPeek :: BlockReader -> [Int] -> IO (f p)
 
-class ModelSum a where                 -- step 2, for ModelAction: constructors through GHC.Generics
-  sumShapes :: Proxy a -> [(Text, [Shape])]          -- constructor names and their fields, in declaration order
-  peekSum :: Word32 -> BlockReader -> IO a           -- the constructor's index and its fields as a record
+shapeLayout :: Shape -> Layout
+fieldOffsets :: [(Text, Shape)] -> [Int]
+encodeBlock :: ModelValue a => a -> IO ByteString  -- pinned, zero-filled, size a multiple of 16
+decodeBlock :: ModelValue a => Ptr Word8 -> IO a
 ```
 
-Leaf instances: `Int`, `Int64`, `Bool`, `Text`, `UTCTime`,
-`ProtocolServer p` (text by `strEncode`, read by `strDecode`), `OptionalInt` (as `SInt`), `Maybe a`, `[a]`.
-A value read back that does not parse, such as a server address, fails with an error naming the type and the field:
-the store holds only blocks that the writer encoded.
+A sum type has no `GRecord` instance, so a model type with alternatives does not compile until its layout is designed.
 
-Laws, checked by property tests (section 6), for values whose times have whole nanoseconds:
-`decodeBlock (encodeBlock x) == x`; `encodeBlock x == encodeBlock y` exactly when `x == y`; padding bytes are zero.
-A time is stored to the nanosecond, finer than the apps read it today (Kotlin `Instant`, Swift `Date`).
-
-### C, handwritten: `M/chat_model.h`
+### 1.3 C, `M/chat_model.h`
 
 ```c
+#ifndef CHAT_MODEL_H
+#define CHAT_MODEL_H
+
+#include <stddef.h>
+#include <stdint.h>
+
 #define CHAT_MODEL_CHUNK_SIZE 65536u
+#define CHAT_MODEL_PUT 1u
+#define CHAT_MODEL_DELETE 2u
 
-typedef struct { uint32_t type; uint32_t pad; int64_t id; } chat_model_key;            // 16 bytes
-
-typedef struct {                       // one write of a batch
+typedef struct {                       // an entity: its type and id
   uint32_t type;
-  uint32_t op;                         // CHAT_MODEL_PUT 1, CHAT_MODEL_DELETE 2
+  uint32_t pad;
   int64_t id;
-  uint32_t off;                        // PUT: block offset in the batch's block buffer, a multiple of 16
-  uint32_t size;                       // PUT: block size
-} chat_model_write;                    // 24 bytes
+} chat_model_key;
 
-typedef struct {                       // an entry of a type's index; read by the apps
+typedef struct {                       // one write of a batch, built by the writer
+  uint32_t type;
+  uint32_t op;                         // CHAT_MODEL_PUT or CHAT_MODEL_DELETE
+  int64_t id;
+  uint32_t off;                        // PUT: offset of the block in the batch's buffer, a multiple of 16
+  uint32_t size;                       // PUT: size of the block, a multiple of 16
+} chat_model_write;
+
+typedef struct {                       // an entry of a type's index, read in place by the apps
   int64_t id;
   uint32_t chunk;                      // chunk number in the version
-  uint32_t off;                        // block offset in the chunk, a multiple of 16
+  uint32_t off;                        // offset of the block in the chunk, a multiple of 16
   uint32_t size;
   uint32_t used;                       // 0 empty, 1 used
-} chat_model_entry;                    // 24 bytes
+} chat_model_entry;
 
-typedef struct {                       // a type's index; the directory of a version is an array of these
+typedef struct {                       // a type's index; the directory holds one per type
   uint32_t chunk;
   uint32_t off;
-  uint32_t mask;                       // index capacity - 1; the capacity is a power of two
+  uint32_t mask;                       // capacity - 1, the capacity a power of two
   uint32_t count;
-} chat_model_table;                    // 16 bytes
+} chat_model_table;
 
-typedef struct { uint32_t off; uint32_t len; } chat_model_text;                        // UTF-8 at block offset
-typedef struct { uint32_t off; uint32_t count; } chat_model_list;                      // elements at block offset
-typedef struct { _Alignas(8) int64_t sec; uint32_t nsec; uint32_t pad; } chat_model_time;
+typedef struct {                       // the first block of chunk 0 of each version
+  uint32_t typeCount;
+  uint32_t pad[3];
+  chat_model_table tables[];
+} chat_model_directory;
+
+_Static_assert(sizeof(chat_model_key) == 16 && offsetof(chat_model_key, id) == 8, "chat_model_key");
+_Static_assert(sizeof(chat_model_write) == 24 && offsetof(chat_model_write, off) == 16, "chat_model_write");
+_Static_assert(sizeof(chat_model_entry) == 24 && offsetof(chat_model_entry, used) == 20, "chat_model_entry");
+_Static_assert(sizeof(chat_model_table) == 16 && sizeof(chat_model_directory) == 16, "chat_model_table");
+
+// the writer
+int chat_model_open(uint32_t typeCount);
+void chat_model_close(void);
+int chat_model_apply(const chat_model_write *writes, uint32_t count, const uint8_t *blocks);
+const uint8_t *chat_model_lookup(uint32_t type, int64_t id, uint32_t *size);
+
+// the apps' main thread
+int chat_model_swap(void);
+int chat_model_front(void);
+int chat_model_chunk_count(int version);
+char *chat_model_chunk(int version, int n, int *size, int *id);
+char *chat_model_front_block(int type, long long id, int *size);
+char *chat_model_notified(int *count);
+
+// the Kotlin waiter thread
+int chat_model_wait(int64_t timeout_ns);
+void chat_model_wait_cancel(void);
+
+#ifdef __APPLE__
+void chat_model_wake_main_queue(void (*swap)(void *));
+#endif
+
+#endif
 ```
 
-The directory of a version is the first block of its chunk 0, at offset 0:
-`uint32_t typeCount; uint32_t pad[3]; chat_model_table tables[typeCount];`.
+The Haskell side writes `chat_model_write` and reads `chat_model_entry` at the offsets these assertions fix.
 
-### C, generated: `M/chat_model_types.h`
+### 1.4 C, inside `M/chat_model.c`
 
 ```c
-#define CHAT_MODEL_TYPE_SubsTotal 0
-#define CHAT_MODEL_TYPE_PresentedServersSummary 1          // step 2
-#define CHAT_MODEL_TYPE_COUNT 2
+#define CLASS_COUNT 12                 // blocks of 16 B << k, k < 12: 16 B to 32 KiB
+#define NO_CHUNK UINT32_MAX
 
-typedef struct { _Alignas(8) int64_t ssActive; _Alignas(8) int64_t ssPending; } chat_model_SMPServerSubs;
-typedef struct { chat_model_SMPServerSubs subs; uint8_t hasSession; } chat_model_SubsTotal;
+typedef struct { uint8_t *base; uint32_t size; uint32_t id; } chunk;   // id 0: a free entry of the table
+typedef struct { uint32_t chunk; uint32_t off; } loc;
+
+typedef struct {
+  chunk *chunks; uint32_t nchunks, capchunks;   // by chunk number; chunk 0 holds the directory first
+  loc free[CLASS_COUNT];                         // free lists; the link is in the freed block's first 8 bytes
+  uint32_t bumpChunk, bumpOff;                   // the 64 KiB chunk being carved
+} version;
+
+typedef struct { chat_model_key *keys; uint8_t *used; uint32_t count, mask; } keyset;
+
+static struct {
+  lock_t lock;                         // the swap lock: pthread_mutex_t, SRWLOCK on Windows
+  lock_t wakeLock;                     // the waiter's mutex
+  cond_t wakeCond;                     // pthread_cond_t, CONDITION_VARIABLE on Windows
+  version v[2];
+  uint32_t typeCount;                  // 0 until the first chat_model_open
+  uint32_t front;                      // changed by the main thread under lock
+  uint32_t written;                    // the version of the writer's last batch; the writer's own
+  bool exchanged;                      // under lock
+  bool writerOpen;                     // under lock
+  keyset changed, copy;                // under lock
+  chat_model_key *notified; uint32_t notifiedCount, notifiedCap;   // the main thread's own
+  atomic_bool wakePending;
+  atomic_bool swapRequested;
+  uint64_t wakeSeq;                    // under wakeLock
+  void (*mainQueueSwap)(void *);       // under wakeLock; set by the iOS app
+  uint32_t nextChunkId;                // the writer's own; 0 is never given
+} store;
+```
+
+### 1.5 Generated code, as committed
+
+`M/chat_model_types.h`:
+
+```c
+// This file is generated automatically.
+
+#ifndef CHAT_MODEL_TYPES_H
+#define CHAT_MODEL_TYPES_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#define CHAT_MODEL_TYPE_SubsTotal 0
+#define CHAT_MODEL_TYPE_COUNT 1
+
+typedef struct {
+  _Alignas(8) int64_t ssActive;
+  _Alignas(8) int64_t ssPending;
+} chat_model_SMPServerSubs;
+
+_Static_assert(offsetof(chat_model_SMPServerSubs, ssActive) == 0, "chat_model_SMPServerSubs.ssActive");
+_Static_assert(offsetof(chat_model_SMPServerSubs, ssPending) == 8, "chat_model_SMPServerSubs.ssPending");
+_Static_assert(sizeof(chat_model_SMPServerSubs) == 16, "chat_model_SMPServerSubs");
+
+typedef struct {
+  chat_model_SMPServerSubs subs;
+  uint8_t hasSession;
+} chat_model_SubsTotal;
+
+_Static_assert(offsetof(chat_model_SubsTotal, subs) == 0, "chat_model_SubsTotal.subs");
 _Static_assert(offsetof(chat_model_SubsTotal, hasSession) == 16, "chat_model_SubsTotal.hasSession");
 _Static_assert(sizeof(chat_model_SubsTotal) == 24, "chat_model_SubsTotal");
+
+#endif
 ```
 
-Each record type reachable from the roots has a struct, an assertion per field offset and one of its size.
-`chat_model.c` includes the header, so every target of the core checks the generator's layout against its C compiler.
-
-### Kotlin
+`K/model/ModelTypes.kt`:
 
 ```kotlin
-// K/model/ModelStore.kt, handwritten
-object ModelStore {
-  fun startWaiter()                    // the waiter thread, section 2
-  fun stopWaiter()
-  fun swap()                           // on the main thread only
-  fun block(type: Int, id: Long): ModelBlock?       // the front's index, read in place
-  fun text(b: ModelBlock, off: Int): String
-  fun time(b: ModelBlock, off: Int): Instant
-}
-class ModelBlock(val buffer: ByteBuffer, val base: Int, val size: Int)
-abstract class ModelRoot<T>(val type: Int) {
-  internal val version = mutableIntStateOf(0)
-  protected fun read(decode: (ModelBlock) -> T): T? // reads version first; decodes once per version
-}
-expect fun isMainThread(): Boolean     // android: Looper.getMainLooper().isCurrentThread; desktop: EventQueue.isDispatchThread()
+// This file is generated automatically.
 
-// K/model/ModelTypes.kt, generated
-object SubsTotalModel : ModelRoot<SubsTotal>(TYPE_SubsTotal) {
-  val value: SubsTotal? get() = read { b -> readSubsTotal(b, 0) }
+package chat.simplex.common.model
+
+const val MODEL_TYPE_SubsTotal = 0
+
+object SubsTotalModel : ModelRoot<SubsTotal>(MODEL_TYPE_SubsTotal) {
+  val value: SubsTotal? get() = read { readSubsTotal(it, 0) }
 }
+
 internal fun readSubsTotal(b: ModelBlock, off: Int) = SubsTotal(
   subs = readSMPServerSubs(b, off + 0),
-  hasSession = b.buffer.get(b.base + off + 16) != 0.toByte()
+  hasSession = b.byte(off + 16) != 0.toByte(),
 )
-internal fun readSMPServerSubs(b: ModelBlock, off: Int) = SMPServerSubs(
-  ssActive = b.buffer.getLong(b.base + off + 0).toInt(),
-  ssPending = b.buffer.getLong(b.base + off + 8).toInt()
-)
-object ServersSummaryModel : ModelRoot<PresentedServersSummary>(TYPE_PresentedServersSummary) { val value ... } // step 2
-object ModelActions { fun serversSummaryShown(value: Boolean); fun appVisible(value: Boolean) }       // step 2
 
-// K/model/SimpleXAPI.kt, new beside SMPServerSubs
-data class SubsTotal(val subs: SMPServerSubs, val hasSession: Boolean)
+internal fun readSMPServerSubs(b: ModelBlock, off: Int) = SMPServerSubs(
+  ssActive = b.long(off + 0).toInt(),
+  ssPending = b.long(off + 8).toInt(),
+)
 ```
 
-### Swift
+`I/Shared/Model/ModelTypes.swift`:
 
 ```swift
-// I/Shared/Model/ModelStore.swift, handwritten
-final class ModelStore {
-    static func registerWake()         // chat_model_wake_main_queue, then one swap
-    static func swap()                 // on the main thread only
-    static func block(_ type: Int, _ id: Int64) -> ModelBlock?
+// This file is generated automatically.
+
+import Foundation
+
+let MODEL_TYPE_SubsTotal = 0
+
+@MainActor final class SubsTotalModel: ModelRoot<SubsTotal> {
+    static let shared = SubsTotalModel(MODEL_TYPE_SubsTotal) { readSubsTotal($0, 0) }
 }
-struct ModelBlock { let base: UnsafeRawPointer; let size: Int }
-@MainActor class ModelRoot<T>: ObservableObject {   // objectWillChange is sent at the swap; decodes once per swap
-    var value: T? { get }
+
+func readSubsTotal(_ b: ModelBlock, _ off: Int) -> SubsTotal {
+    SubsTotal(
+        subs: readSMPServerSubs(b, off + 0),
+        hasSession: b.uint8(off + 16) != 0
+    )
 }
 
-// I/Shared/Model/ModelTypes.swift, generated
-@MainActor final class SubsTotalModel: ModelRoot<SubsTotal> { static let shared = SubsTotalModel() }
-@MainActor final class ServersSummaryModel: ModelRoot<PresentedServersSummary> { static let shared = ... } // step 2
-enum ModelActions { static func serversSummaryShown(_ value: Bool); static func appVisible(_ value: Bool) } // step 2
-func readSubsTotal(_ b: ModelBlock, _ off: Int) -> SubsTotal
-
-// I/Shared/Model/AppAPITypes.swift, new beside SMPServerSubs
-struct SubsTotal { var subs: SMPServerSubs; var hasSession: Bool }
+func readSMPServerSubs(_ b: ModelBlock, _ off: Int) -> SMPServerSubs {
+    SMPServerSubs(
+        ssActive: Int(b.int64(off + 0)),
+        ssPending: Int(b.int64(off + 8))
+    )
+}
 ```
 
-The generated readers return values of the apps' existing types, built with named arguments:
-the field names of the Haskell type, which are the JSON keys that these types decode today,
-as `defaultJSON` keeps field names (simplexmq `Parsers.hs:142-143`).
-A field of the Haskell type that the app type lacks is a compile error of the generated code.
-In step 2, the app types gain the fields they lack today (section 5, Q2).
+The header line follows the generated TypeScript and Markdown files of the Bot API docs (`types.ts:1-2`).
+The readers build the apps' types with named arguments: the Haskell field names, the JSON keys these types decode
+today (`defaultJSON` keeps field names, simplexmq `Parsers.hs:142-143`), so the compilers check every name.
 
-## 2. State machines
+### 1.6 The apps' runtime, handwritten
 
-### The store
+```kotlin
+// K/model/ModelStore.kt
+class ModelBlock(private val buffer: ByteBuffer, private val base: Int, val size: Int) {
+  fun long(off: Int): Long = buffer.getLong(base + off)
+  fun byte(off: Int): Byte = buffer.get(base + off)
+}
 
-One store per process, in C memory owned by the core. Its state:
+abstract class ModelRoot<T : Any>(val type: Int) {
+  internal val version = mutableIntStateOf(0)
+  private var cachedVersion = -1
+  private var cached: T? = null
+  init { ModelStore.roots[type] = this }
+  protected fun read(decode: (ModelBlock) -> T): T? {
+    assert(isMainThread())
+    val v = version.intValue
+    if (v != cachedVersion) { cached = ModelStore.block(type, 0)?.let(decode); cachedVersion = v }
+    return cached
+  }
+}
 
-```
-versions[2]       chunks, the directory, an index per type, the arena's free lists; version-local
-front             0 or 1; the version on screen; changed by the main thread under the lock
-written           the version of the writer's last batch; the writer's own
-exchanged         a swap was made since the writer's last batch; under the lock
-changed           keys written by batches since the last swap; under the lock
-copy              keys changed in the front and not yet in the back; under the lock, used by the writer
-notified          keys of the last swap; the main thread's own, read after the unlock
-wakePending       atomic: a wake was posted and its swap has not started
-swapRequested     atomic: the main thread found the lock held
-wakeSeq           under the wake mutex: posted wakes, for the Kotlin waiter
-writerAttached    under the lock: a writer is open; a second chat_model_open fails
-```
-
-Writer, one batch: `chat_model_apply(writes, count, blocks, &version)`, a safe call:
-
-```
-1. while swapRequested and less than 16 ms passed: sleep 1 ms       -- the request is honoured (H1 of A2)
-   if swapRequested: swapRequested = false                            -- the bounded wait ended without a swap
-2. lock
-3. if exchanged:
-     for each key in copy: the front's block copied into the back (a new block, or the back's block reused
-       when its capacity fits); a key absent in the front is deleted in the back
-     copy = {}; exchanged = false
-4. for each write: PUT copies the block into the back, unless the back holds the same bytes (dropped);
-     DELETE removes the key's block and index entry in the back, unless absent (dropped)
-   each write not dropped: changed += key
-5. written = back; unlock
-6. if any write was not dropped and not atomic_exchange(wakePending, true):
-     lock the wake mutex; wakeSeq += 1; broadcast; unlock          -- the Kotlin waiter
-     if mainQueueSwap: dispatch_async_f(main queue, NULL, mainQueueSwap)   -- iOS
+// K/model/SimpleXAPI.kt, beside SMPServerSubs
+@Serializable data class SubsTotal(val subs: SMPServerSubs, val hasSession: Boolean)
 ```
 
-Main thread: `chat_model_swap()`, never waits:
+```swift
+// I/Shared/Model/ModelStore.swift
+struct ModelBlock {
+    let base: UnsafeRawPointer
+    let size: Int
+    func int64(_ off: Int) -> Int64 { base.load(fromByteOffset: off, as: Int64.self) }
+    func uint8(_ off: Int) -> UInt8 { base.load(fromByteOffset: off, as: UInt8.self) }
+}
 
-```
-1. atomic_store(wakePending, false)
-2. trylock fails       -> atomic_store(swapRequested, true); return -1
-                          -- the batch that holds the lock posts a wake after step 5 above, so a new swap follows
-3. changed is empty    -> unlock; return 0
-4. front = 1 - front; copy += changed; exchanged = true
-   notified = changed; changed = {}
-   atomic_store(swapRequested, false); unlock; return 1
-```
+@MainActor class ModelRoot<T>: ObservableObject {
+    let type: Int
+    private let decode: (ModelBlock) -> T
+    private var version = 0
+    private var cachedVersion = -1
+    private var cached: T?
+    init(_ type: Int, _ decode: @escaping (ModelBlock) -> T) { ... ; ModelStore.roots[type] = self }
+    var value: T? { ... }              // as the Kotlin read: decoded once per version
+    func changed() { objectWillChange.send(); version += 1 }
+}
 
-After 1, in the same main-thread turn: the apps read the new front's chunk table, refresh their chunk cache,
-and notify the roots of the keys in `notified` (Kotlin: versions raised in one `Snapshot.withMutableSnapshot`;
-Swift: `objectWillChange.send()`, after the unlock).
-
-Rules that follow, each a test in section 6:
-- A swap is made only with a non-empty changed set, so an older version is never shown again and no change is lost (F3).
-- Two swaps always have a batch between them, so the copy set is empty at every swap.
-- Each version allocates its own blocks and index entries; the apps resolve an entity by its id in the front's index,
-  so a deleted entity reads as absent, and a block reused for another entity is never read for the deleted one
-  (F1, R2-3).
-- The writer frees chunks only in the back; a dedicated chunk freed and a new one at the same number have
-  different chunk ids, so the apps replace their buffer for that number at the next swap (F7).
-- The writer runs no Haskell code under the lock: steps 2 to 5 are C, and its Haskell computation precedes the call.
-- The main thread takes no mutex but the trylock; the writer's bounded wait is a sleep, not a wait on the main thread.
-
-### Entity lifecycle in one version
-
-```
-absent          --PUT-->     present(block, index entry)
-present         --PUT same bytes-->  present                      (dropped: not changed)
-present         --PUT other bytes--> present(new block if larger capacity, else in place)
-present         --DELETE-->  absent                               (block to its free list; index entry removed)
-absent          --DELETE-->  absent                               (dropped)
+// I/Shared/Model/AppAPITypes.swift, beside SMPServerSubs
+struct SubsTotal: Codable { var subs: SMPServerSubs; var hasSession: Bool }
 ```
 
-Arena of a version: blocks of 16 B × 2^k up to 32 KiB, carved from 64 KiB chunks by a bump pointer and kept on a free
-list per size after a free; a block over 32 KiB has a dedicated chunk, freed with the block.
-64 KiB chunks are kept while the store exists; compaction is left to the part with many entities.
-Index of a type: open addressing over `chat_model_entry`, slot `(uint32)((uint64)id * 0x9E3779B97F4A7C15 >> 32) & mask`,
-linear probing, deletion by backward shift as in the A2 spike's `index_del`; rebuilt into a block of double capacity
-when `count + 1 > capacity / 2`, and the directory entry updated.
+## 2. The store and its swap
 
-### Writer (Haskell)
+One store per process, created by the first `chat_model_open`. Each version has its own chunks, its own directory,
+its own index per type and its own blocks; a block's offsets are relative to the block, so a block is copied
+between versions byte for byte. Chunks never move; a chunk is freed only in the back version.
 
-```
-start (startChatController, mainApp and model):
-  chat_model_open(CHAT_MODEL_TYPE_COUNT) fails  -> no writer; the error sent with eToView' (another writer is open)
-  first batch: PUT SubsTotal (computed now); step 2: PUT PresentedServersSummary (servers read from the database)
-loop:
-  last <- the SubsTotal block of `written`, decoded (no lock: only the writer writes; the version is stable)
-  event <- atomically:
-             TotalsChanged <$> totalsChanged last                -- retry while equal to last
-    `orElse` step 2: SummaryShownChanged <$> shownChanged shown  -- retry while (shown and visible) unchanged
-    `orElse` step 2: ServersChanged <$> serversChanged st        -- active user or userServersVersion changed
-    `orElse` step 2: Tick <$> (shown and visible: readTVar tickVar >>= check)
-  TotalsChanged t      -> batch [PUT SubsTotal t]
-  SummaryShownChanged  -> when shown and visible: a new registerDelay of 1 s; batch [PUT summary]
-  ServersChanged       -> servers read from the database (active user's SMP and XFTP); when shown: batch [PUT summary]
-  Tick                 -> a new registerDelay of 1 s; batch [PUT summary]
-stop (stopChatController): uninterruptibleCancel of modelAsync; its finally calls chat_model_close
-```
+### 2.1 Writer: `chat_model_apply(writes, count, blocks)`, a safe call
 
-```haskell
-totalsChanged :: Maybe SubsTotal -> STM SubsTotal
-totalsChanged last = do
-  user <- readTVar currentUser
-  hidden <- readTVar usersHidden
-  t <- uncurry SubsTotal <$> getAgentSubsTotal agent (countedUserIds (aUserId <$> user) hidden)
-  if Just t == last then retry else pure t
-```
+1. While `swapRequested` is set and less than 16 ms have passed, sleep 1 ms. Then clear `swapRequested`:
+   a requested swap is waited for at most one frame period per request, and a burst of batches never keeps
+   the old version on screen.
+2. Lock.
+3. If `exchanged`: for each key in `copy`, copy the front's block into the back, or delete it in the back
+   when the front has none; empty `copy`; clear `exchanged`.
+4. For each write: a PUT whose bytes equal the back's block is dropped; any other PUT replaces the block
+   (in place when its size class is the same, otherwise in a new block, the old one freed);
+   a DELETE of an absent key is dropped; any other DELETE frees the block and removes its index entry.
+   The key of each write not dropped is added to `changed`.
+5. `written = back`. Unlock.
+6. If a write was not dropped and `atomic_exchange(wakePending, true)` returned false:
+   lock `wakeLock`; `wakeSeq += 1`; broadcast `wakeCond`; with `mainQueueSwap` set,
+   `dispatch_async_f(dispatch_get_main_queue(), NULL, mainQueueSwap)`; unlock `wakeLock`.
 
-A batch is one `encodeBlock` per write, then one `chat_model_apply`;
-the summary of an unchanged second is dropped by the store.
-A failed read of the servers, as with the database closed in the background, keeps the servers read before
-and is logged; the writer continues. The writer's inputs are TVars: the event queue of the design page,
-fed at `toView_`, belongs to the first part that applies events.
+### 2.2 Main thread: `chat_model_swap()`, never waits
 
-### Action thread (step 2)
+1. `atomic_store(wakePending, false)`.
+2. Try the lock. When it is held: `atomic_store(swapRequested, true)`, return -1.
+   The batch holding it posts a wake at its step 6, as the pending wake was cleared at step 1, so a new swap follows.
+3. When `changed` is empty: unlock, return 0.
+4. `front = 1 - front`; add `changed` to `copy`; `exchanged = true`; copy `changed` into `notified`; empty `changed`;
+   `atomic_store(swapRequested, false)`; unlock; return 1.
 
-The page's protocol (F5, R2-4, R3-4):
-
-```
-start:    mask_: sp <- newStablePtrPrimMVar mvar; chat_model_actions_begin(sp) frees a pointer left by a stopped thread
-loop:     mask_: (when no pointer is held: sp <- newStablePtrPrimMVar mvar)
-                 n <- chat_model_take_actions(sp, buf, cap)       -- under the queue's lock:
-                        actions queued  -> copied to buf, returned; the thread keeps sp for its next wait
-                        none            -> sp stored; 0 returned; the thread holds no pointer
-          n == 0 -> takeMVar mvar; loop
-          each action: atomically (writeTVar summaryShown / appVisible)
-main:     chat_model_action(tag, payload, size): under the queue's lock: appended; a stored pointer taken
-          and its slot cleared; after the unlock: hs_try_putmvar(-1, sp) once with it
-stop:     chat_model_actions_end(): the queue emptied; actions of this part carry no request ids
-```
-
-### Kotlin waiter
-
-```
-startWaiter (with startReceiver):  the thread "simplex-model-wake"; it first posts one swap to Dispatchers.Main,
-                                   which clears a wake left pending without a receiver (a reloaded desktop UI)
-loop:                              chat_model_wait(1 s) == 1  -> one swap launched on Dispatchers.Main
-stopWaiter (with stopReceiver):    the stop flag set, chat_model_wait_cancel(), the thread joined
-```
-
-`chat_model_wait` returns 1 when `wakeSeq` differs from the value the thread saw at its last return, 0 at the timeout
-or after `chat_model_wait_cancel`. iOS has no waiter: `chat_model_wake_main_queue` registers the swap callback
-and posts one swap, for the same reason.
-
-## 3. Flows
-
-A change of the totals, Android and desktop:
+After 1, in the same turn: Kotlin refreshes its chunk buffers of the new front and raises the version
+of each root in `notified` in one `Snapshot.withMutableSnapshot`; Swift calls `changed()` of each root in `notified`.
 
 ```mermaid
 sequenceDiagram
-  participant A as Agent (STM)
+  participant A as Agent (TVars)
   participant W as Writer thread
   participant S as Store (C)
-  participant T as Waiter thread
+  participant T as Kotlin waiter
   participant M as Main thread
-  participant V as Indicator view
-  A->>W: a TVar of currentSubs or smpClients written: the writer thread wakes from its STM wait
-  W->>S: chat_model_lookup(written): last SubsTotal block
-  W->>W: getAgentSubsTotal differs from last; encodeBlock
-  W->>S: chat_model_apply (safe call): lock, catch-up, PUT, unlock
-  S->>T: wakePending false -> true: wakeSeq + 1, broadcast
+  participant V as Indicator
+  A->>W: currentSubs or smpClients written; the STM transaction runs again
+  W->>S: chat_model_lookup(0, 0): the block of the version written last
+  W->>W: decodeBlock: last SubsTotal; currentSubsTotal differs; encodeBlock
+  W->>S: chat_model_apply: lock, catch-up, PUT, unlock
+  S->>T: wakeSeq + 1 (iOS: dispatch_async_f to the main queue)
   T->>M: swap launched on Dispatchers.Main
-  M->>S: chat_model_swap: wakePending false, trylock, exchange, notified
-  M->>M: chunk cache refreshed; SubsTotalModel.version + 1 in one snapshot
-  V->>M: recomposed: SubsTotalModel.value read from the front, decoded once
+  M->>S: chat_model_swap: wakePending false, trylock, exchange, notified, unlock
+  M->>M: chunk buffers of the front; SubsTotalModel.version + 1
+  V->>M: recomposition: SubsTotalModel.value decoded once from the front
 ```
 
-iOS: the writer's call posts the swap itself; `objectWillChange` follows the unlock.
-
-```mermaid
-sequenceDiagram
-  participant W as Writer thread
-  participant S as Store (C)
-  participant Q as Main queue
-  participant R as SubsTotalModel
-  participant V as SubsStatusIndicator
-  W->>S: chat_model_apply
-  S->>Q: dispatch_async_f(main queue, swap)
-  Q->>S: chat_model_swap returns 1, after the unlock
-  Q->>R: objectWillChange.send()
-  V->>R: body evaluated after the turn: value read from the front
-```
-
-The lock held at a swap:
+When the lock is held at a swap:
 
 ```mermaid
 sequenceDiagram
@@ -429,276 +445,691 @@ sequenceDiagram
   participant S as Store
   participant M as Main thread
   W->>S: batch k: lock
-  M->>S: chat_model_swap: wakePending false; trylock fails; swapRequested true; -1
-  W->>S: batch k: unlock; wakePending false -> true; wake posted
-  M->>S: chat_model_swap: trylock, exchange, swapRequested false; 1
-  W->>S: batch k + 1: swapRequested false: no wait; lock; catch-up of copy
+  M->>S: swap: wakePending false; trylock fails; swapRequested true; -1
+  W->>S: batch k: unlock; wakePending false -> true: wake posted
+  M->>S: swap: trylock; exchange; swapRequested false; 1
+  W->>S: batch k + 1: no wait; lock; catch-up of copy
 ```
 
-Step 2, the summary opened while the app is visible:
+### 2.3 Rules, each with a test in section 7
 
-```mermaid
-sequenceDiagram
-  participant V as Summary view
-  participant Q as Action queue (C)
-  participant A as Action thread
-  participant W as Writer
-  participant D as Database
-  V->>Q: ModelActions.serversSummaryShown(true)
-  Q->>A: hs_try_putmvar with the stored pointer
-  A->>A: takeMVar returns; chat_model_take_actions; summaryShown = True
-  A-->>W: the writer thread wakes from its STM wait (orElse)
-  W->>W: getAgentServersSummary, toPresentedServersSummary with usersHidden
-  W->>Q: batch [PUT summary]; then one per second while shown and visible
-  V->>Q: ModelActions.serversSummaryShown(false): summaryShown = False, no more ticks
-  Note over W,D: servers read from D at the writer's start, at a change of the active user and of userServersVersion
+- A swap is made only with a non-empty `changed`, so an older version is never shown again.
+- Between two swaps there is always a batch, which empties `copy`; no change is lost in either version.
+- The apps resolve an entity by its id in the front's index; a deleted entity reads as absent,
+  and a block reused for another entity is never read for the deleted one.
+- `notified` is written only by the swap; the next batch does not touch it.
+- A chunk freed in the back and a new chunk at its number have different ids; the apps replace that buffer
+  at the next swap.
+- No Haskell code runs under the lock: steps 2 to 5 are C, and the writer's Haskell work precedes the call.
+- The main thread takes no mutex but its trylock.
+
+### 2.4 Memory of a version
+
+- Chunk 0 starts with the directory: `typeCount` tables, written when the store is created.
+- Blocks of `16 << k` bytes, `k < 12`, are carved from 64 KiB chunks and kept on a free list per size after a free;
+  a block of more than 32 KiB has a chunk of its own, freed with the block. 64 KiB chunks stay while the store exists.
+- Index of a type: open addressing over `chat_model_entry`; slot
+  `(uint32_t)(((uint64_t)id * 0x9E3779B97F4A7C15ull) >> 32) & mask`, linear probing, deletion by backward shift;
+  when `count + 1 > (mask + 1) / 2`, rebuilt into a block of double capacity and its table in the directory updated.
+  A new index has capacity 16.
+
+### 2.5 The other functions
+
+```c
+int chat_model_open(uint32_t typeCount);
+// lock; a writer open -> -1; typeCount differs from the store's -> -2;
+// no store yet -> both versions created with their directories, front 0, written 1; writerOpen = true; 0
+void chat_model_close(void);                      // lock; writerOpen = false; unlock
+const uint8_t *chat_model_lookup(uint32_t type, int64_t id, uint32_t *size);
+// the writer only: the block in version `written`, without the lock, as only the writer writes it; NULL if absent
+char *chat_model_front_block(int type, long long id, int *size);   // the main thread only: the block in the front
+int chat_model_front(void);                       // the main thread only
+int chat_model_chunk_count(int version);          // the main thread only, for the front
+char *chat_model_chunk(int version, int n, int *size, int *id);    // base, size and id; NULL for a free number
+char *chat_model_notified(int *count);            // the keys of the last swap, valid until the next swap
+int chat_model_wait(int64_t timeout_ns);
+// lock wakeLock; unless wakeSeq differs from the value seen at its last return, one timed wait on wakeCond;
+// returns 1 when wakeSeq changed, and remembers it; 0 otherwise (timeout or chat_model_wait_cancel)
+void chat_model_wait_cancel(void);                // lock wakeLock; broadcast; unlock
+void chat_model_wake_main_queue(void (*swap)(void *));
+// lock wakeLock; mainQueueSwap = swap; unlock; dispatch_async_f(main queue, NULL, swap) once,
+// so a wake left pending before the registration is cleared
 ```
 
-A desktop that controls a phone (R5): `chatModel.remoteHostId() != null`, so the indicator and the summary
-send today's commands to the phone through `chat_send_remote_cmd_retry`; the phone answers them from its memory
-of users and its agent, with `getAgentSubsTotal` of the same definition.
+The flags are C11 atomics; the locks are `pthread_mutex_t` and `pthread_cond_t` on POSIX targets,
+`SRWLOCK` with `TryAcquireSRWLockExclusive` and `CONDITION_VARIABLE` on Windows, in a few lines of the file.
 
-## 4. Protocol and API
+## 3. The writer
 
-### C functions of the core
+```haskell
+-- src/Simplex/Chat/Model.hs
+runModelWriter :: CM' ()
+runModelWriter = do
+  ChatController {smpAgent, currentUser, usersHidden} <- ask
+  liftIO (c_chat_model_open $ fromIntegral $ length roots) >>= \case
+    0 -> liftIO $ forever (writeChange smpAgent currentUser usersHidden) `E.finally` c_chat_model_close
+    r -> logError $ "chat model is open by another writer: " <> tshow r
+  where
+    writeChange a currentUser usersHidden = do
+      last_ <- lookupRoot RSubsTotal
+      t <- atomically $ do
+        u <- readTVar currentUser
+        t <- currentSubsTotal a usersHidden (aUserId <$> u)
+        if Just t == last_ then retry else pure t
+      applyWrites . (: []) . MWPut (rootTypeId RSubsTotal) 0 =<< encodeBlock t
 
-| Function | Called by | Thread | FFI |
-|---|---|---|---|
-| `int chat_model_open(uint32_t typeCount)` | writer start | writer | unsafe |
-| `void chat_model_close(void)` | writer end | writer | unsafe |
-| `int chat_model_apply(const chat_model_write *ws, uint32_t n, const uint8_t *blocks, uint32_t *version)` | writer | writer | safe |
-| `const uint8_t *chat_model_lookup(uint32_t version, uint32_t type, int64_t id, uint32_t *size)` | writer | writer | unsafe |
-| `int chat_model_swap(void)` | apps | main | JNI, Swift |
-| `int chat_model_front(void)` | apps | main | JNI, Swift |
-| `int chat_model_chunk_count(int version)` | apps | main | JNI, Swift |
-| `char *chat_model_chunk(int version, int n, int *size, int *id)` | apps | main | JNI, Swift |
-| `char *chat_model_notified(int *count)` | apps | main | JNI, Swift |
-| `int chat_model_wait(int64_t timeout_ns)`, `void chat_model_wait_cancel(void)` | Kotlin | waiter | JNI |
-| `void chat_model_wake_main_queue(void (*swap)(void *))` | iOS | main | Swift; `__APPLE__` only |
-| step 2: `int chat_model_action(int tag, char *payload, int size)` | apps | main | JNI, Swift |
-| step 2: `void chat_model_actions_begin(void *sp)`, `void chat_model_actions_end(void)` | action thread | action | unsafe |
-| step 2: `int chat_model_take_actions(void *sp, uint8_t *buf, uint32_t cap)` | action thread | action | unsafe |
+currentSubsTotal :: AgentClient -> TVar (Map UserId Bool) -> Maybe UserId -> STM SubsTotal
+currentSubsTotal a hiddenVar activeId = do
+  hidden <- readTVar hiddenVar
+  uncurry SubsTotal <$> getAgentSubsTotal a (countedUserIds activeId hidden)
 
-`chat_model_chunk` returns the chunk's address, size and id; `chat_model_notified` returns the main thread's list
-of `chat_model_key`, valid until its next swap. The apps' declarations use `int`, `char *` and `void` results,
-as SimpleX.h's do today, because `scripts/ci/ios-stub-libs.sh:18-24` writes stubs for these three forms only.
-The lock is `pthread_mutex_t` with `pthread_mutex_trylock` on POSIX targets, and `SRWLOCK` with
-`TryAcquireSRWLockExclusive` on Windows; the wake mutex and its condition are `pthread_cond_t` or
-`CONDITION_VARIABLE`. The flags are C11 atomics.
+countedUserIds :: Maybe UserId -> Map UserId Bool -> [UserId]
+countedUserIds activeId hidden = maybe id (:) activeId [uId | (uId, False) <- M.assocs hidden, Just uId /= activeId]
 
-Exports of the functions the apps call (`chat_model_swap` to `chat_model_action`):
+hiddenEntry :: User -> (UserId, Bool)
+hiddenEntry u@User {viewPwdHash} = (aUserId u, isJust viewPwdHash)
 
-| Platform | Where | Change |
-|---|---|---|
-| Android | flake.nix `libsimplexExports` (:157), `chat_*` | covered by the glob |
-| Android aarch64 | flake.nix `-u` list (:430-461) | each name added, as for the foreign exports |
-| iOS | `I/SimpleXChat/exported_symbols.txt`, `_chat_*` | covered by the glob; declarations in `I/SimpleXChat/SimpleX.h` |
-| Windows | libsimplex.dll.def | each name added |
-| Linux, macOS | cabal's shared library | exported as every global symbol |
+lookupRoot :: ModelValue a => Root a -> IO (Maybe a)
+lookupRoot r = alloca $ \sizePtr -> do
+  p <- c_chat_model_lookup (rootTypeId r) 0 sizePtr
+  if p == nullPtr then pure Nothing else Just <$> decodeBlock p
 
-The prefix `chat_model_` keeps the core library's `chat_` prefix of its C API,
-which the Android version script and the iOS export list match.
-The checks of `scripts/desktop/build-lib-*.sh:20-22` cover foreign exports only; these are C functions of `c-sources`.
+applyWrites :: [ModelWrite] -> IO ()   -- the array of chat_model_write and one buffer of the blocks, 16-aligned;
+                                       -- one call; a result other than 0 is an error naming it
 
-### JNI, `cpp/android/simplex-api.c` and `cpp/desktop/simplex-api.c`
+foreign import ccall unsafe "chat_model_open" c_chat_model_open :: Word32 -> IO CInt
+foreign import ccall unsafe "chat_model_close" c_chat_model_close :: IO ()
+foreign import ccall safe "chat_model_apply" c_chat_model_apply :: Ptr Word8 -> Word32 -> Ptr Word8 -> IO CInt
+foreign import ccall unsafe "chat_model_lookup" c_chat_model_lookup :: Word32 -> Int64 -> Ptr Word32 -> IO (Ptr Word8)
+```
 
-`Java_chat_simplex_common_platform_CoreKt_` + `chatModelSwap`, `chatModelFront`, `chatModelChunkCount`,
-`chatModelChunkId(version, n): Int`, `chatModelChunkBuffer(version, n): ByteBuffer` (`NewDirectByteBuffer` over
-the chunk), `chatModelNotified(): ByteBuffer?` (over the list, null when empty), `chatModelWait(timeoutNs): Int`,
-`chatModelWaitCancel()`; step 2 `chatModelAction(tag: Int, payload: ByteBuffer): Int`.
-They are declared in `K/platform/CoreBindings.kt` with seams, as `chatRecvMsgWait` is (:47).
+- One thread, one STM transaction per change. The transaction reads `currentUser`, `usersHidden` and the agent's
+  `currentSubs` and `smpClients` (section 4.1), so a write of any of them runs it again; it retries while the totals
+  equal the stored ones. The first transaction finds nothing stored and writes at once.
+- The stored totals are read back from C each time (`lookupRoot`), not kept in the Haskell heap.
+- The block is encoded before the C call; the call copies it under the lock (section 2.1).
+- `countedUserIds` is the rule of `Commands.hs:3864`: the active user, and every user without a view password.
+- The writer starts with the chat when the main app asks for the model, and stops with it (section 4.2).
 
-### Actions, step 2
+## 4. Changes by function
 
-An action is the index of its constructor in `ModelAction` (`ServersSummaryShown` 0, `AppVisible` 1) and a payload:
-its fields as a record of the layout below, `Bool` here. The generated app functions write the payload
-into a direct buffer (Kotlin) or a local value (Swift) and call `chat_model_action`; the action thread decodes it
-with `peekValue`. Fields of other shapes in actions wait for the first action that needs them.
+### 4.1 simplexmq, `src/Simplex/Messaging/Agent/Client.hs`
 
-### The start command
+`getAgentSubsTotal` (:2687-2705), now:
 
-`/_start main=on|off [snd_files=on|off] [service_requests=on|off] [model=on|off]`, model off by default.
-The main apps send `model=on` from their main start only: Kotlin `ChatController.startChat` (`SimpleXAPI.kt:761`),
-iOS `startChat` (`SimpleXAPI.swift:2470`) and the restart of `DatabaseView.swift:472`.
-The migration's temporary controllers (`SimpleXAPI.kt:807`, `SimpleXAPI.swift:2504`), the NSE and the SE send it off.
-The CLI, bots and the Node.js library (`Core.hs:97`, `api.ts:138`) start with `mainApp` on and without a model.
+```haskell
+getAgentSubsTotal :: AgentClient -> [UserId] -> IO (SMPServerSubs, Bool)
+getAgentSubsTotal c userIds = do
+  (ssActive, ssPending) <- SS.foldSessionSubs addSub (0, 0) $ currentSubs c
+  sess <- hasSession . M.toList =<< readTVarIO (smpClients c)
+  ...
+```
 
-### Layout rules
+New, the same rule read in one transaction:
 
-| Shape | C | Size | Align | Apps read |
-|---|---|---|---|---|
-| `SInt`, `SInt64` | `int64_t`, `_Alignas(8)` | 8 | 8 | Kotlin `getLong`, `.toInt()` for `Int`; Swift `Int`, `Int64` |
-| `SBool` | `uint8_t` | 1 | 1 | `!= 0` |
-| `SText` | `chat_model_text` | 8 | 4 | UTF-8 bytes at block offset `off`, `len` bytes, no terminator |
-| `STime` | `chat_model_time` | 16 | 8 | seconds since 1970 (floor), nanoseconds; Kotlin `Instant`, Swift `Date` |
-| `SMaybe s` | `uint8_t present`, then `s` at its alignment | `roundUp(roundUp(1, a) + size s, a)` | `a = align s` | the value's bytes zero when absent |
-| `SList s` | `chat_model_list` | 8 | 4 | `count` elements at block offset `off`, stride `size s` |
-| `SRecord` | struct, fields in order | rounded up to its alignment | max of fields, at least 1 | |
+```haskell
+getAgentSubsTotal :: AgentClient -> [UserId] -> STM (SMPServerSubs, Bool)
+getAgentSubsTotal c userIds = do
+  (ssActive, ssPending) <- foldM addSub (0, 0) . M.assocs =<< readTVar (SS.sessionSubs $ currentSubs c)
+  sess <- hasSession . M.toList =<< readTVar (smpClients c)
+  pure (SMPServerSubs {ssActive, ssPending}, sess)
+  where
+    addSub :: (Int, Int) -> (SMPTransportSession, SS.SessSubs) -> STM (Int, Int)
+    addSub acc@(!ssActive, !ssPending) ((userId, _, _), s)
+      | userId `elem` userIds = do
+          active <- M.size <$> readTVar (SS.activeSubs s)
+          pending <- M.size <$> readTVar (SS.pendingSubs s)
+          pure (ssActive + active, ssPending + pending)
+      | otherwise = pure acc
+    hasSession :: [(SMPTransportSession, SMPClientVar)] -> STM Bool
+    hasSession = \case
+      [] -> pure False
+      (s : ss) -> ifM (isConnected s) (pure True) (hasSession ss)
+    isConnected ((userId, _, _), SessionVar {sessionVar})
+      | userId `elem` userIds = maybe False isRight <$> tryReadTMVar sessionVar
+      | otherwise = pure False
+```
 
-Haskell `Int` is 32 bits on armeabi-v7a and is written sign-extended. `_Alignas(8)` keeps one layout
-on every target, 32-bit ARM and i686 included.
+`TSessionSubs (sessionSubs)` and `SessSubs (..)` are exported (`TSessionSubs.hs:8-9`). `foldSessionSubs` and `mapSubs`
+stay for `getAgentServersSummary` (:2735) and `getAgentSubscriptions` (:2772). `SMPServerSubs` (:2674-2678) derives
+`Eq` and `Generic`, with `DeriveGeneric` and `import GHC.Generics (Generic)`.
 
-A block: the root record at offset 0, then the variable data appended depth first in field order,
-each part at its alignment, padding zero, the block's size a multiple of 16. Offsets in a block are relative to
-its start, so a block is copied between versions with `memcpy`.
+### 4.2 Core, Haskell
 
-### Generator
+`newChatController`, `src/Simplex/Chat.hs:159-272`; the signature is unchanged. The users read by `agentServers`
+(:302) are read once in its transaction and passed to it and to `mkChatController`:
+
+```haskell
+    (users, servers) <- withTransaction chatStore $ \db -> do
+      users <- getUsers db
+      (users,) <$> agentServers db users config randomPresetServers randomAgentServers
+    runExceptT (getSMPAgentClient aCfg {tbqSize} servers agentStore backgroundMode)
+      >>= mapM (mkChatController config randomPresetServers randomAgentServers users)
+    where
+      mkChatController config randomPresetServers randomAgentServers users smpAgent = do
+        ...
+        usersHidden <- newTVarIO $ M.fromList $ map hiddenEntry users
+        modelWriterAsync <- newTVarIO Nothing
+        ...
+      agentServers :: DB.Connection -> [User] -> ChatConfig -> NonEmpty PresetOperator -> RandomAgentServers -> IO InitialAgentServers
+      agentServers db users ChatConfig {...} presetOps as = do   -- its read of users (:302) removed
+```
+
+`GetAgentSubsTotal`, `src/Simplex/Chat/Library/Commands.hs:3862-3866`, now:
+
+```haskell
+  GetAgentSubsTotal userId -> withUserId userId $ \user -> do
+    users <- withStore' $ \db -> getUsers db
+    let userIds = map aUserId $ filter (\u -> isNothing (viewPwdHash u) || aUserId u == aUserId user) users
+    (subsTotal, hasSession) <- lift $ withAgent' $ \a -> getAgentSubsTotal a userIds
+    pure $ CRAgentSubsTotal user subsTotal hasSession
+```
+
+New, without a database read:
+
+```haskell
+  GetAgentSubsTotal userId -> withUserId userId $ \user -> do
+    ChatController {smpAgent, usersHidden} <- ask
+    SubsTotal {subs, hasSession} <- atomically $ currentSubsTotal smpAgent usersHidden (Just $ aUserId user)
+    pure $ CRAgentSubsTotal user subs hasSession
+```
+
+`CreateActiveUser` (:479-502): after `atomically . writeTVar u $ Just user` (:501):
+
+```haskell
+    chatModifyVar usersHidden $ uncurry M.insert (hiddenEntry user)
+```
+
+`setUserPrivacy` (:4578-4586), `User -> User -> CM ChatResponse`, unchanged signature; hide, unhide, mute and unmute
+pass here. In both branches, after `withFastStore' (`updateUserPrivacy` user')`:
+
+```haskell
+          chatModifyVar usersHidden $ uncurry M.insert (hiddenEntry user')
+```
+
+`deleteChatUser` (:4592-4602), `User -> Bool -> CM ChatResponse`:
+after `withFastStore' (`deleteUserRecord` user)` (:4600):
+
+```haskell
+      chatModifyVar usersHidden $ M.delete (aUserId user)
+```
+
+These are the only writers of `users` rows: `createUserRecordAt` (:496), `updateUserPrivacy` (:4582, :4585),
+`deleteUserRecord` (:4600); the store has no other (`Store/Profiles.hs:139`, :308, :323). Archive import, storage
+deletion and re-encryption require a stopped chat (:685-690, :3922-3928) and make the apps create a new controller,
+which reads the users again.
+
+`StartChat` (:619-622):
+
+```haskell
+  StartChat {mainApp, enableSndFiles, serviceRequests, model} -> withUser' $ \_ ->
+    asks agentAsync >>= readTVarIO >>= \case
+      Just _ -> pure CRChatRunning
+      _ -> checkStoreNotChanged . lift $ startChatController mainApp enableSndFiles serviceRequests model $> CRChatStarted
+```
+
+`startChatController` (:253-349), `Bool -> Bool -> Bool -> CM' (Async ())`,
+now `Bool -> Bool -> Bool -> Bool -> CM' (Async ())`, its fourth parameter `model`.
+In `start` (:273-293), in the `mainApp` branch after `startCleanupManager` (:286):
+
+```haskell
+          when model startModelWriter
+  ...
+    startModelWriter = do
+      writerAsync <- asks modelWriterAsync
+      readTVarIO writerAsync >>= \case
+        Nothing -> do
+          a <- Just <$> async runModelWriter
+          atomically $ writeTVar writerAsync a
+        _ -> pure ()
+```
+
+as `startCleanupManager` (:311-317). `Core.hs:97` passes `False`.
+
+`stopChatController` (:390-421): `modelWriterAsync` added to its pattern, and `cancelAsync modelWriterAsync`
+after `cancelAsync cleanupManagerAsync` (:396). The cancel waits for the writer's `finally`, which closes the store.
+
+The parser (:6920-6925):
+
+```haskell
+      "/_start " *> do
+        mainApp <- "main=" *> onOffP
+        enableSndFiles <- " snd_files=" *> onOffP <|> pure mainApp
+        serviceRequests <- " service_requests=" *> onOffP <|> pure False
+        model <- " model=" *> onOffP <|> pure False
+        pure StartChat {mainApp, enableSndFiles, serviceRequests, model},
+      "/_start" $> StartChat {mainApp = True, enableSndFiles = True, serviceRequests = False, model = False},
+```
+
+`bots/src/API/Docs/Commands.hs:219`: `<> OnOffParam "model" "model" (Just False)`; COMMANDS.md and the TypeScript and
+Python types are regenerated by `/Bot API docs/` (Q3).
+
+`simplex-chat.cabal`: library modules `Simplex.Chat.Model` and `Simplex.Chat.Model.Layout`;
+`c-sources: src/Simplex/Chat/Model/chat_model.c`; `include-dirs: src/Simplex/Chat/Model`;
+test modules `ModelTests` and `ModelGenerate`. The C file is under `src`, which the CI's core scope already matches
+(`packages_release.py:52-76`).
+
+### 4.3 Layout, `M/Layout.hs`
+
+```haskell
+shapeLayout :: Shape -> Layout
+shapeLayout = \case
+  SInt -> Layout 8 8
+  SBool -> Layout 1 1
+  SRecord _ fs -> let offs = fieldOffsets fs; al = maximum (1 : map (align . shapeLayout . snd) fs)
+                   in Layout (roundUp al $ maybe 0 (\(o, (_, s)) -> o + size (shapeLayout s)) (lastMay $ zip offs fs)) al
+
+fieldOffsets :: [(Text, Shape)] -> [Int]          -- each field at the next multiple of its alignment
+
+instance ModelValue Int where
+  valueShape _ = SInt
+  pokeValue (BlockWriter p) off v = pokeByteOff p off (fromIntegral v :: Int64)
+  peekValue (BlockReader p) off = fromIntegral <$> (peekByteOff p off :: IO Int64)
+
+instance ModelValue Bool where
+  valueShape _ = SBool
+  pokeValue (BlockWriter p) off v = pokeByteOff p off (if v then 1 else 0 :: Word8)
+  peekValue (BlockReader p) off = (/= (0 :: Word8)) <$> peekByteOff p off
+
+encodeBlock :: forall a. ModelValue a => a -> IO ByteString
+encodeBlock v = create (roundUp 16 $ size $ shapeLayout $ valueShape (Proxy @a)) $ \p -> pokeValue (BlockWriter p) 0 v
+-- create allocates pinned memory; the bytes are zero-filled before the poke
+```
+
+Haskell `Int` is 32 bits on armeabi-v7a and is stored sign-extended in 64 bits.
+
+### 4.4 Android and desktop
+
+`K/platform/CoreBindings.kt`: externals and the seams that tests replace, as `chatRecvMsgWait` is (:47):
+
+```kotlin
+@JvmName("chatModelSwap") external fun nativeChatModelSwap(): Int
+@JvmName("chatModelFront") external fun nativeChatModelFront(): Int
+@JvmName("chatModelChunkCount") external fun nativeChatModelChunkCount(version: Int): Int
+@JvmName("chatModelChunkId") external fun nativeChatModelChunkId(version: Int, n: Int): Int
+@JvmName("chatModelChunkBuffer") external fun nativeChatModelChunkBuffer(version: Int, n: Int): ByteBuffer?
+@JvmName("chatModelNotified") external fun nativeChatModelNotified(): ByteBuffer?
+@JvmName("chatModelWait") external fun nativeChatModelWait(timeoutNs: Long): Int
+@JvmName("chatModelWaitCancel") external fun nativeChatModelWaitCancel()
+
+var chatModelSwap: () -> Int = ::nativeChatModelSwap
+// one var for each of the other seven
+```
+
+`cpp/android/simplex-api.c` and `cpp/desktop/simplex-api.c`, the same functions in both:
+
+```c
+extern int chat_model_swap(void);
+extern int chat_model_front(void);
+extern int chat_model_chunk_count(int version);
+extern char *chat_model_chunk(int version, int n, int *size, int *id);
+extern char *chat_model_notified(int *count);
+extern int chat_model_wait(int64_t timeout_ns);
+extern void chat_model_wait_cancel(void);
+
+JNIEXPORT jint JNICALL
+Java_chat_simplex_common_platform_CoreKt_chatModelSwap(JNIEnv *env, jclass clazz) {
+    return chat_model_swap();
+}
+
+JNIEXPORT jint JNICALL
+Java_chat_simplex_common_platform_CoreKt_chatModelChunkId(JNIEnv *env, jclass clazz, jint version, jint n) {
+    int size = 0, id = 0;
+    chat_model_chunk(version, n, &size, &id);
+    return id;
+}
+
+JNIEXPORT jobject JNICALL
+Java_chat_simplex_common_platform_CoreKt_chatModelChunkBuffer(JNIEnv *env, jclass clazz, jint version, jint n) {
+    int size = 0, id = 0;
+    char *p = chat_model_chunk(version, n, &size, &id);
+    return p == NULL ? NULL : (*env)->NewDirectByteBuffer(env, p, size);
+}
+
+JNIEXPORT jobject JNICALL
+Java_chat_simplex_common_platform_CoreKt_chatModelNotified(JNIEnv *env, jclass clazz) {
+    int count = 0;
+    char *p = chat_model_notified(&count);
+    return count == 0 ? NULL : (*env)->NewDirectByteBuffer(env, p, (jlong) count * 16);
+}
+
+JNIEXPORT jint JNICALL
+Java_chat_simplex_common_platform_CoreKt_chatModelWait(JNIEnv *env, jclass clazz, jlong timeoutNs) {
+    return chat_model_wait(timeoutNs);
+}
+// chatModelFront, chatModelChunkCount and chatModelWaitCancel call their functions as chatModelSwap does
+```
+
+`K/model/ModelStore.kt`, new:
+
+```kotlin
+object ModelStore {
+  internal val roots = HashMap<Int, ModelRoot<*>>()
+  private class Chunk(val id: Int, val buffer: ByteBuffer)
+  private val chunks = arrayOf(ArrayList<Chunk?>(), ArrayList<Chunk?>())
+  private var front = -1
+  private val main = CoroutineScope(Dispatchers.Main)
+  private var waiter: AtomicBoolean? = null          // the stop flag of the running waiter
+
+  fun startWaiter() {
+    if (waiter != null) return
+    val stop = AtomicBoolean(false)
+    waiter = stop
+    Thread({
+      main.launch { attach() }
+      while (!stop.get()) if (chatModelWait(1_000_000_000L) == 1) main.launch { swap() }
+    }, "simplex-model-wake").apply { isDaemon = true; start() }
+  }
+
+  fun stopWaiter() {                                 // never joins: the main thread does not wait
+    val stop = waiter ?: return
+    waiter = null
+    stop.set(true)
+    chatModelWaitCancel()
+  }
+
+  private fun attach() {
+    front = chatModelFront()
+    refresh(front)
+    Snapshot.withMutableSnapshot { roots.values.forEach { it.version.intValue++ } }
+    swap()
+  }
+
+  fun swap() {
+    assert(isMainThread())
+    if (chatModelSwap() != 1) return
+    front = chatModelFront()
+    refresh(front)
+    val keys = chatModelNotified()?.order(ByteOrder.nativeOrder()) ?: return
+    Snapshot.withMutableSnapshot {
+      for (i in 0 until keys.capacity() / 16) roots[keys.getInt(i * 16)]?.let { it.version.intValue++ }
+    }
+  }
+
+  private fun refresh(v: Int) {
+    val cs = chunks[v]
+    val n = chatModelChunkCount(v)
+    while (cs.size > n) cs.removeAt(cs.size - 1)
+    for (i in 0 until n) {
+      val id = chatModelChunkId(v, i)
+      val chunk = if (id == 0) null else cs.getOrNull(i)?.takeIf { it.id == id }
+        ?: chatModelChunkBuffer(v, i)?.order(ByteOrder.nativeOrder())?.let { Chunk(id, it) }
+      if (i < cs.size) cs[i] = chunk else cs.add(chunk)
+    }
+  }
+
+  fun block(type: Int, id: Long): ModelBlock? {
+    val cs = chunks.getOrNull(front) ?: return null
+    val dir = cs.getOrNull(0)?.buffer ?: return null
+    if (type >= dir.getInt(0)) return null
+    val t = 16 + type * 16
+    val index = cs.getOrNull(dir.getInt(t))?.buffer ?: return null
+    val base = dir.getInt(t + 4)
+    val mask = dir.getInt(t + 8)
+    var slot = ((id * -7046029254386353131L) ushr 32).toInt() and mask
+    while (true) {
+      val e = base + slot * 24
+      if (index.getInt(e + 20) == 0) return null
+      if (index.getLong(e) == id) {
+        val b = cs.getOrNull(index.getInt(e + 8))?.buffer ?: return null
+        return ModelBlock(b, index.getInt(e + 12), index.getInt(e + 16))
+      }
+      slot = (slot + 1) and mask
+    }
+  }
+}
+```
+
+`-7046029254386353131L` is `0x9E3779B97F4A7C15` as a signed `Long`, so the slot equals C's.
+Direct buffers are big-endian by default; `order(ByteOrder.nativeOrder())` reads them little-endian,
+as the core writes them on every target.
+
+`K/platform/AppCommon.kt`: `expect fun isMainThread(): Boolean`; androidMain `Looper.getMainLooper().isCurrentThread`;
+desktopMain `java.awt.EventQueue.isDispatchThread()`, the thread of desktop's `Dispatchers.Main`.
+`assert` is checked in desktopTest, as Gradle enables assertions in tests, and nowhere in release builds.
+
+`K/model/SimpleXAPI.kt`:
+
+```kotlin
+  class StartChat(val mainApp: Boolean, val model: Boolean = false): CC()                     // :4120
+    is StartChat -> "/_start main=${onOff(mainApp)}" + if (model) " model=on" else ""          // :4319
+
+  suspend fun apiStartChat(ctrl: ChatCtrl? = null, model: Boolean = false): Boolean {          // :1152
+    val r = sendCmd(null, CC.StartChat(mainApp = true, model = model), ctrl)
+    ...
+  }
+```
+
+`startChat(user)` (:734-773): `apiStartChat(model = true)` (:761), then `ModelStore.startWaiter()`.
+`stopReceiver()` (:909-916), which `setChatCtrl` and `handOffForReload` (:576-587) reach: `ModelStore.stopWaiter()`.
+`startChatWithTemporaryDatabase` (:807) keeps `apiStartChat(ctrl)`, without the model.
+
+`K/views/chatlist/ChatListView.kt`, `SubscriptionStatusIndicator(click: (() -> Unit))` (:695-729), the same signature;
+today's body moves unchanged into the `else` branch:
+
+```kotlin
+@Composable
+fun SubscriptionStatusIndicator(click: (() -> Unit)) {
+  if (chatModel.currentRemoteHost.value == null) {
+    val t = SubsTotalModel.value
+    SimpleButtonFrame(click = click, disabled = chatModel.chatRunning.value != true) {
+      SubscriptionStatusIndicatorView(subs = t?.subs ?: SMPServerSubs.newSMPServerSubs, hasSess = t?.hasSession == true)
+    }
+  } else {
+    // :697-728 of today: the request every second to the controlled phone (R5)
+  }
+}
+```
+
+### 4.5 iOS
+
+`I/SimpleXChat/SimpleX.h`, with `int`, `char *` and `void` results,
+the forms for which `scripts/ci/ios-stub-libs.sh:18-24` writes stubs:
+
+```c
+extern int chat_model_swap(void);
+extern char *chat_model_front_block(int type, long long id, int *size);
+extern char *chat_model_notified(int *count);
+extern void chat_model_wake_main_queue(void (*swap)(void *));
+```
+
+`I/Shared/Model/ModelStore.swift`, new:
+
+```swift
+enum ModelStore {
+    @MainActor static var roots: [Int: AnyModelRoot] = [:]
+
+    static func registerWake() {
+        chat_model_wake_main_queue { _ in MainActor.assumeIsolated { ModelStore.swap() } }
+    }
+
+    @MainActor static func swap() {
+        assert(Thread.isMainThread)
+        guard chat_model_swap() == 1 else { return }
+        var count: Int32 = 0
+        guard let keys = chat_model_notified(&count) else { return }
+        let p = UnsafeRawPointer(keys)
+        for i in 0..<Int(count) {
+            roots[Int(p.load(fromByteOffset: i * 16, as: UInt32.self))]?.changed()
+        }
+    }
+
+    static func block(_ type: Int, _ id: Int64) -> ModelBlock? {
+        var size: Int32 = 0
+        guard let p = chat_model_front_block(Int32(type), id, &size) else { return nil }
+        return ModelBlock(base: UnsafeRawPointer(p), size: Int(size))
+    }
+}
+```
+
+`AnyModelRoot` is a protocol with `changed()`, to which `ModelRoot` conforms. iOS resolves the block in C,
+as a call from Swift into C costs no JNI transition; the swap callback runs on the main queue.
+
+`I/Shared/Model/AppAPITypes.swift`:
+
+```swift
+    case startChat(mainApp: Bool, enableSndFiles: Bool, model: Bool)                            // :30
+            case let .startChat(mainApp, enableSndFiles, model):                                // :234
+                return "/_start main=\(onOff(mainApp)) snd_files=\(onOff(enableSndFiles))" + (model ? " model=on" : "")
+```
+
+`I/Shared/Model/SimpleXAPI.swift`: `apiStartChat(ctrl: chat_ctrl? = nil, model: Bool = false)` (:340-347) sends
+`.startChat(mainApp: true, enableSndFiles: true, model: model)`; `startChat` (:2457-2497) calls
+`ModelStore.registerWake()` before `apiStartChat(model: true)` (:2470); `DatabaseView.swift:472` passes `model: true`;
+`startChatWithTemporaryDatabase` (:2504) passes none.
+`getAgentSubsTotal()` (:2238-2244) is removed with its last caller.
+
+`I/Shared/Views/ChatList/ChatListView.swift`, `SubsStatusIndicator` (:715-771): the task, `startTask`, `stopTask`
+and the two `@State` values are removed:
+
+```swift
+struct SubsStatusIndicator: View {
+    @ObservedObject private var model = SubsTotalModel.shared
+    @State private var showServersSummary = false
+
+    @AppStorage(DEFAULT_SHOW_SUBSCRIPTION_PERCENTAGE) private var showSubscriptionPercentage = false
+
+    var body: some View {
+        let t = model.value ?? SubsTotal(subs: SMPServerSubs.newSMPServerSubs, hasSession: false)
+        Button {
+            showServersSummary = true
+        } label: {
+            HStack(spacing: 4) {
+                Text("Chats").foregroundStyle(Color.primary).fixedSize().font(.headline)
+                SubscriptionStatusIndicatorView(subs: t.subs, hasSess: t.hasSession)
+                if showSubscriptionPercentage {
+                    SubscriptionStatusPercentageView(subs: t.subs, hasSess: t.hasSession)
+                }
+            }
+        }
+        .disabled(ChatModel.shared.chatRunning != true)
+        .appSheet(isPresented: $showServersSummary) { ... }               // :742-745, unchanged
+    }
+}
+```
+
+`I/SimpleX.xcodeproj/project.pbxproj`: `ModelStore.swift` and `ModelTypes.swift` in the app target, and
+`ModelReadersTests.swift` in SimpleX Unit Tests: a PBXBuildFile, a PBXFileReference, the group and the Sources phase.
+
+### 4.6 Exported C functions per platform
+
+| Function | Called by | Android `libsimplex.so` | iOS SimpleXChat | Linux, macOS | Windows `libsimplex.dll` |
+|---|---|---|---|---|---|
+| `int chat_model_swap(void)` | Kotlin, Swift | `chat_*` of the version script (flake.nix:157); `-u` | `_chat_*` (exported_symbols.txt); SimpleX.h | all global | libsimplex.dll.def |
+| `int chat_model_front(void)` | Kotlin | as above; `-u` | | all global | libsimplex.dll.def |
+| `int chat_model_chunk_count(int version)` | Kotlin | as above; `-u` | | all global | libsimplex.dll.def |
+| `char *chat_model_chunk(int version, int n, int *size, int *id)` | Kotlin | as above; `-u` | | all global | libsimplex.dll.def |
+| `char *chat_model_notified(int *count)` | Kotlin, Swift | as above; `-u` | `_chat_*`; SimpleX.h | all global | libsimplex.dll.def |
+| `int chat_model_wait(int64_t timeout_ns)` | Kotlin | as above; `-u` | | all global | libsimplex.dll.def |
+| `void chat_model_wait_cancel(void)` | Kotlin | as above; `-u` | | all global | libsimplex.dll.def |
+| `char *chat_model_front_block(int type, long long id, int *size)` | Swift | | `_chat_*`; SimpleX.h | | |
+| `void chat_model_wake_main_queue(void (*swap)(void *))` | Swift | | `_chat_*`; SimpleX.h; `__APPLE__` only | | |
+
+`-u` is the list of the aarch64 Android link (flake.nix:430-461). The writer's functions are called by Haskell
+in the same library and need no export. The checks of `scripts/desktop/build-lib-*.sh:20-22` read foreign exports,
+which these functions are not.
+
+## 5. What stays on today's path
+
+- While a desktop controls a phone, `chatModel.currentRemoteHost.value != null`, and the desktop's indicator sends
+  `/get subs total` to the phone every second through `chat_send_remote_cmd_retry`, as today (R5). The phone answers
+  with the same `currentSubsTotal`, from its memory of users.
+- `GetAgentSubsTotal` stays for that path and for bots; `GetAgentServersSummary` and the servers summary are unchanged.
+
+## 6. Generator
 
 | | |
 |---|---|
-| Input | `roots` and `ModelAction` of `Simplex.Chat.Model`, through `valueShape` of `Simplex.Chat.Model.Layout` |
-| Code | `tests/ModelGenerate.hs`: one function per output, from shapes to text |
-| Where it runs | the hspec test `/Core model/generated files/`, with `testGenerate` of `tests/APIDocs.hs:160-165` |
-| Output | `M/chat_model_types.h`; `K/model/ModelTypes.kt`; `I/Shared/Model/ModelTypes.swift` |
+| Input | `roots` of `Simplex.Chat.Model`, through `valueShape`; the records reachable from them, depth first, each once |
+| Code | `tests/ModelGenerate.hs`: `cHeader`, `kotlinTypes`, `swiftTypes :: [ARoot] -> Text` |
+| Runs | the hspec test `/Core model/generated files/`, with `testGenerate` of `tests/APIDocs.hs:160-165` |
+| Output | `M/chat_model_types.h`, `K/model/ModelTypes.kt`, `I/Shared/Model/ModelTypes.swift` |
 | Check | a changed file fails the run in `checkGeneratedFiles` (`Test.hs:87`); CI's step "Check generated files" fails and uploads the patch, as for the Bot API docs |
 
-The Haskell write and read functions are not generated text: they are the `ModelValue` instances,
-derived through GHC.Generics in the library. A committed Haskell module would stop the library from compiling
-after a change of a model type, and the generator, in the test suite that depends on the library, could not run.
+Per shape, a field at offset `o` is read as:
 
-## 5. Changes by module
+| Shape | C | Kotlin | Swift |
+|---|---|---|---|
+| `SInt` | `_Alignas(8) int64_t` | `b.long(off + o).toInt()` | `Int(b.int64(off + o))` |
+| `SBool` | `uint8_t` | `b.byte(off + o) != 0.toByte()` | `b.uint8(off + o) != 0` |
+| `SRecord n` | `chat_model_n` | `readn(b, off + o)` | `readn(b, off + o)` |
 
-### simplexmq
+The Haskell side is not generated text: `ModelValue` instances derive from GHC.Generics in the library,
+as a committed generated module would stop the library compiling after a type change,
+before the generator, in the test suite that depends on the library (simplex-chat.cabal:930), could run.
 
-| File | Change |
-|---|---|
-| `src/Simplex/Messaging/Agent/Client.hs` | `getAgentSubsTotal` in STM (section 1), replacing :2687-2705; `SMPServerSubs` derives `Eq` and `Generic`; step 2: `ServerSessions` derives `Eq` and `Generic` |
-| `src/Simplex/Messaging/Agent/Stats.hs` | step 2: `Eq` and `Generic` for the three stats data types and `OptionalInt` |
-
-`foldSessionSubs` and `mapSubs` (`TSessionSubs.hs:256-263`) stay for `getAgentServersSummary` and
-`getAgentSubscriptions` (:2735, :2772).
-
-### Core
-
-| File | Function | Change |
-|---|---|---|
-| `cabal.project`, `scripts/nix/sha256map.nix` | | the simplexmq commit of the fork, then of simplex-chat/simplexmq after its merge |
-| `simplex-chat.cabal` | library | modules `Simplex.Chat.Model`, `Simplex.Chat.Model.Layout`; `c-sources: M/chat_model.c`; `include-dirs: M`; test modules `ModelTests`, `ModelGenerate` |
-| `src/Simplex/Chat/Controller.hs` | `ChatController`, `StartChat` | fields of section 1 |
-| `src/Simplex/Chat.hs` | `newChatController` (:159-272) | `usersHidden` from the users that `agentServers` reads (:302): `agentServers` takes them as a parameter, read once in the same transaction; `modelAsync` and `userServersVersion` created |
-| `src/Simplex/Chat/Library/Commands.hs` | `GetAgentSubsTotal` (:3862-3866) | the users' database read removed: `countedUserIds (Just $ aUserId user) <$> readTVarIO usersHidden`; `atomically $ getAgentSubsTotal a ids` |
-| | `GetAgentServersSummary` (:3867-3877) | `usersHidden` in place of `getUsers`; the servers' read kept |
-| | `CreateActiveUser` (:479-502) | after :501, `usersHidden` gains `(aUserId user, False)` |
-| | `setUserPrivacy` (:4578-4586) | after `updateUserPrivacy`, the entry of `user'` set to `isJust (viewPwdHash user')`; hide, unhide, mute and unmute all pass here |
-| | `deleteChatUser` (:4592-4602) | after `deleteUserRecord`, the entry removed |
-| | `StartChat` (:619-622), parser (:6920-6925) | `model`; passed to `startChatController` |
-| | `startChatController` (:253-349) | a fourth parameter `model`; with `mainApp && model`, `runModel` in an async stored in `modelAsync`, unless one runs |
-| | `stopChatController` (:390-421) | `modelAsync` cancelled as `cleanupManagerAsync` is (:396) |
-| | `APISetUserServers` (:1884-1898) | step 2: `userServersVersion` incremented after `setProtocolServers` |
-| `src/Simplex/Chat/Stats.hs` | `toPresentedServersSummary` (:133-187), `countUserInAllStats` (:322-326) | `[User] -> User` replaced by `Map UserId Bool -> UserId` (hidden flags, active agent user id), the same rule; step 2: `Eq` and `Generic` for the ten types |
-| `src/Simplex/Chat/Model.hs` | new | section 1: roots, `SubsTotal`, `ModelAction`, `countedUserIds`, `runModel`, the writer and the action thread of section 2, the FFI imports of section 4 |
-| `M/Layout.hs` | new | section 1: shapes, layouts, `ModelValue` with generic defaults, leaf instances, `encodeBlock`, `decodeBlock`; step 2: `ModelSum` |
-| `M/chat_model.h`, `M/chat_model.c` | new | the store of section 2 |
-| `M/chat_model_types.h` | new, generated | section 1 |
-| `bots/src/API/Docs/Commands.hs` (:219) | `StartChat` | `OnOffParam "model" "model" (Just False)`; COMMANDS.md and the TypeScript and Python types regenerated by `/Bot API docs/` (Q3) |
-
-The commands that change the hidden flags are exactly those that write `users.view_pwd_hash` or rows of `users`:
-`createUserRecordAt` (Commands.hs:496), `updateUserPrivacy` (:4582, :4585), `deleteUserRecord` (:4600);
-the store has no other writer of these rows (`Store/Profiles.hs:139`, :308, :323).
-Archive import, storage deletion and re-encryption require a stopped chat (:685-690, :3922-3928) and mark the store
-changed, after which the apps create a new controller, which reads the users again.
-
-### Android and desktop
-
-| File | Change |
-|---|---|
-| `K/model/ModelStore.kt` | new, section 1 and 2: chunk buffers per version keyed by chunk number and id; `swap()` and `ModelRoot.read` assert `isMainThread()` with `assert`, checked in desktopTest (Gradle enables assertions in tests); the waiter thread |
-| `K/model/ModelTypes.kt` | new, generated |
-| `K/platform/CoreBindings.kt` | external functions and seams of section 4 |
-| `K/platform/AppCommon.kt` and actuals | `expect fun isMainThread()` |
-| `K/model/SimpleXAPI.kt` | `CC.StartChat(mainApp, model)` (:4120, :4319); `apiStartChat(ctrl, model)` (:1152); `startChat` sends `model = true` (:761); `startReceiver`/`stopReceiver` (:856-916) start and stop the waiter; `data class SubsTotal`; step 2: `PresentedServersSummary` gains `allUsersNtf`, `currentUserNtf`, with new `NtfServersSummary`, `NtfTotals`, `NtfServerSummary`, `AgentNtfServerStatsData`; `AgentSMPServerStatsData` gains `_ntfKey`, `_ntfKeyAttempts`, `_ntfKeyDeleted`, `_ntfKeyDeleteAttempts` (Q2) |
-| `K/views/chatlist/ChatListView.kt` | `SubscriptionStatusIndicator` (:695-729): with `chatModel.remoteHostId() == null`, `SubsTotalModel.value` (absent: `newSMPServerSubs`, no session); otherwise the loop of today with the remote host. Step 2: the share button (:669-681) reads `ServersSummaryModel.value` when local |
-| `K/views/chatlist/ServersSummaryView.kt` | step 2, `ServersSummaryView` (:691-736): local: `ServersSummaryModel.value`, `serversSummaryShown(true)` in a `DisposableEffect` and `false` at its disposal; remote: the loop of today; `resetStats` re-reads nothing locally, as the next tick writes the reset statistics |
-| `android/.../SimplexApp.kt` (:99, :122, :141) | step 2: `ModelActions.appVisible` where `isAppOnForeground` changes |
-| `desktopMain/.../DesktopApp.kt` (:235, :240) | step 2: `ModelActions.appVisible` where `windowFocused` changes |
-| `cpp/android/simplex-api.c`, `cpp/desktop/simplex-api.c` | declarations and JNI functions of section 4 |
-
-`handOffForReload` (`SimpleXAPI.kt:583-587`) sets the controller to null, which stops the receiver and the waiter;
-the new UI's waiter posts one swap at its start.
-
-### iOS
-
-| File | Change |
-|---|---|
-| `I/SimpleXChat/SimpleX.h` | declarations of section 4 |
-| `I/Shared/Model/ModelStore.swift` | new: `registerWake` with `chat_model_wake_main_queue`, whose callback calls `MainActor.assumeIsolated { ModelStore.swap() }`; `swap()` and `ModelRoot.value` assert `Thread.isMainThread` with `assert`, checked in debug builds; chunk pointers of the front |
-| `I/Shared/Model/ModelTypes.swift` | new, generated |
-| `I/SimpleX.xcodeproj/project.pbxproj` | the two files in the app target; the reader tests in SimpleX Unit Tests |
-| `I/Shared/Model/AppAPITypes.swift` | `startChat(mainApp:enableSndFiles:model:)` (:30, :234); `struct SubsTotal`; step 2: `PresentedServersSummary` gains `allUsersNtf`, `currentUserNtf`, with `NtfServersSummary`, `NtfTotals`, `NtfServerSummary` (Q2) |
-| `I/Shared/Model/SimpleXAPI.swift` | `apiStartChat(ctrl:model:)` (:340-341); `startChat` (:2457-2497) registers the wake before `apiStartChat(model: true)` |
-| `I/Shared/Views/Database/DatabaseView.swift` (:472) | `apiStartChat(model: true)` |
-| `I/Shared/Views/ChatList/ChatListView.swift` | `SubsStatusIndicator` (:715-771): `@ObservedObject var model = SubsTotalModel.shared`, the task and `getAgentSubsTotal` polling removed |
-| `I/Shared/Views/ChatList/ServersSummaryView.swift` | step 2 (:47-79): `ServersSummaryModel.shared`, `serversSummaryShown(true)` in `onAppear` and `false` in `onDisappear`, the timer removed |
-| `I/Shared/SimpleXApp.swift` (:67-69) | step 2: `ModelActions.appVisible(phase == .active)` |
-
-`getAgentSubsTotal` and `getAgentServersSummary` of `SimpleXAPI.swift:2238-2252` are removed with their last callers;
-their command cases stay in AppAPITypes.swift, as the core keeps the commands.
-
-### Build, CI and docs
-
-| File | Change |
-|---|---|
-| `flake.nix` (:430-461), `libsimplex.dll.def` | section 4 |
-| `docs/contributing/TESTS.md`, "Checks against committed files" | a row: `/Core model/generated files/`, the three generated files, source `roots` in `Simplex.Chat.Model` |
-| `scripts/ci/README.md`, core | `/Core model/app fixtures/` among the recording patterns, writing `tests/fixtures/api/model` |
-| `scripts/ci/desktop-linux/jni-test.java` | after the chat starts with `model=on`: `chatModelWait`, `chatModelSwap`, `chatModelChunkBuffer` and the `SubsTotal` block read under `-Xcheck:jni` |
-
-## 6. Tests
+## 7. Tests
 
 | Rule | Test | Suite |
 |---|---|---|
-| R1 | `testModelSubsTotal`: alice with `model=on` connects to bob; the `SubsTotal` read as the apps read it (`chat_model_swap`, the front's index, `decodeBlock`) equals the response to `/get subs total`, with `hasSession`; alice deletes bob: the model's active subscriptions decrease without a command of the apps | core, `/Core model/` |
-| R1 | `testModelWritesOnChange`: after the totals settle, no swap for 2 s (`chat_model_swap` returns 0); a new contact: one swap | core |
-| R3 | `testHiddenUserSubsTotal`: two users with contacts; the second hidden: `/get subs total` and the model exclude its subscriptions; the hidden user activated: both include them; unhidden, then deleted: excluded again, as today's database rule | core, `/SimpleX chat client/profile tests/` |
-| R3 | `countedUserIds` and `toPresentedServersSummary` with a hidden active user, a hidden other user and a visible one | core, unit |
+| R1 | `testModelSubsTotal`: alice with `/_start main=on model=on` connects to bob; the `SubsTotal` read as the apps read it (swap, then the front's block, `decodeBlock`) equals the response to `/get subs total 1`, with `hasSession`; alice deletes bob: the front's active subscriptions decrease, without a command | core, `/Core model/` |
+| R1 | `testModelWritesOnChange`: after the totals settle and one swap, `chat_model_swap` returns 0 for 2 s; a new contact: it returns 1 | core |
+| R3 | `testHiddenUserSubsTotal`: two users with contacts; the second hidden: `/get subs total` and the model exclude its subscriptions; it made active: both include them; unhidden, then deleted: the totals and `usersHidden` match `getUsers` after each command | core, `/SimpleX chat client/direct tests/multiple users/`, beside `testUserPrivacy` (`ChatTests/Direct.hs:164`) |
+| R3 | `countedUserIds`: a hidden active user, a hidden other user, a visible user, no active user | core, unit |
 | R4 | `testSubsTotalClosedStore`: after `chatCloseStore`, `/get subs total 1` returns the totals; on master it returns a database error, as it reads the users (Commands.hs:3863) | core, `/Mobile API Tests/` |
-| R4 | step 2, `testSummaryServersRead`: two users; the active user's server rows deleted with SQL (`withCCTransaction`): `known` of the summary's servers stays true over three ticks; after `/user` of the other user and back, false | core |
-| R5 | `SubscriptionIndicatorRemoteTest`: with `currentRemoteHost` set and recorded responses, the indicator sends `/get subs total` to the host; without it, sends none and reads `SubsTotalModel` (seams) | Kotlin desktopTest |
-| R6 | `testStoreSwapSchedules`, each failing without its rule: a swap without changes returns 0 and keeps the front (F3); two writes, a swap, a third write, a swap: both versions hold all three (catch-up); delete A, insert B, a swap: A absent, B read by B's id, also when B's block reuses A's (F1, R2-3); a swap while the writer holds the lock returns -1 and sets the request, and the batch posts a wake (R2-1); after a timed-out request the writer proceeds within 16 ms (R2-1); the notified list is unchanged by a following batch (F4); a block over 32 KiB replaced: its chunk number keeps, its id changes (F7) | core, `/Core model/store/` |
-| R6 | `testStoreNoStarvation`: a writer thread making 100 000 batches with `performMinorGC` and `yield` between them, a bound thread swapping on every wake: at most one batch between a requested swap and its success, as the writer waits for it (A2's H1, deterministic) | core |
-| R6 | `testStoreConsistentReads`: a record of two equal counters written in each batch; the reader thread reads the front after each swap: always equal | core |
-| R6 | `testOneWriter`: a second `chat_model_open` fails; `/_start model=on` on a second controller sends the error event and starts no writer; after `/_stop` of the first, a restart of the second starts its writer | core |
-| R6 | layout laws: QuickCheck with `genericArbitrary` (generic-random) for `SubsTotal` and `PresentedServersSummary`: decode after encode is the identity; equal values give equal bytes; padding zero; the generated C assertions compile on every target in the core's builds | core, `/Core model/layout/` |
+| R5 | `SubscriptionIndicatorTest`: with `currentRemoteHost` set, the indicator sends `/get subs total` to that host (recorded responses); without it, sends nothing and shows `SubsTotalModel.value` (seams) | Kotlin desktopTest |
+| R6 | `testStoreSchedules`, through the C functions with blocks of type 0 and ids above 0: a swap without changes returns 0 and keeps the front; write x, swap, write y, swap: both versions hold x and y (catch-up); delete id 1, insert id 2, swap: 1 absent, 2 read by its id, also when its block took 1's; `notified` unchanged by a later batch; a block over 32 KiB replaced: the same chunk number, another id; an equal PUT: no change, `chat_model_swap` returns 0 | core, `/Core model/store/` |
+| R6 | `testStoreConcurrent`: a writer thread puts 50 000 blocks of `SubsTotal` with `ssActive = ssPending = n`, with `performMinorGC` and `yield` between batches; a bound thread swaps on each `chat_model_wait`: every front read has `ssActive == ssPending`, never lower than the previous front's, the last front has the last `n`, and at least one swap in each 100 batches succeeds | core |
+| R6 | `testOneWriter`: a second `chat_model_open` returns -1; `/_start model=on` on a second controller leaves its writer ended; after `/_stop` of the first, a restart of the second starts its writer | core |
+| R6 | layout laws, QuickCheck with `genericArbitrary`: `decodeBlock` after `encodeBlock` is the identity on `SubsTotal`; equal values give equal bytes; the padding bytes are zero; `fieldOffsets` agree with the generated C assertions, compiled on every target of the core's builds | core, `/Core model/layout/` |
 | R6 | `/Core model/generated files/`: the three files equal the committed ones | core |
-| R6 | `/Core model/app fixtures/`: `tests/fixtures/api/model/subs-total.json` and, step 2, `servers-summary.json`: a value covering each shape (absent and present Maybe, empty and long lists, non-ASCII text, a time with nanoseconds), as `{"json": the core's JSON, "block": base64}` | core recording |
-| R6 | `ModelReadersTest`: the block of each fixture read by the generated readers equals the JSON decoded into the app type | Kotlin desktopTest |
+| R6 | `/Core model/app fixtures/`: `tests/fixtures/api/model/subs-total.json`, `{"json": ..., "block": base64}` of `SubsTotal {SMPServerSubs 3 1, True}` and `SubsTotal {SMPServerSubs 0 0, False}`, written with `writeApiFixture` (`ChatTests/Utils.hs:1033`) | core recording |
+| R6 | `ModelReadersTest`: `readSubsTotal` of each fixture block equals the fixture's JSON decoded as `SubsTotal` | Kotlin desktopTest |
 | R6 | `ModelReadersTests`: the same with `JSONDecoder` | iOS SimpleX Unit Tests |
-| R6 | `ModelStoreTest`: with the JNI seams answering from fixture blocks: a swap raises the version of notified roots only; `value` decoded once per version; `swap()` off the main thread fails its assertion | Kotlin desktopTest |
-| R6 | `ModelStoreTests`: the same; `objectWillChange` after `chat_model_swap` returns | iOS SimpleX Unit Tests |
-| R6 | `testModelSubsTotal` in SnapshotTests: after `waitUntilChatActive`, `SubsTotalModel.shared.value` is set within 10 s | iOS, macOS job with the core |
-| R6 | jni-test.java: the model's JNI functions under `-Xcheck:jni` | desktop-linux |
-| R2 | step 2, `testModelServersSummary`: `chat_model_action` of `ServersSummaryShown True` and `AppVisible True` from the test: a summary within 1 s, a new block within 2 s after a message; `AppVisible False`: no write for 3 s | core |
-| R2 | step 2, `testActionsAcrossStop`: an action queued, the chat stopped and started: the action is not applied by the new thread | core |
+| R6 | `ModelStoreTest`: with the seams returning fixture chunks and keys: a swap raises the version of `SubsTotalModel` only when its key is notified; `value` is decoded once per version; `swap()` off the main thread fails its assertion; `block` finds the entry after a probe past a used slot | Kotlin desktopTest |
+| R6 | `testModelSubsTotal` in SnapshotTests: after `waitUntilChatActive`, `SubsTotalModel.shared.value` is set within 10 s | iOS, the macOS job with the core |
+| R6 | jni-test.java: after `/_start main=on model=on`, `chatModelWait`, `chatModelSwap` and `chatModelChunkBuffer` under `-Xcheck:jni`, and the `SubsTotal` block read from the buffer | desktop-linux |
 
-The model tests run `sequential`, as the suite runs in parallel (`Test.hs:87`) and the store is one per process.
-`testSubsTotalClosedStore` fails on master's handler. The command part of `testHiddenUserSubsTotal` passes on master,
-as master's rule is kept; its model part, as every model test, is committed with the interfaces it calls.
+- Every test that opens the store or starts a chat with `model=on` takes one lock of the test suite,
+  `withModelStore` in `ChatTests/Utils.hs`,
+  as the suite runs in parallel (`Test.hs:87`) and the store is one per process.
+- `testStartChatFixture` (`ChatTests/Direct.hs:1784-1787`) records `/_start main=on snd_files=on model=on` and
+  `/_start main=on model=on` in place of today's two start commands, under that lock; `DatabaseBackupsTest.kt:51-54` and
+  `DatabaseBackupsTests.swift:80-83` expect the new texts.
+- `testSubsTotalClosedStore` fails on master. The command part of `testHiddenUserSubsTotal` passes on master, whose
+  rule is kept; the model's tests are committed with the interfaces they call.
 
-## 7. Order of work
+## 8. A later part: nested data
 
-Two pull requests: simplexmq, then simplex-chat with both steps (Q1 A).
-The simplex-chat one starts as a draft titled `DO NOT MERGE` while cabal.project references the simplexmq fork.
+Not built here. The design above leaves these rules open, and the block format already places a record at
+offset 0 with room after it:
+
+| Haskell | C, in the record | Variable data | Align |
+|---|---|---|---|
+| `Int64` | `_Alignas(8) int64_t` | | 8 |
+| `Text`, server addresses by `strEncode` | `struct {uint32_t off; uint32_t len;}` | UTF-8 at block offset `off`, no terminator | 4 |
+| `UTCTime` | `struct {_Alignas(8) int64_t sec; uint32_t nsec; uint32_t pad;}` | | 8 |
+| `Maybe a` | `uint8_t present`, then `a` at its alignment, zero when absent | | `align a` |
+| `[a]` | `struct {uint32_t off; uint32_t count;}` | `count` elements of `a` at block offset `off` | 4 |
+| a record | struct, fields in order | | the largest field's |
+
+Variable data is appended after the root record, depth first in field order, each part at its alignment,
+padding zero; offsets are relative to the block, so the copy between versions stays a byte copy.
+`BlockWriter` gains the cursor of the appended data; `Shape` gains `SInt64`, `SText`, `STime`, `SMaybe` and `SList`.
+
+## 9. Order of work
 
 ```mermaid
 flowchart LR
-  Q["simplexmq: STM getAgentSubsTotal,<br>Eq, Generic"] --> C1
-  C1["1 users in memory,<br>commands from memory"] --> C2["2 C store, FFI,<br>store tests"]
+  Q["simplexmq:<br>STM getAgentSubsTotal"] --> C1
+  C1["1 users in memory,<br>the command from memory"] --> C2["2 store in C,<br>store tests"]
   C2 --> C3["3 layout, generator,<br>fixtures"]
-  C3 --> C4["4 writer, model=on,<br>core tests"]
-  C4 --> C5["5 apps: indicator,<br>exports, JNI test"]
-  C5 --> C6["6 step 2: actions,<br>summary, apps"]
-  C6 --> C7["7 docs, app workflows"]
+  C3 --> C4["4 writer, model=on"]
+  C4 --> C5["5 apps, exports,<br>app tests"]
+  C5 --> C6["6 app workflows"]
 ```
 
-1. simplexmq: `getAgentSubsTotal` in STM; `Eq` and `Generic` derivings. Its CI: the agent tests, unchanged.
-2. Core, commit 1: the simplexmq pin; `usersHidden` and its three writers; both commands from memory;
-   R3 and R4 tests. `ci-tests`: `/SimpleX chat client/profile tests/`, `/Core model/`.
-3. Commit 2: `chat_model.c`, `chat_model.h`, the FFI of the writer's side; the store tests.
-4. Commit 3: `Simplex.Chat.Model.Layout`, `ModelGenerate`, the generated files and fixtures from the CI patch;
-   the layout laws.
-5. Commit 4: the writer, `model=on`, R1 and the one-writer tests; Bot API docs regenerated.
-6. Commit 5: Kotlin and iOS indicator, JNI, SimpleX.h, exports, generated app code, app tests, jni-test.java;
-   a dispatch of build.yml for the Nix iOS cores and the A7 check of the new C code.
-7. Commit 6: step 2 in the core and both apps, with its tests and fixtures.
-8. Commit 7: TESTS.md and the CI guide; one run each of ios-sim, desktop-linux and android-emu with `armv7a`,
-   the apps uploaded for the owner.
+1. simplexmq: `getAgentSubsTotal` in STM, `Eq` and `Generic` of `SMPServerSubs`; a pull request of its own.
+2. simplex-chat, a draft titled `DO NOT MERGE` while cabal.project references the simplexmq fork; commits:
+   1. the simplexmq pin; `usersHidden` and its three writers; `GetAgentSubsTotal` from memory;
+      `testHiddenUserSubsTotal`, `countedUserIds`, `testSubsTotalClosedStore`;
+   2. `chat_model.h`, `chat_model.c`, the writer's FFI; `testStoreSchedules`, `testStoreConcurrent`;
+   3. `Simplex.Chat.Model.Layout`, `ModelGenerate`, the generated files and the fixture from CI's patch;
+      the layout laws;
+   4. the writer, `model=on`, the Bot API docs; `testModelSubsTotal`, `testModelWritesOnChange`, `testOneWriter`,
+      the start fixture;
+   5. Kotlin, iOS, JNI, SimpleX.h, flake.nix and libsimplex.dll.def; the app tests and jni-test.java;
+      a dispatch of build.yml for the Nix iOS cores, whose A7 check covers the new C code;
+   6. one run each of android-emu with `armv7a`, desktop-linux and ios-sim, with the apps uploaded.
+   `ci-tests`: `/Core model/`, `/SimpleX chat client/direct tests/multiple users/`, `/Mobile API Tests/`,
+   `/start chat recorded for the apps/`, `/Bot API docs/`.
