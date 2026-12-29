@@ -289,7 +289,7 @@ testChatMigrateInitRefuseCApi ps = do
     recordRefusal fixture dbMigrations applied = do
       let dbPrefix = tmpPath ps </> fixture
           chatDb = dbPrefix <> chatSuffix
-      Right st <- createDBStore (DBOpts chatDb chatDBFunctions "" False True DB.TQOff) dbMigrations (MigrationConfig MCError Nothing)
+      Right st <- createDBStore (DBOpts chatDb chatDBFunctions "" False True DB.TQOff True) dbMigrations (MigrationConfig MCError Nothing)
       closeDBStore st
       cPath <- newCString dbPrefix
       cKey <- newCString ""
@@ -305,10 +305,10 @@ testChatMigrateInitRefuseAgentCApi ps = do
   let dbPrefix = tmpPath ps </> "1"
       chatDb = dbPrefix <> chatSuffix
       agentDb = dbPrefix <> agentSuffix
-  Right chatSt <- createDBStore (DBOpts chatDb chatDBFunctions "" False True DB.TQOff) migrations (MigrationConfig MCError Nothing)
+  Right chatSt <- createDBStore (DBOpts chatDb chatDBFunctions "" False True DB.TQOff True) migrations (MigrationConfig MCError Nothing)
   when (os == "linux") $ openedFiles chatDb >>= (`shouldSatisfy` (> 0))
   closeDBStore chatSt
-  Right agentSt <- createDBStore (DBOpts agentDb [] "" False True DB.TQOff) (init appMigrations) (MigrationConfig MCError Nothing)
+  Right agentSt <- createDBStore (DBOpts agentDb [] "" False True DB.TQOff True) (init appMigrations) (MigrationConfig MCError Nothing)
   closeDBStore agentSt
   cPath <- newCString dbPrefix
   cKey <- newCString ""
@@ -322,7 +322,7 @@ testChatMigrateInitException :: TestParams -> IO ()
 testChatMigrateInitException ps = do
   let dbPrefix = tmpPath ps </> "1"
       chatDb = dbPrefix <> chatSuffix
-  Right chatSt <- createDBStore (DBOpts chatDb chatDBFunctions "" False True DB.TQOff) migrations (MigrationConfig MCError Nothing)
+  Right chatSt <- createDBStore (DBOpts chatDb chatDBFunctions "" False True DB.TQOff True) migrations (MigrationConfig MCError Nothing)
   withTransaction chatSt (`DB.execute_` "DROP TABLE users")
   closeDBStore chatSt
   Left e <- chatMigrateInitKey (ChatDbOpts dbPrefix "" DB.TQOff True) False "error" True mobileQueueSize
