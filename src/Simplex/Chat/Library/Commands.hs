@@ -859,7 +859,6 @@ processChatCommand cxt nm = \case
         else do
           -- TODO [knocking] check chat item scope?
           (cci, itemScopeInfo) <- withFastStore $ \db -> (,) <$> getGroupCIWithReactions db user gInfo itemId <*> getGroupChatScopeInfoForItem db cxt user gInfo itemId
-          when (isNothing itemScopeInfo) $ assertUserGroupRole gInfo GRAuthor
           currentTs <- liftIO getCurrentTime
           case cci of
             CChatItem SMDSnd ci@ChatItem {meta = meta@CIMeta {itemSharedMsgId, itemTimed, itemLive, showGroupAsSender, msgVerified, priority}, content = ciContent, file} -> do
