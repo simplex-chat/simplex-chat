@@ -287,6 +287,8 @@ chatGroupTests = do
     it "quoted messages" testGroupHistoryQuotes
     it "reply to deleted message is sent with its quote" testGroupHistoryQuoteDeletedMessage
     it "reply to message sent as group quotes the group" testGroupHistoryQuoteAsGroup
+    it "reply to moderated message is sent without quote" testGroupHistoryQuoteModeratedMessage
+    it "reply to edited message is sent with the quote members saw" testGroupHistoryQuoteEditedMessage
     it "deleted message is not included" testGroupHistoryDeletedMessage
     it "disappearing message is sent as disappearing" testGroupHistoryDisappearingMessage
     it "welcome message (group description) is sent after history" testGroupHistoryWelcomeMessage
@@ -8804,6 +8806,95 @@ testGroupHistoryQuoteAsGroup =
             bob <## "#team: alice added cath (Catherine) to the group (connecting...)"
             bob <## "#team: new member cath is connected"
         ]
+
+testGroupHistoryQuoteModeratedMessage :: HasCallStack => TestParams -> IO ()
+testGroupHistoryQuoteModeratedMessage =
+  testChat3 aliceProfile bobProfile cathProfile $
+    \alice bob cath -> do
+      createGroup2 "team" alice bob
+
+      threadDelay 1000000
+
+      bob #> "#team hey!"
+      alice <# "#team bob> hey!"
+
+      threadDelay 1000000
+
+      alice `send` "> #team @bob (hey) hello"
+      alice <# "#team > bob hey!"
+      alice <## "      hello"
+      bob <# "#team alice!> > bob hey!"
+      bob <## "      hello"
+
+      alice ##> "\\\\ #team @bob hey!"
+      alice <## "message marked deleted by you"
+      bob <# "#team bob> [marked deleted by alice] hey!"
+
+      connectUsers alice cath
+      addMember "team" alice cath GRAdmin
+      cath ##> "/j team"
+      concurrentlyN_
+        [ alice <## "#team: cath joined the group",
+          cath
+            <### [ "#team: you joined the group",
+                   WithTime "#team alice> hello [>>]",
+                   "#team: member bob (Bob) is connected"
+                 ],
+          do
+            bob <## "#team: alice added cath (Catherine) to the group (connecting...)"
+            bob <## "#team: new member cath is connected"
+        ]
+
+      cath ##> "/_get chat #1 count=100"
+      r <- chat' <$> getTermLine cath
+      r `shouldContain` [((0, "hello"), Nothing)]
+      r `shouldNotContain` [((0, "hey!"), Nothing)]
+
+testGroupHistoryQuoteEditedMessage :: HasCallStack => TestParams -> IO ()
+testGroupHistoryQuoteEditedMessage =
+  testChat3 aliceProfile bobProfile cathProfile $
+    \alice bob cath -> do
+      createGroup2 "team" alice bob
+
+      threadDelay 1000000
+
+      bob #> "#team hey!"
+      alice <# "#team bob> hey!"
+      bobMsgId <- lastItemId bob
+
+      threadDelay 1000000
+
+      alice `send` "> #team @bob (hey) hello"
+      alice <# "#team > bob hey!"
+      alice <## "      hello"
+      bob <# "#team alice!> > bob hey!"
+      bob <## "      hello"
+
+      bob ##> ("/_update item #1 " <> bobMsgId <> " text hey there!")
+      bob <# "#team [edited] hey there!"
+      alice <# "#team bob> [edited] hey there!"
+
+      connectUsers alice cath
+      addMember "team" alice cath GRAdmin
+      cath ##> "/j team"
+      concurrentlyN_
+        [ alice <## "#team: cath joined the group",
+          cath
+            <### [ "#team: you joined the group",
+                   WithTime "#team bob> hey there! [>>]",
+                   WithTime "#team alice> > bob hey! [>>]",
+                   "      hello [>>]",
+                   "#team: member bob (Bob) is connected"
+                 ],
+          do
+            bob <## "#team: alice added cath (Catherine) to the group (connecting...)"
+            bob <## "#team: new member cath is connected"
+        ]
+
+      cath ##> "/_get chat #1 count=100"
+      r <- chat' <$> getTermLine cath
+      r `shouldContain` [((0, "hey there!"), Nothing)]
+      r `shouldContain` [((0, "hello"), Just (0, "hey!"))]
 
 testGroupHistoryDeletedMessage :: HasCallStack => TestParams -> IO ()
 testGroupHistoryDeletedMessage =
