@@ -2057,21 +2057,26 @@ mkGetMessageChatScope cxt user gInfo@GroupInfo {membership} m mc msgScope_ =
   mkGroupChatScope gInfo m >>= \case
     groupScope@(_gInfo', _m', Just _scopeInfo) -> pure groupScope
     (_, _, Nothing)
-      | isReport mc -> do
-          -- TODO [knocking] return patched _m'?
-          (_m', scopeInfo) <- mkMemberSupportChatInfo m -- only support scope member can send a report (m is sender)
-          pure (gInfo, m, Just scopeInfo)
+      | isReport mc -> memberSupportScope m -- only support scope member can send a report (m is sender)
       | otherwise -> case msgScope_ of
           Nothing -> pure (gInfo, m, Nothing)
           Just (MSMember mId)
-            | sameMemberId mId membership -> do
-                (gInfo', scopeInfo) <- mkGroupSupportChatInfo gInfo
-                pure (gInfo', m, Just scopeInfo)
+            | sameMemberId mId membership ->
+                if supportChatAllowed gInfo membership
+                  then do
+                    (gInfo', scopeInfo) <- mkGroupSupportChatInfo gInfo
+                    pure (gInfo', m, Just scopeInfo)
+                  else pure (gInfo, m, Just $ GCSIMemberSupport Nothing)
             | otherwise -> do
                 referredMember <- withStore $ \db -> getGroupMemberByMemberId db cxt user gInfo mId
-                -- TODO [knocking] return patched _referredMember'?
-                (_referredMember', scopeInfo) <- mkMemberSupportChatInfo referredMember
-                pure (gInfo, m, Just scopeInfo)
+                memberSupportScope referredMember
+  where
+    memberSupportScope scopeMember
+      | supportChatAllowed gInfo scopeMember = do
+          -- TODO [knocking] return patched _scopeMember'?
+          (_scopeMember', scopeInfo) <- mkMemberSupportChatInfo scopeMember
+          pure (gInfo, m, Just scopeInfo)
+      | otherwise = pure (gInfo, m, Just $ GCSIMemberSupport $ Just scopeMember)
 
 mkGroupSupportChatInfo :: GroupInfo -> CM (GroupInfo, GroupChatScopeInfo)
 mkGroupSupportChatInfo gInfo@GroupInfo {membership} =
