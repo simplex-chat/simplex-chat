@@ -65,6 +65,10 @@ actual fun removeAlphaUiUpdates() {
 }
 
 actual fun checkForUpdate() = checkForRelease({ channelRelease(it) }, { it }) { channel, release ->
+  try {
+  } catch (e: Exception) {
+    Log.e(TAG, "Failed to get the latest release: ${e.stackTraceToString()}")
+  }
   val uiUpdate = if (channel == AppUpdatesChannel.INTERNAL) uiUpdateOffer(release) else null
   if (uiUpdate is UiUpdateOffer.Staged) {
     whenChatRuns { if (appPrefs.appUpdateChannel.get() == channel) showUiUpdateStagedAlert() }

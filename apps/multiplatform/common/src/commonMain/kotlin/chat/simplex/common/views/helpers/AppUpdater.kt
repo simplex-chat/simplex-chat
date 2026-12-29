@@ -167,20 +167,16 @@ expect fun checkForUpdate()
 
 internal fun <T> checkForRelease(choose: (AppUpdatesChannel) -> T?, release: (T) -> GitHubRelease, offer: (AppUpdatesChannel, T) -> Unit) {
   Log.d(TAG, "Checking for update")
-  try {
-    val channel = appPrefs.appUpdateChannel.get()
-    if (channel == AppUpdatesChannel.DISABLED) return
-    appPrefs.appUpdateCheckedAt.set(Clock.System.now())
-    val update = choose(channel)
-    if (update == null || release(update).tagName == appPrefs.appSkippedUpdate.get()) {
-      Log.d(TAG, "Skipping update because of the same version or skipped version")
-      return
-    }
+  val channel = appPrefs.appUpdateChannel.get()
+  if (channel == AppUpdatesChannel.DISABLED) return
+  appPrefs.appUpdateCheckedAt.set(Clock.System.now())
+  val update = choose(channel)
+  if (update == null || release(update).tagName == appPrefs.appSkippedUpdate.get()) {
+    Log.d(TAG, "Skipping update because of the same version or skipped version")
+    return
+  }
     if (appPrefs.appUpdateChannel.get() != channel) return
     offer(channel, update)
-  } catch (e: Exception) {
-    Log.e(TAG, "Failed to get the latest release: ${e.stackTraceToString()}")
-  }
 }
 
 private const val RELEASES_REPO = "simplex-chat/simplex-chat"
