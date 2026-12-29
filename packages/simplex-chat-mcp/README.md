@@ -1,4 +1,4 @@
-# Run your agents from SimpleX Chat
+# Run your agents from SimpleX Chat, and let them chat on SimpleX
 
 Your Claude Code can now chat on SimpleX.
 
