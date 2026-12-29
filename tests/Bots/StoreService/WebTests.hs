@@ -196,14 +196,14 @@ serviceSchemaCounter = unsafePerformIO $ newIORef 0
 #else
 withServiceDBOpts action = do
   createDirectoryIfMissing True "tests/tmp"
-  withTempDirectory "tests/tmp" "badge-web" $ \dir -> action (DBOpts (dir </> "badge_service_test.db") [] "" False True TQOff)
+  withTempDirectory "tests/tmp" "badge-web" $ \dir -> action (DBOpts (dir </> "badge_service_test.db") [] "" False True TQOff True)
 #endif
 
 serviceSchemaDumpDBOpts :: DBOpts
 #if defined(dbPostgres)
 serviceSchemaDumpDBOpts = schemaDumpDBOpts {schema = "test_store_service_schema"}
 #else
-serviceSchemaDumpDBOpts = DBOpts "tests/tmp/test_store_service.db" [] "" False True TQOff
+serviceSchemaDumpDBOpts = DBOpts "tests/tmp/test_store_service.db" [] "" False True TQOff True
 #endif
 
 columnsOf :: DBStore -> Text -> IO [Text]
