@@ -56,71 +56,91 @@ fun showAppUpdateNotice() {
   )
 }
 
-actual fun removeAlphaUiUpdates() {
-  try {
-    removeUiUpdates()
-  } catch (e: Exception) {
-    Log.e(TAG, "UI updates not removed: ${e.stackTraceToString()}")
+actual fun setupUpdateChecker() = withLongRunningApi {
+  updateCheckerJob.cancel()
+  if (appPrefs.appUpdateChannel.get() != AppUpdatesChannel.INTERNAL) {
+    try {
+      removeUiUpdates()
+    } catch (e: Exception) {
+      Log.e(TAG, "UI updates not removed: ${e.stackTraceToString()}")
+    }
   }
+  if (appPrefs.appUpdateChannel.get() == AppUpdatesChannel.DISABLED) {
+    return@withLongRunningApi
+  }
+  checkForUpdate()
+  createUpdateJob()
 }
 
-actual fun checkForUpdate() = checkForRelease({ channelRelease(it) }) { channel, release ->
-  val uiUpdate = if (channel == AppUpdatesChannel.INTERNAL) uiUpdateOffer(release) else null
-  if (uiUpdate is UiUpdateOffer.Staged) {
-    whenChatRuns { if (appPrefs.appUpdateChannel.get() == channel) showUiUpdateStagedAlert() }
-    return@checkForRelease
-  }
-  val assets = chooseGitHubReleaseAssets(release)
-  // No need to show an alert if no suitable packages were found. But for Flatpak users it's useful to see release notes anyway
-  if (assets.isEmpty() && uiUpdate == null && !isRunningFromFlatpak()) {
-    Log.d(TAG, "No assets to download for current system")
-    return@checkForRelease
-  }
-  fun showUpdateAlert(uiDownload: UiUpdateOffer.Download?) {
-    showReleaseAlert(release) {
-      if (uiDownload != null) {
-        SectionItemView({
-          AlertManager.shared.hideAlert()
-          withLongRunningApi {
-            withContext(Dispatchers.Main) {
-              showToast(generalGetString(MR.strings.app_check_for_updates_download_started))
+actual fun checkForUpdate() {
+  Log.d(TAG, "Checking for update")
+  try {
+    val channel = appPrefs.appUpdateChannel.get()
+    val release = channelRelease(channel)
+    if (release == null || release.tagName == appPrefs.appSkippedUpdate.get()) {
+      Log.d(TAG, "Skipping update because of the same version or skipped version")
+      return
+    }
+    val uiUpdate = if (channel == AppUpdatesChannel.INTERNAL) uiUpdateOffer(release) else null
+    if (uiUpdate is UiUpdateOffer.Staged) {
+      whenChatRuns { if (appPrefs.appUpdateChannel.get() == channel) showUiUpdateStagedAlert() }
+      return
+    }
+    val assets = chooseGitHubReleaseAssets(release)
+    // No need to show an alert if no suitable packages were found. But for Flatpak users it's useful to see release notes anyway
+    if (assets.isEmpty() && uiUpdate == null && !isRunningFromFlatpak()) {
+      Log.d(TAG, "No assets to download for current system")
+      return
+    }
+    if (appPrefs.appUpdateChannel.get() != channel) return
+    fun showUpdateAlert(uiDownload: UiUpdateOffer.Download?) {
+      showReleaseAlert(release) {
+        if (uiDownload != null) {
+          SectionItemView({
+            AlertManager.shared.hideAlert()
+            withLongRunningApi {
+              withContext(Dispatchers.Main) {
+                showToast(generalGetString(MR.strings.app_check_for_updates_download_started))
+              }
+              val staged = uiDownload.downloadAndStage()
+              if (appPrefs.appUpdateChannel.get() != channel) {
+                removeUiUpdates()
+                return@withLongRunningApi
+              }
+              if (staged) whenChatRuns { showUiUpdateStagedAlert() } else showUpdateAlert(null)
             }
-            val staged = uiDownload.downloadAndStage()
-            if (appPrefs.appUpdateChannel.get() != channel) {
-              removeUiUpdates()
-              return@withLongRunningApi
-            }
-            if (staged) whenChatRuns { showUiUpdateStagedAlert() } else showUpdateAlert(null)
+          }) {
+            Text(
+              generalGetString(MR.strings.app_check_for_updates_button_download_ui).format(formatBytes(uiDownload.asset.size)),
+              Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary
+            )
           }
-        }) {
-          Text(
-            generalGetString(MR.strings.app_check_for_updates_button_download_ui).format(formatBytes(uiDownload.asset.size)),
-            Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary
-          )
         }
-      }
-      for (asset in assets) {
-        SectionItemView({
-          AlertManager.shared.hideAlert()
-          chatModel.updatingProgress.value = 0f
-          withLongRunningApi {
-            try {
-              downloadAsset(asset)
-            } finally {
-              chatModel.updatingProgress.value = null
+        for (asset in assets) {
+          SectionItemView({
+            AlertManager.shared.hideAlert()
+            chatModel.updatingProgress.value = 0f
+            withLongRunningApi {
+              try {
+                downloadAsset(asset)
+              } finally {
+                chatModel.updatingProgress.value = null
+              }
             }
+          }) {
+            Text(
+              generalGetString(MR.strings.app_check_for_updates_button_download).format(
+                if (asset.name.length > 34) "…" + asset.name.substringAfter("simplex-desktop-") else asset.name,
+                formatBytes(asset.size)), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary
+            )
           }
-        }) {
-          Text(
-            generalGetString(MR.strings.app_check_for_updates_button_download).format(
-              if (asset.name.length > 34) "…" + asset.name.substringAfter("simplex-desktop-") else asset.name,
-              formatBytes(asset.size)), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary
-          )
         }
       }
     }
+    showUpdateAlert(uiUpdate as? UiUpdateOffer.Download)
+  } catch (e: Exception) {
+    Log.e(TAG, "Failed to get the latest release: ${e.stackTraceToString()}")
   }
-  showUpdateAlert(uiUpdate as? UiUpdateOffer.Download)
 }
 
 private fun whenChatRuns(show: () -> Unit) {
