@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -43,10 +45,14 @@ import chat.simplex.common.views.usersettings.DeveloperView
 import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import java.io.ByteArrayOutputStream
@@ -78,6 +84,7 @@ private const val APP_RELEASES = "/repos/simplex-chat/simplex-chat/releases"
 private const val TEST_RELEASES = "/repos/simplex-chat/simplex-chat-test/releases"
 private const val RESOURCES_DIR = "compose.application.resources.dir"
 private const val RUNNING_UI_UPDATE = "simplex.ui_update"
+private const val PLAY_SHARING = "https://play.google.com/apps/test/RQ9752KDjjM/ahAO29uNTBiFY7E_S6mxL4Cap0mmx4uKnCRzrcHzq7mywwjTF2iLlmcallEz4e1wfynVLL-Lo1B6Gj2_-FXQpOV-pq"
 
 @OptIn(ExperimentalTestApi::class)
 class AppUpdaterTest {
@@ -311,6 +318,8 @@ class AppUpdaterTest {
   private val internalTag = "${BuildConfigCommon.DESKTOP_VERSION_NAME}-$nextCode"
   private val installedBase by lazy { assertNotNull(installedUiUpdateBase()) }
   private val packages = listOf(desktopPlatform.githubAssetName, "simplex-desktop-ubuntu-22_04-x86_64.deb", "simplex-desktop-ubuntu-22_04-aarch64.deb").map { it to 1L }
+  private val androidApks = listOf("simplex-aarch64.apk" to 46_535_911L, "simplex-armv7a.apk" to 51_328_241L)
+  private val opened = CopyOnWriteArrayList<String>()
   private val apiUrl = gitHubApiUrl
   private val updatesDir = uiUpdatesDir
   private val updateKey = uiUpdateKeyBase64
@@ -780,6 +789,142 @@ class AppUpdaterTest {
     assertEquals(AppUpdatesChannel.BETA, appPrefs.appUpdateChannel.get())
   }
 
+  @Test
+  fun androidInstallsAreToldApartByTheirSigningCertificates() {
+    val appLinks = Json.parseToJsonElement(File("../../../website/src/.well-known/assetlinks.json").readText())
+      .jsonArray.single().jsonObject["target"]!!.jsonObject["sha256_cert_fingerprints"]!!.jsonArray.map { it.jsonPrimitive.content }
+    assertEquals(appLinks.toSet(), AppSource.entries.map { it.certificate }.toSet())
+    assertEquals(AppSource.ALPHA_APKS, AppSource.signedWith("44:F3:7D:0F:26:CD:85:0E:7F:69:40:AD:F4:84:95:E7:D6:11:DD:E0:BE:C2:66:CB:1D:99:9D:29:31:26:6F:05"))
+    assertEquals(AppSource.ALPHA_PLAY, AppSource.signedWith("0E:F8:E0:64:6D:DC:A0:7E:21:2D:C3:84:D9:AB:19:EB:8A:3E:40:C6:A8:53:C6:35:40:31:7D:10:67:56:C0:17"))
+    assertEquals(AppSource.RELEASE_APKS, AppSource.signedWith("3C:52:C4:FD:3C:AD:1C:07:C9:B0:0A:70:80:E3:58:FA:B9:FE:FC:B8:AF:5A:EC:14:77:65:F1:6D:0F:21:AD:85"))
+    assertEquals(AppSource.PLAY_STORE, AppSource.signedWith("5E:3E:DC:C2:00:FB:A8:D5:F4:88:F3:CA:4C:32:5B:05:78:C5:6A:9C:03:A1:CC:B5:92:9C:D7:5C:7E:57:E2:4D"))
+    assertEquals(AppSource.F_DROID, AppSource.signedWith("AE:C1:95:DC:FD:46:14:BD:3A:91:EC:26:D1:D5:14:C8:75:71:C5:CC:8D:CF:48:08:3F:92:83:14:3C:A2:B9:A6"))
+    val unknown = certificateFingerprint(byteArrayOf())
+    assertEquals("E3:B0:C4:42:98:FC:1C:14:9A:FB:F4:C8:99:6F:B9:24:27:AE:41:E4:64:9B:93:4C:A4:95:99:1B:78:52:B8:55", unknown)
+    assertNull(AppSource.signedWith(unknown))
+  }
+
+  @Test
+  fun alphaApkInstallIsOfferedTheApkOfItsProcessor() {
+    served[TEST_RELEASES] = { releases(releaseJson(internalTag, assets = androidApks)) }
+    sourceCheck(AppSource.ALPHA_APKS, apkAssetName(is64Bit = true), AppUpdatesChannel.INTERNAL) {
+      onNodeWithText("Update available: $internalTag").assertExists()
+      press(apkButton("simplex-aarch64.apk"))
+      assertEquals(listOf("$serverUrl/simplex-aarch64.apk"), opened.toList())
+      assertEquals(listOf(TEST_RELEASES), requests.toList())
+    }
+  }
+
+  @Test
+  fun armv7aAlphaApkInstallIsOfferedTheArmv7aApk() {
+    served[TEST_RELEASES] = { releases(releaseJson(internalTag, assets = androidApks)) }
+    sourceCheck(AppSource.ALPHA_APKS, apkAssetName(is64Bit = false), AppUpdatesChannel.INTERNAL) {
+      press(apkButton("simplex-armv7a.apk"))
+      assertEquals(listOf("$serverUrl/simplex-armv7a.apk"), opened.toList())
+    }
+  }
+
+  @Test
+  fun playSharingInstallIsOfferedThePlayLink() {
+    served[TEST_RELEASES] = { releases(releaseJson(internalTag, assets = androidApks, body = "Alpha build\n\nGoogle Play, internal app sharing, valid for 60 days: $PLAY_SHARING\nBefore installing, turn on internal app sharing.")) }
+    sourceCheck(AppSource.ALPHA_PLAY, apkAssetName(is64Bit = true), AppUpdatesChannel.INTERNAL) {
+      onAllNodes(hasText("Download", substring = true)).assertCountEquals(0)
+      press("Install update")
+      assertEquals(listOf(PLAY_SHARING), opened.toList())
+    }
+  }
+
+  @Test
+  fun theNewestAlphaIsOffered() {
+    val newest = "${BuildConfigCommon.DESKTOP_VERSION_NAME}-${nextCode + 1}"
+    served[TEST_RELEASES] = { releases(releaseJson(internalTag, assets = androidApks), releaseJson(newest, assets = androidApks)) }
+    sourceCheck(AppSource.ALPHA_APKS, apkAssetName(is64Bit = true), AppUpdatesChannel.INTERNAL) {
+      onNodeWithText("Update available: $newest").assertExists()
+    }
+  }
+
+  @Test
+  fun theInstalledAlphaIsNotOffered() {
+    served[TEST_RELEASES] = { releases(releaseJson("${BuildConfigCommon.DESKTOP_VERSION_NAME}-${BuildConfigCommon.DESKTOP_VERSION_CODE}", assets = androidApks)) }
+    appPrefs.appUpdateChannel.set(AppUpdatesChannel.INTERNAL)
+    checkForSourceUpdate(AppSource.ALPHA_APKS, apkAssetName(is64Bit = true))
+    assertEquals(listOf(TEST_RELEASES), requests.toList())
+    assertFalse(AlertManager.shared.hasAlertsShown())
+  }
+
+  @Test
+  fun alphaWithoutTheBuildOfTheInstallIsNotOffered() {
+    served[TEST_RELEASES] = { releases(releaseJson(internalTag)) }
+    appPrefs.appUpdateChannel.set(AppUpdatesChannel.INTERNAL)
+    checkForSourceUpdate(AppSource.ALPHA_APKS, apkAssetName(is64Bit = true))
+    checkForSourceUpdate(AppSource.ALPHA_PLAY, apkAssetName(is64Bit = true))
+    assertEquals(listOf(TEST_RELEASES, TEST_RELEASES), requests.toList())
+    assertFalse(AlertManager.shared.hasAlertsShown())
+  }
+
+  @Test
+  fun releaseApkInstallIsOfferedTheApkOfTheStableRelease() {
+    served[APP_RELEASES] = { releases(releaseJson("v999.1.0-beta.1", preRelease = true, assets = androidApks), releaseJson("v999.0.0", assets = androidApks)) }
+    sourceCheck(AppSource.RELEASE_APKS, apkAssetName(is64Bit = true), AppUpdatesChannel.STABLE) {
+      onNodeWithText("Update available: v999.0.0").assertExists()
+      press(apkButton("simplex-aarch64.apk"))
+      assertEquals(listOf("$serverUrl/simplex-aarch64.apk"), opened.toList())
+      assertEquals(listOf(APP_RELEASES), requests.toList())
+    }
+  }
+
+  @Test
+  fun releaseApkInstallIsOfferedTheApkOfTheBetaRelease() {
+    served[APP_RELEASES] = { releases(releaseJson("v999.1.0-beta.1", preRelease = true, assets = androidApks), releaseJson("v999.0.0", assets = androidApks)) }
+    sourceCheck(AppSource.RELEASE_APKS, apkAssetName(is64Bit = true), AppUpdatesChannel.BETA) {
+      onNodeWithText("Update available: v999.1.0-beta.1").assertExists()
+    }
+  }
+
+  @Test
+  fun storeInstallsRequestNothing() {
+    served[APP_RELEASES] = { releases(releaseJson("v999.0.0", assets = androidApks)) }
+    served[TEST_RELEASES] = { releases(releaseJson(internalTag, assets = androidApks)) }
+    for (source in listOf(AppSource.PLAY_STORE, AppSource.F_DROID)) {
+      for (channel in AppUpdatesChannel.entries) {
+        appPrefs.appUpdateChannel.set(channel)
+        checkForSourceUpdate(source, apkAssetName(is64Bit = true))
+      }
+    }
+    assertEquals(listOf(), requests.toList())
+    assertFalse(AlertManager.shared.hasAlertsShown())
+  }
+
+  @Test
+  fun anotherKindOfBuildIsRefusedWithItsLink() {
+    val refused = AppSource.entries.flatMap { source -> AppUpdatesChannel.entries.filter(source::refuses).map { source to it } }.toSet()
+    assertEquals(
+      setOf(
+        AppSource.ALPHA_APKS to AppUpdatesChannel.STABLE,
+        AppSource.ALPHA_APKS to AppUpdatesChannel.BETA,
+        AppSource.ALPHA_PLAY to AppUpdatesChannel.STABLE,
+        AppSource.ALPHA_PLAY to AppUpdatesChannel.BETA,
+        AppSource.RELEASE_APKS to AppUpdatesChannel.INTERNAL,
+        AppSource.PLAY_STORE to AppUpdatesChannel.INTERNAL,
+        AppSource.F_DROID to AppUpdatesChannel.INTERNAL
+      ),
+      refused
+    )
+    for ((channel, link) in listOf(AppUpdatesChannel.INTERNAL to "https://github.com/simplex-chat/simplex-chat-test/releases/latest", AppUpdatesChannel.STABLE to "https://simplex.chat/downloads/")) {
+      runComposeUiTest {
+        opened.clear()
+        showAlerts()
+        showReinstallAlert(channel)
+        waitForIdle()
+        onNodeWithText("Reinstall the app for ${channel.text} builds").assertExists()
+        onNodeWithText("install it from $link", substring = true).assertExists()
+        press("Open")
+        assertEquals(listOf(link), opened.toList())
+        assertFalse(AlertManager.shared.hasAlertsShown())
+      }
+    }
+  }
+
   private fun updateCheck(channel: AppUpdatesChannel, test: ComposeUiTest.() -> Unit) = runComposeUiTest {
     appPrefs.appUpdateChannel.set(channel)
     setContent { AlertManager.shared.showInView() }
@@ -787,6 +932,25 @@ class AppUpdaterTest {
     waitForIdle()
     test()
   }
+
+  private fun sourceCheck(source: AppSource, apk: String, channel: AppUpdatesChannel, test: ComposeUiTest.() -> Unit) = runComposeUiTest {
+    appPrefs.appUpdateChannel.set(channel)
+    showAlerts()
+    checkForSourceUpdate(source, apk)
+    waitForIdle()
+    test()
+  }
+
+  private fun ComposeUiTest.showAlerts() = setContent {
+    val uriHandler = object : UriHandler {
+      override fun openUri(uri: String) {
+        opened += uri
+      }
+    }
+    CompositionLocalProvider(LocalUriHandler provides uriHandler) { AlertManager.shared.showInView() }
+  }
+
+  private fun apkButton(name: String) = "Download $name (${formatBytes(androidApks.toMap().getValue(name))})"
 
   private fun disallowInternalBuilds(channel: AppUpdatesChannel) = runComposeUiTest {
     appPrefs.developerTools.set(true)
@@ -798,13 +962,13 @@ class AppUpdaterTest {
     assertFalse(appPrefs.allowInternalBuilds.get())
   }
 
-  private fun releaseJson(tag: String, preRelease: Boolean = false, assets: List<Pair<String, Long>> = packages) = buildJsonObject {
+  private fun releaseJson(tag: String, preRelease: Boolean = false, assets: List<Pair<String, Long>> = packages, body: String = "") = buildJsonObject {
     put("tag_name", tag)
     put("html_url", "https://github.com/simplex-chat/simplex-chat/releases/tag/$tag")
     put("name", tag)
     put("draft", false)
     put("prerelease", preRelease)
-    put("body", "")
+    put("body", body)
     put("published_at", "2026-11-28T00:00:00Z")
     putJsonArray("assets") {
       for ((name, size) in assets) addJsonObject {

@@ -8,25 +8,14 @@ import androidx.compose.material.Text
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
-import chat.simplex.common.BuildConfigCommon
 import chat.simplex.common.model.ChatController.appPrefs
-import chat.simplex.common.model.ChatController.getNetCfg
-import chat.simplex.common.model.json
 import chat.simplex.common.platform.*
 import chat.simplex.common.reloadUiOrAlert
-import chat.simplex.common.ui.theme.WarningOrange
-import chat.simplex.common.views.onboarding.ReadMoreButton
 import chat.simplex.res.*
 import kotlinx.coroutines.*
-import kotlinx.serialization.SerialName
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.Transient
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.Closeable
 import java.io.File
-import java.net.InetSocketAddress
-import java.net.Proxy
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import kotlin.io.path.ExperimentalPathApi
@@ -67,7 +56,7 @@ fun showAppUpdateNotice() {
   )
 }
 
-fun setupUpdateChecker() = withLongRunningApi {
+actual fun setupUpdateChecker() = withLongRunningApi {
   updateCheckerJob.cancel()
   if (appPrefs.appUpdateChannel.get() != AppUpdatesChannel.INTERNAL) {
     try {
@@ -83,12 +72,11 @@ fun setupUpdateChecker() = withLongRunningApi {
   createUpdateJob()
 }
 
-fun checkForUpdate() {
+actual fun checkForUpdate() {
   Log.d(TAG, "Checking for update")
   try {
     val channel = appPrefs.appUpdateChannel.get()
-    val release = when (channel) {
-
+    val release = channelRelease(channel)
     if (release == null || release.tagName == appPrefs.appSkippedUpdate.get()) {
       Log.d(TAG, "Skipping update because of the same version or skipped version")
       return
@@ -106,6 +94,7 @@ fun checkForUpdate() {
     }
     if (appPrefs.appUpdateChannel.get() != channel) return
     fun showUpdateAlert(uiDownload: UiUpdateOffer.Download?) {
+      showReleaseAlert(release) {
         if (uiDownload != null) {
           SectionItemView({
             AlertManager.shared.hideAlert()
@@ -146,6 +135,7 @@ fun checkForUpdate() {
             )
           }
         }
+      }
     }
     showUpdateAlert(uiUpdate as? UiUpdateOffer.Download)
   } catch (e: Exception) {
@@ -163,7 +153,6 @@ private fun whenChatRuns(show: () -> Unit) {
     }
   }
 }
-
 
 private suspend fun downloadAsset(asset: GitHubAsset) {
   withContext(Dispatchers.Main) {

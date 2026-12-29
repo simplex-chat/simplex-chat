@@ -7,9 +7,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
+import chat.simplex.common.model.ChatController.appPrefs
 import chat.simplex.common.model.ChatModel
 import chat.simplex.common.platform.*
 import chat.simplex.common.views.helpers.*
@@ -25,6 +27,18 @@ actual fun AdvancedSettingsAppSection(
 ) {
   SectionView {
     SettingsActionItem(painterResource(MR.images.ic_code), stringResource(MR.strings.settings_developer_tools), showSettingsModal { DeveloperView(withAuth) })
+    val source = appSource
+    if (source != null) {
+      val selectedChannel = remember { appPrefs.appUpdateChannel.state }
+      ExposedDropDownSettingRow(stringResource(MR.strings.app_check_for_updates), AppUpdatesChannel.entries.map { it to it.text }, selectedChannel) {
+        if (source.refuses(it)) {
+          showReinstallAlert(it)
+        } else {
+          appPrefs.appUpdateChannel.set(it)
+          setupUpdateChecker()
+        }
+      }
+    }
   }
 }
 
