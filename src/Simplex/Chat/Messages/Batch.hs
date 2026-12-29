@@ -65,25 +65,28 @@ batchMessages :: BatchMode -> Maybe Int -> [Either ChatError SndMessage] -> [Eit
 batchMessages mode maxLen_ = addBatch . foldr addToBatch ([], [], [], 0, 0)
   where
     maxLen = fromMaybe maxEncodedMsgLength maxLen_
-    addToBatch :: Either ChatError SndMessage -> ([Either ChatError MsgBatch], [(ByteString, SizedBuilder)], [SndMessage], Int, Int) -> ([Either ChatError MsgBatch], [(ByteString, SizedBuilder)], [SndMessage], Int, Int)
+    addToBatch :: Either ChatError SndMessage -> ([Either ChatError MsgBatch], [SizedBuilder], [SndMessage], Int, Int) -> ([Either ChatError MsgBatch], [SizedBuilder], [SndMessage], Int, Int)
     addToBatch (Left err) acc = (Left err : addBatch acc, [], [], 0, 0) -- step over original error
-    addToBatch (Right msg@SndMessage {msgBody, signedMsg_}) acc@(batches, bodies, msgs, len, n)
+    addToBatch (Right msg@SndMessage {msgBody}) acc@(batches, bodies, msgs, len, n)
       | n' <= maxBatchElementCount && batchLen mode len' n' <= maxLen = (batches, body : bodies, msg : msgs, len', n')
       | maybe True (msgLen <=) maxLen_ = (addBatch acc, [body], [msg], msgLen, 1)
       | otherwise = (errLarge msg : addBatch acc, [], [], 0, 0)
       where
-        signedMsg' = if mode == BMBinary then signedMsg_ else Nothing
-        body = (encodeBatchElement signedMsg' msgBody, batchElement signedMsg' msgBody)
-        msgLen = builderLength $ snd body
+        body = batchElement (elementSig msg) msgBody
+        msgLen = builderLength body
         len' = len + msgLen
         n' = n + 1
         errLarge SndMessage {msgId} = Left $ ChatError $ CEInternalError ("large message " <> show msgId)
-    addBatch :: ([Either ChatError MsgBatch], [(ByteString, SizedBuilder)], [SndMessage], Int, Int) -> [Either ChatError MsgBatch]
+    addBatch :: ([Either ChatError MsgBatch], [SizedBuilder], [SndMessage], Int, Int) -> [Either ChatError MsgBatch]
     addBatch (batches, bodies, msgs, _, n)
       | n == 0 = batches
       | otherwise =
-          let encoded = encodeBatch mode bodies
+          let encoded = case msgs of
+                [msg@SndMessage {msgBody}] -> encodeBatchElement (elementSig msg) msgBody
+                _ -> encodeBatch mode bodies
            in Right (MsgBatch encoded msgs) : batches
+    elementSig :: SndMessage -> Maybe SignedMsg
+    elementSig SndMessage {signedMsg_} = if mode == BMBinary then signedMsg_ else Nothing
 
 -- | Batches delivery tasks into (batch if any task was accepted, accepted, large).
 -- Always uses binary batch format for relay groups.
@@ -134,11 +137,10 @@ encodeFwdElement fwd verifiedMsg = BB.char '>' <> smpEncode fwd <> batchElement 
   where
     (_, signedMsg_, msgBody) = verifiedMsgParts verifiedMsg
 
-encodeBatch :: BatchMode -> [(ByteString, SizedBuilder)] -> ByteString
+encodeBatch :: BatchMode -> [SizedBuilder] -> ByteString
 encodeBatch _ [] = mempty
-encodeBatch _ [(msg, _)] = msg
-encodeBatch BMJson msgs = buildBytes $ BB.char '[' <> BB.joinWith ',' (map snd msgs) <> BB.char ']'
-encodeBatch BMBinary msgs = encodeBinaryBatch $ map snd msgs
+encodeBatch BMJson msgs = buildBytes $ BB.char '[' <> BB.joinWith ',' msgs <> BB.char ']'
+encodeBatch BMBinary msgs = encodeBinaryBatch msgs
 
 -- Always uses batch format (no single-element shortcut) since elements may have F prefix.
 encodeBinaryBatch :: [SizedBuilder] -> ByteString
