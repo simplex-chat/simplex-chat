@@ -431,14 +431,14 @@ supportChatAllowed gInfo GroupMember {supportChat} = groupFeatureAllowed SGFSupp
 prohibitedSimplexLinks :: GroupInfo -> GroupMember -> MsgContent -> Maybe MarkdownList -> Bool
 prohibitedSimplexLinks gInfo m mc ft =
   not (groupFeatureMemberAllowed SGFSimplexLinks m gInfo)
-    && (isChatLink mc || maybe False (any ftIsSimplexLink) ft || any hasObfuscatedSimplexLink (msgContentText mc : previewUri))
+    && (isChatLink mc || maybe False (any ftIsSimplexLink) ft || hasObfuscatedSimplexLink (msgContentText mc) || simplexLinkPreview mc)
   where
     isChatLink = \case
       MCChat {} -> True
       _ -> False
-    previewUri = case mc of
-      MCLink {preview = LinkPreview {uri}} -> [uri]
-      _ -> []
+    simplexLinkPreview = \case
+      MCLink {preview = LinkPreview {uri}} -> hasObfuscatedSimplexLink uri
+      _ -> False
 
 ftIsSimplexLink :: FormattedText -> Bool
 ftIsSimplexLink FormattedText {format} = maybe False isSimplexLink format
