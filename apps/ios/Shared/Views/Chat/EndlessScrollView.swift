@@ -318,7 +318,14 @@ class EndlessScrollView<ScrollItem>: UIScrollView, UIScrollViewDelegate, UIGestu
         var visibleItemsHeight: CGFloat = 0
         let offsetsDiff = contentOffsetY - prevProcessedOffset
 
-        var shouldBeFirstVisible = items.firstIndex(where: { item in item.id == listState.firstVisibleItemId as! ScrollItem.ID }) ?? 0
+        let firstVisibleItemId = listState.firstVisibleItemId as! ScrollItem.ID
+        let storedFirstVisibleIndex = listState.firstVisibleItemIndex
+        var shouldBeFirstVisible: Int
+        if items.indices.contains(storedFirstVisibleIndex), items[storedFirstVisibleIndex].id == firstVisibleItemId {
+            shouldBeFirstVisible = storedFirstVisibleIndex
+        } else {
+            shouldBeFirstVisible = items.firstIndex(where: { $0.id == firstVisibleItemId }) ?? 0
+        }
 
         var wasFirstVisibleItemOffset = listState.firstVisibleItemOffset
         var alreadyChangedIndexWhileScrolling = false
