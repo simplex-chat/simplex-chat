@@ -72,16 +72,14 @@ class ChatListRulesTest {
   fun movesWithinTwoSecondsAreGatheredIntoOneReorderLatestFirst() = recorded("chat-list/events") { (lunch, callMe, deployDone) ->
     loadChats()
     val initial = labels()
-    waitForIdleReorder()
+    val start = System.nanoTime()
     receive(lunch)
     val afterLunch = moved(initial, "club")
     assertEventually(afterLunch) { labels() }
     receive(callMe)
     receive(deployDone)
-    assertEquals(afterLunch, labels())
-    Thread.sleep(500)
-    assertEquals(afterLunch, labels())
     assertEventually(moved(afterLunch, "ops", "cath")) { labels() }
+    assertTrue(System.nanoTime() - start >= 1_900_000_000L)
   }
 
   @Test
@@ -97,7 +95,6 @@ class ChatListRulesTest {
   fun sentItemMovesItsChatAtOnceOnDesktop() = recorded("chat-list/events") { (lunch) ->
     loadChats()
     val initial = labels()
-    waitForIdleReorder()
     receive(lunch)
     val afterLunch = moved(initial, "club")
     assertEventually(afterLunch) { labels() }
@@ -129,7 +126,7 @@ class ChatListRulesTest {
   }
 
   @Test
-  fun reloadKeepsTheOpenChatFirst() = runBlocking {
+  fun profileSwitchInAChatReloadsTheListWithThatChatFirst() = runBlocking {
     loadChats()
     val initial = labels()
     val cath = id("cath")
@@ -220,7 +217,7 @@ class ChatListRulesTest {
   }
 
   @Test
-  fun searchMatchesAGroupByItsShownNameAndFullName() = runBlocking {
+  fun searchMatchesAnAliasedGroupByItsAliasAndFullNameNotItsName() = runBlocking {
     loadChats()
     assertEquals(inListOrder("ops"), shown(search = "night"))
     assertEquals(inListOrder("ops"), shown(search = "operations"))
@@ -229,7 +226,7 @@ class ChatListRulesTest {
   }
 
   @Test
-  fun searchFindsChannelsBusinessesNotesRequestsAndPendingConnections() = runBlocking {
+  fun searchFindsChannelsBusinessesNotesPendingConnectionsAndContactsWithRequests() = runBlocking {
     loadChats()
     assertEquals(inListOrder("news"), shown(search = "news"))
     assertEquals(inListOrder("biz"), shown(search = "biz"))
@@ -246,7 +243,7 @@ class ChatListRulesTest {
   }
 
   @Test
-  fun searchIsTrimmedCaseInsensitiveAndIgnoresTheFilter() = runBlocking {
+  fun searchIsTrimmedCaseInsensitiveIgnoresTheFilterAndIsClearedByAShownLink() = runBlocking {
     loadChats()
     assertEquals(inListOrder("pending"), shown(search = "  GRACE "))
     assertEquals(inListOrder("cath"), shown(search = "kitty", filter = ActiveFilter.PresetTag(PresetTagKind.FAVORITES)))
@@ -304,7 +301,7 @@ class ChatListRulesTest {
   }
 
   @Test
-  fun hiddenProfileIsLeftOutOfTheUnreadBadge() = runComposeUiTest {
+  fun hiddenProfileIsLeftOutOfTheProfileButtonDot() = runComposeUiTest {
     runBlocking { loadUsers() }
     val hidden = ChatModel.users.single { !it.user.activeUser }
     assertTrue(hidden.user.hidden)
@@ -382,8 +379,6 @@ class ChatListRulesTest {
     val response = Json.parseToJsonElement(fixtureText("chat-list/sent")).jsonObject.getValue("commands").jsonObject.values.single().toString()
     return (json.decodeFromString<API>(response).result as CR.NewChatItems).chatItems.single()
   }
-
-  private fun waitForIdleReorder() = Thread.sleep(2_100)
 
   private fun label(chat: Chat): String = when (chat.chatInfo) {
     is ChatInfo.Local -> "notes"

@@ -8,6 +8,7 @@ final class ChatListRulesTests: RecordedAPITestCase {
     private let ntfManager = NtfManager.shared
     private let chatTime = Date(timeIntervalSince1970: 981_194_400)
     private let itemTime = Date(timeIntervalSince1970: 1_017_996_000)
+    private var receivedItems = false
 
     @MainActor
     override func setUp() async throws {
@@ -24,7 +25,9 @@ final class ChatListRulesTests: RecordedAPITestCase {
 
     @MainActor
     override func tearDown() async throws {
-        try await Task.sleep(nanoseconds: 1_100_000_000)
+        if receivedItems {
+            try await Task.sleep(nanoseconds: 1_100_000_000)
+        }
         ChatModel.shared.popChatCollector.clear()
         ChatModel.shared.im.reversedChatItems = []
         ChatModel.shared.chatToTop = nil
@@ -43,7 +46,7 @@ final class ChatListRulesTests: RecordedAPITestCase {
     func testNewItemMovesItsChatToTheTop() async throws {
         let events = try recordedEvents("chat-list/events")
         let initial = labels()
-        await processReceivedMsg(events[0])
+        await receive(events[0])
         try await assertOrder(moved(initial, "club"))
     }
 
@@ -51,23 +54,21 @@ final class ChatListRulesTests: RecordedAPITestCase {
     func testMovesWithinTwoSecondsAreGatheredIntoOneReorderLatestFirst() async throws {
         let events = try recordedEvents("chat-list/events")
         let initial = labels()
-        try await waitForIdleReorder()
-        await processReceivedMsg(events[0])
+        let start = ProcessInfo.processInfo.systemUptime
+        await receive(events[0])
         let afterLunch = moved(initial, "club")
         try await assertOrder(afterLunch)
-        await processReceivedMsg(events[1])
-        await processReceivedMsg(events[2])
-        XCTAssertEqual(labels(), afterLunch)
-        try await Task.sleep(nanoseconds: 500_000_000)
-        XCTAssertEqual(labels(), afterLunch)
+        await receive(events[1])
+        await receive(events[2])
         try await assertOrder(moved(afterLunch, "ops", "cath"))
+        XCTAssertGreaterThanOrEqual(ProcessInfo.processInfo.systemUptime - start, 1.9)
     }
 
     @MainActor
     func testItemUpdatedAsNewMovesItsChatToTheTop() async throws {
         let events = try recordedEvents("chat-list/events")
         let initial = labels()
-        await processReceivedMsg(events[3])
+        await receive(events[3])
         try await assertOrder(moved(initial, "team"))
         XCTAssertEqual(try chat("team").chatItems.last?.text, "morning again")
     }
@@ -76,14 +77,14 @@ final class ChatListRulesTests: RecordedAPITestCase {
     func testSentItemMovesItsChatWithTheGatheredMoves() async throws {
         let events = try recordedEvents("chat-list/events")
         let initial = labels()
-        try await waitForIdleReorder()
-        await processReceivedMsg(events[0])
+        let start = ProcessInfo.processInfo.systemUptime
+        await receive(events[0])
         let afterLunch = moved(initial, "club")
         try await assertOrder(afterLunch)
         let (cInfo, sent) = try sentItem()
         ChatModel.shared.addChatItem(cInfo, sent)
-        XCTAssertEqual(labels(), afterLunch)
         try await assertOrder(moved(afterLunch, "cath"))
+        XCTAssertGreaterThanOrEqual(ProcessInfo.processInfo.systemUptime - start, 1.9)
     }
 
     @MainActor
@@ -92,8 +93,8 @@ final class ChatListRulesTests: RecordedAPITestCase {
         let initial = labels()
         let cath = try id("cath")
         ChatModel.shared.chatId = cath
-        await processReceivedMsg(events[1])
-        await processReceivedMsg(events[0])
+        await receive(events[1])
+        await receive(events[0])
         try await assertOrder(moved(initial, "club"))
         XCTAssertEqual(ChatModel.shared.chatToTop, cath)
         ChatModel.shared.popChat(cath)
@@ -105,12 +106,12 @@ final class ChatListRulesTests: RecordedAPITestCase {
         let events = try recordedEvents("chat-list/events")
         let initial = labels()
         ChatModel.shared.removeChat(try id("club"))
-        await processReceivedMsg(events[0])
+        await receive(events[0])
         XCTAssertEqual(labels(), moved(initial, "club"))
     }
 
     @MainActor
-    func testReloadKeepsTheOpenChatFirst() async throws {
+    func testProfileSwitchInAChatReloadsTheListWithThatChatFirst() async throws {
         let initial = labels()
         let cath = try id("cath")
         ChatModel.shared.chatId = cath
@@ -187,7 +188,7 @@ final class ChatListRulesTests: RecordedAPITestCase {
     }
 
     @MainActor
-    func testSearchMatchesAGroupByItsShownNameOnly() {
+    func testSearchMatchesAnAliasedGroupByItsAliasOnly() {
         XCTAssertEqual(shown(search: "night"), inListOrder("ops"))
         XCTAssertEqual(shown(search: "operations"), inListOrder())
         XCTAssertEqual(shown(search: "ops"), inListOrder())
@@ -195,7 +196,7 @@ final class ChatListRulesTests: RecordedAPITestCase {
     }
 
     @MainActor
-    func testSearchFindsChannelsBusinessesNotesRequestsAndPendingConnections() {
+    func testSearchFindsChannelsBusinessesNotesPendingConnectionsAndContactsWithRequests() {
         XCTAssertEqual(shown(search: "news"), inListOrder("news"))
         XCTAssertEqual(shown(search: "biz"), inListOrder("biz"))
         XCTAssertEqual(shown(search: "private notes"), inListOrder("notes"))
@@ -221,13 +222,14 @@ final class ChatListRulesTests: RecordedAPITestCase {
     }
 
     @MainActor
-    func testListCountsCountUnreadAndImportantChatsOneSecondAfterTheLastItem() async throws {
+    func testListCountsCountUnreadAndImportantChatsOneSecondAfterAnItem() async throws {
         let events = try recordedEvents("chat-list/events")
         XCTAssertEqual(listCounts(), ["work": [3, 1], "friends": [0, 0]])
-        await processReceivedMsg(events[0])
-        XCTAssertEqual(listCounts(), ["work": [3, 1], "friends": [0, 0]])
+        let start = ProcessInfo.processInfo.systemUptime
+        await receive(events[0])
         try? await waitFor { self.listCounts() == ["work": [3, 1], "friends": [1, 0]] }
         XCTAssertEqual(listCounts(), ["work": [3, 1], "friends": [1, 0]])
+        XCTAssertGreaterThanOrEqual(ProcessInfo.processInfo.systemUptime - start, 0.95)
     }
 
     @MainActor
@@ -251,7 +253,7 @@ final class ChatListRulesTests: RecordedAPITestCase {
     }
 
     @MainActor
-    func testHiddenProfileIsLeftOutOfTheUnreadBadge() throws {
+    func testHiddenProfileIsLeftOutOfTheProfileButtonDot() throws {
         let users = ChatModel.shared.users
         let active = try XCTUnwrap(users.first { $0.user.activeUser })
         var hidden = try XCTUnwrap(users.first { !$0.user.activeUser })
@@ -338,8 +340,10 @@ final class ChatListRulesTests: RecordedAPITestCase {
         XCTAssertEqual(labels(), expected, file: file, line: line)
     }
 
-    private func waitForIdleReorder() async throws {
-        try await Task.sleep(nanoseconds: 2_100_000_000)
+    @MainActor
+    private func receive(_ event: ChatEvent) async {
+        receivedItems = true
+        await processReceivedMsg(event)
     }
 
     private func sentItem() throws -> (ChatInfo, ChatItem) {
