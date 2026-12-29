@@ -409,7 +409,8 @@ prohibitedGroupContent gInfo@GroupInfo {membership = mem@GroupMember {memberRole
   | otherwise = Nothing
   where
     supportAllowed = case scopeInfo of
-      Just (GCSIMemberSupport scopeMem_) -> supportChatAllowed gInfo $ fromMaybe mem scopeMem_
+      Just (GCSIMemberSupport scopeMem_) ->
+        groupFeatureAllowed SGFSupport gInfo || isJust (supportChat $ fromMaybe mem scopeMem_)
       Nothing -> True
     hostApprovalVoice
       | sent = userRole >= GRAdmin && sendApprovalPhase
@@ -424,9 +425,6 @@ prohibitedGroupContent gInfo@GroupInfo {membership = mem@GroupMember {memberRole
     badReportUser
       | sent = userRole >= GRModerator
       | otherwise = userRole < GRModerator
-
-supportChatAllowed :: GroupInfo -> GroupMember -> Bool
-supportChatAllowed gInfo GroupMember {supportChat} = groupFeatureAllowed SGFSupport gInfo || isJust supportChat
 
 prohibitedSimplexLinks :: GroupInfo -> GroupMember -> MsgContent -> Maybe MarkdownList -> Bool
 prohibitedSimplexLinks gInfo m mc ft =
@@ -2062,26 +2060,21 @@ mkGetMessageChatScope cxt user gInfo@GroupInfo {membership} m mc msgScope_ =
   mkGroupChatScope gInfo m >>= \case
     groupScope@(_gInfo', _m', Just _scopeInfo) -> pure groupScope
     (_, _, Nothing)
-      | isReport mc -> memberSupportScope m -- only support scope member can send a report (m is sender)
+      | isReport mc -> do
+          -- TODO [knocking] return patched _m'?
+          (_m', scopeInfo) <- mkMemberSupportChatInfo m -- only support scope member can send a report (m is sender)
+          pure (gInfo, m, Just scopeInfo)
       | otherwise -> case msgScope_ of
           Nothing -> pure (gInfo, m, Nothing)
           Just (MSMember mId)
-            | sameMemberId mId membership ->
-                if supportChatAllowed gInfo membership
-                  then do
-                    (gInfo', scopeInfo) <- mkGroupSupportChatInfo gInfo
-                    pure (gInfo', m, Just scopeInfo)
-                  else pure (gInfo, m, Just $ GCSIMemberSupport Nothing)
+            | sameMemberId mId membership -> do
+                (gInfo', scopeInfo) <- mkGroupSupportChatInfo gInfo
+                pure (gInfo', m, Just scopeInfo)
             | otherwise -> do
                 referredMember <- withStore $ \db -> getGroupMemberByMemberId db cxt user gInfo mId
-                memberSupportScope referredMember
-  where
-    memberSupportScope scopeMember
-      | supportChatAllowed gInfo scopeMember = do
-          -- TODO [knocking] return patched _scopeMember'?
-          (_scopeMember', scopeInfo) <- mkMemberSupportChatInfo scopeMember
-          pure (gInfo, m, Just scopeInfo)
-      | otherwise = pure (gInfo, m, Just $ GCSIMemberSupport $ Just scopeMember)
+                -- TODO [knocking] return patched _referredMember'?
+                (_referredMember', scopeInfo) <- mkMemberSupportChatInfo referredMember
+                pure (gInfo, m, Just scopeInfo)
 
 mkGroupSupportChatInfo :: GroupInfo -> CM (GroupInfo, GroupChatScopeInfo)
 mkGroupSupportChatInfo gInfo@GroupInfo {membership} =

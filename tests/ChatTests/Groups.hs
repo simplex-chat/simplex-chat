@@ -11977,17 +11977,6 @@ testSupportPreferenceGroup =
     alice ##> "#team (support: cath) hey"
     alice <## "bad chat command: feature not allowed Chat with admins"
 
-    GroupMember {groupId, activeConn = Just cathConn} <- getTestMember cath "team" "alice"
-    runExceptT (sendDirectMemberMessage cathConn (XMsgNew $ mcSimple $ MCReport "report content" RRContent) groupId) `runReaderT` chatController cath
-      >>= either (fail . show) (\_ -> pure ())
-    alice <## "error: x.msg.new: feature not allowed Chat with admins"
-    cathMemId <- memberIdByName cath "cath"
-    GroupMember {groupId = aliceGroupId, activeConn = Just aliceConn} <- getTestMember alice "team" "cath"
-    let scopedMsg = (mcSimple (MCText "hey") :: MsgContainer) {scope = Just $ MSMember cathMemId}
-    runExceptT (sendDirectMemberMessage aliceConn (XMsgNew scopedMsg) aliceGroupId) `runReaderT` chatController alice
-      >>= either (fail . show) (\_ -> pure ())
-    cath <## "error: x.msg.new: feature not allowed Chat with admins"
-
     -- bob can still send (existing chat)
     bob #> "#team (support) still here"
     alice <# "#team (support: bob) bob> still here"
@@ -12045,19 +12034,6 @@ testSupportPreferenceChannel ps =
           -- cath can't send support (no existing chat)
           cath ##> "#team (support) hey"
           cath <## "bad chat command: feature not allowed Chat with admins"
-          alice ##> "#team (support: cath) hey too"
-          alice <## "bad chat command: feature not allowed Chat with admins"
-
-          cathMemId <- memberIdByName cath "cath"
-          GroupMember {groupId, activeConn = Just conn} <- getTestMember cath "team" "relay"
-          runExceptT (sendDirectMemberMessage conn (XMsgUpdate (SharedMsgId "new_msg") (MCText "hey") M.empty Nothing Nothing (Just $ MSMember cathMemId) Nothing MPNormal Nothing) groupId) `runReaderT` chatController cath
-            >>= either (fail . show) (\_ -> pure ())
-          relay <## "error: x.msg.update: feature not allowed Chat with admins"
-          let scopedMsg = (mcSimple (MCText "hey") :: MsgContainer) {scope = Just $ MSMember cathMemId}
-          runExceptT (sendDirectMemberMessage conn (XMsgNew scopedMsg) groupId) `runReaderT` chatController cath
-            >>= either (fail . show) (\_ -> pure ())
-          relay <## "error: x.msg.new: feature not allowed Chat with admins"
-          (alice </)
           alice ##> "#team (support: cath) hey too"
           alice <## "bad chat command: feature not allowed Chat with admins"
 

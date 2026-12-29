@@ -2304,7 +2304,6 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             if blockedByAdmin m'
               then createBlockedByAdmin gInfo' (Just m') scopeInfo $> Just (infoToDeliveryContext gInfo' scopeInfo sentAsGroup)
               else case prohibitedGroupContent gInfo' m' scopeInfo content ft_ fInv_ False of
-                Just GFSupport -> messageError ("x.msg.new: feature not allowed " <> groupFeatureNameText GFSupport) $> Nothing
                 Just f -> rejected gInfo' (Just m') scopeInfo f $> Nothing
                 Nothing ->
                   withStore' (\db -> getCIModeration db cxt user gInfo' memberId sharedMsgId_) >>= \case
@@ -2405,7 +2404,6 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                         pure (gInfo', CDGroupRcv gInfo' scopeInfo m', mentions', scopeInfo)
                       Nothing -> pure (gInfo, CDChannelRcv gInfo Nothing, mentions, Nothing)
                 case m_ >>= \m -> prohibitedGroupContent gInfo' m scopeInfo mc ft_ (Nothing :: Maybe String) False of
-                  Just GFSupport -> messageError ("x.msg.update: feature not allowed " <> groupFeatureNameText GFSupport) $> Nothing
                   Just f -> do
                     let ciContent = ciContentNoParse $ CIRcvGroupFeatureRejected f
                     (ci, cInfo) <- saveRcvChatItem' user chatDir msg (Just sharedMsgId) brokerTs ciContent Nothing timed_ False M.empty
