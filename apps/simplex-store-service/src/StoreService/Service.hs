@@ -87,7 +87,9 @@ import Control.Monad.IO.Class (liftIO)
 import qualified Data.Aeson as J
 import qualified Data.Aeson.KeyMap as KM
 import Data.Bifunctor (first)
+import qualified Data.ByteString.Base64.URL as B64U
 import Data.ByteString.Char8 (ByteString)
+import qualified Data.ByteString.Short as SB
 import Data.Either (fromRight, isRight)
 import Data.Functor (($>), (<&>))
 import Data.Int (Int64)
@@ -117,7 +119,7 @@ import Simplex.Chat.Types (AgentInvId (..), User (..))
 import Simplex.Messaging.Agent.Store.Common (DBStore, withTransaction)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import qualified Simplex.Messaging.Crypto as C
-import Simplex.Messaging.Crypto.BBS (bbsPublicKey)
+import Simplex.Messaging.Crypto.BBS (BBSPublicKey (..), bbsPublicKey)
 import Simplex.Messaging.Encoding.String (buildBytes, strEncode, textEncode)
 import Simplex.Messaging.Names.Record (USDCents)
 import Simplex.Messaging.SimplexName (SimplexTLD)
@@ -206,9 +208,9 @@ checkOne :: ChatConfig -> BadgeIssuerKey -> IO (Either String BadgeIssuerKey)
 checkOne ChatConfig {badgePublicKeys} k@BadgeIssuerKey {keyIdx, secretKey} =
   bbsPublicKey secretKey >>= \case
     Left e -> pure $ Left $ "issuer secret at index " <> show keyIdx <> " is not a valid key: " <> e
-    Right pk -> pure $ case M.lookup keyIdx badgePublicKeys of
+    Right pk@(BBSPublicKey pkBytes) -> pure $ case M.lookup keyIdx badgePublicKeys of
       Just pk' | pk' == pk -> Right k
-      Just _ -> Left $ "issuer secret does not match the configured key at index " <> show keyIdx <> ", its public key is " <> T.unpack (safeDecodeUtf8 . buildBytes $ strEncode pk)
+      Just _ -> Left $ "issuer secret does not match the configured key at index " <> show keyIdx <> ", its public key is " <> T.unpack (safeDecodeUtf8 $ B64U.encode pkBytes)
       Nothing -> Left $ "no configured badge key at index " <> show keyIdx <> ", clients could not verify what this service signs"
 
 requireIssuerKey :: StoreServiceOpts -> Maybe ServiceConfig -> ChatConfig -> IO BadgeIssuerKey
@@ -610,8 +612,8 @@ processQueuedRequests key trackerQ_ env = do
           PurchaseLane -> atomically $ writeTQueue purchaseQ req
           RenewalLane -> atomically $ writeTQueue renewalQ req
       lane q act = forever $ do
-        req@(_, reqId, _, _) <- atomically $ readTQueue q
-        survive ("request " <> safeDecodeUtf8 (buildBytes $ strEncode reqId)) $ act req
+        req@(_, AgentInvId invId, _, _) <- atomically $ readTQueue q
+        survive ("request " <> safeDecodeUtf8 (B64U.encode $ SB.fromShort invId)) $ act req
   raceAny_ [lane (serviceRequestQ env) route, lane purchaseQ answer, lane renewalQ answer]
 
 data RequestLane = MainLane | PurchaseLane | RenewalLane
@@ -674,8 +676,8 @@ badgePostStartHook StoreServiceOpts {noAddress, testing} env cc = do
       void $ atomically $ tryPutTMVar (serviceCC env) cc
 
 handleServiceRequest :: BadgeIssuerKey -> StoreVerifier -> PurchaseChecks -> ChatController -> Maybe (TQueue GroupEvent) -> User -> AgentInvId -> Maybe C.PublicKeyEd25519 -> J.Object -> IO ()
-handleServiceRequest key verifier checks cc trackerQ_ User {userId} reqId sigKey reqData = do
-  let reqIdT = safeDecodeUtf8 (buildBytes $ strEncode reqId)
+handleServiceRequest key verifier checks cc trackerQ_ User {userId} reqId@(AgentInvId invId) sigKey reqData = do
+  let reqIdT = safeDecodeUtf8 (B64U.encode $ SB.fromShort invId)
   logNote $ "store service request " <> reqIdT
   resp <-
     storeServiceResponse key verifier checks cc trackerQ_ sigKey reqData `catchOwn'` \_ ->
@@ -744,7 +746,7 @@ badgeNow :: ChatController -> IO UTCTime
 badgeNow ChatController {config = ChatConfig {badgeCurrentTime}} = badgeCurrentTime
 
 randomId :: ChatController -> IO T.Text
-randomId cc = safeDecodeUtf8 . buildBytes . strEncode <$> atomically (C.randomBytes 16 (random cc))
+randomId cc = safeDecodeUtf8 . B64U.encode <$> atomically (C.randomBytes 16 (random cc))
 
 -- | Neither the badge type nor the expiry comes from the caller; both derive from the entry.
 credentialForEntry :: BadgeIssuerKey -> BadgeMasterKey -> StatementEntry -> IO (Either String (StatementEntry, BadgeCredential))

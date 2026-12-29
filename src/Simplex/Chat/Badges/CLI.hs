@@ -10,6 +10,7 @@
 module Simplex.Chat.Badges.CLI (runBadgeCommand) where
 
 import qualified Data.Aeson as J
+import qualified Data.ByteString.Base64.URL as U
 import qualified Data.ByteString.Char8 as B
 import qualified Data.ByteString.Lazy.Char8 as LB
 import qualified Data.Text as T
@@ -73,8 +74,8 @@ keygen =
 genMasterKey :: IO ()
 genMasterKey = do
   drg <- C.newRandom
-  mk <- generateMasterKey drg
-  B.putStrLn . buildBytes $ strEncode mk
+  BadgeMasterKey mk <- generateMasterKey drg
+  B.putStrLn $ U.encode mk
 
 sign :: Int -> BBSSecretKey -> BadgeMasterKey -> BadgeType -> UTCTime -> IO ()
 sign keyIdx secretKey masterKey badgeType badgeExpiry = do

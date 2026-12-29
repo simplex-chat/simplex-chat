@@ -17,8 +17,10 @@ module Simplex.Chat.View where
 
 import qualified Data.Aeson as J
 import qualified Data.Aeson.TH as JQ
+import qualified Data.ByteString.Base64.URL as U
 import qualified Data.ByteString.Char8 as B
 import qualified Data.ByteString.Lazy.Char8 as LB
+import qualified Data.ByteString.Short as SB
 import Data.Char (isSpace, toUpper)
 import Data.Function (on)
 import Data.Int (Int64)
@@ -190,7 +192,7 @@ chatResponseToView hu cfg@ChatConfig {logLevel, showReactions, showFullLinks, te
   CRUserContactLinkUpdated u UserContactLink {addressSettings} -> ttyUser u $ viewAddressSettings addressSettings
   CRContactRequestRejected u UserContactRequest {localDisplayName = c} _ct_ -> ttyUser u [ttyContact c <> ": contact request rejected"]
   CRServiceResponse u resp -> ttyUser u ["service response: " <> viewJSON resp]
-  CRServiceReplyAccepted u (AgentConnId cId) -> ttyUser u [plain $ "service reply accepted, connection id: " <> safeDecodeUtf8 (buildBytes $ strEncode cId)]
+  CRServiceReplyAccepted u (AgentConnId cId) -> ttyUser u [plain $ "service reply accepted, connection id: " <> safeDecodeUtf8 (U.encode $ SB.fromShort cId)]
   -- the badge is only shown when it is the one now on the profile; a replayed code's badge may not be
   CRBadgeRedeemed u badge newBadge _ -> ttyUser u $ if newBadge then "badge redeemed" : viewContactBadge (Just badge) else ["badge already redeemed"]
   CRBadgeInvoice u invoiceId -> ttyUser u ["badge invoice: " <> plain invoiceId]
@@ -480,12 +482,12 @@ chatEventToView hu ChatConfig {logLevel, showReactions, showReceipts, testView} 
   CEvtNameMoved {} -> []
   CEvtGroupMemberUpdated {} -> []
   CEvtReceivedContactRequest u UserContactRequest {localDisplayName = c, profile} _chat -> ttyUser u $ viewReceivedContactRequest c (fromLocalProfile profile)
-  CEvtServiceRequest u reqId sigKey_ req ->
+  CEvtServiceRequest u (AgentInvId reqId) sigKey_ req ->
     ttyUser u $
-      [plain $ "service request " <> safeDecodeUtf8 (buildBytes $ strEncode reqId)]
+      [plain $ "service request " <> safeDecodeUtf8 (U.encode $ SB.fromShort reqId)]
         <> maybe [] (\k -> [plain $ "signed by " <> safeDecodeUtf8 (buildBytes $ strEncode k)]) sigKey_
         <> ["request: " <> viewJSON req]
-  CEvtServiceReplySent (AgentConnId cId) -> [plain $ "service reply sent, connection id: " <> safeDecodeUtf8 (buildBytes $ strEncode cId)]
+  CEvtServiceReplySent (AgentConnId cId) -> [plain $ "service reply sent, connection id: " <> safeDecodeUtf8 (U.encode $ SB.fromShort cId)]
   CEvtBadgeChanged u st -> ttyUser u $ viewUserBadgeState st
   CEvtBadgeAlert u alert -> ttyUser u $ viewBadgeAlert alert
   CEvtStorePurchaseCredited u invoiceId -> ttyUser u ["store purchase credited: invoice " <> plain invoiceId]
@@ -2724,7 +2726,7 @@ viewCallInvitation ct@Contact {contactId} callType@CallType {media} sharedKey =
     "https://simplex.chat/call#" <> plain queryString
   ]
   where
-    aesKey = B.unpack . buildBytes . strEncode . C.unKey <$> sharedKey
+    aesKey = B.unpack . U.encode . C.unKey <$> sharedKey
     queryString =
       Q.renderSimpleQuery
         False
@@ -2740,7 +2742,7 @@ viewCallOffer ct@Contact {contactId} callType@CallType {media} WebRTCSession {rt
     "https://simplex.chat/call#" <> plain queryString
   ]
   where
-    aesKey = B.unpack . buildBytes . strEncode . C.unKey <$> sharedKey
+    aesKey = B.unpack . U.encode . C.unKey <$> sharedKey
     queryString =
       Q.renderSimpleQuery
         False

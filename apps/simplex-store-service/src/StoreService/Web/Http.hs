@@ -325,7 +325,7 @@ clientKey prefix env@HttpEnv {heTrustForwardedFor} req = saltedKey env $ maybe p
     peerKey = maybe (tshow $ remoteHost req) (hostKey prefix) $ sockHost $ remoteHost req
 
 saltedKey :: HttpEnv -> Text -> Text
-saltedKey HttpEnv {heClientSalt} key = safeDecodeUtf8 . buildBytes . strEncode . sha256Hash $ heClientSalt <> encodeUtf8 key
+saltedKey HttpEnv {heClientSalt} key = safeDecodeUtf8 . B64U.encode . sha256Hash $ heClientSalt <> encodeUtf8 key
 
 sockHost :: SockAddr -> Maybe TransportHost
 sockHost = \case
