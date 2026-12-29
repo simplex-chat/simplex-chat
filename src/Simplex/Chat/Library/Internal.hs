@@ -1460,16 +1460,18 @@ sendHistory user gInfo@GroupInfo {membership} m@GroupMember {activeConn = Just c
     historyQuote :: CIQuote 'CTGroup -> CM (Maybe QuotedMsg)
     historyQuote CIQuote {itemId, sharedMsgId, sentAt, content} =
       pure itemId $>>= \qId -> do
-        CChatItem _ ChatItem {chatDir, meta = CIMeta {itemDeleted, showGroupAsSender}} <- withStore $ \db -> getGroupChatItem db user gInfo qId
-        pure $ case itemDeleted of
-          Just CIModerated {} -> Nothing
-          Just CIBlockedByAdmin {} -> Nothing
-          _ ->
-            let (sent, memberId) = case chatDir of
-                  CIGroupSnd -> (True, if showGroupAsSender then Nothing else Just $ memberId' membership)
-                  CIGroupRcv m' -> (False, Just $ memberId' m')
-                  CIChannelRcv -> (False, Nothing)
-             in Just QuotedMsg {msgRef = MsgRef {msgId = sharedMsgId, sentAt, sent, memberId}, content}
+        CChatItem _ qci <- withStore $ \db -> getGroupChatItem db user gInfo qId
+        pure $ quotedMsg <$> quoteSender qci
+      where
+        quotedMsg (sent, memberId) = QuotedMsg {msgRef = MsgRef {msgId = sharedMsgId, sentAt, sent, memberId}, content}
+    quoteSender :: ChatItem 'CTGroup d -> Maybe (Bool, Maybe MemberId)
+    quoteSender ChatItem {meta = CIMeta {itemDeleted = Just CIModerated {}}} = Nothing
+    quoteSender ChatItem {meta = CIMeta {itemDeleted = Just CIBlockedByAdmin {}}} = Nothing
+    quoteSender ChatItem {chatDir = CIGroupSnd, meta = CIMeta {showGroupAsSender}}
+      | showGroupAsSender = Just (True, Nothing)
+      | otherwise = Just (True, Just $ memberId' membership)
+    quoteSender ChatItem {chatDir = CIGroupRcv m'} = Just (False, Just $ memberId' m')
+    quoteSender ChatItem {chatDir = CIChannelRcv} = Just (False, Nothing)
     itemForwardMsgs :: (CChatItem 'CTGroup, (Maybe SignedMsg, Maybe GroupMemberId)) -> CM [(GrpMsgForward, VerifiedMsg 'Json)]
     itemForwardMsgs (cci, (signedMsg_, signedByGMId_)) = case cci of
       (CChatItem SMDRcv ci@ChatItem {content = CIRcvMsgContent mc, file})
