@@ -55,9 +55,8 @@ The step "Test JNI library with -Xcheck:jni and NMT" runs `jni-test.java` in Jav
 and the options `-Xcheck:jni` and `-XX:NativeMemoryTracking=summary`.
 The program loads the distributable's `libapp-lib.so`, as the app does, starts the core's runtime (`initHS`)
 and opens a new database.
-It then calls each function of the library that takes strings, with Cyrillic, Japanese and emoji in texts and paths,
-`chatJsonLength` with a null string, for which the core receives an empty string, and `chatRecvMsgWait`,
-and checks each result.
+It then calls each function of the library that takes strings, and `chatJsonLength` with a null string,
+for which the core receives an empty string.
 Its class has the package and the JVM class name of the app's CoreBindings.kt, `chat.simplex.common.platform.CoreKt`,
 as the names of the library's functions contain them.
 When a string is released through a call that the JVM's checks reject, the JVM ends the program with a fatal error,
