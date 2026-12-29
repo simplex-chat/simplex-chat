@@ -7,6 +7,7 @@ struct CIChatLinkHeader: View {
     @Environment(\.chatLayout) private var chatLayout
     var chatItem: ChatItem
     var chatLink: MsgChatLink
+    var ownerSig: LinkOwnerSig?
     var hasText: Bool
 
     @AppStorage(DEFAULT_SHOW_SENT_VIA_RPOXY) private var showSentViaProxy = false
@@ -27,7 +28,7 @@ struct CIChatLinkHeader: View {
                         .lineLimit(2)
                         .padding(.bottom, 2)
                 }
-                Text(chatLink.infoLine(signed: chatItem.chatLinkSigned))
+                Text(chatLink.infoLine(signed: ownerSig != nil))
                     .font(.footnote)
                     .foregroundColor(theme.colors.secondary)
                     .padding(.bottom, 2)

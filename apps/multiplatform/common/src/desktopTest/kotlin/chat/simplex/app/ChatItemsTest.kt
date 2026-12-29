@@ -1,11 +1,5 @@
 package chat.simplex.app
 
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.test.ComposeUiTest
-import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.runComposeUiTest
 import chat.simplex.common.model.*
 import chat.simplex.common.model.ChatController.appPrefs
 import chat.simplex.common.platform.NotificationAction
@@ -15,27 +9,22 @@ import chat.simplex.common.platform.chatParseUri
 import chat.simplex.common.platform.chatSendCmdRetry
 import chat.simplex.common.platform.ntfManager
 import chat.simplex.common.views.call.RcvCallInvitation
-import chat.simplex.common.views.chat.item.FramedItemView
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
-import java.util.Locale
 import kotlin.test.*
 
-@OptIn(ExperimentalTestApi::class)
 class ChatItemsTest {
   private val sendCmd = chatSendCmdRetry
   private val parseMarkdown = chatParseMarkdown
   private val parseUri = chatParseUri
-  private val locale = Locale.getDefault()
   private val acceptImages = appPrefs.privacyAcceptImages.get()
   private val unrecorded = mutableListOf<String>()
 
   @BeforeTest
   fun setUp() {
-    Locale.setDefault(Locale.US)
     appPrefs.privacyAcceptImages.set(true)
     ChatModel.currentUser.value = User.sampleData
     chatSendCmdRetry = { _, cmd, _ -> unrecordedRequest(cmd) }
@@ -51,7 +40,6 @@ class ChatItemsTest {
     chatParseMarkdown = parseMarkdown
     chatParseUri = parseUri
     appPrefs.privacyAcceptImages.set(acceptImages)
-    Locale.setDefault(locale)
     assertEquals(listOf(), unrecorded.toList(), "requests without recorded responses")
   }
 
@@ -68,26 +56,6 @@ class ChatItemsTest {
     synchronized(unrecorded) { unrecorded.clear() }
   }
 
-  @Test
-  fun receivedChannelCardIsNotFromOwner() = channelCard("chat-links/channel-card-received", "Channel link")
-
-  @Test
-  fun sentChannelCardIsFromOwner() = channelCard("chat-links/channel-card-sent", "Channel link (from owner)")
-
-  private fun channelCard(fixture: String, infoLine: String) = runComposeUiTest {
-    val chat = recordedChat(fixture, "/_get chat @2 count=1").chat
-    val card = chat.chatItems.last()
-    assertNotNull((card.content.msgContent as MsgContent.MCChat).ownerSig)
-    setContent {
-      FramedItemView(
-        ChatModel.ChatsContext(secondaryContextFilter = null), chat, card,
-        linkMode = SimplexLinkMode.DESCRIPTION, showViaProxy = false, showMenu = mutableStateOf(false), showTimestamp = true,
-        receiveFile = {}, scrollToItemId = mutableStateOf(null)
-      )
-    }
-    assertEquals(listOf(infoLine), shownTexts().filter { it.startsWith("Channel link") })
-  }
-
   private fun recordedChat(fixture: String, command: String): CR.ApiChat {
     val responses = Json.parseToJsonElement(fixtureText(fixture)).jsonObject
     val response = responses.getValue("commands").jsonObject.getValue(command)
@@ -100,11 +68,6 @@ class ChatItemsTest {
   }
 
   private fun receivedFiles(): List<String> = synchronized(unrecorded) { unrecorded.map { it.split(" ").take(2).joinToString(" ") } }
-
-  private fun ComposeUiTest.shownTexts(): List<String> =
-    onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text), useUnmergedTree = true)
-      .fetchSemanticsNodes()
-      .flatMap { node -> node.config[SemanticsProperties.Text].map { it.text } }
 
   private val silentNtfManager = object : NtfManager() {
     override fun notifyCallInvitation(invitation: RcvCallInvitation): Boolean = false

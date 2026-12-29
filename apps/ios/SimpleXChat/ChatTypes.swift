@@ -4210,10 +4210,6 @@ public struct ChatItem: Identifiable, Decodable, Hashable {
         return nil
     }
 
-    public var chatLinkSigned: Bool {
-        if case let .chat(_, _, ownerSig) = content.msgContent { chatDir.sent && ownerSig != nil } else { false }
-    }
-
     public var encryptedFile: Bool? {
         guard let fileSource = file?.fileSource else { return nil }
         return fileSource.cryptoArgs != nil

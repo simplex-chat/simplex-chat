@@ -18,7 +18,7 @@ import dev.icerock.moko.resources.compose.stringResource
 @Composable
 fun CIChatLinkHeader(
   chatLink: MsgChatLink,
-  signed: Boolean,
+  ownerSig: LinkOwnerSig?,
   hasText: Boolean,
 ) {
   Column(
@@ -67,7 +67,7 @@ fun CIChatLinkHeader(
         )
       }
       Text(
-        chatLink.infoLine(signed = signed),
+        chatLink.infoLine(signed = ownerSig != null),
         color = MaterialTheme.colors.secondary,
         fontSize = 13.sp,
         lineHeight = 18.sp,
