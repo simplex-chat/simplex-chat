@@ -2938,7 +2938,7 @@ processChatCommand cxt nm = \case
         subMode <- chatReadVar subscriptionMode
         (agentConnId, CCLink cReq _) <- withAgent $ \a -> createConnection a nm (aUserId user) True False SCMInvitation Nothing Nothing IKPQOff True subMode
         withGroupLock "addMember" groupId $ do
-          (g@(GIK gInfo _), contact, member_) <- deleteConnOnError agentConnId checkAddMember
+          (g@(GIK gInfo _), contact, member_) <- checkAddMember `onChatError` deleteAgentConnectionAsync agentConnId
           case member_ of
             Nothing -> do
               member <- withFastStore $ \db -> createNewContactMember db gVar user gInfo contact memRole agentConnId cReq subMode
@@ -2976,7 +2976,7 @@ processChatCommand cxt nm = \case
             Just conn | memberCurrent m -> pure conn
             _ -> throwChatError CEGroupMemberNotActive
           unless (m `supportsVersion` groupInvVersion) $ throwChatError CEPeerChatVRangeIncompatible
-          member_ <- withFastStore' $ \db -> getMemberInvitedVia db cxt user gInfo m
+          member_ <- withFastStore' (\db -> getMemberInvitedVia db cxt user gInfo m)
           pure (g, viaGInfo, m, mConn, member_)
     added_ <- withGroupLock "addMember" groupId $ do
       (g, viaGInfo, m, mConn, member_) <- checkAddMember
@@ -2988,7 +2988,7 @@ processChatCommand cxt nm = \case
         subMode <- chatReadVar subscriptionMode
         (agentConnId, CCLink cReq _) <- withAgent $ \a -> createConnection a nm (aUserId user) True False SCMInvitation Nothing Nothing IKPQOff True subMode
         withGroupLock "addMember" groupId $ do
-          (g@(GIK gInfo _), viaGInfo, m, mConn, member_) <- deleteConnOnError agentConnId checkAddMember
+          (g@(GIK gInfo _), viaGInfo, m, mConn, member_) <- checkAddMember `onChatError` deleteAgentConnectionAsync agentConnId
           case member_ of
             Nothing -> do
               member <- withFastStore $ \db -> createNewMemberViaGroup db gVar cxt user gInfo m mConn memRole agentConnId cReq subMode
@@ -3511,10 +3511,13 @@ processChatCommand cxt nm = \case
     ccLink' <- setShortLinkType CCTGroup <$> shortenCreatedLink ccLink
     gVar <- asks random
     withGroupLock "createGroupLink" groupId $ do
-      (g@(GIK GroupInfo {groupProfile = p} _), gLink@GroupLink {shortLinkDataSet}) <- deleteConnOnError connId $ do
-        g@(GIK gInfo' _) <- withFastStore $ \db -> getGroupInfoKeys db cxt user groupId
-        assertUserGroupRole gInfo' GRAdmin
-        (g,) <$> withFastStore (\db -> createGroupLink db gVar user gInfo' connId ccLink' groupLinkId mRole subMode)
+      (g@(GIK GroupInfo {groupProfile = p} _), gLink@GroupLink {shortLinkDataSet}) <-
+        ( do
+            g@(GIK gInfo' _) <- withFastStore $ \db -> getGroupInfoKeys db cxt user groupId
+            assertUserGroupRole gInfo' GRAdmin
+            (g,) <$> withFastStore (\db -> createGroupLink db gVar user gInfo' connId ccLink' groupLinkId mRole subMode)
+        )
+          `onChatError` deleteAgentConnectionAsync connId
       ChatConfig {updateGroupLinksFromApp} <- asks config
       when (p /= groupProfile && shortLinkDataSet && not updateGroupLinksFromApp) $
         setGroupLinkDataAsync user g gLink `catchAllErrors` eToView

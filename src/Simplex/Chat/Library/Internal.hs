@@ -3240,9 +3240,6 @@ deleteAgentConnectionAsync' :: ConnId -> Bool -> CM ()
 deleteAgentConnectionAsync' acId waitDelivery = do
   withAgent (\a -> deleteConnectionAsync a waitDelivery acId) `catchAllErrors` eToView
 
-deleteConnOnError :: ConnId -> CM a -> CM a
-deleteConnOnError acId action = action `catchAllErrors` \e -> deleteAgentConnectionAsync acId >> throwError e
-
 deleteAgentConnectionsAsync :: [ConnId] -> CM ()
 deleteAgentConnectionsAsync acIds = deleteAgentConnectionsAsync' acIds False
 {-# INLINE deleteAgentConnectionsAsync #-}
