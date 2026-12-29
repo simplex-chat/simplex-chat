@@ -1,6 +1,5 @@
 package chat.simplex.app
 
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
@@ -13,8 +12,6 @@ import chat.simplex.common.platform.ntfManager
 import chat.simplex.common.simplexWindowState
 import chat.simplex.common.views.chatlist.*
 import chat.simplex.common.views.helpers.AnimatedViewState
-import chat.simplex.common.views.helpers.LocalAppBarHandler
-import chat.simplex.common.views.helpers.rememberAppBarHandler
 import chat.simplex.common.views.helpers.withBGApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -301,21 +298,14 @@ class ChatListRulesTest {
   }
 
   @Test
-  fun hiddenProfileIsLeftOutOfTheProfileButtonDot() = runComposeUiTest {
-    runBlocking { loadUsers() }
-    val hidden = ChatModel.users.single { !it.user.activeUser }
+  fun hiddenProfileIsLeftOutOfTheProfileButtonDot() = runBlocking {
+    loadUsers()
+    val users = ChatModel.users.toList()
+    val hidden = users.single { !it.user.activeUser }
     assertTrue(hidden.user.hidden)
     assertTrue(hidden.unreadCount > 0)
-    setContent {
-      CompositionLocalProvider(LocalAppBarHandler provides rememberAppBarHandler()) {
-        ChatListView(ChatModel, MutableStateFlow(AnimatedViewState.GONE), {}, false)
-      }
-    }
-    waitForIdle()
-    val emptyTexts = onAllNodesWithText("", useUnmergedTree = true).fetchSemanticsNodes().size
-    ChatModel.users[ChatModel.users.indexOf(hidden)] = hidden.copy(user = hidden.user.copy(viewPwdHash = null))
-    waitForIdle()
-    onAllNodesWithText("", useUnmergedTree = true).assertCountEquals(emptyTexts + 1)
+    assertTrue(allRead(users))
+    assertFalse(allRead(users.map { if (it == hidden) it.copy(user = it.user.copy(viewPwdHash = null)) else it }))
   }
 
   @Test

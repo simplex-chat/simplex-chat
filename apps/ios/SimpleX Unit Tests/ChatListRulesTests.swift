@@ -97,8 +97,13 @@ final class ChatListRulesTests: RecordedAPITestCase {
         await receive(events[0])
         try await assertOrder(moved(initial, "club"))
         XCTAssertEqual(ChatModel.shared.chatToTop, cath)
-        ChatModel.shared.popChat(cath)
+        ChatListView.popChatToTop(ChatModel.shared, currentChatId: cath)
+        XCTAssertEqual(labels(), moved(initial, "club"))
+        XCTAssertEqual(ChatModel.shared.chatToTop, cath)
+        ChatModel.shared.chatId = nil
+        ChatListView.popChatToTop(ChatModel.shared, currentChatId: nil)
         XCTAssertEqual(labels(), moved(initial, "cath", "club"))
+        XCTAssertNil(ChatModel.shared.chatToTop)
     }
 
     @MainActor
@@ -213,6 +218,12 @@ final class ChatListRulesTests: RecordedAPITestCase {
     @MainActor
     func testSearchIgnoresTheFilter() {
         XCTAssertEqual(shown(search: "kitty", filter: .presetTag(.favorites)), inListOrder("cath"))
+    }
+
+    @MainActor
+    func testSearchTextIsTrimmedLowercasedAndClearedByAShownLink() {
+        XCTAssertEqual(ChatListView.searchString("  GRACE ", showingLink: false), "grace")
+        XCTAssertEqual(ChatListView.searchString("kitty", showingLink: true), "")
     }
 
     @MainActor
