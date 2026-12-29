@@ -1,7 +1,7 @@
 #!/bin/bash
 
 # Boots the AVD "ci" (install-sdk.sh) without a window, with KVM, and waits until Android has booted and its
-# package manager answers; then turns animations off and keeps the screen on and unlocked.
+# package manager answers; then restarts adbd as root, turns animations off and keeps the screen on and unlocked.
 # Usage: scripts/ci/android/emulator.sh start <log dir>
 #        scripts/ci/android/emulator.sh reverse <port>   forwards the emulator's 127.0.0.1:<port> to the runner's,
 #                                                        and waits until the server there answers
@@ -49,6 +49,15 @@ start() {
     sleep 2
   done
   echo "package manager ready after $((SECONDS - started)) s"
+  until [ "$(adb shell id -u 2> /dev/null)" = 0 ]; do
+    if [ "$SECONDS" -ge "$deadline" ]; then
+      echo "error: adbd is not root $((SECONDS - started)) s after the start"
+      return 1
+    fi
+    adb root || true
+    adb wait-for-device
+    sleep 2
+  done
 
   adb shell settings put global window_animation_scale 0
   adb shell settings put global transition_animation_scale 0

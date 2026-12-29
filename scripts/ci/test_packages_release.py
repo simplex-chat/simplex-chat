@@ -254,6 +254,16 @@ class BuildPlanTest(unittest.TestCase):
         self.assertEqual(sorted(needs), sorted(job for job in jobs if job != "all-ok"))
         self.assertEqual(len(needs), len(set(needs)), "duplicate needs of all-ok in build.yml")
 
+    def test_pull_request_target_workflows_run_no_code_or_text_of_the_pull_request(self):
+        whole_values = re.compile(r"(?:- )?(?!run\b)[\w-]+ *: \$\{\{[^}]*\}\}")
+        for path in sorted((packages_release.ROOT / ".github/workflows").glob("*.yml")):
+            workflow = path.read_text()
+            if "pull_request_target" in workflow:
+                with self.subTest(path.name):
+                    self.assertNotIn("actions/checkout", workflow)
+                    expressions = [line.strip() for line in workflow.splitlines() if "${{" in line]
+                    self.assertEqual([line for line in expressions if not whole_values.fullmatch(line)], [])
+
     def test_matrix_names_the_runner_of_each_platform(self):
         self.assertEqual(
             build_matrix(["linux-x86_64", "windows-x86_64"]),
@@ -484,6 +494,9 @@ class ChangesTest(GitRepoTest):
     def test_ios_stub_script_builds_only_ios(self):
         self.assertEqual(self.builds("scripts/ci/ios-stub-libs.sh"), {"ios"})
 
+    def test_ios_snapshot_script_builds_ios_and_runs_the_ios_workflow(self):
+        self.assertEqual(self.builds("scripts/ci/ios-sim/snapshots.sh"), {"ios", "ios-sim"})
+
     def test_other_ci_script_builds_the_core(self):
         self.assertEqual(self.builds("scripts/ci/prune-old-builds.sh"), {"haskell"})
 
@@ -496,11 +509,23 @@ class ChangesTest(GitRepoTest):
     def test_app_workflow_changes_run_their_workflows(self):
         self.assertEqual(self.builds(".github/workflows/desktop-linux.yml", ".github/workflows/ios-sim.yml"), {"desktop-linux", "ios-sim"})
 
+    def test_linux_apps_job_change_runs_the_desktop_android_and_kotlin_steps(self):
+        self.assertEqual(self.builds(".github/workflows/linux-apps.yml"), {"kotlin", "android", "desktop-linux"})
+
+    def test_android_armv7a_job_change_runs_the_android_jobs(self):
+        self.assertEqual(self.builds(".github/workflows/android-armv7a.yml"), {"android"})
+
+    def test_ios_job_change_runs_both_ios_paths(self):
+        self.assertEqual(self.builds(".github/workflows/ios.yml"), {"ios", "ios-sim"})
+
     def test_shared_earlier_run_script_runs_desktop_and_android_workflows(self):
         self.assertEqual(self.builds("scripts/ci/desktop-linux/earlier-run.sh"), {"desktop-linux", "android"})
 
     def test_nix_change_runs_the_android_workflow_and_builds_the_ios_core(self):
         self.assertEqual(self.builds("flake.lock", "scripts/nix/sha256map.nix"), {"android", "ios-core"})
+
+    def test_desktop_jni_library_change_builds_kotlin(self):
+        self.assertEqual(self.builds("apps/multiplatform/common/src/commonMain/cpp/desktop/simplex-api.c"), {"kotlin"})
 
     def test_dependency_change_builds_the_core_and_runs_the_android_and_desktop_workflows(self):
         self.assertEqual(self.builds("cabal.project"), {"haskell", "android", "desktop-linux", "store-service", "ios-core"})
@@ -529,8 +554,8 @@ class ChangesTest(GitRepoTest):
     def test_other_desktop_script_does_not_test_the_vlc_bundles(self):
         self.assertEqual(self.builds("scripts/desktop/build-lib-linux.sh"), {"haskell"})
 
-    def test_build_image_change_builds_the_core_and_kotlin(self):
-        self.assertEqual(self.builds("Dockerfile.build"), {"haskell", "kotlin"})
+    def test_build_image_change_builds_only_the_core(self):
+        self.assertEqual(self.builds("Dockerfile.build"), {"haskell"})
 
     def test_workflow_change_builds_the_core_and_kotlin(self):
         self.assertEqual(self.builds(".github/workflows/build.yml"), {"haskell", "kotlin", "store-service"})
@@ -595,8 +620,44 @@ class ChangesTest(GitRepoTest):
         self.assertEqual(self.builds("tests/Bots/StoreService/FakeStripe.hs", "scripts/store-service/dev/contract-run.sh"), {"haskell", "store-service"})
         self.assertEqual(self.values["scopes"], "names-e2e")
 
+    def test_internal_release_change_tests_its_scope(self):
+        self.assertEqual(self.builds(".github/workflows/internal-release.yml", "scripts/ci/internal-release/publish.sh"), set())
+        self.assertEqual(self.values["scopes"], "internal-release")
+
+    def test_release_script_change_tests_its_scope(self):
+        self.assertEqual(self.builds("scripts/release.py"), set())
+        self.assertEqual(self.values["scopes"], "release")
+
+    def test_ios_version_script_change_tests_the_internal_release_and_release_scopes(self):
+        self.assertEqual(self.builds("scripts/ios/update-version.sh"), set())
+        self.assertEqual(self.values["scopes"], "internal-release release")
+
+    def test_ui_update_script_change_runs_the_desktop_workflow_and_tests_the_internal_release_scope(self):
+        self.assertEqual(self.builds("scripts/ci/desktop-linux/ui-update.py"), {"desktop-linux"})
+        self.assertEqual(self.values["scopes"], "internal-release")
+
+    def test_macos_script_change_tests_the_internal_release_scope(self):
+        self.assertEqual(self.builds("scripts/ios/copy-assets.sh", "scripts/desktop/prepare-vlc-mac.sh"), {"haskell", "vlc"})
+        self.assertEqual(self.values["scopes"], "internal-release")
+
+    def test_app_updater_test_change_builds_kotlin_and_tests_the_internal_release_scope(self):
+        self.assertEqual(self.builds("apps/multiplatform/common/src/desktopTest/kotlin/chat/simplex/app/AppUpdaterTest.kt"), {"kotlin"})
+        self.assertEqual(self.values["scopes"], "internal-release")
+
     def test_core_badge_or_payment_change_builds_the_core_and_tests_the_store_service(self):
         self.assertEqual(self.builds("src/Simplex/Chat/Badges.hs", "src/Simplex/Chat/PaymentService/Types.hs"), {"haskell", "store-service"})
+
+    def test_relay_docker_change_tests_its_scope(self):
+        self.assertEqual(self.builds("scripts/relay/Dockerfile"), set())
+        self.assertEqual(self.values["scopes"], "relay")
+
+
+class ScopesTest(unittest.TestCase):
+    def test_push_tests_every_scope_except_the_relay(self):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            packages_release.main(["scopes"])
+        self.assertEqual(set(output.getvalue().removeprefix("scopes=").split()), packages_release.SCOPE_CHANGES.keys() - {"relay"})
 
 
 class PackageStateTest(GitRepoTest):

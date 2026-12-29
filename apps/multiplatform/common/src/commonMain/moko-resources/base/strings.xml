@@ -654,6 +654,9 @@
   <string name="maximum_message_size_reached_text">Please reduce the message size and send again.</string>
   <string name="maximum_message_size_reached_non_text">Please reduce the message size or remove media and send again.</string>
   <string name="maximum_message_size_reached_forwarding">You can copy and reduce the message size to send it.</string>
+  <string name="send_text_as_file">Send the text as a file?</string>
+  <string name="text_file_saved_unencrypted">It will be saved unencrypted: Encrypt local files is off.</string>
+  <string name="send_as_file">Send as file</string>
   <string name="report_compose_reason_header_spam">Report spam: only group moderators will see it.</string>
   <string name="report_compose_reason_header_profile">Report member profile: only group moderators will see it.</string>
   <string name="report_compose_reason_header_community">Report violation: only group moderators will see it.</string>
@@ -1203,14 +1206,17 @@
   <string name="app_version_title">App version</string>
   <string name="app_version_name">App version: v%s</string>
   <string name="app_version_code">App build: %s</string>
+  <string name="app_version_code_ui_update">App build: %s (UI update)</string>
   <string name="core_version">Core version: v%s</string>
   <string name="core_simplexmq_version">simplexmq: v%s (%2s)</string>
   <string name="app_check_for_updates">Check for updates</string>
   <string name="app_check_for_updates_disabled">Disabled</string>
   <string name="app_check_for_updates_stable">Stable</string>
   <string name="app_check_for_updates_beta">Beta</string>
+  <string name="app_check_for_updates_internal">Alpha</string>
   <string name="app_check_for_updates_update_available">Update available: %s</string>
   <string name="app_check_for_updates_button_download">Download %s (%s)</string>
+  <string name="app_check_for_updates_button_download_ui">Download UI update (%s)</string>
   <string name="app_check_for_updates_button_skip">Skip this version</string>
   <string name="app_check_for_updates_download_started">Downloading app update, don\'t close the app</string>
   <string name="app_check_for_updates_download_completed_title">App update is downloaded</string>
@@ -1218,6 +1224,8 @@
   <string name="app_check_for_updates_button_install">Install update</string>
   <string name="app_check_for_updates_installed_successfully_title">Installed successfully</string>
   <string name="app_check_for_updates_installed_successfully_desc">Please restart the app.</string>
+  <string name="app_check_for_updates_button_reload">Reload now</string>
+  <string name="app_check_for_updates_reload_ui_desc">Reload the app\'s interface to use it.</string>
   <string name="app_check_for_updates_canceled">Update download canceled</string>
   <string name="app_check_for_updates_button_remind_later">Remind later</string>
   <string name="app_check_for_updates_notice_title">Check for updates</string>
@@ -1233,6 +1241,14 @@
   <string name="deprecated_options_section">Deprecated options</string>
   <string name="show_internal_errors">Show internal errors</string>
   <string name="show_slow_api_calls">Show slow API calls</string>
+  <string name="allow_internal_builds">Allow alpha builds</string>
+  <string name="use_installed_ui">Use the installed UI</string>
+  <string name="reload_ui">Reload UI</string>
+  <string name="reload_ui_refused_title">UI not reloaded</string>
+  <string name="reload_ui_refused_call">Reload the UI after the call ends.</string>
+  <string name="reload_ui_refused_chat_stopped">Reload the UI while the chat is running.</string>
+  <string name="reload_ui_refused_self_destruct">The UI is not reloaded while a self-destruct passcode is set. Restart the app instead.</string>
+  <string name="reload_ui_refused_no_installed_ui">The app\'s own files are not found. Restart the app instead.</string>
   <string name="storage">Storage</string>
   <string name="storage_total">Total</string>
   <string name="shutdown_alert_question">Shutdown?</string>
@@ -3171,6 +3187,8 @@
   <string name="relay_status_active">active</string>
   <string name="relay_status_inactive">inactive</string>
   <string name="relay_status_rejected">rejected</string>
+  <string name="relay_status_link_blocked">link blocked</string>
+  <string name="relay_status_link_auth">link error</string>
   <string name="member_info_status">Status</string>
   <string name="member_info_relay_status_rejected_by_operator">rejected by relay operator</string>
 

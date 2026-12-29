@@ -2279,6 +2279,7 @@ export interface Connection {
   viaUserContactLink?: number // int64
   viaGroupLink: boolean
   groupLinkId?: string
+  viaShortLink?: string
   xContactId?: string
   customUserProfileId?: number // int64
   connType: ConnType
@@ -2957,6 +2958,7 @@ export namespace Format {
   export interface Command extends Interface {
     type: "command"
     commandStr: string
+    edit: boolean
   }
 
   export interface Mention extends Interface {
@@ -4657,6 +4659,8 @@ export enum RelayStatus {
   Active = "active",
   Inactive = "inactive",
   Rejected = "rejected",
+  LinkBlocked = "linkBlocked",
+  LinkAuth = "linkAuth",
 }
 
 export interface RemoteCtrlInfo {

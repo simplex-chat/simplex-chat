@@ -16,8 +16,8 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 APPS = {
-    "ios": ("ios-sim.yml", "ios-sim-smoke-test", "apps/ios/SimpleX Snapshots/References"),
-    "desktop": ("desktop-linux.yml", "desktop-snapshots", "apps/multiplatform/common/src/desktopTest/snapshots"),
+    "ios": ("ios-sim.yml", {"previews": "true"}, "ios-snapshots", "apps/ios/SimpleX Snapshots/References"),
+    "desktop": ("desktop-linux.yml", {}, "desktop-snapshots", "apps/multiplatform/common/src/desktopTest/snapshots"),
 }
 
 
@@ -71,14 +71,14 @@ class GitHub:
             return r.read()
 
 
-def run_workflow(github, workflow, branch):
+def run_workflow(github, workflow, inputs, branch):
     head = git("rev-parse", "HEAD")
     quoted = urllib.parse.quote(branch, safe="")
     remote_head = github.get(f"/branches/{quoted}")["commit"]["sha"]
     if remote_head != head:
         sys.exit(f"{branch} is at {remote_head[:9]} on GitHub and at {head[:9]} here: push it first")
     dispatched = datetime.now(timezone.utc) - timedelta(minutes=1)
-    github.post(f"/actions/workflows/{workflow}/dispatches", {"ref": branch})
+    github.post(f"/actions/workflows/{workflow}/dispatches", {"ref": branch, "inputs": inputs})
     run = None
     while run is None:
         time.sleep(15)
@@ -135,10 +135,10 @@ def check(downloaded):
 def main():
     if len(sys.argv) not in (3, 4) or sys.argv[1] not in APPS or sys.argv[2] not in ("record", "check"):
         sys.exit("usage: snapshots-remote.py ios|desktop record|check [branch]")
-    workflow, artifact, references = APPS[sys.argv[1]]
+    workflow, inputs, artifact, references = APPS[sys.argv[1]]
     branch = sys.argv[3] if len(sys.argv) == 4 else git("rev-parse", "--abbrev-ref", "HEAD")
     github = GitHub()
-    downloaded = download_snapshots(github, run_workflow(github, workflow, branch), artifact)
+    downloaded = download_snapshots(github, run_workflow(github, workflow, inputs, branch), artifact)
     if sys.argv[2] == "record":
         record(downloaded, references)
     else:

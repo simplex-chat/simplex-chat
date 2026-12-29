@@ -1,9 +1,8 @@
 # syntax=docker/dockerfile:1
 
-ARG CHAT_REF=88df79d1e26921c7d1835fc8484fade596356fb6
-ARG GHC=9.6.3
-# 3.10.1.0 predates the Hackage root key rotation and fails `cabal update`.
-ARG CABAL=3.10.2.0
+ARG CHAT_REF=abfd0b7b9080e4c1f9f439ae056bd4b33dff64fb
+ARG GHC=9.14.2
+ARG CABAL=3.16.1.0
 
 # ---- build ----------------------------------------------------------------
 FROM ubuntu:22.04 AS build
@@ -45,7 +44,7 @@ RUN --mount=type=cache,target=/root/.cabal/store,sharing=locked \
     --mount=type=cache,target=/project/dist-newstyle,sharing=locked \
     cp scripts/cabal.project.local.linux cabal.project.local \
     && cabal build -fclient_postgres exe:simplex-chat \
-    && bin=$(find dist-newstyle -name simplex-chat -type f -executable | head -n1) \
+    && bin=$(cabal list-bin -fclient_postgres exe:simplex-chat) \
     && install -m 0755 "$bin" /simplex-chat-relay \
     && strip /simplex-chat-relay
 

@@ -20,6 +20,7 @@ class DatabaseBackupsTest : RecordedApiTest() {
   @BeforeTest
   fun createBackups() {
     ChatModel.currentUser.value = null
+    ChatModel.chatRunning.value = true
     File(dbAbsolutePrefixPath).parentFile.mkdirs()
     backups.forEach { it.writeText("backup") }
   }

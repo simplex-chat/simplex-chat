@@ -273,7 +273,7 @@ add_images() {
 }
 
 sent_files() {
-  adb shell run-as "$package" ls files/app_files 2> /dev/null | grep -c "^IMG_.*\.$1\$" || true
+  adb shell ls "/data/data/$package/files/app_files" 2> /dev/null | grep -c "^IMG_.*\.$1\$" || true
 }
 
 sent_file() {

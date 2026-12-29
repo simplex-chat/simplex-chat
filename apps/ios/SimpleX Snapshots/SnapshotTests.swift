@@ -22,19 +22,27 @@ final class SnapshotTests: XCTestCase {
         let env = ProcessInfo.processInfo.environment
         let dir = URL(fileURLWithPath: env["SNAPSHOT_DIR"] ?? NSTemporaryDirectory() + "snapshots", isDirectory: true)
         let size = env["SNAPSHOT_SIZE"] ?? "large"
+        let shard = Int(env["SNAPSHOT_SHARD"] ?? "") ?? 0
+        let shards = Int(env["SNAPSHOT_SHARDS"] ?? "") ?? 1
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let windowScene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         ChatModel.shared.currentUser = User.sampleData
+        let core = RecordedCore()
+        defer { core.restore() }
+        try core.replay("previews", recordedKey: previewRequestKey)
+        let restoreOnboarded = setOnboarded()
+        defer { restoreOnboarded() }
+        try loadStartedChat()
         BadgeModel.shared.set(userId: User.sampleData.userId, badgeState: nil)
         let commands = CoreCommands()
         let sendCmd = sendSimpleXCmdStr
         sendSimpleXCmdStr = { cmd, ctrl, retryNum in commands.track(cmd) { sendCmd(cmd, ctrl, retryNum) } }
-        defer { sendSimpleXCmdStr = sendCmd }
         var index: [[String: Any]] = []
         for dark in [false, true] {
             let theme = snapshotTheme(dark)
             CurrentColors = theme
-            for scene in previewScenes() where scene.allSizes || size == "large" {
+            let scenes = previewScenes().filter { $0.allSizes || size == "large" }
+            for (i, scene) in scenes.enumerated() where i % shards == shard {
                 try autoreleasepool {
                     let themeName = dark ? "dark" : "light"
                     let file = "\(scene.name)-\(themeName)-\(size).png"
@@ -55,7 +63,8 @@ final class SnapshotTests: XCTestCase {
             print("snapshot pass \(dark ? "dark" : "light"): windows \(windowScene.windows.count)")
         }
         let data = try JSONSerialization.data(withJSONObject: index, options: [.prettyPrinted, .sortedKeys])
-        try data.write(to: dir.appendingPathComponent("index-\(size).json"))
+        try data.write(to: dir.appendingPathComponent("index-\(size)-\(shard).json"))
+        XCTAssertEqual(core.requests().filter { !$0.hasPrefix("/_network info ") }, [], "requests without recorded responses")
     }
 
     @MainActor
@@ -852,6 +861,15 @@ private func waitUntil(_ seconds: TimeInterval, _ condition: () -> Bool) async -
     return true
 }
 
+private func runLoopUntil(_ seconds: TimeInterval, _ condition: () -> Bool) -> Bool {
+    let deadline = Date.now.addingTimeInterval(seconds)
+    while !condition() {
+        if Date.now > deadline { return false }
+        RunLoop.main.run(until: Date.now.addingTimeInterval(0.02))
+    }
+    return true
+}
+
 private func layoutCheckDir(_ env: [String: String]) -> URL {
     URL(fileURLWithPath: env["SNAPSHOT_DIR"] ?? NSTemporaryDirectory() + "snapshots", isDirectory: true)
         .deletingLastPathComponent()
@@ -1110,6 +1128,10 @@ private func previewScenes() -> [SnapshotScene] {
         SnapshotScene(DeleteGroupKeepDialog_Previews.self),
         SnapshotScene(DetermineWidth_Previews.self),
         SnapshotScene(DeveloperView_Previews.self),
+        SnapshotScene(EditCommand_Previews.self, allSizes: true),
+        SnapshotScene(EditCommandChat_Previews.self, device: true),
+        SnapshotScene(EditCommandChatEdited_Previews.self, device: true),
+        SnapshotScene(EditCommandChatReply_Previews.self, device: true),
         SnapshotScene(EmojiItemView_Previews.self, allSizes: true),
         SnapshotScene(FramedCIVoiceView_Previews.self, allSizes: true),
         SnapshotScene(FramedItemView_Deleted_Previews.self, allSizes: true),
@@ -1260,6 +1282,7 @@ private func renderScene(_ scene: SnapshotScene, _ theme: AppTheme, dark: Bool, 
     window.endEditing(true)
     if scene.alert {
         host.presentedViewController?.view.superview?.subviews.forEach { $0.isHidden = false }
+        awaitAlertImage(host.presentedViewController, scene: scene.name)
     }
     removeAnimations(window.layer)
     let format = UIGraphicsImageRendererFormat.default()
@@ -1302,6 +1325,19 @@ private func removeAnimations(_ layer: CALayer) {
     layer.sublayers?.forEach(removeAnimations)
 }
 
+@MainActor
+private func awaitAlertImage(_ alert: UIViewController?, scene: String) {
+    guard let profileImage = alert.flatMap({ Mirror(reflecting: $0).descendant("profileImage") as? UIView }) else { return }
+    let format = UIGraphicsImageRendererFormat.default()
+    format.scale = 1
+    let renderer = UIGraphicsImageRenderer(bounds: profileImage.bounds, format: format)
+    let blank = renderer.image { _ in }.pngData()
+    let drawn = { renderer.image { profileImage.layer.render(in: $0.cgContext) }.pngData() != blank }
+    if !runLoopUntil(10, drawn) {
+        XCTFail("\(scene): the alert image was not drawn within 10 s")
+    }
+}
+
 private func settle() {
     RunLoop.main.run(until: Date().addingTimeInterval(0.6))
 }
@@ -1318,6 +1354,56 @@ private func awaitCoreCommands(_ commands: CoreCommands, scene: String) {
             return
         }
         RunLoop.main.run(until: now.addingTimeInterval(0.1))
+    }
+}
+
+private func previewRequestKey(_ cmd: String) -> String {
+    if cmd.hasPrefix("/set device name ") {
+        "/set device name DEVICE_NAME"
+    } else if cmd.hasPrefix("/_validate_servers 1 ") {
+        "/_validate_servers 1 USER_SERVERS"
+    } else {
+        cmd
+    }
+}
+
+@MainActor
+private func loadStartedChat() throws {
+    let m = ChatModel.shared
+    m.conditions = try getServerOperatorsSync()
+    m.users = try listUsers()
+    try getUserChatData()
+    (m.savedToken, m.tokenStatus, m.notificationMode, m.notificationServer) = apiGetNtfToken()
+    m.chatRunning = true
+    m.networkInfo = UserNetworkInfo(networkType: .ethernet, online: true)
+    Task { await BadgeStore.shared.presentUnfinished() }
+    let deadline = Date.now.addingTimeInterval(10)
+    while BadgeStore.shared.checkingPurchases && Date.now < deadline {
+        RunLoop.main.run(until: Date.now.addingTimeInterval(0.1))
+    }
+}
+
+private func setOnboarded() -> () -> Void {
+    let defaults = UserDefaults.standard
+    let saved = defaults.persistentDomain(forName: Bundle.main.bundleIdentifier!) ?? [:]
+    let keys = [DEFAULT_PRIVACY_SHOW_FILE_ENCRYPTION, DEFAULT_PRIVACY_CONTACT_DELETION]
+    defaults.set(false, forKey: DEFAULT_PRIVACY_SHOW_FILE_ENCRYPTION)
+    privacyContactDeletionDefault.set(.notify)
+    let storedKey = kcDatabasePassword.get() != nil
+    if !storedKey, let key = randomDatabasePassword() {
+        _ = kcDatabasePassword.set(key)
+    }
+    return {
+        for key in keys {
+            if let value = saved[key] {
+                defaults.set(value, forKey: key)
+            } else {
+                defaults.removeObject(forKey: key)
+            }
+        }
+        if !storedKey {
+            _ = kcDatabasePassword.remove()
+        }
     }
 }
 
@@ -1562,6 +1648,30 @@ struct ClassicChainAddresses_Previews: PreviewProvider {
 struct TerminalChainAddresses_Previews: PreviewProvider {
     static var previews: some View {
         SnapshotFixtures().chainAddresses(terminal: true)
+    }
+}
+
+struct EditCommand_Previews: PreviewProvider {
+    static var previews: some View {
+        SnapshotFixtures().editCommand()
+    }
+}
+
+struct EditCommandChat_Previews: PreviewProvider {
+    static var previews: some View {
+        SnapshotFixtures().editCommandChat { _ in nil }
+    }
+}
+
+struct EditCommandChatEdited_Previews: PreviewProvider {
+    static var previews: some View {
+        SnapshotFixtures().editCommandChat { _ in ComposeState(message: "/filter 2") }
+    }
+}
+
+struct EditCommandChatReply_Previews: PreviewProvider {
+    static var previews: some View {
+        SnapshotFixtures().editCommandChat { item in ComposeState(message: "Which one is faster?", contextItem: .quotedItem(chatItem: item)) }
     }
 }
 
@@ -2120,6 +2230,12 @@ private final class SnapshotFixtures {
                 .codeBlock(language: nil, content: SegmentRange(from: 4, to: 5))
             ]
         ),
+        "Change /'filter 2'edit or keep /'filter 1'": ParsedMarkdown(formattedText: [
+            FormattedText(text: "Change "),
+            FormattedText(text: "/'filter 2'edit", format: .command(commandStr: "filter 2", edit: true)),
+            FormattedText(text: " or keep "),
+            FormattedText(text: "/'filter 1'", format: .command(commandStr: "filter 1", edit: false))
+        ]),
         "# מה חדש\nגרסה חדשה של האפליקציה\n## תכונות\n| שינוי |\n|---|": ParsedMarkdown(
             formattedText: [
                 FormattedText(text: "# ", format: .markup(token: .headingMark(level: 1))),
@@ -2430,6 +2546,33 @@ private final class SnapshotFixtures {
             chatRows(direct, texts.enumerated().map { i, text in parsed(msg(.directRcv, text, Double(i - texts.count - 2))) }, terminal: terminal)
             chatRows(teamChat, [parsed(signed), parsed(msg(.groupRcv(groupMember: alice), "thanks, or ltc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66snwfdv", -1))], terminal: terminal)
         }
+    }
+
+    func editCommand() -> some View {
+        var bot = contact
+        bot.profile.peerType = .bot
+        return chatRows(.direct(contact: bot), [msg(.directRcv, "Change /'filter 2'edit or keep /'filter 1'", -1)], terminal: false)
+    }
+
+    func editCommandChat(_ draft: (ChatItem) -> ComposeState?) -> some View {
+        var bot = contact
+        bot.profile.peerType = .bot
+        nextId = 8
+        let item = msg(.directRcv, "Change /'filter 2'edit or keep /'filter 1'", -1)
+        let chatModel = ChatModel()
+        chatModel.chatId = "@1"
+        chatModel.draft = draft(item)
+        chatModel.draftChatId = "@1"
+        let im = ItemsModel.shared
+        im.reversedChatItems = [item]
+        return ChatView(
+            chat: Chat(chatInfo: .direct(contact: bot), chatItems: []),
+            im: im,
+            mergedItems: BoxedValue(MergedItems.create(im, [])),
+            floatingButtonModel: FloatingButtonModel(im: im),
+            scrollToItemId: Binding.constant(nil)
+        )
+        .environmentObject(chatModel)
     }
 
     func spacingEdgeItems() -> [ChatItem] {
