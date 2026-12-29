@@ -179,13 +179,8 @@ chatProfileTests = do
     describe "group preferences for specific member role" $ do
       it "direct messages" testGroupPrefsDirectForRole
       it "files & media" testGroupPrefsFilesForRole
-      it "files & media in link previews" testGroupPrefsFilesLinkPreview
-      it "files & media in link previews of blocked member" testGroupPrefsFilesLinkPreviewBlocked
       it "files & media in message updates" testGroupPrefsFilesUpdate
       it "files & media in caption updates" testGroupPrefsFilesCaptionUpdate
-      it "files & media in link preview updates" testGroupPrefsFilesLinkPreviewUpdate
-      it "files & media in link preview updates of messages not received" testGroupPrefsFilesLinkPreviewUpdateNew
-      it "files & media in link previews of support chats" testGroupPrefsFilesLinkPreviewSupport
       it "SimpleX links" testGroupPrefsSimplexLinksForRole
       it "SimpleX links in link previews" testGroupPrefsSimplexLinksPreview
       it "SimpleX links in link preview updates" testGroupPrefsSimplexLinksPreviewUpdate
@@ -4128,32 +4123,6 @@ testGroupPrefsFilesForRole = testChat3 aliceProfile bobProfile cathProfile $
       cc <## "updated group preferences:"
       cc <## "Files and media: on for owners"
 
-testGroupPrefsFilesLinkPreview :: HasCallStack => TestParams -> IO ()
-testGroupPrefsFilesLinkPreview = testChat3 aliceProfile bobProfile cathProfile $
-  \alice bob cath -> do
-    createGroupFilesForOwners alice bob cath
-    bob ##> ("/_send #1 json [{\"msgContent\": " <> T.unpack (encodeJSON testLinkMC) <> "}]")
-    bob <# "#team https://simplex.chat"
-    [alice, cath] *<# "#team bob> https://simplex.chat"
-    forM_ [alice, bob, cath] $ \cc -> lastItemIsLink cc `shouldReturn` False
-    alice ##> ("/_send #1 json [{\"msgContent\": " <> T.unpack (encodeJSON testLinkMC) <> "}]")
-    alice <# "#team https://simplex.chat"
-    [bob, cath] *<# "#team alice> https://simplex.chat"
-    forM_ [alice, bob, cath] $ \cc -> lastItemIsLink cc `shouldReturn` True
-
-testGroupPrefsFilesLinkPreviewBlocked :: HasCallStack => TestParams -> IO ()
-testGroupPrefsFilesLinkPreviewBlocked = testChat3 aliceProfile bobProfile cathProfile $
-  \alice bob cath -> do
-    createGroupFilesForOwners alice bob cath
-    alice ##> "/block for all #team bob"
-    alice <## "#team: you blocked bob (signed)"
-    cath <## "#team: alice blocked bob (signed)"
-    bob <// 50000
-    bob ##> ("/_send #1 json [{\"msgContent\": " <> T.unpack (encodeJSON testLinkMC) <> "}]")
-    bob <# "#team https://simplex.chat"
-    [alice, cath] *<# "#team bob> https://simplex.chat [blocked by admin] <muted>"
-    forM_ [alice, cath] $ \cc -> lastItemIsLink cc `shouldReturn` False
-
 testGroupPrefsFilesUpdate :: HasCallStack => TestParams -> IO ()
 testGroupPrefsFilesUpdate = testChat3 aliceProfile bobProfile cathProfile $
   \alice bob cath -> do
@@ -4193,59 +4162,6 @@ testGroupPrefsFilesCaptionUpdate = testChat3 aliceProfile bobProfile cathProfile
     bob <# "#team [edited] new caption"
     [alice, cath] *<# "#team bob> [edited] new caption"
 
-testGroupPrefsFilesLinkPreviewUpdate :: HasCallStack => TestParams -> IO ()
-testGroupPrefsFilesLinkPreviewUpdate = testChat3 aliceProfile bobProfile cathProfile $
-  \alice bob cath -> do
-    createGroupFilesForOwners alice bob cath
-    bob #> "#team hello"
-    [alice, cath] *<# "#team bob> hello"
-    bobItemId <- lastItemId bob
-    bob ##> ("/_update item #1 " <> bobItemId <> " json {\"msgContent\": " <> T.unpack (encodeJSON testLinkMC) <> ", \"mentions\": {}}")
-    bob <# "#team [edited] https://simplex.chat"
-    [alice, cath] *<# "#team bob> [edited] https://simplex.chat"
-    forM_ [alice, bob, cath] $ \cc -> lastItemIsLink cc `shouldReturn` False
-    alice #> "#team hi"
-    [bob, cath] *<# "#team alice> hi"
-    aliceItemId <- lastItemId alice
-    alice ##> ("/_update item #1 " <> aliceItemId <> " json {\"msgContent\": " <> T.unpack (encodeJSON testLinkMC) <> ", \"mentions\": {}}")
-    alice <# "#team [edited] https://simplex.chat"
-    [bob, cath] *<# "#team alice> [edited] https://simplex.chat"
-    forM_ [alice, bob, cath] $ \cc -> lastItemIsLink cc `shouldReturn` True
-
-testGroupPrefsFilesLinkPreviewUpdateNew :: HasCallStack => TestParams -> IO ()
-testGroupPrefsFilesLinkPreviewUpdateNew = testChat3 aliceProfile bobProfile cathProfile $
-  \alice bob cath -> do
-    createGroupFilesForOwners alice bob cath
-    sendLinkUpdate bob "alice"
-    alice <# "#team bob> https://simplex.chat"
-    lastItemIsLink alice `shouldReturn` False
-    sendLinkUpdate alice "bob"
-    bob <# "#team alice> https://simplex.chat"
-    lastItemIsLink bob `shouldReturn` True
-  where
-    sendLinkUpdate cc toName = do
-      GroupMember {groupId, activeConn = Just conn} <- getTestMember cc "team" toName
-      runExceptT (sendDirectMemberMessage conn (XMsgUpdate (SharedMsgId "new_msg") testLinkMC M.empty Nothing Nothing Nothing Nothing MPNormal Nothing) groupId) `runReaderT` chatController cc
-        >>= either (fail . show) (\_ -> pure ())
-
-testGroupPrefsFilesLinkPreviewSupport :: HasCallStack => TestParams -> IO ()
-testGroupPrefsFilesLinkPreviewSupport = testChat3 aliceProfile bobProfile cathProfile $
-  \alice bob cath -> do
-    createGroup3' "team" alice (bob, GRMember) (cath, GRMember)
-    threadDelay 1000000
-    alice ##> "/set files #team on owner"
-    alice <## "updated group preferences:"
-    alice <## "Files and media: on for owners"
-    forM_ [bob, cath] $ \cc -> do
-      cc <## "alice updated group #team: (signed)"
-      cc <## "updated group preferences:"
-      cc <## "Files and media: on for owners"
-    threadDelay 1000000
-    bob ##> ("/_send #1(_support) json [{\"msgContent\": " <> T.unpack (encodeJSON testLinkMC) <> "}]")
-    bob <# "#team (support) https://simplex.chat"
-    alice <# "#team (support: bob) bob> https://simplex.chat"
-    forM_ [alice, bob] $ \cc -> lastItemIsLink cc `shouldReturn` True
-
 createGroupFilesForOwners :: HasCallStack => TestCC -> TestCC -> TestCC -> IO ()
 createGroupFilesForOwners alice bob cath = do
   createGroup3 "team" alice bob cath
@@ -4261,14 +4177,6 @@ createGroupFilesForOwners alice bob cath = do
 
 testPreviewImage :: ImageData
 testPreviewImage = ImageData "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAIAQMAAAD+wSzIAAAABlBMVEX///+/v7+jQ3Y5AAAADklEQVQI12P4AIX8EAgALgAD/aNpbtEAAAAASUVORK5CYII="
-
-testLinkMC :: MsgContent
-testLinkMC = MCLink "https://simplex.chat" $ LinkPreview "https://simplex.chat" "SimpleX Chat" "" testPreviewImage Nothing
-
-lastItemIsLink :: TestCC -> IO Bool
-lastItemIsLink cc = do
-  [Only itemContent] <- withCCTransaction cc $ \db -> DB.query_ db "SELECT item_content FROM chat_items ORDER BY chat_item_id DESC LIMIT 1" :: IO [Only T.Text]
-  pure $ "\"type\":\"link\"" `T.isInfixOf` itemContent
 
 testGroupPrefsSimplexLinksForRole :: HasCallStack => TestParams -> IO ()
 testGroupPrefsSimplexLinksForRole = testChat3 aliceProfile bobProfile cathProfile $

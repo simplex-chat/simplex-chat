@@ -8891,10 +8891,6 @@ Query: SELECT issue_failed_since, issue_error FROM badge_purchases
 Plan:
 SCAN badge_purchases
 
-Query: SELECT item_content FROM chat_items ORDER BY chat_item_id DESC LIMIT 1
-Plan:
-SCAN chat_items
-
 Query: SELECT item_content FROM chat_items WHERE group_id = 1 ORDER BY chat_item_id DESC LIMIT 1
 Plan:
 SEARCH chat_items USING INDEX idx_chat_items_group_id (group_id=?)

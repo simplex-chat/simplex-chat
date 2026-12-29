@@ -15,7 +15,7 @@ module ChatTests.Groups where
 
 import ChatClient
 import ChatTests.DBUtils
-import ChatTests.Profiles (addTestBadge, createGroupFilesForOwners, futureDate, invalidLink, issueTestBadge, lastItemIsLink, setLinkType, setTestGroupLinkData, testBadgeKeys, testLinkMC)
+import ChatTests.Profiles (addTestBadge, futureDate, invalidLink, issueTestBadge, setLinkType, setTestGroupLinkData, testBadgeKeys)
 import ChatTests.Utils
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (concurrently_)
@@ -139,7 +139,6 @@ chatGroupTests = do
     it "moderate message of another group member (full delete)" testGroupModerateFullDelete
     it "moderate message that arrives after the event of moderation" testGroupDelayedModeration
     it "moderate message that arrives after the event of moderation (full delete)" testGroupDelayedModerationFullDelete
-    it "moderate message with link preview that arrives after the event of moderation" testGroupDelayedModerationLinkPreview
     it "remove member with messages (full deletion is enabled)" testDeleteMemberWithMessages
     it "remove member with messages mark deleted" testDeleteMemberMarkMessagesDeleted
     it "remove member - delete messages of left/removed members" testDeleteMemberMessagesLeftRemoved
@@ -2350,22 +2349,6 @@ testGroupDelayedModerationFullDelete ps = do
         r `shouldMatchList` [(0, "Full deletion: on"), (0, "connected"), (0, "moderated [deleted by alice]")]
   where
     cfg = testCfg {deliveryWorkerDelay = 3000000}
-
-testGroupDelayedModerationLinkPreview :: HasCallStack => TestParams -> IO ()
-testGroupDelayedModerationLinkPreview =
-  testChat3 aliceProfile bobProfile cathProfile $
-    \alice bob cath -> do
-      createGroupFilesForOwners alice bob cath
-      bobMemId <- memberIdByName alice "bob"
-      GroupMember {groupId, activeConn = Just conn} <- getTestMember alice "team" "cath"
-      runExceptT (sendDirectMemberMessage conn (XMsgDel (SharedMsgId "link_msg") (Just bobMemId) Nothing False) groupId) `runReaderT` chatController alice
-        >>= either (fail . show) (\_ -> pure ())
-      alice #> "#team 1"
-      [bob, cath] *<# "#team alice> 1"
-      bobConnId <- relayConnIdToMember bob "cath"
-      agentSendBody bob bobConnId $ chatMsgToBody $ ChatMessage chatInitialVRange (Just $ SharedMsgId "link_msg") (XMsgNew $ mcSimple testLinkMC)
-      cath <# "#team bob> [marked deleted by alice] https://simplex.chat"
-      lastItemIsLink cath `shouldReturn` False
 
 testDeleteMemberWithMessages :: HasCallStack => TestParams -> IO ()
 testDeleteMemberWithMessages =
