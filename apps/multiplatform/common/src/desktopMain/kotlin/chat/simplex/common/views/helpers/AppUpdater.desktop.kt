@@ -68,7 +68,7 @@ actual fun checkForUpdate() {
   try {
     val channel = updateCheckChannel() ?: return
     val release = channelRelease(channel)
-    if (!shouldOffer(channel, release) || release == null) return
+    if (!shouldOffer(channel, release?.tagName) || release == null) return
     offerDesktopRelease(channel, release)
   } catch (e: Exception) {
     Log.e(TAG, "Failed to get the latest release: ${e.stackTraceToString()}")
@@ -88,7 +88,7 @@ private fun offerDesktopRelease(channel: AppUpdatesChannel, release: GitHubRelea
     return
   }
   fun showUpdateAlert(uiDownload: UiUpdateOffer.Download?) {
-    showReleaseAlert(release) {
+    showReleaseAlert(updateTitle(release.name), release.body, release.htmlUrl, release.tagName) {
       if (uiDownload != null) {
         SectionItemView({
           AlertManager.shared.hideAlert()

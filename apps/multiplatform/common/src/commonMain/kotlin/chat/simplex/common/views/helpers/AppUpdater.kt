@@ -1,23 +1,36 @@
 package chat.simplex.common.views.helpers
 
 import SectionItemView
+import SectionTextFooter
+import SectionView
+import androidx.compose.desktop.ui.tooling.preview.Preview
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material.DropdownMenuItem
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.sp
 import chat.simplex.common.BuildConfigCommon
 import chat.simplex.common.model.ChatController.appPrefs
 import chat.simplex.common.model.NetworkProxy
 import chat.simplex.common.model.NetworkProxyAuth
 import chat.simplex.common.model.json
 import chat.simplex.common.platform.*
+import chat.simplex.common.ui.theme.DEFAULT_PADDING
+import chat.simplex.common.ui.theme.MenuTextColor
+import chat.simplex.common.ui.theme.SimpleXTheme
 import chat.simplex.common.ui.theme.WarningOrange
 import chat.simplex.common.views.onboarding.ReadMoreButton
 import chat.simplex.res.*
+import dev.icerock.moko.resources.compose.stringResource
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.Clock
@@ -180,8 +193,8 @@ internal fun updateCheckChannel(): AppUpdatesChannel? {
   return channel
 }
 
-internal fun shouldOffer(channel: AppUpdatesChannel, release: GitHubRelease?): Boolean {
-  if (release == null || release.tagName == appPrefs.appSkippedUpdate.get()) {
+internal fun shouldOffer(channel: AppUpdatesChannel, tag: String?): Boolean {
+  if (tag == null || tag == appPrefs.appSkippedUpdate.get()) {
     Log.d(TAG, "Skipping update because of the same version or skipped version")
     return false
   }
@@ -262,24 +275,28 @@ private fun proxyAuthenticator(): Authenticator? {
   }
 }
 
-private fun skipRelease(release: GitHubRelease) {
-  appPrefs.appSkippedUpdate.set(release.tagName)
+private fun skipRelease(tag: String) {
+  appPrefs.appSkippedUpdate.set(tag)
 }
 
-internal fun showReleaseAlert(release: GitHubRelease, downloads: @Composable () -> Unit) {
+internal fun updateTitle(version: String?): String =
+  if (version == null) generalGetString(MR.strings.app_check_for_updates_update_available_in_store)
+  else generalGetString(MR.strings.app_check_for_updates_update_available).format(version)
+
+internal fun showReleaseAlert(title: String, notes: String?, readMoreUrl: String?, tag: String, downloads: @Composable () -> Unit) {
   val lines = ArrayList<String>()
-  for (line in release.body.lines()) {
+  for (line in notes.orEmpty().lines()) {
     if (line == "Commits:") break
     lines.add(line)
   }
   val text = lines.joinToString("\n")
   AlertManager.shared.showAlertDialogButtonsColumn(
-    generalGetString(MR.strings.app_check_for_updates_update_available).format(release.name),
-    text = text,
+    title,
+    text = text.ifEmpty { null },
     textAlign = TextAlign.Start,
     dismissible = false,
     belowTextContent = {
-      ReadMoreButton(release.htmlUrl)
+      if (readMoreUrl != null) ReadMoreButton(readMoreUrl)
     },
     buttons = {
       Column {
@@ -287,7 +304,7 @@ internal fun showReleaseAlert(release: GitHubRelease, downloads: @Composable () 
 
         SectionItemView({
           AlertManager.shared.hideAlert()
-          skipRelease(release)
+          skipRelease(tag)
         }) {
           Text(generalGetString(MR.strings.app_check_for_updates_button_skip), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = WarningOrange)
         }
@@ -303,12 +320,17 @@ internal fun showReleaseAlert(release: GitHubRelease, downloads: @Composable () 
   )
 }
 
-internal enum class AppSource(val certificate: String, val checkedChannels: Set<AppUpdatesChannel>) {
+internal enum class AppStore(val label: String, val page: String) {
+  GOOGLE_PLAY("Google Play", "https://play.google.com/store/apps/details?id=$APP_ID"),
+  F_DROID("F-Droid", "https://f-droid.org/packages/$APP_ID/")
+}
+
+internal enum class AppSource(val certificate: String, val checkedChannels: Set<AppUpdatesChannel>, val store: AppStore? = null) {
   ALPHA_APKS("44:F3:7D:0F:26:CD:85:0E:7F:69:40:AD:F4:84:95:E7:D6:11:DD:E0:BE:C2:66:CB:1D:99:9D:29:31:26:6F:05", setOf(AppUpdatesChannel.INTERNAL)),
   ALPHA_PLAY("0E:F8:E0:64:6D:DC:A0:7E:21:2D:C3:84:D9:AB:19:EB:8A:3E:40:C6:A8:53:C6:35:40:31:7D:10:67:56:C0:17", setOf(AppUpdatesChannel.INTERNAL)),
   RELEASE_APKS("3C:52:C4:FD:3C:AD:1C:07:C9:B0:0A:70:80:E3:58:FA:B9:FE:FC:B8:AF:5A:EC:14:77:65:F1:6D:0F:21:AD:85", setOf(AppUpdatesChannel.STABLE, AppUpdatesChannel.BETA)),
-  PLAY_STORE("5E:3E:DC:C2:00:FB:A8:D5:F4:88:F3:CA:4C:32:5B:05:78:C5:6A:9C:03:A1:CC:B5:92:9C:D7:5C:7E:57:E2:4D", setOf()),
-  F_DROID("AE:C1:95:DC:FD:46:14:BD:3A:91:EC:26:D1:D5:14:C8:75:71:C5:CC:8D:CF:48:08:3F:92:83:14:3C:A2:B9:A6", setOf());
+  PLAY_STORE("5E:3E:DC:C2:00:FB:A8:D5:F4:88:F3:CA:4C:32:5B:05:78:C5:6A:9C:03:A1:CC:B5:92:9C:D7:5C:7E:57:E2:4D", setOf(AppUpdatesChannel.STABLE), AppStore.GOOGLE_PLAY),
+  F_DROID("AE:C1:95:DC:FD:46:14:BD:3A:91:EC:26:D1:D5:14:C8:75:71:C5:CC:8D:CF:48:08:3F:92:83:14:3C:A2:B9:A6", setOf(AppUpdatesChannel.STABLE), AppStore.F_DROID);
 
   val listedChannels: List<AppUpdatesChannel> get() =
     AppUpdatesChannel.entries.filter { it == AppUpdatesChannel.DISABLED || checksUpdates(it) || needsReinstall(it) }
@@ -318,14 +340,20 @@ internal enum class AppSource(val certificate: String, val checkedChannels: Set<
   fun needsReinstall(channel: AppUpdatesChannel): Boolean =
     channel != AppUpdatesChannel.DISABLED && (channel == AppUpdatesChannel.INTERNAL) != checksUpdates(AppUpdatesChannel.INTERNAL)
 
-  fun offer(release: GitHubRelease, apk: String): ReleaseOffer? = when (this) {
-    ALPHA_APKS, RELEASE_APKS -> release.assets.firstOrNull { it.name == apk }?.let { asset ->
-      ReleaseOffer(
-        generalGetString(MR.strings.app_check_for_updates_button_download).format(asset.name, formatBytes(asset.size)),
-        asset.browserDownloadUrl,
-        if (this == ALPHA_APKS) release.body.substringBeforeLast("\n\n$PLAY_SHARING_NOTES").trimEnd() else release.body
-      )
+  fun channelText(channel: AppUpdatesChannel): String = if (store != null && checksUpdates(channel)) store.label else channel.text
+
+  fun checkText(channel: AppUpdatesChannel): String = generalGetString(
+    when {
+      !checksUpdates(channel) -> MR.strings.app_check_for_updates_not_checked
+      store == AppStore.GOOGLE_PLAY -> MR.strings.app_check_for_updates_checked_by_play
+      store == AppStore.F_DROID -> MR.strings.app_check_for_updates_checked_at_fdroid
+      else -> MR.strings.app_check_for_updates_checked_at_github
     }
+  )
+
+  fun offer(release: GitHubRelease, apk: String): ReleaseOffer? = when (this) {
+    ALPHA_APKS -> apkOffer(release, apk, release.body.replace("\r\n", "\n").substringBeforeLast("\n\n$PLAY_SHARING_NOTES").trimEnd())
+    RELEASE_APKS -> apkOffer(release, apk, release.body)
     ALPHA_PLAY -> PLAY_SHARING_LINK.find(release.body)?.let { ReleaseOffer(generalGetString(MR.strings.app_check_for_updates_button_install), it.value, release.body) }
     PLAY_STORE, F_DROID -> null
   }
@@ -335,11 +363,18 @@ internal enum class AppSource(val certificate: String, val checkedChannels: Set<
   }
 }
 
+private fun apkOffer(release: GitHubRelease, apk: String, notes: String): ReleaseOffer? =
+  release.assets.firstOrNull { it.name == apk }?.let { asset ->
+    ReleaseOffer(generalGetString(MR.strings.app_check_for_updates_button_download).format(asset.name, formatBytes(asset.size)), asset.browserDownloadUrl, notes)
+  }
+
 internal class ReleaseOffer(val label: String, val url: String, val notes: String)
 
 internal fun certificateFingerprint(certificate: ByteArray): String =
   MessageDigest.getInstance("SHA-256").digest(certificate).joinToString(":") { "%02X".format(it) }
 
+private const val APP_ID = "chat.simplex.app"
+internal var fDroidApiUrl = "https://f-droid.org"
 private val PLAY_SHARING_LINK = Regex("https://play\\.google\\.com/apps/test/\\S+")
 private const val PLAY_SHARING_NOTES = "Google Play, internal app sharing"
 private const val ALPHA_RELEASES_PAGE = "https://github.com/simplex-chat/simplex-chat-test/releases/latest"
@@ -357,30 +392,71 @@ internal fun selectUpdateChannel(source: AppSource, channel: AppUpdatesChannel) 
   }
 }
 
-private class SourceUpdate(val release: GitHubRelease, val offer: ReleaseOffer)
+internal class SourceUpdate(val release: GitHubRelease, val offer: ReleaseOffer)
+
+internal class StoreUpdate(val tag: String, val version: String?)
+
+@Serializable
+private class FDroidPackages(val suggestedVersionCode: Int, val packages: List<FDroidPackage>)
+
+@Serializable
+private class FDroidPackage(val versionName: String, val versionCode: Int)
 
 private fun sourceUpdate(source: AppSource, channel: AppUpdatesChannel, apk: String): SourceUpdate? {
   val release = channelRelease(channel) { source.offer(it, apk) != null } ?: return null
   return SourceUpdate(release, checkNotNull(source.offer(release, apk)) { "the chosen release has the install's build" })
 }
 
+private fun storeUpdate(store: AppStore): StoreUpdate? = when (store) {
+  AppStore.GOOGLE_PLAY -> platform.androidPlayUpdateVersionCode()?.let { StoreUpdate(it.toString(), null) }
+  AppStore.F_DROID -> fDroidUpdate()
+}
+
+private fun fDroidUpdate(): StoreUpdate? {
+  val request = Request.Builder().url("$fDroidApiUrl/api/v1/packages/$APP_ID").build()
+  val packages = executeThroughProxy(setupHttpClient().newCall(request)).use { response -> json.decodeFromString<FDroidPackages>(response.body!!.string()) }
+  val version = packages.packages.firstOrNull { it.versionCode == packages.suggestedVersionCode }?.versionName ?: return null
+  return if ((installedSemVer() ?: return null) < SemVer.from(version)) StoreUpdate(version, version) else null
+}
+
 internal fun checkForSourceUpdate(source: AppSource, apk: String) {
   try {
     val channel = updateCheckChannel() ?: return
-    val update = if (source.checksUpdates(channel)) sourceUpdate(source, channel, apk) else null
-    if (!shouldOffer(channel, update?.release) || update == null) return
-    val link = update.offer
-    showReleaseAlert(update.release.copy(body = link.notes)) {
-      val uriHandler = LocalUriHandler.current
-      SectionItemView({
-        AlertManager.shared.hideAlert()
-        uriHandler.openUriCatching(link.url)
-      }) {
-        Text(link.label, Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary)
-      }
+    if (!source.checksUpdates(channel)) return
+    val store = source.store
+    if (store == null) {
+      val update = sourceUpdate(source, channel, apk)
+      if (shouldOffer(channel, update?.release?.tagName) && update != null) showSourceUpdateAlert(update)
+    } else {
+      val update = storeUpdate(store)
+      if (shouldOffer(channel, update?.tag) && update != null) showStoreUpdateAlert(store, update)
     }
   } catch (e: Exception) {
     Log.e(TAG, "Failed to get the latest release: ${e.stackTraceToString()}")
+  }
+}
+
+internal fun showSourceUpdateAlert(update: SourceUpdate) {
+  val release = update.release
+  showReleaseAlert(updateTitle(release.name), update.offer.notes, release.htmlUrl, release.tagName) {
+    UpdateLinkButton(update.offer.label, update.offer.url)
+  }
+}
+
+internal fun showStoreUpdateAlert(store: AppStore, update: StoreUpdate) {
+  showReleaseAlert(updateTitle(update.version), null, null, update.tag) {
+    UpdateLinkButton(generalGetString(MR.strings.app_check_for_updates_button_open_store).format(store.label), store.page)
+  }
+}
+
+@Composable
+private fun UpdateLinkButton(label: String, url: String) {
+  val uriHandler = LocalUriHandler.current
+  SectionItemView({
+    AlertManager.shared.hideAlert()
+    uriHandler.openUriCatching(url)
+  }) {
+    Text(label, Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary)
   }
 }
 
@@ -411,3 +487,82 @@ internal fun showReinstallAlert(channel: AppUpdatesChannel) {
     }
   )
 }
+
+@Composable
+internal fun UpdateChannelSetting(source: AppSource, selected: State<AppUpdatesChannel>, onSelected: (AppUpdatesChannel) -> Unit) {
+  ExposedDropDownSettingRow(stringResource(MR.strings.app_check_for_updates), source.listedChannels.map { it to source.channelText(it) }, selected, onSelected = onSelected)
+  SectionTextFooter(source.checkText(selected.value))
+}
+
+private val previewRelease = GitHubRelease(
+  tagName = "7.2-beta.1-200",
+  htmlUrl = "https://github.com/simplex-chat/simplex-chat-test/releases/tag/7.2-beta.1-200",
+  name = "7.2-beta.1-200",
+  draft = false,
+  preRelease = false,
+  body = "Alpha build of https://github.com/simplex-chat/simplex-chat/commit/0123456789abcdef\n\nAndroid 7.2-beta.1 (425), desktop 7.2-beta.1 (200), iOS 7.2-beta.1 (380)",
+  publishedAt = "2026-12-29T00:00:00Z",
+  assets = listOf(GitHubAsset("https://github.com/simplex-chat/simplex-chat-test/releases/download/7.2-beta.1-200/simplex-aarch64.apk", "simplex-aarch64.apk", 46_535_911))
+)
+
+@Composable
+private fun PreviewUpdateChannelSettings(sources: List<AppSource>) = SimpleXTheme {
+  Column {
+    for (source in sources) {
+      for (channel in listOf(AppUpdatesChannel.DISABLED) + source.checkedChannels) {
+        SectionView("$source: ${source.channelText(channel)}") {
+          UpdateChannelSetting(source, remember { mutableStateOf(channel) }) {}
+        }
+      }
+    }
+  }
+}
+
+@Preview
+@Composable
+fun PreviewUpdateChannelSettingsOfGitHubInstalls() = PreviewUpdateChannelSettings(listOf(AppSource.ALPHA_APKS, AppSource.ALPHA_PLAY, AppSource.RELEASE_APKS))
+
+@Preview
+@Composable
+fun PreviewUpdateChannelSettingsOfStoreInstalls() = PreviewUpdateChannelSettings(listOf(AppSource.PLAY_STORE, AppSource.F_DROID))
+
+@Preview
+@Composable
+fun PreviewUpdateChannelChoices() = SimpleXTheme {
+  Column {
+    for (source in AppSource.entries) {
+      SectionView(source.toString()) {
+        for (channel in source.listedChannels) {
+          DropdownMenuItem({}, contentPadding = PaddingValues(horizontal = DEFAULT_PADDING * 1.5f)) {
+            Text(source.channelText(channel), color = MenuTextColor, fontSize = 16.sp)
+          }
+        }
+      }
+    }
+  }
+}
+
+@Preview
+@Composable
+fun PreviewReinstallAlert() = AlertPreview { showReinstallAlert(AppUpdatesChannel.INTERNAL) }
+
+@Preview
+@Composable
+fun PreviewUpdateAlertOfApkInstall() = AlertPreview {
+  showSourceUpdateAlert(SourceUpdate(previewRelease, checkNotNull(AppSource.ALPHA_APKS.offer(previewRelease, apkAssetName(is64Bit = true)))))
+}
+
+@Preview
+@Composable
+fun PreviewUpdateAlertOfPlaySharingInstall() = AlertPreview {
+  val release = previewRelease.copy(body = previewRelease.body + "\n\n$PLAY_SHARING_NOTES, valid for 60 days: https://play.google.com/apps/test/RQ9752KDjjM/ahAO29uNTBiFY7E")
+  showSourceUpdateAlert(SourceUpdate(release, checkNotNull(AppSource.ALPHA_PLAY.offer(release, apkAssetName(is64Bit = true)))))
+}
+
+@Preview
+@Composable
+fun PreviewUpdateAlertOfPlayStoreInstall() = AlertPreview { showStoreUpdateAlert(AppStore.GOOGLE_PLAY, StoreUpdate("425", null)) }
+
+@Preview
+@Composable
+fun PreviewUpdateAlertOfFDroidInstall() = AlertPreview { showStoreUpdateAlert(AppStore.F_DROID, StoreUpdate("7.1.11", "7.1.11")) }

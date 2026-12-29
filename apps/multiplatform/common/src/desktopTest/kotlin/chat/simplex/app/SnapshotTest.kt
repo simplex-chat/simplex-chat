@@ -198,6 +198,14 @@ private val previewScenes = listOf(
   SnapshotScene("SetSimplexNameView.PreviewSetSimplexDomainViewNoName") { PreviewSetSimplexDomainViewNoName() },
   SnapshotScene("AdvancedNetworkSettings.PreviewAdvancedNetworkSettingsLayout") { PreviewAdvancedNetworkSettingsLayout() },
   SnapshotScene("NetworkAndServers.PreviewNetworkAndServersLayout") { PreviewNetworkAndServersLayout() },
+  SnapshotScene("AppUpdater.PreviewUpdateChannelSettingsOfGitHubInstalls") { PreviewUpdateChannelSettingsOfGitHubInstalls() },
+  SnapshotScene("AppUpdater.PreviewUpdateChannelSettingsOfStoreInstalls") { PreviewUpdateChannelSettingsOfStoreInstalls() },
+  SnapshotScene("AppUpdater.PreviewUpdateChannelChoices") { PreviewUpdateChannelChoices() },
+  SnapshotScene("AppUpdater.PreviewReinstallAlert") { PreviewReinstallAlert() },
+  SnapshotScene("AppUpdater.PreviewUpdateAlertOfApkInstall") { PreviewUpdateAlertOfApkInstall() },
+  SnapshotScene("AppUpdater.PreviewUpdateAlertOfPlaySharingInstall") { PreviewUpdateAlertOfPlaySharingInstall() },
+  SnapshotScene("AppUpdater.PreviewUpdateAlertOfPlayStoreInstall") { PreviewUpdateAlertOfPlayStoreInstall() },
+  SnapshotScene("AppUpdater.PreviewUpdateAlertOfFDroidInstall") { PreviewUpdateAlertOfFDroidInstall() },
 )
 
 private val avatarScenes = listOf(

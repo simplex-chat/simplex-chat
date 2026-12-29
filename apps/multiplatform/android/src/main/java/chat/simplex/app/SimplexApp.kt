@@ -350,6 +350,8 @@ class SimplexApp: Application(), LifecycleEventObserver {
 
       override fun androidLoadPlayStoreCountry() = loadPlayStoreCountry()
 
+      override fun androidPlayUpdateVersionCode(): Int? = playUpdateVersionCode()
+
       override val androidHasPlatformStore: Boolean get() = hasPlatformStore
 
       override suspend fun androidLoadBadgeProducts(oneTimeIds: List<BadgeStoreProductId>, subscriptionIds: List<BadgeStoreProductId>): List<BadgeProduct> = loadBadgeProducts(oneTimeIds, subscriptionIds)

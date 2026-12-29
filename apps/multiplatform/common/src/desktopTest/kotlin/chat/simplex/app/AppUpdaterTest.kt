@@ -97,6 +97,8 @@ private const val TEST_RELEASES = "/repos/simplex-chat/simplex-chat-test/release
 private const val RESOURCES_DIR = "compose.application.resources.dir"
 private const val RUNNING_UI_UPDATE = "simplex.ui_update"
 private const val PLAY_SHARING = "https://play.google.com/apps/test/RQ9752KDjjM/ahAO29uNTBiFY7E_S6mxL4Cap0mmx4uKnCRzrcHzq7mywwjTF2iLlmcallEz4e1wfynVLL-Lo1B6Gj2_-FXQpOV-pq"
+private const val FDROID_PACKAGE = "/api/v1/packages/chat.simplex.app"
+private val fDroidPackages = File("src/desktopTest/fixtures/fdroid/chat.simplex.app.json").readBytes()
 
 @OptIn(ExperimentalTestApi::class)
 class AppUpdaterTest {
@@ -333,6 +335,7 @@ class AppUpdaterTest {
   private val androidApks = listOf("simplex-aarch64.apk" to 46_535_911L, "simplex-armv7a.apk" to 51_328_241L)
   private val opened = CopyOnWriteArrayList<String>()
   private val apiUrl = gitHubApiUrl
+  private val fDroidUrl = fDroidApiUrl
   private val updatesDir = uiUpdatesDir
   private val updateKey = uiUpdateKeyBase64
   private val uiJars = installedUiJars
@@ -365,6 +368,7 @@ class AppUpdaterTest {
     }
     server.start()
     gitHubApiUrl = serverUrl
+    fDroidApiUrl = serverUrl
     uiUpdatesDir = testRoot.resolve("ui_updates")
     uiUpdateKeyBase64 = Base64.getEncoder().encodeToString(keys.public.encoded)
     val app = testRoot.resolve("app").apply { mkdirs() }
@@ -385,6 +389,7 @@ class AppUpdaterTest {
     server.stop(0)
     AlertManager.shared.hideAllAlerts()
     gitHubApiUrl = apiUrl
+    fDroidApiUrl = fDroidUrl
     uiUpdatesDir = updatesDir
     uiUpdateKeyBase64 = updateKey
     installedUiJars = uiJars
@@ -899,17 +904,90 @@ class AppUpdaterTest {
   }
 
   @Test
-  fun storeInstallsRequestNothing() {
+  fun storeInstallsRequestNothingFromGitHub() {
     served[APP_RELEASES] = { releases(releaseJson("v999.0.0", assets = androidApks)) }
     served[TEST_RELEASES] = { releases(releaseJson(internalTag, assets = androidApks)) }
+    served[FDROID_PACKAGE] = { fDroidPackages }
     for (source in listOf(AppSource.PLAY_STORE, AppSource.F_DROID)) {
       for (channel in AppUpdatesChannel.entries) {
         appPrefs.appUpdateChannel.set(channel)
         checkForSourceUpdate(source, apkAssetName(is64Bit = true))
       }
     }
+    assertEquals(listOf(FDROID_PACKAGE), requests.toList())
+    assertFalse(AlertManager.shared.hasAlertsShown())
+  }
+
+  @Test
+  fun playStoreInstallIsOfferedTheUpdateOfGooglePlay() {
+    platform = object : PlatformInterface {
+      override fun androidPlayUpdateVersionCode(): Int = 425
+    }
+    sourceCheck(AppSource.PLAY_STORE, apkAssetName(is64Bit = true), AppUpdatesChannel.STABLE) {
+      onNodeWithText("Update available").assertExists()
+      press("Open Google Play")
+      assertEquals(listOf("https://play.google.com/store/apps/details?id=chat.simplex.app"), opened.toList())
+      assertEquals(listOf(), requests.toList())
+    }
+  }
+
+  @Test
+  fun playStoreInstallWithoutAPlayUpdateIsOfferedNothing() {
+    appPrefs.appUpdateChannel.set(AppUpdatesChannel.STABLE)
+    checkForSourceUpdate(AppSource.PLAY_STORE, apkAssetName(is64Bit = true))
+    assertNotNull(appPrefs.appUpdateCheckedAt.get())
     assertEquals(listOf(), requests.toList())
     assertFalse(AlertManager.shared.hasAlertsShown())
+  }
+
+  @Test
+  fun fDroidInstallIsOfferedTheNewerVersionOfFDroid() {
+    served[FDROID_PACKAGE] = { fDroidPackages.decodeToString().replace("\"7.1.10\"", "\"999.1.0\"").toByteArray() }
+    sourceCheck(AppSource.F_DROID, apkAssetName(is64Bit = true), AppUpdatesChannel.STABLE) {
+      onNodeWithText("Update available: 999.1.0").assertExists()
+      press("Open F-Droid")
+      assertEquals(listOf("https://f-droid.org/packages/chat.simplex.app/"), opened.toList())
+      assertEquals(listOf(FDROID_PACKAGE), requests.toList())
+    }
+  }
+
+  @Test
+  fun fDroidInstallNewerThanTheSuggestedVersionIsOfferedNothing() {
+    served[FDROID_PACKAGE] = { fDroidPackages }
+    appPrefs.appUpdateChannel.set(AppUpdatesChannel.STABLE)
+    checkForSourceUpdate(AppSource.F_DROID, apkAssetName(is64Bit = true))
+    assertEquals(listOf(FDROID_PACKAGE), requests.toList())
+    assertFalse(AlertManager.shared.hasAlertsShown())
+  }
+
+  @Test
+  fun storeInstallsListTheirStoreAsTheChannelOfStableBuilds() {
+    assertEquals(
+      mapOf(
+        AppSource.ALPHA_APKS to listOf("Disabled", "Stable", "Beta", "Alpha"),
+        AppSource.ALPHA_PLAY to listOf("Disabled", "Stable", "Beta", "Alpha"),
+        AppSource.RELEASE_APKS to listOf("Disabled", "Stable", "Beta", "Alpha"),
+        AppSource.PLAY_STORE to listOf("Disabled", "Google Play", "Alpha"),
+        AppSource.F_DROID to listOf("Disabled", "F-Droid", "Alpha")
+      ),
+      AppSource.entries.associateWith { source -> source.listedChannels.map(source::channelText) }
+    )
+  }
+
+  @Test
+  fun eachChoiceSaysHowUpdatesAreChecked() {
+    val github = "Checked at api.github.com once a day."
+    val off = "Updates are not checked."
+    assertEquals(
+      mapOf(
+        AppSource.ALPHA_APKS to listOf(off, off, off, github),
+        AppSource.ALPHA_PLAY to listOf(off, off, off, github),
+        AppSource.RELEASE_APKS to listOf(off, github, github, off),
+        AppSource.PLAY_STORE to listOf(off, "Checked by Google Play on this device once a day.", off, off),
+        AppSource.F_DROID to listOf(off, "Checked at f-droid.org once a day.", off, off)
+      ),
+      AppSource.entries.associateWith { source -> AppUpdatesChannel.entries.map(source::checkText) }
+    )
   }
 
   @Test
@@ -920,8 +998,8 @@ class AppUpdaterTest {
         AppSource.ALPHA_APKS to setOf(AppUpdatesChannel.INTERNAL),
         AppSource.ALPHA_PLAY to setOf(AppUpdatesChannel.INTERNAL),
         AppSource.RELEASE_APKS to setOf(AppUpdatesChannel.STABLE, AppUpdatesChannel.BETA),
-        AppSource.PLAY_STORE to setOf(),
-        AppSource.F_DROID to setOf()
+        AppSource.PLAY_STORE to setOf(AppUpdatesChannel.STABLE),
+        AppSource.F_DROID to setOf(AppUpdatesChannel.STABLE)
       ),
       AppSource.entries.associateWith { source -> all.filter(source::checksUpdates).toSet() }
     )
@@ -930,8 +1008,8 @@ class AppUpdaterTest {
         AppSource.ALPHA_APKS to all,
         AppSource.ALPHA_PLAY to all,
         AppSource.RELEASE_APKS to all,
-        AppSource.PLAY_STORE to listOf(AppUpdatesChannel.DISABLED, AppUpdatesChannel.INTERNAL),
-        AppSource.F_DROID to listOf(AppUpdatesChannel.DISABLED, AppUpdatesChannel.INTERNAL)
+        AppSource.PLAY_STORE to listOf(AppUpdatesChannel.DISABLED, AppUpdatesChannel.STABLE, AppUpdatesChannel.INTERNAL),
+        AppSource.F_DROID to listOf(AppUpdatesChannel.DISABLED, AppUpdatesChannel.STABLE, AppUpdatesChannel.INTERNAL)
       ),
       AppSource.entries.associateWith { it.listedChannels }
     )
@@ -1046,6 +1124,15 @@ class AppUpdaterTest {
   @Test
   fun apkInstallsAreShownTheNotesWithoutThePlayInstructions() {
     served[TEST_RELEASES] = { releases(releaseJson(internalTag, assets = androidApks, body = "Alpha build\n\nGoogle Play, internal app sharing, valid for 60 days: $PLAY_SHARING\nBefore installing, turn on internal app sharing.")) }
+    sourceCheck(AppSource.ALPHA_APKS, apkAssetName(is64Bit = true), AppUpdatesChannel.INTERNAL) {
+      onNodeWithText("Alpha build", substring = true).assertExists()
+      onAllNodes(hasText("Google Play", substring = true)).assertCountEquals(0)
+    }
+  }
+
+  @Test
+  fun apkInstallsAreShownTheNotesWithWindowsLineEndingsWithoutThePlayInstructions() {
+    served[TEST_RELEASES] = { releases(releaseJson(internalTag, assets = androidApks, body = "Alpha build\r\n\r\nGoogle Play, internal app sharing, valid for 60 days: $PLAY_SHARING\r\nBefore installing, turn on internal app sharing.")) }
     sourceCheck(AppSource.ALPHA_APKS, apkAssetName(is64Bit = true), AppUpdatesChannel.INTERNAL) {
       onNodeWithText("Alpha build", substring = true).assertExists()
       onAllNodes(hasText("Google Play", substring = true)).assertCountEquals(0)

@@ -29,10 +29,7 @@ actual fun AdvancedSettingsAppSection(
     SettingsActionItem(painterResource(MR.images.ic_code), stringResource(MR.strings.settings_developer_tools), showSettingsModal { DeveloperView(withAuth) })
     val source = appSource
     if (source != null) {
-      val selectedChannel = remember { appPrefs.appUpdateChannel.state }
-      ExposedDropDownSettingRow(stringResource(MR.strings.app_check_for_updates), source.listedChannels.map { it to it.text }, selectedChannel) {
-        selectUpdateChannel(source, it)
-      }
+      UpdateChannelSetting(source, remember { appPrefs.appUpdateChannel.state }) { selectUpdateChannel(source, it) }
     }
   }
 }
