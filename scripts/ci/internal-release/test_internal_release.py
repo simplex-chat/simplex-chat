@@ -18,6 +18,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPTS = ROOT / "scripts/ci/internal-release"
 APP_UPDATER_TEST = ROOT / "apps/multiplatform/common/src/desktopTest/kotlin/chat/simplex/app/AppUpdaterTest.kt"
+APP_UPDATER = ROOT / "apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/helpers/AppUpdater.kt"
 PROPERTIES = "apps/multiplatform/gradle.properties"
 PBXPROJ = "apps/ios/SimpleX.xcodeproj/project.pbxproj"
 LIBS = "apps/multiplatform/common/src/commonMain/cpp/desktop/libs"
@@ -1601,6 +1602,13 @@ class PublishTest(ScriptTest):
         [create] = [call.argv for call in self.calls("gh") if call.argv[0] == "release"]
         self.assertEqual(create[create.index("--notes") + 1], notes)
         self.assertIn(f"\n{notes}\n", (self.tmp / "summary.md").read_text())
+
+    def test_play_paragraph_starts_with_the_phrase_at_which_apk_installs_cut_the_notes(self):
+        [phrase] = re.findall(r'PLAY_SHARING_NOTES = "([^"]*)"', APP_UPDATER.read_text())
+        self.respond("gh", RELEASE_URL)
+        self.publish(**self.secrets, CHANGES="- core: a change", MISSING="Windows", PLAY_SHARING_URL=SHARING_URL).check_returncode()
+        [create] = [call.argv for call in self.calls("gh") if call.argv[0] == "release"]
+        self.assertTrue(create[create.index("--notes") + 1].split("\n\n")[-1].startswith(phrase))
 
     def test_each_step_without_its_secret_is_skipped_with_a_notice(self):
         result = self.publish(**{name: "" for name in self.secrets})

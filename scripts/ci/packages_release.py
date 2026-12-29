@@ -131,6 +131,7 @@ SCOPE_CHANGES = {
         "scripts/ci/internal-release/**",
         "scripts/ci/desktop-linux/ui-update.py",
         "apps/multiplatform/common/src/desktopTest/kotlin/chat/simplex/app/AppUpdaterTest.kt",
+        "apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/helpers/AppUpdater.kt",
         ".github/workflows/linux-apps.yml",
         ".github/workflows/ios.yml",
         "scripts/ci/ios-sim/**",

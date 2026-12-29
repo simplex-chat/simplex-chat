@@ -961,7 +961,7 @@ class AppUpdaterTest {
     served[TEST_RELEASES] = { releases() }
     appPrefs.appUpdateChannel.set(AppUpdatesChannel.INTERNAL)
     resumeUpdateChecker()
-    awaitCondition { appPrefs.appUpdateCheckedAt.get() != null }
+    awaitCondition { requests.isNotEmpty() }
     resumeUpdateChecker()
     Thread.sleep(1_000)
     assertEquals(listOf(TEST_RELEASES), requests.toList())
@@ -1040,6 +1040,22 @@ class AppUpdaterTest {
     sourceCheck(AppSource.ALPHA_APKS, apkAssetName(is64Bit = true), AppUpdatesChannel.INTERNAL) {
       onNodeWithText("Alpha build", substring = true).assertExists()
       onAllNodes(hasText("Google Play", substring = true)).assertCountEquals(0)
+    }
+  }
+
+  @Test
+  fun apkInstallsAreShownAChangeThatNamesThePlayInstructions() {
+    served[TEST_RELEASES] = { releases(releaseJson(internalTag, assets = androidApks, body = "Alpha build\n\n- android: Google Play, internal app sharing link in the notes (#8500)")) }
+    sourceCheck(AppSource.ALPHA_APKS, apkAssetName(is64Bit = true), AppUpdatesChannel.INTERNAL) {
+      onNodeWithText("- android: Google Play, internal app sharing link in the notes (#8500)", substring = true).assertExists()
+    }
+  }
+
+  @Test
+  fun releaseApkInstallsAreShownTheWholeNotes() {
+    served[APP_RELEASES] = { releases(releaseJson("v999.0.0", assets = androidApks, body = "New release\n\nGoogle Play, internal app sharing is used only for alpha builds.")) }
+    sourceCheck(AppSource.RELEASE_APKS, apkAssetName(is64Bit = true), AppUpdatesChannel.STABLE) {
+      onNodeWithText("Google Play, internal app sharing is used only for alpha builds.", substring = true).assertExists()
     }
   }
 
