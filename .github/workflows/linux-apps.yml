@@ -355,6 +355,13 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
+      - name: Test JNI library with -Xcheck:jni and NMT
+        if: ${{ !cancelled() && steps.desktop-build.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          LC_ALL: C.UTF-8
+        run: java -Xcheck:jni -XX:NativeMemoryTracking=summary scripts/ci/desktop-linux/jni-test.java apps/multiplatform/release/main/app/simplex/lib/app/resources/libapp-lib.so tests/fixtures/test.jpg
+
       # the injected ABI builds only arm64-v8a, whose core the job has, and puts the APK under build/intermediates
       - name: Build Android app
         id: android-build
