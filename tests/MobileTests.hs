@@ -30,6 +30,7 @@ import qualified Data.ByteString.Char8 as BS
 import Data.ByteString.Internal (create)
 import qualified Data.ByteString.Lazy.Char8 as LB
 import qualified Data.List.NonEmpty as L
+import Data.Maybe (isJust)
 import Data.Time.Clock (getCurrentTime)
 import Data.Word (Word8, Word32)
 import Database.SQLite.Simple (Only (..))
@@ -60,7 +61,7 @@ import Simplex.Chat.Options.DB
 import Simplex.Chat.Store
 import Simplex.Chat.Store.Profiles
 import Simplex.Chat.Types (AgentUserId (..), Profile (..))
-import Simplex.Messaging.Agent.Client (AgentClient (AgentClient, agentEnv))
+import Simplex.Messaging.Agent.Client (AgentClient (AgentClient, agentEnv), agentClientStore)
 import Simplex.Messaging.Agent.Env.SQLite (AgentConfig (..), Env (..))
 import Simplex.Messaging.Agent.Protocol (AgentErrorType (..))
 import Simplex.Messaging.Agent.Store.Entity (DBEntityId' (..))
@@ -96,6 +97,7 @@ mobileTests = do
     it "should refuse pending migrations without applying them via C API" testChatMigrateInitRefuseCApi
     it "should close the chat database when agent migrations are refused via C API" testChatMigrateInitRefuseAgentCApi
     it "should close the databases when chat initialization throws" testChatMigrateInitException
+    it "should open the databases without the statement cache in background mode" testStatementCacheBackgroundMode
     it "should encrypt/decrypt WebRTC frames" testMediaApi
     it "should encrypt/decrypt WebRTC frames via C API" testMediaCApi
     describe "should read/write encrypted files via C API" $ do
@@ -330,6 +332,16 @@ testChatMigrateInitException ps = do
     DBMAgentError INTERNAL {} -> pure ()
     _ -> expectationFailure $ show e
   when (os == "linux") $ mapM openedFiles [chatDb, dbPrefix <> agentSuffix] `shouldReturn` [0, 0]
+
+testStatementCacheBackgroundMode :: TestParams -> IO ()
+testStatementCacheBackgroundMode ps = do
+  Right cc <- chatMigrateInitKey (ChatDbOpts (tmpPath ps </> "app") "" DB.TQOff True) False "yesUp" False mobileQueueSize
+  cachesStatements cc `shouldReturn` [True, True]
+  Right nseCC <- chatMigrateInitKey (ChatDbOpts (tmpPath ps </> "nse") "" DB.TQOff True) False "yesUp" True mobileQueueSize
+  cachesStatements nseCC `shouldReturn` [False, False]
+  where
+    cachesStatements ChatController {chatStore, smpAgent} =
+      mapM (`withTransaction` (pure . isJust . DB.statements)) [chatStore, agentClientStore smpAgent]
 
 openedFiles :: FilePath -> IO Int
 openedFiles f = do
