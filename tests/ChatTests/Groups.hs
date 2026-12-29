@@ -285,7 +285,7 @@ chatGroupTests = do
     it "cancelled files are not attached (text message is still sent)" testGroupHistoryFileCancel
     it "cancelled files without text are excluded" testGroupHistoryFileCancelNoText
     it "quoted messages" testGroupHistoryQuotes
-    it "reply to deleted message is sent without quote" testGroupHistoryQuoteDeletedMessage
+    it "reply to deleted message is sent with its quote" testGroupHistoryQuoteDeletedMessage
     it "deleted message is not included" testGroupHistoryDeletedMessage
     it "disappearing message is sent as disappearing" testGroupHistoryDisappearingMessage
     it "welcome message (group description) is sent after history" testGroupHistoryWelcomeMessage
@@ -8753,7 +8753,8 @@ testGroupHistoryQuoteDeletedMessage =
         [ alice <## "#team: cath joined the group",
           cath
             <### [ "#team: you joined the group",
-                   WithTime "#team alice> hello [>>]",
+                   WithTime "#team alice> > bob hey! [>>]",
+                   "      hello [>>]",
                    "#team: member bob (Bob) is connected"
                  ],
           do
@@ -8763,7 +8764,7 @@ testGroupHistoryQuoteDeletedMessage =
 
       cath ##> "/_get chat #1 count=100"
       r <- chat' <$> getTermLine cath
-      r `shouldContain` [((0, "hello"), Nothing)]
+      r `shouldContain` [((0, "hello"), Just (0, "hey!"))]
       r `shouldNotContain` [((0, "hey!"), Nothing)]
 
 testGroupHistoryDeletedMessage :: HasCallStack => TestParams -> IO ()

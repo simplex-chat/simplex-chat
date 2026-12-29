@@ -1459,6 +1459,12 @@ sendHistory user gInfo@GroupInfo {membership} m@GroupMember {activeConn = Just c
       | otherwise = do
           let GroupInfo {groupProfile = GroupProfile {description}} = gInfo
           fmap (\descr -> XMsgNew $ mcSimple (MCText descr)) description
+    historyQuote :: CIQuote 'CTGroup -> QuotedMsg
+    historyQuote CIQuote {chatDir, sharedMsgId, sentAt, content} =
+      let (sent, memberId) = case chatDir of
+            CIQGroupSnd -> (True, Just $ memberId' membership)
+            CIQGroupRcv m_ -> (False, memberId' <$> m_)
+       in QuotedMsg {msgRef = MsgRef {msgId = sharedMsgId, sentAt, sent, memberId}, content}
     itemForwardMsgs :: (CChatItem 'CTGroup, (Maybe SignedMsg, Maybe GroupMemberId)) -> CM [(GrpMsgForward, VerifiedMsg 'Json)]
     itemForwardMsgs (cci, (signedMsg_, signedByGMId_)) = case cci of
       (CChatItem SMDRcv ci@ChatItem {content = CIRcvMsgContent mc, file})
@@ -1543,7 +1549,6 @@ sendHistory user gInfo@GroupInfo {membership} m@GroupMember {activeConn = Just c
             then pure []
             else do
               let CIMeta {itemTs, itemSharedMsgId, itemTimed, showGroupAsSender, priority} = meta
-                  quotedItemId_ = quoteItemId =<< quotedItem
                   fInv_ = (\(fInv, _, _, _) -> fInv) <$> fInvDescr_
                   (mc', _, mentions') = updatedMentionNames mc formattedText mentions
                   mentions'' = M.map (\CIMention {memberId} -> MsgMention {memberId}) mentions'
@@ -1560,12 +1565,8 @@ sendHistory user gInfo@GroupInfo {membership} m@GroupMember {activeConn = Just c
                       pure $ VMSigned MSSVerified sm chatMsg
                 _ -> do
                   -- TODO [knocking] send history to other scopes too?
-                  (chatMsgEvent, _) <- withStore $ \db -> do
-                    let prepareMsg qId_ = prepareGroupMsg db user gInfo Nothing showGroupAsSender mc' mentions'' qId_ Nothing fInv_ itemTimed False (allowedPriority False priority)
-                    prepareMsg quotedItemId_ `catchError` \case
-                      SEInvalidQuote -> prepareMsg Nothing
-                      e -> throwError e
-                  pure $ VMUnsigned ChatMessage {chatVRange = senderVRange, msgId = itemSharedMsgId, chatMsgEvent}
+                  let mc'' = (maybe mcSimple (mcQuote . historyQuote) quotedItem mc') {mentions = MsgMentions mentions'', file = fInv_, ttl = ttl' <$> itemTimed, asGroup = justTrue showGroupAsSender, priority = allowedPriority False priority}
+                  pure $ VMUnsigned ChatMessage {chatVRange = senderVRange, msgId = itemSharedMsgId, chatMsgEvent = XMsgNew mc''}
               fileDescrEvents <- case (fInvDescr_, itemSharedMsgId) of
                 (Just (_, fileDescrText, fileExpires, descrBadge), Just msgId) -> do
                   partSize <- asks $ xftpDescrPartSize . config
