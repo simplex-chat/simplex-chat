@@ -126,6 +126,16 @@ data class GitHubAsset(
 internal var updateCheckerJob: Job = Job()
 fun stopUpdateChecker() = updateCheckerJob.cancel()
 expect fun setupUpdateChecker(): Job
+actual fun setupUpdateChecker() = withLongRunningApi {
+  updateCheckerJob.cancel()
+  if (appPrefs.appUpdateChannel.get() != AppUpdatesChannel.INTERNAL) {
+  }
+  if (appPrefs.appUpdateChannel.get() == AppUpdatesChannel.DISABLED) {
+    return@withLongRunningApi
+  }
+  checkForUpdate()
+  createUpdateJob()
+}
 internal fun createUpdateJob() {
   updateCheckerJob = withLongRunningApi {
     delay(24 * 60 * 60 * 1000)
@@ -135,6 +145,18 @@ internal fun createUpdateJob() {
 }
 
 expect fun checkForUpdate()
+
+  Log.d(TAG, "Checking for update")
+  try {
+    val channel = appPrefs.appUpdateChannel.get()
+    if (release == null || release.tagName == appPrefs.appSkippedUpdate.get()) {
+      Log.d(TAG, "Skipping update because of the same version or skipped version")
+      return
+    }
+    if (appPrefs.appUpdateChannel.get() != channel) return
+  } catch (e: Exception) {
+    Log.e(TAG, "Failed to get the latest release: ${e.stackTraceToString()}")
+  }
 
 private const val RELEASES_REPO = "simplex-chat/simplex-chat"
 private const val INTERNAL_BUILDS_REPO = "simplex-chat/simplex-chat-test"
