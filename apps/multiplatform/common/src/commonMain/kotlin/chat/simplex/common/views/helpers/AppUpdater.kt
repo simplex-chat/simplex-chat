@@ -526,11 +526,10 @@ fun PreviewUpdateChannelSettingsOfGitHubInstalls() = PreviewUpdateChannelSetting
 @Composable
 fun PreviewUpdateChannelSettingsOfStoreInstalls() = PreviewUpdateChannelSettings(listOf(AppSource.PLAY_STORE, AppSource.F_DROID))
 
-@Preview
 @Composable
-fun PreviewUpdateChannelChoices() = SimpleXTheme {
+private fun PreviewUpdateChannelChoices(sources: List<AppSource>) = SimpleXTheme {
   Column {
-    for (source in AppSource.entries) {
+    for (source in sources) {
       SectionView(source.toString()) {
         for (channel in source.listedChannels) {
           DropdownMenuItem({}, contentPadding = PaddingValues(horizontal = DEFAULT_PADDING * 1.5f)) {
@@ -541,6 +540,14 @@ fun PreviewUpdateChannelChoices() = SimpleXTheme {
     }
   }
 }
+
+@Preview
+@Composable
+fun PreviewUpdateChannelChoicesOfGitHubInstalls() = PreviewUpdateChannelChoices(listOf(AppSource.ALPHA_APKS, AppSource.ALPHA_PLAY, AppSource.RELEASE_APKS))
+
+@Preview
+@Composable
+fun PreviewUpdateChannelChoicesOfStoreInstalls() = PreviewUpdateChannelChoices(listOf(AppSource.PLAY_STORE, AppSource.F_DROID))
 
 @Preview
 @Composable
