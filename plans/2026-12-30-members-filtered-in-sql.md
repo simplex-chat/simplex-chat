@@ -3,7 +3,8 @@
 ## Problem
 
 Each message sent to a group reads every member the group had, with profiles and connections,
-then drops the members who left, were removed, were rejected or were not yet accepted.
+then keeps the current members (`memberCurrent`):
+the members who left, were removed or rejected, and invited, pending and unknown members are dropped.
 A group keeps the rows of its former members, so in public groups each sent message reads more rows over time.
 The same read is made when a joining member is introduced to the others, and when a moderator deletes a message.
 
