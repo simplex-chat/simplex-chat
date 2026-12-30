@@ -1242,13 +1242,13 @@ introduceToModerators cxt user gInfo@(GIK g@GroupInfo {groupId} _) m@GroupMember
 
 introduceToAll :: StoreCxt -> User -> GroupInfoKeys -> GroupMember -> CM ()
 introduceToAll cxt user gInfo@(GIK g _) m = do
-  (members, vector) <- withStore $ \db -> liftM2 (,) (liftIO $ getGroupMembers db cxt user g) (getMemberRelationsVector db m)
+  (members, vector) <- withStore $ \db -> liftM2 (,) (liftIO $ getGroupCurrentMembers db cxt user g) (getMemberRelationsVector db m)
   let recipients = filter (shouldIntroduce m vector) members
   introduceMember user gInfo m recipients Nothing
 
 introduceToRemaining :: StoreCxt -> User -> GroupInfoKeys -> GroupMember -> CM ()
 introduceToRemaining cxt user gInfo@(GIK g _) m = do
-  (members, vector) <- withStore $ \db -> liftM2 (,) (liftIO $ getGroupMembers db cxt user g) (getMemberRelationsVector db m)
+  (members, vector) <- withStore $ \db -> liftM2 (,) (liftIO $ getGroupCurrentMembers db cxt user g) (getMemberRelationsVector db m)
   let recipients = filter (shouldIntroduce m vector) members
   introduceMember user gInfo m recipients Nothing
 
@@ -2005,8 +2005,7 @@ getGroupRecipients cxt user gInfo@GroupInfo {membership} scopeInfo modsCompatVer
   | otherwise = case scopeInfo of
       Nothing -> do
         unless (memberCurrent membership && memberActive membership) $ throwChatError $ CECommandError "not current member"
-        ms <- withFastStore' $ \db -> getGroupMembers db cxt user gInfo
-        pure $ filter memberCurrent ms
+        withFastStore' $ \db -> getGroupCurrentMembers db cxt user gInfo
       Just (GCSIMemberSupport Nothing) -> do
         modMs <- withFastStore' $ \db -> getGroupModerators db cxt user gInfo
         let rcpModMs' = filter (\m -> compatible m && memberCurrent m) modMs
