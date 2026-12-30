@@ -51,6 +51,7 @@ import JSONTests
 import MarkdownTests
 import MemberRelationsTests
 import MessageBatching
+import ModelTests
 import ProtocolTests
 import OperatorTests
 import RandomServers
@@ -172,6 +173,7 @@ main = do
       describe "Operators" operatorTests
       describe "Random servers" randomServersTests
       describe "Image resize" imageTests
+      describe "Core model" modelTests
 #if !defined(dbPostgres)
       around (tmpTestBracket chatQueryStats agentQueryStats portBases) $ describe "names tests" chatNamesTests
       around (tmpTestBracket chatQueryStats agentQueryStats portBases) $ describe "SimpleX Directory names" directoryNameTests

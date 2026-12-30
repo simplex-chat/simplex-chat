@@ -65,6 +65,8 @@ library
       Simplex.Chat.Mobile.File
       Simplex.Chat.Mobile.Shared
       Simplex.Chat.Mobile.WebRTC
+      Simplex.Chat.Model
+      Simplex.Chat.Model.Types
       Simplex.Chat.Operators
       Simplex.Chat.Operators.Conditions
       Simplex.Chat.Operators.Presets
@@ -744,6 +746,7 @@ test-suite simplex-chat-test
       MemberRelationsTests
       NameResolver
       MessageBatching
+      ModelTests
       OperatorTests
       ProtocolTests
       RandomServers

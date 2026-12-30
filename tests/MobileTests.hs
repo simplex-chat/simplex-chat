@@ -48,7 +48,7 @@ import ImageTests (pngShortImageData, pngSideAbove16384)
 import JSONFixtures
 import Simplex.Chat
 import Simplex.Chat.Badges (BadgeInfo (..), BadgeRequest (..), BadgeType (..), generateMasterKey, verifyCredential)
-import Simplex.Chat.Controller (ChatCommand (APIAcceptConditions, APIGetServerOperators, APIGetUserServers), ChatConfig (..), ChatController (..), ChatDatabase (..), ChatResponse (CRServerOperatorConditions, CRUserServers), PresetServers (..))
+import Simplex.Chat.Controller (ChatCommand (APIAcceptConditions, APIGetServerOperators, APIGetUserServers, GetAgentSubsTotal), ChatConfig (..), ChatController (..), ChatDatabase (..), ChatResponse (CRAgentSubsTotal, CRServerOperatorConditions, CRUserServers), PresetServers (..))
 import Simplex.Chat.Image (maxDecodeMemoryMB)
 import Simplex.Chat.Library.Commands (execChatCommand')
 import Simplex.Chat.Mobile hiding (error)
@@ -98,6 +98,7 @@ mobileTests = do
     it "should close the chat database when agent migrations are refused via C API" testChatMigrateInitRefuseAgentCApi
     it "should close the databases when chat initialization throws" testChatMigrateInitException
     it "should open the databases without the statement cache in background mode" testStatementCacheBackgroundMode
+    it "should return the subscription totals with the store closed" testSubsTotalClosedStore
     it "should encrypt/decrypt WebRTC frames" testMediaApi
     it "should encrypt/decrypt WebRTC frames via C API" testMediaCApi
     describe "should read/write encrypted files via C API" $ do
@@ -205,6 +206,19 @@ testChatApi ps = do
   chatRecvMsgWait cc 10000 `shouldReturn` ""
   chatParseMarkdown "hello" `shouldBe` "{}"
   chatParseMarkdown "*hello*" `shouldBe` parsedMarkdown
+
+testSubsTotalClosedStore :: TestParams -> IO ()
+testSubsTotalClosedStore ps = do
+  Right db <- createChatDatabase dbOpts (MigrationConfig MCYesUp Nothing)
+  Right cc <- newChatController db Nothing defaultMobileConfig (mobileChatOpts dbOpts $ fromIntegral mobileQueueSize) False
+  let succeeds cmd = chatSendCmd cc cmd >>= (`shouldSatisfy` ("{\"result\":" `LB.isPrefixOf`))
+  succeeds "/_create user {\"profile\": {\"displayName\": \"citester\", \"fullName\": \"\"}, \"pastTimestamp\": false, \"userChatRelay\": false}"
+  succeeds "/_start main=on snd_files=on"
+  chatCloseStore cc `shouldReturn` ""
+  Right CRAgentSubsTotal {} <- execChatCommand' (GetAgentSubsTotal 1) 0 `runReaderT` cc
+  pure ()
+  where
+    dbOpts = ChatDbOpts (tmpPath ps </> "1") "" DB.TQOff True
 
 testPreviewsFixture :: TestParams -> IO ()
 testPreviewsFixture ps = do

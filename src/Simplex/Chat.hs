@@ -32,6 +32,7 @@ import Simplex.Chat.Badges (badgeServerCredential, defaultFileSizeLimits)
 import Simplex.Chat.Call (supportedCallVRange)
 import Simplex.Chat.Controller
 import Simplex.Chat.Library.Commands
+import Simplex.Chat.Model (hiddenEntry)
 import Simplex.Chat.Operators
 import Simplex.Chat.Operators.Presets
 import Simplex.Chat.Options
@@ -173,11 +174,13 @@ newChatController
     agentSMP <- randomServerCfgs "agent SMP servers" SPSMP opDomains rndSrvs
     agentXFTP <- randomServerCfgs "agent XFTP servers" SPXFTP opDomains rndSrvs
     let randomAgentServers = RandomAgentServers {smpServers = agentSMP, xftpServers = agentXFTP}
-    servers <- withTransaction chatStore $ \db -> agentServers db config randomPresetServers randomAgentServers
+    (users, servers) <- withTransaction chatStore $ \db -> do
+      users <- getUsers db
+      (users,) <$> agentServers db users config randomPresetServers randomAgentServers
     runExceptT (getSMPAgentClient aCfg {tbqSize} servers agentStore backgroundMode)
-      >>= mapM (mkChatController config randomPresetServers randomAgentServers)
+      >>= mapM (mkChatController config randomPresetServers randomAgentServers users)
     where
-      mkChatController config randomPresetServers randomAgentServers smpAgent = do
+      mkChatController config randomPresetServers randomAgentServers users smpAgent = do
         currentUser <- newTVarIO user
         currentRemoteHost <- newTVarIO Nothing
         agentAsync <- newTVarIO Nothing
@@ -219,6 +222,7 @@ newChatController
         tempDirectory <- newTVarIO optTempDirectory
         assetsDirectory <- newTVarIO Nothing
         contactMergeEnabled <- newTVarIO True
+        usersHidden <- newTVarIO $ M.fromList $ map hiddenEntry users
         pure
           ChatController
             { firstTime = dbNew chatStore,
@@ -268,7 +272,8 @@ newChatController
               tempDirectory,
               assetsDirectory,
               logFilePath = logFile,
-              contactMergeEnabled
+              contactMergeEnabled,
+              usersHidden
             }
       presetServers' :: PresetServers
       presetServers' = presetServers {operators = operators', netCfg = netCfg'}
@@ -297,9 +302,8 @@ newChatController
       randomServerCfgs :: UserProtocol p => String -> SProtocolType p -> [(Text, ServerOperator)] -> [PresetOperator] -> IO (NonEmpty (ServerCfg p))
       randomServerCfgs name p opDomains rndSrvs =
         toJustOrError name $ L.nonEmpty $ agentServerCfgs p opDomains $ concatMap (pServers p) rndSrvs
-      agentServers :: DB.Connection -> ChatConfig -> NonEmpty PresetOperator -> RandomAgentServers -> IO InitialAgentServers
-      agentServers db ChatConfig {presetServers = PresetServers {ntf, netCfg}, presetDomains} presetOps as = do
-        users <- getUsers db
+      agentServers :: DB.Connection -> [User] -> ChatConfig -> NonEmpty PresetOperator -> RandomAgentServers -> IO InitialAgentServers
+      agentServers db users ChatConfig {presetServers = PresetServers {ntf, netCfg}, presetDomains} presetOps as = do
         ops <- getUpdateServerOperators db presetOps (null users)
         let opDomains = operatorDomains $ mapMaybe snd ops
         (smp', xftp') <- unzip <$> mapM (getServers ops opDomains) users

@@ -78,6 +78,8 @@ import Simplex.Chat.Messages
 import Simplex.Chat.Messages.Batch (encodeBatchElement)
 import Simplex.Chat.Messages.CIContent
 import Simplex.Chat.Messages.CIContent.Events
+import Simplex.Chat.Model
+import Simplex.Chat.Model.Types
 import Simplex.Chat.Operators
 import Simplex.Chat.Options
 import Simplex.Chat.PaymentService (AppleTransactionFacts (..), ServicePayment (..), appleTransactionFacts, appleTransactionRef, googlePurchaseRef)
@@ -499,6 +501,7 @@ processChatCommand cxt nm = \case
       createPresetContactCards db user `catchAllErrors` \_ -> pure ()
       pure user
     atomically . writeTVar u $ Just user
+    chatModifyVar usersHidden $ uncurry M.insert (hiddenEntry user)
     pure $ CRActiveUser user
     where
       createPresetContactCards :: DB.Connection -> User -> ExceptT StoreError IO ()
@@ -3860,9 +3863,8 @@ processChatCommand cxt nm = \case
         CLUserProfile -> "UserProfile"
   DebugEvent event -> toView event >> ok_
   GetAgentSubsTotal userId -> withUserId userId $ \user -> do
-    users <- withStore' $ \db -> getUsers db
-    let userIds = map aUserId $ filter (\u -> isNothing (viewPwdHash u) || aUserId u == aUserId user) users
-    (subsTotal, hasSession) <- lift $ withAgent' $ \a -> getAgentSubsTotal a userIds
+    ChatController {smpAgent, usersHidden} <- ask
+    SubsTotal subsTotal hasSession <- atomically $ currentSubsTotal smpAgent usersHidden (Just $ aUserId user)
     pure $ CRAgentSubsTotal user subsTotal hasSession
   GetAgentServersSummary userId -> withUserId userId $ \user -> do
     agentServersSummary <- lift $ withAgent' getAgentServersSummary
@@ -4580,9 +4582,11 @@ processChatCommand cxt nm = \case
       | userId == userId' = do
           asks currentUser >>= atomically . (`writeTVar` Just user')
           withFastStore' (`updateUserPrivacy` user')
+          chatModifyVar usersHidden $ uncurry M.insert (hiddenEntry user')
           pure $ CRUserPrivacy {user = user', updatedUser = user'}
       | otherwise = do
           withFastStore' (`updateUserPrivacy` user')
+          chatModifyVar usersHidden $ uncurry M.insert (hiddenEntry user')
           pure $ CRUserPrivacy {user, updatedUser = user'}
     checkDeleteChatUser :: User -> CM ()
     checkDeleteChatUser user@User {userId} = do
@@ -4598,6 +4602,7 @@ processChatCommand cxt nm = \case
           e@(ChatErrorAgent NO_USER _ _) -> eToView e
           e -> throwError e
       withFastStore' (`deleteUserRecord` user)
+      chatModifyVar usersHidden $ M.delete (aUserId user)
       when (activeUser user) $ chatWriteVar currentUser Nothing
       ok_
     updateChatSettings :: ChatName -> (ChatSettings -> ChatSettings) -> CM ChatResponse
