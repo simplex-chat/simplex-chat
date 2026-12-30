@@ -73,6 +73,28 @@ final class ChatPositionTests: XCTestCase {
     }
 
     @MainActor
+    func testStaleFirstVisibleIndexKeepsTheScreen() async throws {
+        let events = try recordedEvents("priority/high")
+        try await openChat(events[0])
+        try await scrollUp()
+        let top = try topRow(), y0 = try y(top)
+        let state = scrollView.listState
+        let first = try XCTUnwrap(state.firstVisibleItemId as? Int64)
+        let oldIndex = state.firstVisibleItemIndex
+
+        await processReceivedMsg(events[0])
+        let items = MergedItems.create(ChatModel.shared.im, []).items
+        XCTAssertNotEqual(items[oldIndex].id, first)
+        // Update directly so anchorOnTopVisibleItem doesn't refresh the stale index first.
+        scrollView.updateItems(items)
+        try await settle()
+
+        XCTAssertEqual(state.firstVisibleItemId as? Int64, first)
+        XCTAssertEqual(state.firstVisibleItemIndex, oldIndex + 1)
+        XCTAssertEqual(try y(top), y0, accuracy: 0.5)
+    }
+
+    @MainActor
     func testRowReceivedUnderLiveDummyKeepsTheScreen() async throws {
         let events = try recordedEvents("priority/high")
         try await openChat(events[0])
