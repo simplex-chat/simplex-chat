@@ -10,11 +10,14 @@ The same read is made when a joining member is introduced to the others, and whe
 
 Profiled 29 Dec, simplex-chat e34dc95a4b with simplexmq 3c607d362b, profiled CLI builds on Linux x86_64,
 a group of 20 members without former members:
-`getGroupMembers` took 4.5% of the allocation of a message sent to the 19 others.
+`getGroupMembers` took 4.5% of the allocation of a message sent to the 19 others, about 56 KiB per member read.
+The change saves these 56 KiB for each member who is not current, about 0.23% of that message per such member;
+in a group without such members it saves nothing.
 
 ## Change
 
-- `getGroupCurrentMembers`: the query of `getGroupMembers` with the member statuses for which `memberCurrent` is true.
+- `getGroupCurrentMembers`: the query of `getGroupMembers` with the SQL predicate of current members
+  that the group summary uses: `is_current_member` on PostgreSQL, `group_member_status_predicates` on SQLite.
 - It replaces `getGroupMembers` where the members read were filtered by `memberCurrent`:
 
   | Caller | Filter of the members read |
@@ -34,11 +37,13 @@ a group of 20 members without former members:
 ```mermaid
 flowchart LR
   DB[("group_members")] -->|"before: all members"| F["filter memberCurrent"] --> R["recipients"]
-  DB -->|"after: member_status IN current statuses"| R
+  DB -->|"after: current members by the SQL predicate"| R
 ```
 
 ## Tests
 
-- New: messages and introductions in a group with a removed and a left member.
+- New: messages and introductions in a group with a removed and a left member;
+  the current members read by `getGroupCurrentMembers` equal those of `getGroupMembers` filtered by `memberCurrent`.
+- The test helper `currentGroupMembers` replaced by `getGroupCurrentMembers`.
 - Existing: the group tests.
 - Query plans: the new query in chat_query_plans.txt.
