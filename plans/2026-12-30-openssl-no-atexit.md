@@ -8,16 +8,16 @@ in 300 exits of a GHC program with 2–8 threads writing through keyed connectio
 
 ## Decisions
 
-- cabal.project and scripts/nix/sha256map.nix: direct-sqlcipher of evgeny-simplex/direct-sqlcipher at f7d645a4,
-  branch ep/openssl-no-atexit, until its pull request is merged, then the merged commit of simplex-chat/direct-sqlcipher.
-  That commit is master 2330df3d with a constructor that makes the first OpenSSL initialisation
-  with `OPENSSL_INIT_NO_ATEXIT`, so OpenSSL registers no cleanup at exit.
+- cabal.project and scripts/nix/sha256map.nix: direct-sqlcipher of simplex-chat/direct-sqlcipher at 4cd53db5 (#6).
+  That commit adds to 2330df3d a constructor that makes the first OpenSSL initialisation
+  with `OPENSSL_INIT_NO_ATEXIT`, so OpenSSL registers no cleanup at exit,
+  and, from #7, a CI check of the amalgamation.
 - simplexmq: master's pin.
 - Unchanged: SQLCipher 4.5.2 on SQLite 3.39.2, the code, the Nix patches of direct-sqlcipher and the cipher settings.
 
 ```mermaid
 flowchart LR
-  C[simplex-chat] --> D[direct-sqlcipher f7d645a4]
+  C[simplex-chat] --> D[direct-sqlcipher 4cd53db5]
   M[simplexmq, master's pin] --> D
   D --> S[SQLCipher 4.5.2]
   D --> O[OpenSSL: no cleanup at exit]
