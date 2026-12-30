@@ -188,12 +188,9 @@ checkProfileImageSize = mapM_ $ \(ImageData t) ->
    in when (size > maxProfileImageSize) $ throwCmdError $ "Profile image is too large " <> show size
 
 checkProfileSize :: Profile -> CM ()
-checkProfileSize p@Profile {contactDomain} = do
-  (_, pk) <- atomically . C.generateKeyPair =<< asks random
-  let ph = directPresHeader $ CRBRatchet ConnVerifyCodes {codeAD = "", codePQ = Nothing}
-      sizedProof = SimplexDomainProof {linkOwnerId = Nothing, presHeader = ph, signature = C.sign' pk ""}
-      p' = (p :: Profile) {badge = Nothing, contactDomain = (\d -> d {proof = Just sizedProof} :: SimplexDomainClaim) <$> contactDomain}
-  checkInfoSize "Profile" (XInfo p' Nothing)
+checkProfileSize p@Profile {contactDomain} = checkInfoSize "Profile" (XInfo p' Nothing)
+  where
+    p' = (p :: Profile) {badge = Nothing, contactDomain = (\d -> d {proof = Nothing} :: SimplexDomainClaim) <$> contactDomain}
 
 checkGroupProfileSize :: GroupProfile -> CM ()
 checkGroupProfileSize p = checkInfoSize "Group profile" (XGrpInfo p)
