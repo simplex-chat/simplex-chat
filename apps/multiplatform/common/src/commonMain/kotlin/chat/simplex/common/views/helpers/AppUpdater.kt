@@ -4,19 +4,25 @@ import SectionItemView
 import SectionTextFooter
 import SectionView
 import androidx.compose.desktop.ui.tooling.preview.Preview
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material.DropdownMenuItem
+import androidx.compose.material.ExposedDropdownMenuBox
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import chat.simplex.common.BuildConfigCommon
 import chat.simplex.common.model.ChatController.appPrefs
@@ -41,6 +47,7 @@ import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import java.io.IOException
 import java.net.Authenticator
 import java.net.InetSocketAddress
 import java.net.PasswordAuthentication
@@ -250,6 +257,7 @@ internal fun executeThroughProxy(request: Request): Response {
 
 internal fun executeThroughProxy(call: Call, settings: NetworkProxy?): Response = runBlocking {
   proxyAuthenticatorMutex.withLock {
+    if (settings != proxySettings()) throw IOException("proxy settings changed before the request")
     try {
       Authenticator.setDefault(settings?.let(::proxyAuthenticator))
       call.execute()
@@ -263,7 +271,7 @@ internal fun proxySettings(): NetworkProxy? = if (appPrefs.networkUseSocksProxy.
 
 internal fun socksProxy(proxy: NetworkProxy): Proxy = Proxy(Proxy.Type.SOCKS, socksAddress(proxy))
 
-private fun socksAddress(proxy: NetworkProxy): InetSocketAddress = InetSocketAddress(proxy.host, proxy.port)
+private fun socksAddress(proxy: NetworkProxy): InetSocketAddress = InetSocketAddress(proxy.host.trim(' ', '[', ']'), proxy.port)
 
 internal fun proxyAuthenticator(proxy: NetworkProxy): Authenticator {
   val (username, password) = when (proxy.auth) {
@@ -540,10 +548,15 @@ fun PreviewUpdateChannelSettingsOfStoreInstalls() = PreviewUpdateChannelSettings
 private fun PreviewUpdateChannelChoices(sources: List<AppSource>) = SimpleXTheme {
   Column {
     for (source in sources) {
-      SectionView(source.toString()) {
-        for (channel in source.listedChannels) {
-          DropdownMenuItem({}, contentPadding = PaddingValues(horizontal = DEFAULT_PADDING * 1.5f)) {
-            Text(source.channelText(channel), color = MenuTextColor, fontSize = 16.sp)
+      Box(Modifier.fillMaxWidth().height(240.dp).padding(horizontal = DEFAULT_PADDING)) {
+        ExposedDropdownMenuBox(expanded = true, onExpandedChange = {}, modifier = Modifier.align(Alignment.TopEnd)) {
+          Text(source.toString(), color = MaterialTheme.colors.secondary, fontSize = 12.sp)
+          DefaultExposedDropdownMenu(remember { mutableStateOf(true) }) {
+            for (channel in source.listedChannels) {
+              DropdownMenuItem({}, contentPadding = PaddingValues(horizontal = DEFAULT_PADDING * 1.5f)) {
+                Text(source.channelText(channel), color = MenuTextColor, fontSize = 16.sp)
+              }
+            }
           }
         }
       }

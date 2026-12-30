@@ -1277,15 +1277,15 @@ class AppUpdaterTest {
       try {
         appPrefs.networkUseSocksProxy.set(true)
         appPrefs.appUpdateChannel.set(AppUpdatesChannel.STABLE)
-        for (host in listOf("::1", "[::1]")) {
+        for (host in listOf("::1", "[::1]", " [::1] ")) {
           appPrefs.networkProxy.set(NetworkProxy(auth = NetworkProxyAuth.USERNAME, username = "user", password = "password", host = host, port = socks.port))
           checkForUpdate()
         }
       } finally {
         appPrefs.networkProxy.set(networkProxy)
       }
-      assertEquals(listOf(APP_RELEASES, APP_RELEASES), requests.toList())
-      assertEquals(listOf("user" to "password", "user" to "password"), socks.credentials.toList())
+      assertEquals(listOf(APP_RELEASES, APP_RELEASES, APP_RELEASES), requests.toList())
+      assertEquals(listOf("user" to "password", "user" to "password", "user" to "password"), socks.credentials.toList())
     }
   }
 
@@ -1334,7 +1334,30 @@ class AppUpdaterTest {
   }
 
   @Test
-  fun aCheckUsesTheProxySettingsItStartedWith() {
+  fun installerDownloadsUseTheProxyOfTheNetworkSettings() {
+    served[TEST_RELEASES] = { releases(releaseJson(internalTag)) }
+    for ((name, _) in packages) served["/$name"] = { byteArrayOf(1) }
+    val networkProxy = appPrefs.networkProxy.get()
+    FakeSocksProxy().use { socks ->
+      try {
+        appPrefs.networkUseSocksProxy.set(true)
+        appPrefs.networkProxy.set(NetworkProxy(auth = NetworkProxyAuth.USERNAME, username = "user", password = "password", host = "127.0.0.1", port = socks.port))
+        updateCheck(AppUpdatesChannel.INTERNAL) {
+          onAllNodes(hasText("Download ", substring = true)).onFirst().performClick()
+          awaitText("App update is downloaded")
+        }
+      } finally {
+        appPrefs.networkProxy.set(networkProxy)
+        for ((name, _) in packages) tmpDir.resolve(name).delete()
+      }
+      assertEquals(TEST_RELEASES, requests.first())
+      assertEquals(2, requests.size)
+      assertEquals(listOf("user" to "password", "user" to "password"), socks.credentials.toList())
+    }
+  }
+
+  @Test
+  fun aCheckWaitingWhileTheProxySettingsChangeSendsNothing() {
     served[APP_RELEASES] = { releases() }
     val networkProxy = appPrefs.networkProxy.get()
     FakeSocksProxy().use { socks ->
@@ -1355,8 +1378,8 @@ class AppUpdaterTest {
       } finally {
         appPrefs.networkProxy.set(networkProxy)
       }
-      assertEquals(listOf(APP_RELEASES), requests.toList())
-      assertEquals(listOf("user" to "password"), socks.credentials.toList())
+      assertEquals(listOf(), requests.toList())
+      assertEquals(listOf(), socks.credentials.toList())
     }
   }
 
