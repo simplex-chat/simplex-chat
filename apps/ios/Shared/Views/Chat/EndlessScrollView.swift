@@ -36,47 +36,16 @@ struct ScrollRepresentable<Content: View, ScrollItem>: UIViewControllerRepresent
         required init?(coder: NSCoder) { fatalError() }
 
         private func createCell(_ index: Int, _ items: [ScrollItem], _ cellsToReuse: inout [UIView]) -> UIView {
-            let item: ScrollItem? = index >= 0 && index < items.count ? items[index] : nil
-            let cell: UIView
-            if #available(iOS 16.0, *), false {
-                let c: UITableViewCell = cellsToReuse.isEmpty ? UITableViewCell() : cellsToReuse.removeLast() as! UITableViewCell
-                if let item {
-                    c.contentConfiguration = UIHostingConfiguration { self.content(index, item) }
-                        .margins(.all, 0)
-                        .minSize(height: 1) // Passing zero will result in system default of 44 points being used
-                }
-                cell = c
-            } else {
-                let c = cellsToReuse.isEmpty ? HostingCell<Content>() : cellsToReuse.removeLast() as! HostingCell<Content>
-                if let item {
-                    c.set(content: self.content(index, item), parent: self)
-                }
-                cell = c
-            }
+            let cell = cellsToReuse.isEmpty ? HostingCell<Content>() : cellsToReuse.removeLast() as! HostingCell<Content>
             cell.isHidden = false
             cell.backgroundColor = .clear
-            let size = cell.systemLayoutSizeFitting(CGSizeMake(scrollView.bounds.width, CGFloat.greatestFiniteMagnitude), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
-            cell.frame.size.width = scrollView.bounds.width
-            cell.frame.size.height = size.height
+            cell.set(content: content(index, items[index]), parent: self, width: scrollView.bounds.width)
             return cell
         }
 
         private func updateCell(cell: UIView, _ index: Int, _ items: [ScrollItem]) {
-            let item = items[index]
-            if #available(iOS 16.0, *), false {
-                (cell as! UITableViewCell).contentConfiguration = UIHostingConfiguration { self.content(index, item) }
-                    .margins(.all, 0)
-                    .minSize(height: 1) // Passing zero will result in system default of 44 points being used
-            } else {
-                if let cell = cell as? HostingCell<Content> {
-                    cell.set(content: self.content(index, item), parent: self)
-                } else {
-                    fatalError("Unexpected Cell Type for: \(item)")
-                }
-            }
-            let size = cell.systemLayoutSizeFitting(CGSizeMake(scrollView.bounds.width, CGFloat.greatestFiniteMagnitude), withHorizontalFittingPriority: .required, verticalFittingPriority: .fittingSizeLevel)
-            cell.frame.size.width = scrollView.bounds.width
-            cell.frame.size.height = size.height
+            let cell = cell as! HostingCell<Content>
+            cell.set(content: content(index, items[index]), parent: self, width: scrollView.bounds.width)
             cell.setNeedsLayout()
         }
     }
