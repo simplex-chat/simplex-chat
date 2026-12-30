@@ -68,6 +68,7 @@ module Simplex.Chat.Store.Groups
     getGroupMemberViaMemberId_,
     getScopeMemberIdViaMemberId,
     getGroupMembers,
+    getGroupCurrentMembers,
     getGroupMembersByIndexes,
     getSupportScopeMembersByIndexes,
     getGroupModerators,
@@ -1267,6 +1268,15 @@ getGroupMembers db cxt user@User {userId, userContactId} GroupInfo {groupId} = d
       db
       (groupMemberQuery <> " WHERE m.user_id = ? AND m.group_id = ? AND (m.contact_id IS NULL OR m.contact_id != ?)")
       (userId, groupId, userContactId)
+
+getGroupCurrentMembers :: DB.Connection -> StoreCxt -> User -> GroupInfo -> IO [GroupMember]
+getGroupCurrentMembers db cxt user@User {userId, userContactId} GroupInfo {groupId} = do
+  currentTs <- getCurrentTime
+  map (toContactMember currentTs cxt user)
+    <$> DB.query
+      db
+      (groupMemberQuery <> " WHERE m.user_id = ? AND m.group_id = ? AND (m.contact_id IS NULL OR m.contact_id != ?) AND m.member_status IN (?,?,?,?,?,?,?)")
+      ((userId, groupId, userContactId) :. (GSMemIntroduced, GSMemIntroInvited, GSMemAccepted, GSMemAnnounced, GSMemConnected, GSMemComplete, GSMemCreator))
 
 getGroupMembersByIndexes :: DB.Connection -> StoreCxt -> User -> GroupInfo -> [Int64] -> IO [GroupMember]
 getGroupMembersByIndexes db cxt user gInfo indexesInGroup = do

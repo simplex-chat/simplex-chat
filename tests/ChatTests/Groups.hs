@@ -115,6 +115,7 @@ chatGroupTests = do
     it "delete contact before they accept group invitation, contact joins group" testGroupDeleteInvitedContact
     it "member profile is kept when deleting group if other groups have this member" testDeleteGroupMemberProfileKept
     it "remove contact from group and add again" testGroupRemoveAdd
+    it "send to and introduce current members of group with removed and left members" testGroupFormerMembers
     it "list groups containing group invitations" testGroupList
     it "group message quoted replies" testGroupMessageQuotedReply
     it "group message update" testGroupMessageUpdate
@@ -1359,6 +1360,52 @@ testGroupRemoveAdd =
       concurrently_
         (alice <# "#team cath> hello")
         (bob <# "#team_1 cath_1> hello")
+
+testGroupFormerMembers :: HasCallStack => TestParams -> IO ()
+testGroupFormerMembers =
+  testChat4 aliceProfile bobProfile cathProfile danProfile $
+    \alice bob cath dan -> do
+      createGroup3' "team" alice (bob, GRMember) (cath, GRMember)
+      alice ##> "/rm team bob"
+      concurrentlyN_
+        [ alice <## "#team: you removed bob from the group (signed)",
+          do
+            bob <## "#team: alice removed you from the group (signed)"
+            bob <## "use /d #team to delete the group",
+          cath <## "#team: alice removed bob from the group (signed)"
+        ]
+      connectUsers alice dan
+      addMember "team" alice dan GRMember
+      dan ##> "/j team"
+      concurrentlyN_
+        [ alice <## "#team: dan joined the group",
+          do
+            dan <## "#team: you joined the group"
+            dan <## "#team: member cath (Catherine) is connected",
+          do
+            cath <## "#team: alice added dan (Daniel) to the group (connecting...)"
+            cath <## "#team: new member dan is connected"
+        ]
+      cath ##> "/l team"
+      concurrentlyN_
+        [ do
+            cath <## "#team: you left the group"
+            cath <## "use /d #team to delete the group",
+          alice <## "#team: cath left the group (signed)",
+          dan <## "#team: cath left the group (signed)"
+        ]
+      alice #> "#team hello"
+      concurrentlyN_
+        [ dan <# "#team alice> hello",
+          (bob </),
+          (cath </)
+        ]
+      dan #> "#team hi"
+      concurrentlyN_
+        [ alice <# "#team dan> hi",
+          (bob </),
+          (cath </)
+        ]
 
 testGroupList :: HasCallStack => TestParams -> IO ()
 testGroupList =
