@@ -2,7 +2,7 @@
 
 ## Problem
 
-A `#` in one line of a message and a `#` in a later line of the same paragraph hide the text between them as secret text.
+The text between a `#` at the start of a word and a `#` in a later line of the same paragraph, list item or quote is hidden as secret text, unless white space is at either end of it.
 A person who writes `#` as a number sign or a tag in two lines gets a message with a part hidden, in their app and in the recipient's.
 
 ```
@@ -15,7 +15,8 @@ Tracking: AB#77120
 ## Change
 
 Secret text is `#text#` with both `#` in one line.
-A `#` without a closing `#` in its line is parsed as before the block markdown: a SimpleX name, or text.
+A `#` without a closing `#` in its line is parsed as any other `#` that opens no secret text: a SimpleX name, or text.
+Secret text written across several lines is shown; each line needs its own `#…#`.
 
 Replaces, for Secret only, the rule "Inline formats across line breaks" of `2026-10-13-block-markdown.md`.
 Bold, Italic, StrikeThrough, Snippet, Small and Colored are unchanged.
@@ -46,8 +47,10 @@ flowchart LR
 
 ## Stored messages and other apps
 
-- The text of a message is parsed when the message is read, so messages received before the update follow the new rule.
+- The text of a message is parsed when the message is read, so messages received before the update follow the new rule:
+  text hidden across lines in them is shown, also in notifications.
 - Each app parses with its own core: an app without this change hides the text between the two `#` as before.
+  A desktop linked to a mobile shows chat items as parsed by the mobile's core.
 
 ## Tests
 
