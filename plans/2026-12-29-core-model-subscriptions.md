@@ -1685,8 +1685,9 @@ a template that no CI job runs:
 | | |
 |---|---|
 | Set-up | `scripts/ci/android/prefs.py` types `ShowSubscriptionPercentage` as a boolean (`TYPES`, :9), and `smoke-test.sh` starts the app with `ShowSubscriptionPercentage=true` (:326), the key of `networkShowSubscriptionPercentage` (`SimpleXAPI.kt:169`, :473), so the indicator shows its share of active subscriptions as text beside the title "Chats" (`ServersSummaryView.kt:123`, `ChatListView.kt:659-666`) |
-| Step | `check_indicator`, after the images and before the final crash check, in every case past onboarding: back to the chat list; no element reads "100%"; "Start new chat", then "Create 1-time link" (`NewChatSheet.kt:189`), then a wait for "Or show this code" (`NewChatView.kt:507`), shown once the link's queue exists on a server; back to the chat list |
-| Observed | the indicator's text becomes "100%" within 30 s: one active subscription with a session, where it read "%" with none. The ui helper compares text without punctuation (`ui:29`), so "100%" is found as "100" |
+| Step | `check_indicator`, after the images and before the final crash check, in every case past onboarding: back to the chat list; no element's label is exactly "100%"; "Start new chat", then "Create 1-time link" (`NewChatSheet.kt:189`), then a wait for "Or show this code" (`NewChatView.kt:507`), shown once the link's queue exists on a server; back to the chat list |
+| Observed | an element's label becomes exactly "100%" within 30 s, the indicator's text with one active subscription and a session, where it read "%" with none |
+| Exact match | `find` and `wait` match a part of a label after removing all but letters and digits (`screen-tree.py:24-25`, 66-68), so a row's time today, such as "10:04 AM" (`ContactConnectionView.kt:56`, `ChatPreviewView.kt:424`), would match "100%". The step compares whole labels instead: `"$ui" text` prints each label with its spaces collapsed (`screen-tree.py:28-29`, 55-57), and `grep -qx '[0-9]*,[0-9]* 100%'` matches a whole line. This is chosen over an exact mode of `screen-tree.py` and `ui`, as it changes neither helper, and over the element beside "Chats", whose place depends on the toolbar's layout |
 | Why it fails without the wake | on Android the local indicator reads only `SubsTotalModel.value`, from the front version, which changes only at a swap; after the swap at start, a swap is run only by the main looper's listener on the store's eventfd |
 
 | Checks | Test | Suite |
@@ -1710,7 +1711,7 @@ a template that no CI job runs:
 | store and readers | `testModelSubsTotal` in SnapshotTests: after `waitUntilChatActive`, `SubsTotalModel.shared.value` is set within 10 s | iOS, the macOS job with the core |
 | store and readers | `scripts/ci/desktop-linux/jni-test.java`: with a user created and `/_start main=on model=on`, `chatModelWait` with its counts and `chatModelSwap` under `-Xcheck:jni`, and the `SubsTotal` block read from the returned buffers | desktop-linux |
 | Android wake, C side | `testStoreEventFd`: after `chat_model_event_fd`, a batch with a change makes an 8-byte read of the fd return a count of at least 1; after a swap, a batch whose writes are all dropped leaves the count at 0, so a non-blocking read fails with `EAGAIN` | core, Linux |
-| Android wake, app | `check_indicator` of the android-emu smoke test, above: the indicator reads "100%" after a 1-time link is created; an exception in the listener ends the app on its main thread, which fails the final check `app_running` with the crash from logcat (`smoke-test.sh:85-90`, :365) | android-emu, linux-apps |
+| Android wake, app | `check_indicator` of the android-emu smoke test, above: an element's label is exactly "100%" after a 1-time link is created, and none before; an exception in the listener ends the app on its main thread, which fails the final check `app_running` with the crash from logcat (`smoke-test.sh:85-90`, :365) | android-emu, linux-apps |
 
 Shared changes of the tests:
 
