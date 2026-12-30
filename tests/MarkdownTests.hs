@@ -1286,7 +1286,6 @@ formatsAcrossLines = describe "formats across line breaks" do
     "~a\nb~" ==>> [fmt StrikeThrough "a", "\n", fmt StrikeThrough "b"]
     "~~a\nb~~" ==>> [fmt StrikeThrough "a", "\n", fmt StrikeThrough "b"]
     "`a\nb`" ==>> [fmt Snippet "a", "\n", fmt Snippet "b"]
-    "#a\nb#" ==>> [fmt Secret "a", "\n", fmt Secret "b"]
     "!1 a\nb!" ==>> [fmt (colored Red) "a", "\n", fmt (colored Red) "b"]
     "!- a\nb!" ==>> [fmt Small "a", "\n", fmt Small "b"]
     "*a\nb\nc*" ==>> [fmt boldF "a", "\n", fmt boldF "b", "\n", fmt boldF "c"]
@@ -1322,6 +1321,11 @@ formatsAcrossLines = describe "formats across line breaks" do
     parseMaybeMarkdownList "@'a\nb'" `shouldBe` Nothing
     "https://simplex.chat\nb" ==>> [uri' "https://simplex.chat", "\nb"]
     "@alice\nb" ==>> [fmt (Mention "alice") "@alice", "\nb"]
+  it "secret text within one line" do
+    "#a#\n#b#" ==>> [fmt Secret "a", "\n", fmt Secret "b"]
+    "#unformatted\ntext#" ==>> markdownToList (sname NTPublicGroup TLDSimplex "unformatted" [] "unformatted" <> "\ntext#")
+    parseMaybeMarkdownList "#1\nb#" `shouldBe` Nothing
+    parseMaybeMarkdownList "Order #4521 is shipped\nTracking: AB#77120" `shouldBe` Nothing
   where
     quoted = [quoteMark "> ", fmt boldF "a", hardBr, quoteMark "> ", fmt boldF "b"]
 
