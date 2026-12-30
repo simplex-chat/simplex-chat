@@ -1145,7 +1145,7 @@ modelStoreLock = unsafePerformIO $ newMVar ()
 {-# NOINLINE modelStoreLock #-}
 
 withModelStore :: IO a -> IO a
-withModelStore test = withMVar modelStoreLock $ \_ -> c_chat_model_test_reset >> c_chat_model_test_lock_delay 0 >> test
+withModelStore test = withMVar modelStoreLock $ \_ -> c_simplex_model_test_reset >> c_simplex_model_test_lock_delay 0 >> test
 
 startWithModel :: HasCallStack => TestCC -> IO ()
 startWithModel cc = do
@@ -1161,10 +1161,10 @@ modelSubsTotal = do
     p <- c_chat_model_front_block (fromIntegral $ rootTypeId RTSubsTotal) 0 sizePtr
     if p == nullPtr then pure Nothing else Just <$> peek (castPtr p)
 
-foreign import ccall unsafe "chat_model_test_reset" c_chat_model_test_reset :: IO ()
+foreign import ccall unsafe "simplex_model_test_reset" c_simplex_model_test_reset :: IO ()
 
 foreign import ccall unsafe "chat_model_swap" c_chat_model_swap :: IO CInt
 
 foreign import ccall unsafe "chat_model_front_block" c_chat_model_front_block :: CInt -> CLLong -> Ptr CInt -> IO (Ptr CChar)
 
-foreign import ccall unsafe "chat_model_test_lock_delay" c_chat_model_test_lock_delay :: Word32 -> IO ()
+foreign import ccall unsafe "simplex_model_test_lock_delay" c_simplex_model_test_lock_delay :: Word32 -> IO ()

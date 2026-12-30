@@ -8,7 +8,7 @@ module ModelTests where
 
 import ChatClient (TestCC (..), testChat2, testChat3)
 import ChatTests.DBUtils (TestParams)
-import ChatTests.Utils (aliceProfile, bobProfile, c_chat_model_front_block, c_chat_model_swap, c_chat_model_test_lock_delay, cathProfile, connectUsers, it, modelSubsTotal, shouldEventuallyReturn, startWithModel, withModelStore, writeApiFixture, (##>), (<##), (<###))
+import ChatTests.Utils (aliceProfile, bobProfile, c_chat_model_front_block, c_chat_model_swap, c_simplex_model_test_lock_delay, cathProfile, connectUsers, it, modelSubsTotal, shouldEventuallyReturn, startWithModel, withModelStore, writeApiFixture, (##>), (<##), (<###))
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (async, asyncBound, cancel, wait)
 import Control.Concurrent.STM (readTVarIO)
@@ -59,6 +59,7 @@ modelTests = do
   describe "store" $ do
     Hspec.it "swaps versions that both hold every change" testStoreSchedules
     Hspec.it "posts a wake after a refused swap while changes are not swapped" testStoreRefusedSwap
+    Hspec.it "posts a wake after a swap refused during the writer's close" testStoreRefusedSwapAtClose
     Hspec.it "swaps while a writer applies batches back to back" testStoreConcurrent
 #if defined(linux_HOST_OS)
     Hspec.it "writes the eventfd at each wake with changes" testStoreEventFd
@@ -99,11 +100,11 @@ testModelWritesOnChange =
     connectUsers alice bob
     t <- agentSubsTotal alice
     modelSubsTotal `shouldEventuallyReturn` Just t
-    n <- c_chat_model_test_apply_count
+    n <- c_simplex_model_test_apply_count
     threadDelay 2000000
-    c_chat_model_test_apply_count `shouldReturn` n
+    c_simplex_model_test_apply_count `shouldReturn` n
     connectUsers alice cath
-    ((> n) <$> c_chat_model_test_apply_count) `shouldEventuallyReturn` True
+    ((> n) <$> c_simplex_model_test_apply_count) `shouldEventuallyReturn` True
 
 testOneWriter :: HasCallStack => TestParams -> IO ()
 testOneWriter =
@@ -183,6 +184,10 @@ testStoreSchedules = withOpenStore $ do
   front <- c_chat_model_front
   c_chat_model_swap `shouldReturn` 0
   c_chat_model_front `shouldReturn` front
+  applyWrites [MWPut 0 i (block i) | i <- [0, 22, 27]]
+  applyWrites [MWDelete 0 0]
+  c_chat_model_swap `shouldReturn` 1
+  mapM frontBlock [0, 22, 27] `shouldReturn` [Nothing, Just (block 22), Just (block 27)]
   forM_ [1, 2, 3] $ \i -> do
     applyWrites [MWPut 0 i (block i)]
     c_chat_model_swap `shouldReturn` 1
@@ -218,12 +223,29 @@ testStoreRefusedSwap :: IO ()
 testStoreRefusedSwap = withOpenStore $ withSeen $ \seen -> do
   applyWrites [MWPut 0 1 (block 1)]
   waitWake seen `shouldReturn` 1
-  c_chat_model_test_lock_delay 500000
+  c_simplex_model_test_lock_delay 500000
   batch <- async $ applyWrites [MWPut 0 1 (block 1)]
   threadDelay 100000
   c_chat_model_swap `shouldReturn` (-1)
   wait batch
-  c_chat_model_test_lock_delay 0
+  c_simplex_model_test_lock_delay 0
+  canceller <- async $ threadDelay 1000000 >> c_chat_model_wait_cancel
+  waitWake seen `shouldReturn` 1
+  cancel canceller
+  c_chat_model_swap `shouldReturn` 1
+  frontBlock 1 `shouldReturn` Just (block 1)
+
+testStoreRefusedSwapAtClose :: IO ()
+testStoreRefusedSwapAtClose = withModelStore $ withSeen $ \seen -> do
+  c_chat_model_open rootTypeCount `shouldReturn` 0
+  applyWrites [MWPut 0 1 (block 1)]
+  waitWake seen `shouldReturn` 1
+  c_simplex_model_test_lock_delay 500000
+  closing <- async c_chat_model_close_safe
+  threadDelay 100000
+  c_chat_model_swap `shouldReturn` (-1)
+  wait closing
+  c_simplex_model_test_lock_delay 0
   canceller <- async $ threadDelay 1000000 >> c_chat_model_wait_cancel
   waitWake seen `shouldReturn` 1
   cancel canceller
@@ -232,7 +254,7 @@ testStoreRefusedSwap = withOpenStore $ withSeen $ \seen -> do
 
 testStoreConcurrent :: IO ()
 testStoreConcurrent = withOpenStore $ do
-  c_chat_model_test_lock_delay 1000
+  c_simplex_model_test_lock_delay 1000
   swaps <- newIORef (0 :: Int)
   lastValue <- newIORef 0
   done <- newIORef False
@@ -256,7 +278,7 @@ testStoreConcurrent = withOpenStore $ do
   writeIORef done True
   c_chat_model_wait_cancel
   wait reader
-  c_chat_model_test_lock_delay 0
+  c_simplex_model_test_lock_delay 0
   _ <- c_chat_model_swap
   fmap (fst . blockValues) <$> frontBlock 1 `shouldReturn` Just 2000
   readIORef swaps >>= (`shouldSatisfy` (>= 500))
@@ -268,9 +290,12 @@ testStoreEventFd = withOpenStore $ do
   fd `shouldSatisfy` (>= 0)
   _ <- readCount fd
   applyWrites [MWPut 0 1 (block 1)]
+  c_chat_model_swap `shouldReturn` 1
+  readCount fd `shouldReturn` Nothing
+  applyWrites [MWPut 0 1 (block 2)]
   readCount fd >>= (`shouldSatisfy` maybe False (>= 1))
   c_chat_model_swap `shouldReturn` 1
-  applyWrites [MWPut 0 1 (block 1)]
+  applyWrites [MWPut 0 1 (block 2)]
   readCount fd `shouldReturn` Nothing
   where
     readCount :: CInt -> IO (Maybe Word64)
@@ -332,4 +357,6 @@ foreign import ccall safe "chat_model_wait" c_chat_model_wait :: Ptr Int64 -> Pt
 
 foreign import ccall unsafe "chat_model_wait_cancel" c_chat_model_wait_cancel :: IO ()
 
-foreign import ccall unsafe "chat_model_test_apply_count" c_chat_model_test_apply_count :: IO Word64
+foreign import ccall safe "chat_model_close" c_chat_model_close_safe :: IO ()
+
+foreign import ccall unsafe "simplex_model_test_apply_count" c_simplex_model_test_apply_count :: IO Word64

@@ -371,14 +371,20 @@ int chat_model_open(uint32_t typeCount) {
     }
     store.writerOpen = true;
   }
+  bool pending = store.changed.count > 0;
   unlock(&store.lock);
+  if (pending && !EXCHANGE(&store.wakePending, true)) wake();
   return r;
 }
 
 void chat_model_close(void) {
   lock(&store.lock);
   store.writerOpen = false;
+  uint32_t delay = LOAD(&store.testLockDelayUs);
+  if (delay > 0) sleep_us(delay);
+  bool pending = store.changed.count > 0;
   unlock(&store.lock);
+  if (pending && !EXCHANGE(&store.wakePending, true)) wake();
 }
 
 const uint8_t *chat_model_lookup(uint32_t type, int64_t id, uint32_t *size) {
@@ -457,9 +463,9 @@ int chat_model_event_fd(void) {
 }
 #endif
 
-void chat_model_test_lock_delay(uint32_t us) { STORE(&store.testLockDelayUs, us); }
+void simplex_model_test_lock_delay(uint32_t us) { STORE(&store.testLockDelayUs, us); }
 
-void chat_model_test_reset(void) {
+void simplex_model_test_reset(void) {
   lock(&store.lock);
   for (int i = 0; i < 2; i++) {
     for (uint32_t n = 0; n < store.v[i].nchunks; n++) free(store.v[i].chunks[n].base);
@@ -481,7 +487,7 @@ void chat_model_test_reset(void) {
   unlock(&store.lock);
 }
 
-uint64_t chat_model_test_apply_count(void) {
+uint64_t simplex_model_test_apply_count(void) {
   lock(&store.lock);
   uint64_t n = store.applyCount;
   unlock(&store.lock);

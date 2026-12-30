@@ -76,6 +76,20 @@ class ModelStoreTest {
   }
 
   @Test
+  fun readsNewBufferOfChunkNumberGivenNewId() {
+    swapTo(1, listOf(1), setOf(1), listOf())
+    onMain { ModelStore.attach() }
+    val (_, _, first) = fixture.values[0]
+    val (_, second, secondBlock) = fixture.values[1]
+    val chunk = fixture.chunks[0].copyOf()
+    val off = (0..chunk.size - first.size).first { i -> first.indices.all { chunk[i + it] == first[it] } }
+    secondBlock.copyInto(chunk, off)
+    swapTo(1, listOf(3), setOf(3), listOf(ModelLayout.TYPE_SUBS_TOTAL to 0L), listOf(chunk))
+    onMain { ModelStore.swap() }
+    assertEquals(second, onMain { SubsTotalModel.value })
+  }
+
+  @Test
   fun shortBlockReadsAsAbsent() {
     val chunk = fixture.chunks[0].copyOf()
     val b = ByteBuffer.wrap(chunk).order(ByteOrder.nativeOrder())

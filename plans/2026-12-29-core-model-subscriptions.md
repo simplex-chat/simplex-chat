@@ -203,10 +203,10 @@ int chat_model_event_fd(void);         // an eventfd, written at each wake; crea
 void chat_model_wake_main_queue(void (*swap)(void *));
 #endif
 
-// the core's tests, through FFI
-void chat_model_test_lock_delay(uint32_t us);
-uint64_t chat_model_test_apply_count(void);
-void chat_model_test_reset(void);
+// the core's tests, through FFI; outside chat_*, so that no export list of the apps' libraries names them
+void simplex_model_test_lock_delay(uint32_t us);
+uint64_t simplex_model_test_apply_count(void);
+void simplex_model_test_reset(void);
 
 #endif
 ```
@@ -817,14 +817,20 @@ int chat_model_open(uint32_t typeCount) {
     }
     store.writerOpen = true;
   }
+  bool pending = store.changed.count > 0;
   unlock(&store.lock);
+  if (pending && !EXCHANGE(&store.wakePending, true)) wake();      // after a swap refused during the open
   return r;
 }
 
 void chat_model_close(void) {
   lock(&store.lock);
   store.writerOpen = false;
+  uint32_t delay = LOAD(&store.testLockDelayUs);
+  if (delay > 0) sleep_us(delay);
+  bool pending = store.changed.count > 0;
   unlock(&store.lock);
+  if (pending && !EXCHANGE(&store.wakePending, true)) wake();      // after a swap refused during the close
 }
 
 const uint8_t *chat_model_lookup(uint32_t type, int64_t id, uint32_t *size) {   // the writer only
@@ -903,9 +909,9 @@ int chat_model_event_fd(void) {
 }
 #endif
 
-void chat_model_test_lock_delay(uint32_t us) { STORE(&store.testLockDelayUs, us); }
+void simplex_model_test_lock_delay(uint32_t us) { STORE(&store.testLockDelayUs, us); }
 
-void chat_model_test_reset(void) {                     // the store as before the first chat_model_open
+void simplex_model_test_reset(void) {                  // the store as before the first chat_model_open
   lock(&store.lock);
   for (int i = 0; i < 2; i++) {
     for (uint32_t n = 0; n < store.v[i].nchunks; n++) free(store.v[i].chunks[n].base);
@@ -927,7 +933,7 @@ void chat_model_test_reset(void) {                     // the store as before th
   unlock(&store.lock);
 }
 
-uint64_t chat_model_test_apply_count(void) {
+uint64_t simplex_model_test_apply_count(void) {
   lock(&store.lock);
   uint64_t n = store.applyCount;
   unlock(&store.lock);
@@ -960,15 +966,13 @@ runModelWriter = do
           totals <- currentSubsTotal smpAgent usersHidden activeId
           if Just totals == last_ then retry else pure totals
         applyWrites . (: []) . MWPut (rootTypeId RTSubsTotal) 0 =<< encodeBlock t
+        threadDelay 100000
       stopped = do
         tid <- myThreadId
         atomically $ readTVar modelWriterAsync >>= mapM_ (\w -> when (asyncThreadId w == tid) $ writeTVar modelWriterAsync Nothing)
-  liftIO $ c_chat_model_open rootTypeCount >>= \case
-    0 ->
-      forever writeChange
-        `E.catch` (\(e :: E.SomeException) -> logError $ "model writer stopped: " <> tshow e)
-        `E.finally` (c_chat_model_close >> stopped)
-    r -> logError ("chat model is open by another writer: " <> tshow r) >> stopped
+  liftIO $ E.bracket (c_chat_model_open rootTypeCount) (\r -> when (r == 0) c_chat_model_close >> stopped) $ \case
+    0 -> forever writeChange `E.catch` (\(e :: E.SomeException) -> logError $ "model writer stopped: " <> tshow e)
+    r -> logError ("chat model is open by another writer: " <> tshow r)
 
 currentSubsTotal :: AgentClient -> TVar (Map UserId Bool) -> Maybe UserId -> STM SubsTotal
 currentSubsTotal a hiddenVar activeId = do
@@ -1033,6 +1037,9 @@ The offsets are those of `chat_model_write` (section 1.3); `BU` is `Data.ByteStr
   `currentSubs` and `smpClients` (section 4.1) are read, and `retry` is called while the totals equal the stored ones;
   the STM runtime runs the transaction again after a write of any of these variables. At the first run, nothing is
   stored, or the totals of an earlier writer are, and the totals are written when they differ.
+- After each write the writer waits 100 ms before its next transaction, so that a burst of changes, such as the
+  subscriptions of thousands of connections at a start, is counted once per 100 ms and not once per change,
+  as each count reads every session of the agent.
 - The stored totals are read back from C each time (`lookupSubsTotal`), not kept in the Haskell heap.
 - Blocks are multiples of 16 bytes (`encodeBlock`), so each block's offset in the buffer stays 16-aligned.
   The memory of `BI.create` and `allocaBytesAligned` is pinned, so it stays in place during the safe call;
@@ -1041,7 +1048,9 @@ The offsets are those of `chat_model_write` (section 1.3); `BU` is `Data.ByteStr
   store, clears `modelWriterAsync` and ends, so the next start of the chat runs a writer again.
   A writer that continued after a failed batch would retry the same batch at once, without an STM wait.
   The cancel at a stop is an asynchronous exception, which is not caught by the `catch` of UnliftIO:
-  only `finally` runs, and nothing is logged.
+  only the release of `bracket` runs, and nothing is logged.
+  `chat_model_open` is the acquisition of `bracket`, which is masked, so a cancel during the open is raised once the
+  release is installed, and the store is closed.
 - `countedUserIds` is the rule of `Commands.hs:3864`: the active user, and every user without a view password.
 - The roots are an enumeration with an explicit case per root (`rootTypeId`), not a list of values of an existential
   type: each root's type id and block are found by its constructor.
@@ -1728,24 +1737,25 @@ a template that no CI job runs:
 | Checks | Test | Suite |
 |---|---|---|
 | update on a change | `testModelSubsTotal`: alice with `/_start main=on model=on` connects to bob; the `SubsTotal` read as the apps read it (swap, then the front's block, `peek`) becomes equal to the response to `/get subs total 1`, with `hasSession`; alice deletes bob: the front's active subscriptions decrease, without a command | core, `/Core model/` |
-| update on a change | `testModelWritesOnChange`: after the totals settle, `chat_model_test_apply_count` stays the same for 2 s; a new contact: it grows | core |
+| update on a change | `testModelWritesOnChange`: after the totals settle, `simplex_model_test_apply_count` stays the same for 2 s; a new contact: it grows | core |
 | users counted | `testHiddenUserSubsTotal`: two users with contacts; the second hidden: `/get subs total` and the model exclude its subscriptions; it made active: both include them; unhidden, then deleted: the totals and `usersHidden` match `getUsers` after each command | core, `/SimpleX chat client/direct tests/multiple users/`, beside `testUserPrivacy` (`ChatTests/Direct.hs:164`) |
 | users counted | `countedUserIds`: a hidden active user, a hidden other user, a visible user, no active user | core, unit |
 | no database read | `testSubsTotalClosedStore`: after `chatCloseStore`, `/get subs total 1` returns the totals; on master it returns a database error, as it reads the users (Commands.hs:3863) | core, `/Mobile API Tests/` |
 | controlled phone | `SubscriptionIndicatorTest`, with the percentage shown and the model holding the fixture's totals: with `currentRemoteHost` set, the indicator sends `/get subs total` to that host through the seam `chatSendRemoteCmdRetry` and shows "%", not the model's "75%"; without it, it sends nothing and shows "75%" | Kotlin desktopTest |
-| store and readers | `testStoreSchedules`, through the C functions with blocks of type 0 and ids above 0: a swap without changes returns 0 and keeps the front; write x, swap, write y, swap: both versions hold x and y (catch-up); delete id 1, insert id 2, swap: 1 absent, 2 read by its id, also when its block took 1's; `notified` unchanged by a later batch; a block over 32 KiB replaced four times with other sizes: the front's chunk count grows by at most 2, as freed chunk numbers are reused, and new chunk ids appear; an equal PUT: `chat_model_swap` returns 0; 20 ids inserted and 10 deleted: every remaining id found (index growth and backward shift) | core, `/Core model/store/` |
-| store and readers | `testStoreRefusedSwap`: write x; the test's first `chat_model_wait`, with counts of 0, returns 1 and records the store's counts; with `chat_model_test_lock_delay(500 000)`, a batch of an equal PUT on a thread; 100 ms later `chat_model_swap` returns -1, as the batch has taken the lock by then and holds it 400 ms more; after the batch, the second `chat_model_wait` returns 1, not the 0 of a cancel that the test makes 1 s later, and `chat_model_swap` returns 1 with x. Without the wake of step 7 for earlier changes, the second wait returns 0 | core |
-| store and readers | `testStoreConcurrent`: with `chat_model_test_lock_delay(1000)`, a writer thread applies 2 000 batches, each a 16-byte block of two equal 64-bit values `n`, back to back; a bound thread, as the main thread, swaps on each return of `chat_model_wait`: every front read has two equal values, never lower than the previous front's; the last front has the last `n`; at least 500 swaps succeed. Without the swap request, a batch follows the previous one within microseconds and holds the lock for 1 ms, so most swaps are refused | core |
+| store and readers | `testStoreSchedules`, through the C functions with blocks of type 0: a swap without changes returns 0 and keeps the front; ids 0, 22 and 27, which share home slot 0 of 16, written, 0 deleted, swap: 22 and 27 found (backward shift); write x, swap, write y, swap: both versions hold x and y (catch-up); delete id 1, insert id 2, swap: 1 absent, 2 read by its id, also when its block took 1's; `notified` unchanged by a later batch; a block over 32 KiB replaced four times with other sizes: the front's chunk count grows by at most 2, as freed chunk numbers are reused, and new chunk ids appear; an equal PUT: `chat_model_swap` returns 0; 20 ids inserted and 10 deleted: every remaining id found (index growth and backward shift) | core, `/Core model/store/` |
+| store and readers | `testStoreRefusedSwap`: write x; the test's first `chat_model_wait`, with counts of 0, returns 1 and records the store's counts; with `simplex_model_test_lock_delay(500 000)`, a batch of an equal PUT on a thread; 100 ms later `chat_model_swap` returns -1, as the batch has taken the lock by then and holds it 400 ms more; after the batch, the second `chat_model_wait` returns 1, not the 0 of a cancel that the test makes 1 s later, and `chat_model_swap` returns 1 with x. Without the wake of step 7 for earlier changes, the second wait returns 0 | core |
+| store and readers | `testStoreRefusedSwapAtClose`: as `testStoreRefusedSwap`, with `chat_model_close` on the thread in place of the batch: the swap refused during the close is followed by a wake. Without the wake of `chat_model_close`, the second wait returns 0 | core |
+| store and readers | `testStoreConcurrent`: with `simplex_model_test_lock_delay(1000)`, a writer thread applies 2 000 batches, each a 16-byte block of two equal 64-bit values `n`, back to back; a bound thread, as the main thread, swaps on each return of `chat_model_wait`: every front read has two equal values, never lower than the previous front's; the last front has the last `n`; at least 500 swaps succeed. Without the swap request, a batch follows the previous one within microseconds and holds the lock for 1 ms, so most swaps are refused | core |
 | store and readers | `testOneWriter`: a second `chat_model_open` returns -1; `/_start model=on` on a second controller leaves its writer ended and `modelWriterAsync` empty; after `/_stop` of the first, a restart of the second starts its writer | core |
 | store and readers | `testWriterError`: a chat started with `model=on`; the test calls `chat_model_close`, then connects a contact: the writer's batch returns -2, the writer ends and `modelWriterAsync` becomes empty; after `/_stop` and `/_start main=on model=on`, the model's totals equal `/get subs total 1` | core |
 | struct round trip | `testSubsTotalStorable`, QuickCheck with `instance Arbitrary SubsTotal` in `tests/ModelTests.hs`, `SubsTotal <$> (SMPServerSubs <$> arbitrary <*> arbitrary) <*> arbitrary`: `peek` after `poke` is the identity; equal values give equal blocks; the bytes after `has_session` are zero | core, `/Core model/struct/` |
 | store and readers | `/Core model/app fixtures/`: through the store's C functions, three `SubsTotal` blocks of type 0, `SubsTotal {SMPServerSubs 3 1, True}` at id 0, `SubsTotal {SMPServerSubs 5 0, True}` and `SubsTotal {SMPServerSubs 0 2, False}` at two ids found by the test whose slots of `slot_of(id, 15)` are also 0, so that they take slots 0, 1 and 2, and every block has a non-zero byte; `tests/fixtures/api/model/subs-total.json`, an object with `values`, an array of `{"id": ..., "json": ..., "block": base64}`, and `chunks`, the front's chunks after a swap, each `{"size": ..., "bytes": base64}` with the bytes cut after the last non-zero byte, padded with zeros to `size` by the Kotlin test; the JSON built in the test as `J.object ["subs" .= subs, "hasSession" .= hasSession]`, written with `writeApiFixture` (`ChatTests/Utils.hs:1033`); the pattern is added to the recording tests of the CI guide (scripts/ci/README.md, core) | core recording |
 | Kotlin's constants | `ModelReadersTest`: `SubsTotalModel`'s reader on each fixture block, and `ModelStore.block(0, id)` for each id on the recorded chunks, give the fixture's JSON decoded as `SubsTotal`; the entries in slots 1 and 2 make a wrong `ENTRY_SIZE` or entry field fail it. `TABLE_SIZE` multiplies a type id, so it is checked once a second type exists; a `SUBS_TOTAL_SIZE` above 32 fails the read of the 32-byte blocks, and a lower one only weakens the minimum | Kotlin desktopTest |
 | Swift's struct | `ModelReadersTests`: each fixture block loaded as `chat_model_subs_total` gives the JSON decoded with `JSONDecoder` | iOS SimpleX Unit Tests |
-| store and readers | `ModelStoreTest`: with the `chatModelSwap` seam returning arrays built from the fixture's chunks: the app passes the ids of the chunks it holds, and keeps their buffers when the swap returns none for them; a swap raises the version of `SubsTotalModel` only when its key is notified; `value` is decoded once per version; a block shorter than 24 bytes reads as absent; `swap()` off the main thread fails its assertion; a wake returned to a desktop waiter after `stopModelWake` calls no `chatModelSwap`. The probe past a used slot is checked by `ModelReadersTest`, on the fixture's colliding ids | Kotlin desktopTest |
+| store and readers | `ModelStoreTest`: with the `chatModelSwap` seam returning arrays built from the fixture's chunks: the app passes the ids of the chunks it holds, and keeps their buffers when the swap returns none for them; a swap raises the version of `SubsTotalModel` only when its key is notified; `value` is decoded once per version; a block shorter than 24 bytes reads as absent; `swap()` off the main thread fails its assertion; a wake returned to a desktop waiter after `stopModelWake` calls no `chatModelSwap`; a chunk number given a new id with a new buffer reads its block from the new buffer. The probe past a used slot is checked by `ModelReadersTest`, on the fixture's colliding ids | Kotlin desktopTest |
 | store and readers | `testModelSubsTotal` in SnapshotTests: after `waitUntilChatActive`, `SubsTotalModel.shared.value` is set within 10 s | iOS, the macOS job with the core |
 | store and readers | `scripts/ci/desktop-linux/jni-test.java`: with a user created and `/_start main=on model=on`, `chatModelWait` with its counts and `chatModelSwap` under `-Xcheck:jni`, and the `SubsTotal` block read from the returned buffers | desktop-linux |
-| Android wake, C side | `testStoreEventFd`: after `chat_model_event_fd`, a batch with a change makes an 8-byte read of the fd return a count of at least 1; after a swap, a batch whose writes are all dropped leaves the count at 0, so a non-blocking read fails with `EAGAIN` | core, Linux |
+| Android wake, C side | `testStoreEventFd`: after `chat_model_event_fd`, a batch with a change and a swap leave the count at 0, as the swap reads it; a second batch with a change makes an 8-byte read of the fd return a count of at least 1; after a swap, a batch whose writes are all dropped leaves the count at 0, so a non-blocking read fails with `EAGAIN` | core, Linux |
 | Android wake, app | `check_indicator` of the android-emu smoke test, above: an element's label is exactly "100%" after a 1-time link is created, and none before; an exception in the listener ends the app on its main thread, which fails the final check `app_running` with the crash from logcat (`smoke-test.sh:85-90`, :365) | android-emu, linux-apps |
 
 Shared changes of the tests:
@@ -1757,7 +1767,7 @@ modelStoreLock = unsafePerformIO $ newMVar ()
 {-# NOINLINE modelStoreLock #-}
 
 withModelStore :: IO a -> IO a
-withModelStore test = withMVar modelStoreLock $ \_ -> c_chat_model_test_reset >> c_chat_model_test_lock_delay 0 >> test
+withModelStore test = withMVar modelStoreLock $ \_ -> c_simplex_model_test_reset >> c_simplex_model_test_lock_delay 0 >> test
 
 startWithModel :: HasCallStack => TestCC -> IO ()     -- the chat of a test client restarted with the model
 startWithModel cc = do
@@ -1775,7 +1785,7 @@ modelSubsTotal = do
 ```
 
 - Every test that opens the store or starts a chat with `model=on` runs in `withModelStore`: the suite runs in
-  parallel (`Test.hs:87`) and the store is one per process. `chat_model_test_reset`, a test function of the store,
+  parallel (`Test.hs:87`) and the store is one per process. `simplex_model_test_reset`, a test function of the store,
   frees both versions and returns the store to its state before the first open, so each test starts from the same
   store and the recorded chunks of the fixture do not depend on the tests run before it; tests stop their chats
   inside the lock.
@@ -1836,10 +1846,11 @@ flowchart LR
    4. the writer, `model=on`, the Bot API docs and the libraries' start commands; `testModelSubsTotal`,
       `testModelWritesOnChange`, `testOneWriter`, `testWriterError`, the model's part of `testHiddenUserSubsTotal`;
       the seven names of section 4.6 in libsimplex.dll.def.
-      The store's test functions, `chat_model_test_lock_delay`, `chat_model_test_apply_count` and
-      `chat_model_test_reset`, are left out of the .def file;
-      elsewhere they are exported by the rules of section 4.6: `chat_*` of the version script on Android,
-      `_chat_*` of exported_symbols.txt on iOS, all global symbols on Linux and macOS.
+      The store's test functions, `simplex_model_test_lock_delay`, `simplex_model_test_apply_count` and
+      `simplex_model_test_reset`, are named outside `chat_*`, so that neither the version script of Android
+      (`chat_*`) nor the export list of iOS (`_chat_*`) exports them, and libsimplex.dll.def does not list them;
+      the Linux and macOS libraries export all global symbols, these included.
+      The core's tests call them inside the same executable.
       From this commit the store is referenced by the writer, so it is linked into every core; before the apps' code,
       every core is built from this commit on the fork's working branch:
 

@@ -6,7 +6,7 @@
 
 module Simplex.Chat.Model where
 
-import Control.Concurrent (myThreadId)
+import Control.Concurrent (myThreadId, threadDelay)
 import Control.Concurrent.STM (retry)
 import Control.Logger.Simple (logError)
 import Control.Monad (foldM_, forever, unless, when)
@@ -54,15 +54,13 @@ runModelWriter = do
           totals <- currentSubsTotal smpAgent usersHidden activeId
           if Just totals == last_ then retry else pure totals
         applyWrites . (: []) . MWPut (rootTypeId RTSubsTotal) 0 =<< encodeBlock t
+        threadDelay 100000
       stopped = do
         tid <- myThreadId
         atomically $ readTVar modelWriterAsync >>= mapM_ (\w -> when (asyncThreadId w == tid) $ writeTVar modelWriterAsync Nothing)
-  liftIO $ c_chat_model_open rootTypeCount >>= \case
-    0 ->
-      forever writeChange
-        `E.catch` (\(e :: E.SomeException) -> logError $ "model writer stopped: " <> tshow e)
-        `E.finally` (c_chat_model_close >> stopped)
-    r -> logError ("chat model is open by another writer: " <> tshow r) >> stopped
+  liftIO $ E.bracket (c_chat_model_open rootTypeCount) (\r -> when (r == 0) c_chat_model_close >> stopped) $ \case
+    0 -> forever writeChange `E.catch` (\(e :: E.SomeException) -> logError $ "model writer stopped: " <> tshow e)
+    r -> logError ("chat model is open by another writer: " <> tshow r)
 
 currentSubsTotal :: AgentClient -> TVar (Map UserId Bool) -> Maybe UserId -> STM SubsTotal
 currentSubsTotal a hiddenVar activeId = do

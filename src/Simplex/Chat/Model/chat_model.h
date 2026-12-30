@@ -88,8 +88,8 @@ int chat_model_event_fd(void);
 void chat_model_wake_main_queue(void (*swap)(void *));
 #endif
 
-void chat_model_test_lock_delay(uint32_t us);
-uint64_t chat_model_test_apply_count(void);
-void chat_model_test_reset(void);
+void simplex_model_test_lock_delay(uint32_t us);
+uint64_t simplex_model_test_apply_count(void);
+void simplex_model_test_reset(void);
 
 #endif

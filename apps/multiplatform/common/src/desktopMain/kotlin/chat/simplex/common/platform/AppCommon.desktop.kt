@@ -5,8 +5,10 @@ import chat.simplex.common.simplexWindowState
 import chat.simplex.common.views.call.RcvCallInvitation
 import chat.simplex.common.views.database.deleteOldChatArchive
 import chat.simplex.common.views.helpers.*
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import java.util.*
 import chat.simplex.res.*
@@ -25,7 +27,7 @@ actual fun isUiUpdateRunning(): Boolean = runningUiUpdateDir() != null
 actual fun isMainThread(): Boolean = java.awt.EventQueue.isDispatchThread()
 
 private val waiter = AtomicReference<AtomicBoolean?>(null)
-private val main = CoroutineScope(Dispatchers.Main)
+private val main = CoroutineScope(SupervisorJob() + Dispatchers.Main + CoroutineExceptionHandler { _, e -> Log.e(TAG, "model swap: ${e.stackTraceToString()}") })
 
 actual fun startModelWake() {
   val stop = AtomicBoolean(false)
