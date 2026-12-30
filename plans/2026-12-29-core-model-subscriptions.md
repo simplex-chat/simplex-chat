@@ -1699,9 +1699,9 @@ a template that no CI job runs:
 | users counted | `countedUserIds`: a hidden active user, a hidden other user, a visible user, no active user | core, unit |
 | no database read | `testSubsTotalClosedStore`: after `chatCloseStore`, `/get subs total 1` returns the totals; on master it returns a database error, as it reads the users (Commands.hs:3863) | core, `/Mobile API Tests/` |
 | controlled phone | `SubscriptionIndicatorTest`: with `currentRemoteHost` set, the indicator sends `/get subs total` to that host (recorded responses); without it, sends nothing and shows `SubsTotalModel.value` (seams) | Kotlin desktopTest |
-| store and readers | `testStoreSchedules`, through the C functions with blocks of type 0 and ids above 0: a swap without changes returns 0 and keeps the front; write x, swap, write y, swap: both versions hold x and y (catch-up); delete id 1, insert id 2, swap: 1 absent, 2 read by its id, also when its block took 1's; `notified` unchanged by a later batch; a block over 32 KiB replaced: the same chunk number, another id; an equal PUT: `chat_model_swap` returns 0; 20 ids inserted and 10 deleted: every remaining id found (index growth and backward shift) | core, `/Core model/store/` |
+| store and readers | `testStoreSchedules`, through the C functions with blocks of type 0 and ids above 0: a swap without changes returns 0 and keeps the front; write x, swap, write y, swap: both versions hold x and y (catch-up); delete id 1, insert id 2, swap: 1 absent, 2 read by its id, also when its block took 1's; `notified` unchanged by a later batch; a block over 32 KiB replaced four times with other sizes: the front's chunk count grows by at most 2, as freed chunk numbers are reused, and new chunk ids appear; an equal PUT: `chat_model_swap` returns 0; 20 ids inserted and 10 deleted: every remaining id found (index growth and backward shift) | core, `/Core model/store/` |
 | store and readers | `testStoreRefusedSwap`: write x; the test's first `chat_model_wait`, with counts of 0, returns 1 and records the store's counts; with `chat_model_test_lock_delay(50 000)`, a batch of an equal PUT on a thread; 10 ms later `chat_model_swap` returns -1; after the batch, the second `chat_model_wait` returns 1, not the 0 of a cancel that the test makes 1 s later, and `chat_model_swap` returns 1 with x. Without the wake of step 7 for earlier changes, the second wait returns 0 | core |
-| store and readers | `testStoreConcurrent`: with `chat_model_test_lock_delay(1000)`, a writer thread applies 2 000 batches, each a block of `SubsTotal` with `ssActive = ssPending = n`, back to back; a bound thread, as the main thread, swaps on each return of `chat_model_wait`: every front read has `ssActive == ssPending`, never lower than the previous front's; the last front has the last `n`; at least 500 swaps succeed. Without the swap request, a batch follows the previous one within microseconds and holds the lock for 1 ms, so most swaps are refused | core |
+| store and readers | `testStoreConcurrent`: with `chat_model_test_lock_delay(1000)`, a writer thread applies 2 000 batches, each a 16-byte block of two equal 64-bit values `n`, back to back; a bound thread, as the main thread, swaps on each return of `chat_model_wait`: every front read has two equal values, never lower than the previous front's; the last front has the last `n`; at least 500 swaps succeed. Without the swap request, a batch follows the previous one within microseconds and holds the lock for 1 ms, so most swaps are refused | core |
 | store and readers | `testOneWriter`: a second `chat_model_open` returns -1; `/_start model=on` on a second controller leaves its writer ended and `modelWriterAsync` empty; after `/_stop` of the first, a restart of the second starts its writer | core |
 | store and readers | `testWriterError`: a chat started with `model=on`; the test calls `chat_model_close`, then connects a contact: the writer's batch returns -2, the writer ends and `modelWriterAsync` becomes empty; after `/_stop` and `/_start main=on model=on`, the model's totals equal `/get subs total 1` | core |
 | struct round trip | `testSubsTotalStorable`, QuickCheck with `instance Arbitrary SubsTotal` in `tests/ModelTests.hs`, `SubsTotal <$> (SMPServerSubs <$> arbitrary <*> arbitrary) <*> arbitrary`: `peek` after `poke` is the identity; equal values give equal blocks; the bytes after `has_session` are zero | core, `/Core model/struct/` |
@@ -1723,14 +1723,14 @@ modelStoreLock = unsafePerformIO $ newMVar ()
 {-# NOINLINE modelStoreLock #-}
 
 withModelStore :: IO a -> IO a
-withModelStore test = withMVar modelStoreLock $ \_ -> drain >> c_chat_model_test_lock_delay 0 >> test
-  where
-    drain = c_chat_model_swap >>= \r -> unless (r == 0) drain
+withModelStore test = withMVar modelStoreLock $ \_ -> c_chat_model_test_reset >> c_chat_model_test_lock_delay 0 >> test
 ```
 
 - Every test that opens the store or starts a chat with `model=on` runs in `withModelStore`: the suite runs in
-  parallel (`Test.hs:87`) and the store is one per process. The drain swaps until no change is left, so a test starts
-  with an empty `changed`; tests delete the entities they add, other than id 0, and stop their chats inside the lock.
+  parallel (`Test.hs:87`) and the store is one per process. `chat_model_test_reset`, a test function of the store,
+  frees both versions and returns the store to its state before the first open, so each test starts from the same
+  store and the recorded chunks of the fixture do not depend on the tests run before it; tests stop their chats
+  inside the lock.
 - `testStartChatFixture` (`ChatTests/Direct.hs:1784-1787`) records `/_start main=on snd_files=on model=on` and
   `/_start main=on model=on` in place of today's two start commands, inside `withModelStore`.
 - `DatabaseBackupsTest.kt:51` and :54, and `DatabaseBackupsTests.swift:81` and :84, expect the new start texts.

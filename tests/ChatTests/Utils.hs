@@ -10,7 +10,7 @@ module ChatTests.Utils where
 
 import ChatClient
 import ChatTests.DBUtils
-import Control.Concurrent (newEmptyMVar, putMVar, takeMVar, threadDelay)
+import Control.Concurrent (MVar, newEmptyMVar, newMVar, putMVar, takeMVar, threadDelay, withMVar)
 import Control.Concurrent.Async (concurrently_, mapConcurrently_, race_, wait, withAsync)
 import Control.Concurrent.STM
 import Control.Monad (join, unless, when)
@@ -31,6 +31,8 @@ import Data.Maybe (fromMaybe)
 import Data.String
 import qualified Data.Text as T
 import Data.Time.Clock (NominalDiffTime, addUTCTime, getCurrentTime)
+import Data.Word (Word32)
+import Foreign.C.Types (CInt (..))
 import Simplex.Chat.Badges (BadgeProof (..), BadgeStatus, LocalBadge (..), ProofPresHeader (..))
 import Simplex.Chat.Controller (ChatConfig (..), ChatController (..), ChatError, ChatEvent (CEvtChatItemUpdated, CEvtNameMoved, CEvtNewChatItems, CEvtSndFileCompleteXFTP, CEvtSndFileError), storeCxt)
 import Simplex.Chat.Library.Commands (maxProfileImageSize)
@@ -59,6 +61,7 @@ import Simplex.Messaging.Version
 import System.Directory (doesFileExist)
 import System.Environment (lookupEnv)
 import System.Info (os)
+import System.IO.Unsafe (unsafePerformIO)
 import Test.Hspec hiding (it)
 import qualified Test.Hspec as Hspec
 import UnliftIO (timeout)
@@ -1132,3 +1135,16 @@ setItemAge :: TestCC -> String -> NominalDiffTime -> IO ()
 setItemAge cc ciId age = do
   ts <- addUTCTime (negate age) <$> getCurrentTime
   withCCTransaction cc $ \db -> DB.execute db "UPDATE chat_items SET item_ts = ?, created_at = ? WHERE chat_item_id = ?" (ts, ts, read ciId :: Int64)
+
+modelStoreLock :: MVar ()
+modelStoreLock = unsafePerformIO $ newMVar ()
+{-# NOINLINE modelStoreLock #-}
+
+withModelStore :: IO a -> IO a
+withModelStore test = withMVar modelStoreLock $ \_ -> c_chat_model_test_reset >> c_chat_model_test_lock_delay 0 >> test
+
+foreign import ccall unsafe "chat_model_test_reset" c_chat_model_test_reset :: IO ()
+
+foreign import ccall unsafe "chat_model_swap" c_chat_model_swap :: IO CInt
+
+foreign import ccall unsafe "chat_model_test_lock_delay" c_chat_model_test_lock_delay :: Word32 -> IO ()

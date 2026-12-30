@@ -19,6 +19,8 @@ extra-source-files:
     PRIVACY.md
     cabal.project
     src/Simplex/Chat/Image/DisplayP3-v4.icc
+    src/Simplex/Chat/Model/chat_model.c
+    src/Simplex/Chat/Model/chat_model.h
 
 flag swift
   description: Enable swift JSON format

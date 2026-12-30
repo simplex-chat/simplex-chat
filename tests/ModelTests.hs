@@ -1,13 +1,209 @@
+{-# LANGUAGE CPP #-}
+{-# LANGUAGE TupleSections #-}
+
 module ModelTests where
 
+import ChatTests.Utils (c_chat_model_swap, c_chat_model_test_lock_delay, withModelStore)
+import Control.Concurrent (threadDelay)
+import Control.Concurrent.Async (async, asyncBound, cancel, wait)
+import Control.Exception (bracket_)
+import Control.Monad (forM, forM_, unless, when)
+import qualified Data.ByteString as B
+import qualified Data.ByteString.Internal as BI
+import qualified Data.ByteString.Unsafe as BU
+import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
+import Data.Int (Int64)
 import qualified Data.Map.Strict as M
-import Simplex.Chat.Model (countedUserIds)
+import Data.Word (Word32)
+import Foreign.C.Types (CChar, CInt (..), CLLong (..))
+import Foreign.Marshal.Alloc (alloca)
+import Foreign.Marshal.Array (withArray)
+import Foreign.Ptr (Ptr, nullPtr, plusPtr)
+import Foreign.Storable (peek, peekByteOff, pokeByteOff)
+import Simplex.Chat.Model
+import Simplex.Chat.Model.Types
 import Test.Hspec
+#if defined(linux_HOST_OS)
+import Data.Word (Word64)
+import Foreign.C.Types (CSize (..))
+import System.Posix.Types (CSsize (..))
+#endif
 
 modelTests :: Spec
-modelTests =
+modelTests = do
   it "counts the active user and the users without a view password" $ do
     let hidden = M.fromList [(1, False), (2, True), (3, False), (4, True)]
     countedUserIds (Just 2) hidden `shouldBe` [2, 1, 3]
     countedUserIds (Just 1) hidden `shouldBe` [1, 3]
     countedUserIds Nothing hidden `shouldBe` [1, 3]
+  describe "store" $ do
+    it "swaps versions that both hold every change" testStoreSchedules
+    it "posts a wake after a refused swap while changes are not swapped" testStoreRefusedSwap
+    it "swaps while a writer applies batches back to back" testStoreConcurrent
+#if defined(linux_HOST_OS)
+    it "writes the eventfd at each wake with changes" testStoreEventFd
+#endif
+
+testStoreSchedules :: IO ()
+testStoreSchedules = withOpenStore $ do
+  front <- c_chat_model_front
+  c_chat_model_swap `shouldReturn` 0
+  c_chat_model_front `shouldReturn` front
+  forM_ [1, 2, 3] $ \i -> do
+    applyWrites [MWPut 0 i (block i)]
+    c_chat_model_swap `shouldReturn` 1
+  mapM frontBlock [1, 2, 3] `shouldReturn` map (Just . block) [1, 2, 3]
+  applyWrites [MWPut 0 4 (block 4)]
+  c_chat_model_swap `shouldReturn` 1
+  mapM frontBlock [1, 2, 3, 4] `shouldReturn` map (Just . block) [1, 2, 3, 4]
+  notifiedKeys `shouldReturn` [(0, 4)]
+  applyWrites [MWPut 0 5 (block 5)]
+  notifiedKeys `shouldReturn` [(0, 4)]
+  c_chat_model_swap `shouldReturn` 1
+  applyWrites [MWDelete 0 1, MWPut 0 6 (block 6)]
+  c_chat_model_swap `shouldReturn` 1
+  frontBlock 1 `shouldReturn` Nothing
+  frontBlock 6 `shouldReturn` Just (block 6)
+  applyWrites [MWPut 0 6 (block 6)]
+  c_chat_model_swap `shouldReturn` 0
+  firstChunks <- frontChunks
+  forM_ [40000, 48000, 56000, 64000] $ \size -> do
+    applyWrites [MWPut 0 7 (bigBlock size)]
+    c_chat_model_swap `shouldReturn` 1
+    frontBlock 7 `shouldReturn` Just (bigBlock size)
+  lastChunks <- frontChunks
+  length lastChunks `shouldSatisfy` (<= length firstChunks + 2)
+  filter (`notElem` map snd firstChunks) (map snd lastChunks) `shouldSatisfy` (not . null)
+  applyWrites [MWPut 0 i (block i) | i <- [100 .. 119]]
+  c_chat_model_swap `shouldReturn` 1
+  applyWrites [MWDelete 0 i | i <- [100, 102 .. 118]]
+  c_chat_model_swap `shouldReturn` 1
+  mapM frontBlock [100 .. 119] `shouldReturn` [if even i then Nothing else Just (block i) | i <- [100 .. 119]]
+  applyWrites [MWDelete 0 i | i <- [2 .. 7] <> [101, 103 .. 119]]
+  c_chat_model_swap `shouldReturn` 1
+
+testStoreRefusedSwap :: IO ()
+testStoreRefusedSwap = withOpenStore $ withSeen $ \seen -> do
+  applyWrites [MWPut 0 1 (block 1)]
+  waitWake seen `shouldReturn` 1
+  c_chat_model_test_lock_delay 50000
+  batch <- async $ applyWrites [MWPut 0 1 (block 1)]
+  threadDelay 10000
+  c_chat_model_swap `shouldReturn` (-1)
+  wait batch
+  c_chat_model_test_lock_delay 0
+  canceller <- async $ threadDelay 1000000 >> c_chat_model_wait_cancel
+  waitWake seen `shouldReturn` 1
+  cancel canceller
+  c_chat_model_swap `shouldReturn` 1
+  frontBlock 1 `shouldReturn` Just (block 1)
+  applyWrites [MWDelete 0 1]
+  c_chat_model_swap `shouldReturn` 1
+
+testStoreConcurrent :: IO ()
+testStoreConcurrent = withOpenStore $ do
+  c_chat_model_test_lock_delay 1000
+  swaps <- newIORef (0 :: Int)
+  lastValue <- newIORef 0
+  done <- newIORef False
+  writer <- async $ forM_ [1 .. 2000] $ \n -> applyWrites [MWPut 0 1 (block n)]
+  reader <- asyncBound $ withSeen $ \seen ->
+    let loop = do
+          _ <- waitWake seen
+          r <- c_chat_model_swap
+          when (r == 1) $ do
+            modifyIORef' swaps (+ 1)
+            Just b <- frontBlock 1
+            let (a, p) = blockValues b
+            a `shouldBe` p
+            prev <- readIORef lastValue
+            a `shouldSatisfy` (>= prev)
+            writeIORef lastValue a
+          finished <- readIORef done
+          unless finished loop
+     in loop
+  wait writer
+  writeIORef done True
+  c_chat_model_wait_cancel
+  wait reader
+  c_chat_model_test_lock_delay 0
+  _ <- c_chat_model_swap
+  fmap (fst . blockValues) <$> frontBlock 1 `shouldReturn` Just 2000
+  readIORef swaps >>= (`shouldSatisfy` (>= 500))
+  applyWrites [MWDelete 0 1]
+  c_chat_model_swap `shouldReturn` 1
+
+#if defined(linux_HOST_OS)
+testStoreEventFd :: IO ()
+testStoreEventFd = withOpenStore $ do
+  fd <- c_chat_model_event_fd
+  fd `shouldSatisfy` (>= 0)
+  _ <- readCount fd
+  applyWrites [MWPut 0 1 (block 1)]
+  readCount fd >>= (`shouldSatisfy` maybe False (>= 1))
+  c_chat_model_swap `shouldReturn` 1
+  applyWrites [MWPut 0 1 (block 1)]
+  readCount fd `shouldReturn` Nothing
+  applyWrites [MWDelete 0 1]
+  c_chat_model_swap `shouldReturn` 1
+  where
+    readCount :: CInt -> IO (Maybe Word64)
+    readCount fd = alloca $ \p -> do
+      n <- c_read fd p 8
+      if n == 8 then Just <$> peek p else pure Nothing
+
+foreign import ccall unsafe "chat_model_event_fd" c_chat_model_event_fd :: IO CInt
+
+foreign import ccall unsafe "read" c_read :: CInt -> Ptr Word64 -> CSize -> IO CSsize
+#endif
+
+withOpenStore :: IO a -> IO a
+withOpenStore = withModelStore . bracket_ (c_chat_model_open 1 `shouldReturn` 0) c_chat_model_close
+
+block :: Int64 -> B.ByteString
+block n = BI.unsafeCreate 16 $ \p -> pokeByteOff p 0 n >> pokeByteOff p 8 n
+
+bigBlock :: Int -> B.ByteString
+bigBlock size = B.replicate size (fromIntegral $ size `div` 1000)
+
+blockValues :: B.ByteString -> (Int64, Int64)
+blockValues b = BI.accursedUnutterablePerformIO $ BU.unsafeUseAsCString b $ \p -> (,) <$> peekByteOff p 0 <*> peekByteOff p 8
+
+frontBlock :: Int64 -> IO (Maybe B.ByteString)
+frontBlock eid = alloca $ \sizePtr -> do
+  p <- c_chat_model_front_block 0 (fromIntegral eid) sizePtr
+  if p == nullPtr then pure Nothing else Just <$> (peek sizePtr >>= \size -> B.packCStringLen (p, fromIntegral size))
+
+frontChunks :: IO [(CInt, CInt)]
+frontChunks = do
+  front <- c_chat_model_front
+  count <- c_chat_model_chunk_count front
+  forM [0 .. count - 1] $ \n -> alloca $ \sizePtr -> alloca $ \idPtr -> do
+    _ <- c_chat_model_chunk front n sizePtr idPtr
+    (n,) <$> peek idPtr
+
+notifiedKeys :: IO [(Word32, Int64)]
+notifiedKeys = alloca $ \countPtr -> do
+  p <- c_chat_model_notified countPtr
+  count <- peek countPtr
+  forM [0 .. fromIntegral count - 1] $ \i -> (,) <$> peekByteOff p (16 * i) <*> peekByteOff p (16 * i + 8)
+
+withSeen :: (Ptr Int64 -> IO a) -> IO a
+withSeen = withArray [0, 0]
+
+waitWake :: Ptr Int64 -> IO CInt
+waitWake seen = c_chat_model_wait seen (seen `plusPtr` 8)
+
+foreign import ccall unsafe "chat_model_front" c_chat_model_front :: IO CInt
+
+foreign import ccall unsafe "chat_model_chunk_count" c_chat_model_chunk_count :: CInt -> IO CInt
+
+foreign import ccall unsafe "chat_model_chunk" c_chat_model_chunk :: CInt -> CInt -> Ptr CInt -> Ptr CInt -> IO (Ptr CChar)
+
+foreign import ccall unsafe "chat_model_front_block" c_chat_model_front_block :: CInt -> CLLong -> Ptr CInt -> IO (Ptr CChar)
+
+foreign import ccall unsafe "chat_model_notified" c_chat_model_notified :: Ptr CInt -> IO (Ptr CChar)
+
+foreign import ccall safe "chat_model_wait" c_chat_model_wait :: Ptr Int64 -> Ptr Int64 -> IO CInt
+
+foreign import ccall unsafe "chat_model_wait_cancel" c_chat_model_wait_cancel :: IO ()
