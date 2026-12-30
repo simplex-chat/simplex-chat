@@ -16,5 +16,4 @@ UPDATE group_profiles SET group_domain_proof = NULL WHERE group_domain_proof IS 
 down_m20261230_name_proofs :: Text
 down_m20261230_name_proofs =
   [r|
-DO $$ BEGIN END $$;
 |]
