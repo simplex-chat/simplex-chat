@@ -934,7 +934,9 @@ runModelWriter = do
           totals <- currentSubsTotal smpAgent usersHidden activeId
           if Just totals == last_ then retry else pure totals
         applyWrites . (: []) . MWPut (rootTypeId RTSubsTotal) 0 =<< encodeBlock t
-      stopped = atomically $ writeTVar modelWriterAsync Nothing
+      stopped = do
+        tid <- myThreadId
+        atomically $ readTVar modelWriterAsync >>= mapM_ (\w -> when (asyncThreadId w == tid) $ writeTVar modelWriterAsync Nothing)
   liftIO $ c_chat_model_open rootTypeCount >>= \case
     0 ->
       forever writeChange
@@ -1190,19 +1192,18 @@ In `start` (:273-293), in the `mainApp` branch after `startCleanupManager` (:286
   ...
     startModelWriter = do
       writerAsync <- asks modelWriterAsync
-      readTVarIO writerAsync >>= \case
-        Nothing -> do
-          stored <- newEmptyTMVarIO
-          a <- async $ atomically (readTMVar stored) >> runModelWriter
-          atomically $ writeTVar writerAsync (Just a) >> putTMVar stored ()
-        _ -> pure ()
+      claimed <- newEmptyTMVarIO
+      a <- async $ atomically (readTMVar claimed) >>= \run -> when run runModelWriter
+      atomically $ readTVar writerAsync >>= \case
+        Nothing -> writeTVar writerAsync (Just a) >> putTMVar claimed True
+        Just _ -> putTMVar claimed False
 ```
 
-The writer runs only after its `Async` is stored, so the `Nothing` written by a writer that ends at once, such as one
-refused by `chat_model_open`, always follows the store; without the wait, the store could follow it and leave
-a finished writer registered, as the suite runs with `-N`.
-
-as `startCleanupManager` (:311-317). In `Core.hs:97`, the new argument is `False`.
+As `startCleanupManager` (:311-317) does, a running writer is kept. The check and the registration are one
+transaction, and the writer runs only once registered; a start that finds a writer registered leaves its own thread
+to end at once. The writer's `stopped` (section 3) clears the registration only while it holds the writer's own
+`Async`, so the `Nothing` of a writer that ends at once, such as one refused by `chat_model_open`, never removes
+another writer's registration, also with `-N` in the suite. In `Core.hs:97`, the new argument is `False`.
 
 `stopChatController` (:390-421): `modelWriterAsync` added to its pattern, and `cancelAsync modelWriterAsync`
 before `disconnectAgentClient smpAgent` (:394), so that no batch is written while the agent disconnects:
@@ -1687,7 +1688,7 @@ a template that no CI job runs:
 | Set-up | `scripts/ci/android/prefs.py` types `ShowSubscriptionPercentage` as a boolean (`TYPES`, :9), and `smoke-test.sh` starts the app with `ShowSubscriptionPercentage=true` (:326), the key of `networkShowSubscriptionPercentage` (`SimpleXAPI.kt:169`, :473), so the indicator shows its share of active subscriptions as text beside the title "Chats" (`ServersSummaryView.kt:123`, `ChatListView.kt:659-666`) |
 | Step | `check_indicator`, after the images and before the final crash check, in every case past onboarding: back to the chat list; no element's label is exactly "100%"; "Start new chat", then "Create 1-time link" (`NewChatSheet.kt:189`), then a wait for "Or show this code" (`NewChatView.kt:507`), shown once the link's queue exists on a server; back to the chat list |
 | Observed | an element's label becomes exactly "100%" within 30 s, the indicator's text with one active subscription and a session, where it read "%" with none |
-| Exact match | `find` and `wait` match a part of a label after removing all but letters and digits (`screen-tree.py:24-25`, 66-68), so a row's time today, such as "10:04 AM" (`ContactConnectionView.kt:56`, `ChatPreviewView.kt:424`), would match "100%". The step compares whole labels instead: `"$ui" text` prints each label with its spaces collapsed (`screen-tree.py:28-29`, 55-57), and `grep -qx '[0-9]*,[0-9]* 100%'` matches a whole line. This is chosen over an exact mode of `screen-tree.py` and `ui`, as it changes neither helper, and over the element beside "Chats", whose place depends on the toolbar's layout |
+| Exact match | `find` and `wait` match a part of a label after removing all but letters and digits (`screen-tree.py:24-25`, 66-68), so a row's time today, such as "10:04 AM" (`ContactConnectionView.kt:56`, `ChatPreviewView.kt:424`), would match "100%". The step compares whole labels instead: `"$ui" text` prints each label with its spaces collapsed (`screen-tree.py:28-29`, 55-57), and `grep -qx '[0-9]*,[0-9]* 100%'` matches a whole line. In both the precondition and the wait, the screen is read first, `out=$("$ui" text) \|\| fail "no screen"`, and then searched, `grep -qx '[0-9]*,[0-9]* 100%' <<< "$out"`, so a failed read fails the step and never passes the precondition (`smoke-test.sh:15` sets `pipefail`). This is chosen over an exact mode of `screen-tree.py` and `ui`, as it changes neither helper, and over the element beside "Chats", whose place depends on the toolbar's layout |
 | Why it fails without the wake | on Android the local indicator reads only `SubsTotalModel.value`, from the front version, which changes only at a swap; after the swap at start, a swap is run only by the main looper's listener on the store's eventfd |
 
 | Checks | Test | Suite |
@@ -1704,7 +1705,7 @@ a template that no CI job runs:
 | store and readers | `testOneWriter`: a second `chat_model_open` returns -1; `/_start model=on` on a second controller leaves its writer ended and `modelWriterAsync` empty; after `/_stop` of the first, a restart of the second starts its writer | core |
 | store and readers | `testWriterError`: a chat started with `model=on`; the test calls `chat_model_close`, then connects a contact: the writer's batch returns -2, the writer ends and `modelWriterAsync` becomes empty; after `/_stop` and `/_start main=on model=on`, the model's totals equal `/get subs total 1` | core |
 | struct round trip | `testSubsTotalStorable`, QuickCheck with `instance Arbitrary SubsTotal` in `tests/ModelTests.hs`, `SubsTotal <$> (SMPServerSubs <$> arbitrary <*> arbitrary) <*> arbitrary`: `peek` after `poke` is the identity; equal values give equal blocks; the bytes after `has_session` are zero | core, `/Core model/struct/` |
-| store and readers | `/Core model/app fixtures/`: through the store's C functions, three `SubsTotal` blocks of type 0, at id 0 and at two ids found by the test whose slots of `slot_of(id, 15)` are also 0, so that they take slots 0, 1 and 2; `tests/fixtures/api/model/subs-total.json`, an object with `values`, an array of `{"id": ..., "json": ..., "block": base64}`, and `chunks`, the front's chunks after a swap, each cut after its last non-zero byte, in base64; the JSON built in the test as `J.object ["subs" .= subs, "hasSession" .= hasSession]`, written with `writeApiFixture` (`ChatTests/Utils.hs:1033`); the pattern is added to the recording tests of the CI guide (scripts/ci/README.md, core) | core recording |
+| store and readers | `/Core model/app fixtures/`: through the store's C functions, three `SubsTotal` blocks of type 0, `SubsTotal {SMPServerSubs 3 1, True}` at id 0, `SubsTotal {SMPServerSubs 5 0, True}` and `SubsTotal {SMPServerSubs 0 2, False}` at two ids found by the test whose slots of `slot_of(id, 15)` are also 0, so that they take slots 0, 1 and 2, and every block has a non-zero byte; `tests/fixtures/api/model/subs-total.json`, an object with `values`, an array of `{"id": ..., "json": ..., "block": base64}`, and `chunks`, the front's chunks after a swap, each `{"size": ..., "bytes": base64}` with the bytes cut after the last non-zero byte, padded with zeros to `size` by the Kotlin test; the JSON built in the test as `J.object ["subs" .= subs, "hasSession" .= hasSession]`, written with `writeApiFixture` (`ChatTests/Utils.hs:1033`); the pattern is added to the recording tests of the CI guide (scripts/ci/README.md, core) | core recording |
 | Kotlin's constants | `ModelReadersTest`: `SubsTotalModel`'s reader on each fixture block, and `ModelStore.block(0, id)` for each id on the recorded chunks, give the fixture's JSON decoded as `SubsTotal`; the entries in slots 1 and 2 make a wrong `ENTRY_SIZE` or entry field fail it. `TABLE_SIZE` multiplies a type id, so it is checked once a second type exists; a `SUBS_TOTAL_SIZE` above 32 fails the read of the 32-byte blocks, and a lower one only weakens the minimum | Kotlin desktopTest |
 | Swift's struct | `ModelReadersTests`: each fixture block loaded as `chat_model_subs_total` gives the JSON decoded with `JSONDecoder` | iOS SimpleX Unit Tests |
 | store and readers | `ModelStoreTest`: with the `chatModelSwap` seam returning arrays built from the fixture's chunks: buffers are passed only for chunks whose ids are new to the app, and the app keeps the others; a swap raises the version of `SubsTotalModel` only when its key is notified; `value` is decoded once per version; a block shorter than 24 bytes reads as absent; `swap()` off the main thread fails its assertion; `block` finds the entry after a probe past a used slot; a wake returned to a desktop waiter after `stopModelWake` calls no `chatModelSwap` | Kotlin desktopTest |
