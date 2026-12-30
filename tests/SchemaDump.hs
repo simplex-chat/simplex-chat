@@ -114,7 +114,8 @@ testVerifyStrict = do
 skipComparisonForUpMigrations :: [String]
 skipComparisonForUpMigrations =
   [ -- schema doesn't change
-    "20250129_delete_unused_contacts"
+    "20250129_delete_unused_contacts",
+    "20261230_name_proofs"
   ]
 
 skipComparisonForDownMigrations :: [String]
