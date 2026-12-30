@@ -40,7 +40,7 @@ export type ToCard =
 export interface FormPlace { top: number; left: number; width: number }   // the frame's place in the window
 
 export type FromCard =
-  | { type: "mounted" }
+  | { type: "mounted"; standIn?: true }   // standIn from the dev stand-in alone (D21)
   | { type: "height"; px: number }
   | { type: "paid" }
   | { type: "invalid" }
@@ -106,7 +106,7 @@ The card frame, in the names page:
 
 | State | Event | Next |
 |---|---|---|
-| framed | `mounted` from the card page's origin and frame | mounted |
+| framed | `mounted` from the card page's origin and frame | mounted; with `standIn`, the box marked `stand-in`, without the room for Stripe's form (D21) |
 | framed | `failed`, or no answer in 25 s | failed: the card-not-confirmed page |
 | mounted | Pay: the frame covers the window and the page does not scroll; `confirm` sent with the box's place | confirming |
 | confirming | `height` | confirming: the form's height kept for the outcome |
@@ -115,7 +115,7 @@ The card frame, in the names page:
 | confirming | a load of the frame, as a redirect away | failed: the card-not-confirmed page, the window uncovered |
 | mounted | a load of the frame | lost: Pay leads to the card-not-confirmed page, without covering |
 
-The card page draws nothing until a `mount` from one of `SITE.pageOrigins`, from its parent; then it takes messages only from that origin. It answers `failed` to a `confirm` it cannot carry out, before a mount or without a form, so every cover ends. At `confirm` it places its form where the frame was, its background transparent, so the form stays in place and Stripe's 3-D Secure overlay covers the window (D10); at the outcome the form is in the flow again.
+The card page draws nothing until a `mount` from one of `SITE.pageOrigins`, from its parent; then it takes messages only from that origin. It answers `failed` to a `confirm` it cannot carry out, before a mount or without a form, so every cover ends. At `confirm` it places its form where the frame was, its background transparent, so the form stays in place and Stripe's 3-D Secure overlay covers the window (D10); at the outcome the form is in the flow again. A confirmation has no time limit: the cover ends at Stripe's answer or at a load of the frame (D22).
 
 A mismatched payee, per coin, in the names BTCPay provider:
 
@@ -298,7 +298,7 @@ Written for a Bitcoin or Monero name invoice at its creation; null for every oth
 | `webapp/src/card-frame.ts` | new: the frame from `SITE.cardOrigin`, the messages, `MountedCard` for the order's page; the frame covering the window while a payment is confirmed (D10) |
 | `webapp/card/` | new: `index.html`, `main.ts`, `card.css`, `vite.config.ts`; the card page and the dev server's stand-in form |
 | `webapp/src/views/order.ts` | the frame in place of Stripe's form; the stand-in removed |
-| `webapp/src/styles.css` | the frame's box, and the frame over the window while it covers it; the stand-in's styles moved to `card/card.css` |
+| `webapp/src/styles.css` | the frame's box, its room for Stripe's form alone, and the frame over the window while it covers it; the stand-in's styles moved to `card/card.css` |
 | `webapp/vite.config.ts` | `__MAINNET__`; the CSP without Stripe's hosts, `frame-src` `SITE.cardOrigin` |
 | `webapp/index.html` | the preload's comment without the Stripe key |
 | `webapp/package.json`, `tsconfig.json`, `.gitignore`, `compose.yaml`, `playwright.config.ts` | `dev:card`, `build:card` into `dist-card/`; the card page's dev server for the tests and compose |
@@ -364,6 +364,7 @@ The card page of `LOCAL`, `http://127.0.0.1:5180`, is the card page's dev server
 | R2 | `test/stripe.test.ts`: a PaymentIntent no held key can read, as another account's, leaves the form unmounted; one that the second key reads is mounted with that key; a Stripe outage, unloaded. `e2e/card.spec.ts`: a PaymentIntent the key cannot read leads to the card-not-confirmed page. |
 | R3 | `test/build.test.ts`: the names page's production build includes no Stripe host, and its CSP frames `MAINNET.cardOrigin` alone; the card page's build loads Stripe.js. `e2e/card.spec.ts`: a mount from another origin draws nothing; `paid` or `height` from another origin or from the names page is ignored; the built page's CSP admits no Stripe host. |
 | D10 | `e2e/card.spec.ts`: while a payment is confirmed, the frame covers the window with the form over its box and the page does not scroll, and at the outcome it is the form's size again; a load of the frame during a confirmation leads to the card-not-confirmed page with no cover left. |
+| D21 | `e2e/card.spec.ts`: the card box holds 320 px on a phone and 230 px from 521 px wide for Stripe's form, and no room for the dev stand-in; the phone screens of `order-pay-card-*` recorded. |
 | R11, PR 1 | `test/build.test.ts`: the card page builds with the held keys, at least one; the `card` job pushes it on master, waits until pay.simplex.domains serves it, and `pages` deploys after it. |
 | R1, R3 | `test/config.test.ts`: a sponsor, resolver or card origin in `/api/config` that `SITE` lists is used, the second of a list included; one it does not list, or another chain id or TLD, makes the answer unreadable and changes nothing signed; `test/flow.test.ts`: the digests over the listed values; an acceptance under an unlisted policy is unreadable; `test/build.test.ts`: a production build includes `MAINNET`'s addresses alone, and its CSP frames `MAINNET.cardOrigins` alone. |
 | R4 | Service: BIP-32 vector 1, BIP-84 and BIP-173 vectors, monero-python's stagenet subaddresses; addresses made by the wallets themselves, Bitcoin Core's `deriveaddresses` at the receiving indices 0 to 4 and 2147483647, the last unhardened one, and `monero-wallet-cli` stagenet subaddresses 0 to 4 of accounts 0 and 1, fixtures recorded with their commands; the view proof verified by an implementation in the tests; another address with `cancel_unproven` on cancelled and answered 503, with it off answered without a proof, told once at checkout and in the queue in both; every comparison logged and counted; another wallet type refused at start; a badge crypto invoice unchanged; fixtures `invoice-btc-open.json`, `invoice-xmr-open.json`, `vectors-address-proofs.json`, `deployment.json`. |
