@@ -713,60 +713,29 @@ struct ChatListView: View {
 }
 
 struct SubsStatusIndicator: View {
-    @State private var subs: SMPServerSubs = SMPServerSubs.newSMPServerSubs
-    @State private var hasSess: Bool = false
-    @State private var task: Task<Void, Never>?
+    @ObservedObject private var model = SubsTotalModel.shared
     @State private var showServersSummary = false
 
     @AppStorage(DEFAULT_SHOW_SUBSCRIPTION_PERCENTAGE) private var showSubscriptionPercentage = false
 
     var body: some View {
+        let t = model.value ?? SubsTotal(subs: SMPServerSubs.newSMPServerSubs, hasSession: false)
         Button {
             showServersSummary = true
         } label: {
             HStack(spacing: 4) {
                 Text("Chats").foregroundStyle(Color.primary).fixedSize().font(.headline)
-                SubscriptionStatusIndicatorView(subs: subs, hasSess: hasSess)
+                SubscriptionStatusIndicatorView(subs: t.subs, hasSess: t.hasSession)
                 if showSubscriptionPercentage {
-                    SubscriptionStatusPercentageView(subs: subs, hasSess: hasSess)
+                    SubscriptionStatusPercentageView(subs: t.subs, hasSess: t.hasSession)
                 }
             }
         }
         .disabled(ChatModel.shared.chatRunning != true)
-        .onAppear {
-            startTask()
-        }
-        .onDisappear {
-            stopTask()
-        }
         .appSheet(isPresented: $showServersSummary) {
             ServersSummaryView()
                 .environment(\EnvironmentValues.refresh as! WritableKeyPath<EnvironmentValues, RefreshAction?>, nil)
         }
-    }
-
-    private func startTask() {
-        task = Task {
-            while !Task.isCancelled {
-                if AppChatState.shared.value == .active, ChatModel.shared.chatRunning == true {
-                    do {
-                        let (subs, hasSess) = try await getAgentSubsTotal()
-                        await MainActor.run {
-                            self.subs = subs
-                            self.hasSess = hasSess
-                        }
-                    } catch let error {
-                        logger.error("getSubsTotal error: \(responseError(error))")
-                    }
-                }
-                try? await Task.sleep(nanoseconds: 1_000_000_000) // Sleep for 1 second
-            }
-        }
-    }
-
-    func stopTask() {
-        task?.cancel()
-        task = nil
     }
 }
 

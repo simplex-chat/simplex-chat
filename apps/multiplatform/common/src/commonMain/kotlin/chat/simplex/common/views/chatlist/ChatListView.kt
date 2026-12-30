@@ -694,37 +694,44 @@ private fun ChatListToolbar(userPickerState: MutableStateFlow<AnimatedViewState>
 
 @Composable
 fun SubscriptionStatusIndicator(click: (() -> Unit)) {
-  var subs by remember { mutableStateOf(SMPServerSubs.newSMPServerSubs) }
-  var hasSess by remember { mutableStateOf(false) }
-  val scope = rememberCoroutineScope()
-
-  suspend fun setSubsTotal() {
-    if (chatModel.currentUser.value != null && chatModel.controller.hasChatCtrl() && chatModel.chatRunning.value == true) {
-      val r = chatModel.controller.getAgentSubsTotal(chatModel.remoteHostId())
-      if (r != null) {
-        subs = r.first
-        hasSess = r.second
-      }
+  if (chatModel.currentRemoteHost.value == null) {
+    val t = SubsTotalModel.value
+    SimpleButtonFrame(click = click, disabled = chatModel.chatRunning.value != true) {
+      SubscriptionStatusIndicatorView(subs = t?.subs ?: SMPServerSubs.newSMPServerSubs, hasSess = t?.hasSession == true)
     }
-  }
+  } else {
+    var subs by remember { mutableStateOf(SMPServerSubs.newSMPServerSubs) }
+    var hasSess by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
-  LaunchedEffect(Unit) {
-    setSubsTotal()
-    scope.launch {
-      while (isActive) {
-        delay(1.seconds)
-        if ((appPlatform.isDesktop || chatModel.chatId.value == null) && !ModalManager.start.hasModalsOpen() && !ModalManager.fullscreen.hasModalsOpen() && isAppVisibleAndFocused()) {
-          setSubsTotal()
+    suspend fun setSubsTotal() {
+      if (chatModel.currentUser.value != null && chatModel.controller.hasChatCtrl() && chatModel.chatRunning.value == true) {
+        val r = chatModel.controller.getAgentSubsTotal(chatModel.remoteHostId())
+        if (r != null) {
+          subs = r.first
+          hasSess = r.second
         }
       }
     }
-  }
 
-  SimpleButtonFrame(
-    click = click,
-    disabled = chatModel.chatRunning.value != true
-  ) {
-    SubscriptionStatusIndicatorView(subs = subs, hasSess = hasSess)
+    LaunchedEffect(Unit) {
+      setSubsTotal()
+      scope.launch {
+        while (isActive) {
+          delay(1.seconds)
+          if ((appPlatform.isDesktop || chatModel.chatId.value == null) && !ModalManager.start.hasModalsOpen() && !ModalManager.fullscreen.hasModalsOpen() && isAppVisibleAndFocused()) {
+            setSubsTotal()
+          }
+        }
+      }
+    }
+
+    SimpleButtonFrame(
+      click = click,
+      disabled = chatModel.chatRunning.value != true
+    ) {
+      SubscriptionStatusIndicatorView(subs = subs, hasSess = hasSess)
+    }
   }
 }
 

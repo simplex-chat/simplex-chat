@@ -43,7 +43,7 @@ Queueing for a runner adds from under a minute to 20 minutes. Results are artifa
 - `ui-update.py <app dir> <jars dir> <key> <build number> <update dir> [--without <entry>]`:
   stages the jars as a UI update, as the app stages a downloaded one: `ui.json` and its signature.
 - `jni-test.java <libapp-lib.so> <image>`: each function of the app's JNI library that takes strings,
-  and a null string ([JNI library](#jni-library)).
+  a null string, and the functions of the core's model ([JNI library](#jni-library)).
 - `opengl-test.sh <app dir> <out dir>`: two starts of the app with Mesa's OpenGL, in a Debian 13 container ([OpenGL](#opengl)).
 - `backend.sh start <tar.gz> <dir>` / `stop <dir>`: the test backend, below.
 - `claude-test.sh`, `claude-test.md` (the prompt), `claude-scope` (whether the prompt uses the test backend, and optionally the session's turns and budget), `claude-guard.py`, `claude-usage.py`: the Claude steps.
@@ -57,6 +57,8 @@ The program loads the distributable's `libapp-lib.so`, as the app does, starts t
 and opens a new database.
 It then calls each function of the library that takes strings, and `chatJsonLength` with a null string,
 for which the core receives an empty string.
+With the chat started with `model=on`, it waits for the model's wake with `chatModelWait`, swaps the versions with
+`chatModelSwap` and reads the subscription totals from the returned buffers, then stops the chat.
 Its class has the package and the JVM class name of the app's CoreBindings.kt, `chat.simplex.common.platform.CoreKt`,
 as the names of the library's functions contain them.
 When a string is released through a call that the JVM's checks reject, the JVM ends the program with a fatal error,

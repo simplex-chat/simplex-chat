@@ -3,15 +3,21 @@ package chat.simplex.common.platform
 import android.annotation.SuppressLint
 import android.content.Context
 import android.net.LocalServerSocket
+import android.os.Handler
+import android.os.Looper
+import android.os.MessageQueue.OnFileDescriptorEventListener.EVENT_INPUT
+import android.os.ParcelFileDescriptor
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.fragment.app.FragmentActivity
 import androidx.work.Configuration
 import androidx.work.WorkManager
+import chat.simplex.common.model.ModelStore
 import java.io.*
 import java.lang.ref.WeakReference
 import java.util.*
 import java.util.concurrent.Semaphore
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.concurrent.thread
 
 actual val appPlatform = AppPlatform.ANDROID
@@ -29,6 +35,39 @@ actual fun isAppVisibleAndFocused(): Boolean = isAppOnForeground
 actual fun appLinkSchemeRegistered(): Boolean = true
 
 actual fun isUiUpdateRunning(): Boolean = false
+
+actual fun isMainThread(): Boolean = Looper.getMainLooper().isCurrentThread
+
+private val wakeFd = AtomicReference<ParcelFileDescriptor?>(null)
+private val mainHandler = Handler(Looper.getMainLooper())
+
+actual fun startModelWake() {
+  val raw = chatModelEventFd()
+  val fd = try {
+    if (raw < 0) throw IOException("no eventfd")
+    ParcelFileDescriptor.fromFd(raw)
+  } catch (e: IOException) {
+    Log.e(TAG, "model wake: ${e.message}")
+    return
+  }
+  if (!wakeFd.compareAndSet(null, fd)) return fd.close()
+  mainHandler.post {
+    if (wakeFd.get() !== fd) return@post
+    Looper.myQueue().addOnFileDescriptorEventListener(fd.fileDescriptor, EVENT_INPUT) { _, _ ->
+      ModelStore.swap()
+      EVENT_INPUT
+    }
+    ModelStore.attach()
+  }
+}
+
+actual fun stopModelWake() {
+  val fd = wakeFd.getAndSet(null) ?: return
+  mainHandler.post {
+    Looper.myQueue().removeOnFileDescriptorEventListener(fd.fileDescriptor)
+    fd.close()
+  }
+}
 
 @SuppressLint("StaticFieldLeak")
 lateinit var androidAppContext: Context

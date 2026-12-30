@@ -145,6 +145,7 @@ and armv7a for android.
 - Globs:
   - apps/ios/**
   - tests/fixtures/api/**
+  - src/Simplex/Chat/Model/chat_model.h, which Swift compiles as a public header of SimpleXChat
   - scripts/ci/ios-stub-libs.sh
   - scripts/ci/ios-sim/snapshots.sh
 - CI: the macOS job (`ios.yml`), with stub libraries in place of the core:

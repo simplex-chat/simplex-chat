@@ -324,12 +324,12 @@ object ModelLayout {
 
 // K/model/ModelStore.kt
 object SubsTotalModel : ModelRoot<SubsTotal>(ModelLayout.TYPE_SUBS_TOTAL, ModelLayout.SUBS_TOTAL_SIZE) {
-  val value: SubsTotal? get() = read { b ->
-    SubsTotal(
-      subs = SMPServerSubs(ssActive = b.long(ModelLayout.SUBS_ACTIVE).toInt(), ssPending = b.long(ModelLayout.SUBS_PENDING).toInt()),
-      hasSession = b.byte(ModelLayout.HAS_SESSION) != 0.toByte(),
-    )
-  }
+  val value: SubsTotal? get() = read { decode(it) }
+
+  fun decode(b: ModelBlock) = SubsTotal(        // a function, so that the readers' test decodes each recorded block
+    subs = SMPServerSubs(ssActive = b.long(ModelLayout.SUBS_ACTIVE).toInt(), ssPending = b.long(ModelLayout.SUBS_PENDING).toInt()),
+    hasSession = b.byte(ModelLayout.HAS_SESSION) != 0.toByte(),
+  )
 }
 ```
 
@@ -372,17 +372,18 @@ abstract class ModelRoot<T : Any>(val type: Int, private val recordSize: Int) {
 ```
 
 ```swift
-// I/Shared/Model/ModelStore.swift
+// I/Shared/Model/ModelStore.swift; main-thread use is asserted at run time, as in Kotlin, without @MainActor,
+// so that the C callback and the views of the iOS 15 target call it without isolation checks
 struct ModelBlock {
     let base: UnsafeRawPointer
     let size: Int
 }
 
-@MainActor protocol AnyModelRoot: AnyObject {
+protocol AnyModelRoot: AnyObject {
     func changed()
 }
 
-@MainActor class ModelRoot<T>: ObservableObject, AnyModelRoot {
+class ModelRoot<T>: ObservableObject, AnyModelRoot {
     let type: Int
     private let recordSize: Int
     private let decode: (UnsafeRawPointer) -> T
@@ -412,8 +413,10 @@ struct ModelBlock {
     }
 }
 
-@MainActor final class SubsTotalModel: ModelRoot<SubsTotal> {
-    static let shared = SubsTotalModel(Int(CHAT_MODEL_TYPE_SUBS_TOTAL), MemoryLayout<chat_model_subs_total>.size) { p in
+final class SubsTotalModel: ModelRoot<SubsTotal> {
+    static let shared = SubsTotalModel(Int(CHAT_MODEL_TYPE_SUBS_TOTAL), MemoryLayout<chat_model_subs_total>.size, SubsTotalModel.decode)
+
+    static func decode(_ p: UnsafeRawPointer) -> SubsTotal {
         let t = p.load(as: chat_model_subs_total.self)
         return SubsTotal(subs: SMPServerSubs(ssActive: Int(t.subs.active), ssPending: Int(t.subs.pending)), hasSession: t.has_session != 0)
     }
@@ -1290,6 +1293,10 @@ var chatModelWait: (LongArray) -> Int = ::nativeChatModelWait
 // one var for each of the other two
 ```
 
+`chatSendRemoteCmdRetry` becomes a seam in the same way (`@JvmName("chatSendRemoteCmdRetry") external fun
+nativeChatSendRemoteCmdRetry`, and a var beside `chatSendCmdRetry` in `K/platform/Core.kt`), so that
+`SubscriptionIndicatorTest` sees the request to a controlled phone; the JNI name is unchanged.
+
 `cpp/android/simplex-api.c` and `cpp/desktop/simplex-api.c` both get `chatModelSwap`; the Android file also gets
 `chatModelEventFd`, the desktop file `chatModelWait` and `chatModelWaitCancel`. Both `CMakeLists.txt` add the core's
 `src/Simplex/Chat/Model` to the include directories of `app-lib`, so the JNI files include `chat_model.h` and read
@@ -1543,7 +1550,9 @@ How the struct reaches Swift: the app's Swift calls the core's C functions decla
 (`CreateProfile.swift:472`, `UserProfilesView.swift:451`), as `SimpleX.h` is a public header of SimpleXChat
 (`project.pbxproj:130`) and includes the framework's other public headers (`SimpleX.h:12-13`). `chat_model.h` of the
 core becomes one more public header of SimpleXChat, referenced at its place in the core's sources, and `SimpleX.h`
-includes it; the struct has one copy, so no check of copies is needed.
+includes it; the struct has one copy, so no check of copies is needed. `SimpleX.h` is SimpleXChat's bridging header
+(`SWIFT_OBJC_BRIDGING_HEADER`, `project.pbxproj:2695`), read at its place in the sources by the framework and by every
+target that imports it, so it includes the header by its path from there, without a header search path.
 
 | Header for Swift | Cost |
 |---|---|
@@ -1554,7 +1563,7 @@ includes it; the struct has one copy, so no check of copies is needed.
 the forms for which `scripts/ci/ios-stub-libs.sh:18-24` writes stubs:
 
 ```c
-#include "chat_model.h"
+#include "../../../src/Simplex/Chat/Model/chat_model.h"
 
 extern int chat_model_swap(void);
 extern char *chat_model_front_block(int type, long long id, int *size);
@@ -1572,13 +1581,13 @@ as absent in `ModelRoot.value` (section 1.6); the stub of `chat_model_swap` retu
 
 ```swift
 enum ModelStore {
-    @MainActor static var roots: [Int: AnyModelRoot] = [:]
+    static var roots: [Int: AnyModelRoot] = [:]
 
     static func registerWake() {
-        chat_model_wake_main_queue { _ in MainActor.assumeIsolated { ModelStore.swap() } }
+        chat_model_wake_main_queue { _ in ModelStore.swap() }
     }
 
-    @MainActor static func swap() {
+    static func swap() {
         assert(Thread.isMainThread)
         guard chat_model_swap() == 1 else { return }
         var count: Int32 = 0
@@ -1711,7 +1720,7 @@ a template that no CI job runs:
 | | |
 |---|---|
 | Set-up | `scripts/ci/android/prefs.py` types `ShowSubscriptionPercentage` as a boolean (`TYPES`, :9), and `smoke-test.sh` starts the app with `ShowSubscriptionPercentage=true` (:326), the key of `networkShowSubscriptionPercentage` (`SimpleXAPI.kt:169`, :473), so the indicator shows its share of active subscriptions as text beside the title "Chats" (`ServersSummaryView.kt:123`, `ChatListView.kt:659-666`) |
-| Step | `check_indicator`, after the images and before the final crash check, in every case past onboarding: back to the chat list; no element's label is exactly "100%"; "Start new chat", then "Create 1-time link" (`NewChatSheet.kt:189`), then a wait for "Or show this code" (`NewChatView.kt:507`), shown once the link's queue exists on a server; back to the chat list |
+| Step | `check_indicator`, after the images and before the final crash check, in the cases `layouts` and `backend`, as the case `onboarding` stops at the chat list for an agent: back to the chat list; no element's label is exactly "100%"; "Start new chat", then "Create 1-time link" (`NewChatSheet.kt:189`), then a wait for "Or show this code" (`NewChatView.kt:507`), shown once the link's queue exists on a server; back to the chat list, with "Keep" in the alert "Keep unused invitation?" that closing the link's screen shows (`NewChatView.kt:80`), as "Delete" would delete the queue |
 | Observed | an element's label becomes exactly "100%" within 30 s, the indicator's text with one active subscription and a session, where it read "%" with none |
 | Exact match | `find` and `wait` match a part of a label after removing all but letters and digits (`screen-tree.py:24-25`, 66-68), so a row's time today, such as "10:04 AM" (`ContactConnectionView.kt:56`, `ChatPreviewView.kt:424`), would match "100%". The step compares whole labels instead: `"$ui" text` prints each label with its spaces collapsed (`screen-tree.py:28-29`, 55-57), and `grep -qx '[0-9]*,[0-9]* 100%'` matches a whole line. In both the precondition and the wait, the screen is read first, `out=$("$ui" text) \|\| fail "no screen"`, and then searched, `grep -qx '[0-9]*,[0-9]* 100%' <<< "$out"`, so a failed read fails the step and never passes the precondition (`smoke-test.sh:15` sets `pipefail`). This is chosen over an exact mode of `screen-tree.py` and `ui`, as it changes neither helper, and over the element beside "Chats", whose place depends on the toolbar's layout |
 | Why it fails without the wake | on Android the local indicator reads only `SubsTotalModel.value`, from the front version, which changes only at a swap; after the swap at start, a swap is run only by the main looper's listener on the store's eventfd |
@@ -1723,7 +1732,7 @@ a template that no CI job runs:
 | users counted | `testHiddenUserSubsTotal`: two users with contacts; the second hidden: `/get subs total` and the model exclude its subscriptions; it made active: both include them; unhidden, then deleted: the totals and `usersHidden` match `getUsers` after each command | core, `/SimpleX chat client/direct tests/multiple users/`, beside `testUserPrivacy` (`ChatTests/Direct.hs:164`) |
 | users counted | `countedUserIds`: a hidden active user, a hidden other user, a visible user, no active user | core, unit |
 | no database read | `testSubsTotalClosedStore`: after `chatCloseStore`, `/get subs total 1` returns the totals; on master it returns a database error, as it reads the users (Commands.hs:3863) | core, `/Mobile API Tests/` |
-| controlled phone | `SubscriptionIndicatorTest`: with `currentRemoteHost` set, the indicator sends `/get subs total` to that host (recorded responses); without it, sends nothing and shows `SubsTotalModel.value` (seams) | Kotlin desktopTest |
+| controlled phone | `SubscriptionIndicatorTest`, with the percentage shown and the model holding the fixture's totals: with `currentRemoteHost` set, the indicator sends `/get subs total` to that host through the seam `chatSendRemoteCmdRetry` and shows "%", not the model's "75%"; without it, it sends nothing and shows "75%" | Kotlin desktopTest |
 | store and readers | `testStoreSchedules`, through the C functions with blocks of type 0 and ids above 0: a swap without changes returns 0 and keeps the front; write x, swap, write y, swap: both versions hold x and y (catch-up); delete id 1, insert id 2, swap: 1 absent, 2 read by its id, also when its block took 1's; `notified` unchanged by a later batch; a block over 32 KiB replaced four times with other sizes: the front's chunk count grows by at most 2, as freed chunk numbers are reused, and new chunk ids appear; an equal PUT: `chat_model_swap` returns 0; 20 ids inserted and 10 deleted: every remaining id found (index growth and backward shift) | core, `/Core model/store/` |
 | store and readers | `testStoreRefusedSwap`: write x; the test's first `chat_model_wait`, with counts of 0, returns 1 and records the store's counts; with `chat_model_test_lock_delay(500 000)`, a batch of an equal PUT on a thread; 100 ms later `chat_model_swap` returns -1, as the batch has taken the lock by then and holds it 400 ms more; after the batch, the second `chat_model_wait` returns 1, not the 0 of a cancel that the test makes 1 s later, and `chat_model_swap` returns 1 with x. Without the wake of step 7 for earlier changes, the second wait returns 0 | core |
 | store and readers | `testStoreConcurrent`: with `chat_model_test_lock_delay(1000)`, a writer thread applies 2 000 batches, each a 16-byte block of two equal 64-bit values `n`, back to back; a bound thread, as the main thread, swaps on each return of `chat_model_wait`: every front read has two equal values, never lower than the previous front's; the last front has the last `n`; at least 500 swaps succeed. Without the swap request, a batch follows the previous one within microseconds and holds the lock for 1 ms, so most swaps are refused | core |
@@ -1733,7 +1742,7 @@ a template that no CI job runs:
 | store and readers | `/Core model/app fixtures/`: through the store's C functions, three `SubsTotal` blocks of type 0, `SubsTotal {SMPServerSubs 3 1, True}` at id 0, `SubsTotal {SMPServerSubs 5 0, True}` and `SubsTotal {SMPServerSubs 0 2, False}` at two ids found by the test whose slots of `slot_of(id, 15)` are also 0, so that they take slots 0, 1 and 2, and every block has a non-zero byte; `tests/fixtures/api/model/subs-total.json`, an object with `values`, an array of `{"id": ..., "json": ..., "block": base64}`, and `chunks`, the front's chunks after a swap, each `{"size": ..., "bytes": base64}` with the bytes cut after the last non-zero byte, padded with zeros to `size` by the Kotlin test; the JSON built in the test as `J.object ["subs" .= subs, "hasSession" .= hasSession]`, written with `writeApiFixture` (`ChatTests/Utils.hs:1033`); the pattern is added to the recording tests of the CI guide (scripts/ci/README.md, core) | core recording |
 | Kotlin's constants | `ModelReadersTest`: `SubsTotalModel`'s reader on each fixture block, and `ModelStore.block(0, id)` for each id on the recorded chunks, give the fixture's JSON decoded as `SubsTotal`; the entries in slots 1 and 2 make a wrong `ENTRY_SIZE` or entry field fail it. `TABLE_SIZE` multiplies a type id, so it is checked once a second type exists; a `SUBS_TOTAL_SIZE` above 32 fails the read of the 32-byte blocks, and a lower one only weakens the minimum | Kotlin desktopTest |
 | Swift's struct | `ModelReadersTests`: each fixture block loaded as `chat_model_subs_total` gives the JSON decoded with `JSONDecoder` | iOS SimpleX Unit Tests |
-| store and readers | `ModelStoreTest`: with the `chatModelSwap` seam returning arrays built from the fixture's chunks: buffers are passed only for chunks whose ids are new to the app, and the app keeps the others; a swap raises the version of `SubsTotalModel` only when its key is notified; `value` is decoded once per version; a block shorter than 24 bytes reads as absent; `swap()` off the main thread fails its assertion; `block` finds the entry after a probe past a used slot; a wake returned to a desktop waiter after `stopModelWake` calls no `chatModelSwap` | Kotlin desktopTest |
+| store and readers | `ModelStoreTest`: with the `chatModelSwap` seam returning arrays built from the fixture's chunks: the app passes the ids of the chunks it holds, and keeps their buffers when the swap returns none for them; a swap raises the version of `SubsTotalModel` only when its key is notified; `value` is decoded once per version; a block shorter than 24 bytes reads as absent; `swap()` off the main thread fails its assertion; a wake returned to a desktop waiter after `stopModelWake` calls no `chatModelSwap`. The probe past a used slot is checked by `ModelReadersTest`, on the fixture's colliding ids | Kotlin desktopTest |
 | store and readers | `testModelSubsTotal` in SnapshotTests: after `waitUntilChatActive`, `SubsTotalModel.shared.value` is set within 10 s | iOS, the macOS job with the core |
 | store and readers | `scripts/ci/desktop-linux/jni-test.java`: with a user created and `/_start main=on model=on`, `chatModelWait` with its counts and `chatModelSwap` under `-Xcheck:jni`, and the `SubsTotal` block read from the returned buffers | desktop-linux |
 | Android wake, C side | `testStoreEventFd`: after `chat_model_event_fd`, a batch with a change makes an 8-byte read of the fd return a count of at least 1; after a swap, a batch whose writes are all dropped leaves the count at 0, so a non-blocking read fails with `EAGAIN` | core, Linux |

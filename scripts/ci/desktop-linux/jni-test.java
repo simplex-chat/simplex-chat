@@ -1,6 +1,7 @@
 package chat.simplex.common.platform;
 
 import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -28,6 +29,9 @@ public class CoreKt {
   static native String chatDecryptFile(String fromPath, String key, String nonce, String toPath);
   static native String chatResizeImageFileUri(String path, int maxSize);
   static native String chatResizeImageFile(String path, int maxSize, int png);
+  static native Object[] chatModelSwap(int[] known0, int[] known1, boolean attach);
+  static native int chatModelWait(long[] seen);
+  static native void chatModelWaitCancel();
 
   static void check(String function, boolean passed, Object result) {
     if (!passed) throw new AssertionError(function + ": " + result);
@@ -102,6 +106,38 @@ public class CoreKt {
     check("chatResizeImageFileUri", imageUri.startsWith(uriPrefix) && imageUri.length() <= 14000 && jpeg(Base64.getDecoder().decode(imageUri.substring(uriPrefix.length()))), imageUri.length());
     byte[] resized = Base64.getDecoder().decode(chatResizeImageFile(image.toString(), 14000, 0));
     check("chatResizeImageFile", resized.length <= 14000 && jpeg(resized), resized.length);
+
+    String started = chatSendCmdRetry(ctrl, "/_start main=on model=on", 1);
+    check("chatSendCmdRetry", started.equals("{\"result\":{\"type\":\"chatStarted\"}}"), started);
+    Thread canceller = new Thread(() -> {
+      try {
+        Thread.sleep(30000);
+        chatModelWaitCancel();
+      } catch (InterruptedException e) {
+      }
+    });
+    canceller.setDaemon(true);
+    canceller.start();
+    long[] seen = new long[2];
+    int woken = chatModelWait(seen);
+    canceller.interrupt();
+    check("chatModelWait", woken == 1 && seen[0] > 0, woken);
+    Object[] swapped = chatModelSwap(new int[0], new int[0], true);
+    for (int i = 0; i < 100 && ((long[]) swapped[0])[0] == -1; i++) {
+      Thread.sleep(10);
+      swapped = chatModelSwap(new int[0], new int[0], true);
+    }
+    long[] head = (long[]) swapped[0];
+    check("chatModelSwap", head[0] == 1 && head[2] > 0 && swapped.length == 1 + head[2], Arrays.toString(head));
+    ByteBuffer dir = ((ByteBuffer) swapped[1]).order(ByteOrder.nativeOrder());
+    ByteBuffer index = ((ByteBuffer) swapped[1 + dir.getInt(16)]).order(ByteOrder.nativeOrder());
+    int entry = dir.getInt(20);
+    check("chatModelSwap", index.getInt(entry + 20) == 1 && index.getLong(entry) == 0 && index.getInt(entry + 16) == 32, entry);
+    ByteBuffer block = ((ByteBuffer) swapped[1 + index.getInt(entry + 8)]).order(ByteOrder.nativeOrder());
+    int off = index.getInt(entry + 12);
+    check("chatModelSwap", block.getLong(off) == 0 && block.getLong(off + 8) == 0, off);
+    String stopped = chatSendCmdRetry(ctrl, "/_stop", 1);
+    check("chatSendCmdRetry", stopped.equals("{\"result\":{\"type\":\"chatStopped\"}}"), stopped);
 
     String encryption = chatSendCmdRetry(ctrl, "/_db encryption {\"currentKey\":\"jni-test-key\",\"newKey\":\"\"}", 1);
     check("chatSendCmdRetry", encryption.equals("{\"result\":{\"type\":\"cmdOk\"}}"), encryption);

@@ -6,7 +6,7 @@
 import sys
 import xml.etree.ElementTree as ET
 
-TYPES = {"OneHandUI": "boolean", "DeveloperTools": "boolean", "NetworkSMPProxyMode": "string", "LogLevel": "string"}
+TYPES = {"OneHandUI": "boolean", "DeveloperTools": "boolean", "NetworkSMPProxyMode": "string", "LogLevel": "string", "ShowSubscriptionPercentage": "boolean"}
 
 
 def main():

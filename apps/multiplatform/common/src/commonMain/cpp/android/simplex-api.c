@@ -5,6 +5,7 @@
 #include <unistd.h>
 #include <sys/socket.h>
 #include <sys/un.h>
+#include "chat_model.h"
 //#include <stdlib.h>
 //#include <android/log.h>
 
@@ -323,4 +324,49 @@ Java_chat_simplex_common_platform_CoreKt_chatResizeImageFdUri(JNIEnv *env, jclas
 JNIEXPORT jstring JNICALL
 Java_chat_simplex_common_platform_CoreKt_chatResizeImageFd(JNIEnv *env, jclass clazz, jint fd, jint maxSize, jint png) {
     return decode_and_free(env, chat_resize_image_fd(fd, maxSize, png));
+}
+
+static jclass objectClass;
+
+JNIEXPORT jobjectArray JNICALL
+Java_chat_simplex_common_platform_CoreKt_chatModelSwap(JNIEnv *env, jclass clazz, jintArray known0, jintArray known1, jboolean attach) {
+    int r = chat_model_swap();
+    if (r != 1 && !attach) return NULL;
+    int front = chat_model_front(), n = chat_model_chunk_count(front), count = 0;
+    chat_model_key *keys = (chat_model_key *)chat_model_notified(&count);
+    if (r != 1) count = 0;
+    jintArray knownArray = front == 0 ? known0 : known1;
+    jsize k = (*env)->GetArrayLength(env, knownArray);
+    jint *known = (*env)->GetIntArrayElements(env, knownArray, NULL);
+    if (objectClass == NULL) objectClass = (jclass)(*env)->NewGlobalRef(env, (*env)->FindClass(env, "java/lang/Object"));
+    jobjectArray result = (*env)->NewObjectArray(env, 1 + n, objectClass, NULL);
+    jlongArray headArray = (*env)->NewLongArray(env, 4 + n + 2 * count);
+    jlong *head = (*env)->GetLongArrayElements(env, headArray, NULL);
+    head[0] = r;
+    head[1] = front;
+    head[2] = n;
+    for (int i = 0; i < n; i++) {
+        int size = 0, id = 0;
+        char *p = chat_model_chunk(front, i, &size, &id);
+        head[3 + i] = id;
+        if (p != NULL && (i >= k || known[i] != id)) {
+            jobject b = (*env)->NewDirectByteBuffer(env, p, size);
+            (*env)->SetObjectArrayElement(env, result, 1 + i, b);
+            (*env)->DeleteLocalRef(env, b);
+        }
+    }
+    head[3 + n] = count;
+    for (int i = 0; i < count; i++) {
+        head[4 + n + 2 * i] = keys[i].type;
+        head[5 + n + 2 * i] = keys[i].id;
+    }
+    (*env)->ReleaseLongArrayElements(env, headArray, head, 0);
+    (*env)->ReleaseIntArrayElements(env, knownArray, known, JNI_ABORT);
+    (*env)->SetObjectArrayElement(env, result, 0, headArray);
+    return result;
+}
+
+JNIEXPORT jint JNICALL
+Java_chat_simplex_common_platform_CoreKt_chatModelEventFd(JNIEnv *env, jclass clazz) {
+    return chat_model_event_fd();
 }

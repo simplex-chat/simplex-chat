@@ -55,6 +55,7 @@ abstract class RecordedApiTest {
   private val sendCmd = chatSendCmdRetry
   private val parseMarkdown = chatParseMarkdown
   private val parseUri = chatParseUri
+  private val modelWaiter = startModelWaiter
   private val locale = Locale.getDefault()
   private val timeZone = TimeZone.getDefault()
   protected val unrecorded = mutableListOf<String>()
@@ -93,6 +94,7 @@ abstract class RecordedApiTest {
     chatSendCmdRetry = sendCmd
     chatParseMarkdown = parseMarkdown
     chatParseUri = parseUri
+    startModelWaiter = modelWaiter
     TimeZone.setDefault(timeZone)
     Locale.setDefault(locale)
     assertEquals(listOf(), unrecorded.toList(), "requests without recorded responses")
@@ -115,6 +117,7 @@ abstract class RecordedApiTest {
     chatSendCmdRetry = { _, cmd, _ -> commands?.get(recordedKey(cmd))?.takeUnless { cmd in unanswered }?.toString() ?: unrecordedRequest(cmd) }
     chatParseMarkdown = { str -> markdown?.get(str)?.toString() ?: unrecordedRequest("markdown $str") }
     chatParseUri = { str, safe -> uris?.get(str)?.takeIf { safe == 0 }?.toString() ?: unrecordedRequest("uri $str") }
+    startModelWaiter = {}
     test()
   }
 

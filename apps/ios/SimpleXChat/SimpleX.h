@@ -60,4 +60,11 @@ extern char *chat_encrypt_file(chat_ctrl ctl, char *fromPath, char *toPath);
 // chat_decrypt_file returns null-terminated string with the error message
 extern char *chat_decrypt_file(char *fromPath, char *key, char *nonce, char *toPath);
 
+#include "../../../src/Simplex/Chat/Model/chat_model.h"
+
+extern int chat_model_swap(void);
+extern char *chat_model_front_block(int type, long long id, int *size);
+extern char *chat_model_notified(int *count);
+extern void chat_model_wake_main_queue(void (*swap)(void *));
+
 #endif /* SimpleX_h */

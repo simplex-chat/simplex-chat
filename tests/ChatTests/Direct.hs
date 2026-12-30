@@ -132,7 +132,7 @@ chatDirectTests = do
     it "mark call invitation missed when the caller ends the call" testMissedCall
   describe "maintenance mode" $ do
     it "stop chat stops all threads, start chat restarts them" testStopStartChat
-    it "start chat recorded for the apps" testStartChatFixture
+    it "start chat recorded for the apps" $ withModelStore . testStartChatFixture
 #if !defined(dbPostgres)
     it "start/stop/export/import chat" testMaintenanceMode
     it "export/import chat with files" testMaintenanceModeWithFiles
@@ -1789,7 +1789,7 @@ testStopStartChat ps =
 testStartChatFixture :: HasCallStack => TestParams -> IO ()
 testStartChatFixture ps =
   withNewTestChatOpts ps testOpts {coreOptions = testCoreOpts {maintenance = True}} "alice" aliceProfile $ \alice ->
-    apiFixture "database/start" alice [(netCfg, "NET_CFG")] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_start main=on snd_files=on", "/_network " <> netCfg, "/_check running", "/users", "/_start main=on"]}
+    apiFixture "database/start" alice [(netCfg, "NET_CFG")] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_start main=on snd_files=on model=on", "/_network " <> netCfg, "/_check running", "/users", "/_start main=on model=on"]}
   where
     netCfg = LB.unpack $ J.encode defaultNetworkConfig
 

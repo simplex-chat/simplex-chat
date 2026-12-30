@@ -2,7 +2,8 @@
 
 # Installs the APK in the booted emulator (emulator.sh) and runs the scripted UI cases with the ui helper: onboarding to
 # the chat list, a local group, then the chat list with the reachable toolbar (the default) and with the top bar, then
-# tests/fixtures/test.jpg and logo-large-rgba.png picked in the system's image picker of API 34 and sent in the group.
+# tests/fixtures/test.jpg and logo-large-rgba.png picked in the system's image picker of API 34 and sent in the group,
+# then a 1-time link, after which the subscription indicator's percentage reads 100%.
 # Usage: scripts/ci/android/smoke-test.sh <apk> <output dir> [start|onboarding|layouts|backend]
 # With "start" it stops at the first screen, for an agent to go on from; with "onboarding", at the chat list. "backend"
 # also adds the test SMP server (NAMES_SERVER, from backend.sh, reached through emulator.sh reverse) under Your servers
@@ -320,10 +321,45 @@ send_images() {
   send_image simplex-logo png
 }
 
+indicator_full() {
+  local out
+  out=$("$ui" text) || fail "no screen"
+  grep -qx '[0-9]*,[0-9]* 100%' <<< "$out"
+}
+
+indicator_not_full() {
+  ! indicator_full
+}
+
+indicator_full_within() {
+  local deadline=$((SECONDS + $1))
+  until indicator_full; do
+    [ "$SECONDS" -lt "$deadline" ] || return 1
+    sleep 1
+  done
+}
+
+check_indicator() {
+  back_to "Start new chat" || fail "no chat list for the subscription indicator"
+  "$ui" shot indicator-before
+  check "indicator: not 100% before a 1-time link" indicator_not_full
+  "$ui" click-text "Start new chat" 10
+  "$ui" click-text "Create 1-time link" 10
+  "$ui" wait "Or show this code" 60
+  "$ui" shot one-time-link
+  "$ui" key BACK
+  if "$ui" wait "Keep unused invitation" 5; then
+    "$ui" click-text Keep 5
+  fi
+  back_to "Start new chat" || fail "no chat list after the 1-time link"
+  check "indicator: 100% within 30 s of a 1-time link" indicator_full_within 30
+  "$ui" shot indicator-after
+}
+
 # private routing to unknown servers only: the preset servers that would proxy to the test SMP server can't reach the
 # runner's 127.0.0.1; developer tools at the debug level put the app's debug log in logcat
 started=$SECONDS
-"$ui" start "$apk" NetworkSMPProxyMode=Unknown DeveloperTools=true LogLevel=DEBUG
+"$ui" start "$apk" NetworkSMPProxyMode=Unknown DeveloperTools=true LogLevel=DEBUG ShowSubscriptionPercentage=true
 first_screen || fail "no first onboarding screen 180 s after the start, or the app stopped: its crashes in logcat are below"
 echo "first screen after $((SECONDS - started)) s"
 "$ui" shot first-screen
@@ -361,6 +397,7 @@ if [ "$cases" != onboarding ]; then
   else
     echo "NOTE images not sent: the image pickers of this Android version are not scripted" | tee -a "$checks"
   fi
+  check_indicator
 fi
 check "the app is running and logged no crash" app_running
 

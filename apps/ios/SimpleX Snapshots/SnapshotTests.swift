@@ -473,6 +473,14 @@ final class SnapshotTests: XCTestCase {
         await fulfillment(of: [loopEnded], timeout: 20)
     }
 
+    @MainActor
+    func testModelSubsTotal() async {
+        let chatActive = await waitUntilChatActive()
+        guard chatActive else { return XCTFail("chat is not active") }
+        let set = await waitUntil(10) { SubsTotalModel.shared.value != nil }
+        XCTAssertTrue(set)
+    }
+
     func testSanitizeMessageKeepsMarkdown() {
         let sanitize = { (uri: String) -> String? in uri.contains("?utm_source=a") ? uri.replacingOccurrences(of: "?utm_source=a", with: "") : nil }
         let r1 = sanitizeMessage(

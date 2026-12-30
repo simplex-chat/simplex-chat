@@ -20,7 +20,7 @@ typealias ChatCtrl = Long
 external fun chatMigrateInit(dbPath: String, dbKey: String, confirm: String): Array<Any>
 external fun chatCloseStore(ctrl: ChatCtrl): String
 @JvmName("chatSendCmdRetry") external fun nativeChatSendCmdRetry(ctrl: ChatCtrl, msg: String, retryNum: Int): String
-external fun chatSendRemoteCmdRetry(ctrl: ChatCtrl, rhId: Int, msg: String, retryNum: Int): String
+@JvmName("chatSendRemoteCmdRetry") external fun nativeChatSendRemoteCmdRetry(ctrl: ChatCtrl, rhId: Int, msg: String, retryNum: Int): String
 external fun chatRecvMsg(ctrl: ChatCtrl): String
 @JvmName("chatRecvMsgWait") external fun nativeChatRecvMsgWait(ctrl: ChatCtrl, timeout: Int): String
 @JvmName("chatParseMarkdown") external fun nativeChatParseMarkdown(str: String): String
@@ -40,11 +40,19 @@ external fun chatResizeImageFileUri(path: String, maxSize: Int): String
 external fun chatResizeImageFile(path: String, maxSize: Int, png: Int): String
 external fun chatResizeImageFdUri(fd: Int, maxSize: Int): String
 external fun chatResizeImageFd(fd: Int, maxSize: Int, png: Int): String
+@JvmName("chatModelSwap") external fun nativeChatModelSwap(known0: IntArray, known1: IntArray, attach: Boolean): Array<Any?>?
+@JvmName("chatModelEventFd") external fun nativeChatModelEventFd(): Int
+@JvmName("chatModelWait") external fun nativeChatModelWait(seen: LongArray): Int
+@JvmName("chatModelWaitCancel") external fun nativeChatModelWaitCancel()
 
 @Suppress("UnsafeDynamicallyLoadedCode")
 fun loadCoreLibrary(path: String) = System.load(path)
 
 var chatRecvMsgWait: (ChatCtrl, Int) -> String = ::nativeChatRecvMsgWait
+var chatModelSwap: (IntArray, IntArray, Boolean) -> Array<Any?>? = ::nativeChatModelSwap
+var chatModelEventFd: () -> Int = ::nativeChatModelEventFd
+var chatModelWait: (LongArray) -> Int = ::nativeChatModelWait
+var chatModelWaitCancel: () -> Unit = ::nativeChatModelWaitCancel
 var reloadedChatCtrl: ChatCtrl? = null
 var reloadedChatDbEncrypted: Boolean? = null
 var reloadedInstanceLock: FileLock? = null

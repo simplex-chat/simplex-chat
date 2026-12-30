@@ -93,6 +93,7 @@ class UiReloadTest {
   private var respond: (String) -> String = this::response
   private val sendCmd = chatSendCmdRetry
   private val recvMsg = chatRecvMsgWait
+  private val modelWaiter = startModelWaiter
   private val uiJars = installedUiJars
   private val chatCtrl = ChatController.getChatCtrl()
   private val locale = Locale.getDefault()
@@ -136,6 +137,7 @@ class UiReloadTest {
       events.take().also { println("UiReloadTest: read $read took event ${taken.incrementAndGet()}") }
     }
     installedUiJars = { listOf(testRoot.resolve("common.jar")) }
+    startModelWaiter = {}
     DatabaseUtils.ksSelfDestructPassword.remove()
     ChatModel.chatRunning.value = null
   }
@@ -154,6 +156,7 @@ class UiReloadTest {
     simplexWindowState.reloading.value = false
     chatSendCmdRetry = sendCmd
     chatRecvMsgWait = recvMsg
+    startModelWaiter = modelWaiter
     installedUiJars = uiJars
     AlertManager.shared.hideAllAlerts()
     ChatModel.activeCall.value = null
@@ -389,7 +392,7 @@ class UiReloadTest {
         }
       }
     }
-    CC.CheckChatRunning().cmdString, CC.StartChat(mainApp = true).cmdString -> result("chatRunning") {}
+    CC.CheckChatRunning().cmdString, CC.StartChat(mainApp = true, model = true).cmdString -> result("chatRunning") {}
     CC.ApiShowMyAddress(1).cmdString -> NO_ADDRESS
     CC.APIGetChatItemTTL(1).cmdString -> result("chatItemTTL") { put("user", user) }
     CC.ApiGetChats(1).cmdString -> result("apiChats") {
