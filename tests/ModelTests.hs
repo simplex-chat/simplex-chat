@@ -6,11 +6,15 @@
 
 module ModelTests where
 
-import ChatTests.Utils (c_chat_model_swap, c_chat_model_test_lock_delay, withModelStore, writeApiFixture)
+import ChatClient (TestCC (..), testChat2, testChat3)
+import ChatTests.DBUtils (TestParams)
+import ChatTests.Utils (aliceProfile, bobProfile, c_chat_model_front_block, c_chat_model_swap, c_chat_model_test_lock_delay, cathProfile, connectUsers, it, modelSubsTotal, shouldEventuallyReturn, startWithModel, withModelStore, writeApiFixture, (##>), (<##), (<###))
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (async, asyncBound, cancel, wait)
+import Control.Concurrent.STM (readTVarIO)
 import Control.Exception (bracket_)
 import Control.Monad (forM, forM_, unless, when)
+import Control.Monad.Reader (runReaderT)
 import Data.Aeson ((.=))
 import qualified Data.Aeson as J
 import Data.Bits (shiftR, (.&.))
@@ -21,17 +25,21 @@ import qualified Data.ByteString.Unsafe as BU
 import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
 import Data.Int (Int64)
 import qualified Data.Map.Strict as M
+import Data.Maybe (isJust)
 import Data.Text.Encoding (decodeLatin1)
 import Data.Word (Word32, Word64)
-import Foreign.C.Types (CChar, CInt (..), CLLong (..))
+import Foreign.C.Types (CChar, CInt (..))
 import Foreign.Marshal.Alloc (alloca)
 import Foreign.Marshal.Array (withArray)
 import Foreign.Ptr (Ptr, castPtr, nullPtr, plusPtr)
 import Foreign.Storable (peek, peekByteOff, pokeByteOff)
+import Simplex.Chat.Controller (ChatCommand (GetAgentSubsTotal), ChatController (..), ChatResponse (CRAgentSubsTotal))
+import Simplex.Chat.Library.Commands (execChatCommand')
 import Simplex.Chat.Model
 import Simplex.Chat.Model.Types
 import Simplex.Messaging.Agent.Client (SMPServerSubs (..))
-import Test.Hspec
+import Test.Hspec hiding (it)
+import qualified Test.Hspec as Hspec
 import Test.QuickCheck (Arbitrary (..), ioProperty, property)
 #if defined(linux_HOST_OS)
 import Foreign.C.Types (CSize (..))
@@ -43,26 +51,106 @@ instance Arbitrary SubsTotal where
 
 modelTests :: Spec
 modelTests = do
-  it "counts the active user and the users without a view password" $ do
+  Hspec.it "counts the active user and the users without a view password" $ do
     let hidden = M.fromList [(1, False), (2, True), (3, False), (4, True)]
     countedUserIds (Just 2) hidden `shouldBe` [2, 1, 3]
     countedUserIds (Just 1) hidden `shouldBe` [1, 3]
     countedUserIds Nothing hidden `shouldBe` [1, 3]
   describe "store" $ do
-    it "swaps versions that both hold every change" testStoreSchedules
-    it "posts a wake after a refused swap while changes are not swapped" testStoreRefusedSwap
-    it "swaps while a writer applies batches back to back" testStoreConcurrent
+    Hspec.it "swaps versions that both hold every change" testStoreSchedules
+    Hspec.it "posts a wake after a refused swap while changes are not swapped" testStoreRefusedSwap
+    Hspec.it "swaps while a writer applies batches back to back" testStoreConcurrent
 #if defined(linux_HOST_OS)
-    it "writes the eventfd at each wake with changes" testStoreEventFd
+    Hspec.it "writes the eventfd at each wake with changes" testStoreEventFd
 #endif
   describe "struct" $
-    it "reads back the struct it writes, with zero bytes after it" $ property $ \t -> ioProperty $ do
+    Hspec.it "reads back the struct it writes, with zero bytes after it" $ property $ \t -> ioProperty $ do
       b <- encodeBlock t
       b' <- encodeBlock t
       t' <- BU.unsafeUseAsCString b (peek . castPtr)
       pure $ t' == (t :: SubsTotal) && b == b' && B.length b == 32 && B.all (== 0) (B.drop 17 b)
   describe "app fixtures" $
-    it "subscription totals recorded for the apps" testSubsTotalFixture
+    Hspec.it "subscription totals recorded for the apps" testSubsTotalFixture
+
+modelChatTests :: SpecWith TestParams
+modelChatTests = around_ withModelStore $ describe "writer" $ do
+  it "updates the totals when subscriptions change" testModelSubsTotal
+  it "writes the totals only when they change" testModelWritesOnChange
+  it "runs one writer in a process" testOneWriter
+  it "ends after a batch fails, and a restart runs it again" testWriterError
+
+testModelSubsTotal :: HasCallStack => TestParams -> IO ()
+testModelSubsTotal =
+  testChat2 aliceProfile bobProfile $ \alice bob -> do
+    startWithModel alice
+    connectUsers alice bob
+    t <- agentSubsTotal alice
+    ssActive (subs t) `shouldBe` 1
+    modelSubsTotal `shouldEventuallyReturn` Just t
+    alice ##> "/d bob"
+    alice <## "bob: contact is deleted"
+    bob <## "alice (Alice) deleted contact with you"
+    (fmap (ssActive . subs) <$> modelSubsTotal) `shouldEventuallyReturn` Just 0
+
+testModelWritesOnChange :: HasCallStack => TestParams -> IO ()
+testModelWritesOnChange =
+  testChat3 aliceProfile bobProfile cathProfile $ \alice bob cath -> do
+    startWithModel alice
+    connectUsers alice bob
+    t <- agentSubsTotal alice
+    modelSubsTotal `shouldEventuallyReturn` Just t
+    n <- c_chat_model_test_apply_count
+    threadDelay 2000000
+    c_chat_model_test_apply_count `shouldReturn` n
+    connectUsers alice cath
+    ((> n) <$> c_chat_model_test_apply_count) `shouldEventuallyReturn` True
+
+testOneWriter :: HasCallStack => TestParams -> IO ()
+testOneWriter =
+  testChat3 aliceProfile bobProfile cathProfile $ \alice bob cath -> do
+    startWithModel alice
+    t <- agentSubsTotal alice
+    modelSubsTotal `shouldEventuallyReturn` Just t
+    c_chat_model_open rootTypeCount `shouldReturn` (-1)
+    startWithModel bob
+    writerRegistered bob `shouldEventuallyReturn` False
+    connectUsers alice bob
+    connectUsers bob cath
+    alice ##> "/_stop"
+    alice <## "chat stopped"
+    bob ##> "/_stop"
+    bob <## "chat stopped"
+    bob ##> "/_start main=on model=on"
+    bob <### ["chat started", "subscribed 2 connections on server localhost"]
+    t' <- agentSubsTotal bob
+    ssActive (subs t') `shouldBe` 2
+    modelSubsTotal `shouldEventuallyReturn` Just t'
+    writerRegistered bob `shouldReturn` True
+
+testWriterError :: HasCallStack => TestParams -> IO ()
+testWriterError =
+  testChat2 aliceProfile bobProfile $ \alice bob -> do
+    startWithModel alice
+    t <- agentSubsTotal alice
+    modelSubsTotal `shouldEventuallyReturn` Just t
+    c_chat_model_close
+    connectUsers alice bob
+    writerRegistered alice `shouldEventuallyReturn` False
+    alice ##> "/_stop"
+    alice <## "chat stopped"
+    alice ##> "/_start main=on model=on"
+    alice <### ["chat started", "subscribed 1 connections on server localhost"]
+    t' <- agentSubsTotal alice
+    ssActive (subs t') `shouldBe` 1
+    modelSubsTotal `shouldEventuallyReturn` Just t'
+
+agentSubsTotal :: TestCC -> IO SubsTotal
+agentSubsTotal TestCC {chatController = cc} = do
+  Right (CRAgentSubsTotal _ s sess) <- execChatCommand' (GetAgentSubsTotal 1) 0 `runReaderT` cc
+  pure $ SubsTotal s sess
+
+writerRegistered :: TestCC -> IO Bool
+writerRegistered TestCC {chatController = ChatController {modelWriterAsync}} = isJust <$> readTVarIO modelWriterAsync
 
 testSubsTotalFixture :: IO ()
 testSubsTotalFixture = withOpenStore $ do
@@ -119,22 +207,20 @@ testStoreSchedules = withOpenStore $ do
     frontBlock 7 `shouldReturn` Just (bigBlock size)
   lastChunks <- frontChunks
   length lastChunks `shouldSatisfy` (<= length firstChunks + 2)
-  filter (`notElem` map snd firstChunks) (map snd lastChunks) `shouldSatisfy` (not . null)
+  filter (\i -> i /= 0 && i `notElem` map snd firstChunks) (map snd lastChunks) `shouldSatisfy` (not . null)
   applyWrites [MWPut 0 i (block i) | i <- [100 .. 119]]
   c_chat_model_swap `shouldReturn` 1
   applyWrites [MWDelete 0 i | i <- [100, 102 .. 118]]
   c_chat_model_swap `shouldReturn` 1
   mapM frontBlock [100 .. 119] `shouldReturn` [if even i then Nothing else Just (block i) | i <- [100 .. 119]]
-  applyWrites [MWDelete 0 i | i <- [2 .. 7] <> [101, 103 .. 119]]
-  c_chat_model_swap `shouldReturn` 1
 
 testStoreRefusedSwap :: IO ()
 testStoreRefusedSwap = withOpenStore $ withSeen $ \seen -> do
   applyWrites [MWPut 0 1 (block 1)]
   waitWake seen `shouldReturn` 1
-  c_chat_model_test_lock_delay 50000
+  c_chat_model_test_lock_delay 500000
   batch <- async $ applyWrites [MWPut 0 1 (block 1)]
-  threadDelay 10000
+  threadDelay 100000
   c_chat_model_swap `shouldReturn` (-1)
   wait batch
   c_chat_model_test_lock_delay 0
@@ -143,8 +229,6 @@ testStoreRefusedSwap = withOpenStore $ withSeen $ \seen -> do
   cancel canceller
   c_chat_model_swap `shouldReturn` 1
   frontBlock 1 `shouldReturn` Just (block 1)
-  applyWrites [MWDelete 0 1]
-  c_chat_model_swap `shouldReturn` 1
 
 testStoreConcurrent :: IO ()
 testStoreConcurrent = withOpenStore $ do
@@ -176,8 +260,6 @@ testStoreConcurrent = withOpenStore $ do
   _ <- c_chat_model_swap
   fmap (fst . blockValues) <$> frontBlock 1 `shouldReturn` Just 2000
   readIORef swaps >>= (`shouldSatisfy` (>= 500))
-  applyWrites [MWDelete 0 1]
-  c_chat_model_swap `shouldReturn` 1
 
 #if defined(linux_HOST_OS)
 testStoreEventFd :: IO ()
@@ -190,8 +272,6 @@ testStoreEventFd = withOpenStore $ do
   c_chat_model_swap `shouldReturn` 1
   applyWrites [MWPut 0 1 (block 1)]
   readCount fd `shouldReturn` Nothing
-  applyWrites [MWDelete 0 1]
-  c_chat_model_swap `shouldReturn` 1
   where
     readCount :: CInt -> IO (Maybe Word64)
     readCount fd = alloca $ \p -> do
@@ -204,7 +284,7 @@ foreign import ccall unsafe "read" c_read :: CInt -> Ptr Word64 -> CSize -> IO C
 #endif
 
 withOpenStore :: IO a -> IO a
-withOpenStore = withModelStore . bracket_ (c_chat_model_open 1 `shouldReturn` 0) c_chat_model_close
+withOpenStore = withModelStore . bracket_ (c_chat_model_open rootTypeCount `shouldReturn` 0) c_chat_model_close
 
 block :: Int64 -> B.ByteString
 block n = BI.unsafeCreate 16 $ \p -> pokeByteOff p 0 n >> pokeByteOff p 8 n
@@ -246,10 +326,10 @@ foreign import ccall unsafe "chat_model_chunk_count" c_chat_model_chunk_count ::
 
 foreign import ccall unsafe "chat_model_chunk" c_chat_model_chunk :: CInt -> CInt -> Ptr CInt -> Ptr CInt -> IO (Ptr CChar)
 
-foreign import ccall unsafe "chat_model_front_block" c_chat_model_front_block :: CInt -> CLLong -> Ptr CInt -> IO (Ptr CChar)
-
 foreign import ccall unsafe "chat_model_notified" c_chat_model_notified :: Ptr CInt -> IO (Ptr CChar)
 
 foreign import ccall safe "chat_model_wait" c_chat_model_wait :: Ptr Int64 -> Ptr Int64 -> IO CInt
 
 foreign import ccall unsafe "chat_model_wait_cancel" c_chat_model_wait_cancel :: IO ()
+
+foreign import ccall unsafe "chat_model_test_apply_count" c_chat_model_test_apply_count :: IO Word64

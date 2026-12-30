@@ -32,13 +32,17 @@ import Data.String
 import qualified Data.Text as T
 import Data.Time.Clock (NominalDiffTime, addUTCTime, getCurrentTime)
 import Data.Word (Word32)
-import Foreign.C.Types (CInt (..))
+import Foreign.C.Types (CChar, CInt (..), CLLong (..))
+import Foreign.Marshal.Alloc (alloca)
+import Foreign.Ptr (Ptr, castPtr, nullPtr)
+import Foreign.Storable (peek)
 import Simplex.Chat.Badges (BadgeProof (..), BadgeStatus, LocalBadge (..), ProofPresHeader (..))
 import Simplex.Chat.Controller (ChatConfig (..), ChatController (..), ChatError, ChatEvent (CEvtChatItemUpdated, CEvtNameMoved, CEvtNewChatItems, CEvtSndFileCompleteXFTP, CEvtSndFileError), storeCxt)
 import Simplex.Chat.Library.Commands (maxProfileImageSize)
 import Simplex.Chat.Markdown (viewName)
 import Simplex.Chat.Mobile (chatParseMarkdown, chatParseUri, chatSendCmd, eitherToResult)
 import Simplex.Chat.Messages.CIContent (e2eInfoNoPQText, e2eInfoPQText)
+import Simplex.Chat.Model.Types (RootType (..), SubsTotal, rootTypeId)
 import Simplex.Chat.Protocol
 import Simplex.Chat.Store.Direct (getContact, getContactIdByName, getContactRequest, getContactRequestIdByName)
 import Simplex.Chat.Store.Groups (getGroupIdByName, getGroupMember, getGroupMemberIdByName)
@@ -1143,8 +1147,24 @@ modelStoreLock = unsafePerformIO $ newMVar ()
 withModelStore :: IO a -> IO a
 withModelStore test = withMVar modelStoreLock $ \_ -> c_chat_model_test_reset >> c_chat_model_test_lock_delay 0 >> test
 
+startWithModel :: HasCallStack => TestCC -> IO ()
+startWithModel cc = do
+  cc ##> "/_stop"
+  cc <## "chat stopped"
+  cc ##> "/_start main=on model=on"
+  cc <## "chat started"
+
+modelSubsTotal :: IO (Maybe SubsTotal)
+modelSubsTotal = do
+  _ <- c_chat_model_swap
+  alloca $ \sizePtr -> do
+    p <- c_chat_model_front_block (fromIntegral $ rootTypeId RTSubsTotal) 0 sizePtr
+    if p == nullPtr then pure Nothing else Just <$> peek (castPtr p)
+
 foreign import ccall unsafe "chat_model_test_reset" c_chat_model_test_reset :: IO ()
 
 foreign import ccall unsafe "chat_model_swap" c_chat_model_swap :: IO CInt
+
+foreign import ccall unsafe "chat_model_front_block" c_chat_model_front_block :: CInt -> CLLong -> Ptr CInt -> IO (Ptr CChar)
 
 foreign import ccall unsafe "chat_model_test_lock_delay" c_chat_model_test_lock_delay :: Word32 -> IO ()

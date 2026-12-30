@@ -94,7 +94,7 @@ runSimplexChat :: ChatConfig -> ChatOpts -> User -> ChatController -> (User -> C
 runSimplexChat ChatConfig {testView} ChatOpts {coreOptions = CoreChatOpts {chatRelay, ownServerDomains, chatRelayServer, headless, maintenance}} u cc@ChatController {config = ChatConfig {chatHooks}} chat
   | maintenance = wait =<< async (chat u cc)
   | otherwise = do
-      a1 <- runReaderT (startChatController True True False) cc `onException` stopChatController cc
+      a1 <- runReaderT (startChatController True True False False) cc `onException` stopChatController cc
       flip finally (stopUnlessCancelled a1) $ do
         when (chatRelay && not testView) $ do
           when (null ownServerDomains) $ putStrLn "Warning: --own-server-domains option is not set, so the relay will keep serving channels with deleted or blocked links"

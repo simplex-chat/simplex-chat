@@ -34,12 +34,14 @@ import Simplex.Chat.Call
 import Simplex.Chat.Controller (ChatConfig (..), ChatController (..), ChatEvent (CEvtChatItemUpdated), ChatHooks (..), PresetServers (..), defaultChatHooks)
 import Simplex.Chat.Messages (AChatItemUpdate (..), CIMeta (CIMeta, itemText), ChatItem (ChatItem, meta), ChatItemId)
 import Simplex.Chat.Model (hiddenEntry)
+import Simplex.Chat.Model.Types (SubsTotal (SubsTotal))
 import Simplex.Chat.Options
 import Simplex.Chat.Protocol (MsgPriority (..), supportedChatVRange)
 import Simplex.Chat.Store.Profiles (getUsers)
 import Simplex.Chat.Terminal.Notification (hideException)
 import Simplex.Chat.Terminal.Output (ChatTerminal (ChatTerminal, activeTo))
 import Simplex.Chat.Types (ChatPeerType (..), ContactId, Profile (peerType), VersionRangeChat, authErrDisableCount, sameVerificationCode, verificationCode, data VersionChat)
+import Simplex.Messaging.Agent.Client (SMPServerSubs (SMPServerSubs))
 import Simplex.Messaging.Agent.Env.SQLite
 import Simplex.Messaging.Agent.RetryInterval
 import qualified Simplex.Messaging.Agent.Store.DB as DB
@@ -164,7 +166,7 @@ chatDirectTests = do
     it "disabling chat item expiration doesn't disable it for other users" testDisableCIExpirationOnlyForOneUser
     it "both users have configured timed messages with contacts, messages expire, restart" testUsersTimedMessages
     it "user profile privacy: hide profiles and notifications" testUserPrivacy
-    it "subscription totals count the active user and the visible users" testHiddenUserSubsTotal
+    it "subscription totals count the active user and the visible users" $ withModelStore . testHiddenUserSubsTotal
     it "set direct chat expiration TTL" testSetDirectChatTTL
   describe "settings" $ do
     it "set chat item expiration TTL" testSetChatItemTTL
@@ -3207,6 +3209,7 @@ testHiddenUserSubsTotal :: HasCallStack => TestParams -> IO ()
 testHiddenUserSubsTotal =
   testChat2 aliceProfile bobProfile $
     \alice bob -> do
+      startWithModel alice
       connectUsers alice bob
       alice ##> "/create user alisa"
       showActiveUser alice "alisa"
@@ -3233,6 +3236,7 @@ testHiddenUserSubsTotal =
     subsTotal cc@TestCC {chatController = ChatController {usersHidden}} userId activeCount = do
       cc ##> ("/get subs total " <> show userId)
       cc <## ("total subscriptions: SMPServerSubs {ssActive = " <> show activeCount <> ", ssPending = 0}")
+      modelSubsTotal `shouldEventuallyReturn` Just (SubsTotal (SMPServerSubs activeCount 0) True)
       users <- withCCTransaction cc getUsers
       readTVarIO usersHidden `shouldReturn` M.fromList (map hiddenEntry users)
 

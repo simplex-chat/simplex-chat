@@ -1,9 +1,17 @@
+{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE NamedFieldPuns #-}
+{-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE TemplateHaskell #-}
 
 module Simplex.Chat.Model where
 
-import Control.Monad (foldM_, unless)
+import Control.Concurrent (myThreadId)
+import Control.Concurrent.STM (retry)
+import Control.Logger.Simple (logError)
+import Control.Monad (foldM_, forever, unless, when)
+import Control.Monad.IO.Class (liftIO)
+import Control.Monad.Reader (ask)
 import Data.ByteString (ByteString)
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Internal as BI
@@ -15,15 +23,18 @@ import qualified Data.Map.Strict as M
 import Data.Maybe (isJust)
 import Data.Word (Word32, Word8)
 import Foreign.C.Types (CInt (..))
-import Foreign.Marshal.Alloc (allocaBytesAligned)
+import Foreign.Marshal.Alloc (alloca, allocaBytesAligned)
 import Foreign.Marshal.Utils (copyBytes, fillBytes)
-import Foreign.Ptr (Ptr, castPtr, plusPtr)
+import Foreign.Ptr (Ptr, castPtr, nullPtr, plusPtr)
 import Foreign.Storable (Storable (..))
 import Language.Haskell.TH.Syntax (ForeignSrcLang (LangC), addDependentFile, addForeignFilePath)
+import Simplex.Chat.Controller (CM', ChatController (..))
 import Simplex.Chat.Model.Types
 import Simplex.Chat.Types (User (..), aUserId)
 import Simplex.Messaging.Agent.Client (AgentClient, getAgentSubsTotal)
 import Simplex.Messaging.Agent.Protocol (UserId)
+import Simplex.Messaging.Util (tshow)
+import UnliftIO.Async (asyncThreadId)
 import qualified UnliftIO.Exception as E
 import UnliftIO.STM
 
@@ -32,6 +43,26 @@ $( do
      mapM_ addDependentFile ["src/Simplex/Chat/Model/chat_model.c", "src/Simplex/Chat/Model/chat_model.h"]
      pure []
  )
+
+runModelWriter :: CM' ()
+runModelWriter = do
+  ChatController {smpAgent, currentUser, usersHidden, modelWriterAsync} <- ask
+  let writeChange = do
+        last_ <- lookupSubsTotal
+        t <- atomically $ do
+          activeId <- fmap aUserId <$> readTVar currentUser
+          totals <- currentSubsTotal smpAgent usersHidden activeId
+          if Just totals == last_ then retry else pure totals
+        applyWrites . (: []) . MWPut (rootTypeId RTSubsTotal) 0 =<< encodeBlock t
+      stopped = do
+        tid <- myThreadId
+        atomically $ readTVar modelWriterAsync >>= mapM_ (\w -> when (asyncThreadId w == tid) $ writeTVar modelWriterAsync Nothing)
+  liftIO $ c_chat_model_open rootTypeCount >>= \case
+    0 ->
+      forever writeChange
+        `E.catch` (\(e :: E.SomeException) -> logError $ "model writer stopped: " <> tshow e)
+        `E.finally` (c_chat_model_close >> stopped)
+    r -> logError ("chat model is open by another writer: " <> tshow r) >> stopped
 
 currentSubsTotal :: AgentClient -> TVar (Map UserId Bool) -> Maybe UserId -> STM SubsTotal
 currentSubsTotal a hiddenVar activeId = do
@@ -43,6 +74,11 @@ countedUserIds activeId hidden = maybe id (:) activeId [uId | (uId, False) <- M.
 
 hiddenEntry :: User -> (UserId, Bool)
 hiddenEntry u@User {viewPwdHash} = (aUserId u, isJust viewPwdHash)
+
+lookupSubsTotal :: IO (Maybe SubsTotal)
+lookupSubsTotal = alloca $ \sizePtr -> do
+  p <- c_chat_model_lookup (rootTypeId RTSubsTotal) 0 sizePtr
+  if p == nullPtr then pure Nothing else Just <$> peek (castPtr p)
 
 encodeBlock :: Storable a => a -> IO ByteString
 encodeBlock v = BI.create n $ \p -> fillBytes p 0 n >> poke (castPtr p) v

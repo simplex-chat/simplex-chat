@@ -223,6 +223,7 @@ newChatController
         assetsDirectory <- newTVarIO Nothing
         contactMergeEnabled <- newTVarIO True
         usersHidden <- newTVarIO $ M.fromList $ map hiddenEntry users
+        modelWriterAsync <- newTVarIO Nothing
         pure
           ChatController
             { firstTime = dbNew chatStore,
@@ -273,7 +274,8 @@ newChatController
               assetsDirectory,
               logFilePath = logFile,
               contactMergeEnabled,
-              usersHidden
+              usersHidden,
+              modelWriterAsync
             }
       presetServers' :: PresetServers
       presetServers' = presetServers {operators = operators', netCfg = netCfg'}

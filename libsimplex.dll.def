@@ -33,3 +33,10 @@ EXPORTS
     chat_resize_image_file
     chat_resize_image_fd_uri
     chat_resize_image_fd
+    chat_model_swap
+    chat_model_front
+    chat_model_chunk_count
+    chat_model_chunk
+    chat_model_notified
+    chat_model_wait
+    chat_model_wait_cancel

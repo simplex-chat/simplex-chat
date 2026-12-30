@@ -252,8 +252,8 @@ videoFilePrefix :: String
 videoFilePrefix = "video_"
 
 -- enableSndFiles has no effect when mainApp is True
-startChatController :: Bool -> Bool -> Bool -> CM' (Async ())
-startChatController mainApp enableSndFiles serviceRequests = do
+startChatController :: Bool -> Bool -> Bool -> Bool -> CM' (Async ())
+startChatController mainApp enableSndFiles serviceRequests model = do
   asks smpAgent >>= liftIO . resumeAgentClient
   chatWriteVar' processServiceRequests serviceRequests
   unless mainApp $ chatWriteVar' subscriptionMode SMOnlyCreate
@@ -286,6 +286,7 @@ startChatController mainApp enableSndFiles serviceRequests = do
           startDeliveryWorkers
           startRelayRequestWorker_
           startCleanupManager
+          when model startModelWriter
           mapM_ startBadgeWork users
           startStoreReceiptWorkers users
           void $ forkIO $ mapM_ startExpireCIs users
@@ -317,6 +318,13 @@ startChatController mainApp enableSndFiles serviceRequests = do
           a <- Just <$> async (void $ runExceptT cleanupManager)
           atomically $ writeTVar cleanupAsync a
         _ -> pure ()
+    startModelWriter = do
+      writerAsync <- asks modelWriterAsync
+      claimed <- newEmptyTMVarIO
+      a <- async $ atomically (readTMVar claimed) >>= \run -> when run runModelWriter
+      atomically $ readTVar writerAsync >>= \case
+        Nothing -> writeTVar writerAsync (Just a) >> putTMVar claimed True
+        Just _ -> putTMVar claimed False
     startRelayChecks users = do
       let relayUser_ = find (\User {userChatRelay} -> isTrue userChatRelay) users
       forM_ relayUser_ $ \relayUser -> do
@@ -390,9 +398,10 @@ restoreCalls = do
   atomically $ writeTVar calls callsMap
 
 stopChatController :: ChatController -> IO ()
-stopChatController ChatController {smpAgent, agentAsync = s, sndFiles, rcvFiles, expireCIFlags, remoteHostSessions, remoteCtrlSession, cleanupManagerAsync, relayGroupLinkChecksAsync, webPreviewState, expireCIThreads, timedItemThreads, deliveryTaskWorkers, deliveryJobWorkers, relayRequestWorkers, badgeWorkers, storeReceiptWorkers} = do
+stopChatController ChatController {smpAgent, agentAsync = s, sndFiles, rcvFiles, expireCIFlags, remoteHostSessions, remoteCtrlSession, cleanupManagerAsync, relayGroupLinkChecksAsync, webPreviewState, expireCIThreads, timedItemThreads, deliveryTaskWorkers, deliveryJobWorkers, relayRequestWorkers, badgeWorkers, storeReceiptWorkers, modelWriterAsync} = do
   readTVarIO remoteHostSessions >>= mapM_ (cancelRemoteHost False . snd)
   atomically (stateTVar' remoteCtrlSession (,Nothing)) >>= mapM_ (cancelRemoteCtrl False . snd)
+  cancelAsync modelWriterAsync
   disconnectAgentClient smpAgent
   readTVarIO s >>= mapM_ (\(a1, a2) -> uninterruptibleCancel a1 >> mapM_ uninterruptibleCancel a2)
   cancelAsync cleanupManagerAsync
@@ -619,10 +628,10 @@ processChatCommand cxt nm = \case
     checkDeleteChatUser user'
     withChatLock "deleteUser" $ deleteChatUser user' delSMPQueues
   DeleteUser uName delSMPQueues viewPwd_ -> withUserName uName $ \userId -> APIDeleteUser userId delSMPQueues viewPwd_
-  StartChat {mainApp, enableSndFiles, serviceRequests} -> withUser' $ \_ ->
+  StartChat {mainApp, enableSndFiles, serviceRequests, model} -> withUser' $ \_ ->
     asks agentAsync >>= readTVarIO >>= \case
       Just _ -> pure CRChatRunning
-      _ -> checkStoreNotChanged . lift $ startChatController mainApp enableSndFiles serviceRequests $> CRChatStarted
+      _ -> checkStoreNotChanged . lift $ startChatController mainApp enableSndFiles serviceRequests model $> CRChatStarted
   CheckChatRunning -> maybe CRChatStopped (const CRChatRunning) <$> chatReadVar agentAsync
   APIStopChat -> do
     ask >>= liftIO . stopChatController
@@ -6926,8 +6935,9 @@ chatCommandP =
         mainApp <- "main=" *> onOffP
         enableSndFiles <- " snd_files=" *> onOffP <|> pure mainApp
         serviceRequests <- " service_requests=" *> onOffP <|> pure False
-        pure StartChat {mainApp, enableSndFiles, serviceRequests},
-      "/_start" $> StartChat {mainApp = True, enableSndFiles = True, serviceRequests = False},
+        model <- " model=" *> onOffP <|> pure False
+        pure StartChat {mainApp, enableSndFiles, serviceRequests, model},
+      "/_start" $> StartChat {mainApp = True, enableSndFiles = True, serviceRequests = False, model = False},
       "/_check running" $> CheckChatRunning,
       "/_stop" $> APIStopChat,
       "/_app activate restore=" *> (APIActivateChat <$> onOffP),
