@@ -237,16 +237,21 @@ internal fun chooseInternalRelease(installedCode: Int, releases: List<GitHubRele
 
 private fun getGitHubReleases(repo: String): List<GitHubRelease> {
   val request = Request.Builder().url("$gitHubApiUrl/repos/$repo/releases").addHeader("User-agent", "curl").build()
-  val releases = executeThroughProxy(setupHttpClient().newCall(request)).use { response -> json.decodeFromString<List<GitHubRelease>>(response.body!!.string()) }
+  val releases = executeThroughProxy(request).use { response -> json.decodeFromString<List<GitHubRelease>>(response.body!!.string()) }
   return releases.filter { r -> !r.draft }
 }
 
-internal fun setupHttpClient(): OkHttpClient = OkHttpClient.Builder().proxy(socksProxy()).followRedirects(true).build()
+internal fun setupHttpClient(settings: NetworkProxy?): OkHttpClient = OkHttpClient.Builder().proxy(settings?.let(::socksProxy)).followRedirects(true).build()
 
-internal fun executeThroughProxy(call: Call): Response = runBlocking {
+internal fun executeThroughProxy(request: Request): Response {
+  val settings = proxySettings()
+  return executeThroughProxy(setupHttpClient(settings).newCall(request), settings)
+}
+
+internal fun executeThroughProxy(call: Call, settings: NetworkProxy?): Response = runBlocking {
   proxyAuthenticatorMutex.withLock {
     try {
-      Authenticator.setDefault(proxyAuthenticator())
+      Authenticator.setDefault(settings?.let(::proxyAuthenticator))
       call.execute()
     } finally {
       Authenticator.setDefault(null)
@@ -254,14 +259,13 @@ internal fun executeThroughProxy(call: Call): Response = runBlocking {
   }
 }
 
-internal fun socksProxy(): Proxy? =
-  if (appPrefs.networkUseSocksProxy.get()) Proxy(Proxy.Type.SOCKS, socksAddress(appPrefs.networkProxy.get())) else null
+internal fun proxySettings(): NetworkProxy? = if (appPrefs.networkUseSocksProxy.get()) appPrefs.networkProxy.get() else null
+
+internal fun socksProxy(proxy: NetworkProxy): Proxy = Proxy(Proxy.Type.SOCKS, socksAddress(proxy))
 
 private fun socksAddress(proxy: NetworkProxy): InetSocketAddress = InetSocketAddress(proxy.host, proxy.port)
 
-internal fun proxyAuthenticator(): Authenticator? {
-  if (!appPrefs.networkUseSocksProxy.get()) return null
-  val proxy = appPrefs.networkProxy.get()
+internal fun proxyAuthenticator(proxy: NetworkProxy): Authenticator {
   val (username, password) = when (proxy.auth) {
     NetworkProxyAuth.USERNAME -> proxy.username.trim() to proxy.password.trim()
     // Per-call random credentials drive Tor-style stream isolation: each
@@ -420,7 +424,7 @@ private fun storeUpdate(store: AppStore): StoreUpdate? = when (store) {
 
 private fun fDroidUpdate(): StoreUpdate? {
   val request = Request.Builder().url("$fDroidApiUrl/api/v1/packages/$APP_ID").build()
-  val packages = executeThroughProxy(setupHttpClient().newCall(request)).use { response -> json.decodeFromString<FDroidPackages>(response.peekBody(FDROID_RESPONSE_LIMIT).string()) }
+  val packages = executeThroughProxy(request).use { response -> json.decodeFromString<FDroidPackages>(response.peekBody(FDROID_RESPONSE_LIMIT).string()) }
   val version = packages.packages.firstOrNull { it.versionCode == packages.suggestedVersionCode }?.versionName ?: return null
   return if ((installedSemVer() ?: return null) < SemVer.from(version)) StoreUpdate(version, version) else null
 }

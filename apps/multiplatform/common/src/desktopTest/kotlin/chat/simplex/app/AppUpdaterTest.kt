@@ -1334,6 +1334,33 @@ class AppUpdaterTest {
   }
 
   @Test
+  fun aCheckUsesTheProxySettingsItStartedWith() {
+    served[APP_RELEASES] = { releases() }
+    val networkProxy = appPrefs.networkProxy.get()
+    FakeSocksProxy().use { socks ->
+      try {
+        appPrefs.networkUseSocksProxy.set(true)
+        appPrefs.appUpdateChannel.set(AppUpdatesChannel.STABLE)
+        appPrefs.networkProxy.set(NetworkProxy(auth = NetworkProxyAuth.USERNAME, username = "user", password = "password", host = "127.0.0.1", port = socks.port))
+        runBlocking { proxyAuthenticatorMutex.lock() }
+        val check = try {
+          thread { checkForUpdate() }.also { check ->
+            awaitCondition { check.state == Thread.State.TIMED_WAITING || check.state == Thread.State.WAITING }
+            appPrefs.networkUseSocksProxy.set(false)
+          }
+        } finally {
+          proxyAuthenticatorMutex.unlock()
+        }
+        check.join()
+      } finally {
+        appPrefs.networkProxy.set(networkProxy)
+      }
+      assertEquals(listOf(APP_RELEASES), requests.toList())
+      assertEquals(listOf("user" to "password"), socks.credentials.toList())
+    }
+  }
+
+  @Test
   fun anotherKindOfBuildIsRefusedWithItsLink() {
     val refused = AppSource.entries.flatMap { source -> AppUpdatesChannel.entries.filter(source::needsReinstall).map { source to it } }.toSet()
     assertEquals(

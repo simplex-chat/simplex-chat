@@ -156,7 +156,8 @@ private suspend fun downloadAsset(asset: GitHubAsset) {
       }
     }
   }
-  val client = setupHttpClient().newBuilder()
+  val settings = proxySettings()
+  val client = setupHttpClient(settings).newBuilder()
     .addNetworkInterceptor { chain ->
       val originalResponse = chain.proceed(chain.request())
       val body = originalResponse.body
@@ -177,7 +178,7 @@ private suspend fun downloadAsset(asset: GitHubAsset) {
         showToast(generalGetString(MR.strings.app_check_for_updates_canceled))
       }
     }
-    executeThroughProxy(call).use { response ->
+    executeThroughProxy(call, settings).use { response ->
       response.body?.use { body ->
         body.byteStream().use { stream ->
           val newFile = File(tmpDir, asset.name)
@@ -443,7 +444,7 @@ private fun UiUpdateOffer.Download.downloadAndStage(): Boolean {
     val zip = File(tmpDir, asset.name)
     try {
       val request = Request.Builder().url(asset.browserDownloadUrl).addHeader("User-agent", "curl").build()
-      val downloaded = executeThroughProxy(setupHttpClient().newCall(request)).use { response ->
+      val downloaded = executeThroughProxy(request).use { response ->
         val body = response.body
         response.isSuccessful && body != null && zip.outputStream().use { copyLimited(body.byteStream(), it, asset.size) } != null
       }

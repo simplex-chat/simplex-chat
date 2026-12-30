@@ -50,8 +50,9 @@ suspend fun getLinkPreview(url: String): LinkPreview? {
         try {
           val title: String?
           val u = kotlin.runCatching { URL(url) }.getOrNull() ?: return@withLock null
-          val proxy = socksProxy()
-          Authenticator.setDefault(proxyAuthenticator())
+          val settings = proxySettings()
+          val proxy = settings?.let(::socksProxy)
+          Authenticator.setDefault(settings?.let(::proxyAuthenticator))
           var imageUri = when {
             IMAGE_SUFFIXES.any { u.path.lowercase().endsWith(it) } -> {
               title = u.path.substringAfterLast("/")
