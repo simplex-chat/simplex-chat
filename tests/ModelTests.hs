@@ -1,33 +1,45 @@
 {-# LANGUAGE CPP #-}
+{-# LANGUAGE NamedFieldPuns #-}
+{-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE TupleSections #-}
+{-# OPTIONS_GHC -Wno-orphans #-}
 
 module ModelTests where
 
-import ChatTests.Utils (c_chat_model_swap, c_chat_model_test_lock_delay, withModelStore)
+import ChatTests.Utils (c_chat_model_swap, c_chat_model_test_lock_delay, withModelStore, writeApiFixture)
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (async, asyncBound, cancel, wait)
 import Control.Exception (bracket_)
 import Control.Monad (forM, forM_, unless, when)
+import Data.Aeson ((.=))
+import qualified Data.Aeson as J
+import Data.Bits (shiftR, (.&.))
 import qualified Data.ByteString as B
+import qualified Data.ByteString.Base64 as B64
 import qualified Data.ByteString.Internal as BI
 import qualified Data.ByteString.Unsafe as BU
 import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
 import Data.Int (Int64)
 import qualified Data.Map.Strict as M
-import Data.Word (Word32)
+import Data.Text.Encoding (decodeLatin1)
+import Data.Word (Word32, Word64)
 import Foreign.C.Types (CChar, CInt (..), CLLong (..))
 import Foreign.Marshal.Alloc (alloca)
 import Foreign.Marshal.Array (withArray)
-import Foreign.Ptr (Ptr, nullPtr, plusPtr)
+import Foreign.Ptr (Ptr, castPtr, nullPtr, plusPtr)
 import Foreign.Storable (peek, peekByteOff, pokeByteOff)
 import Simplex.Chat.Model
 import Simplex.Chat.Model.Types
+import Simplex.Messaging.Agent.Client (SMPServerSubs (..))
 import Test.Hspec
+import Test.QuickCheck (Arbitrary (..), ioProperty, property)
 #if defined(linux_HOST_OS)
-import Data.Word (Word64)
 import Foreign.C.Types (CSize (..))
 import System.Posix.Types (CSsize (..))
 #endif
+
+instance Arbitrary SubsTotal where
+  arbitrary = SubsTotal <$> (SMPServerSubs <$> arbitrary <*> arbitrary) <*> arbitrary
 
 modelTests :: Spec
 modelTests = do
@@ -43,6 +55,40 @@ modelTests = do
 #if defined(linux_HOST_OS)
     it "writes the eventfd at each wake with changes" testStoreEventFd
 #endif
+  describe "struct" $
+    it "reads back the struct it writes, with zero bytes after it" $ property $ \t -> ioProperty $ do
+      b <- encodeBlock t
+      b' <- encodeBlock t
+      t' <- BU.unsafeUseAsCString b (peek . castPtr)
+      pure $ t' == (t :: SubsTotal) && b == b' && B.length b == 32 && B.all (== 0) (B.drop 17 b)
+  describe "app fixtures" $
+    it "subscription totals recorded for the apps" testSubsTotalFixture
+
+testSubsTotalFixture :: IO ()
+testSubsTotalFixture = withOpenStore $ do
+  let colliding = take 2 [i | i <- [1 ..], slotOf i == slotOf 0]
+      values = zip (0 : colliding) [SubsTotal (SMPServerSubs 3 1) True, SubsTotal (SMPServerSubs 5 0) True, SubsTotal (SMPServerSubs 0 2) False]
+  blocks <- mapM (encodeBlock . snd) values
+  applyWrites [MWPut (rootTypeId RTSubsTotal) i b | ((i, _), b) <- zip values blocks]
+  c_chat_model_swap `shouldReturn` 1
+  mapM (frontBlock . fst) values `shouldReturn` map Just blocks
+  chunks <- frontChunkBytes
+  writeApiFixture "model/subs-total" [] $
+    [ "values" .= [J.object ["id" .= i, "json" .= J.object ["subs" .= subs, "hasSession" .= hasSession], "block" .= base64 b] | ((i, SubsTotal {subs, hasSession}), b) <- zip values blocks],
+      "chunks" .= [J.object ["size" .= B.length bytes, "bytes" .= base64 (fst $ B.spanEnd (== 0) bytes)] | bytes <- chunks]
+    ]
+  where
+    slotOf :: Int64 -> Word64
+    slotOf i = (fromIntegral i * 0x9E3779B97F4A7C15) `shiftR` 32 .&. 15
+    base64 = decodeLatin1 . B64.encode
+
+frontChunkBytes :: IO [B.ByteString]
+frontChunkBytes = do
+  front <- c_chat_model_front
+  count <- c_chat_model_chunk_count front
+  forM [0 .. count - 1] $ \n -> alloca $ \sizePtr -> alloca $ \idPtr -> do
+    p <- c_chat_model_chunk front n sizePtr idPtr
+    if p == nullPtr then pure B.empty else peek sizePtr >>= \size -> B.packCStringLen (p, fromIntegral size)
 
 testStoreSchedules :: IO ()
 testStoreSchedules = withOpenStore $ do

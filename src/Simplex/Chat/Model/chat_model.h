@@ -8,6 +8,19 @@
 #define CHAT_MODEL_PUT 1u
 #define CHAT_MODEL_DELETE 2u
 
+#define CHAT_MODEL_TYPE_SUBS_TOTAL 0u
+#define CHAT_MODEL_TYPE_COUNT 1u
+
+typedef struct {
+  int64_t active;
+  int64_t pending;
+} chat_model_server_subs;
+
+typedef struct {
+  chat_model_server_subs subs;
+  uint8_t has_session;
+} chat_model_subs_total;
+
 typedef struct {
   uint32_t type;
   uint32_t used;
@@ -49,6 +62,8 @@ _Static_assert(sizeof(chat_model_entry) == 24 && offsetof(chat_model_entry, chun
   && offsetof(chat_model_entry, size) == 16 && offsetof(chat_model_entry, used) == 20, "chat_model_entry");
 _Static_assert(sizeof(chat_model_table) == 16 && offsetof(chat_model_table, mask) == 8, "chat_model_table");
 _Static_assert(sizeof(chat_model_directory) == 16 && offsetof(chat_model_directory, tables) == 16, "chat_model_directory");
+_Static_assert(sizeof(chat_model_subs_total) == 24 && offsetof(chat_model_subs_total, subs.pending) == 8
+  && offsetof(chat_model_subs_total, has_session) == 16, "chat_model_subs_total");
 
 int chat_model_open(uint32_t typeCount);
 void chat_model_close(void);

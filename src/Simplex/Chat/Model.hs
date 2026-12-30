@@ -4,7 +4,9 @@
 module Simplex.Chat.Model where
 
 import Control.Monad (foldM_, unless)
+import Data.ByteString (ByteString)
 import qualified Data.ByteString as B
+import qualified Data.ByteString.Internal as BI
 import qualified Data.ByteString.Unsafe as BU
 import Data.Functor (($>))
 import Data.Int (Int64)
@@ -14,9 +16,9 @@ import Data.Maybe (isJust)
 import Data.Word (Word32, Word8)
 import Foreign.C.Types (CInt (..))
 import Foreign.Marshal.Alloc (allocaBytesAligned)
-import Foreign.Marshal.Utils (copyBytes)
+import Foreign.Marshal.Utils (copyBytes, fillBytes)
 import Foreign.Ptr (Ptr, castPtr, plusPtr)
-import Foreign.Storable (pokeByteOff)
+import Foreign.Storable (Storable (..))
 import Language.Haskell.TH.Syntax (ForeignSrcLang (LangC), addDependentFile, addForeignFilePath)
 import Simplex.Chat.Model.Types
 import Simplex.Chat.Types (User (..), aUserId)
@@ -41,6 +43,11 @@ countedUserIds activeId hidden = maybe id (:) activeId [uId | (uId, False) <- M.
 
 hiddenEntry :: User -> (UserId, Bool)
 hiddenEntry u@User {viewPwdHash} = (aUserId u, isJust viewPwdHash)
+
+encodeBlock :: Storable a => a -> IO ByteString
+encodeBlock v = BI.create n $ \p -> fillBytes p 0 n >> poke (castPtr p) v
+  where
+    n = (sizeOf v + 15) `div` 16 * 16
 
 applyWrites :: [ModelWrite] -> IO ()
 applyWrites ws =
