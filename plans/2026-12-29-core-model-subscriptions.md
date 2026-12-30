@@ -1640,8 +1640,16 @@ Headers phase of SimpleXChat with the attribute Public, as `SimpleX.h` (:130).
 
 ## 7. Tests
 
-The eventfd code is compiled under `__linux__`, Android included, so the core's tests on Linux check its C side;
-the Android app calls it at every start, and its listener runs at the writer's first batch.
+The eventfd code is compiled under `__linux__`, Android included, so the core's tests on Linux check its C side.
+The Android app's side is checked by a step of the android-emu smoke test, which CI runs, as androidTest holds only
+a template that no CI job runs:
+
+| | |
+|---|---|
+| Set-up | `scripts/ci/android/prefs.py` types `ShowSubscriptionPercentage` as a boolean (`TYPES`, :9), and `smoke-test.sh` starts the app with `ShowSubscriptionPercentage=true` (:326), the key of `networkShowSubscriptionPercentage` (`SimpleXAPI.kt:169`, :473), so the indicator shows its share of active subscriptions as text beside the title "Chats" (`ServersSummaryView.kt:123`, `ChatListView.kt:659-666`) |
+| Step | `check_indicator`, after the images and before the final crash check, in every case past onboarding: back to the chat list; no element reads "100%"; "Start new chat", then "Create 1-time link" (`NewChatSheet.kt:189`), then a wait for "Or show this code" (`NewChatView.kt:507`), shown once the link's queue exists on a server; back to the chat list |
+| Observed | the indicator's text becomes "100%" within 30 s: one active subscription with a session, where it read "%" with none. The ui helper compares text without punctuation (`ui:29`), so "100%" is found as "100" |
+| Why it fails without the wake | on Android the local indicator reads only `SubsTotalModel.value`, from the front version, which changes only at a swap; after the swap at start, a swap is run only by the main looper's listener on the store's eventfd |
 
 | Checks | Test | Suite |
 |---|---|---|
@@ -1664,7 +1672,7 @@ the Android app calls it at every start, and its listener runs at the writer's f
 | store and readers | `testModelSubsTotal` in SnapshotTests: after `waitUntilChatActive`, `SubsTotalModel.shared.value` is set within 10 s | iOS, the macOS job with the core |
 | store and readers | `scripts/ci/desktop-linux/jni-test.java`: with a user created and `/_start main=on model=on`, `chatModelWait` with its counts, `chatModelSwap` and `chatModelChunkBuffer` under `-Xcheck:jni`, and the `SubsTotal` block read from the buffer | desktop-linux |
 | Android wake, C side | `testStoreEventFd`: after `chat_model_event_fd`, a batch with a change makes an 8-byte read of the fd return a count of at least 1; after a swap, a batch whose writes are all dropped leaves the count at 0, so a non-blocking read fails with `EAGAIN` | core, Linux |
-| Android wake, app | the smoke test of android-emu starts the chat, so the listener is registered and runs at the writer's first batch; an exception in it ends the app on its main thread, and the test fails with the crash from logcat (`smoke-test.sh:58`, :327) | android-emu, linux-apps |
+| Android wake, app | `check_indicator` of the android-emu smoke test, above: the indicator reads "100%" after a 1-time link is created; an exception in the listener ends the app on its main thread, which fails the final check `app_running` with the crash from logcat (`smoke-test.sh:85-90`, :365) | android-emu, linux-apps |
 
 Shared changes of the tests:
 
