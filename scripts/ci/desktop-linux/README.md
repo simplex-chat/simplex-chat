@@ -34,6 +34,8 @@ Queueing for a runner adds from under a minute to 20 minutes. Results are artifa
   and `tests/fixtures/test.jpg` and `logo-large-rgba.png` picked in the file dialog, resized by the core, previewed and sent in the group.
   Between the layouts, a 1-time link: the subscription indicator's percentage, shown with the setting
   `ShowSubscriptionPercentage` and read by OCR, reads 100% within 30 s of it and not before.
+  The app starts with `AppUpdateNoticeShown`, as with the link's chat the list has four chats,
+  and the app would show its update notice over the chat list at the next start.
   `setup` also creates a local group and makes the test SMP server the app's only names server;
   `backend` does that, connects to the seeded name, and goes on as the default case after the local group.
   The default case also checks:
