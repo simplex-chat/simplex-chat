@@ -961,6 +961,24 @@ class AppUpdaterTest {
   }
 
   @Test
+  fun fDroidInstallWithoutTheSuggestedVersionInTheListIsOfferedNothing() {
+    served[FDROID_PACKAGE] = { fDroidPackages.decodeToString().replace("\"7.1.10\"", "\"999.1.0\"").replace("\"suggestedVersionCode\":410", "\"suggestedVersionCode\":411").toByteArray() }
+    appPrefs.appUpdateChannel.set(AppUpdatesChannel.STABLE)
+    checkForSourceUpdate(AppSource.F_DROID, apkAssetName(is64Bit = true))
+    assertEquals(listOf(FDROID_PACKAGE), requests.toList())
+    assertFalse(AlertManager.shared.hasAlertsShown())
+  }
+
+  @Test
+  fun fDroidResponseOverTheSizeLimitOffersNothing() {
+    served[FDROID_PACKAGE] = { fDroidPackages.decodeToString().replace("\"7.1.10\"", "\"999.1.0\"").replaceFirst("{", "{" + " ".repeat(4_096)).toByteArray() }
+    appPrefs.appUpdateChannel.set(AppUpdatesChannel.STABLE)
+    checkForSourceUpdate(AppSource.F_DROID, apkAssetName(is64Bit = true))
+    assertEquals(listOf(FDROID_PACKAGE), requests.toList())
+    assertFalse(AlertManager.shared.hasAlertsShown())
+  }
+
+  @Test
   fun storeInstallsListTheirStoreAsTheChannelOfStableBuilds() {
     assertEquals(
       mapOf(
@@ -1122,6 +1140,22 @@ class AppUpdaterTest {
   }
 
   @Test
+  fun aSkippedStoreVersionIsNotOfferedAgain() {
+    served[FDROID_PACKAGE] = { fDroidPackages.decodeToString().replace("\"7.1.10\"", "\"999.1.0\"").toByteArray() }
+    platform = object : PlatformInterface {
+      override fun androidPlayUpdateVersionCode(): Int = 425
+    }
+    for (source in listOf(AppSource.PLAY_STORE, AppSource.F_DROID)) {
+      sourceCheck(source, apkAssetName(is64Bit = true), AppUpdatesChannel.STABLE) {
+        press("Skip this version")
+        checkForSourceUpdate(source, apkAssetName(is64Bit = true))
+        waitForIdle()
+        assertFalse(AlertManager.shared.hasAlertsShown())
+      }
+    }
+  }
+
+  @Test
   fun apkInstallsAreShownTheNotesWithoutThePlayInstructions() {
     served[TEST_RELEASES] = { releases(releaseJson(internalTag, assets = androidApks, body = "Alpha build\n\nGoogle Play, internal app sharing, valid for 60 days: $PLAY_SHARING\nBefore installing, turn on internal app sharing.")) }
     sourceCheck(AppSource.ALPHA_APKS, apkAssetName(is64Bit = true), AppUpdatesChannel.INTERNAL) {
@@ -1212,6 +1246,90 @@ class AppUpdaterTest {
       assertEquals("user" to "password", named)
       assertTrue(isolated.first.isNotEmpty() && isolated.second.isNotEmpty())
       assertTrue(isolated != isolatedAgain && isolated != named)
+    }
+  }
+
+  @Test
+  fun updateChecksAuthenticateWithEmptyCredentialsAsConfigured() {
+    served[APP_RELEASES] = { releases() }
+    val networkProxy = appPrefs.networkProxy.get()
+    FakeSocksProxy().use { socks ->
+      try {
+        appPrefs.networkUseSocksProxy.set(true)
+        appPrefs.appUpdateChannel.set(AppUpdatesChannel.STABLE)
+        for ((username, password) in listOf("" to "", " user " to "", "" to "password")) {
+          appPrefs.networkProxy.set(NetworkProxy(auth = NetworkProxyAuth.USERNAME, username = username, password = password, host = "127.0.0.1", port = socks.port))
+          checkForUpdate()
+        }
+      } finally {
+        appPrefs.networkProxy.set(networkProxy)
+      }
+      assertEquals(listOf(APP_RELEASES, APP_RELEASES, APP_RELEASES), requests.toList())
+      assertEquals(listOf("" to "", "user" to "", "" to "password"), socks.credentials.toList())
+    }
+  }
+
+  @Test
+  fun updateChecksAuthenticateToAnIPv6ProxyAsConfigured() {
+    served[APP_RELEASES] = { releases() }
+    val networkProxy = appPrefs.networkProxy.get()
+    FakeSocksProxy(InetAddress.getByName("::1")).use { socks ->
+      try {
+        appPrefs.networkUseSocksProxy.set(true)
+        appPrefs.appUpdateChannel.set(AppUpdatesChannel.STABLE)
+        for (host in listOf("::1", "[::1]")) {
+          appPrefs.networkProxy.set(NetworkProxy(auth = NetworkProxyAuth.USERNAME, username = "user", password = "password", host = host, port = socks.port))
+          checkForUpdate()
+        }
+      } finally {
+        appPrefs.networkProxy.set(networkProxy)
+      }
+      assertEquals(listOf(APP_RELEASES, APP_RELEASES), requests.toList())
+      assertEquals(listOf("user" to "password", "user" to "password"), socks.credentials.toList())
+    }
+  }
+
+  @Test
+  fun linkPreviewsSendTheProxyCredentialsOnlyToTheProxy() {
+    val authorizations = CopyOnWriteArrayList<String>()
+    server.createContext("/login") { exchange ->
+      authorizations += exchange.requestHeaders.getFirst("Authorization") ?: ""
+      exchange.responseHeaders.add("WWW-Authenticate", "Basic realm=\"login\"")
+      exchange.sendResponseHeaders(401, -1)
+      exchange.close()
+    }
+    val networkProxy = appPrefs.networkProxy.get()
+    FakeSocksProxy().use { socks ->
+      try {
+        appPrefs.networkUseSocksProxy.set(true)
+        appPrefs.networkProxy.set(NetworkProxy(auth = NetworkProxyAuth.USERNAME, username = "user", password = "password", host = "127.0.0.1", port = socks.port))
+        assertNull(runBlocking { getLinkPreview("$serverUrl/login") })
+      } finally {
+        appPrefs.networkProxy.set(networkProxy)
+      }
+      assertEquals(listOf("user" to "password"), socks.credentials.toList())
+      assertEquals(listOf(""), authorizations.toList())
+    }
+  }
+
+  @Test
+  fun uiUpdateDownloadsUseTheProxyOfTheNetworkSettings() {
+    val zip = uiZip(bundle(nextCode, installedBase))
+    serveUiUpdate(zip)
+    val networkProxy = appPrefs.networkProxy.get()
+    FakeSocksProxy().use { socks ->
+      try {
+        appPrefs.networkUseSocksProxy.set(true)
+        appPrefs.networkProxy.set(NetworkProxy(auth = NetworkProxyAuth.USERNAME, username = "user", password = "password", host = "127.0.0.1", port = socks.port))
+        updateCheck(AppUpdatesChannel.INTERNAL) {
+          press(uiDownloadButton(zip.size.toLong()))
+          awaitText("Reload now")
+        }
+      } finally {
+        appPrefs.networkProxy.set(networkProxy)
+      }
+      assertEquals(listOf(TEST_RELEASES, "/${uiZipName(installedBase)}"), requests.toList())
+      assertEquals(listOf("user" to "password", "user" to "password"), socks.credentials.toList())
     }
   }
 
@@ -1374,8 +1492,8 @@ class AppUpdaterTest {
   }
 }
 
-private class FakeSocksProxy : Closeable {
-  private val server = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
+private class FakeSocksProxy(address: InetAddress = InetAddress.getLoopbackAddress()) : Closeable {
+  private val server = ServerSocket(0, 50, address)
   val port: Int = server.localPort
   val credentials = CopyOnWriteArrayList<Pair<String, String>>()
 

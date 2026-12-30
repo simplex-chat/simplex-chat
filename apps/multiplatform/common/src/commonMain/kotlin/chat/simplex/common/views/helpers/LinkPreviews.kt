@@ -17,7 +17,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import chat.simplex.common.model.ChatController.appPrefs
 import chat.simplex.common.model.LinkPreview
-import chat.simplex.common.model.NetworkProxyAuth
 import chat.simplex.common.platform.*
 import chat.simplex.common.ui.theme.*
 import chat.simplex.common.views.chat.chatViewScrollState
@@ -32,11 +31,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.jsoup.Jsoup
 import java.net.Authenticator
-import java.net.InetSocketAddress
-import java.net.PasswordAuthentication
 import java.net.Proxy
 import java.net.URL
-import java.util.UUID
 
 private const val OG_SELECT_QUERY = "meta[property^=og:]"
 private const val ICON_SELECT_QUERY = "link[rel^=icon],link[rel^=apple-touch-icon],link[rel^=shortcut icon]"
@@ -54,34 +50,8 @@ suspend fun getLinkPreview(url: String): LinkPreview? {
         try {
           val title: String?
           val u = kotlin.runCatching { URL(url) }.getOrNull() ?: return@withLock null
-          val useSocksProxy = appPrefs.networkUseSocksProxy.get()
-          val proxy: Proxy?
-          if (useSocksProxy) {
-            val networkProxy = appPrefs.networkProxy.get()
-            proxy = Proxy(Proxy.Type.SOCKS, InetSocketAddress(networkProxy.host, networkProxy.port))
-            val (authUser, authPass) = when (networkProxy.auth) {
-              NetworkProxyAuth.USERNAME ->
-                if (networkProxy.username.isNotEmpty() && networkProxy.password.isNotEmpty())
-                  networkProxy.username to networkProxy.password
-                else
-                  null to null
-              NetworkProxyAuth.ISOLATE ->
-                UUID.randomUUID().toString() to UUID.randomUUID().toString()
-            }
-            if (authUser != null && authPass != null) {
-              Authenticator.setDefault(object : Authenticator() {
-                override fun getPasswordAuthentication(): PasswordAuthentication? =
-                  if (requestingHost == networkProxy.host && requestingPort == networkProxy.port)
-                    PasswordAuthentication(authUser, authPass.toCharArray())
-                  else null
-              })
-            } else {
-              Authenticator.setDefault(null)
-            }
-          } else {
-            proxy = null
-            Authenticator.setDefault(null)
-          }
+          val proxy = socksProxy()
+          Authenticator.setDefault(proxyAuthenticator())
           var imageUri = when {
             IMAGE_SUFFIXES.any { u.path.lowercase().endsWith(it) } -> {
               title = u.path.substringAfterLast("/")

@@ -241,12 +241,7 @@ private fun getGitHubReleases(repo: String): List<GitHubRelease> {
   return releases.filter { r -> !r.draft }
 }
 
-internal fun setupHttpClient(): OkHttpClient {
-  val client = OkHttpClient.Builder().followRedirects(true)
-  if (!appPrefs.networkUseSocksProxy.get()) return client.build()
-  val proxy = appPrefs.networkProxy.get()
-  return client.proxy(Proxy(Proxy.Type.SOCKS, InetSocketAddress(proxyHost(proxy), proxy.port))).build()
-}
+internal fun setupHttpClient(): OkHttpClient = OkHttpClient.Builder().proxy(socksProxy()).followRedirects(true).build()
 
 internal fun executeThroughProxy(call: Call): Response = runBlocking {
   proxyAuthenticatorMutex.withLock {
@@ -259,26 +254,29 @@ internal fun executeThroughProxy(call: Call): Response = runBlocking {
   }
 }
 
-private fun proxyHost(proxy: NetworkProxy): String = proxy.host.trim(' ', '[', ']')
+internal fun socksProxy(): Proxy? =
+  if (appPrefs.networkUseSocksProxy.get()) Proxy(Proxy.Type.SOCKS, socksAddress(appPrefs.networkProxy.get())) else null
 
-private fun proxyAuthenticator(): Authenticator? {
+private fun socksAddress(proxy: NetworkProxy): InetSocketAddress = InetSocketAddress(proxy.host, proxy.port)
+
+internal fun proxyAuthenticator(): Authenticator? {
   if (!appPrefs.networkUseSocksProxy.get()) return null
   val proxy = appPrefs.networkProxy.get()
   val (username, password) = when (proxy.auth) {
-    NetworkProxyAuth.USERNAME -> if (proxy.username.isNotEmpty() && proxy.password.isNotEmpty()) proxy.username to proxy.password else return null
+    NetworkProxyAuth.USERNAME -> proxy.username.trim() to proxy.password.trim()
     // Per-call random credentials drive Tor-style stream isolation: each
     // preview gets its own circuit, and previews don't share a circuit
     // with other unauthenticated traffic on the proxy.
     NetworkProxyAuth.ISOLATE -> UUID.randomUUID().toString() to UUID.randomUUID().toString()
   }
-  val host = proxyHost(proxy)
+  val address = socksAddress(proxy)
   return object : Authenticator() {
     override fun getPasswordAuthentication(): PasswordAuthentication? =
       // Only respond when the SOCKS proxy itself challenges. A destination
       // server returning 401 also triggers RequestorType.SERVER; without
       // this gate, the JDK's auto-retry would post our SOCKS credentials
       // in an Authorization header to the destination.
-      if (requestingHost == host && requestingPort == proxy.port) PasswordAuthentication(username, password.toCharArray()) else null
+      if (requestingHost == address.hostString && requestingPort == address.port) PasswordAuthentication(username, password.toCharArray()) else null
   }
 }
 
@@ -382,6 +380,7 @@ internal fun certificateFingerprint(certificate: ByteArray): String =
 
 private const val APP_ID = "chat.simplex.app"
 internal var fDroidApiUrl = "https://f-droid.org"
+private const val FDROID_RESPONSE_LIMIT = 4_096L
 private val PLAY_SHARING_LINK = Regex("https://play\\.google\\.com/apps/test/\\S+")
 private const val PLAY_SHARING_NOTES = "Google Play, internal app sharing"
 private const val ALPHA_RELEASES_PAGE = "https://github.com/simplex-chat/simplex-chat-test/releases/latest"
@@ -421,7 +420,7 @@ private fun storeUpdate(store: AppStore): StoreUpdate? = when (store) {
 
 private fun fDroidUpdate(): StoreUpdate? {
   val request = Request.Builder().url("$fDroidApiUrl/api/v1/packages/$APP_ID").build()
-  val packages = executeThroughProxy(setupHttpClient().newCall(request)).use { response -> json.decodeFromString<FDroidPackages>(response.body!!.string()) }
+  val packages = executeThroughProxy(setupHttpClient().newCall(request)).use { response -> json.decodeFromString<FDroidPackages>(response.peekBody(FDROID_RESPONSE_LIMIT).string()) }
   val version = packages.packages.firstOrNull { it.versionCode == packages.suggestedVersionCode }?.versionName ?: return null
   return if ((installedSemVer() ?: return null) < SemVer.from(version)) StoreUpdate(version, version) else null
 }
@@ -562,14 +561,43 @@ fun PreviewReinstallAlert() = AlertPreview { showReinstallAlert(AppUpdatesChanne
 
 @Preview
 @Composable
+fun PreviewReinstallAlertForStable() = AlertPreview { showReinstallAlert(AppUpdatesChannel.STABLE) }
+
+@Preview
+@Composable
+fun PreviewReinstallAlertForBeta() = AlertPreview { showReinstallAlert(AppUpdatesChannel.BETA) }
+
+@Preview
+@Composable
 fun PreviewUpdateAlertOfApkInstall() = AlertPreview {
   showSourceUpdateAlert(SourceUpdate(previewRelease, checkNotNull(AppSource.ALPHA_APKS.offer(previewRelease, apkAssetName(is64Bit = true)))))
 }
 
 @Preview
 @Composable
+fun PreviewUpdateAlertOfReleaseApkInstall() = AlertPreview {
+  val release = GitHubRelease(
+    tagName = "v7.1.10",
+    htmlUrl = "https://github.com/simplex-chat/simplex-chat/releases/tag/v7.1.10",
+    name = "v7.1.10",
+    draft = false,
+    preRelease = false,
+    body = "New in v7.1-7.1.10:\r\n\r\n> [!NOTE]\r\n> New security audit by Trail of Bits!\r\n> The report and our comments about fixes will be published soon: https://simplex.chat/blog/20261121-simplex-chat-security-audit-trail-of-bits-security-process.html\r\n>\r\n> Please ask your contacts to upgrade.\r\n\r\nSupporter badges: larger files, available for longer.\r\n\r\nSimpleX public names: sale starts on December 12.\r\n\r\nSafer channels: add moderators and sign every message.\r\n\r\nFlat layout and markdown: enable in Appearance settings.\r\n\r\nGet your badge: https://simplex.chat/badges/\r\nRead more about SimpleX public names: https://simplex.domains\r\n\r\nCommits:\r\n- core: fixes for groups and channels (#8601)\r\n- 7.1.10: android 409, desktop 181, ios 379\r\n",
+    publishedAt = "2026-12-18T15:20:36Z",
+    assets = listOf(GitHubAsset("https://github.com/simplex-chat/simplex-chat/releases/download/v7.1.10/simplex-aarch64.apk", "simplex-aarch64.apk", 93_365_929))
+  )
+  showSourceUpdateAlert(SourceUpdate(release, checkNotNull(AppSource.RELEASE_APKS.offer(release, apkAssetName(is64Bit = true)))))
+}
+
+@Preview
+@Composable
 fun PreviewUpdateAlertOfPlaySharingInstall() = AlertPreview {
-  val release = previewRelease.copy(body = previewRelease.body + "\n\n$PLAY_SHARING_NOTES, valid for 60 days: https://play.google.com/apps/test/RQ9752KDjjM/ahAO29uNTBiFY7E")
+  val release = previewRelease.copy(
+    body = previewRelease.body +
+      "\n\n$PLAY_SHARING_NOTES, valid for 60 days: https://play.google.com/apps/test/RQ9752KDjjM/ahAO29uNTBiFY7E_S6mxL4Cap0mmx4uKnCRzrcHzq7mywwjTF2iLlmcallEz4e1wfynVLL-Lo1B6Gj2_-FXQpOV-pq\n" +
+      "Before installing, turn on internal app sharing in the Play Store app: in Settings, About, tap the Play Store version 7 times, then turn on Internal app sharing.\n" +
+      "Install it only on a device without SimpleX from the Play Store: Google signs it with another key, and Play removes the installed app, with its data, before installing it."
+  )
   showSourceUpdateAlert(SourceUpdate(release, checkNotNull(AppSource.ALPHA_PLAY.offer(release, apkAssetName(is64Bit = true)))))
 }
 

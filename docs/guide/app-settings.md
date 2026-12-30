@@ -304,8 +304,8 @@ choose in **Check for updates**:
 - **Alpha**: the alpha builds at api.github.com, on alpha installs, and on desktop when alpha builds are
   allowed in the developer options.
 
-Updates are checked once a day, and the line under the choice says where. A choice of builds that cannot
-update the installed app shows the steps to reinstall it.
+The Android app checks once a day, and the line under the choice says where. The desktop app checks at each start,
+then every 24 hours. A choice of builds that cannot update the installed app shows the steps to reinstall it.
 
 ## Developer tools
 
