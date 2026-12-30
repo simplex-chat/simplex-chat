@@ -418,7 +418,7 @@ markdownP = joinMarkdown <$> A.many' fragmentP
       c <- A.char '\\' *> A.satisfy (\x -> isAscii x && (isPunctuation x || isSymbol x))
       pure $ markdown Escape "\\" <> unmarked (T.singleton c)
     secretP :: Parser Markdown
-    secretP = secret <$?> ((,,) <$> A.takeWhile (== '#') <*> A.takeTill (== '#') <*> A.takeWhile1 (== '#'))
+    secretP = secret <$?> ((,,) <$> A.takeWhile (== '#') <*> A.takeTill (\c -> c == '#' || c == '\n') <*> A.takeWhile1 (== '#'))
     secret :: (Text, Text, Text) -> Either String Markdown
     secret (b, s, a)
       | T.null s || isSpace (T.head s) || isSpace (T.last s) = Left "not secret"
