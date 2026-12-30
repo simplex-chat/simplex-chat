@@ -1836,6 +1836,10 @@ flowchart LR
    4. the writer, `model=on`, the Bot API docs and the libraries' start commands; `testModelSubsTotal`,
       `testModelWritesOnChange`, `testOneWriter`, `testWriterError`, the model's part of `testHiddenUserSubsTotal`;
       the seven names of section 4.6 in libsimplex.dll.def.
+      The store's test functions, `chat_model_test_lock_delay`, `chat_model_test_apply_count` and
+      `chat_model_test_reset`, are left out of the .def file;
+      elsewhere they are exported by the rules of section 4.6: `chat_*` of the version script on Android,
+      `_chat_*` of exported_symbols.txt on iOS, all global symbols on Linux and macOS.
       From this commit the store is referenced by the writer, so it is linked into every core; before the apps' code,
       every core is built from this commit on the fork's working branch:
 
