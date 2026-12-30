@@ -548,7 +548,7 @@ fun PreviewUpdateChannelSettingsOfStoreInstalls() = PreviewUpdateChannelSettings
 private fun PreviewUpdateChannelChoices(sources: List<AppSource>) = SimpleXTheme {
   Column {
     for (source in sources) {
-      Box(Modifier.fillMaxWidth().height(240.dp).padding(horizontal = DEFAULT_PADDING)) {
+      Box(Modifier.fillMaxWidth().height(280.dp).padding(horizontal = DEFAULT_PADDING)) {
         ExposedDropdownMenuBox(expanded = true, onExpandedChange = {}, modifier = Modifier.align(Alignment.TopEnd)) {
           Text(source.toString(), color = MaterialTheme.colors.secondary, fontSize = 12.sp)
           DefaultExposedDropdownMenu(remember { mutableStateOf(true) }) {
