@@ -6,9 +6,10 @@ module ChatTests.ChatList where
 
 import ChatClient
 import ChatTests.DBUtils
-import ChatTests.Groups (prepareChannel, setupRelay)
+import ChatTests.Groups (chatListRowsEqualChats, prepareChannel, setupRelay)
 import ChatTests.Profiles (connectBusinessCustomer)
 import ChatTests.Utils
+import Control.Concurrent (threadDelay)
 import Control.Concurrent.STM (newTVarIO)
 import Control.Monad.Except (runExceptT)
 import qualified Data.ByteString.Char8 as B
@@ -38,6 +39,7 @@ chatListTests = do
   it "counts of a member support scope with silent items" testSupportScopeUnreadSilent
   it "filter favorite or unread" testFilterFavoriteOrUnread
   it "sort and filter chats of all types" testPaginationAllChatTypes
+  it "rows with reactions, mentions and tags equal the chats" testRowsReactionsMentionsTags
   it "chat list recorded for the apps" testChatListRecordings
 
 testPaginationLast :: HasCallStack => TestParams -> IO ()
@@ -358,6 +360,51 @@ testPaginationAllChatTypes =
       getChats_ alice queryUnread []
       getChats_ alice ("before=" <> ts2 <> " count=10 " <> queryUnread) []
       getChats_ alice ("after=" <> ts2 <> " count=10 " <> queryUnread) []
+
+testRowsReactionsMentionsTags :: HasCallStack => TestParams -> IO ()
+testRowsReactionsMentionsTags =
+  testChat3 aliceProfile bobProfile cathProfile $
+    \alice bob cath -> do
+      createGroup3 "team" alice bob cath
+      threadDelay 1000000
+      bob ##> "/_create tag {\"text\":\"work\"}"
+      bob <## "[{\"chatTagId\":1,\"chatTagText\":\"work\"}]"
+      bob ##> "/_create tag {\"text\":\"family\"}"
+      bob <## "[{\"chatTagId\":1,\"chatTagText\":\"work\"},{\"chatTagId\":2,\"chatTagText\":\"family\"}]"
+      bob ##> "/_tags @2 2,1"
+      bob <## "chat tags updated"
+      bob ##> "/_tags #1 2,1"
+      bob <## "chat tags updated"
+
+      alice #> "@bob hi"
+      bob <# "alice> hi"
+      bob ##> "+^ alice hi"
+      bob <## "added 🚀"
+      alice <# "bob> >> hi"
+      alice <## "    + 🚀"
+      bob ##> "+1 alice hi"
+      bob <## "added 👍"
+      alice <# "bob> >> hi"
+      alice <## "    + 👍"
+
+      alice #> "#team hello @bob"
+      bob <# "#team alice!> hello @bob"
+      cath <# "#team alice> hello @bob"
+      cath ##> "+^ #team hello"
+      cath <## "added 🚀"
+      alice <# "#team cath> > alice hello @bob"
+      alice <## "    + 🚀"
+      bob <# "#team cath> > alice hello @bob"
+      bob <## "    + 🚀"
+      bob ##> "+1 #team hello"
+      bob <## "added 👍"
+      alice <# "#team bob> > alice hello @bob"
+      alice <## "    + 👍"
+      cath <# "#team bob> > alice hello @bob"
+      cath <## "    + 👍"
+
+      chatListRowsEqualChats bob
+      chatListRowsEqualChats cath
 
 testChatListRecordings :: HasCallStack => TestParams -> IO ()
 testChatListRecordings ps = do

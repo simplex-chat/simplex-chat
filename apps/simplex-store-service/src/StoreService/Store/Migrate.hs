@@ -40,7 +40,7 @@ runStoreServiceMigrations :: StoreServiceOpts -> ChatConfig -> DBStore -> IO ()
 runStoreServiceMigrations opts ChatConfig {confirmMigrations} chatStore =
   migrateDBSchema
     chatStore
-    (toDBOpts dbOptions chatSuffix False [])
+    (toDBOpts dbOptions chatSuffix False [] True)
     (Just "sx_badge_service_migrations")
     storeServiceSchemaMigrations
     MigrationConfig {confirm, backupPath = Nothing}

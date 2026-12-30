@@ -173,7 +173,7 @@ data NamePrepaidCode = NamePrepaidCode NameLength Text
   deriving (Eq, Show)
 
 instance StrEncoding NamePrepaidCode where
-  strEncode = encodeUtf8 . namePrepaidCodeText
+  strEncode = strEncode . namePrepaidCodeText
   strP = A.string (encodeUtf8 nameCodePrefix) *> (codeAfter 2 <|> codeAfter 1)
     where
       -- a leading zero adds nothing to the check, so it would give the same code a second text and hash

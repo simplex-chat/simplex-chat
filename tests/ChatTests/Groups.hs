@@ -43,7 +43,7 @@ import Simplex.Chat.Controller (ChatController (ChatController, chatStore, smpAg
 import Simplex.Chat.Core (sendChatCmdStr)
 import Simplex.Chat.Library.Internal (chatStoreCxt, encodeConnInfo, encodeXMemberConnInfo, getShortLinkConnReq, getShortLinkConnReq', memberInfo, sendDirectMemberMessage, sendGroupMessage', uniqueMsgMentions, updatedMentionNames)
 import Simplex.Chat.Markdown (parseMaybeMarkdownList)
-import Simplex.Chat.Messages (AChat (..), AChatItem (..), AChatItemUpdate (..), CChatItem (..), CIMention (..), CIMentionMember (..), CIMeta (CIMeta, itemId, priority, userMention), Chat (Chat, chatInfo, chatItems, chatStats), ChatItem (ChatItem, content, mentions, meta), ChatItemId, ChatStats (..), ChatType (CTGroup), JSONChatInfo (JCInfoGroup), highPriority, isUserMention, jsonChatInfo, toChatType)
+import Simplex.Chat.Messages (AChat (..), AChatItem (..), AChatItemUpdate (..), CChatItem (..), CIMention (..), CIMentionMember (..), CIMeta (CIMeta, itemId, priority, userMention), Chat (Chat, chatInfo, chatItems, chatStats), ChatItem (ChatItem, content, mentions, meta), ChatItemId, ChatStats (..), ChatType (CTGroup), JSONChatInfo (JCInfoDirect, JCInfoGroup), emptyChatStats, highPriority, isUserMention, jsonChatInfo, toChatType)
 import Simplex.Chat.Messages.Batch (encodeBinaryBatch, encodeFwdElement)
 import Simplex.Chat.Messages.CIContent (MsgDirection (MDRcv), ciMsgContent, publicGroupNoE2EText, toMsgDirection)
 import Simplex.Chat.Options
@@ -69,7 +69,7 @@ import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.BBS (bbsKeyGen)
 import Simplex.Messaging.Client (data NRMInteractive)
 import Simplex.Messaging.Crypto.Ratchet (data IKPQOff, data PQEncOff, data PQSupportOff)
-import Simplex.Messaging.Encoding.String (strDecode, strEncode)
+import Simplex.Messaging.Encoding.String (strDecode, strEncodeBytes)
 import Simplex.Messaging.Protocol (MsgFlags (..), SubscriptionMode (..))
 import Simplex.Messaging.Server.Env.STM hiding (subscriptions)
 import Simplex.Messaging.Transport
@@ -13132,7 +13132,7 @@ testRelayLinkBlockedOwnServer ps =
           (shortLink, fullLink) <- prepareChannel1Relay "team" alice bob
           memberJoinChannel "team" [bob] [alice] shortLink fullLink cath
           [Only (Binary sndId)] <- withCCAgentTransaction alice $ \db -> DB.query_ db "SELECT snd_id FROM rcv_queues WHERE link_id IS NOT NULL"
-          let linkQueue = B.unpack $ strEncode (sndId :: ByteString)
+          let linkQueue = B.unpack $ strEncodeBytes (sndId :: ByteString)
               blockLink = do
                 [_, r] <- controlPortCommands ["auth admin", "block " <> linkQueue <> " reason=spam"]
                 r `shouldStartWith` "ok, queue blocked"
@@ -15888,6 +15888,7 @@ testChannelOwnerReaction ps =
                 do eve <# "#team alice> > hello"
                    eve <## "    + 👍"
               ]
+            chatListRowsEqualChats cath
 
 testChannelOwnerQuote :: HasCallStack => TestParams -> IO ()
 testChannelOwnerQuote ps =
@@ -16522,6 +16523,22 @@ groupPreviewPriorityCounts TestCC {chatController = cc} = do
   case r of
     Right (CRApiChats _ cs) -> pure [statsCounts chatStats | AChat cType Chat {chatStats} <- cs, toChatType cType == CTGroup]
     _ -> fail $ show r
+
+chatListRowsEqualChats :: HasCallStack => TestCC -> IO ()
+chatListRowsEqualChats TestCC {chatController = cc} = do
+  r <- sendChatCmdStr cc "/_get chats 1"
+  case r of
+    Right (CRApiChats _ rows) -> forM_ rows $ \(AChat _ row@Chat {chatInfo}) -> forM_ (chatRef $ jsonChatInfo chatInfo) $ \ref -> do
+      r' <- sendChatCmdStr cc ("/_get chat " <> ref <> " count=1")
+      case r' of
+        Right (CRApiChat _ chat_ _) -> J.toJSON row {chatStats = emptyChatStats} `shouldBe` J.toJSON chat_
+        _ -> fail $ show r'
+    _ -> fail $ show r
+  where
+    chatRef :: JSONChatInfo -> Maybe String
+    chatRef (JCInfoDirect Contact {contactId}) = Just $ "@" <> show contactId
+    chatRef (JCInfoGroup GroupInfo {groupId} _) = Just $ "#" <> show groupId
+    chatRef _ = Nothing
 
 statsCounts :: ChatStats -> (Int, Int, Int, Int)
 statsCounts ChatStats {unreadCount, unreadMentions, unreadSilent = IntDef silent, unreadHighPriority = IntDef high} = (unreadCount, unreadMentions, silent, high)
