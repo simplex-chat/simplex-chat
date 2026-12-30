@@ -10,23 +10,29 @@ import ChatTests.Groups (memberJoinChannel, memberJoinChannel', prepareChannel',
 import ChatTests.Utils
 import Control.Concurrent.Async (concurrently_)
 import Control.Concurrent.STM (atomically)
-import Control.Monad (forM_)
+import Control.Monad (forM_, void)
 import Control.Monad.Except (runExceptT)
 import Control.Monad.Reader (runReaderT)
 import qualified Data.ByteString.Char8 as B
 import Data.Int (Int64)
+import Data.List (find)
 import qualified Data.Map.Strict as M
 import qualified Data.Text as T
 import Data.Time.Clock (UTCTime)
 import NameResolver
 import Simplex.Chat.Badges (ProofPresHeader (..))
-import Simplex.Chat.Controller (NamePrice (..), NameWarning (..))
+import Simplex.Chat.Controller (NamePrice (..), NameWarning (..), storeCxt)
 import Simplex.Chat.Library.Commands (nameRecordOrWarning)
-import Simplex.Chat.Library.Internal (sendDirectContactMessage)
+import Simplex.Chat.Library.Internal (groupMemberKey, groupPresHeader, sendDirectContactMessage, sendGroupMessage')
 import Simplex.Chat.Names (SimplexDomainClaim (..), SimplexDomainProof (..))
 import Simplex.Chat.Protocol (ChatBinding (..), ChatMsgEvent (XInfo), encodeChatBinding)
-import Simplex.Chat.Types (GroupMemberRole (..), Profile (..), userProfileDirect)
+import Simplex.Chat.Store (migrations)
+import Simplex.Chat.Store.Groups (getGroupMembers)
+import Simplex.Chat.Store.Shared (getGroupInfoKeys)
+import Simplex.Chat.Types (GroupInfoKeys (..), GroupMemberRole (..), Profile (..), userProfileDirect)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
+import Simplex.Messaging.Agent.Store.Interface (execSQL)
+import Simplex.Messaging.Agent.Store.Shared (Migration (Migration))
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Encoding.String (buildBytes)
 import Simplex.Messaging.Names.Record (NamePricing (..), NameRecord, NameRegistration (..), NameReservedReason (..), USDCents (..))
@@ -45,6 +51,8 @@ chatNamesTests = do
   it "contact name is verified by its proof" testContactNameProof
   it "name with a changed address is verified by its proof" testNameAddressChangedProof
   it "name proof from another chat is not stored" testNameProofOtherChat
+  it "name proof from a group member is not stored" testMemberNameProof
+  it "stored name proofs are cleared by the migration" testNameProofsMigration
   it "stopping address sharing removes the name" testAddressSharingOffRemovesName
   it "deleting the address removes the name" testAddressDeleteRemovesName
   it "connect by name not claimed in link profile is rejected" testConnectByNameNotClaimed
@@ -191,6 +199,7 @@ testNameAddressChanged = withAliceName $ \_reg (shortLink, _) alice bob -> do
   bob <## "alice set new contact address, use /info alice to view"
   withCCTransaction bob (\db -> DB.query_ db "SELECT contact_domain_verified FROM contact_profiles WHERE contact_domain IS NOT NULL")
     `shouldReturn` [[Nothing :: Maybe Int]]
+  storedNameProof bob `shouldReturn` [Nothing]
 
 testContactDomainVerify :: HasCallStack => TestParams -> IO ()
 testContactDomainVerify = withAliceName $ \reg (shortLink, _) alice bob -> do
@@ -234,9 +243,8 @@ testNameAddressChangedProof = withAliceName $ \reg _ alice bob -> do
 testNameProofOtherChat :: HasCallStack => TestParams -> IO ()
 testNameProofOtherChat = withAliceName $ \_reg _ alice bob -> do
   connectUsers alice bob
-  let storedProof = withCCTransaction bob (\db -> DB.query_ db "SELECT contact_domain_proof FROM contact_profiles WHERE contact_domain IS NOT NULL") :: IO [[Maybe String]]
-  proof <- storedProof
-  proof `shouldNotBe` [[Nothing]]
+  proof <- storedNameProof bob
+  proof `shouldNotBe` [Nothing]
   otherProof <- randomNameProof . PHChat . buildBytes $ encodeChatBinding CBDirect "other chat"
   withCCUser alice $ \user -> do
     ct <- getTestCCContact alice 2
@@ -246,7 +254,45 @@ testNameProofOtherChat = withAliceName $ \_reg _ alice bob -> do
       >>= either (fail . show) (\_ -> pure ())
   alice #> "@bob hi"
   bob <# "alice> hi"
-  storedProof `shouldReturn` proof
+  storedNameProof bob `shouldReturn` proof
+
+testMemberNameProof :: HasCallStack => TestParams -> IO ()
+testMemberNameProof = withAliceName $ \_reg _ alice bob -> do
+  connectUsers alice bob
+  createGroup2' "team" alice (bob, GRAdmin) False
+  alice ##> "/d bob"
+  alice <## "bob: contact is deleted"
+  bob <## "alice (Alice) deleted contact with you"
+  proof <- storedNameProof bob
+  proof `shouldNotBe` [Nothing]
+  withCCUser alice $ \user -> do
+    let cxt = storeCxt $ chatController alice
+    (g@(GIK gInfo gks), members) <- withCCTransaction alice $ \db -> do
+      g@(GIK gInfo _) <- runExceptT (getGroupInfoKeys db cxt user 1) >>= either (fail . show) pure
+      members <- getGroupMembers db cxt user gInfo
+      pure (g, members)
+    Just ph <- pure $ groupPresHeader gInfo
+    memberProof <- randomNameProof ph
+    let p@Profile {contactDomain = claim_} = userProfileDirect user Nothing Nothing True
+    Just claim <- pure claim_
+    let p' = p {fullName = "Alice Smith", contactDomain = Just claim {proof = Just memberProof}}
+    runExceptT (sendGroupMessage' user g members (XInfo p' (Just $ groupMemberKey gks))) `runReaderT` chatController alice
+      >>= either (fail . show) (\_ -> pure ())
+  bob <## "contact alice updated full name: Alice Smith"
+  alice #> "#team hi"
+  bob <# "#team alice> hi"
+  storedNameProof bob `shouldReturn` proof
+
+testNameProofsMigration :: HasCallStack => TestParams -> IO ()
+testNameProofsMigration = withAliceName $ \_reg _ alice bob -> do
+  connectUsers alice bob
+  storedNameProof bob >>= (`shouldNotBe` [Nothing])
+  Just (Migration _ up _) <- pure $ find (\(Migration n _ _) -> n == "20261230_name_proofs") migrations
+  withCCTransaction bob $ \db -> void $ execSQL db up
+  storedNameProof bob `shouldReturn` [Nothing]
+
+storedNameProof :: TestCC -> IO [Maybe String]
+storedNameProof cc = concat <$> withCCTransaction cc (\db -> DB.query_ db "SELECT contact_domain_proof FROM contact_profiles WHERE contact_domain IS NOT NULL")
 
 testAddressSharingOffRemovesName :: HasCallStack => TestParams -> IO ()
 testAddressSharingOffRemovesName ps = withSmpServerAndNames ps $ \reg ->
