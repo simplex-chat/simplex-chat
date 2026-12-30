@@ -188,9 +188,12 @@ checkProfileImageSize = mapM_ $ \(ImageData t) ->
    in when (size > maxProfileImageSize) $ throwCmdError $ "Profile image is too large " <> show size
 
 checkProfileSize :: Profile -> CM ()
-checkProfileSize p@Profile {contactDomain} = checkInfoSize "Profile" (XInfo p' Nothing)
-  where
-    p' = (p :: Profile) {badge = Nothing, contactDomain = (\d -> d {proof = Nothing} :: SimplexDomainClaim) <$> contactDomain}
+checkProfileSize p@Profile {contactDomain} = do
+  (_, pk) <- atomically . C.generateKeyPair =<< asks random
+  let ph = directPresHeader $ CRBRatchet ConnVerifyCodes {codeAD = "", codePQ = Nothing}
+      sizedProof = SimplexDomainProof {linkOwnerId = Nothing, presHeader = ph, signature = C.sign' pk ""}
+      p' = (p :: Profile) {badge = Nothing, contactDomain = (\d -> d {proof = Just sizedProof} :: SimplexDomainClaim) <$> contactDomain}
+  checkInfoSize "Profile" (XInfo p' Nothing)
 
 checkGroupProfileSize :: GroupProfile -> CM ()
 checkGroupProfileSize p = checkInfoSize "Group profile" (XGrpInfo p)
@@ -4231,7 +4234,8 @@ processChatCommand cxt nm = \case
             Nothing -> pure $ UserProfileUpdateSummary 0 0 []
             Just changedCts -> do
               presHeaders <- if presentsUserProofs user' then connsPresHeaders $ map (\ChangedProfileContact {conn} -> conn) $ L.toList changedCts else pure M.empty
-              idsEvts <- mapM (ctSndEvent presHeaders) changedCts
+              nameKey_ <- userNameProofKey user'
+              idsEvts <- mapM (ctSndEvent presHeaders nameKey_) changedCts
               msgReqs_ <- lift $ L.zipWith ctMsgReq changedCts <$> createSndMessages idsEvts
               (errs, cts) <- partitionEithers . L.toList . L.zipWith (second . const) changedCts <$> deliverMessagesB msgReqs_
               unless (null errs) $ toView $ CEvtChatErrors errs
@@ -4256,9 +4260,9 @@ processChatCommand cxt nm = \case
                 ct' = updateMergedPreferences user' ct
                 mergedProfile' = userProfileDirect user' Nothing (Just ct') False
             -- non-incognito (filtered above), so the user's badge is presented; a profile update keeps the badge instead of clearing it
-            ctSndEvent :: Map ConnId ProofPresHeader -> ChangedProfileContact -> CM (ConnOrGroupId, Maybe MsgSigning, ChatMsgEvent 'Json)
-            ctSndEvent presHeaders ChangedProfileContact {mergedProfile', conn = conn@Connection {connId}} = do
-              p'' <- presentUserBadge user' Nothing (M.lookup (aConnId conn) presHeaders) mergedProfile'
+            ctSndEvent :: Map ConnId ProofPresHeader -> Maybe (ShortLinkContact, C.PrivateKeyEd25519) -> ChangedProfileContact -> CM (ConnOrGroupId, Maybe MsgSigning, ChatMsgEvent 'Json)
+            ctSndEvent presHeaders nameKey_ ChangedProfileContact {mergedProfile', conn = conn@Connection {connId}} = do
+              p'' <- presentProofs user' nameKey_ (M.lookup (aConnId conn) presHeaders) mergedProfile'
               pure (ConnectionId connId, Nothing, XInfo p'' Nothing)
             ctMsgReq :: ChangedProfileContact -> Either ChatError SndMessage -> Either ChatError ChatMsgReq
             ctMsgReq ChangedProfileContact {conn} =
@@ -5542,9 +5546,10 @@ presentUserBadgeToContacts user'@User {userId, profile = LocalProfile {localBadg
   contacts <- withFastStore' $ \db -> getUserContacts db cxt user'
   let sendConns = [(ct, conn) | ct <- contacts, Right conn <- [contactSendConn_ ct], not (connIncognito conn)]
   presHeaders <- if presentsUserProofs user' then connsPresHeaders $ map snd sendConns else pure M.empty
+  nameKey_ <- userNameProofKey user'
   withChatLock "presentUserBadge" $ forM_ sendConns $ \(ct, conn) -> do
     let ct' = updateMergedPreferences user' ct
-    p <- presentUserBadge user' Nothing (M.lookup (aConnId conn) presHeaders) $ userProfileDirect user' Nothing (Just ct') False
+    p <- presentProofs user' nameKey_ (M.lookup (aConnId conn) presHeaders) $ userProfileDirect user' Nothing (Just ct') False
     void (sendDirectContactMessage user' ct' (XInfo p Nothing)) `catchAllErrors` eToView
 
 -- | The check character is verified before anything leaves the device, and the signing keys are

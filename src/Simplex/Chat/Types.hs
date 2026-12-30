@@ -56,7 +56,7 @@ import Data.Type.Equality (testEquality, (:~:) (Refl))
 import Data.Typeable (Typeable)
 import Data.Word (Word16)
 import Simplex.Chat.Badges (BadgeInfo (..), BadgeProof (..), BadgeStatus (..), LocalBadge (..), ProofPresHeader, acceptedBadge, localBadgeInfo, localBadgeStatus, mkBadgeStatus, verifyBadge)
-import Simplex.Chat.Names (SimplexDomainClaim (..), SimplexDomainProof (..))
+import Simplex.Chat.Names (SimplexDomainClaim (..), SimplexDomainProof)
 import Simplex.Messaging.Crypto.BBS (BBSPublicKey)
 import Simplex.Chat.Types.Preferences
 import Simplex.Chat.Types.Shared
@@ -866,7 +866,7 @@ fromLocalProfile LocalProfile {displayName, fullName, shortDescr, description, i
 
 profileBadgeVerified :: Maybe ProofPresHeader -> Map Int BBSPublicKey -> Maybe LocalProfile -> Profile -> IO (Profile, Maybe Bool)
 profileBadgeVerified expected keys lp_ p@Profile {badge = rcvBadge} =
-  (,) p {badge = newBadge, contactDomain = acceptedNameClaim expected lp_ p} <$> case (storedBadge, newBadge) of
+  (,) p {badge = newBadge} <$> case (storedBadge, newBadge) of
     (_, Nothing) -> pure (Just False)
     -- an unchanged badge that verified before stays verified; failed or unknown-key badges
     -- are re-verified, so an unknown key heals once an app update adds it
@@ -881,21 +881,6 @@ profileBadgeVerified expected keys lp_ p@Profile {badge = rcvBadge} =
 -- is unchanged, so it heals once an app update adds the issuer key
 badgeNeedsReverify :: LocalProfile -> Bool
 badgeNeedsReverify LocalProfile {localBadge} = maybe False ((`elem` [BSFailed, BSUnknownKey]) . localBadgeStatus) localBadge
-
-acceptedNameClaim :: Maybe ProofPresHeader -> Maybe LocalProfile -> Profile -> Maybe SimplexDomainClaim
-acceptedNameClaim expected_ lp_ Profile {contactLink, contactDomain} = accepted <$> contactDomain
-  where
-    accepted c@SimplexDomainClaim {domain, proof}
-      | any bound proof = c
-      | otherwise = c {proof = storedProof domain} :: SimplexDomainClaim
-    bound SimplexDomainProof {presHeader} = Just presHeader == expected_ && shortLink
-    shortLink = case contactLink of
-      Just (CLShort _) -> True
-      _ -> False
-    storedProof d = case lp_ of
-      Just LocalProfile {contactLink = l, contactDomain = Just SimplexDomainClaim {domain = d', proof = p}}
-        | l == contactLink && d' == d -> p
-      _ -> Nothing
 
 profileNameProof :: Profile -> Maybe SimplexDomainProof
 profileNameProof Profile {contactDomain} = contactDomain >>= \SimplexDomainClaim {proof} -> proof

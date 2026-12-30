@@ -2324,9 +2324,14 @@ presentUserBadgeWith :: User -> Maybe i -> CM (Maybe ProofPresHeader) -> Profile
 presentUserBadgeWith user incognitoProfile getPresHeader p
   | isNothing incognitoProfile && presentsUserProofs user = do
       presHeader_ <- getPresHeader
-      p' <- if presentsUserBadge user then (\badge -> p {badge}) <$> (pure presHeader_ $>>= sndBadgeProof user) else pure p
-      maybe pure (presentNameProof user) presHeader_ p'
+      nameKey_ <- if any isDirectChatHeader presHeader_ then userNameProofKey user else pure Nothing
+      presentProofs user nameKey_ presHeader_ p
   | otherwise = pure p
+
+presentProofs :: User -> Maybe (ShortLinkContact, C.PrivateKeyEd25519) -> Maybe ProofPresHeader -> Profile -> CM Profile
+presentProofs user nameKey_ presHeader_ p = do
+  p' <- if presentsUserBadge user then (\badge -> p {badge}) <$> (pure presHeader_ $>>= sndBadgeProof user) else pure p
+  pure $ maybe id (presentNameProof nameKey_) presHeader_ p'
 
 presentsUserBadge :: User -> Bool
 presentsUserBadge User {profile = LocalProfile {localBadge}} = case localBadge of
@@ -2336,19 +2341,21 @@ presentsUserBadge User {profile = LocalProfile {localBadge}} = case localBadge o
 presentsUserProofs :: User -> Bool
 presentsUserProofs user@User {profile = LocalProfile {contactDomain}} = presentsUserBadge user || isJust contactDomain
 
-presentNameProof :: User -> ProofPresHeader -> Profile -> CM Profile
-presentNameProof user ph p@Profile {contactLink = Just (CLShort l), contactDomain = Just claim}
-  | isDirectChatHeader ph = do
+userNameProofKey :: User -> CM (Maybe (ShortLinkContact, C.PrivateKeyEd25519))
+userNameProofKey user@User {profile = LocalProfile {contactDomain}}
+  | isJust contactDomain = do
       cxt <- chatStoreCxt
       withStore' (\db -> runExceptT $ (,) <$> getUserAddress db user <*> getUserAddressConnection db cxt user) >>= \case
-        Right (UserContactLink {connLinkContact = CCLink _ (Just sl)}, conn) | sameShortLinkContact l sl ->
-          withAgent (`getConnLinkPrivKey` aConnId conn) >>= \case
-            Just pk -> pure (p :: Profile) {contactDomain = Just (claim :: SimplexDomainClaim) {proof = Just $ nameProof pk}}
-            Nothing -> pure p
-        _ -> pure p
+        Right (UserContactLink {connLinkContact = CCLink _ (Just sl)}, conn) -> fmap (sl,) <$> withAgent (`getConnLinkPrivKey` aConnId conn)
+        _ -> pure Nothing
+  | otherwise = pure Nothing
+
+presentNameProof :: Maybe (ShortLinkContact, C.PrivateKeyEd25519) -> ProofPresHeader -> Profile -> Profile
+presentNameProof (Just (sl, pk)) ph p@Profile {contactLink = Just (CLShort l), contactDomain = Just claim}
+  | isDirectChatHeader ph && sameShortLinkContact l sl = (p :: Profile) {contactDomain = Just (claim :: SimplexDomainClaim) {proof = Just nameProof}}
   where
-    nameProof pk = SimplexDomainProof {linkOwnerId = Nothing, presHeader = ph, signature = C.sign' pk $ domainProofPayload ph (claimDomain claim) l}
-presentNameProof _ _ p = pure p
+    nameProof = SimplexDomainProof {linkOwnerId = Nothing, presHeader = ph, signature = C.sign' pk $ domainProofPayload ph (claimDomain claim) l}
+presentNameProof _ _ p = p
 
 groupPresHeader :: GroupInfo -> Maybe ProofPresHeader
 groupPresHeader gInfo@GroupInfo {membership = GroupMember {memberId, memberPubKey}} = memberPresHeader gInfo memberId memberPubKey
@@ -2361,11 +2368,6 @@ directPresHeader :: ContactRequestBinding -> ProofPresHeader
 directPresHeader = \case
   CRBRatchet ConnVerifyCodes {codeAD} -> PHChat . buildBytes . encodeChatBinding CBDirect . BB.bytes . C.sha256Hash $ "SimpleX badge" <> codeAD
   CRBRequest code -> PHRequest code
-
-isDirectChatHeader :: ProofPresHeader -> Bool
-isDirectChatHeader = \case
-  PHChat binding -> smpEncodeBytes CBDirect `B.isPrefixOf` binding
-  _ -> False
 
 linkPresHeader :: ConnShortLink c -> ProofPresHeader
 linkPresHeader = \case

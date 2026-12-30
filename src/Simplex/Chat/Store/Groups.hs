@@ -2742,16 +2742,19 @@ updateGroupProfile db user@User {userId} g@GroupInfo {groupId, localDisplayName,
       currentTs <- getCurrentTime
       updateGroupProfile_ currentTs
       clearVerificationIfClaimChanged
-      pure $ (g' :: GroupInfo) {groupProfile = p', fullGroupPreferences}
+      pure $ (g' :: GroupInfo) {groupProfile = storedProfile, fullGroupPreferences}
   | otherwise =
       ExceptT . withLocalDisplayName db userId newName $ \ldn -> do
         currentTs <- getCurrentTime
         updateGroupProfile_ currentTs
         updateGroup_ ldn currentTs
         clearVerificationIfClaimChanged
-        pure $ Right $ (g' :: GroupInfo) {localDisplayName = ldn, groupProfile = p', fullGroupPreferences}
+        pure $ Right $ (g' :: GroupInfo) {localDisplayName = ldn, groupProfile = storedProfile, fullGroupPreferences}
   where
     fullGroupPreferences = mergeGroupPreferences groupPreferences
+    storedProfile = (p' :: GroupProfile) {publicGroup = withoutProof <$> publicGroup}
+    withoutProof pg@PublicGroupProfile {publicGroupAccess} =
+      (pg :: PublicGroupProfile) {publicGroupAccess = (\a@PublicGroupAccess {groupDomainClaim} -> (a :: PublicGroupAccess) {groupDomainClaim = (\c -> c {proof = Nothing} :: SimplexDomainClaim) <$> groupDomainClaim}) <$> publicGroupAccess}
     groupClaim pg = domain <$> (pg >>= publicGroupAccess >>= groupDomainClaim)
     claimChanged = groupClaim oldPublicGroup /= groupClaim publicGroup
     g' = if claimChanged then (g :: GroupInfo) {groupDomainVerified = Nothing} else g
@@ -3492,13 +3495,14 @@ updateMemberProfile db cxt user m@GroupMember {memberContactId} presHeader_ p = 
 updateUnlinkedMemberProfile :: DB.Connection -> StoreCxt -> User -> GroupMember -> Maybe ProofPresHeader -> Profile -> ExceptT StoreError IO GroupMember
 updateUnlinkedMemberProfile db cxt user@User {userId} m presHeader_ p = do
   currentTs <- liftIO getCurrentTime
-  (p', badgeVerified) <- liftIO $ profileBadgeVerified presHeader_ (badgeKeys cxt) (Just $ memberProfile m) p
+  (p', badgeVerified) <- liftIO $ profileBadgeVerified presHeader_ (badgeKeys cxt) (Just $ memberProfile m) claimProfile
   let memberProfile = toLocalProfile profileId p' localAlias currentTs badgeVerified Nothing
   m' <- updateMemberProfile' currentTs p' badgeVerified memberProfile
   liftIO $ setMemberBadgeProof db cxt m' presHeader_ p
   where
     GroupMember {groupMemberId, localDisplayName, memberProfile = LocalProfile {profileId, displayName, localAlias}} = m
     Profile {displayName = newName} = p
+    claimProfile = (p :: Profile) {contactDomain = acceptedNameClaim presHeader_ (Just $ memberProfile m) p}
     updateMemberProfile' currentTs p' badgeVerified memberProfile
       | displayName == newName = do
           liftIO $ updateMemberContactProfileReset_' db userId profileId p' badgeVerified currentTs
@@ -3516,13 +3520,14 @@ updateUnlinkedMemberProfile db cxt user@User {userId} m presHeader_ p = do
 updateContactMemberProfile :: DB.Connection -> StoreCxt -> User -> GroupMember -> Contact -> Maybe ProofPresHeader -> Profile -> ExceptT StoreError IO (GroupMember, Contact)
 updateContactMemberProfile db cxt user@User {userId} m ct@Contact {contactId} presHeader_ p = do
   currentTs <- liftIO getCurrentTime
-  (p', badgeVerified) <- liftIO $ profileBadgeVerified presHeader_ (badgeKeys cxt) (Just $ memberProfile m) p
+  (p', badgeVerified) <- liftIO $ profileBadgeVerified presHeader_ (badgeKeys cxt) (Just $ memberProfile m) claimProfile
   let profile = toLocalProfile profileId p' localAlias currentTs badgeVerified Nothing
   (m', ct') <- updateContactMemberProfile' currentTs p' badgeVerified profile
   (,ct') <$> liftIO (setMemberBadgeProof db cxt m' presHeader_ p)
   where
     GroupMember {localDisplayName, memberProfile = LocalProfile {profileId, displayName, localAlias}} = m
     Profile {displayName = newName} = p
+    claimProfile = (p :: Profile) {contactDomain = acceptedNameClaim presHeader_ (Just $ memberProfile m) p}
     updateContactMemberProfile' currentTs p' badgeVerified profile
       | displayName == newName = do
           liftIO $ updateMemberContactProfile_' db userId profileId p' badgeVerified currentTs

@@ -570,7 +570,7 @@ deleteUnusedProfile_ db userId profileId =
 updateContactProfile :: DB.Connection -> StoreCxt -> User -> Contact -> Maybe ProofPresHeader -> Profile -> ExceptT StoreError IO Contact
 updateContactProfile db cxt user@User {userId} c presHeader_ p' = do
   currentTs <- liftIO getCurrentTime
-  (p'', badgeVerified) <- liftIO $ profileBadgeVerified presHeader_ (badgeKeys cxt) (Just lp) p'
+  (p'', badgeVerified) <- liftIO $ profileBadgeVerified presHeader_ (badgeKeys cxt) (Just lp) claimProfile
   let nameVerified = if claimChanged then Nothing else prevVerification
       profile = toLocalProfile profileId p'' localAlias currentTs badgeVerified nameVerified
   updateContactProfile' currentTs p'' badgeVerified profile
@@ -579,6 +579,7 @@ updateContactProfile db cxt user@User {userId} c presHeader_ p' = do
     Profile {displayName = newName, contactLink, contactDomain, preferences} = p'
     mergedPreferences = contactUserPreferences user userPreferences preferences $ contactConnIncognito c
     claimChanged = (domain <$> prevClaim) /= (domain <$> contactDomain) || prevLink /= contactLink
+    claimProfile = (p' :: Profile) {contactDomain = acceptedNameClaim presHeader_ (Just lp) p'}
     updateContactProfile' currentTs p'' badgeVerified profile
       | displayName == newName = do
           liftIO $ updateContactProfile_' db userId profileId p'' badgeVerified currentTs
