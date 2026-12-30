@@ -35,7 +35,7 @@ internal fun swapResult(r: Long, front: Int, chunks: List<Pair<Int, ByteArray?>>
     head[4 + n + 2 * j] = type.toLong()
     head[5 + n + 2 * j] = id
   }
-  return arrayOf<Any?>(head) + chunks.map { (_, bytes) -> bytes?.let { ByteBuffer.allocateDirect(it.size).put(it) } }
+  return arrayOf<Any?>(head, *chunks.map { (_, bytes) -> bytes?.let { ByteBuffer.allocateDirect(it.size).put(it) } }.toTypedArray())
 }
 
 internal fun <T> onMain(f: () -> T): T {

@@ -129,9 +129,9 @@ public class CoreKt {
     }
     long[] head = (long[]) swapped[0];
     check("chatModelSwap", head[0] == 1 && head[2] > 0 && swapped.length == 1 + head[2], Arrays.toString(head));
-    ByteBuffer dir = ((ByteBuffer) swapped[1]).order(ByteOrder.nativeOrder());
-    ByteBuffer index = ((ByteBuffer) swapped[1 + dir.getInt(16)]).order(ByteOrder.nativeOrder());
-    int entry = dir.getInt(20);
+    ByteBuffer directory = ((ByteBuffer) swapped[1]).order(ByteOrder.nativeOrder());
+    ByteBuffer index = ((ByteBuffer) swapped[1 + directory.getInt(16)]).order(ByteOrder.nativeOrder());
+    int entry = directory.getInt(20);
     check("chatModelSwap", index.getInt(entry + 20) == 1 && index.getLong(entry) == 0 && index.getInt(entry + 16) == 32, entry);
     ByteBuffer block = ((ByteBuffer) swapped[1 + index.getInt(entry + 8)]).order(ByteOrder.nativeOrder());
     int off = index.getInt(entry + 12);
