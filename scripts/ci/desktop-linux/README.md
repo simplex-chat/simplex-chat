@@ -32,6 +32,8 @@ Queueing for a runner adds from under a minute to 20 minutes. Results are artifa
 - `smoke-test.sh <app dir> <out dir> [start|onboarding|setup|backend]`: the scripted cases;
   the default is onboarding, a local group, both layouts,
   and `tests/fixtures/test.jpg` and `logo-large-rgba.png` picked in the file dialog, resized by the core, previewed and sent in the group.
+  Between the layouts, a 1-time link: the subscription indicator's percentage, shown with the setting
+  `ShowSubscriptionPercentage` and read by OCR, reads 100% within 30 s of it and not before.
   `setup` also creates a local group and makes the test SMP server the app's only names server;
   `backend` does that, connects to the seeded name, and goes on as the default case after the local group.
   The default case also checks:

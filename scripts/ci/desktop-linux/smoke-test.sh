@@ -1,7 +1,8 @@
 #!/bin/bash
 
 # Starts the desktop app on a virtual display and runs the scripted UI cases with the ui helper: onboarding to the
-# chat list, a local group, then the chat list with the toolbar at the bottom (the default), the update channels in
+# chat list, a local group, then the chat list with the toolbar at the bottom (the default), a 1-time link, after which
+# the subscription indicator's percentage reads 100%, the update channels in
 # Settings with "Allow alpha builds" off and on, Alpha selected and reset to Stable by the toggle turned off,
 # the chat list with the toolbar at the top, then
 # tests/fixtures/test.jpg and logo-large-rgba.png picked in the file dialog and sent in the group, then, with
@@ -238,6 +239,41 @@ create_local_chat() {
   # the group stays open in the right pane: Escape doesn't close a chat on desktop
   on_screen "$local_chat" || fail "\"$local_chat\" is not in the chat list"
   "$ui" shot local-chat
+}
+
+indicator_full() {
+  local out
+  out=$("$ui" text) || fail "no screen"
+  grep -qE '^[0-9]+,[0-9]+ (.* )?100 ?%( |$)' <<< "$out"
+}
+
+indicator_not_full() {
+  ! indicator_full
+}
+
+indicator_full_within() {
+  local deadline=$((SECONDS + $1))
+  until indicator_full; do
+    [ "$SECONDS" -lt "$deadline" ] || return 1
+    sleep 1
+  done
+}
+
+check_indicator() {
+  back_to_chat_list || fail "no chat list for the subscription indicator"
+  "$ui" shot indicator-before
+  check "indicator: not 100% before a 1-time link" indicator_not_full
+  "$ui" click 363 730
+  "$ui" click-text "Create 1-time link" 10
+  "$ui" wait "Share this 1-time invite link" 60
+  "$ui" shot one-time-link
+  "$ui" key Escape
+  if "$ui" wait "Keep unused invitation" 5; then
+    "$ui" click-text Keep 5
+  fi
+  back_to_chat_list || fail "no chat list after the 1-time link"
+  check "indicator: 100% within 30 s of a 1-time link" indicator_full_within 30
+  "$ui" shot indicator-after
 }
 
 # The first item of the dropdown opened from the line at y $2, which repeats that line's value below it.
@@ -661,7 +697,7 @@ check_ui_reload() {
 
 # private routing to unknown servers only: the preset servers that would proxy name lookups can't reach the test SMP
 # server on 127.0.0.1; developer tools at the debug level put the app's debug log in app.log
-"$ui" start "$app_dir" NetworkSMPProxyMode=Unknown DeveloperTools=true LogLevel=DEBUG
+"$ui" start "$app_dir" NetworkSMPProxyMode=Unknown DeveloperTools=true LogLevel=DEBUG ShowSubscriptionPercentage=true
 
 # onboarding to the chat list
 "$ui" wait "Create your profile" 180
@@ -714,6 +750,7 @@ if [ "$cases" = setup ] || [ "$cases" = backend ]; then
 fi
 
 check_layout bottom
+check_indicator
 check_internal_builds
 use_top_toolbar
 check_layout top
