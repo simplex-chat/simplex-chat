@@ -65,19 +65,12 @@ suspend fun getLinkPreview(url: String): LinkPreview? {
                   networkProxy.username to networkProxy.password
                 else
                   null to null
-              // Per-call random credentials drive Tor-style stream isolation: each
-              // preview gets its own circuit, and previews don't share a circuit
-              // with other unauthenticated traffic on the proxy.
               NetworkProxyAuth.ISOLATE ->
                 UUID.randomUUID().toString() to UUID.randomUUID().toString()
             }
             if (authUser != null && authPass != null) {
               Authenticator.setDefault(object : Authenticator() {
                 override fun getPasswordAuthentication(): PasswordAuthentication? =
-                  // Only respond when the SOCKS proxy itself challenges. A destination
-                  // server returning 401 also triggers RequestorType.SERVER; without
-                  // this gate, the JDK's auto-retry would post our SOCKS credentials
-                  // in an Authorization header to the destination.
                   if (requestingHost == networkProxy.host && requestingPort == networkProxy.port)
                     PasswordAuthentication(authUser, authPass.toCharArray())
                   else null

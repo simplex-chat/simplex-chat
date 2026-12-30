@@ -266,11 +266,18 @@ private fun proxyAuthenticator(): Authenticator? {
   val proxy = appPrefs.networkProxy.get()
   val (username, password) = when (proxy.auth) {
     NetworkProxyAuth.USERNAME -> if (proxy.username.isNotEmpty() && proxy.password.isNotEmpty()) proxy.username to proxy.password else return null
+    // Per-call random credentials drive Tor-style stream isolation: each
+    // preview gets its own circuit, and previews don't share a circuit
+    // with other unauthenticated traffic on the proxy.
     NetworkProxyAuth.ISOLATE -> UUID.randomUUID().toString() to UUID.randomUUID().toString()
   }
   val host = proxyHost(proxy)
   return object : Authenticator() {
     override fun getPasswordAuthentication(): PasswordAuthentication? =
+      // Only respond when the SOCKS proxy itself challenges. A destination
+      // server returning 401 also triggers RequestorType.SERVER; without
+      // this gate, the JDK's auto-retry would post our SOCKS credentials
+      // in an Authorization header to the destination.
       if (requestingHost == host && requestingPort == proxy.port) PasswordAuthentication(username, password.toCharArray()) else null
   }
 }
