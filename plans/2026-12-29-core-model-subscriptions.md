@@ -194,8 +194,8 @@ char *chat_model_notified(int *count);
 int chat_model_wait(int64_t *seenWake, int64_t *seenCancel);
 void chat_model_wait_cancel(void);
 
-#ifdef __ANDROID__
-int chat_model_event_fd(void);         // an eventfd, written at each wake; created at the first call
+#ifdef __linux__
+int chat_model_event_fd(void);         // an eventfd, written at each wake; created at the first call; used by Android
 #endif
 
 #ifdef __APPLE__
@@ -248,7 +248,7 @@ static void sleep_us(uint32_t us) { struct timespec t = {us / 1000000, (long)(us
 #include <dispatch/dispatch.h>
 #endif
 
-#ifdef __ANDROID__
+#ifdef __linux__
 #include <sys/eventfd.h>
 #endif
 
@@ -286,7 +286,7 @@ static struct {
   bool swapRequested;                  // LOAD, STORE and EXCHANGE
   int64_t wakeSeq, cancelSeq;          // under wakeLock
   void (*mainQueueSwap)(void *);       // under wakeLock; set by the iOS app
-  int eventFd;                         // under wakeLock; Android, -1 until chat_model_event_fd
+  int eventFd;                         // under wakeLock; Linux and Android, -1 until chat_model_event_fd
   uint32_t nextChunkId;                // the writer's own
   uint32_t testLockDelayUs;            // LOAD and STORE; tests only
   uint64_t applyCount;                 // under lock; tests only
@@ -717,14 +717,14 @@ static void wake(void) {
 #ifdef __APPLE__
   void (*swap)(void *) = store.mainQueueSwap;
 #endif
-#ifdef __ANDROID__
+#ifdef __linux__
   int fd = store.eventFd;
 #endif
   unlock(&store.wakeLock);
 #ifdef __APPLE__
   if (swap != NULL) dispatch_async_f(dispatch_get_main_queue(), NULL, swap);
 #endif
-#ifdef __ANDROID__
+#ifdef __linux__
   if (fd >= 0) eventfd_write(fd, 1);
 #endif
 }
@@ -878,7 +878,7 @@ void chat_model_wake_main_queue(void (*swap)(void *)) {
 }
 #endif
 
-#ifdef __ANDROID__
+#ifdef __linux__
 int chat_model_event_fd(void) {
   lock(&store.wakeLock);
   if (store.eventFd < 0) store.eventFd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
@@ -1606,7 +1606,7 @@ Headers phase of SimpleXChat with the attribute Public, as `SimpleX.h` (:130).
 | `int chat_model_chunk_count(int version)` | Kotlin | as above | | all global | libsimplex.dll.def |
 | `char *chat_model_chunk(int version, int n, int *size, int *id)` | Kotlin | as above | | all global | libsimplex.dll.def |
 | `char *chat_model_notified(int *count)` | Kotlin, Swift | as above | `_chat_*`; SimpleX.h | all global | libsimplex.dll.def |
-| `int chat_model_event_fd(void)` | Kotlin, Android | as above; `__ANDROID__` only | | | |
+| `int chat_model_event_fd(void)` | Kotlin, Android | as above | | Linux only, global; for the core's tests | |
 | `int chat_model_wait(int64_t *seenWake, int64_t *seenCancel)` | Kotlin, desktop | as above | | all global | libsimplex.dll.def |
 | `void chat_model_wait_cancel(void)` | Kotlin | as above | | all global | libsimplex.dll.def |
 | `char *chat_model_front_block(int type, long long id, int *size)` | Swift | | `_chat_*`; SimpleX.h | | |
@@ -1640,7 +1640,8 @@ Headers phase of SimpleXChat with the attribute Public, as `SimpleX.h` (:130).
 
 ## 7. Tests
 
-Revision in progress: a test of the Android eventfd wake, beyond the app's smoke test.
+The eventfd code is compiled under `__linux__`, Android included, so the core's tests on Linux check its C side;
+the Android app calls it at every start, and its listener runs at the writer's first batch.
 
 | Checks | Test | Suite |
 |---|---|---|
@@ -1662,6 +1663,8 @@ Revision in progress: a test of the Android eventfd wake, beyond the app's smoke
 | store and readers | `ModelStoreTest`: with the seams returning fixture chunks and keys: a swap raises the version of `SubsTotalModel` only when its key is notified; `value` is decoded once per version; a block shorter than 24 bytes reads as absent; `swap()` off the main thread fails its assertion; `block` finds the entry after a probe past a used slot; a wake returned to a desktop waiter after `stopModelWake` calls no `chatModelSwap` | Kotlin desktopTest |
 | store and readers | `testModelSubsTotal` in SnapshotTests: after `waitUntilChatActive`, `SubsTotalModel.shared.value` is set within 10 s | iOS, the macOS job with the core |
 | store and readers | `scripts/ci/desktop-linux/jni-test.java`: with a user created and `/_start main=on model=on`, `chatModelWait` with its counts, `chatModelSwap` and `chatModelChunkBuffer` under `-Xcheck:jni`, and the `SubsTotal` block read from the buffer | desktop-linux |
+| Android wake, C side | `testStoreEventFd`: after `chat_model_event_fd`, a batch with a change makes an 8-byte read of the fd return a count of at least 1; after a swap, a batch whose writes are all dropped leaves the count at 0, so a non-blocking read fails with `EAGAIN` | core, Linux |
+| Android wake, app | the smoke test of android-emu starts the chat, so the listener is registered and runs at the writer's first batch; an exception in it ends the app on its main thread, and the test fails with the crash from logcat (`smoke-test.sh:58`, :327) | android-emu, linux-apps |
 
 Shared changes of the tests:
 
