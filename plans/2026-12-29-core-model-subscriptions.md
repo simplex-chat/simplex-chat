@@ -2,7 +2,8 @@
 
 The subscription indicator is refreshed by each app asking the core every second; each answer reads all users
 from the database and passes through JSON. With this change, the core keeps the totals in shared C memory,
-updated when the agent's subscriptions change, and the apps read them on their main threads; users see no change.
+updated when the agent's subscriptions change, and the apps read them on their main threads; users see the same
+counts, updated as subscriptions change.
 
 The servers summary is a later part; section 8 states the layout rules for nested data that this design keeps open.
 The indicator needs no action of the apps and no events: its writer reads the agent's state in STM.
@@ -43,7 +44,7 @@ data SMPServerSubs = SMPServerSubs
   { ssActive :: Int,
     ssPending :: Int
   }
-  deriving (Eq, Show, Generic)          -- :2674-2678; Eq and Generic are new
+  deriving (Eq, Show)                   -- :2674-2678; Eq is new
 
 getAgentSubsTotal :: AgentClient -> [UserId] -> STM (SMPServerSubs, Bool)   -- :2687; was IO
 ```
@@ -250,6 +251,7 @@ static void sleep_us(uint32_t us) { struct timespec t = {us / 1000000, (long)(us
 
 #ifdef __linux__
 #include <sys/eventfd.h>
+#include <unistd.h>
 #endif
 
 #define LOAD(p) __atomic_load_n(p, __ATOMIC_ACQUIRE)
@@ -286,7 +288,7 @@ static struct {
   bool swapRequested;                  // LOAD, STORE and EXCHANGE
   int64_t wakeSeq, cancelSeq;          // under wakeLock
   void (*mainQueueSwap)(void *);       // under wakeLock; set by the iOS app
-  int eventFd;                         // under wakeLock; Linux and Android, -1 until chat_model_event_fd
+  int eventFd;                         // LOAD and STORE, created under wakeLock; Linux, -1 until chat_model_event_fd
   uint32_t nextChunkId;                // the writer's own
   uint32_t testLockDelayUs;            // LOAD and STORE; tests only
   uint64_t applyCount;                 // under lock; tests only
@@ -447,7 +449,8 @@ between versions byte for byte. Chunks never move; a chunk is freed only in the 
 
 ### 2.2 Main thread: `chat_model_swap()`, never waits
 
-1. `STORE(&wakePending, false)`.
+1. On Linux, when the eventfd exists, drain it with a non-blocking read; then `STORE(&wakePending, false)`.
+   A wake posted after the drain sets the eventfd again, so the looper calls the listener again.
 2. Try the lock. When it is held: `STORE(&swapRequested, true)`, return -1.
    A wake is posted at step 7 of the batch that holds it, as the pending wake was cleared at step 1,
    so a new swap follows.
@@ -718,7 +721,7 @@ static void wake(void) {
   void (*swap)(void *) = store.mainQueueSwap;
 #endif
 #ifdef __linux__
-  int fd = store.eventFd;
+  int fd = LOAD(&store.eventFd);
 #endif
   unlock(&store.wakeLock);
 #ifdef __APPLE__
@@ -768,6 +771,11 @@ int chat_model_apply(const chat_model_write *writes, uint32_t count, const uint8
 }
 
 int chat_model_swap(void) {
+#ifdef __linux__
+  int fd = LOAD(&store.eventFd);
+  uint64_t count;
+  if (fd >= 0 && read(fd, &count, sizeof count) != sizeof count) count = 0;   // EAGAIN when no wake is pending
+#endif
   STORE(&store.wakePending, false);
   if (!try_lock(&store.lock)) {
     STORE(&store.swapRequested, true);
@@ -881,8 +889,11 @@ void chat_model_wake_main_queue(void (*swap)(void *)) {
 #ifdef __linux__
 int chat_model_event_fd(void) {
   lock(&store.wakeLock);
-  if (store.eventFd < 0) store.eventFd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
-  int fd = store.eventFd;
+  int fd = LOAD(&store.eventFd);
+  if (fd < 0) {
+    fd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
+    STORE(&store.eventFd, fd);
+  }
   unlock(&store.wakeLock);
   return fd;
 }
@@ -905,8 +916,8 @@ uint64_t chat_model_test_apply_count(void) {
 - A waiter passes the counts of its last return, so a cancel made between its check of its stop flag and its wait
   ends that wait. A waiter of a stopped UI and the waiter of the next UI both see every wake (section 4.4).
 - `chat_model_wake_main_queue` posts one swap, which clears a wake left pending while no callback was registered.
-- The eventfd is created once per process and never closed; its counter is reset by the read in the main looper's
-  listener before each swap (section 4.4).
+- The eventfd is created once per process and never closed; its count is reset by the read at step 1 of each swap,
+  so the app's listener makes no call of its own besides the swap (section 4.4).
 - The test functions are compiled into every core; the apps do not call them.
 
 ## 3. The writer
@@ -1048,7 +1059,7 @@ getAgentSubsTotal c userIds = do
 
 `TSessionSubs (sessionSubs)` and `SessSubs (..)` are exported (`TSessionSubs.hs:8-9`). `foldSessionSubs` and `mapSubs`
 stay for `getAgentServersSummary` (:2735) and `getAgentSubscriptions` (:2772). `SMPServerSubs` (:2674-2678) derives
-`Eq` and `Generic`, with `DeriveGeneric` and `import GHC.Generics (Generic)`.
+`Eq`, for the writer's comparison of totals.
 
 ### 4.2 Core, Haskell
 
@@ -1181,10 +1192,15 @@ In `start` (:273-293), in the `mainApp` branch after `startCleanupManager` (:286
       writerAsync <- asks modelWriterAsync
       readTVarIO writerAsync >>= \case
         Nothing -> do
-          a <- Just <$> async runModelWriter
-          atomically $ writeTVar writerAsync a
+          stored <- newEmptyTMVarIO
+          a <- async $ atomically (readTMVar stored) >> runModelWriter
+          atomically $ writeTVar writerAsync (Just a) >> putTMVar stored ()
         _ -> pure ()
 ```
+
+The writer runs only after its `Async` is stored, so the `Nothing` written by a writer that ends at once, such as one
+refused by `chat_model_open`, always follows the store; without the wait, the store could follow it and leave
+a finished writer registered, as the suite runs with `-N`.
 
 as `startCleanupManager` (:311-317). In `Core.hs:97`, the new argument is `False`.
 
@@ -1228,66 +1244,72 @@ Haskell `Int` is 32 bits on armeabi-v7a; `fromIntegral` stores it sign-extended 
 
 ### 4.4 Android and desktop
 
-Reads go through direct ByteBuffers over the store's chunks, made through JNI once per chunk and replaced at a swap
-for new chunks, at the constants of section 1.5. Each wake costs one JNI call, `chatModelSwap`, on the main thread.
-The wake reaches the main thread on Android through an eventfd of the store, watched by the main looper,
-without a thread of the app; on desktop through a waiter thread blocked in C.
+Reads go through direct ByteBuffers over the store's chunks, at the constants of section 1.5. A wake costs one JNI
+call on the main thread, `chatModelSwap`: in that call the versions are swapped, the eventfd is drained on
+Android (section 2.2, step 1), and one array is returned with the front version, the ids of its chunks, direct
+ByteBuffers of the chunks new to the app, and the changed entities.
+The wake reaches the main thread on Android through an eventfd of the store, watched by the main looper, without
+a thread of the app; on desktop through a waiter thread blocked in C, in a JNI call of its own, `chatModelWait`.
 
 `K/platform/CoreBindings.kt`: externals and the seams that tests replace, as `chatRecvMsgWait` is (:47):
 
 ```kotlin
-@JvmName("chatModelSwap") external fun nativeChatModelSwap(): Int
-@JvmName("chatModelFront") external fun nativeChatModelFront(): Int
-@JvmName("chatModelChunkCount") external fun nativeChatModelChunkCount(version: Int): Int
-@JvmName("chatModelChunkId") external fun nativeChatModelChunkId(version: Int, n: Int): Int
-@JvmName("chatModelChunkBuffer") external fun nativeChatModelChunkBuffer(version: Int, n: Int): ByteBuffer?
-@JvmName("chatModelNotified") external fun nativeChatModelNotified(): ByteBuffer?
+@JvmName("chatModelSwap") external fun nativeChatModelSwap(known0: IntArray, known1: IntArray, attach: Boolean): Array<Any?>?
 @JvmName("chatModelEventFd") external fun nativeChatModelEventFd(): Int                   // Android only
 @JvmName("chatModelWait") external fun nativeChatModelWait(seen: LongArray): Int         // desktop only
 @JvmName("chatModelWaitCancel") external fun nativeChatModelWaitCancel()                 // desktop only
 
-var chatModelSwap: () -> Int = ::nativeChatModelSwap
+var chatModelSwap: (IntArray, IntArray, Boolean) -> Array<Any?>? = ::nativeChatModelSwap
 var chatModelWait: (LongArray) -> Int = ::nativeChatModelWait
-// one var for each of the other seven
+// one var for each of the other two
 ```
 
-`cpp/android/simplex-api.c` and `cpp/desktop/simplex-api.c` both get the swap and the reads;
-the Android file also gets `chatModelEventFd`, the desktop file `chatModelWait` and `chatModelWaitCancel`:
+`cpp/android/simplex-api.c` and `cpp/desktop/simplex-api.c` both get `chatModelSwap`; the Android file also gets
+`chatModelEventFd`, the desktop file `chatModelWait` and `chatModelWaitCancel`. Both `CMakeLists.txt` add the core's
+`src/Simplex/Chat/Model` to the include directories of `app-lib`, so the JNI files include `chat_model.h` and read
+`chat_model_key` through it:
 
 ```c
-extern int chat_model_swap(void);
-extern int chat_model_front(void);
-extern int chat_model_chunk_count(int version);
-extern char *chat_model_chunk(int version, int n, int *size, int *id);
-extern char *chat_model_notified(int *count);
-extern int chat_model_event_fd(void);                            // Android file
-extern int chat_model_wait(int64_t *seenWake, int64_t *seenCancel);  // desktop file
-extern void chat_model_wait_cancel(void);                        // desktop file
+#include "chat_model.h"
 
-JNIEXPORT jint JNICALL
-Java_chat_simplex_common_platform_CoreKt_chatModelSwap(JNIEnv *env, jclass clazz) {
-    return chat_model_swap();
-}
+static jclass objectClass;                                       // a global reference, made at the first swap
 
-JNIEXPORT jint JNICALL
-Java_chat_simplex_common_platform_CoreKt_chatModelChunkId(JNIEnv *env, jclass clazz, jint version, jint n) {
-    int size = 0, id = 0;
-    chat_model_chunk(version, n, &size, &id);
-    return id;
-}
-
-JNIEXPORT jobject JNICALL
-Java_chat_simplex_common_platform_CoreKt_chatModelChunkBuffer(JNIEnv *env, jclass clazz, jint version, jint n) {
-    int size = 0, id = 0;
-    char *p = chat_model_chunk(version, n, &size, &id);
-    return p == NULL ? NULL : (*env)->NewDirectByteBuffer(env, p, size);
-}
-
-JNIEXPORT jobject JNICALL
-Java_chat_simplex_common_platform_CoreKt_chatModelNotified(JNIEnv *env, jclass clazz) {
-    int count = 0;
-    char *p = chat_model_notified(&count);
-    return count == 0 ? NULL : (*env)->NewDirectByteBuffer(env, p, (jlong) count * 16);
+JNIEXPORT jobjectArray JNICALL
+Java_chat_simplex_common_platform_CoreKt_chatModelSwap(JNIEnv *env, jclass clazz, jintArray known0, jintArray known1, jboolean attach) {
+    int r = chat_model_swap();
+    if (r != 1 && !attach) return NULL;
+    int front = chat_model_front(), n = chat_model_chunk_count(front), count = 0;
+    chat_model_key *keys = (chat_model_key *)chat_model_notified(&count);
+    if (r != 1) count = 0;
+    jintArray knownArray = front == 0 ? known0 : known1;
+    jsize k = (*env)->GetArrayLength(env, knownArray);
+    jint *known = (*env)->GetIntArrayElements(env, knownArray, NULL);
+    if (objectClass == NULL) objectClass = (jclass)(*env)->NewGlobalRef(env, (*env)->FindClass(env, "java/lang/Object"));
+    jobjectArray result = (*env)->NewObjectArray(env, 1 + n, objectClass, NULL);
+    jlongArray headArray = (*env)->NewLongArray(env, 4 + n + 2 * count);
+    jlong *head = (*env)->GetLongArrayElements(env, headArray, NULL);
+    head[0] = r;
+    head[1] = front;
+    head[2] = n;
+    for (int i = 0; i < n; i++) {
+        int size = 0, id = 0;
+        char *p = chat_model_chunk(front, i, &size, &id);
+        head[3 + i] = id;
+        if (p != NULL && (i >= k || known[i] != id)) {
+            jobject b = (*env)->NewDirectByteBuffer(env, p, size);
+            (*env)->SetObjectArrayElement(env, result, 1 + i, b);
+            (*env)->DeleteLocalRef(env, b);
+        }
+    }
+    head[3 + n] = count;
+    for (int i = 0; i < count; i++) {
+        head[4 + n + 2 * i] = keys[i].type;
+        head[5 + n + 2 * i] = keys[i].id;
+    }
+    (*env)->ReleaseLongArrayElements(env, headArray, head, 0);
+    (*env)->ReleaseIntArrayElements(env, knownArray, known, JNI_ABORT);
+    (*env)->SetObjectArrayElement(env, result, 0, headArray);
+    return result;
 }
 
 JNIEXPORT jint JNICALL
@@ -1301,10 +1323,15 @@ Java_chat_simplex_common_platform_CoreKt_chatModelWait(JNIEnv *env, jclass clazz
     (*env)->SetLongArrayRegion(env, seen, 0, 2, s);
     return r;
 }
-// chatModelFront, chatModelChunkCount, chatModelEventFd and chatModelWaitCancel call their functions as chatModelSwap does
+// chatModelEventFd and chatModelWaitCancel return the results of their C functions
 ```
 
-Both files include `<stdint.h>` today (`cpp/android/simplex-api.c:3`, `cpp/desktop/simplex-api.c:4`).
+The array returned: element 0 is a `LongArray` of the status of `chat_model_swap`, the front version, the chunk count
+`n`, the `n` chunk ids, the count of changed entities and their type and id pairs; element `1 + i` is a ByteBuffer
+over chunk `i` when its id differs from the one the app passed for that version, and null otherwise.
+`attach` returns the front also when the swap is refused or finds no change, as at a start.
+Both JNI files include `<stdint.h>` today (`cpp/android/simplex-api.c:3`, `cpp/desktop/simplex-api.c:4`);
+the Android file avoids `<stdlib.h>` (:8-12), and this code allocates nothing with it.
 
 `K/model/ModelStore.kt`, new:
 
@@ -1317,35 +1344,29 @@ object ModelStore {
   private val chunks = arrayOf(ArrayList<Chunk?>(), ArrayList<Chunk?>())
   private var front = -1
 
-  fun attach() {
-    front = chatModelFront()
-    refresh(front)
-    Snapshot.withMutableSnapshot { roots.values.forEach { it.version.intValue++ } }
-    swap()
-  }
+  fun attach() = swap(attach = true)
 
-  fun swap() {
+  fun swap(attach: Boolean = false) {
     assert(isMainThread())
-    if (chatModelSwap() != 1) return
-    front = chatModelFront()
-    refresh(front)
-    val keys = chatModelNotified()?.order(ByteOrder.nativeOrder()) ?: return
-    Snapshot.withMutableSnapshot {
-      for (i in 0 until keys.capacity() / 16) roots[keys.getInt(i * 16)]?.let { it.version.intValue++ }
-    }
-  }
-
-  private fun refresh(v: Int) {
-    val cs = chunks[v]
-    val n = chatModelChunkCount(v)
+    val r = chatModelSwap(ids(0), ids(1), attach) ?: return
+    val head = r[0] as LongArray
+    front = head[1].toInt()
+    val n = head[2].toInt()
+    val cs = chunks[front]
     while (cs.size > n) cs.removeAt(cs.size - 1)
     for (i in 0 until n) {
-      val id = chatModelChunkId(v, i)
-      val chunk = if (id == 0) null else cs.getOrNull(i)?.takeIf { it.id == id }
-        ?: chatModelChunkBuffer(v, i)?.order(ByteOrder.nativeOrder())?.let { Chunk(id, it) }
+      val id = head[3 + i].toInt()
+      val chunk = if (id == 0) null else (r[1 + i] as ByteBuffer?)?.let { Chunk(id, it.order(ByteOrder.nativeOrder())) } ?: cs.getOrNull(i)
       if (i < cs.size) cs[i] = chunk else cs.add(chunk)
     }
+    val count = head[3 + n].toInt()
+    Snapshot.withMutableSnapshot {
+      if (attach) roots.values.forEach { it.version.intValue++ }
+      for (j in 0 until count) roots[head[4 + n + 2 * j].toInt()]?.let { it.version.intValue++ }
+    }
   }
+
+  private fun ids(v: Int) = IntArray(chunks[v].size) { chunks[v][it]?.id ?: 0 }
 
   fun block(type: Int, id: Long): ModelBlock? {
     val cs = chunks.getOrNull(front) ?: return null
@@ -1377,23 +1398,34 @@ Android, `common/src/androidMain/.../platform/AppCommon.android.kt`:
 
 ```kotlin
 private val wakeFd = AtomicReference<ParcelFileDescriptor?>(null)
+private val mainHandler = Handler(Looper.getMainLooper())
 
 actual fun startModelWake() {
-  val fd = ParcelFileDescriptor.fromFd(chatModelEventFd())
-  if (!wakeFd.compareAndSet(null, fd)) return fd.close()
-  val count = ByteArray(8)
-  Looper.getMainLooper().queue.addOnFileDescriptorEventListener(fd.fileDescriptor, EVENT_INPUT) { d, _ ->
-    try { Os.read(d, count, 0, 8) } catch (e: ErrnoException) { Log.e(TAG, "model wake: $e") }
-    ModelStore.swap()
-    EVENT_INPUT
+  val raw = chatModelEventFd()
+  val fd = try {
+    if (raw < 0) throw IOException("no eventfd")
+    ParcelFileDescriptor.fromFd(raw)
+  } catch (e: IOException) {
+    Log.e(TAG, "model wake: ${e.message}")
+    return
   }
-  Handler(Looper.getMainLooper()).post { ModelStore.attach() }
+  if (!wakeFd.compareAndSet(null, fd)) return fd.close()
+  mainHandler.post {
+    if (wakeFd.get() !== fd) return@post
+    Looper.myQueue().addOnFileDescriptorEventListener(fd.fileDescriptor, EVENT_INPUT) { _, _ ->
+      ModelStore.swap()
+      EVENT_INPUT
+    }
+    ModelStore.attach()
+  }
 }
 
 actual fun stopModelWake() {
   val fd = wakeFd.getAndSet(null) ?: return
-  Looper.getMainLooper().queue.removeOnFileDescriptorEventListener(fd.fileDescriptor)
-  fd.close()
+  mainHandler.post {
+    Looper.myQueue().removeOnFileDescriptorEventListener(fd.fileDescriptor)
+    fd.close()
+  }
 }
 ```
 
@@ -1425,9 +1457,12 @@ actual fun stopModelWake() {
   as the core writes them on every target. Direct buffers serve the later parts that read many rows per frame;
   the indicator uses the same path, so that it is proven here.
 - Android: the eventfd reaches Kotlin as an `int` from `chatModelEventFd` and is wrapped with
-  `ParcelFileDescriptor.fromFd`, which duplicates it; `MessageQueue.addOnFileDescriptorEventListener` (API 23,
-  the app's minimum is 26) runs the listener on the main thread, where 8 bytes are read to reset the eventfd's
-  count before the swap. At stop, the listener is removed and the duplicate closed; the store's eventfd stays.
+  `ParcelFileDescriptor.fromFd`, which duplicates it; -1, or a failed duplication, is logged and leaves the wake off.
+  `MessageQueue.addOnFileDescriptorEventListener` (API 23, the app's minimum is 26) runs the listener on the main
+  thread, and its one JNI call, `chatModelSwap`, also drains the eventfd. The listener is added and removed on the
+  main thread, through the main looper's `Handler`: `stopReceiver` is also reached on other threads
+  (`SimpleXAPI.kt:868`, on `Dispatchers.IO`), and a close there could free the descriptor's number while the listener
+  runs. At stop, the listener is removed and the duplicate closed; the store's eventfd stays.
 - Desktop: the waiter waits without a timeout, and its wait is ended by `chat_model_wait_cancel`. The thread is not
   joined in `stopModelWake`, so the main thread does not wait.
 - At a desktop UI reload (`reloadUi`, `DesktopApp.kt:113-123`), the waiter is stopped through `handOffForReload`,
@@ -1597,18 +1632,21 @@ SimpleX Unit Tests: a PBXBuildFile, a PBXFileReference, the group and the Source
 a PBXFileReference with the path `../../src/Simplex/Chat/Model/chat_model.h` from the project's directory, in the
 Headers phase of SimpleXChat with the attribute Public, as `SimpleX.h` (:130).
 
+`scripts/ci/packages_release.py:78`: `src/Simplex/Chat/Model/chat_model.h` joins the "ios" list, as Swift compiles it,
+with a case in `scripts/ci/test_packages_release.py` that a change of the header prints the ios scope.
+
 ### 4.6 Exported C functions per platform
 
 | Function | Called by | Android `libsimplex.so` | iOS SimpleXChat | Linux, macOS | Windows `libsimplex.dll` |
 |---|---|---|---|---|---|
-| `int chat_model_swap(void)` | Kotlin, Swift | `chat_*` of the version script (flake.nix:157) | `_chat_*` (exported_symbols.txt); SimpleX.h | all global | libsimplex.dll.def |
-| `int chat_model_front(void)` | Kotlin | as above | | all global | libsimplex.dll.def |
-| `int chat_model_chunk_count(int version)` | Kotlin | as above | | all global | libsimplex.dll.def |
-| `char *chat_model_chunk(int version, int n, int *size, int *id)` | Kotlin | as above | | all global | libsimplex.dll.def |
-| `char *chat_model_notified(int *count)` | Kotlin, Swift | as above | `_chat_*`; SimpleX.h | all global | libsimplex.dll.def |
-| `int chat_model_event_fd(void)` | Kotlin, Android | as above | | Linux only, global; for the core's tests | |
-| `int chat_model_wait(int64_t *seenWake, int64_t *seenCancel)` | Kotlin, desktop | as above | | all global | libsimplex.dll.def |
-| `void chat_model_wait_cancel(void)` | Kotlin | as above | | all global | libsimplex.dll.def |
+| `int chat_model_swap(void)` | JNI `chatModelSwap`, Swift | `chat_*` of the version script (flake.nix:157) | `_chat_*` (exported_symbols.txt); SimpleX.h | all global | libsimplex.dll.def |
+| `int chat_model_front(void)` | JNI `chatModelSwap` | as above | | all global | libsimplex.dll.def |
+| `int chat_model_chunk_count(int version)` | JNI `chatModelSwap` | as above | | all global | libsimplex.dll.def |
+| `char *chat_model_chunk(int version, int n, int *size, int *id)` | JNI `chatModelSwap` | as above | | all global | libsimplex.dll.def |
+| `char *chat_model_notified(int *count)` | JNI `chatModelSwap`, Swift | as above | `_chat_*`; SimpleX.h | all global | libsimplex.dll.def |
+| `int chat_model_event_fd(void)` | JNI `chatModelEventFd`, Android | as above | | Linux only, global; for the core's tests | |
+| `int chat_model_wait(int64_t *seenWake, int64_t *seenCancel)` | JNI `chatModelWait`, desktop | as above | | all global | libsimplex.dll.def |
+| `void chat_model_wait_cancel(void)` | JNI `chatModelWaitCancel`, desktop | as above | | all global | libsimplex.dll.def |
 | `char *chat_model_front_block(int type, long long id, int *size)` | Swift | | `_chat_*`; SimpleX.h | | |
 | `void chat_model_wake_main_queue(void (*swap)(void *))` | Swift | | `_chat_*`; SimpleX.h; `__APPLE__` only | | |
 
@@ -1664,13 +1702,13 @@ a template that no CI job runs:
 | store and readers | `testStoreConcurrent`: with `chat_model_test_lock_delay(1000)`, a writer thread applies 2 000 batches, each a block of `SubsTotal` with `ssActive = ssPending = n`, back to back; a bound thread, as the main thread, swaps on each return of `chat_model_wait`: every front read has `ssActive == ssPending`, never lower than the previous front's; the last front has the last `n`; at least 500 swaps succeed. Without the swap request, a batch follows the previous one within microseconds and holds the lock for 1 ms, so most swaps are refused | core |
 | store and readers | `testOneWriter`: a second `chat_model_open` returns -1; `/_start model=on` on a second controller leaves its writer ended and `modelWriterAsync` empty; after `/_stop` of the first, a restart of the second starts its writer | core |
 | store and readers | `testWriterError`: a chat started with `model=on`; the test calls `chat_model_close`, then connects a contact: the writer's batch returns -2, the writer ends and `modelWriterAsync` becomes empty; after `/_stop` and `/_start main=on model=on`, the model's totals equal `/get subs total 1` | core |
-| struct round trip | `testSubsTotalStorable`, QuickCheck: `peek` after `poke` is the identity on `SubsTotal`; equal values give equal blocks; the bytes after `has_session` are zero | core, `/Core model/struct/` |
-| store and readers | `/Core model/app fixtures/`: `tests/fixtures/api/model/subs-total.json`, an object with `values`, an array of `{"json": ..., "block": base64}` for `SubsTotal {SMPServerSubs 3 1, True}` and `SubsTotal {SMPServerSubs 0 0, False}`, and `chunks`, the front's chunks after the second value is written, each cut after its last non-zero byte, in base64; the JSON built in the test as `J.object ["subs" .= subs, "hasSession" .= hasSession]`, written with `writeApiFixture` (`ChatTests/Utils.hs:1033`); the pattern is added to the recording tests of the CI guide (scripts/ci/README.md, core) | core recording |
-| Kotlin's constants | `ModelReadersTest`: `SubsTotalModel`'s reader on each fixture block, and `ModelStore.block` on the recorded chunks, give the fixture's JSON decoded as `SubsTotal`; a wrong constant of `ModelLayout` fails it | Kotlin desktopTest |
+| struct round trip | `testSubsTotalStorable`, QuickCheck with `instance Arbitrary SubsTotal` in `tests/ModelTests.hs`, `SubsTotal <$> (SMPServerSubs <$> arbitrary <*> arbitrary) <*> arbitrary`: `peek` after `poke` is the identity; equal values give equal blocks; the bytes after `has_session` are zero | core, `/Core model/struct/` |
+| store and readers | `/Core model/app fixtures/`: through the store's C functions, three `SubsTotal` blocks of type 0, at id 0 and at two ids found by the test whose slots of `slot_of(id, 15)` are also 0, so that they take slots 0, 1 and 2; `tests/fixtures/api/model/subs-total.json`, an object with `values`, an array of `{"id": ..., "json": ..., "block": base64}`, and `chunks`, the front's chunks after a swap, each cut after its last non-zero byte, in base64; the JSON built in the test as `J.object ["subs" .= subs, "hasSession" .= hasSession]`, written with `writeApiFixture` (`ChatTests/Utils.hs:1033`); the pattern is added to the recording tests of the CI guide (scripts/ci/README.md, core) | core recording |
+| Kotlin's constants | `ModelReadersTest`: `SubsTotalModel`'s reader on each fixture block, and `ModelStore.block(0, id)` for each id on the recorded chunks, give the fixture's JSON decoded as `SubsTotal`; the entries in slots 1 and 2 make a wrong `ENTRY_SIZE` or entry field fail it. `TABLE_SIZE` multiplies a type id, so it is checked once a second type exists; a `SUBS_TOTAL_SIZE` above 32 fails the read of the 32-byte blocks, and a lower one only weakens the minimum | Kotlin desktopTest |
 | Swift's struct | `ModelReadersTests`: each fixture block loaded as `chat_model_subs_total` gives the JSON decoded with `JSONDecoder` | iOS SimpleX Unit Tests |
-| store and readers | `ModelStoreTest`: with the seams returning fixture chunks and keys: a swap raises the version of `SubsTotalModel` only when its key is notified; `value` is decoded once per version; a block shorter than 24 bytes reads as absent; `swap()` off the main thread fails its assertion; `block` finds the entry after a probe past a used slot; a wake returned to a desktop waiter after `stopModelWake` calls no `chatModelSwap` | Kotlin desktopTest |
+| store and readers | `ModelStoreTest`: with the `chatModelSwap` seam returning arrays built from the fixture's chunks: buffers are passed only for chunks whose ids are new to the app, and the app keeps the others; a swap raises the version of `SubsTotalModel` only when its key is notified; `value` is decoded once per version; a block shorter than 24 bytes reads as absent; `swap()` off the main thread fails its assertion; `block` finds the entry after a probe past a used slot; a wake returned to a desktop waiter after `stopModelWake` calls no `chatModelSwap` | Kotlin desktopTest |
 | store and readers | `testModelSubsTotal` in SnapshotTests: after `waitUntilChatActive`, `SubsTotalModel.shared.value` is set within 10 s | iOS, the macOS job with the core |
-| store and readers | `scripts/ci/desktop-linux/jni-test.java`: with a user created and `/_start main=on model=on`, `chatModelWait` with its counts, `chatModelSwap` and `chatModelChunkBuffer` under `-Xcheck:jni`, and the `SubsTotal` block read from the buffer | desktop-linux |
+| store and readers | `scripts/ci/desktop-linux/jni-test.java`: with a user created and `/_start main=on model=on`, `chatModelWait` with its counts and `chatModelSwap` under `-Xcheck:jni`, and the `SubsTotal` block read from the returned buffers | desktop-linux |
 | Android wake, C side | `testStoreEventFd`: after `chat_model_event_fd`, a batch with a change makes an 8-byte read of the fd return a count of at least 1; after a swap, a batch whose writes are all dropped leaves the count at 0, so a non-blocking read fails with `EAGAIN` | core, Linux |
 | Android wake, app | `check_indicator` of the android-emu smoke test, above: the indicator reads "100%" after a 1-time link is created; an exception in the listener ends the app on its main thread, which fails the final check `app_running` with the crash from logcat (`smoke-test.sh:85-90`, :365) | android-emu, linux-apps |
 
@@ -1683,7 +1721,7 @@ modelStoreLock = unsafePerformIO $ newMVar ()
 {-# NOINLINE modelStoreLock #-}
 
 withModelStore :: IO a -> IO a
-withModelStore test = withMVar modelStoreLock $ \_ -> drain >> test
+withModelStore test = withMVar modelStoreLock $ \_ -> drain >> c_chat_model_test_lock_delay 0 >> test
   where
     drain = c_chat_model_swap >>= \r -> unless (r == 0) drain
 ```
@@ -1732,7 +1770,7 @@ flowchart LR
   C5 --> C6["6 app workflows"]
 ```
 
-1. simplexmq: `getAgentSubsTotal` in STM, `Eq` and `Generic` of `SMPServerSubs`; a pull request of its own.
+1. simplexmq: `getAgentSubsTotal` in STM, `Eq` of `SMPServerSubs`; a pull request of its own.
 2. simplex-chat, the draft https://github.com/simplex-chat/simplex-chat/pull/8702, titled `DO NOT MERGE` while
    cabal.project references the simplexmq fork; commits, each pushed first to a working branch of the fork:
    1. the simplexmq pin; `usersHidden` and its three writers; `GetAgentSubsTotal` from memory;
