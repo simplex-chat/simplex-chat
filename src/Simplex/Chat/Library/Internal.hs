@@ -55,7 +55,7 @@ import Data.Time (addUTCTime)
 import Data.Time.Calendar (fromGregorian)
 import Data.Time.Clock (UTCTime (..), diffUTCTime, getCurrentTime, nominalDiffTimeToSeconds, secondsToDiffTime)
 import Simplex.Chat.Badges (BadgeCredential (..), BadgeInfo (..), ProofPresHeader (..), BadgeProof (..), BadgeProofKind (..), BadgeStatus (..), FileSizeLimits (..), LocalBadge (..), acceptedProof, badgeSndGraceInterval, generateBadgeProof, localBadgeStatus, maxXFTPFileSize, mkBadgeStatus, verifyBadge)
-import Simplex.Chat.Names (SimplexDomainClaim (..), claimDomain)
+import Simplex.Chat.Names (SimplexDomainClaim (..), SimplexDomainProof (..), claimDomain, domainProofPayload)
 import Simplex.Chat.Call
 import Simplex.Chat.Controller
 import Simplex.Chat.Files
@@ -2322,15 +2322,33 @@ presentUserBadge user incognitoProfile = presentUserBadgeWith user incognitoProf
 
 presentUserBadgeWith :: User -> Maybe i -> CM (Maybe ProofPresHeader) -> Profile -> CM Profile
 presentUserBadgeWith user incognitoProfile getPresHeader p
-  | isNothing incognitoProfile && presentsUserBadge user = do
-      badge <- getPresHeader $>>= sndBadgeProof user
-      pure p {badge}
+  | isNothing incognitoProfile && presentsUserProofs user = do
+      presHeader_ <- getPresHeader
+      p' <- if presentsUserBadge user then (\badge -> p {badge}) <$> (pure presHeader_ $>>= sndBadgeProof user) else pure p
+      maybe pure (presentNameProof user) presHeader_ p'
   | otherwise = pure p
 
 presentsUserBadge :: User -> Bool
 presentsUserBadge User {profile = LocalProfile {localBadge}} = case localBadge of
   Just (OwnBadge _ st) -> st == BSActive || st == BSExpired
   _ -> False
+
+presentsUserProofs :: User -> Bool
+presentsUserProofs user@User {profile = LocalProfile {contactDomain}} = presentsUserBadge user || isJust contactDomain
+
+presentNameProof :: User -> ProofPresHeader -> Profile -> CM Profile
+presentNameProof user ph p@Profile {contactLink = Just (CLShort l), contactDomain = Just claim}
+  | isDirectChatHeader ph = do
+      cxt <- chatStoreCxt
+      withStore' (\db -> runExceptT $ (,) <$> getUserAddress db user <*> getUserAddressConnection db cxt user) >>= \case
+        Right (UserContactLink {connLinkContact = CCLink _ (Just sl)}, conn) | sameShortLinkContact l sl ->
+          withAgent (`getConnLinkPrivKey` aConnId conn) >>= \case
+            Just pk -> pure (p :: Profile) {contactDomain = Just (claim :: SimplexDomainClaim) {proof = Just $ nameProof pk}}
+            Nothing -> pure p
+        _ -> pure p
+  where
+    nameProof pk = SimplexDomainProof {linkOwnerId = Nothing, presHeader = ph, signature = C.sign' pk $ domainProofPayload ph (claimDomain claim) l}
+presentNameProof _ _ p = pure p
 
 groupPresHeader :: GroupInfo -> Maybe ProofPresHeader
 groupPresHeader gInfo@GroupInfo {membership = GroupMember {memberId, memberPubKey}} = memberPresHeader gInfo memberId memberPubKey
@@ -2343,6 +2361,11 @@ directPresHeader :: ContactRequestBinding -> ProofPresHeader
 directPresHeader = \case
   CRBRatchet ConnVerifyCodes {codeAD} -> PHChat . buildBytes . encodeChatBinding CBDirect . BB.bytes . C.sha256Hash $ "SimpleX badge" <> codeAD
   CRBRequest code -> PHRequest code
+
+isDirectChatHeader :: ProofPresHeader -> Bool
+isDirectChatHeader = \case
+  PHChat binding -> smpEncodeBytes CBDirect `B.isPrefixOf` binding
+  _ -> False
 
 linkPresHeader :: ConnShortLink c -> ProofPresHeader
 linkPresHeader = \case

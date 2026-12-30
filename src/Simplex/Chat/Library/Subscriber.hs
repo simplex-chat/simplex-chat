@@ -2881,12 +2881,13 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
 
     processContactProfileUpdate :: Contact -> Profile -> Bool -> CM Contact
     processContactProfileUpdate c@Contact {profile = lp} p'@Profile {badge = rcvBadge} createItems = do
-      presHeader_ <- if any (not . unboundProof) rcvBadge then pure (contactConn c) $>>= connPresHeader else pure Nothing
+      presHeader_ <- if any (not . unboundProof) rcvBadge || isJust (profileNameProof p') then pure (contactConn c) $>>= connPresHeader else pure Nothing
       let p'' = p' {badge = acceptedBadge presHeader_ storedBadge rcvBadge}
           contentChanged = not (sameProfileContent p p'')
+          nameProofChanged = acceptedNameClaim presHeader_ (Just lp) p' /= storedClaim
       -- a failed/unknown-key badge is re-verified even when content is unchanged, so it heals after an app update adds the key
       if
-        | contentChanged || badgeNeedsReverify lp -> do
+        | contentChanged || badgeNeedsReverify lp || nameProofChanged -> do
             c' <- withStore $ \db ->
               if userTTL == rcvTTL
                 then updateContactProfile db cxt user c presHeader_ p'
@@ -2902,6 +2903,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             pure c
       where
         p@Profile {badge = storedBadge} = fromLocalProfile lp
+        LocalProfile {contactDomain = storedClaim} = lp
         Contact {userPreferences = ctUserPrefs@Preferences {timedMessages = ctUserTMPref}} = c
         userTTL = prefParam $ getPreference SCFTimedMessages ctUserPrefs
         Profile {preferences = rcvPrefs_} = p'
@@ -3311,7 +3313,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
       conn' <- updatePeerChatVRange activeConn chatVRange
       case chatMsgEvent of
         XInfo p@Profile {badge} _ -> do
-          presHeader_ <- if any (not . unboundProof) badge then connPresHeader conn' else pure Nothing
+          presHeader_ <- if any (not . unboundProof) badge || isJust (profileNameProof p) then connPresHeader conn' else pure Nothing
           ct <- withStore $ \db -> createDirectContact db cxt user conn' presHeader_ p
           toView $ CEvtContactConnecting user ct
           pure (conn', Nothing)
