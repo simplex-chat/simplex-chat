@@ -432,7 +432,14 @@ class NameAlertsTest : RecordedApiTest() {
   }
 
   @Test
-  fun verifiedNameIsCopied() = simplexName(DomainVerification.Verified) { verifications, copied ->
+  fun verifiedNameIsVerifiedAgain() = simplexName(DomainVerification.Verified) { verifications, copied ->
+    onNodeWithText(SIMPLEX_NAME).performClick()
+    waitUntil(timeoutMillis = 5_000) { verifications() == 1 }
+    assertEquals(emptyList<String>(), copied)
+  }
+
+  @Test
+  fun unverifiableNameIsCopied() = simplexName(DomainVerification.Verified, verifiable = false) { verifications, copied ->
     onNodeWithText(SIMPLEX_NAME).performClick()
     waitForIdle()
     assertEquals(listOf(SIMPLEX_NAME), copied)
@@ -469,6 +476,7 @@ class NameAlertsTest : RecordedApiTest() {
   private fun simplexName(
     verified: DomainVerification?,
     verification: Pair<DomainVerification?, String?>? = null,
+    verifiable: Boolean = true,
     test: ComposeUiTest.(verifications: () -> Int, copied: List<String>) -> Unit
   ) = runComposeUiTest {
     var verifications = 0
@@ -479,7 +487,7 @@ class NameAlertsTest : RecordedApiTest() {
     }
     setContent {
       CompositionLocalProvider(LocalClipboardManager provides clipboard) {
-        SimplexNameView(SIMPLEX_NAME, verified) { verifications++; verification }
+        SimplexNameView(SIMPLEX_NAME, verified, verifiable) { verifications++; verification }
       }
       AlertManager.shared.showInView()
     }
