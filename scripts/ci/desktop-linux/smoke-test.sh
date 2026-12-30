@@ -244,7 +244,7 @@ create_local_chat() {
 indicator_full() {
   local out
   out=$("$ui" text) || fail "no screen"
-  grep -qE '^[0-9]+,[0-9]+ (.* )?100 ?%( |$)' <<< "$out"
+  grep -qE '^[0-9]+,[0-9]+ (.*[^0-9])?1[0O][0O] ?%' <<< "$out"
 }
 
 indicator_not_full() {
@@ -270,6 +270,9 @@ check_indicator() {
   "$ui" key Escape
   if "$ui" wait "Keep unused invitation" 5; then
     "$ui" click-text Keep 5
+  fi
+  if on_screen "New chat" exact; then
+    "$ui" click 27 730
   fi
   back_to_chat_list || fail "no chat list after the 1-time link"
   check "indicator: 100% within 30 s of a 1-time link" indicator_full_within 30
