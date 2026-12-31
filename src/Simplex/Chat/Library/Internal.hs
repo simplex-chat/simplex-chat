@@ -1458,23 +1458,6 @@ sendHistory user gInfo@GroupInfo {membership} m@GroupMember {activeConn = Just c
       | otherwise = do
           let GroupInfo {groupProfile = GroupProfile {description}} = gInfo
           fmap (\descr -> XMsgNew $ mcSimple (MCText descr)) description
-    historyQuote :: CIQuote 'CTGroup -> CM (Maybe QuotedMsg)
-    historyQuote CIQuote {itemId, sharedMsgId, sentAt, content} =
-      pure itemId $>>= \qId -> do
-        CChatItem _ qci <- withStore $ \db -> getGroupChatItem db user gInfo qId
-        pure $ quotedMsg <$> quoteSender qci
-      where
-        quotedMsg (sent, memberId) = QuotedMsg {msgRef = MsgRef {msgId = sharedMsgId, sentAt, sent, memberId}, content}
-    quoteSender :: ChatItem 'CTGroup d -> Maybe (Bool, Maybe MemberId)
-    quoteSender ChatItem {meta = CIMeta {itemDeleted = Just CIModerated {}}} = Nothing
-    quoteSender ChatItem {meta = CIMeta {itemDeleted = Just CIBlockedByAdmin {}}} = Nothing
-    quoteSender ChatItem {chatDir = CIGroupSnd, meta = CIMeta {showGroupAsSender}}
-      | showGroupAsSender = Just (True, Nothing)
-      | otherwise = Just (True, Just $ memberId' membership)
-    quoteSender ChatItem {chatDir = CIGroupRcv m'}
-      | blockedByAdmin m' = Nothing
-      | otherwise = Just (False, Just $ memberId' m')
-    quoteSender ChatItem {chatDir = CIChannelRcv} = Just (False, Nothing)
     itemForwardMsgs :: (CChatItem 'CTGroup, (Maybe SignedMsg, Maybe GroupMemberId)) -> CM [(GrpMsgForward, VerifiedMsg 'Json)]
     itemForwardMsgs (cci, (signedMsg_, signedByGMId_)) = case cci of
       (CChatItem SMDRcv ci@ChatItem {content = CIRcvMsgContent mc, file})
@@ -1575,7 +1558,19 @@ sendHistory user gInfo@GroupInfo {membership} m@GroupMember {activeConn = Just c
                       pure $ VMSigned MSSVerified sm chatMsg
                 _ -> do
                   -- TODO [knocking] send history to other scopes too?
-                  quote_ <- pure quotedItem $>>= historyQuote
+                  quote_ <- case quotedItem of
+                    Just CIQuote {itemId = Just qId, sharedMsgId, sentAt, content} -> do
+                      CChatItem _ ChatItem {chatDir, meta = CIMeta {itemDeleted, showGroupAsSender = quotedAsGroup}} <- withStore $ \db -> getGroupChatItem db user gInfo qId
+                      let quote sent memberId = Just QuotedMsg {msgRef = MsgRef {msgId = sharedMsgId, sentAt, sent, memberId}, content}
+                      pure $ case (itemDeleted, chatDir) of
+                        (Just CIModerated {}, _) -> Nothing
+                        (Just CIBlockedByAdmin {}, _) -> Nothing
+                        (_, CIGroupSnd) -> quote True $ if quotedAsGroup then Nothing else Just (memberId' membership)
+                        (_, CIGroupRcv m')
+                          | blockedByAdmin m' -> Nothing
+                          | otherwise -> quote False $ Just (memberId' m')
+                        (_, CIChannelRcv) -> quote False Nothing
+                    _ -> pure Nothing
                   let mc'' = (maybe mcSimple mcQuote quote_ mc') {mentions = MsgMentions mentions'', file = fInv_, ttl = ttl' <$> itemTimed, asGroup = justTrue showGroupAsSender, priority = allowedPriority False priority}
                   pure $ VMUnsigned ChatMessage {chatVRange = senderVRange, msgId = itemSharedMsgId, chatMsgEvent = XMsgNew mc''}
               fileDescrEvents <- case (fInvDescr_, itemSharedMsgId) of
