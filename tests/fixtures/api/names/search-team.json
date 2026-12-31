@@ -428,7 +428,11 @@
               },
               "profile": {
                 "contactDomain": {
-                  "domain": "team.simplex"
+                  "domain": "team.simplex",
+                  "proof": {
+                    "presHeader": "presHeader",
+                    "signature": "signature"
+                  }
                 },
                 "contactDomainVerified": "verified",
                 "contactLink": "contactLink",
