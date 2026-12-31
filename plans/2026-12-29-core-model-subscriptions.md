@@ -1328,6 +1328,15 @@ typedef struct { uint32_t off; uint32_t count; } chat_model_list;   // count str
   indicator. The list part reads a row during its composition, without setting O, before the paired observe, so that
   a row entering the view shows its value in its first frame.
 - A value over 32 KiB, refused by `chat_model_apply` here, takes a block of its own size.
+- Inputs from a bench of this part's store with 1 001 one-cell types, a batch writer of 1 000 cells and the
+  indicator's writer, on Android 64-bit:
+  https://github.com/evgeny-simplex/simplex-chat/actions/runs/53027832855
+  - Reads are ended in groups during a pass, so that R is held for one group's decode, not for the whole pass.
+    Here `chat_model_pass_begin` opens every changed observed cell and `chat_model_pass_end` ends them all,
+    and a refused writer pauses for at least 1 ms. With all 1 000 cells observed, 1 589 ms of the batch writer's
+    3 s were spent in pauses and 1 630 ms in `chat_model_apply`.
+  - A type's cells are kept compact. With a part per cell, each a 2 192-byte record with its own 64 KiB chunk,
+    unobserved batches of 1 000 cells were written 5 047 times a second; with a 128-byte chunk per part, 6 593.
 
 ## 9. Order of work and its proof in CI
 
