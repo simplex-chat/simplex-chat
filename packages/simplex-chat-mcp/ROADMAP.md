@@ -7,10 +7,10 @@ What comes next for Claude Code in SimpleX Chat.
 - ✅ Sessions open in a flat layout by default, with a narrow avatar column.
 - ✅ Claude appears as an agent, with the agent avatar.
 - Code in messages is highlighted.
-- "Read more" folds long messages, at a length you set.
+- ✅ "Read more" folds long messages, with a full-screen view.
 - Long answers arrive as one message.
 - ✅ Answers appear live as Claude writes them, from the moment it starts working.
-- Alerts come only for messages that need you, such as answers and approval requests.
+- ✅ Alerts come only for messages that need you, such as answers and approval requests.
 - The desktop app works fully from the keyboard, with shortcuts, including Ctrl+U to delete to the start of the line, and `\` then Enter for a new line, as in Claude Code.
 
 ## In your sessions
@@ -26,10 +26,11 @@ What comes next for Claude Code in SimpleX Chat.
 - Claude can offer choices and other small interactive widgets in the chat.
 - Start a new session from the desktop app, in a folder you choose.
 - Send voice messages to Claude.
-- Delete your latest prompt, and Claude knows you withdrew it.
+- ✅ Delete your latest prompt, and Claude knows you withdrew it.
 - ✅ Answer from the chat almost every time Claude Code waits for you, and see a line for the rest.
 
 ## More agents
 
 - Codex and other agents, alongside Claude Code.
-- Claude's subagents and teammates join the session's group with their own profiles, and a mention of one by name sends it a message.
+- ✅ A mention of a named agent or teammate, or a reply to its message, sends it your message.
+- Claude's subagents and teammates join the session's group with their own profiles.
