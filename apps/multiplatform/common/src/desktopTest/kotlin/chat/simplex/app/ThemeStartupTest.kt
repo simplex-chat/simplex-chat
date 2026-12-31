@@ -7,18 +7,23 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.TimeUnit
 import kotlin.test.Test
-import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class ThemeStartupTest {
   @Test
-  fun emptyThemesFileDoesNotReenterPreferencesInitialization() = withTempDir { dir ->
+  fun emptyThemesFileDoesNotReenterPreferencesInitialization() = checkStartup("")
+
+  @Test
+  fun malformedThemesFileDoesNotReenterPreferencesInitialization() = checkStartup("themes: [")
+
+  private fun checkStartup(yaml: String) = withTempDir { dir ->
     // appPrefs is lazy and may already have been initialized by another test.
     val output = dir.resolve("output.log")
     val process = ProcessBuilder(
       Path.of(System.getProperty("java.home"), "bin", "java").toString(),
       "-Djava.awt.headless=true", "-Xmx256m", "-cp", System.getProperty("java.class.path"),
-      ThemeStartupCheck::class.java.name, dir.toString()
+      ThemeStartupCheck::class.java.name, dir.toString(), yaml
     ).directory(dir.toFile()).redirectErrorStream(true).redirectOutput(output.toFile()).apply {
       environment()["XDG_CONFIG_HOME"] = dir.resolve("config").toString()
       environment()["XDG_DATA_HOME"] = dir.resolve("data").toString()
@@ -26,20 +31,23 @@ class ThemeStartupTest {
     }.start()
     if (!process.waitFor(30, TimeUnit.SECONDS)) {
       process.destroyForcibly().waitFor()
-      error("Timed out loading preferences with an empty themes file")
+      error("Timed out loading preferences with an invalid themes file")
     }
     val log = Files.newBufferedReader(output).use { it.lineSequence().take(30).joinToString("\n") }
     assertEquals(0, process.exitValue(), log)
-    assertContains(log, "Error while reading themes file")
+    val loggedError = Files.newBufferedReader(output).use { reader ->
+      reader.lineSequence().any { it.startsWith("E: ") && "themes file" in it }
+    }
+    assertTrue(loggedError, log)
   }
 }
 
 object ThemeStartupCheck {
   @JvmStatic
   fun main(args: Array<String>) {
-    check(preferencesDir.canonicalFile.toPath().startsWith(File(args.single()).canonicalFile.toPath()))
+    check(preferencesDir.canonicalFile.toPath().startsWith(File(args[0]).canonicalFile.toPath()))
     preferencesDir.mkdirs()
-    check(File(preferencesDir, "themes.yaml").createNewFile())
+    File(preferencesDir, "themes.yaml").writeText(args[1])
     check(appPrefs.themeOverrides.get().isEmpty())
   }
 }
