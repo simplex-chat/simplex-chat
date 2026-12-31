@@ -72,6 +72,7 @@ static struct {
   chat_model_read *reads;
   uint32_t nreads;
   uint32_t scanFrom;
+  bool renderingStopped;
   bool wakePending;
   lock_t wakeLock;
   cond_t wakeCond;
@@ -183,11 +184,14 @@ static void write_value(part *p, cell *c, const chat_model_write *w, const uint8
       if (c->value.chunk != NO_CHUNK) free_block(p, c->value, c->size);
       c->value = fresh;
     }
-    memcpy(at(p, c->value), blocks + w->off, w->size);
+    uint8_t *v = at(p, c->value);
+    uint32_t delay = LOAD(&store.testWriteDelayUs);
+    uint32_t half = delay > 0 ? w->size / 2 : w->size;
+    memcpy(v, blocks + w->off, half);
+    if (delay > 0) sleep_us(delay);
+    memcpy(v + half, blocks + w->off + half, w->size - half);
     c->size = w->size;
   }
-  uint32_t delay = LOAD(&store.testWriteDelayUs);
-  if (delay > 0) sleep_us(delay);
 }
 
 int chat_model_apply(const chat_model_write *writes, uint32_t count, const uint8_t *blocks) {
@@ -246,6 +250,11 @@ static void open_read(uint32_t type, cell *c) {
 static bool read_begin(uint32_t type, cell *c) {
   uint8_t s = __atomic_fetch_or(&c->state, CHAT_MODEL_R, __ATOMIC_ACQ_REL);
   if (s & CHAT_MODEL_W) {
+    if (store.renderingStopped) {
+      store.deferred[type] = 0;
+      __atomic_fetch_and(&c->state, (uint8_t)~CHAT_MODEL_R, __ATOMIC_ACQ_REL);
+      return false;
+    }
     store.deferred[type] = 1;
     return true;
   }
@@ -320,7 +329,9 @@ void chat_model_pass_end(int decoded) {
   store.nreads = 0;
 }
 
-void chat_model_end_deferred(void) {
+void chat_model_set_rendering(int rendering) {
+  store.renderingStopped = !rendering;
+  if (rendering) return;
   uint32_t typeCount = LOAD(&store.typeCount);
   for (uint32_t t = 0; t < typeCount; t++) {
     if (!store.deferred[t]) continue;
@@ -436,6 +447,7 @@ void simplex_model_test_reset(void) {
   store.reads = NULL;
   store.nreads = 0;
   store.scanFrom = 0;
+  store.renderingStopped = false;
   STORE(&store.writerOpen, false);
   STORE(&store.typeCount, 0);
   STORE(&store.wakePending, false);

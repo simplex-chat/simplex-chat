@@ -61,9 +61,9 @@ The program loads the distributable's `libapp-lib.so`, as the app does, starts t
 and opens a new database.
 It then calls each function of the library that takes strings, and `chatJsonLength` with a null string,
 for which the core receives an empty string.
-With the chat started with `model=on`, it observes the cell of the subscription totals with `chatModelObserve`,
-reads the totals from the returned buffers, in later passes of `chatModelPassBegin` until the writer has written them,
-calls the model's other functions, then stops the chat.
+It observes the cell of the subscription totals with `chatModelObserve` before the chat starts with `model=on`,
+waits with `chatModelWait` for the wake of the writer's first write, reads the totals from the buffers returned by
+`chatModelPassBegin`, calls the model's other functions, then stops the chat.
 Its class has the package and the JVM class name of the app's CoreBindings.kt, `chat.simplex.common.platform.CoreKt`,
 as the names of the library's functions contain them.
 When a string is released through a call that the JVM's checks reject, the JVM ends the program with a fatal error,

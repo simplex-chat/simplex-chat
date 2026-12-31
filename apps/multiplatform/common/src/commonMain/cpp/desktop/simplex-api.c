@@ -378,8 +378,8 @@ Java_chat_simplex_common_platform_CoreKt_chatModelPassEnd(JNIEnv *env, jclass cl
 }
 
 JNIEXPORT void JNICALL
-Java_chat_simplex_common_platform_CoreKt_chatModelEndDeferred(JNIEnv *env, jclass clazz) {
-    chat_model_end_deferred();
+Java_chat_simplex_common_platform_CoreKt_chatModelSetRendering(JNIEnv *env, jclass clazz, jboolean rendering) {
+    chat_model_set_rendering(rendering);
 }
 
 JNIEXPORT jint JNICALL

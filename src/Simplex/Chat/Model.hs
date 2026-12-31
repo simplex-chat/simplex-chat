@@ -57,7 +57,8 @@ startModel = do
           0 -> do
             ws <- mapM (async . restore . runModelWriter) [minBound .. maxBound]
             atomically $ writeTVar modelWriters $ Just $ ModelWriters ws
-          r -> logError ("chat model is open by another controller: " <> tshow r)
+          -1 -> logError "chat model is open by another controller"
+          r -> logError ("chat model has another count of types: " <> tshow r)
 
 stopModel :: ChatController -> IO ()
 stopModel ChatController {modelWriters} =
@@ -72,16 +73,18 @@ runModelWriter = \case
             activeId <- fmap aUserId <$> readTVar currentUser
             totals <- currentSubsTotal smpAgent usersHidden activeId
             if Just totals == last_ then retry else pure totals
-          written <- writeSubsTotal 0 t
+          writeSubsTotal 0 t
           threadDelay 100000
-          write $ if written then Just t else last_
+          write (Just t)
     liftIO $ write Nothing `E.catch` (\(e :: E.SomeException) -> logError $ "model writer stopped: " <> tshow e)
 
-writeSubsTotal :: Int64 -> SubsTotal -> IO Bool
-writeSubsTotal eid SubsTotal {subs = SMPServerSubs {ssActive, ssPending}, hasSession} = do
-  r <- c_chat_model_put_subs_total eid (fromIntegral ssActive) (fromIntegral ssPending) (if hasSession then 1 else 0)
-  when (r < 0) $ E.throwIO $ userError $ "chat_model_put_subs_total returned " <> show r
-  pure $ r == 1
+writeSubsTotal :: Int64 -> SubsTotal -> IO ()
+writeSubsTotal eid SubsTotal {subs = SMPServerSubs {ssActive, ssPending}, hasSession} = tryPut 1000
+  where
+    tryPut pause = do
+      r <- c_chat_model_put_subs_total eid (fromIntegral ssActive) (fromIntegral ssPending) (if hasSession then 1 else 0)
+      when (r < 0) $ E.throwIO $ userError $ "chat_model_put_subs_total returned " <> show r
+      when (r == 0) $ threadDelay pause >> tryPut (min 16000 $ 2 * pause)
 
 currentSubsTotal :: AgentClient -> TVar (Map UserId Bool) -> Maybe UserId -> STM SubsTotal
 currentSubsTotal a hiddenVar activeId = do

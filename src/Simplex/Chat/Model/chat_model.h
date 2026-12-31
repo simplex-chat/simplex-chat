@@ -55,7 +55,7 @@ int chat_model_observe(uint32_t type, int64_t id, const chat_model_read **reads,
 int chat_model_unobserve(uint32_t type, int64_t id);
 int chat_model_pass_begin(const chat_model_read **reads, int *count);
 void chat_model_pass_end(int decoded);
-void chat_model_end_deferred(void);
+void chat_model_set_rendering(int rendering);
 char *chat_model_chunk(uint32_t type, uint32_t chunk, int *size);
 
 int chat_model_wait(int64_t *seenWake, int64_t *seenCancel);

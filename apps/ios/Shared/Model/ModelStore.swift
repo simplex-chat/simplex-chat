@@ -72,9 +72,9 @@ enum ModelStore {
         chat_model_unobserve(UInt32(type), 0)
     }
 
-    static func endDeferred() {
+    static func setRendering(_ rendering: Bool) {
         assert(Thread.isMainThread)
-        chat_model_end_deferred()
+        chat_model_set_rendering(rendering ? 1 : 0)
     }
 
     static func requestPass() {
@@ -89,19 +89,25 @@ enum ModelStore {
         return read(chat_model_pass_begin(&reads, &count), reads, Int(count))
     }
 
-    private static func read(_ r: Int32, _ reads: UnsafePointer<chat_model_read>?, _ count: Int) -> Bool {
+    static func read(_ r: Int32, _ reads: UnsafePointer<chat_model_read>?, _ count: Int) -> Bool {
         var decoded = 0
-        defer { chat_model_pass_end(Int32(decoded)) }
+        defer { modelPassEnd(Int32(decoded)) }
         let start = DispatchTime.now().uptimeNanoseconds
         while decoded < count, let rd = reads?[decoded], decoded == 0 || DispatchTime.now().uptimeNanoseconds - start < passBudgetNs {
-            var size: Int32 = 0
-            let chunk = rd.size > 0 ? chat_model_chunk(rd.type, rd.chunk, &size) : nil
-            roots[Int(rd.type)]?.update(chunk.map { UnsafeRawPointer($0) + Int(rd.off) }, Int(rd.size))
+            let chunk = rd.size > 0 ? modelChunk(rd.type, rd.chunk) : nil
+            roots[Int(rd.type)]?.update(chunk.map { $0 + Int(rd.off) }, Int(rd.size))
             decoded += 1
         }
         return r == 1 || decoded < count
     }
 }
+
+var modelChunk: (UInt32, UInt32) -> UnsafeRawPointer? = { type, chunk in
+    var size: Int32 = 0
+    return chat_model_chunk(type, chunk, &size).map { UnsafeRawPointer($0) }
+}
+
+var modelPassEnd: (Int32) -> Void = { chat_model_pass_end($0) }
 
 private final class ModelFrames: NSObject {
     lazy var link: CADisplayLink = {

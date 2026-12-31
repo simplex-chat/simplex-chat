@@ -59,7 +59,7 @@ fun ModelPasses() {
   }
   LaunchedEffect(Unit) {
     snapshotFlow { simplexWindowState.windowVisible.value && !simplexWindowState.windowState.isMinimized }
-      .collect { rendering -> if (!rendering) ModelStore.endDeferred() }
+      .collect { rendering -> ModelStore.setRendering(rendering) }
   }
 }
 

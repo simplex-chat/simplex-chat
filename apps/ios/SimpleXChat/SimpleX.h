@@ -66,7 +66,7 @@ extern int chat_model_observe(uint32_t type, int64_t id, const chat_model_read *
 extern int chat_model_unobserve(uint32_t type, int64_t id);
 extern int chat_model_pass_begin(const chat_model_read **reads, int *count);
 extern void chat_model_pass_end(int decoded);
-extern void chat_model_end_deferred(void);
+extern void chat_model_set_rendering(int rendering);
 extern char *chat_model_chunk(uint32_t type, uint32_t chunk, int *size);
 extern void chat_model_wake_main_queue(void (*wake)(void *));
 

@@ -3,10 +3,10 @@ package chat.simplex.common.model
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.mutableStateOf
-import chat.simplex.common.platform.chatModelEndDeferred
 import chat.simplex.common.platform.chatModelObserve
 import chat.simplex.common.platform.chatModelPassBegin
 import chat.simplex.common.platform.chatModelPassEnd
+import chat.simplex.common.platform.chatModelSetRendering
 import chat.simplex.common.platform.chatModelUnobserve
 import chat.simplex.common.platform.isMainThread
 import chat.simplex.common.platform.requestModelPass
@@ -69,9 +69,9 @@ object ModelStore {
     return read(chatModelPassBegin(known()))
   }
 
-  fun endDeferred() {
+  fun setRendering(rendering: Boolean) {
     assert(isMainThread())
-    chatModelEndDeferred()
+    chatModelSetRendering(rendering)
   }
 
   private fun known(): IntArray {

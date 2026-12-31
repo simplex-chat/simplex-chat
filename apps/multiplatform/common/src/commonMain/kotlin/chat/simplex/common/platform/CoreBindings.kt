@@ -44,7 +44,7 @@ external fun chatResizeImageFd(fd: Int, maxSize: Int, png: Int): String
 @JvmName("chatModelUnobserve") external fun nativeChatModelUnobserve(type: Int, id: Long): Int
 @JvmName("chatModelPassBegin") external fun nativeChatModelPassBegin(known: IntArray): Array<Any?>
 @JvmName("chatModelPassEnd") external fun nativeChatModelPassEnd(decoded: Int)
-@JvmName("chatModelEndDeferred") external fun nativeChatModelEndDeferred()
+@JvmName("chatModelSetRendering") external fun nativeChatModelSetRendering(rendering: Boolean)
 @JvmName("chatModelEventFd") external fun nativeChatModelEventFd(): Int
 @JvmName("chatModelWait") external fun nativeChatModelWait(seen: LongArray): Int
 @JvmName("chatModelWaitCancel") external fun nativeChatModelWaitCancel()
@@ -57,7 +57,7 @@ var chatModelObserve: (Int, Long, IntArray) -> Array<Any?> = ::nativeChatModelOb
 var chatModelUnobserve: (Int, Long) -> Int = ::nativeChatModelUnobserve
 var chatModelPassBegin: (IntArray) -> Array<Any?> = ::nativeChatModelPassBegin
 var chatModelPassEnd: (Int) -> Unit = ::nativeChatModelPassEnd
-var chatModelEndDeferred: () -> Unit = ::nativeChatModelEndDeferred
+var chatModelSetRendering: (Boolean) -> Unit = ::nativeChatModelSetRendering
 var chatModelEventFd: () -> Int = ::nativeChatModelEventFd
 var chatModelWait: (LongArray) -> Int = ::nativeChatModelWait
 var chatModelWaitCancel: () -> Unit = ::nativeChatModelWaitCancel

@@ -1,14 +1,20 @@
 package chat.simplex.app
 
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.window.WindowState
 import chat.simplex.common.model.*
+import chat.simplex.common.platform.ModelPasses
 import chat.simplex.common.platform.chatModelObserve
 import chat.simplex.common.platform.chatModelPassBegin
 import chat.simplex.common.platform.chatModelPassEnd
+import chat.simplex.common.platform.chatModelSetRendering
 import chat.simplex.common.platform.chatModelWait
 import chat.simplex.common.platform.chatModelWaitCancel
 import chat.simplex.common.platform.modelPassRequests
 import chat.simplex.common.platform.startModelWake
 import chat.simplex.common.platform.stopModelWake
+import chat.simplex.common.simplexWindowState
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -27,6 +33,7 @@ class ModelStoreTest {
   private val observe = chatModelObserve
   private val passBegin = chatModelPassBegin
   private val passEnd = chatModelPassEnd
+  private val setRendering = chatModelSetRendering
   private val wait = chatModelWait
   private val waitCancel = chatModelWaitCancel
   private val ended = CopyOnWriteArrayList<Int>()
@@ -43,8 +50,10 @@ class ModelStoreTest {
     chatModelObserve = observe
     chatModelPassBegin = passBegin
     chatModelPassEnd = passEnd
+    chatModelSetRendering = setRendering
     chatModelWait = wait
     chatModelWaitCancel = waitCancel
+    simplexWindowState.windowVisible.value = true
     clearModelStore()
   }
 
@@ -139,6 +148,26 @@ class ModelStoreTest {
   @Test
   fun passOffMainThreadFailsItsAssertion() {
     assertFailsWith<AssertionError> { ModelStore.pass() }
+  }
+
+  @OptIn(ExperimentalTestApi::class)
+  @Test
+  fun hiddenOrMinimizedWindowStopsRendering() = runComposeUiTest {
+    val rendering = CopyOnWriteArrayList<Boolean>()
+    chatModelSetRendering = { rendering += it }
+    simplexWindowState.windowState = WindowState()
+    setContent { ModelPasses() }
+    waitForIdle()
+    for (change in listOf<() -> Unit>(
+      { simplexWindowState.windowVisible.value = false },
+      { simplexWindowState.windowVisible.value = true },
+      { simplexWindowState.windowState.isMinimized = true },
+      { simplexWindowState.windowState.isMinimized = false },
+    )) {
+      runOnIdle(change)
+      waitForIdle()
+    }
+    assertEquals(listOf(true, false, true, false, true), rendering.toList())
   }
 
   @Test

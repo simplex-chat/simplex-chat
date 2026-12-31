@@ -35,7 +35,7 @@ public class CoreKt {
   static native int chatModelUnobserve(int type, long id);
   static native Object[] chatModelPassBegin(int[] known);
   static native void chatModelPassEnd(int decoded);
-  static native void chatModelEndDeferred();
+  static native void chatModelSetRendering(boolean rendering);
   static native int chatModelWait(long[] seen);
   static native void chatModelWaitCancel();
 
@@ -118,25 +118,36 @@ public class CoreKt {
     byte[] resized = Base64.getDecoder().decode(chatResizeImageFile(image.toString(), 14000, 0));
     check("chatResizeImageFile", resized.length <= 14000 && jpeg(resized), resized.length);
 
-    String started = chatSendCmdRetry(ctrl, "/_start main=on model=on", 1);
-    check("chatSendCmdRetry", started.equals("{\"result\":{\"type\":\"chatStarted\"}}"), started);
     List<ByteBuffer> chunks = new ArrayList<>();
     long[] head = modelReads(chatModelObserve(0, 0, new int[] {0}), chunks);
-    for (int i = 0; i < 300 && (head[1] == 0 || head[6] == 0); i++) {
-      chatModelPassEnd((int) head[1]);
-      Thread.sleep(100);
-      head = modelReads(chatModelPassBegin(new int[] {chunks.size()}), chunks);
-    }
+    check("chatModelObserve", head[0] == 0 && head[1] == 1 && head[3] == 0 && head[6] == 0, Arrays.toString(head));
+    chatModelPassEnd(1);
+    String started = chatSendCmdRetry(ctrl, "/_start main=on model=on", 1);
+    check("chatSendCmdRetry", started.equals("{\"result\":{\"type\":\"chatStarted\"}}"), started);
+    Thread canceller = new Thread(() -> {
+      try {
+        Thread.sleep(30000);
+        chatModelWaitCancel();
+      } catch (InterruptedException e) {
+      }
+    });
+    canceller.setDaemon(true);
+    canceller.start();
+    long[] seen = new long[2];
+    int woken = chatModelWait(seen);
+    canceller.interrupt();
+    check("chatModelWait", woken == 1 && seen[0] > 0, woken);
+    head = modelReads(chatModelPassBegin(new int[] {chunks.size()}), chunks);
     check("chatModelPassBegin", head[0] == 0 && head[1] == 1 && head[3] == 0 && head[6] == 24 && head[4] < chunks.size(), Arrays.toString(head));
     ByteBuffer block = chunks.get((int) head[4]);
     int off = (int) head[5];
-    check("chatModelObserve", block.getLong(off) == 0 && block.getLong(off + 8) == 0, off);
+    check("chatModelPassBegin", block.getLong(off) == 0 && block.getLong(off + 8) == 0, off);
     chatModelPassEnd(1);
-    chatModelEndDeferred();
+    chatModelSetRendering(false);
+    chatModelSetRendering(true);
     chatModelWaitCancel();
-    long[] seen = new long[2];
-    int woken = chatModelWait(seen);
-    check("chatModelWait", seen[1] > 0 && woken == (seen[0] > 0 ? 1 : 0), woken);
+    chatModelWait(seen);
+    check("chatModelWaitCancel", seen[1] == 1, seen[1]);
     int unobserved = chatModelUnobserve(0, 0);
     int refused = chatModelUnobserve(0, 0);
     check("chatModelUnobserve", unobserved == 0 && refused == -1, unobserved + " " + refused);

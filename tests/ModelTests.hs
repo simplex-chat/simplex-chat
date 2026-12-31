@@ -55,7 +55,8 @@ modelTests = do
     Hspec.it "a read of a cell being written waits, and a pass after the write decodes it" testReadDeferred
     Hspec.it "a batch stops at a busy cell: the cells before it are written, the rest are not" testBatchStopsAtBusyCell
     Hspec.it "a waiting read of a cell no view observes ends without decoding" testUnobserveDeferred
-    Hspec.it "stopping rendering ends the waiting reads and keeps C" testEndDeferred
+    Hspec.it "stopping rendering ends the waiting reads and keeps C, and no read waits until rendering resumes" testStopRendering
+    Hspec.it "refuses a batch with a write of 0 bytes, over 32 KiB or of an unknown cell, before any write" testInvalidWrites
     Hspec.it "a view's observe reads the cell at once, whatever C is" testObserveReads
     Hspec.it "O is kept while any view observes, and a stop at a count of 0 is refused" testObserversCount
     Hspec.it "a view observes before the store opens" testObserveBeforeOpen
@@ -66,7 +67,7 @@ modelTests = do
     Hspec.it "writes the eventfd only for a change of an observed cell" testWakeEventFd
 #endif
   describe "put" $
-    Hspec.it "writes the totals with zero padding, drops an equal write, and reports a busy cell" testPutSubsTotal
+    Hspec.it "writes the totals with zero padding, drops an equal write, and retries a busy write with a doubling pause" testPutSubsTotal
   describe "app fixtures" $
     Hspec.it "subscription totals recorded for the apps" testSubsTotalFixture
 
@@ -246,21 +247,40 @@ testUnobserveDeferred = withOpenStore 1 $ do
   readValues `shouldReturn` (0, [])
   cellState 0 `shouldReturn` stateC
 
-testEndDeferred :: IO ()
-testEndDeferred = withOpenStore 2 $ do
+testStopRendering :: IO ()
+testStopRendering = withOpenStore 2 $ do
   forM_ [0, 1] $ \t -> do
     put t 1
     observeValues t `shouldReturn` (0, [(t, Just 1)])
     c_simplex_model_test_write_begin t 0 `shouldReturn` 1
     observeValues t `shouldReturn` (1, [])
   c_simplex_model_test_write_end 1 0 `shouldReturn` 1
-  c_chat_model_end_deferred
+  c_chat_model_set_rendering 0
   cellState 0 `shouldReturn` (stateW + stateO)
   cellState 1 `shouldReturn` (stateC + stateO)
   c_simplex_model_test_write_begin 1 0 `shouldReturn` 1
+  readValues `shouldReturn` (0, [])
+  cellState 1 `shouldReturn` (stateW + stateC + stateO)
   c_simplex_model_test_write_end 1 0 `shouldReturn` 1
   c_simplex_model_test_write_end 0 0 `shouldReturn` 1
+  c_chat_model_set_rendering 1
   readValues `shouldReturn` (0, [(0, Just 1), (1, Just 1)])
+  c_simplex_model_test_write_begin 0 0 `shouldReturn` 1
+  c_simplex_model_test_write_end 0 0 `shouldReturn` 1
+  c_simplex_model_test_write_begin 0 0 `shouldReturn` 1
+  readValues `shouldReturn` (1, [])
+
+testInvalidWrites :: IO ()
+testInvalidWrites = withOpenStore 1 $ do
+  let refused ws = applyWrites ws `shouldThrow` (== userError "chat_model_apply returned -1")
+  refused [MWPut 0 0 B.empty]
+  refused [MWPut 0 0 (B.replicate 32769 1)]
+  refused [MWPut 0 1 (block 1)]
+  refused [MWPut 1 0 (block 1)]
+  refused [MWPut 0 0 (block 1), MWDelete 0 1]
+  cellState 0 `shouldReturn` 0
+  applyWrites [MWPut 0 0 (B.replicate 32768 1)] `shouldReturn` 1
+  cellState 0 `shouldReturn` stateC
 
 testObserveReads :: IO ()
 testObserveReads = withOpenStore 1 $ do
@@ -297,7 +317,7 @@ testObserveBeforeOpen = withModelStore $ do
   c_chat_model_unobserve typeSubsTotal 0 `shouldReturn` (-1)
   modelObserve typeSubsTotal `shouldReturn` (0, [(typeSubsTotal, Nothing)])
   bracket_ (c_chat_model_open rootTypeCount `shouldReturn` 0) c_chat_model_close $ do
-    writeSubsTotal 0 t `shouldReturn` True
+    writeSubsTotal 0 t
     cellState typeSubsTotal `shouldReturn` (stateC + stateO)
     (0, [(_, Just b)]) <- modelPass
     BU.unsafeUseAsCString b (peekSubsTotal . castPtr) `shouldReturn` t
@@ -404,26 +424,34 @@ foreign import ccall unsafe "read" c_read :: CInt -> Ptr Word64 -> CSize -> IO C
 testPutSubsTotal :: IO ()
 testPutSubsTotal = withOpenStore rootTypeCount $ do
   let t = SubsTotal (SMPServerSubs 3 1) True
-  writeSubsTotal 0 t `shouldReturn` True
+  writeSubsTotal 0 t
   (0, [(_, Just b)]) <- modelObserve typeSubsTotal
   B.length b `shouldBe` 24
   B.drop 17 b `shouldBe` B.replicate 7 0
   BU.unsafeUseAsCString b (peekSubsTotal . castPtr) `shouldReturn` t
-  writeSubsTotal 0 t `shouldReturn` True
+  writeSubsTotal 0 t
   cellState typeSubsTotal `shouldReturn` stateO
   modelPass `shouldReturn` (0, [])
-  writeSubsTotal 0 t {hasSession = False} `shouldReturn` True
+  writeSubsTotal 0 t {hasSession = False}
   passOpen `shouldReturn` [typeSubsTotal]
-  writeSubsTotal 0 t `shouldReturn` False
+  c_chat_model_put_subs_total 0 3 1 1 `shouldReturn` 0
+  n <- c_simplex_model_test_apply_count
+  retrying <- async $ writeSubsTotal 0 t
+  threadDelay 200000
+  poll retrying >>= (`shouldSatisfy` isNothing)
+  tries <- subtract n <$> c_simplex_model_test_apply_count
+  tries `shouldSatisfy` (\k -> k >= 5 && k < 40)
   c_chat_model_pass_end 1
-  writeSubsTotal 0 t `shouldReturn` True
+  wait retrying
+  (0, [(_, Just b')]) <- modelPass
+  BU.unsafeUseAsCString b' (peekSubsTotal . castPtr) `shouldReturn` t
 
 testSubsTotalFixture :: IO ()
 testSubsTotalFixture = withOpenStore rootTypeCount $ do
   let values = [SubsTotal (SMPServerSubs 3 1) True, SubsTotal (SMPServerSubs 5 0) True, SubsTotal (SMPServerSubs 0 2) False]
   modelObserve typeSubsTotal `shouldReturn` (0, [(typeSubsTotal, Nothing)])
   blocks <- forM values $ \t -> do
-    writeSubsTotal 0 t `shouldReturn` True
+    writeSubsTotal 0 t
     (0, [(_, Just b)]) <- modelPass
     pure b
   mapM (\b -> BU.unsafeUseAsCString b (peekSubsTotal . castPtr)) blocks `shouldReturn` values
@@ -448,7 +476,7 @@ withSeen = withArray [0, 0]
 waitWake :: Ptr Int64 -> IO CInt
 waitWake seen = c_chat_model_wait seen (seen `plusPtr` 8)
 
-foreign import ccall unsafe "chat_model_end_deferred" c_chat_model_end_deferred :: IO ()
+foreign import ccall unsafe "chat_model_set_rendering" c_chat_model_set_rendering :: CInt -> IO ()
 
 foreign import ccall unsafe "simplex_model_test_state" c_simplex_model_test_state :: Word32 -> Int64 -> IO CInt
 
