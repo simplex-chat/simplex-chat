@@ -185,7 +185,9 @@ void simplex_model_test_reset(void);
 - A cell is one entity: its type and its id. This part has one cell per type, the root, id 0, created by the first
   `chat_model_open`; other ids return -1. Entities of other ids, with an index from id to cell, come with the first
   part of the model that has them.
-- `chat_model_observe` and `chat_model_unobserve` return 0, or -1 for an unknown cell.
+- `chat_model_observe` and `chat_model_unobserve` return 0, or -1 for an unknown cell. They count the cell's
+  observers, and O is set while the count is above 0, so that two views, or the views of a desktop UI and of the UI
+  that reloads it, observe one cell without clearing each other's O.
 - `chat_model_pass_begin` returns 1 when the next frame needs a pass, for a deferred read or for cells left by the
   time budget, and 0 otherwise. Its `reads` stay valid until `chat_model_pass_end`.
 - `chat_model_chunk` returns a chunk's base and size, or NULL; a chunk never moves while the process runs.
@@ -221,6 +223,7 @@ static struct {
   bool writerOpen;                     // under openLock; LOAD by writes
   uint32_t typeCount;                  // 0 until the first chat_model_open; LOAD and STORE
   part *parts;                         // one per type
+  uint32_t *observers;                 // the main thread's own: per type, the count of observing views
   uint8_t *pendingRead;                // the main thread's own: per type, a read forced by observe
   uint8_t *deferred;                   // the main thread's own: per type, a read deferred to the next pass
   chat_model_read *reads; uint32_t nreads;    // the main thread's own: the open reads of the pass
@@ -265,31 +268,33 @@ fixture test checks them against the bytes that C writes (section 7).
 ### 1.6 The apps' runtime, handwritten
 
 A root holds its decoded value. The value is decoded in a pass, while its cell's R is set, because the writer writes
-in place once R is clear:
+in place once R is clear. A view observes the root while it shows it: the main thread sets O when the view starts
+observing and clears it when the view stops, through the C count of observers (section 1.3):
 
 ```kotlin
 // K/model/ModelStore.kt
 abstract class ModelRoot<T : Any>(val type: Int, private val recordSize: Int) {
-  var value: T? by mutableStateOf(null)
-    private set
+  private val state = mutableStateOf<T?>(null)
   init { ModelStore.roots[type] = this }
   abstract fun decode(b: ModelBlock): T
+
+  @Composable
+  fun observe(): T? {                    // the indicator view calls it, in place of today's polling
+    DisposableEffect(Unit) {
+      chatModelObserve(type, 0)
+      onDispose { chatModelUnobserve(type, 0) }
+    }
+    return state.value
+  }
+
   internal fun update(b: ModelBlock) {
-    value = if (b.size >= recordSize) decode(b) else null
+    state.value = if (b.size >= recordSize) decode(b) else null
   }
 }
 
 object ModelStore {
   internal val roots = HashMap<Int, ModelRoot<*>>()
   private val chunks = HashMap<Int, ArrayList<ByteBuffer>>()   // by type, then chunk number
-
-  fun attach() {                         // main thread, when the chat starts with model=on
-    roots.keys.forEach { chatModelObserve(it, 0) }
-  }
-
-  fun detach() {
-    roots.keys.forEach { chatModelUnobserve(it, 0) }
-  }
 
   fun pass(): Boolean {                  // main thread, at most once per frame; true when the next frame needs one
     val r = chatModelPassBegin(PASS_BUDGET_NS, IntArray(roots.size) { chunks[it]?.size ?: 0 }) ?: return false
@@ -308,6 +313,8 @@ object ModelStore {
 class ModelRoot<T>: ObservableObject {
     @Published private(set) var value: T?
     ...
+    func observe() { chat_model_observe(UInt32(type), 0) }       // the view's onAppear
+    func unobserve() { chat_model_unobserve(UInt32(type), 0) }   // the view's onDisappear
     func update(_ p: UnsafeRawPointer, _ size: Int) {
         value = size >= recordSize ? decode(p) : nil
     }
@@ -408,11 +415,12 @@ code runs while W is held: the safe call is all C.
 
 ### 2.3 Main thread
 
-`chat_model_observe(type, id)`: set O; mark the cell for a read at the next pass, whatever C is; wake, so that the
-app requests a frame.
+`chat_model_observe(type, id)`, when a view starts observing: count + 1; set O; mark the cell for a read at the next
+pass, whatever C is, so that the new view gets the current value; wake, so that the app requests a frame.
 
-`chat_model_unobserve(type, id)`: clear O and the cell's forced read. A deferred read of the cell stays on the list
-until the next pass with W clear, which ends it without decoding: R cleared, C kept.
+`chat_model_unobserve(type, id)`, when a view stops observing: count - 1. At 0: clear O and the cell's forced read.
+A deferred read of the cell stays on the list until the next pass with W clear, which ends it without decoding:
+R cleared, C kept.
 
 `chat_model_pass_begin(budgetNs, &reads, &count)`:
 1. `wakePending` false; drain the eventfd on Linux.
