@@ -34,7 +34,7 @@ import qualified Data.ByteString.Lazy.Char8 as LB
 import Data.Maybe (fromMaybe, isJust, maybeToList)
 import Data.Time (UTCTime (..), addUTCTime, fromGregorian, getCurrentTime)
 import Data.Int (Int64)
-import Data.List (find, intercalate, isInfixOf, isSubsequenceOf, isSuffixOf)
+import Data.List (find, intercalate, isInfixOf, isSubsequenceOf, isSuffixOf, sort)
 import qualified Data.Map.Strict as M
 import qualified Data.Text as T
 import qualified Network.Socket as N
@@ -48,7 +48,7 @@ import Simplex.Chat.Messages.Batch (encodeBinaryBatch, encodeFwdElement)
 import Simplex.Chat.Messages.CIContent (MsgDirection (MDRcv), ciMsgContent, publicGroupNoE2EText, toMsgDirection)
 import Simplex.Chat.Options
 import Simplex.Chat.Protocol (ChatMessage (ChatMessage), ChatMsgEvent (BFileChunk, XFile, XGrpLinkAcpt, XGrpMemDel, XGrpMemFwd, XGrpMemIntro, XGrpMemNew, XGrpMemRestrict, XGrpRelayInv, XInfo, XMember, XMsgFileDescr, XMsgUpdate, XMsgNew, XMsgDel), FileChunk (..), FwdSender (..), GrpMemDel (..), GrpMsgForward (..), LinkNotice (..), MsgContainer (..), MsgEncodingI, MsgMention (..), MsgContent (..), MsgPriority (..), VerifiedMsg (..), chatMsgToBody, mcSimple, msgContentText, supportedChatVRange)
-import Simplex.Chat.Store.Groups (getGroupMembers, getGroupRelayMembers)
+import Simplex.Chat.Store.Groups (getGroupCurrentMembers, getGroupMembers, getGroupRelayMembers)
 import Simplex.Chat.Store.Shared (StoreError (SEFileIdNotFoundBySharedMsgId), capExpiry, getGroupInfoKeys, ttlEndTime)
 import Simplex.Chat.Terminal.Notification (Notification (Notification))
 import Simplex.Chat.Terminal.Output (ChatTerminal (sendNotification), chatEventNotification)
@@ -115,6 +115,7 @@ chatGroupTests = do
     it "delete contact before they accept group invitation, contact joins group" testGroupDeleteInvitedContact
     it "member profile is kept when deleting group if other groups have this member" testDeleteGroupMemberProfileKept
     it "remove contact from group and add again" testGroupRemoveAdd
+    it "send to and introduce current members of group with removed and left members" testGroupFormerMembers
     it "list groups containing group invitations" testGroupList
     it "group message quoted replies" testGroupMessageQuotedReply
     it "group message update" testGroupMessageUpdate
@@ -1360,6 +1361,54 @@ testGroupRemoveAdd =
         (alice <# "#team cath> hello")
         (bob <# "#team_1 cath_1> hello")
 
+testGroupFormerMembers :: HasCallStack => TestParams -> IO ()
+testGroupFormerMembers =
+  testChat4 aliceProfile bobProfile cathProfile danProfile $
+    \alice bob cath dan -> do
+      createGroup3' "team" alice (bob, GRMember) (cath, GRMember)
+      alice ##> "/rm team bob"
+      concurrentlyN_
+        [ alice <## "#team: you removed bob from the group (signed)",
+          do
+            bob <## "#team: alice removed you from the group (signed)"
+            bob <## "use /d #team to delete the group",
+          cath <## "#team: alice removed bob from the group (signed)"
+        ]
+      connectUsers alice dan
+      addMember "team" alice dan GRMember
+      dan ##> "/j team"
+      concurrentlyN_
+        [ alice <## "#team: dan joined the group",
+          do
+            dan <## "#team: you joined the group"
+            dan <## "#team: member cath (Catherine) is connected",
+          do
+            cath <## "#team: alice added dan (Daniel) to the group (connecting...)"
+            cath <## "#team: new member dan is connected"
+        ]
+      cath ##> "/l team"
+      concurrentlyN_
+        [ do
+            cath <## "#team: you left the group"
+            cath <## "use /d #team to delete the group",
+          alice <## "#team: cath left the group (signed)",
+          dan <## "#team: cath left the group (signed)"
+        ]
+      (current, total) <- currentMembersAgree alice 1
+      (length current, total) `shouldBe` (1, 3)
+      alice #> "#team hello"
+      concurrentlyN_
+        [ dan <# "#team alice> hello",
+          (bob </),
+          (cath </)
+        ]
+      dan #> "#team hi"
+      concurrentlyN_
+        [ alice <# "#team dan> hi",
+          (bob </),
+          (cath </)
+        ]
+
 testGroupList :: HasCallStack => TestParams -> IO ()
 testGroupList =
   testChat2 aliceProfile bobProfile $
@@ -1991,7 +2040,7 @@ testAcceptNotPendingRefused =
     \alice bob cath -> do
       createGroup3' "team" alice (bob, GRModerator) (cath, GRMember)
       cathMemId <- memberIdByName bob "cath"
-      sendGroupEvent currentGroupMembers bob 1 $ XGrpLinkAcpt GAAccepted GRObserver cathMemId
+      sendGroupEvent getGroupCurrentMembers bob 1 $ XGrpLinkAcpt GAAccepted GRObserver cathMemId
       concurrentlyN_
         [ alice <## "error: x.grp.link.acpt: member is not pending",
           cath <## "error: x.grp.link.acpt: member is not pending"
@@ -2005,7 +2054,7 @@ testAcceptRoleRefused =
     \alice bob cath -> do
       createGroup3' "team" alice (bob, GRModerator) (cath, GRMember)
       cathMemId <- memberIdByName bob "cath"
-      sendGroupEvent currentGroupMembers bob 1 $ XGrpLinkAcpt GAAccepted GRRelay cathMemId
+      sendGroupEvent getGroupCurrentMembers bob 1 $ XGrpLinkAcpt GAAccepted GRRelay cathMemId
       concurrentlyN_
         [ alice <## "error: x.grp.link.acpt: relay role can't be assigned",
           cath <## "error: x.grp.link.acpt: relay role can't be assigned"
@@ -16452,8 +16501,16 @@ sendGroupEvent getRecipients cc groupId evt =
           void $ sendGroupMessage' user g recipients evt
     runExceptT sendToRecipients `runReaderT` chatController cc >>= either (fail . show) pure
 
-currentGroupMembers :: DB.Connection -> StoreCxt -> User -> GroupInfo -> IO [GroupMember]
-currentGroupMembers db cxt user gInfo = filter memberCurrent <$> getGroupMembers db cxt user gInfo
+currentMembersAgree :: TestCC -> GroupId -> IO ([GroupMemberId], Int)
+currentMembersAgree cc groupId =
+  withCCUser cc $ \user -> do
+    let readMembers = do
+          cxt <- chatStoreCxt
+          GIK gInfo _ <- withStore $ \db -> getGroupInfoKeys db cxt user groupId
+          withStore' $ \db -> (,) <$> getGroupCurrentMembers db cxt user gInfo <*> getGroupMembers db cxt user gInfo
+    (current, members) <- runExceptT readMembers `runReaderT` chatController cc >>= either (fail . show) pure
+    sort (map groupMemberId' current) `shouldBe` sort (map groupMemberId' $ filter memberCurrent members)
+    pure (map groupMemberId' current, length members)
 
 relayConnIdToMember :: TestCC -> T.Text -> IO ConnId
 relayConnIdToMember cc name = do
