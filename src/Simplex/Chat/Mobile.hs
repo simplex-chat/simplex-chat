@@ -355,8 +355,8 @@ chatMigrateInitKey chatDbOpts keepKey confirm backgroundMode queueSize = runExce
   unless (queueSize > 0) $ throwError DBMInvalidQueueSize
   confirmMigrations <- liftEitherWith (const DBMInvalidConfirmation) $ strDecode $ B.pack confirm
   let migrationConfig = MigrationConfig confirmMigrations (Just "")
-  chatStore <- migrate createChatStore (toDBOpts chatDbOpts chatSuffix keepKey chatDBFunctions) migrationConfig
-  agentStore <- migrate createAgentStore (toDBOpts chatDbOpts agentSuffix keepKey []) migrationConfig `closeOnError` [chatStore]
+  chatStore <- migrate createChatStore (toDBOpts chatDbOpts chatSuffix keepKey chatDBFunctions $ not backgroundMode) migrationConfig
+  agentStore <- migrate createAgentStore (toDBOpts chatDbOpts agentSuffix keepKey [] $ not backgroundMode) migrationConfig `closeOnError` [chatStore]
   ExceptT (initialize chatStore ChatDatabase {chatStore, agentStore}) `closeOnError` [chatStore, agentStore]
   where
     a `closeOnError` stores = a `catchAllErrors` \e -> liftIO (mapM_ closeDBStore stores) >> throwError e

@@ -1,4 +1,4 @@
-# SimpleX MCP server
+# Run your agents from SimpleX Chat, and let them chat on SimpleX
 
 Your Claude Code can now chat on SimpleX.
 
@@ -27,7 +27,7 @@ With this package, Claude Code can join channels and groups, talk to bots, and e
 - The Main group shows every session's state, Claude account, model, goal, working subagents and recap.
 - A session's group shows each subagent and workflow as it works, and when it stalls.
 - 🏗️ Each session as a topic in one group.
-- 🏗️ Agent teams: mention an agent to message it.
+- Agent teams: mention an agent to message it.
 
 ## Control your agents' activity
 
