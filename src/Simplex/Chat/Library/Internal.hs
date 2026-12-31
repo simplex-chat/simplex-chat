@@ -1558,16 +1558,19 @@ sendHistory user gInfo@GroupInfo {membership} m@GroupMember {activeConn = Just c
                       pure $ VMSigned MSSVerified sm chatMsg
                 _ -> do
                   -- TODO [knocking] send history to other scopes too?
-                  quote_ <- forM quotedItem $ \CIQuote {chatDir = quoteDir, itemId = quotedItemId_, sharedMsgId, sentAt, content} -> do
-                    (sent, memberId) <- case (quoteDir, quotedMemberId_) of
-                      (CIQGroupRcv _, _) -> pure (False, quotedMemberId_)
-                      (CIQGroupSnd, Just _) -> pure (True, quotedMemberId_)
-                      (CIQGroupSnd, Nothing) -> do
-                        quotedAsGroup <- maybe (pure True) (\qId -> withStore $ \db -> (\(CChatItem _ ChatItem {meta = CIMeta {showGroupAsSender = g}}) -> g) <$> getGroupChatItem db user gInfo qId) quotedItemId_
-                        pure (True, if quotedAsGroup then Nothing else Just (memberId' membership))
-                    pure QuotedMsg {msgRef = MsgRef {msgId = sharedMsgId, sentAt, sent, memberId}, content}
+                  quote_ <- mapM historyQuote quotedItem
                   let mc'' = (maybe mcSimple mcQuote quote_ mc') {mentions = MsgMentions mentions'', file = fInv_, ttl = ttl' <$> itemTimed, asGroup = justTrue showGroupAsSender, priority = allowedPriority False priority}
                   pure $ VMUnsigned ChatMessage {chatVRange = senderVRange, msgId = itemSharedMsgId, chatMsgEvent = XMsgNew mc''}
+                  where
+                    historyQuote :: CIQuote 'CTGroup -> CM QuotedMsg
+                    historyQuote CIQuote {chatDir = quoteDir, itemId = quotedItemId_, sharedMsgId, sentAt, content} = do
+                      (sent, memberId) <- case (quoteDir, quotedMemberId_) of
+                        (CIQGroupRcv _, _) -> pure (False, quotedMemberId_)
+                        (CIQGroupSnd, Just _) -> pure (True, quotedMemberId_)
+                        (CIQGroupSnd, Nothing) -> do
+                          quotedAsGroup <- maybe (pure True) (\qId -> withStore $ \db -> (\(CChatItem _ ChatItem {meta = CIMeta {showGroupAsSender = g}}) -> g) <$> getGroupChatItem db user gInfo qId) quotedItemId_
+                          pure (True, if quotedAsGroup then Nothing else Just (memberId' membership))
+                      pure QuotedMsg {msgRef = MsgRef {msgId = sharedMsgId, sentAt, sent, memberId}, content}
               fileDescrEvents <- case (fInvDescr_, itemSharedMsgId) of
                 (Just (_, fileDescrText, fileExpires, descrBadge), Just msgId) -> do
                   partSize <- asks $ xftpDescrPartSize . config
