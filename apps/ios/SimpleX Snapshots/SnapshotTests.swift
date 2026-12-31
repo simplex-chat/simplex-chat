@@ -477,8 +477,10 @@ final class SnapshotTests: XCTestCase {
     func testModelSubsTotal() async {
         let chatActive = await waitUntilChatActive()
         guard chatActive else { return XCTFail("chat is not active") }
+        let observation = ModelObservation(SubsTotalModel.shared)
         let set = await waitUntil(10) { SubsTotalModel.shared.value != nil }
         XCTAssertTrue(set)
+        withExtendedLifetime(observation) {}
     }
 
     func testSanitizeMessageKeepsMarkdown() {

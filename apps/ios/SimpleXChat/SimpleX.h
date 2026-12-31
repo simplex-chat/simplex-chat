@@ -62,9 +62,12 @@ extern char *chat_decrypt_file(char *fromPath, char *key, char *nonce, char *toP
 
 #include "../../../src/Simplex/Chat/Model/chat_model.h"
 
-extern int chat_model_swap(void);
-extern char *chat_model_front_block(int type, long long id, int *size);
-extern char *chat_model_notified(int *count);
-extern void chat_model_wake_main_queue(void (*swap)(void *));
+extern int chat_model_observe(uint32_t type, int64_t id, const chat_model_read **reads, int *count);
+extern int chat_model_unobserve(uint32_t type, int64_t id);
+extern int chat_model_pass_begin(const chat_model_read **reads, int *count);
+extern void chat_model_pass_end(int decoded);
+extern void chat_model_end_deferred(void);
+extern char *chat_model_chunk(uint32_t type, uint32_t chunk, int *size);
+extern void chat_model_wake_main_queue(void (*wake)(void *));
 
 #endif /* SimpleX_h */

@@ -40,7 +40,11 @@ external fun chatResizeImageFileUri(path: String, maxSize: Int): String
 external fun chatResizeImageFile(path: String, maxSize: Int, png: Int): String
 external fun chatResizeImageFdUri(fd: Int, maxSize: Int): String
 external fun chatResizeImageFd(fd: Int, maxSize: Int, png: Int): String
-@JvmName("chatModelSwap") external fun nativeChatModelSwap(known0: IntArray, known1: IntArray, attach: Boolean): Array<Any?>?
+@JvmName("chatModelObserve") external fun nativeChatModelObserve(type: Int, id: Long, known: IntArray): Array<Any?>
+@JvmName("chatModelUnobserve") external fun nativeChatModelUnobserve(type: Int, id: Long): Int
+@JvmName("chatModelPassBegin") external fun nativeChatModelPassBegin(known: IntArray): Array<Any?>
+@JvmName("chatModelPassEnd") external fun nativeChatModelPassEnd(decoded: Int)
+@JvmName("chatModelEndDeferred") external fun nativeChatModelEndDeferred()
 @JvmName("chatModelEventFd") external fun nativeChatModelEventFd(): Int
 @JvmName("chatModelWait") external fun nativeChatModelWait(seen: LongArray): Int
 @JvmName("chatModelWaitCancel") external fun nativeChatModelWaitCancel()
@@ -49,7 +53,11 @@ external fun chatResizeImageFd(fd: Int, maxSize: Int, png: Int): String
 fun loadCoreLibrary(path: String) = System.load(path)
 
 var chatRecvMsgWait: (ChatCtrl, Int) -> String = ::nativeChatRecvMsgWait
-var chatModelSwap: (IntArray, IntArray, Boolean) -> Array<Any?>? = ::nativeChatModelSwap
+var chatModelObserve: (Int, Long, IntArray) -> Array<Any?> = ::nativeChatModelObserve
+var chatModelUnobserve: (Int, Long) -> Int = ::nativeChatModelUnobserve
+var chatModelPassBegin: (IntArray) -> Array<Any?> = ::nativeChatModelPassBegin
+var chatModelPassEnd: (Int) -> Unit = ::nativeChatModelPassEnd
+var chatModelEndDeferred: () -> Unit = ::nativeChatModelEndDeferred
 var chatModelEventFd: () -> Int = ::nativeChatModelEventFd
 var chatModelWait: (LongArray) -> Int = ::nativeChatModelWait
 var chatModelWaitCancel: () -> Unit = ::nativeChatModelWaitCancel

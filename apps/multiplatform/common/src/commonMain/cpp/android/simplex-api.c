@@ -328,42 +328,74 @@ Java_chat_simplex_common_platform_CoreKt_chatResizeImageFd(JNIEnv *env, jclass c
 
 static jclass objectClass;
 
-JNIEXPORT jobjectArray JNICALL
-Java_chat_simplex_common_platform_CoreKt_chatModelSwap(JNIEnv *env, jclass clazz, jintArray known0, jintArray known1, jboolean attach) {
-    int r = chat_model_swap();
-    if (r != 1 && !attach) return NULL;
-    int front = chat_model_front(), n = chat_model_chunk_count(front), count = 0;
-    chat_model_key *keys = (chat_model_key *)chat_model_notified(&count);
-    if (r != 1) count = 0;
-    jintArray knownArray = front == 0 ? known0 : known1;
-    jsize k = (*env)->GetArrayLength(env, knownArray);
+static jobjectArray model_reads(JNIEnv *env, int r, const chat_model_read *reads, int count, jintArray knownArray) {
+    jsize types = (*env)->GetArrayLength(env, knownArray);
     jint *known = (*env)->GetIntArrayElements(env, knownArray, NULL);
-    if (objectClass == NULL) objectClass = (jclass)(*env)->NewGlobalRef(env, (*env)->FindClass(env, "java/lang/Object"));
-    jobjectArray result = (*env)->NewObjectArray(env, 1 + n, objectClass, NULL);
-    jlongArray headArray = (*env)->NewLongArray(env, 4 + n + 2 * count);
+    jlongArray headArray = (*env)->NewLongArray(env, 2 + types + 4 * count);
     jlong *head = (*env)->GetLongArrayElements(env, headArray, NULL);
     head[0] = r;
-    head[1] = front;
-    head[2] = n;
-    for (int i = 0; i < n; i++) {
-        int size = 0, id = 0;
-        char *p = chat_model_chunk(front, i, &size, &id);
-        head[3 + i] = id;
-        if (p != NULL && (i >= k || known[i] != id)) {
-            jobject b = (*env)->NewDirectByteBuffer(env, p, size);
-            (*env)->SetObjectArrayElement(env, result, 1 + i, b);
-            (*env)->DeleteLocalRef(env, b);
-        }
+    head[1] = count;
+    jsize buffers = 0;
+    for (jsize t = 0; t < types; t++) {
+        int size = 0;
+        jint n = known[t];
+        while (chat_model_chunk(t, n, &size) != NULL) n++;
+        head[2 + t] = n;
+        buffers += n - known[t];
     }
-    head[3 + n] = count;
     for (int i = 0; i < count; i++) {
-        head[4 + n + 2 * i] = keys[i].type;
-        head[5 + n + 2 * i] = keys[i].id;
+        head[2 + types + 4 * i] = reads[i].type;
+        head[3 + types + 4 * i] = reads[i].chunk;
+        head[4 + types + 4 * i] = reads[i].off;
+        head[5 + types + 4 * i] = reads[i].size;
+    }
+    if (objectClass == NULL) objectClass = (jclass)(*env)->NewGlobalRef(env, (*env)->FindClass(env, "java/lang/Object"));
+    jobjectArray result = (*env)->NewObjectArray(env, 1 + buffers, objectClass, NULL);
+    jsize b = 1;
+    for (jsize t = 0; t < types; t++) {
+        for (jint c = known[t]; c < head[2 + t]; c++) {
+            int size = 0;
+            char *p = chat_model_chunk(t, c, &size);
+            jobject buffer = (*env)->NewDirectByteBuffer(env, p, size);
+            (*env)->SetObjectArrayElement(env, result, b++, buffer);
+            (*env)->DeleteLocalRef(env, buffer);
+        }
     }
     (*env)->ReleaseLongArrayElements(env, headArray, head, 0);
     (*env)->ReleaseIntArrayElements(env, knownArray, known, JNI_ABORT);
     (*env)->SetObjectArrayElement(env, result, 0, headArray);
     return result;
+}
+
+JNIEXPORT jobjectArray JNICALL
+Java_chat_simplex_common_platform_CoreKt_chatModelObserve(JNIEnv *env, jclass clazz, jint type, jlong id, jintArray known) {
+    const chat_model_read *reads;
+    int count;
+    int r = chat_model_observe(type, id, &reads, &count);
+    return model_reads(env, r, reads, count, known);
+}
+
+JNIEXPORT jint JNICALL
+Java_chat_simplex_common_platform_CoreKt_chatModelUnobserve(JNIEnv *env, jclass clazz, jint type, jlong id) {
+    return chat_model_unobserve(type, id);
+}
+
+JNIEXPORT jobjectArray JNICALL
+Java_chat_simplex_common_platform_CoreKt_chatModelPassBegin(JNIEnv *env, jclass clazz, jintArray known) {
+    const chat_model_read *reads;
+    int count;
+    int r = chat_model_pass_begin(&reads, &count);
+    return model_reads(env, r, reads, count, known);
+}
+
+JNIEXPORT void JNICALL
+Java_chat_simplex_common_platform_CoreKt_chatModelPassEnd(JNIEnv *env, jclass clazz, jint decoded) {
+    chat_model_pass_end(decoded);
+}
+
+JNIEXPORT void JNICALL
+Java_chat_simplex_common_platform_CoreKt_chatModelEndDeferred(JNIEnv *env, jclass clazz) {
+    chat_model_end_deferred();
 }
 
 JNIEXPORT jint JNICALL

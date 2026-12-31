@@ -1,22 +1,17 @@
 import Foundation
+import QuartzCore
 import SimpleXChat
 
-struct ModelBlock {
-    let base: UnsafeRawPointer
-    let size: Int
-}
-
 protocol AnyModelRoot: AnyObject {
-    func changed()
+    var type: Int { get }
+    func update(_ p: UnsafeRawPointer?, _ size: Int)
 }
 
 class ModelRoot<T>: ObservableObject, AnyModelRoot {
     let type: Int
     private let recordSize: Int
     private let decode: (UnsafeRawPointer) -> T
-    private var version = 0
-    private var cachedVersion = -1
-    private var cached: T?
+    @Published private(set) var value: T?
 
     init(_ type: Int, _ recordSize: Int, _ decode: @escaping (UnsafeRawPointer) -> T) {
         self.type = type
@@ -25,18 +20,12 @@ class ModelRoot<T>: ObservableObject, AnyModelRoot {
         ModelStore.roots[type] = self
     }
 
-    var value: T? {
-        assert(Thread.isMainThread)
-        if version != cachedVersion {
-            cached = ModelStore.block(type, 0).flatMap { $0.size >= recordSize ? decode($0.base) : nil }
-            cachedVersion = version
+    func update(_ p: UnsafeRawPointer?, _ size: Int) {
+        if let p, size >= recordSize {
+            value = decode(p)
+        } else {
+            value = nil
         }
-        return cached
-    }
-
-    func changed() {
-        objectWillChange.send()
-        version += 1
     }
 }
 
@@ -49,27 +38,80 @@ final class SubsTotalModel: ModelRoot<SubsTotal> {
     }
 }
 
+final class ModelObservation: ObservableObject {
+    private let type: Int
+
+    init(_ root: AnyModelRoot) {
+        type = root.type
+        DispatchQueue.main.async { [type] in ModelStore.observe(type) }
+    }
+
+    deinit {
+        DispatchQueue.main.async { [type] in ModelStore.unobserve(type) }
+    }
+}
+
 enum ModelStore {
     static var roots: [Int: AnyModelRoot] = [:]
+    static let passBudgetNs: UInt64 = 4_000_000
+    private static let frames = ModelFrames()
 
     static func registerWake() {
-        chat_model_wake_main_queue { _ in ModelStore.swap() }
+        chat_model_wake_main_queue { _ in ModelStore.requestPass() }
     }
 
-    static func swap() {
+    static func observe(_ type: Int) {
         assert(Thread.isMainThread)
-        guard chat_model_swap() == 1 else { return }
+        var reads: UnsafePointer<chat_model_read>?
         var count: Int32 = 0
-        guard let keys = chat_model_notified(&count) else { return }
-        let p = UnsafeRawPointer(keys)
-        for i in 0..<Int(count) {
-            roots[Int(p.load(fromByteOffset: i * 16, as: UInt32.self))]?.changed()
-        }
+        if read(chat_model_observe(UInt32(type), 0, &reads, &count), reads, Int(count)) { requestPass() }
     }
 
-    static func block(_ type: Int, _ id: Int64) -> ModelBlock? {
-        var size: Int32 = 0
-        guard let p = chat_model_front_block(Int32(type), id, &size) else { return nil }
-        return ModelBlock(base: UnsafeRawPointer(p), size: Int(size))
+    static func unobserve(_ type: Int) {
+        assert(Thread.isMainThread)
+        chat_model_unobserve(UInt32(type), 0)
+    }
+
+    static func endDeferred() {
+        assert(Thread.isMainThread)
+        chat_model_end_deferred()
+    }
+
+    static func requestPass() {
+        assert(Thread.isMainThread)
+        frames.link.isPaused = false
+    }
+
+    static func pass() -> Bool {
+        assert(Thread.isMainThread)
+        var reads: UnsafePointer<chat_model_read>?
+        var count: Int32 = 0
+        return read(chat_model_pass_begin(&reads, &count), reads, Int(count))
+    }
+
+    private static func read(_ r: Int32, _ reads: UnsafePointer<chat_model_read>?, _ count: Int) -> Bool {
+        var decoded = 0
+        defer { chat_model_pass_end(Int32(decoded)) }
+        let start = DispatchTime.now().uptimeNanoseconds
+        while decoded < count, let rd = reads?[decoded], decoded == 0 || DispatchTime.now().uptimeNanoseconds - start < passBudgetNs {
+            var size: Int32 = 0
+            let chunk = rd.size > 0 ? chat_model_chunk(rd.type, rd.chunk, &size) : nil
+            roots[Int(rd.type)]?.update(chunk.map { UnsafeRawPointer($0) + Int(rd.off) }, Int(rd.size))
+            decoded += 1
+        }
+        return r == 1 || decoded < count
+    }
+}
+
+private final class ModelFrames: NSObject {
+    lazy var link: CADisplayLink = {
+        let link = CADisplayLink(target: self, selector: #selector(frame))
+        link.isPaused = true
+        link.add(to: .main, forMode: .common)
+        return link
+    }()
+
+    @objc private func frame() {
+        link.isPaused = !ModelStore.pass()
     }
 }

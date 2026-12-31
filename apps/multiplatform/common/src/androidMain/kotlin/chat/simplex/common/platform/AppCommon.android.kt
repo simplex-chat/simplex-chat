@@ -7,7 +7,10 @@ import android.os.Handler
 import android.os.Looper
 import android.os.MessageQueue.OnFileDescriptorEventListener.EVENT_INPUT
 import android.os.ParcelFileDescriptor
+import android.system.ErrnoException
+import android.system.Os
 import android.util.Log
+import android.view.Choreographer
 import androidx.activity.ComponentActivity
 import androidx.fragment.app.FragmentActivity
 import androidx.work.Configuration
@@ -40,6 +43,7 @@ actual fun isMainThread(): Boolean = Looper.getMainLooper().isCurrentThread
 
 private val wakeFd = AtomicReference<ParcelFileDescriptor?>(null)
 private val mainHandler = Handler(Looper.getMainLooper())
+private var passRequested = false
 
 actual fun startModelWake() {
   val raw = chatModelEventFd()
@@ -53,11 +57,25 @@ actual fun startModelWake() {
   if (!wakeFd.compareAndSet(null, fd)) return fd.close()
   mainHandler.post {
     if (wakeFd.get() !== fd) return@post
-    Looper.myQueue().addOnFileDescriptorEventListener(fd.fileDescriptor, EVENT_INPUT) { _, _ ->
-      ModelStore.swap()
+    Looper.myQueue().addOnFileDescriptorEventListener(fd.fileDescriptor, EVENT_INPUT) { d, _ ->
+      try {
+        Os.read(d, ByteArray(8), 0, 8)
+      } catch (e: ErrnoException) {
+        Log.e(TAG, "model wake: ${e.message}")
+      }
+      requestModelPass()
       EVENT_INPUT
     }
-    ModelStore.attach()
+    requestModelPass()
+  }
+}
+
+actual fun requestModelPass() {
+  if (passRequested) return
+  passRequested = true
+  Choreographer.getInstance().postFrameCallback {
+    passRequested = false
+    if (ModelStore.pass()) requestModelPass()
   }
 }
 

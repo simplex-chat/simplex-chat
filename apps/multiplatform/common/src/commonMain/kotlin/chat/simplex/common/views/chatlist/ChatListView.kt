@@ -695,7 +695,7 @@ private fun ChatListToolbar(userPickerState: MutableStateFlow<AnimatedViewState>
 @Composable
 fun SubscriptionStatusIndicator(click: (() -> Unit)) {
   if (chatModel.currentRemoteHost.value == null) {
-    val t = SubsTotalModel.value
+    val t = SubsTotalModel.observe()
     SimpleButtonFrame(click = click, disabled = chatModel.chatRunning.value != true) {
       SubscriptionStatusIndicatorView(subs = t?.subs ?: SMPServerSubs.newSMPServerSubs, hasSess = t?.hasSession == true)
     }

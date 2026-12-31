@@ -1,125 +1,159 @@
 package chat.simplex.app
 
 import chat.simplex.common.model.*
-import chat.simplex.common.platform.chatModelSwap
+import chat.simplex.common.platform.chatModelObserve
+import chat.simplex.common.platform.chatModelPassBegin
+import chat.simplex.common.platform.chatModelPassEnd
 import chat.simplex.common.platform.chatModelWait
 import chat.simplex.common.platform.chatModelWaitCancel
+import chat.simplex.common.platform.modelPassRequests
 import chat.simplex.common.platform.startModelWake
 import chat.simplex.common.platform.stopModelWake
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.*
 
+private object SlowRoot : ModelRoot<Long>(1, 8) {
+  override fun decode(b: ModelBlock): Long {
+    Thread.sleep(ModelStore.PASS_BUDGET_NS / 1_000_000 + 1)
+    return b.long(0)
+  }
+}
+
 class ModelStoreTest {
   private val fixture = SubsTotalFixture()
-  private val swap = chatModelSwap
+  private val observe = chatModelObserve
+  private val passBegin = chatModelPassBegin
+  private val passEnd = chatModelPassEnd
   private val wait = chatModelWait
   private val waitCancel = chatModelWaitCancel
-  private val known = CopyOnWriteArrayList<Pair<List<Int>, List<Int>>>()
+  private val ended = CopyOnWriteArrayList<Int>()
+  private val type = SubsTotalModel.type
+
+  @BeforeTest
+  fun setUp() {
+    chatModelPassEnd = { ended += it }
+    while (modelPassRequests.tryReceive().isSuccess) {}
+  }
 
   @AfterTest
   fun tearDown() {
-    chatModelSwap = swap
+    chatModelObserve = observe
+    chatModelPassBegin = passBegin
+    chatModelPassEnd = passEnd
     chatModelWait = wait
     chatModelWaitCancel = waitCancel
     clearModelStore()
   }
 
-  private fun swapTo(r: Long, ids: List<Int>, newIds: Set<Int>, notified: List<Pair<Int, Long>>, chunks: List<ByteArray> = fixture.chunks) {
-    chatModelSwap = { known0, known1, _ ->
-      known += known0.toList() to known1.toList()
-      swapResult(r, 0, ids.mapIndexed { i, id -> id to chunks[i].takeIf { id in newIds } }, notified)
+  private fun passReads(vararg reads: Pair<Int, ByteArray?>) {
+    chatModelPassBegin = { known -> readsResult(0, known, reads.toList()) }
+  }
+
+  @Test
+  fun observeDecodesTheValueAtOnceAndEndsTheRead() {
+    val (value, block) = fixture.values[0]
+    chatModelObserve = { t, _, known -> readsResult(0, known, listOf(t to block)) }
+    onMain { ModelStore.observe(type) }
+    assertEquals(value, onMain { SubsTotalModel.value })
+    assertEquals(listOf(1), ended.toList())
+    assertFalse(modelPassRequests.tryReceive().isSuccess)
+  }
+
+  @Test
+  fun observeOfACellBeingWrittenRequestsAPass() {
+    chatModelObserve = { _, _, known -> readsResult(1, known, listOf()) }
+    onMain { ModelStore.observe(type) }
+    assertEquals(listOf(0), ended.toList())
+    assertTrue(modelPassRequests.tryReceive().isSuccess)
+  }
+
+  @Test
+  fun passKeepsChunkBuffersAndSendsTheirCounts() {
+    val (first, firstBlock) = fixture.values[0]
+    val (second, secondBlock) = fixture.values[1]
+    val chunk = ByteArray(64)
+    firstBlock.copyInto(chunk, 0)
+    secondBlock.copyInto(chunk, 32)
+    val counts = CopyOnWriteArrayList<Int>()
+    chatModelPassBegin = { known ->
+      counts += known[type]
+      passResult(0, known, listOf(type to chunk), listOf(longArrayOf(type.toLong(), known[type].toLong(), 0, firstBlock.size.toLong())))
     }
-  }
-
-  @Test
-  fun passesKnownChunkIdsAndKeepsTheirBuffers() {
-    val ids = fixture.chunks.indices.map { it + 1 }
-    swapTo(1, ids, ids.toSet(), listOf())
-    onMain { ModelStore.attach() }
-    swapTo(1, ids, setOf(), listOf(ModelLayout.TYPE_SUBS_TOTAL to 0L))
-    onMain { ModelStore.swap() }
-    assertEquals(listOf(listOf<Int>() to listOf<Int>(), ids to listOf<Int>()), known.toList())
-    assertEquals(fixture.values.first().second, onMain { SubsTotalModel.value })
-  }
-
-  @Test
-  fun raisesVersionOnlyWhenItsKeyIsNotified() {
-    val ids = fixture.chunks.indices.map { it + 1 }
-    swapTo(1, ids, ids.toSet(), listOf())
-    onMain { ModelStore.attach() }
-    val attached = SubsTotalModel.version.intValue
-    swapTo(1, ids, setOf(), listOf())
-    onMain { ModelStore.swap() }
-    assertEquals(attached, SubsTotalModel.version.intValue)
-    swapTo(1, ids, setOf(), listOf(ModelLayout.TYPE_SUBS_TOTAL to 0L))
-    onMain { ModelStore.swap() }
-    assertEquals(attached + 1, SubsTotalModel.version.intValue)
-  }
-
-  @Test
-  fun decodesValueOncePerVersion() {
-    val ids = fixture.chunks.indices.map { it + 1 }
-    swapTo(1, ids, ids.toSet(), listOf())
-    onMain { ModelStore.attach() }
-    val first = onMain { SubsTotalModel.value }
-    assertSame(first, onMain { SubsTotalModel.value })
-    swapTo(1, ids, setOf(), listOf(ModelLayout.TYPE_SUBS_TOTAL to 0L))
-    onMain { ModelStore.swap() }
-    val second = onMain { SubsTotalModel.value }
-    assertNotSame(first, second)
-    assertEquals(first, second)
-  }
-
-  @Test
-  fun readsNewBufferOfChunkNumberGivenNewId() {
-    swapTo(1, listOf(1), setOf(1), listOf())
-    onMain { ModelStore.attach() }
-    val (_, _, first) = fixture.values[0]
-    val (_, second, secondBlock) = fixture.values[1]
-    val chunk = fixture.chunks[0].copyOf()
-    val off = (0..chunk.size - first.size).first { i -> first.indices.all { chunk[i + it] == first[it] } }
-    secondBlock.copyInto(chunk, off)
-    swapTo(1, listOf(3), setOf(3), listOf(ModelLayout.TYPE_SUBS_TOTAL to 0L), listOf(chunk))
-    onMain { ModelStore.swap() }
+    assertFalse(onMain { ModelStore.pass() })
+    assertEquals(first, onMain { SubsTotalModel.value })
+    chatModelPassBegin = { known ->
+      counts += known[type]
+      passResult(0, known, listOf(), listOf(longArrayOf(type.toLong(), known[type] - 1L, 32, secondBlock.size.toLong())))
+    }
+    assertFalse(onMain { ModelStore.pass() })
     assertEquals(second, onMain { SubsTotalModel.value })
+    assertEquals(counts[0] + 1, counts[1])
+    assertEquals(listOf(1, 1), ended.toList())
   }
 
   @Test
-  fun shortBlockReadsAsAbsent() {
-    val chunk = fixture.chunks[0].copyOf()
-    val b = ByteBuffer.wrap(chunk).order(ByteOrder.nativeOrder())
-    val entry = b.getInt(ModelLayout.DIR_TABLES + ModelLayout.TABLE_OFF)
-    b.putInt(entry + ModelLayout.ENTRY_BLOCK_SIZE, 16)
-    swapTo(1, listOf(1), setOf(1), listOf(), listOf(chunk))
-    onMain { ModelStore.attach() }
+  fun absentAndShortBlocksReadAsNull() {
+    val (value, block) = fixture.values[0]
+    passReads(type to block)
+    onMain { ModelStore.pass() }
+    assertEquals(value, onMain { SubsTotalModel.value })
+    passReads(type to block.copyOf(ModelLayout.SUBS_TOTAL_SIZE - 8))
+    onMain { ModelStore.pass() }
+    assertNull(onMain { SubsTotalModel.value })
+    passReads(type to block)
+    onMain { ModelStore.pass() }
+    assertEquals(value, onMain { SubsTotalModel.value })
+    passReads(type to null)
+    onMain { ModelStore.pass() }
     assertNull(onMain { SubsTotalModel.value })
   }
 
   @Test
-  fun swapOffMainThreadFailsItsAssertion() {
-    assertFailsWith<AssertionError> { ModelStore.swap() }
+  fun passStopsDecodingAtItsBudgetAndEndsTheRest() {
+    val slow = SlowRoot.type
+    val (first, firstBlock) = fixture.values[0]
+    val (second, secondBlock) = fixture.values[1]
+    passReads(type to secondBlock)
+    onMain { ModelStore.pass() }
+    passReads(slow to ByteArray(8), slow to ByteArray(8), type to firstBlock)
+    assertTrue(onMain { ModelStore.pass() })
+    assertEquals(listOf(1, 1), ended.toList())
+    assertEquals(second, onMain { SubsTotalModel.value })
+    passReads(type to firstBlock)
+    assertFalse(onMain { ModelStore.pass() })
+    assertEquals(first, onMain { SubsTotalModel.value })
   }
 
   @Test
-  fun wakeAfterStopSwapsNothing() {
-    val waiting = CountDownLatch(1)
+  fun passEndsItsReadsAfterAFailedDecode() {
+    chatModelPassBegin = { known ->
+      passResult(0, known, listOf(type to ByteArray(8)), listOf(longArrayOf(type.toLong(), known[type].toLong(), 0, ModelLayout.SUBS_TOTAL_SIZE.toLong())))
+    }
+    assertFailsWith<IndexOutOfBoundsException> { onMain { ModelStore.pass() } }
+    assertEquals(listOf(0), ended.toList())
+  }
+
+  @Test
+  fun passOffMainThreadFailsItsAssertion() {
+    assertFailsWith<AssertionError> { ModelStore.pass() }
+  }
+
+  @Test
+  fun wakeRequestsAPassUntilStopped() {
+    val waits = AtomicInteger()
+    val blocked = CountDownLatch(1)
     val release = CountDownLatch(1)
-    val swaps = AtomicInteger()
-    chatModelSwap = { _, _, _ -> swaps.incrementAndGet(); null }
-    chatModelWait = { _ -> waiting.countDown(); release.await(); 1 }
+    chatModelWait = { _ -> if (waits.incrementAndGet() == 1) 1 else { blocked.countDown(); release.await(); 0 } }
     chatModelWaitCancel = { release.countDown() }
     startModelWake()
-    assertTrue(waiting.await(5, TimeUnit.SECONDS))
-    onMain {}
-    assertEquals(1, swaps.get())
+    assertTrue(blocked.await(5, TimeUnit.SECONDS))
+    assertTrue(modelPassRequests.tryReceive().isSuccess)
     stopModelWake()
     Thread.sleep(200)
-    onMain {}
-    assertEquals(1, swaps.get())
+    assertEquals(2, waits.get())
+    assertFalse(modelPassRequests.tryReceive().isSuccess)
   }
 }

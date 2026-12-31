@@ -10,7 +10,7 @@ module Simplex.Chat.Model where
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.STM (retry)
 import Control.Logger.Simple (logError)
-import Control.Monad (foldM_, unless)
+import Control.Monad (foldM_, when)
 import Control.Monad.IO.Class (liftIO)
 import Control.Monad.Reader (ask)
 import qualified Data.ByteString as B
@@ -72,15 +72,16 @@ runModelWriter = \case
             activeId <- fmap aUserId <$> readTVar currentUser
             totals <- currentSubsTotal smpAgent usersHidden activeId
             if Just totals == last_ then retry else pure totals
-          writeSubsTotal 0 t
+          written <- writeSubsTotal 0 t
           threadDelay 100000
-          write (Just t)
+          write $ if written then Just t else last_
     liftIO $ write Nothing `E.catch` (\(e :: E.SomeException) -> logError $ "model writer stopped: " <> tshow e)
 
-writeSubsTotal :: Int64 -> SubsTotal -> IO ()
+writeSubsTotal :: Int64 -> SubsTotal -> IO Bool
 writeSubsTotal eid SubsTotal {subs = SMPServerSubs {ssActive, ssPending}, hasSession} = do
   r <- c_chat_model_put_subs_total eid (fromIntegral ssActive) (fromIntegral ssPending) (if hasSession then 1 else 0)
-  unless (r == 0) $ E.throwIO $ userError $ "chat_model_put_subs_total returned " <> show r
+  when (r < 0) $ E.throwIO $ userError $ "chat_model_put_subs_total returned " <> show r
+  pure $ r == 1
 
 currentSubsTotal :: AgentClient -> TVar (Map UserId Bool) -> Maybe UserId -> STM SubsTotal
 currentSubsTotal a hiddenVar activeId = do
@@ -93,13 +94,14 @@ countedUserIds activeId hidden = maybe id (:) activeId [uId | (uId, False) <- M.
 hiddenEntry :: User -> (UserId, Bool)
 hiddenEntry u@User {viewPwdHash} = (aUserId u, isJust viewPwdHash)
 
-applyWrites :: [ModelWrite] -> IO ()
+applyWrites :: [ModelWrite] -> IO Int
 applyWrites ws =
   allocaBytesAligned (24 * length ws) 8 $ \wp ->
     allocaBytesAligned (max 16 $ sum [B.length b | MWPut _ _ b <- ws]) 16 $ \bp -> do
       foldM_ (pokeWrite wp bp) 0 (zip [0 ..] ws)
       r <- c_chat_model_apply wp (fromIntegral $ length ws) bp
-      unless (r == 0) $ E.throwIO $ userError $ "chat_model_apply returned " <> show r
+      when (r < 0) $ E.throwIO $ userError $ "chat_model_apply returned " <> show r
+      pure $ fromIntegral r
   where
     pokeWrite :: Ptr Word8 -> Ptr Word8 -> Int -> (Int, ModelWrite) -> IO Int
     pokeWrite wp bp off (i, w) = case w of

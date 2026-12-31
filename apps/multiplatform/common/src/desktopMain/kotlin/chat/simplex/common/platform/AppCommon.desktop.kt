@@ -1,15 +1,15 @@
 package chat.simplex.common.platform
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import chat.simplex.common.model.*
 import chat.simplex.common.simplexWindowState
 import chat.simplex.common.views.call.RcvCallInvitation
 import chat.simplex.common.views.database.deleteOldChatArchive
 import chat.simplex.common.views.helpers.*
-import kotlinx.coroutines.CoroutineExceptionHandler
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.channels.Channel
 import java.util.*
 import chat.simplex.res.*
 import java.io.File
@@ -27,15 +27,15 @@ actual fun isUiUpdateRunning(): Boolean = runningUiUpdateDir() != null
 actual fun isMainThread(): Boolean = java.awt.EventQueue.isDispatchThread()
 
 private val waiter = AtomicReference<AtomicBoolean?>(null)
-private val main = CoroutineScope(SupervisorJob() + Dispatchers.Main + CoroutineExceptionHandler { _, e -> Log.e(TAG, "model swap: ${e.stackTraceToString()}") })
+internal val modelPassRequests = Channel<Unit>(Channel.CONFLATED)
 
 actual fun startModelWake() {
   val stop = AtomicBoolean(false)
   if (!waiter.compareAndSet(null, stop)) return
   Thread({
     val seen = LongArray(2)
-    main.launch { if (!stop.get()) ModelStore.attach() }
-    while (!stop.get()) if (chatModelWait(seen) == 1) main.launch { if (!stop.get()) ModelStore.swap() }
+    requestModelPass()
+    while (!stop.get()) if (chatModelWait(seen) == 1) requestModelPass()
   }, "simplex-model-wake").apply { isDaemon = true; start() }
 }
 
@@ -43,6 +43,24 @@ actual fun stopModelWake() {
   val stop = waiter.getAndSet(null) ?: return
   stop.set(true)
   chatModelWaitCancel()
+}
+
+actual fun requestModelPass() {
+  modelPassRequests.trySend(Unit)
+}
+
+@Composable
+fun ModelPasses() {
+  LaunchedEffect(Unit) {
+    while (true) {
+      modelPassRequests.receive()
+      while (withFrameNanos { ModelStore.pass() }) {}
+    }
+  }
+  LaunchedEffect(Unit) {
+    snapshotFlow { simplexWindowState.windowVisible.value && !simplexWindowState.windowState.isMinimized }
+      .collect { rendering -> if (!rendering) ModelStore.endDeferred() }
+  }
 }
 
 @Suppress("ConstantLocale")

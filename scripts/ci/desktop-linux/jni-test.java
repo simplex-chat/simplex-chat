@@ -5,8 +5,10 @@ import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -29,7 +31,11 @@ public class CoreKt {
   static native String chatDecryptFile(String fromPath, String key, String nonce, String toPath);
   static native String chatResizeImageFileUri(String path, int maxSize);
   static native String chatResizeImageFile(String path, int maxSize, int png);
-  static native Object[] chatModelSwap(int[] known0, int[] known1, boolean attach);
+  static native Object[] chatModelObserve(int type, long id, int[] known);
+  static native int chatModelUnobserve(int type, long id);
+  static native Object[] chatModelPassBegin(int[] known);
+  static native void chatModelPassEnd(int decoded);
+  static native void chatModelEndDeferred();
   static native int chatModelWait(long[] seen);
   static native void chatModelWaitCancel();
 
@@ -45,6 +51,11 @@ public class CoreKt {
 
   static boolean jpeg(byte[] b) {
     return b.length > 4 && b[0] == (byte) 0xFF && b[1] == (byte) 0xD8 && b[b.length - 2] == (byte) 0xFF && b[b.length - 1] == (byte) 0xD9;
+  }
+
+  static long[] modelReads(Object[] result, List<ByteBuffer> chunks) {
+    for (int i = 1; i < result.length; i++) chunks.add(((ByteBuffer) result[i]).order(ByteOrder.nativeOrder()));
+    return (long[]) result[0];
   }
 
   public static void main(String[] args) throws Exception {
@@ -109,33 +120,26 @@ public class CoreKt {
 
     String started = chatSendCmdRetry(ctrl, "/_start main=on model=on", 1);
     check("chatSendCmdRetry", started.equals("{\"result\":{\"type\":\"chatStarted\"}}"), started);
-    Thread canceller = new Thread(() -> {
-      try {
-        Thread.sleep(30000);
-        chatModelWaitCancel();
-      } catch (InterruptedException e) {
-      }
-    });
-    canceller.setDaemon(true);
-    canceller.start();
+    List<ByteBuffer> chunks = new ArrayList<>();
+    long[] head = modelReads(chatModelObserve(0, 0, new int[] {0}), chunks);
+    for (int i = 0; i < 300 && (head[1] == 0 || head[6] == 0); i++) {
+      chatModelPassEnd((int) head[1]);
+      Thread.sleep(100);
+      head = modelReads(chatModelPassBegin(new int[] {chunks.size()}), chunks);
+    }
+    check("chatModelPassBegin", head[0] == 0 && head[1] == 1 && head[3] == 0 && head[6] == 24 && head[4] < chunks.size(), Arrays.toString(head));
+    ByteBuffer block = chunks.get((int) head[4]);
+    int off = (int) head[5];
+    check("chatModelObserve", block.getLong(off) == 0 && block.getLong(off + 8) == 0, off);
+    chatModelPassEnd(1);
+    chatModelEndDeferred();
+    chatModelWaitCancel();
     long[] seen = new long[2];
     int woken = chatModelWait(seen);
-    canceller.interrupt();
-    check("chatModelWait", woken == 1 && seen[0] > 0, woken);
-    Object[] swapped = chatModelSwap(new int[0], new int[0], true);
-    for (int i = 0; i < 100 && ((long[]) swapped[0])[0] == -1; i++) {
-      Thread.sleep(10);
-      swapped = chatModelSwap(new int[0], new int[0], true);
-    }
-    long[] head = (long[]) swapped[0];
-    check("chatModelSwap", head[0] == 1 && head[2] > 0 && swapped.length == 1 + head[2], Arrays.toString(head));
-    ByteBuffer directory = ((ByteBuffer) swapped[1]).order(ByteOrder.nativeOrder());
-    ByteBuffer index = ((ByteBuffer) swapped[1 + directory.getInt(16)]).order(ByteOrder.nativeOrder());
-    int entry = directory.getInt(20);
-    check("chatModelSwap", index.getInt(entry + 20) == 1 && index.getLong(entry) == 0 && index.getInt(entry + 16) == 24, entry);
-    ByteBuffer block = ((ByteBuffer) swapped[1 + index.getInt(entry + 8)]).order(ByteOrder.nativeOrder());
-    int off = index.getInt(entry + 12);
-    check("chatModelSwap", block.getLong(off) == 0 && block.getLong(off + 8) == 0, off);
+    check("chatModelWait", seen[1] > 0 && woken == (seen[0] > 0 ? 1 : 0), woken);
+    int unobserved = chatModelUnobserve(0, 0);
+    int refused = chatModelUnobserve(0, 0);
+    check("chatModelUnobserve", unobserved == 0 && refused == -1, unobserved + " " + refused);
     String stopped = chatSendCmdRetry(ctrl, "/_stop", 1);
     check("chatSendCmdRetry", stopped.equals("{\"result\":{\"type\":\"chatStopped\"}}"), stopped);
 

@@ -714,6 +714,7 @@ struct ChatListView: View {
 
 struct SubsStatusIndicator: View {
     @ObservedObject private var model = SubsTotalModel.shared
+    @StateObject private var observation = ModelObservation(SubsTotalModel.shared)
     @State private var showServersSummary = false
 
     @AppStorage(DEFAULT_SHOW_SUBSCRIPTION_PERCENTAGE) private var showSubscriptionPercentage = false

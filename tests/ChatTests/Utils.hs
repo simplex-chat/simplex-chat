@@ -13,7 +13,7 @@ import ChatTests.DBUtils
 import Control.Concurrent (MVar, newEmptyMVar, newMVar, putMVar, takeMVar, threadDelay, withMVar)
 import Control.Concurrent.Async (concurrently_, mapConcurrently_, race_, wait, withAsync)
 import Control.Concurrent.STM
-import Control.Monad (join, unless, when)
+import Control.Monad (forM, join, unless, when)
 import Control.Monad.Except (runExceptT)
 import qualified Data.Aeson as J
 import qualified Data.Aeson.Key as JK
@@ -32,10 +32,10 @@ import Data.String
 import qualified Data.Text as T
 import Data.Time.Clock (NominalDiffTime, addUTCTime, getCurrentTime)
 import Data.Word (Word32, Word8)
-import Foreign.C.Types (CChar, CInt (..), CLLong (..))
+import Foreign.C.Types (CChar, CInt (..))
 import Foreign.Marshal.Alloc (alloca)
-import Foreign.Ptr (Ptr, castPtr, nullPtr)
-import Foreign.Storable (peekByteOff)
+import Foreign.Ptr (Ptr, castPtr, plusPtr)
+import Foreign.Storable (peek, peekByteOff)
 import Simplex.Chat.Badges (BadgeProof (..), BadgeStatus, LocalBadge (..), ProofPresHeader (..))
 import Simplex.Chat.Controller (ChatConfig (..), ChatController (..), ChatError, ChatEvent (CEvtChatItemUpdated, CEvtNameMoved, CEvtNewChatItems, CEvtSndFileCompleteXFTP, CEvtSndFileError), storeCxt)
 import Simplex.Chat.Library.Commands (maxProfileImageSize)
@@ -1145,7 +1145,7 @@ modelStoreLock = unsafePerformIO $ newMVar ()
 {-# NOINLINE modelStoreLock #-}
 
 withModelStore :: IO a -> IO a
-withModelStore test = withMVar modelStoreLock $ \_ -> c_simplex_model_test_reset >> c_simplex_model_test_lock_delay 0 >> test
+withModelStore test = withMVar modelStoreLock $ \_ -> c_simplex_model_test_reset >> test
 
 startWithModel :: HasCallStack => TestCC -> IO ()
 startWithModel cc = do
@@ -1154,12 +1154,41 @@ startWithModel cc = do
   cc ##> "/_start main=on model=on"
   cc <## "chat started"
 
+modelPass :: IO (CInt, [(Word32, Maybe ByteString)])
+modelPass = modelReads c_chat_model_pass_begin
+
+modelObserve :: Word32 -> IO (CInt, [(Word32, Maybe ByteString)])
+modelObserve t = modelReads $ c_chat_model_observe t 0
+
+modelReads :: (Ptr (Ptr Word8) -> Ptr CInt -> IO CInt) -> IO (CInt, [(Word32, Maybe ByteString)])
+modelReads begin =
+  alloca $ \readsPtr -> alloca $ \countPtr -> do
+    r <- begin readsPtr countPtr
+    n <- peek countPtr
+    rp <- peek readsPtr
+    rs <- forM [0 .. fromIntegral n - 1] $ \i -> do
+      let rd = rp `plusPtr` (16 * i) :: Ptr Word8
+      t <- peekByteOff rd 0
+      chunk <- peekByteOff rd 4
+      off <- peekByteOff rd 8 :: IO Word32
+      size <- peekByteOff rd 12 :: IO Word32
+      if size == 0
+        then pure (t, Nothing)
+        else alloca $ \sizePtr -> do
+          base <- c_chat_model_chunk t chunk sizePtr
+          b <- B.packCStringLen (base `plusPtr` fromIntegral off, fromIntegral size)
+          pure (t, Just b)
+    c_chat_model_pass_end n
+    pure (r, rs)
+
 modelSubsTotal :: IO (Maybe SubsTotal)
 modelSubsTotal = do
-  _ <- c_chat_model_swap
-  alloca $ \sizePtr -> do
-    p <- c_chat_model_front_block (fromIntegral $ rootTypeId RTSubsTotal) 0 sizePtr
-    if p == nullPtr then pure Nothing else Just <$> peekSubsTotal (castPtr p)
+  let t = rootTypeId RTSubsTotal
+  (_, rs) <- modelObserve t
+  _ <- c_chat_model_unobserve t 0
+  case join (lookup t rs) of
+    Just b -> Just <$> B.useAsCString b (peekSubsTotal . castPtr)
+    Nothing -> pure Nothing
 
 peekSubsTotal :: Ptr Word8 -> IO SubsTotal
 peekSubsTotal p = do
@@ -1170,8 +1199,12 @@ peekSubsTotal p = do
 
 foreign import ccall unsafe "simplex_model_test_reset" c_simplex_model_test_reset :: IO ()
 
-foreign import ccall unsafe "chat_model_swap" c_chat_model_swap :: IO CInt
+foreign import ccall unsafe "chat_model_observe" c_chat_model_observe :: Word32 -> Int64 -> Ptr (Ptr Word8) -> Ptr CInt -> IO CInt
 
-foreign import ccall unsafe "chat_model_front_block" c_chat_model_front_block :: CInt -> CLLong -> Ptr CInt -> IO (Ptr CChar)
+foreign import ccall unsafe "chat_model_unobserve" c_chat_model_unobserve :: Word32 -> Int64 -> IO CInt
 
-foreign import ccall unsafe "simplex_model_test_lock_delay" c_simplex_model_test_lock_delay :: Word32 -> IO ()
+foreign import ccall unsafe "chat_model_pass_begin" c_chat_model_pass_begin :: Ptr (Ptr Word8) -> Ptr CInt -> IO CInt
+
+foreign import ccall unsafe "chat_model_pass_end" c_chat_model_pass_end :: CInt -> IO ()
+
+foreign import ccall unsafe "chat_model_chunk" c_chat_model_chunk :: Word32 -> Word32 -> Ptr CInt -> IO (Ptr CChar)

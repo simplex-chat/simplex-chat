@@ -5,7 +5,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.runComposeUiTest
 import chat.simplex.common.model.*
 import chat.simplex.common.model.ChatController.appPrefs
-import chat.simplex.common.platform.chatModelSwap
+import chat.simplex.common.platform.chatModelObserve
+import chat.simplex.common.platform.chatModelPassEnd
+import chat.simplex.common.platform.chatModelUnobserve
 import chat.simplex.common.platform.chatSendCmdRetry
 import chat.simplex.common.platform.chatSendRemoteCmdRetry
 import chat.simplex.common.views.chatlist.SubscriptionStatusIndicator
@@ -17,7 +19,9 @@ private const val CMD_OK = """{"result":{"type":"cmdOk"}}"""
 @OptIn(ExperimentalTestApi::class)
 class SubscriptionIndicatorTest {
   private val fixture = SubsTotalFixture()
-  private val swap = chatModelSwap
+  private val observe = chatModelObserve
+  private val unobserve = chatModelUnobserve
+  private val passEnd = chatModelPassEnd
   private val sendCmd = chatSendCmdRetry
   private val sendRemoteCmd = chatSendRemoteCmdRetry
   private val chatCtrl = ChatController.getChatCtrl()
@@ -25,6 +29,7 @@ class SubscriptionIndicatorTest {
   private val currentUser = ChatModel.currentUser.value
   private val chatRunning = ChatModel.chatRunning.value
   private val sent = CopyOnWriteArrayList<String>()
+  private val observed = CopyOnWriteArrayList<String>()
 
   @BeforeTest
   fun setUp() {
@@ -34,8 +39,9 @@ class SubscriptionIndicatorTest {
     ChatController.setChatCtrl(1006)
     chatSendCmdRetry = { _, cmd, _ -> sent += cmd; CMD_OK }
     chatSendRemoteCmdRetry = { _, rhId, cmd, _ -> sent += "$rhId $cmd"; CMD_OK }
-    chatModelSwap = { _, _, _ -> swapResult(1, 0, fixture.chunks.mapIndexed { i, c -> (i + 1) to c }, listOf(ModelLayout.TYPE_SUBS_TOTAL to 0L)) }
-    onMain { ModelStore.attach() }
+    chatModelObserve = { type, id, known -> observed += "observe $type $id"; readsResult(0, known, listOf(type to fixture.values[0].second)) }
+    chatModelUnobserve = { type, id -> observed += "unobserve $type $id"; 0 }
+    chatModelPassEnd = {}
   }
 
   @AfterTest
@@ -47,16 +53,21 @@ class SubscriptionIndicatorTest {
     appPrefs.networkShowSubscriptionPercentage.set(showPercentage)
     chatSendCmdRetry = sendCmd
     chatSendRemoteCmdRetry = sendRemoteCmd
-    chatModelSwap = swap
+    chatModelObserve = observe
+    chatModelUnobserve = unobserve
+    chatModelPassEnd = passEnd
     clearModelStore()
   }
 
   @Test
-  fun showsModelTotalsWithoutRequests() = runComposeUiTest {
-    setContent { SubscriptionStatusIndicator {} }
-    waitForIdle()
-    onNodeWithText("75%").assertExists()
-    assertEquals(listOf(), sent.toList())
+  fun showsModelTotalsWithoutRequests() {
+    runComposeUiTest {
+      setContent { SubscriptionStatusIndicator {} }
+      waitForIdle()
+      onNodeWithText("75%").assertExists()
+      assertEquals(listOf(), sent.toList())
+    }
+    assertEquals(listOf("observe ${ModelLayout.TYPE_SUBS_TOTAL} 0", "unobserve ${ModelLayout.TYPE_SUBS_TOTAL} 0"), observed.toList())
   }
 
   @Test
@@ -67,5 +78,6 @@ class SubscriptionIndicatorTest {
     assertEquals(listOf("7 /get subs total ${User.sampleData.userId}"), sent.toList())
     onNodeWithText("75%").assertDoesNotExist()
     onNodeWithText("%").assertExists()
+    assertEquals(listOf(), observed.toList())
   }
 }

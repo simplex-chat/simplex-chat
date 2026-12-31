@@ -1,7 +1,8 @@
 package chat.simplex.app
 
 import chat.simplex.common.model.*
-import chat.simplex.common.platform.chatModelSwap
+import chat.simplex.common.platform.chatModelPassBegin
+import chat.simplex.common.platform.chatModelPassEnd
 import kotlinx.serialization.json.*
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -11,31 +12,36 @@ import kotlin.test.*
 
 internal class SubsTotalFixture {
   private val fixture = Json.parseToJsonElement(fixtureText("model/subs-total")).jsonObject
-  val values: List<Triple<Long, SubsTotal, ByteArray>> = fixture.getValue("values").jsonArray.map {
+  val values: List<Pair<SubsTotal, ByteArray>> = fixture.getValue("values").jsonArray.map {
     val v = it.jsonObject
-    Triple(v.getValue("id").jsonPrimitive.long, json.decodeFromJsonElement<SubsTotal>(v.getValue("json")), base64(v.getValue("block")))
-  }
-  val chunks: List<ByteArray> = fixture.getValue("chunks").jsonArray.map {
-    val c = it.jsonObject
-    base64(c.getValue("bytes")).copyOf(c.getValue("size").jsonPrimitive.int)
+    json.decodeFromJsonElement<SubsTotal>(v.getValue("json")) to base64(v.getValue("block"))
   }
 
   private fun base64(e: JsonElement): ByteArray = Base64.getDecoder().decode(e.jsonPrimitive.content)
 }
 
-internal fun swapResult(r: Long, front: Int, chunks: List<Pair<Int, ByteArray?>>, notified: List<Pair<Int, Long>>): Array<Any?> {
-  val n = chunks.size
-  val head = LongArray(4 + n + 2 * notified.size)
+internal fun passResult(r: Long, known: IntArray, newChunks: List<Pair<Int, ByteArray>>, reads: List<LongArray>): Array<Any?> {
+  val head = LongArray(2 + known.size + 4 * reads.size)
   head[0] = r
-  head[1] = front.toLong()
-  head[2] = n.toLong()
-  chunks.forEachIndexed { i, (id, _) -> head[3 + i] = id.toLong() }
-  head[3 + n] = notified.size.toLong()
-  notified.forEachIndexed { j, (type, id) ->
-    head[4 + n + 2 * j] = type.toLong()
-    head[5 + n + 2 * j] = id
+  head[1] = reads.size.toLong()
+  known.forEachIndexed { t, n -> head[2 + t] = (n + newChunks.count { it.first == t }).toLong() }
+  reads.forEachIndexed { i, read -> read.copyInto(head, 2 + known.size + 4 * i) }
+  val buffers = known.indices.flatMap { t -> newChunks.filter { it.first == t }.map { ByteBuffer.allocateDirect(it.second.size).put(it.second) } }
+  return arrayOf<Any?>(head, *buffers.toTypedArray())
+}
+
+internal fun readsResult(r: Long, known: IntArray, reads: List<Pair<Int, ByteArray?>>): Array<Any?> {
+  val newChunks = ArrayList<Pair<Int, ByteArray>>()
+  val rs = reads.map { (type, block) ->
+    if (block == null) {
+      longArrayOf(type.toLong(), 0, 0, 0)
+    } else {
+      val chunk = known[type] + newChunks.count { it.first == type }
+      newChunks += type to ByteArray(16 + block.size).also { block.copyInto(it, 16) }
+      longArrayOf(type.toLong(), chunk.toLong(), 16, block.size.toLong())
+    }
   }
-  return arrayOf<Any?>(head, *chunks.map { (_, bytes) -> bytes?.let { ByteBuffer.allocateDirect(it.size).put(it) } }.toTypedArray())
+  return passResult(r, known, newChunks, rs)
 }
 
 internal fun <T> onMain(f: () -> T): T {
@@ -45,38 +51,23 @@ internal fun <T> onMain(f: () -> T): T {
 }
 
 internal fun clearModelStore() {
-  val swap = chatModelSwap
-  for (front in 0..1) {
-    chatModelSwap = { _, _, _ -> swapResult(0, front, listOf(), listOf()) }
-    onMain { ModelStore.attach() }
-  }
-  chatModelSwap = swap
+  val passBegin = chatModelPassBegin
+  val passEnd = chatModelPassEnd
+  val type = SubsTotalModel.type
+  chatModelPassBegin = { known -> readsResult(0, known, listOf(type to null)) }
+  chatModelPassEnd = {}
+  onMain { ModelStore.pass() }
+  chatModelPassBegin = passBegin
+  chatModelPassEnd = passEnd
 }
 
 class ModelReadersTest {
   private val fixture = SubsTotalFixture()
-  private val swap = chatModelSwap
-
-  @AfterTest
-  fun tearDown() {
-    chatModelSwap = swap
-    clearModelStore()
-  }
 
   @Test
   fun subsTotalReaderDecodesEachRecordedBlock() {
-    for ((_, value, block) in fixture.values) {
+    for ((value, block) in fixture.values) {
       assertEquals(value, SubsTotalModel.decode(ModelBlock(ByteBuffer.wrap(block).order(ByteOrder.nativeOrder()), 0, block.size)))
-    }
-  }
-
-  @Test
-  fun storeFindsEachRecordedBlockByItsId() {
-    chatModelSwap = { _, _, _ -> swapResult(1, 0, fixture.chunks.mapIndexed { i, c -> (i + 1) to c }, listOf()) }
-    onMain { ModelStore.attach() }
-    for ((id, value, _) in fixture.values) {
-      val b = assertNotNull(onMain { ModelStore.block(ModelLayout.TYPE_SUBS_TOTAL, id) }, "block $id")
-      assertEquals(value, SubsTotalModel.decode(b))
     }
   }
 }

@@ -69,6 +69,7 @@ struct SimpleXApp: App {
                     AppSheetState.shared.scenePhaseActive = phase == .active
                     switch (phase) {
                     case .background:
+                        ModelStore.endDeferred()
                         // --- authentication
                         // see ContentView .onChange(of: scenePhase) for remaining authentication logic
                         if chatModel.contentViewAccessAuthenticated {

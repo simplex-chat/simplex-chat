@@ -86,6 +86,7 @@ class MainActivity: FragmentActivity() {
     super.onStop()
     VideoPlayerHolder.stopAll()
     AppLock.appWasHidden()
+    ModelStore.endDeferred()
   }
 
   override fun onBackPressed() {

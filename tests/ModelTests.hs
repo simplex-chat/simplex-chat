@@ -2,22 +2,20 @@
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedStrings #-}
-{-# LANGUAGE TupleSections #-}
 
 module ModelTests where
 
 import ChatClient (TestCC (..), testChat2, testChat3)
 import ChatTests.DBUtils (TestParams)
-import ChatTests.Utils (aliceProfile, bobProfile, c_chat_model_front_block, c_chat_model_swap, c_simplex_model_test_lock_delay, cathProfile, connectUsers, it, modelSubsTotal, peekSubsTotal, shouldEventuallyReturn, startWithModel, withModelStore, writeApiFixture, (##>), (<##), (<###))
+import ChatTests.Utils (aliceProfile, bobProfile, c_chat_model_pass_begin, c_chat_model_pass_end, c_chat_model_unobserve, cathProfile, connectUsers, it, modelObserve, modelPass, modelSubsTotal, peekSubsTotal, shouldEventuallyReturn, startWithModel, withModelStore, writeApiFixture, (##>), (<##), (<###))
 import Control.Concurrent (threadDelay)
-import Control.Concurrent.Async (async, asyncBound, cancel, poll, wait)
+import Control.Concurrent.Async (async, asyncBound, poll, wait)
 import Control.Concurrent.STM (readTVarIO)
 import Control.Exception (bracket_)
 import Control.Monad (forM, forM_, unless, when)
 import Control.Monad.Reader (runReaderT)
 import Data.Aeson ((.=))
 import qualified Data.Aeson as J
-import Data.Bits (shiftR, (.&.))
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Base64 as B64
 import qualified Data.ByteString.Internal as BI
@@ -27,11 +25,11 @@ import Data.Int (Int64)
 import qualified Data.Map.Strict as M
 import Data.Maybe (isJust, isNothing)
 import Data.Text.Encoding (decodeLatin1)
-import Data.Word (Word32, Word64)
-import Foreign.C.Types (CChar, CInt (..))
+import Data.Word (Word32, Word64, Word8)
+import Foreign.C.Types (CInt (..))
 import Foreign.Marshal.Alloc (alloca)
 import Foreign.Marshal.Array (withArray)
-import Foreign.Ptr (Ptr, castPtr, nullPtr, plusPtr)
+import Foreign.Ptr (Ptr, castPtr, plusPtr)
 import Foreign.Storable (peek, peekByteOff, pokeByteOff)
 import Simplex.Chat.Controller (ChatCommand (GetAgentSubsTotal), ChatController (..), ChatResponse (CRAgentSubsTotal), ModelWriters (..))
 import Simplex.Chat.Library.Commands (execChatCommand')
@@ -52,16 +50,23 @@ modelTests = do
     countedUserIds (Just 2) hidden `shouldBe` [2, 1, 3]
     countedUserIds (Just 1) hidden `shouldBe` [1, 3]
     countedUserIds Nothing hidden `shouldBe` [1, 3]
-  describe "store" $ do
-    Hspec.it "swaps versions that both hold every change" testStoreSchedules
-    Hspec.it "posts a wake after a refused swap while changes are not swapped" testStoreRefusedSwap
-    Hspec.it "posts a wake after a swap refused during the writer's close" testStoreRefusedSwapAtClose
-    Hspec.it "swaps while a writer applies batches back to back" testStoreConcurrent
+  describe "cell" $ do
+    Hspec.it "a write begins only while R is clear, and its end sets C and returns O" testWriteBeginEnd
+    Hspec.it "a read of a cell being written waits, and a pass after the write decodes it" testReadDeferred
+    Hspec.it "a batch stops at a busy cell: the cells before it are written, the rest are not" testBatchStopsAtBusyCell
+    Hspec.it "a waiting read of a cell no view observes ends without decoding" testUnobserveDeferred
+    Hspec.it "stopping rendering ends the waiting reads and keeps C" testEndDeferred
+    Hspec.it "a view's observe reads the cell at once, whatever C is" testObserveReads
+    Hspec.it "O is kept while any view observes, and a stop at a count of 0 is refused" testObserversCount
+    Hspec.it "a view observes before the store opens" testObserveBeforeOpen
+    Hspec.it "an equal write changes nothing, and a delete reads as absent" testEqualWriteAndDelete
+    Hspec.it "reads left undecoded keep C, and the next pass begins with them" testPassEndDecoded
+    Hspec.it "a writer and the main thread never see a torn value" testConcurrentWriterAndReader
 #if defined(linux_HOST_OS)
-    Hspec.it "writes the eventfd at each wake with changes" testStoreEventFd
+    Hspec.it "writes the eventfd only for a change of an observed cell" testWakeEventFd
 #endif
   describe "put" $
-    Hspec.it "writes the totals with zero padding, and an equal write changes nothing" testPutSubsTotal
+    Hspec.it "writes the totals with zero padding, drops an equal write, and reports a busy cell" testPutSubsTotal
   describe "app fixtures" $
     Hspec.it "subscription totals recorded for the apps" testSubsTotalFixture
 
@@ -152,132 +157,201 @@ writersRunning TestCC {chatController = ChatController {modelWriters}} =
     Just (ModelWriters ws) -> all isNothing <$> mapM poll ws
     Nothing -> pure False
 
-testPutSubsTotal :: IO ()
-testPutSubsTotal = withOpenStore $ do
+stateW, stateR, stateC, stateO :: CInt
+stateW = 1
+stateR = 2
+stateC = 4
+stateO = 8
+
+cellState :: Word32 -> IO CInt
+cellState t = c_simplex_model_test_state t 0
+
+put :: Word32 -> Int64 -> IO ()
+put t n = applyWrites [MWPut t 0 (block n)] `shouldReturn` 1
+
+readValues :: IO (CInt, [(Word32, Maybe Int64)])
+readValues = valuesOf <$> modelPass
+
+observeValues :: Word32 -> IO (CInt, [(Word32, Maybe Int64)])
+observeValues t = valuesOf <$> modelObserve t
+
+valuesOf :: (CInt, [(Word32, Maybe B.ByteString)]) -> (CInt, [(Word32, Maybe Int64)])
+valuesOf (r, rs) = (r, [(t, fst . blockValues <$> b) | (t, b) <- rs])
+
+passOpen :: IO [Word32]
+passOpen = alloca $ \readsPtr -> alloca $ \countPtr -> do
+  _ <- c_chat_model_pass_begin readsPtr countPtr
+  n <- peek countPtr
+  rp <- peek readsPtr
+  mapM (\i -> peekByteOff (castPtr rp :: Ptr Word8) (16 * i)) [0 .. fromIntegral n - 1]
+
+testWriteBeginEnd :: IO ()
+testWriteBeginEnd = withOpenStore 1 $ do
+  cellState 0 `shouldReturn` 0
+  c_simplex_model_test_write_begin 0 0 `shouldReturn` 1
+  cellState 0 `shouldReturn` stateW
+  c_simplex_model_test_write_end 0 0 `shouldReturn` 0
+  cellState 0 `shouldReturn` stateC
+  observeValues 0 `shouldReturn` (0, [(0, Nothing)])
+  cellState 0 `shouldReturn` stateO
+  c_simplex_model_test_write_begin 0 0 `shouldReturn` 1
+  c_simplex_model_test_write_end 0 0 `shouldReturn` 1
+  cellState 0 `shouldReturn` (stateC + stateO)
+  passOpen `shouldReturn` [0]
+  cellState 0 `shouldReturn` (stateR + stateC + stateO)
+  c_simplex_model_test_write_begin 0 0 `shouldReturn` 0
+  c_chat_model_pass_end 1
+  cellState 0 `shouldReturn` stateO
+
+testReadDeferred :: IO ()
+testReadDeferred = withOpenStore 1 $ do
+  put 0 1
+  observeValues 0 `shouldReturn` (0, [(0, Just 1)])
+  c_simplex_model_test_write_begin 0 0 `shouldReturn` 1
+  c_simplex_model_test_write_end 0 0 `shouldReturn` 1
+  c_simplex_model_test_write_begin 0 0 `shouldReturn` 1
+  readValues `shouldReturn` (1, [])
+  cellState 0 `shouldReturn` (stateW + stateR + stateC + stateO)
+  readValues `shouldReturn` (1, [])
+  c_simplex_model_test_write_end 0 0 `shouldReturn` 1
+  cellState 0 `shouldReturn` (stateR + stateC + stateO)
+  c_simplex_model_test_write_begin 0 0 `shouldReturn` 0
+  readValues `shouldReturn` (0, [(0, Just 1)])
+  cellState 0 `shouldReturn` stateO
+
+testBatchStopsAtBusyCell :: IO ()
+testBatchStopsAtBusyCell = withOpenStore 3 $ do
+  forM_ [0, 1, 2] $ \t -> put t 1
+  forM_ [0, 1, 2] $ \t -> observeValues t `shouldReturn` (0, [(t, Just 1)])
+  put 1 2
+  passOpen `shouldReturn` [1]
+  applyWrites [MWPut t 0 (block 3) | t <- [0, 1, 2]] `shouldReturn` 1
+  c_chat_model_pass_end 1
+  readValues `shouldReturn` (0, [(0, Just 3)])
+  applyWrites [MWPut t 0 (block 3) | t <- [1, 2]] `shouldReturn` 2
+  readValues `shouldReturn` (0, [(1, Just 3), (2, Just 3)])
+
+testUnobserveDeferred :: IO ()
+testUnobserveDeferred = withOpenStore 1 $ do
+  put 0 1
+  observeValues 0 `shouldReturn` (0, [(0, Just 1)])
+  c_simplex_model_test_write_begin 0 0 `shouldReturn` 1
+  observeValues 0 `shouldReturn` (1, [])
+  c_chat_model_unobserve 0 0 `shouldReturn` 0
+  c_chat_model_unobserve 0 0 `shouldReturn` 0
+  cellState 0 `shouldReturn` (stateW + stateR)
+  readValues `shouldReturn` (1, [])
+  c_simplex_model_test_write_end 0 0 `shouldReturn` 0
+  cellState 0 `shouldReturn` (stateR + stateC)
+  readValues `shouldReturn` (0, [])
+  cellState 0 `shouldReturn` stateC
+
+testEndDeferred :: IO ()
+testEndDeferred = withOpenStore 2 $ do
+  forM_ [0, 1] $ \t -> do
+    put t 1
+    observeValues t `shouldReturn` (0, [(t, Just 1)])
+    c_simplex_model_test_write_begin t 0 `shouldReturn` 1
+    observeValues t `shouldReturn` (1, [])
+  c_simplex_model_test_write_end 1 0 `shouldReturn` 1
+  c_chat_model_end_deferred
+  cellState 0 `shouldReturn` (stateW + stateO)
+  cellState 1 `shouldReturn` (stateC + stateO)
+  c_simplex_model_test_write_begin 1 0 `shouldReturn` 1
+  c_simplex_model_test_write_end 1 0 `shouldReturn` 1
+  c_simplex_model_test_write_end 0 0 `shouldReturn` 1
+  readValues `shouldReturn` (0, [(0, Just 1), (1, Just 1)])
+
+testObserveReads :: IO ()
+testObserveReads = withOpenStore 1 $ do
+  put 0 1
+  observeValues 0 `shouldReturn` (0, [(0, Just 1)])
+  readValues `shouldReturn` (0, [])
+  observeValues 0 `shouldReturn` (0, [(0, Just 1)])
+  c_chat_model_unobserve 0 0 `shouldReturn` 0
+  c_chat_model_unobserve 0 0 `shouldReturn` 0
+  cellState 0 `shouldReturn` 0
+  observeValues 0 `shouldReturn` (0, [(0, Just 1)])
+  cellState 0 `shouldReturn` stateO
+
+testObserversCount :: IO ()
+testObserversCount = withOpenStore 1 $ do
+  observeValues 0 `shouldReturn` (0, [(0, Nothing)])
+  observeValues 0 `shouldReturn` (0, [(0, Nothing)])
+  c_chat_model_unobserve 0 0 `shouldReturn` 0
+  cellState 0 `shouldReturn` stateO
+  put 0 1
+  readValues `shouldReturn` (0, [(0, Just 1)])
+  c_chat_model_unobserve 0 0 `shouldReturn` 0
+  cellState 0 `shouldReturn` 0
+  put 0 2
+  readValues `shouldReturn` (0, [])
+  c_chat_model_unobserve 0 0 `shouldReturn` (-1)
+  cellState 0 `shouldReturn` stateC
+  observeValues 0 `shouldReturn` (0, [(0, Just 2)])
+  observeValues 1 `shouldReturn` (-1, [])
+
+testObserveBeforeOpen :: IO ()
+testObserveBeforeOpen = withModelStore $ do
   let t = SubsTotal (SMPServerSubs 3 1) True
-  writeSubsTotal 5 t
-  c_chat_model_swap `shouldReturn` 1
-  Just b <- frontBlock 5
-  B.length b `shouldBe` 24
-  B.drop 17 b `shouldBe` B.replicate 7 0
-  BU.unsafeUseAsCString b (peekSubsTotal . castPtr) `shouldReturn` t
-  writeSubsTotal 5 t
-  c_chat_model_swap `shouldReturn` 0
+  c_chat_model_unobserve typeSubsTotal 0 `shouldReturn` (-1)
+  modelObserve typeSubsTotal `shouldReturn` (0, [(typeSubsTotal, Nothing)])
+  bracket_ (c_chat_model_open rootTypeCount `shouldReturn` 0) c_chat_model_close $ do
+    writeSubsTotal 0 t `shouldReturn` True
+    cellState typeSubsTotal `shouldReturn` (stateC + stateO)
+    (0, [(_, Just b)]) <- modelPass
+    BU.unsafeUseAsCString b (peekSubsTotal . castPtr) `shouldReturn` t
+    c_chat_model_unobserve typeSubsTotal 0 `shouldReturn` 0
+    c_chat_model_unobserve typeSubsTotal 0 `shouldReturn` (-1)
 
-testSubsTotalFixture :: IO ()
-testSubsTotalFixture = withOpenStore $ do
-  let colliding = take 2 [i | i <- [1 ..], slotOf i == slotOf 0]
-      values = zip (0 : colliding) [SubsTotal (SMPServerSubs 3 1) True, SubsTotal (SMPServerSubs 5 0) True, SubsTotal (SMPServerSubs 0 2) False]
-  mapM_ (uncurry writeSubsTotal) values
-  c_chat_model_swap `shouldReturn` 1
-  Just blocks <- sequence <$> mapM (frontBlock . fst) values
-  mapM (\b -> BU.unsafeUseAsCString b (peekSubsTotal . castPtr)) blocks `shouldReturn` map snd values
-  chunks <- frontChunkBytes
-  writeApiFixture "model/subs-total" [] $
-    [ "values" .= [J.object ["id" .= i, "json" .= J.object ["subs" .= subs, "hasSession" .= hasSession], "block" .= base64 b] | ((i, SubsTotal {subs, hasSession}), b) <- zip values blocks],
-      "chunks" .= [J.object ["size" .= B.length bytes, "bytes" .= base64 (fst $ B.spanEnd (== 0) bytes)] | bytes <- chunks]
-    ]
-  where
-    slotOf :: Int64 -> Word64
-    slotOf i = (fromIntegral i * 0x9E3779B97F4A7C15) `shiftR` 32 .&. 15
-    base64 = decodeLatin1 . B64.encode
+testEqualWriteAndDelete :: IO ()
+testEqualWriteAndDelete = withOpenStore 1 $ do
+  put 0 1
+  observeValues 0 `shouldReturn` (0, [(0, Just 1)])
+  put 0 1
+  cellState 0 `shouldReturn` stateO
+  applyWrites [MWDelete 0 0] `shouldReturn` 1
+  cellState 0 `shouldReturn` (stateC + stateO)
+  readValues `shouldReturn` (0, [(0, Nothing)])
+  applyWrites [MWDelete 0 0] `shouldReturn` 1
+  cellState 0 `shouldReturn` stateO
+  put 0 2
+  readValues `shouldReturn` (0, [(0, Just 2)])
 
-frontChunkBytes :: IO [B.ByteString]
-frontChunkBytes = do
-  front <- c_chat_model_front
-  count <- c_chat_model_chunk_count front
-  forM [0 .. count - 1] $ \n -> alloca $ \sizePtr -> alloca $ \idPtr -> do
-    p <- c_chat_model_chunk front n sizePtr idPtr
-    if p == nullPtr then pure B.empty else peek sizePtr >>= \size -> B.packCStringLen (p, fromIntegral size)
+testPassEndDecoded :: IO ()
+testPassEndDecoded = withOpenStore 3 $ do
+  forM_ [0, 1, 2] $ \t -> do
+    put t 1
+    observeValues t `shouldReturn` (0, [(t, Just 1)])
+    put t 2
+  passOpen `shouldReturn` [0, 1, 2]
+  c_chat_model_pass_end 1
+  mapM cellState [0, 1, 2] `shouldReturn` [stateO, stateC + stateO, stateC + stateO]
+  put 0 3
+  passOpen `shouldReturn` [1, 2, 0]
+  c_chat_model_pass_end 3
+  mapM cellState [0, 1, 2] `shouldReturn` [stateO, stateO, stateO]
 
-testStoreSchedules :: IO ()
-testStoreSchedules = withOpenStore $ do
-  front <- c_chat_model_front
-  c_chat_model_swap `shouldReturn` 0
-  c_chat_model_front `shouldReturn` front
-  applyWrites [MWPut 0 i (block i) | i <- [0, 22, 27]]
-  applyWrites [MWDelete 0 0]
-  c_chat_model_swap `shouldReturn` 1
-  mapM frontBlock [0, 22, 27] `shouldReturn` [Nothing, Just (block 22), Just (block 27)]
-  forM_ [1, 2, 3] $ \i -> do
-    applyWrites [MWPut 0 i (block i)]
-    c_chat_model_swap `shouldReturn` 1
-  mapM frontBlock [1, 2, 3] `shouldReturn` map (Just . block) [1, 2, 3]
-  applyWrites [MWPut 0 4 (block 4)]
-  c_chat_model_swap `shouldReturn` 1
-  mapM frontBlock [1, 2, 3, 4] `shouldReturn` map (Just . block) [1, 2, 3, 4]
-  notifiedKeys `shouldReturn` [(0, 4)]
-  applyWrites [MWPut 0 5 (block 5)]
-  notifiedKeys `shouldReturn` [(0, 4)]
-  c_chat_model_swap `shouldReturn` 1
-  applyWrites [MWDelete 0 1, MWPut 0 6 (block 6)]
-  c_chat_model_swap `shouldReturn` 1
-  frontBlock 1 `shouldReturn` Nothing
-  frontBlock 6 `shouldReturn` Just (block 6)
-  applyWrites [MWPut 0 6 (block 6)]
-  c_chat_model_swap `shouldReturn` 0
-  firstChunks <- frontChunks
-  forM_ [40000, 48000, 56000, 64000] $ \size -> do
-    applyWrites [MWPut 0 7 (bigBlock size)]
-    c_chat_model_swap `shouldReturn` 1
-    frontBlock 7 `shouldReturn` Just (bigBlock size)
-  lastChunks <- frontChunks
-  length lastChunks `shouldSatisfy` (<= length firstChunks + 2)
-  filter (\i -> i /= 0 && i `notElem` map snd firstChunks) (map snd lastChunks) `shouldSatisfy` (not . null)
-  applyWrites [MWPut 0 i (block i) | i <- [100 .. 119]]
-  c_chat_model_swap `shouldReturn` 1
-  applyWrites [MWDelete 0 i | i <- [100, 102 .. 118]]
-  c_chat_model_swap `shouldReturn` 1
-  mapM frontBlock [100 .. 119] `shouldReturn` [if even i then Nothing else Just (block i) | i <- [100 .. 119]]
-
-testStoreRefusedSwap :: IO ()
-testStoreRefusedSwap = withOpenStore $ withSeen $ \seen -> do
-  applyWrites [MWPut 0 1 (block 1)]
-  waitWake seen `shouldReturn` 1
-  c_simplex_model_test_lock_delay 500000
-  batch <- async $ applyWrites [MWPut 0 1 (block 1)]
-  threadDelay 100000
-  c_chat_model_swap `shouldReturn` (-1)
-  wait batch
-  c_simplex_model_test_lock_delay 0
-  canceller <- async $ threadDelay 1000000 >> c_chat_model_wait_cancel
-  waitWake seen `shouldReturn` 1
-  cancel canceller
-  c_chat_model_swap `shouldReturn` 1
-  frontBlock 1 `shouldReturn` Just (block 1)
-
-testStoreRefusedSwapAtClose :: IO ()
-testStoreRefusedSwapAtClose = withModelStore $ withSeen $ \seen -> do
-  c_chat_model_open rootTypeCount `shouldReturn` 0
-  applyWrites [MWPut 0 1 (block 1)]
-  waitWake seen `shouldReturn` 1
-  c_simplex_model_test_lock_delay 500000
-  closing <- async c_chat_model_close_safe
-  threadDelay 100000
-  c_chat_model_swap `shouldReturn` (-1)
-  wait closing
-  c_simplex_model_test_lock_delay 0
-  canceller <- async $ threadDelay 1000000 >> c_chat_model_wait_cancel
-  waitWake seen `shouldReturn` 1
-  cancel canceller
-  c_chat_model_swap `shouldReturn` 1
-  frontBlock 1 `shouldReturn` Just (block 1)
-
-testStoreConcurrent :: IO ()
-testStoreConcurrent = withOpenStore $ do
-  c_simplex_model_test_lock_delay 1000
-  swaps <- newIORef (0 :: Int)
+testConcurrentWriterAndReader :: IO ()
+testConcurrentWriterAndReader = withOpenStore 1 $ do
+  c_simplex_model_test_write_delay 100
   lastValue <- newIORef 0
+  deferred <- newIORef (0 :: Int)
   done <- newIORef False
-  writer <- async $ forM_ [1 .. 2000] $ \n -> applyWrites [MWPut 0 1 (block n)]
+  _ <- modelObserve 0
+  writer <- async $ forM_ [1 .. 2000] $ \n ->
+    let write =
+          applyWrites [MWPut 0 0 (block n)] >>= \case
+            1 -> pure ()
+            _ -> threadDelay 100 >> write
+     in write
   reader <- asyncBound $ withSeen $ \seen ->
     let loop = do
           _ <- waitWake seen
-          r <- c_chat_model_swap
-          when (r == 1) $ do
-            modifyIORef' swaps (+ 1)
-            Just b <- frontBlock 1
-            let (a, p) = blockValues b
+          (again, rs) <- modelPass
+          when (again == 1) $ modifyIORef' deferred (+ 1)
+          forM_ rs $ \(_, b) -> forM_ b $ \v -> do
+            let (a, p) = blockValues v
             a `shouldBe` p
             prev <- readIORef lastValue
             a `shouldSatisfy` (>= prev)
@@ -289,24 +363,32 @@ testStoreConcurrent = withOpenStore $ do
   writeIORef done True
   c_chat_model_wait_cancel
   wait reader
-  c_simplex_model_test_lock_delay 0
-  _ <- c_chat_model_swap
-  fmap (fst . blockValues) <$> frontBlock 1 `shouldReturn` Just 2000
-  readIORef swaps >>= (`shouldSatisfy` (>= 500))
+  c_simplex_model_test_write_delay 0
+  (_, rs) <- readValues
+  forM_ rs $ \(_, v) -> forM_ v $ writeIORef lastValue
+  readIORef lastValue `shouldReturn` 2000
+  readIORef deferred >>= (`shouldSatisfy` (> 0))
 
 #if defined(linux_HOST_OS)
-testStoreEventFd :: IO ()
-testStoreEventFd = withOpenStore $ do
+testWakeEventFd :: IO ()
+testWakeEventFd = withOpenStore 1 $ do
   fd <- c_chat_model_event_fd
   fd `shouldSatisfy` (>= 0)
   _ <- readCount fd
-  applyWrites [MWPut 0 1 (block 1)]
-  c_chat_model_swap `shouldReturn` 1
+  put 0 1
   readCount fd `shouldReturn` Nothing
-  applyWrites [MWPut 0 1 (block 2)]
+  observeValues 0 `shouldReturn` (0, [(0, Just 1)])
+  readCount fd `shouldReturn` Nothing
+  put 0 2
   readCount fd >>= (`shouldSatisfy` maybe False (>= 1))
-  c_chat_model_swap `shouldReturn` 1
-  applyWrites [MWPut 0 1 (block 2)]
+  put 0 3
+  readCount fd `shouldReturn` Nothing
+  readValues `shouldReturn` (0, [(0, Just 3)])
+  put 0 4
+  readCount fd >>= (`shouldSatisfy` maybe False (>= 1))
+  readValues `shouldReturn` (0, [(0, Just 4)])
+  c_chat_model_unobserve 0 0 `shouldReturn` 0
+  put 0 5
   readCount fd `shouldReturn` Nothing
   where
     readCount :: CInt -> IO (Maybe Word64)
@@ -319,36 +401,46 @@ foreign import ccall unsafe "chat_model_event_fd" c_chat_model_event_fd :: IO CI
 foreign import ccall unsafe "read" c_read :: CInt -> Ptr Word64 -> CSize -> IO CSsize
 #endif
 
-withOpenStore :: IO a -> IO a
-withOpenStore = withModelStore . bracket_ (c_chat_model_open rootTypeCount `shouldReturn` 0) c_chat_model_close
+testPutSubsTotal :: IO ()
+testPutSubsTotal = withOpenStore rootTypeCount $ do
+  let t = SubsTotal (SMPServerSubs 3 1) True
+  writeSubsTotal 0 t `shouldReturn` True
+  (0, [(_, Just b)]) <- modelObserve typeSubsTotal
+  B.length b `shouldBe` 24
+  B.drop 17 b `shouldBe` B.replicate 7 0
+  BU.unsafeUseAsCString b (peekSubsTotal . castPtr) `shouldReturn` t
+  writeSubsTotal 0 t `shouldReturn` True
+  cellState typeSubsTotal `shouldReturn` stateO
+  modelPass `shouldReturn` (0, [])
+  writeSubsTotal 0 t {hasSession = False} `shouldReturn` True
+  passOpen `shouldReturn` [typeSubsTotal]
+  writeSubsTotal 0 t `shouldReturn` False
+  c_chat_model_pass_end 1
+  writeSubsTotal 0 t `shouldReturn` True
+
+testSubsTotalFixture :: IO ()
+testSubsTotalFixture = withOpenStore rootTypeCount $ do
+  let values = [SubsTotal (SMPServerSubs 3 1) True, SubsTotal (SMPServerSubs 5 0) True, SubsTotal (SMPServerSubs 0 2) False]
+  modelObserve typeSubsTotal `shouldReturn` (0, [(typeSubsTotal, Nothing)])
+  blocks <- forM values $ \t -> do
+    writeSubsTotal 0 t `shouldReturn` True
+    (0, [(_, Just b)]) <- modelPass
+    pure b
+  mapM (\b -> BU.unsafeUseAsCString b (peekSubsTotal . castPtr)) blocks `shouldReturn` values
+  writeApiFixture "model/subs-total" [] $
+    [ "values" .= [J.object ["json" .= J.object ["subs" .= subs, "hasSession" .= hasSession], "block" .= base64 b] | (SubsTotal {subs, hasSession}, b) <- zip values blocks]
+    ]
+  where
+    base64 = decodeLatin1 . B64.encode
+
+withOpenStore :: Word32 -> IO a -> IO a
+withOpenStore n = withModelStore . bracket_ (c_chat_model_open n `shouldReturn` 0) c_chat_model_close
 
 block :: Int64 -> B.ByteString
 block n = BI.unsafeCreate 16 $ \p -> pokeByteOff p 0 n >> pokeByteOff p 8 n
 
-bigBlock :: Int -> B.ByteString
-bigBlock size = B.replicate size (fromIntegral $ size `div` 1000)
-
 blockValues :: B.ByteString -> (Int64, Int64)
 blockValues b = BI.accursedUnutterablePerformIO $ BU.unsafeUseAsCString b $ \p -> (,) <$> peekByteOff p 0 <*> peekByteOff p 8
-
-frontBlock :: Int64 -> IO (Maybe B.ByteString)
-frontBlock eid = alloca $ \sizePtr -> do
-  p <- c_chat_model_front_block 0 (fromIntegral eid) sizePtr
-  if p == nullPtr then pure Nothing else Just <$> (peek sizePtr >>= \size -> B.packCStringLen (p, fromIntegral size))
-
-frontChunks :: IO [(CInt, CInt)]
-frontChunks = do
-  front <- c_chat_model_front
-  count <- c_chat_model_chunk_count front
-  forM [0 .. count - 1] $ \n -> alloca $ \sizePtr -> alloca $ \idPtr -> do
-    _ <- c_chat_model_chunk front n sizePtr idPtr
-    (n,) <$> peek idPtr
-
-notifiedKeys :: IO [(Word32, Int64)]
-notifiedKeys = alloca $ \countPtr -> do
-  p <- c_chat_model_notified countPtr
-  count <- peek countPtr
-  forM [0 .. fromIntegral count - 1] $ \i -> (,) <$> peekByteOff p (16 * i) <*> peekByteOff p (16 * i + 8)
 
 withSeen :: (Ptr Int64 -> IO a) -> IO a
 withSeen = withArray [0, 0]
@@ -356,18 +448,18 @@ withSeen = withArray [0, 0]
 waitWake :: Ptr Int64 -> IO CInt
 waitWake seen = c_chat_model_wait seen (seen `plusPtr` 8)
 
-foreign import ccall unsafe "chat_model_front" c_chat_model_front :: IO CInt
+foreign import ccall unsafe "chat_model_end_deferred" c_chat_model_end_deferred :: IO ()
 
-foreign import ccall unsafe "chat_model_chunk_count" c_chat_model_chunk_count :: CInt -> IO CInt
+foreign import ccall unsafe "simplex_model_test_state" c_simplex_model_test_state :: Word32 -> Int64 -> IO CInt
 
-foreign import ccall unsafe "chat_model_chunk" c_chat_model_chunk :: CInt -> CInt -> Ptr CInt -> Ptr CInt -> IO (Ptr CChar)
+foreign import ccall unsafe "simplex_model_test_write_begin" c_simplex_model_test_write_begin :: Word32 -> Int64 -> IO CInt
 
-foreign import ccall unsafe "chat_model_notified" c_chat_model_notified :: Ptr CInt -> IO (Ptr CChar)
+foreign import ccall unsafe "simplex_model_test_write_end" c_simplex_model_test_write_end :: Word32 -> Int64 -> IO CInt
+
+foreign import ccall unsafe "simplex_model_test_write_delay" c_simplex_model_test_write_delay :: Word32 -> IO ()
+
+foreign import ccall unsafe "simplex_model_test_apply_count" c_simplex_model_test_apply_count :: IO Word64
 
 foreign import ccall safe "chat_model_wait" c_chat_model_wait :: Ptr Int64 -> Ptr Int64 -> IO CInt
 
 foreign import ccall unsafe "chat_model_wait_cancel" c_chat_model_wait_cancel :: IO ()
-
-foreign import ccall safe "chat_model_close" c_chat_model_close_safe :: IO ()
-
-foreign import ccall unsafe "simplex_model_test_apply_count" c_simplex_model_test_apply_count :: IO Word64

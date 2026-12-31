@@ -11,6 +11,11 @@
 #define CHAT_MODEL_TYPE_SUBS_TOTAL 0u
 #define CHAT_MODEL_TYPE_COUNT 1u
 
+#define CHAT_MODEL_W 1u
+#define CHAT_MODEL_R 2u
+#define CHAT_MODEL_C 4u
+#define CHAT_MODEL_O 8u
+
 typedef struct {
   int64_t active;
   int64_t pending;
@@ -23,12 +28,6 @@ typedef struct {
 
 typedef struct {
   uint32_t type;
-  uint32_t used;
-  int64_t id;
-} chat_model_key;
-
-typedef struct {
-  uint32_t type;
   uint32_t op;
   int64_t id;
   uint32_t off;
@@ -36,32 +35,14 @@ typedef struct {
 } chat_model_write;
 
 typedef struct {
-  int64_t id;
+  uint32_t type;
   uint32_t chunk;
   uint32_t off;
   uint32_t size;
-  uint32_t used;
-} chat_model_entry;
+} chat_model_read;
 
-typedef struct {
-  uint32_t chunk;
-  uint32_t off;
-  uint32_t mask;
-  uint32_t count;
-} chat_model_table;
-
-typedef struct {
-  uint32_t typeCount;
-  uint32_t pad[3];
-  chat_model_table tables[];
-} chat_model_directory;
-
-_Static_assert(sizeof(chat_model_key) == 16 && offsetof(chat_model_key, id) == 8, "chat_model_key");
 _Static_assert(sizeof(chat_model_write) == 24 && offsetof(chat_model_write, off) == 16, "chat_model_write");
-_Static_assert(sizeof(chat_model_entry) == 24 && offsetof(chat_model_entry, chunk) == 8 && offsetof(chat_model_entry, off) == 12
-  && offsetof(chat_model_entry, size) == 16 && offsetof(chat_model_entry, used) == 20, "chat_model_entry");
-_Static_assert(sizeof(chat_model_table) == 16 && offsetof(chat_model_table, mask) == 8, "chat_model_table");
-_Static_assert(sizeof(chat_model_directory) == 16 && offsetof(chat_model_directory, tables) == 16, "chat_model_directory");
+_Static_assert(sizeof(chat_model_read) == 16 && offsetof(chat_model_read, size) == 12, "chat_model_read");
 _Static_assert(sizeof(chat_model_subs_total) == 24 && offsetof(chat_model_subs_total, subs.pending) == 8
   && offsetof(chat_model_subs_total, has_session) == 16, "chat_model_subs_total");
 
@@ -70,12 +51,12 @@ void chat_model_close(void);
 int chat_model_apply(const chat_model_write *writes, uint32_t count, const uint8_t *blocks);
 int chat_model_put_subs_total(int64_t id, int64_t active, int64_t pending, int has_session);
 
-int chat_model_swap(void);
-int chat_model_front(void);
-int chat_model_chunk_count(int version);
-char *chat_model_chunk(int version, int n, int *size, int *id);
-char *chat_model_front_block(int type, long long id, int *size);
-char *chat_model_notified(int *count);
+int chat_model_observe(uint32_t type, int64_t id, const chat_model_read **reads, int *count);
+int chat_model_unobserve(uint32_t type, int64_t id);
+int chat_model_pass_begin(const chat_model_read **reads, int *count);
+void chat_model_pass_end(int decoded);
+void chat_model_end_deferred(void);
+char *chat_model_chunk(uint32_t type, uint32_t chunk, int *size);
 
 int chat_model_wait(int64_t *seenWake, int64_t *seenCancel);
 void chat_model_wait_cancel(void);
@@ -85,10 +66,13 @@ int chat_model_event_fd(void);
 #endif
 
 #ifdef __APPLE__
-void chat_model_wake_main_queue(void (*swap)(void *));
+void chat_model_wake_main_queue(void (*wake)(void *));
 #endif
 
-void simplex_model_test_lock_delay(uint32_t us);
+int simplex_model_test_state(uint32_t type, int64_t id);
+int simplex_model_test_write_begin(uint32_t type, int64_t id);
+int simplex_model_test_write_end(uint32_t type, int64_t id);
+void simplex_model_test_write_delay(uint32_t us);
 uint64_t simplex_model_test_apply_count(void);
 void simplex_model_test_reset(void);
 
