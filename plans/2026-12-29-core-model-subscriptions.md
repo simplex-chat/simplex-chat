@@ -17,7 +17,7 @@ flowchart LR
   subgraph core["Core, Haskell threads"]
     agent["Agent: currentSubs, smpClients (TVars)"]
     users["usersHidden (TVar), currentUser (TVar)"]
-    writer["Model writer: one thread"]
+    writer["Model writer of the totals: one thread, started by startModel"]
   end
   subgraph c["Store, C memory of the core"]
     back["back version"]
@@ -29,7 +29,7 @@ flowchart LR
   end
   agent --> writer
   users --> writer
-  writer -->|"chat_model_apply: one block per change"| back
+  writer -->|"chat_model_put_subs_total: one block per change"| back
   back <-->|"chat_model_swap: exchange"| front
   front -->|"read in place"| root
   root --> view
@@ -54,58 +54,46 @@ getAgentSubsTotal :: AgentClient -> [UserId] -> STM (SMPServerSubs, Bool)   -- :
 ```haskell
 -- src/Simplex/Chat/Controller.hs, ChatController (:312-362), two new fields after contactMergeEnabled
     usersHidden :: TVar (Map UserId Bool),          -- agent user id -> viewPwdHash is set, for every user
-    modelWriterAsync :: TVar (Maybe (Async ()))
+    modelWriters :: TVar (Maybe ModelWriters)       -- set by startModel when it opened the store
+
+newtype ModelWriters = ModelWriters [Async ()]      -- one async per writer
 
 -- ChatCommand (:393), one new field
   | StartChat {mainApp :: Bool, enableSndFiles :: Bool, serviceRequests :: Bool, model :: Bool}
 ```
 
-The struct of each entity is defined once, in `chat_model.h` (section 1.3). Haskell reads and writes it with hsc2hs,
-as `src/Simplex/Chat/Remote/Multicast.hsc` does for `struct ip_mreq`:
+The struct of each entity is defined once, in `chat_model.h` (section 1.3), and only C writes it: a put function per
+entity fills the struct and applies it. Haskell calls the function through `capi`: each import is compiled as a C call
+under the header's prototype, so a name or a count of parameters that differs from the header fails the build:
 
 ```haskell
--- src/Simplex/Chat/Model/Types.hsc, new module Simplex.Chat.Model.Types
-#include "chat_model.h"
-
+-- src/Simplex/Chat/Model/Types.hs, new module Simplex.Chat.Model.Types
 data SubsTotal = SubsTotal
   { subs :: SMPServerSubs,
     hasSession :: Bool
   }
   deriving (Eq, Show)
 
-instance Storable SubsTotal where
-  sizeOf _ = #{size chat_model_subs_total}
-  alignment _ = #{alignment chat_model_subs_total}
-  peek p = do
-    ssActive <- fromIntegral <$> (#{peek chat_model_subs_total, subs.active} p :: IO Int64)
-    ssPending <- fromIntegral <$> (#{peek chat_model_subs_total, subs.pending} p :: IO Int64)
-    hasSession <- (/= (0 :: Word8)) <$> #{peek chat_model_subs_total, has_session} p
-    pure SubsTotal {subs = SMPServerSubs {ssActive, ssPending}, hasSession}
-  poke p SubsTotal {subs = SMPServerSubs {ssActive, ssPending}, hasSession} = do
-    fillBytes p 0 #{size chat_model_subs_total}
-    #{poke chat_model_subs_total, subs.active} p (fromIntegral ssActive :: Int64)
-    #{poke chat_model_subs_total, subs.pending} p (fromIntegral ssPending :: Int64)
-    #{poke chat_model_subs_total, has_session} p (if hasSession then 1 else 0 :: Word8)
-
 data RootType = RTSubsTotal            -- the entities of the model, each with id 0
   deriving (Eq, Show, Enum, Bounded)
 
 rootTypeId :: RootType -> Word32
 rootTypeId = \case
-  RTSubsTotal -> #{const CHAT_MODEL_TYPE_SUBS_TOTAL}
+  RTSubsTotal -> typeSubsTotal
 
-rootTypeCount :: Word32
-rootTypeCount = #{const CHAT_MODEL_TYPE_COUNT}
-
-data ModelWrite
+data ModelWrite                        -- the store's generic batch, used by its tests
   = MWPut Word32 Int64 ByteString      -- type id, entity id, block
   | MWDelete Word32 Int64
+
+foreign import capi "chat_model.h value CHAT_MODEL_TYPE_SUBS_TOTAL" typeSubsTotal :: Word32
+
+foreign import capi "chat_model.h value CHAT_MODEL_TYPE_COUNT" rootTypeCount :: Word32
 ```
 
-- The padding is zeroed with `fillBytes`, as the store compares blocks byte for byte.
-- `simplex-chat.cabal` gains `include-dirs: src/Simplex/Chat/Model`, used by hsc2hs and by the store's compilation.
-  `Simplex.Chat.Remote.Multicast` is in every core today (simplex-chat.cabal:79), so hsc2hs runs in every core build.
-- Each root is reached through an explicit case of `RootType`: its type id here, its block in the writer (section 3).
+- `simplex-chat.cabal` gains `include-dirs: src/Simplex/Chat/Model`, used by the `capi` stubs and by the store's
+  compilation.
+- Each root is reached through an explicit case of `RootType`: its type id here, its put function in the writer
+  (section 3).
 
 ### 1.3 C, `M/chat_model.h`
 
@@ -177,11 +165,12 @@ _Static_assert(sizeof(chat_model_directory) == 16 && offsetof(chat_model_directo
 _Static_assert(sizeof(chat_model_subs_total) == 24 && offsetof(chat_model_subs_total, subs.pending) == 8
   && offsetof(chat_model_subs_total, has_session) == 16, "chat_model_subs_total");
 
-// the writer, called by Haskell in the same library
+// the model, called by Haskell in the same library: open and close by startModel and stopChatController,
+// a put function per entity by its writer
 int chat_model_open(uint32_t typeCount);
 void chat_model_close(void);
 int chat_model_apply(const chat_model_write *writes, uint32_t count, const uint8_t *blocks);
-const uint8_t *chat_model_lookup(uint32_t type, int64_t id, uint32_t *size);
+int chat_model_put_subs_total(int64_t id, int64_t active, int64_t pending, int has_session);
 
 // the apps' main thread
 int chat_model_swap(void);
@@ -280,7 +269,6 @@ static struct {
   version v[2];
   uint32_t typeCount;                  // 0 until the first chat_model_open; LOAD and STORE
   uint32_t front;                      // changed by the main thread under lock
-  uint32_t written;                    // the version of the writer's last batch; the writer's own
   bool exchanged;                      // under lock
   bool writerOpen;                     // under lock
   keyset changed, copy;                // under lock
@@ -446,7 +434,7 @@ between versions byte for byte. Chunks never move; a chunk is freed only in the 
    (in place when its size class is the same, otherwise in a new block, the old one freed);
    a DELETE of an absent key is dropped; any other DELETE frees the block and removes its index entry.
    The key of each write not dropped is added to `changed`.
-6. `written = back`; note whether `changed` is not empty; unlock.
+6. Note whether `changed` is not empty; unlock.
 7. If `changed` was not empty and `EXCHANGE(&wakePending, true)` returned false: wake (section 2.5).
    The wake is posted also after a batch whose writes are all dropped, for the changes of earlier batches,
    so a swap refused while that batch held the lock is followed by another.
@@ -474,9 +462,8 @@ sequenceDiagram
   participant M as Main thread
   participant V as Indicator
   A->>W: currentSubs or smpClients written; the STM transaction runs again
-  W->>S: chat_model_lookup(0, 0): the block of the version written last
-  W->>W: peek: last SubsTotal; currentSubsTotal differs; poke
-  W->>S: chat_model_apply: lock, catch-up, PUT, unlock
+  W->>W: currentSubsTotal differs from the totals the writer wrote last
+  W->>S: chat_model_put_subs_total: struct zeroed and filled; chat_model_apply: lock, catch-up, PUT, unlock
   S->>T: wakeSeq + 1 (Android: eventfd to the main looper; iOS: dispatch_async_f to the main queue)
   T->>M: swap launched on Dispatchers.Main
   M->>S: chat_model_swap: wakePending false, trylock, exchange, notified, unlock
@@ -767,7 +754,6 @@ int chat_model_apply(const chat_model_write *writes, uint32_t count, const uint8
   store.applyCount++;
   uint32_t delay = LOAD(&store.testLockDelayUs);
   if (delay > 0) sleep_us(delay);
-  store.written = 1 - store.front;
   bool pending = store.changed.count > 0;
   unlock(&store.lock);
   if (pending && !EXCHANGE(&store.wakePending, true)) wake();
@@ -812,7 +798,6 @@ int chat_model_open(uint32_t typeCount) {
       create_version(&store.v[0], typeCount);
       create_version(&store.v[1], typeCount);
       store.front = 0;
-      store.written = 1;
       STORE(&store.typeCount, typeCount);
     }
     store.writerOpen = true;
@@ -833,13 +818,14 @@ void chat_model_close(void) {
   if (pending && !EXCHANGE(&store.wakePending, true)) wake();      // after a swap refused during the close
 }
 
-const uint8_t *chat_model_lookup(uint32_t type, int64_t id, uint32_t *size) {   // the writer only
-  if (type >= LOAD(&store.typeCount)) return NULL;
-  version *v = &store.v[store.written];
-  chat_model_entry *e = index_find(v, type, id);
-  if (e == NULL) return NULL;
-  *size = e->size;
-  return at(v, (loc){e->chunk, e->off});
+int chat_model_put_subs_total(int64_t id, int64_t active, int64_t pending, int has_session) {
+  chat_model_subs_total t;
+  memset(&t, 0, sizeof t);                                                     // put compares whole blocks
+  t.subs.active = active;
+  t.subs.pending = pending;
+  t.has_session = has_session != 0;
+  chat_model_write w = {CHAT_MODEL_TYPE_SUBS_TOTAL, CHAT_MODEL_PUT, id, 0, sizeof t};
+  return chat_model_apply(&w, 1, (const uint8_t *)&t);
 }
 
 char *chat_model_front_block(int type, long long id, int *size) {              // the main thread only
@@ -926,7 +912,6 @@ void simplex_model_test_reset(void) {                  // the store as before th
   store.exchanged = false;
   store.writerOpen = false;
   store.front = 0;
-  store.written = 0;
   STORE(&store.typeCount, 0);
   STORE(&store.wakePending, false);
   STORE(&store.swapRequested, false);
@@ -942,8 +927,8 @@ uint64_t simplex_model_test_apply_count(void) {
 ```
 
 - Before the first `chat_model_open`, the store is the zero-initialised static above: `chat_model_swap` returns 0,
-  `chat_model_front` 0, `chat_model_chunk_count` 0, `chat_model_chunk`, `chat_model_front_block` and
-  `chat_model_lookup` NULL, `chat_model_notified` a count of 0, `chat_model_apply` -1 or -2;
+  `chat_model_front` 0, `chat_model_chunk_count` 0, `chat_model_chunk` and `chat_model_front_block` NULL,
+  `chat_model_notified` a count of 0, `chat_model_apply` and `chat_model_put_subs_total` -1 or -2;
   `chat_model_wait` returns at once for counts that differ from the store's, and otherwise waits.
 - A waiter passes the counts of its last return, so a cancel made between its check of its stop flag and its wait
   ends that wait. A waiter of a stopped UI and the waiter of the next UI both see every wake (section 4.4).
@@ -956,23 +941,44 @@ uint64_t simplex_model_test_apply_count(void) {
 
 ```haskell
 -- src/Simplex/Chat/Model.hs; E is UnliftIO.Exception, as in Commands.hs:151
-runModelWriter :: CM' ()
-runModelWriter = do
-  ChatController {smpAgent, currentUser, usersHidden, modelWriterAsync} <- ask
-  let writeChange = do
-        last_ <- lookupSubsTotal
-        t <- atomically $ do
-          activeId <- fmap aUserId <$> readTVar currentUser
-          totals <- currentSubsTotal smpAgent usersHidden activeId
-          if Just totals == last_ then retry else pure totals
-        applyWrites . (: []) . MWPut (rootTypeId RTSubsTotal) 0 =<< encodeBlock t
-        threadDelay 100000
-      stopped = do
-        tid <- myThreadId
-        atomically $ readTVar modelWriterAsync >>= mapM_ (\w -> when (asyncThreadId w == tid) $ writeTVar modelWriterAsync Nothing)
-  liftIO $ E.bracket (c_chat_model_open rootTypeCount) (\r -> when (r == 0) c_chat_model_close >> stopped) $ \case
-    0 -> forever writeChange `E.catch` (\(e :: E.SomeException) -> logError $ "model writer stopped: " <> tshow e)
-    r -> logError ("chat model is open by another writer: " <> tshow r)
+data ModelWriter = SubsTotalWriter
+  deriving (Eq, Show, Enum, Bounded)
+
+startModel :: CM' ()
+startModel = do
+  ChatController {modelWriters} <- ask
+  E.mask $ \restore ->
+    readTVarIO modelWriters >>= \case
+      Just _ -> pure ()
+      Nothing ->
+        liftIO (c_chat_model_open rootTypeCount) >>= \case
+          0 -> do
+            ws <- mapM (async . restore . runModelWriter) [minBound .. maxBound]
+            atomically $ writeTVar modelWriters $ Just $ ModelWriters ws
+          r -> logError ("chat model is open by another controller: " <> tshow r)
+
+stopModel :: ChatController -> IO ()
+stopModel ChatController {modelWriters} =
+  atomically (swapTVar modelWriters Nothing) >>= mapM_ (\(ModelWriters ws) -> mapM_ uninterruptibleCancel ws >> c_chat_model_close)
+
+runModelWriter :: ModelWriter -> CM' ()
+runModelWriter = \case
+  SubsTotalWriter -> do
+    ChatController {smpAgent, currentUser, usersHidden} <- ask
+    let write last_ = do
+          t <- atomically $ do
+            activeId <- fmap aUserId <$> readTVar currentUser
+            totals <- currentSubsTotal smpAgent usersHidden activeId
+            if Just totals == last_ then retry else pure totals
+          writeSubsTotal 0 t
+          threadDelay 100000
+          write (Just t)
+    liftIO $ write Nothing `E.catch` (\(e :: E.SomeException) -> logError $ "model writer stopped: " <> tshow e)
+
+writeSubsTotal :: Int64 -> SubsTotal -> IO ()
+writeSubsTotal eid SubsTotal {subs = SMPServerSubs {ssActive, ssPending}, hasSession} = do
+  r <- c_chat_model_put_subs_total eid (fromIntegral ssActive) (fromIntegral ssPending) (if hasSession then 1 else 0)
+  unless (r == 0) $ E.throwIO $ userError $ "chat_model_put_subs_total returned " <> show r
 
 currentSubsTotal :: AgentClient -> TVar (Map UserId Bool) -> Maybe UserId -> STM SubsTotal
 currentSubsTotal a hiddenVar activeId = do
@@ -985,23 +991,13 @@ countedUserIds activeId hidden = maybe id (:) activeId [uId | (uId, False) <- M.
 hiddenEntry :: User -> (UserId, Bool)
 hiddenEntry u@User {viewPwdHash} = (aUserId u, isJust viewPwdHash)
 
-lookupSubsTotal :: IO (Maybe SubsTotal)
-lookupSubsTotal = alloca $ \sizePtr -> do
-  p <- c_chat_model_lookup (rootTypeId RTSubsTotal) 0 sizePtr
-  if p == nullPtr then pure Nothing else Just <$> peek (castPtr p)
-
-encodeBlock :: Storable a => a -> IO ByteString
-encodeBlock v = BI.create n $ \p -> fillBytes p 0 n >> poke (castPtr p) v
-  where
-    n = (sizeOf v + 15) `div` 16 * 16
-
 foreign import ccall unsafe "chat_model_open" c_chat_model_open :: Word32 -> IO CInt
 foreign import ccall unsafe "chat_model_close" c_chat_model_close :: IO ()
 foreign import ccall safe "chat_model_apply" c_chat_model_apply :: Ptr Word8 -> Word32 -> Ptr Word8 -> IO CInt
-foreign import ccall unsafe "chat_model_lookup" c_chat_model_lookup :: Word32 -> Int64 -> Ptr Word32 -> IO (Ptr Word8)
+foreign import capi safe "chat_model.h chat_model_put_subs_total" c_chat_model_put_subs_total :: Int64 -> Int64 -> Int64 -> CInt -> IO CInt
 ```
 
-`applyWrites`, the batch handed to C in one call:
+`applyWrites`, the store's generic batch handed to C in one call, which the store's tests use:
 
 ```haskell
 applyWrites :: [ModelWrite] -> IO ()
@@ -1030,30 +1026,34 @@ applyWrites ws =
           pokeByteOff p 20 (fromIntegral n :: Word32)
 ```
 
-The offsets are those of `chat_model_write` (section 1.3); `BU` is `Data.ByteString.Unsafe`, `BI` is
-`Data.ByteString.Internal`. `rootTypeCount :: Word32` is `#{const CHAT_MODEL_TYPE_COUNT}` in `Simplex.Chat.Model.Types`.
+The offsets are those of `chat_model_write` (section 1.3); `BU` is `Data.ByteString.Unsafe`.
 
+- The model owns the store: `startModel` opens it once, and only when the open returns 0 does it start every writer
+  and keep their asyncs in `modelWriters`; `stopChatController` cancels every writer, then closes the store, only when
+  its `modelWriters` holds writers, as the C close is unconditional and a controller whose open was refused must not
+  close the store of the controller that holds it. Writers only apply. The rule of one controller stays in C:
+  `writerOpen` refuses a second open with -1, and that controller starts no writers.
+- The writers are an enumeration with an explicit case per writer (`runModelWriter`), not a list of functions,
+  so each writer's code is found by its constructor; the indicator's writer is the first.
+- The open and the start of the writers run masked, so a cancel during them is raised once `modelWriters` holds the
+  writers that the stop cancels; each writer runs with the mask of the code that started the model.
 - One thread, one STM transaction per change. In the transaction, `currentUser`, `usersHidden` and the agent's
-  `currentSubs` and `smpClients` (section 4.1) are read, and `retry` is called while the totals equal the stored ones;
-  the STM runtime runs the transaction again after a write of any of these variables. At the first run, nothing is
-  stored, or the totals of an earlier writer are, and the totals are written when they differ.
+  `currentSubs` and `smpClients` (section 4.1) are read, and `retry` is called while the totals equal the last ones
+  written; the STM runtime runs the transaction again after a write of any of these variables.
+- The writer keeps the totals it wrote last in its loop, starting empty, so its first transaction writes the totals.
+  After a restart, a write of the bytes already stored is skipped by `put`, with no change and no wake.
 - After each write the writer waits 100 ms before its next transaction, so that a burst of changes, such as the
   subscriptions of thousands of connections at a start, is counted once per 100 ms and not once per change,
   as each count reads every session of the agent.
-- The stored totals are read back from C each time (`lookupSubsTotal`), not kept in the Haskell heap.
-- Blocks are multiples of 16 bytes (`encodeBlock`), so each block's offset in the buffer stays 16-aligned.
-  The memory of `BI.create` and `allocaBytesAligned` is pinned, so it stays in place during the safe call;
-  the bytes after the struct are zeroed with `fillBytes`.
-- On a synchronous exception, such as a result of `chat_model_apply` other than 0, the writer logs it, closes the
-  store, clears `modelWriterAsync` and ends, so the next start of the chat runs a writer again.
-  A writer that continued after a failed batch would retry the same batch at once, without an STM wait.
-  The cancel at a stop is an asynchronous exception, which is not caught by the `catch` of UnliftIO:
-  only the release of `bracket` runs, and nothing is logged.
-  `chat_model_open` is the acquisition of `bracket`, which is masked, so a cancel during the open is raised once the
-  release is installed, and the store is closed.
+- `chat_model_put_subs_total` zeroes the struct before it fills it, as the store compares blocks byte for byte,
+  padding included; the block is the struct, 24 bytes, and the store keeps every block 16-aligned in its slots.
+- On a synchronous exception, such as a result of `chat_model_put_subs_total` other than 0, the writer logs it and
+  ends; it stays ended until the next stop and start of the chat. A writer that continued after a failed write would
+  retry it at once, without an STM wait. The cancel at a stop is an asynchronous exception, which is not caught by
+  the `catch` of UnliftIO, and nothing is logged.
 - `countedUserIds` is the rule of `Commands.hs:3864`: the active user, and every user without a view password.
 - The roots are an enumeration with an explicit case per root (`rootTypeId`), not a list of values of an existential
-  type: each root's type id and block are found by its constructor.
+  type: each root's type id and put function are found by its constructor.
 
 ## 4. Changes by function
 
@@ -1145,7 +1145,7 @@ recompiled when one of them changes.
       mkChatController config randomPresetServers randomAgentServers users smpAgent = do
         ...
         usersHidden <- newTVarIO $ M.fromList $ map hiddenEntry users
-        modelWriterAsync <- newTVarIO Nothing
+        modelWriters <- newTVarIO Nothing
         ...
       agentServers :: DB.Connection -> [User] -> ChatConfig -> NonEmpty PresetOperator -> RandomAgentServers -> IO InitialAgentServers
       agentServers db users ChatConfig {...} presetOps as = do   -- its read of users (:302) removed
@@ -1223,28 +1223,18 @@ now `Bool -> Bool -> Bool -> Bool -> CM' (Async ())`, its fourth parameter `mode
 In `start` (:273-293), in the `mainApp` branch after `startCleanupManager` (:286):
 
 ```haskell
-          when model startModelWriter
-  ...
-    startModelWriter = do
-      writerAsync <- asks modelWriterAsync
-      claimed <- newEmptyTMVarIO
-      a <- async $ atomically (readTMVar claimed) >>= \run -> when run runModelWriter
-      atomically $ readTVar writerAsync >>= \case
-        Nothing -> writeTVar writerAsync (Just a) >> putTMVar claimed True
-        Just _ -> putTMVar claimed False
+          when model startModel
 ```
 
-As `startCleanupManager` (:311-317) does, a running writer is kept. The check and the registration are one
-transaction, and the writer runs only once registered; a start that finds a writer registered leaves its own thread
-to end at once. The writer's `stopped` (section 3) clears the registration only while it holds the writer's own
-`Async`, so the `Nothing` of a writer that ends at once, such as one refused by `chat_model_open`, never removes
-another writer's registration, also with `-N` in the suite. In `Core.hs:97`, the new argument is `False`.
+As `startCleanupManager` (:311-317) does, running writers are kept: `startModel` (section 3) returns when
+`modelWriters` holds writers. Of two controllers, the one whose open `chat_model_open` refuses starts no writers.
+In `Core.hs:97`, the new argument is `False`.
 
-`stopChatController` (:390-421): `modelWriterAsync` added to its pattern, and `cancelAsync modelWriterAsync`
-before `disconnectAgentClient smpAgent` (:394), so that no batch is written while the agent disconnects:
+`stopChatController` (:390-421): `stopModel` (section 3), with the controller bound by an as-pattern, before
+`disconnectAgentClient smpAgent` (:394), so that no batch is written while the agent disconnects:
 the indicator shows the totals of the time before the stop, as today's apps stop asking when the chat stops
-(`ChatListView.kt:702`, `ChatListView.swift:751`). The cancel is complete after the writer's `finally` has run
-(`uninterruptibleCancel` in `cancelAsync`, :413-414).
+(`ChatListView.kt:702`, `ChatListView.swift:751`). The store is closed after every writer's cancel is complete
+(`uninterruptibleCancel`).
 
 The parser (:6920-6925):
 
@@ -1268,15 +1258,18 @@ field, so the Node.js library (`packages/simplex-chat-nodejs/src/api.ts:138`) an
 
 ### 4.3 The struct as the one definition
 
-The struct of `chat_model.h` is read by the compilers of every side: hsc2hs for Haskell (section 1.2), the C importer
-for Swift (section 4.5), and by Kotlin at constants checked against the bytes that C writes (sections 1.5, 7).
+The struct of `chat_model.h` is written only by C, by its put function, which Haskell calls through `capi`, compiled
+as a C call under the prototype (section 1.2); it is read by the C importer for Swift (section 4.5),
+and by Kotlin at constants checked against the bytes that C writes (sections 1.5, 7).
 What this path does not do, that a layout derived from the Haskell types did:
 
 - Kotlin's readers are written by hand, so a new field needs Kotlin code and a constant; the fixture test finds
   a wrong offset, not a missing field.
-- The `Storable` instance is written by hand: hsc2hs refuses a field missing from the struct, and the round-trip test
-  of section 7 finds a field left out of `peek` or `poke`.
-- A Haskell type no longer defines its own layout; a new entity type is a struct in `chat_model.h` first.
+- The put function's parameters are passed by hand: a name or a count of parameters that differs from the prototype
+  fails the C compilation of the `capi` call, an integer of another width is converted, and the put test of
+  section 7 finds a field written wrong.
+- A Haskell type no longer defines its own layout; a new entity type is a struct and a put function in `chat_model.h`
+  first.
 
 Haskell `Int` is 32 bits on armeabi-v7a; `fromIntegral` stores it sign-extended in the struct's `int64_t`.
 
@@ -1716,7 +1709,7 @@ with a case in `scripts/ci/test_packages_release.py` that a change of the header
 | Side | Reads the struct through | Checked by |
 |---|---|---|
 | C, the store | `chat_model.h` | `_Static_assert` of every offset that Kotlin uses, in every core's compilation |
-| Haskell, the writer | hsc2hs `#{peek}`, `#{poke}`, `#{size}`, `#{alignment}` | hsc2hs, which refuses a field missing from the struct; the round-trip test (section 7) |
+| Haskell, the writer | `chat_model_put_subs_total` through `capi` | the C compiler, which compiles the call under the prototype: its name and the count of parameters; the put test (section 7) |
 | Swift | the struct imported from `chat_model.h` | the Swift compiler |
 | Kotlin | the constants of `ModelLayout` | the readers' test on chunks and blocks recorded by the core (section 7) |
 
@@ -1746,11 +1739,11 @@ a template that no CI job runs:
 | store and readers | `testStoreRefusedSwap`: write x; the test's first `chat_model_wait`, with counts of 0, returns 1 and records the store's counts; with `simplex_model_test_lock_delay(500 000)`, a batch of an equal PUT on a thread; 100 ms later `chat_model_swap` returns -1, as the batch has taken the lock by then and holds it 400 ms more; after the batch, the second `chat_model_wait` returns 1, not the 0 of a cancel that the test makes 1 s later, and `chat_model_swap` returns 1 with x. Without the wake of step 7 for earlier changes, the second wait returns 0 | core |
 | store and readers | `testStoreRefusedSwapAtClose`: as `testStoreRefusedSwap`, with `chat_model_close` on the thread in place of the batch: the swap refused during the close is followed by a wake. Without the wake of `chat_model_close`, the second wait returns 0 | core |
 | store and readers | `testStoreConcurrent`: with `simplex_model_test_lock_delay(1000)`, a writer thread applies 2 000 batches, each a 16-byte block of two equal 64-bit values `n`, back to back; a bound thread, as the main thread, swaps on each return of `chat_model_wait`: every front read has two equal values, never lower than the previous front's; the last front has the last `n`; at least 500 swaps succeed. Without the swap request, a batch follows the previous one within microseconds and holds the lock for 1 ms, so most swaps are refused | core |
-| store and readers | `testOneWriter`: a second `chat_model_open` returns -1; `/_start model=on` on a second controller leaves its writer ended and `modelWriterAsync` empty; after `/_stop` of the first, a restart of the second starts its writer | core |
-| store and readers | `testWriterError`: a chat started with `model=on`; the test calls `chat_model_close`, then connects a contact: the writer's batch returns -2, the writer ends and `modelWriterAsync` becomes empty; after `/_stop` and `/_start main=on model=on`, the model's totals equal `/get subs total 1` | core |
-| struct round trip | `testSubsTotalStorable`, QuickCheck with `instance Arbitrary SubsTotal` in `tests/ModelTests.hs`, `SubsTotal <$> (SMPServerSubs <$> arbitrary <*> arbitrary) <*> arbitrary`: `peek` after `poke` is the identity; equal values give equal blocks; the bytes after `has_session` are zero | core, `/Core model/struct/` |
-| store and readers | `/Core model/app fixtures/`: through the store's C functions, three `SubsTotal` blocks of type 0, `SubsTotal {SMPServerSubs 3 1, True}` at id 0, `SubsTotal {SMPServerSubs 5 0, True}` and `SubsTotal {SMPServerSubs 0 2, False}` at two ids found by the test whose slots of `slot_of(id, 15)` are also 0, so that they take slots 0, 1 and 2, and every block has a non-zero byte; `tests/fixtures/api/model/subs-total.json`, an object with `values`, an array of `{"id": ..., "json": ..., "block": base64}`, and `chunks`, the front's chunks after a swap, each `{"size": ..., "bytes": base64}` with the bytes cut after the last non-zero byte, padded with zeros to `size` by the Kotlin test; the JSON built in the test as `J.object ["subs" .= subs, "hasSession" .= hasSession]`, written with `writeApiFixture` (`ChatTests/Utils.hs:1033`); the pattern is added to the recording tests of the CI guide (scripts/ci/README.md, core) | core recording |
-| Kotlin's constants | `ModelReadersTest`: `SubsTotalModel`'s reader on each fixture block, and `ModelStore.block(0, id)` for each id on the recorded chunks, give the fixture's JSON decoded as `SubsTotal`; the entries in slots 1 and 2 make a wrong `ENTRY_SIZE` or entry field fail it. `TABLE_SIZE` multiplies a type id, so it is checked once a second type exists; a `SUBS_TOTAL_SIZE` above 32 fails the read of the 32-byte blocks, and a lower one only weakens the minimum | Kotlin desktopTest |
+| store and readers | `testOneWriter`: a second `chat_model_open` returns -1; `/_start model=on` on a second controller starts no writers, so its `modelWriters` stays empty; after `/_stop` of the first, a restart of the second starts them | core |
+| store and readers | `testWriterError`: a chat started with `model=on`; the test calls `chat_model_close`, then connects a contact: the writer's put returns -2 and the writer ends, while `modelWriters` still holds it; after `/_stop` and `/_start main=on model=on`, the model's totals equal `/get subs total 1` | core |
+| put | `testPutSubsTotal`: `chat_model_put_subs_total` of id 5, then a swap: the front's block is 24 bytes, its 7 bytes after `has_session` are zero, and it reads back as the totals written; an equal put, then a swap: `chat_model_swap` returns 0 | core, `/Core model/put/` |
+| store and readers | `/Core model/app fixtures/`: through `chat_model_put_subs_total`, three `SubsTotal` blocks of type 0, each the struct's 24 bytes as read from the front after a swap, `SubsTotal {SMPServerSubs 3 1, True}` at id 0, `SubsTotal {SMPServerSubs 5 0, True}` and `SubsTotal {SMPServerSubs 0 2, False}` at two ids found by the test whose slots of `slot_of(id, 15)` are also 0, so that they take slots 0, 1 and 2, and every block has a non-zero byte; `tests/fixtures/api/model/subs-total.json`, an object with `values`, an array of `{"id": ..., "json": ..., "block": base64}`, and `chunks`, the front's chunks after a swap, each `{"size": ..., "bytes": base64}` with the bytes cut after the last non-zero byte, padded with zeros to `size` by the Kotlin test; the JSON built in the test as `J.object ["subs" .= subs, "hasSession" .= hasSession]`, written with `writeApiFixture` (`ChatTests/Utils.hs:1033`); the pattern is added to the recording tests of the CI guide (scripts/ci/README.md, core) | core recording |
+| Kotlin's constants | `ModelReadersTest`: `SubsTotalModel`'s reader on each fixture block, and `ModelStore.block(0, id)` for each id on the recorded chunks, give the fixture's JSON decoded as `SubsTotal`; the entries in slots 1 and 2 make a wrong `ENTRY_SIZE` or entry field fail it. `TABLE_SIZE` multiplies a type id, so it is checked once a second type exists; a `SUBS_TOTAL_SIZE` above 24 fails the read of the 24-byte blocks, and a lower one only weakens the minimum | Kotlin desktopTest |
 | Swift's struct | `ModelReadersTests`: each fixture block loaded as `chat_model_subs_total` gives the JSON decoded with `JSONDecoder` | iOS SimpleX Unit Tests |
 | store and readers | `ModelStoreTest`: with the `chatModelSwap` seam returning arrays built from the fixture's chunks: the app passes the ids of the chunks it holds, and keeps their buffers when the swap returns none for them; a swap raises the version of `SubsTotalModel` only when its key is notified; `value` is decoded once per version; a block shorter than 24 bytes reads as absent; `swap()` off the main thread fails its assertion; a wake returned to a desktop waiter after `stopModelWake` calls no `chatModelSwap`; a chunk number given a new id with a new buffer reads its block from the new buffer. The probe past a used slot is checked by `ModelReadersTest`, on the fixture's colliding ids | Kotlin desktopTest |
 | store and readers | `testModelSubsTotal` in SnapshotTests: after `waitUntilChatActive`, `SubsTotalModel.shared.value` is set within 10 s | iOS, the macOS job with the core |
@@ -1870,7 +1863,11 @@ flowchart LR
       build-lib-windows.sh:54, whose build the internal release runs.
    5. Kotlin, iOS, JNI and SimpleX.h; the start fixture; the app tests and jni-test.java, in which the functions are
       called through the JNI library; the iOS app, linked with the static core, cannot be linked without them;
-   6. one run each of android-emu with `armv7a`, desktop-linux and ios-sim, with the apps uploaded.
+   6. one run each of android-emu with `armv7a`, desktop-linux and ios-sim, with the apps uploaded;
+   7. after the reviews: `chat_model_put_subs_total`, imported through `capi`, in place of the `Storable` instance
+      and hsc2hs, with the module renamed from `.hsc` to `.hs` in a commit of its own; the writer's read-back removed;
+      `startModel`, `stopModel` and `ModelWriters` (section 3); the put test; every core built again by
+      internal-release.yml, as the `capi` stubs are compiled in each core's build.
 
    `ci-tests`: `/Core model/`, `/SimpleX chat client/direct tests/multiple users/`, `/Mobile API Tests/`,
    `/start chat recorded for the apps/`, `/Bot API docs/`.
