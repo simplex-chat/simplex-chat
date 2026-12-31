@@ -111,7 +111,9 @@ cp $BUILD_DIR/build/$LIB apps/multiplatform/common/src/commonMain/cpp/desktop/li
 cd apps/multiplatform/common/src/commonMain/cpp/desktop/libs/$OS-$ARCH/
 
 LIBCRYPTO_PATH=$(otool -l libHSsmplxmq-*.$LIB_EXT | grep libcrypto | cut -d' ' -f11)
-install_name_tool -change $LIBCRYPTO_PATH @rpath/libcrypto.3.0.$LIB_EXT libHSsmplxmq-*.$LIB_EXT
+for lib in libHSsmplxmq-*.$LIB_EXT; do
+    install_name_tool -change $LIBCRYPTO_PATH @rpath/libcrypto.3.0.$LIB_EXT $lib
+done
 cp $LIBCRYPTO_PATH libcrypto.3.0.$LIB_EXT
 chmod 755 libcrypto.3.0.$LIB_EXT
 install_name_tool -id "libcrypto.3.0.$LIB_EXT" libcrypto.3.0.$LIB_EXT
