@@ -34,7 +34,7 @@ flowchart LR
 | Check | Where |
 |---|---|
 | master's bytes for 5 images and 7 outputs each | `/Image resize/image data/should keep the bytes of each output/`, recorded from master |
-| ImageTests | x86-64 Linux, box 1 and CI |
+| ImageTests | x86-64 Linux, box 1 and CI<br>aarch64 macOS and Linux, a workflow of the fork |
 | time, allocation and peak live heap of the JPEG and PNG previews and of the full-size fit; code size | A/B against master, box 1 |
 
 ## Measured
@@ -58,3 +58,6 @@ the C buffers are outside it and inside the maximum RSS.
 | the CLI | 113,923,208 bytes | 113,872,704 bytes |
 
 With the size flags, the C fit makes the JPEG preview in 93.2 ms with 3.48 MB allocated, as at `-O2`.
+
+On aarch64, macOS and Linux, master and the C fit give the same bytes for every output;
+the JPEG of 10,000 bytes from preview-issue1.png has 9,838 bytes there and 9,837 on x86-64, on master too.
