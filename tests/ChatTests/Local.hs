@@ -117,6 +117,10 @@ testChatPagination ps = withNewTestChat ps "alice" aliceProfile $ \alice -> do
 
   alice #$> ("/_get chat *1 count=10 search=k-k", chat, [(1, "knock-knock")])
 
+  tieItemTimestamps alice "3" "4"
+  navigationCounts alice "*1 around=2 count=1" `shouldReturn` (0, 1)
+  navigationCounts alice "*1 around=3 count=1" `shouldReturn` (0, 0)
+
 testFiles :: TestParams -> IO ()
 testFiles ps = withNewTestChat ps "alice" aliceProfile $ \alice -> do
   -- setup
