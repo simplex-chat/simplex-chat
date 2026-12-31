@@ -68,6 +68,7 @@ module Simplex.Chat.Store.Groups
     getGroupMemberViaMemberId_,
     getScopeMemberIdViaMemberId,
     getGroupMembers,
+    getGroupCurrentMembers,
     getGroupMembersByIndexes,
     getSupportScopeMembersByIndexes,
     getGroupModerators,
@@ -1266,6 +1267,19 @@ getGroupMembers db cxt user@User {userId, userContactId} GroupInfo {groupId} = d
     <$> DB.query
       db
       (groupMemberQuery <> " WHERE m.user_id = ? AND m.group_id = ? AND (m.contact_id IS NULL OR m.contact_id != ?)")
+      (userId, groupId, userContactId)
+
+getGroupCurrentMembers :: DB.Connection -> StoreCxt -> User -> GroupInfo -> IO [GroupMember]
+getGroupCurrentMembers db cxt user@User {userId, userContactId} GroupInfo {groupId} = do
+  currentTs <- getCurrentTime
+  map (toContactMember currentTs cxt user)
+    <$> DB.query
+      db
+#if defined(dbPostgres)
+      (groupMemberQuery <> " WHERE m.user_id = ? AND m.group_id = ? AND (m.contact_id IS NULL OR m.contact_id != ?) AND is_current_member(m.member_status)")
+#else
+      (groupMemberQuery <> " JOIN group_member_status_predicates sp ON m.member_status = sp.member_status WHERE m.user_id = ? AND m.group_id = ? AND (m.contact_id IS NULL OR m.contact_id != ?) AND sp.current_member = 1")
+#endif
       (userId, groupId, userContactId)
 
 getGroupMembersByIndexes :: DB.Connection -> StoreCxt -> User -> GroupInfo -> [Int64] -> IO [GroupMember]

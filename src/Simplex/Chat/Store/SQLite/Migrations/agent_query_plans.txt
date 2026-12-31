@@ -1417,6 +1417,10 @@ Query: SELECT 1 FROM processed_ratchet_key_hashes WHERE conn_id = ? AND hash = ?
 Plan:
 SEARCH processed_ratchet_key_hashes USING COVERING INDEX idx_processed_ratchet_key_hashes_hash (conn_id=? AND hash=?)
 
+Query: SELECT 1 FROM rcv_queues WHERE conn_id = ? AND deleted = 0 LIMIT 1
+Plan:
+SEARCH rcv_queues USING INDEX idx_rcv_queue_id (conn_id=?)
+
 Query: SELECT 1 FROM snd_message_deliveries WHERE conn_id = ? AND failed = 0 LIMIT 1
 Plan:
 SEARCH snd_message_deliveries USING COVERING INDEX idx_snd_message_deliveries_expired (conn_id=?)
@@ -1444,6 +1448,10 @@ SEARCH connections USING INDEX idx_connections_deleted (deleted=?)
 Query: SELECT conn_id FROM connections WHERE user_id = ?
 Plan:
 SEARCH connections USING COVERING INDEX idx_connections_user (user_id=?)
+
+Query: SELECT conn_id FROM rcv_queues WHERE host = ? AND port = ? AND rcv_id = ? AND deleted = 0
+Plan:
+SEARCH rcv_queues USING PRIMARY KEY (host=? AND port=? AND rcv_id=?)
 
 Query: SELECT conn_id FROM rcv_queues WHERE switch_status = ? AND deleted = 0
 Plan:
