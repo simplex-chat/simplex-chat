@@ -9737,6 +9737,12 @@ Query: UPDATE badge_store_receipts SET user_id = ?, payment = ?, next_attempt_at
 Plan:
 SEARCH badge_store_receipts USING INTEGER PRIMARY KEY (rowid=?)
 
+Query: UPDATE chat_items SET (created_at, item_ts) = (SELECT created_at, item_ts FROM chat_items WHERE chat_item_id = ?) WHERE chat_item_id = ?
+Plan:
+SEARCH chat_items USING INTEGER PRIMARY KEY (rowid=?)
+SCALAR SUBQUERY 1
+SEARCH chat_items USING INTEGER PRIMARY KEY (rowid=?)
+
 Query: UPDATE chat_items SET created_at = ? WHERE chat_item_id = ?
 Plan:
 SEARCH chat_items USING INTEGER PRIMARY KEY (rowid=?)
