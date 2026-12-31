@@ -169,11 +169,16 @@ testOutputDigests = do
   fixtures <- forM ["test.jpg", "logo-large-rgba.png", "preview-issue1.png"] $ \name -> do
     Right (img, profile) <- decodeResizable =<< B.readFile ("tests/fixtures/" <> name)
     outputDigests name img profile
-  generated <- mapM (\(name, img) -> outputDigests name img CPNone) [("generated RGB 640x480", rgb), ("generated RGBA 500x300", rgba)]
-  concat (fixtures <> generated) `shouldBe` expectedDigests
+  Right (p3, CPDisplayP3) <- decodeResizable . withIccProfile [iccChunk 1 1 p3Profile] =<< B.readFile "tests/fixtures/test.jpg"
+  p3Digests <- outputDigests "test.jpg with Display P3" p3 CPDisplayP3
+  generated <- mapM (\(name, img) -> outputDigests name img CPNone) [("generated RGB 640x480", rgb 640 480), ("generated RGBA 500x300", rgba 500 300), ("generated RGB 4400x300", rgb 4400 300), ("generated RGBA 4400x300", rgba 4400 300)]
+  halved <- resizeImage IFJpeg 350 noise CPNone
+  concat (fixtures <> [p3Digests] <> generated) <> [("noise 300x200, file JPEG 350", either ("refused: " <>) digest halved)] `shouldBe` expectedDigests
   where
-    rgb = ImageRGB8 $ generateImage (\x y -> PixelRGB8 (fromIntegral $ x * 3) (fromIntegral $ y * 5) (fromIntegral $ x * y)) 640 480
-    rgba = ImageRGBA8 $ generateImage (\x y -> PixelRGBA8 (fromIntegral $ x * 3) (fromIntegral $ y * 5) (fromIntegral $ x + y) (fromIntegral $ (x * y) `div` 7)) 500 300
+    rgb w h = ImageRGB8 $ generateImage (\x y -> PixelRGB8 (fromIntegral $ x * 3) (fromIntegral $ y * 5) (fromIntegral $ x * y)) w h
+    rgba w h = ImageRGBA8 $ generateImage (\x y -> PixelRGBA8 (fromIntegral $ x * 3) (fromIntegral $ y * 5) (fromIntegral $ x + y) (fromIntegral $ (x * y) `div` 7)) w h
+    noise = ImageRGB8 $ generateImage (\x y -> PixelRGB8 (noiseAt x y 0) (noiseAt x y 1) (noiseAt x y 2)) 300 200
+    noiseAt x y c = fromIntegral ((((x * 73856093) `xor` (y * 19349663) `xor` (c * 83492791)) :: Int) `shiftR` 7)
     outputDigests name img profile =
       forM outputs $ \(output, resize) -> (\r -> (name <> ", " <> output, either ("refused: " <>) digest r)) <$> resize img profile
     outputs =
@@ -208,6 +213,13 @@ testOutputDigests = do
         ("preview-issue1.png, file JPEG 20000", "19476:zLNXZdV8jIA3JyhO"),
         ("preview-issue1.png, file PNG 10000", "9903:vseD/jNH9NnsdWPt"),
         ("preview-issue1.png, square data URI 12500", "12214:2XYyiyTBwkpKwfjC"),
+        ("test.jpg with Display P3, data URI 12500", "12154:Hp/3s4nCvfMWhowE"),
+        ("test.jpg with Display P3, data URI 14000", "13682:Ptw4UZYl0LU36w5k"),
+        ("test.jpg with Display P3, file auto 261120", "159155:m2gKDblw8T3kfc5T"),
+        ("test.jpg with Display P3, file JPEG 10000", "9933:dYHJwGR7P3vBh/s6"),
+        ("test.jpg with Display P3, file JPEG 20000", "19942:ImGbBbTZg2Y6X62J"),
+        ("test.jpg with Display P3, file PNG 10000", "9856:QowqvmKVh4J8I0hQ"),
+        ("test.jpg with Display P3, square data URI 12500", "12318:InYwh2kMQOsT8R6r"),
         ("generated RGB 640x480, data URI 12500", "12474:a3UuivYXqHJou5kY"),
         ("generated RGB 640x480, data URI 14000", "13734:xrPl2QtoLnAUocqY"),
         ("generated RGB 640x480, file auto 261120", "156838:4HFtHA0PzJgJ5rS9"),
@@ -221,7 +233,22 @@ testOutputDigests = do
         ("generated RGBA 500x300, file JPEG 10000", "9960:q/lpJOBxVQ+cMIEH"),
         ("generated RGBA 500x300, file JPEG 20000", "19415:D0dVFxWq3FejxFu0"),
         ("generated RGBA 500x300, file PNG 10000", "9671:gwsMPdGzZrLEVY2S"),
-        ("generated RGBA 500x300, square data URI 12500", "12254:hXtYwXmUJCdjca4Q")
+        ("generated RGBA 500x300, square data URI 12500", "12254:hXtYwXmUJCdjca4Q"),
+        ("generated RGB 4400x300, data URI 12500", "12318:bF81+gYdUlzEXBxi"),
+        ("generated RGB 4400x300, data URI 14000", "11986:+mxU078IVkKh2FJl"),
+        ("generated RGB 4400x300, file auto 261120", "134797:2kgNQKtpe6M8+JQq"),
+        ("generated RGB 4400x300, file JPEG 10000", "9777:wy7d4Afp9X8CYRRC"),
+        ("generated RGB 4400x300, file JPEG 20000", "19853:EfgGpJV02pZA4WG6"),
+        ("generated RGB 4400x300, file PNG 10000", "5349:j5U83QgmnudS/7IV"),
+        ("generated RGB 4400x300, square data URI 12500", "12414:rzD/bPqOl4u25cPG"),
+        ("generated RGBA 4400x300, data URI 12500", "12410:s4dBA/xmYYYkmg4a"),
+        ("generated RGBA 4400x300, data URI 14000", "13790:SntGcGDoG7/pBCzr"),
+        ("generated RGBA 4400x300, file auto 261120", "255019:r1B4P6TfH79bZIWh"),
+        ("generated RGBA 4400x300, file JPEG 10000", "9901:XWbTQXPIDJfea1nQ"),
+        ("generated RGBA 4400x300, file JPEG 20000", "18702:D3yMOxyQIpdocBNx"),
+        ("generated RGBA 4400x300, file PNG 10000", "9764:a/MBNHNogm4BSvqK"),
+        ("generated RGBA 4400x300, square data URI 12500", "12066:Mavd8hl8FbejC0Wt"),
+        ("noise 300x200, file JPEG 350", "349:09rS4DQNWYzSssr0")
       ]
 
 testFilePreview :: CryptoFile -> IO ()
