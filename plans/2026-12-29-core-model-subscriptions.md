@@ -1257,6 +1257,20 @@ Rules without a test that CI runs:
   do not run;
 - -3 at the cap: a type of one cell uses one chunk (section 1.4), so this part's store cannot reach it.
 
+Failure observed once, in "Run iOS unit tests" of the ios-sim run on 07b91302c4;
+the next run on the same iOS code, at efe896f4aa, passed:
+https://github.com/evgeny-simplex/simplex-chat/actions/runs/52974630904/job/164091497131
+https://github.com/evgeny-simplex/simplex-chat/actions/runs/53005446129/job/164154607922
+- `DatabaseBackupsTests.testStartDeletesOldBackups`: failed after 40 s at the timeout of `waitFor`
+  (`NameAlertsTests.swift:437`, 30 s), in `waitFor { !BadgeStore.shared.checkingPurchases }`.
+- `ModerationTests.testBlockPendingMember`, later in the run, at its tear-down:
+  `("["/_badge state 1"]") is not equal to ("[]") - requests without recorded responses`.
+- `checkingPurchases` is false once `reconciledOnce` is set in `BadgeStore.presentUnfinished`, a Task started in
+  `startChat`: after `Transaction.unfinished` is read and `/_badge state <userId>` is sent.
+  No chat is started in ModerationTests.
+- A recurrence is first observed with timed log lines around `Transaction.unfinished` and `loadCurrentBadgeState`,
+  on a probe branch.
+
 Shared changes of the tests:
 
 ```haskell
