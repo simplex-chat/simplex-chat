@@ -36,3 +36,25 @@ flowchart LR
 | master's bytes for 5 images and 7 outputs each | `/Image resize/image data/should keep the bytes of each output/`, recorded from master |
 | ImageTests | x86-64 Linux, box 1 and CI |
 | time, allocation and peak live heap of the JPEG and PNG previews and of the full-size fit; code size | A/B against master, box 1 |
+
+## Measured
+
+x86-64, C API, 3 interleaved rounds, the minimum of 7 runs each:
+
+| | master | C fit |
+|---|---|---|
+| preview of 12,500 bytes from a 140 KB JPEG | 110.4 ms<br>6.54 MB allocated<br>4.11 MB peak live heap<br>22.2 MB maximum RSS | 93.0 ms (−16%)<br>3.48 MB allocated<br>2.84 MB peak live heap<br>20.4 MB maximum RSS |
+| preview of 12,500 bytes from a PNG with alpha | 131.7 ms<br>123.1 MB allocated<br>6.65 MB peak live heap<br>28.2 MB maximum RSS | 102.3 ms (−22%)<br>3.66 MB allocated<br>3.14 MB peak live heap<br>22.5 MB maximum RSS |
+| image of 255 KB, JPEG | 597.8 ms<br>13.22 MB allocated | 587.5 ms<br>12.45 MB allocated |
+| image of 255 KB, PNG | 91.6 ms<br>4.51 MB allocated | 91.8 ms<br>4.51 MB allocated |
+
+Peak live heap: the largest live heap at a collection, with `+RTS -G1 -A1m`;
+the C buffers are outside it and inside the maximum RSS.
+
+| Code, x86-64 | master | C fit |
+|---|---|---|
+| Image.o at `-O2` | 392,504 bytes | 338,079 bytes, and 8,109 bytes of image_fit.o |
+| Image.o with the size flags of the app cores | 76,490 bytes | 56,930 bytes, and 8,109 bytes of image_fit.o |
+| the CLI | 113,923,208 bytes | 113,872,704 bytes |
+
+With the size flags, the C fit makes the JPEG preview in 93.2 ms with 3.48 MB allocated, as at `-O2`.
