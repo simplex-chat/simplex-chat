@@ -2,6 +2,7 @@ package chat.simplex.common.platform
 
 import android.media.session.PlaybackState
 import android.net.Uri
+import androidx.annotation.VisibleForTesting
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.ImageBitmap
@@ -17,13 +18,17 @@ import kotlinx.coroutines.*
 import java.io.File
 import java.net.URI
 
-actual class VideoPlayer actual constructor(
+actual class VideoPlayer @VisibleForTesting constructor(
   override val uri: URI,
   override val gallery: Boolean,
   private val defaultPreview: ImageBitmap,
   defaultDuration: Long,
-  soundEnabled: Boolean
+  soundEnabled: Boolean,
+  private val setKeepScreenOn: (Boolean) -> Unit
 ): VideoPlayerInterface {
+  actual constructor(uri: URI, gallery: Boolean, defaultPreview: ImageBitmap, defaultDuration: Long, soundEnabled: Boolean)
+    : this(uri, gallery, defaultPreview, defaultDuration, soundEnabled, ::keepScreenOn)
+
   private val currentVolume: Float
 
   override val soundEnabled: MutableState<Boolean> = mutableStateOf(soundEnabled)
@@ -48,7 +53,7 @@ actual class VideoPlayer actual constructor(
     .apply {
       addListener(object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
-          keepScreenOn(isPlaying)
+          setKeepScreenOn(isPlaying)
         }
       })
       // Repeat the same track endlessly
@@ -186,7 +191,7 @@ actual class VideoPlayer actual constructor(
 
   override fun release(remove: Boolean) {
     player.release()
-    keepScreenOn(false)
+    setKeepScreenOn(false)
     if (remove) {
       VideoPlayerHolder.players.remove(uri to gallery)
     }
