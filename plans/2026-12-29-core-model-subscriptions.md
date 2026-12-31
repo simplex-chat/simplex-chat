@@ -20,18 +20,18 @@ flowchart LR
     writer["Model writer of the totals: one thread, started by startModel"]
   end
   subgraph c["Store, C memory of the core"]
-    back["back version"]
-    front["front version"]
+    cell["the totals' cell: state W R C O, its value written in place"]
   end
   subgraph app["App, main thread"]
-    root["SubsTotalModel"]
+    pass["a pass per frame: observed cells with C set"]
+    root["SubsTotalModel: the decoded value"]
     view["Indicator view, as today"]
   end
   agent --> writer
   users --> writer
-  writer -->|"chat_model_put_subs_total: one block per change"| back
-  back <-->|"chat_model_swap: exchange"| front
-  front -->|"read in place"| root
+  writer -->|"chat_model_put_subs_total: W, write, C; wake if O"| cell
+  cell -->|"R, decode, then R and C cleared"| pass
+  pass --> root
   root --> view
 ```
 
@@ -111,6 +111,11 @@ foreign import capi "chat_model.h value CHAT_MODEL_TYPE_COUNT" rootTypeCount :: 
 #define CHAT_MODEL_TYPE_SUBS_TOTAL 0u
 #define CHAT_MODEL_TYPE_COUNT 1u
 
+#define CHAT_MODEL_W 1u                // a cell's state bits: written by its writer
+#define CHAT_MODEL_R 2u                // read by the main thread, or its read deferred to the next frame
+#define CHAT_MODEL_C 4u                // changed since the last read
+#define CHAT_MODEL_O 8u                // observed by a view
+
 typedef struct {
   int64_t active;
   int64_t pending;
@@ -121,67 +126,41 @@ typedef struct {                       // the subscription indicator, entity id 
   uint8_t has_session;                 // 0 or 1
 } chat_model_subs_total;
 
-typedef struct {                       // an entity: its type and id
-  uint32_t type;
-  uint32_t used;                       // 1 in a used slot of a set
-  int64_t id;
-} chat_model_key;
-
 typedef struct {                       // one write of a batch, built by the writer
   uint32_t type;
   uint32_t op;                         // CHAT_MODEL_PUT or CHAT_MODEL_DELETE
   int64_t id;
-  uint32_t off;                        // PUT: offset of the block in the batch's buffer, a multiple of 16
-  uint32_t size;                       // PUT: size of the block, a multiple of 16
+  uint32_t off;                        // PUT: offset of the value in the batch's buffer
+  uint32_t size;                       // PUT: size of the value
 } chat_model_write;
 
-typedef struct {                       // an entry of a type's index, read in place by the apps
-  int64_t id;
-  uint32_t chunk;                      // chunk number in the version
-  uint32_t off;                        // offset of the block in the chunk, a multiple of 16
-  uint32_t size;
-  uint32_t used;                       // 0 empty, 1 used
-} chat_model_entry;
+typedef struct {                       // a cell readable in the current pass, until chat_model_pass_end
+  uint32_t type;
+  uint32_t chunk;                      // the value's chunk, numbered in its type's arena
+  uint32_t off;                        // the value's offset in the chunk, a multiple of 16
+  uint32_t size;                       // 0 when the value is absent
+} chat_model_read;
 
-typedef struct {                       // a type's index; the directory holds one per type
-  uint32_t chunk;
-  uint32_t off;
-  uint32_t mask;                       // capacity - 1, the capacity a power of two
-  uint32_t count;
-} chat_model_table;
-
-typedef struct {                       // the first block of chunk 0 of each version
-  uint32_t typeCount;
-  uint32_t pad[3];
-  chat_model_table tables[];
-} chat_model_directory;
-
-_Static_assert(sizeof(chat_model_key) == 16 && offsetof(chat_model_key, id) == 8, "chat_model_key");
 _Static_assert(sizeof(chat_model_write) == 24 && offsetof(chat_model_write, off) == 16, "chat_model_write");
-_Static_assert(sizeof(chat_model_entry) == 24 && offsetof(chat_model_entry, chunk) == 8 && offsetof(chat_model_entry, off) == 12
-  && offsetof(chat_model_entry, size) == 16 && offsetof(chat_model_entry, used) == 20, "chat_model_entry");
-_Static_assert(sizeof(chat_model_table) == 16 && offsetof(chat_model_table, mask) == 8, "chat_model_table");
-_Static_assert(sizeof(chat_model_directory) == 16 && offsetof(chat_model_directory, tables) == 16, "chat_model_directory");
+_Static_assert(sizeof(chat_model_read) == 16 && offsetof(chat_model_read, size) == 12, "chat_model_read");
 _Static_assert(sizeof(chat_model_subs_total) == 24 && offsetof(chat_model_subs_total, subs.pending) == 8
   && offsetof(chat_model_subs_total, has_session) == 16, "chat_model_subs_total");
 
-// the model, called by Haskell in the same library: open and close by startModel and stopChatController,
-// a put function per entity by its writer
+// the core's writer threads: open by startModel, close by stopModel; a type's cells written by its one writer
 int chat_model_open(uint32_t typeCount);
 void chat_model_close(void);
 int chat_model_apply(const chat_model_write *writes, uint32_t count, const uint8_t *blocks);
 int chat_model_put_subs_total(int64_t id, int64_t active, int64_t pending, int has_session);
 
 // the apps' main thread
-int chat_model_swap(void);
-int chat_model_front(void);
-int chat_model_chunk_count(int version);
-char *chat_model_chunk(int version, int n, int *size, int *id);
-char *chat_model_front_block(int type, long long id, int *size);
-char *chat_model_notified(int *count);
+int chat_model_observe(uint32_t type, int64_t id);
+int chat_model_unobserve(uint32_t type, int64_t id);
+int chat_model_pass_begin(int64_t budgetNs, const chat_model_read **reads, int *count);
+void chat_model_pass_end(void);
+char *chat_model_chunk(uint32_t type, uint32_t chunk, int *size);
 
-// the desktop waiter threads, each with its own counts
-int chat_model_wait(int64_t *seenWake, int64_t *seenCancel);
+// the wake of the main thread
+int chat_model_wait(int64_t *seenWake, int64_t *seenCancel);   // the desktop waiter threads, each with its own counts
 void chat_model_wait_cancel(void);
 
 #ifdef __linux__
@@ -189,107 +168,85 @@ int chat_model_event_fd(void);         // an eventfd, written at each wake; crea
 #endif
 
 #ifdef __APPLE__
-void chat_model_wake_main_queue(void (*swap)(void *));
+void chat_model_wake_main_queue(void (*wake)(void *));
 #endif
 
 // the core's tests, through FFI; outside chat_*, so that no export list of the apps' libraries names them
-void simplex_model_test_lock_delay(uint32_t us);
+int simplex_model_test_state(uint32_t type, int64_t id);
+int simplex_model_test_write_begin(uint32_t type, int64_t id);
+int simplex_model_test_write_end(uint32_t type, int64_t id);
+void simplex_model_test_write_delay(uint32_t us);
 uint64_t simplex_model_test_apply_count(void);
 void simplex_model_test_reset(void);
 
 #endif
 ```
 
+- A cell is one entity: its type and its id. This part has one cell per type, the root, id 0, created by the first
+  `chat_model_open`; other ids return -1. Entities of other ids, with an index from id to cell, come with the first
+  part of the model that has them.
+- `chat_model_observe` and `chat_model_unobserve` return 0, or -1 for an unknown cell.
+- `chat_model_pass_begin` returns 1 when the next frame needs a pass, for a deferred read or for cells left by the
+  time budget, and 0 otherwise. Its `reads` stay valid until `chat_model_pass_end`.
+- `chat_model_chunk` returns a chunk's base and size, or NULL; a chunk never moves while the process runs.
+- The test functions run operations 1 and 2 of section 2.1 alone and read a cell's state byte, so that a test can
+  stop a write between them; `simplex_model_test_write_delay` makes each write of `chat_model_apply` hold W that long.
+
 ### 1.4 C, inside `M/chat_model.c`
 
 ```c
-#include "chat_model.h"
-#include <stdbool.h>
-#include <stdlib.h>
-#include <string.h>
-
-#ifdef _WIN32
-#include <windows.h>
-typedef SRWLOCK lock_t;
-typedef CONDITION_VARIABLE cond_t;
-#define LOCK_INIT SRWLOCK_INIT
-#define COND_INIT CONDITION_VARIABLE_INIT
-static void lock(lock_t *l) { AcquireSRWLockExclusive(l); }
-static bool try_lock(lock_t *l) { return TryAcquireSRWLockExclusive(l) != 0; }
-static void unlock(lock_t *l) { ReleaseSRWLockExclusive(l); }
-static void cond_wait(cond_t *c, lock_t *l) { SleepConditionVariableSRW(c, l, INFINITE, 0); }
-static void cond_broadcast(cond_t *c) { WakeAllConditionVariable(c); }
-static void sleep_us(uint32_t us) { Sleep((us + 999) / 1000); }
-#else
-#include <pthread.h>
-#include <time.h>
-typedef pthread_mutex_t lock_t;
-typedef pthread_cond_t cond_t;
-#define LOCK_INIT PTHREAD_MUTEX_INITIALIZER
-#define COND_INIT PTHREAD_COND_INITIALIZER
-static void lock(lock_t *l) { pthread_mutex_lock(l); }
-static bool try_lock(lock_t *l) { return pthread_mutex_trylock(l) == 0; }
-static void unlock(lock_t *l) { pthread_mutex_unlock(l); }
-static void cond_wait(cond_t *c, lock_t *l) { pthread_cond_wait(c, l); }
-static void cond_broadcast(cond_t *c) { pthread_cond_broadcast(c); }
-static void sleep_us(uint32_t us) { struct timespec t = {us / 1000000, (long)(us % 1000000) * 1000}; nanosleep(&t, NULL); }
-#endif
-
-#ifdef __APPLE__
-#include <dispatch/dispatch.h>
-#endif
-
-#ifdef __linux__
-#include <sys/eventfd.h>
-#include <unistd.h>
-#endif
-
-#define LOAD(p) __atomic_load_n(p, __ATOMIC_ACQUIRE)
-#define STORE(p, v) __atomic_store_n(p, v, __ATOMIC_RELEASE)
-#define EXCHANGE(p, v) __atomic_exchange_n(p, v, __ATOMIC_ACQ_REL)
-
 #define CLASS_COUNT 12                 // blocks of 16 B << k, k < 12: 16 B to 32 KiB
+#define MAX_CHUNKS 256                 // chunks per type, 16 MiB
 #define NO_CHUNK UINT32_MAX
 
-typedef struct { uint8_t *base; uint32_t size; uint32_t id; } chunk;   // id 0: a free number
 typedef struct { uint32_t chunk; uint32_t off; } loc;
 
-typedef struct {
-  chunk *chunks; uint32_t nchunks, capchunks;   // by chunk number; chunk 0 starts with the directory
-  loc free[CLASS_COUNT];                         // free lists; the link is in the freed block's first 8 bytes
-  uint32_t bumpChunk, bumpOff;                   // the 64 KiB chunk being carved
-} version;
+typedef struct {                       // a cell; state by atomics, the rest by its writer under W, by the main thread under R
+  uint8_t state;                       // W, R, C, O
+  uint32_t gen;                        // raised on delete
+  loc value;                           // NO_CHUNK when absent
+  uint32_t size;
+} cell;
 
-typedef struct { chat_model_key *keys; uint32_t count, cap; } keyset;  // open addressing, grown at half load
+typedef struct {                       // a type: its cells and its arena, written only by the type's one writer
+  cell root;
+  uint8_t *chunks[MAX_CHUNKS];         // a fixed table: the main thread reads a base without a lock
+  uint32_t nchunks;                    // its writer's; the main thread loads it, acquire
+  loc free[CLASS_COUNT];               // free lists; the link is in the freed block's first 8 bytes
+  uint32_t bumpChunk, bumpOff;
+} part;
 
 static struct {
-  lock_t lock;                         // the swap lock
-  lock_t wakeLock;                     // the waiter's mutex
-  cond_t wakeCond;
-  version v[2];
+  lock_t openLock;                     // open and close
+  bool writerOpen;                     // under openLock; LOAD by writes
   uint32_t typeCount;                  // 0 until the first chat_model_open; LOAD and STORE
-  uint32_t front;                      // changed by the main thread under lock
-  bool exchanged;                      // under lock
-  bool writerOpen;                     // under lock
-  keyset changed, copy;                // under lock
-  chat_model_key *notified; uint32_t notifiedCount, notifiedCap;   // the main thread's own
+  part *parts;                         // one per type
+  uint8_t *pendingRead;                // the main thread's own: per type, a read forced by observe
+  uint8_t *deferred;                   // the main thread's own: per type, a read deferred to the next pass
+  chat_model_read *reads; uint32_t nreads;    // the main thread's own: the open reads of the pass
+  uint32_t scanFrom;                   // the main thread's own: where a pass cut by its budget resumes
   bool wakePending;                    // LOAD, STORE and EXCHANGE
-  bool swapRequested;                  // LOAD, STORE and EXCHANGE
+  lock_t wakeLock;
+  cond_t wakeCond;
   int64_t wakeSeq, cancelSeq;          // under wakeLock
-  void (*mainQueueSwap)(void *);       // under wakeLock; set by the iOS app
+  void (*mainQueueWake)(void *);       // under wakeLock; set by the iOS app
   int eventFd;                         // LOAD and STORE, created under wakeLock; Linux, -1 until chat_model_event_fd
-  uint32_t nextChunkId;                // the writer's own
-  uint32_t testLockDelayUs;            // LOAD and STORE; tests only
-  uint64_t applyCount;                 // under lock; tests only
-} store = {.lock = LOCK_INIT, .wakeLock = LOCK_INIT, .wakeCond = COND_INIT, .eventFd = -1};
+  uint32_t testWriteDelayUs;           // LOAD and STORE; tests only
+  uint64_t applyCount;                 // atomic; tests only
+} store = {.openLock = LOCK_INIT, .wakeLock = LOCK_INIT, .wakeCond = COND_INIT, .eventFd = -1};
 ```
 
-The atomics are GCC and Clang builtins, which every core toolchain has (NDK and Apple Clang, GHC's MinGW GCC),
-without `<stdatomic.h>`: the Windows script compiles `text` with `__STDC_NO_ATOMICS__` (`build-lib-windows.sh:50-52`).
+- The parts are allocated by the first `chat_model_open` and stay for the life of the process, as the store did,
+  so that the main thread can read after a stop of the chat.
+- Nothing is shared between writers on the write path: a type's arena, its free lists and its cells belong to its
+  one writer. What every writer touches is `wakePending`, once per write of an observed cell, and `writerOpen`,
+  loaded once per batch.
+- The atomics are GCC and Clang builtins, as before (`build-lib-windows.sh:50-52`).
 
 ### 1.5 Readers of the struct
 
-Swift reads the struct through the C header (section 4.5). Kotlin reads it at constants:
+Swift reads the struct through the C header (section 4.5). Kotlin reads it at constants; the constants of the
+directory, tables and index entries go, as the apps no longer read an index:
 
 ```kotlin
 // K/model/ModelLayout.kt
@@ -299,643 +256,205 @@ object ModelLayout {
   const val SUBS_ACTIVE = 0              // offsetof(chat_model_subs_total, subs.active)
   const val SUBS_PENDING = 8
   const val HAS_SESSION = 16
-  const val DIR_TABLES = 16              // offsetof(chat_model_directory, tables); typeCount at 0
-  const val TABLE_SIZE = 16
-  const val TABLE_OFF = 4                // chunk at 0
-  const val TABLE_MASK = 8
-  const val ENTRY_SIZE = 24
-  const val ENTRY_CHUNK = 8              // id at 0
-  const val ENTRY_OFF = 12
-  const val ENTRY_BLOCK_SIZE = 16
-  const val ENTRY_USED = 20
-}
-
-// K/model/ModelStore.kt
-object SubsTotalModel : ModelRoot<SubsTotal>(ModelLayout.TYPE_SUBS_TOTAL, ModelLayout.SUBS_TOTAL_SIZE) {
-  val value: SubsTotal? get() = read { decode(it) }
-
-  fun decode(b: ModelBlock) = SubsTotal(        // a function, so that the readers' test decodes each recorded block
-    subs = SMPServerSubs(ssActive = b.long(ModelLayout.SUBS_ACTIVE).toInt(), ssPending = b.long(ModelLayout.SUBS_PENDING).toInt()),
-    hasSession = b.byte(ModelLayout.HAS_SESSION) != 0.toByte(),
-  )
 }
 ```
 
-| Kotlin's offsets | Cost |
-|---|---|
-| constants, checked by a test against the bytes that C writes | none beyond the readers' fixture test, which runs anyway (section 7): a wrong constant fails it |
-| from C at start, through a JNI function returning `offsetof` and `sizeof` values | one more function in every core's exports and both JNI files, and the positions of the values in its array, mirrored in Kotlin without a check |
-
-Constants are chosen. The values Kotlin uses are also asserted in `chat_model.h` (section 1.3), so a change of the
-struct fails the C compilation until the assertions, and with them the constants, are revised.
-The second argument of each root is the size of its struct: a shorter block reads as absent.
+`SubsTotalModel.decode` is unchanged. The values Kotlin uses stay asserted in `chat_model.h`, and the readers'
+fixture test checks them against the bytes that C writes (section 7).
 
 ### 1.6 The apps' runtime, handwritten
 
+A root holds its decoded value. The value is decoded in a pass, while its cell's R is set, because the writer writes
+in place once R is clear:
+
 ```kotlin
 // K/model/ModelStore.kt
-class ModelBlock(private val buffer: ByteBuffer, private val base: Int, val size: Int) {
-  fun long(off: Int): Long = buffer.getLong(base + off)
-  fun byte(off: Int): Byte = buffer.get(base + off)
-}
-
 abstract class ModelRoot<T : Any>(val type: Int, private val recordSize: Int) {
-  internal val version = mutableIntStateOf(0)
-  private var cachedVersion = -1
-  private var cached: T? = null
+  var value: T? by mutableStateOf(null)
+    private set
   init { ModelStore.roots[type] = this }
-  protected fun read(decode: (ModelBlock) -> T): T? {
-    assert(isMainThread())
-    val v = version.intValue
-    if (v != cachedVersion) {
-      cached = ModelStore.block(type, 0)?.takeIf { it.size >= recordSize }?.let(decode)
-      cachedVersion = v
-    }
-    return cached
+  abstract fun decode(b: ModelBlock): T
+  internal fun update(b: ModelBlock) {
+    value = if (b.size >= recordSize) decode(b) else null
   }
 }
 
-// K/model/SimpleXAPI.kt, beside SMPServerSubs
-@Serializable data class SubsTotal(val subs: SMPServerSubs, val hasSession: Boolean)
+object ModelStore {
+  internal val roots = HashMap<Int, ModelRoot<*>>()
+  private val chunks = HashMap<Int, ArrayList<ByteBuffer>>()   // by type, then chunk number
+
+  fun attach() {                         // main thread, when the chat starts with model=on
+    roots.keys.forEach { chatModelObserve(it, 0) }
+  }
+
+  fun detach() {
+    roots.keys.forEach { chatModelUnobserve(it, 0) }
+  }
+
+  fun pass(): Boolean {                  // main thread, at most once per frame; true when the next frame needs one
+    val r = chatModelPassBegin(PASS_BUDGET_NS, IntArray(roots.size) { chunks[it]?.size ?: 0 }) ?: return false
+    ...                                  // new chunk buffers appended by type
+    Snapshot.withMutableSnapshot {
+      for each read (type, chunk, off, size): roots[type]?.update(ModelBlock(chunks[type][chunk], off, size))
+    }
+    chatModelPassEnd()
+    return again
+  }
+}
 ```
 
 ```swift
-// I/Shared/Model/ModelStore.swift; main-thread use is asserted at run time, as in Kotlin, without @MainActor,
-// so that the C callback and the views of the iOS 15 target call it without isolation checks
-struct ModelBlock {
-    let base: UnsafeRawPointer
-    let size: Int
-}
-
-protocol AnyModelRoot: AnyObject {
-    func changed()
-}
-
-class ModelRoot<T>: ObservableObject, AnyModelRoot {
-    let type: Int
-    private let recordSize: Int
-    private let decode: (UnsafeRawPointer) -> T
-    private var version = 0
-    private var cachedVersion = -1
-    private var cached: T?
-
-    init(_ type: Int, _ recordSize: Int, _ decode: @escaping (UnsafeRawPointer) -> T) {
-        self.type = type
-        self.recordSize = recordSize
-        self.decode = decode
-        ModelStore.roots[type] = self
+// I/Shared/Model/ModelStore.swift; main-thread use asserted at run time, as before
+class ModelRoot<T>: ObservableObject {
+    @Published private(set) var value: T?
+    ...
+    func update(_ p: UnsafeRawPointer, _ size: Int) {
+        value = size >= recordSize ? decode(p) : nil
     }
+}
 
-    var value: T? {
-        assert(Thread.isMainThread)
-        if version != cachedVersion {
-            cached = ModelStore.block(type, 0).flatMap { $0.size >= recordSize ? decode($0.base) : nil }
-            cachedVersion = version
+enum ModelStore {
+    static func pass() -> Bool {
+        var reads: UnsafePointer<chat_model_read>?
+        var count: Int32 = 0
+        let again = chat_model_pass_begin(passBudgetNs, &reads, &count) == 1
+        for i in 0..<Int(count) {                  // each read's pointer: chat_model_chunk(type, chunk) + off
+            ...
         }
-        return cached
-    }
-
-    func changed() {
-        objectWillChange.send()
-        version += 1
+        chat_model_pass_end()
+        return again
     }
 }
-
-final class SubsTotalModel: ModelRoot<SubsTotal> {
-    static let shared = SubsTotalModel(Int(CHAT_MODEL_TYPE_SUBS_TOTAL), MemoryLayout<chat_model_subs_total>.size, SubsTotalModel.decode)
-
-    static func decode(_ p: UnsafeRawPointer) -> SubsTotal {
-        let t = p.load(as: chat_model_subs_total.self)
-        return SubsTotal(subs: SMPServerSubs(ssActive: Int(t.subs.active), ssPending: Int(t.subs.pending)), hasSession: t.has_session != 0)
-    }
-}
-
-// I/Shared/Model/AppAPITypes.swift, beside SMPServerSubs
-struct SubsTotal: Codable { var subs: SMPServerSubs; var hasSession: Bool }
 ```
 
-## 2. The store and its swap
+The pass runs at most once per frame, requested on a wake or after a pass that returned 1:
 
-One store per process, created by the first `chat_model_open`. Each version has its own chunks, its own directory,
-its own index per type and its own blocks; a block's offsets are relative to the block, so a block is copied
-between versions byte for byte. Chunks never move; a chunk is freed only in the back version.
+| Platform | Wake | Frame |
+|---|---|---|
+| Android | the eventfd on the main looper, as now | `Choreographer.postFrameCallback`, the pass in the callback |
+| desktop | the waiter thread, as now, sends to a conflated channel | a `LaunchedEffect` of the window receives it and runs the pass in `withFrameNanos` |
+| iOS | `dispatch_async_f` to the main queue, as now | a `CADisplayLink`, resumed on a wake and paused after a pass that returned 0 |
 
-### 2.1 Writer: `chat_model_apply(writes, count, blocks)`, a safe call
+`PASS_BUDGET_NS` is 4 ms. The JNI functions, in both JNI files:
 
-1. Validate every write: an unknown type or operation returns -1 before any change.
-2. While `swapRequested` is set and for at most 16 iterations, sleep 1 ms; then clear `swapRequested`.
-   A requested swap is waited for at most one frame period per request, so a burst of batches never keeps
-   the old version on screen. On Windows a 1 ms `Sleep` lasts until the next timer tick, 15.6 ms by default,
-   so the wait there is one or two ticks.
-3. Lock. A closed store returns -2.
-4. If `exchanged`: for each key in `copy`, copy the front's block into the back, or delete it in the back
-   when the front has none; empty `copy`; clear `exchanged`.
-5. For each write: a PUT whose bytes equal the back's block is dropped; any other PUT replaces the block
-   (in place when its size class is the same, otherwise in a new block, the old one freed);
-   a DELETE of an absent key is dropped; any other DELETE frees the block and removes its index entry.
-   The key of each write not dropped is added to `changed`.
-6. Note whether `changed` is not empty; unlock.
-7. If `changed` was not empty and `EXCHANGE(&wakePending, true)` returned false: wake (section 2.5).
-   The wake is posted also after a batch whose writes are all dropped, for the changes of earlier batches,
-   so a swap refused while that batch held the lock is followed by another.
+| Kotlin | C |
+|---|---|
+| `chatModelObserve(type: Int, id: Long): Int` | `chat_model_observe` |
+| `chatModelUnobserve(type: Int, id: Long): Int` | `chat_model_unobserve` |
+| `chatModelPassBegin(budgetNs: Long, known: IntArray): Array<Any?>?` | `chat_model_pass_begin`; element 0 a `LongArray`: the return value, the count of reads, each type's count of chunks, then type, chunk, offset and size of each read; then a direct `ByteBuffer` for each chunk numbered at or above `known[type]`, by type, then chunk number |
+| `chatModelPassEnd()` | `chat_model_pass_end` |
 
-### 2.2 Main thread: `chat_model_swap()`, never waits
+`chatModelSwap` goes. Kotlin passes the count of chunks it holds per type, so that the JNI functions keep no state
+across a desktop UI reload.
 
-1. On Linux, when the eventfd exists, drain it with a non-blocking read; then `STORE(&wakePending, false)`.
-   A wake posted after the drain sets the eventfd again, so the looper calls the listener again.
-2. Try the lock. When it is held: `STORE(&swapRequested, true)`, return -1.
-   A wake is posted at step 7 of the batch that holds it, as the pending wake was cleared at step 1,
-   so a new swap follows.
-3. When `changed` is empty: clear `swapRequested`, unlock, return 0.
-4. `front = 1 - front`; add `changed` to `copy`; `exchanged = true`; copy `changed` into `notified`; empty `changed`;
-   clear `swapRequested`; unlock; return 1.
+## 2. The store and its cells
 
-After 1, in the same turn: Kotlin refreshes its chunk buffers of the new front and raises the version
-of each root in `notified` in one `Snapshot.withMutableSnapshot`; Swift calls `changed()` of each root in `notified`.
+One store per process, created by the first `chat_model_open`. Each type has its cells and its arena of 64 KiB
+chunks; a value is written in place, once, and read in place.
+
+### 2.1 The cell
 
 ```mermaid
-sequenceDiagram
-  participant A as Agent (TVars)
-  participant W as Writer thread
-  participant S as Store (C)
-  participant T as Desktop waiter
-  participant M as Main thread
-  participant V as Indicator
-  A->>W: currentSubs or smpClients written; the STM transaction runs again
-  W->>W: currentSubsTotal differs from the totals the writer wrote last
-  W->>S: chat_model_put_subs_total: struct zeroed and filled; chat_model_apply: lock, catch-up, PUT, unlock
-  S->>T: wakeSeq + 1 (Android: eventfd to the main looper; iOS: dispatch_async_f to the main queue)
-  T->>M: swap launched on Dispatchers.Main
-  M->>S: chat_model_swap: wakePending false, trylock, exchange, notified, unlock
-  M->>M: chunk buffers of the front; SubsTotalModel.version + 1
-  V->>M: recomposition: SubsTotalModel.value decoded once from the front
+stateDiagram-v2
+  [*] --> Free
+  Free --> Writing: 1 write begins, W 0 to 1 while R is 0
+  Writing --> Free: 2 write ends, W cleared, C set, wake if O
+  Free --> Reading: 3 read begins, R set, W was 0
+  Reading --> Free: 4 read ends, R and C cleared
+  Writing --> ReadDeferred: 3 read begins, R set, W was 1
+  ReadDeferred --> Reading: 2 write ends, W cleared, C set
+  Reading --> Reading: 3 again, the deferred read decodes; 1 fails, the writer retries the cell later
+  ReadDeferred --> ReadDeferred: 3 again, skipped one more frame
 ```
 
-When the lock is held at a swap:
+| State | W | R |
+|---|---|---|
+| Free | 0 | 0 |
+| Writing | 1 | 0 |
+| Reading: decoding, or a read deferred to this pass | 0 | 1 |
+| Read deferred: the frame keeps the previous value; no new write can begin | 1 | 1 |
 
-```mermaid
-sequenceDiagram
-  participant W as Writer
-  participant S as Store
-  participant M as Main thread
-  W->>S: batch k: lock
-  M->>S: swap: wakePending false; trylock fails; swapRequested true; -1
-  W->>S: batch k: unlock; changed not empty, wakePending false -> true: wake posted
-  M->>S: swap: trylock; exchange; swapRequested false; 1
-  W->>S: batch k + 1: no wait; lock; catch-up of copy
-```
+| Operation, one atomic step | Free | Writing | Reading | Read deferred |
+|---|---|---|---|---|
+| 1 write begins: CAS W 0 to 1, only while R is 0 | Writing; the value written in place, or into a new block when its size class changes, the old block freed at once | cannot happen: one writer per cell | fails: the writer writes its other cells, then retries this one | cannot happen |
+| 2 write ends: clear W and set C, returning O | cannot happen | Free; wake if O was set | cannot happen | Reading; read at the next pass |
+| 3 read begins: set R, returning W | Reading; decode | Read deferred; the cell goes on the deferred list | Reading; decode: the deferred read | Read deferred, one more frame |
+| 4 read ends: clear R and C | cannot happen | cannot happen | Free | cannot happen |
+| observe: set O; the next pass reads the cell whatever C is | | | | |
+| stop observing: clear O; a deferred read is ended at the next pass with W clear, without decoding: R cleared, C kept | | | | |
+| delete: a write that sets the value absent and raises `gen` | | | | |
 
-### 2.3 Rules
+Every step is an atomic read-modify-write with acquire and release order, so the bytes of a value written under W
+are seen by the read that follows, and the bytes read under R are read before the next write begins. Operation 2 is a
+CAS loop, as it clears one bit and sets another in one step.
 
-- A swap is made only with a non-empty `changed`, so an older version is never shown again.
-- Between two swaps there is always a batch, and `copy` is emptied by its catch-up; no change is lost in either version.
-- After a refused swap, a wake follows while `changed` is not empty.
-- The apps resolve an entity by its id in the front's index; a deleted entity reads as absent,
-  and a block reused for another entity is never read for the deleted one.
-- `notified` is written only by the swap; the next batch does not touch it.
-- A chunk freed in the back and a new chunk at its number have different ids; the apps replace that buffer
-  at the next swap.
-- No Haskell code runs under the lock: steps 3 to 6 are C, and the writer's Haskell work precedes the call.
-- The main thread waits for no lock of the store: it only tries the swap lock.
-- Each desktop waiter keeps its own counts of wakes and cancels, so a stopped waiter and the one started after it
-  both see every wake and every cancel, and only the stopped one ends at a cancel.
+### 2.2 Writer: `chat_model_apply(writes, count, blocks)`, a safe call
 
-### 2.4 Memory of a version
+1. Validate every write: an unknown type, an id other than 0 or an unknown operation returns -1 before any write;
+   a closed store returns -2.
+2. For each write, in its order:
+   - a PUT whose bytes equal the cell's value is dropped, as now;
+   - 1; when it fails, the write is set aside;
+   - the value written in place, or into a new block of the type's arena when its size class changes, the old block
+     freed at once; a DELETE sets the value absent and raises `gen`;
+   - 2; its O noted.
+3. The writes set aside are retried in their order, with `sched_yield` and then 100 µs sleeps between rounds, until
+   each one's 1 succeeds. A read holds R for one decode, or until the next frame after a deferred read, so a write
+   waits at most about one frame.
+4. If any write's 2 returned O: wake (section 2.4).
 
-```c
-static uint8_t *at(version *v, loc l) { return v->chunks[l.chunk].base + l.off; }
+`chat_model_put_subs_total` builds one PUT of the zeroed and filled struct and calls `chat_model_apply`. No Haskell
+code runs while W is held: the safe call is all C.
 
-static uint32_t class_of(uint32_t size) {                 // 0 < size <= 32 KiB
-  uint32_t k = 0;
-  while ((16u << k) < size) k++;
-  return k;
-}
+### 2.3 Main thread
 
-static bool same_capacity(uint32_t a, uint32_t b) {
-  return a > CHAT_MODEL_CHUNK_SIZE / 2 || b > CHAT_MODEL_CHUNK_SIZE / 2 ? a == b : class_of(a) == class_of(b);
-}
+`chat_model_observe(type, id)`: set O; mark the cell for a read at the next pass, whatever C is; wake, so that the
+app requests a frame.
 
-static uint32_t new_chunk(version *v, uint32_t size) {
-  uint32_t n = 0;
-  while (n < v->nchunks && v->chunks[n].id != 0) n++;     // a freed number is reused
-  if (n == v->nchunks) {
-    if (v->nchunks == v->capchunks) {
-      v->capchunks = v->capchunks ? 2 * v->capchunks : 8;
-      v->chunks = realloc(v->chunks, v->capchunks * sizeof(chunk));
-      if (v->chunks == NULL) abort();
-    }
-    v->nchunks++;
-  }
-  uint8_t *base = calloc(1, size);                         // aligned to at least 8 bytes on every target
-  if (base == NULL) abort();
-  v->chunks[n] = (chunk){base, size, ++store.nextChunkId};
-  return n;
-}
+`chat_model_unobserve(type, id)`: clear O and the cell's forced read. A deferred read of the cell stays on the list
+until the next pass with W clear, which ends it without decoding: R cleared, C kept.
 
-static loc alloc_block(version *v, uint32_t size) {       // zero-filled
-  if (size > CHAT_MODEL_CHUNK_SIZE / 2) return (loc){new_chunk(v, size), 0};
-  uint32_t k = class_of(size), cap = 16u << k;
-  loc l = v->free[k];
-  if (l.chunk != NO_CHUNK) {
-    memcpy(&v->free[k], at(v, l), sizeof(loc));
-    memset(at(v, l), 0, cap);
-    return l;
-  }
-  if (v->bumpChunk == NO_CHUNK || v->bumpOff + cap > CHAT_MODEL_CHUNK_SIZE) {
-    v->bumpChunk = new_chunk(v, CHAT_MODEL_CHUNK_SIZE);
-    v->bumpOff = 0;
-  }
-  l = (loc){v->bumpChunk, v->bumpOff};
-  v->bumpOff += cap;
-  return l;
-}
+`chat_model_pass_begin(budgetNs, &reads, &count)`:
+1. `wakePending` false; drain the eventfd on Linux.
+2. Each deferred cell: 3. If W was 1, it stays deferred. Otherwise its read opens, or, when O is clear, its R is
+   cleared at once, C kept.
+3. Each observed cell not on the deferred list, with C set or a forced read, from `scanFrom`, while the pass is within
+   `budgetNs`: 3. If W was 1, the cell goes on the deferred list. Otherwise its read opens.
+4. Return the open reads, and 1 when a cell is deferred or left by the budget.
 
-static void free_block(version *v, loc l, uint32_t size) {
-  if (size > CHAT_MODEL_CHUNK_SIZE / 2) {
-    free(v->chunks[l.chunk].base);
-    v->chunks[l.chunk] = (chunk){NULL, 0, 0};
-    return;
-  }
-  uint32_t k = class_of(size);
-  memcpy(at(v, l), &v->free[k], sizeof(loc));
-  v->free[k] = l;
-}
+`chat_model_pass_end()`: 4 on each open read.
 
-static uint32_t slot_of(int64_t id, uint32_t mask) {
-  return (uint32_t)(((uint64_t)id * 0x9E3779B97F4A7C15ull) >> 32) & mask;
-}
+The app decodes between the two calls and notifies the views of the changed values.
 
-static chat_model_table *table_of(version *v, uint32_t type) {
-  return &((chat_model_directory *)at(v, (loc){0, 0}))->tables[type];
-}
+### 2.4 Wake
 
-static chat_model_entry *entries_of(version *v, chat_model_table *t) {
-  return (chat_model_entry *)at(v, (loc){t->chunk, t->off});
-}
+`wake()`: if `EXCHANGE(&wakePending, true)` returned false, signal the main thread, as now: `wakeSeq` + 1 and a
+broadcast for the desktop waiter, the eventfd on Linux, `dispatch_async_f` on Apple. A write of a cell nobody observes
+never wakes. `chat_model_open` and `chat_model_close` wake no more: a store with no change has no pass to make.
 
-static chat_model_entry *index_find(version *v, uint32_t type, int64_t id) {
-  chat_model_table *t = table_of(v, type);
-  chat_model_entry *es = entries_of(v, t);
-  for (uint32_t s = slot_of(id, t->mask);; s = (s + 1) & t->mask) {
-    if (!es[s].used) return NULL;
-    if (es[s].id == id) return &es[s];
-  }
-}
+### 2.5 Rules
 
-static void index_grow(version *v, uint32_t type) {
-  chat_model_table *t = table_of(v, type);
-  uint32_t cap = 2 * (t->mask + 1);
-  loc nl = alloc_block(v, cap * sizeof(chat_model_entry));
-  chat_model_entry *old = entries_of(v, t), *es = (chat_model_entry *)at(v, nl);
-  for (uint32_t i = 0; i <= t->mask; i++) {
-    if (!old[i].used) continue;
-    uint32_t s = slot_of(old[i].id, cap - 1);
-    while (es[s].used) s = (s + 1) & (cap - 1);
-    es[s] = old[i];
-  }
-  free_block(v, (loc){t->chunk, t->off}, (t->mask + 1) * sizeof(chat_model_entry));
-  *t = (chat_model_table){nl.chunk, nl.off, cap - 1, t->count};
-}
+| Case | Outcome |
+|---|---|
+| torn read | none: W and R exclude each other |
+| writer starved | R is held for one decode, or until the next pass after a deferred read: a write waits at most about one frame |
+| reader starved | a deferred read blocks new writes of its cell, so the cell's update is skipped at most one frame |
+| lost change | C is set at a write's end and cleared only while R is held |
+| lost wake | operation 2 returns O in the step that sets C; a new observer sets O, and its first read is forced |
+| main thread blocked | never: it sets and clears bits, and a pass stops at its budget |
+| writes nobody observes | never wait; no wake; no main-thread work |
+| an observed cell written often | one read per frame |
+| many observed cells changed at once | a pass reads within its budget; the rest keep C, and the next frame continues from `scanFrom` |
+| observer gone while its read is deferred | the read ends at the next pass with W clear, without decoding |
+| writer paused by the OS while W is held | the cell's update is skipped until the write ends; the main thread never waits |
+| global bottleneck | none: a byte per cell; one wake flag per main thread |
 
-static void index_put(version *v, uint32_t type, int64_t id, loc l, uint32_t size) {   // id absent
-  if (2 * (table_of(v, type)->count + 1) > table_of(v, type)->mask + 1) index_grow(v, type);
-  chat_model_table *t = table_of(v, type);
-  chat_model_entry *es = entries_of(v, t);
-  uint32_t s = slot_of(id, t->mask);
-  while (es[s].used) s = (s + 1) & t->mask;
-  es[s] = (chat_model_entry){id, l.chunk, l.off, size, 1};
-  t->count++;
-}
+### 2.6 Memory
 
-static void index_del(version *v, uint32_t type, chat_model_entry *e) {   // backward shift
-  chat_model_table *t = table_of(v, type);
-  chat_model_entry *es = entries_of(v, t);
-  uint32_t hole = (uint32_t)(e - es);
-  for (uint32_t j = (hole + 1) & t->mask; es[j].used; j = (j + 1) & t->mask) {
-    uint32_t home = slot_of(es[j].id, t->mask);
-    if (((j - home) & t->mask) >= ((j - hole) & t->mask)) {
-      es[hole] = es[j];
-      hole = j;
-    }
-  }
-  es[hole] = (chat_model_entry){0};
-  t->count--;
-}
-
-static bool put(version *v, uint32_t type, int64_t id, const uint8_t *bytes, uint32_t size) {
-  chat_model_entry *e = index_find(v, type, id);
-  if (e != NULL && e->size == size && memcmp(at(v, (loc){e->chunk, e->off}), bytes, size) == 0) return false;
-  if (e != NULL && same_capacity(e->size, size)) {
-    memcpy(at(v, (loc){e->chunk, e->off}), bytes, size);
-    e->size = size;
-    return true;
-  }
-  loc l = alloc_block(v, size);
-  memcpy(at(v, l), bytes, size);
-  if (e == NULL) {
-    index_put(v, type, id, l, size);
-  } else {
-    free_block(v, (loc){e->chunk, e->off}, e->size);
-    *e = (chat_model_entry){id, l.chunk, l.off, size, 1};
-  }
-  return true;
-}
-
-static bool del(version *v, uint32_t type, int64_t id) {
-  chat_model_entry *e = index_find(v, type, id);
-  if (e == NULL) return false;
-  free_block(v, (loc){e->chunk, e->off}, e->size);
-  index_del(v, type, e);
-  return true;
-}
-
-static void create_version(version *v, uint32_t typeCount) {
-  *v = (version){0};
-  for (int k = 0; k < CLASS_COUNT; k++) v->free[k] = (loc){NO_CHUNK, 0};
-  v->bumpChunk = NO_CHUNK;
-  loc d = alloc_block(v, sizeof(chat_model_directory) + typeCount * sizeof(chat_model_table));   // chunk 0, offset 0
-  ((chat_model_directory *)at(v, d))->typeCount = typeCount;
-  for (uint32_t t = 0; t < typeCount; t++) {
-    loc l = alloc_block(v, 16 * sizeof(chat_model_entry));
-    *table_of(v, t) = (chat_model_table){l.chunk, l.off, 15, 0};
-  }
-}
-
-static void keys_add(keyset *s, chat_model_key k) {
-  if (2 * (s->count + 1) > s->cap) {
-    uint32_t cap = s->cap ? 2 * s->cap : 16;
-    keyset n = {calloc(cap, sizeof(chat_model_key)), 0, cap};
-    if (n.keys == NULL) abort();
-    for (uint32_t i = 0; i < s->cap; i++)
-      if (s->keys[i].used) keys_add(&n, s->keys[i]);
-    free(s->keys);
-    *s = n;
-  }
-  for (uint32_t i = slot_of(k.id ^ k.type, s->cap - 1);; i = (i + 1) & (s->cap - 1)) {
-    if (!s->keys[i].used) {
-      s->keys[i] = (chat_model_key){k.type, 1, k.id};
-      s->count++;
-      return;
-    }
-    if (s->keys[i].type == k.type && s->keys[i].id == k.id) return;
-  }
-}
-
-static void keys_clear(keyset *s) {
-  if (s->keys != NULL) memset(s->keys, 0, s->cap * sizeof(chat_model_key));
-  s->count = 0;
-}
-
-static void notified_add(chat_model_key k) {               // the main thread only
-  if (store.notifiedCount == store.notifiedCap) {
-    store.notifiedCap = store.notifiedCap ? 2 * store.notifiedCap : 16;
-    store.notified = realloc(store.notified, store.notifiedCap * sizeof(chat_model_key));
-    if (store.notified == NULL) abort();
-  }
-  store.notified[store.notifiedCount++] = k;
-}
-```
-
-- `alloc_block` never moves a chunk: only the `chunks` array of the back grows, and it is read by the main thread
-  only for the front (`chat_model_chunk`). Pointers into chunks stay valid across `alloc_block`.
-- 64 KiB chunks stay while the store exists; a block over 32 KiB has a chunk of its own, freed with the block.
-- A failed allocation aborts the process, as the runtime does when its heap cannot grow.
-
-### 2.5 The functions
-
-```c
-static void wake(void) {
-  lock(&store.wakeLock);
-  store.wakeSeq++;
-  cond_broadcast(&store.wakeCond);
-#ifdef __APPLE__
-  void (*swap)(void *) = store.mainQueueSwap;
-#endif
-#ifdef __linux__
-  int fd = LOAD(&store.eventFd);
-#endif
-  unlock(&store.wakeLock);
-#ifdef __APPLE__
-  if (swap != NULL) dispatch_async_f(dispatch_get_main_queue(), NULL, swap);
-#endif
-#ifdef __linux__
-  if (fd >= 0) eventfd_write(fd, 1);
-#endif
-}
-
-int chat_model_apply(const chat_model_write *writes, uint32_t count, const uint8_t *blocks) {
-  uint32_t typeCount = LOAD(&store.typeCount);
-  for (uint32_t i = 0; i < count; i++)
-    if (writes[i].type >= typeCount || (writes[i].op != CHAT_MODEL_PUT && writes[i].op != CHAT_MODEL_DELETE)) return -1;
-  for (int i = 0; i < 16 && LOAD(&store.swapRequested); i++) sleep_us(1000);
-  STORE(&store.swapRequested, false);
-  lock(&store.lock);
-  if (!store.writerOpen) {
-    unlock(&store.lock);
-    return -2;
-  }
-  version *front = &store.v[store.front], *back = &store.v[1 - store.front];
-  if (store.exchanged) {
-    for (uint32_t i = 0; i < store.copy.cap; i++) {
-      chat_model_key k = store.copy.keys[i];
-      if (!k.used) continue;
-      chat_model_entry *e = index_find(front, k.type, k.id);
-      if (e != NULL) put(back, k.type, k.id, at(front, (loc){e->chunk, e->off}), e->size);
-      else del(back, k.type, k.id);
-    }
-    keys_clear(&store.copy);
-    store.exchanged = false;
-  }
-  for (uint32_t i = 0; i < count; i++) {
-    const chat_model_write *w = &writes[i];
-    bool written = w->op == CHAT_MODEL_PUT ? put(back, w->type, w->id, blocks + w->off, w->size) : del(back, w->type, w->id);
-    if (written) keys_add(&store.changed, (chat_model_key){w->type, 1, w->id});
-  }
-  store.applyCount++;
-  uint32_t delay = LOAD(&store.testLockDelayUs);
-  if (delay > 0) sleep_us(delay);
-  bool pending = store.changed.count > 0;
-  unlock(&store.lock);
-  if (pending && !EXCHANGE(&store.wakePending, true)) wake();
-  return 0;
-}
-
-int chat_model_swap(void) {
-#ifdef __linux__
-  int fd = LOAD(&store.eventFd);
-  uint64_t count;
-  if (fd >= 0 && read(fd, &count, sizeof count) != sizeof count) count = 0;   // EAGAIN when no wake is pending
-#endif
-  STORE(&store.wakePending, false);
-  if (!try_lock(&store.lock)) {
-    STORE(&store.swapRequested, true);
-    return -1;
-  }
-  int r = 0;
-  if (store.changed.count > 0) {
-    store.front = 1 - store.front;
-    store.notifiedCount = 0;
-    for (uint32_t i = 0; i < store.changed.cap; i++) {
-      if (!store.changed.keys[i].used) continue;
-      keys_add(&store.copy, store.changed.keys[i]);
-      notified_add(store.changed.keys[i]);
-    }
-    keys_clear(&store.changed);
-    store.exchanged = true;
-    r = 1;
-  }
-  STORE(&store.swapRequested, false);
-  unlock(&store.lock);
-  return r;
-}
-
-int chat_model_open(uint32_t typeCount) {
-  lock(&store.lock);
-  uint32_t current = LOAD(&store.typeCount);
-  int r = store.writerOpen ? -1 : current != 0 && current != typeCount ? -2 : 0;
-  if (r == 0) {
-    if (current == 0) {
-      create_version(&store.v[0], typeCount);
-      create_version(&store.v[1], typeCount);
-      store.front = 0;
-      STORE(&store.typeCount, typeCount);
-    }
-    store.writerOpen = true;
-  }
-  bool pending = store.changed.count > 0;
-  unlock(&store.lock);
-  if (pending && !EXCHANGE(&store.wakePending, true)) wake();      // after a swap refused during the open
-  return r;
-}
-
-void chat_model_close(void) {
-  lock(&store.lock);
-  store.writerOpen = false;
-  uint32_t delay = LOAD(&store.testLockDelayUs);
-  if (delay > 0) sleep_us(delay);
-  bool pending = store.changed.count > 0;
-  unlock(&store.lock);
-  if (pending && !EXCHANGE(&store.wakePending, true)) wake();      // after a swap refused during the close
-}
-
-int chat_model_put_subs_total(int64_t id, int64_t active, int64_t pending, int has_session) {
-  chat_model_subs_total t;
-  memset(&t, 0, sizeof t);                                                     // put compares whole blocks
-  t.subs.active = active;
-  t.subs.pending = pending;
-  t.has_session = has_session != 0;
-  chat_model_write w = {CHAT_MODEL_TYPE_SUBS_TOTAL, CHAT_MODEL_PUT, id, 0, sizeof t};
-  return chat_model_apply(&w, 1, (const uint8_t *)&t);
-}
-
-char *chat_model_front_block(int type, long long id, int *size) {              // the main thread only
-  if (type < 0 || (uint32_t)type >= LOAD(&store.typeCount)) return NULL;
-  version *v = &store.v[store.front];
-  chat_model_entry *e = index_find(v, (uint32_t)type, id);
-  if (e == NULL) return NULL;
-  *size = (int)e->size;
-  return (char *)at(v, (loc){e->chunk, e->off});
-}
-
-int chat_model_front(void) { return (int)store.front; }
-
-int chat_model_chunk_count(int version) {
-  return LOAD(&store.typeCount) == 0 || (uint32_t)version > 1 ? 0 : (int)store.v[version].nchunks;
-}
-
-char *chat_model_chunk(int version, int n, int *size, int *id) {
-  if (chat_model_chunk_count(version) <= n || n < 0) return NULL;
-  chunk c = store.v[version].chunks[n];
-  *size = (int)c.size;
-  *id = (int)c.id;
-  return (char *)c.base;
-}
-
-char *chat_model_notified(int *count) {
-  *count = (int)store.notifiedCount;
-  return (char *)store.notified;
-}
-
-int chat_model_wait(int64_t *seenWake, int64_t *seenCancel) {
-  lock(&store.wakeLock);
-  while (store.wakeSeq == *seenWake && store.cancelSeq == *seenCancel) cond_wait(&store.wakeCond, &store.wakeLock);
-  int woken = store.wakeSeq != *seenWake;
-  *seenWake = store.wakeSeq;
-  *seenCancel = store.cancelSeq;
-  unlock(&store.wakeLock);
-  return woken;
-}
-
-void chat_model_wait_cancel(void) {
-  lock(&store.wakeLock);
-  store.cancelSeq++;
-  cond_broadcast(&store.wakeCond);
-  unlock(&store.wakeLock);
-}
-
-#ifdef __APPLE__
-void chat_model_wake_main_queue(void (*swap)(void *)) {
-  lock(&store.wakeLock);
-  store.mainQueueSwap = swap;
-  unlock(&store.wakeLock);
-  dispatch_async_f(dispatch_get_main_queue(), NULL, swap);
-}
-#endif
-
-#ifdef __linux__
-int chat_model_event_fd(void) {
-  lock(&store.wakeLock);
-  int fd = LOAD(&store.eventFd);
-  if (fd < 0) {
-    fd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
-    STORE(&store.eventFd, fd);
-  }
-  unlock(&store.wakeLock);
-  return fd;
-}
-#endif
-
-void simplex_model_test_lock_delay(uint32_t us) { STORE(&store.testLockDelayUs, us); }
-
-void simplex_model_test_reset(void) {                  // the store as before the first chat_model_open
-  lock(&store.lock);
-  for (int i = 0; i < 2; i++) {
-    for (uint32_t n = 0; n < store.v[i].nchunks; n++) free(store.v[i].chunks[n].base);
-    free(store.v[i].chunks);
-    store.v[i] = (version){0};
-  }
-  free(store.changed.keys);
-  free(store.copy.keys);
-  store.changed = (keyset){0};
-  store.copy = (keyset){0};
-  store.notifiedCount = 0;
-  store.exchanged = false;
-  store.writerOpen = false;
-  store.front = 0;
-  STORE(&store.typeCount, 0);
-  STORE(&store.wakePending, false);
-  STORE(&store.swapRequested, false);
-  unlock(&store.lock);
-}
-
-uint64_t simplex_model_test_apply_count(void) {
-  lock(&store.lock);
-  uint64_t n = store.applyCount;
-  unlock(&store.lock);
-  return n;
-}
-```
-
-- Before the first `chat_model_open`, the store is the zero-initialised static above: `chat_model_swap` returns 0,
-  `chat_model_front` 0, `chat_model_chunk_count` 0, `chat_model_chunk` and `chat_model_front_block` NULL,
-  `chat_model_notified` a count of 0, `chat_model_apply` and `chat_model_put_subs_total` -1 or -2;
-  `chat_model_wait` returns at once for counts that differ from the store's, and otherwise waits.
-- A waiter passes the counts of its last return, so a cancel made between its check of its stop flag and its wait
-  ends that wait. A waiter of a stopped UI and the waiter of the next UI both see every wake (section 4.4).
-- `chat_model_wake_main_queue` posts one swap, which clears a wake left pending while no callback was registered.
-- The eventfd is created once per process and never closed; its count is reset by the read at step 1 of each swap,
-  so the app's listener makes no call of its own besides the swap (section 4.4).
-- The test functions are compiled into every core; the apps do not call them.
+Each value is held once, in its type's arena, in a block of its size class: the indicator's 24-byte struct in a
+32-byte block of one 64 KiB chunk. The two versions held each value twice, each version with its own index, and the
+store kept the sets of changed and copied keys; all of these go. Per cell: the state byte, `gen`, the value's place
+and size, 20 bytes in all.
 
 ## 3. The writer
 
@@ -1029,10 +548,12 @@ applyWrites ws =
 The offsets are those of `chat_model_write` (section 1.3); `BU` is `Data.ByteString.Unsafe`.
 
 - The model owns the store: `startModel` opens it once, and only when the open returns 0 does it start every writer
-  and keep their asyncs in `modelWriters`; `stopChatController` cancels every writer, then closes the store, only when
+  and keep their asyncs in `modelWriters`; `stopModel` cancels every writer, then closes the store, only when
   its `modelWriters` holds writers, as the C close is unconditional and a controller whose open was refused must not
   close the store of the controller that holds it. Writers only apply. The rule of one controller stays in C:
   `writerOpen` refuses a second open with -1, and that controller starts no writers.
+- `startModel` and `stopModel` are in `Simplex.Chat.Model`, with the writers; `startChatController` calls
+  `startModel`, and `stopChatController` calls `stopModel` before it disconnects the agent (section 4.2).
 - The writers are an enumeration with an explicit case per writer (`runModelWriter`), not a list of functions,
   so each writer's code is found by its constructor; the indicator's writer is the first.
 - The open and the start of the writers run masked, so a cancel during them is raised once `modelWriters` holds the
@@ -1041,12 +562,15 @@ The offsets are those of `chat_model_write` (section 1.3); `BU` is `Data.ByteStr
   `currentSubs` and `smpClients` (section 4.1) are read, and `retry` is called while the totals equal the last ones
   written; the STM runtime runs the transaction again after a write of any of these variables.
 - The writer keeps the totals it wrote last in its loop, starting empty, so its first transaction writes the totals.
-  After a restart, a write of the bytes already stored is skipped by `put`, with no change and no wake.
+  After a restart, a write of the bytes already stored is dropped by `chat_model_apply`, with no change and no wake.
 - After each write the writer waits 100 ms before its next transaction, so that a burst of changes, such as the
   subscriptions of thousands of connections at a start, is counted once per 100 ms and not once per change,
   as each count reads every session of the agent.
-- `chat_model_put_subs_total` zeroes the struct before it fills it, as the store compares blocks byte for byte,
-  padding included; the block is the struct, 24 bytes, and the store keeps every block 16-aligned in its slots.
+- `chat_model_put_subs_total` zeroes the struct before it fills it, as the store compares values byte for byte,
+  padding included; the value is the struct, 24 bytes, in a 32-byte block.
+- A write of the indicator waits for its cell only while the main thread decodes it, or for one frame after a
+  deferred read (section 2.2); the writer's thread is a Haskell thread in a safe call, so the wait blocks no other
+  Haskell thread.
 - On a synchronous exception, such as a result of `chat_model_put_subs_total` other than 0, the writer logs it and
   ends; it stays ended until the next stop and start of the chat. A writer that continued after a failed write would
   retry it at once, without an STM wait. The cancel at a stop is an asynchronous exception, which is not caught by
@@ -1689,7 +1213,7 @@ with a case in `scripts/ci/test_packages_release.py` that a change of the header
 
 - The aarch64 library takes the core's objects from archives, whose members are linked only when referenced,
   so the foreign exports of `Mobile.hs`, referenced by nothing, are listed with `-u` (flake.nix:425-461).
-  The store needs no such entry: `startChatController` calls `runModelWriter`, so the member of `Simplex.Chat.Model`,
+  The store needs no such entry: `startChatController` calls `startModel`, so the member of `Simplex.Chat.Model`,
   which holds the store's object, is linked, and the version script makes `chat_*` global (flake.nix:157),
   which lld keeps under `--gc-sections` (flake.nix:421). The JNI files' note to add each new function to
   libsimplex.dll.def and flake.nix (`cpp/desktop/simplex-api.c:26-31`) is followed for the .def file.
