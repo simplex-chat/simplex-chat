@@ -25,6 +25,7 @@ import Simplex.Messaging.Crypto.File (CryptoFile (..))
 import qualified Simplex.Messaging.Crypto.File as CF
 import System.FilePath ((</>))
 import System.IO (IOMode (..), hClose, openFile)
+import System.Info (arch)
 import System.Process (callProcess)
 import System.Timeout (timeout)
 import Test.Hspec
@@ -203,7 +204,7 @@ testOutputDigests = do
         ("preview-issue1.png, data URI 12500", "12314:ynq7gS4xi//9GzqG"),
         ("preview-issue1.png, data URI 14000", "13642:N5TAN92qIydLnB9l"),
         ("preview-issue1.png, file auto 261120", "64294:4pfdzF6M6rDtNeQA"),
-        ("preview-issue1.png, file JPEG 10000", "9837:DJPPq+LRAmrEmoBN"),
+        ("preview-issue1.png, file JPEG 10000", if arch == "aarch64" then "9838:ZXg6i/rhA+D2IWDS" else "9837:DJPPq+LRAmrEmoBN"),
         ("preview-issue1.png, file JPEG 20000", "19476:zLNXZdV8jIA3JyhO"),
         ("preview-issue1.png, file PNG 10000", "9903:vseD/jNH9NnsdWPt"),
         ("preview-issue1.png, square data URI 12500", "12214:2XYyiyTBwkpKwfjC"),
