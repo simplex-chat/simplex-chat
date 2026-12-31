@@ -195,6 +195,7 @@ chatDirectTests = do
     it "set message reactions" testSetMessageReactions
   describe "delivery receipts" $ do
     it "should send delivery receipts" testSendDeliveryReceipts
+    it "should keep delivery status when the update of the item status fails" testReceiptItemFailureKeepsDeliveryStatus
     it "should send delivery receipts depending on configuration" testConfigureDeliveryReceipts
     it "should clear receipt overrides of one profile only" testClearReceiptOverridesOfProfile
   describe "link content filter" $ do
@@ -3706,6 +3707,28 @@ testSendDeliveryReceipts ps =
       bob ⩗ "@alice hey"
   where
     cfg = testCfg {showReceipts = True}
+
+testReceiptItemFailureKeepsDeliveryStatus :: HasCallStack => TestParams -> IO ()
+testReceiptItemFailureKeepsDeliveryStatus ps =
+  withNewTestChatCfg ps cfg "alice" aliceProfile $ \alice -> do
+    withNewTestChatCfg ps cfg "bob" bobProfile $ \bob -> do
+      connectUsers alice bob
+      withCCTransaction alice $ \db -> mapM_ (DB.execute_ db) failRcvdItemStatus
+      alice #> "@bob hi"
+      bob <# "alice> hi"
+      alice <##. "chat db error: "
+      withCCTransaction alice (\db -> DB.query_ db "SELECT delivery_status FROM msg_deliveries WHERE delivery_status LIKE 'snd_%' ORDER BY msg_delivery_id DESC LIMIT 1")
+        `shouldReturn` [Only ("snd_sent" :: String)]
+  where
+    cfg = testCfg {showReceipts = True}
+#if defined(dbPostgres)
+    failRcvdItemStatus =
+      [ "CREATE FUNCTION fail_rcvd_item_status() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'rcvd item status'; END $$ LANGUAGE plpgsql",
+        "CREATE TRIGGER fail_rcvd_item_status BEFORE UPDATE OF item_status ON chat_items FOR EACH ROW WHEN (NEW.item_status LIKE 'snd_rcvd%') EXECUTE FUNCTION fail_rcvd_item_status()"
+      ]
+#else
+    failRcvdItemStatus = ["CREATE TRIGGER fail_rcvd_item_status BEFORE UPDATE OF item_status ON chat_items WHEN NEW.item_status LIKE 'snd_rcvd%' BEGIN SELECT RAISE(ABORT, 'rcvd item status'); END"]
+#endif
 
 testConfigureDeliveryReceipts :: HasCallStack => TestParams -> IO ()
 testConfigureDeliveryReceipts ps =
