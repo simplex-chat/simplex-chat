@@ -419,6 +419,7 @@
                   "-optl-Wl,-z,max-page-size=16384"
                   "-optl-Wl,--version-script=${libsimplexExports}"
                   "-optl-Wl,--gc-sections"
+                  "-optl-Wl,--icf=all"
                   "-optl-Wl,--pack-dyn-relocs=android"
                   "-j1"
                 ]
