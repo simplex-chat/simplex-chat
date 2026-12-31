@@ -287,6 +287,7 @@ chatGroupTests = do
     it "cancelled files without text are excluded" testGroupHistoryFileCancelNoText
     it "quoted messages" testGroupHistoryQuotes
     it "reply to deleted message is sent with its quote" testGroupHistoryQuoteDeletedMessage
+    it "reply to fully deleted message is sent with its quote" testGroupHistoryQuoteFullyDeletedMessage
     it "reply to message sent as group quotes the group" testGroupHistoryQuoteAsGroup
     it "reply to moderated message is sent with its quote" testGroupHistoryQuoteModeratedMessage
     it "reply to edited message is sent with the quote members saw" testGroupHistoryQuoteEditedMessage
@@ -8797,6 +8798,57 @@ testGroupHistoryQuoteDeletedMessage =
 
       bob #$> ("/_delete item #1 " <> bobMsgId <> " broadcast", id, "message marked deleted")
       alice <# "#team bob> [marked deleted] hey!"
+
+      connectUsers alice cath
+      addMember "team" alice cath GRAdmin
+      cath ##> "/j team"
+      concurrentlyN_
+        [ alice <## "#team: cath joined the group",
+          cath
+            <### [ "#team: you joined the group",
+                   WithTime "#team alice> > bob hey! [>>]",
+                   "      hello [>>]",
+                   "#team: member bob (Bob) is connected"
+                 ],
+          do
+            bob <## "#team: alice added cath (Catherine) to the group (connecting...)"
+            bob <## "#team: new member cath is connected"
+        ]
+
+      cath ##> "/_get chat #1 count=100"
+      r <- chat' <$> getTermLine cath
+      r `shouldContain` [((0, "hello"), Just (0, "hey!"))]
+      r `shouldNotContain` [((0, "hey!"), Nothing)]
+
+testGroupHistoryQuoteFullyDeletedMessage :: HasCallStack => TestParams -> IO ()
+testGroupHistoryQuoteFullyDeletedMessage =
+  testChat3 aliceProfile bobProfile cathProfile $
+    \alice bob cath -> do
+      createGroup2 "team" alice bob
+
+      alice ##> "/set delete #team on"
+      alice <## "updated group preferences:"
+      alice <## "Full deletion: on"
+      bob <## "alice updated group #team: (signed)"
+      bob <## "updated group preferences:"
+      bob <## "Full deletion: on"
+
+      threadDelay 1000000
+
+      bob #> "#team hey!"
+      alice <# "#team bob> hey!"
+      bobMsgId <- lastItemId bob
+
+      threadDelay 1000000
+
+      alice `send` "> #team @bob (hey) hello"
+      alice <# "#team > bob hey!"
+      alice <## "      hello"
+      bob <# "#team alice!> > bob hey!"
+      bob <## "      hello"
+
+      bob #$> ("/_delete item #1 " <> bobMsgId <> " broadcast", id, "message deleted")
+      alice <# "#team bob> [deleted] hey!"
 
       connectUsers alice cath
       addMember "team" alice cath GRAdmin
