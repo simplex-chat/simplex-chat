@@ -8887,7 +8887,7 @@ testGroupHistoryQuoteAsGroup =
       threadDelay 1000000
 
       alice ##> ("/_send #1 json [{\"quotedItemId\": " <> hiId <> ", \"msgContent\": {\"type\": \"text\", \"text\": \"hello\"}}]")
-      alice <# "#team > alice hi"
+      alice <# "#team > hi"
       alice <## "      hello"
       bob <# "#team alice> > hi"
       bob <## "      hello"
@@ -16427,9 +16427,9 @@ testChannelOwnerQuote ps =
             bob <# "#team> hello from channel"
             [cath, dan, eve] *<# "#team> hello from channel [>>]"
 
-            -- owner quotes own channel message (sender sees own name locally, not a protocol leak)
+            -- owner quotes own channel message
             alice `send` "> #team (hello from) my reply"
-            alice <# "#team > alice hello from channel"
+            alice <# "#team > hello from channel"
             alice <## "      my reply"
             bob <# "#team> > hello from channel"
             bob <## "      my reply"
