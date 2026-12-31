@@ -6,7 +6,7 @@ import Codec.Picture (DynamicImage (..), Image (..), Pixel8, PixelCMYK8, PixelRG
 import Codec.Picture.JPEGTurbo (encodeRGB)
 import Codec.Picture.Jpg (encodeDirectJpegAtQualityWithMetadata, encodeJpegAtQuality)
 import Codec.Picture.Png (encodePng)
-import Codec.Picture.Types (convertImage, extractLumaPlane, pixelFold)
+import Codec.Picture.Types (convertImage, extractLumaPlane)
 import Control.Exception (bracket)
 import Control.Monad (forM, forM_, when)
 import Control.Monad.Except (runExceptT)
@@ -63,9 +63,6 @@ imageTests = do
     it "should decode PNG as JuicyPixels does" testPngDecoding
     it "should refuse malformed PNG and other formats" testPngRefused
   describe "scaling" $ do
-    it "should scale and sharpen as the research code" testScaleResearch
-    it "should keep an image of the same size" testScaleSameSize
-    it "should scale transparency in premultiplied alpha" testScaleTransparency
     it "should crop to the centre square" testCropToSquare
   describe "colour profiles" $ do
     it "should write the Display P3 profile for Display P3 JPEG" testJpegProfile
@@ -420,21 +417,6 @@ iccChunk n count profile = B.pack [fromIntegral n, fromIntegral count] <> profil
 bigEndian :: Int -> Int -> B.ByteString
 bigEndian n v = B.pack [fromIntegral (v `shiftR` (8 * i)) | i <- [n - 1, n - 2 .. 0]]
 
-testScaleResearch :: IO ()
-testScaleResearch = do
-  Right src <- decodeImage <$> B.readFile "tests/fixtures/preview-issue1.png"
-  Right (ImageRGB8 expected) <- decodeImage <$> B.readFile "tests/fixtures/preview-issue1-400x200-sharpened.png"
-  let scaled = scaleRGB8 (convertRGB8 src) (400, 200)
-  imageSize (ImageRGB8 scaled) `shouldBe` (400, 200)
-  pixelFold (\n x y p -> if p == pixelAt expected x y then n else n + 1) (0 :: Int) scaled `shouldBe` 0
-
-testScaleSameSize :: IO ()
-testScaleSameSize = do
-  let rgb = generateImage (\x y -> PixelRGB8 (fromIntegral $ x * 4) (fromIntegral $ y * 5) 128) 64 48
-      rgba = generateImage (\x y -> PixelRGBA8 (fromIntegral $ x * 4) (fromIntegral $ y * 5) 128 (fromIntegral $ x + y)) 64 48
-  imageData (scaleRGB8 rgb (64, 48)) `shouldBe` imageData rgb
-  imageData (scaleRGBA8 rgba (64, 48)) `shouldBe` imageData rgba
-
 testCropToSquare :: IO ()
 testCropToSquare = do
   let pixel :: Int -> Int -> PixelRGB8
@@ -452,18 +434,6 @@ testCropToSquare = do
   imageData rgba `shouldBe` imageData (generateImage (\x y -> rgbaPixel (x + 1) y) 3 3)
   ImageRGB8 square <- pure $ cropToSquare $ ImageRGB8 $ generateImage pixel 4 4
   imageData square `shouldBe` imageData (generateImage pixel 4 4)
-
-testScaleTransparency :: IO ()
-testScaleTransparency = do
-  let scaled = scaleRGBA8 (generateImage pixel 64 64) (40, 40)
-      visible = [p | y <- [0 .. 39], x <- [0 .. 39], let p@(PixelRGBA8 _ _ _ a) = pixelAt scaled x y, a > 0]
-  filter (\(PixelRGBA8 r g b _) -> (r, g, b) /= (255, 0, 0)) visible `shouldBe` []
-  any (\(PixelRGBA8 _ _ _ a) -> a < 255) visible `shouldBe` True
-  where
-    pixel x y
-      | (x - 32) * (x - 32) + (y - 32) * (y - 32) < 400 = PixelRGBA8 255 0 0 255
-      | even (x + y) = PixelRGBA8 0 255 0 0
-      | otherwise = PixelRGBA8 0 0 255 0
 
 testJpegProfile :: IO ()
 testJpegProfile = do

@@ -16,16 +16,14 @@ module Simplex.Chat.Image
     resizeImageDataUri,
     cropToSquare,
     maxDecodeMemoryMB,
-    scaleRGB8,
-    scaleRGBA8,
   )
 where
 
-import Codec.Picture (DynamicImage (..), Image (..), Pixel (..), PixelRGB8, PixelRGBA8, convertRGB8, convertRGBA8, dynamicMap, dynamicPixelMap, generateImage)
+import Codec.Picture (DynamicImage (..), Image (..), Pixel (..), convertRGB8, convertRGBA8, dynamicMap, dynamicPixelMap, generateImage)
 import Codec.Picture.JPEGTurbo (DecodeOptions (DecodeOptions), JpegHeader (..), Scale (..), decodeJpeg, readJpegHeader)
 import qualified Codec.Picture.STBIR as STBIR
 import qualified Codec.Picture.Spng as Spng
-import Control.Exception (mask_)
+import Control.Exception (finally, mask_)
 import Control.Monad (guard, (<=<))
 import Control.Monad.Except (ExceptT (..), runExceptT, throwError)
 import Data.ByteString (ByteString)
@@ -38,15 +36,13 @@ import Data.Int (Int32, Int64)
 import Data.List (sortOn)
 import Data.Maybe (fromMaybe, isJust, listToMaybe)
 import qualified Data.Vector.Storable as VS
-import qualified Data.Vector.Storable.Mutable as VSM
 import Data.Word (Word8)
 import Foreign.C.String (CString, peekCString)
 import Foreign.C.Types (CInt (..), CSize (..))
-import Foreign.Marshal.Alloc (alloca, allocaBytes)
+import Foreign.Marshal.Alloc (alloca, allocaBytes, free)
 import Foreign.Marshal.Utils (fromBool)
 import Foreign.Ptr (Ptr, castPtr, nullPtr)
 import Foreign.Storable (Storable, peek)
-import System.IO.Unsafe (unsafePerformIO)
 
 data ImageFormat = IFJpeg | IFPng
 
@@ -226,29 +222,29 @@ resizeImageDataUri maxSize img = fitImage ImageDataUri (imageFormat img) maxSize
 
 fitImage :: ImageOutput -> ImageFormat -> Int64 -> DynamicImage -> ColourProfile -> IO (Either String LB.ByteString)
 fitImage output format maxSize img profile
-  | dynamicMap (hasSideAbove maxImageSide) img = pure imageDoesNotFit
+  | maxSize <= 0 || dynamicMap (hasSideAbove maxImageSide) img = pure imageDoesNotFit
   | otherwise = maybe (pure imageDoesNotFit) (fitLargest . snd) $ dynamicMap (\i -> displaySize (imageWidth i) (imageHeight i)) img
   where
-    (out, uriPrefix, outputLength) = case output of
-      ImageBytes -> (id, Nothing, id)
-      ImageDataUri -> (toDataUri format, Just $ LB.length $ toDataUri format "", \n -> 4 * ((n + 2) `div` 3))
+    (out, quality, jpegBitsPerPixel, pngBitsPerPixel, uriPrefix, outputLength) = case output of
+      ImageBytes -> (id, 65, 0.9, Nothing, Nothing, id)
+      ImageDataUri -> (toDataUri format, 20, 0.35, Just 8, Just $ LB.length $ toDataUri format "", \n -> 4 * ((n + 2) `div` 3))
     keptProfile = displayP3 <$ guard (profile == CPDisplayP3 && fromIntegral (outputLength $ B.length displayP3) <= maxSize `div` 10)
     fitLargest largest = fmap (out . LB.fromStrict) <$> case format of
-      IFJpeg -> let Image w h samples = convertRGB8 img in fitSamples False (w, h) samples largest
-      IFPng -> let Image w h samples = convertRGBA8 img in fitSamples True (w, h) samples largest
-    fitSamples png (w, h) samples (lw, lh) =
-      VS.unsafeWith samples $ \pixels -> VS.unsafeWith sharpenWeights $ \kernel ->
+      IFJpeg -> let Image w h samples = convertRGB8 img in fitSamples False (Just jpegBitsPerPixel) (w, h) samples largest
+      IFPng -> let Image w h samples = convertRGBA8 img in fitSamples True pngBitsPerPixel (w, h) samples largest
+    fitSamples png firstBitsPerPixel (w, h) samples (lw, lh) =
+      VS.unsafeWith samples $ \pixels -> VS.unsafeWith sharpenKernel $ \kernel ->
         maybe ($ (nullPtr, 0)) BU.unsafeUseAsCStringLen keptProfile $ \(icc, iccSize) ->
           alloca $ \bytesPtr -> alloca $ \sizePtr -> allocaBytes fitErrorLength $ \errorBuf -> mask_ $ do
-            err <- cImageFit pixels (fromIntegral w) (fromIntegral h) (fromBool png) (fromBool $ isJust uriPrefix) (fromMaybe 0 uriPrefix) (fromIntegral lw) (fromIntegral lh) (castPtr icc) (fromIntegral iccSize) maxSize kernel bytesPtr sizePtr errorBuf (fromIntegral fitErrorLength)
+            err <- cImageFit pixels (fromIntegral w) (fromIntegral h) (fromBool png) quality (fromMaybe 0 firstBitsPerPixel) (fromBool $ isJust uriPrefix) (fromMaybe 0 uriPrefix) (fromIntegral lw) (fromIntegral lh) (castPtr icc) (fromIntegral iccSize) maxSize kernel bytesPtr sizePtr errorBuf (fromIntegral fitErrorLength)
             if err == nullPtr
               then do
                 bytes <- peek bytesPtr
                 size <- peek sizePtr
-                Right <$> BU.unsafePackMallocCStringLen (castPtr bytes, fromIntegral size)
+                Right <$> B.packCStringLen (castPtr bytes, fromIntegral size) `finally` free bytes
               else Left <$> peekCString err
 
-foreign import ccall "image_fit" cImageFit :: Ptr Word8 -> Int64 -> Int64 -> CInt -> CInt -> Int64 -> Int64 -> Int64 -> Ptr Word8 -> CSize -> Int64 -> Ptr Double -> Ptr (Ptr Word8) -> Ptr CSize -> CString -> CSize -> IO CString
+foreign import ccall "image_fit" cImageFit :: Ptr Word8 -> Int64 -> Int64 -> CInt -> CInt -> Double -> CInt -> Int64 -> Int64 -> Int64 -> Ptr Word8 -> CSize -> Int64 -> Ptr Double -> Ptr (Ptr Word8) -> Ptr CSize -> CString -> CSize -> IO CString
 
 fitErrorLength :: Int
 fitErrorLength = 256
@@ -278,24 +274,10 @@ hasSideAbove side img = imageWidth img > side || imageHeight img > side
 hasSize :: (Int, Int) -> Image a -> Bool
 hasSize (w, h) img = imageWidth img == w && imageHeight img == h
 
-scaleRGB8 :: Image PixelRGB8 -> (Int, Int) -> Image PixelRGB8
-scaleRGB8 img@Image {imageWidth, imageHeight, imageData} size@(w, h)
-  | hasSize size img = img
-  | otherwise = Image w h $ scaledSamples 3 (imageWidth, imageHeight) imageData size
-
-scaleRGBA8 :: Image PixelRGBA8 -> (Int, Int) -> Image PixelRGBA8
-scaleRGBA8 img@Image {imageWidth, imageHeight, imageData} size@(w, h)
-  | hasSize size img = img
-  | otherwise = Image w h $ scaledSamples 4 (imageWidth, imageHeight) imageData size
-
-scaledSamples :: Int -> (Int, Int) -> VS.Vector Word8 -> (Int, Int) -> VS.Vector Word8
-scaledSamples channels (w, h) samples (w', h') = unsafePerformIO $ do
-  scaled <- VSM.unsafeNew $ w' * h' * channels
-  err <- VS.unsafeWith samples $ \pixels -> VSM.unsafeWith scaled $ \output -> VS.unsafeWith sharpenWeights $ \kernel ->
-    cImageScale pixels (fromIntegral w) (fromIntegral h) (fromIntegral channels) output (fromIntegral w') (fromIntegral h') kernel
-  if err == nullPtr then VS.unsafeFreeze scaled else fail =<< peekCString err
-
-foreign import ccall "image_scale" cImageScale :: Ptr Word8 -> Int64 -> Int64 -> Int64 -> Ptr Word8 -> Int64 -> Int64 -> Ptr Double -> IO CString
+sharpenKernel :: VS.Vector Double
+sharpenKernel
+  | VS.length sharpenWeights == 5 = sharpenWeights
+  | otherwise = error $ "sharpenKernel: 5 taps expected, " <> show (VS.length sharpenWeights) <> " computed"
 
 sharpenOffsets :: VS.Vector Int
 sharpenOffsets = VS.enumFromTo (-radius) radius

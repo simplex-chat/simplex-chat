@@ -192,23 +192,6 @@ static const char *scale(const uint8_t *input, Size from, uint8_t *output, Size 
   return NULL;
 }
 
-const char *image_scale(const uint8_t *pixels, int64_t width, int64_t height, int64_t channels, uint8_t *output, int64_t output_width,
-                        int64_t output_height, const double *kernel)
-{
-  const Size from = {width, height}, to = {output_width, output_height};
-  uint8_t *input;
-  const char *error;
-
-  if (channels != 4)
-    return scale(pixels, from, output, to, channels, kernel);
-  if (!(input = malloc((size_t)width * height * 4 + 1)))
-    return out_of_memory;
-  premultiply(pixels, input, (size_t)width * height);
-  error = scale(input, from, output, to, 4, kernel);
-  free(input);
-  return error;
-}
-
 static const char *scaled(Fit *fit, Size to, uint8_t **output)
 {
   const size_t count = (size_t)fit->size.width * fit->size.height;
@@ -502,9 +485,9 @@ static double pixels_for(const Fit *fit, double bits_per_pixel, double target)
   return 8 * data / bits_per_pixel;
 }
 
-const char *image_fit(const uint8_t *pixels, int64_t width, int64_t height, int png, int uri, int64_t uri_prefix, int64_t largest_width,
-                      int64_t largest_height, const uint8_t *icc, size_t icc_size, int64_t max_size, const double *kernel, uint8_t **bytes,
-                      size_t *size, char *error, size_t error_size)
+const char *image_fit(const uint8_t *pixels, int64_t width, int64_t height, int png, int quality, double first_bits_per_pixel, int uri,
+                      int64_t uri_prefix, int64_t largest_width, int64_t largest_height, const uint8_t *icc, size_t icc_size, int64_t max_size,
+                      const double *kernel, uint8_t **bytes, size_t *size, char *error, size_t error_size)
 {
   Fit fit = {0};
   Search search = {0};
@@ -521,7 +504,7 @@ const char *image_fit(const uint8_t *pixels, int64_t width, int64_t height, int 
   fit.uri_prefix = uri_prefix;
   fit.icc = icc;
   fit.icc_size = icc_size;
-  fit.quality = uri ? 20 : 65;
+  fit.quality = quality;
   fit.kernel = kernel;
   fit.largest_size.width = largest_width;
   fit.largest_size.height = largest_height;
@@ -533,13 +516,10 @@ const char *image_fit(const uint8_t *pixels, int64_t width, int64_t height, int 
   search.lh = largest_height;
   search.limit = (double)max_size;
   search.target = sqrt(MIN_FILL) * search.limit;
-  if (png) {
-    e = fit_size(&search, uri, uri ? pixels_for(&fit, 8, search.target) : 0, &fitted, &encoded);
-  } else {
-    e = fit_size(&search, 1, pixels_for(&fit, uri ? 0.35 : 0.9, search.target), &fitted, &encoded);
-    if (!e && same_size(fitted, fit.largest_size) && (double)encoded.length < MIN_FILL * (double)max_size)
-      e = bisect(&fit, max_size, &encoded, 96);
-  }
+  e = fit_size(&search, first_bits_per_pixel > 0, first_bits_per_pixel > 0 ? pixels_for(&fit, first_bits_per_pixel, search.target) : 0, &fitted,
+               &encoded);
+  if (!png && !e && same_size(fitted, fit.largest_size) && (double)encoded.length < MIN_FILL * (double)max_size)
+    e = bisect(&fit, max_size, &encoded, 96);
   free(fit.largest_scaled);
   free(fit.premultiplied);
   if (e) {
