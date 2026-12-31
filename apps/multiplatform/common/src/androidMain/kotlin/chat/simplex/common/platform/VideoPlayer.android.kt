@@ -46,6 +46,11 @@ actual class VideoPlayer actual constructor(
     .setSeekForwardIncrementMs(10_000)
     .build()
     .apply {
+      addListener(object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+          keepScreenOn(isPlaying)
+        }
+      })
       // Repeat the same track endlessly
       repeatMode = Player.REPEAT_MODE_ONE
       currentVolume = volume
@@ -128,15 +133,6 @@ actual class VideoPlayer actual constructor(
       }
       onProgressUpdate(null, TrackState.PAUSED)
     }
-    player.addListener(object: Player.Listener{
-      override fun onIsPlayingChanged(isPlaying: Boolean) {
-        super.onIsPlayingChanged(isPlaying)
-        keepScreenOn(isPlaying)
-        // Produce non-ideal transition from stopped to playing state while showing preview image in ChatView
-        //        videoPlaying.value = isPlaying
-      }
-    })
-
     return true
   }
 
