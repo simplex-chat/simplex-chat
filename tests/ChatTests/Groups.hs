@@ -8891,6 +8891,7 @@ testGroupHistoryQuoteAsGroup =
       alice <## "      hello"
       bob <# "#team alice> > hi"
       bob <## "      hello"
+      alice #$> ("/_get chat #1 count=1", chat', [((1, "hello"), Just (0, "hi"))])
 
       connectUsers alice cath
       addMember "team" alice cath GRAdmin
