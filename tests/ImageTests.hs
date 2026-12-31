@@ -8,7 +8,7 @@ import Codec.Picture.Jpg (encodeDirectJpegAtQualityWithMetadata, encodeJpegAtQua
 import Codec.Picture.Png (encodePng)
 import Codec.Picture.Types (convertImage, extractLumaPlane, pixelFold)
 import Control.Exception (bracket)
-import Control.Monad (forM_, when)
+import Control.Monad (forM, forM_, when)
 import Control.Monad.Except (runExceptT)
 import Data.Bits (complement, shiftR, testBit, xor)
 import qualified Data.ByteString as B
@@ -46,6 +46,7 @@ imageTests = do
     it "should halve image to at most 4320 pixels per side" testDisplaySide
     it "should fill 97-100% of the limit" testFill
     it "should raise JPEG quality when the image fits at its size" testFullSizeQuality
+    it "should keep the bytes of each output" testOutputDigests
   describe "image preview" $ do
     it "should generate preview of an image file" $ testFilePreview $ CryptoFile "tests/fixtures/test.jpg" Nothing
     it "should generate preview of an encrypted image file" testEncryptedFilePreview
@@ -161,6 +162,66 @@ testFullSizeQuality = do
   Right jpeg <- resizeImage IFJpeg limit (ImageRGB8 rgb) CPNone
   LB.length jpeg `shouldSatisfy` (\n -> n > fromIntegral (B.length q65) && n <= limit)
   imageSize <$> decodeImage (LB.toStrict jpeg) `shouldBe` Right (64, 48)
+
+testOutputDigests :: IO ()
+testOutputDigests = do
+  fixtures <- forM ["test.jpg", "logo-large-rgba.png", "preview-issue1.png"] $ \name -> do
+    Right (img, profile) <- decodeResizable =<< B.readFile ("tests/fixtures/" <> name)
+    outputDigests name img profile
+  generated <- mapM (\(name, img) -> outputDigests name img CPNone) [("generated RGB 640x480", rgb), ("generated RGBA 500x300", rgba)]
+  concat (fixtures <> generated) `shouldBe` expectedDigests
+  where
+    rgb = ImageRGB8 $ generateImage (\x y -> PixelRGB8 (fromIntegral $ x * 3) (fromIntegral $ y * 5) (fromIntegral $ x * y)) 640 480
+    rgba = ImageRGBA8 $ generateImage (\x y -> PixelRGBA8 (fromIntegral $ x * 3) (fromIntegral $ y * 5) (fromIntegral $ x + y) (fromIntegral $ (x * y) `div` 7)) 500 300
+    outputDigests name img profile =
+      forM outputs $ \(output, resize) -> (\r -> (name <> ", " <> output, either ("refused: " <>) digest r)) <$> resize img profile
+    outputs =
+      [ ("data URI 12500", resizeImageDataUri 12500),
+        ("data URI 14000", resizeImageDataUri 14000),
+        ("file auto 261120", \img -> resizeImage (imageFormat img) 261120 img),
+        ("file JPEG 10000", resizeImage IFJpeg 10000),
+        ("file JPEG 20000", resizeImage IFJpeg 20000),
+        ("file PNG 10000", resizeImage IFPng 10000),
+        ("square data URI 12500", resizeImageDataUri 12500 . cropToSquare)
+      ]
+    digest s = show (LB.length s) <> ":" <> LB.unpack (LB.take 16 $ LB64.encode $ LB.fromStrict $ C.sha256Hash $ LB.toStrict s)
+    expectedDigests =
+      [ ("test.jpg, data URI 12500", "12134:H0aBgvnKUOWG1khl"),
+        ("test.jpg, data URI 14000", "13910:cBML3rVK1xt9KoHF"),
+        ("test.jpg, file auto 261120", "158657:hZCoPmvl1rbqzT30"),
+        ("test.jpg, file JPEG 10000", "9917:Utrp8vCoW8PKOHqY"),
+        ("test.jpg, file JPEG 20000", "19718:+IjAwue0orKx70HD"),
+        ("test.jpg, file PNG 10000", "9990:+1gnzU5LKJ5TrjXS"),
+        ("test.jpg, square data URI 12500", "12294:cJmv22FxJC6iAIgB"),
+        ("logo-large-rgba.png, data URI 12500", "12426:i92xoCCXYf7iauM0"),
+        ("logo-large-rgba.png, data URI 14000", "12430:nEyJ6NX0chEykwod"),
+        ("logo-large-rgba.png, file auto 261120", "23613:eHeO6T9bkiR9mbyT"),
+        ("logo-large-rgba.png, file JPEG 10000", "9814:TcojScI2CSDDnqWR"),
+        ("logo-large-rgba.png, file JPEG 20000", "19894:/nnrG5DVVOQe+qWC"),
+        ("logo-large-rgba.png, file PNG 10000", "9238:kfeQBMcqFXtimQrE"),
+        ("logo-large-rgba.png, square data URI 12500", "5050:4Rokit3EPV9QY6DR"),
+        ("preview-issue1.png, data URI 12500", "12314:ynq7gS4xi//9GzqG"),
+        ("preview-issue1.png, data URI 14000", "13642:N5TAN92qIydLnB9l"),
+        ("preview-issue1.png, file auto 261120", "64294:4pfdzF6M6rDtNeQA"),
+        ("preview-issue1.png, file JPEG 10000", "9837:DJPPq+LRAmrEmoBN"),
+        ("preview-issue1.png, file JPEG 20000", "19476:zLNXZdV8jIA3JyhO"),
+        ("preview-issue1.png, file PNG 10000", "9903:vseD/jNH9NnsdWPt"),
+        ("preview-issue1.png, square data URI 12500", "12214:2XYyiyTBwkpKwfjC"),
+        ("generated RGB 640x480, data URI 12500", "12474:a3UuivYXqHJou5kY"),
+        ("generated RGB 640x480, data URI 14000", "13734:xrPl2QtoLnAUocqY"),
+        ("generated RGB 640x480, file auto 261120", "156838:4HFtHA0PzJgJ5rS9"),
+        ("generated RGB 640x480, file JPEG 10000", "9721:ldReaqSKyvFhd6G7"),
+        ("generated RGB 640x480, file JPEG 20000", "19923:DwrniqJw6Vwl5xev"),
+        ("generated RGB 640x480, file PNG 10000", "9945:ovuvs/MqeC41U4VT"),
+        ("generated RGB 640x480, square data URI 12500", "12218:36Xc5KhlYHozbOG+"),
+        ("generated RGBA 500x300, data URI 12500", "12406:G6vVxoDWxokjsPU6"),
+        ("generated RGBA 500x300, data URI 14000", "13626:ENuNWN+9jrgEVtvr"),
+        ("generated RGBA 500x300, file auto 261120", "36941:JJP4MX/9D+PIDCJ1"),
+        ("generated RGBA 500x300, file JPEG 10000", "9960:q/lpJOBxVQ+cMIEH"),
+        ("generated RGBA 500x300, file JPEG 20000", "19415:D0dVFxWq3FejxFu0"),
+        ("generated RGBA 500x300, file PNG 10000", "9671:gwsMPdGzZrLEVY2S"),
+        ("generated RGBA 500x300, square data URI 12500", "12254:hXtYwXmUJCdjca4Q")
+      ]
 
 testFilePreview :: CryptoFile -> IO ()
 testFilePreview f = do
