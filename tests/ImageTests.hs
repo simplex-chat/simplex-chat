@@ -169,15 +169,23 @@ testOutputDigests = do
   Right (p3, CPDisplayP3) <- decodeResizable . withIccProfile [iccChunk 1 1 p3Profile] =<< B.readFile "tests/fixtures/test.jpg"
   p3Digests <- outputDigests "test.jpg with Display P3" p3 CPDisplayP3
   generated <- mapM (\(name, img) -> outputDigests name img CPNone) [("generated RGB 640x480", rgb 640 480), ("generated RGBA 500x300", rgba 500 300), ("generated RGB 4400x300", rgb 4400 300), ("generated RGBA 4400x300", rgba 4400 300)]
+  orientationJpeg <- encodeRGB 90 Nothing $ generateImage (\x y -> PixelRGB8 (fromIntegral $ x * 3) (fromIntegral $ y * 5) (fromIntegral $ x * y)) 320 240
+  oriented <- forM [2 .. 8] $ \orientation -> do
+    Right (img, profile) <- decodeResizable $ withExif False 8 orientation orientationJpeg
+    digestsOf previewAndFile ("JPEG 320x240 with EXIF orientation " <> show orientation) img profile
+  Right (opaque, CPNone) <- decodeResizable . LB.toStrict . encodePng $ generateImage (\x y -> PixelRGBA8 (fromIntegral $ x * 3) (fromIntegral $ y * 5) (fromIntegral $ x * y) 255) 640 480
+  opaqueDigests <- digestsOf previewAndFile "opaque RGBA PNG 640x480" opaque CPNone
   halved <- resizeImage IFJpeg 350 noise CPNone
-  concat (fixtures <> [p3Digests] <> generated) <> [("noise 300x200, file JPEG 350", either ("refused: " <>) digest halved)] `shouldBe` expectedDigests
+  concat (fixtures <> [p3Digests] <> generated <> oriented <> [opaqueDigests]) <> [("noise 300x200, file JPEG 350", either ("refused: " <>) digest halved)] `shouldBe` expectedDigests
   where
     rgb w h = ImageRGB8 $ generateImage (\x y -> PixelRGB8 (fromIntegral $ x * 3) (fromIntegral $ y * 5) (fromIntegral $ x * y)) w h
     rgba w h = ImageRGBA8 $ generateImage (\x y -> PixelRGBA8 (fromIntegral $ x * 3) (fromIntegral $ y * 5) (fromIntegral $ x + y) (fromIntegral $ (x * y) `div` 7)) w h
     noise = ImageRGB8 $ generateImage (\x y -> PixelRGB8 (noiseAt x y 0) (noiseAt x y 1) (noiseAt x y 2)) 300 200
     noiseAt x y c = fromIntegral ((((x * 73856093) `xor` (y * 19349663) `xor` (c * 83492791)) :: Int) `shiftR` 7)
-    outputDigests name img profile =
-      forM outputs $ \(output, resize) -> (\r -> (name <> ", " <> output, either ("refused: " <>) digest r)) <$> resize img profile
+    outputDigests = digestsOf outputs
+    digestsOf outs name img profile =
+      forM outs $ \(output, resize) -> (\r -> (name <> ", " <> output, either ("refused: " <>) digest r)) <$> resize img profile
+    previewAndFile = filter ((`elem` ["data URI 12500", "file auto 261120"]) . fst) outputs
     outputs =
       [ ("data URI 12500", resizeImageDataUri 12500),
         ("data URI 14000", resizeImageDataUri 14000),
@@ -245,6 +253,22 @@ testOutputDigests = do
         ("generated RGBA 4400x300, file JPEG 20000", "18702:D3yMOxyQIpdocBNx"),
         ("generated RGBA 4400x300, file PNG 10000", "9764:a/MBNHNogm4BSvqK"),
         ("generated RGBA 4400x300, square data URI 12500", "12066:Mavd8hl8FbejC0Wt"),
+        ("JPEG 320x240 with EXIF orientation 2, data URI 12500", "12414:g22l5McePtHa5YgI"),
+        ("JPEG 320x240 with EXIF orientation 2, file auto 261120", "31447:QLr2edJZmPTFy38v"),
+        ("JPEG 320x240 with EXIF orientation 3, data URI 12500", "12402:8nOUA/LvgA2XiNUL"),
+        ("JPEG 320x240 with EXIF orientation 3, file auto 261120", "31408:7HCEjZQSTevhYdBm"),
+        ("JPEG 320x240 with EXIF orientation 4, data URI 12500", "12410:3arLs8ObNtvFhuhR"),
+        ("JPEG 320x240 with EXIF orientation 4, file auto 261120", "31451:LhKO7sNGe9eq4equ"),
+        ("JPEG 320x240 with EXIF orientation 5, data URI 12500", "12246:g0BhTLQscp2A+Lqf"),
+        ("JPEG 320x240 with EXIF orientation 5, file auto 261120", "31583:UTjhxsGBZPzvyblt"),
+        ("JPEG 320x240 with EXIF orientation 6, data URI 12500", "12370:bqbEaokPFnd5qACl"),
+        ("JPEG 320x240 with EXIF orientation 6, file auto 261120", "31564:qb7apxVEujDGCpd7"),
+        ("JPEG 320x240 with EXIF orientation 7, data URI 12500", "12294:FM0IdPWgzM8wxIno"),
+        ("JPEG 320x240 with EXIF orientation 7, file auto 261120", "31586:dYs9ZXndASaoDAtm"),
+        ("JPEG 320x240 with EXIF orientation 8, data URI 12500", "12326:N6uurD0hW5bQ11dt"),
+        ("JPEG 320x240 with EXIF orientation 8, file auto 261120", "31536:Rokx2I8xpdlJOh2p"),
+        ("opaque RGBA PNG 640x480, data URI 12500", "12474:a3UuivYXqHJou5kY"),
+        ("opaque RGBA PNG 640x480, file auto 261120", "156838:4HFtHA0PzJgJ5rS9"),
         ("noise 300x200, file JPEG 350", "349:09rS4DQNWYzSssr0")
       ]
 
@@ -349,11 +373,12 @@ testJpegOrientation = do
           snap (PixelRGB8 r g b) = PixelRGB8 (level r) (level g) (level b)
           level c = if c > 127 then 255 else 0
        in [snap $ pixelAt rgb x y | y <- [h `div` 4, 3 * h `div` 4], x <- [w `div` 4, 3 * w `div` 4]]
-    withExif :: Bool -> Int -> Int -> B.ByteString -> B.ByteString
-    withExif littleEndian ifdOffset orientation jpeg = B.take 2 jpeg <> "\xFF\xE1" <> bigEndian 2 (8 + B.length tiff) <> "Exif\0\0" <> tiff <> B.drop 2 jpeg
-      where
-        tiff = B.concat [if littleEndian then "II" else "MM", word 2 42, word 4 ifdOffset, word 2 1, word 2 0x0112, word 2 3, word 4 1, word 2 orientation, word 2 0, word 4 0]
-        word n = (if littleEndian then B.reverse else id) . bigEndian n
+
+withExif :: Bool -> Int -> Int -> B.ByteString -> B.ByteString
+withExif littleEndian ifdOffset orientation jpeg = B.take 2 jpeg <> "\xFF\xE1" <> bigEndian 2 (8 + B.length tiff) <> "Exif\0\0" <> tiff <> B.drop 2 jpeg
+  where
+    tiff = B.concat [if littleEndian then "II" else "MM", word 2 42, word 4 ifdOffset, word 2 1, word 2 0x0112, word 2 3, word 4 1, word 2 orientation, word 2 0, word 4 0]
+    word n = (if littleEndian then B.reverse else id) . bigEndian n
 
 testPngDecoding :: IO ()
 testPngDecoding = do
