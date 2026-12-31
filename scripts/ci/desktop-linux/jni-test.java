@@ -132,7 +132,7 @@ public class CoreKt {
     ByteBuffer directory = ((ByteBuffer) swapped[1]).order(ByteOrder.nativeOrder());
     ByteBuffer index = ((ByteBuffer) swapped[1 + directory.getInt(16)]).order(ByteOrder.nativeOrder());
     int entry = directory.getInt(20);
-    check("chatModelSwap", index.getInt(entry + 20) == 1 && index.getLong(entry) == 0 && index.getInt(entry + 16) == 32, entry);
+    check("chatModelSwap", index.getInt(entry + 20) == 1 && index.getLong(entry) == 0 && index.getInt(entry + 16) == 24, entry);
     ByteBuffer block = ((ByteBuffer) swapped[1 + index.getInt(entry + 8)]).order(ByteOrder.nativeOrder());
     int off = index.getInt(entry + 12);
     check("chatModelSwap", block.getLong(off) == 0 && block.getLong(off + 8) == 0, off);

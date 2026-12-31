@@ -68,7 +68,7 @@ _Static_assert(sizeof(chat_model_subs_total) == 24 && offsetof(chat_model_subs_t
 int chat_model_open(uint32_t typeCount);
 void chat_model_close(void);
 int chat_model_apply(const chat_model_write *writes, uint32_t count, const uint8_t *blocks);
-const uint8_t *chat_model_lookup(uint32_t type, int64_t id, uint32_t *size);
+int chat_model_put_subs_total(int64_t id, int64_t active, int64_t pending, int has_session);
 
 int chat_model_swap(void);
 int chat_model_front(void);

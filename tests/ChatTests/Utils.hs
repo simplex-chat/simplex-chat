@@ -31,18 +31,18 @@ import Data.Maybe (fromMaybe)
 import Data.String
 import qualified Data.Text as T
 import Data.Time.Clock (NominalDiffTime, addUTCTime, getCurrentTime)
-import Data.Word (Word32)
+import Data.Word (Word32, Word8)
 import Foreign.C.Types (CChar, CInt (..), CLLong (..))
 import Foreign.Marshal.Alloc (alloca)
 import Foreign.Ptr (Ptr, castPtr, nullPtr)
-import Foreign.Storable (peek)
+import Foreign.Storable (peekByteOff)
 import Simplex.Chat.Badges (BadgeProof (..), BadgeStatus, LocalBadge (..), ProofPresHeader (..))
 import Simplex.Chat.Controller (ChatConfig (..), ChatController (..), ChatError, ChatEvent (CEvtChatItemUpdated, CEvtNameMoved, CEvtNewChatItems, CEvtSndFileCompleteXFTP, CEvtSndFileError), storeCxt)
 import Simplex.Chat.Library.Commands (maxProfileImageSize)
 import Simplex.Chat.Markdown (viewName)
 import Simplex.Chat.Mobile (chatParseMarkdown, chatParseUri, chatSendCmd, eitherToResult)
 import Simplex.Chat.Messages.CIContent (e2eInfoNoPQText, e2eInfoPQText)
-import Simplex.Chat.Model.Types (RootType (..), SubsTotal, rootTypeId)
+import Simplex.Chat.Model.Types (RootType (..), SubsTotal (..), rootTypeId)
 import Simplex.Chat.Protocol
 import Simplex.Chat.Store.Direct (getContact, getContactIdByName, getContactRequest, getContactRequestIdByName)
 import Simplex.Chat.Store.Groups (getGroupIdByName, getGroupMember, getGroupMemberIdByName)
@@ -54,7 +54,7 @@ import Simplex.Chat.Types.Preferences
 import Simplex.Chat.Types.Shared
 import Simplex.Chat.Types.UITheme (ChatLayout)
 import Simplex.FileTransfer.Description (FileSize (..))
-import Simplex.Messaging.Agent.Client (agentClientStore)
+import Simplex.Messaging.Agent.Client (SMPServerSubs (..), agentClientStore)
 import Simplex.Messaging.Agent.Store.AgentStore (maybeFirstRow, withTransaction)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import qualified Simplex.Messaging.Crypto as C
@@ -1159,7 +1159,14 @@ modelSubsTotal = do
   _ <- c_chat_model_swap
   alloca $ \sizePtr -> do
     p <- c_chat_model_front_block (fromIntegral $ rootTypeId RTSubsTotal) 0 sizePtr
-    if p == nullPtr then pure Nothing else Just <$> peek (castPtr p)
+    if p == nullPtr then pure Nothing else Just <$> peekSubsTotal (castPtr p)
+
+peekSubsTotal :: Ptr Word8 -> IO SubsTotal
+peekSubsTotal p = do
+  ssActive <- fromIntegral <$> (peekByteOff p 0 :: IO Int64)
+  ssPending <- fromIntegral <$> (peekByteOff p 8 :: IO Int64)
+  hasSession <- (/= (0 :: Word8)) <$> peekByteOff p 16
+  pure SubsTotal {subs = SMPServerSubs {ssActive, ssPending}, hasSession}
 
 foreign import ccall unsafe "simplex_model_test_reset" c_simplex_model_test_reset :: IO ()
 

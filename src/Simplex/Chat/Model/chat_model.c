@@ -64,7 +64,6 @@ static struct {
   version v[2];
   uint32_t typeCount;
   uint32_t front;
-  uint32_t written;
   bool exchanged;
   bool writerOpen;
   keyset changed, copy;
@@ -321,7 +320,6 @@ int chat_model_apply(const chat_model_write *writes, uint32_t count, const uint8
   store.applyCount++;
   uint32_t delay = LOAD(&store.testLockDelayUs);
   if (delay > 0) sleep_us(delay);
-  store.written = 1 - store.front;
   bool pending = store.changed.count > 0;
   unlock(&store.lock);
   if (pending && !EXCHANGE(&store.wakePending, true)) wake();
@@ -366,7 +364,6 @@ int chat_model_open(uint32_t typeCount) {
       create_version(&store.v[0], typeCount);
       create_version(&store.v[1], typeCount);
       store.front = 0;
-      store.written = 1;
       STORE(&store.typeCount, typeCount);
     }
     store.writerOpen = true;
@@ -387,13 +384,14 @@ void chat_model_close(void) {
   if (pending && !EXCHANGE(&store.wakePending, true)) wake();
 }
 
-const uint8_t *chat_model_lookup(uint32_t type, int64_t id, uint32_t *size) {
-  if (type >= LOAD(&store.typeCount)) return NULL;
-  version *v = &store.v[store.written];
-  chat_model_entry *e = index_find(v, type, id);
-  if (e == NULL) return NULL;
-  *size = e->size;
-  return at(v, (loc){e->chunk, e->off});
+int chat_model_put_subs_total(int64_t id, int64_t active, int64_t pending, int has_session) {
+  chat_model_subs_total t;
+  memset(&t, 0, sizeof t);
+  t.subs.active = active;
+  t.subs.pending = pending;
+  t.has_session = has_session != 0;
+  chat_model_write w = {CHAT_MODEL_TYPE_SUBS_TOTAL, CHAT_MODEL_PUT, id, 0, sizeof t};
+  return chat_model_apply(&w, 1, (const uint8_t *)&t);
 }
 
 char *chat_model_front_block(int type, long long id, int *size) {
@@ -480,7 +478,6 @@ void simplex_model_test_reset(void) {
   store.exchanged = false;
   store.writerOpen = false;
   store.front = 0;
-  store.written = 0;
   STORE(&store.typeCount, 0);
   STORE(&store.wakePending, false);
   STORE(&store.swapRequested, false);

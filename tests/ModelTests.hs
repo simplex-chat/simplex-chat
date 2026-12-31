@@ -1,16 +1,16 @@
 {-# LANGUAGE CPP #-}
+{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE TupleSections #-}
-{-# OPTIONS_GHC -Wno-orphans #-}
 
 module ModelTests where
 
 import ChatClient (TestCC (..), testChat2, testChat3)
 import ChatTests.DBUtils (TestParams)
-import ChatTests.Utils (aliceProfile, bobProfile, c_chat_model_front_block, c_chat_model_swap, c_simplex_model_test_lock_delay, cathProfile, connectUsers, it, modelSubsTotal, shouldEventuallyReturn, startWithModel, withModelStore, writeApiFixture, (##>), (<##), (<###))
+import ChatTests.Utils (aliceProfile, bobProfile, c_chat_model_front_block, c_chat_model_swap, c_simplex_model_test_lock_delay, cathProfile, connectUsers, it, modelSubsTotal, peekSubsTotal, shouldEventuallyReturn, startWithModel, withModelStore, writeApiFixture, (##>), (<##), (<###))
 import Control.Concurrent (threadDelay)
-import Control.Concurrent.Async (async, asyncBound, cancel, wait)
+import Control.Concurrent.Async (async, asyncBound, cancel, poll, wait)
 import Control.Concurrent.STM (readTVarIO)
 import Control.Exception (bracket_)
 import Control.Monad (forM, forM_, unless, when)
@@ -25,7 +25,7 @@ import qualified Data.ByteString.Unsafe as BU
 import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
 import Data.Int (Int64)
 import qualified Data.Map.Strict as M
-import Data.Maybe (isJust)
+import Data.Maybe (isJust, isNothing)
 import Data.Text.Encoding (decodeLatin1)
 import Data.Word (Word32, Word64)
 import Foreign.C.Types (CChar, CInt (..))
@@ -33,21 +33,17 @@ import Foreign.Marshal.Alloc (alloca)
 import Foreign.Marshal.Array (withArray)
 import Foreign.Ptr (Ptr, castPtr, nullPtr, plusPtr)
 import Foreign.Storable (peek, peekByteOff, pokeByteOff)
-import Simplex.Chat.Controller (ChatCommand (GetAgentSubsTotal), ChatController (..), ChatResponse (CRAgentSubsTotal))
+import Simplex.Chat.Controller (ChatCommand (GetAgentSubsTotal), ChatController (..), ChatResponse (CRAgentSubsTotal), ModelWriters (..))
 import Simplex.Chat.Library.Commands (execChatCommand')
 import Simplex.Chat.Model
 import Simplex.Chat.Model.Types
 import Simplex.Messaging.Agent.Client (SMPServerSubs (..))
 import Test.Hspec hiding (it)
 import qualified Test.Hspec as Hspec
-import Test.QuickCheck (Arbitrary (..), ioProperty, property)
 #if defined(linux_HOST_OS)
 import Foreign.C.Types (CSize (..))
 import System.Posix.Types (CSsize (..))
 #endif
-
-instance Arbitrary SubsTotal where
-  arbitrary = SubsTotal <$> (SMPServerSubs <$> arbitrary <*> arbitrary) <*> arbitrary
 
 modelTests :: Spec
 modelTests = do
@@ -64,12 +60,8 @@ modelTests = do
 #if defined(linux_HOST_OS)
     Hspec.it "writes the eventfd at each wake with changes" testStoreEventFd
 #endif
-  describe "struct" $
-    Hspec.it "reads back the struct it writes, with zero bytes after it" $ property $ \t -> ioProperty $ do
-      b <- encodeBlock t
-      b' <- encodeBlock t
-      t' <- BU.unsafeUseAsCString b (peek . castPtr)
-      pure $ t' == (t :: SubsTotal) && b == b' && B.length b == 32 && B.all (== 0) (B.drop 17 b)
+  describe "put" $
+    Hspec.it "writes the totals with zero padding, and an equal write changes nothing" testPutSubsTotal
   describe "app fixtures" $
     Hspec.it "subscription totals recorded for the apps" testSubsTotalFixture
 
@@ -114,7 +106,7 @@ testOneWriter =
     modelSubsTotal `shouldEventuallyReturn` Just t
     c_chat_model_open rootTypeCount `shouldReturn` (-1)
     startWithModel bob
-    writerRegistered bob `shouldEventuallyReturn` False
+    writersStarted bob `shouldReturn` False
     connectUsers alice bob
     connectUsers bob cath
     alice ##> "/_stop"
@@ -126,7 +118,7 @@ testOneWriter =
     t' <- agentSubsTotal bob
     ssActive (subs t') `shouldBe` 2
     modelSubsTotal `shouldEventuallyReturn` Just t'
-    writerRegistered bob `shouldReturn` True
+    writersStarted bob `shouldReturn` True
 
 testWriterError :: HasCallStack => TestParams -> IO ()
 testWriterError =
@@ -136,7 +128,8 @@ testWriterError =
     modelSubsTotal `shouldEventuallyReturn` Just t
     c_chat_model_close
     connectUsers alice bob
-    writerRegistered alice `shouldEventuallyReturn` False
+    writersRunning alice `shouldEventuallyReturn` False
+    writersStarted alice `shouldReturn` True
     alice ##> "/_stop"
     alice <## "chat stopped"
     alice ##> "/_start main=on model=on"
@@ -150,17 +143,35 @@ agentSubsTotal TestCC {chatController = cc} = do
   Right (CRAgentSubsTotal _ s sess) <- execChatCommand' (GetAgentSubsTotal 1) 0 `runReaderT` cc
   pure $ SubsTotal s sess
 
-writerRegistered :: TestCC -> IO Bool
-writerRegistered TestCC {chatController = ChatController {modelWriterAsync}} = isJust <$> readTVarIO modelWriterAsync
+writersStarted :: TestCC -> IO Bool
+writersStarted TestCC {chatController = ChatController {modelWriters}} = isJust <$> readTVarIO modelWriters
+
+writersRunning :: TestCC -> IO Bool
+writersRunning TestCC {chatController = ChatController {modelWriters}} =
+  readTVarIO modelWriters >>= \case
+    Just (ModelWriters ws) -> all isNothing <$> mapM poll ws
+    Nothing -> pure False
+
+testPutSubsTotal :: IO ()
+testPutSubsTotal = withOpenStore $ do
+  let t = SubsTotal (SMPServerSubs 3 1) True
+  writeSubsTotal 5 t
+  c_chat_model_swap `shouldReturn` 1
+  Just b <- frontBlock 5
+  B.length b `shouldBe` 24
+  B.drop 17 b `shouldBe` B.replicate 7 0
+  BU.unsafeUseAsCString b (peekSubsTotal . castPtr) `shouldReturn` t
+  writeSubsTotal 5 t
+  c_chat_model_swap `shouldReturn` 0
 
 testSubsTotalFixture :: IO ()
 testSubsTotalFixture = withOpenStore $ do
   let colliding = take 2 [i | i <- [1 ..], slotOf i == slotOf 0]
       values = zip (0 : colliding) [SubsTotal (SMPServerSubs 3 1) True, SubsTotal (SMPServerSubs 5 0) True, SubsTotal (SMPServerSubs 0 2) False]
-  blocks <- mapM (encodeBlock . snd) values
-  applyWrites [MWPut (rootTypeId RTSubsTotal) i b | ((i, _), b) <- zip values blocks]
+  mapM_ (uncurry writeSubsTotal) values
   c_chat_model_swap `shouldReturn` 1
-  mapM (frontBlock . fst) values `shouldReturn` map Just blocks
+  Just blocks <- sequence <$> mapM (frontBlock . fst) values
+  mapM (\b -> BU.unsafeUseAsCString b (peekSubsTotal . castPtr)) blocks `shouldReturn` map snd values
   chunks <- frontChunkBytes
   writeApiFixture "model/subs-total" [] $
     [ "values" .= [J.object ["id" .= i, "json" .= J.object ["subs" .= subs, "hasSession" .= hasSession], "block" .= base64 b] | ((i, SubsTotal {subs, hasSession}), b) <- zip values blocks],

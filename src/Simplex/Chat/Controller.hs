@@ -360,8 +360,10 @@ data ChatController = ChatController
     logFilePath :: Maybe FilePath,
     contactMergeEnabled :: TVar Bool,
     usersHidden :: TVar (Map UserId Bool),
-    modelWriterAsync :: TVar (Maybe (Async ()))
+    modelWriters :: TVar (Maybe ModelWriters)
   }
+
+newtype ModelWriters = ModelWriters [Async ()]
 
 data HelpSection = HSMain | HSFiles | HSGroups | HSContacts | HSMyAddress | HSIncognito | HSMarkdown | HSMessages | HSRemote | HSSettings | HSDatabase
   deriving (Show)
