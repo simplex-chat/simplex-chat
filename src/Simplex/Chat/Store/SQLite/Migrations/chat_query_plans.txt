@@ -8656,6 +8656,102 @@ Plan:
 Query: INSERT INTO xftp_file_descriptions (user_id, file_descr_text, file_descr_part_no, file_descr_complete, created_at, updated_at) VALUES (?,?,?,?,?,?)
 Plan:
 
+Query: SELECT
+              (SELECT COUNT(1)
+                FROM chat_items
+                WHERE user_id = ? AND contact_id = ?
+                  AND created_at > ?) +
+              (SELECT COUNT(1)
+                FROM chat_items
+                WHERE user_id = ? AND contact_id = ?
+                  AND created_at = ? AND chat_item_id > ?)
+Plan:
+SCAN CONSTANT ROW
+SCALAR SUBQUERY 1
+SEARCH chat_items USING COVERING INDEX idx_chat_items_contacts_created_at (user_id=? AND contact_id=? AND created_at>?)
+SCALAR SUBQUERY 2
+SEARCH chat_items USING COVERING INDEX idx_chat_items_contacts_created_at (user_id=? AND contact_id=? AND created_at=? AND rowid>?)
+
+Query: SELECT
+              (SELECT COUNT(1)
+                FROM chat_items
+                WHERE user_id = ? AND contact_id = ? AND item_status = ?
+                  AND created_at > ?) +
+              (SELECT COUNT(1)
+                FROM chat_items
+                WHERE user_id = ? AND contact_id = ? AND item_status = ?
+                  AND created_at = ? AND chat_item_id > ?)
+Plan:
+SCAN CONSTANT ROW
+SCALAR SUBQUERY 1
+SEARCH chat_items USING COVERING INDEX idx_chat_items_contacts (user_id=? AND item_status=? AND contact_id=? AND created_at>?)
+SCALAR SUBQUERY 2
+SEARCH chat_items USING COVERING INDEX idx_chat_items_contacts (user_id=? AND item_status=? AND contact_id=? AND created_at=? AND chat_item_id>?)
+
+Query: SELECT
+              (SELECT COUNT(1)
+                FROM chat_items
+                WHERE user_id = ? AND group_id = ?
+                  AND item_ts > ?) +
+              (SELECT COUNT(1)
+                FROM chat_items
+                WHERE user_id = ? AND group_id = ?
+                  AND item_ts = ? AND chat_item_id > ?)
+Plan:
+SCAN CONSTANT ROW
+SCALAR SUBQUERY 1
+SEARCH chat_items USING COVERING INDEX idx_chat_items_groups_item_ts (user_id=? AND group_id=? AND item_ts>?)
+SCALAR SUBQUERY 2
+SEARCH chat_items USING COVERING INDEX idx_chat_items_groups_item_ts (user_id=? AND group_id=? AND item_ts=? AND rowid>?)
+
+Query: SELECT
+              (SELECT COUNT(1)
+                FROM chat_items
+                WHERE user_id = ? AND group_id = ? AND item_status = ?
+                  AND item_ts > ?) +
+              (SELECT COUNT(1)
+                FROM chat_items
+                WHERE user_id = ? AND group_id = ? AND item_status = ?
+                  AND item_ts = ? AND chat_item_id > ?)
+Plan:
+SCAN CONSTANT ROW
+SCALAR SUBQUERY 1
+SEARCH chat_items USING COVERING INDEX idx_chat_items_groups (user_id=? AND group_id=? AND item_status=? AND item_ts>?)
+SCALAR SUBQUERY 2
+SEARCH chat_items USING COVERING INDEX idx_chat_items_groups (user_id=? AND group_id=? AND item_status=? AND item_ts=? AND rowid>?)
+
+Query: SELECT
+              (SELECT COUNT(1)
+                FROM chat_items
+                WHERE user_id = ? AND note_folder_id = ?
+                  AND created_at > ?) +
+              (SELECT COUNT(1)
+                FROM chat_items
+                WHERE user_id = ? AND note_folder_id = ?
+                  AND created_at = ? AND chat_item_id > ?)
+Plan:
+SCAN CONSTANT ROW
+SCALAR SUBQUERY 1
+SEARCH chat_items USING COVERING INDEX idx_chat_items_notes_created_at (user_id=? AND note_folder_id=? AND created_at>?)
+SCALAR SUBQUERY 2
+SEARCH chat_items USING COVERING INDEX idx_chat_items_notes_created_at (user_id=? AND note_folder_id=? AND created_at=? AND rowid>?)
+
+Query: SELECT
+              (SELECT COUNT(1)
+                FROM chat_items
+                WHERE user_id = ? AND note_folder_id = ? AND item_status = ?
+                  AND created_at > ?) +
+              (SELECT COUNT(1)
+                FROM chat_items
+                WHERE user_id = ? AND note_folder_id = ? AND item_status = ?
+                  AND created_at = ? AND chat_item_id > ?)
+Plan:
+SCAN CONSTANT ROW
+SCALAR SUBQUERY 1
+SEARCH chat_items USING COVERING INDEX idx_chat_items_notes (user_id=? AND note_folder_id=? AND item_status=? AND created_at>?)
+SCALAR SUBQUERY 2
+SEARCH chat_items USING COVERING INDEX idx_chat_items_notes (user_id=? AND note_folder_id=? AND item_status=? AND created_at=? AND rowid>?)
+
 Query: SELECT 1 FROM badge_store_receipts WHERE badge_store_receipt_id = ? AND user_id = ? AND hold_kind = ? AND payment IS NOT NULL
 Plan:
 SEARCH badge_store_receipts USING INTEGER PRIMARY KEY (rowid=?)
