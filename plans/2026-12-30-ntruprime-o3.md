@@ -11,8 +11,8 @@ its plan has the times of sntrup761 at -O2 and -O3.
 
 ## Decisions
 
-- `cabal.project`: simplexmq pinned to commit `82242928` of the simplexmq fork during review;
-  it also contains simplexmq #2176, merged after the current pin `3c607d36`.
+- `cabal.project`: simplexmq pinned to `26ca36fe`, the merge of #2180 into simplex-chat/simplexmq master;
+  it follows master's pin `a7e0b49e` and changes only the build of libntruprime.
 - `scripts/nix/sha256map.nix`: the hash of that commit with its submodules.
 - `scripts/desktop/build-lib-mac.sh`: the libcrypto path changed in each file of `libHSsmplxmq-*.dylib`.
   - On macOS, cabal-install 3.16.1.0 names a library in its store by the package name without vowels, the version
@@ -33,10 +33,6 @@ flowchart LR
   M --> N["libHSsmplxmq-…dylib<br>ntruprime"]
   M -->|"before: libcrypto of Homebrew<br>after: @rpath/libcrypto.3.0.dylib"| C["libcrypto.3.0.dylib"]
 ```
-
-- After the simplexmq pull request in simplex-chat/simplexmq is merged:
-  - the pin is replaced by the merged simplex-chat/simplexmq commit;
-  - `scripts/nix/sha256map.nix` is updated.
 
 ## Tests
 
