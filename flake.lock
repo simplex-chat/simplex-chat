@@ -247,16 +247,16 @@
         "stackage": "stackage"
       },
       "locked": {
-        "lastModified": 1797693772,
-        "narHash": "sha256-bklLKZXpJFbhoDVSqfM7HcHgV5wMrFwLSM5Pio4NDpA=",
-        "owner": "simplex-chat",
+        "lastModified": 1798747045,
+        "narHash": "sha256-6KoZTA2v/Ecctp8YrIol5wQ2TUmr63jnMxGcCKNKR74=",
+        "owner": "evgeny-simplex",
         "repo": "haskell.nix",
-        "rev": "8f51467de217baa4471b068626fb42dad14094a0",
+        "rev": "cec97083435810aa1a91a85a9765420fd1412bda",
         "type": "github"
       },
       "original": {
-        "owner": "simplex-chat",
-        "ref": "simplex",
+        "owner": "evgeny-simplex",
+        "ref": "ep/rts-idle-memory-release",
         "repo": "haskell.nix",
         "type": "github"
       }
