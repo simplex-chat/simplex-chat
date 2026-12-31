@@ -29,7 +29,8 @@ import Simplex.Chat.Protocol (ChatBinding (..), ChatMsgEvent (XInfo), encodeChat
 import Simplex.Chat.Store (migrations)
 import Simplex.Chat.Store.Groups (getGroupMembers)
 import Simplex.Chat.Store.Shared (getGroupInfoKeys)
-import Simplex.Chat.Types (GroupInfoKeys (..), GroupMemberRole (..), Profile (..), userProfileDirect)
+import Simplex.Chat.Types (GroupInfoKeys (..), Profile (..), userProfileDirect)
+import Simplex.Chat.Types.Shared (GroupMemberRole (..))
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import Simplex.Messaging.Agent.Store.Interface (execSQL)
 import Simplex.Messaging.Agent.Store.Shared (Migration (Migration))
