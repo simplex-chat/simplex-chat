@@ -43,6 +43,14 @@ flowchart LR
 | ImageTests | x86-64 Linux, box 1 and CI<br>aarch64 macOS and Linux, a workflow of the fork |
 | time, allocation and peak live heap of the JPEG and PNG previews and of the full-size fit; code size | A/B against master, box 1 |
 
+The halving fallback, for the noise image of 300x200 and a JPEG of at most 350 bytes,
+logged by a copy of master's `fitSize` and by a build of the C fit with prints to stderr, the same in both:
+
+| Step | Width | Bytes |
+|---|---|---|
+| search 1–8 | 68, 59, 52, 47, 45, 44, 42, 40 | 432, 420, 417, 365, 365, 366, 381, 379 |
+| fallback, from the smallest width 40 | 20 | 349, fits |
+
 ## Measured
 
 x86-64, C API, 3 interleaved rounds, the minimum of 7 runs each:
