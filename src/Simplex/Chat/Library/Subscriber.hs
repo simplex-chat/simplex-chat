@@ -1686,6 +1686,9 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                           toViewTE $ TERejectingGroupJoinRequestMember user gInfo mem rjctReason
         xGrpRelayInv :: InvitationId -> VersionRangeChat -> Maybe SignedMsg -> GroupRelayInvitation -> CM ()
         xGrpRelayInv invId chatVRange signedMsg_ groupRelayInv@GroupRelayInvitation {groupLink}
+          | not (isTrue userChatRelay && isNothing ucGroupId_) = do
+              dropRequest invId
+              messageError "x.grp.relay.inv: invitation sent to non-relay link"
           | maxVersion chatVRange >= groupInvVersion && isNothing presHeader_ = do
               dropRequest invId
               messageError "x.grp.relay.inv: invitation is not signed by the owner"
@@ -1699,6 +1702,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                     createRelayRequestGroup db cxt user groupRelayInv presHeader_ invId chatVRange initialDelay GSMemAccepted RSInvited
                   lift $ void $ getRelayRequestWorker True
           where
+            User {userChatRelay} = user
             presHeader_ = relayInvPresHeader signedMsg_ groupRelayInv
         xGrpRelayTest :: InvitationId -> VersionRangeChat -> ByteString -> CM ()
         xGrpRelayTest invId chatVRange challenge
@@ -2433,7 +2437,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                   Just m -> getGroupMemberCIBySharedMsgId db user gInfo (memberId' m) sharedMsgId
                   Nothing -> getGroupChatItemBySharedMsgId db user gInfo Nothing sharedMsgId
             (cci,) <$> getGroupChatScopeInfoForItem db cxt user gInfo (cChatItemId cci)
-          case cci of
+          memberCanSend m_ (toMsgScope gInfo <$> scopeInfo) $ case cci of
             CChatItem SMDRcv ci@ChatItem {chatDir = CIGroupRcv m', meta = CIMeta {itemLive, msgVerified = itemVerified}, content = CIRcvMsgContent oldMC}
               | isSender m' -> let cd = CDGroupRcv gInfo scopeInfo m' in requireVerifiedEdit cd itemVerified $ updateCI cd ci oldMC itemLive
               | otherwise -> messageError "x.msg.update: group member attempted to update a message of another member" $> Nothing
@@ -2470,7 +2474,8 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                       addInitialAndNewCIVersions db (chatItemId' ci) (chatItemTs' ci, oldMC) (brokerTs, mc)
                     reactions <- getGroupCIReactions db gInfo (memberId' <$> itemMember_) sharedMsgId
                     let edited = changed && itemLive /= Just True
-                    ciMentions <- getRcvCIMentions db user gInfo ft_ mentions
+                        mentions' = if maybe False memberBlocked m_ then M.empty else mentions
+                    ciMentions <- getRcvCIMentions db user gInfo ft_ mentions'
                     ci' <- updateGroupChatItem db user groupId ci {meta = (meta :: CIMeta 'CTGroup 'MDRcv) {priority = priority', msgVerified = toMsgVerified (groupFeatureAllowed SGFSignMessages gInfo) msgSigned}, reactions} content edited live $ Just msgId
                     updateChatItemSignedMsg db (chatItemId' ci) signedMsg_ signedByGMId_
                     ci'' <- updateGroupCIMentions db gInfo ci' ciMentions >>= updateGroupCIUserMention db cxt user gInfo scopeInfo
@@ -2480,7 +2485,8 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                         cInfo <- updateChatTsStats db cxt user cd currentTs Nothing
                         (cInfo,) <$> setGroupChatItemAsNew db ci'' newTs
                       Nothing -> pure (GroupChat gInfo scopeInfo, ci'')
-                  toView $ CEvtChatItemUpdated user (AChatItemUpdate SCTGroup SMDRcv cInfo ci' ci)
+                  ci'' <- maybe (pure ci') (\m -> blockedMemberCI gInfo m ci') m_
+                  toView $ CEvtChatItemUpdated user (AChatItemUpdate SCTGroup SMDRcv cInfo ci'' ci)
                   startUpdatedTimedItemThread user (ChatRef CTGroup groupId $ toChatScope <$> scopeInfo) ci ci'
                   pure $ Just (infoToDeliveryContext gInfo scopeInfo sentAsGroup :: DeliveryTaskContext) {updateNotification = updateHasNotification (isJust newTs_) priority' (Just priority)}
                 else do
