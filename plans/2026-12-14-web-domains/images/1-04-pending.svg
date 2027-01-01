@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" viewBox="0 0 400 300" font-family="system-ui, sans-serif">
+  <rect x="0.5" y="0.5" width="399" height="299" rx="14" fill="#ffffff" stroke="#d9d5cb"/>
+  <text x="14" y="28" font-size="14" font-weight="600" fill="#1c1b19">acme.com</text>
+  <text x="14" y="46" font-size="11" fill="#6b6860">One change is pending at a time. Two examples, period 7 days:</text>
+  <rect x="12" y="58" width="376" height="98" rx="8" fill="#ffffff" stroke="#b45309" stroke-width="1.5"/>
+  <text x="22" y="78" font-size="12" font-weight="600" fill="#1c1b19">Pending: new SimpleX address</text>
+  <text x="22" y="96" font-size="11" fill="#6b6860">Applied on 28 Dec, 14:00, after the waiting period.</text>
+  <text x="22" y="112" font-size="11" fill="#6b6860">Until then the current address is used.</text>
+  <rect x="22" y="122" width="82" height="24" rx="6" fill="#ffffff" stroke="#b91c1c"/>
+  <text x="63" y="138" font-size="12" fill="#b91c1c" text-anchor="middle">Cancel</text>
+  <text x="22" y="176" font-size="11" fill="#6b6860">Subdomains, period and transfer are shown the same way.</text>
+  <rect x="12" y="188" width="376" height="64" rx="8" fill="#ffffff" stroke="#b91c1c" stroke-width="1.5"/>
+  <text x="22" y="208" font-size="12" font-weight="600" fill="#1c1b19">Pending: takeover by a new domain holder</text>
+  <text x="22" y="226" font-size="11" fill="#6b6860">The TXT record of acme.com holds a new token.</text>
+  <text x="22" y="242" font-size="11" fill="#6b6860">Applied on 28 Dec, 14:00, unless a confirmation is lost.</text>
+  <text x="14" y="286" font-size="10" fill="#6b6860">Schematic</text>
+</svg>

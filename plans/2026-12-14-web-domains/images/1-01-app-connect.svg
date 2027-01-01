@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="260" height="200" viewBox="0 0 260 200" font-family="system-ui, sans-serif">
+  <rect x="0.5" y="0.5" width="259" height="199" rx="14" fill="#ffffff" stroke="#d9d5cb"/>
+  <text x="14" y="24" font-size="11" fill="#6b6860">Search or paste a link</text>
+  <rect x="12" y="32" width="236" height="32" rx="8" fill="#ffffff" stroke="#d9d5cb"/>
+  <text x="22" y="53" font-size="13" font-family="ui-monospace, monospace" fill="#1c1b19">@acme.com</text>
+  <rect x="12" y="72" width="236" height="48" rx="8" fill="#ffffff" stroke="#d9d5cb"/>
+  <text x="22" y="92" font-size="13" font-weight="600" fill="#1c1b19">Acme Support</text>
+  <text x="22" y="110" font-size="11" fill="#6b6860">acme.com · business address</text>
+  <rect x="12" y="132" width="90" height="28" rx="7" fill="#1d4ed8"/>
+  <text x="57" y="151" font-size="13" font-weight="600" fill="#ffffff" text-anchor="middle">Connect</text>
+  <text x="14" y="186" font-size="10" fill="#6b6860">Schematic</text>
+</svg>
