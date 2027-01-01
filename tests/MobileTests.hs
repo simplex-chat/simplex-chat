@@ -254,8 +254,7 @@ testPreviewsFixture ps = do
         "/list remote ctrls",
         "/_get link #1",
         "/_create link #1 member",
-        "/_info #1 1",
-        "/get subs total 1"
+        "/_info #1 1"
       ]
     serverAddresses = ["", "smp://abcd@smp8.simplex.im", "xftp://abcd@xftp8.simplex.im", "smp://abcd@smp9.simplex.im"]
     chainAddressTexts =

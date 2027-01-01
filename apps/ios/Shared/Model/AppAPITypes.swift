@@ -201,7 +201,6 @@ enum ChatCommand: ChatCmdProtocol {
     case apiAckBadgeAlert(userId: Int64, badgePurchaseId: Int64, alertKind: BadgeAlertKind, snooze: Bool, episode: String)
     // misc
     case showVersion
-    case getAgentSubsTotal(userId: Int64)
     case getAgentServersSummary(userId: Int64)
     case resetAgentServersStats
     case string(String)
@@ -431,7 +430,6 @@ enum ChatCommand: ChatCmdProtocol {
             case let .apiAckBadgeAlert(userId, badgePurchaseId, alertKind, snooze, episode):
                 return "/_badge ack \(userId) \(badgePurchaseId) \(badgeAlertKindParam(alertKind)) \(onOff(snooze)) \(episode)"
             case .showVersion: return "/version"
-            case let .getAgentSubsTotal(userId): return "/get subs total \(userId)"
             case let .getAgentServersSummary(userId): return "/get servers summary \(userId)"
             case .resetAgentServersStats: return "/reset servers stats"
             case let .string(str): return str
@@ -625,7 +623,6 @@ enum ChatCommand: ChatCmdProtocol {
             case .apiGetBadgeLedger: return "apiGetBadgeLedger"
             case .apiAckBadgeAlert: return "apiAckBadgeAlert"
             case .showVersion: return "showVersion"
-            case .getAgentSubsTotal: return "getAgentSubsTotal"
             case .getAgentServersSummary: return "getAgentServersSummary"
             case .resetAgentServersStats: return "resetAgentServersStats"
             case .string: return "console command"
@@ -1097,7 +1094,6 @@ indirect enum ChatResponse2: Decodable, ChatAPIResult {
     // misc
     case versionInfo(versionInfo: CoreVersionInfo, chatMigrations: [UpMigration], agentMigrations: [UpMigration])
     case cmdOk(user_: UserRef?)
-    case agentSubsTotal(user: UserRef, subsTotal: SMPServerSubs, hasSession: Bool)
     case agentServersSummary(user: UserRef, serversSummary: PresentedServersSummary)
     case agentSubsSummary(user: UserRef, subsSummary: SMPServerSubs)
     case archiveExported(archiveErrors: [ArchiveError])
@@ -1155,7 +1151,6 @@ indirect enum ChatResponse2: Decodable, ChatAPIResult {
         case .remoteCtrlConnected: "remoteCtrlConnected"
         case .versionInfo: "versionInfo"
         case .cmdOk: "cmdOk"
-        case .agentSubsTotal: "agentSubsTotal"
         case .agentServersSummary: "agentServersSummary"
         case .agentSubsSummary: "agentSubsSummary"
         case .archiveExported: "archiveExported"
@@ -1213,7 +1208,6 @@ indirect enum ChatResponse2: Decodable, ChatAPIResult {
         case let .remoteCtrlConnected(remoteCtrl): return String(describing: remoteCtrl)
         case let .versionInfo(versionInfo, chatMigrations, agentMigrations): return "\(String(describing: versionInfo))\n\nchat migrations: \(chatMigrations.map(\.upName))\n\nagent migrations: \(agentMigrations.map(\.upName))"
         case .cmdOk: return noDetails
-        case let .agentSubsTotal(u, subsTotal, hasSession): return withUser(u, "subsTotal: \(String(describing: subsTotal))\nhasSession: \(hasSession)")
         case let .agentServersSummary(u, serversSummary): return withUser(u, String(describing: serversSummary))
         case let .agentSubsSummary(u, subsSummary): return withUser(u, String(describing: subsSummary))
         case let .archiveExported(archiveErrors): return String(describing: archiveErrors)

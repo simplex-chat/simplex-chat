@@ -52,14 +52,33 @@ final class ModelStoreTests: XCTestCase {
         XCTAssertEqual(slow.value, 7)
     }
 
-    func testPassEndsEveryDecodedRead() {
-        let slow = ModelRoot<Int64>(slowType, 8) { p in p.load(as: Int64.self) }
+    func testPassEndsTheReadsItDecodedAndALaterPassDecodesTheRest() {
+        let block = UnsafeMutableRawPointer.allocate(byteCount: 16, alignment: 16)
+        defer { block.deallocate() }
+        block.storeBytes(of: Int64(7), as: Int64.self)
+        block.storeBytes(of: Int64(8), toByteOffset: 8, as: Int64.self)
+        var decoded: [Int64] = []
+        let root = ModelRoot<Int64>(slowType, 8) { p in
+            let v = p.load(as: Int64.self)
+            decoded.append(v)
+            return v
+        }
         var ended: [Int32] = []
+        modelChunk = { _, _ in UnsafeRawPointer(block) }
         modelPassEnd = { ended.append($0) }
-        let absent = chat_model_read(type: UInt32(slowType), chunk: 0, off: 0, size: 0, zone: 0)
-        let again = [absent, absent].withUnsafeBufferPointer { ModelStore.read(0, $0.baseAddress, $0.count) }
-        XCTAssertFalse(again)
-        XCTAssertEqual(ended, [2])
-        XCTAssertNil(slow.value)
+        var reads = [
+            chat_model_read(type: UInt32(slowType), chunk: 0, off: 0, size: 8, zone: 0),
+            chat_model_read(type: UInt32(slowType), chunk: 0, off: 8, size: 8, zone: 0)
+        ]
+        for _ in 0..<2 where !reads.isEmpty {
+            let before = decoded.count
+            let again = reads.withUnsafeBufferPointer { ModelStore.read(0, $0.baseAddress, $0.count) }
+            XCTAssertEqual(ended.last, Int32(decoded.count - before))
+            reads.removeFirst(decoded.count - before)
+            XCTAssertEqual(again, !reads.isEmpty)
+        }
+        XCTAssertEqual(decoded, [7, 8])
+        XCTAssertEqual(ended.reduce(0, +), 2)
+        XCTAssertEqual(root.value, 8)
     }
 }

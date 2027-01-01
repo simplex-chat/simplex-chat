@@ -1161,7 +1161,9 @@ func apiStartChat(ctrl: chat_ctrl? = nil, model: Bool = false) throws -> Bool {
 `model: true` is passed at both main starts, in `startChat` (:2470) and in Database settings
 (`DatabaseView.swift:472`), so the wake is registered whichever start is made; after a launch with the chat
 stopped (:2443-2453), the chat is started only in Database settings. In `startChatWithTemporaryDatabase` (:2504),
-no model is requested. `getAgentSubsTotal()` (:2238-2244) is removed with its last caller.
+no model is requested. `getAgentSubsTotal()` (:2238-2244) is removed with its last caller, and with it
+the command `getAgentSubsTotal` and the response `agentSubsTotal` of `AppAPITypes.swift`, their row in
+`I/spec/api.md`, and `/get subs total 1` of the previews recording (`previewCommands` in `tests/MobileTests.hs`).
 
 `I/Shared/SimpleXApp.swift`: `ModelStore.setRendering(phase != .background)` at each change of `scenePhase`.
 
@@ -1278,9 +1280,9 @@ rule reversed, shown by a probe of that reversal in CI (section 9):
 | Kotlin's store | `ModelStoreTest`, with the seams returning arrays built from the fixture's blocks: an observe decodes its read at once and ends it with 1; an observe whose read waits requests a pass; a second pass passes the count of chunks the app holds and reads a block from a kept buffer; an absent value and a block shorter than 24 bytes read as null; a pass whose first decode exceeds the budget ends its reads with 1 and returns true; a decode that throws still ends the reads, with 0; a read of zone 7 gives no value without `currentRemoteHost`, its value with remote host 7, and none again without it; `pass()` off the main thread fails its assertion; a desktop waiter requests a pass at its start and at a wake, and none after `stopModelWake`; `ModelPasses` stops rendering when the window is hidden or minimized, and resumes it when shown | Kotlin desktopTest |
 | controlled phone | `SubscriptionIndicatorTest`, with the percentage shown and the observe seam returning the fixture's totals: without `currentRemoteHost`, the indicator shows "75%" from the first value in zone 0, sends nothing, observes the totals' cell once and stops observing it when disposed; with remote host 7, it shows "75%" from the first value in zone 7 in the same way; composed without `currentRemoteHost`, then with remote host 7, it shows "%" while the cell holds the value of zone 0, "0%" after a pass reads the third value in zone 7, and "%" again without `currentRemoteHost` | Kotlin desktopTest |
 | Swift's struct | `ModelReadersTests`: each fixture block loaded as `chat_model_subs_total` gives the JSON decoded with `JSONDecoder` | iOS SimpleX Unit Tests |
-| Swift's pass | `ModelStoreTests`, with the seams `modelChunk` and `modelPassEnd`: a pass whose first decode exceeds the budget ends its reads with 1 and returns true; a pass of two absent values ends them with 2 and returns false | iOS SimpleX Unit Tests |
+| Swift's pass | `ModelStoreTests`, with the seams `modelChunk` and `modelPassEnd`: a pass whose first decode exceeds the budget ends its reads with 1 and returns true; each pass ends the reads it decoded with their count and returns true while reads remain, and the next pass decodes the rest, so two reads are decoded once each, in order, whatever the budget leaves to each pass | iOS SimpleX Unit Tests |
 | iOS with the core | `testModelSubsTotal` in SnapshotTests: after `waitUntilChatActive`, with a `ModelObservation` held by the test, `SubsTotalModel.shared.value` is set within 10 s | iOS, the macOS job with the core |
-| JNI | `scripts/ci/desktop-linux/jni-test.java`, under `-Xcheck:jni`: with a user created, `chatModelObserve` reads an absent value before the chat starts; after `/_start main=on model=on`, `chatModelWait` returns 1 at the wake of the writer's first write, and the block read by `chatModelPassBegin` from the returned buffers, of 24 bytes in zone 0, is zero; `chatModelSetRendering`, `chatModelWait` after `chatModelWaitCancel`, and `chatModelUnobserve`, refused at a count of 0 | desktop-linux |
+| JNI | `scripts/ci/desktop-linux/jni-test.java`, under `-Xcheck:jni`: with a user created, `chatModelObserve` reads an absent value before the chat starts; after `/_start main=on model=on`, `chatModelWait` returns 1 at the wake of the writer's first write, and the block read by `chatModelPassBegin` from the returned buffers, of 24 bytes in zone 0, is zero; with a second database as a phone, which the first core controls through a remote session, passes read the cell until a read of 24 bytes carries zone 1, the zone of that remote host; after `/stop remote host 1` and the phone's `/_stop`, `chatModelSetRendering`, `chatModelWait` after `chatModelWaitCancel`, and `chatModelUnobserve`, refused at a count of 0 | desktop-linux |
 | Android wake, app | `check_indicator` of the android-emu smoke test, above; an exception in the listener or the frame callback ends the app on its main thread, which fails the final check `app_running` with the crash from logcat (`smoke-test.sh:85-90`, :365) | android-emu, linux-apps |
 
 Rules without a test that CI runs:
@@ -1712,8 +1714,8 @@ fun SubscriptionStatusIndicator(click: (() -> Unit)) {
   switches its zone before the app: at the end of `/switch remote host`, at the event of a connected session and at
   the event of a stopped one. So the values of another zone are never shown, and the values of the new zone are
   shown at the first pass after the writer writes them, or at once when they were written before the app's switch.
-- `getAgentSubsTotal` and `CC.GetAgentSubsTotal` of `SimpleXAPI.kt` and the indicator's polling go. iOS is never a
-  controller, so its roots read every cell of a zone other than 0 as absent.
+- `getAgentSubsTotal`, `CC.GetAgentSubsTotal` and `CR.AgentSubsTotal` of `SimpleXAPI.kt` and the indicator's
+  polling go. iOS is never a controller, so its roots read every cell of a zone other than 0 as absent.
 
 ### 10.5 Tests
 
