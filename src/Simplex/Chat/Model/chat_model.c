@@ -227,12 +227,13 @@ int chat_model_apply(const chat_model_write *writes, uint32_t count, const uint8
   return r;
 }
 
-int chat_model_put_subs_total(int64_t id, int64_t active, int64_t pending, int has_session) {
+int chat_model_put_subs_total(int64_t id, int64_t active, int64_t pending, int has_session, int64_t remote_host_id) {
   chat_model_subs_total t;
   memset(&t, 0, sizeof t);
   t.subs.active = active;
   t.subs.pending = pending;
   t.has_session = has_session != 0;
+  t.remote_host_id = remote_host_id;
   chat_model_write w = {CHAT_MODEL_TYPE_SUBS_TOTAL, CHAT_MODEL_PUT, id, 0, sizeof t};
   return chat_model_apply(&w, 1, (const uint8_t *)&t);
 }

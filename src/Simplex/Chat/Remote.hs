@@ -257,12 +257,16 @@ startRemoteHost rh_ rcAddrPrefs_ port_ = do
         handlePollError oq a = a `catchAllErrors` \e ->
           atomically $ writeTBQueue oq (Just rhId, Left e)
     pollUpdates :: RemoteHostId -> RemoteHostClient -> CM ()
-    pollUpdates rhId rhClient@RemoteHostClient {callReplicas} =
-      forever $
-        liftRH rhId (remoteGet rhClient 10000000 >>= atomically . mapM_ writeReplica) `catchAllErrors` \e -> do
-          logError $ "remote host update: " <> tshow e
-          threadDelay 1000000
+    pollUpdates rhId rhClient@RemoteHostClient {callReplicas} = getUpdates 1000000
       where
+        getUpdates pause =
+          tryAllErrors (liftRH rhId $ remoteGet rhClient 10000000) >>= \case
+            Right vs -> atomically (mapM_ writeReplica vs) >> getUpdates 1000000
+            Left e@(ChatErrorRemoteHost _ (RHEProtocolError (RPEHTTP2 _))) -> do
+              logError $ "remote host update: " <> tshow e
+              threadDelay pause
+              getUpdates $ min 32000000 $ 2 * pause
+            Left e -> throwError e
         writeReplica v@(ACallValue call _) = TM.lookup (ADataCall call) callReplicas >>= mapM_ (\CallReplica {replicaValue} -> writeTVar replicaValue $ Just v)
     sendCallRequests :: RemoteHostId -> RemoteHostClient -> CM ()
     sendCallRequests rhId rhClient@RemoteHostClient {callRequests} =
@@ -663,9 +667,11 @@ observeCall cc RemoteObservation {observers, pendingValues} c@(ADataCall call) =
     added <$ if added then atomically (putTMVar registered a) else uninterruptibleCancel a
   where
     observe unmask a =
-      unmask (withCallResult call $ followChanges cc (lift $ callLocal cc call) $ \v -> atomically $ TM.insert c (ACallValue call v) pendingValues)
-        `catchAny` (logError . ("remote call observer stopped: " <>) . tshow)
+      unmask (forever $ withCallResult call (followChanges cc (lift $ callLocal cc call) $ \v -> atomically $ TM.insert c (ACallValue call v) pendingValues) `catchAny` restart)
         `finally` atomically (modifyTVar' observers $ fmap $ M.update (\a' -> if a' == a then Nothing else Just a') c)
+    restart e = do
+      logError $ "remote call observer failed: " <> tshow e
+      threadDelay 1000000
 
 dropCall :: RemoteObservation -> ADataCall -> IO ()
 dropCall RemoteObservation {observers, pendingValues} call = do

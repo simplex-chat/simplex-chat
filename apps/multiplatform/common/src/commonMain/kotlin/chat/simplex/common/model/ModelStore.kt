@@ -46,6 +46,7 @@ object SubsTotalModel : ModelRoot<SubsTotal>(ModelLayout.TYPE_SUBS_TOTAL, ModelL
   override fun decode(b: ModelBlock) = SubsTotal(
     subs = SMPServerSubs(ssActive = b.long(ModelLayout.SUBS_ACTIVE).toInt(), ssPending = b.long(ModelLayout.SUBS_PENDING).toInt()),
     hasSession = b.byte(ModelLayout.HAS_SESSION) != 0.toByte(),
+    remoteHostId = b.long(ModelLayout.REMOTE_HOST_ID).takeIf { it != 0L },
   )
 }
 

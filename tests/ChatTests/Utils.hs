@@ -1181,7 +1181,7 @@ modelReads begin =
     c_chat_model_pass_end n
     pure (r, rs)
 
-modelSubsTotal :: IO (Maybe SubsTotal)
+modelSubsTotal :: IO (Maybe (Maybe Int64, SubsTotal))
 modelSubsTotal = do
   let t = rootTypeId RTSubsTotal
   (_, rs) <- modelObserve t
@@ -1190,12 +1190,13 @@ modelSubsTotal = do
     Just b -> Just <$> B.useAsCString b (peekSubsTotal . castPtr)
     Nothing -> pure Nothing
 
-peekSubsTotal :: Ptr Word8 -> IO SubsTotal
+peekSubsTotal :: Ptr Word8 -> IO (Maybe Int64, SubsTotal)
 peekSubsTotal p = do
   ssActive <- fromIntegral <$> (peekByteOff p 0 :: IO Int64)
   ssPending <- fromIntegral <$> (peekByteOff p 8 :: IO Int64)
   hasSession <- (/= (0 :: Word8)) <$> peekByteOff p 16
-  pure SubsTotal {subs = SMPServerSubs {ssActive, ssPending}, hasSession}
+  hostId <- peekByteOff p 24 :: IO Int64
+  pure (if hostId == 0 then Nothing else Just hostId, SubsTotal {subs = SMPServerSubs {ssActive, ssPending}, hasSession})
 
 foreign import ccall unsafe "simplex_model_test_reset" c_simplex_model_test_reset :: IO ()
 

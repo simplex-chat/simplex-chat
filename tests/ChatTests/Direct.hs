@@ -3236,7 +3236,7 @@ testHiddenUserSubsTotal =
     subsTotal cc@TestCC {chatController = ChatController {usersHidden}} userId activeCount = do
       cc ##> ("/get subs total " <> show userId)
       cc <## ("total subscriptions: SMPServerSubs {ssActive = " <> show activeCount <> ", ssPending = 0}")
-      modelSubsTotal `shouldEventuallyReturn` Just (SubsTotal (SMPServerSubs activeCount 0) True)
+      modelSubsTotal `shouldEventuallyReturn` Just (Nothing, SubsTotal (SMPServerSubs activeCount 0) True)
       users <- withCCTransaction cc getUsers
       readTVarIO usersHidden `shouldReturn` M.fromList (map hiddenEntry users)
 

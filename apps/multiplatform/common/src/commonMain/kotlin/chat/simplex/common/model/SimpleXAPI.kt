@@ -586,15 +586,6 @@ object ChatController {
     setChatCtrl(null)
   }
 
-  suspend fun getAgentSubsTotal(rh: Long?): Pair<SMPServerSubs, Boolean>? {
-    val userId = currentUserId("getAgentSubsTotal")
-
-    val r = sendCmd(rh, CC.GetAgentSubsTotal(userId), log = false)
-    if (r is API.Result && r.res is CR.AgentSubsTotal) return r.res.subsTotal to r.res.hasSession
-    Log.e(TAG, "getAgentSubsTotal bad response: ${r.responseType} ${r.details}")
-    return null
-  }
-
   suspend fun getAgentServersSummary(rh: Long?): PresentedServersSummary? {
     val userId = currentUserId("getAgentServersSummary")
 
@@ -5859,7 +5850,7 @@ data class SMPServerSubs(
 }
 
 @Serializable
-data class SubsTotal(val subs: SMPServerSubs, val hasSession: Boolean)
+data class SubsTotal(val subs: SMPServerSubs, val hasSession: Boolean, val remoteHostId: Long? = null)
 
 @Serializable
 data class AgentSMPServerStatsData(

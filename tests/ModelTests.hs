@@ -87,11 +87,11 @@ testModelSubsTotal =
     connectUsers alice bob
     t <- agentSubsTotal alice
     ssActive (subs t) `shouldBe` 1
-    modelSubsTotal `shouldEventuallyReturn` Just t
+    modelSubsTotal `shouldEventuallyReturn` Just (Nothing, t)
     alice ##> "/d bob"
     alice <## "bob: contact is deleted"
     bob <## "alice (Alice) deleted contact with you"
-    (fmap (ssActive . subs) <$> modelSubsTotal) `shouldEventuallyReturn` Just 0
+    (fmap (ssActive . subs . snd) <$> modelSubsTotal) `shouldEventuallyReturn` Just 0
 
 testModelWritesOnChange :: HasCallStack => TestParams -> IO ()
 testModelWritesOnChange =
@@ -99,7 +99,7 @@ testModelWritesOnChange =
     startWithModel alice
     connectUsers alice bob
     t <- agentSubsTotal alice
-    modelSubsTotal `shouldEventuallyReturn` Just t
+    modelSubsTotal `shouldEventuallyReturn` Just (Nothing, t)
     n <- c_simplex_model_test_apply_count
     threadDelay 2000000
     c_simplex_model_test_apply_count `shouldReturn` n
@@ -111,7 +111,7 @@ testOneWriter =
   testChat3 aliceProfile bobProfile cathProfile $ \alice bob cath -> do
     startWithModel alice
     t <- agentSubsTotal alice
-    modelSubsTotal `shouldEventuallyReturn` Just t
+    modelSubsTotal `shouldEventuallyReturn` Just (Nothing, t)
     c_chat_model_open rootTypeCount `shouldReturn` (-1)
     startWithModel bob
     writersStarted bob `shouldReturn` False
@@ -125,7 +125,7 @@ testOneWriter =
     bob <### ["chat started", "subscribed 2 connections on server localhost"]
     t' <- agentSubsTotal bob
     ssActive (subs t') `shouldBe` 2
-    modelSubsTotal `shouldEventuallyReturn` Just t'
+    modelSubsTotal `shouldEventuallyReturn` Just (Nothing, t')
     writersStarted bob `shouldReturn` True
 
 testWriterError :: HasCallStack => TestParams -> IO ()
@@ -133,7 +133,7 @@ testWriterError =
   testChat2 aliceProfile bobProfile $ \alice bob -> do
     startWithModel alice
     t <- agentSubsTotal alice
-    modelSubsTotal `shouldEventuallyReturn` Just t
+    modelSubsTotal `shouldEventuallyReturn` Just (Nothing, t)
     c_chat_model_close
     connectUsers alice bob
     writersRunning alice `shouldEventuallyReturn` False
@@ -144,7 +144,7 @@ testWriterError =
     alice <### ["chat started", "subscribed 1 connections on server localhost"]
     t' <- agentSubsTotal alice
     ssActive (subs t') `shouldBe` 1
-    modelSubsTotal `shouldEventuallyReturn` Just t'
+    modelSubsTotal `shouldEventuallyReturn` Just (Nothing, t')
 
 agentSubsTotal :: TestCC -> IO SubsTotal
 agentSubsTotal TestCC {chatController = cc@ChatController {currentUser}} = do
@@ -320,10 +320,10 @@ testObserveBeforeOpen = withModelStore $ do
   c_chat_model_unobserve typeSubsTotal 0 `shouldReturn` (-1)
   modelObserve typeSubsTotal `shouldReturn` (0, [(typeSubsTotal, Nothing)])
   bracket_ (c_chat_model_open rootTypeCount `shouldReturn` 0) c_chat_model_close $ do
-    writeSubsTotal 0 t
+    writeSubsTotal 0 Nothing t
     cellState typeSubsTotal `shouldReturn` (stateC + stateO)
     (0, [(_, Just b)]) <- modelPass
-    BU.unsafeUseAsCString b (peekSubsTotal . castPtr) `shouldReturn` t
+    BU.unsafeUseAsCString b (peekSubsTotal . castPtr) `shouldReturn` (Nothing, t)
     c_chat_model_unobserve typeSubsTotal 0 `shouldReturn` 0
     c_chat_model_unobserve typeSubsTotal 0 `shouldReturn` (-1)
 
@@ -427,19 +427,19 @@ foreign import ccall unsafe "read" c_read :: CInt -> Ptr Word64 -> CSize -> IO C
 testPutSubsTotal :: IO ()
 testPutSubsTotal = withOpenStore rootTypeCount $ do
   let t = SubsTotal (SMPServerSubs 3 1) True
-  writeSubsTotal 0 t
+  writeSubsTotal 0 Nothing t
   (0, [(_, Just b)]) <- modelObserve typeSubsTotal
-  B.length b `shouldBe` 24
-  B.drop 17 b `shouldBe` B.replicate 7 0
-  BU.unsafeUseAsCString b (peekSubsTotal . castPtr) `shouldReturn` t
-  writeSubsTotal 0 t
+  B.length b `shouldBe` 32
+  B.drop 17 b `shouldBe` B.replicate 15 0
+  BU.unsafeUseAsCString b (peekSubsTotal . castPtr) `shouldReturn` (Nothing, t)
+  writeSubsTotal 0 Nothing t
   cellState typeSubsTotal `shouldReturn` stateO
   modelPass `shouldReturn` (0, [])
-  writeSubsTotal 0 t {hasSession = False}
+  writeSubsTotal 0 Nothing t {hasSession = False}
   passOpen `shouldReturn` [typeSubsTotal]
-  c_chat_model_put_subs_total 0 3 1 1 `shouldReturn` 0
+  c_chat_model_put_subs_total 0 3 1 1 0 `shouldReturn` 0
   n <- c_simplex_model_test_apply_count
-  retrying <- async $ writeSubsTotal 0 t
+  retrying <- async $ writeSubsTotal 0 Nothing t
   threadDelay 200000
   poll retrying >>= (`shouldSatisfy` isNothing)
   tries <- subtract n <$> c_simplex_model_test_apply_count
@@ -447,19 +447,19 @@ testPutSubsTotal = withOpenStore rootTypeCount $ do
   c_chat_model_pass_end 1
   wait retrying
   (0, [(_, Just b')]) <- modelPass
-  BU.unsafeUseAsCString b' (peekSubsTotal . castPtr) `shouldReturn` t
+  BU.unsafeUseAsCString b' (peekSubsTotal . castPtr) `shouldReturn` (Nothing, t)
 
 testSubsTotalFixture :: IO ()
 testSubsTotalFixture = withOpenStore rootTypeCount $ do
-  let values = [SubsTotal (SMPServerSubs 3 1) True, SubsTotal (SMPServerSubs 5 0) True, SubsTotal (SMPServerSubs 0 2) False]
+  let values = [(Nothing, SubsTotal (SMPServerSubs 3 1) True), (Nothing, SubsTotal (SMPServerSubs 5 0) True), (Just 7, SubsTotal (SMPServerSubs 0 2) False)]
   modelObserve typeSubsTotal `shouldReturn` (0, [(typeSubsTotal, Nothing)])
-  blocks <- forM values $ \t -> do
-    writeSubsTotal 0 t
+  blocks <- forM values $ \(hostId_, t) -> do
+    writeSubsTotal 0 hostId_ t
     (0, [(_, Just b)]) <- modelPass
     pure b
   mapM (\b -> BU.unsafeUseAsCString b (peekSubsTotal . castPtr)) blocks `shouldReturn` values
   writeApiFixture "model/subs-total" [] $
-    [ "values" .= [J.object ["json" .= J.object ["subs" .= subs, "hasSession" .= hasSession], "block" .= base64 b] | (SubsTotal {subs, hasSession}, b) <- zip values blocks]
+    [ "values" .= [J.object ["json" .= J.object (["subs" .= subs, "hasSession" .= hasSession] <> maybe [] (\hostId -> ["remoteHostId" .= hostId]) hostId_), "block" .= base64 b] | ((hostId_, SubsTotal {subs, hasSession}), b) <- zip values blocks]
     ]
   where
     base64 = decodeLatin1 . B64.encode

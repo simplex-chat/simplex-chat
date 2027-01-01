@@ -6,6 +6,7 @@ import androidx.compose.ui.test.runComposeUiTest
 import chat.simplex.common.model.*
 import chat.simplex.common.model.ChatController.appPrefs
 import chat.simplex.common.platform.chatModelObserve
+import chat.simplex.common.platform.chatModelPassBegin
 import chat.simplex.common.platform.chatModelPassEnd
 import chat.simplex.common.platform.chatModelUnobserve
 import chat.simplex.common.platform.chatSendCmdRetry
@@ -21,6 +22,7 @@ class SubscriptionIndicatorTest {
   private val fixture = SubsTotalFixture()
   private val observe = chatModelObserve
   private val unobserve = chatModelUnobserve
+  private val passBegin = chatModelPassBegin
   private val passEnd = chatModelPassEnd
   private val sendCmd = chatSendCmdRetry
   private val sendRemoteCmd = chatSendRemoteCmdRetry
@@ -55,6 +57,7 @@ class SubscriptionIndicatorTest {
     chatSendRemoteCmdRetry = sendRemoteCmd
     chatModelObserve = observe
     chatModelUnobserve = unobserve
+    chatModelPassBegin = passBegin
     chatModelPassEnd = passEnd
     clearModelStore()
   }
@@ -71,13 +74,35 @@ class SubscriptionIndicatorTest {
   }
 
   @Test
-  fun requestsTotalsFromControlledPhone() = runComposeUiTest {
+  fun showsControlledPhoneTotalsFromTheCell() {
+    chatModelObserve = { type, id, known -> observed += "observe $type $id"; readsResult(0, known, listOf(type to fixture.values[2].second)) }
     ChatModel.currentRemoteHost.value = RemoteHostInfo(7, "phone", "phone", null, null, null)
+    runComposeUiTest {
+      setContent { SubscriptionStatusIndicator {} }
+      waitForIdle()
+      onNodeWithText("0%").assertExists()
+      assertEquals(listOf(), sent.toList())
+    }
+    assertEquals(listOf("observe ${ModelLayout.TYPE_SUBS_TOTAL} 0", "unobserve ${ModelLayout.TYPE_SUBS_TOTAL} 0"), observed.toList())
+  }
+
+  @Test
+  fun showsOnlyTheTotalsOfTheShownZone() = runComposeUiTest {
     setContent { SubscriptionStatusIndicator {} }
-    waitUntil(timeoutMillis = 5_000) { sent.isNotEmpty() }
-    assertEquals(listOf("7 /get subs total ${User.sampleData.userId}"), sent.toList())
+    waitForIdle()
+    onNodeWithText("75%").assertExists()
+    ChatModel.currentRemoteHost.value = RemoteHostInfo(7, "phone", "phone", null, null, null)
+    waitForIdle()
     onNodeWithText("75%").assertDoesNotExist()
     onNodeWithText("%").assertExists()
-    assertEquals(listOf(), observed.toList())
+    chatModelPassBegin = { known -> readsResult(0, known, listOf(SubsTotalModel.type to fixture.values[2].second)) }
+    runOnIdle { ModelStore.pass() }
+    waitForIdle()
+    onNodeWithText("0%").assertExists()
+    ChatModel.currentRemoteHost.value = null
+    waitForIdle()
+    onNodeWithText("0%").assertDoesNotExist()
+    onNodeWithText("%").assertExists()
+    assertEquals(listOf(), sent.toList())
   }
 }

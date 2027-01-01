@@ -138,7 +138,7 @@ public class CoreKt {
     canceller.interrupt();
     check("chatModelWait", woken == 1 && seen[0] > 0, woken);
     head = modelReads(chatModelPassBegin(new int[] {chunks.size()}), chunks);
-    check("chatModelPassBegin", head[0] == 0 && head[1] == 1 && head[3] == 0 && head[6] == 24 && head[4] < chunks.size(), Arrays.toString(head));
+    check("chatModelPassBegin", head[0] == 0 && head[1] == 1 && head[3] == 0 && head[6] == 32 && head[4] < chunks.size(), Arrays.toString(head));
     ByteBuffer block = chunks.get((int) head[4]);
     int off = (int) head[5];
     check("chatModelPassBegin", block.getLong(off) == 0 && block.getLong(off + 8) == 0, off);

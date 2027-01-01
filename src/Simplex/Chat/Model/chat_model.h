@@ -24,6 +24,7 @@ typedef struct {
 typedef struct {
   chat_model_server_subs subs;
   uint8_t has_session;
+  int64_t remote_host_id;
 } chat_model_subs_total;
 
 typedef struct {
@@ -43,13 +44,14 @@ typedef struct {
 
 _Static_assert(sizeof(chat_model_write) == 24 && offsetof(chat_model_write, off) == 16, "chat_model_write");
 _Static_assert(sizeof(chat_model_read) == 16 && offsetof(chat_model_read, size) == 12, "chat_model_read");
-_Static_assert(sizeof(chat_model_subs_total) == 24 && offsetof(chat_model_subs_total, subs.pending) == 8
-  && offsetof(chat_model_subs_total, has_session) == 16, "chat_model_subs_total");
+_Static_assert(sizeof(chat_model_subs_total) == 32 && offsetof(chat_model_subs_total, subs.pending) == 8
+  && offsetof(chat_model_subs_total, has_session) == 16 && offsetof(chat_model_subs_total, remote_host_id) == 24,
+  "chat_model_subs_total");
 
 int chat_model_open(uint32_t typeCount);
 void chat_model_close(void);
 int chat_model_apply(const chat_model_write *writes, uint32_t count, const uint8_t *blocks);
-int chat_model_put_subs_total(int64_t id, int64_t active, int64_t pending, int has_session);
+int chat_model_put_subs_total(int64_t id, int64_t active, int64_t pending, int has_session, int64_t remote_host_id);
 
 int chat_model_observe(uint32_t type, int64_t id, const chat_model_read **reads, int *count);
 int chat_model_unobserve(uint32_t type, int64_t id);
