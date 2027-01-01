@@ -6,20 +6,65 @@
 {-# LANGUAGE RankNTypes #-}
 {-# LANGUAGE StandaloneDeriving #-}
 {-# LANGUAGE TemplateHaskell #-}
+{-# LANGUAGE TypeOperators #-}
 
 module Simplex.Chat.Remote.API where
 
-import Control.Concurrent.STM
 import Data.Aeson (FromJSON (..), ToJSON (..), (.:), (.=))
 import qualified Data.Aeson as J
 import qualified Data.Aeson.TH as JQ
-import Data.Maybe (catMaybes)
-import Simplex.Chat.Model.Types
-import Simplex.Messaging.Encoding.String (TextEncoding (..), textParseJSON, textToEncoding, textToJSON)
+import Data.Map.Strict (Map)
+import Data.Type.Equality (TestEquality (..), (:~:) (Refl))
+import Simplex.Messaging.Agent.Client (SMPServerSubs)
+import Simplex.Messaging.Agent.Protocol (UserId)
 import Simplex.Messaging.Parsers (dropPrefix, taggedObjectJSON)
 
+data DataCall a where
+  DCActiveUser :: DataCall (Maybe UserId)
+  DCHiddenUsers :: DataCall (Map UserId Bool)
+  DCSubsTotal :: [UserId] -> DataCall (SMPServerSubs, Bool)
+
+deriving instance Show (DataCall a)
+
+instance TestEquality DataCall where
+  testEquality DCActiveUser DCActiveUser = Just Refl
+  testEquality DCHiddenUsers DCHiddenUsers = Just Refl
+  testEquality (DCSubsTotal _) (DCSubsTotal _) = Just Refl
+  testEquality _ _ = Nothing
+
+data ADataCall = forall a. ADataCall (DataCall a)
+
+deriving instance Show ADataCall
+
+data ACallValue = forall a. ACallValue (DataCall a) a
+
+data DataCallKey
+  = DCKActiveUser
+  | DCKHiddenUsers
+  | DCKSubsTotal {userIds :: [UserId]}
+  deriving (Eq, Ord, Show)
+
+callKey :: DataCall a -> DataCallKey
+callKey = \case
+  DCActiveUser -> DCKActiveUser
+  DCHiddenUsers -> DCKHiddenUsers
+  DCSubsTotal userIds -> DCKSubsTotal {userIds}
+
+keyCall :: DataCallKey -> ADataCall
+keyCall = \case
+  DCKActiveUser -> ADataCall DCActiveUser
+  DCKHiddenUsers -> ADataCall DCHiddenUsers
+  DCKSubsTotal {userIds} -> ADataCall $ DCSubsTotal userIds
+
+withCallResult :: DataCall a -> ((Eq a, Show a, ToJSON a, FromJSON a) => r) -> r
+withCallResult call r = case call of
+  DCActiveUser -> r
+  DCHiddenUsers -> r
+  DCSubsTotal _ -> r
+
 data RemoteRequest r where
-  RQObserve :: [ASource] -> RemoteRequest ()
+  RQObserve :: ADataCall -> RemoteRequest ()
+  RQDrop :: ADataCall -> RemoteRequest ()
 
 deriving instance Show (RemoteRequest r)
 
@@ -27,62 +72,40 @@ data ARemoteRequest = forall r. ToJSON r => ARemoteRequest (RemoteRequest r)
 
 deriving instance Show ARemoteRequest
 
-data JSONRemoteRequest = JRQObserve {sources :: [ASource]}
+data JSONRemoteRequest
+  = JRQObserve {call :: ADataCall}
+  | JRQDrop {call :: ADataCall}
 
 jsonRemoteRequest :: RemoteRequest r -> JSONRemoteRequest
 jsonRemoteRequest = \case
-  RQObserve sources -> JRQObserve {sources}
+  RQObserve call -> JRQObserve {call}
+  RQDrop call -> JRQDrop {call}
 
 jsonARemoteRequest :: JSONRemoteRequest -> ARemoteRequest
 jsonARemoteRequest = \case
-  JRQObserve {sources} -> ARemoteRequest $ RQObserve sources
+  JRQObserve {call} -> ARemoteRequest $ RQObserve call
+  JRQDrop {call} -> ARemoteRequest $ RQDrop call
 
-data ASource = forall a. ASource (ModelSource a)
+instance Show ACallValue where
+  showsPrec d (ACallValue call v) = withCallResult call $ showParen (d > 10) $ showString "ACallValue " . showsPrec 11 call . showChar ' ' . showsPrec 11 v
 
-deriving instance Show ASource
+$(JQ.deriveJSON (taggedObjectJSON $ dropPrefix "DCK") ''DataCallKey)
 
-data ASourceValue = forall a. ASourceValue (ModelSource a) a
+instance FromJSON ADataCall where
+  parseJSON v = keyCall <$> J.parseJSON v
 
-allSources :: [ASource]
-allSources = [ASource MSSubsTotal]
+instance ToJSON ADataCall where
+  toJSON (ADataCall call) = J.toJSON $ callKey call
+  toEncoding (ADataCall call) = J.toEncoding $ callKey call
 
-withSourceValue :: ModelSource a -> ((Eq a, Show a, ToJSON a, FromJSON a) => r) -> r
-withSourceValue s r = case s of
-  MSSubsTotal -> r
+instance FromJSON ACallValue where
+  parseJSON = J.withObject "ACallValue" $ \o -> do
+    ADataCall call <- o .: "call"
+    withCallResult call $ ACallValue call <$> o .: "value"
 
-takeSourceValues :: SourceVars -> STM [ASourceValue]
-takeSourceValues vars = catMaybes <$> mapM takeValue allSources
-  where
-    takeValue (ASource s) = fmap (ASourceValue s) <$> swapTVar (sourceVar vars s) Nothing
-
-writeSourceValues :: SourceVars -> [ASourceValue] -> STM ()
-writeSourceValues vars = mapM_ $ \(ASourceValue s v) -> writeTVar (sourceVar vars s) (Just v)
-
-instance TextEncoding ASource where
-  textEncode (ASource s) = case s of
-    MSSubsTotal -> "subsTotal"
-  textDecode = \case
-    "subsTotal" -> Just $ ASource MSSubsTotal
-    _ -> Nothing
-
-instance FromJSON ASource where
-  parseJSON = textParseJSON "ASource"
-
-instance ToJSON ASource where
-  toJSON = textToJSON
-  toEncoding = textToEncoding
-
-instance Show ASourceValue where
-  showsPrec d (ASourceValue s v) = withSourceValue s $ showParen (d > 10) $ showString "ASourceValue " . showsPrec 11 s . showChar ' ' . showsPrec 11 v
-
-instance FromJSON ASourceValue where
-  parseJSON = J.withObject "ASourceValue" $ \o -> do
-    ASource s <- o .: "source"
-    withSourceValue s $ ASourceValue s <$> o .: "value"
-
-instance ToJSON ASourceValue where
-  toJSON (ASourceValue s v) = withSourceValue s $ J.object ["source" .= ASource s, "value" .= v]
-  toEncoding (ASourceValue s v) = withSourceValue s $ J.pairs ("source" .= ASource s <> "value" .= v)
+instance ToJSON ACallValue where
+  toJSON (ACallValue call v) = withCallResult call $ J.object ["call" .= ADataCall call, "value" .= v]
+  toEncoding (ACallValue call v) = withCallResult call $ J.pairs ("call" .= ADataCall call <> "value" .= v)
 
 $(JQ.deriveJSON (taggedObjectJSON $ dropPrefix "JRQ") ''JSONRemoteRequest)
 

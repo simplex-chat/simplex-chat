@@ -35,6 +35,7 @@ import Simplex.Chat.Controller (ChatCommand (GetAgentSubsTotal), ChatController 
 import Simplex.Chat.Library.Commands (execChatCommand')
 import Simplex.Chat.Model
 import Simplex.Chat.Model.Types
+import Simplex.Chat.Types (User (..))
 import Simplex.Messaging.Agent.Client (SMPServerSubs (..))
 import Test.Hspec hiding (it)
 import qualified Test.Hspec as Hspec
@@ -145,8 +146,9 @@ testWriterError =
     modelSubsTotal `shouldEventuallyReturn` Just t'
 
 agentSubsTotal :: TestCC -> IO SubsTotal
-agentSubsTotal TestCC {chatController = cc} = do
-  Right (CRAgentSubsTotal _ s sess) <- execChatCommand' (GetAgentSubsTotal 1) 0 `runReaderT` cc
+agentSubsTotal TestCC {chatController = cc@ChatController {currentUser}} = do
+  Just User {userId} <- readTVarIO currentUser
+  Right (CRAgentSubsTotal _ s sess) <- execChatCommand' (GetAgentSubsTotal userId) 0 `runReaderT` cc
   pure $ SubsTotal s sess
 
 writersStarted :: TestCC -> IO Bool

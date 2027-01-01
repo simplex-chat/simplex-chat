@@ -5,13 +5,14 @@
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE TemplateHaskell #-}
+{-# LANGUAGE TypeOperators #-}
 
 module Simplex.Chat.Model where
 
 import Control.Concurrent (threadDelay)
-import Control.Concurrent.STM (retry)
+import Control.Concurrent.STM (retry, throwSTM)
 import Control.Logger.Simple (logError)
-import Control.Monad (foldM_, when)
+import Control.Monad (foldM_, void, when)
 import Control.Monad.IO.Class (liftIO)
 import Control.Monad.Reader (ask)
 import qualified Data.ByteString as B
@@ -21,6 +22,7 @@ import Data.Int (Int64)
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as M
 import Data.Maybe (isJust)
+import Data.Type.Equality (testEquality, (:~:) (Refl))
 import Data.Word (Word32, Word8)
 import Foreign.C.Types (CInt (..))
 import Foreign.Marshal.Alloc (allocaBytesAligned)
@@ -30,12 +32,14 @@ import Foreign.Storable (Storable (..))
 import Language.Haskell.TH.Syntax (ForeignSrcLang (LangC), addDependentFile, addForeignFilePath)
 import Simplex.Chat.Controller (CM', ChatController (..), ModelWriters (..))
 import Simplex.Chat.Model.Types
-import Simplex.Chat.Remote.Types (RHKey (..), RemoteHostClient (..), RemoteHostSession (..))
+import Simplex.Chat.Remote.API (ACallValue (..), ADataCall (..), DataCall (..), RemoteRequest (..), callKey)
+import Simplex.Chat.Remote.Protocol (remoteRequest)
+import Simplex.Chat.Remote.Types (RHKey (..), RemoteHostClient (..), RemoteHostId, RemoteHostSession (..))
 import Simplex.Chat.Types (User (..), aUserId)
 import Simplex.Messaging.Agent.Client (AgentClient, SMPServerSubs (..), getAgentSubsTotal)
 import Simplex.Messaging.Agent.Protocol (UserId)
 import qualified Simplex.Messaging.TMap as TM
-import Simplex.Messaging.Util (tshow)
+import Simplex.Messaging.Util (tryAllErrors', tshow)
 import UnliftIO.Async (async, uninterruptibleCancel)
 import qualified UnliftIO.Exception as E
 import UnliftIO.STM
@@ -67,33 +71,62 @@ stopModel :: ChatController -> IO ()
 stopModel ChatController {modelWriters} =
   atomically (swapTVar modelWriters Nothing) >>= mapM_ (\(ModelWriters ws) -> mapM_ uninterruptibleCancel ws >> c_chat_model_close)
 
+data CallNotObserved = CallNotObserved RemoteHostId ADataCall
+  deriving (Show)
+
+instance E.Exception CallNotObserved
+
 runModelWriter :: ModelWriter -> CM' ()
 runModelWriter = \case
   SubsTotalWriter -> do
     cc <- ask
-    liftIO $ followChanges (readSource cc MSSubsTotal) (writeSubsTotal 0) `E.catch` (\(e :: E.SomeException) -> logError $ "model writer stopped: " <> tshow e)
+    liftIO $ followChanges cc (readSubsTotal cc) (writeSubsTotal 0) `E.catch` (\(e :: E.SomeException) -> logError $ "model writer stopped: " <> tshow e)
 
-followChanges :: Eq a => STM a -> (a -> IO ()) -> IO ()
-followChanges source write = follow Nothing
+readSubsTotal :: ChatController -> STM SubsTotal
+readSubsTotal cc = do
+  activeId <- callData cc DCActiveUser
+  hidden <- callData cc DCHiddenUsers
+  uncurry SubsTotal <$> callData cc (DCSubsTotal $ countedUserIds activeId hidden)
+
+followChanges :: Eq a => ChatController -> STM a -> (a -> IO ()) -> IO ()
+followChanges cc source write = follow Nothing
   where
-    follow last_ = do
-      v <- atomically $ source >>= \v -> if Just v == last_ then retry else pure v
-      write v
-      threadDelay 100000
-      follow (Just v)
+    follow last_ =
+      E.try (atomically $ source >>= \v -> if Just v == last_ then retry else pure v) >>= \case
+        Left (CallNotObserved rhId call) -> observeRemoteCall cc rhId call >> follow last_
+        Right v -> do
+          write v
+          threadDelay 100000
+          follow (Just v)
 
-readSource :: ChatController -> ModelSource a -> STM a
-readSource cc@ChatController {currentRemoteHost, remoteHostSessions} s =
+callData :: ChatController -> DataCall a -> STM a
+callData cc@ChatController {currentRemoteHost, remoteHostSessions} call =
   readTVar currentRemoteHost >>= \case
-    Nothing -> sourceSTM cc s
+    Nothing -> callLocal cc call
     Just rhId ->
       TM.lookup (RHId rhId) remoteHostSessions >>= \case
-        Just (_, RHSessionConnected {rhClient = RemoteHostClient {sourceReplicas}}) -> readTVar (sourceVar sourceReplicas s) >>= maybe retry pure
+        Just (_, RHSessionConnected {rhClient = RemoteHostClient {callReplicas}}) ->
+          TM.lookup (callKey call) callReplicas >>= \case
+            Nothing -> throwSTM $ CallNotObserved rhId $ ADataCall call
+            Just replica ->
+              readTVar replica >>= \case
+                Just (ACallValue call' v) | Just Refl <- testEquality call call' -> pure v
+                _ -> retry
         _ -> retry
 
-sourceSTM :: ChatController -> ModelSource a -> STM a
-sourceSTM ChatController {smpAgent, currentUser, usersHidden} = \case
-  MSSubsTotal -> currentSubsTotal smpAgent usersHidden . fmap aUserId =<< readTVar currentUser
+callLocal :: ChatController -> DataCall a -> STM a
+callLocal ChatController {smpAgent, currentUser, usersHidden} = \case
+  DCActiveUser -> fmap aUserId <$> readTVar currentUser
+  DCHiddenUsers -> readTVar usersHidden
+  DCSubsTotal userIds -> getAgentSubsTotal smpAgent userIds
+
+observeRemoteCall :: ChatController -> RemoteHostId -> ADataCall -> IO ()
+observeRemoteCall ChatController {remoteHostSessions} rhId (ADataCall call) =
+  atomically (TM.lookup (RHId rhId) remoteHostSessions) >>= \case
+    Just (_, RHSessionConnected {rhClient = c@RemoteHostClient {callReplicas}}) -> do
+      void $ TM.lookupOrInsertIO (callKey call) (newTVar Nothing) callReplicas
+      tryAllErrors' (remoteRequest c $ RQObserve $ ADataCall call) >>= either (logError . ("remote call not observed: " <>) . tshow) pure
+    _ -> pure ()
 
 writeSubsTotal :: Int64 -> SubsTotal -> IO ()
 writeSubsTotal eid SubsTotal {subs = SMPServerSubs {ssActive, ssPending}, hasSession} = tryPut 1000

@@ -40,7 +40,6 @@ import qualified Network.HTTP.Types as N
 import qualified Network.HTTP2.Client as H
 import Network.Transport.Internal (decodeWord32, encodeWord32)
 import Simplex.Chat.Controller
-import Simplex.Chat.Model.Types (newSourceVars)
 import Simplex.Chat.Remote.API
 import Simplex.Chat.Remote.Transport
 import Simplex.Chat.Remote.Types
@@ -82,7 +81,7 @@ data RemoteResponse
   | RRFile {fileSize :: Word32, fileDigest :: FileDigest} -- provides attachment , fileDigest :: FileDigest
   | RRProtocolError {remoteProcotolError :: RemoteProtocolError} -- The protocol error happened on the server side
   | RRResponse {response :: J.Value}
-  | RRUpdate {values :: [ASourceValue]}
+  | RRUpdate {update :: [ACallValue]}
   deriving (Show)
 
 data RRResult r
@@ -120,7 +119,7 @@ mkRemoteHostClient httpClient sessionKeys sessionCode storePath HostAppInfo {enc
   let HostSessKeys {chainKeys, idPrivKey, sessPrivKey} = sessionKeys
       signatures = RSSign {idPrivKey, sessPrivKey}
   encryption <- mkRemoteCrypto sessionCode chainKeys signatures $ isTrue compression
-  sourceReplicas <- liftIO newSourceVars
+  callReplicas <- liftIO TM.emptyIO
   pure
     RemoteHostClient
       { hostEncoding = encoding,
@@ -129,7 +128,7 @@ mkRemoteHostClient httpClient sessionKeys sessionCode storePath HostAppInfo {enc
         encryption,
         encryptHostFiles = encryptFiles,
         storePath,
-        sourceReplicas
+        callReplicas
       }
 
 mkCtrlRemoteCrypto :: CtrlSessKeys -> SessionCode -> Maybe CtrlAppInfo -> CM RemoteCrypto
@@ -186,10 +185,10 @@ remoteRequest c req =
     RRResponse {response} -> liftEitherWith RPEInvalidJSON $ JT.parseEither J.parseJSON response
     r -> badResponse r
 
-remoteGet :: RemoteHostClient -> Int -> ExceptT RemoteProtocolError IO [ASourceValue]
+remoteGet :: RemoteHostClient -> Int -> ExceptT RemoteProtocolError IO [ACallValue]
 remoteGet c ms =
   sendRemoteCommand' c Nothing RCGet {wait = ms} >>= \case
-    RRUpdate {values} -> pure values
+    RRUpdate {update} -> pure update
     r -> badResponse r
 
 -- TODO validate there is no attachment in response
