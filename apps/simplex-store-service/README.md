@@ -866,8 +866,9 @@ Card payments in Stripe's test mode: uncomment `[names_stripe]` in `config/store
 `docker compose restart store-service`. With `dev_keys`, the service refuses live keys, and a
 BTCPay that is not on loopback. The names site the image serves is a production build, which frames
 the card form from pay.simplex.domains with the live Stripe key, so its card form does not load in a
-dev deployment; card payments in test mode are tried on the webapp's dev servers with
-`VITE_STRIPE_KEY` (the webapp's README, Card form).
+dev deployment; card payments in test mode are tried on the webapp's dev servers, pointed at this
+deployment: `MOCK_URL=http://127.0.0.1:8081 npm run dev` for the page and
+`VITE_STRIPE_KEY=pk_test_… npm run dev:card` for the card page (the webapp's README, Card form).
 
 To start over, delete the containers and every dev state together, since orders in the database
 point at names on the chain. `./data` belongs to root and to Postgres's user, so:
