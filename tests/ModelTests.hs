@@ -24,6 +24,7 @@ import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
 import Data.Int (Int64)
 import qualified Data.Map.Strict as M
 import Data.Maybe (isJust, isNothing)
+import qualified Data.Set as S
 import Data.Text.Encoding (decodeLatin1)
 import Data.Word (Word32, Word64, Word8)
 import Foreign.C.Types (CInt (..))
@@ -48,9 +49,9 @@ modelTests :: Spec
 modelTests = do
   Hspec.it "counts the active user and the users without a view password" $ do
     let hidden = M.fromList [(1, False), (2, True), (3, False), (4, True)]
-    countedUserIds (Just 2) hidden `shouldBe` [2, 1, 3]
-    countedUserIds (Just 1) hidden `shouldBe` [1, 3]
-    countedUserIds Nothing hidden `shouldBe` [1, 3]
+    countedUserIds (Just 2) hidden `shouldBe` S.fromList [1, 2, 3]
+    countedUserIds (Just 1) hidden `shouldBe` S.fromList [1, 3]
+    countedUserIds Nothing hidden `shouldBe` S.fromList [1, 3]
   describe "cell" $ do
     Hspec.it "a write begins only while R is clear, and its end sets C and returns O" testWriteBeginEnd
     Hspec.it "a read of a cell being written waits, and a pass after the write decodes it" testReadDeferred

@@ -120,6 +120,7 @@ mkRemoteHostClient httpClient sessionKeys sessionCode storePath HostAppInfo {enc
       signatures = RSSign {idPrivKey, sessPrivKey}
   encryption <- mkRemoteCrypto sessionCode chainKeys signatures $ isTrue compression
   callReplicas <- liftIO TM.emptyIO
+  callRequests <- newTQueueIO
   pure
     RemoteHostClient
       { hostEncoding = encoding,
@@ -128,7 +129,8 @@ mkRemoteHostClient httpClient sessionKeys sessionCode storePath HostAppInfo {enc
         encryption,
         encryptHostFiles = encryptFiles,
         storePath,
-        callReplicas
+        callReplicas,
+        callRequests
       }
 
 mkCtrlRemoteCrypto :: CtrlSessKeys -> SessionCode -> Maybe CtrlAppInfo -> CM RemoteCrypto

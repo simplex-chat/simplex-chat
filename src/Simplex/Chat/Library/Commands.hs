@@ -3864,8 +3864,8 @@ processChatCommand cxt nm = \case
         CLUserProfile -> "UserProfile"
   DebugEvent event -> toView event >> ok_
   GetAgentSubsTotal userId -> withUserId userId $ \user -> do
-    ChatController {smpAgent, usersHidden} <- ask
-    SubsTotal subsTotal hasSession <- atomically $ currentSubsTotal smpAgent usersHidden (Just $ aUserId user)
+    cc <- ask
+    SubsTotal subsTotal hasSession <- atomically $ currentSubsTotal cc (Just $ aUserId user)
     pure $ CRAgentSubsTotal user subsTotal hasSession
   GetAgentServersSummary userId -> withUserId userId $ \user -> do
     agentServersSummary <- lift $ withAgent' getAgentServersSummary
