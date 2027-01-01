@@ -398,14 +398,14 @@ public func getMaxFileSize(_ fileProtocol: FileProtocol, _ senderProfile: LocalP
     }
 }
 
-public struct RuntimeError: Error {
+public struct RuntimeError: LocalizedError {
     let message: String
 
     public init(_ message: String) {
         self.message = message
     }
 
-    public var localizedDescription: String {
+    public var errorDescription: String? {
         return message
     }
 }
