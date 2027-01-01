@@ -51,6 +51,8 @@ for all targets; this branch pins it.
 - With N > 0, after an idle GC the stopped timer thread waits the larger of N s and -Iw instead of indefinitely;
   if no Haskell thread ran, it starts one more idle GC, which releases the pages,
   and then waits without a timeout, as stock does, until a Haskell thread runs: one release per idle period.
+  A Haskell thread running during the wait ends it, so the release comes only after N s of complete idleness,
+  and activity more often than every N s, messages or background timers, postpones it.
   With -I0, in the non-threaded runtime and with other timers, nothing is released.
 - Not released: megablocks kept by -F and -Fd, the empty pinned block, the GC threads' free blocks,
   free non-moving segments and -n chunks.
@@ -123,6 +125,16 @@ Each round: start, a burst of 200 messages, 45 s idle (C), 20 messages (D), 10 s
   the release at every major GC and idle GC with the NSE options (C 13.70 MiB, 102.67 ms at 5 s).
 - In the batch of 31 Dec, releasing at every idle GC with -xn -A4m saved 9.6 MiB
   but cost 2.2–2.8 ms per message (700 page faults).
+- One message at a time, 10 s apart, after the start and 15 s idle (1 Jan, -xn -A4m, RssAnon in KiB):
+
+  | | idle | after message 1 | 9 s later | after message 2 |
+  |---|---|---|---|---|
+  | stock | 21,444 | 22,336 | 22,336 | 22,844 |
+  | option 5 | 16,232 | 20,420 | 16,840 | 19,608 |
+
+  One received message re-faults 3–4 MiB, about the whole nursery.
+  9 s after a message, 3 of 6 releases did not happen: background activity in the 5 s wait postponed them.
+  With 30 messages 5 s apart, no release happened between the messages.
 
 ## Tests
 
