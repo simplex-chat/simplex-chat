@@ -1155,48 +1155,54 @@ startWithModel cc = do
   cc <## "chat started"
 
 modelPass :: IO (CInt, [(Word32, Maybe ByteString)])
-modelPass = modelReads c_chat_model_pass_begin
+modelPass = withoutZones <$> modelZonedPass
 
 modelObserve :: Word32 -> IO (CInt, [(Word32, Maybe ByteString)])
-modelObserve t = modelReads $ c_chat_model_observe t 0
+modelObserve t = withoutZones <$> modelZonedReads (c_chat_model_observe t 0)
 
-modelReads :: (Ptr (Ptr Word8) -> Ptr CInt -> IO CInt) -> IO (CInt, [(Word32, Maybe ByteString)])
-modelReads begin =
+modelZonedPass :: IO (CInt, [(Word32, Int64, Maybe ByteString)])
+modelZonedPass = modelZonedReads c_chat_model_pass_begin
+
+withoutZones :: (CInt, [(Word32, Int64, Maybe ByteString)]) -> (CInt, [(Word32, Maybe ByteString)])
+withoutZones (r, rs) = (r, [(t, b) | (t, _, b) <- rs])
+
+modelZonedReads :: (Ptr (Ptr Word8) -> Ptr CInt -> IO CInt) -> IO (CInt, [(Word32, Int64, Maybe ByteString)])
+modelZonedReads begin =
   alloca $ \readsPtr -> alloca $ \countPtr -> do
     r <- begin readsPtr countPtr
     n <- peek countPtr
     rp <- peek readsPtr
     rs <- forM [0 .. fromIntegral n - 1] $ \i -> do
-      let rd = rp `plusPtr` (16 * i) :: Ptr Word8
+      let rd = rp `plusPtr` (24 * i) :: Ptr Word8
       t <- peekByteOff rd 0
       chunk <- peekByteOff rd 4
       off <- peekByteOff rd 8 :: IO Word32
       size <- peekByteOff rd 12 :: IO Word32
+      zone <- peekByteOff rd 16
       if size == 0
-        then pure (t, Nothing)
+        then pure (t, zone, Nothing)
         else alloca $ \sizePtr -> do
           base <- c_chat_model_chunk t chunk sizePtr
           b <- B.packCStringLen (base `plusPtr` fromIntegral off, fromIntegral size)
-          pure (t, Just b)
+          pure (t, zone, Just b)
     c_chat_model_pass_end n
     pure (r, rs)
 
 modelSubsTotal :: IO (Maybe (Maybe Int64, SubsTotal))
 modelSubsTotal = do
   let t = rootTypeId RTSubsTotal
-  (_, rs) <- modelObserve t
+  (_, rs) <- modelZonedReads $ c_chat_model_observe t 0
   _ <- c_chat_model_unobserve t 0
-  case join (lookup t rs) of
-    Just b -> Just <$> B.useAsCString b (peekSubsTotal . castPtr)
-    Nothing -> pure Nothing
+  case [(zone, b) | (t', zone, Just b) <- rs, t' == t] of
+    (zone, b) : _ -> (\s -> Just (if zone == 0 then Nothing else Just zone, s)) <$> B.useAsCString b (peekSubsTotal . castPtr)
+    [] -> pure Nothing
 
-peekSubsTotal :: Ptr Word8 -> IO (Maybe Int64, SubsTotal)
+peekSubsTotal :: Ptr Word8 -> IO SubsTotal
 peekSubsTotal p = do
   ssActive <- fromIntegral <$> (peekByteOff p 0 :: IO Int64)
   ssPending <- fromIntegral <$> (peekByteOff p 8 :: IO Int64)
   hasSession <- (/= (0 :: Word8)) <$> peekByteOff p 16
-  hostId <- peekByteOff p 24 :: IO Int64
-  pure (if hostId == 0 then Nothing else Just hostId, SubsTotal {subs = SMPServerSubs {ssActive, ssPending}, hasSession})
+  pure SubsTotal {subs = SMPServerSubs {ssActive, ssPending}, hasSession}
 
 foreign import ccall unsafe "simplex_model_test_reset" c_simplex_model_test_reset :: IO ()
 

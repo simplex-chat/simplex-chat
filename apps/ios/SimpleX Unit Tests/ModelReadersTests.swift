@@ -45,7 +45,7 @@ final class ModelStoreTests: XCTestCase {
         var ended: [Int32] = []
         modelChunk = { _, _ in UnsafeRawPointer(block) }
         modelPassEnd = { ended.append($0) }
-        let read = chat_model_read(type: UInt32(slowType), chunk: 0, off: 0, size: 8)
+        let read = chat_model_read(type: UInt32(slowType), chunk: 0, off: 0, size: 8, zone: 0)
         let again = [read, read].withUnsafeBufferPointer { ModelStore.read(0, $0.baseAddress, $0.count) }
         XCTAssertTrue(again)
         XCTAssertEqual(ended, [1])
@@ -56,7 +56,7 @@ final class ModelStoreTests: XCTestCase {
         let slow = ModelRoot<Int64>(slowType, 8) { p in p.load(as: Int64.self) }
         var ended: [Int32] = []
         modelPassEnd = { ended.append($0) }
-        let absent = chat_model_read(type: UInt32(slowType), chunk: 0, off: 0, size: 0)
+        let absent = chat_model_read(type: UInt32(slowType), chunk: 0, off: 0, size: 0, zone: 0)
         let again = [absent, absent].withUnsafeBufferPointer { ModelStore.read(0, $0.baseAddress, $0.count) }
         XCTAssertFalse(again)
         XCTAssertEqual(ended, [2])

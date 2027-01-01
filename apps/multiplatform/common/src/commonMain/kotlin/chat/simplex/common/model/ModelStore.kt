@@ -23,7 +23,8 @@ class ModelBlock(private val buffer: ByteBuffer, private val base: Int, val size
 
 abstract class ModelRoot<T : Any>(val type: Int, private val recordSize: Int) {
   private val state = mutableStateOf<T?>(null)
-  val value: T? get() = state.value
+  private val zone = mutableStateOf(0L)
+  val value: T? get() = if (zone.value == (ChatModel.remoteHostId() ?: 0L)) state.value else null
   init { ModelStore.roots[type] = this }
 
   abstract fun decode(b: ModelBlock): T
@@ -34,11 +35,12 @@ abstract class ModelRoot<T : Any>(val type: Int, private val recordSize: Int) {
       ModelStore.observe(type)
       onDispose { ModelStore.unobserve(type) }
     }
-    return state.value
+    return value
   }
 
-  internal fun update(b: ModelBlock?) {
+  internal fun update(b: ModelBlock?, cellZone: Long) {
     state.value = if (b != null && b.size >= recordSize) decode(b) else null
+    zone.value = cellZone
   }
 }
 
@@ -46,7 +48,6 @@ object SubsTotalModel : ModelRoot<SubsTotal>(ModelLayout.TYPE_SUBS_TOTAL, ModelL
   override fun decode(b: ModelBlock) = SubsTotal(
     subs = SMPServerSubs(ssActive = b.long(ModelLayout.SUBS_ACTIVE).toInt(), ssPending = b.long(ModelLayout.SUBS_PENDING).toInt()),
     hasSession = b.byte(ModelLayout.HAS_SESSION) != 0.toByte(),
-    remoteHostId = b.long(ModelLayout.REMOTE_HOST_ID).takeIf { it != 0L },
   )
 }
 
@@ -92,10 +93,10 @@ object ModelStore {
     var decoded = 0
     try {
       while (decoded < count && (decoded == 0 || System.nanoTime() - start < PASS_BUDGET_NS)) {
-        val i = 2 + types + 4 * decoded
+        val i = 2 + types + 5 * decoded
         val type = head[i].toInt()
         val size = head[i + 3].toInt()
-        roots[type]?.update(if (size > 0) ModelBlock(chunks[type][head[i + 1].toInt()], head[i + 2].toInt(), size) else null)
+        roots[type]?.update(if (size > 0) ModelBlock(chunks[type][head[i + 1].toInt()], head[i + 2].toInt(), size) else null, head[i + 4])
         decoded++
       }
     } finally {

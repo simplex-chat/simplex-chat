@@ -89,13 +89,13 @@ class ModelStoreTest {
     val counts = CopyOnWriteArrayList<Int>()
     chatModelPassBegin = { known ->
       counts += known[type]
-      passResult(0, known, listOf(type to chunk), listOf(longArrayOf(type.toLong(), known[type].toLong(), 0, firstBlock.size.toLong())))
+      passResult(0, known, listOf(type to chunk), listOf(longArrayOf(type.toLong(), known[type].toLong(), 0, firstBlock.size.toLong(), 0)))
     }
     assertFalse(onMain { ModelStore.pass() })
     assertEquals(first, onMain { SubsTotalModel.value })
     chatModelPassBegin = { known ->
       counts += known[type]
-      passResult(0, known, listOf(), listOf(longArrayOf(type.toLong(), known[type] - 1L, 32, secondBlock.size.toLong())))
+      passResult(0, known, listOf(), listOf(longArrayOf(type.toLong(), known[type] - 1L, 32, secondBlock.size.toLong(), 0)))
     }
     assertFalse(onMain { ModelStore.pass() })
     assertEquals(second, onMain { SubsTotalModel.value })
@@ -121,6 +121,21 @@ class ModelStoreTest {
   }
 
   @Test
+  fun aCellOfAnotherZoneReadsAsAbsent() {
+    val (value, block) = fixture.values[0]
+    chatModelPassBegin = { known -> readsResult(0, known, listOf(type to block), zone = 7) }
+    onMain { ModelStore.pass() }
+    try {
+      assertNull(onMain { SubsTotalModel.value })
+      ChatModel.currentRemoteHost.value = RemoteHostInfo(7, "phone", "phone", null, null, null)
+      assertEquals(value, onMain { SubsTotalModel.value })
+    } finally {
+      ChatModel.currentRemoteHost.value = null
+    }
+    assertNull(onMain { SubsTotalModel.value })
+  }
+
+  @Test
   fun passStopsDecodingAtItsBudgetAndEndsTheRest() {
     val slow = SlowRoot.type
     val (first, firstBlock) = fixture.values[0]
@@ -139,7 +154,7 @@ class ModelStoreTest {
   @Test
   fun passEndsItsReadsAfterAFailedDecode() {
     chatModelPassBegin = { known ->
-      passResult(0, known, listOf(type to ByteArray(8)), listOf(longArrayOf(type.toLong(), known[type].toLong(), 0, ModelLayout.SUBS_TOTAL_SIZE.toLong())))
+      passResult(0, known, listOf(type to ByteArray(8)), listOf(longArrayOf(type.toLong(), known[type].toLong(), 0, ModelLayout.SUBS_TOTAL_SIZE.toLong(), 0)))
     }
     assertFailsWith<IndexOutOfBoundsException> { onMain { ModelStore.pass() } }
     assertEquals(listOf(0), ended.toList())

@@ -40,7 +40,7 @@ When the call fails, the caller receives `null` and either silently does nothing
 
 ### Affected Locations
 
-- `SimpleXAPI.kt` -- `getAgentSubsTotal()`, `getAgentServersSummary()`, and dozens of similar `api*` functions
+- `SimpleXAPI.kt` -- `getAgentServersSummary()` and dozens of similar `api*` functions
 - Throughout the codebase wherever `sendCmd` results are pattern-matched
 
 ### Impact

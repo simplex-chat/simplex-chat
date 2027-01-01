@@ -125,7 +125,6 @@ typedef struct {
 typedef struct {                       // the subscription indicator, entity id 0
   chat_model_server_subs subs;
   uint8_t has_session;                 // 0 or 1
-  int64_t remote_host_id;              // the zone of the totals: 0 for the desktop's own profiles, else the controlled phone
 } chat_model_subs_total;
 
 typedef struct {                       // one write of a batch, built by the writer
@@ -141,19 +140,20 @@ typedef struct {                       // an open read, valid until chat_model_p
   uint32_t chunk;                      // the value's chunk, numbered in its type's arena
   uint32_t off;                        // the value's offset in the chunk, a multiple of 16
   uint32_t size;                       // 0 when the value is absent
+  int64_t zone;                        // the cell's zone: 0 for the local profiles, else the controlled phone's host id
 } chat_model_read;
 
 _Static_assert(sizeof(chat_model_write) == 24 && offsetof(chat_model_write, off) == 16, "chat_model_write");
-_Static_assert(sizeof(chat_model_read) == 16 && offsetof(chat_model_read, size) == 12, "chat_model_read");
-_Static_assert(sizeof(chat_model_subs_total) == 32 && offsetof(chat_model_subs_total, subs.pending) == 8
-  && offsetof(chat_model_subs_total, has_session) == 16 && offsetof(chat_model_subs_total, remote_host_id) == 24,
-  "chat_model_subs_total");
+_Static_assert(sizeof(chat_model_read) == 24 && offsetof(chat_model_read, size) == 12 && offsetof(chat_model_read, zone) == 16,
+  "chat_model_read");
+_Static_assert(sizeof(chat_model_subs_total) == 24 && offsetof(chat_model_subs_total, subs.pending) == 8
+  && offsetof(chat_model_subs_total, has_session) == 16, "chat_model_subs_total");
 
 // the core's writer threads: open by startModel, close by stopModel; a type's cells written by its one writer
 int chat_model_open(uint32_t typeCount);
 void chat_model_close(void);
-int chat_model_apply(const chat_model_write *writes, uint32_t count, const uint8_t *blocks);
-int chat_model_put_subs_total(int64_t id, int64_t active, int64_t pending, int has_session, int64_t remote_host_id);
+int chat_model_apply(const chat_model_write *writes, uint32_t count, const uint8_t *blocks, int64_t zone);
+int chat_model_put_subs_total(int64_t id, int64_t active, int64_t pending, int has_session, int64_t zone);
 
 // the apps' main thread
 int chat_model_observe(uint32_t type, int64_t id, const chat_model_read **reads, int *count);
@@ -188,6 +188,9 @@ void simplex_model_test_reset(void);
 
 - A cell is one entity: its type and its id. This part has one cell per type, the root, id 0; other ids return -1.
   Entities of other ids, with an index from id to cell, come with the first part of the model that has them.
+- A cell keeps the zone of its last write: each batch and each put carries the zone of the writer's transaction,
+  0 for the local profiles, else the remote host id of the controlled phone (section 10). A write is a change when
+  its value or its zone differs from the cell's, and each read carries its cell's zone.
 - `chat_model_apply` returns the count of writes done, in their order: `count` when every write is done, and less
   when it stops at a cell being read, whose write and the writes after it are not made. -1 is returned for an invalid
   batch, before any write: an unknown type, an id other than 0, an unknown operation, a PUT of 0 bytes or of more than
@@ -226,6 +229,7 @@ typedef struct {                       // a cell; state by atomics, the rest by 
   uint32_t gen;                        // raised on delete
   loc value;                           // NO_CHUNK when absent
   uint32_t size;
+  int64_t zone;                        // the zone of the last write
 } cell;
 
 typedef struct {                       // a type: its cells and its arena, written only by the type's one writer
@@ -277,16 +281,14 @@ directory, tables and index entries go, as the apps no longer read an index:
 // K/model/ModelLayout.kt
 object ModelLayout {
   const val TYPE_SUBS_TOTAL = 0          // CHAT_MODEL_TYPE_SUBS_TOTAL
-  const val SUBS_TOTAL_SIZE = 32         // sizeof(chat_model_subs_total)
+  const val SUBS_TOTAL_SIZE = 24         // sizeof(chat_model_subs_total)
   const val SUBS_ACTIVE = 0              // offsetof(chat_model_subs_total, subs.active)
   const val SUBS_PENDING = 8
   const val HAS_SESSION = 16
-  const val REMOTE_HOST_ID = 24
 }
 ```
 
-`SubsTotalModel.decode` also reads `remoteHostId`, null for 0, into `SubsTotal`, whose field
-`remoteHostId: Long? = null` is new. The values Kotlin uses stay asserted in `chat_model.h`, and the readers'
+`SubsTotalModel.decode` is unchanged. The values Kotlin uses stay asserted in `chat_model.h`, and the readers'
 fixture test checks them against the bytes that C writes (section 7).
 
 ### 1.6 The apps' runtime, handwritten
@@ -300,7 +302,8 @@ pair `onAppear` and `onDisappear`.
 // K/model/ModelStore.kt
 abstract class ModelRoot<T : Any>(val type: Int, private val recordSize: Int) {
   private val state = mutableStateOf<T?>(null)
-  val value: T? get() = state.value
+  private val zone = mutableStateOf(0L)
+  val value: T? get() = if (zone.value == (ChatModel.remoteHostId() ?: 0L)) state.value else null   // absent in another zone
   init { ModelStore.roots[type] = this }
 
   abstract fun decode(b: ModelBlock): T
@@ -311,11 +314,12 @@ abstract class ModelRoot<T : Any>(val type: Int, private val recordSize: Int) {
       ModelStore.observe(type)
       onDispose { ModelStore.unobserve(type) }
     }
-    return state.value
+    return value
   }
 
-  internal fun update(b: ModelBlock?) {
+  internal fun update(b: ModelBlock?, cellZone: Long) {
     state.value = if (b != null && b.size >= recordSize) decode(b) else null
+    zone.value = cellZone
   }
 }
 
@@ -337,7 +341,7 @@ object ModelStore {
     var decoded = 0
     try {
       while (decoded < count && (decoded == 0 || System.nanoTime() - start < PASS_BUDGET_NS)) {
-        roots[type]?.update(if (size > 0) ModelBlock(chunks[type][chunk], off, size) else null)
+        roots[type]?.update(if (size > 0) ModelBlock(chunks[type][chunk], off, size) else null, zone)
         decoded++
       }
     } finally {
@@ -362,7 +366,8 @@ enum ModelStore {
         return read(chat_model_pass_begin(&reads, &count), reads, Int(count))
     }
     // read: each read's pointer is chat_model_chunk(type, chunk) + off; decoded within passBudgetNs,
-    // then chat_model_pass_end(decoded) in a defer; both C calls through the seams modelChunk and modelPassEnd
+    // then chat_model_pass_end(decoded) in a defer; both C calls through the seams modelChunk and modelPassEnd;
+    // a root reads a cell of a zone other than 0 as absent, as the iOS app controls no phone
 }
 ```
 
@@ -389,8 +394,8 @@ The JNI functions, in both JNI files:
 | `chatModelSetRendering(rendering: Boolean)` | `chat_model_set_rendering` |
 
 The array of `chatModelObserve` and `chatModelPassBegin`: element 0 a `LongArray` of the return value, the count of
-reads, each type's count of chunks for the types of `known`, then type, chunk, offset and size of each read; then a
-direct `ByteBuffer` for each chunk numbered at or above `known[type]`, by type, then chunk number. Kotlin passes the
+reads, each type's count of chunks for the types of `known`, then type, chunk, offset, size and zone of each read;
+then a direct `ByteBuffer` for each chunk numbered at or above `known[type]`, by type, then chunk number. Kotlin passes the
 count of chunks it holds per type, so that the JNI functions keep no state across a desktop UI reload.
 `chatModelSwap` goes.
 
@@ -663,10 +668,10 @@ The offsets are those of `chat_model_write` (section 1.3); `BU` is `Data.ByteStr
 - `startModel` logs a refused open as what it is: -1, the store open by another controller; -2, a store of another
   count of types.
 - `chat_model_put_subs_total` zeroes the struct before it fills it, as the store compares values byte for byte,
-  padding included; the value is the struct, 32 bytes, in a 32-byte block.
-- The writer's value is the zone and its totals: `currentRemoteHost`, read in the transaction, is written as
-  `remote_host_id`, 0 for the desktop's own profiles, so the totals are written again at a switch of the zone even
-  when they are equal, and an app shows the totals only in their zone (section 10.4).
+  padding included; the value is the struct, 24 bytes, in a 32-byte block.
+- The writer's value is the zone and its totals: `currentRemoteHost`, read in the transaction, is the zone of the
+  put, 0 for the local profiles, so the totals are written again at a switch of the zone even when they are equal,
+  and the apps read a cell of another zone as absent (section 1.6).
 - On a synchronous exception, such as a negative result of `chat_model_put_subs_total`, the writer logs it and
   ends; it stays ended until the next stop and start of the chat. A writer that continued after a failed write would
   retry it at once, without an STM wait. The cancel at a stop is an asynchronous exception, which is not caught by
@@ -1256,12 +1261,12 @@ rule reversed, shown by a probe of that reversal in CI (section 9):
 | observe | `testObserveReads`: a second observe of a cell with C clear reads it; after both stop, a new observe reads it at once | core |
 | count of observers | `testObserversCount`: O is kept after one of two views stops; a change is read; after the last stop O is cleared and a change is not read; a stop at a count of 0 returns -1; an unknown cell returns -1 | core |
 | observe before the open | `testObserveBeforeOpen`: a stop before the store exists returns -1; an observe creates it and reads an absent value; after `chat_model_open`, the totals' write sets C and O, and a pass reads them | core |
-| equal writes and deletes | `testEqualWriteAndDelete`: an equal PUT leaves C clear; a DELETE sets C and reads as absent; a DELETE of an absent value leaves C clear | core |
+| equal writes and deletes | `testEqualWriteAndDelete`: an equal PUT leaves C clear; a DELETE sets C and reads as absent; a DELETE of an absent value leaves C clear; an equal PUT of zone 7 sets C and is read with zone 7, and its repetition leaves C clear; a DELETE of an absent value of zone 7 in zone 0 sets C and is read with zone 0 | core |
 | the decode's budget | `testPassEndDecoded`: three changed cells, `chat_model_pass_end(1)`: the first's C cleared, the others' kept; the next pass opens them first, then the first, changed again | core |
 | concurrency | `testConcurrentWriterAndReader`: with `simplex_model_test_write_delay(100)`, so that a read during a write would see the halves of two values, a writer thread applies 2 000 values, each retried after 100 µs while its cell is read; a bound thread, as the main thread, runs a pass at each return of `chat_model_wait`: every value read has two equal halves, never lower than the previous one; the last is read; at least one pass returns 1 | core |
 | wake | `testWakeEventFd`: an unobserved write and an observe leave the eventfd at 0; an observed change writes it; a second change before a pass does not; after the last view's stop, a change does not | core, Linux |
-| put | `testPutSubsTotal`: the totals' block of the desktop's own profiles is 32 bytes, its 15 bytes after `has_session` zero, and reads back as the totals written; an equal put leaves C clear; while the cell is read, `chat_model_put_subs_total` returns 0, and `writeSubsTotal` does not return and tries 5 to 39 times in 200 ms, as its pause doubles; once the read ends, it returns, and a pass reads its totals | core, `/Core model/put/` |
-| fixture | `/Core model/app fixtures/`: three `SubsTotal` values written by `chat_model_put_subs_total` and each read in a pass, two of the desktop's own profiles and one of remote host 7; `tests/fixtures/api/model/subs-total.json`, an object with `values`, an array of `{"json": ..., "block": base64}`, the JSON built in the test as `J.object ["subs" .= subs, "hasSession" .= hasSession]`, with `"remoteHostId" .= 7` for the third, written with `writeApiFixture` | core recording |
+| put | `testPutSubsTotal`: the totals' block is 24 bytes, its 7 bytes after `has_session` zero, and reads back as the totals written; an equal put leaves C clear; while the cell is read, `chat_model_put_subs_total` returns 0, and `writeSubsTotal` does not return and tries 5 to 39 times in 200 ms, as its pause doubles; once the read ends, it returns, and a pass reads its totals; the same totals put in zone 7 are read with zone 7 | core, `/Core model/put/` |
+| fixture | `/Core model/app fixtures/`: three `SubsTotal` values written by `chat_model_put_subs_total` and each read in a pass; `tests/fixtures/api/model/subs-total.json`, an object with `values`, an array of `{"json": ..., "block": base64}`, the JSON built in the test as `J.object ["subs" .= subs, "hasSession" .= hasSession]`, written with `writeApiFixture` | core recording |
 | update on a change | `testModelSubsTotal`: alice with `/_start main=on model=on` connects to bob; the `SubsTotal` read as the apps read it (observe, decode, pass end, stop) becomes equal to the response to `/get subs total 1`, with `hasSession`; alice deletes bob: the active subscriptions decrease, without a command | core, `/Core model/writer/` |
 | update on a change | `testModelWritesOnChange`: after the totals settle, `simplex_model_test_apply_count` stays the same for 2 s; a new contact: it grows | core |
 | one writer | `testOneWriter`: a second `chat_model_open` returns -1; `/_start model=on` on a second controller starts no writers; after `/_stop` of the first, a restart of the second starts them | core |
@@ -1270,12 +1275,12 @@ rule reversed, shown by a probe of that reversal in CI (section 9):
 | users counted | `countedUserIds`: a hidden active user, a hidden other user, a visible user, no active user | core, unit |
 | no database read | `testSubsTotalClosedStore`: after `chatCloseStore`, `/get subs total 1` returns the totals | core, `/Mobile API Tests/` |
 | Kotlin's constants | `ModelReadersTest`: `SubsTotalModel`'s reader on each fixture block gives the fixture's JSON decoded as `SubsTotal` | Kotlin desktopTest |
-| Kotlin's store | `ModelStoreTest`, with the seams returning arrays built from the fixture's blocks: an observe decodes its read at once and ends it with 1; an observe whose read waits requests a pass; a second pass passes the count of chunks the app holds and reads a block from a kept buffer; an absent value and a block shorter than 24 bytes read as null; a pass whose first decode exceeds the budget ends its reads with 1 and returns true; a decode that throws still ends the reads, with 0; `pass()` off the main thread fails its assertion; a desktop waiter requests a pass at its start and at a wake, and none after `stopModelWake`; `ModelPasses` stops rendering when the window is hidden or minimized, and resumes it when shown | Kotlin desktopTest |
-| controlled phone | `SubscriptionIndicatorTest`, with the percentage shown and the observe seam returning the fixture's totals: without `currentRemoteHost`, the indicator shows "75%" from the first value, sends nothing, observes the totals' cell once and stops observing it when disposed; with remote host 7, it shows "0%" from the third value in the same way; composed without `currentRemoteHost`, then with remote host 7, it shows "%" while the cell holds the first value, "0%" after a pass reads the third, and "%" again without `currentRemoteHost` | Kotlin desktopTest |
+| Kotlin's store | `ModelStoreTest`, with the seams returning arrays built from the fixture's blocks: an observe decodes its read at once and ends it with 1; an observe whose read waits requests a pass; a second pass passes the count of chunks the app holds and reads a block from a kept buffer; an absent value and a block shorter than 24 bytes read as null; a pass whose first decode exceeds the budget ends its reads with 1 and returns true; a decode that throws still ends the reads, with 0; a read of zone 7 gives no value without `currentRemoteHost`, its value with remote host 7, and none again without it; `pass()` off the main thread fails its assertion; a desktop waiter requests a pass at its start and at a wake, and none after `stopModelWake`; `ModelPasses` stops rendering when the window is hidden or minimized, and resumes it when shown | Kotlin desktopTest |
+| controlled phone | `SubscriptionIndicatorTest`, with the percentage shown and the observe seam returning the fixture's totals: without `currentRemoteHost`, the indicator shows "75%" from the first value in zone 0, sends nothing, observes the totals' cell once and stops observing it when disposed; with remote host 7, it shows "75%" from the first value in zone 7 in the same way; composed without `currentRemoteHost`, then with remote host 7, it shows "%" while the cell holds the value of zone 0, "0%" after a pass reads the third value in zone 7, and "%" again without `currentRemoteHost` | Kotlin desktopTest |
 | Swift's struct | `ModelReadersTests`: each fixture block loaded as `chat_model_subs_total` gives the JSON decoded with `JSONDecoder` | iOS SimpleX Unit Tests |
 | Swift's pass | `ModelStoreTests`, with the seams `modelChunk` and `modelPassEnd`: a pass whose first decode exceeds the budget ends its reads with 1 and returns true; a pass of two absent values ends them with 2 and returns false | iOS SimpleX Unit Tests |
 | iOS with the core | `testModelSubsTotal` in SnapshotTests: after `waitUntilChatActive`, with a `ModelObservation` held by the test, `SubsTotalModel.shared.value` is set within 10 s | iOS, the macOS job with the core |
-| JNI | `scripts/ci/desktop-linux/jni-test.java`, under `-Xcheck:jni`: with a user created, `chatModelObserve` reads an absent value before the chat starts; after `/_start main=on model=on`, `chatModelWait` returns 1 at the wake of the writer's first write, and the block read by `chatModelPassBegin` from the returned buffers, of 32 bytes, is zero; `chatModelSetRendering`, `chatModelWait` after `chatModelWaitCancel`, and `chatModelUnobserve`, refused at a count of 0 | desktop-linux |
+| JNI | `scripts/ci/desktop-linux/jni-test.java`, under `-Xcheck:jni`: with a user created, `chatModelObserve` reads an absent value before the chat starts; after `/_start main=on model=on`, `chatModelWait` returns 1 at the wake of the writer's first write, and the block read by `chatModelPassBegin` from the returned buffers, of 24 bytes in zone 0, is zero; `chatModelSetRendering`, `chatModelWait` after `chatModelWaitCancel`, and `chatModelUnobserve`, refused at a count of 0 | desktop-linux |
 | Android wake, app | `check_indicator` of the android-emu smoke test, above; an exception in the listener or the frame callback ends the app on its main thread, which fails the final check `app_running` with the crash from logcat (`smoke-test.sh:85-90`, :365) | android-emu, linux-apps |
 
 Rules without a test that CI runs:
@@ -1435,8 +1440,7 @@ flowchart LR
 
 The model and its C memory are kept on the device that shows the UI. While a desktop controls a phone, the desktop's
 writers compute the desktop's cells from the phone's data, and only their calls to the data API, the functions that
-they call for local data, are sent over the remote connection. As with the session's commands, no user scope is
-applied to the data API.
+they call for local data, are sent over the remote connection.
 
 ```mermaid
 sequenceDiagram
@@ -1623,6 +1627,8 @@ Every replica is removed with its session.
   zone.
 - The held calls of an ended session are removed from the writer's set in its next successful transaction, with no
   count changed, as the replicas were removed with the session; a new session of the host is another `SessionSeq`.
+- The replacement rule assumes one call of each function per writer in a session: a writer that reads several calls
+  of one function in separate transactions drops and observes them in turn.
 - A transaction is aborted at its first call not observed, so calls are observed one per round trip: three at a
   session's start, `DCActiveUser`, `DCHiddenUsers` and `DCSubsTotal`, each an `RCRequest` round trip followed by
   its value in an `RCGet` response.
@@ -1676,8 +1682,8 @@ handleGet :: Int -> TM.TMap ADataCall ACallValue -> IO [ACallValue]   -- every p
 - An observer evaluates its call with `followChanges` over `callLocal` and keeps the newest value in the pending map,
   one per call; the whole map is taken by an `RCGet` in one transaction. While no `RCGet` is pending, no thread that
   processes messages waits for the desktop.
-- The response of `RCGet` is computed inside the streaming body (`replyAfter`), so that no worker of the HTTP/2
-  server is held by a pending `RCGet`.
+- The response of `RCGet` is computed inside the streaming body (`replyAfter`): the worker that runs the body is held
+  for the wait, and the HTTP/2 server spawns another worker meanwhile (http2 4.2.2, `Server/Worker.hs:124-146`).
 - An observer is started and registered under one mask, and it evaluates its call only after its registration,
   so it is registered before `RQObserve` is answered. At a synchronous exception the observer logs it and evaluates
   its call again after 1 s, from no value, so its first value is sent again and no replica stays stale for the
@@ -1694,20 +1700,20 @@ The desktop's indicator reads the cell in every zone and sends no command:
 // K/views/chatlist/ChatListView.kt
 @Composable
 fun SubscriptionStatusIndicator(click: (() -> Unit)) {
-  val t = SubsTotalModel.observe()?.takeIf { it.remoteHostId == chatModel.remoteHostId() }
+  val t = SubsTotalModel.observe()
   SimpleButtonFrame(click = click, disabled = chatModel.chatRunning.value != true) {
     SubscriptionStatusIndicatorView(subs = t?.subs ?: SMPServerSubs.newSMPServerSubs, hasSess = t?.hasSession == true)
   }
 }
 ```
 
-- The totals are shown only when their zone, `remoteHostId` of the cell, equals the app's zone; otherwise the
-  indicator shows no totals, as before the first value. The core switches its zone before the app: at the end of
-  `/switch remote host`, at the event of a connected session and at the event of a stopped one. So the totals of
-  another zone are never shown, and the totals of the new zone are shown at the first pass after the writer writes
-  them, or at once when they were written before the app's switch.
-- `getAgentSubsTotal` of `SimpleXAPI.kt` and the indicator's polling go. iOS is never a controller: its indicator
-  shows every value, and its struct gains the field through the header.
+- A root keeps the zone of its cell's last read, and its value is read as absent while that zone differs from the
+  app's, `currentRemoteHost` or 0 (section 1.6); a view then shows no value, as before the first one. The core
+  switches its zone before the app: at the end of `/switch remote host`, at the event of a connected session and at
+  the event of a stopped one. So the values of another zone are never shown, and the values of the new zone are
+  shown at the first pass after the writer writes them, or at once when they were written before the app's switch.
+- `getAgentSubsTotal` and `CC.GetAgentSubsTotal` of `SimpleXAPI.kt` and the indicator's polling go. iOS is never a
+  controller, so its roots read every cell of a zone other than 0 as absent.
 
 ### 10.5 Tests
 

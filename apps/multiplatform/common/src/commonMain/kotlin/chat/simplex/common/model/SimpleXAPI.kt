@@ -4281,7 +4281,6 @@ sealed class CC {
   // misc
   class ShowVersion(): CC()
   class ResetAgentServersStats(): CC()
-  class GetAgentSubsTotal(val userId: Long): CC()
   class GetAgentServersSummary(val userId: Long): CC()
 
   val cmdString: String get() = when (this) {
@@ -4509,7 +4508,6 @@ sealed class CC {
     is ApiAckBadgeAlert -> "/_badge ack $userId $badgePurchaseId ${badgeAlertKindParam(alertKind)} ${onOff(snooze)} $episode"
     is ShowVersion -> "/version"
     is ResetAgentServersStats -> "/reset servers stats"
-    is GetAgentSubsTotal -> "/get subs total $userId"
     is GetAgentServersSummary -> "/get servers summary $userId"
   }
 
@@ -4696,7 +4694,6 @@ sealed class CC {
     is ApiAckBadgeAlert -> "apiAckBadgeAlert"
     is ShowVersion -> "showVersion"
     is ResetAgentServersStats -> "resetAgentServersStats"
-    is GetAgentSubsTotal -> "getAgentSubsTotal"
     is GetAgentServersSummary -> "getAgentServersSummary"
   }
 
@@ -5850,7 +5847,7 @@ data class SMPServerSubs(
 }
 
 @Serializable
-data class SubsTotal(val subs: SMPServerSubs, val hasSession: Boolean, val remoteHostId: Long? = null)
+data class SubsTotal(val subs: SMPServerSubs, val hasSession: Boolean)
 
 @Serializable
 data class AgentSMPServerStatsData(

@@ -75,12 +75,12 @@ class SubscriptionIndicatorTest {
 
   @Test
   fun showsControlledPhoneTotalsFromTheCell() {
-    chatModelObserve = { type, id, known -> observed += "observe $type $id"; readsResult(0, known, listOf(type to fixture.values[2].second)) }
+    chatModelObserve = { type, id, known -> observed += "observe $type $id"; readsResult(0, known, listOf(type to fixture.values[0].second), zone = 7) }
     ChatModel.currentRemoteHost.value = RemoteHostInfo(7, "phone", "phone", null, null, null)
     runComposeUiTest {
       setContent { SubscriptionStatusIndicator {} }
       waitForIdle()
-      onNodeWithText("0%").assertExists()
+      onNodeWithText("75%").assertExists()
       assertEquals(listOf(), sent.toList())
     }
     assertEquals(listOf("observe ${ModelLayout.TYPE_SUBS_TOTAL} 0", "unobserve ${ModelLayout.TYPE_SUBS_TOTAL} 0"), observed.toList())
@@ -95,7 +95,7 @@ class SubscriptionIndicatorTest {
     waitForIdle()
     onNodeWithText("75%").assertDoesNotExist()
     onNodeWithText("%").assertExists()
-    chatModelPassBegin = { known -> readsResult(0, known, listOf(SubsTotalModel.type to fixture.values[2].second)) }
+    chatModelPassBegin = { known -> readsResult(0, known, listOf(SubsTotalModel.type to fixture.values[2].second), zone = 7) }
     runOnIdle { ModelStore.pass() }
     waitForIdle()
     onNodeWithText("0%").assertExists()

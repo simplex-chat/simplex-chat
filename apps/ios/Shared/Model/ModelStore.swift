@@ -4,7 +4,7 @@ import SimpleXChat
 
 protocol AnyModelRoot: AnyObject {
     var type: Int { get }
-    func update(_ p: UnsafeRawPointer?, _ size: Int)
+    func update(_ p: UnsafeRawPointer?, _ size: Int, _ zone: Int64)
 }
 
 class ModelRoot<T>: ObservableObject, AnyModelRoot {
@@ -20,8 +20,8 @@ class ModelRoot<T>: ObservableObject, AnyModelRoot {
         ModelStore.roots[type] = self
     }
 
-    func update(_ p: UnsafeRawPointer?, _ size: Int) {
-        if let p, size >= recordSize {
+    func update(_ p: UnsafeRawPointer?, _ size: Int, _ zone: Int64) {
+        if let p, size >= recordSize, zone == 0 {
             value = decode(p)
         } else {
             value = nil
@@ -95,7 +95,7 @@ enum ModelStore {
         let start = DispatchTime.now().uptimeNanoseconds
         while decoded < count, let rd = reads?[decoded], decoded == 0 || DispatchTime.now().uptimeNanoseconds - start < passBudgetNs {
             let chunk = rd.size > 0 ? modelChunk(rd.type, rd.chunk) : nil
-            roots[Int(rd.type)]?.update(chunk.map { $0 + Int(rd.off) }, Int(rd.size))
+            roots[Int(rd.type)]?.update(chunk.map { $0 + Int(rd.off) }, Int(rd.size), rd.zone)
             decoded += 1
         }
         return r == 1 || decoded < count

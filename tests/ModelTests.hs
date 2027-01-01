@@ -7,7 +7,7 @@ module ModelTests where
 
 import ChatClient (TestCC (..), testChat2, testChat3)
 import ChatTests.DBUtils (TestParams)
-import ChatTests.Utils (aliceProfile, bobProfile, c_chat_model_pass_begin, c_chat_model_pass_end, c_chat_model_unobserve, cathProfile, connectUsers, it, modelObserve, modelPass, modelSubsTotal, peekSubsTotal, shouldEventuallyReturn, startWithModel, withModelStore, writeApiFixture, (##>), (<##), (<###))
+import ChatTests.Utils (aliceProfile, bobProfile, c_chat_model_pass_begin, c_chat_model_pass_end, c_chat_model_unobserve, cathProfile, connectUsers, it, modelObserve, modelPass, modelSubsTotal, modelZonedPass, peekSubsTotal, shouldEventuallyReturn, startWithModel, withModelStore, writeApiFixture, (##>), (<##), (<###))
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (async, asyncBound, poll, wait)
 import Control.Concurrent.STM (readTVarIO)
@@ -62,14 +62,14 @@ modelTests = do
     Hspec.it "a view's observe reads the cell at once, whatever C is" testObserveReads
     Hspec.it "O is kept while any view observes, and a stop at a count of 0 is refused" testObserversCount
     Hspec.it "a view observes before the store opens" testObserveBeforeOpen
-    Hspec.it "an equal write changes nothing, and a delete reads as absent" testEqualWriteAndDelete
+    Hspec.it "an equal write changes nothing, a delete reads as absent, and a write of another zone is read with its zone" testEqualWriteAndDelete
     Hspec.it "reads left undecoded keep C, and the next pass begins with them" testPassEndDecoded
     Hspec.it "a writer and the main thread never see a torn value" testConcurrentWriterAndReader
 #if defined(linux_HOST_OS)
     Hspec.it "writes the eventfd only for a change of an observed cell" testWakeEventFd
 #endif
   describe "put" $
-    Hspec.it "writes the totals with zero padding, drops an equal write, and retries a busy write with a doubling pause" testPutSubsTotal
+    Hspec.it "writes the totals with zero padding, drops an equal write, retries a busy write with a doubling pause, and writes the zone" testPutSubsTotal
   describe "app fixtures" $
     Hspec.it "subscription totals recorded for the apps" testSubsTotalFixture
 
@@ -171,7 +171,7 @@ cellState :: Word32 -> IO CInt
 cellState t = c_simplex_model_test_state t 0
 
 put :: Word32 -> Int64 -> IO ()
-put t n = applyWrites [MWPut t 0 (block n)] `shouldReturn` 1
+put t n = applyWrites Nothing [MWPut t 0 (block n)] `shouldReturn` 1
 
 readValues :: IO (CInt, [(Word32, Maybe Int64)])
 readValues = valuesOf <$> modelPass
@@ -182,12 +182,15 @@ observeValues t = valuesOf <$> modelObserve t
 valuesOf :: (CInt, [(Word32, Maybe B.ByteString)]) -> (CInt, [(Word32, Maybe Int64)])
 valuesOf (r, rs) = (r, [(t, fst . blockValues <$> b) | (t, b) <- rs])
 
+zonedValues :: IO (CInt, [(Word32, Int64, Maybe Int64)])
+zonedValues = (\(r, rs) -> (r, [(t, zone, fst . blockValues <$> b) | (t, zone, b) <- rs])) <$> modelZonedPass
+
 passOpen :: IO [Word32]
 passOpen = alloca $ \readsPtr -> alloca $ \countPtr -> do
   _ <- c_chat_model_pass_begin readsPtr countPtr
   n <- peek countPtr
   rp <- peek readsPtr
-  mapM (\i -> peekByteOff (castPtr rp :: Ptr Word8) (16 * i)) [0 .. fromIntegral n - 1]
+  mapM (\i -> peekByteOff (castPtr rp :: Ptr Word8) (24 * i)) [0 .. fromIntegral n - 1]
 
 testWriteBeginEnd :: IO ()
 testWriteBeginEnd = withOpenStore 1 $ do
@@ -229,10 +232,10 @@ testBatchStopsAtBusyCell = withOpenStore 3 $ do
   forM_ [0, 1, 2] $ \t -> observeValues t `shouldReturn` (0, [(t, Just 1)])
   put 1 2
   passOpen `shouldReturn` [1]
-  applyWrites [MWPut t 0 (block 3) | t <- [0, 1, 2]] `shouldReturn` 1
+  applyWrites Nothing [MWPut t 0 (block 3) | t <- [0, 1, 2]] `shouldReturn` 1
   c_chat_model_pass_end 1
   readValues `shouldReturn` (0, [(0, Just 3)])
-  applyWrites [MWPut t 0 (block 3) | t <- [1, 2]] `shouldReturn` 2
+  applyWrites Nothing [MWPut t 0 (block 3) | t <- [1, 2]] `shouldReturn` 2
   readValues `shouldReturn` (0, [(1, Just 3), (2, Just 3)])
 
 testUnobserveDeferred :: IO ()
@@ -275,14 +278,14 @@ testStopRendering = withOpenStore 2 $ do
 
 testInvalidWrites :: IO ()
 testInvalidWrites = withOpenStore 1 $ do
-  let refused ws = applyWrites ws `shouldThrow` (== userError "chat_model_apply returned -1")
+  let refused ws = applyWrites Nothing ws `shouldThrow` (== userError "chat_model_apply returned -1")
   refused [MWPut 0 0 B.empty]
   refused [MWPut 0 0 (B.replicate 32769 1)]
   refused [MWPut 0 1 (block 1)]
   refused [MWPut 1 0 (block 1)]
   refused [MWPut 0 0 (block 1), MWDelete 0 1]
   cellState 0 `shouldReturn` 0
-  applyWrites [MWPut 0 0 (B.replicate 32768 1)] `shouldReturn` 1
+  applyWrites Nothing [MWPut 0 0 (B.replicate 32768 1)] `shouldReturn` 1
   cellState 0 `shouldReturn` stateC
 
 testObserveReads :: IO ()
@@ -323,7 +326,7 @@ testObserveBeforeOpen = withModelStore $ do
     writeSubsTotal 0 Nothing t
     cellState typeSubsTotal `shouldReturn` (stateC + stateO)
     (0, [(_, Just b)]) <- modelPass
-    BU.unsafeUseAsCString b (peekSubsTotal . castPtr) `shouldReturn` (Nothing, t)
+    BU.unsafeUseAsCString b (peekSubsTotal . castPtr) `shouldReturn` t
     c_chat_model_unobserve typeSubsTotal 0 `shouldReturn` 0
     c_chat_model_unobserve typeSubsTotal 0 `shouldReturn` (-1)
 
@@ -333,13 +336,22 @@ testEqualWriteAndDelete = withOpenStore 1 $ do
   observeValues 0 `shouldReturn` (0, [(0, Just 1)])
   put 0 1
   cellState 0 `shouldReturn` stateO
-  applyWrites [MWDelete 0 0] `shouldReturn` 1
+  applyWrites Nothing [MWDelete 0 0] `shouldReturn` 1
   cellState 0 `shouldReturn` (stateC + stateO)
   readValues `shouldReturn` (0, [(0, Nothing)])
-  applyWrites [MWDelete 0 0] `shouldReturn` 1
+  applyWrites Nothing [MWDelete 0 0] `shouldReturn` 1
   cellState 0 `shouldReturn` stateO
   put 0 2
   readValues `shouldReturn` (0, [(0, Just 2)])
+  applyWrites (Just 7) [MWPut 0 0 (block 2)] `shouldReturn` 1
+  cellState 0 `shouldReturn` (stateC + stateO)
+  zonedValues `shouldReturn` (0, [(0, 7, Just 2)])
+  applyWrites (Just 7) [MWPut 0 0 (block 2)] `shouldReturn` 1
+  cellState 0 `shouldReturn` stateO
+  applyWrites (Just 7) [MWDelete 0 0] `shouldReturn` 1
+  applyWrites Nothing [MWDelete 0 0] `shouldReturn` 1
+  cellState 0 `shouldReturn` (stateC + stateO)
+  zonedValues `shouldReturn` (0, [(0, 0, Nothing)])
 
 testPassEndDecoded :: IO ()
 testPassEndDecoded = withOpenStore 3 $ do
@@ -364,7 +376,7 @@ testConcurrentWriterAndReader = withOpenStore 1 $ do
   _ <- modelObserve 0
   writer <- async $ forM_ [1 .. 2000] $ \n ->
     let write =
-          applyWrites [MWPut 0 0 (block n)] >>= \case
+          applyWrites Nothing [MWPut 0 0 (block n)] >>= \case
             1 -> pure ()
             _ -> threadDelay 100 >> write
      in write
@@ -429,9 +441,9 @@ testPutSubsTotal = withOpenStore rootTypeCount $ do
   let t = SubsTotal (SMPServerSubs 3 1) True
   writeSubsTotal 0 Nothing t
   (0, [(_, Just b)]) <- modelObserve typeSubsTotal
-  B.length b `shouldBe` 32
-  B.drop 17 b `shouldBe` B.replicate 15 0
-  BU.unsafeUseAsCString b (peekSubsTotal . castPtr) `shouldReturn` (Nothing, t)
+  B.length b `shouldBe` 24
+  B.drop 17 b `shouldBe` B.replicate 7 0
+  BU.unsafeUseAsCString b (peekSubsTotal . castPtr) `shouldReturn` t
   writeSubsTotal 0 Nothing t
   cellState typeSubsTotal `shouldReturn` stateO
   modelPass `shouldReturn` (0, [])
@@ -447,19 +459,21 @@ testPutSubsTotal = withOpenStore rootTypeCount $ do
   c_chat_model_pass_end 1
   wait retrying
   (0, [(_, Just b')]) <- modelPass
-  BU.unsafeUseAsCString b' (peekSubsTotal . castPtr) `shouldReturn` (Nothing, t)
+  BU.unsafeUseAsCString b' (peekSubsTotal . castPtr) `shouldReturn` t
+  writeSubsTotal 0 (Just 7) t
+  modelZonedPass `shouldReturn` (0, [(typeSubsTotal, 7, Just b')])
 
 testSubsTotalFixture :: IO ()
 testSubsTotalFixture = withOpenStore rootTypeCount $ do
-  let values = [(Nothing, SubsTotal (SMPServerSubs 3 1) True), (Nothing, SubsTotal (SMPServerSubs 5 0) True), (Just 7, SubsTotal (SMPServerSubs 0 2) False)]
+  let values = [SubsTotal (SMPServerSubs 3 1) True, SubsTotal (SMPServerSubs 5 0) True, SubsTotal (SMPServerSubs 0 2) False]
   modelObserve typeSubsTotal `shouldReturn` (0, [(typeSubsTotal, Nothing)])
-  blocks <- forM values $ \(hostId_, t) -> do
-    writeSubsTotal 0 hostId_ t
+  blocks <- forM values $ \t -> do
+    writeSubsTotal 0 Nothing t
     (0, [(_, Just b)]) <- modelPass
     pure b
   mapM (\b -> BU.unsafeUseAsCString b (peekSubsTotal . castPtr)) blocks `shouldReturn` values
   writeApiFixture "model/subs-total" [] $
-    [ "values" .= [J.object ["json" .= J.object (["subs" .= subs, "hasSession" .= hasSession] <> maybe [] (\hostId -> ["remoteHostId" .= hostId]) hostId_), "block" .= base64 b] | ((hostId_, SubsTotal {subs, hasSession}), b) <- zip values blocks]
+    [ "values" .= [J.object ["json" .= J.object ["subs" .= subs, "hasSession" .= hasSession], "block" .= base64 b] | (SubsTotal {subs, hasSession}, b) <- zip values blocks]
     ]
   where
     base64 = decodeLatin1 . B64.encode

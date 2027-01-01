@@ -213,12 +213,12 @@ countedUserIds activeId = maybe id S.insert activeId . M.keysSet . M.filter not
 hiddenEntry :: User -> (UserId, Bool)
 hiddenEntry u@User {viewPwdHash} = (aUserId u, isJust viewPwdHash)
 
-applyWrites :: [ModelWrite] -> IO Int
-applyWrites ws =
+applyWrites :: Maybe RemoteHostId -> [ModelWrite] -> IO Int
+applyWrites rhId_ ws =
   allocaBytesAligned (24 * length ws) 8 $ \wp ->
     allocaBytesAligned (max 16 $ sum [B.length b | MWPut _ _ b <- ws]) 16 $ \bp -> do
       foldM_ (pokeWrite wp bp) 0 (zip [0 ..] ws)
-      r <- c_chat_model_apply wp (fromIntegral $ length ws) bp
+      r <- c_chat_model_apply wp (fromIntegral $ length ws) bp (fromMaybe 0 rhId_)
       when (r < 0) $ E.throwIO $ userError $ "chat_model_apply returned " <> show r
       pure $ fromIntegral r
   where
@@ -243,6 +243,6 @@ foreign import ccall unsafe "chat_model_open" c_chat_model_open :: Word32 -> IO 
 
 foreign import ccall unsafe "chat_model_close" c_chat_model_close :: IO ()
 
-foreign import ccall safe "chat_model_apply" c_chat_model_apply :: Ptr Word8 -> Word32 -> Ptr Word8 -> IO CInt
+foreign import ccall safe "chat_model_apply" c_chat_model_apply :: Ptr Word8 -> Word32 -> Ptr Word8 -> Int64 -> IO CInt
 
 foreign import capi safe "chat_model.h chat_model_put_subs_total" c_chat_model_put_subs_total :: Int64 -> Int64 -> Int64 -> CInt -> Int64 -> IO CInt

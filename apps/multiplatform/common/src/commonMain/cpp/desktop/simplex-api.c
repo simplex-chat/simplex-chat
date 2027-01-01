@@ -315,7 +315,7 @@ static jclass objectClass;
 static jobjectArray model_reads(JNIEnv *env, int r, const chat_model_read *reads, int count, jintArray knownArray) {
     jsize types = (*env)->GetArrayLength(env, knownArray);
     jint *known = (*env)->GetIntArrayElements(env, knownArray, NULL);
-    jlongArray headArray = (*env)->NewLongArray(env, 2 + types + 4 * count);
+    jlongArray headArray = (*env)->NewLongArray(env, 2 + types + 5 * count);
     jlong *head = (*env)->GetLongArrayElements(env, headArray, NULL);
     head[0] = r;
     head[1] = count;
@@ -328,10 +328,11 @@ static jobjectArray model_reads(JNIEnv *env, int r, const chat_model_read *reads
         buffers += n - known[t];
     }
     for (int i = 0; i < count; i++) {
-        head[2 + types + 4 * i] = reads[i].type;
-        head[3 + types + 4 * i] = reads[i].chunk;
-        head[4 + types + 4 * i] = reads[i].off;
-        head[5 + types + 4 * i] = reads[i].size;
+        head[2 + types + 5 * i] = reads[i].type;
+        head[3 + types + 5 * i] = reads[i].chunk;
+        head[4 + types + 5 * i] = reads[i].off;
+        head[5 + types + 5 * i] = reads[i].size;
+        head[6 + types + 5 * i] = reads[i].zone;
     }
     if (objectClass == NULL) objectClass = (jclass)(*env)->NewGlobalRef(env, (*env)->FindClass(env, "java/lang/Object"));
     jobjectArray result = (*env)->NewObjectArray(env, 1 + buffers, objectClass, NULL);

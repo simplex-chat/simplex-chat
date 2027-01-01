@@ -51,6 +51,7 @@ typedef struct {
   uint32_t gen;
   loc value;
   uint32_t size;
+  int64_t zone;
 } cell;
 
 typedef struct {
@@ -168,14 +169,16 @@ static bool write_end(cell *c) {
   }
 }
 
-static bool unchanged(part *p, cell *c, const chat_model_write *w, const uint8_t *blocks) {
+static bool unchanged(part *p, cell *c, const chat_model_write *w, const uint8_t *blocks, int64_t zone) {
+  if (c->zone != zone) return false;
   if (w->op == CHAT_MODEL_DELETE) return c->value.chunk == NO_CHUNK;
   return c->value.chunk != NO_CHUNK && c->size == w->size && memcmp(at(p, c->value), blocks + w->off, w->size) == 0;
 }
 
-static void write_value(part *p, cell *c, const chat_model_write *w, const uint8_t *blocks, loc fresh) {
+static void write_value(part *p, cell *c, const chat_model_write *w, const uint8_t *blocks, loc fresh, int64_t zone) {
+  c->zone = zone;
   if (w->op == CHAT_MODEL_DELETE) {
-    free_block(p, c->value, c->size);
+    if (c->value.chunk != NO_CHUNK) free_block(p, c->value, c->size);
     c->value = (loc){NO_CHUNK, 0};
     c->size = 0;
     c->gen++;
@@ -194,7 +197,7 @@ static void write_value(part *p, cell *c, const chat_model_write *w, const uint8
   }
 }
 
-int chat_model_apply(const chat_model_write *writes, uint32_t count, const uint8_t *blocks) {
+int chat_model_apply(const chat_model_write *writes, uint32_t count, const uint8_t *blocks, int64_t zone) {
   uint32_t typeCount = LOAD(&store.typeCount);
   for (uint32_t i = 0; i < count; i++) {
     const chat_model_write *w = &writes[i];
@@ -209,7 +212,7 @@ int chat_model_apply(const chat_model_write *writes, uint32_t count, const uint8
     part *p = &store.parts[w->type];
     cell *c = &p->root;
     __atomic_store_n(&p->writes, p->writes + 1, __ATOMIC_RELAXED);
-    if (unchanged(p, c, w, blocks)) continue;
+    if (unchanged(p, c, w, blocks, zone)) continue;
     loc fresh = {NO_CHUNK, 0};
     if (w->op == CHAT_MODEL_PUT && (c->value.chunk == NO_CHUNK || class_of(c->size) != class_of(w->size)) && !alloc_block(p, w->size, &fresh)) {
       r = -3;
@@ -220,22 +223,21 @@ int chat_model_apply(const chat_model_write *writes, uint32_t count, const uint8
       r = (int)i;
       break;
     }
-    write_value(p, c, w, blocks, fresh);
+    write_value(p, c, w, blocks, fresh, zone);
     observed |= write_end(c);
   }
   if (observed) wake();
   return r;
 }
 
-int chat_model_put_subs_total(int64_t id, int64_t active, int64_t pending, int has_session, int64_t remote_host_id) {
+int chat_model_put_subs_total(int64_t id, int64_t active, int64_t pending, int has_session, int64_t zone) {
   chat_model_subs_total t;
   memset(&t, 0, sizeof t);
   t.subs.active = active;
   t.subs.pending = pending;
   t.has_session = has_session != 0;
-  t.remote_host_id = remote_host_id;
   chat_model_write w = {CHAT_MODEL_TYPE_SUBS_TOTAL, CHAT_MODEL_PUT, id, 0, sizeof t};
-  return chat_model_apply(&w, 1, (const uint8_t *)&t);
+  return chat_model_apply(&w, 1, (const uint8_t *)&t, zone);
 }
 
 static cell *find(uint32_t type, int64_t id) {
@@ -244,8 +246,8 @@ static cell *find(uint32_t type, int64_t id) {
 
 static void open_read(uint32_t type, cell *c) {
   store.reads[store.nreads++] = c->value.chunk == NO_CHUNK
-    ? (chat_model_read){type, 0, 0, 0}
-    : (chat_model_read){type, c->value.chunk, c->value.off, c->size};
+    ? (chat_model_read){type, 0, 0, 0, c->zone}
+    : (chat_model_read){type, c->value.chunk, c->value.off, c->size, c->zone};
 }
 
 static bool read_begin(uint32_t type, cell *c) {
