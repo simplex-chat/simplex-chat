@@ -8,12 +8,11 @@
 module Simplex.Chat.Model where
 
 import Control.Concurrent (threadDelay)
-import Control.Concurrent.STM (orElse, retry, throwSTM)
+import Control.Concurrent.STM (orElse, retry)
 import Control.Logger.Simple (logError)
-import Control.Monad (filterM, forM_, when)
+import Control.Monad (when)
 import Control.Monad.IO.Class (liftIO)
 import Control.Monad.Reader (ask)
-import Control.Monad.State.Strict (StateT, lift, modify', runStateT)
 import Data.Int (Int64)
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as M
@@ -25,13 +24,13 @@ import Foreign.C.Types (CInt (..))
 import Language.Haskell.TH.Syntax (ForeignSrcLang (LangC), addDependentFile, addForeignFilePath)
 import Simplex.Chat.Controller (CM', ChatController (..), ModelWriters (..))
 import Simplex.Chat.Model.Types
-import Simplex.Chat.Remote.API (DataCall (..), DataValue (..), RemoteRequest (..))
-import Simplex.Chat.Remote.Types (CallReplica (..), RHKey (..), RemoteHostClient (..), RemoteHostId, RemoteHostSession (..), SessionSeq)
+import Simplex.Chat.Remote.API (HostData (..))
+import Simplex.Chat.Remote.Types (RHKey (..), RemoteHostClient (..), RemoteHostId, RemoteHostSession (..))
 import Simplex.Chat.Types (User (..), aUserId)
 import Simplex.Messaging.Agent.Client (SMPServerSubs (..), getAgentSubsTotal)
 import Simplex.Messaging.Agent.Protocol (UserId)
 import qualified Simplex.Messaging.TMap as TM
-import Simplex.Messaging.Util (ifM, tshow)
+import Simplex.Messaging.Util (tshow)
 import UnliftIO.Async (async, uninterruptibleCancel)
 import qualified UnliftIO.Exception as E
 import UnliftIO.STM
@@ -63,145 +62,51 @@ stopModel :: ChatController -> IO ()
 stopModel ChatController {modelWriters} =
   atomically (swapTVar modelWriters Nothing) >>= mapM_ (\(ModelWriters ws) -> mapM_ uninterruptibleCancel ws >> c_chat_model_close)
 
-data SessionCall = SessionCall RemoteHostId SessionSeq DataCall
-  deriving (Eq, Ord, Show)
-
-type CallsRead = Set SessionCall
-
-data CallNotObserved = CallNotObserved SessionCall
-  deriving (Show)
-
-instance E.Exception CallNotObserved
-
 runModelWriter :: ModelWriter -> CM' ()
 runModelWriter = \case
   SubsTotalWriter -> do
     cc <- ask
     liftIO $ followChanges cc (readSubsTotal cc) (uncurry $ writeSubsTotal 0) `E.catch` (\(e :: E.SomeException) -> logError $ "model writer stopped: " <> tshow e)
 
-readSubsTotal :: ChatController -> StateT CallsRead STM (Maybe RemoteHostId, SubsTotal)
+readSubsTotal :: ChatController -> STM (Maybe RemoteHostId, SubsTotal)
 readSubsTotal cc@ChatController {currentRemoteHost} = do
-  rhId_ <- lift $ readTVar currentRemoteHost
-  activeId <- lift . activeUserValue =<< callData cc DCActiveUser
-  hidden <- lift . hiddenUsersValue =<< callData cc DCHiddenUsers
-  total <- lift . subsTotalValue =<< callData cc (subsTotalCall activeId hidden)
-  pure (rhId_, total)
+  rhId_ <- readTVar currentRemoteHost
+  d <- maybe (localData cc) (remoteData cc) rhId_
+  pure (rhId_, countedSubsTotal d)
 
-followChanges :: Eq a => ChatController -> StateT CallsRead STM a -> (a -> IO ()) -> IO ()
-followChanges cc@ChatController {currentRemoteHost} source write = follow Nothing S.empty
+followChanges :: Eq a => ChatController -> STM a -> (a -> IO ()) -> IO ()
+followChanges ChatController {currentRemoteHost} source write = follow Nothing
   where
-    follow last_ held =
-      E.try (atomically change) >>= \case
-        Left (CallNotObserved sc) -> observeRemoteCall cc sc >> follow last_ (S.insert sc held)
-        Right (rhId_, v, held')
-          | Just v == last_ -> follow last_ held'
-          | otherwise -> write v >> pause rhId_ >> follow (Just v) held'
-      where
-        change = do
-          rhId_ <- readTVar currentRemoteHost
-          (v, callsRead) <- runStateT source S.empty
-          held' <- holdCalls cc held callsRead
-          when (Just v == last_ && held' == held) retry
-          pure (rhId_, v, held')
+    follow last_ = do
+      (rhId_, v) <- atomically $ do
+        rhId_ <- readTVar currentRemoteHost
+        v <- source
+        when (Just v == last_) retry
+        pure (rhId_, v)
+      write v >> pause rhId_ >> follow (Just v)
     pause rhId_ = do
       expired <- registerDelay 100000
       atomically $ (readTVar expired >>= checkSTM) `orElse` (readTVar currentRemoteHost >>= checkSTM . (/= rhId_))
 
-callData :: ChatController -> DataCall -> StateT CallsRead STM DataValue
-callData cc@ChatController {currentRemoteHost} call =
-  lift (readTVar currentRemoteHost) >>= \case
-    Nothing -> lift $ callLocal cc call
-    Just rhId -> do
-      (sc, v) <- lift $ callReplica cc rhId call
-      v <$ modify' (S.insert sc)
+localData :: ChatController -> STM HostData
+localData ChatController {smpAgent, currentUser, usersHidden} = do
+  activeId <- fmap aUserId <$> readTVar currentUser
+  hidden <- readTVar usersHidden
+  let userIds = maybe id S.insert activeId $ M.keysSet hidden
+  subs <- sequence $ M.fromSet (\uId -> uncurry SubsTotal <$> getAgentSubsTotal smpAgent [uId]) userIds
+  pure $ HostData activeId hidden subs
 
-callLocal :: ChatController -> DataCall -> STM DataValue
-callLocal ChatController {smpAgent, currentUser, usersHidden} = \case
-  DCActiveUser -> DVActiveUser . fmap aUserId <$> readTVar currentUser
-  DCHiddenUsers -> DVHiddenUsers <$> readTVar usersHidden
-  DCSubsTotal userIds -> DVSubsTotal . uncurry SubsTotal <$> getAgentSubsTotal smpAgent (S.toList userIds)
-
-activeUserValue :: DataValue -> STM (Maybe UserId)
-activeUserValue = \case
-  DVActiveUser userId_ -> pure userId_
-  v -> unexpectedValue v
-
-hiddenUsersValue :: DataValue -> STM (Map UserId Bool)
-hiddenUsersValue = \case
-  DVHiddenUsers hidden -> pure hidden
-  v -> unexpectedValue v
-
-subsTotalValue :: DataValue -> STM SubsTotal
-subsTotalValue = \case
-  DVSubsTotal total -> pure total
-  v -> unexpectedValue v
-
-unexpectedValue :: DataValue -> STM a
-unexpectedValue v = throwSTM $ userError $ "unexpected data value: " <> show v
-
-callReplica :: ChatController -> RemoteHostId -> DataCall -> STM (SessionCall, DataValue)
-callReplica cc rhId call =
-  connectedClient cc rhId >>= \case
-    Nothing -> retry
-    Just (sseq, RemoteHostClient {callReplicas}) -> do
-      let sc = SessionCall rhId sseq call
-      TM.lookup call callReplicas >>= \case
-        Nothing -> throwSTM $ CallNotObserved sc
-        Just CallReplica {replicaValue} -> readTVar replicaValue >>= maybe retry (\v -> pure (sc, v))
-
-connectedClient :: ChatController -> RemoteHostId -> STM (Maybe (SessionSeq, RemoteHostClient))
-connectedClient ChatController {remoteHostSessions} rhId =
+remoteData :: ChatController -> RemoteHostId -> STM HostData
+remoteData ChatController {remoteHostSessions} rhId =
   TM.lookup (RHId rhId) remoteHostSessions >>= \case
-    Just (sseq, RHSessionConnected {rhClient}) -> pure $ Just (sseq, rhClient)
-    _ -> pure Nothing
+    Just (_, RHSessionConnected {rhClient = RemoteHostClient {hostData}}) -> readTVar hostData >>= maybe retry pure
+    _ -> retry
 
-sessionClient :: ChatController -> SessionCall -> STM (Maybe RemoteHostClient)
-sessionClient cc (SessionCall rhId sseq _) =
-  connectedClient cc rhId >>= \case
-    Just (sseq', c) | sseq' == sseq -> pure $ Just c
-    _ -> pure Nothing
-
-observeRemoteCall :: ChatController -> SessionCall -> IO ()
-observeRemoteCall cc sc@(SessionCall _ _ call) = atomically $ do
-  client_ <- sessionClient cc sc
-  forM_ client_ $ \RemoteHostClient {callReplicas, callRequests} ->
-    ifM (TM.member call callReplicas) (addCallReader cc sc) $ do
-      replica <- CallReplica <$> newTVar Nothing <*> newTVar 1
-      TM.insert call replica callReplicas
-      writeTQueue callRequests $ RQObserve call
-
-holdCalls :: ChatController -> CallsRead -> CallsRead -> STM CallsRead
-holdCalls cc held callsRead = do
-  mapM_ (addCallReader cc) $ S.difference callsRead held
-  mapM_ (removeCallReader cc) replaced
-  S.union callsRead . S.fromList <$> filterM (fmap isJust . sessionClient cc) (S.toList $ S.difference held replaced)
+countedSubsTotal :: HostData -> SubsTotal
+countedSubsTotal (HostData activeId hidden subs) =
+  M.foldl' addSubsTotal (SubsTotal (SMPServerSubs 0 0) False) $ M.restrictKeys subs $ countedUserIds activeId hidden
   where
-    replaced = S.filter (\sc -> any (replaces sc) callsRead) $ S.difference held callsRead
-    replaces (SessionCall rhId sseq call) (SessionCall rhId' sseq' call') =
-      rhId == rhId' && sseq == sseq' && sameFunction call call'
-    sameFunction call call' = case (call, call') of
-      (DCActiveUser, DCActiveUser) -> True
-      (DCHiddenUsers, DCHiddenUsers) -> True
-      (DCSubsTotal _, DCSubsTotal _) -> True
-      _ -> False
-
-addCallReader :: ChatController -> SessionCall -> STM ()
-addCallReader cc sc@(SessionCall _ _ call) = do
-  client_ <- sessionClient cc sc
-  forM_ client_ $ \RemoteHostClient {callReplicas} ->
-    TM.lookup call callReplicas >>= mapM_ (\CallReplica {replicaReaders} -> modifyTVar' replicaReaders (+ 1))
-
-removeCallReader :: ChatController -> SessionCall -> STM ()
-removeCallReader cc sc@(SessionCall _ _ call) = do
-  client_ <- sessionClient cc sc
-  forM_ client_ $ \RemoteHostClient {callReplicas, callRequests} -> do
-    replica_ <- TM.lookup call callReplicas
-    forM_ replica_ $ \CallReplica {replicaReaders} -> do
-      modifyTVar' replicaReaders (subtract 1)
-      readers <- readTVar replicaReaders
-      when (readers == 0) $ do
-        TM.delete call callReplicas
-        writeTQueue callRequests $ RQDrop call
+    addSubsTotal (SubsTotal (SMPServerSubs a p) s) (SubsTotal (SMPServerSubs a' p') s') = SubsTotal (SMPServerSubs (a + a') (p + p')) (s || s')
 
 writeSubsTotal :: Int64 -> Maybe RemoteHostId -> SubsTotal -> IO ()
 writeSubsTotal eid rhId_ SubsTotal {subs = SMPServerSubs {ssActive, ssPending}, hasSession} = tryPut 1000
@@ -213,11 +118,8 @@ writeSubsTotal eid rhId_ SubsTotal {subs = SMPServerSubs {ssActive, ssPending}, 
 
 currentSubsTotal :: ChatController -> Maybe UserId -> STM SubsTotal
 currentSubsTotal cc activeId = do
-  hidden <- hiddenUsersValue =<< callLocal cc DCHiddenUsers
-  subsTotalValue =<< callLocal cc (subsTotalCall activeId hidden)
-
-subsTotalCall :: Maybe UserId -> Map UserId Bool -> DataCall
-subsTotalCall activeId = DCSubsTotal . countedUserIds activeId
+  HostData _ hidden subs <- localData cc
+  pure $ countedSubsTotal $ HostData activeId hidden subs
 
 countedUserIds :: Maybe UserId -> Map UserId Bool -> Set UserId
 countedUserIds activeId = maybe id S.insert activeId . M.keysSet . M.filter not

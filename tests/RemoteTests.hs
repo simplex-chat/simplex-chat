@@ -9,10 +9,10 @@ module RemoteTests where
 import ChatClient
 import ChatTests.DBUtils
 import ChatTests.Utils
-import qualified Control.Exception as E
 import Control.Logger.Simple
 import Control.Monad
 import Control.Monad.Except (runExceptT)
+import Control.Monad.Reader (runReaderT)
 import qualified Data.Aeson as J
 import qualified Data.ByteString as B
 import Data.ByteString.Builder (toLazyByteString)
@@ -20,7 +20,6 @@ import qualified Data.ByteString.Lazy.Char8 as LB
 import Data.Int (Int64)
 import Data.List (find, isPrefixOf, sort)
 import qualified Data.Map.Strict as M
-import qualified Data.Set as S
 import Data.Word (Word32)
 import ModelTests (agentSubsTotal)
 import Numeric (showFFloat)
@@ -30,11 +29,11 @@ import Simplex.Chat.Messages (CIFile (..), CIFileStatus (..), FileProtocol (..),
 import Simplex.Chat.Library.Commands (parseChatCommand)
 import qualified Simplex.Chat.Controller as Controller
 import Simplex.Chat.Mobile.File
-import Simplex.Chat.Model (activeUserValue, callLocal, currentSubsTotal)
+import Simplex.Chat.Model (countedSubsTotal, localData)
 import Simplex.Chat.Model.Types (SubsTotal (..))
 import Simplex.Chat.Protocol (MsgContent (MCFile, MCImage, MCText, MCVideo, MCVoice))
-import Simplex.Chat.Remote (dropCall, handleGet, observeCall, remoteFilesFolder, stopObservers, validRemoteFileName)
-import Simplex.Chat.Remote.API (DataCall (..), DataValue (..))
+import Simplex.Chat.Remote (handleGet, processRemoteRequest, remoteFilesFolder, validRemoteFileName)
+import Simplex.Chat.Remote.API (DataUpdate (..), HostData (..), RemoteReply (..), RemoteRequest (..))
 import Simplex.Chat.Remote.Protocol (RemoteCommand (RCGet), RemoteResponse (RRUpdate), encryptEncodeHTTP2Body, parseDecryptHTTP2Body, remoteStoreFile)
 import Simplex.Chat.Remote.Types
 import Simplex.Chat.Types (ImageData (..))
@@ -160,12 +159,10 @@ remoteTests = describe "Remote" $ do
   describe "Desktop offers compression" $ aroundWith (. ((False, True),)) runRemoteTests
   describe "With compression" $ aroundWith (. ((True, True),)) runRemoteTests
   describe "Core model" $ do
-    it "observes a call once, keeps its newest value until a poll takes it, restarts a failed observer and unregisters a stopped one" remoteObservationTest
+    it "answers the initial data, then each poll with the parts changed since its last answer" remoteHostDataTest
     it "sends a poll and its update of the totals in 512 bytes each" $ \_ -> remoteUpdateBytesTest
     around_ withModelStore . aroundWith (. ((True, True),)) $ do
-      it "shows the zone's totals in the desktop's cell, keeps a session's calls across zone switches, and drops a call replaced by new arguments" remoteModelSubsTotalTest
-      it "ends the session when the phone refuses an observation" remoteModelRefusedObservationTest
-      it "processes the phone's messages while no update poll waits, keeping the newest value of each call" remoteModelNoPollTest
+      it "shows the zone's totals in the desktop's cell across switches of the zone and of the active user" remoteModelSubsTotalTest
       it "measures the time from a change on the phone to the desktop's cell" remoteModelLatencyTest
   where
     fileNames :: [FilePath]
@@ -750,40 +747,31 @@ remoteStoreEncryptedFileTest =
 
 -- * Core model
 
-remoteObservationTest :: HasCallStack => TestParams -> IO ()
-remoteObservationTest =
-  testChat3 aliceProfile bobProfile cathProfile $ \alice bob cath -> do
-    let call = DCSubsTotal $ S.singleton 1
-        callValues t = [(call, DVSubsTotal t)]
-    observation@RemoteObservation {observers, pendingValues} <- RemoteObservation <$> newTVarIO (Just M.empty) <*> TM.emptyIO
-    let observe = observeCall (chatController alice) observation call
-        getObserver = readTVarIO observers >>= maybe (fail "The call should be observed") pure . (M.lookup call =<<)
-    observe `shouldReturn` True
-    observe `shouldReturn` False
-    length <$> handleGet 1000000 pendingValues `shouldReturn` 1
+remoteHostDataTest :: HasCallStack => TestParams -> IO ()
+remoteHostDataTest =
+  testChat2 aliceProfile bobProfile $ \alice bob -> do
+    let cc = chatController alice
+    sentData <- newTVarIO Nothing
+    handleGet cc sentData 100000 `shouldReturn` []
+    Right (RPInitialData d@(HostData activeId hidden totals)) <- runExceptT (processRemoteRequest sentData RQInitialData) `runReaderT` cc
+    (activeId, hidden, M.keys totals) `shouldBe` (Just 1, M.fromList [(1, False)], [1])
+    readTVarIO sentData `shouldReturn` Just d
+    handleGet cc sentData 100000 `shouldReturn` []
     connectUsers alice bob
-    connectUsers alice cath
+    handleGet cc sentData 1000000 >>= \case
+      [DUUserSubs _] -> pure ()
+      us -> expectationFailure $ "Only the totals should change: " <> show us
     t <- agentSubsTotal alice
-    ssActive (subs t) `shouldBe` 2
-    (M.toList <$> readTVarIO pendingValues) `shouldEventuallyReturn` callValues t
-    handleGet 1000000 pendingValues `shouldReturn` callValues t
-    length <$> handleGet 100000 pendingValues `shouldReturn` 0
-    observer <- getObserver
-    E.throwTo (asyncThreadId observer) $ userError "observer test"
-    handleGet 3000000 pendingValues `shouldReturn` callValues t
-    asyncThreadId <$> getObserver `shouldReturn` asyncThreadId observer
-    cancel observer
-    fmap M.keys <$> readTVarIO observers `shouldReturn` Just []
-    observe `shouldReturn` True
-    handleGet 1000000 pendingValues `shouldReturn` callValues t
-    dropCall observation call
-    fmap M.keys <$> readTVarIO observers `shouldReturn` Just []
-    alice ##> "/d bob"
-    alice <## "bob: contact is deleted"
-    bob <## "alice (Alice) deleted contact with you"
-    length <$> handleGet 1000000 pendingValues `shouldReturn` 0
-    stopObservers observation
-    observe `shouldReturn` False
+    ssActive (subs t) `shouldBe` 1
+    let sentTotals = handleGet cc sentData 100000 >> fmap (\(HostData _ _ ts) -> ts) <$> readTVarIO sentData
+    sentTotals `shouldEventuallyReturn` Just (M.fromList [(1, t)])
+    alice ##> "/create user alisa"
+    showActiveUser alice "alisa"
+    handleGet cc sentData 1000000 >>= \case
+      [DUActiveUser (Just 2), DUHiddenUsers hidden', DUUserSubs totals'] -> do
+        hidden' `shouldBe` M.fromList [(1, False), (2, False)]
+        M.keys totals' `shouldBe` [1, 2]
+      us -> expectationFailure $ "The active user, the hidden users and the totals should change: " <> show us
 
 remoteUpdateBytesTest :: IO ()
 remoteUpdateBytesTest =
@@ -794,7 +782,7 @@ remoteUpdateBytesTest =
     let desktopCrypto = rc {sessionCode = "0123456789abcdef0123456789abcdef", compression}
         phoneCrypto = desktopCrypto {signatures = RSVerify {idPubKey, sessPubKey}}
     pollBytes <- bodyBytes desktopCrypto $ J.encode $ RCGet 10000000
-    updateBytes <- bodyBytes phoneCrypto $ J.encode $ RRUpdate [(DCSubsTotal $ S.fromList [1, 2], DVSubsTotal $ SubsTotal (SMPServerSubs 120 3) True)]
+    updateBytes <- bodyBytes phoneCrypto $ J.encode $ RRUpdate [DUUserSubs $ M.fromList [(1, SubsTotal (SMPServerSubs 120 3) True), (2, SubsTotal (SMPServerSubs 80 0) False)]]
     putStrLn $ "remote update bytes, compression " <> show compression <> ": poll " <> show pollBytes <> ", update " <> show updateBytes
     pollBytes `shouldSatisfy` (<= 512)
     updateBytes `shouldSatisfy` (<= 512)
@@ -820,17 +808,14 @@ remoteModelSubsTotalTest = testRemote4 $ \compress mobile desktop bob cath -> do
   cellShows Nothing desktop 0
   startRemote compress mobile desktop
   cellShows (Just 1) mobile 1
-  observedCalls mobile desktop `shouldEventuallyReturn` subsTotalCalls [1]
   contactBob desktop bob
   cellShows (Just 1) mobile 2
   desktop ##> "/switch remote host local"
   desktop <## "Using local profile"
   cellShows Nothing desktop 0
-  observedCalls mobile desktop `shouldReturn` subsTotalCalls [1]
   desktop ##> "/switch remote host 1"
   desktop <## "Using remote host 1 (Mobile)"
   cellShows (Just 1) mobile 2
-  observedCalls mobile desktop `shouldReturn` subsTotalCalls [1]
   desktop ##> "/d bob"
   desktop <## "bob: contact is deleted"
   bob <## "alice (Alice) deleted contact with you"
@@ -838,50 +823,11 @@ remoteModelSubsTotalTest = testRemote4 $ \compress mobile desktop bob cath -> do
   desktop ##> "/user alisa my_password"
   showActiveUser desktop "alisa"
   cellShows (Just 1) mobile 2
-  observedCalls mobile desktop `shouldEventuallyReturn` subsTotalCalls [1, 2]
   desktop ##> "/user alice"
   showActiveUser desktop "alice (Alice)"
   cellShows (Just 1) mobile 1
-  observedCalls mobile desktop `shouldEventuallyReturn` subsTotalCalls [1]
   stopMobile mobile desktop
   cellShows Nothing desktop 0
-
-remoteModelRefusedObservationTest :: HasCallStack => ((Bool, Bool), TestParams) -> IO ()
-remoteModelRefusedObservationTest = testRemote3 $ \compress mobile desktop bob -> do
-  connectUsers mobile bob
-  startWithModel desktop
-  startRemote compress mobile desktop
-  cellShows (Just 1) mobile 1
-  observedCalls mobile desktop `shouldEventuallyReturn` subsTotalCalls [1]
-  M.lookup (RHId 1) <$> readTVarIO (Controller.remoteHostSessions $ chatController desktop) >>= \case
-    Just (_, RHSessionConnected {rhClient = RemoteHostClient {callReplicas}}) -> atomically $ TM.delete DCHiddenUsers callReplicas
-    _ -> fail "Host session 1 should be started"
-  desktop <## "remote host 1 stopped"
-  mobile <## "remote controller stopped"
-  cellShows Nothing desktop 0
-  observedCalls mobile desktop `shouldReturn` ([], [])
-
-remoteModelNoPollTest :: HasCallStack => ((Bool, Bool), TestParams) -> IO ()
-remoteModelNoPollTest = testRemote3 $ \compress mobile desktop bob -> do
-  startWithModel desktop
-  startRemote compress mobile desktop
-  contactBob desktop bob
-  cellShows (Just 1) mobile 1
-  M.lookup (RHId 1) <$> readTVarIO (Controller.remoteHostSessions $ chatController desktop) >>= \case
-    Just (_, RHSessionConnected {updatesAction}) -> cancel updatesAction
-    _ -> fail "Host session 1 should be started"
-  threadDelay 11000000
-  forM_ [1 .. 20 :: Int] $ \i -> do
-    bob #> ("@alice message " <> show i)
-    desktop <# ("bob> message " <> show i)
-  desktop ##> "/ad"
-  _ <- getContactLink desktop True
-  t <- agentSubsTotal mobile
-  ssActive (subs t) `shouldBe` 2
-  RemoteObservation {pendingValues} <- phoneObservation mobile
-  (M.toList <$> readTVarIO pendingValues) `shouldEventuallyReturn` [(DCSubsTotal $ S.singleton 1, DVSubsTotal t)]
-  fmap (ssActive . subs . snd) <$> modelSubsTotal `shouldReturn` Just 1
-  stopMobile mobile desktop
 
 remoteModelLatencyTest :: HasCallStack => ((Bool, Bool), TestParams) -> IO ()
 remoteModelLatencyTest = testRemote4 $ \compress mobile desktop bob cath -> do
@@ -899,7 +845,6 @@ remoteModelLatencyTest = testRemote4 $ \compress mobile desktop bob cath -> do
   startRemote compress mobile desktop
   connected <- getMonotonicTime
   sessionStart <- subtract connected <$> cellSettled (Just 1) mobile
-  observedCalls mobile desktop `shouldEventuallyReturn` subsTotalCalls [1]
   let userPrivacy messagesLine profileLine = do
         mobile <## "user alisa:"
         mobile <## messagesLine
@@ -907,12 +852,12 @@ remoteModelLatencyTest = testRemote4 $ \compress mobile desktop bob cath -> do
       addressCommand i
         | odd i = ("/ad", void $ getContactLink mobile True)
         | otherwise = ("/da", mobile <## "Your chat address is deleted - accepted contacts will remain connected." >> mobile <## "To create a new chat address use /ad")
-  cold <- forM [1 .. 20 :: Int] $ \i -> do
+  hiding <- forM [1 .. 20 :: Int] $ \i -> do
     threadDelay 1000000
     if odd i
       then changeLatency mobile "/_unhide user 2 \"my_password\"" $ userPrivacy "messages are shown" "profile is visible"
       else changeLatency mobile "/_hide user 2 \"my_password\"" $ userPrivacy "messages are hidden (use /tail to view)" "profile is hidden"
-  warm <- forM [1 .. 20 :: Int] $ \i -> do
+  addresses <- forM [1 .. 20 :: Int] $ \i -> do
     threadDelay 1000000
     uncurry (changeLatency mobile) $ addressCommand i
   threadDelay 1000000
@@ -925,38 +870,14 @@ remoteModelLatencyTest = testRemote4 $ \compress mobile desktop bob cath -> do
     desktop <## cmd
     desktop <## answer
     pure $ t1 - t0
-  observedCalls mobile desktop `shouldReturn` subsTotalCalls [1]
-  putStrLn $ "remote cell latency, ms: session start " <> showMs sessionStart <> "; a change after a quiet second, cold, a new observation: " <> latencyStats cold <> "; warm, an observed call: " <> latencyStats warm <> "; " <> burst <> "; a zone switch: " <> latencyStats switches
+  putStrLn $ "remote cell latency, ms: session start " <> showMs sessionStart <> "; after a quiet second, a hidden user shown or hidden: " <> latencyStats hiding <> "; an address created or deleted: " <> latencyStats addresses <> "; " <> burst <> "; a zone switch: " <> latencyStats switches
   stopMobile mobile desktop
 
 cellShows :: HasCallStack => Maybe Int64 -> TestCC -> Int -> Expectation
 cellShows hostId_ cc n = ((\t c -> (ssActive $ subs t, c == Just (hostId_, t))) <$> agentSubsTotal cc <*> modelSubsTotal) `shouldEventuallyReturn` (n, True)
 
-observedCalls :: TestCC -> TestCC -> IO ([DataCall], [DataCall])
-observedCalls mobile desktop = (,) <$> phoneCalls <*> desktopCalls
-  where
-    phoneCalls =
-      readTVarIO (Controller.remoteCtrlSession $ chatController mobile) >>= \case
-        Just (_, Controller.RCSessionConnected {Controller.observation = RemoteObservation {observers}}) -> maybe [] M.keys <$> readTVarIO observers
-        _ -> pure []
-    desktopCalls =
-      M.lookup (RHId 1) <$> readTVarIO (Controller.remoteHostSessions $ chatController desktop) >>= \case
-        Just (_, RHSessionConnected {rhClient = RemoteHostClient {callReplicas}}) -> M.keys <$> readTVarIO callReplicas
-        _ -> pure []
-
-subsTotalCalls :: [Int64] -> ([DataCall], [DataCall])
-subsTotalCalls userIds = (calls, calls)
-  where
-    calls = [DCActiveUser, DCHiddenUsers, DCSubsTotal $ S.fromList userIds]
-
-phoneObservation :: TestCC -> IO RemoteObservation
-phoneObservation mobile =
-  readTVarIO (Controller.remoteCtrlSession $ chatController mobile) >>= \case
-    Just (_, Controller.RCSessionConnected {Controller.observation}) -> pure observation
-    _ -> fail "Remote controller session should be connected"
-
 localSubsTotal :: TestCC -> IO SubsTotal
-localSubsTotal TestCC {chatController = cc} = atomically $ callLocal cc DCActiveUser >>= activeUserValue >>= currentSubsTotal cc
+localSubsTotal TestCC {chatController = cc} = atomically $ countedSubsTotal <$> localData cc
 
 cellSettled :: Maybe Int64 -> TestCC -> IO Double
 cellSettled hostId_ cc = timeout 10000000 settle >>= maybe (fail "The cell should show the zone's totals in 10 seconds") pure

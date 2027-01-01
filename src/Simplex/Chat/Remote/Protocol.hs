@@ -81,7 +81,7 @@ data RemoteResponse
   | RRFile {fileSize :: Word32, fileDigest :: FileDigest} -- provides attachment , fileDigest :: FileDigest
   | RRProtocolError {remoteProcotolError :: RemoteProtocolError} -- The protocol error happened on the server side
   | RRResponse {response :: RRResult RemoteReply}
-  | RRUpdate {update :: [(DataCall, DataValue)]}
+  | RRUpdate {update :: [DataUpdate]}
   deriving (Show)
 
 data RRResult r
@@ -119,8 +119,7 @@ mkRemoteHostClient httpClient sessionKeys sessionCode storePath HostAppInfo {enc
   let HostSessKeys {chainKeys, idPrivKey, sessPrivKey} = sessionKeys
       signatures = RSSign {idPrivKey, sessPrivKey}
   encryption <- mkRemoteCrypto sessionCode chainKeys signatures $ isTrue compression
-  callReplicas <- liftIO TM.emptyIO
-  callRequests <- newTQueueIO
+  hostData <- newTVarIO Nothing
   pure
     RemoteHostClient
       { hostEncoding = encoding,
@@ -129,8 +128,7 @@ mkRemoteHostClient httpClient sessionKeys sessionCode storePath HostAppInfo {enc
         encryption,
         encryptHostFiles = encryptFiles,
         storePath,
-        callReplicas,
-        callRequests
+        hostData
       }
 
 mkCtrlRemoteCrypto :: CtrlSessKeys -> SessionCode -> Maybe CtrlAppInfo -> CM RemoteCrypto
@@ -187,7 +185,7 @@ remoteRequest c req =
     RRResponse {response} -> pure $ resultToEither response
     r -> badResponse r
 
-remoteGet :: RemoteHostClient -> Int -> ExceptT RemoteProtocolError IO [(DataCall, DataValue)]
+remoteGet :: RemoteHostClient -> Int -> ExceptT RemoteProtocolError IO [DataUpdate]
 remoteGet c ms =
   sendRemoteCommand' c Nothing RCGet {wait = ms} >>= \case
     RRUpdate {update} -> pure update

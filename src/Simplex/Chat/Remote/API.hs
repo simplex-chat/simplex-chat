@@ -1,40 +1,48 @@
+{-# LANGUAGE DuplicateRecordFields #-}
+{-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE TemplateHaskell #-}
 
 module Simplex.Chat.Remote.API where
 
 import qualified Data.Aeson.TH as J
 import Data.Map.Strict (Map)
-import Data.Set (Set)
 import Simplex.Chat.Model.Types (SubsTotal)
 import Simplex.Messaging.Agent.Protocol (UserId)
-import Simplex.Messaging.Parsers (dropPrefix, taggedObjectJSON)
+import Simplex.Messaging.Parsers (defaultJSON, dropPrefix, taggedObjectJSON)
 
-data DataCall
-  = DCActiveUser
-  | DCHiddenUsers
-  | DCSubsTotal {userIds :: Set UserId}
-  deriving (Eq, Ord, Show)
+data RemoteRequest = RQInitialData
+  deriving (Show)
 
-data DataValue
-  = DVActiveUser {activeUserId :: Maybe UserId}
-  | DVHiddenUsers {hiddenUsers :: Map UserId Bool}
-  | DVSubsTotal {subsTotal :: SubsTotal}
+data RemoteReply = RPInitialData {initialData :: HostData}
+  deriving (Show)
+
+data HostData = HostData
+  { activeUserId :: Maybe UserId,
+    hiddenUsers :: Map UserId Bool,
+    userSubs :: Map UserId SubsTotal
+  }
   deriving (Eq, Show)
 
-data RemoteRequest
-  = RQObserve {call :: DataCall}
-  | RQDrop {call :: DataCall}
-  deriving (Show)
+data DataUpdate
+  = DUActiveUser {activeUserId :: Maybe UserId}
+  | DUHiddenUsers {hiddenUsers :: Map UserId Bool}
+  | DUUserSubs {userSubs :: Map UserId SubsTotal}
+  deriving (Eq, Show)
 
-data RemoteReply
-  = RPObserving
-  | RPDropped
-  deriving (Show)
+dataUpdates :: HostData -> HostData -> [DataUpdate]
+dataUpdates (HostData a h s) (HostData a' h' s') =
+  [DUActiveUser a' | a /= a'] <> [DUHiddenUsers h' | h /= h'] <> [DUUserSubs s' | s /= s']
 
-$(J.deriveJSON (taggedObjectJSON $ dropPrefix "DC") ''DataCall)
-
-$(J.deriveJSON (taggedObjectJSON $ dropPrefix "DV") ''DataValue)
+applyUpdate :: HostData -> DataUpdate -> HostData
+applyUpdate (HostData a h s) = \case
+  DUActiveUser a' -> HostData a' h s
+  DUHiddenUsers h' -> HostData a h' s
+  DUUserSubs s' -> HostData a h s'
 
 $(J.deriveJSON (taggedObjectJSON $ dropPrefix "RQ") ''RemoteRequest)
 
+$(J.deriveJSON defaultJSON ''HostData)
+
 $(J.deriveJSON (taggedObjectJSON $ dropPrefix "RP") ''RemoteReply)
+
+$(J.deriveJSON (taggedObjectJSON $ dropPrefix "DU") ''DataUpdate)

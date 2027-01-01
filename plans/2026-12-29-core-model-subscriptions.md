@@ -7,7 +7,8 @@ counts, updated as subscriptions change.
 
 The servers summary is a later part; section 8 states the layout rules for nested data that this design keeps open.
 The indicator needs no action of the apps and no events: its writer reads the agent's state in STM.
-While a desktop controls a phone, the desktop's writer reads the phone's state through the data API of section 10.
+While a desktop controls a phone, the desktop's writer reads the phone's data, which the phone sends as updates
+(section 10).
 
 Paths: `K` is `apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/`, `I` is `apps/ios/`,
 `M` is `src/Simplex/Chat/Model/`. Line numbers are of simplex-chat `e34dc95a4b` and simplexmq `3c607d362b`.
@@ -554,30 +555,22 @@ runModelWriter = \case
     cc <- ask
     liftIO $ followChanges cc (readSubsTotal cc) (uncurry $ writeSubsTotal 0) `E.catch` (\(e :: E.SomeException) -> logError $ "model writer stopped: " <> tshow e)
 
-readSubsTotal :: ChatController -> StateT CallsRead STM (Maybe RemoteHostId, SubsTotal)   -- the zone, then the totals
+readSubsTotal :: ChatController -> STM (Maybe RemoteHostId, SubsTotal)   -- the zone, then the totals
 readSubsTotal cc@ChatController {currentRemoteHost} = do
-  rhId_ <- lift $ readTVar currentRemoteHost
-  activeId <- lift . activeUserValue =<< callData cc DCActiveUser
-  hidden <- lift . hiddenUsersValue =<< callData cc DCHiddenUsers
-  total <- lift . subsTotalValue =<< callData cc (subsTotalCall activeId hidden)
-  pure (rhId_, total)
+  rhId_ <- readTVar currentRemoteHost
+  d <- maybe (localData cc) (remoteData cc) rhId_          -- section 10.2
+  pure (rhId_, countedSubsTotal d)
 
-followChanges :: Eq a => ChatController -> StateT CallsRead STM a -> (a -> IO ()) -> IO ()
-followChanges cc@ChatController {currentRemoteHost} source write = follow Nothing S.empty
+followChanges :: Eq a => ChatController -> STM a -> (a -> IO ()) -> IO ()
+followChanges ChatController {currentRemoteHost} source write = follow Nothing
   where
-    follow last_ held =                                 -- held: the calls this writer holds, section 10.2
-      E.try (atomically change) >>= \case
-        Left (CallNotObserved sc) -> observeRemoteCall cc sc >> follow last_ (S.insert sc held)
-        Right (rhId_, v, held')
-          | Just v == last_ -> follow last_ held'
-          | otherwise -> write v >> pause rhId_ >> follow (Just v) held'
-      where
-        change = do
-          rhId_ <- readTVar currentRemoteHost
-          (v, callsRead) <- runStateT source S.empty
-          held' <- holdCalls cc held callsRead
-          when (Just v == last_ && held' == held) retry
-          pure (rhId_, v, held')
+    follow last_ = do
+      (rhId_, v) <- atomically $ do
+        rhId_ <- readTVar currentRemoteHost
+        v <- source
+        when (Just v == last_) retry
+        pure (rhId_, v)
+      write v >> pause rhId_ >> follow (Just v)
     pause rhId_ = do
       expired <- registerDelay 100000
       atomically $ (readTVar expired >>= checkSTM) `orElse` (readTVar currentRemoteHost >>= checkSTM . (/= rhId_))
@@ -590,13 +583,10 @@ writeSubsTotal eid rhId_ SubsTotal {subs = SMPServerSubs {ssActive, ssPending}, 
       when (r < 0) $ E.throwIO $ userError $ "chat_model_put_subs_total returned " <> show r
       when (r == 0) $ threadDelay pause >> tryPut (min 16000 $ 2 * pause)
 
-currentSubsTotal :: ChatController -> Maybe UserId -> STM SubsTotal
+currentSubsTotal :: ChatController -> Maybe UserId -> STM SubsTotal   -- GetAgentSubsTotal, for the given user
 currentSubsTotal cc activeId = do
-  hidden <- hiddenUsersValue =<< callLocal cc DCHiddenUsers
-  subsTotalValue =<< callLocal cc (subsTotalCall activeId hidden)
-
-subsTotalCall :: Maybe UserId -> Map UserId Bool -> DataCall
-subsTotalCall activeId = DCSubsTotal . countedUserIds activeId
+  HostData _ hidden subs <- localData cc
+  pure $ countedSubsTotal $ HostData activeId hidden subs
 
 countedUserIds :: Maybe UserId -> Map UserId Bool -> Set UserId
 countedUserIds activeId = maybe id S.insert activeId . M.keysSet . M.filter not
@@ -659,11 +649,11 @@ The offsets are those of `chat_model_write` (section 1.3); `BU` is `Data.ByteStr
   so each writer's code is found by its constructor; the indicator's writer is the first.
 - The open and the start of the writers run masked, so a cancel during them is raised once `modelWriters` holds the
   writers that the stop cancels; each writer runs with the mask of the code that started the model.
-- One thread, one STM transaction per change. In the transaction, the calls of the data API are evaluated by
-  `callData` (section 10): without a controlled phone, `currentUser`, `usersHidden` and the agent's `currentSubs` and
-  `smpClients` (section 4.1) are read, and `retry` is called while the totals and the calls read equal the last ones;
-  the STM runtime runs the transaction again after a write of any of these variables. `followChanges` is the loop
-  of every writer and of the phone's observers (section 10.3).
+- One thread, one STM transaction per change. In the transaction, the data is read by `localData`: `currentUser`,
+  `usersHidden` and the agent's `currentSubs` and `smpClients` (section 4.1); in the zone of a controlled phone,
+  the phone's data is read from the session by `remoteData` (section 10). `retry` is called while the totals equal
+  the last ones; the STM runtime runs the transaction again after a write of any variable read.
+  `followChanges` is the loop of every writer.
 - The writer keeps the totals it wrote last in its loop, starting empty, so its first transaction writes the totals.
   After a restart, a write of the bytes already stored is dropped by `chat_model_apply`, with no change and no wake.
 - After each write the writer waits 100 ms before its next transaction, so that a burst of changes, such as the
@@ -1429,8 +1419,8 @@ flowchart LR
       apps' passes and observations, the stop of rendering, and their tests in one commit; the fixture from CI's patch
       in a commit of its own; for each new cell test, a probe on a branch of its own with the test's rule reversed,
       whose run fails that test;
-   9. the controlled phone's data (section 10): the data API in the writers' transactions, the phone's observations
-      through `RCRequest` and `RCGet`, the indicator reading the cell in every zone, and the tests of section 10.5.
+   9. the controlled phone's data (section 10): the initial data through `RCRequest`, the changed parts through
+      `RCGet`, the indicator reading the cell in every zone, and the tests of section 10.5.
 
    `ci-tests`: `/Core model/`, `/Remote session/`, `/previews recorded for the apps/`,
    `/SimpleX chat client/direct tests/multiple users/`, `/Mobile API Tests/`, `/start chat recorded for the apps/`,
@@ -1438,175 +1428,151 @@ flowchart LR
 
 ## 10. The controlled phone's data
 
-The model and its C memory are kept on the device that shows the UI. While a desktop controls a phone, the desktop's
-writers compute the desktop's cells from the phone's data, and only their calls to the data API, the functions that
-they call for local data, are sent over the remote connection.
+The model and its C memory are kept on the device that shows the UI. The model layer calls the same functions for
+local and for remote data: locally they are function calls; for a controlled phone, they are converted into a request
+and update events of the remote protocol, so that the desktop's model layer receives the phone's data as the phone's
+own model layer would. The phone sends every update of the data it observes, as the core sends every event to the
+UI: nothing is subscribed, and which data is observed, and how, is fixed in the phone's code, not chosen by the
+desktop. A later layer may leave out the data that the desktop does not show.
+
+```mermaid
+flowchart LR
+  subgraph phone["Phone's core"]
+    pstate["currentUser, usersHidden, the agent's subscriptions (TVars)"]
+    plocal["localData"]
+    pget["RCGet: the parts changed since sentData"]
+  end
+  subgraph desktop["Desktop's core"]
+    dsess["the session's hostData"]
+    dlocal["localData of the desktop"]
+    writer["model writer: countedSubsTotal"]
+    cell["C store: the totals' cell"]
+  end
+  pstate --> plocal
+  plocal -->|"RCRequest RQInitialData, RRResponse RPInitialData"| dsess
+  plocal --> pget
+  pget -->|"RRUpdate"| dsess
+  dsess -->|"zone of the phone"| writer
+  dlocal -->|"zone 0"| writer
+  writer --> cell
+```
 
 ```mermaid
 sequenceDiagram
   participant W as desktop: model writer
-  participant S as desktop: session's threads
-  participant O as phone: observer of a call
+  participant S as desktop: session's update thread
+  participant H as phone: remote command handler
   participant P as phone: any thread
-  W->>W: calls the data API in one transaction, aborted at a call not observed
-  W->>S: inserts the replica and queues the observation, in one transaction
-  S->>O: RCRequest: observe the call
-  P->>O: commits a change of the call's TVars
-  O->>O: evaluates the call, keeps the newest value of each call
-  S->>O: RCGet, a long poll of 10 s
-  O->>S: RRUpdate with every pending value
-  S->>W: writes the replicas
-  W->>W: wakes from retry, writes the cell
+  S->>H: RCRequest RQInitialData
+  H->>H: reads localData, records it as sent
+  H->>S: RRResponse RPInitialData
+  S->>W: hostData written; W wakes from retry and writes the cell
+  S->>H: RCGet, a long poll of 10 s
+  P->>H: commits a change of the data's TVars
+  H->>H: the poll's transaction runs again: the parts that differ from the data sent, the data recorded as sent
+  H->>S: RRUpdate with the changed parts
+  S->>W: the parts applied to hostData; W wakes and writes the cell
+  S->>S: a pause of 100 ms, then the next RCGet
 ```
+
+```mermaid
+stateDiagram-v2
+  [*] --> NoData: session connected, the initial data requested
+  NoData --> Synced: RRResponse, the data recorded as sent by the phone and held by the desktop
+  Synced --> Synced: RRUpdate, the parts that differ from the data sent, applied by the desktop
+  Synced --> Synced: RCGet ends after its wait with no change, an empty RRUpdate
+  NoData --> [*]: session ends
+  Synced --> [*]: session ends
+```
+
+| State | phone: `sentData` | desktop: `hostData` | desktop's writer in the phone's zone |
+|---|---|---|---|
+| NoData | `Nothing` | `Nothing` | waits: `retry` |
+| Synced | the data last sent | the data last received, equal to `sentData` once each sent update is applied | computes the totals from `hostData` |
+
+| Event | NoData | Synced |
+|---|---|---|
+| `RCRequest RQInitialData` | the phone reads its data, records it as sent and answers it; the desktop writes it: Synced | the same: the data sent again, and later updates relative to it |
+| `RCGet` | answered with no update at the end of its wait | answered with the parts that differ from `sentData` as soon as one differs, the data recorded as sent; with no update at the end of its wait |
+| a change of the phone's data | nothing sent | the pending `RCGet` answered with it, or the next one |
+| an error of the initial request or of a poll, other than a network error | the session ends (`monitorUpdates`) | the session ends (`monitorUpdates`) |
+| the session's end | `sentData` and `hostData` removed with the sessions | the same |
 
 ### 10.1 Types
 
 ```haskell
 -- src/Simplex/Chat/Remote/API.hs, new module
-data DataCall                                           -- a function of the data API with its arguments
-  = DCActiveUser
-  | DCHiddenUsers
-  | DCSubsTotal {userIds :: Set UserId}
-  deriving (Eq, Ord, Show)
+data RemoteRequest = RQInitialData
 
-data DataValue                                          -- the result of a call
-  = DVActiveUser {activeUserId :: Maybe UserId}
-  | DVHiddenUsers {hiddenUsers :: Map UserId Bool}
-  | DVSubsTotal {subsTotal :: SubsTotal}
-  deriving (Eq, Show)
+data RemoteReply = RPInitialData {initialData :: HostData}
 
-data RemoteRequest
-  = RQObserve {call :: DataCall}
-  | RQDrop {call :: DataCall}
-  deriving (Show)
+data HostData = HostData                                -- the phone's data that the desktop's model reads
+  { activeUserId :: Maybe UserId,
+    hiddenUsers :: Map UserId Bool,
+    userSubs :: Map UserId SubsTotal                    -- the totals of each user
+  }
 
-data RemoteReply
-  = RPObserving
-  | RPDropped
-  deriving (Show)
+data DataUpdate                                         -- a part of HostData, changed
+  = DUActiveUser {activeUserId :: Maybe UserId}
+  | DUHiddenUsers {hiddenUsers :: Map UserId Bool}
+  | DUUserSubs {userSubs :: Map UserId SubsTotal}
+
+dataUpdates :: HostData -> HostData -> [DataUpdate]     -- the parts of the second that differ from the first
+applyUpdate :: HostData -> DataUpdate -> HostData
 
 -- src/Simplex/Chat/Remote/Protocol.hs, new constructors and functions
   | RCRequest {request :: RemoteRequest}                -- RemoteCommand
   | RCGet {wait :: Int}
   | RRResponse {response :: RRResult RemoteReply}       -- RemoteResponse
-  | RRUpdate {update :: [(DataCall, DataValue)]}
+  | RRUpdate {update :: [DataUpdate]}
 
 remoteRequest :: RemoteHostClient -> RemoteRequest -> ExceptT RemoteProtocolError IO (Either ChatError RemoteReply)
-remoteGet :: RemoteHostClient -> Int -> ExceptT RemoteProtocolError IO [(DataCall, DataValue)]
+remoteGet :: RemoteHostClient -> Int -> ExceptT RemoteProtocolError IO [DataUpdate]
 
 -- src/Simplex/Chat/Remote/Types.hs
-    callReplicas :: TM.TMap DataCall CallReplica,       -- RemoteHostClient, the desktop's replicas
-    callRequests :: TQueue RemoteRequest                -- the requests for the session's thread
-
-data CallReplica = CallReplica
-  { replicaValue :: TVar (Maybe DataValue),
-    replicaReaders :: TVar Int                          -- the writers that hold the call
-  }
-
-data RemoteObservation = RemoteObservation              -- the phone's, in RCSessionConnected (Controller.hs)
-  { observers :: TVar (Maybe (M.Map DataCall (Async ()))),   -- Nothing after the server's end
-    pendingValues :: TM.TMap DataCall DataValue
-  }
+    hostData :: TVar (Maybe HostData),                  -- RemoteHostClient: Nothing before the initial data
     updatesAction :: Async (),                          -- RHSessionConnected, after pollAction
 ```
 
-- JSON forms, derived with `taggedObjectJSON`: a call is `{"type": "activeUser"}`, `{"type": "hiddenUsers"}` or
-  `{"type": "subsTotal", "userIds": [1, 2]}`; a value is `{"type": "activeUser", "activeUserId": 1}`,
-  `{"type": "hiddenUsers", "hiddenUsers": {"1": false}}` or `{"type": "subsTotal", "subsTotal": ...}`;
-  a request is `{"type": "observe", "call": ...}` or `{"type": "drop", "call": ...}`;
-  a reply is `{"type": "observing"}` or `{"type": "dropped"}`; an update is a list of `[call, value]` pairs.
-  The JSON of `SubsTotal` is derived with `defaultJSON`. `RCRequest`, `RCGet`, `RRResponse` and `RRUpdate` are
-  encoded by the derived instances of `RemoteCommand` and `RemoteResponse`, as their other constructors.
-- The phone answers a request with `RRResponse`: its reply, or the error of a refused request, in `RRResult`,
-  as `RRChatResponse` answers a command. The types of the calls and of their results are plain sum types;
-  a writer reads each value with a function that matches its constructor (section 10.2).
+- JSON forms: a request is `{"type": "initialData"}`, a reply `{"type": "initialData", "initialData": ...}`, an update
+  `{"type": "activeUser", "activeUserId": 1}`, `{"type": "hiddenUsers", "hiddenUsers": {"1": false}}` or
+  `{"type": "userSubs", "userSubs": {"1": ...}}`, derived with `taggedObjectJSON`; `HostData` and `SubsTotal` are
+  derived with `defaultJSON`. `RCRequest`, `RCGet`, `RRResponse` and `RRUpdate` are encoded by the derived instances
+  of `RemoteCommand` and `RemoteResponse`, as their other constructors.
+- The request and the reply are plain sum types. A refused request would be answered with its error in `RRResult`,
+  as `RRChatResponse` answers a command; the initial data is never refused.
 
 ### 10.2 The desktop
 
 ```haskell
--- src/Simplex/Chat/Model.hs
-data SessionCall = SessionCall RemoteHostId SessionSeq DataCall   -- a call in one session of a host
-  deriving (Eq, Ord, Show)
+-- src/Simplex/Chat/Model.hs; readSubsTotal and followChanges in section 3
+localData :: ChatController -> STM HostData
+localData ChatController {smpAgent, currentUser, usersHidden} = do
+  activeId <- fmap aUserId <$> readTVar currentUser
+  hidden <- readTVar usersHidden
+  let userIds = maybe id S.insert activeId $ M.keysSet hidden
+  subs <- sequence $ M.fromSet (\uId -> uncurry SubsTotal <$> getAgentSubsTotal smpAgent [uId]) userIds
+  pure $ HostData activeId hidden subs
 
-type CallsRead = Set SessionCall
+remoteData :: ChatController -> RemoteHostId -> STM HostData
+remoteData ChatController {remoteHostSessions} rhId =
+  TM.lookup (RHId rhId) remoteHostSessions >>= \case
+    Just (_, RHSessionConnected {rhClient = RemoteHostClient {hostData}}) -> readTVar hostData >>= maybe retry pure
+    _ -> retry
 
-data CallNotObserved = CallNotObserved SessionCall
-
-callData :: ChatController -> DataCall -> StateT CallsRead STM DataValue
-callData cc@ChatController {currentRemoteHost} call =
-  lift (readTVar currentRemoteHost) >>= \case
-    Nothing -> lift $ callLocal cc call
-    Just rhId -> do
-      (sc, v) <- lift $ callReplica cc rhId call
-      v <$ modify' (S.insert sc)
-
-callLocal :: ChatController -> DataCall -> STM DataValue
-callLocal ChatController {smpAgent, currentUser, usersHidden} = \case
-  DCActiveUser -> DVActiveUser . fmap aUserId <$> readTVar currentUser
-  DCHiddenUsers -> DVHiddenUsers <$> readTVar usersHidden
-  DCSubsTotal userIds -> DVSubsTotal . uncurry SubsTotal <$> getAgentSubsTotal smpAgent (S.toList userIds)
-
-activeUserValue :: DataValue -> STM (Maybe UserId)
-activeUserValue = \case
-  DVActiveUser userId_ -> pure userId_
-  v -> unexpectedValue v
-
-hiddenUsersValue :: DataValue -> STM (Map UserId Bool)
-hiddenUsersValue = \case
-  DVHiddenUsers hidden -> pure hidden
-  v -> unexpectedValue v
-
-subsTotalValue :: DataValue -> STM SubsTotal
-subsTotalValue = \case
-  DVSubsTotal total -> pure total
-  v -> unexpectedValue v
-
-unexpectedValue :: DataValue -> STM a
-unexpectedValue v = throwSTM $ userError $ "unexpected data value: " <> show v
-
-callReplica :: ChatController -> RemoteHostId -> DataCall -> STM (SessionCall, DataValue)
-callReplica cc rhId call =
-  connectedClient cc rhId >>= \case
-    Nothing -> retry
-    Just (sseq, RemoteHostClient {callReplicas}) -> do
-      let sc = SessionCall rhId sseq call
-      TM.lookup call callReplicas >>= \case
-        Nothing -> throwSTM $ CallNotObserved sc
-        Just CallReplica {replicaValue} -> readTVar replicaValue >>= maybe retry (\v -> pure (sc, v))
-
-sessionClient :: ChatController -> SessionCall -> STM (Maybe RemoteHostClient)   -- while the call's session lives
-
-observeRemoteCall :: ChatController -> SessionCall -> IO ()
-observeRemoteCall cc sc@(SessionCall _ _ call) = atomically $ do
-  client_ <- sessionClient cc sc
-  forM_ client_ $ \RemoteHostClient {callReplicas, callRequests} ->
-    ifM (TM.member call callReplicas) (addCallReader cc sc) $ do
-      replica <- CallReplica <$> newTVar Nothing <*> newTVar 1
-      TM.insert call replica callReplicas
-      writeTQueue callRequests $ RQObserve call
-
-holdCalls :: ChatController -> CallsRead -> CallsRead -> STM CallsRead
-holdCalls cc held callsRead = do
-  mapM_ (addCallReader cc) $ S.difference callsRead held   -- replicaReaders + 1
-  mapM_ (removeCallReader cc) replaced                     -- replicaReaders - 1; at 0 the replica deleted, RQDrop queued
-  S.union callsRead . S.fromList <$> filterM (fmap isJust . sessionClient cc) (S.toList $ S.difference held replaced)
+countedSubsTotal :: HostData -> SubsTotal
+countedSubsTotal (HostData activeId hidden subs) =
+  M.foldl' addSubsTotal (SubsTotal (SMPServerSubs 0 0) False) $ M.restrictKeys subs $ countedUserIds activeId hidden
   where
-    replaced = S.filter (\sc -> any (replaces sc) callsRead) $ S.difference held callsRead
-    replaces (SessionCall rhId sseq call) (SessionCall rhId' sseq' call') =
-      rhId == rhId' && sseq == sseq' && sameFunction call call'
-    sameFunction call call' = case (call, call') of
-      (DCActiveUser, DCActiveUser) -> True
-      (DCHiddenUsers, DCHiddenUsers) -> True
-      (DCSubsTotal _, DCSubsTotal _) -> True
-      _ -> False
+    addSubsTotal (SubsTotal (SMPServerSubs a p) s) (SubsTotal (SMPServerSubs a' p') s') = SubsTotal (SMPServerSubs (a + a') (p + p')) (s || s')
 ```
 
-The session's threads, in `startRemoteHost` of `src/Simplex/Chat/Remote.hs`; `cancelRemoteHost` cancels
+The session's update thread, in `startRemoteHost` of `src/Simplex/Chat/Remote.hs`; `cancelRemoteHost` cancels
 `updatesAction` after `pollAction`, and the switch to connected cancels it when the session ended before it, with an
 error or a cancel:
 
 ```haskell
-      bracketOnError (asyncWithUnmask $ \unmask -> unmask $ concurrently_ (pollUpdates remoteHostId rhClient) (sendCallRequests remoteHostId rhClient)) uninterruptibleCancel $ \updatesAction -> do
+      bracketOnError (asyncWithUnmask $ \unmask -> unmask $ receiveHostData remoteHostId rhClient) uninterruptibleCancel $ \updatesAction -> do
         void . forkIO $ monitorUpdates rhKey' sseq updatesAction
         withRemoteHostSession rhKey' sseq $ \case
           RHSessionConfirmed _ RHPendingSession {rchClient} -> Right ((), RHSessionConnected {rchClient, tls, rhClient, pollAction, updatesAction, storePath})
@@ -1618,57 +1584,39 @@ error or a cancel:
           logError $ "remote host updates stopped: " <> tshow e
           cancelRemoteHostSession (Just (sseq, RHSRDisconnected)) rhKey
         _ -> pure ()
-    pollUpdates rhId rhClient@RemoteHostClient {callReplicas} = getUpdates 1000000
+    receiveHostData rhId rhClient@RemoteHostClient {hostData} = do
+      RPInitialData d <- liftEither =<< liftRH rhId (remoteRequest rhClient RQInitialData)
+      atomically $ writeTVar hostData $ Just d
+      getUpdates 1000000
       where
         getUpdates pause =
           tryAllErrors (liftRH rhId $ remoteGet rhClient 10000000) >>= \case
-            Right vs -> atomically (mapM_ writeReplica vs) >> getUpdates 1000000
+            Right us -> do
+              unless (null us) $ do
+                atomically $ modifyTVar' hostData $ fmap $ \d -> foldl applyUpdate d us
+                threadDelay 100000
+              getUpdates 1000000
             Left e@(ChatErrorRemoteHost _ (RHEProtocolError (RPEHTTP2 _))) -> do
               logError $ "remote host update: " <> tshow e
               threadDelay pause
               getUpdates $ min 32000000 $ 2 * pause
             Left e -> throwError e
-        writeReplica (call, v) = TM.lookup call callReplicas >>= mapM_ (\CallReplica {replicaValue} -> writeTVar replicaValue $ Just v)
-    sendCallRequests rhId rhClient@RemoteHostClient {callRequests} =
-      forever $ atomically (readTQueue callRequests) >>= liftRH rhId . remoteRequest rhClient >>= liftEither
 ```
 
-```mermaid
-stateDiagram-v2
-  [*] --> Empty: a call read without replica, RQObserve queued
-  Empty --> Value: RRUpdate with its value
-  Value --> Value: RRUpdate with a newer value
-  Empty --> [*]: replaced by the same call with other arguments, readers at 0, RQDrop queued
-  Value --> [*]: replaced by the same call with other arguments, readers at 0, RQDrop queued
-```
-
-Every replica is removed with its session.
-
-- The writer never waits on the network. At a call without a replica its transaction is aborted with
-  `CallNotObserved`; the writer inserts the replica and queues `RQObserve` in one transaction, then runs its
-  transaction again, with `retry` until a value is written to the replica. `sendCallRequests`, a thread of the
-  session, sends the queued requests in order.
-- A writer holds the calls that it read or requested in a session, a `SessionCall` each, until the session ends or
-  the call is replaced: a held call is replaced when the writer reads the same function of the data API with other
-  arguments in the same session, as `DCSubsTotal` of another set of users. `replicaReaders` is the count of the
-  writers that hold the call; at 0 the replica is deleted and `RQDrop` queued, so that the phone computes only
-  what the desktop shows. The counts are kept in the writer's successful transaction, from the calls read;
-  at a switch to the desktop's own profiles no call is dropped, so no round trip is made at a return to the phone's
-  zone.
-- The held calls of an ended session are removed from the writer's set in its next successful transaction, with no
-  count changed, as the replicas were removed with the session; a new session of the host is another `SessionSeq`.
-- The replacement rule assumes one call of each function per writer in a session: a writer that reads several calls
-  of one function in separate transactions drops and observes them in turn.
-- A transaction is aborted at its first call not observed, so calls are observed one per round trip: three at a
-  session's start, `DCActiveUser`, `DCHiddenUsers` and `DCSubsTotal`, each an `RCRequest` round trip followed by
-  its value in an `RCGet` response.
-- At a failed `RCRequest`, an error of the protocol or the error of a refused request in its `RRResponse`,
-  the session is ended by `monitorUpdates`, with the error logged, so that no replica is left without a value.
-  The update poll ends the session in the same way at an error of decoding or of the protocol; at a
-  network error, `RPEHTTP2`, it logs the error and polls again after a pause of 1 s, doubled at each repeated error
-  up to 32 s; the session is ended at a disconnection, as for the event poll.
-- A value of another constructor than its call's, which only a faulty phone sends, aborts the writer's transaction
-  with an error that shows the value, and the writer logs it and ends.
+- The desktop requests the initial data once, at the session's start, and polls only after it is written, so no
+  update older than it is applied.
+- The parts of each `RRUpdate` are applied in one transaction, and the writer's transaction reads `hostData`, so the
+  writer is woken as by a local change.
+- After an update, the thread waits 100 ms before its next poll, so that a burst is sent and counted at most 10 times
+  a second; a poll that ends with no update is sent again at once.
+- At a failed initial request, an error of the protocol or the error in its `RRResponse`, the session is ended by
+  `monitorUpdates`, with the error logged. The update poll ends the session in the same way at an error of decoding
+  or of the protocol; at a network error, `RPEHTTP2`, it logs the error and polls again after a pause of 1 s, doubled
+  at each repeated error up to 32 s; the session is ended at a disconnection, as for the event poll.
+- A lost `RRUpdate` leaves its parts stale until they change again, as a lost `RCRecv` response loses an event
+  today; a broken connection ends the session.
+- The indicator's totals are summed from the totals of the counted users on each device, so the rule of
+  `countedUserIds` runs only in the model of the device that shows the UI.
 - `currentRemoteHost` is read in the writer's transaction, so the writer is woken at a switch of the shown host; at a
   session's end, `currentRemoteHost` is cleared in the transaction in which the session is removed
   (`cancelRemoteHostSession`).
@@ -1677,55 +1625,39 @@ Every replica is removed with its session.
 
 ```haskell
 -- src/Simplex/Chat/Remote.hs, handleRemoteCommand: RCSend, RCRecv, RCStoreFile and RCGetFile require an active user
-      RCRequest {request = req} -> tryAllErrors (processRemoteRequest observation req) >>= lift . reply . RRResponse . eitherToResult
-      RCGet {wait = time} -> lift . replyAfter $ RRUpdate <$> handleGet time pendingValues
+      RCRequest {request = req} -> tryAllErrors (processRemoteRequest sentData req) >>= lift . reply . RRResponse . eitherToResult
+      RCGet {wait = time} -> ask >>= \cc -> lift . replyAfter $ RRUpdate <$> handleGet cc sentData time
 
-processRemoteRequest :: RemoteObservation -> RemoteRequest -> CM RemoteReply
-processRemoteRequest observation = \case
-  RQObserve call -> do
+processRemoteRequest :: TVar (Maybe HostData) -> RemoteRequest -> CM RemoteReply
+processRemoteRequest sentData = \case
+  RQInitialData -> do
     cc <- ask
-    unlessM (liftIO $ observeCall cc observation call) $ throwError $ ChatErrorRemoteCtrl RCEBadState
-    pure RPObserving
-  RQDrop call -> RPDropped <$ liftIO (dropCall observation call)
+    atomically $ do
+      d <- localData cc
+      RPInitialData d <$ writeTVar sentData (Just d)
 
-observeCall :: ChatController -> RemoteObservation -> DataCall -> IO Bool
-observeCall cc RemoteObservation {observers, pendingValues} call = do
-  registered <- newEmptyTMVarIO
-  mask_ $ do
-    a <- asyncWithUnmask $ \unmask -> atomically (readTMVar registered) >>= observe unmask
-    added <-
-      atomically . stateTVar' observers $ \case
-        Just obs | M.notMember call obs -> (True, Just $ M.insert call a obs)
-        obs_ -> (False, obs_)
-    added <$ if added then atomically (putTMVar registered a) else uninterruptibleCancel a
-  where
-    observe unmask a =
-      unmask (forever $ followChanges cc (lift $ callLocal cc call) (\v -> atomically $ TM.insert call v pendingValues) `catchAny` restart)
-        `finally` atomically (modifyTVar' observers $ fmap $ M.update (\a' -> if a' == a then Nothing else Just a') call)
-    restart e = do
-      logError $ "remote call observer failed: " <> tshow e
-      threadDelay 1000000
-
-dropCall :: RemoteObservation -> DataCall -> IO ()        -- the observer removed and cancelled, its pending value deleted
-stopObservers :: RemoteObservation -> IO ()               -- in `finally` of the HTTP/2 server: every observer cancelled
-handleGet :: Int -> TM.TMap DataCall DataValue -> IO [(DataCall, DataValue)]   -- every pending value, or none after the wait
+handleGet :: ChatController -> TVar (Maybe HostData) -> Int -> IO [DataUpdate]
+handleGet cc sentData time = do
+  logDebug $ "Get: " <> tshow time
+  expired <- registerDelay time
+  let noUpdates = [] <$ (readTVar expired >>= checkSTM)
+  atomically $
+    readTVar sentData >>= \case
+      Nothing -> noUpdates
+      Just sent -> do
+        d <- localData cc
+        case dataUpdates sent d of
+          [] -> noUpdates
+          us -> us <$ writeTVar sentData (Just d)
 ```
 
-- An observer evaluates its call with `followChanges` over `callLocal` and keeps the newest value in the pending map,
-  one per call; the whole map is taken by an `RCGet` in one transaction. While no `RCGet` is pending, no thread that
-  processes messages waits for the desktop.
-- After each value an observer waits 100 ms, as the writer does (section 3), so that a burst sends at most 10 updates
-  and counts at most 10 times a second: the desktop polls again at once after each update, and a poll is answered as
-  soon as a value is pending, so the pending map merges only the changes within one round trip.
+- `sentData`, the data last sent, is created with the controller's session in `verifyRemoteCtrlSession` and held by
+  its HTTP/2 server's handler. It is the phone's only state for the desktop's model: the phone runs no thread for it.
+- The initial data is read and recorded in one transaction, so every later update is relative to it.
+- An `RCGet` waits in one STM transaction until a part differs from `sentData`, or until its wait ends, so it is woken
+  by a change of any variable that `localData` reads, as the writer is.
 - The response of `RCGet` is computed inside the streaming body (`replyAfter`): the worker that runs the body is held
   for the wait, and the HTTP/2 server spawns another worker meanwhile (http2 4.2.2, `Server/Worker.hs:124-146`).
-- An observer is started and registered under one mask, and it evaluates its call only after its registration,
-  so it is registered before `RQObserve` is answered. At a synchronous exception the observer logs it and evaluates
-  its call again after 1 s, from no value, so its first value is sent again and no replica stays stale for the
-  session. An observer that stops, at a cancel, unregisters itself, unless another observer of its call replaced it.
-- `RQObserve` of a call observed, or after the server's end, is refused with `RCEBadState` in `RRResponse`;
-  `RQDrop` of a call not observed is answered with `RPDropped`.
-- The first value of an observation is sent through `RCGet`, as every later one.
 
 ### 10.4 The apps
 
@@ -1759,9 +1691,7 @@ the model store open, in `withModelStore`, and with compression on both sides:
 
 | Checks | Test |
 |---|---|
-| the phone's observation | `remoteObservationTest`: a call observed by `observeCall` once, and a second observation of it refused; its first value, then its newest after two contacts, each taken by a poll; nothing returned by a poll without a change, at the end of its wait; after an exception thrown to the observer, its first value sent again and the observer still registered; a cancelled observer unregisters itself, and the call is observed again; no value kept or produced for a dropped call; after `stopObservers`, an observation refused |
+| the phone's data | `remoteHostDataTest`: a poll before the initial data answered with no update at the end of its wait; the initial data of the active user, the hidden users and the totals, recorded as sent; a poll without a change answered with no update; after a new contact, an update of the totals only, and the sent totals equal to the agent's; after a new active user, updates of the active user, the hidden users and the totals, in this order |
 | bytes | `remoteUpdateBytesTest`: a poll, and an update of the totals of two users, each at most 512 bytes encrypted, with and without compression |
-| the phone's totals in the desktop's cell | `remoteModelSubsTotalTest`: the phone's totals with the zone of remote host 1 in the cell through a new contact, a switch to the desktop's own profiles and back, a deleted contact, and a switch of the active user to a hidden one and back, and the desktop's own totals with the zone 0 in the cell while its profiles are shown and after the session's stop; the phone's observed calls and the desktop's replicas unchanged across the switches of the zone, and equal to the calls of the current users after each switch of the active user |
-| a refused observation | `remoteModelRefusedObservationTest`: a replica deleted from the desktop's session while the phone observes its call; the observation requested again and refused as a repeated one, and the session ended on both sides; the desktop's own totals shown in the cell |
-| no `RCGet` pending | `remoteModelNoPollTest`: the desktop's update poll cancelled; after the end of the last `RCGet`, 20 messages received by the desktop through the phone; after a new address, one value kept in the phone's pending map, the newest totals, and the desktop's cell unchanged |
-| latency | `remoteModelLatencyTest`: the time from the phone's change, sampled every 100 µs, to the desktop's cell; 20 changes of a hidden user's visibility by commands, each a new observation, and 20 changes of the subscriptions by an address created and deleted, each through an observed call, each made after a quiet second, when no pause of either side runs; a burst of 21 address changes made back to back: the writes to the cell, their intervals, and the time from the burst's end to its last change in the cell; 20 switches of the zone, from the command to the zone's totals in the cell; the session's start, from the desktop's output "connected" to the phone's totals in the cell; median, 95th percentile and maximum printed |
+| the phone's totals in the desktop's cell | `remoteModelSubsTotalTest`: the phone's totals with the zone of remote host 1 in the cell through a new contact, a switch to the desktop's own profiles and back, a deleted contact, and a switch of the active user to a hidden one and back, and the desktop's own totals with the zone 0 in the cell while its profiles are shown and after the session's stop |
+| latency | `remoteModelLatencyTest`: the time from the phone's change, sampled every 100 µs, to the desktop's cell; 20 changes of a hidden user's visibility by commands and 20 changes of the subscriptions by an address created and deleted, each made after a quiet second, when no pause of either side runs; a burst of 21 address changes made back to back: the writes to the cell, their intervals, and the time from the burst's end to its last change in the cell; 20 switches of the zone, from the command to the zone's totals in the cell; the session's start, from the desktop's output "connected" to the phone's totals in the cell; median, 95th percentile and maximum printed |

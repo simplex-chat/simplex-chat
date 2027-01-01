@@ -1740,7 +1740,6 @@ data RemoteCtrlSession
         rcsSession :: RCCtrlSession,
         http2Server :: Async (),
         remoteOutputQ :: TBQueue (Either ChatError ChatEvent),
-        observation :: RemoteObservation,
         ctrlAppInfo :: CtrlAppInfo
       }
 
