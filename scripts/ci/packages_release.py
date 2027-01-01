@@ -75,7 +75,7 @@ BUILD_CHANGES = {
         ".github/changelog_conf.json",
     ],
     "kotlin": ["apps/multiplatform/**", "tests/fixtures/api/**", ".github/workflows/build.yml", ".github/workflows/linux-apps.yml", ".github/actions/**"],
-    "ios": ["apps/ios/**", "tests/fixtures/api/**", "src/Simplex/Chat/Model/chat_model.h", "scripts/ci/ios-stub-libs.sh", "scripts/ci/ios-sim/snapshots.sh", ".github/workflows/ios.yml"],
+    "ios": ["apps/ios/**", "tests/fixtures/api/**", "src/core-ui/Simplex/Core/UI/Model/chat_model.h", "scripts/ci/ios-stub-libs.sh", "scripts/ci/ios-sim/snapshots.sh", ".github/workflows/ios.yml"],
     "ios-core": ["flake.nix", "flake.lock", "scripts/nix/**", "cabal.project", "simplex-chat.cabal"],
     "packages": [
         "packages/simplex-chat-nodejs/**",

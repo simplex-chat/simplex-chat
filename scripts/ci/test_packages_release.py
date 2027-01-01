@@ -495,7 +495,7 @@ class ChangesTest(GitRepoTest):
         self.assertEqual(self.builds("scripts/ci/ios-stub-libs.sh"), {"ios"})
 
     def test_model_header_builds_the_core_and_ios(self):
-        self.assertEqual(self.builds("src/Simplex/Chat/Model/chat_model.h"), {"haskell", "ios"})
+        self.assertEqual(self.builds("src/core-ui/Simplex/Core/UI/Model/chat_model.h"), {"haskell", "ios"})
 
     def test_ios_snapshot_script_builds_ios_and_runs_the_ios_workflow(self):
         self.assertEqual(self.builds("scripts/ci/ios-sim/snapshots.sh"), {"ios", "ios-sim"})

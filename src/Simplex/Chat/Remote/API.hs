@@ -8,7 +8,7 @@ module Simplex.Chat.Remote.API where
 import Control.Concurrent.STM (STM, TQueue, writeTQueue)
 import qualified Data.Aeson.TH as J
 import Data.Map.Strict (Map)
-import Simplex.Chat.Interface (CoreEvents (..), InitialData, SubsTotal, Zone)
+import Simplex.Core.Interface.Types (CoreEvents (..), InitialData, SubsTotal, Zone)
 import Simplex.Messaging.Agent.Protocol (UserId)
 import Simplex.Messaging.Parsers (dropPrefix, taggedObjectJSON)
 

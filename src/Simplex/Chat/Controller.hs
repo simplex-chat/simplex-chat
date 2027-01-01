@@ -59,7 +59,6 @@ import qualified Paths_simplex_chat as SC
 import Simplex.Chat.AppSettings
 import Simplex.Chat.Call
 import Simplex.Chat.Delivery
-import Simplex.Chat.Interface (CoreEvents (..), InitialData (InitialData), SubsTotal (SubsTotal))
 import Simplex.Chat.Messages
 import Simplex.Chat.Messages.CIContent
 import Simplex.Chat.Operators
@@ -73,8 +72,9 @@ import Simplex.Chat.Types
 import Simplex.Chat.Types.Preferences
 import Simplex.Chat.Types.Shared
 import Simplex.Chat.Types.UITheme
-import Simplex.Chat.UI (UIController)
 import Simplex.Chat.Util (liftIOEither)
+import Simplex.Core.Interface.Types (CoreEvents (..), InitialData (InitialData), SubsTotal (SubsTotal))
+import Simplex.Core.UI.Model (UIController)
 import Simplex.FileTransfer.Description (FileDescriptionURI)
 import Simplex.Messaging.Server.Information (ServerPublicInfo)
 import Simplex.Messaging.Agent (AgentClient, DatabaseDiff, SubscriptionsInfo)

@@ -1,6 +1,6 @@
 {-# LANGUAGE TemplateHaskell #-}
 
-module Simplex.Chat.Interface where
+module Simplex.Core.Interface.Types where
 
 import Control.Concurrent.STM (STM)
 import Control.Monad.IO.Unlift (MonadUnliftIO)

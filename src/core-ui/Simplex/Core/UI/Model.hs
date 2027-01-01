@@ -6,7 +6,7 @@
 {-# LANGUAGE TemplateHaskell #-}
 {-# LANGUAGE TupleSections #-}
 
-module Simplex.Chat.UI
+module Simplex.Core.UI.Model
   ( UIController,
     UIM,
     newUIController,
@@ -38,7 +38,7 @@ import qualified Data.Set as S
 import Data.Word (Word32)
 import Foreign.C.Types (CInt (..))
 import Language.Haskell.TH.Syntax (ForeignSrcLang (LangC), addDependentFile, addForeignFilePath)
-import Simplex.Chat.Interface
+import Simplex.Core.Interface.Types
 import Simplex.Messaging.Agent.Client (SMPServerSubs (..))
 import Simplex.Messaging.Agent.Protocol (UserId)
 import Simplex.Messaging.TMap (TMap)
@@ -50,8 +50,8 @@ import qualified UnliftIO.Exception as E
 import UnliftIO.STM
 
 $( do
-     addForeignFilePath LangC "src/Simplex/Chat/Model/chat_model.c"
-     mapM_ addDependentFile ["src/Simplex/Chat/Model/chat_model.c", "src/Simplex/Chat/Model/chat_model.h"]
+     addForeignFilePath LangC "src/core-ui/Simplex/Core/UI/Model/chat_model.c"
+     mapM_ addDependentFile ["src/core-ui/Simplex/Core/UI/Model/chat_model.c", "src/core-ui/Simplex/Core/UI/Model/chat_model.h"]
      pure []
  )
 

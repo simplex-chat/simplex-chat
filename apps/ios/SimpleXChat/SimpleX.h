@@ -60,7 +60,7 @@ extern char *chat_encrypt_file(chat_ctrl ctl, char *fromPath, char *toPath);
 // chat_decrypt_file returns null-terminated string with the error message
 extern char *chat_decrypt_file(char *fromPath, char *key, char *nonce, char *toPath);
 
-#include "../../../src/Simplex/Chat/Model/chat_model.h"
+#include "../../../src/core-ui/Simplex/Core/UI/Model/chat_model.h"
 
 extern int chat_model_observe(uint32_t type, int64_t id, const chat_model_read **reads, int *count);
 extern int chat_model_unobserve(uint32_t type, int64_t id);

@@ -29,7 +29,6 @@ import Simplex.Chat.Files (mediaFileName, safeFileNameStr)
 import Simplex.Chat.Messages (CIFile (..), CIFileStatus (..), FileProtocol (..), allowedContentUpdate)
 import Simplex.Chat.Library.Commands (parseChatCommand)
 import qualified Simplex.Chat.Controller as Controller
-import Simplex.Chat.Interface (CoreEvents (..), InitialData (InitialData), SubsTotal (..))
 import Simplex.Chat.Mobile.File
 import Simplex.Chat.Protocol (MsgContent (MCFile, MCImage, MCText, MCVideo, MCVoice))
 import Simplex.Chat.Remote (handleGet, processRemoteRequest, remoteFilesFolder, validRemoteFileName)
@@ -37,6 +36,7 @@ import Simplex.Chat.Remote.API (ControllerQueue (..), ModelEvent (MEActiveUser, 
 import Simplex.Chat.Remote.Protocol (RRResult (..), RemoteCommand (RCRequest), RemoteResponse (RRResponse), encryptEncodeHTTP2Body, parseDecryptHTTP2Body, remoteStoreFile)
 import Simplex.Chat.Remote.Types
 import Simplex.Chat.Types (ImageData (..))
+import Simplex.Core.Interface.Types (CoreEvents (..), InitialData (InitialData), SubsTotal (..))
 import Simplex.Messaging.Agent.Client (SMPServerSubs (..))
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.File (CryptoFileArgs (..))

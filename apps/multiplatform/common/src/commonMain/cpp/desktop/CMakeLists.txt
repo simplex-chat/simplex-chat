@@ -53,7 +53,7 @@ add_library( # Sets the name of the library.
     # Provides a relative path to your source file(s).
     simplex-api.c)
 
-target_include_directories(app-lib PRIVATE ${CMAKE_SOURCE_DIR}/../../../../../../../src/Simplex/Chat/Model)
+target_include_directories(app-lib PRIVATE ${CMAKE_SOURCE_DIR}/../../../../../../../src/core-ui/Simplex/Core/UI/Model)
 
 add_library( simplex SHARED IMPORTED )
 FILE(GLOB SIMPLEXLIB ${CMAKE_SOURCE_DIR}/libs/${OS_LIB_PATH}-${OS_LIB_ARCH}/libsimplex.${OS_LIB_EXT})

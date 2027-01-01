@@ -41,7 +41,6 @@ import Network.HTTP2.Server (responseStreaming)
 import qualified Paths_simplex_chat as SC
 import Simplex.Chat.Controller
 import Simplex.Chat.Files
-import Simplex.Chat.Interface (CoreEvents (..))
 import Simplex.Chat.Messages (chatNameStr)
 import Simplex.Chat.Remote.API
 import Simplex.Chat.Remote.AppVersion
@@ -54,6 +53,7 @@ import Simplex.Chat.Store.Remote
 import Simplex.Chat.Store.Shared
 import Simplex.Chat.Types
 import Simplex.Chat.Util (encryptFile, liftIOEither)
+import Simplex.Core.Interface.Types (CoreEvents (..))
 import Simplex.FileTransfer.Description (FileDigest (..))
 import Simplex.Messaging.Agent
 import Simplex.Messaging.Agent.Protocol (AgentErrorType (RCP))

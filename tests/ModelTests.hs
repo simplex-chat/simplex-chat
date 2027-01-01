@@ -38,9 +38,9 @@ import Foreign.Marshal.Utils (copyBytes)
 import Foreign.Ptr (Ptr, castPtr, plusPtr)
 import Foreign.Storable (peek, peekByteOff, pokeByteOff)
 import Simplex.Chat.Controller (ChatController (..), CoreUI (..), ownInitialData, ownSubsTotals)
-import Simplex.Chat.Interface (CoreApi (..), CoreEvents (..), InitialData (..), SubsTotal (..), Zone)
 import Simplex.Chat.Remote.Types (RemoteHostId)
-import Simplex.Chat.UI
+import Simplex.Core.Interface.Types (CoreApi (..), CoreEvents (..), InitialData (..), SubsTotal (..), Zone)
+import Simplex.Core.UI.Model
 import Simplex.Messaging.Agent.Client (SMPServerSubs (..))
 import Simplex.Messaging.Agent.Protocol (UserId)
 import Test.Hspec hiding (it)

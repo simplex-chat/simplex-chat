@@ -13,13 +13,13 @@ import Control.Monad.Reader (ask, runReaderT)
 import qualified Data.Map.Strict as M
 import Data.Maybe (isJust)
 import Simplex.Chat.Controller
-import Simplex.Chat.Interface
 import Simplex.Chat.Remote (getRemoteHostClient, liftRH)
 import Simplex.Chat.Remote.API (RemoteReply (RPInitialData, RPUserSubs), RemoteRequest (RQInitialData, RQUserSubs))
 import Simplex.Chat.Remote.Protocol (remoteRequest)
 import Simplex.Chat.Remote.Types
 import Simplex.Chat.Types (User (..), aUserId)
-import Simplex.Chat.UI (newUIController, runUI)
+import Simplex.Core.Interface.Types
+import Simplex.Core.UI.Model (newUIController, runUI)
 import Simplex.Messaging.Agent.Protocol (UserId)
 import Simplex.Messaging.Util (tshow)
 import UnliftIO.Async (async, uninterruptibleCancel)

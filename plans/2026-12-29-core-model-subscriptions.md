@@ -11,7 +11,7 @@ core's model events and the answers to its requests, and its writer counts the s
 The core answers the requests and sends the events; neither reads the other's state (section 10).
 
 Paths: `K` is `apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/`, `I` is `apps/ios/`,
-`M` is `src/Simplex/Chat/Model/`. Line numbers are of simplex-chat `e34dc95a4b` and simplexmq `3c607d362b`.
+`M` is `src/core-ui/Simplex/Core/UI/Model/`. Line numbers are of simplex-chat `e34dc95a4b` and simplexmq `3c607d362b`.
 Comments in the code below are for the reader of this plan; the committed code has none.
 
 ```mermaid
@@ -77,14 +77,14 @@ entity fills the struct and applies it. Haskell calls the function through `capi
 under the header's prototype, so a name or a count of parameters that differs from the header fails the build:
 
 ```haskell
--- src/core-interface/Simplex/Chat/Interface.hs, the interface library (section 10.1)
+-- src/core-interface/Simplex/Core/Interface/Types.hs, the interface library (section 10.1)
 data SubsTotal = SubsTotal
   { subs :: SMPServerSubs,
     hasSession :: Bool
   }
   deriving (Eq, Show)
 
--- src/core-ui/Simplex/Chat/UI.hs, core-ui (section 10.1)
+-- src/core-ui/Simplex/Core/UI/Model.hs, core-ui (section 10.1)
 data RootType = RTSubsTotal            -- the entities of the model, each with id 0
   deriving (Eq, Show, Enum, Bounded)
 
@@ -97,8 +97,8 @@ foreign import capi "chat_model.h value CHAT_MODEL_TYPE_SUBS_TOTAL" typeSubsTota
 foreign import capi "chat_model.h value CHAT_MODEL_TYPE_COUNT" rootTypeCount :: Word32
 ```
 
-- The core-ui library of `simplex-chat.cabal` has `include-dirs: src/Simplex/Chat/Model`, used by the `capi` stubs
-  and by the store's compilation.
+- The core-ui library of `simplex-chat.cabal` has `include-dirs: src/core-ui/Simplex/Core/UI/Model`,
+  used by the `capi` stubs and by the store's compilation.
 - Each root is reached through an explicit case of `RootType`: its type id here, its put function in the writer
   (section 3).
 
@@ -536,7 +536,7 @@ with its own index, and the store kept the sets of changed and copied keys; all 
 ## 3. The writer
 
 ```haskell
--- src/core-ui/Simplex/Chat/UI.hs; E is UnliftIO.Exception; zones and their loops in section 10.3
+-- src/core-ui/Simplex/Core/UI/Model.hs; E is UnliftIO.Exception; zones and their loops in section 10.3
 runUI :: CoreApi m => UIM m ()
 runUI = E.bracket (liftIO $ c_chat_model_open rootTypeCount) closeStore $ \case
   0 -> race_ runZones writeShownTotals
@@ -734,16 +734,16 @@ stay for `getAgentServersSummary` (:2735) and `getAgentSubscriptions` (:2772). `
 
 ### 4.2 Core, Haskell
 
-Where the C code is built: the store's C file is added to the compilation of `Simplex.Chat.UI`, the module of
-core-ui (section 10.1), with Template Haskell, in place of `c-sources`:
+Where the C code is built: the store's C file, in the folder of core-ui's module `Simplex.Core.UI.Model` (section 10.1),
+is added to that module's compilation with Template Haskell, in place of `c-sources`:
 
 ```haskell
 {-# LANGUAGE TemplateHaskell #-}
-module Simplex.Chat.UI (...) where
+module Simplex.Core.UI.Model (...) where
 ...
 $(do
-    addForeignFilePath LangC "src/Simplex/Chat/Model/chat_model.c"
-    mapM_ addDependentFile ["src/Simplex/Chat/Model/chat_model.c", "src/Simplex/Chat/Model/chat_model.h"]
+    addForeignFilePath LangC "src/core-ui/Simplex/Core/UI/Model/chat_model.c"
+    mapM_ addDependentFile ["src/core-ui/Simplex/Core/UI/Model/chat_model.c", "src/core-ui/Simplex/Core/UI/Model/chat_model.h"]
     pure [])
 ```
 
@@ -754,7 +754,7 @@ Placements of the C file:
 
 | Placement | Cost |
 |---|---|
-| `addForeignFilePath` in `Simplex.Chat.UI` of core-ui | a Template Haskell splice, as in many modules of the core; the options of `cabal build`'s command line reach core-ui, so the desktop scripts name the final library after the build (section 10.1) |
+| `addForeignFilePath` in `Simplex.Core.UI.Model` of core-ui | a Template Haskell splice, as in many modules of the core; the options of `cabal build`'s command line reach core-ui, so the desktop scripts name the final library after the build (section 10.1) |
 | `c-sources` of simplex-chat | Cabal compiles each C file in a GHC run with the package's options (`sourcesGhcOptions` from `componentGhcOptions`, whose `ghcOptExtra` is the package's `ghc-options`, Cabal `Distribution/Simple/GHC/Internal.hs`), here `-shared -o libsimplex.so` (`flake.nix:325`, 414-415) and `-shared ... -o libsimplex.dll libsimplex.dll.def` (`flake.nix:242-251`, the flag `windows_dll`): the object is written to the library's name |
 | a local package with the C file | the costs of core-ui's placement, and those of a package |
 | simplexmq | the costs of a package, and the store is part of the chat core |
@@ -930,7 +930,7 @@ nativeChatSendRemoteCmdRetry`, and a var beside `chatSendCmdRetry` in `K/platfor
 
 `cpp/android/simplex-api.c` and `cpp/desktop/simplex-api.c` both get the five functions of section 1.6; the Android
 file also has `chatModelEventFd`, the desktop file `chatModelWait` and `chatModelWaitCancel`. Both `CMakeLists.txt`
-add the core's `src/Simplex/Chat/Model` to the include directories of `app-lib`, so the JNI files include
+add core-ui's `src/core-ui/Simplex/Core/UI/Model` to the include directories of `app-lib`, so the JNI files include
 `chat_model.h`:
 
 ```c
@@ -1106,7 +1106,7 @@ target that imports it, so it includes the header by its path from there, withou
 `I/SimpleXChat/SimpleX.h`, the functions that Swift calls, for which `scripts/ci/ios-stub-libs.sh` writes stubs:
 
 ```c
-#include "../../../src/Simplex/Chat/Model/chat_model.h"
+#include "../../../src/core-ui/Simplex/Core/UI/Model/chat_model.h"
 
 extern int chat_model_observe(uint32_t type, int64_t id, const chat_model_read **reads, int *count);
 extern int chat_model_unobserve(uint32_t type, int64_t id);
@@ -1119,7 +1119,7 @@ extern void chat_model_wake_main_queue(void (*wake)(void *));
 
 The stub script reads only the `extern` lines of `SimpleX.h`, so the functions that Swift calls are declared there
 too; a repeated identical prototype is valid C. The script's stub file includes `chat_model.h`, compiled with
-`-I src/Simplex/Chat/Model`, for the types of these prototypes. The stubs of `chat_model_observe` and
+`-I src/core-ui/Simplex/Core/UI/Model`, for the types of these prototypes. The stubs of `chat_model_observe` and
 `chat_model_pass_begin` return 0 and leave the count at the 0 that Swift passes, so no read is decoded.
 
 `I/Shared/Model/ModelStore.swift`: section 1.6. `ModelRoot` publishes its decoded `value`; `ModelFrames`, an
@@ -1175,11 +1175,12 @@ struct SubsStatusIndicator: View {
 
 `I/SimpleX.xcodeproj/project.pbxproj`: `ModelStore.swift` in the app target, and `ModelReadersTests.swift` in
 SimpleX Unit Tests: a PBXBuildFile, a PBXFileReference, the group and the Sources phase; `chat_model.h`,
-a PBXFileReference with the path `../../src/Simplex/Chat/Model/chat_model.h` from the project's directory, in the
-Headers phase of SimpleXChat with the attribute Public, as `SimpleX.h` (:130).
+a PBXFileReference with the path `../../src/core-ui/Simplex/Core/UI/Model/chat_model.h` from the project's directory,
+in the Headers phase of SimpleXChat with the attribute Public, as `SimpleX.h` (:130).
 
-`scripts/ci/packages_release.py:78`: `src/Simplex/Chat/Model/chat_model.h` joins the "ios" list, as Swift compiles it,
-with a case in `scripts/ci/test_packages_release.py` that a change of the header prints the ios scope.
+`scripts/ci/packages_release.py:78`: `src/core-ui/Simplex/Core/UI/Model/chat_model.h` joins the "ios" list,
+as Swift compiles it, with a case in `scripts/ci/test_packages_release.py` that a change of the header prints the ios
+scope.
 
 ### 4.6 Exported C functions per platform
 
@@ -1199,7 +1200,7 @@ with a case in `scripts/ci/test_packages_release.py` that a change of the header
 - The aarch64 library takes the core's objects from archives, whose members are linked only when referenced,
   so the foreign exports of `Mobile.hs`, referenced by nothing, are listed with `-u` (flake.nix:425-461).
   The store needs no such entry: `startChatController` calls `startModel`, which calls `newUIController` and
-  `runUI`, so the member of `Simplex.Chat.UI` in core-ui's archive, which holds the store's object, is linked,
+  `runUI`, so the member of `Simplex.Core.UI.Model` in core-ui's archive, which holds the store's object, is linked,
   and the version script makes `chat_*` global (flake.nix:157), which lld keeps under `--gc-sections`
   (flake.nix:421).
 - On Linux and macOS, the desktop's core is a shared library per Haskell library, so the store's functions are
@@ -1545,13 +1546,20 @@ stateDiagram-v2
 
 | Library of simplex-chat.cabal | Source directory | Module | Depends on |
 |---|---|---|---|
-| core-interface | `src/core-interface` | `Simplex.Chat.Interface` | aeson, base, containers, simplexmq, stm, unliftio-core |
-| core-ui | `src/core-ui` | `Simplex.Chat.UI`, with `chat_model.c` added by Template Haskell and `include-dirs: src/Simplex/Chat/Model` | core-interface, base, containers, mtl, simple-logger, simplexmq, stm, template-haskell, unliftio, unliftio-core |
+| core-interface | `src/core-interface` | `Simplex.Core.Interface.Types` | aeson, base, containers, simplexmq, stm, unliftio-core |
+| core-ui | `src/core-ui` | `Simplex.Core.UI.Model`, with `chat_model.c` and `chat_model.h` in its folder `Simplex/Core/UI/Model`, the C file added by Template Haskell, the folder in `include-dirs` | core-interface, base, containers, mtl, simple-logger, simplexmq, stm, template-haskell, unliftio, unliftio-core |
 | the main library | `src` | `Simplex.Chat.Model` and the rest of the core | core-interface, core-ui, and its other packages |
 
+- Each library's modules are named by its folder, `Simplex.Core.Interface` and `Simplex.Core.UI`, so that no module
+  name of one library is taken by another.
 - The directories are in `src`, so the globs and cache keys of CI, which name `src/**`, cover them; a module's path
-  has no hyphen, so the main library's search of `src` reaches neither.
+  has no hyphen, so the main library's search of `src` reaches neither, and GHC does not compile a second copy of
+  a library's module as a module of the main library.
 - `cabal-version: 2.0`, the first version with internal libraries; the test suite depends on both libraries.
+- Both libraries declare `other-extensions: TemplateHaskell`: Cabal adds GHC's own way, dynamic on macOS and Linux,
+  to a component's build only when its stanza declares Template Haskell (`Distribution/Simple/GHC/Build.hs`),
+  and the main library's splices read the libraries' dynamic interfaces, also in the iOS simulator core,
+  which `scripts/ci/ios-sim/build-core.sh` builds with `shared: False`.
 - The options of `cabal build`'s command line and of a package's stanza in cabal.project apply to every component
   of the package, so each desktop script applies the final library's link settings to it alone:
 
@@ -1570,7 +1578,7 @@ stateDiagram-v2
 ### 10.2 Types
 
 ```haskell
--- src/core-interface/Simplex/Chat/Interface.hs
+-- src/core-interface/Simplex/Core/Interface/Types.hs
 type Zone = Maybe Int64                                   -- Nothing: the device's own profiles; a remote host's id: its phone
 
 class CoreEvents f where
@@ -1626,7 +1634,7 @@ modelEvent :: CoreEvents f => f -> Zone -> ModelEvent -> STM ()   -- each event 
 ### 10.3 core-ui
 
 ```haskell
--- src/core-ui/Simplex/Chat/UI.hs; the writer and runUI in section 3
+-- src/core-ui/Simplex/Core/UI/Model.hs; the writer and runUI in section 3
 data UIController = UIController                          -- exported without its constructor
   { zones :: TMap Zone (TVar ZoneState),
     shownZone :: TVar Zone

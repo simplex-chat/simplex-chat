@@ -724,7 +724,7 @@
 		5D8B2E4C7A1F000000000001 /* DatabaseBackupsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DatabaseBackupsTests.swift; sourceTree = "<group>"; };
 		5D8B2E4C7A1F0000000000A1 /* ModelStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelStore.swift; sourceTree = "<group>"; };
 		5D8B2E4C7A1F0000000000A3 /* ModelReadersTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelReadersTests.swift; sourceTree = "<group>"; };
-		5D8B2E4C7A1F0000000000A5 /* chat_model.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = chat_model.h; path = ../../src/Simplex/Chat/Model/chat_model.h; sourceTree = SOURCE_ROOT; };
+		5D8B2E4C7A1F0000000000A5 /* chat_model.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = chat_model.h; path = ../../src/core-ui/Simplex/Core/UI/Model/chat_model.h; sourceTree = SOURCE_ROOT; };
 		E7C0DE5A11B2000000000001 /* EditCommandTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditCommandTests.swift; sourceTree = "<group>"; };
 		B2C4D6E8F0A1000000000001 /* RecordedCore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordedCore.swift; sourceTree = "<group>"; };
 		4E57A1E70000000000000007 /* SimpleX Unit Tests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "SimpleX Unit Tests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
