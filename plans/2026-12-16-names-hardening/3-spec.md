@@ -298,7 +298,7 @@ Written for a Bitcoin or Monero name invoice at its creation; null for every oth
 | `webapp/src/config.ts` | the service's Stripe key no longer read |
 | `webapp/src/stripe.ts` | the PaymentIntent read with each held key, in order, before the form is mounted with the key that reads it; the form created with `layout: "tabs"`, which for a card alone draws its fields at once and no container (D23, D24); the message types; the key no longer kept here |
 | `webapp/src/card-frame.ts` | new: the frame from `SITE.cardOrigin`, the messages, `MountedCard` for the order's page; the frame covering the window while a payment is confirmed (D10); the box marked `wide` as the frame mounts when it is 600 px wide or more (D23) |
-| `webapp/card/` | new: `index.html`, `main.ts`, `card.css`, `vite.config.ts`; the card page and the dev server's stand-in form; the card page with `overflow: hidden`, so it never scrolls (D23) |
+| `webapp/card/` | new: `index.html`, `main.ts`, `card.css`, `vite.config.ts`; the card page and the dev server's stand-in form; the card page with `overflow: hidden`, so it never scrolls (D23); `public/.nojekyll`, empty, so GitHub Pages serves the built files without Jekyll |
 | `webapp/src/views/order.ts` | the frame in place of Stripe's form; the stand-in removed |
 | `webapp/src/styles.css` | the frame's box, its room for Stripe's form alone, 255 px, and 169 px in a box marked `wide`, the greater of the heights the tabs form draws at in Chromium and Firefox (D23), and the frame over the window while it covers it; the stand-in's styles moved to `card/card.css` |
 | `webapp/vite.config.ts` | `__MAINNET__`; the CSP without Stripe's hosts, `frame-src` `SITE.cardOrigin` |
