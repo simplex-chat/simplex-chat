@@ -16,6 +16,7 @@ The testing approaches of this repository: what is checked, how a test is writte
 | Flow across app screens | a case of an [app workflow](#app-workflows) |
 | Kotlin or Swift code without views | [desktopTest or commonTest](#kotlin-apps)<br>[SimpleX Unit Tests](#simplex-unit-tests) |
 | Desktop app's JNI library (apps/multiplatform/common/src/commonMain/cpp/desktop) | the JNI test of [desktop-linux](#app-workflows) |
+| Model store in C (src/core-ui/Simplex/Core/UI/Model/chat_model.c) | [tests/cbits/chat_model_test.c](../../tests/cbits/chat_model_test.c), built with ThreadSanitizer ([CI guide, core](../../scripts/ci/README.md#core)) |
 | Package, bot, website or CI script | the tests of its [scope](#packages-and-other-scopes) |
 | Nix files (flake.nix, flake.lock, scripts/nix) or cabal.project | the cores built with Nix: iOS in the macOS job on a dispatch of build.yml, which fails on an instruction of C code beyond the A7 ([CI guide, ios-core](../../scripts/ci/README.md#ios-core)), Android in [android-emu](#app-workflows) |
 | Scope lacking CI tests | its CI coverage, in the same pull request ([Adding CI coverage](../../scripts/ci/README.md#adding-ci-coverage)) |

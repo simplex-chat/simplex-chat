@@ -71,11 +71,4 @@ int chat_model_event_fd(void);
 void chat_model_wake_main_queue(void (*wake)(void *));
 #endif
 
-int simplex_model_test_state(uint32_t type, int64_t id);
-int simplex_model_test_write_begin(uint32_t type, int64_t id);
-int simplex_model_test_write_end(uint32_t type, int64_t id);
-void simplex_model_test_write_delay(uint32_t us);
-uint64_t simplex_model_test_apply_count(void);
-void simplex_model_test_reset(void);
-
 #endif

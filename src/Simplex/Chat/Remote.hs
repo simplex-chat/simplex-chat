@@ -72,7 +72,7 @@ import Simplex.RemoteControl.Invitation (RCInvitation (..), RCSignedInvitation (
 import Simplex.RemoteControl.Types
 import System.FilePath (takeDirectory, takeFileName, (</>))
 import UnliftIO
-import UnliftIO.Concurrent (forkIO, threadDelay)
+import UnliftIO.Concurrent (forkIO)
 import UnliftIO.Directory (canonicalizePath, copyFile, createDirectoryIfMissing, doesDirectoryExist, removeDirectoryRecursive, removeFile, renameFile)
 
 remoteFilesFolder :: String
@@ -253,18 +253,16 @@ startRemoteHost rh_ rcAddrPrefs_ port_ = do
           atomically $ writeTBQueue oq (Just rhId, Left e)
     pollModelEvents :: RemoteHostId -> RemoteHostClient -> CM ()
     pollModelEvents rhId rhClient@RemoteHostClient {modelEventsStarted} = do
-      atomically $ readTVar modelEventsStarted >>= checkSTM
       cc <- ask
-      let getEvents pause =
-            tryAllErrors (liftRH rhId $ remoteGet rhClient 10000000) >>= \case
-              Right events -> do
-                atomically $ withCoreUI cc $ \ui -> mapM_ (modelEvent ui $ Just rhId) events
-                getEvents 1000000
-              Left e -> do
-                logError $ "remote host model events: " <> tshow e
-                threadDelay pause
-                getEvents $ min 32000000 $ 2 * pause
-      getEvents 1000000
+      forever $ do
+        atomically $ readTVar modelEventsStarted >>= checkSTM
+        tryAllErrors (liftRH rhId $ remoteGet rhClient 10000000) >>= \case
+          Right events -> atomically $ withCoreUI cc $ \ui -> mapM_ (modelEvent ui $ Just rhId) events
+          Left e -> do
+            logError $ "remote host model events: " <> tshow e
+            atomically $ do
+              writeTVar modelEventsStarted False
+              withCoreUI cc $ \ui -> onZoneEnded ui (Just rhId) >> onZoneStarted ui (Just rhId)
     httpError :: RemoteHostId -> HTTP2ClientError -> ChatError
     httpError rhId = ChatErrorRemoteHost (RHId rhId) . RHEProtocolError . RPEHTTP2 . tshow
 

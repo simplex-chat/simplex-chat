@@ -13,10 +13,8 @@ static void lock(lock_t *l) { AcquireSRWLockExclusive(l); }
 static void unlock(lock_t *l) { ReleaseSRWLockExclusive(l); }
 static void cond_wait(cond_t *c, lock_t *l) { SleepConditionVariableSRW(c, l, INFINITE, 0); }
 static void cond_broadcast(cond_t *c) { WakeAllConditionVariable(c); }
-static void sleep_us(uint32_t us) { Sleep((us + 999) / 1000); }
 #else
 #include <pthread.h>
-#include <time.h>
 typedef pthread_mutex_t lock_t;
 typedef pthread_cond_t cond_t;
 #define LOCK_INIT PTHREAD_MUTEX_INITIALIZER
@@ -25,7 +23,6 @@ static void lock(lock_t *l) { pthread_mutex_lock(l); }
 static void unlock(lock_t *l) { pthread_mutex_unlock(l); }
 static void cond_wait(cond_t *c, lock_t *l) { pthread_cond_wait(c, l); }
 static void cond_broadcast(cond_t *c) { pthread_cond_broadcast(c); }
-static void sleep_us(uint32_t us) { struct timespec t = {us / 1000000, (long)(us % 1000000) * 1000}; nanosleep(&t, NULL); }
 #endif
 
 #ifdef __APPLE__
@@ -38,7 +35,6 @@ static void sleep_us(uint32_t us) { struct timespec t = {us / 1000000, (long)(us
 
 #define LOAD(p) __atomic_load_n(p, __ATOMIC_ACQUIRE)
 #define STORE(p, v) __atomic_store_n(p, v, __ATOMIC_RELEASE)
-#define EXCHANGE(p, v) __atomic_exchange_n(p, v, __ATOMIC_ACQ_REL)
 
 #define CLASS_COUNT 12
 #define MAX_CHUNKS 256
@@ -60,7 +56,6 @@ typedef struct {
   uint32_t nchunks;
   loc free[CLASS_COUNT];
   uint32_t bumpChunk, bumpOff;
-  uint64_t writes;
 } part;
 
 static struct {
@@ -80,7 +75,6 @@ static struct {
   int64_t wakeSeq, cancelSeq;
   void (*mainQueueWake)(void *);
   int eventFd;
-  uint32_t testWriteDelayUs;
 } store = {.openLock = LOCK_INIT, .wakeLock = LOCK_INIT, .wakeCond = COND_INIT, .eventFd = -1};
 
 static uint8_t *at(part *p, loc l) { return p->chunks[l.chunk] + l.off; }
@@ -133,8 +127,7 @@ static void create(uint32_t typeCount) {
   STORE(&store.typeCount, typeCount);
 }
 
-static void wake(void) {
-  if (__atomic_load_n(&store.wakePending, __ATOMIC_SEQ_CST) || EXCHANGE(&store.wakePending, true)) return;
+static void signal_wake(void) {
   lock(&store.wakeLock);
   store.wakeSeq++;
   cond_broadcast(&store.wakeCond);
@@ -151,6 +144,11 @@ static void wake(void) {
 #ifdef __linux__
   if (fd >= 0) eventfd_write(fd, 1);
 #endif
+}
+
+static void wake(void) {
+  if (__atomic_load_n(&store.wakePending, __ATOMIC_SEQ_CST) || __atomic_exchange_n(&store.wakePending, true, __ATOMIC_SEQ_CST)) return;
+  if (!__atomic_load_n(&store.renderingStopped, __ATOMIC_SEQ_CST)) signal_wake();
 }
 
 static bool write_begin(cell *c) {
@@ -187,12 +185,7 @@ static void write_value(part *p, cell *c, const chat_model_write *w, const uint8
       if (c->value.chunk != NO_CHUNK) free_block(p, c->value, c->size);
       c->value = fresh;
     }
-    uint8_t *v = at(p, c->value);
-    uint32_t delay = LOAD(&store.testWriteDelayUs);
-    uint32_t half = delay > 0 ? w->size / 2 : w->size;
-    memcpy(v, blocks + w->off, half);
-    if (delay > 0) sleep_us(delay);
-    memcpy(v + half, blocks + w->off + half, w->size - half);
+    memcpy(at(p, c->value), blocks + w->off, w->size);
     c->size = w->size;
   }
 }
@@ -211,7 +204,6 @@ int chat_model_apply(const chat_model_write *writes, uint32_t count, const uint8
     const chat_model_write *w = &writes[i];
     part *p = &store.parts[w->type];
     cell *c = &p->root;
-    __atomic_store_n(&p->writes, p->writes + 1, __ATOMIC_RELAXED);
     if (unchanged(p, c, w, blocks, zone)) continue;
     loc fresh = {NO_CHUNK, 0};
     if (w->op == CHAT_MODEL_PUT && (c->value.chunk == NO_CHUNK || class_of(c->size) != class_of(w->size)) && !alloc_block(p, w->size, &fresh)) {
@@ -253,7 +245,7 @@ static void open_read(uint32_t type, cell *c) {
 static bool read_begin(uint32_t type, cell *c) {
   uint8_t s = __atomic_fetch_or(&c->state, CHAT_MODEL_R, __ATOMIC_ACQ_REL);
   if (s & CHAT_MODEL_W) {
-    if (store.renderingStopped) {
+    if (__atomic_load_n(&store.renderingStopped, __ATOMIC_RELAXED)) {
       store.deferred[type] = 0;
       __atomic_fetch_and(&c->state, (uint8_t)~CHAT_MODEL_R, __ATOMIC_ACQ_REL);
       return false;
@@ -333,8 +325,11 @@ void chat_model_pass_end(int decoded) {
 }
 
 void chat_model_set_rendering(int rendering) {
-  store.renderingStopped = !rendering;
-  if (rendering) return;
+  __atomic_store_n(&store.renderingStopped, !rendering, __ATOMIC_SEQ_CST);
+  if (rendering) {
+    if (__atomic_load_n(&store.wakePending, __ATOMIC_SEQ_CST)) signal_wake();
+    return;
+  }
   uint32_t typeCount = LOAD(&store.typeCount);
   for (uint32_t t = 0; t < typeCount; t++) {
     if (!store.deferred[t]) continue;
@@ -407,53 +402,3 @@ int chat_model_event_fd(void) {
   return fd;
 }
 #endif
-
-int simplex_model_test_state(uint32_t type, int64_t id) {
-  cell *c = find(type, id);
-  return c == NULL ? -1 : __atomic_load_n(&c->state, __ATOMIC_ACQUIRE);
-}
-
-int simplex_model_test_write_begin(uint32_t type, int64_t id) {
-  cell *c = find(type, id);
-  return c == NULL ? -1 : write_begin(c);
-}
-
-int simplex_model_test_write_end(uint32_t type, int64_t id) {
-  cell *c = find(type, id);
-  if (c == NULL) return -1;
-  bool observed = write_end(c);
-  if (observed) wake();
-  return observed;
-}
-
-void simplex_model_test_write_delay(uint32_t us) { STORE(&store.testWriteDelayUs, us); }
-
-uint64_t simplex_model_test_apply_count(void) {
-  uint64_t n = 0;
-  uint32_t typeCount = LOAD(&store.typeCount);
-  for (uint32_t t = 0; t < typeCount; t++) n += __atomic_load_n(&store.parts[t].writes, __ATOMIC_RELAXED);
-  return n;
-}
-
-void simplex_model_test_reset(void) {
-  lock(&store.openLock);
-  uint32_t typeCount = LOAD(&store.typeCount);
-  for (uint32_t t = 0; t < typeCount; t++)
-    for (uint32_t n = 0; n < store.parts[t].nchunks; n++) free(store.parts[t].chunks[n]);
-  free(store.parts);
-  free(store.observers);
-  free(store.deferred);
-  free(store.reads);
-  store.parts = NULL;
-  store.observers = NULL;
-  store.deferred = NULL;
-  store.reads = NULL;
-  store.nreads = 0;
-  store.scanFrom = 0;
-  store.renderingStopped = false;
-  STORE(&store.writerOpen, false);
-  STORE(&store.typeCount, 0);
-  STORE(&store.wakePending, false);
-  STORE(&store.testWriteDelayUs, 0);
-  unlock(&store.openLock);
-}

@@ -13,6 +13,7 @@ import ChatTests.DBUtils
 import Control.Concurrent (MVar, newEmptyMVar, newMVar, putMVar, takeMVar, threadDelay, withMVar)
 import Control.Concurrent.Async (concurrently_, mapConcurrently_, race_, wait, withAsync)
 import Control.Concurrent.STM
+import Control.Exception (bracket_)
 import Control.Monad (forM, join, unless, when)
 import Control.Monad.Except (runExceptT)
 import qualified Data.Aeson as J
@@ -33,9 +34,9 @@ import qualified Data.Text as T
 import Data.Time.Clock (NominalDiffTime, addUTCTime, getCurrentTime)
 import Data.Word (Word32, Word8)
 import Foreign.C.Types (CChar, CInt (..))
-import Foreign.Marshal.Alloc (alloca)
-import Foreign.Ptr (Ptr, castPtr, plusPtr)
-import Foreign.Storable (peek, peekByteOff)
+import Foreign.Marshal.Alloc (alloca, allocaBytesAligned)
+import Foreign.Ptr (Ptr, castPtr, nullPtr, plusPtr)
+import Foreign.Storable (peek, peekByteOff, pokeByteOff)
 import Simplex.Chat.Badges (BadgeProof (..), BadgeStatus, LocalBadge (..), ProofPresHeader (..))
 import Simplex.Chat.Controller (ChatConfig (..), ChatController (..), ChatError, ChatEvent (CEvtChatItemUpdated, CEvtNameMoved, CEvtNewChatItems, CEvtSndFileCompleteXFTP, CEvtSndFileError), storeCxt)
 import Simplex.Chat.Library.Commands (maxProfileImageSize)
@@ -53,7 +54,7 @@ import Simplex.Chat.Types.Preferences
 import Simplex.Chat.Types.Shared
 import Simplex.Chat.Types.UITheme (ChatLayout)
 import Simplex.Core.Interface.Types (SubsTotal (..))
-import Simplex.Core.UI.Model (RootType (..), rootTypeId)
+import Simplex.Core.UI.Model (RootType (..), c_chat_model_close, c_chat_model_open, rootTypeCount, rootTypeId)
 import Simplex.FileTransfer.Description (FileSize (..))
 import Simplex.Messaging.Agent.Client (SMPServerSubs (..), agentClientStore)
 import Simplex.Messaging.Agent.Store.AgentStore (maybeFirstRow, withTransaction)
@@ -1146,7 +1147,18 @@ modelStoreLock = unsafePerformIO $ newMVar ()
 {-# NOINLINE modelStoreLock #-}
 
 withModelStore :: IO a -> IO a
-withModelStore test = withMVar modelStoreLock $ \_ -> c_simplex_model_test_reset >> test
+withModelStore test = withMVar modelStoreLock $ \_ -> clearModelStore >> test
+
+clearModelStore :: IO ()
+clearModelStore =
+  bracket_ (c_chat_model_open rootTypeCount `shouldReturn` 0) c_chat_model_close $
+    allocaBytesAligned 24 8 $ \w -> do
+      pokeByteOff w 0 (rootTypeId RTSubsTotal)
+      pokeByteOff w 4 (2 :: Word32)
+      pokeByteOff w 8 (0 :: Int64)
+      pokeByteOff w 16 (0 :: Word32)
+      pokeByteOff w 20 (0 :: Word32)
+      c_chat_model_apply w 1 nullPtr 0 `shouldReturn` 1
 
 startWithModel :: HasCallStack => TestCC -> IO ()
 startWithModel cc = do
@@ -1205,7 +1217,7 @@ peekSubsTotal p = do
   hasSession <- (/= (0 :: Word8)) <$> peekByteOff p 16
   pure SubsTotal {subs = SMPServerSubs {ssActive, ssPending}, hasSession}
 
-foreign import ccall unsafe "simplex_model_test_reset" c_simplex_model_test_reset :: IO ()
+foreign import ccall unsafe "chat_model_apply" c_chat_model_apply :: Ptr Word8 -> Word32 -> Ptr Word8 -> Int64 -> IO CInt
 
 foreign import ccall unsafe "chat_model_observe" c_chat_model_observe :: Word32 -> Int64 -> Ptr (Ptr Word8) -> Ptr CInt -> IO CInt
 

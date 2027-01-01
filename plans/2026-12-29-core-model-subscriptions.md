@@ -181,14 +181,6 @@ int chat_model_event_fd(void);         // an eventfd, written at each wake; crea
 void chat_model_wake_main_queue(void (*wake)(void *));
 #endif
 
-// the core's tests, through FFI; outside chat_*, so that no export list of the apps' libraries names them
-int simplex_model_test_state(uint32_t type, int64_t id);
-int simplex_model_test_write_begin(uint32_t type, int64_t id);
-int simplex_model_test_write_end(uint32_t type, int64_t id);
-void simplex_model_test_write_delay(uint32_t us);
-uint64_t simplex_model_test_apply_count(void);
-void simplex_model_test_reset(void);
-
 #endif
 ```
 
@@ -214,12 +206,10 @@ void simplex_model_test_reset(void);
   cleared, the others with R cleared and C kept, and the next pass begins at the first of these.
 - `chat_model_set_rendering(0)` ends every read waiting for a pass, without decoding: R cleared, C kept; until
   `chat_model_set_rendering(1)`, a read that finds W set ends at once in the same way instead of waiting, as a frame
-  callback queued before the stop can still run a pass. The apps call it when they stop and resume rendering.
+  callback queued before the stop can still run a pass, and a write of an observed cell wakes nothing;
+  `chat_model_set_rendering(1)` wakes the main thread once when such a write came. The apps call it when they stop
+  and resume rendering.
 - `chat_model_chunk` returns a chunk's base and size, or NULL; a chunk never moves while the process runs.
-- The test functions run operations 1 and 2 of section 2.1 alone and read a cell's state byte, so that a test can
-  stop a write between them; `simplex_model_test_write_delay` makes each PUT of `chat_model_apply` sleep that long
-  between the two halves of its value, holding W;
-  `simplex_model_test_apply_count` sums the writes reached by `chat_model_apply`, counted by each type's writer.
 
 ### 1.4 C, inside `M/chat_model.c`
 
@@ -244,7 +234,6 @@ typedef struct {                       // a type: its cells and its arena, writt
   uint32_t nchunks;                    // its writer's; the main thread loads it, acquire
   loc free[CLASS_COUNT];               // free lists; the link is in the freed block's first 8 bytes
   uint32_t bumpChunk, bumpOff;
-  uint64_t writes;                     // its writer's, a relaxed store; tests only
 } part;
 
 static struct {
@@ -256,14 +245,13 @@ static struct {
   uint8_t *deferred;                   // the main thread's own: per type, a read waiting for the next pass
   chat_model_read *reads; uint32_t nreads;    // the main thread's own: the open reads
   uint32_t scanFrom;                   // the main thread's own: where the next pass begins
-  bool renderingStopped;               // the main thread's own: set by chat_model_set_rendering(0)
-  bool wakePending;                    // writers: seq_cst load, then EXCHANGE; the pass: STORE, then a seq_cst fence
+  bool renderingStopped;               // a seq_cst store by chat_model_set_rendering; a seq_cst load by writers at a wake
+  bool wakePending;                    // writers: seq_cst load, then exchange; the pass: STORE, then a seq_cst fence
   lock_t wakeLock;
   cond_t wakeCond;
   int64_t wakeSeq, cancelSeq;          // under wakeLock
   void (*mainQueueWake)(void *);       // under wakeLock; set by the iOS app
   int eventFd;                         // LOAD and STORE, created under wakeLock; Linux, -1 until chat_model_event_fd
-  uint32_t testWriteDelayUs;           // LOAD and STORE; tests only
 } store = {.openLock = LOCK_INIT, .wakeLock = LOCK_INIT, .wakeCond = COND_INIT, .eventFd = -1};
 ```
 
@@ -389,7 +377,7 @@ returned 1:
 `PASS_BUDGET_NS` and `passBudgetNs` are 4 ms; the first read of a pass is always decoded. Swift's observation object
 observes on the main queue after its `init`, as a `@StateObject` is made during a view update, in which a root's
 change must not be published; its `deinit` stops on the main queue after that observe.
-The JNI functions, in both JNI files:
+The JNI functions, in `cpp/chat-model-api.c` of both JNI libraries:
 
 | Kotlin | C |
 |---|---|
@@ -497,15 +485,22 @@ or Swift's `defer`, ends the reads also after a failed decode.
 `chat_model_set_rendering(0)`, when the app stops rendering: each deferred cell's R cleared, C kept, and the list
 emptied; until `chat_model_set_rendering(1)`, when it resumes, operation 3 on a cell with W set clears R at once, C
 kept, so that a frame callback queued before the stop defers no read. A write that ends meanwhile on an observed cell
-wakes the app, whose frame request runs a pass on return, which reads the observed cells with C set.
+wakes nothing (section 2.4); `chat_model_set_rendering(1)` wakes the app once for such writes, and its pass reads the
+observed cells with C set.
 
 ### 2.4 Wake
 
-`wake()`: if a seq_cst load of `wakePending` is false and `EXCHANGE(&wakePending, true)` returns false, signal the
-main thread, as now: `wakeSeq` + 1 and a broadcast for the desktop waiter, the eventfd on Linux, `dispatch_async_f`
-on Apple. With the writer's seq_cst operation 2 and seq_cst load, and the pass's store and seq_cst fence, either the
-writer's load sees the pass's false and it signals, or the pass's loads see the writer's C. A write of a cell nobody
-observes never wakes. `chat_model_open`, `chat_model_close` and `chat_model_observe` do not wake.
+`wake()`: if a seq_cst load of `wakePending` is false, a seq_cst exchange of it to true returns false and a seq_cst
+load of `renderingStopped` is false, signal the main thread, as now: `wakeSeq` + 1 and a broadcast for the desktop
+waiter, the eventfd on Linux, `dispatch_async_f` on Apple. With the writer's seq_cst operation 2 and seq_cst load, and
+the pass's store and seq_cst fence, either the writer's load sees the pass's false and it signals, or the pass's loads
+see the writer's C. A write of a cell nobody observes never wakes. `chat_model_open`, `chat_model_close` and
+`chat_model_observe` do not wake.
+
+While rendering is stopped, a wake leaves `wakePending` set and signals nothing, so an app in the background is not
+woken by the writer. `chat_model_set_rendering(1)` stores `renderingStopped` false, then loads `wakePending` and
+signals when it is set. These four operations are seq_cst, so the writer's load sees the resume, or the resume's load
+sees the writer's `wakePending`, or both: the wake is signalled once or twice, and never lost.
 
 ### 2.5 Rules
 
@@ -513,11 +508,11 @@ observes never wakes. `chat_model_open`, `chat_model_close` and `chat_model_obse
 |---|---|
 | torn read | none: W and R exclude each other |
 | writer starved | the C call never waits: a batch stops at a cell being read, and its writer retries from that cell after 1 ms, then 2, 4, 8 and 16 ms; R is held for one decode, or until the next pass after a deferred read, so a write is put off at most about one frame |
-| frames stopped with a read deferred: background, screen off, a hidden window | the app's stop of rendering ends the deferred reads, and until it resumes no read waits, also in a frame callback queued before the stop, so writes go on; a frame request reads the changed cells on return |
+| frames stopped with a read deferred: background, screen off, a hidden window | the app's stop of rendering ends the deferred reads, and until it resumes no read waits, also in a frame callback queued before the stop, so writes go on; writes wake nothing until the resume, which wakes once, and its pass reads the changed cells |
 | writer cancelled at a stop | the C call never waits, so a cancel never waits for a frame |
 | reader starved | a deferred read blocks new writes of its cell, so the cell's update is skipped at most one frame |
 | lost change | C is set at a write's end and cleared only by operation 4, while no write can begin; a read left undecoded keeps C |
-| lost wake | operation 2 returns O in the step that sets C; a new observer sets O and reads at once; the pass clears `wakePending` with a fence before it loads C |
+| lost wake | operation 2 returns O in the step that sets C; a new observer sets O and reads at once; the pass clears `wakePending` with a fence before it loads C; a wake while rendering is stopped keeps `wakePending` set, and the resume signals it |
 | main thread blocked | never: it sets and clears bits, and its decode stops at its budget |
 | writes nobody observes | never wait; no wake; no main-thread work |
 | an observed cell written often | one read per frame |
@@ -589,18 +584,21 @@ foreign import capi safe "chat_model.h chat_model_put_subs_total" c_chat_model_p
 startModel :: CM' ()
 startModel = do
   ChatController {coreUI, remoteHostSessions, currentRemoteHost} <- ask
-  E.mask $ \restore ->
-    readTVarIO coreUI >>= \case
-      Just _ -> pure ()
-      Nothing -> do
-        uiController <- liftIO newUIController
-        ownEvents <- newTVarIO False
-        uiRunner <- async . restore . runCoreM $ runReaderT runUI uiController
-        atomically $ do
+  E.mask $ \restore -> do
+    uiController <- liftIO newUIController
+    ownEvents <- newTVarIO False
+    registered <- newEmptyTMVarIO
+    uiRunner <- async . restore $ atomically (readTMVar registered) >> runCoreM (runReaderT runUI uiController)
+    started <- atomically $
+      readTVar coreUI >>= \case
+        Just _ -> pure False
+        Nothing -> do
           writeTVar coreUI $ Just CoreUI {uiController, uiRunner, ownEvents}
           sessions <- readTVar remoteHostSessions
           forM_ [rhId | (RHId rhId, (_, RHSessionConnected {})) <- M.assocs sessions] $ onZoneStarted uiController . Just
           readTVar currentRemoteHost >>= onShownZone uiController
+          True <$ putTMVar registered ()
+    unless started $ uninterruptibleCancel uiRunner
 
 stopModel :: ChatController -> IO ()
 stopModel ChatController {coreUI} = atomically (swapTVar coreUI Nothing) >>= mapM_ (uninterruptibleCancel . uiRunner)
@@ -609,44 +607,7 @@ hiddenEntry :: User -> (UserId, Bool)
 hiddenEntry u@User {viewPwdHash} = (aUserId u, isJust viewPwdHash)
 ```
 
-`ModelWrite` and `applyWrites` are in `tests/ModelTests.hs`, the only code that hands C a batch of writes: they test
-`chat_model_apply`'s batch, in the zone of a remote host or in zone 0; `applyWrites` returns the count of writes done:
-
-```haskell
-data ModelWrite
-  = MWPut Word32 Int64 ByteString      -- type id, entity id, block
-  | MWDelete Word32 Int64
-
-foreign import ccall safe "chat_model_apply" c_chat_model_apply :: Ptr Word8 -> Word32 -> Ptr Word8 -> Int64 -> IO CInt
-
-applyWrites :: Maybe RemoteHostId -> [ModelWrite] -> IO Int
-applyWrites rhId_ ws =
-  allocaBytesAligned (24 * length ws) 8 $ \wp ->
-    allocaBytesAligned (max 16 $ sum [B.length b | MWPut _ _ b <- ws]) 16 $ \bp -> do
-      foldM_ (pokeWrite wp bp) 0 (zip [0 ..] ws)
-      r <- c_chat_model_apply wp (fromIntegral $ length ws) bp (fromMaybe 0 rhId_)
-      when (r < 0) $ throwIO $ userError $ "chat_model_apply returned " <> show r
-      pure $ fromIntegral r
-  where
-    pokeWrite :: Ptr Word8 -> Ptr Word8 -> Int -> (Int, ModelWrite) -> IO Int
-    pokeWrite wp bp off (i, w) = case w of
-      MWPut t eid b -> do
-        pokeEntry t 1 eid off (B.length b)
-        BU.unsafeUseAsCString b $ \s -> copyBytes (bp `plusPtr` off) (castPtr s) (B.length b)
-        pure $ off + B.length b
-      MWDelete t eid -> pokeEntry t 2 eid 0 0 $> off
-      where
-        pokeEntry :: Word32 -> Word32 -> Int64 -> Int -> Int -> IO ()
-        pokeEntry t op eid o n = do
-          let p = wp `plusPtr` (24 * i) :: Ptr Word8
-          pokeByteOff p 0 t
-          pokeByteOff p 4 op
-          pokeByteOff p 8 eid
-          pokeByteOff p 16 (fromIntegral o :: Word32)
-          pokeByteOff p 20 (fromIntegral n :: Word32)
-```
-
-The offsets are those of `chat_model_write` (section 1.3); `BU` is `Data.ByteString.Unsafe`.
+Batches of several writes, in the zone of a remote host or in zone 0, are tested by the store's C program (section 7).
 
 - core-ui owns the store: `runUI` opens it once and, only when the open returned 0, closes it at its end, as the C
   close is unconditional and a controller whose open was refused must not close the store of the controller that
@@ -656,9 +617,11 @@ The offsets are those of `chat_model_write` (section 1.3); `BU` is `Data.ByteStr
   `stopChatController` calls `stopModel` before it disconnects the agent (section 4.2). `stopModel` cancels the
   runner, and the bracket of `runUI` closes the store.
 - The start runs masked, so a cancel during it is raised once `coreUI` holds the runner that the stop cancels; the
-  runner runs with the mask of the code that started the model. The connected sessions' zones and the shown zone are
-  given to the new core-ui in the transaction that registers it, so a session that starts or ends later reaches it
-  through `coreUI` (section 10.4).
+  runner runs with the mask of the code that started the model. The runner waits for the transaction that registers
+  it, which registers it only while `coreUI` is empty: of two starts at once, one registers its runner, and the other
+  cancels its own, which never opened the store. The connected sessions' zones and the shown zone are given to the new
+  core-ui in the transaction that registers it, so a session that starts or ends later reaches it through `coreUI`
+  (section 10.4).
 - One thread, one STM transaction per change. In the transaction, the writer reads the shown zone and its state;
   `retry` is called while the zone lacks its users or its totals, or while the counted totals equal the last ones;
   the STM runtime runs the transaction again after a write of any variable read.
@@ -853,8 +816,8 @@ In `start` (:273-293), in the `mainApp` branch after `startCleanupManager` (:286
           when model startModel
 ```
 
-As `startCleanupManager` (:311-317) does, a running model is kept: `startModel` (section 3) returns when `coreUI`
-holds a core-ui. Of two controllers, the one whose open `chat_model_open` refuses has a core-ui whose `runUI` ended.
+As `startCleanupManager` (:311-317) does, a running model is kept: when `coreUI` holds a core-ui, `startModel`
+(section 3) cancels the runner it made, before that runner opens the store. Of two controllers, the one whose open `chat_model_open` refuses has a core-ui whose `runUI` ended.
 In `Core.hs:97`, the new argument is `False`.
 
 `stopChatController` (:390-421): `stopModel` (section 3), with the controller bound by an as-pattern, before
@@ -875,10 +838,9 @@ The parser (:6920-6925):
       "/_start" $> StartChat {mainApp = True, enableSndFiles = True, serviceRequests = False, model = False},
 ```
 
-`bots/src/API/Docs/Commands.hs:219`: `<> OnOffParam "model" "model" (Just False)`; COMMANDS.md and the TypeScript and
-Python types are regenerated by `/Bot API docs/`. The generated `StartChat` types of both languages require the new
-field, so the Node.js library (`packages/simplex-chat-nodejs/src/api.ts:138`) and the Python library
-(`packages/simplex-chat-python/src/simplex_chat/api.py:107-109`) pass `model: false`, as they pass `serviceRequests`.
+`bots/src/API/Docs/Commands.hs:219`: `model` is a hidden parameter of `StartChat`, as `server_` is of
+`APICreateMyAddress`, so COMMANDS.md and the generated TypeScript and Python types are unchanged, and so are the
+Node.js and Python libraries, which build their start command from these types: `model=on` is sent by the apps alone.
 
 `simplex-chat.cabal`: the libraries of section 10.1; the library module `Simplex.Chat.Model`; the two C files in
 `extra-source-files`; the test module `ModelTests`.
@@ -928,10 +890,10 @@ var chatModelObserve: (Int, Long, IntArray) -> Array<Any?> = ::nativeChatModelOb
 nativeChatSendRemoteCmdRetry`, and a var beside `chatSendCmdRetry` in `K/platform/Core.kt`), so that
 `SubscriptionIndicatorTest` sees that no request goes to a controlled phone; the JNI name is unchanged.
 
-`cpp/android/simplex-api.c` and `cpp/desktop/simplex-api.c` both get the five functions of section 1.6; the Android
-file also has `chatModelEventFd`, the desktop file `chatModelWait` and `chatModelWaitCancel`. Both `CMakeLists.txt`
-add core-ui's `src/core-ui/Simplex/Core/UI/Model` to the include directories of `app-lib`, so the JNI files include
-`chat_model.h`:
+The five functions of section 1.6 are in `cpp/chat-model-api.c`, which both `CMakeLists.txt` add to the sources of
+`app-lib`; `cpp/android/simplex-api.c` has `chatModelEventFd`, and `cpp/desktop/simplex-api.c` has `chatModelWait` and
+`chatModelWaitCancel`. Both `CMakeLists.txt` add core-ui's `src/core-ui/Simplex/Core/UI/Model` to the include
+directories of `app-lib`, so the JNI files include `chat_model.h`:
 
 ```c
 static jclass objectClass;                                       // a global reference, made at the first call
@@ -968,8 +930,8 @@ Java_chat_simplex_common_platform_CoreKt_chatModelObserve(JNIEnv *env, jclass cl
 // C functions
 ```
 
-Both JNI files include `<stdint.h>` today (`cpp/android/simplex-api.c:3`, `cpp/desktop/simplex-api.c:4`); the
-Android file avoids `<stdlib.h>` (:8-12), and this code allocates nothing with it.
+`cpp/chat-model-api.c` includes `<jni.h>` and `chat_model.h`, and allocates nothing with `<stdlib.h>`, which the
+Android file avoids (`cpp/android/simplex-api.c:9`).
 
 `K/model/ModelStore.kt`: section 1.6. `known()` gives an entry to each type of a registered root, and `read` appends
 each new buffer, ordered native, to its type's list before it decodes. Direct buffers are read big-endian by default;
@@ -1192,7 +1154,7 @@ scope.
 | `chat_model_pass_end` | JNI `chatModelPassEnd`, Swift | as above | `_chat_*`; SimpleX.h | all global | libsimplex.dll.def |
 | `chat_model_set_rendering` | JNI `chatModelSetRendering`, Swift | as above | `_chat_*`; SimpleX.h | all global | libsimplex.dll.def |
 | `chat_model_chunk` | the JNI functions, Swift | as above | `_chat_*`; SimpleX.h | all global | libsimplex.dll.def |
-| `chat_model_event_fd` | JNI `chatModelEventFd`, Android | as above | | Linux only, global; for the core's tests | |
+| `chat_model_event_fd` | JNI `chatModelEventFd`, Android | as above | | Linux only, global | |
 | `chat_model_wait` | JNI `chatModelWait`, desktop | as above | | all global | libsimplex.dll.def |
 | `chat_model_wait_cancel` | JNI `chatModelWaitCancel`, desktop | as above | | all global | libsimplex.dll.def |
 | `chat_model_wake_main_queue` | Swift | | `_chat_*`; SimpleX.h; `__APPLE__` only | | |
@@ -1243,30 +1205,34 @@ a template that no CI job runs:
 | Exact match | `find` and `wait` match a part of a label after removing all but letters and digits (`screen-tree.py:24-25`, 66-68), so a row's time today, such as "10:04 AM" (`ContactConnectionView.kt:56`, `ChatPreviewView.kt:424`), would match "100%". The step compares whole labels instead: `"$ui" text` prints each label with its spaces collapsed (`screen-tree.py:28-29`, 55-57), and `grep -qx '[0-9]*,[0-9]* 100%'` matches a whole line. In both the precondition and the wait, the screen is read first, `out=$("$ui" text) \|\| fail "no screen"`, and then searched, `grep -qx '[0-9]*,[0-9]* 100%' <<< "$out"`, so a failed read fails the step and never passes the precondition (`smoke-test.sh:15` sets `pipefail`). This is chosen over an exact mode of `screen-tree.py` and `ui`, as it changes neither helper, and over the element beside "Chats", whose place depends on the toolbar's layout |
 | Why it fails without the wake | the indicator's root is updated only in a pass, and after the read of its observe a pass is run only after the listener on the store's eventfd |
 
-The cell's tests run the store's C functions through FFI, with blocks of two equal 64-bit values. Each fails with its
-rule reversed, shown by a probe of that reversal in CI (section 9):
+The cell's tests are a C program, `tests/cbits/chat_model_test.c`, which includes `chat_model.c` and runs its
+internal functions, with blocks of two equal 64-bit values; the store holds no code for tests. CI builds it with
+ThreadSanitizer and runs it in build-linux (`scripts/ci/chat-model-test.sh`, step "Test the model store in C"), so a
+data race that a run reaches fails it. Each check failed with its rule reversed in a probe in CI, when the tests ran
+through FFI (section 9):
 
 | Checks | Test | Suite |
 |---|---|---|
-| operations 1 to 4 | `testWriteBeginEnd`: 1 in Free gives W; 2 sets C and returns O; an observe reads the cell at once; 3 in Free opens a read; 1 is refused while R is set; 4 clears R and C | core, `/Core model/cell/` |
-| a read that waits | `testReadDeferred`: a pass meets W: no read, 1 returned, W, R, C and O set; the next pass keeps it deferred; 2 gives Reading, and 1 is refused; the next pass decodes the value, and R and C are cleared | core |
-| a batch stops at a busy cell | `testBatchStopsAtBusyCell`: three cells, the second's read open: a batch of the three returns 1, the first written and the third not; after the read, the batch from the busy cell returns 2 | core |
-| stop observing while a read waits | `testUnobserveDeferred`: a second view's observe of a cell being written waits; both views stop; a pass keeps the read deferred while W is set; 2 returns 0, as O is clear; the next pass clears R without a read, and C stays | core |
-| stop rendering | `testStopRendering`: two deferred reads, one with W still set and one whose write ended: `chat_model_set_rendering(0)` clears R on both and keeps C; a write then begins, and a pass meeting it neither reads nor defers, C kept; after `chat_model_set_rendering(1)`, a pass reads both, and a pass meeting W defers again | core |
-| invalid batches | `testInvalidWrites`: a PUT of 0 bytes, of 32 769 bytes, of id 1 or of an unknown type, and a batch whose second write is invalid, each refused with -1 and nothing written; a PUT of 32 768 bytes written | core |
-| observe | `testObserveReads`: a second observe of a cell with C clear reads it; after both stop, a new observe reads it at once | core |
-| count of observers | `testObserversCount`: O is kept after one of two views stops; a change is read; after the last stop O is cleared and a change is not read; a stop at a count of 0 returns -1; an unknown cell returns -1 | core |
-| observe before the open | `testObserveBeforeOpen`: a stop before the store exists returns -1; an observe creates it and reads an absent value; after `chat_model_open`, the totals' write sets C and O, and a pass reads them | core |
-| equal writes and deletes | `testEqualWriteAndDelete`: an equal PUT leaves C clear; a DELETE sets C and reads as absent; a DELETE of an absent value leaves C clear; an equal PUT of zone 7 sets C and is read with zone 7, and its repetition leaves C clear; a DELETE of an absent value of zone 7 in zone 0 sets C and is read with zone 0 | core |
-| the decode's budget | `testPassEndDecoded`: three changed cells, `chat_model_pass_end(1)`: the first's C cleared, the others' kept; the next pass opens them first, then the first, changed again | core |
-| concurrency | `testConcurrentWriterAndReader`: with `simplex_model_test_write_delay(100)`, so that a read during a write would see the halves of two values, a writer thread applies 2 000 values, each retried after 100 µs while its cell is read; a bound thread, as the main thread, runs a pass at each return of `chat_model_wait`: every value read has two equal halves, never lower than the previous one; the last is read; at least one pass returns 1 | core |
-| wake | `testWakeEventFd`: an unobserved write and an observe leave the eventfd at 0; an observed change writes it; a second change before a pass does not; after the last view's stop, a change does not | core, Linux |
-| put | `testPutSubsTotal`: the totals' block is 24 bytes, its 7 bytes after `has_session` zero, and reads back as the totals written; an equal put leaves C clear; while the cell is read, `chat_model_put_subs_total` returns 0, and `writeSubsTotal` does not return and tries 5 to 39 times in 200 ms, as its pause doubles; once the read ends, it returns, and a pass reads its totals; the same totals put in zone 7 are read with zone 7 | core, `/Core model/put/` |
+| operations 1 to 4 | `test_write_begin_end`: 1 in Free gives W; 2 sets C and returns O; an observe reads the cell at once; 3 in Free opens a read; 1 is refused while R is set; 4 clears R and C | C |
+| a read that waits | `test_read_deferred`: a pass meets W: no read, 1 returned, W, R, C and O set; the next pass keeps it deferred; 2 gives Reading, and 1 is refused; the next pass decodes the value, and R and C are cleared | C |
+| a batch stops at a busy cell | `test_batch_stops_at_busy_cell`: three cells, the second's read open: a batch of the three returns 1, the first written and the third not; after the read, the batch from the busy cell returns 2 | C |
+| stop observing while a read waits | `test_unobserve_deferred`: a second view's observe of a cell being written waits; both views stop; a pass keeps the read deferred while W is set; 2 returns 0, as O is clear; the next pass clears R without a read, and C stays | C |
+| stop rendering | `test_stop_rendering`: two deferred reads, one with W still set and one whose write ended: `chat_model_set_rendering(0)` clears R on both and keeps C; a write then begins, and a pass meeting it neither reads nor defers, C kept; after `chat_model_set_rendering(1)`, a pass reads both, and a pass meeting W defers again | C |
+| invalid batches | `test_invalid_writes`: a PUT of 0 bytes, of 32 769 bytes, of id 1 or of an unknown type, and a batch whose second write is invalid, each refused with -1 and nothing written; a PUT of 32 768 bytes written | C |
+| observe | `test_observe_reads`: a second observe of a cell with C clear reads it; after both stop, a new observe reads it at once | C |
+| count of observers | `test_observers_count`: O is kept after one of two views stops; a change is read; after the last stop O is cleared and a change is not read; a stop at a count of 0 returns -1; an unknown cell returns -1 | C |
+| observe before the open | `test_observe_before_open`: a stop before the store exists returns -1; an observe creates it and reads an absent value; after `chat_model_open`, the totals' write sets C and O, and a pass reads them | C |
+| equal writes and deletes | `test_equal_write_and_delete`: an equal PUT leaves C clear; a DELETE sets C and reads as absent; a DELETE of an absent value leaves C clear; an equal PUT of zone 7 sets C and is read with zone 7, and its repetition leaves C clear; a DELETE of an absent value of zone 7 in zone 0 sets C and is read with zone 0 | C |
+| the decode's budget | `test_pass_end_decoded`: three changed cells, `chat_model_pass_end(1)`: the first's C cleared, the others' kept; the next pass opens them first, then the first, changed again | C |
+| concurrency | `test_concurrent_writer_and_reader`: a writer thread applies 2 000 values of 32 KiB, each retried after 100 µs while its cell is read; the main thread runs a pass at each return of `chat_model_wait`: every 8-byte word of a value read is equal, and no value is lower than the previous one; the last is read; ThreadSanitizer checks every access of both threads | C |
+| wake | `test_wake_event_fd`: an unobserved write and an observe leave the eventfd at 0; an observed change writes it; a second change before a pass does not; after the last view's stop, a change does not | C, Linux |
+| wake while rendering is stopped | `test_no_wake_while_rendering_stopped`: two observed changes while rendering is stopped leave the eventfd at 0 and `wakeSeq` unchanged; the resume writes the eventfd once and raises `wakeSeq` by 1; a change after it writes it; a stop and a resume without a change in between write nothing | C, Linux |
+| put | `testPutSubsTotal`: the totals' block is 24 bytes, its 7 bytes after `has_session` zero, and reads back as the totals written; an equal put leaves C clear; while the cell is read, `chat_model_put_subs_total` returns 0, and `writeSubsTotal` does not return within 200 ms; once the read ends, it returns, and a pass reads its totals; the same totals put in zone 7 are read with zone 7 | core, `/Core model/put/` |
 | fixture | `/Core model/app fixtures/`: three `SubsTotal` values written by `chat_model_put_subs_total` and each read in a pass; `tests/fixtures/api/model/subs-total.json`, an object with `values`, an array of `{"json": ..., "block": base64}`, the JSON built in the test as `J.object ["subs" .= subs, "hasSession" .= hasSession]`, written with `writeApiFixture` | core recording |
 | update on a change | `testModelSubsTotal`: alice with `/_start main=on model=on` connects to bob; the `SubsTotal` read as the apps read it (observe, decode, pass end, stop) becomes equal to the totals counted from the core's own data (`agentSubsTotal`: `countedSubsTotal` of `ownInitialData` and `ownSubsTotals`), with `hasSession`; alice deletes bob: the active subscriptions decrease, without a command | core, `/Core model/writer/` |
-| update on a change | `testModelWritesOnChange`: after the totals settle, `simplex_model_test_apply_count` stays the same for 2 s; a new contact: it grows | core |
 | one writer | `testOneWriter`: a second `chat_model_open` returns -1; `/_start model=on` on a second controller: its `runUI` ends; after `/_stop` of the first, a restart of the second runs it and writes its totals | core |
 | writer error | `testWriterError`: the test calls `chat_model_close`, then connects a contact: the writer's put returns -2, and the writer and `runUI` end, with `coreUI` kept; after `/_stop` and `/_start main=on model=on`, the cell holds the counted totals | core |
+| two starts at once | `testConcurrentStart`: two `startModel` at once on a chat started without the model: the cell holds the counted totals and the registered runner runs; after `stopModel`, `chat_model_open` returns 0, as no runner holds the store | core |
 | users counted | `testHiddenUserSubsTotal`: two users with contacts; the second hidden: the model excludes its subscriptions; it made active: the model includes them; unhidden, then deleted: the cell and `usersHidden` match `getUsers` after each command, through the model events of zone 0 | core, `/SimpleX chat client/direct tests/multiple users/` |
 | users counted | `countedUserIds`: a hidden active user, a hidden other user, a visible user, no active user | core, unit |
 | no database read | `testSubsTotalClosedStore`: after `chatCloseStore`, `userSubsTotals` of zone 0 of the core's instance returns the totals of user 1 | core, `/Mobile API Tests/` |
@@ -1289,7 +1255,11 @@ Rules without a test that CI runs:
   `MessageQueue` nor the core's eventfd;
 - iOS's stop and start of rendering at `scenePhase`: the system sets the phase of the app's scene, which the unit tests
   do not run;
-- -3 at the cap: a type of one cell uses one chunk (section 1.4), so this part's store cannot reach it.
+- -3 at the cap: a type of one cell uses one chunk (section 1.4), so this part's store cannot reach it;
+- the desktop's resync of a phone's zone after a failed poll of `RCGet` (section 10.5): a poll fails without the
+  session's end only through a fault of the network or of the phone, which no test makes without code for tests in
+  the core; its parts are tested: the zone's end and new start in core-ui (`testZoneRestart`), and the phone's
+  snapshot, which clears its queue of events (`remotePhoneRequestsTest`).
 
 Failure observed once, in "Run iOS unit tests" of the ios-sim run on 07b91302c4;
 the next run on the same iOS code, at efe896f4aa, passed:
@@ -1310,7 +1280,9 @@ Shared changes of the tests:
 ```haskell
 -- tests/ChatTests/Utils.hs
 withModelStore :: IO a -> IO a
-withModelStore test = withMVar modelStoreLock $ \_ -> c_simplex_model_test_reset >> test
+withModelStore test = withMVar modelStoreLock $ \_ -> clearModelStore >> test
+
+clearModelStore :: IO ()                                  -- the store opened, the totals' value deleted in zone 0, closed
 
 modelZonedReads :: (Ptr (Ptr Word8) -> Ptr CInt -> IO CInt) -> IO (CInt, [(Word32, Int64, Maybe ByteString)])
 -- opens reads with chat_model_pass_begin or chat_model_observe, copies each value with its zone, ends them all;
@@ -1327,11 +1299,12 @@ modelSubsTotal = do
 ```
 
 - Every test that opens the store or starts a chat with `model=on` runs in `withModelStore`: the suite runs in
-  parallel (`Test.hs:87`) and the store is one per process. `simplex_model_test_reset` frees the store and returns
-  it to its state before its creation, so each test starts from the same store; tests stop their chats inside the
-  lock.
+  parallel (`Test.hs:87`) and the store is one per process. `clearModelStore` deletes the totals' value through the
+  store's functions, so each test starts with the value absent in zone 0; each test ends the observations and reads
+  it opens, and stops its chats inside the lock.
 - The tests of the writer start chat clients, so they are a second `describe "Core model"` of `Test.hs`, in its
-  bracket of an SMP server per test, with `around_ withModelStore`; the store's tests stay outside the bracket.
+  bracket of an SMP server per test, with `around_ withModelStore`; the tests of the put, the fixture and core-ui stay
+  outside the bracket.
   `testHiddenUserSubsTotal` is registered as `withModelStore . testHiddenUserSubsTotal`.
 - `testStartChatFixture` (`ChatTests/Direct.hs:1784-1787`) records `/_start main=on snd_files=on model=on` and
   `/_start main=on model=on` in place of today's two start commands, inside `withModelStore`: the app tests answer the
@@ -1436,6 +1409,10 @@ flowchart LR
    10. the model's layers (section 10): the interface library and core-ui, the model events and requests, the remote
        protocol's events and long poll, `/get subs total` removed, and the tests of section 10.8; every core built
        again by internal-release.yml, as the libraries change each core's link (section 10.1).
+   11. after the owner's review: the store's test functions, delay and counter removed, and its tests in the C
+       program under ThreadSanitizer (section 7); no wake while rendering is stopped (section 2.4); the resync of a
+       phone's zone after a failed poll (section 10.5); one model of two starts at once (section 3); `model` hidden
+       from the Bot API docs (section 4.2); the JNI model functions in one file (section 4.4).
 
    `ci-tests`: `/Core model/`, `/Remote session/`, `/previews recorded for the apps/`,
    `/SimpleX chat client/direct tests/multiple users/`, `/Mobile API Tests/`, `/start chat recorded for the apps/`,
@@ -1778,18 +1755,16 @@ handleGet modelEvents time = do
 
 -- the desktop, in startRemoteHost; cancelRemoteHost cancels modelEventsAction after pollAction
     pollModelEvents rhId rhClient@RemoteHostClient {modelEventsStarted} = do
-      atomically $ readTVar modelEventsStarted >>= checkSTM
       cc <- ask
-      let getEvents pause =
-            tryAllErrors (liftRH rhId $ remoteGet rhClient 10000000) >>= \case
-              Right events -> do
-                atomically $ withCoreUI cc $ \ui -> mapM_ (modelEvent ui $ Just rhId) events
-                getEvents 1000000
-              Left e -> do
-                logError $ "remote host model events: " <> tshow e
-                threadDelay pause
-                getEvents $ min 32000000 $ 2 * pause
-      getEvents 1000000
+      forever $ do
+        atomically $ readTVar modelEventsStarted >>= checkSTM
+        tryAllErrors (liftRH rhId $ remoteGet rhClient 10000000) >>= \case
+          Right events -> atomically $ withCoreUI cc $ \ui -> mapM_ (modelEvent ui $ Just rhId) events
+          Left e -> do
+            logError $ "remote host model events: " <> tshow e
+            atomically $ do
+              writeTVar modelEventsStarted False
+              withCoreUI cc $ \ui -> onZoneEnded ui (Just rhId) >> onZoneStarted ui (Just rhId)
 ```
 
 - The controller's queue is created with its session in `verifyRemoteCtrlSession`; the phone's `Frontends` put each
@@ -1797,6 +1772,9 @@ handleGet modelEvents time = do
   every queued event, in order, once one is queued or its wait ends.
 - The desktop's poll of `RCGet` runs with the session and starts once the phone's initial data is received, so it
   receives the events that follow the snapshot, and none older.
+- A failed poll may lose the events that the phone took from its queue for it, so the desktop then resyncs the zone:
+  in one transaction it clears `modelEventsStarted` and ends and starts the phone's zone in core-ui, whose new loop
+  requests the initial data again; the poll resumes once that is received, with the events that follow it.
 - The phone computes its answers to `RCRequest` and `RCGet` inside the streaming body (`replyAfter`): the http2 server
   starts 3 workers and adds one for each streaming response (http2 4.2.2, `Server/Run.hs:33`,
   `Server/Worker.hs:124-146`), so a pending long poll leaves the workers that commands need. The long polls wait
@@ -1809,7 +1787,7 @@ handleGet modelEvents time = do
 | Failure | Handling |
 |---|---|
 | a request of core-ui, of either zone | logged; repeated after 1 s, the pause doubled up to 32 s |
-| a poll of `RCGet` | logged; repeated after 1 s, the pause doubled up to 32 s |
+| a poll of `RCGet` | logged; the phone's zone resynced: its initial data requested again, as a request of core-ui, and the poll resumed once it is received |
 | a write of the store | the writer logs it and ends, and `runUI` with it (section 3) |
 | the session's end | the phone's zone ends in core-ui and its loop is cancelled; the poll is cancelled with the session |
 | a phone of an earlier version, without `RCRequest` | its initial data is requested again at each pause, and its zone's totals are not shown; the release that ships this protocol raises the remote minimum versions (section 5) |

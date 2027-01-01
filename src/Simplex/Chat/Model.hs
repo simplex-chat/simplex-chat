@@ -5,7 +5,7 @@
 module Simplex.Chat.Model where
 
 import Control.Concurrent.STM (retry)
-import Control.Monad (forM_)
+import Control.Monad (forM_, unless)
 import Control.Monad.Except (liftEither, runExceptT, throwError)
 import Control.Monad.IO.Class (MonadIO, liftIO)
 import Control.Monad.IO.Unlift (MonadUnliftIO (..))
@@ -65,18 +65,21 @@ runOrThrow action = runExceptT action >>= either E.throwIO pure
 startModel :: CM' ()
 startModel = do
   ChatController {coreUI, remoteHostSessions, currentRemoteHost} <- ask
-  E.mask $ \restore ->
-    readTVarIO coreUI >>= \case
-      Just _ -> pure ()
-      Nothing -> do
-        uiController <- liftIO newUIController
-        ownEvents <- newTVarIO False
-        uiRunner <- async . restore . runCoreM $ runReaderT runUI uiController
-        atomically $ do
+  E.mask $ \restore -> do
+    uiController <- liftIO newUIController
+    ownEvents <- newTVarIO False
+    registered <- newEmptyTMVarIO
+    uiRunner <- async . restore $ atomically (readTMVar registered) >> runCoreM (runReaderT runUI uiController)
+    started <- atomically $
+      readTVar coreUI >>= \case
+        Just _ -> pure False
+        Nothing -> do
           writeTVar coreUI $ Just CoreUI {uiController, uiRunner, ownEvents}
           sessions <- readTVar remoteHostSessions
           forM_ [rhId | (RHId rhId, (_, RHSessionConnected {})) <- M.assocs sessions] $ onZoneStarted uiController . Just
           readTVar currentRemoteHost >>= onShownZone uiController
+          True <$ putTMVar registered ()
+    unless started $ uninterruptibleCancel uiRunner
 
 stopModel :: ChatController -> IO ()
 stopModel ChatController {coreUI} = atomically (swapTVar coreUI Nothing) >>= mapM_ (uninterruptibleCancel . uiRunner)
