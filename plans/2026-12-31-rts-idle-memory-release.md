@@ -21,7 +21,7 @@ for all targets; this branch pins it.
 
   | Value | Released |
   |---|---|
-  | absent | nothing: the runtime is unchanged |
+  | absent | nothing; on Linux and Android the runtime runs stock code, on iOS and macOS almost: a flag test per nursery block opened and at the block allocator's exits, and the flag kept in freeGroup |
   | 0 | the free block groups at every major GC that returns memory; both at every idle GC |
   | N > 0 | both, when the core has been idle for N s after an idle GC |
 
