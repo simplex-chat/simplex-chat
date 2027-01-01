@@ -26,6 +26,7 @@ BADGES_URL="http://127.0.0.1:$BADGES_PORT"
 RUNNER_URL="http://127.0.0.1:$RUNNER_PORT"
 MOCK_URL="http://127.0.0.1:8099"
 PAGE_URL="http://127.0.0.1:5173"
+CARD_URL="http://127.0.0.1:5180"
 TERMS_URL="http://127.0.0.1:8098"
 STARTUP_SECONDS=120
 # The test suite's public issuer secret (issuerSecret in tests/Bots/StoreService/ConfigTests.hs), trusted
@@ -196,7 +197,7 @@ answering() {
 # Another chain on the port would take the deployment, and the cases would read that chain.
 refuse_taken_ports() {
   local url
-  for url in "$RPC_URL" "$SERVICE_URL" "$BADGES_URL" "$RUNNER_URL" "$MOCK_URL" "$PAGE_URL" "$TERMS_URL"; do
+  for url in "$RPC_URL" "$SERVICE_URL" "$BADGES_URL" "$RUNNER_URL" "$MOCK_URL" "$PAGE_URL" "$CARD_URL" "$TERMS_URL"; do
     if curl -s -o /dev/null "$url"; then
       echo "something already answers on $url; stop it first" >&2
       exit 1

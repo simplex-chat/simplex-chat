@@ -864,7 +864,10 @@ Card payments in Stripe's test mode: uncomment `[names_stripe]` in `config/store
 `USER_UID` user, or with `sudo`), put in the test keys and the webhook secret, which
 `stripe listen --forward-to 127.0.0.1:8080/webhooks/names/stripe` prints, and run
 `docker compose restart store-service`. With `dev_keys`, the service refuses live keys, and a
-BTCPay that is not on loopback.
+BTCPay that is not on loopback. The names site the image serves is a production build, which frames
+the card form from pay.simplex.domains with the live Stripe key, so its card form does not load in a
+dev deployment; card payments in test mode are tried on the webapp's dev servers with
+`VITE_STRIPE_KEY` (the webapp's README, Card form).
 
 To start over, delete the containers and every dev state together, since orders in the database
 point at names on the chain. `./data` belongs to root and to Postgres's user, so:
@@ -2257,11 +2260,11 @@ of the service's tests in place of the payment providers. CI runs it in the `nam
    service's process alone can serve, on `RUNNER_PORT`;
 5. starts the mock on 8099, where the webapp's dev server sends `/api` and `/control`;
 6. runs the cases against the webapp's dev server on 5173, which Playwright starts, then
-   `e2e/offline.spec.ts` and `e2e/track.spec.ts` against the production build the service serves, with
+   `e2e/offline.spec.ts` and `e2e/track.spec.ts` against the dev chain's build the service serves, with
    `BASE_URL` at the names site, as the webapp's own CI runs them against `vite preview`.
 
 The mock passes `/api/` to the service with the case's `X-Forwarded-For`, and `/api/config` without
-the Stripe keys, the badges site's and `names.stripePublishableKey`, so the dev server shows its stand-in card form. Its controls:
+the Stripe keys, the badges site's and `names.stripePublishableKey`; the card page's dev server, which has no Stripe key, shows its stand-in card form. Its controls:
 
 | Request | Against the service |
 |---|---|
