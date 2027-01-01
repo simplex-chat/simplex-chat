@@ -3897,7 +3897,7 @@ getGroupSndStatusCounts db itemId =
     |]
     (Only itemId)
 
-getGroupHistoryItems :: DB.Connection -> User -> GroupInfo -> GroupMember -> Int -> IO [Either StoreError (CChatItem 'CTGroup, (Maybe SignedMsg, Maybe GroupMemberId))]
+getGroupHistoryItems :: DB.Connection -> User -> GroupInfo -> GroupMember -> Int -> IO [Either StoreError (CChatItem 'CTGroup, (Maybe SignedMsg, Maybe GroupMemberId, Maybe MemberId))]
 getGroupHistoryItems db user@User {userId} g@GroupInfo {groupId} m count = do
   items <- getLastItems_
   reverse <$> mapM loadItem items
@@ -3905,13 +3905,13 @@ getGroupHistoryItems db user@User {userId} g@GroupInfo {groupId} m count = do
     -- forward-info (stored signature + author, both NULL for unsigned/regular items) rides along with the item id,
     -- so signed items can be re-served as FwdMember (attributed, verifiable) rather than FwdChannel
     loadItem (ciId, fwdInfo) = runExceptT $ (,fwdInfo) <$> getGroupCIWithReactions db user g ciId
-    getLastItems_ :: IO [(ChatItemId, (Maybe SignedMsg, Maybe GroupMemberId))]
+    getLastItems_ :: IO [(ChatItemId, (Maybe SignedMsg, Maybe GroupMemberId, Maybe MemberId))]
     getLastItems_ =
       map toItem
         <$> DB.query
           db
           [sql|
-            SELECT i.chat_item_id, i.item_chat_binding, i.item_signatures, i.item_msg_body, i.item_signed_by_group_member_id
+            SELECT i.chat_item_id, i.item_chat_binding, i.item_signatures, i.item_msg_body, i.item_signed_by_group_member_id, i.quoted_member_id
             FROM chat_items i
             LEFT JOIN group_snd_item_statuses s ON s.chat_item_id = i.chat_item_id AND s.group_member_id = ?
             WHERE s.group_snd_item_status_id IS NULL
@@ -3922,9 +3922,9 @@ getGroupHistoryItems db user@User {userId} g@GroupInfo {groupId} m count = do
             LIMIT ?
           |]
           (groupMemberId' m, userId, groupId, count)
-    toItem :: (ChatItemId, Maybe ChatBinding, Maybe ByteString, Maybe ByteString, Maybe GroupMemberId) -> (ChatItemId, (Maybe SignedMsg, Maybe GroupMemberId))
-    toItem (ciId, cb_, sigs_, body_, signedByGMId_) =
-      (ciId, (SignedMsg <$> cb_ <*> (sigs_ >>= eitherToMaybe . smpDecode) <*> body_, signedByGMId_))
+    toItem :: (ChatItemId, Maybe ChatBinding, Maybe ByteString, Maybe ByteString, Maybe GroupMemberId, Maybe MemberId) -> (ChatItemId, (Maybe SignedMsg, Maybe GroupMemberId, Maybe MemberId))
+    toItem (ciId, cb_, sigs_, body_, signedByGMId_, quotedMemberId_) =
+      (ciId, (SignedMsg <$> cb_ <*> (sigs_ >>= eitherToMaybe . smpDecode) <*> body_, signedByGMId_, quotedMemberId_))
 
 getGroupWebPreviewItems :: DB.Connection -> User -> GroupInfo -> Int -> IO [Either StoreError (CChatItem 'CTGroup)]
 getGroupWebPreviewItems db user@User {userId} g@GroupInfo {groupId} count = do
