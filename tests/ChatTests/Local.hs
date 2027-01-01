@@ -10,6 +10,7 @@ import ChatTests.Utils
 import Data.Time (getCurrentTime)
 import Data.Time.Format.ISO8601 (iso8601Show)
 import Simplex.Chat.Controller (ChatConfig (..), InlineFilesConfig (..), defaultInlineFilesConfig)
+import Simplex.Chat.Core (sendChatCmdStr)
 import System.Directory (copyFile, doesFileExist)
 import System.FilePath ((</>))
 import Test.Hspec hiding (it)
@@ -18,6 +19,7 @@ chatLocalChatsTests :: SpecWith TestParams
 chatLocalChatsTests = do
   describe "note folders" $ do
     it "create folders, add notes, read, search" testNotes
+    it "notes have no length limit" testLongNotes
     it "switch users" testUserNotes
     it "preview pagination for notes" testPreviewsPagination
     it "chat pagination" testChatPagination
@@ -57,6 +59,17 @@ testNotes ps = withNewTestChat ps "alice" aliceProfile $ \alice -> do
   alice ##> "/_update item *1 2 text Greetings."
   alice ##> "/tail *"
   alice <# "* Greetings."
+
+testLongNotes :: TestParams -> IO ()
+testLongNotes ps = withNewTestChat ps "alice" aliceProfile $ \alice -> do
+  createCCNoteFolder alice
+  Right _ <- sendChatCmdStr (chatController alice) ("/* " <> multilineText 'a' 17)
+  alice ##> "/tail"
+  receiveMultiline alice "* " 'a' 17 ""
+  noteId <- lastItemId alice
+  Right _ <- sendChatCmdStr (chatController alice) ("/_update item *1 " <> noteId <> " text " <> multilineText 'b' 17)
+  alice ##> "/tail"
+  receiveMultiline alice "* " 'b' 17 ""
 
 testUserNotes :: TestParams -> IO ()
 testUserNotes ps = withNewTestChat ps "alice" aliceProfile $ \alice -> do

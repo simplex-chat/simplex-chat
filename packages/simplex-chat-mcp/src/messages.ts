@@ -200,7 +200,16 @@ export function isNew({meta}: T.ChatItem): boolean {
 }
 
 export function isLive({meta}: T.ChatItem): boolean {
-  return meta.itemLive === true
+  return meta.itemLive === true || (meta as T.CIMeta & {itemPartial?: boolean}).itemPartial === true
+}
+
+// spec: spec/architecture.md#messages-withoutpending
+export function withoutPending(items: T.AChatItem[]): T.AChatItem[] {
+  return items.filter(({chatItem}, i) => !isLive(chatItem) || (chatItem.meta.itemLive !== true && items.slice(i + 1).some(later => sameSender(later.chatItem.chatDir, chatItem.chatDir))))
+}
+
+function sameSender(a: T.CIDirection, b: T.CIDirection): boolean {
+  return a.type === "groupRcv" ? b.type === "groupRcv" && a.groupMember.groupMemberId === b.groupMember.groupMemberId : a.type === b.type
 }
 
 // spec: spec/api.md#message-object
@@ -394,7 +403,7 @@ export async function historyItems(chat: api.ChatApi, ref: string, before: numbe
   const items: T.ChatItem[] = []
   for (let pagination: T.ChatPagination = before === undefined ? {type: "last", count: pageSize} : {type: "before", chatItemId: before, count: pageSize}; ; ) {
     const page: T.ChatItem[] = (await getChat(chat, ref, pagination)).chatItems
-    items.unshift(...page.filter(item => isMessageItem(item) && !isNew(item) && !isLive(item) && item.meta.itemDeleted === undefined))
+    items.unshift(...page.filter(item => isMessageItem(item) && !isNew(item) && item.meta.itemLive !== true && item.meta.itemDeleted === undefined))
     if (items.length >= count || page.length < pageSize) return items.slice(-count)
     pagination = {type: "before", chatItemId: page[0].meta.itemId, count: pageSize}
   }
@@ -438,7 +447,7 @@ export function nextChange(changes: Changes, signal: AbortSignal, ms?: number): 
 // spec: spec/architecture.md#messages-reportprogress
 export async function awaitResponses(collected: Collected, deadline: number, idle: number, call: ToolCall): Promise<boolean> {
   for (;;) {
-    const live = collected.items.some(({chatItem}) => isLive(chatItem))
+    const live = withoutPending(collected.items).length < collected.items.length
     const idleEnd = collected.lastAt === undefined || live ? Infinity : collected.lastAt + idle * 1000
     const remaining = Math.min(deadline, idleEnd) - Date.now()
     if (remaining <= 0) return true

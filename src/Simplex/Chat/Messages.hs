@@ -1,6 +1,7 @@
 {-# LANGUAGE DataKinds #-}
 {-# LANGUAGE DeriveAnyClass #-}
 {-# LANGUAGE DuplicateRecordFields #-}
+{-# LANGUAGE FlexibleInstances #-}
 {-# LANGUAGE GADTs #-}
 {-# LANGUAGE KindSignatures #-}
 {-# LANGUAGE LambdaCase #-}
@@ -20,7 +21,7 @@ module Simplex.Chat.Messages where
 
 import Control.Applicative ((<|>))
 import Control.Monad (mfilter, (>=>))
-import Data.Aeson (FromJSON, ToJSON, (.:))
+import Data.Aeson (FromJSON, ToJSON, (.:), (.=))
 import qualified Data.Aeson as J
 import qualified Data.Aeson.Encoding as JE
 import qualified Data.Aeson.TH as JQ
@@ -535,6 +536,7 @@ data CIMeta (c :: ChatType) (d :: MsgDirection) = CIMeta
     itemEdited :: Bool,
     itemTimed :: Maybe CITimed,
     itemLive :: Maybe Bool,
+    itemPartial :: Maybe Bool,
     userMention :: Bool, -- True for messages that mention user or reply to user messages
     priority :: MsgPriority,
     hasLink :: BoolDef,
@@ -553,12 +555,12 @@ type ShowGroupAsSender = Bool
 highPriority :: CIMeta c d -> Bool
 highPriority CIMeta {priority} = priority == MPHigh
 
-mkCIMeta :: ChatItemId -> CIContent d -> Text -> CIStatus d -> Maybe Bool -> Maybe SharedMsgId -> Maybe CIForwardedFrom -> Maybe (CIDeleted c) -> Bool -> Maybe CITimed -> Maybe Bool -> Bool -> MsgPriority -> Bool -> Maybe NominalDiffTime -> UTCTime -> ChatItemTs -> Maybe GroupMemberId -> Bool -> Maybe MsgVerified -> UTCTime -> UTCTime -> CIMeta c d
-mkCIMeta itemId itemContent itemText itemStatus sentViaProxy itemSharedMsgId itemForwarded itemDeleted itemEdited itemTimed itemLive userMention priority hasLink_ editTimeLimit currentTs itemTs forwardedByMember showGroupAsSender msgVerified createdAt updatedAt =
+mkCIMeta :: ChatItemId -> CIContent d -> Text -> CIStatus d -> Maybe Bool -> Maybe SharedMsgId -> Maybe CIForwardedFrom -> Maybe (CIDeleted c) -> Bool -> Maybe CITimed -> Maybe Bool -> Maybe Bool -> Bool -> MsgPriority -> Bool -> Maybe NominalDiffTime -> UTCTime -> ChatItemTs -> Maybe GroupMemberId -> Bool -> Maybe MsgVerified -> UTCTime -> UTCTime -> CIMeta c d
+mkCIMeta itemId itemContent itemText itemStatus sentViaProxy itemSharedMsgId itemForwarded itemDeleted itemEdited itemTimed itemLive itemPartial userMention priority hasLink_ editTimeLimit currentTs itemTs forwardedByMember showGroupAsSender msgVerified createdAt updatedAt =
   let deletable = deletable' itemContent itemDeleted editTimeLimit itemTs currentTs
       editable = deletable && isNothing itemForwarded
       hasLink = BoolDef hasLink_
-   in CIMeta {itemId, itemTs, itemText, itemStatus, sentViaProxy, itemSharedMsgId, itemForwarded, itemDeleted, itemEdited, itemTimed, itemLive, userMention, priority, hasLink, deletable, editable, forwardedByMember, showGroupAsSender, msgVerified, createdAt, updatedAt}
+   in CIMeta {itemId, itemTs, itemText, itemStatus, sentViaProxy, itemSharedMsgId, itemForwarded, itemDeleted, itemEdited, itemTimed, itemLive, itemPartial, userMention, priority, hasLink, deletable, editable, forwardedByMember, showGroupAsSender, msgVerified, createdAt, updatedAt}
 
 deletable' :: CIContent d -> Maybe (CIDeleted c) -> Maybe NominalDiffTime -> UTCTime -> UTCTime -> Bool
 deletable' itemContent itemDeleted editTimeLimit itemTs currentTs =
@@ -607,6 +609,7 @@ dummyMeta itemId ts itemText =
       itemEdited = False,
       itemTimed = Nothing,
       itemLive = Nothing,
+      itemPartial = Nothing,
       userMention = False,
       priority = MPNormal,
       hasLink = BoolDef False,
@@ -1155,16 +1158,19 @@ membersGroupItemStatus :: [(GroupSndStatus, Int)] -> CIStatus 'MDSnd
 membersGroupItemStatus memStatusCounts
   | rcvdOk == total = CISSndRcvd MROk SSPComplete
   | rcvdOk + rcvdBad == total = CISSndRcvd MRBadMsgHash SSPComplete
-  | rcvdBad > 0 = CISSndRcvd MRBadMsgHash SSPPartial
-  | rcvdOk > 0 = CISSndRcvd MROk SSPPartial
+  | rcvdBad + rcvdBadPartial > 0 = CISSndRcvd MRBadMsgHash SSPPartial
+  | rcvdOk + rcvdOkPartial > 0 = CISSndRcvd MROk SSPPartial
   | sent == total = CISSndSent SSPComplete
-  | sent > 0 = CISSndSent SSPPartial
+  | sent + sentPartial > 0 = CISSndSent SSPPartial
   | otherwise = CISSndNew
   where
     total = sum $ map snd memStatusCounts
-    rcvdOk = fromMaybe 0 $ lookup (GSSRcvd MROk) memStatusCounts
-    rcvdBad = fromMaybe 0 $ lookup (GSSRcvd MRBadMsgHash) memStatusCounts
-    sent = fromMaybe 0 $ lookup GSSSent memStatusCounts
+    rcvdOk = fromMaybe 0 $ lookup (GSSRcvd MROk SSPComplete) memStatusCounts
+    rcvdBad = fromMaybe 0 $ lookup (GSSRcvd MRBadMsgHash SSPComplete) memStatusCounts
+    sent = fromMaybe 0 $ lookup (GSSSent SSPComplete) memStatusCounts
+    rcvdOkPartial = fromMaybe 0 $ lookup (GSSRcvd MROk SSPPartial) memStatusCounts
+    rcvdBadPartial = fromMaybe 0 $ lookup (GSSRcvd MRBadMsgHash SSPPartial) memStatusCounts
+    sentPartial = fromMaybe 0 $ lookup (GSSSent SSPPartial) memStatusCounts
 
 data SndCIStatusProgress
   = SSPPartial
@@ -1185,8 +1191,8 @@ data GroupSndStatus
   = GSSNew
   | GSSForwarded
   | GSSInactive
-  | GSSSent
-  | GSSRcvd {msgRcptStatus :: MsgReceiptStatus}
+  | GSSSent {sndProgress :: SndCIStatusProgress}
+  | GSSRcvd {msgRcptStatus :: MsgReceiptStatus, sndProgress :: SndCIStatusProgress}
   | GSSError {agentError :: SndError}
   | GSSWarning {agentError :: SndError}
   | GSSInvalid {text :: Text}
@@ -1201,8 +1207,8 @@ instance StrEncoding GroupSndStatus where
     GSSNew -> "snd_new"
     GSSForwarded -> "snd_forwarded"
     GSSInactive -> "snd_inactive"
-    GSSSent -> "snd_sent complete"
-    GSSRcvd msgRcptStatus -> "snd_rcvd " <> strEncode msgRcptStatus <> " complete"
+    GSSSent sndProgress -> "snd_sent " <> strEncode sndProgress
+    GSSRcvd msgRcptStatus sndProgress -> "snd_rcvd " <> strEncode (msgRcptStatus, sndProgress)
     GSSError sndErr -> "snd_error " <> strEncode sndErr
     GSSWarning sndErr -> "snd_warning " <> strEncode sndErr
     GSSInvalid {} -> "invalid"
@@ -1215,8 +1221,8 @@ instance StrEncoding GroupSndStatus where
           "snd_new" -> pure GSSNew
           "snd_forwarded" -> pure GSSForwarded
           "snd_inactive" -> pure GSSInactive
-          "snd_sent" -> GSSSent <$ " complete"
-          "snd_rcvd" -> GSSRcvd <$> (_strP <* " complete")
+          "snd_sent" -> GSSSent <$> _strP
+          "snd_rcvd" -> GSSRcvd <$> _strP <*> _strP
           "snd_error_auth" -> pure $ GSSError SndErrAuth
           "snd_error" -> GSSError <$> (A.space *> strP)
           "snd_warning" -> GSSWarning <$> (A.space *> strP)
@@ -1230,9 +1236,30 @@ data SndMessage = SndMessage
   { msgId :: MessageId,
     sharedMsgId :: SharedMsgId,
     msgBody :: MsgBody,
-    signedMsg_ :: Maybe SignedMsg
+    signedMsg_ :: Maybe SignedMsg,
+    msgConts :: [SndMessage],
+    sentQuote :: Maybe MsgContent,
+    silent :: Bool
   }
   deriving (Show)
+
+data ItemContinuations (d :: MsgDirection) where
+  RcvContinuations :: {nextParts :: NonEmpty MsgPart, itemMentions :: Map MemberName MsgMention} -> ItemContinuations 'MDRcv
+  SndContinuations :: {blockMsgIds :: NonEmpty MessageId} -> ItemContinuations 'MDSnd
+
+instance FromJSON (ItemContinuations 'MDRcv) where
+  parseJSON = J.withObject "RcvContinuations" $ \o -> RcvContinuations <$> o .: "nextParts" <*> o .: "itemMentions"
+
+instance FromJSON (ItemContinuations 'MDSnd) where
+  parseJSON = J.withObject "SndContinuations" $ \o -> SndContinuations <$> o .: "blockMsgIds"
+
+instance ToJSON (ItemContinuations d) where
+  toJSON = \case
+    RcvContinuations {nextParts, itemMentions} -> J.object ["nextParts" .= nextParts, "itemMentions" .= itemMentions]
+    SndContinuations {blockMsgIds} -> J.object ["blockMsgIds" .= blockMsgIds]
+  toEncoding = \case
+    RcvContinuations {nextParts, itemMentions} -> J.pairs $ "nextParts" .= nextParts <> "itemMentions" .= itemMentions
+    SndContinuations {blockMsgIds} -> J.pairs $ "blockMsgIds" .= blockMsgIds
 
 data NewRcvMessage e = NewRcvMessage
   { chatMsgEvent :: ChatMsgEvent e,

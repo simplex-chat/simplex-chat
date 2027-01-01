@@ -95,7 +95,7 @@
                 "localDisplayName": "cath",
                 "memberCategory": "user",
                 "memberChatVRange": {
-                  "maxVersion": 23,
+                  "maxVersion": 24,
                   "minVersion": 9
                 },
                 "memberContactId": 1,
@@ -161,7 +161,7 @@
                   "localDisplayName": "bob",
                   "memberCategory": "pre",
                   "memberChatVRange": {
-                    "maxVersion": 23,
+                    "maxVersion": 24,
                     "minVersion": 9
                   },
                   "memberContactProfileId": 3,
@@ -240,7 +240,7 @@
                   "localDisplayName": "alice",
                   "memberCategory": "host",
                   "memberChatVRange": {
-                    "maxVersion": 23,
+                    "maxVersion": 24,
                     "minVersion": 9
                   },
                   "memberContactId": 2,
@@ -339,7 +339,7 @@
                   "localDisplayName": "bob",
                   "memberCategory": "pre",
                   "memberChatVRange": {
-                    "maxVersion": 23,
+                    "maxVersion": 24,
                     "minVersion": 9
                   },
                   "memberContactProfileId": 3,
@@ -418,7 +418,7 @@
                   "localDisplayName": "alice",
                   "memberCategory": "host",
                   "memberChatVRange": {
-                    "maxVersion": 23,
+                    "maxVersion": 24,
                     "minVersion": 9
                   },
                   "memberContactId": 2,
@@ -517,7 +517,7 @@
                   "localDisplayName": "bob",
                   "memberCategory": "pre",
                   "memberChatVRange": {
-                    "maxVersion": 23,
+                    "maxVersion": 24,
                     "minVersion": 9
                   },
                   "memberContactProfileId": 3,
@@ -585,7 +585,7 @@
                   "localDisplayName": "alice",
                   "memberCategory": "host",
                   "memberChatVRange": {
-                    "maxVersion": 23,
+                    "maxVersion": 24,
                     "minVersion": 9
                   },
                   "memberContactId": 2,

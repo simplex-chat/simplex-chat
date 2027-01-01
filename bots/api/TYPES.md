@@ -1078,6 +1078,7 @@ GroupLink:
 - itemEdited: bool
 - itemTimed: [CITimed](#citimed)?
 - itemLive: bool?
+- itemPartial: bool?
 - userMention: bool
 - priority: int?
 - hasLink: bool
@@ -3079,10 +3080,12 @@ Inactive:
 
 Sent:
 - type: "sent"
+- sndProgress: [SndCIStatusProgress](#sndcistatusprogress)
 
 Rcvd:
 - type: "rcvd"
 - msgRcptStatus: [MsgReceiptStatus](#msgreceiptstatus)
+- sndProgress: [SndCIStatusProgress](#sndcistatusprogress)
 
 Error:
 - type: "error"

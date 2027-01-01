@@ -547,7 +547,7 @@ struct ChatItemInfoView: View {
                     .foregroundColor(theme.colors.secondary).opacity(0.67)
             }
             let v = Group {
-                let (image, statusColor) = status.statusIcon(theme.colors.secondary, theme.colors.primary)
+                let (image, statusColor) = status.statusIcon(theme.colors.secondary, Color(uiColor: .tertiaryLabel), theme.colors.primary)
                 image.foregroundColor(statusColor)
             }
 

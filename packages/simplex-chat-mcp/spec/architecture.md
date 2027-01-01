@@ -274,6 +274,7 @@ Hooks are bound in [`startAgent`](../src/serve.ts), where `actions` is created: 
 | <a id="messages-followedbyothers"></a>`followedByOthers` | whether an item outside a given block follows an item of a chat: `getChat` after the item, one more item than the block has; true when the read fails |
 | <a id="messages-unreaditems"></a>`unreadItems` | unread items of a chat after its `initial` read, paged |
 | <a id="messages-historyitems"></a>`historyItems` | message items of a chat before an item, or at its end, paged; new and live items, and items with `itemDeleted`, left out |
+| <a id="messages-withoutpending"></a>`withoutPending`, `sameSender` | items without live ones and without partial ones that no later item of their sender follows |
 | <a id="messages-matchingitems"></a>`matchingItems` | the newest message items of a chat whose text contains a given text, before a given item or at the chat's end, up to a count; pages of 100, each `before` the oldest item read, until the count, the chat's start or 10 pages; items with `itemDeleted` left out |
 | <a id="messages-reportprogress"></a>`reportProgress`, `nextChange`, `awaitResponses` | waits |
 | <a id="messages-duration"></a>`duration` | a time rounded to whole milliseconds: `41 ms`, `2.0 s`, `42 s`, `4 min 12 s`, `1 h 5 min`, for the step lines and the end line of the plugin |

@@ -252,7 +252,7 @@
           "activeConn": {
             "agentConnId": "agentConnId",
             "authErrCounter": 0,
-            "connChatVersion": 23,
+            "connChatVersion": 24,
             "connId": 1,
             "connLevel": 0,
             "connStatus": {
@@ -264,7 +264,7 @@
             "entityId": 2,
             "localAlias": "",
             "peerChatVRange": {
-              "maxVersion": 23,
+              "maxVersion": 24,
               "minVersion": 9
             },
             "pqEncryption": true,
@@ -511,7 +511,7 @@
           "activeConn": {
             "agentConnId": "agentConnId",
             "authErrCounter": 0,
-            "connChatVersion": 23,
+            "connChatVersion": 24,
             "connId": 2,
             "connLevel": 0,
             "connStatus": {
@@ -523,7 +523,7 @@
             "entityId": 3,
             "localAlias": "",
             "peerChatVRange": {
-              "maxVersion": 23,
+              "maxVersion": 24,
               "minVersion": 9
             },
             "pqEncryption": true,
@@ -770,7 +770,7 @@
           "activeConn": {
             "agentConnId": "agentConnId",
             "authErrCounter": 0,
-            "connChatVersion": 23,
+            "connChatVersion": 24,
             "connId": 3,
             "connLevel": 0,
             "connStatus": {
@@ -782,7 +782,7 @@
             "entityId": 4,
             "localAlias": "",
             "peerChatVRange": {
-              "maxVersion": 23,
+              "maxVersion": 24,
               "minVersion": 9
             },
             "pqEncryption": true,
@@ -1029,7 +1029,7 @@
               "activeConn": {
                 "agentConnId": "agentConnId",
                 "authErrCounter": 0,
-                "connChatVersion": 23,
+                "connChatVersion": 24,
                 "connId": 1,
                 "connLevel": 0,
                 "connStatus": {
@@ -1041,7 +1041,7 @@
                 "entityId": 2,
                 "localAlias": "",
                 "peerChatVRange": {
-                  "maxVersion": 23,
+                  "maxVersion": 24,
                   "minVersion": 9
                 },
                 "pqEncryption": true,
@@ -1303,7 +1303,7 @@
               "activeConn": {
                 "agentConnId": "agentConnId",
                 "authErrCounter": 0,
-                "connChatVersion": 23,
+                "connChatVersion": 24,
                 "connId": 3,
                 "connLevel": 0,
                 "connStatus": {
@@ -1315,7 +1315,7 @@
                 "entityId": 4,
                 "localAlias": "",
                 "peerChatVRange": {
-                  "maxVersion": 23,
+                  "maxVersion": 24,
                   "minVersion": 9
                 },
                 "pqEncryption": true,

@@ -1952,6 +1952,9 @@ sealed class ChatInfo: SomeChat, NamedChat {
       else -> false
     }
 
+  fun ntfsMentionAdded(prevItem: ChatItem, ci: ChatItem): Boolean =
+    chatSettings?.enableNtfs == Mentions && !prevItem.meta.userMention && ci.meta.userMention && ci.isRcvNew
+
   private val silentNotCounted: Boolean
     get() = chatSettings?.enableNtfs == All
 
@@ -4505,8 +4508,8 @@ sealed class GroupSndStatus {
   @Serializable @SerialName("new") class New: GroupSndStatus()
   @Serializable @SerialName("forwarded") class Forwarded: GroupSndStatus()
   @Serializable @SerialName("inactive") class Inactive: GroupSndStatus()
-  @Serializable @SerialName("sent") class Sent: GroupSndStatus()
-  @Serializable @SerialName("rcvd") class Rcvd(val msgRcptStatus: MsgReceiptStatus): GroupSndStatus()
+  @Serializable @SerialName("sent") class Sent(val sndProgress: SndCIStatusProgress = SndCIStatusProgress.Complete): GroupSndStatus()
+  @Serializable @SerialName("rcvd") class Rcvd(val msgRcptStatus: MsgReceiptStatus, val sndProgress: SndCIStatusProgress = SndCIStatusProgress.Complete): GroupSndStatus()
   @Serializable @SerialName("error") class Error(val agentError: SndError): GroupSndStatus()
   @Serializable @SerialName("warning") class Warning(val agentError: SndError): GroupSndStatus()
   @Serializable @SerialName("invalid") class Invalid(val text: String): GroupSndStatus()
@@ -4520,9 +4523,15 @@ sealed class GroupSndStatus {
       is New -> MR.images.ic_more_horiz to metaColor
       is Forwarded -> MR.images.ic_chevron_right_2 to metaColor
       is Inactive -> MR.images.ic_person_off to metaColor
-      is Sent -> MR.images.ic_check_filled to metaColor
+      is Sent -> when (this.sndProgress) {
+        SndCIStatusProgress.Complete -> MR.images.ic_check_filled to metaColor
+        SndCIStatusProgress.Partial -> MR.images.ic_check_filled to paleMetaColor
+      }
       is Rcvd -> when(this.msgRcptStatus) {
-        MsgReceiptStatus.Ok -> MR.images.ic_double_check to metaColor
+        MsgReceiptStatus.Ok -> when (this.sndProgress) {
+          SndCIStatusProgress.Complete -> MR.images.ic_double_check to metaColor
+          SndCIStatusProgress.Partial -> MR.images.ic_double_check to paleMetaColor
+        }
         MsgReceiptStatus.BadMsgHash -> MR.images.ic_double_check to Color.Red
       }
       is Error -> MR.images.ic_close to Color.Red
