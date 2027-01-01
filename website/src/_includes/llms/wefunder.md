@@ -12,7 +12,7 @@ For most of human history, conversations were private by default, and the commun
 
 SimpleX is the first and the only messaging network without any user identifiers – no phone numbers or usernames, not even random numbers. No one, including the servers, can see who talks to whom.
 
-No paid marketing. Hundreds of community publications. Over 3 million downloads. About 600,000 monthly users. $650,000 user donations. Over 1,000 community servers. Three security audits by Trail of Bits, the last to be published.
+No paid marketing. Hundreds of community publications. Over 3 million downloads. About 600,000 monthly users. $650,000 user donations. Over 1,000 community servers. Three security audits by Trail of Bits, the last in November 2026.
 
 Why now? Accelerating surveillance and deplatforming, and the rise of AI agents may increase demand for identity-free messaging that no other network can provide.
 
@@ -60,7 +60,7 @@ SimpleX Chat also enables public groups and channels, where owners fully control
 
 Every conversation in SimpleX Chat has its own network address, removing the need for any user IDs on the network. There is no user data on the servers that could be breached or sold – all user data exists only on user devices.
 
-SimpleX software is open-source and based on open protocols. It was audited by Trail of Bits in 2022, 2024, and 2026 (will be published soon).
+SimpleX software is open-source and based on open protocols. It was audited by Trail of Bits in 2022, 2024, and [November 2026](https://simplex.chat/blog/20261121-simplex-chat-security-audit-trail-of-bits-security-process.md).
 
 ### 600,000+ users – organic growth
 
