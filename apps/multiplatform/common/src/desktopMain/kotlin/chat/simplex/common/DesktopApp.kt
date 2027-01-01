@@ -26,7 +26,9 @@ import dev.icerock.moko.resources.compose.painterResource
 import dev.icerock.moko.resources.compose.stringResource
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
+import java.awt.Desktop
 import java.awt.Frame
+import java.awt.desktop.AppReopenedListener
 import java.awt.event.WindowEvent
 import java.awt.event.WindowFocusListener
 import java.io.File
@@ -117,6 +119,7 @@ fun reloadUi(): Boolean {
   VideoPlayerHolder.stopAll()
   chatModel.controller.handOffForReload()
   handOffSingleInstance()
+  removeReopenHandler()
   uiReloadRequested = true
   simplexWindowState.reloading.value = true
   return true
@@ -313,7 +316,24 @@ fun showWindow() {
     toFront()
     requestFocus()
     if (desktopPlatform.isLinux()) requestX11Activation(this)
+    // toFront() does not activate the app on macOS, so the window stayed behind the active app's windows
+    if (desktopPlatform.isMac()) Desktop.getDesktop().requestForeground(true)
   }
+}
+
+private val reopenListener = AppReopenedListener { showWindow() }
+
+// macOS sends a reopen event on a Dock click; without a listener the JDK drops it and no window is shown
+fun installReopenHandler() {
+  if (!Desktop.isDesktopSupported()) return
+  val desktop = Desktop.getDesktop()
+  if (!desktop.isSupported(Desktop.Action.APP_EVENT_REOPENED)) return
+  desktop.addAppEventListener(reopenListener)
+}
+
+// The JDK adds listeners, so after a UI reload it would keep this one and the old UI's classes with it
+private fun removeReopenHandler() {
+  if (desktopPlatform.isMac() && Desktop.isDesktopSupported()) Desktop.getDesktop().removeAppEventListener(reopenListener)
 }
 
 class SimplexWindowState {

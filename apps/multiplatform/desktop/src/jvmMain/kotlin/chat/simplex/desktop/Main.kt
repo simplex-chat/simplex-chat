@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.*
 import chat.simplex.common.acquireSingleInstance
 import chat.simplex.common.installOpenUriHandler
+import chat.simplex.common.installReopenHandler
 import chat.simplex.common.linkFromArgs
 import chat.simplex.common.reloadUiOrAlert
 import chat.simplex.common.model.ChatController.appPrefs
@@ -57,6 +58,7 @@ private fun startUi(args: Array<String>) {
     // first AWT init, a known startup failure cause (#4146); later crashes go to showApp's WindowExceptionHandler.
     if (desktopPlatform.isMac()) {
       installOpenUriHandler()
+      installReopenHandler()
       keepConfirmedUiUpdateOnQuit()
     }
     showApp()

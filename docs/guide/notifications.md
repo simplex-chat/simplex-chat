@@ -98,7 +98,8 @@ system tray. The first time you close the window, the app asks **Minimize to
 tray?** with **Close the app** and **Minimize to tray**. Messages are not
 received after the app is closed. The tray icon shows a dot when there are
 unread messages, and its tooltip shows how many. Its menu has **Show SimpleX**
-and **Quit SimpleX**. **Close to tray** is available when the system has a tray.
+and **Quit SimpleX**. On macOS, clicking SimpleX in the Dock also shows the
+window. **Close to tray** is available when the system has a tray.
 
 ## Notifications and the database passphrase
 
