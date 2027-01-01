@@ -57,6 +57,7 @@ import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Data.Type.Equality
 import qualified Data.UUID as UUID
 import qualified Data.UUID.V4 as V4
+import Network.Socket (HostName)
 import Simplex.Chat.Library.Subscriber
 import Crypto.Random (ChaChaDRG)
 import Simplex.Messaging.Session (SessionVar (..), withGetSessVar')
@@ -125,6 +126,7 @@ import Simplex.Messaging.Crypto.File (CryptoFile (..), CryptoFileArgs (..))
 import qualified Simplex.Messaging.Crypto.File as CF
 import Simplex.Messaging.Crypto.Ratchet (E2ERatchetParamsUri (..), InitialKeys (..), PQEncryption (..), PQSupport (..), data IKPQOff, data IKPQOn, data PQSupportOff, data PQSupportOn)
 import Simplex.Messaging.Encoding
+import qualified Simplex.Messaging.Encoding.Builder as BB
 import Simplex.Messaging.Encoding.String
 import Simplex.Messaging.Parsers (base64P)
 import Simplex.Messaging.Protocol (AProtoServerWithAuth (..), AProtocolType (..), ErrorType (NAME), MsgFlags (..), NamePricing (..), NameRecord (..), NameRegistration (..), NameReservedReason (..), NameResponse (..), NtfServer, ProtoServerWithAuth (..), ProtocolServer, ProtocolType (..), ProtocolTypeI (..), SProtocolType (..), SubscriptionMode (..), USDCents (..), UserProtocol, userProtocol)
@@ -132,7 +134,7 @@ import qualified Simplex.Messaging.Protocol as SMP
 import Simplex.Messaging.ServiceScheme (ServiceScheme (..))
 import Simplex.Messaging.SystemTime (SystemSeconds, getSystemSeconds, roundedToUTCTime)
 import qualified Simplex.Messaging.TMap as TM
-import Simplex.Messaging.Transport.Client (defaultSocksProxyWithAuth)
+import Simplex.Messaging.Transport.Client (TransportHost (..), defaultSocksProxyWithAuth)
 import Simplex.Messaging.Util
 import Simplex.Messaging.Version
 import Simplex.RemoteControl.Invitation (RCInvitation (..), RCSignedInvitation (..))
@@ -280,7 +282,7 @@ startChatController mainApp enableSndFiles serviceRequests = do
           startXFTP xftpStartWorkers
           void $ forkIO $ startFilesToReceive users
           startDeliveryWorkers
-          startRelayRequestWorker_
+          when (any (\User {userChatRelay} -> isTrue userChatRelay) users) startRelayRequestWorker_
           startCleanupManager
           mapM_ startBadgeWork users
           startStoreReceiptWorkers users
@@ -830,9 +832,9 @@ processChatCommand cxt nm = \case
       cci <- withFastStore $ \db -> getDirectCIWithReactions db user ct itemId
       currentTs <- liftIO getCurrentTime
       case cci of
-        CChatItem SMDSnd ci@ChatItem {meta = meta@CIMeta {itemSharedMsgId, itemTimed, itemLive, priority}, content = ciContent} -> do
+        CChatItem SMDSnd ci@ChatItem {meta = meta@CIMeta {itemSharedMsgId, itemTimed, itemLive, priority}, content = ciContent, file} -> do
           case (ciContent, itemSharedMsgId, sndItemEditable (userEditTimeLimit $ DirectChat ct) currentTs ci) of
-            (CISndMsgContent oldMC, Just itemSharedMId, True) -> do
+            (CISndMsgContent oldMC, Just itemSharedMId, True) | allowedContentUpdate oldMC mc file -> do
               let changed = mc /= oldMC
                   priority' = allowedPriority False priority_
               if changed || fromMaybe False itemLive || priority' /= priority
@@ -858,11 +860,12 @@ processChatCommand cxt nm = \case
         else do
           -- TODO [knocking] check chat item scope?
           (cci, itemScopeInfo) <- withFastStore $ \db -> (,) <$> getGroupCIWithReactions db user gInfo itemId <*> getGroupChatScopeInfoForItem db cxt user gInfo itemId
+          when (isNothing itemScopeInfo) $ assertUserGroupRole gInfo GRAuthor
           currentTs <- liftIO getCurrentTime
           case cci of
-            CChatItem SMDSnd ci@ChatItem {meta = meta@CIMeta {itemSharedMsgId, itemTimed, itemLive, showGroupAsSender, msgVerified, priority}, content = ciContent} -> do
+            CChatItem SMDSnd ci@ChatItem {meta = meta@CIMeta {itemSharedMsgId, itemTimed, itemLive, showGroupAsSender, msgVerified, priority}, content = ciContent, file} -> do
               case (ciContent, itemSharedMsgId, sndItemEditable (memberEditTimeLimit (memberRole' membership) gInfo) currentTs ci) of
-                (CISndMsgContent oldMC, Just itemSharedMId, True) -> do
+                (CISndMsgContent oldMC, Just itemSharedMId, True) | allowedContentUpdate oldMC mc file -> do
                   chatScopeInfo <- mapM (getChatScopeInfo cxt user) scope
                   recipients <- getGroupRecipients cxt user gInfo chatScopeInfo groupKnockingVersion
                   let changed = mc /= oldMC
@@ -989,8 +992,7 @@ processChatCommand cxt nm = \case
   APIDeleteMemberChatItem gId itemIds -> withUser $ \user -> withGroupLock "deleteChatItem" gId $ do
     (g@(GIK gInfo _), items) <- getCommandGroupChatItems user gId itemIds
     -- TODO [knocking] check scope is Nothing for all items? (prohibit moderation in support chats?)
-    ms <- withFastStore' $ \db -> getGroupMembers db cxt user gInfo
-    let recipients = filter memberCurrent ms
+    recipients <- withFastStore' $ \db -> getGroupCurrentMembers db cxt user gInfo
     deletions <- delGroupChatItemsForMembers user g Nothing recipients items
     pure $ CRChatItemsDeleted user deletions True False
   APIArchiveReceivedReports gId -> withUser $ \user -> withFastStore $ \db -> do
@@ -1287,7 +1289,7 @@ processChatCommand cxt nm = \case
         ownerSig <-
           pure signingKeys $>>= \memberPrivKey ->
             mkLinkOwnerSig memberPrivKey groupLink (Just memberId) <$$> shareChatBinding user toSendRef
-        let text = safeDecodeUtf8 $ strEncode groupLink
+        let text = safeDecodeUtf8 $ strEncodeBytes groupLink
         pure $ CRChatMsgContent user MCChat {text, chatLink = MCLGroup groupLink gp, ownerSig}
   APIShareChatMsgContent _ _ -> throwCmdError "sharing is only supported for public groups"
   APIShareMyAddress toSendRef -> withUser $ \user -> do
@@ -1301,7 +1303,7 @@ processChatCommand cxt nm = \case
             mkLinkOwnerSig privKey connLink Nothing <$$> shareChatBinding user toSendRef
         let business = businessAddress addressSettings
             profile = userProfileDirect user Nothing Nothing True
-            text = safeDecodeUtf8 $ strEncode connLink
+            text = safeDecodeUtf8 $ strEncodeBytes connLink
         pure $ CRChatMsgContent user MCChat {text, chatLink = MCLContact {connLink, profile, business}, ownerSig}
   APIUserRead userId -> withUserId userId $ \user -> withFastStore' (`setUserChatsRead` user) >> ok user
   UserRead -> withUser $ \User {userId} -> processChatCommand cxt nm $ APIUserRead userId
@@ -1563,7 +1565,7 @@ processChatCommand cxt nm = \case
       rejectCReq user = do
         cReq@UserContactRequest {agentInvitationId = AgentInvId invId, contactId_} <-
           withFastStore $ \db -> getContactRequest db user connReqId
-        withAgent $ \a -> rejectContact a NRMInteractive (aUserId user) invId (if notify then Just (strEncode CRRUserRejected) else Nothing)
+        withAgent $ \a -> rejectContact a NRMInteractive (aUserId user) invId (if notify then Just (strEncodeBytes CRRUserRejected) else Nothing)
         ct_ <-
           withFastStore $ \db -> do
             ct_ <- forM contactId_ $ \contactId -> do
@@ -1782,7 +1784,7 @@ processChatCommand cxt nm = \case
       aUserServer :: AProtoServerWithAuth -> CM (AUserServer p)
       aUserServer (AProtoServerWithAuth p' srv) = case testEquality p p' of
         Just Refl -> pure $ AUS SDBNew $ newUserServer srv
-        Nothing -> throwCmdError $ "incorrect server protocol: " <> B.unpack (strEncode srv)
+        Nothing -> throwCmdError $ "incorrect server protocol: " <> B.unpack (strEncodeBytes srv)
   APITestProtoServer userId srv@(AProtoServerWithAuth _ server) -> withUserId userId $ \user -> do
     r <- lift $ withAgent' $ \a -> testProtocolServer a nm (aUserId user) server
     pure $ uncurry (CRServerTestResult user srv) $ either ((,Nothing) . Just) (Nothing,) r
@@ -3107,6 +3109,8 @@ processChatCommand cxt nm = \case
         throwCmdError "only the group owner can change moderator and admin roles"
       when (useRelays' gInfo && isRosterRole newRole && finalPrivilegedCount > maxGroupRosterSize) $
         throwCmdError $ "the number of members, moderators and admins would exceed the limit of " <> show maxGroupRosterSize
+      when (useRelays' gInfo && isRosterRole newRole && any (not . validMemberId . memberId') (invitedMems <> currentMems)) $
+        throwCmdError "member ID is too long for this role"
       (errs1, changed1) <- changeRoleInvitedMems user (GIK gInfo gks) invitedMems
       let doBumpRoster = useRelays' gInfo && memberRole' (membership gInfo) == GROwner && anyRosterChange
       -- roster (with the change projected in) before the delta, so a relay stores the blob at this version before forwarding the delta
@@ -3545,7 +3549,7 @@ processChatCommand cxt nm = \case
     pure $ CRMemberContactAccepted user ct'
     where
       connectMemberContact user gInfo mConn Contact {activeConn} GroupDirectInvitation {groupDirectInvLink = cReq} =
-        withInvitationLock "connect" (strEncode cReq) $ do
+        withInvitationLock "connect" (strEncodeBytes cReq) $ do
           subMode <- chatReadVar subscriptionMode
           case activeConn of
             -- Nothing is legacy branch for exisiting contacts without prepared connection;
@@ -3804,10 +3808,10 @@ processChatCommand cxt nm = \case
   SwitchRemoteHost rh_ -> CRCurrentRemoteHost <$> switchRemoteHost rh_
   StartRemoteHost rh_ ca_ bp_ -> do
     (localAddrs, remoteHost_, inv@RCSignedInvitation {invitation = RCInvitation {port}}) <- startRemoteHost rh_ ca_ bp_
-    pure CRRemoteHostStarted {remoteHost_, invitation = decodeLatin1 $ strEncode inv, ctrlPort = show port, localAddrs}
+    pure CRRemoteHostStarted {remoteHost_, invitation = decodeLatin1 $ strEncodeBytes inv, ctrlPort = show port, localAddrs}
   StopRemoteHost rh_ -> closeRemoteHost rh_ >> ok_
   DeleteRemoteHost rh -> deleteRemoteHost rh >> ok_
-  StoreRemoteFile rh encrypted_ localPath -> CRRemoteFileStored rh <$> storeRemoteFile rh encrypted_ localPath
+  StoreRemoteFile rh encrypted_ localFile -> CRRemoteFileStored rh <$> storeRemoteFile rh encrypted_ localFile
   GetRemoteFile rh rf -> getRemoteFile rh rf >> ok_
   ConnectRemoteCtrl inv -> withUser_ $ do
     (remoteCtrl_, ctrlAppInfo) <- connectRemoteCtrlURI inv
@@ -3974,7 +3978,7 @@ processChatCommand cxt nm = \case
       _ -> throwCmdError "not supported"
     connectViaInvitation :: User -> IncognitoEnabled -> CreatedLinkInvitation -> Maybe ContactId -> CM (Connection, Maybe Profile)
     connectViaInvitation user@User {userId} incognito (CCLink cReq@(CRInvitationUri crData e2e) sLnk_) contactId_ =
-      withInvitationLock "connect" (strEncode cReq) $ do
+      withInvitationLock "connect" (strEncodeBytes cReq) $ do
         subMode <- chatReadVar subscriptionMode
         lift (withAgent' (`connRequestAgentVersion` cReq)) >>= \case
           Nothing -> throwChatError CEInvalidConnReq
@@ -4011,7 +4015,7 @@ processChatCommand cxt nm = \case
                   CRInvitationUri crData {crScheme = simplexChat} e2e
                 )
     connectViaContact :: User -> Maybe PreparedChatEntity -> IncognitoEnabled -> CreatedLinkContact -> Maybe SharedMsgId -> Maybe (SharedMsgId, MsgContent) -> CM ConnectViaContactResult
-    connectViaContact user@User {userId} preparedEntity_ incognito (CCLink cReq@(CRContactUri crData@ConnReqUriData {crClientData} e2e) sLnk) welcomeSharedMsgId msg_ = withInvitationLock "connectViaContact" (strEncode cReq) $ do
+    connectViaContact user@User {userId} preparedEntity_ incognito (CCLink cReq@(CRContactUri crData@ConnReqUriData {crClientData} e2e) sLnk) welcomeSharedMsgId msg_ = withInvitationLock "connectViaContact" (strEncodeBytes cReq) $ do
       let groupLinkId = crClientData >>= decodeJSON >>= \(CRDataGroup gli) -> Just gli
       -- groupLinkId is Nothing for business chats
       when (isJust msg_ && isJust groupLinkId) $ throwChatError CEConnReqMessageProhibited
@@ -4078,7 +4082,7 @@ processChatCommand cxt nm = \case
     connectContactViaAddress :: User -> IncognitoEnabled -> Contact -> CreatedLinkContact -> CM ChatResponse
     connectContactViaAddress user@User {userId} incognito ct@Contact {contactId, activeConn} (CCLink cReq shortLink) = do
       checkLinkNotice cReq
-      withInvitationLock "connectContactViaAddress" (strEncode cReq) $
+      withInvitationLock "connectContactViaAddress" (strEncodeBytes cReq) $
         case activeConn of
           Nothing -> do
             let pqSup = PQSupportOn
@@ -4355,7 +4359,7 @@ processChatCommand cxt nm = \case
       let msgMemIds = itemsMsgMemIds gInfo items
           -- moderation deletes always sign (attributable; avoids the catch-up-moderator divergence)
           signedEvents = L.nonEmpty $ map (\(msgId, memId) -> let evt = XMsgDel msgId memId (toMsgScope gInfo <$> chatScopeInfo) False in (groupMsgSigning True g evt, evt)) msgMemIds
-      mapM_ (sendGroupSignedMessages_ gInfo ms MsgFlags {notification = hasNotification XMsgDel_}) signedEvents
+      mapM_ (sendGroupSignedMessages_ (Just maxEncodedMsgLength) gInfo ms MsgFlags {notification = hasNotification XMsgDel_}) signedEvents
       delGroupChatItems user gInfo chatScopeInfo items True
       where
         assertDeletable :: GroupInfo -> [CChatItem 'CTGroup] -> CM ()
@@ -4986,18 +4990,18 @@ processChatCommand cxt nm = \case
     serverShortLink = \case
       CSLInvitation _ srv lnkId linkKey -> CSLInvitation SLSServer srv lnkId linkKey
       CSLContact _ ct srv linkKey -> CSLContact SLSServer ct srv linkKey
-    mkLinkOwnerSig :: ConnectionModeI m => C.PrivateKeyEd25519 -> ConnShortLink m -> Maybe MemberId -> (ChatBinding, ByteString) -> LinkOwnerSig
+    mkLinkOwnerSig :: ConnectionModeI m => C.PrivateKeyEd25519 -> ConnShortLink m -> Maybe MemberId -> (ChatBinding, SizedBuilder) -> LinkOwnerSig
     mkLinkOwnerSig privKey connLink ownerMemberId (cbTag, bindingData) =
       let ownerId = (\MemberId {unMemberId} -> B64UrlByteString unMemberId) <$> ownerMemberId
-          cb = encodeChatBinding cbTag bindingData
-          ownerSig = C.sign' privKey $ cb <> smpEncode connLink
+          cb = buildBytes $ encodeChatBinding cbTag bindingData
+          ownerSig = C.sign' privKey . buildBytes $ BB.bytes cb <> smpEncode connLink
        in LinkOwnerSig {ownerId, chatBinding = B64UrlByteString cb, ownerSig}
-    shareChatBinding :: User -> SendRef -> CM (Maybe (ChatBinding, ByteString))
+    shareChatBinding :: User -> SendRef -> CM (Maybe (ChatBinding, SizedBuilder))
     shareChatBinding u = \case
       SRDirect contactId -> do
         ct <- withFastStore $ \db -> getContact db cxt u contactId
         forM (contactConn ct) $ \conn ->
-          (CBDirect,) . codeAD <$> withAgent (`getConnectionVerifyCodes` aConnId conn)
+          (CBDirect,) . BB.bytes . codeAD <$> withAgent (`getConnectionVerifyCodes` aConnId conn)
       SRGroup toGroupId _ asGroup -> do
         GroupInfo {groupProfile = GroupProfile {publicGroup}, membership = m} <- withFastStore $ \db -> getGroupInfo db cxt u toGroupId
         pure $ mkBinding m <$> publicGroup
@@ -5008,7 +5012,7 @@ processChatCommand cxt nm = \case
     verifyLinkOwner :: ConnectionModeI m => C.PublicKeyEd25519 -> [OwnerAuth] -> ConnShortLink m -> Maybe LinkOwnerSig -> Maybe OwnerVerification
     verifyLinkOwner rootKey owners connLink =
       fmap $ \LinkOwnerSig {ownerId, chatBinding = B64UrlByteString bindingBytes, ownerSig} ->
-        let signedData = bindingBytes <> smpEncode connLink
+        let signedData = buildBytes $ BB.bytes bindingBytes <> smpEncode connLink
             findOwner (B64UrlByteString oId) = find (\OwnerAuth {ownerId = oId'} -> oId' == oId) owners
          in case maybe (Just rootKey) (fmap ownerKey . findOwner) ownerId of
               Nothing -> OVFailed "unknown owner"
@@ -5433,7 +5437,7 @@ verifyEntityDomain user nm nameType SimplexDomainClaim {domain = StrJSON domain,
             Just (StrJSON oid) -> ownerKey <$> find (\OwnerAuth {ownerId} -> ownerId == oid) owners
       pure $ maybe False (\k -> C.verify' k signature proofPayload) ownerKey_
       where
-        proofPayload = strEncode (Str "simplex_domain_v1", presHeader, domain, ct, srv, key)
+        proofPayload = strEncodeBytes (Str "simplex_domain_v1", presHeader, domain, ct, srv, key)
 
 data ConnectViaContactResult
   = CVRConnectedContact Contact
@@ -6204,7 +6208,7 @@ derivedBadgeAlert now p@UserBadgePurchase {purchaseKind, shown} shownCred b = ca
   where
     endsAt = L.paidThrough b
     issueFailed = (\BadgeIssueError {failedSince} -> alertOf BAIssueFailed failedSince) <$> shownIssueError now p shownCred
-    alertOf kind date = BadgeAlert {kind, episode = safeDecodeUtf8 $ strEncode date, date, price = Nothing}
+    alertOf kind date = BadgeAlert {kind, episode = safeDecodeUtf8 $ strEncodeBytes date, date, price = Nothing}
 
 -- | Only an annual plan is reminded of: with no way to turn reminders off, a monthly one would come every month.
 renewalReminderAt :: BadgeSubscription -> StatementEntry -> Maybe UTCTime
@@ -6779,30 +6783,43 @@ runRelayGroupLinkChecks user = do
   where
     checkRelayServedGroups = do
       cxt <- chatStoreCxt
+      ChatConfig {ownServerDomains, relayChecksConcurrency} <- asks config
       relayGroups <- withStore $ \db -> getRelayServedGroups db cxt user
-      forM_ relayGroups $ \g@(GIK gInfo@GroupInfo {groupProfile = gp} _) -> flip catchAllErrors eToView $ do
+      pooledForConcurrentlyN_ relayChecksConcurrency relayGroups $ \g@(GIK gInfo@GroupInfo {groupProfile = gp, relayOwnStatus} _) -> flip catchAllErrors eToView $ do
         case publicGroup gp of
-          Just PublicGroupProfile {groupLink = sLnk} -> do
-            (_, ContactLinkData _ UserContactData {relays = relayLinks}, _, _) <-
-              getShortLinkConnReq' NRMBackground user sLnk
-            gLink_ <- withStore' $ \db -> runExceptT $ getGroupLink db user gInfo
-            case gLink_ of
-              Right GroupLink {connLinkContact = CCLink _ (Just ourLink)} ->
-                if ourLink `elem` relayLinks
-                  then do
-                    -- TODO [relays] emit event to UI when relay own status promoted to RSActive
-                    -- CEvtGroupRelayUpdated requires GroupRelay (owner-side), not available on relay side
-                    void $ withStore' $ \db -> updateRelayOwnStatus_ db gInfo RSActive
-                  else void $ withStore' $ \db -> updateRelayOwnStatusFromTo db gInfo RSActive RSInactive
-              _ -> pure ()
+          Just PublicGroupProfile {groupLink = sLnk} ->
+            tryAllErrors (getShortLinkConnReq' NRMBackground user sLnk) >>= \case
+              Right (_, ContactLinkData _ UserContactData {relays = relayLinks}, _, _) -> do
+                gLink_ <- withStore' $ \db -> runExceptT $ getGroupLink db user gInfo
+                case gLink_ of
+                  Right GroupLink {connLinkContact = CCLink _ (Just ourLink)} ->
+                    if ourLink `elem` relayLinks
+                      then do
+                        -- TODO [relays] emit event to UI when relay own status promoted to RSActive
+                        -- CEvtGroupRelayUpdated requires GroupRelay (owner-side), not available on relay side
+                        unless (relayOwnStatus == Just RSActive) $ withStore' $ \db -> updateRelayOwnStatus_ db gInfo RSActive
+                      else void $ withStore' $ \db -> updateRelayOwnStatusFromTo db gInfo [RSActive, RSLinkBlocked, RSLinkAuth] RSInactive
+                  _ -> pure ()
+              Left e -> case linkErrorStatus e of
+                Just status | ownServerLink ownServerDomains sLnk -> unless (relayOwnStatus == Just status) $ withStore' $ \db -> updateRelayOwnStatus_ db gInfo status
+                _ -> throwError e
           _ -> pure ()
         sendRelayCapIfNeeded user g
+    ownServerLink :: [HostName] -> ShortLinkContact -> Bool
+    ownServerLink ownDomains = \case
+      CSLContact _ _ (SMP.SMPServer (THDomainName h :| _) _ _) _ -> any (\d -> h == d || ('.' : d) `isSuffixOf` h) ownDomains
+      _ -> False
+    linkErrorStatus = \case
+      ChatErrorAgent {agentError = SMP _ SMP.AUTH} -> Just RSLinkAuth
+      ChatErrorAgent {agentError = SMP _ (SMP.BLOCKED _)} -> Just RSLinkBlocked
+      _ -> Nothing
     checkRelayInactiveGroups = do
       cxt <- chatStoreCxt
       ttl <- asks (relayInactiveTTL . config)
       inactiveGroups <- withStore' $ \db -> getRelayInactiveGroups db cxt user ttl
-      forM_ inactiveGroups $ \gInfo -> flip catchAllErrors eToView $
+      forM_ inactiveGroups $ \gInfo@GroupInfo {relayOwnStatus} -> flip catchAllErrors eToView $ do
         deleteGroupConnections user gInfo False
+        when (relayOwnStatus == Just RSLinkAuth) $ withStore' $ \db -> updateRelayOwnStatus_ db gInfo RSInactive
 
 expireChatItems :: User -> Int64 -> Bool -> CM ()
 expireChatItems user@User {userId} globalTTL sync = do
@@ -7264,7 +7281,7 @@ chatCommandP =
       "/start remote host " *> (StartRemoteHost <$> ("new" $> Nothing <|> (Just <$> ((,) <$> A.decimal <*> (" multicast=" *> onOffP <|> pure False)))) <*> optional (A.space *> rcCtrlAddressP) <*> optional (" port=" *> A.decimal)),
       "/stop remote host " *> (StopRemoteHost <$> ("new" $> RHNew <|> RHId <$> A.decimal)),
       "/delete remote host " *> (DeleteRemoteHost <$> A.decimal),
-      "/store remote file " *> (StoreRemoteFile <$> A.decimal <*> optional (" encrypt=" *> onOffP) <* A.space <*> filePath),
+      "/store remote file " *> (StoreRemoteFile <$> A.decimal <*> optional (" encrypt=" *> onOffP) <* A.space <*> cryptoFileP),
       "/get remote file " *> (GetRemoteFile <$> A.decimal <* A.space <*> jsonP),
       ("/connect remote ctrl " <|> "/crc ") *> (ConnectRemoteCtrl <$> strP),
       "/find remote ctrl" $> FindKnownRemoteCtrl,
@@ -7429,7 +7446,7 @@ chatCommandP =
     stringP = T.unpack . safeDecodeUtf8 <$> A.takeByteString
     filePath = stringP
     cryptoFileP = do
-      cfArgs <- optional $ CFArgs <$> (" key=" *> strP <* A.space) <*> (" nonce=" *> strP)
+      cfArgs <- optional $ CFArgs <$> ("key=" *> strP <* A.space) <*> ("nonce=" *> strP <* A.space)
       path <- filePath
       pure $ CryptoFile path cfArgs
     connMsgsP = L.fromList <$> connMsgP `A.sepBy1'` A.char ','

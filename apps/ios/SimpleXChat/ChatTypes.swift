@@ -3376,6 +3376,8 @@ public enum RelayStatus: String, Decodable, Equatable, Hashable {
     case active
     case inactive
     case rejected
+    case linkBlocked
+    case linkAuth
 }
 
 public struct RelayProfile: Codable, Equatable, Hashable {
@@ -3452,6 +3454,8 @@ extension RelayStatus {
         case .active: "active"
         case .inactive: "inactive"
         case .rejected: "rejected"
+        case .linkBlocked: "link blocked"
+        case .linkAuth: "link error"
         }
     }
 }
@@ -4196,6 +4200,7 @@ public struct ChatItem: Identifiable, Decodable, Hashable {
     public func autoReceiveFile() -> CIFile? {
         if let file = file,
            let mc = content.msgContent,
+           meta.itemDeleted == nil,
            privacyAcceptImagesGroupDefault.get(),
            (mc.isImage && file.fileSize <= MAX_IMAGE_SIZE_AUTO_RCV)
             || (mc.isVideo && file.fileSize <= MAX_VIDEO_SIZE_AUTO_RCV)
@@ -6098,7 +6103,7 @@ public enum Format: Decodable, Equatable, Hashable {
     case simplexLink(showText: String?, linkType: SimplexLinkType, simplexUri: String, smpHosts: [String])
     case simplexName(nameInfo: SimplexNameInfo)
     case chainAddressLink(showText: String?, chainAddress: ChainAddress, shortAddress: String, amount: String?, walletUri: String)
-    case command(commandStr: String)
+    case command(commandStr: String, edit: Bool)
     case mention(memberName: String)
     case modal(modalName: String, text: String)
     case email

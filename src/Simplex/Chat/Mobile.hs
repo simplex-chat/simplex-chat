@@ -305,6 +305,8 @@ mobileChatOpts dbOptions tbqSize =
             deviceName = Nothing,
             chatRelay = False,
             webPreviewConfig = Nothing,
+            ownServerDomains = [],
+            relayChecksConcurrency = 8,
             chatRelayServer = Nothing,
             headless = False,
             highlyAvailable = False,
@@ -353,8 +355,8 @@ chatMigrateInitKey chatDbOpts keepKey confirm backgroundMode queueSize = runExce
   unless (queueSize > 0) $ throwError DBMInvalidQueueSize
   confirmMigrations <- liftEitherWith (const DBMInvalidConfirmation) $ strDecode $ B.pack confirm
   let migrationConfig = MigrationConfig confirmMigrations (Just "")
-  chatStore <- migrate createChatStore (toDBOpts chatDbOpts chatSuffix keepKey chatDBFunctions) migrationConfig
-  agentStore <- migrate createAgentStore (toDBOpts chatDbOpts agentSuffix keepKey []) migrationConfig `closeOnError` [chatStore]
+  chatStore <- migrate createChatStore (toDBOpts chatDbOpts chatSuffix keepKey chatDBFunctions $ not backgroundMode) migrationConfig
+  agentStore <- migrate createAgentStore (toDBOpts chatDbOpts agentSuffix keepKey [] $ not backgroundMode) migrationConfig `closeOnError` [chatStore]
   ExceptT (initialize chatStore ChatDatabase {chatStore, agentStore}) `closeOnError` [chatStore, agentStore]
   where
     a `closeOnError` stores = a `catchAllErrors` \e -> liftIO (mapM_ closeDBStore stores) >> throwError e
@@ -424,15 +426,19 @@ chatParseServer = J.encode . toServerAddress . strDecode
          in ParsedServerAddress (Just ServerAddress {serverProtocol = AProtocolType protocol, hostnames = L.map enc host, port, keyHash = enc kh, basicAuth}) ""
       Left e -> ParsedServerAddress Nothing e
     enc :: StrEncoding a => a -> String
-    enc = B.unpack . strEncode
+    enc = B.unpack . strEncodeBytes
 
 chatParseUri :: Bool -> ByteString -> JSONByteString
 chatParseUri safe s = J.encode $ case parseUri s of
   Left e -> ParsedUri Nothing e
   Right uri@U.URI {uriScheme = U.Scheme sch} ->
-    let sanitized = safeDecodeUtf8 . U.serializeURIRef' <$> sanitizeUri safe uri
+    let sanitized = safeDecodeUtf8 . replaceQuery <$> sanitizeUri safe uri
         uriInfo = UriInfo {scheme = safeDecodeUtf8 sch, sanitized}
      in ParsedUri (Just uriInfo) ""
+  where
+    replaceQuery :: U.URI -> ByteString
+    replaceQuery U.URI {uriQuery, uriFragment} =
+      B.takeWhile (/= '?') s <> U.serializeQuery' U.noNormalization uriQuery <> U.serializeFragment' uriFragment
 
 chatPasswordHash :: ByteString -> ByteString -> ByteString
 chatPasswordHash pwd salt = either (const "") passwordHash salt'

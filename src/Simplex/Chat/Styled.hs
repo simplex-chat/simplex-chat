@@ -20,6 +20,7 @@ import Data.String
 import Data.Text (Text)
 import qualified Data.Text as T
 import Simplex.Chat.Markdown
+import Simplex.Messaging.Encoding (SizedBuilder, buildBytes)
 import System.Console.ANSI.Types
 
 data StyledString = Styled [SGR] String | StyledString :<>: StyledString
@@ -64,6 +65,10 @@ instance StyledFormat ByteString where
 instance StyledFormat Text where
   styled f = styled f . T.unpack
   plain = Styled [] . T.unpack
+
+instance StyledFormat SizedBuilder where
+  styled f = styled f . buildBytes
+  plain = plain . buildBytes
 
 sShow :: Show a => a -> StyledString
 sShow = plain . show

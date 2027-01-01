@@ -4,9 +4,7 @@ services:
   relay:
     build:
       context: .
-      args:
-        CHAT_REF: ${CHAT_REF:-88df79d1e26921c7d1835fc8484fade596356fb6}
-    image: chat-relay:latest                 # set your image/registry name
+    image: chat-relay:latest                 # set your image/registry name in docker-compose.override.yml
     container_name: chat-relay
     depends_on:
       db:
@@ -15,6 +13,7 @@ services:
       RELAY_NAME: ${RELAY_NAME}
       RELAY_WEB_DOMAIN: ${RELAY_WEB_DOMAIN}
       RELAY_ADDRESS_SERVER: ${RELAY_ADDRESS_SERVER:-}
+      RELAY_OWN_SERVER_DOMAINS: ${RELAY_OWN_SERVER_DOMAINS:-}
       # Empty values fall back to the entrypoint defaults.
       RELAY_RTS_OPTS: ${RELAY_RTS_OPTS:-}
       RELAY_POOL_SIZE: ${RELAY_POOL_SIZE:-}
@@ -59,7 +58,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
-    # Tuning for ~5 GB RAM / 4 cores. Match to the actual server.
+    # Tuning for ~5 GB RAM / 4 cores. Match to the actual server in docker-compose.override.yml.
     command:
       - postgres
       - --max_connections=100

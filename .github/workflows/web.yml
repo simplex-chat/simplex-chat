@@ -1,6 +1,7 @@
 name: Build Eleventy
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - master
@@ -31,6 +32,10 @@ jobs:
       - name: Install dependencies
         working-directory: website
         run: ../scripts/ci/npm-install.sh
+
+      - name: Test
+        working-directory: website
+        run: npm test
 
       - name: Install dependencies & build
         run: |

@@ -39,7 +39,7 @@ runDirectoryMigrations :: DirectoryOpts -> ChatConfig -> DBStore -> IO ()
 runDirectoryMigrations opts ChatConfig {confirmMigrations} chatStore =
   migrateDBSchema
     chatStore
-    (toDBOpts dbOptions chatSuffix False [])
+    (toDBOpts dbOptions chatSuffix False [] True)
     (Just "sx_directory_migrations")
     directorySchemaMigrations
     MigrationConfig {confirm, backupPath = Nothing}
@@ -60,7 +60,7 @@ verifyGroupRegistration cxt db user GroupReg {dbGroupId = gId, dbContactId = ctI
       runExceptT (getHostMember db cxt user gId) >>= \case
         Left e -> False <$ putStrLn ("Error: loading host member of group " <> groupRef <> " (skipping): " <> show e)
         Right GroupMember {groupMemberId = mId', memberContactId = ctId'} -> case dbOwnerMemberId of
-          Nothing -> True <$ putStrLn ("Warning: group " <> groupRef <> " has no owner member ID, host member ID is " <> show mId' <> ", registration status: " <> B.unpack (strEncode groupRegStatus))
+          Nothing -> True <$ putStrLn ("Warning: group " <> groupRef <> " has no owner member ID, host member ID is " <> show mId' <> ", registration status: " <> B.unpack (strEncodeBytes groupRegStatus))
           Just mId
             | mId /= mId' -> False <$ putStrLn ("Error: different host member ID of " <> groupRef <> " (skipping): " <> show mId')
             | otherwise -> True <$ unless (Just ctId == ctId') (putStrLn $ "Warning: bad group " <> groupRef <> " contact ID: " <> show ctId')

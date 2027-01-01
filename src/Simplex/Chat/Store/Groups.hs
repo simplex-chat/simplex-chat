@@ -68,6 +68,7 @@ module Simplex.Chat.Store.Groups
     getGroupMemberViaMemberId_,
     getScopeMemberIdViaMemberId,
     getGroupMembers,
+    getGroupCurrentMembers,
     getGroupMembersByIndexes,
     getSupportScopeMembersByIndexes,
     getGroupModerators,
@@ -235,7 +236,6 @@ import Data.Ord (Down (..))
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Time.Clock (NominalDiffTime, UTCTime (..), addUTCTime, getCurrentTime)
-import Data.Text.Encoding (encodeUtf8)
 import Simplex.Chat.Badges (BadgeProof, BadgeRow, ProofPresHeader, acceptedBadge, badgeProofToRow, badgeToRow, sameBadgeProof, verifyBadge)
 import Simplex.Chat.Names (SimplexDomainClaim (..), mkDomainClaim)
 import Simplex.Chat.Messages
@@ -251,7 +251,7 @@ import Simplex.Chat.Types.UITheme
 import Simplex.Messaging.Agent.Protocol (ConfirmationId, ConnId, CreatedConnLink (..), InvitationId, OwnerAuth (..), SimplexDomain, SimplexNameInfo (..), SimplexNameType (..), UserId)
 import Simplex.Messaging.Agent.Store.AgentStore (firstRow, fromOnlyBI, maybeFirstRow)
 import qualified Simplex.FileTransfer.Description as FD
-import Simplex.Messaging.Encoding (smpDecode, smpEncode)
+import Simplex.Messaging.Encoding (smpDecode, smpEncodeBytes)
 import Simplex.Messaging.Agent.Store.DB (Binary (..), BoolInt (..))
 import Simplex.Messaging.Agent.Store.Entity (DBEntityId)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
@@ -297,7 +297,7 @@ getGroupLinkConnection db cxt User {userId} groupInfo@GroupInfo {groupId} =
     DB.query
       db
       [sql|
-        SELECT c.connection_id, c.agent_conn_id, c.conn_level, c.via_contact, c.via_user_contact_link, c.via_group_link, c.group_link_id, c.xcontact_id, c.custom_user_profile_id,
+        SELECT c.connection_id, c.agent_conn_id, c.conn_level, c.via_contact, c.via_user_contact_link, c.via_group_link, c.group_link_id, c.via_short_link_contact, c.xcontact_id, c.custom_user_profile_id,
           c.conn_status, c.conn_type, c.contact_conn_initiated, c.local_alias, c.contact_id, c.group_member_id, c.user_contact_link_id,
           c.created_at, c.security_code, c.security_code_verified_at, c.pq_support, c.pq_encryption, c.pq_snd_enabled, c.pq_rcv_enabled, c.auth_err_counter, c.quota_err_counter,
           c.conn_chat_version, c.peer_chat_min_version, c.peer_chat_max_version
@@ -677,15 +677,12 @@ createPreparedGroup db gVar cxt user@User {userId, userContactId} groupProfile b
   currentTs <- liftIO getCurrentTime
   (memberPubKey, memberPrivKey) <- atomically $ C.generateKeyPair gVar
   let prepared = Just (connLinkToConnect, welcomeSharedMsgId)
-  (groupId, groupLDN) <- createGroup_ db userId groupProfile prepared Nothing useRelays Nothing publicMemberCount_ (Just memberPrivKey) currentTs
+  (groupId, _groupLDN) <- createGroup_ db userId groupProfile prepared Nothing useRelays Nothing publicMemberCount_ (Just memberPrivKey) currentTs
   hostMemberId_ <-
     if useRelays
       then pure Nothing
-      else Just <$> insertHost_ currentTs groupId groupLDN
-  userMemberId <-
-    if useRelays
-      then liftIO $ MemberId <$> encodedRandomBytes gVar 12
-      else pure $ MemberId $ encodeUtf8 groupLDN <> "_user_unknown_id"
+      else Just <$> insertHost_ currentTs groupId
+  userMemberId <- liftIO $ MemberId <$> encodedRandomBytes gVar (if useRelays then 12 else 18)
   let userMember = MemberIdRole userMemberId userMemberRole
   membership <- createContactMemberInv_ db user groupId hostMemberId_ user userMember GCUserMember GSMemUnknown IBUnknown Nothing (Just memberPubKey) currentTs (vr cxt)
   hostMember_ <- forM hostMemberId_ $ getGroupMember db cxt user groupId
@@ -699,9 +696,9 @@ createPreparedGroup db gVar cxt user@User {userId, userContactId} groupProfile b
     Nothing -> pure g
   pure (g', hostMember_)
   where
-    insertHost_ currentTs groupId groupLDN = do
-      randHostId <- liftIO $ encodedRandomBytes gVar 12
-      let memberId = MemberId $ encodeUtf8 groupLDN <> "_unknown_host_" <> randHostId
+    insertHost_ currentTs groupId = do
+      randHostId <- liftIO $ encodedRandomBytes gVar 18
+      let memberId = MemberId randHostId
           hostProfile = profileFromName $ nameFromBS randHostId
       (localDisplayName, profileId, _, _) <- createNewMemberProfile_ db cxt user hostProfile Nothing currentTs
       indexInGroup <- getUpdateNextIndexInGroup_ db groupId
@@ -1272,6 +1269,19 @@ getGroupMembers db cxt user@User {userId, userContactId} GroupInfo {groupId} = d
       (groupMemberQuery <> " WHERE m.user_id = ? AND m.group_id = ? AND (m.contact_id IS NULL OR m.contact_id != ?)")
       (userId, groupId, userContactId)
 
+getGroupCurrentMembers :: DB.Connection -> StoreCxt -> User -> GroupInfo -> IO [GroupMember]
+getGroupCurrentMembers db cxt user@User {userId, userContactId} GroupInfo {groupId} = do
+  currentTs <- getCurrentTime
+  map (toContactMember currentTs cxt user)
+    <$> DB.query
+      db
+#if defined(dbPostgres)
+      (groupMemberQuery <> " WHERE m.user_id = ? AND m.group_id = ? AND (m.contact_id IS NULL OR m.contact_id != ?) AND is_current_member(m.member_status)")
+#else
+      (groupMemberQuery <> " JOIN group_member_status_predicates sp ON m.member_status = sp.member_status WHERE m.user_id = ? AND m.group_id = ? AND (m.contact_id IS NULL OR m.contact_id != ?) AND sp.current_member = 1")
+#endif
+      (userId, groupId, userContactId)
+
 getGroupMembersByIndexes :: DB.Connection -> StoreCxt -> User -> GroupInfo -> [Int64] -> IO [GroupMember]
 getGroupMembersByIndexes db cxt user gInfo indexesInGroup = do
 #if defined(dbPostgres)
@@ -1659,7 +1669,7 @@ createRosterTransfer db GroupInfo {groupId} fromMemberId v digest ownerGMId brok
       VALUES (?,?,?,?,?,?,?,?,?)
     |]
     ( (groupId, fromMemberId, v, Binary (FD.unFileDigest digest), ownerGMId, brokerTs)
-        :. ((\SignedMsg {chatBinding} -> chatBinding) <$> sm_, (\SignedMsg {signatures} -> Binary (smpEncode signatures)) <$> sm_, (\SignedMsg {signedBody} -> Binary signedBody) <$> sm_)
+        :. ((\SignedMsg {chatBinding} -> chatBinding) <$> sm_, (\SignedMsg {signatures} -> Binary (smpEncodeBytes signatures)) <$> sm_, (\SignedMsg {signedBody} -> Binary signedBody) <$> sm_)
     )
   insertedRowId db
 
@@ -1741,7 +1751,7 @@ setGroupLiveRoster db GroupInfo {groupId} v ownerGMId brokerTs sm_ blob = do
       WHERE group_id = ?
     |]
     ( (v, v, v, Binary blob, ownerGMId, brokerTs)
-        :. ((\SignedMsg {chatBinding} -> chatBinding) <$> sm_, (\SignedMsg {signatures} -> Binary (smpEncode signatures)) <$> sm_, (\SignedMsg {signedBody} -> Binary signedBody) <$> sm_, currentTs, groupId)
+        :. ((\SignedMsg {chatBinding} -> chatBinding) <$> sm_, (\SignedMsg {signatures} -> Binary (smpEncodeBytes signatures)) <$> sm_, (\SignedMsg {signedBody} -> Binary signedBody) <$> sm_, currentTs, groupId)
     )
 
 -- Delete one in-flight transfer row (its files/rcv_files/rcv_file_chunks are removed separately, with
@@ -1796,7 +1806,7 @@ createRelayForOwner db cxt gVar user@User {userId, userContactId} GroupInfo {gro
   getGroupMemberById db cxt user groupMemberId
 
 getCreateRelayForMember :: DB.Connection -> StoreCxt -> TVar ChaChaDRG -> User -> GroupInfo -> ShortLinkContact -> ExceptT StoreError IO GroupMember
-getCreateRelayForMember db cxt gVar user@User {userId, userContactId} GroupInfo {groupId, localDisplayName = groupLDN} relayLink = do
+getCreateRelayForMember db cxt gVar user@User {userId, userContactId} GroupInfo {groupId} relayLink = do
   currentTs <- liftIO getCurrentTime
   liftIO (getGroupMemberByRelayLink currentTs) >>= maybe createRelayMember pure
   where
@@ -1813,8 +1823,8 @@ getCreateRelayForMember db cxt gVar user@User {userId, userContactId} GroupInfo 
           (groupId, relayLink)
     createRelayMember = do
       currentTs <- liftIO getCurrentTime
-      randRelayId <- liftIO $ encodedRandomBytes gVar 12
-      let memberId = MemberId $ encodeUtf8 groupLDN <> "_unknown_relay_" <> randRelayId
+      randRelayId <- liftIO $ encodedRandomBytes gVar 18
+      let memberId = MemberId randRelayId
           relayProfile = profileFromName $ nameFromBS randRelayId
       (localDisplayName, profileId, _, _) <- createNewMemberProfile_ db cxt user relayProfile Nothing currentTs
       indexInGroup <- getUpdateNextIndexInGroup_ db groupId
@@ -2023,16 +2033,16 @@ createRelayRequestGroup db cxt user@User {userId} GroupRelayInvitation {fromMemb
         forM_ (verifiedProof badgeVerified badge) $ createMemberBadgeProof db ownerMemberId
         pure ownerMemberId
 
-updateRelayOwnStatusFromTo :: DB.Connection -> GroupInfo -> RelayStatus -> RelayStatus -> IO GroupInfo
-updateRelayOwnStatusFromTo db gInfo@GroupInfo {groupId} fromStatus toStatus = do
+updateRelayOwnStatusFromTo :: DB.Connection -> GroupInfo -> [RelayStatus] -> RelayStatus -> IO GroupInfo
+updateRelayOwnStatusFromTo db gInfo@GroupInfo {groupId} fromStatuses toStatus = do
   maybeFirstRow fromOnly (DB.query db "SELECT relay_own_status FROM groups WHERE group_id = ?" (Only groupId)) >>= \case
-    Just status | status == fromStatus -> updateRelayOwnStatus_ db gInfo toStatus $> gInfo {relayOwnStatus = Just toStatus}
+    Just status | status `elem` fromStatuses -> updateRelayOwnStatus_ db gInfo toStatus $> gInfo {relayOwnStatus = Just toStatus}
     _ -> pure gInfo
 
 updateRelayOwnStatus_ :: DB.Connection -> GroupInfo -> RelayStatus -> IO ()
 updateRelayOwnStatus_ db GroupInfo {groupId} relayStatus = do
   currentTs <- getCurrentTime
-  let inactiveAt_ = if relayStatus == RSInactive then Just currentTs else Nothing
+  let inactiveAt_ = if relayStatus == RSInactive || relayStatus == RSLinkAuth then Just currentTs else Nothing
   DB.execute db "UPDATE groups SET relay_own_status = ?, relay_inactive_at = ?, updated_at = ? WHERE group_id = ?" (relayStatus, inactiveAt_, currentTs, groupId)
 
 getRelaySentWebDomain :: DB.Connection -> GroupInfo -> IO (Maybe Text)
@@ -2085,9 +2095,9 @@ getRelayServedGroups db cxt User {userId, userContactId} = do
     <$> DB.query
       db
       ( groupInfoQuery
-          <> " WHERE g.user_id = ? AND mu.contact_id = ? AND g.relay_own_status IN (?, ?, ?)"
+          <> " WHERE g.user_id = ? AND mu.contact_id = ? AND g.relay_own_status IN (?, ?, ?, ?, ?)"
       )
-      (userId, userContactId, RSAccepted, RSAcknowledgedRoster, RSActive)
+      (userId, userContactId, RSAccepted, RSAcknowledgedRoster, RSActive, RSLinkBlocked, RSLinkAuth)
   forM rows $ uncurry (mkGroupInfoKeys db cxt)
 
 getRelayPublishableGroups :: DB.Connection -> User -> IO [(Int64, B64UrlByteString, Maybe PublicGroupAccess)]
@@ -2130,9 +2140,9 @@ getRelayInactiveGroups db cxt User {userId, userContactId} ttl = do
     <$> DB.query
       db
       ( groupInfoQuery
-          <> " WHERE g.user_id = ? AND mu.contact_id = ? AND g.relay_own_status = ? AND g.relay_inactive_at IS NOT NULL AND g.relay_inactive_at <= ?"
+          <> " WHERE g.user_id = ? AND mu.contact_id = ? AND g.relay_own_status IN (?, ?) AND g.relay_inactive_at IS NOT NULL AND g.relay_inactive_at <= ?"
       )
-      (userId, userContactId, RSInactive, cutoffTs)
+      (userId, userContactId, RSInactive, RSLinkAuth, cutoffTs)
 
 createJoiningMember :: DB.Connection -> StoreCxt -> TVar ChaChaDRG -> User -> GroupInfo -> VersionRangeChat -> Profile -> Maybe ProofPresHeader -> Maybe XContactId -> Maybe MemberId -> Maybe SharedMsgId -> GroupMemberRole -> GroupMemberStatus -> Maybe MemberKey -> ExceptT StoreError IO (GroupMemberId, MemberId)
 createJoiningMember
@@ -3330,6 +3340,7 @@ createMemberContact
               viaUserContactLink = Nothing,
               viaGroupLink = False,
               groupLinkId = Nothing,
+              viaShortLink = Nothing,
               xContactId = Nothing,
               customUserProfileId,
               connLevel,

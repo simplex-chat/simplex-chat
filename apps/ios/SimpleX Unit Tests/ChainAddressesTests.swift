@@ -174,6 +174,7 @@ final class ChainAddressesTests: RecordedAPITestCase {
         try await press("Open")
         try await assertTexts(["No wallet app", "Scan the QR code with a wallet on another device.", "Cancel", "Copy"])
         XCTAssertTrue(try viewTree(XCTUnwrap(presented()).view).contains { String(describing: type(of: $0)).contains("QRCode") })
+        defer { UIPasteboard.general.items = [] }
         UIPasteboard.general.string = ""
         try await press("Copy")
         try await waitFor { UIPasteboard.general.string == "bitcoin:\(btc)" }

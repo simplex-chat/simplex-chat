@@ -39,13 +39,15 @@ import qualified Data.Aeson.Encoding as JE
 import qualified Data.Aeson.TH as JQ
 import qualified Data.Attoparsec.ByteString.Char8 as A
 import qualified Data.ByteString.Base64 as B64
-import Data.ByteString.Char8 (ByteString, pack, unpack)
+import Data.ByteString.Char8 (ByteString)
 import qualified Data.ByteString.Char8 as B
 import qualified Data.ByteString.Lazy as LB
+import qualified Data.ByteString.Short as SB
 import Data.Functor (($>))
 import Data.Int (Int64)
 import Data.Map.Strict (Map)
 import Data.Maybe (fromMaybe, isJust, isNothing)
+import Data.String (fromString)
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Text.Encoding (encodeUtf8)
@@ -69,7 +71,7 @@ import Simplex.Messaging.Crypto.Ratchet (PQEncryption (..), PQSupport, data PQEn
 import Simplex.Messaging.Encoding
 import Simplex.Messaging.Encoding.String
 import Simplex.Messaging.Parsers (defaultJSON, dropPrefix, enumJSON, sumTypeJSON)
-import Simplex.Messaging.Util (decodeJSON, encodeJSON, safeDecodeUtf8)
+import Simplex.Messaging.Util (decodeJSON, encodeJSON, safeDecodeUtf8, unpackShort)
 import Simplex.Messaging.Version
 import Simplex.Messaging.Version.Internal
 #if defined(dbPostgres)
@@ -551,6 +553,8 @@ relayServesGroup :: GroupInfo -> Bool
 relayServesGroup GroupInfo {relayOwnStatus} = case relayOwnStatus of
   Just RSInactive -> False
   Just RSRejected -> False
+  Just RSLinkBlocked -> False
+  Just RSLinkAuth -> False
   _ -> True
 
 publicGroupEditor :: GroupInfo -> GroupMember -> Bool
@@ -1033,13 +1037,13 @@ data GroupRejectionReason
 
 instance FromField GroupRejectionReason where fromField = blobFieldDecoder strDecode
 
-instance ToField GroupRejectionReason where toField = toField . strEncode
+instance ToField GroupRejectionReason where toField = toField . strEncodeBytes
 
 instance StrEncoding GroupRejectionReason where
   strEncode = \case
     GRRLongName -> "long_name"
     GRRBlockedName -> "blocked_name"
-    GRRUnknown text -> encodeUtf8 text
+    GRRUnknown text -> strEncode text
   strP =
     "long_name" $> GRRLongName
     <|> "blocked_name" $> GRRBlockedName
@@ -1060,7 +1064,7 @@ data ContactRejectionReason
 instance StrEncoding ContactRejectionReason where
   strEncode = \case
     CRRUserRejected -> "user_rejected"
-    CRRUnknown text -> encodeUtf8 text
+    CRRUnknown text -> strEncode text
   strP =
     "user_rejected" $> CRRUserRejected
     <|> CRRUnknown . safeDecodeUtf8 <$> A.takeByteString
@@ -1080,7 +1084,7 @@ data RelayRejectionReason
 instance StrEncoding RelayRejectionReason where
   strEncode = \case
     RRRRejoinRejected -> "rejoin_rejected"
-    RRRUnknown text -> encodeUtf8 text
+    RRRUnknown text -> strEncode text
   strP =
     "rejoin_rejected" $> RRRRejoinRejected
     <|> RRRUnknown . safeDecodeUtf8 <$> A.takeByteString
@@ -1340,6 +1344,12 @@ instance FromJSON MemberId where
 instance ToJSON MemberId where
   toJSON = strToJSON
   toEncoding = strToJEncoding
+
+maxMemberIdLength :: Int
+maxMemberIdLength = 255
+
+validMemberId :: MemberId -> Bool
+validMemberId (MemberId m) = B.length m <= maxMemberIdLength
 
 nameFromMemberId :: MemberId -> ContactName
 nameFromMemberId = nameFromBS . unMemberId
@@ -1739,7 +1749,7 @@ instance ToField AgentConnId where toField (AgentConnId m) = toField $ Binary m
 instance StrEncoding AgentConnId where
   strEncode (AgentConnId connId) = strEncode connId
   strDecode s = AgentConnId <$> strDecode s
-  strP = AgentConnId <$> (strP <|> pure B.empty)
+  strP = AgentConnId <$> (strP <|> pure SB.empty)
 
 instance FromJSON AgentConnId where
   parseJSON = strParseJSON "AgentConnId"
@@ -1953,6 +1963,7 @@ data Connection = Connection
     viaUserContactLink :: Maybe Int64, -- user contact link ID, if connected via "user address"
     viaGroupLink :: Bool, -- whether contact connected via group link
     groupLinkId :: Maybe GroupLinkId,
+    viaShortLink :: Maybe ShortLinkContact,
     xContactId :: Maybe XContactId,
     customUserProfileId :: Maybe Int64,
     connType :: ConnType,
@@ -2140,10 +2151,10 @@ instance TextEncoding ConnType where
 type CommandId = Int64
 
 aCorrId :: CommandId -> ACorrId
-aCorrId = pack . show
+aCorrId = fromString . show
 
 commandId :: ACorrId -> String
-commandId = unpack
+commandId = unpackShort
 
 data CommandStatus
   = CSCreated

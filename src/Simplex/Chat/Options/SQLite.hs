@@ -72,15 +72,16 @@ migrationBackupPathP =
 dbString :: ChatDbOpts -> String
 dbString ChatDbOpts {dbFilePrefix} = dbFilePrefix <> "_chat.db, " <> dbFilePrefix <> "_agent.db"
 
-toDBOpts :: ChatDbOpts -> String -> Bool -> [SQLiteFuncDef] -> DBOpts
-toDBOpts ChatDbOpts {dbFilePrefix, dbKey, trackQueries, vacuumOnMigration} dbSuffix keepKey dbFunctions = do
+toDBOpts :: ChatDbOpts -> String -> Bool -> [SQLiteFuncDef] -> Bool -> DBOpts
+toDBOpts ChatDbOpts {dbFilePrefix, dbKey, trackQueries, vacuumOnMigration} dbSuffix keepKey dbFunctions cacheStatements = do
   DBOpts
     { dbFilePath = dbFilePrefix <> dbSuffix,
       dbFunctions,
       dbKey,
       keepKey,
       vacuum = vacuumOnMigration,
-      track = trackQueries
+      track = trackQueries,
+      cacheStatements
     }
 
 chatSuffix :: String

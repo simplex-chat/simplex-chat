@@ -22,9 +22,12 @@ import Control.Monad
 import Control.Monad.Except
 import Control.Monad.IO.Unlift
 import Control.Monad.Reader
+import qualified Data.ByteArray as BA
+import qualified Data.ByteString.Base64.URL as U
 import Data.ByteString.Char8 (ByteString)
 import qualified Data.ByteString.Char8 as B
 import qualified Data.ByteString.Lazy.Char8 as LB
+import qualified Data.ByteString.Short as SB
 import Data.Either (isLeft, lefts, partitionEithers, rights)
 import Data.Foldable (foldr', foldrM)
 import Data.Functor (($>))
@@ -50,7 +53,7 @@ import Simplex.Chat.Badges (BadgeProof (..), BadgeProofKind (..), BadgeStatus (.
 import Simplex.Chat.Call
 import Simplex.Chat.Controller
 import Simplex.Chat.Delivery
-import Simplex.Chat.Files (getChatTempDirectory, safeFileNameStr)
+import Simplex.Chat.Files (getChatTempDirectory, mediaFileName, safeFileNameStr)
 import Simplex.Chat.Library.Internal
 import Simplex.Chat.Markdown (ParsedMarkdown (..))
 import Simplex.Chat.Web (channelContentChanged, channelProfileUpdated, channelRemoved)
@@ -95,6 +98,7 @@ import Simplex.Messaging.Crypto.Ratchet (PQEncryption (..), PQSupport (..), data
 import qualified Simplex.Messaging.Crypto.Ratchet as CR
 import qualified Simplex.Messaging.Crypto.Lazy as LC
 import Simplex.Messaging.Encoding (smpEncode)
+import qualified Simplex.Messaging.Encoding.Builder as BB
 import Simplex.Messaging.Encoding.String
 import Simplex.Messaging.Parsers (parseAll)
 import Simplex.Messaging.Protocol (ErrorType (..), MsgFlags (..), ServiceSub (..), ServiceSubError (..), ServiceSubResult (..))
@@ -119,10 +123,10 @@ smallGroupsRcptsMemLimit = 20
 verifyGroupSig :: C.PublicKeyEd25519 -> GroupInfo -> MemberId -> NonEmpty MsgSignature -> ByteString -> Bool
 verifyGroupSig key gInfo memberId = verifyMemberSig key (groupBindingData gInfo memberId key)
 
-verifyMemberSig :: C.PublicKeyEd25519 -> ByteString -> NonEmpty MsgSignature -> ByteString -> Bool
+verifyMemberSig :: C.PublicKeyEd25519 -> SizedBuilder -> NonEmpty MsgSignature -> ByteString -> Bool
 verifyMemberSig key bindingData signatures signedBody =
-  let prefix = encodeChatBinding CBGroup bindingData
-   in all (\case (MsgSignature KRMember sig) -> C.verify (C.APublicVerifyKey C.SEd25519 key) sig (prefix <> signedBody)) signatures
+  let signed = buildBytes $ encodeChatBinding CBGroup bindingData <> BB.bytes signedBody
+   in all (\case (MsgSignature KRMember sig) -> C.verify (C.APublicVerifyKey C.SEd25519 key) sig signed) signatures
 
 relayInvPresHeader :: Maybe SignedMsg -> GroupRelayInvitation -> Maybe ProofPresHeader
 relayInvPresHeader signedMsg_ GroupRelayInvitation {fromMember = MemberIdRole {memberId}, publicGroupId, fromMemberKey} = do
@@ -275,7 +279,7 @@ processAgentMsgSndFile _corrId aFileId msg = flip allFinally (when sndFileEnded 
                   rfds' -> do
                     -- we have 1 chunk - use it as URI whether it is redirect or not
                     ft' <- maybe (pure ft) (\fId -> withStore $ \db -> getFileTransferMeta db user fId) xftpRedirectFor
-                    toView $ CEvtSndStandaloneFileComplete user ft' $ map (decodeLatin1 . strEncode . FD.fileDescriptionURI) rfds'
+                    toView $ CEvtSndStandaloneFileComplete user ft' $ map (decodeLatin1 . strEncodeBytes . FD.fileDescriptionURI) rfds'
             Just (AChatItem _ d cInfo _ci@ChatItem {meta = CIMeta {itemSharedMsgId = msgId_, itemDeleted, showGroupAsSender}}) ->
               case (msgId_, itemDeleted) of
                 (Just sharedMsgId, Nothing) -> do
@@ -342,7 +346,7 @@ processAgentMsgSndFile _corrId aFileId msg = flip allFinally (when sndFileEnded 
           sendFileError (agentFileError e) (tshow e) cxt ft
       where
         fileDescrText :: FilePartyI p => ValidFileDescription p -> T.Text
-        fileDescrText = safeDecodeUtf8 . strEncode
+        fileDescrText = safeDecodeUtf8 . strEncodeBytes
         sendFileDescriptions :: ConnOrGroupId -> NonEmpty (Connection, SndFileTransfer, RcvFileDescrText) -> SharedMsgId -> Maybe UTCTime -> Maybe BadgeProof -> CM (Maybe (NonEmpty (Either ChatError ([Int64], PQEncryption))))
         sendFileDescriptions connOrGroupId connsTransfersDescrs sharedMsgId fileExpires descrBadge = do
           lift . void . withStoreBatch' $ \db -> L.map (\(_, sft, rfdText) -> updateSndFTDescrXFTP db user sft rfdText) connsTransfersDescrs
@@ -1682,6 +1686,9 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                           toViewTE $ TERejectingGroupJoinRequestMember user gInfo mem rjctReason
         xGrpRelayInv :: InvitationId -> VersionRangeChat -> Maybe SignedMsg -> GroupRelayInvitation -> CM ()
         xGrpRelayInv invId chatVRange signedMsg_ groupRelayInv@GroupRelayInvitation {groupLink}
+          | not (isTrue userChatRelay && isNothing ucGroupId_) = do
+              dropRequest invId
+              messageError "x.grp.relay.inv: invitation sent to non-relay link"
           | maxVersion chatVRange >= groupInvVersion && isNothing presHeader_ = do
               dropRequest invId
               messageError "x.grp.relay.inv: invitation is not signed by the owner"
@@ -1695,6 +1702,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                     createRelayRequestGroup db cxt user groupRelayInv presHeader_ invId chatVRange initialDelay GSMemAccepted RSInvited
                   lift $ void $ getRelayRequestWorker True
           where
+            User {userChatRelay} = user
             presHeader_ = relayInvPresHeader signedMsg_ groupRelayInv
         xGrpRelayTest :: InvitationId -> VersionRangeChat -> ByteString -> CM ()
         xGrpRelayTest invId chatVRange challenge
@@ -1704,7 +1712,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                   dropRequest invId
                   eToView $ ChatError (CEInternalError "no short link key for relay address")
                 Just privKey -> do
-                  let sig = C.signatureBytes $ C.sign' privKey challenge
+                  let sig = BA.convert $ C.sign' privKey challenge
                       msg = XGrpRelayTest challenge (Just sig)
                   subMode <- chatReadVar subscriptionMode
                   let chatV = vr cxt `peerConnChatVersion` chatVRange
@@ -1734,6 +1742,9 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                     let signed = memberSigned gInfo joiningMemberId joiningKey signedMsg_
                     case existing_ of
                       Just rosterMem
+                        | memberRemoved rosterMem -> do
+                            dropRequest invId
+                            messageError "memberJoinRequestViaRelay: rejected join with the member ID of a member that left or was removed"
                         -- a privileged memberId's key is owner-authoritative (the roster); the joiner must prove
                         -- possession of that exact key, otherwise this is an attempt to impersonate it
                         | isRosterRole (memberRole' rosterMem) ->
@@ -1987,7 +1998,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             Nothing -> pure False
             Just conn -> do
               adHash <- codeAD <$> withAgent (`getConnectionVerifyCodes` aConnId conn)
-              pure $ encodeChatBinding CBDirect adHash == binding
+              pure $ buildBytes (encodeChatBinding CBDirect $ BB.bytes adHash) == binding
           pure $ if keepSig then c else MCChat {text, chatLink, ownerSig = Nothing}
         _ -> pure c
       -- Uncomment to test stuck delivery on errors - see test testDirectMessageDelete
@@ -2096,7 +2107,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
     processFileInvitation :: Maybe FileInvitation -> MsgContent -> (FileInvitation -> CM (Maybe FileProhibited)) -> (DB.Connection -> FileInvitation -> Maybe FileProhibited -> Maybe InlineFileMode -> Integer -> ExceptT StoreError IO RcvFileTransfer) -> CM (Maybe (RcvFileTransfer, CIFile 'MDRcv))
     processFileInvitation fInv_ mc fileProhibited_ createRcvFT = forM fInv_ $ \fInv -> do
       ChatConfig {fileChunkSize} <- asks config
-      fInv'@FileInvitation {fileName, fileSize} <- validateFileInvitation fInv
+      fInv'@FileInvitation {fileName, fileSize} <- validateFileInvitation mc fInv
       fileProhibited <- fileProhibited_ fInv'
       inline <- receiveInlineMode fInv' (Just mc) fileChunkSize
       ft@RcvFileTransfer {fileId, xftpRcvFile} <- withStore $ \db -> createRcvFT db fInv' fileProhibited inline fileChunkSize
@@ -2113,17 +2124,17 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
           fileSource = (`CryptoFile` cryptoArgs) <$> filePath
       pure (ft', CIFile {fileId, fileName, fileSize, fileSource, fileStatus, fileProtocol, fileExpires = Nothing, fileProhibited})
 
-    mkValidFileInvitation :: FileInvitation -> FileInvitation
-    mkValidFileInvitation fInv@FileInvitation {fileName} = fInv {fileName = safeFileNameStr fileName}
+    mkValidFileInvitation :: MsgContent -> FileInvitation -> FileInvitation
+    mkValidFileInvitation mc fInv@FileInvitation {fileName} = fInv {fileName = mediaFileName mc $ safeFileNameStr fileName}
 
-    validateFileInvitation :: FileInvitation -> CM FileInvitation
-    validateFileInvitation fInv@FileInvitation {fileName, fileSize, fileDescr}
+    validateFileInvitation :: MsgContent -> FileInvitation -> CM FileInvitation
+    validateFileInvitation mc fInv@FileInvitation {fileName, fileSize, fileDescr}
       | fileSize <= 0 = throwChatError $ CEFileSize fileName
       | otherwise = do
           -- a file that requires a badge is received from the description message, where the proof binds the description
           needsBadge <- fileNeedsBadge fileSize
           let fileDescr' = if needsBadge then dummyFileDescr <$ fileDescr else fileDescr
-          pure $ mkValidFileInvitation fInv {fileDescr = fileDescr'}
+          pure $ mkValidFileInvitation mc fInv {fileDescr = fileDescr'}
 
     messageUpdate :: Contact -> SharedMsgId -> MsgContent -> RcvMessage -> MsgMeta -> Maybe Int -> Maybe Bool -> MsgPriority -> CM ()
     messageUpdate ct@Contact {contactId} sharedMsgId mc msg@RcvMessage {msgId} msgMeta ttl live_ priority_ = do
@@ -2151,10 +2162,10 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
         updateRcvChatItem = do
           cci <- withStore $ \db -> getDirectChatItemBySharedMsgId db user contactId sharedMsgId
           case cci of
-            CChatItem SMDRcv ci@ChatItem {meta = meta@CIMeta {itemTs, itemForwarded, itemLive, priority}, content = CIRcvMsgContent oldMC}
+            CChatItem SMDRcv ci@ChatItem {meta = meta@CIMeta {itemTs, itemForwarded, itemLive, priority}, content = CIRcvMsgContent oldMC, file}
               | not (withinEditTimeLimit (receiverEditTimeLimit $ contactMsgEditTimeLimit ct sharedMsgId) itemTs brokerTs) ->
                   messageError "x.msg.update: edit too late"
-              | isNothing itemForwarded -> do
+              | isNothing itemForwarded && allowedContentUpdate oldMC mc file -> do
                   let changed = mc /= oldMC
                       priority' = allowedPriority False priority_
                   if changed || fromMaybe False itemLive || priority' /= priority
@@ -2317,8 +2328,8 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             _ -> MCChat {text, chatLink, ownerSig = Nothing}
           _ -> c
         expectedBinding PublicGroupProfile {publicGroupId}
-          | sentAsGroup = Just $ encodeChatBinding CBChannel (smpEncode publicGroupId)
-          | otherwise = (\GroupMember {memberId} -> encodeChatBinding CBGroup (smpEncode (publicGroupId, memberId))) <$> m_
+          | sentAsGroup = Just . buildBytes $ encodeChatBinding CBChannel (smpEncode publicGroupId)
+          | otherwise = (\GroupMember {memberId} -> buildBytes $ encodeChatBinding CBGroup (smpEncode (publicGroupId, memberId))) <$> m_
         GroupInfo {groupProfile = GroupProfile {publicGroup}} = gInfo
         sentAsGroup = asGroup_ == Just True
         ts@(_, ParsedMarkdown ft_ _) = msgContentTexts content
@@ -2426,7 +2437,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                   Just m -> getGroupMemberCIBySharedMsgId db user gInfo (memberId' m) sharedMsgId
                   Nothing -> getGroupChatItemBySharedMsgId db user gInfo Nothing sharedMsgId
             (cci,) <$> getGroupChatScopeInfoForItem db cxt user gInfo (cChatItemId cci)
-          case cci of
+          memberCanSend m_ (toMsgScope gInfo <$> scopeInfo) $ case cci of
             CChatItem SMDRcv ci@ChatItem {chatDir = CIGroupRcv m', meta = CIMeta {itemLive, msgVerified = itemVerified}, content = CIRcvMsgContent oldMC}
               | isSender m' -> let cd = CDGroupRcv gInfo scopeInfo m' in requireVerifiedEdit cd itemVerified $ updateCI cd ci oldMC itemLive
               | otherwise -> messageError "x.msg.update: group member attempted to update a message of another member" $> Nothing
@@ -2446,9 +2457,11 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                     Nothing -> createInternalChatItem user cd (CIRcvGroupEvent RGEMsgBadSignature) (Just brokerTs) $> Nothing
               | otherwise = action
         updateCI :: ChatDirection 'CTGroup 'MDRcv -> ChatItem 'CTGroup 'MDRcv -> MsgContent -> Maybe Bool -> CM (Maybe DeliveryTaskContext)
-        updateCI cd ci@ChatItem {meta = meta@CIMeta {itemTs, itemDeleted, priority}} oldMC itemLive
+        updateCI cd ci@ChatItem {meta = meta@CIMeta {itemTs, itemDeleted, priority}, file} oldMC itemLive
           | not (withinEditTimeLimit (receiverEditTimeLimit $ memberMsgEditTimeLimit gInfo (maybe GROwner memberRole' itemMember_) sharedMsgId) itemTs brokerTs) =
               messageError "x.msg.update: edit too late" $> Nothing
+          | not (allowedContentUpdate oldMC mc file) =
+              messageError "x.msg.update: invalid message update" $> Nothing
           | otherwise = do
               let changed = mc /= oldMC
                   shown = isNothing itemDeleted && not (maybe False memberBlocked itemMember_)
@@ -2461,7 +2474,8 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                       addInitialAndNewCIVersions db (chatItemId' ci) (chatItemTs' ci, oldMC) (brokerTs, mc)
                     reactions <- getGroupCIReactions db gInfo (memberId' <$> itemMember_) sharedMsgId
                     let edited = changed && itemLive /= Just True
-                    ciMentions <- getRcvCIMentions db user gInfo ft_ mentions
+                        mentions' = if maybe False memberBlocked m_ then M.empty else mentions
+                    ciMentions <- getRcvCIMentions db user gInfo ft_ mentions'
                     ci' <- updateGroupChatItem db user groupId ci {meta = (meta :: CIMeta 'CTGroup 'MDRcv) {priority = priority', msgVerified = toMsgVerified (groupFeatureAllowed SGFSignMessages gInfo) msgSigned}, reactions} content edited live $ Just msgId
                     updateChatItemSignedMsg db (chatItemId' ci) signedMsg_ signedByGMId_
                     ci'' <- updateGroupCIMentions db gInfo ci' ciMentions >>= updateGroupCIUserMention db cxt user gInfo scopeInfo
@@ -2471,7 +2485,8 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                         cInfo <- updateChatTsStats db cxt user cd currentTs Nothing
                         (cInfo,) <$> setGroupChatItemAsNew db ci'' newTs
                       Nothing -> pure (GroupChat gInfo scopeInfo, ci'')
-                  toView $ CEvtChatItemUpdated user (AChatItemUpdate SCTGroup SMDRcv cInfo ci' ci)
+                  ci'' <- maybe (pure ci') (\m -> blockedMemberCI gInfo m ci') m_
+                  toView $ CEvtChatItemUpdated user (AChatItemUpdate SCTGroup SMDRcv cInfo ci'' ci)
                   startUpdatedTimedItemThread user (ChatRef CTGroup groupId $ toChatScope <$> scopeInfo) ci ci'
                   pure $ Just (infoToDeliveryContext gInfo scopeInfo sentAsGroup :: DeliveryTaskContext) {updateNotification = updateHasNotification (isJust newTs_) priority' (Just priority)}
                 else do
@@ -2606,17 +2621,18 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
     processFileInvitation' :: Contact -> FileInvitation -> RcvMessage -> MsgMeta -> CM ()
     processFileInvitation' ct fInv msg@RcvMessage {sharedMsgId_} msgMeta = do
       ChatConfig {fileChunkSize} <- asks config
-      fInv'@FileInvitation {fileName, fileSize} <- validateFileInvitation fInv
+      fInv'@FileInvitation {fileName, fileSize} <- validateFileInvitation mc fInv
       fileProhibited <- rcvDirectFileProhibited ct fInv'
       inline <- receiveInlineMode fInv' Nothing fileChunkSize
       RcvFileTransfer {fileId, xftpRcvFile} <- withStore $ \db -> createRcvFileTransfer db userId ct fInv' fileProhibited inline fileChunkSize
       let fileProtocol = if isJust xftpRcvFile then FPXFTP else FPSMP
           ciFile = Just $ CIFile {fileId, fileName, fileSize, fileSource = Nothing, fileStatus = CIFSRcvInvitation, fileProtocol, fileExpires = Nothing, fileProhibited}
-          content = ciContentNoParse $ CIRcvMsgContent $ MCFile ""
+          content = ciContentNoParse $ CIRcvMsgContent mc
       (ci, cInfo) <- saveRcvChatItem' user (CDDirectRcv ct) msg sharedMsgId_ brokerTs content ciFile Nothing False M.empty
       toView $ CEvtNewChatItems user [AChatItem SCTDirect SMDRcv cInfo ci]
       where
         brokerTs = metaBrokerTs msgMeta
+        mc = MCFile ""
 
     blockedMemberCI :: GroupInfo -> GroupMember -> ChatItem 'CTGroup 'MDRcv -> CM (ChatItem 'CTGroup 'MDRcv)
     blockedMemberCI gInfo m ci
@@ -2954,29 +2970,34 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
     xGrpLinkAcpt :: GroupInfoKeys -> GroupMember -> GroupAcceptance -> GroupMemberRole -> MemberId -> RcvMessage -> UTCTime -> CM ()
     xGrpLinkAcpt g@(GIK gInfo@GroupInfo {membership} _) m acceptance role memberId msg brokerTs
       -- same rule as role change (moderators grant up to member); pending member's role is a stand-in, so treat it as member
-      | memberRole' m < roleRequiredToChange GRMember role =
+      | memberRole' m < roleRequiredToChange GRMember role || (useRelays' gInfo && memberRole' m /= GROwner) =
           messageError "x.grp.link.acpt with insufficient member permissions"
-      | sameMemberId memberId membership = processUserAccepted
-      | otherwise =
+      | role == GRRelay =
+          messageError "x.grp.link.acpt: relay role can't be assigned"
+      | not (sameMemberId memberId membership) =
           withStore' (\db -> runExceptT $ getGroupMemberByMemberId db cxt user gInfo memberId) >>= \case
             Left _ -> messageError "x.grp.link.acpt error: referenced member does not exist"
-            Right referencedMember -> do
-              (referencedMember', gInfo') <- withStore' $ \db -> do
-                referencedMember' <- updateGroupMemberAccepted db user referencedMember (newMemberStatus referencedMember) role
-                gInfo' <- updateGroupMembersRequireAttention db user gInfo referencedMember referencedMember'
-                pure (referencedMember', gInfo')
-              when (memberCategory referencedMember == GCInviteeMember) $ introduceToRemainingMembers referencedMember'
-              -- create item in both scopes
-              memberConnectedChatItem gInfo' Nothing referencedMember'
-              let scopeInfo = Just $ GCSIMemberSupport {groupMember_ = Just referencedMember'}
-                  gEvent = RGEMemberAccepted (groupMemberId' referencedMember') (fromLocalProfile $ memberProfile referencedMember')
-              (ci, cInfo) <- saveRcvChatItemNoParse user (CDGroupRcv gInfo' scopeInfo m) msg brokerTs (CIRcvGroupEvent gEvent)
-              groupMsgToView cInfo ci
-              toView $ CEvtMemberAcceptedByOther user gInfo' m referencedMember'
+            Right referencedMember
+              | memberPending referencedMember -> do
+                  (referencedMember', gInfo') <- withStore' $ \db -> do
+                    referencedMember' <- updateGroupMemberAccepted db user referencedMember (newMemberStatus referencedMember) role
+                    gInfo' <- updateGroupMembersRequireAttention db user gInfo referencedMember referencedMember'
+                    pure (referencedMember', gInfo')
+                  when (memberCategory referencedMember == GCInviteeMember) $ introduceToRemainingMembers referencedMember'
+                  -- create item in both scopes
+                  memberConnectedChatItem gInfo' Nothing referencedMember'
+                  let scopeInfo = Just $ GCSIMemberSupport {groupMember_ = Just referencedMember'}
+                      gEvent = RGEMemberAccepted (groupMemberId' referencedMember') (fromLocalProfile $ memberProfile referencedMember')
+                  (ci, cInfo) <- saveRcvChatItemNoParse user (CDGroupRcv gInfo' scopeInfo m) msg brokerTs (CIRcvGroupEvent gEvent)
+                  groupMsgToView cInfo ci
+                  toView $ CEvtMemberAcceptedByOther user gInfo' m referencedMember'
+              | otherwise -> messageError "x.grp.link.acpt: member is not pending"
               where
                 newMemberStatus refMem = case memberConn refMem of
                   Just c | connReady c -> GSMemConnected
                   _ -> GSMemAnnounced
+      | memberPending membership = processUserAccepted
+      | otherwise = messageError "x.grp.link.acpt: member is not pending"
       where
         processUserAccepted = case acceptance of
           GAAccepted -> do
@@ -3337,7 +3358,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                   let assertedKey = (\(MemberKey k) -> k) <$> assertedKey_
                   -- TODO [relays] member: surface relay-key-mismatch as a dedicated event / chat item / relay state
                   when (assertedKey /= memberPubKey unknownMember) $
-                    messageWarning $ "x.grp.mem.new: relay asserted key differs from roster-established key, keeping roster key, memberId=" <> safeDecodeUtf8 (strEncode memId)
+                    messageWarning $ "x.grp.mem.new: relay asserted key differs from roster-established key, keeping roster key, memberId=" <> safeDecodeUtf8 (U.encode $ unMemberId memId)
                   updatedMember <- withStore $ \db -> updateRosterMemberAnnounced db cxt user m unknownMember memInfo (memberPresHeader gInfo memId (memberPubKey unknownMember)) initialStatus >>= liftIO . setAnnouncedRestrictions db
                   -- roster members can't be pending, so no members-require-attention update
                   gInfo' <- updatePublicGroupData user gInfo gks
@@ -3558,7 +3579,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
             Right (Just (member, created))
               -- allowCreate ensured the event carries its key: keep a different stored key, else pin the key if absent and set the role
               | allowCreate, Just (MemberKey pubKey) <- memberKey_ -> case memberPubKey member of
-                  Just k | k /= pubKey -> messageError ("x.grp.mem.role: member key conflict, keeping trusted key, memberId=" <> safeDecodeUtf8 (strEncode memId)) $> Nothing
+                  Just k | k /= pubKey -> messageError ("x.grp.mem.role: member key conflict, keeping trusted key, memberId=" <> safeDecodeUtf8 (U.encode $ unMemberId memId)) $> Nothing
                   _ ->
                     let gEvent = RGEMemberRole (groupMemberId' member) (fromLocalProfile $ memberProfile member) memRole
                      in changeMemberRole gInfo member created (\db -> void $ applyMemberKeyRole db member pubKey memRole) gEvent (not $ useRelays' gInfo)
@@ -3683,7 +3704,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                     -- ack while setting up (own status accepted/acknowledged); a serving (active) relay must not ack broadcasts.
                     when (isRelay' && (relayOwnStatus gInfo == Just RSAccepted || relayOwnStatus gInfo == Just RSAcknowledgedRoster)) $ do
                       sendRosterAck g author pendingVer Nothing
-                      withStore' $ \db -> void $ updateRelayOwnStatusFromTo db gInfo RSAccepted RSAcknowledgedRoster
+                      withStore' $ \db -> void $ updateRelayOwnStatusFromTo db gInfo [RSAccepted] RSAcknowledgedRoster
       where
         rosterFilePath = \case
           RFSAccepted p -> Just p
@@ -3732,7 +3753,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
     emitRosterResults :: GroupInfo -> GroupMember -> UTCTime -> ([MemberId], [(GroupMember, GroupMemberRole, Bool)]) -> CM ()
     emitRosterResults gInfo@GroupInfo {membership} author rosterBrokerTs (conflicts, applied) = do
       forM_ conflicts $ \mid' ->
-        messageWarning $ "x.grp.roster: member key conflict, keeping trusted key, memberId=" <> safeDecodeUtf8 (strEncode mid')
+        messageWarning $ "x.grp.roster: member key conflict, keeping trusted key, memberId=" <> safeDecodeUtf8 (U.encode $ unMemberId mid')
       forM_ applied $ \(member, fromRole, created) ->
         unless created $ emitRoleChange member fromRole
       where
@@ -4044,7 +4065,7 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
                     ownConnReq <- withStore $ \db -> getConnReqInv db connId
                     -- in case both members sent x.grp.direct.inv before receiving other's for processing,
                     -- only the one who received greater connReq joins, the other creates items and waits for confirmation
-                    if strEncode connReq > strEncode ownConnReq
+                    if strEncodeBytes connReq > strEncodeBytes ownConnReq
                       then joinExistingContact subMode mCt
                       else createItems mCt m
                   else joinExistingContact subMode mCt
@@ -4129,9 +4150,9 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
               | not (useRelays' gInfo) && groupMemberId' author == groupMemberId' membership ->
                   messageError $ "x.grp.msg.forward: content attributed to own membership, forwarder " <> tshow (groupMemberId' m) <> ", event " <> tshow (toCMEventTag chatMsgEvent)
               | memberRemoved author ->
-                  logInfo $ "x.grp.msg.forward: ignoring content from removed member, group " <> tshow (groupId' gInfo) <> ", member " <> safeDecodeUtf8 (strEncode memberId) <> ", event " <> tshow (toCMEventTag chatMsgEvent)
+                  logInfo $ "x.grp.msg.forward: ignoring content from removed member, group " <> tshow (groupId' gInfo) <> ", member " <> safeDecodeUtf8 (U.encode $ unMemberId memberId) <> ", event " <> tshow (toCMEventTag chatMsgEvent)
               | not (useRelays' gInfo) && not (expectedForwarder author) ->
-                  logInfo $ "x.grp.msg.forward: ignoring content from unexpected forwarder, group " <> tshow (groupId' gInfo) <> ", forwarder " <> tshow (groupMemberId' m) <> ", member " <> safeDecodeUtf8 (strEncode memberId) <> ", event " <> tshow (toCMEventTag chatMsgEvent)
+                  logInfo $ "x.grp.msg.forward: ignoring content from unexpected forwarder, group " <> tshow (groupId' gInfo) <> ", forwarder " <> tshow (groupMemberId' m) <> ", member " <> safeDecodeUtf8 (U.encode $ unMemberId memberId) <> ", event " <> tshow (toCMEventTag chatMsgEvent)
               | otherwise -> do
                   when unknown $ toView $ CEvtUnknownMemberCreated user gInfo m author
                   void $ withVerifiedMsg gInfo scopeInfo author parsedMsg msgTs $
@@ -4544,7 +4565,7 @@ runDeliveryJobWorker a deliveryKey Worker {doWork} = do
                                       | IS.member bid issued = VRRef bid
                                       | otherwise = VRValue (Just bid) msgBody
                                     issued' = IS.insert bid issued
-                                    connId = if k == 0 then aConnId conn else B.empty
+                                    connId = if k == 0 then aConnId conn else SB.empty
                                  in (k + 1, (issued', (connId, PQEncOff, MsgFlags {notification = ntf}, vor) : reqs))
                               recipientBodyPieces r =
                                 [(i, False, b) | (i, (b, ss)) <- overflowWithIds, any missing ss]

@@ -9,7 +9,6 @@ module MessageBatching (batchingTests) where
 import Crypto.Number.Serialize (os2ip)
 import Data.ByteString (ByteString)
 import qualified Data.ByteString as B
-import Data.ByteString.Internal (c2w)
 import Data.Either (partitionEithers)
 import Data.Int (Int64)
 import Data.List.NonEmpty (NonEmpty (..))
@@ -39,7 +38,8 @@ import Simplex.Chat.Protocol
     mcSimple,
   )
 import Simplex.Chat.Types (SharedMsgId (..), chatInitialVRange)
-import Simplex.Messaging.Encoding (Large (..), smpEncodeList)
+import Simplex.Messaging.Encoding (Large (..), SizedBuilder, buildBytes, builderLength, smpEncodeList)
+import qualified Simplex.Messaging.Encoding.Builder as BB
 import Test.Hspec
 
 batchingTests :: Spec
@@ -48,6 +48,7 @@ batchingTests = describe "message batching tests" $ do
   testBinaryBatchingCorrectness
   it "image x.msg.new and x.msg.file.descr should fit into single batch" testImageFitsSingleBatch
   it "splits a batch that exceeds the element count limit" testBatchElementCountLimit
+  it "batches a large element alone when no element limit is given" testLargeElementWithoutLimit
   it "does not create a relay delivery body when every task is oversized" testRelayBatchAllLarge
   it "classifies a task that fits raw but not as a framed singleton as large" testRelayBatchSingletonOverflow
   it "stops a relay delivery batch at the first task that does not fit" testRelayBatchKeepsOrder
@@ -137,7 +138,7 @@ testBinaryBatchingCorrectness = describe "Binary batching correctness tests" $ d
 
 -- Helper to construct expected binary batch output
 binaryBatch :: [ByteString] -> ByteString
-binaryBatch msgs = c2w '=' `B.cons` smpEncodeList (map Large msgs)
+binaryBatch msgs = buildBytes $ BB.char '=' <> smpEncodeList (map Large msgs)
 
 testImageFitsSingleBatch :: IO ()
 testImageFitsSingleBatch = do
@@ -161,6 +162,16 @@ testBatchElementCountLimit =
   runBatcherTest' BMJson maxEncodedMsgLength (replicate (maxBatchElementCount + 1) "a") [] ["a", batched]
   where
     batched = "[" <> B.intercalate "," (replicate maxBatchElementCount "a") <> "]"
+
+testLargeElementWithoutLimit :: IO ()
+testLargeElementWithoutLimit = do
+  let large = B.replicate (maxEncodedMsgLength + 1) 1
+      msg s = SndMessage {msgId = 0, sharedMsgId = SharedMsgId "", msgBody = s, signedMsg_ = Nothing}
+      batched maxLen_ =
+        let (errors, batches) = partitionEithers $ batchMessages BMBinary maxLen_ $ map (Right . msg) ["a", "b", large, "c"]
+         in (length errors, map (\(MsgBatch body _) -> body) batches)
+  batched Nothing `shouldBe` (0, [binaryBatch ["a", "b"], large, "c"])
+  batched (Just maxEncodedMsgLength) `shouldBe` (1, [binaryBatch ["a", "b"], "c"])
 
 testRelayBatchAllLarge :: IO ()
 testRelayBatchAllLarge = do
@@ -188,7 +199,7 @@ deliveryTask taskId text =
 testRelayBatchSingletonOverflow :: IO ()
 testRelayBatchSingletonOverflow = do
   let task = deliveryTask 1 "overflow"
-      elemLen = B.length $ fwdElement task
+      elemLen = builderLength $ fwdElement task
       (body_, accepted, large) = batchDeliveryTasks1 chatInitialVRange (elemLen + 2) (task :| [])
   body_ `shouldBe` Nothing
   map deliveryTaskId accepted `shouldBe` []
@@ -205,7 +216,7 @@ testRelayBatchKeepsOrder = do
   map deliveryTaskId large `shouldBe` []
   body_ `shouldBe` Just (encodeBinaryBatch [fwdElement task1])
 
-fwdElement :: MessageDeliveryTask -> ByteString
+fwdElement :: MessageDeliveryTask -> SizedBuilder
 fwdElement MessageDeliveryTask {fwdSender, brokerTs, verifiedMsg} = encodeFwdElement (GrpMsgForward fwdSender brokerTs) verifiedMsg
 
 testFwdMemberName :: IO ()
@@ -224,7 +235,7 @@ runBatcherTest mode maxLen msgs expectedErrors expectedBatches =
 
 runBatcherTest' :: BatchMode -> Int -> [SndMessage] -> [ChatError] -> [ByteString] -> IO ()
 runBatcherTest' mode maxLen msgs expectedErrors expectedBatches = do
-  let (errors, batches) = partitionEithers $ batchMessages mode maxLen (map Right msgs)
+  let (errors, batches) = partitionEithers $ batchMessages mode (Just maxLen) (map Right msgs)
       batchedStrs = map (\(MsgBatch batchBody _) -> batchBody) batches
   testErrors errors `shouldBe` testErrors expectedErrors
   batchedStrs `shouldBe` expectedBatches
