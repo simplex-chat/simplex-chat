@@ -135,6 +135,21 @@ Each round: start, a burst of 200 messages, 45 s idle (C), 20 messages (D), 10 s
   One received message re-faults 3–4 MiB, about the whole nursery.
   9 s after a message, 3 of 6 releases did not happen: background activity in the 5 s wait postponed them.
   With 30 messages 5 s apart, no release happened between the messages.
+- The calls on macOS 26.7.3 arm64 (fork run 53121937391, scripts/ci/darwin-release-test.c, 3 rounds), µs per call:
+
+  | Range | REUSABLE | REUSE after a write | REUSE before a write | REUSE, nothing released |
+  |---|---|---|---|---|
+  | 16 KiB | 0.63–0.74 | 0.18–0.20 | 0.51–0.67 | 0.16–0.19 |
+  | 64 KiB | 1.06–1.35 | 0.31–0.32 | 1.20–1.61 | 0.17–0.19 |
+  | 1 MiB | 7.4–14.6 | 2.5–3.1 | 16.7–30.0 | 0.17 |
+
+  A write costs 0.007–0.012 µs per page normally and after REUSE, 0.47–0.77 µs after REUSABLE alone (a fault).
+  An unaligned REUSE restored the footprint of its edge pages, and an unaligned REUSABLE released them:
+  XNU rounds both outward, so the runtime rounds the release inward itself.
+- Per release and one message after it, with the counts of the test build and the idle free list of 5.7 MiB,
+  estimated from these times: REUSABLE on about 45 free groups and 6 nursery runs, 0.10–0.16 ms;
+  REUSE of 30–42 nursery runs of 64 KiB and 79–116 free groups, 0.13–0.21 ms; together 0.23–0.37 ms,
+  without page faults.
 
 ## Tests
 
