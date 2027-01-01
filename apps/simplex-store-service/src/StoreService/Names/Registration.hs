@@ -87,6 +87,7 @@ data Registration = Registration
     rDuration :: Word64,
     rSecret :: Hex32,
     rResolver :: Address,
+    rClearRecords :: Bool,
     rContactLink :: Maybe Text,
     rChannelLink :: Maybe Text
   }
@@ -321,8 +322,9 @@ registrationTuple r@Registration {rLabel, rOwner, rDuration, rSecret = Hex32 rSe
     referrer = B.replicate 32 0
 
 recordCalls :: Registration -> [ByteString]
-recordCalls Registration {rLabel, rTLD, rContactLink, rChannelLink} =
-  catMaybes [setText (recordKey LKContact) <$> rContactLink, setText (recordKey LKChannel) <$> rChannelLink]
+recordCalls Registration {rLabel, rTLD, rClearRecords, rContactLink, rChannelLink} =
+  [selector "clearRecords(bytes32)" <> node | rClearRecords]
+    <> catMaybes [setText (recordKey LKContact) <$> rContactLink, setText (recordKey LKChannel) <$> rChannelLink]
   where
     setText key link =
       selector "setText(bytes32,string,string)"
