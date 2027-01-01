@@ -41,7 +41,7 @@ import Simplex.Chat.Types (User (..), aUserId)
 import Simplex.Messaging.Agent.Client (SMPServerSubs (..), getAgentSubsTotal)
 import Simplex.Messaging.Agent.Protocol (UserId)
 import qualified Simplex.Messaging.TMap as TM
-import Simplex.Messaging.Util (tshow)
+import Simplex.Messaging.Util (ifM, tshow)
 import UnliftIO.Async (async, uninterruptibleCancel)
 import qualified UnliftIO.Exception as E
 import UnliftIO.STM
@@ -158,12 +158,10 @@ observeRemoteCall :: ChatController -> SessionCall -> IO ()
 observeRemoteCall cc sc@(SessionCall _ _ call) = atomically $ do
   client_ <- sessionClient cc sc
   forM_ client_ $ \RemoteHostClient {callReplicas, callRequests} ->
-    TM.lookup call callReplicas >>= \case
-      Just CallReplica {replicaReaders} -> modifyTVar' replicaReaders (+ 1)
-      Nothing -> do
-        replica <- CallReplica <$> newTVar Nothing <*> newTVar 1
-        TM.insert call replica callReplicas
-        writeTQueue callRequests $ RQObserve call
+    ifM (TM.member call callReplicas) (addCallReader cc sc) $ do
+      replica <- CallReplica <$> newTVar Nothing <*> newTVar 1
+      TM.insert call replica callReplicas
+      writeTQueue callRequests $ RQObserve call
 
 holdCalls :: ChatController -> CallsRead -> CallsRead -> STM CallsRead
 holdCalls cc held callsRead = do

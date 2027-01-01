@@ -252,8 +252,8 @@ videoFilePrefix :: String
 videoFilePrefix = "video_"
 
 -- enableSndFiles has no effect when mainApp is True
-startChatController :: Bool -> Bool -> Bool -> Bool -> CM' (Async ())
-startChatController mainApp enableSndFiles serviceRequests model = do
+startChatController :: Bool -> Bool -> Bool -> CM' (Async ())
+startChatController mainApp enableSndFiles serviceRequests = do
   asks smpAgent >>= liftIO . resumeAgentClient
   chatWriteVar' processServiceRequests serviceRequests
   unless mainApp $ chatWriteVar' subscriptionMode SMOnlyCreate
@@ -286,7 +286,6 @@ startChatController mainApp enableSndFiles serviceRequests model = do
           startDeliveryWorkers
           when (any (\User {userChatRelay} -> isTrue userChatRelay) users) startRelayRequestWorker_
           startCleanupManager
-          when model startModel
           mapM_ startBadgeWork users
           startStoreReceiptWorkers users
           void $ forkIO $ mapM_ startExpireCIs users
@@ -621,10 +620,11 @@ processChatCommand cxt nm = \case
     checkDeleteChatUser user'
     withChatLock "deleteUser" $ deleteChatUser user' delSMPQueues
   DeleteUser uName delSMPQueues viewPwd_ -> withUserName uName $ \userId -> APIDeleteUser userId delSMPQueues viewPwd_
-  StartChat {mainApp, enableSndFiles, serviceRequests, model} -> withUser' $ \_ ->
+  StartChat {mainApp, enableSndFiles, serviceRequests} -> withUser' $ \_ ->
     asks agentAsync >>= readTVarIO >>= \case
       Just _ -> pure CRChatRunning
-      _ -> checkStoreNotChanged . lift $ startChatController mainApp enableSndFiles serviceRequests model $> CRChatStarted
+      _ -> checkStoreNotChanged . lift $ startChatController mainApp enableSndFiles serviceRequests $> CRChatStarted
+  APIStartModel -> lift startModel >> ok_
   CheckChatRunning -> maybe CRChatStopped (const CRChatRunning) <$> chatReadVar agentAsync
   APIStopChat -> do
     ask >>= liftIO . stopChatController
@@ -6928,9 +6928,9 @@ chatCommandP =
         mainApp <- "main=" *> onOffP
         enableSndFiles <- " snd_files=" *> onOffP <|> pure mainApp
         serviceRequests <- " service_requests=" *> onOffP <|> pure False
-        model <- " model=" *> onOffP <|> pure False
-        pure StartChat {mainApp, enableSndFiles, serviceRequests, model},
-      "/_start" $> StartChat {mainApp = True, enableSndFiles = True, serviceRequests = False, model = False},
+        pure StartChat {mainApp, enableSndFiles, serviceRequests},
+      "/_start" $> StartChat {mainApp = True, enableSndFiles = True, serviceRequests = False},
+      "/_model on" $> APIStartModel,
       "/_check running" $> CheckChatRunning,
       "/_stop" $> APIStopChat,
       "/_app activate restore=" *> (APIActivateChat <$> onOffP),

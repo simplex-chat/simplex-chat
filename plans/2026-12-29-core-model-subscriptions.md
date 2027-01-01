@@ -59,8 +59,8 @@ getAgentSubsTotal :: AgentClient -> [UserId] -> STM (SMPServerSubs, Bool)   -- :
 
 newtype ModelWriters = ModelWriters [Async ()]      -- one async per writer
 
--- ChatCommand (:393), one new field
-  | StartChat {mainApp :: Bool, enableSndFiles :: Bool, serviceRequests :: Bool, model :: Bool}
+-- ChatCommand (:393), one new command after StartChat
+  | APIStartModel                                   -- /_model on: starts the writers, a no-op while they run
 ```
 
 The struct of each entity is defined once, in `chat_model.h` (section 1.3), and only C writes it: a put function per
@@ -395,8 +395,9 @@ The JNI functions, in both JNI files:
 
 The array of `chatModelObserve` and `chatModelPassBegin`: element 0 a `LongArray` of the return value, the count of
 reads, each type's count of chunks for the types of `known`, then type, chunk, offset, size and zone of each read;
-then a direct `ByteBuffer` for each chunk numbered at or above `known[type]`, by type, then chunk number. Kotlin passes the
-count of chunks it holds per type, so that the JNI functions keep no state across a desktop UI reload.
+then a direct `ByteBuffer` for each chunk numbered at or above `known[type]`, by type, then chunk number.
+Kotlin passes the count of chunks it holds per type, so that the JNI functions keep no state across a desktop UI
+reload.
 `chatModelSwap` goes.
 
 ## 2. The store and its cells
@@ -445,11 +446,12 @@ are seen by the read that follows, and the bytes read under R are read before th
 seq_cst CAS loop, as it clears one bit and sets another in one step, and its order with the writer's load of
 `wakePending` keeps the wake (section 2.4).
 
-### 2.2 Writer: `chat_model_apply(writes, count, blocks)`, a safe call that never waits
+### 2.2 Writer: `chat_model_apply(writes, count, blocks, zone)`, a safe call that never waits
 
 1. Validate every write (section 1.3); -1 or -2 before any write.
 2. For each write, in its order:
-   - a PUT whose bytes equal the cell's value is dropped, as now;
+   - a write in the cell's zone that leaves its value as it is, a PUT of equal bytes or a DELETE of an absent value,
+     is dropped; a write in another zone is done, and the cell takes its zone;
    - a PUT whose size class differs from the value's takes a new block of the type's arena; without one, the batch
      stops with -3;
    - 1; when it fails, the new block is freed, and the batch stops at this cell;
@@ -523,7 +525,7 @@ observes never wakes. `chat_model_open`, `chat_model_close` and `chat_model_obse
 Each value is held once, in its type's arena, in a block of its size class: the indicator's 24-byte struct in a
 32-byte block of one 64 KiB chunk, allocated at its first write. The two versions held each value twice, each version
 with its own index, and the store kept the sets of changed and copied keys; all of these go. Per cell: the state byte,
-`gen`, the value's place and size, 20 bytes in all.
+`gen`, the value's place and size, and its zone, 32 bytes in all.
 
 ## 3. The writer
 
@@ -602,20 +604,20 @@ hiddenEntry u@User {viewPwdHash} = (aUserId u, isJust viewPwdHash)
 
 foreign import ccall unsafe "chat_model_open" c_chat_model_open :: Word32 -> IO CInt
 foreign import ccall unsafe "chat_model_close" c_chat_model_close :: IO ()
-foreign import ccall safe "chat_model_apply" c_chat_model_apply :: Ptr Word8 -> Word32 -> Ptr Word8 -> IO CInt
+foreign import ccall safe "chat_model_apply" c_chat_model_apply :: Ptr Word8 -> Word32 -> Ptr Word8 -> Int64 -> IO CInt
 foreign import capi safe "chat_model.h chat_model_put_subs_total" c_chat_model_put_subs_total :: Int64 -> Int64 -> Int64 -> CInt -> Int64 -> IO CInt
 ```
 
-`applyWrites`, the store's generic batch handed to C in one call, which the store's tests use; it returns the count
-of writes done:
+`applyWrites`, the store's generic batch handed to C in one call, in the zone of a remote host or in zone 0, which
+the store's tests use; it returns the count of writes done:
 
 ```haskell
-applyWrites :: [ModelWrite] -> IO Int
-applyWrites ws =
+applyWrites :: Maybe RemoteHostId -> [ModelWrite] -> IO Int
+applyWrites rhId_ ws =
   allocaBytesAligned (24 * length ws) 8 $ \wp ->
     allocaBytesAligned (max 16 $ sum [B.length b | MWPut _ _ b <- ws]) 16 $ \bp -> do
       foldM_ (pokeWrite wp bp) 0 (zip [0 ..] ws)
-      r <- c_chat_model_apply wp (fromIntegral $ length ws) bp
+      r <- c_chat_model_apply wp (fromIntegral $ length ws) bp (fromMaybe 0 rhId_)
       when (r < 0) $ E.throwIO $ userError $ "chat_model_apply returned " <> show r
       pure $ fromIntegral r
   where
@@ -644,8 +646,9 @@ The offsets are those of `chat_model_write` (section 1.3); `BU` is `Data.ByteStr
   its `modelWriters` holds writers, as the C close is unconditional and a controller whose open was refused must not
   close the store of the controller that holds it. Writers only apply. The rule of one controller stays in C:
   `writerOpen` refuses a second open with -1, and that controller starts no writers.
-- `startModel` and `stopModel` are in `Simplex.Chat.Model`, with the writers; `startChatController` calls
-  `startModel`, and `stopChatController` calls `stopModel` before it disconnects the agent (section 4.2).
+- `startModel` and `stopModel` are in `Simplex.Chat.Model`, with the writers; the command `/_model on`
+  (`APIStartModel`) calls `startModel`, and `stopChatController` calls `stopModel` before it disconnects the agent
+  (section 4.2).
 - The writers are an enumeration with an explicit case per writer (`runModelWriter`), not a list of functions,
   so each writer's code is found by its constructor; the indicator's writer is the first.
 - The open and the start of the writers run masked, so a cancel during them is raised once `modelWriters` holds the
@@ -831,29 +834,18 @@ Archive import, storage deletion and re-encryption require a stopped chat and ma
 (:685-690, :3922-3928); the controller then refuses to start (:622, :3930-3931), and the apps start a new one,
 which reads the users again.
 
-`StartChat` (:619-622):
+`APIStartModel`, the command `/_model on`, after `StartChat` (:619-622), which stays as it is:
 
 ```haskell
-  StartChat {mainApp, enableSndFiles, serviceRequests, model} -> withUser' $ \_ ->
-    asks agentAsync >>= readTVarIO >>= \case
-      Just _ -> pure CRChatRunning
-      _ -> checkStoreNotChanged . lift $ startChatController mainApp enableSndFiles serviceRequests model $> CRChatStarted
+  APIStartModel -> lift startModel >> ok_
 ```
 
-For a running chat, the result is `CRChatRunning`, and no writer is started. The apps start a stopped chat only
-with `model=on` (sections 4.4, 4.5), so a running chat of the apps has its writer.
-
-`startChatController` (:253-349), `Bool -> Bool -> Bool -> CM' (Async ())`,
-now `Bool -> Bool -> Bool -> Bool -> CM' (Async ())`, its fourth parameter `model`.
-In `start` (:273-293), in the `mainApp` branch after `startCleanupManager` (:286):
-
-```haskell
-          when model startModel
-```
-
-As `startCleanupManager` (:311-317) does, running writers are kept: `startModel` (section 3) returns when
-`modelWriters` holds writers. Of two controllers, the one whose open `chat_model_open` refuses starts no writers.
-In `Core.hs:97`, the new argument is `False`.
+The command needs no active user, so a desktop without a local profile runs the writer while it controls a phone.
+It is answered `ok` also while the writers run: as `startCleanupManager` (:311-317) does, running writers are kept,
+and `startModel` (section 3) returns when `modelWriters` holds writers. The apps send it after each start of their
+chat, and the desktop also at its start without a user (sections 4.4, 4.5). Of two controllers, the one whose open
+`chat_model_open` refuses starts no writers. `allowRemoteCommand` refuses it from a controller, as it refuses
+`StartChat`.
 
 `stopChatController` (:390-421): `stopModel` (section 3), with the controller bound by an as-pattern, before
 `disconnectAgentClient smpAgent` (:394), so that no batch is written while the agent disconnects:
@@ -861,22 +853,15 @@ the indicator shows the totals of the time before the stop, as today's apps stop
 (`ChatListView.kt:702`, `ChatListView.swift:751`). The store is closed after every writer's cancel is complete
 (`uninterruptibleCancel`).
 
-The parser (:6920-6925):
+The parser (:6920-6925), after the two lines of `/_start`:
 
 ```haskell
-      "/_start " *> do
-        mainApp <- "main=" *> onOffP
-        enableSndFiles <- " snd_files=" *> onOffP <|> pure mainApp
-        serviceRequests <- " service_requests=" *> onOffP <|> pure False
-        model <- " model=" *> onOffP <|> pure False
-        pure StartChat {mainApp, enableSndFiles, serviceRequests, model},
-      "/_start" $> StartChat {mainApp = True, enableSndFiles = True, serviceRequests = False, model = False},
+      "/_model on" $> APIStartModel,
 ```
 
-`bots/src/API/Docs/Commands.hs:219`: `<> OnOffParam "model" "model" (Just False)`; COMMANDS.md and the TypeScript and
-Python types are regenerated by `/Bot API docs/`. The generated `StartChat` types of both languages require the new
-field, so the Node.js library (`packages/simplex-chat-nodejs/src/api.ts:138`) and the Python library
-(`packages/simplex-chat-python/src/simplex_chat/api.py:107-109`) pass `model: false`, as they pass `serviceRequests`.
+`bots/src/API/Docs/Commands.hs`: `"APIStartModel"` in `undocumentedCommands`, as other commands of the apps only.
+COMMANDS.md, the TypeScript and Python types and the start commands of the Node.js and Python libraries stay
+as they are.
 
 `simplex-chat.cabal`: library modules `Simplex.Chat.Model` and `Simplex.Chat.Model.Types`; the two C files in
 `extra-source-files`; `include-dirs: src/Simplex/Chat/Model`; the test module `ModelTests`.
@@ -924,7 +909,7 @@ var chatModelObserve: (Int, Long, IntArray) -> Array<Any?> = ::nativeChatModelOb
 
 `chatSendRemoteCmdRetry` becomes a seam in the same way (`@JvmName("chatSendRemoteCmdRetry") external fun
 nativeChatSendRemoteCmdRetry`, and a var beside `chatSendCmdRetry` in `K/platform/Core.kt`), so that
-`SubscriptionIndicatorTest` sees the request to a controlled phone; the JNI name is unchanged.
+`SubscriptionIndicatorTest` sees that no request goes to a controlled phone; the JNI name is unchanged.
 
 `cpp/android/simplex-api.c` and `cpp/desktop/simplex-api.c` both get the five functions of section 1.6; the Android
 file also has `chatModelEventFd`, the desktop file `chatModelWait` and `chatModelWaitCancel`. Both `CMakeLists.txt`
@@ -937,7 +922,7 @@ static jclass objectClass;                                       // a global ref
 static jobjectArray model_reads(JNIEnv *env, int r, const chat_model_read *reads, int count, jintArray knownArray) {
     jsize types = (*env)->GetArrayLength(env, knownArray);
     jint *known = (*env)->GetIntArrayElements(env, knownArray, NULL);
-    jlongArray headArray = (*env)->NewLongArray(env, 2 + types + 4 * count);
+    jlongArray headArray = (*env)->NewLongArray(env, 2 + types + 5 * count);
     jlong *head = (*env)->GetLongArrayElements(env, headArray, NULL);
     head[0] = r;
     head[1] = count;
@@ -949,7 +934,7 @@ static jobjectArray model_reads(JNIEnv *env, int r, const chat_model_read *reads
         head[2 + t] = n;
         buffers += n - known[t];
     }
-    ...                                                          // type, chunk, offset and size of each read
+    ...                                                          // type, chunk, offset, size and zone of each read
     jobjectArray result = (*env)->NewObjectArray(env, 1 + buffers, objectClass, NULL);
     ...                                                          // a direct ByteBuffer for each new chunk
     return result;
@@ -1066,39 +1051,28 @@ desktopMain `java.awt.EventQueue.isDispatchThread()`, the thread of desktop's `D
 `K/model/SimpleXAPI.kt`:
 
 ```kotlin
-  class StartChat(val mainApp: Boolean, val model: Boolean = false): CC()                     // :4120
-    is StartChat -> "/_start main=${onOff(mainApp)}" + if (model) " model=on" else ""          // :4319
+  class ApiStartModel: CC()                                                                   // after StartChat, :4120
+    is ApiStartModel -> "/_model on"                                                           // cmdType "apiStartModel"
 
-  suspend fun apiStartChat(ctrl: ChatCtrl? = null, model: Boolean = false): Boolean {          // :1152
-    val r = sendCmd(null, CC.StartChat(mainApp = true, model = model), ctrl)
-    ...
+  private suspend fun apiStartModel() {
+    val r = sendCmd(null, CC.ApiStartModel())
+    if (r.result !is CR.CmdOk) Log.e(TAG, "apiStartModel bad response: ${r.responseType} ${r.details}")
   }
 ```
 
-`startChat(user)` (:734-773): `apiStartChat(model = true)` (:761). It is called at every main start of the Kotlin apps,
-the start after a UI reload included (`Core.kt:170`).
+`startChat(user)` (:734-773): `apiStartModel()` after `apiStartChat()` (:761). It is called at every main start of the
+Kotlin apps, the start after a UI reload included (`Core.kt:170`). `startChatWithoutUser()`, the start of a desktop
+without a local profile, calls `apiStartModel()` after `startReceiver()`, so that such a desktop shows the totals of
+the phone it controls. A failed start of the model is logged, and the chat goes on without the indicator's
+totals.
 The wake runs while the event receiver runs: `startModelWaiter()` is called in `startReceiver()` (:856) after its
 check of `chatCtrl`, and `stopModelWake()` in `stopReceiver()` (:909-916), which is reached from `setChatCtrl`,
 `handOffForReload` (:576-587) and `DatabaseView.kt:606`. The indicator is composed before `apiStartChat` (:748),
 so its observe creates the store (section 1.3).
 In `startChatWithTemporaryDatabase` (:807), `apiStartChat(ctrl)` is kept, without the model.
 
-`K/views/chatlist/ChatListView.kt`, `SubscriptionStatusIndicator(click: (() -> Unit))` (:695-729), the same signature;
-today's body is moved unchanged into the `else` branch:
-
-```kotlin
-@Composable
-fun SubscriptionStatusIndicator(click: (() -> Unit)) {
-  if (chatModel.currentRemoteHost.value == null) {
-    val t = SubsTotalModel.observe()
-    SimpleButtonFrame(click = click, disabled = chatModel.chatRunning.value != true) {
-      SubscriptionStatusIndicatorView(subs = t?.subs ?: SMPServerSubs.newSMPServerSubs, hasSess = t?.hasSession == true)
-    }
-  } else {
-    // :697-728 of today: the request every second to the controlled phone
-  }
-}
-```
+`K/views/chatlist/ChatListView.kt`, `SubscriptionStatusIndicator(click: (() -> Unit))` (:695-729), the same signature,
+reads the cell in every zone; its body is in section 10.4.
 
 ### 4.5 iOS
 
@@ -1142,26 +1116,27 @@ at once, so the first pass clears a `wakePending` left by earlier wakes.
 `I/Shared/Model/AppAPITypes.swift`:
 
 ```swift
-    case startChat(mainApp: Bool, enableSndFiles: Bool, model: Bool)                            // :30
-            case let .startChat(mainApp, enableSndFiles, model):                                // :234
-                return "/_start main=\(onOff(mainApp)) snd_files=\(onOff(enableSndFiles))" + (model ? " model=on" : "")
+    case apiStartModel                                                                          // after startChat, :30
+            case .apiStartModel: return "/_model on"                                            // cmdType "apiStartModel"
 ```
 
-`I/Shared/Model/SimpleXAPI.swift`, `apiStartChat(ctrl: chat_ctrl? = nil)` (:340-347), now
-`apiStartChat(ctrl: chat_ctrl? = nil, model: Bool = false)`:
+`I/Shared/Model/SimpleXAPI.swift`, after `apiStartChat(ctrl: chat_ctrl? = nil)` (:340-347), which stays as it is:
 
 ```swift
-func apiStartChat(ctrl: chat_ctrl? = nil, model: Bool = false) throws -> Bool {
-    if model { ModelStore.registerWake() }
-    let r: ChatResponse0 = try chatSendCmdSync(.startChat(mainApp: true, enableSndFiles: true, model: model), ctrl: ctrl)
-    ...
+func apiStartModel() {
+    ModelStore.registerWake()
+    do {
+        try sendCommandOkRespSync(.apiStartModel)
+    } catch {
+        logger.error("apiStartModel error: \(responseError(error))")
+    }
 }
 ```
 
-`model: true` is passed at both main starts, in `startChat` (:2470) and in Database settings
+`apiStartModel()` follows `apiStartChat()` at both main starts, in `startChat` (:2470) and in Database settings
 (`DatabaseView.swift:472`), so the wake is registered whichever start is made; after a launch with the chat
 stopped (:2443-2453), the chat is started only in Database settings. In `startChatWithTemporaryDatabase` (:2504),
-no model is requested. `getAgentSubsTotal()` (:2238-2244) is removed with its last caller, and with it
+no model is started. `getAgentSubsTotal()` (:2238-2244) is removed with its last caller, and with it
 the command `getAgentSubsTotal` and the response `agentSubsTotal` of `AppAPITypes.swift`, their row in
 `I/spec/api.md`, and `/get subs total 1` of the previews recording (`previewCommands` in `tests/MobileTests.hs`).
 
@@ -1210,9 +1185,9 @@ with a case in `scripts/ci/test_packages_release.py` that a change of the header
 
 - The aarch64 library takes the core's objects from archives, whose members are linked only when referenced,
   so the foreign exports of `Mobile.hs`, referenced by nothing, are listed with `-u` (flake.nix:425-461).
-  The store needs no such entry: `startChatController` calls `startModel`, so the member of `Simplex.Chat.Model`,
-  which holds the store's object, is linked, and the version script makes `chat_*` global (flake.nix:157),
-  which lld keeps under `--gc-sections` (flake.nix:421). The JNI files' note to add each new function to
+  The store needs no such entry: the command `/_model on` calls `startModel`, so the member of
+  `Simplex.Chat.Model`, which holds the store's object, is linked, and the version script makes `chat_*` global
+  (flake.nix:157), which lld keeps under `--gc-sections` (flake.nix:421). The JNI files' note to add each new function to
   libsimplex.dll.def and flake.nix (`cpp/desktop/simplex-api.c:26-31`) is followed for the .def file.
 - The checks of the desktop build scripts compare the foreign exports of `Mobile.hs` with libsimplex.dll.def and
   flake.nix (`build-lib-windows.sh:20-22`, `build-lib-mac.sh:23-25`, `build-lib-linux.sh:25-27`); the store's functions
@@ -1269,20 +1244,21 @@ rule reversed, shown by a probe of that reversal in CI (section 9):
 | wake | `testWakeEventFd`: an unobserved write and an observe leave the eventfd at 0; an observed change writes it; a second change before a pass does not; after the last view's stop, a change does not | core, Linux |
 | put | `testPutSubsTotal`: the totals' block is 24 bytes, its 7 bytes after `has_session` zero, and reads back as the totals written; an equal put leaves C clear; while the cell is read, `chat_model_put_subs_total` returns 0, and `writeSubsTotal` does not return and tries 5 to 39 times in 200 ms, as its pause doubles; once the read ends, it returns, and a pass reads its totals; the same totals put in zone 7 are read with zone 7 | core, `/Core model/put/` |
 | fixture | `/Core model/app fixtures/`: three `SubsTotal` values written by `chat_model_put_subs_total` and each read in a pass; `tests/fixtures/api/model/subs-total.json`, an object with `values`, an array of `{"json": ..., "block": base64}`, the JSON built in the test as `J.object ["subs" .= subs, "hasSession" .= hasSession]`, written with `writeApiFixture` | core recording |
-| update on a change | `testModelSubsTotal`: alice with `/_start main=on model=on` connects to bob; the `SubsTotal` read as the apps read it (observe, decode, pass end, stop) becomes equal to the response to `/get subs total 1`, with `hasSession`; alice deletes bob: the active subscriptions decrease, without a command | core, `/Core model/writer/` |
+| update on a change | `testModelSubsTotal`: alice, with the model started by `/_model on`, connects to bob; the `SubsTotal` read as the apps read it (observe, decode, pass end, stop) becomes equal to the response to `/get subs total 1`, with `hasSession`; alice deletes bob: the active subscriptions decrease, without a command | core, `/Core model/writer/` |
 | update on a change | `testModelWritesOnChange`: after the totals settle, `simplex_model_test_apply_count` stays the same for 2 s; a new contact: it grows | core |
-| one writer | `testOneWriter`: a second `chat_model_open` returns -1; `/_start model=on` on a second controller starts no writers; after `/_stop` of the first, a restart of the second starts them | core |
-| writer error | `testWriterError`: the test calls `chat_model_close`, then connects a contact: the writer's put returns -2 and the writer ends; after `/_stop` and `/_start main=on model=on`, the totals equal `/get subs total 1` | core |
+| one writer | `testOneWriter`: a second `chat_model_open` returns -1; `/_model on` on a second controller starts no writers; after `/_stop` of the first, `/_stop`, `/_start main=on` and `/_model on` of the second start them | core |
+| writer error | `testWriterError`: the test calls `chat_model_close`, then connects a contact: the writer's put returns -2 and the writer ends; after `/_stop`, `/_start main=on` and `/_model on`, the totals equal `/get subs total 1` | core |
 | users counted | `testHiddenUserSubsTotal`: two users with contacts; the second hidden: `/get subs total` and the model exclude its subscriptions; it made active: both include them; unhidden, then deleted: the totals and `usersHidden` match `getUsers` after each command | core, `/SimpleX chat client/direct tests/multiple users/` |
 | users counted | `countedUserIds`: a hidden active user, a hidden other user, a visible user, no active user | core, unit |
 | no database read | `testSubsTotalClosedStore`: after `chatCloseStore`, `/get subs total 1` returns the totals | core, `/Mobile API Tests/` |
 | Kotlin's constants | `ModelReadersTest`: `SubsTotalModel`'s reader on each fixture block gives the fixture's JSON decoded as `SubsTotal` | Kotlin desktopTest |
 | Kotlin's store | `ModelStoreTest`, with the seams returning arrays built from the fixture's blocks: an observe decodes its read at once and ends it with 1; an observe whose read waits requests a pass; a second pass passes the count of chunks the app holds and reads a block from a kept buffer; an absent value and a block shorter than 24 bytes read as null; a pass whose first decode exceeds the budget ends its reads with 1 and returns true; a decode that throws still ends the reads, with 0; a read of zone 7 gives no value without `currentRemoteHost`, its value with remote host 7, and none again without it; `pass()` off the main thread fails its assertion; a desktop waiter requests a pass at its start and at a wake, and none after `stopModelWake`; `ModelPasses` stops rendering when the window is hidden or minimized, and resumes it when shown | Kotlin desktopTest |
+| start without a profile | `UiReloadTest.chatWithoutAUserStartsTheModel`: `startChatWithoutUser` sends `/_model on` | Kotlin desktopTest |
 | controlled phone | `SubscriptionIndicatorTest`, with the percentage shown and the observe seam returning the fixture's totals: without `currentRemoteHost`, the indicator shows "75%" from the first value in zone 0, sends nothing, observes the totals' cell once and stops observing it when disposed; with remote host 7, it shows "75%" from the first value in zone 7 in the same way; composed without `currentRemoteHost`, then with remote host 7, it shows "%" while the cell holds the value of zone 0, "0%" after a pass reads the third value in zone 7, and "%" again without `currentRemoteHost` | Kotlin desktopTest |
 | Swift's struct | `ModelReadersTests`: each fixture block loaded as `chat_model_subs_total` gives the JSON decoded with `JSONDecoder` | iOS SimpleX Unit Tests |
 | Swift's pass | `ModelStoreTests`, with the seams `modelChunk` and `modelPassEnd`: a pass whose first decode exceeds the budget ends its reads with 1 and returns true; each pass ends the reads it decoded with their count and returns true while reads remain, and the next pass decodes the rest, so two reads are decoded once each, in order, whatever the budget leaves to each pass | iOS SimpleX Unit Tests |
 | iOS with the core | `testModelSubsTotal` in SnapshotTests: after `waitUntilChatActive`, with a `ModelObservation` held by the test, `SubsTotalModel.shared.value` is set within 10 s | iOS, the macOS job with the core |
-| JNI | `scripts/ci/desktop-linux/jni-test.java`, under `-Xcheck:jni`: with a user created, `chatModelObserve` reads an absent value before the chat starts; after `/_start main=on model=on`, `chatModelWait` returns 1 at the wake of the writer's first write, and the block read by `chatModelPassBegin` from the returned buffers, of 24 bytes in zone 0, is zero; with a second database as a phone, which the first core controls through a remote session, passes read the cell until a read of 24 bytes carries zone 1, the zone of that remote host; after `/stop remote host 1` and the phone's `/_stop`, `chatModelSetRendering`, `chatModelWait` after `chatModelWaitCancel`, and `chatModelUnobserve`, refused at a count of 0 | desktop-linux |
+| JNI | `scripts/ci/desktop-linux/jni-test.java`, under `-Xcheck:jni`: with a user created, `chatModelObserve` reads an absent value before the chat starts; after `/_start main=on` and `/_model on`, `chatModelWait` returns 1 at the wake of the writer's first write, and the block read by `chatModelPassBegin` from the returned buffers, of 24 bytes in zone 0, is zero; with a second database as a phone, which the first core controls through a remote session, passes read the cell until a read of 24 bytes carries zone 1, the zone of that remote host; after `/stop remote host 1` and the phone's `/_stop`, `chatModelSetRendering`, `chatModelWait` after `chatModelWaitCancel`, and `chatModelUnobserve`, refused at a count of 0 | desktop-linux |
 | Android wake, app | `check_indicator` of the android-emu smoke test, above; an exception in the listener or the frame callback ends the app on its main thread, which fails the final check `app_running` with the crash from logcat (`smoke-test.sh:85-90`, :365) | android-emu, linux-apps |
 
 Rules without a test that CI runs:
@@ -1314,31 +1290,32 @@ Shared changes of the tests:
 withModelStore :: IO a -> IO a
 withModelStore test = withMVar modelStoreLock $ \_ -> c_simplex_model_test_reset >> test
 
-modelReads :: (Ptr (Ptr Word8) -> Ptr CInt -> IO CInt) -> IO (CInt, [(Word32, Maybe ByteString)])
--- opens reads with chat_model_pass_begin or chat_model_observe, copies each value, ends them all
+startWithModel :: HasCallStack => TestCC -> IO ()    -- /_model on, answered ok
 
-modelSubsTotal :: IO (Maybe SubsTotal)                -- read as the apps read it
+modelZonedReads :: (Ptr (Ptr Word8) -> Ptr CInt -> IO CInt) -> IO (CInt, [(Word32, Int64, Maybe ByteString)])
+-- opens reads with chat_model_pass_begin or chat_model_observe, copies each value with its zone, ends them all;
+-- modelPass and modelObserve drop the zones
+
+modelSubsTotal :: IO (Maybe (Maybe Int64, SubsTotal))   -- read as the apps read it, with the zone, Nothing for 0
 modelSubsTotal = do
   let t = rootTypeId RTSubsTotal
-  (_, rs) <- modelObserve t
+  (_, rs) <- modelZonedReads $ c_chat_model_observe t 0
   _ <- c_chat_model_unobserve t 0
-  case join (lookup t rs) of
-    Just b -> Just <$> B.useAsCString b (peekSubsTotal . castPtr)
-    Nothing -> pure Nothing
+  case [(zone, b) | (t', zone, Just b) <- rs, t' == t] of
+    (zone, b) : _ -> (\s -> Just (if zone == 0 then Nothing else Just zone, s)) <$> B.useAsCString b (peekSubsTotal . castPtr)
+    [] -> pure Nothing
 ```
 
-- Every test that opens the store or starts a chat with `model=on` runs in `withModelStore`: the suite runs in
+- Every test that opens the store or starts the model with `/_model on` runs in `withModelStore`: the suite runs in
   parallel (`Test.hs:87`) and the store is one per process. `simplex_model_test_reset` frees the store and returns
   it to its state before its creation, so each test starts from the same store; tests stop their chats inside the
   lock.
 - The tests of the writer start chat clients, so they are a second `describe "Core model"` of `Test.hs`, in its
   bracket of an SMP server per test, with `around_ withModelStore`; the store's tests stay outside the bracket.
   `testHiddenUserSubsTotal` is registered as `withModelStore . testHiddenUserSubsTotal`.
-- `testStartChatFixture` (`ChatTests/Direct.hs:1784-1787`) records `/_start main=on snd_files=on model=on` and
-  `/_start main=on model=on` in place of today's two start commands, inside `withModelStore`: the app tests answer the
-  apps' requests from these recordings.
-- `DatabaseBackupsTest.kt:51` and :54, and `DatabaseBackupsTests.swift:81` and :84, expect the new start texts.
-  `UiReloadTest.kt:392` answers `CC.StartChat(mainApp = true, model = true).cmdString`.
+- `testStartChatFixture` (`ChatTests/Direct.hs:1784-1787`) records `/_model on` after today's two start commands,
+  inside `withModelStore`: the app tests answer the apps' requests from these recordings, and fail at tear-down on
+  a request without a recorded response.
 - `recorded` of `RecordedApiTest` (`NameAlertsTest.kt:109`), which `DatabaseBackupsTest` uses, and the set-up of
   `UiReloadTest` (:131), whose receivers run, set `startModelWaiter` to a function that does nothing, and `recorded`
   sets the observe, stop and pass-end seams to stubs, as its chat list composes the indicator; each is restored at
@@ -1398,8 +1375,8 @@ flowchart LR
       `include-dirs`; the round-trip test and the fixture from CI's patch;
    4. the writer, `model=on`, the Bot API docs and the libraries' start commands; `testModelSubsTotal`,
       `testModelWritesOnChange`, `testOneWriter`, `testWriterError`, the model's part of `testHiddenUserSubsTotal`;
-      the seven names of section 4.6 in libsimplex.dll.def.
-      The store's test functions, `simplex_model_test_lock_delay`, `simplex_model_test_apply_count` and
+      the eight names of section 4.6 in libsimplex.dll.def.
+      The store's test functions, `simplex_model_test_write_delay`, `simplex_model_test_apply_count` and
       `simplex_model_test_reset`, are named outside `chat_*`, so that neither the version script of Android
       (`chat_*`) nor the export list of iOS (`_chat_*`) exports them, and libsimplex.dll.def does not list them;
       the Linux and macOS libraries export all global symbols, these included.
@@ -1414,7 +1391,7 @@ flowchart LR
       | Windows x86_64 | the same run: `desktop-windows`, with build-lib-windows.sh | the DLL links: ld refuses a name of libsimplex.dll.def without a definition |
       | macOS aarch64, x86_64 | the same run: `desktop-macos`, with build-lib-mac.sh | `nm -gU` of each libsimplex.dylib lists them |
       | Linux desktop | the same run: `desktop-linux` | `nm -D` of its libsimplex.so lists them |
-      | iOS device, Nix `aarch64-darwin-ios:lib:simplex-chat` | the same run: `ios-build`; and the macOS job of the build.yml dispatch, as simplex-chat.cabal changed (ios-core) | `nm` of the core archive lists `_chat_model_swap`; `checkCpu` passes, which disassembles every object of the archives (flake.nix:102-104, 117) |
+      | iOS device, Nix `aarch64-darwin-ios:lib:simplex-chat` | the same run: `ios-build`; and the macOS job of the build.yml dispatch, as simplex-chat.cabal changed (ios-core) | `nm` of the core archive lists the functions of section 4.6 for iOS; `checkCpu` passes, which disassembles every object of the archives (flake.nix:102-104, 117) |
 
       In a fork the internal release runs up to the signing steps (scripts/ci/README.md, "Internal releases"),
       and each job builds its core, as no approved release has the hash of these sources.
@@ -1433,10 +1410,15 @@ flowchart LR
       in a commit of its own; for each new cell test, a probe on a branch of its own with the test's rule reversed,
       whose run fails that test;
    9. the controlled phone's data (section 10): the data API in the writers' transactions, the phone's observations
-      through `RCRequest` and `RCGet`, the indicator reading the cell in every zone, and the tests of section 10.5.
+      through `RCRequest` and `RCGet`, the indicator reading the cell in every zone, and the tests of section 10.5;
+   10. the model started by its own command, `/_model on` (section 4.2), in place of `model=on` of step 4: sent by
+      the apps after each start of their chat and by a desktop at its start without a profile, with `StartChat`,
+      the Bot API docs and the libraries' start commands as they were before step 4; the start fixture from CI's
+      patch in a commit of its own.
 
-   `ci-tests`: `/Core model/`, `/Remote session/`, `/SimpleX chat client/direct tests/multiple users/`,
-   `/Mobile API Tests/`, `/start chat recorded for the apps/`, `/Bot API docs/`.
+   `ci-tests`: `/Core model/`, `/Remote session/`, `/previews recorded for the apps/`,
+   `/SimpleX chat client/direct tests/multiple users/`, `/Mobile API Tests/`, `/start chat recorded for the apps/`,
+   `/Bot API docs/`.
 
 ## 10. The controlled phone's data
 
@@ -1559,12 +1541,10 @@ observeRemoteCall :: ChatController -> SessionCall -> IO ()
 observeRemoteCall cc sc@(SessionCall _ _ call) = atomically $ do
   client_ <- sessionClient cc sc
   forM_ client_ $ \RemoteHostClient {callReplicas, callRequests} ->
-    TM.lookup call callReplicas >>= \case
-      Just CallReplica {replicaReaders} -> modifyTVar' replicaReaders (+ 1)
-      Nothing -> do
-        replica <- CallReplica <$> newTVar Nothing <*> newTVar 1
-        TM.insert call replica callReplicas
-        writeTQueue callRequests $ RQObserve call
+    ifM (TM.member call callReplicas) (addCallReader cc sc) $ do
+      replica <- CallReplica <$> newTVar Nothing <*> newTVar 1
+      TM.insert call replica callReplicas
+      writeTQueue callRequests $ RQObserve call
 
 holdCalls :: ChatController -> CallsRead -> CallsRead -> STM CallsRead
 holdCalls cc held callsRead = do
@@ -1578,11 +1558,15 @@ holdCalls cc held callsRead = do
 ```
 
 The session's threads, in `startRemoteHost` of `src/Simplex/Chat/Remote.hs`; `cancelRemoteHost` cancels
-`updatesAction` after `pollAction`:
+`updatesAction` after `pollAction`, and the switch to connected cancels it when the session ended before it, with an
+error or a cancel:
 
 ```haskell
-      updatesAction <- async $ concurrently_ (pollUpdates remoteHostId rhClient) (sendCallRequests remoteHostId rhClient)
-      void . forkIO $ monitorUpdates rhKey' sseq updatesAction
+      bracketOnError (asyncWithUnmask $ \unmask -> unmask $ concurrently_ (pollUpdates remoteHostId rhClient) (sendCallRequests remoteHostId rhClient)) uninterruptibleCancel $ \updatesAction -> do
+        void . forkIO $ monitorUpdates rhKey' sseq updatesAction
+        withRemoteHostSession rhKey' sseq $ \case
+          RHSessionConfirmed _ RHPendingSession {rchClient} -> Right ((), RHSessionConnected {rchClient, tls, rhClient, pollAction, updatesAction, storePath})
+          _ -> Left $ ChatErrorRemoteHost rhKey RHEBadState
 
     monitorUpdates rhKey sseq updatesAction =
       waitCatch updatesAction >>= \case
@@ -1719,6 +1703,8 @@ fun SubscriptionStatusIndicator(click: (() -> Unit)) {
   shown at the first pass after the writer writes them, or at once when they were written before the app's switch.
 - `getAgentSubsTotal`, `CC.GetAgentSubsTotal` and `CR.AgentSubsTotal` of `SimpleXAPI.kt` and the indicator's
   polling go. iOS is never a controller, so its roots read every cell of a zone other than 0 as absent.
+- A desktop without a local profile never sends `/_start`; it starts the model with `/_model on` at its start
+  (section 4.4), so its indicator shows the totals of the phone it controls.
 
 ### 10.5 Tests
 
@@ -1730,6 +1716,7 @@ the model store open, in `withModelStore`, and with compression on both sides:
 | the phone's observation | `remoteObservationTest`: a call observed by `observeCall` once, and a second observation of it refused; its first value, then its newest after two contacts, each taken by a poll; nothing returned by a poll without a change, at the end of its wait; after an exception thrown to the observer, its first value sent again and the observer still registered; a cancelled observer unregisters itself, and the call is observed again; no value kept or produced for a dropped call; after `stopObservers`, an observation refused |
 | bytes | `remoteUpdateBytesTest`: a poll, and an update of the totals of two users, each at most 512 bytes encrypted, with and without compression |
 | the phone's totals in the desktop's cell | `remoteModelSubsTotalTest`: the phone's totals with the zone of remote host 1 in the cell through a new contact, a switch to the desktop's own profiles and back, a deleted contact, and a switch of the active user to a hidden one and back, and the desktop's own totals with the zone 0 in the cell while its profiles are shown and after the session's stop; the phone's observed calls and the desktop's replicas unchanged across the switches of the zone, and equal to the calls of the current users after each switch of the active user |
+| a desktop without a profile | `remoteModelNoProfileTest`: the desktop's only user deleted, and the model started by `/_model on`: the cell holds a value of zone 0; in a session with the phone, the phone's totals with the zone of remote host 1; after the session's stop, a value of zone 0 again |
 | a refused observation | `remoteModelRefusedObservationTest`: a replica deleted from the desktop's session while the phone observes its call; the observation requested again and refused as a repeated one, and the session ended on both sides; the desktop's own totals shown in the cell |
 | no `RCGet` pending | `remoteModelNoPollTest`: the desktop's update poll cancelled; after the end of the last `RCGet`, 20 messages received by the desktop through the phone; after a new address, one value kept in the phone's pending map, the newest totals, and the desktop's cell unchanged |
 | latency | `remoteModelLatencyTest`: the time from the phone's change, sampled every 100 µs, to the desktop's cell; 20 changes of a hidden user's visibility by commands, each a new observation, and 20 changes of the subscriptions by an address created and deleted, each through an observed call, each made after a quiet second, when no pause of either side runs; a burst of 21 address changes made back to back: the writes to the cell, their intervals, and the time from the burst's end to its last change in the cell; 20 switches of the zone, from the command to the zone's totals in the cell; the session's start, from the desktop's output "connected" to the phone's totals in the cell; median, 95th percentile and maximum printed |

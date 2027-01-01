@@ -2925,20 +2925,19 @@ Start chat controller.
 - mainApp: bool
 - enableSndFiles: bool
 - serviceRequests: bool
-- model: bool
 
 **Syntax**:
 
 ```
-/_start main=on|off[ snd_files=off][ service_requests=on][ model=on]
+/_start main=on|off[ snd_files=off][ service_requests=on]
 ```
 
 ```javascript
-'/_start main=' + (mainApp ? 'on' : 'off') + (!enableSndFiles ? ' snd_files=off' : '') + (serviceRequests ? ' service_requests=on' : '') + (model ? ' model=on' : '') // JavaScript
+'/_start main=' + (mainApp ? 'on' : 'off') + (!enableSndFiles ? ' snd_files=off' : '') + (serviceRequests ? ' service_requests=on' : '') // JavaScript
 ```
 
 ```python
-'/_start' + ' main=' + ('on' if mainApp else 'off') + (' snd_files=off' if not enableSndFiles else '') + (' service_requests=on' if serviceRequests else '') + (' model=on' if model else '') # Python
+'/_start' + ' main=' + ('on' if mainApp else 'off') + (' snd_files=off' if not enableSndFiles else '') + (' service_requests=on' if serviceRequests else '') # Python
 ```
 
 **Responses**:

@@ -1149,10 +1149,8 @@ withModelStore test = withMVar modelStoreLock $ \_ -> c_simplex_model_test_reset
 
 startWithModel :: HasCallStack => TestCC -> IO ()
 startWithModel cc = do
-  cc ##> "/_stop"
-  cc <## "chat stopped"
-  cc ##> "/_start main=on model=on"
-  cc <## "chat started"
+  cc ##> "/_model on"
+  cc <## "ok"
 
 modelPass :: IO (CInt, [(Word32, Maybe ByteString)])
 modelPass = withoutZones <$> modelZonedPass

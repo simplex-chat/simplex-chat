@@ -749,7 +749,8 @@ object ChatController {
         }
         Log.d(TAG, "startChat: running")
       }
-      apiStartChat(model = true)
+      apiStartChat()
+      apiStartModel()
       appPrefs.chatStopped.set(false)
       withLongRunningApi { BadgeStore.presentUnfinished() }
       if (appPrefs.shouldDeleteDatabaseBackups.get()) {
@@ -774,6 +775,7 @@ object ChatController {
       chatModel.chatRunning.value = true
       startReceiver()
       setLocalDeviceName(appPrefs.deviceNameForRemoteAccess.get()!!)
+      apiStartModel()
       Log.d(TAG, "startChat: started without user")
     } catch (e: Throwable) {
       Log.e(TAG, "failed starting chat without user $e")
@@ -1142,13 +1144,18 @@ object ChatController {
     throw Exception("failed to delete the user ${r.responseType} ${r.details}")
   }
 
-  suspend fun apiStartChat(ctrl: ChatCtrl? = null, model: Boolean = false): Boolean {
-    val r = sendCmd(null, CC.StartChat(mainApp = true, model = model), ctrl)
+  suspend fun apiStartChat(ctrl: ChatCtrl? = null): Boolean {
+    val r = sendCmd(null, CC.StartChat(mainApp = true), ctrl)
     when (r.result) {
       is CR.ChatStarted -> return true
       is CR.ChatRunning -> return false
       else -> throw Exception("failed starting chat: ${r.responseType} ${r.details}")
     }
+  }
+
+  private suspend fun apiStartModel() {
+    val r = sendCmd(null, CC.ApiStartModel())
+    if (r.result !is CR.CmdOk) Log.e(TAG, "apiStartModel bad response: ${r.responseType} ${r.details}")
   }
 
   private suspend fun apiCheckChatRunning(): Boolean {
@@ -4104,7 +4111,8 @@ sealed class CC {
   class ApiMuteUser(val userId: Long): CC()
   class ApiUnmuteUser(val userId: Long): CC()
   class ApiDeleteUser(val userId: Long, val delSMPQueues: Boolean, val viewPwd: String?): CC()
-  class StartChat(val mainApp: Boolean, val model: Boolean = false): CC()
+  class StartChat(val mainApp: Boolean): CC()
+  class ApiStartModel: CC()
   class CheckChatRunning: CC()
   class ApiStopChat: CC()
   @Serializable
@@ -4302,7 +4310,8 @@ sealed class CC {
     is ApiMuteUser -> "/_mute user $userId"
     is ApiUnmuteUser -> "/_unmute user $userId"
     is ApiDeleteUser -> "/_delete user $userId del_smp=${onOff(delSMPQueues)}${maybePwd(viewPwd)}"
-    is StartChat -> "/_start main=${onOff(mainApp)}" + if (model) " model=on" else ""
+    is StartChat -> "/_start main=${onOff(mainApp)}"
+    is ApiStartModel -> "/_model on"
     is CheckChatRunning -> "/_check running"
     is ApiStopChat -> "/_stop"
     is ApiSetAppFilePaths -> "/set file paths ${json.encodeToString(this)}"
@@ -4522,6 +4531,7 @@ sealed class CC {
     is ApiUnmuteUser -> "apiUnmuteUser"
     is ApiDeleteUser -> "apiDeleteUser"
     is StartChat -> "startChat"
+    is ApiStartModel -> "apiStartModel"
     is CheckChatRunning -> "checkChatRunning"
     is ApiStopChat -> "apiStopChat"
     is ApiSetAppFilePaths -> "apiSetAppFilePaths"

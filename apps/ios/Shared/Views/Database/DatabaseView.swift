@@ -469,7 +469,8 @@ struct DatabaseView: View {
             }
         } else {
             do {
-                _ = try apiStartChat(model: true)
+                _ = try apiStartChat()
+                apiStartModel()
                 runChat.wrappedValue = true
                 m.chatRunning = true
                 ChatReceiver.shared.start()

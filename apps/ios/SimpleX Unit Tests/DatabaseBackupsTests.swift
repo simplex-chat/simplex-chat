@@ -77,10 +77,10 @@ final class DatabaseBackupsTests: RecordedAPITestCase {
 
     @MainActor
     func testFailedStartFromDatabaseViewKeepsBackups() async throws {
-        try recorded("database/start", unanswered: ["/_start main=on snd_files=on model=on"])
+        try recorded("database/start", unanswered: ["/_start main=on snd_files=on"])
         try madeDaysAgo(8)
         XCTAssertEqual(startFromDatabaseView(), false)
-        try await assertRequested(["/_start main=on snd_files=on model=on"])
+        try await assertRequested(["/_start main=on snd_files=on"])
         XCTAssertEqual(backupsExist(), [true, true])
     }
 

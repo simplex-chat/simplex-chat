@@ -214,11 +214,11 @@ startRemoteHost rh_ rcAddrPrefs_ port_ = do
       httpClient <- liftError' (httpError remoteHostId) $ attachRevHTTP2Client disconnected tls
       rhClient <- mkRemoteHostClient httpClient sessionKeys sessId storePath hostInfo
       pollAction <- async $ pollEvents remoteHostId rhClient
-      updatesAction <- async $ concurrently_ (pollUpdates remoteHostId rhClient) (sendCallRequests remoteHostId rhClient)
-      void . forkIO $ monitorUpdates rhKey' sseq updatesAction
-      withRemoteHostSession rhKey' sseq $ \case
-        RHSessionConfirmed _ RHPendingSession {rchClient} -> Right ((), RHSessionConnected {rchClient, tls, rhClient, pollAction, updatesAction, storePath})
-        _ -> Left $ ChatErrorRemoteHost rhKey RHEBadState
+      bracketOnError (asyncWithUnmask $ \unmask -> unmask $ concurrently_ (pollUpdates remoteHostId rhClient) (sendCallRequests remoteHostId rhClient)) uninterruptibleCancel $ \updatesAction -> do
+        void . forkIO $ monitorUpdates rhKey' sseq updatesAction
+        withRemoteHostSession rhKey' sseq $ \case
+          RHSessionConfirmed _ RHPendingSession {rchClient} -> Right ((), RHSessionConnected {rchClient, tls, rhClient, pollAction, updatesAction, storePath})
+          _ -> Left $ ChatErrorRemoteHost rhKey RHEBadState
       chatWriteVar currentRemoteHost $ Just remoteHostId -- this is required for commands to be passed to remote host
       let RemoteHostClient {encryption = RemoteCrypto {compression}, encryptHostFiles} = rhClient
           remoteHost = rhi {sessionState = Just RHSConnected {sessionCode, hostEncryptsFiles = encryptHostFiles}} :: RemoteHostInfo

@@ -121,8 +121,9 @@ testOneWriter =
     alice <## "chat stopped"
     bob ##> "/_stop"
     bob <## "chat stopped"
-    bob ##> "/_start main=on model=on"
+    bob ##> "/_start main=on"
     bob <### ["chat started", "subscribed 2 connections on server localhost"]
+    startWithModel bob
     t' <- agentSubsTotal bob
     ssActive (subs t') `shouldBe` 2
     modelSubsTotal `shouldEventuallyReturn` Just (Nothing, t')
@@ -140,8 +141,9 @@ testWriterError =
     writersStarted alice `shouldReturn` True
     alice ##> "/_stop"
     alice <## "chat stopped"
-    alice ##> "/_start main=on model=on"
+    alice ##> "/_start main=on"
     alice <### ["chat started", "subscribed 1 connections on server localhost"]
+    startWithModel alice
     t' <- agentSubsTotal alice
     ssActive (subs t') `shouldBe` 1
     modelSubsTotal `shouldEventuallyReturn` Just (Nothing, t')
