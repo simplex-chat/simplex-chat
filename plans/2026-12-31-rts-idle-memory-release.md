@@ -15,8 +15,11 @@ A GHC 9.14 patch in simplex-chat/haskell.nix (overlays/patches/ghc/ghc-9.14-rts-
 for all targets; this branch pins it.
 
 - RTS option `--return-unused-memory=<secs>`: the runtime releases the pages of the free block groups
-  and of the empty nursery blocks: MADV_DONTNEED on Linux and Android, MADV_FREE_REUSABLE on iOS and macOS,
-  nothing on other systems. The pages stay mapped; whole OS pages only (16 KiB on iOS).
+  and of the empty nursery blocks, whole OS pages only (16 KiB on iOS), so that later writes get zero-filled pages:
+  MADV_DONTNEED on Linux and Android, a new anonymous mapping over the range (mmap MAP_FIXED) on iOS and macOS,
+  nothing on other systems.
+  On iOS and macOS, MADV_FREE_REUSABLE would keep written pages out of the footprint until MADV_FREE_REUSE;
+  stock GHC's MADV_FREE keeps them in the footprint until the system reclaims them.
 
   | Value | Released |
   |---|---|
@@ -24,9 +27,14 @@ for all targets; this branch pins it.
   | 0 | the free block groups at every major GC that returns memory; both at every idle GC |
   | N > 0 | both, when the core has been idle for N s after an idle GC |
 
-- With N > 0, the stopped timer thread waits N s instead of indefinitely;
-  if no Haskell thread ran, it starts one more idle GC, which releases the pages.
+- With N > 0, after an idle GC the stopped timer thread waits the larger of N s and -Iw instead of indefinitely;
+  if no Haskell thread ran, it starts one more idle GC, which releases the pages,
+  and then waits without a timeout, as stock does, until a Haskell thread runs: one release per idle period.
   With -I0, in the non-threaded runtime and with other timers, nothing is released.
+- Not released: megablocks kept by -F and -Fd, the empty pinned block, the GC threads' free blocks,
+  free non-moving segments and -n chunks.
+- The timer's wait on iOS and macOS is relative already (libpthread converts the deadline at the call),
+  so after a suspension longer than N s it ends at resume, and the release follows then.
 - The apps set the option per process:
 
   | Process | Initialization | Option |
@@ -50,8 +58,8 @@ stateDiagram-v2
   IdleGC --> Released: with 0
   IdleGC --> Waiting: with N, timer stopped
   Waiting --> Active: a Haskell thread runs
-  Waiting --> Released: N s with no thread run, one more idle GC
-  Released --> Active: a Haskell thread runs
+  Waiting --> Released: max(N, -Iw) s with no thread run, one more idle GC
+  Released --> Active: a Haskell thread runs, the timer waits without a timeout until then
 ```
 
 ## Measurements
