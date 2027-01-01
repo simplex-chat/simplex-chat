@@ -429,4 +429,4 @@ Private messaging remains free. We plan to charge channels and businesses for Si
 
 Users can support SimpleX Chat with [supporter badges](./guide/supporter-badges.md), which allow sending larger files that stay available for longer.
 
-Read more in [the Wefunder memo](https://simplex.chat/wefunder.md).
+You can now own a part of SimpleX Chat: [invest on Wefunder](https://wefunder.com/simplex.chat?utm_source=faq).
