@@ -7,6 +7,7 @@ counts, updated as subscriptions change.
 
 The servers summary is a later part; section 8 states the layout rules for nested data that this design keeps open.
 The indicator needs no action of the apps and no events: its writer reads the agent's state in STM.
+While a desktop controls a phone, the desktop's writer reads the phone's state through the data API of section 10.
 
 Paths: `K` is `apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/`, `I` is `apps/ios/`,
 `M` is `src/Simplex/Chat/Model/`. Line numbers are of simplex-chat `e34dc95a4b` and simplexmq `3c607d362b`.
@@ -124,6 +125,7 @@ typedef struct {
 typedef struct {                       // the subscription indicator, entity id 0
   chat_model_server_subs subs;
   uint8_t has_session;                 // 0 or 1
+  int64_t remote_host_id;              // the zone of the totals: 0 for the desktop's own profiles, else the controlled phone
 } chat_model_subs_total;
 
 typedef struct {                       // one write of a batch, built by the writer
@@ -143,14 +145,15 @@ typedef struct {                       // an open read, valid until chat_model_p
 
 _Static_assert(sizeof(chat_model_write) == 24 && offsetof(chat_model_write, off) == 16, "chat_model_write");
 _Static_assert(sizeof(chat_model_read) == 16 && offsetof(chat_model_read, size) == 12, "chat_model_read");
-_Static_assert(sizeof(chat_model_subs_total) == 24 && offsetof(chat_model_subs_total, subs.pending) == 8
-  && offsetof(chat_model_subs_total, has_session) == 16, "chat_model_subs_total");
+_Static_assert(sizeof(chat_model_subs_total) == 32 && offsetof(chat_model_subs_total, subs.pending) == 8
+  && offsetof(chat_model_subs_total, has_session) == 16 && offsetof(chat_model_subs_total, remote_host_id) == 24,
+  "chat_model_subs_total");
 
 // the core's writer threads: open by startModel, close by stopModel; a type's cells written by its one writer
 int chat_model_open(uint32_t typeCount);
 void chat_model_close(void);
 int chat_model_apply(const chat_model_write *writes, uint32_t count, const uint8_t *blocks);
-int chat_model_put_subs_total(int64_t id, int64_t active, int64_t pending, int has_session);
+int chat_model_put_subs_total(int64_t id, int64_t active, int64_t pending, int has_session, int64_t remote_host_id);
 
 // the apps' main thread
 int chat_model_observe(uint32_t type, int64_t id, const chat_model_read **reads, int *count);
@@ -274,14 +277,16 @@ directory, tables and index entries go, as the apps no longer read an index:
 // K/model/ModelLayout.kt
 object ModelLayout {
   const val TYPE_SUBS_TOTAL = 0          // CHAT_MODEL_TYPE_SUBS_TOTAL
-  const val SUBS_TOTAL_SIZE = 24         // sizeof(chat_model_subs_total)
+  const val SUBS_TOTAL_SIZE = 32         // sizeof(chat_model_subs_total)
   const val SUBS_ACTIVE = 0              // offsetof(chat_model_subs_total, subs.active)
   const val SUBS_PENDING = 8
   const val HAS_SESSION = 16
+  const val REMOTE_HOST_ID = 24
 }
 ```
 
-`SubsTotalModel.decode` is unchanged. The values Kotlin uses stay asserted in `chat_model.h`, and the readers'
+`SubsTotalModel.decode` also reads `remoteHostId`, null for 0, into `SubsTotal`, whose field
+`remoteHostId: Long? = null` is new. The values Kotlin uses stay asserted in `chat_model.h`, and the readers'
 fixture test checks them against the bytes that C writes (section 7).
 
 ### 1.6 The apps' runtime, handwritten
@@ -543,32 +548,49 @@ stopModel ChatController {modelWriters} =
 runModelWriter :: ModelWriter -> CM' ()
 runModelWriter = \case
   SubsTotalWriter -> do
-    ChatController {smpAgent, currentUser, usersHidden} <- ask
-    let write last_ = do
-          t <- atomically $ do
-            activeId <- fmap aUserId <$> readTVar currentUser
-            totals <- currentSubsTotal smpAgent usersHidden activeId
-            if Just totals == last_ then retry else pure totals
-          writeSubsTotal 0 t
-          threadDelay 100000
-          write (Just t)
-    liftIO $ write Nothing `E.catch` (\(e :: E.SomeException) -> logError $ "model writer stopped: " <> tshow e)
+    cc <- ask
+    liftIO $ followChanges cc (readSubsTotal cc) (uncurry $ writeSubsTotal 0) `E.catch` (\(e :: E.SomeException) -> logError $ "model writer stopped: " <> tshow e)
 
-writeSubsTotal :: Int64 -> SubsTotal -> IO ()
-writeSubsTotal eid SubsTotal {subs = SMPServerSubs {ssActive, ssPending}, hasSession} = tryPut 1000
+readSubsTotal :: ChatController -> StateT CallsRead STM (Maybe RemoteHostId, SubsTotal)   -- the zone, then the totals
+readSubsTotal cc@ChatController {currentRemoteHost} =
+  (,) <$> lift (readTVar currentRemoteHost) <*> (callData cc =<< subsTotalCall <$> callData cc DCActiveUser <*> callData cc DCHiddenUsers)
+
+followChanges :: Eq a => ChatController -> StateT CallsRead STM a -> (a -> IO ()) -> IO ()
+followChanges cc@ChatController {currentRemoteHost} source write = follow Nothing S.empty
+  where
+    follow last_ held =                                 -- held: the calls this writer holds, section 10.2
+      E.try (atomically change) >>= \case
+        Left (CallNotObserved sc) -> observeRemoteCall cc sc >> follow last_ (S.insert sc held)
+        Right (rhId_, v, held')
+          | Just v == last_ -> follow last_ held'
+          | otherwise -> write v >> pause rhId_ >> follow (Just v) held'
+      where
+        change = do
+          rhId_ <- readTVar currentRemoteHost
+          (v, callsRead) <- runStateT source S.empty
+          held' <- holdCalls cc held callsRead
+          when (Just v == last_ && held' == held) retry
+          pure (rhId_, v, held')
+    pause rhId_ = do
+      expired <- registerDelay 100000
+      atomically $ (readTVar expired >>= checkSTM) `orElse` (readTVar currentRemoteHost >>= checkSTM . (/= rhId_))
+
+writeSubsTotal :: Int64 -> Maybe RemoteHostId -> SubsTotal -> IO ()
+writeSubsTotal eid rhId_ SubsTotal {subs = SMPServerSubs {ssActive, ssPending}, hasSession} = tryPut 1000
   where
     tryPut pause = do
-      r <- c_chat_model_put_subs_total eid (fromIntegral ssActive) (fromIntegral ssPending) (if hasSession then 1 else 0)
+      r <- c_chat_model_put_subs_total eid (fromIntegral ssActive) (fromIntegral ssPending) (if hasSession then 1 else 0) (fromMaybe 0 rhId_)
       when (r < 0) $ E.throwIO $ userError $ "chat_model_put_subs_total returned " <> show r
       when (r == 0) $ threadDelay pause >> tryPut (min 16000 $ 2 * pause)
 
-currentSubsTotal :: AgentClient -> TVar (Map UserId Bool) -> Maybe UserId -> STM SubsTotal
-currentSubsTotal a hiddenVar activeId = do
-  hidden <- readTVar hiddenVar
-  uncurry SubsTotal <$> getAgentSubsTotal a (countedUserIds activeId hidden)
+currentSubsTotal :: ChatController -> Maybe UserId -> STM SubsTotal
+currentSubsTotal cc activeId = callLocal cc . subsTotalCall activeId =<< callLocal cc DCHiddenUsers
 
-countedUserIds :: Maybe UserId -> Map UserId Bool -> [UserId]
-countedUserIds activeId hidden = maybe id (:) activeId [uId | (uId, False) <- M.assocs hidden, Just uId /= activeId]
+subsTotalCall :: Maybe UserId -> Map UserId Bool -> DataCall SubsTotal
+subsTotalCall activeId = DCSubsTotal . countedUserIds activeId
+
+countedUserIds :: Maybe UserId -> Map UserId Bool -> Set UserId
+countedUserIds activeId = maybe id S.insert activeId . M.keysSet . M.filter not
 
 hiddenEntry :: User -> (UserId, Bool)
 hiddenEntry u@User {viewPwdHash} = (aUserId u, isJust viewPwdHash)
@@ -576,7 +598,7 @@ hiddenEntry u@User {viewPwdHash} = (aUserId u, isJust viewPwdHash)
 foreign import ccall unsafe "chat_model_open" c_chat_model_open :: Word32 -> IO CInt
 foreign import ccall unsafe "chat_model_close" c_chat_model_close :: IO ()
 foreign import ccall safe "chat_model_apply" c_chat_model_apply :: Ptr Word8 -> Word32 -> Ptr Word8 -> IO CInt
-foreign import capi safe "chat_model.h chat_model_put_subs_total" c_chat_model_put_subs_total :: Int64 -> Int64 -> Int64 -> CInt -> IO CInt
+foreign import capi safe "chat_model.h chat_model_put_subs_total" c_chat_model_put_subs_total :: Int64 -> Int64 -> Int64 -> CInt -> Int64 -> IO CInt
 ```
 
 `applyWrites`, the store's generic batch handed to C in one call, which the store's tests use; it returns the count
@@ -623,14 +645,17 @@ The offsets are those of `chat_model_write` (section 1.3); `BU` is `Data.ByteStr
   so each writer's code is found by its constructor; the indicator's writer is the first.
 - The open and the start of the writers run masked, so a cancel during them is raised once `modelWriters` holds the
   writers that the stop cancels; each writer runs with the mask of the code that started the model.
-- One thread, one STM transaction per change. In the transaction, `currentUser`, `usersHidden` and the agent's
-  `currentSubs` and `smpClients` (section 4.1) are read, and `retry` is called while the totals equal the last ones
-  written; the STM runtime runs the transaction again after a write of any of these variables.
+- One thread, one STM transaction per change. In the transaction, the calls of the data API are evaluated by
+  `callData` (section 10): without a controlled phone, `currentUser`, `usersHidden` and the agent's `currentSubs` and
+  `smpClients` (section 4.1) are read, and `retry` is called while the totals and the calls read equal the last ones;
+  the STM runtime runs the transaction again after a write of any of these variables. `followChanges` is the loop
+  of every writer and of the phone's observers (section 10.3).
 - The writer keeps the totals it wrote last in its loop, starting empty, so its first transaction writes the totals.
   After a restart, a write of the bytes already stored is dropped by `chat_model_apply`, with no change and no wake.
 - After each write the writer waits 100 ms before its next transaction, so that a burst of changes, such as the
   subscriptions of thousands of connections at a start, is counted once per 100 ms and not once per change,
-  as each count reads every session of the agent.
+  as each count reads every session of the agent. The wait is ended by a change of `currentRemoteHost`, so that the
+  totals of the newly shown host are written at once.
 - A write refused while the main thread reads the cell, a result of 0, is retried by `writeSubsTotal` until it is done:
   the retry from the busy cell, which for this writer is its one cell. The pause starts at 1 ms and doubles at each
   refusal up to 16 ms, about one frame, so that a read held for a frame costs a few retries. The pause is a
@@ -638,7 +663,10 @@ The offsets are those of `chat_model_write` (section 1.3); `BU` is `Data.ByteStr
 - `startModel` logs a refused open as what it is: -1, the store open by another controller; -2, a store of another
   count of types.
 - `chat_model_put_subs_total` zeroes the struct before it fills it, as the store compares values byte for byte,
-  padding included; the value is the struct, 24 bytes, in a 32-byte block.
+  padding included; the value is the struct, 32 bytes, in a 32-byte block.
+- The writer's value is the zone and its totals: `currentRemoteHost`, read in the transaction, is written as
+  `remote_host_id`, 0 for the desktop's own profiles, so the totals are written again at a switch of the zone even
+  when they are equal, and an app shows the totals only in their zone (section 10.4).
 - On a synchronous exception, such as a negative result of `chat_model_put_subs_total`, the writer logs it and
   ends; it stays ended until the next stop and start of the chat. A writer that continued after a failed write would
   retry it at once, without an STM wait. The cancel at a stop is an asynchronous exception, which is not caught by
@@ -757,8 +785,8 @@ New, without a database read:
 
 ```haskell
   GetAgentSubsTotal userId -> withUserId userId $ \user -> do
-    ChatController {smpAgent, usersHidden} <- ask
-    SubsTotal subsTotal hasSession <- atomically $ currentSubsTotal smpAgent usersHidden (Just $ aUserId user)
+    cc <- ask
+    SubsTotal subsTotal hasSession <- atomically $ currentSubsTotal cc (Just $ aUserId user)
     pure $ CRAgentSubsTotal user subsTotal hasSession
 ```
 
@@ -1185,10 +1213,9 @@ with a case in `scripts/ci/test_packages_release.py` that a change of the header
 
 ## 5. What stays on today's path
 
-- While a desktop controls a phone, `chatModel.currentRemoteHost.value != null`, and the desktop's indicator sends
-  `/get subs total` to the phone every second through `chat_send_remote_cmd_retry`, as today. The phone answers
-  with the same `currentSubsTotal`, from its memory of users.
-- `GetAgentSubsTotal` stays for that path and for bots; `GetAgentServersSummary` and the servers summary are unchanged.
+- `GetAgentSubsTotal` stays for bots and the CLI, with the same `currentSubsTotal`, from the core's memory of users;
+  the apps no longer send it, also while a desktop controls a phone (section 10.4). `GetAgentServersSummary` and the
+  servers summary are unchanged.
 - The release that ships `RCRequest` and `RCGet` sets both remote minimum versions, `minRemoteCtrlVersion` and
   `minRemoteHostVersion` in Remote.hs, to its own version.
 
@@ -1233,8 +1260,8 @@ rule reversed, shown by a probe of that reversal in CI (section 9):
 | the decode's budget | `testPassEndDecoded`: three changed cells, `chat_model_pass_end(1)`: the first's C cleared, the others' kept; the next pass opens them first, then the first, changed again | core |
 | concurrency | `testConcurrentWriterAndReader`: with `simplex_model_test_write_delay(100)`, so that a read during a write would see the halves of two values, a writer thread applies 2 000 values, each retried after 100 µs while its cell is read; a bound thread, as the main thread, runs a pass at each return of `chat_model_wait`: every value read has two equal halves, never lower than the previous one; the last is read; at least one pass returns 1 | core |
 | wake | `testWakeEventFd`: an unobserved write and an observe leave the eventfd at 0; an observed change writes it; a second change before a pass does not; after the last view's stop, a change does not | core, Linux |
-| put | `testPutSubsTotal`: the totals' block is 24 bytes, its 7 bytes after `has_session` zero, and reads back as the totals written; an equal put leaves C clear; while the cell is read, `chat_model_put_subs_total` returns 0, and `writeSubsTotal` does not return and tries 5 to 39 times in 200 ms, as its pause doubles; once the read ends, it returns, and a pass reads its totals | core, `/Core model/put/` |
-| fixture | `/Core model/app fixtures/`: three `SubsTotal` values written by `chat_model_put_subs_total` and each read in a pass; `tests/fixtures/api/model/subs-total.json`, an object with `values`, an array of `{"json": ..., "block": base64}`, the JSON built in the test as `J.object ["subs" .= subs, "hasSession" .= hasSession]`, written with `writeApiFixture` | core recording |
+| put | `testPutSubsTotal`: the totals' block of the desktop's own profiles is 32 bytes, its 15 bytes after `has_session` zero, and reads back as the totals written; an equal put leaves C clear; while the cell is read, `chat_model_put_subs_total` returns 0, and `writeSubsTotal` does not return and tries 5 to 39 times in 200 ms, as its pause doubles; once the read ends, it returns, and a pass reads its totals | core, `/Core model/put/` |
+| fixture | `/Core model/app fixtures/`: three `SubsTotal` values written by `chat_model_put_subs_total` and each read in a pass, two of the desktop's own profiles and one of remote host 7; `tests/fixtures/api/model/subs-total.json`, an object with `values`, an array of `{"json": ..., "block": base64}`, the JSON built in the test as `J.object ["subs" .= subs, "hasSession" .= hasSession]`, with `"remoteHostId" .= 7` for the third, written with `writeApiFixture` | core recording |
 | update on a change | `testModelSubsTotal`: alice with `/_start main=on model=on` connects to bob; the `SubsTotal` read as the apps read it (observe, decode, pass end, stop) becomes equal to the response to `/get subs total 1`, with `hasSession`; alice deletes bob: the active subscriptions decrease, without a command | core, `/Core model/writer/` |
 | update on a change | `testModelWritesOnChange`: after the totals settle, `simplex_model_test_apply_count` stays the same for 2 s; a new contact: it grows | core |
 | one writer | `testOneWriter`: a second `chat_model_open` returns -1; `/_start model=on` on a second controller starts no writers; after `/_stop` of the first, a restart of the second starts them | core |
@@ -1244,11 +1271,11 @@ rule reversed, shown by a probe of that reversal in CI (section 9):
 | no database read | `testSubsTotalClosedStore`: after `chatCloseStore`, `/get subs total 1` returns the totals | core, `/Mobile API Tests/` |
 | Kotlin's constants | `ModelReadersTest`: `SubsTotalModel`'s reader on each fixture block gives the fixture's JSON decoded as `SubsTotal` | Kotlin desktopTest |
 | Kotlin's store | `ModelStoreTest`, with the seams returning arrays built from the fixture's blocks: an observe decodes its read at once and ends it with 1; an observe whose read waits requests a pass; a second pass passes the count of chunks the app holds and reads a block from a kept buffer; an absent value and a block shorter than 24 bytes read as null; a pass whose first decode exceeds the budget ends its reads with 1 and returns true; a decode that throws still ends the reads, with 0; `pass()` off the main thread fails its assertion; a desktop waiter requests a pass at its start and at a wake, and none after `stopModelWake`; `ModelPasses` stops rendering when the window is hidden or minimized, and resumes it when shown | Kotlin desktopTest |
-| controlled phone | `SubscriptionIndicatorTest`, with the percentage shown and the observe seam returning the fixture's totals: without `currentRemoteHost`, the indicator shows "75%", sends nothing, observes the totals' cell once and stops observing it when disposed; with it, it sends `/get subs total` to that host through the seam `chatSendRemoteCmdRetry`, shows "%" and observes nothing | Kotlin desktopTest |
+| controlled phone | `SubscriptionIndicatorTest`, with the percentage shown and the observe seam returning the fixture's totals: without `currentRemoteHost`, the indicator shows "75%" from the first value, sends nothing, observes the totals' cell once and stops observing it when disposed; with remote host 7, it shows "0%" from the third value in the same way; composed without `currentRemoteHost`, then with remote host 7, it shows "%" while the cell holds the first value, "0%" after a pass reads the third, and "%" again without `currentRemoteHost` | Kotlin desktopTest |
 | Swift's struct | `ModelReadersTests`: each fixture block loaded as `chat_model_subs_total` gives the JSON decoded with `JSONDecoder` | iOS SimpleX Unit Tests |
 | Swift's pass | `ModelStoreTests`, with the seams `modelChunk` and `modelPassEnd`: a pass whose first decode exceeds the budget ends its reads with 1 and returns true; a pass of two absent values ends them with 2 and returns false | iOS SimpleX Unit Tests |
 | iOS with the core | `testModelSubsTotal` in SnapshotTests: after `waitUntilChatActive`, with a `ModelObservation` held by the test, `SubsTotalModel.shared.value` is set within 10 s | iOS, the macOS job with the core |
-| JNI | `scripts/ci/desktop-linux/jni-test.java`, under `-Xcheck:jni`: with a user created, `chatModelObserve` reads an absent value before the chat starts; after `/_start main=on model=on`, `chatModelWait` returns 1 at the wake of the writer's first write, and the block read by `chatModelPassBegin` from the returned buffers is zero; `chatModelSetRendering`, `chatModelWait` after `chatModelWaitCancel`, and `chatModelUnobserve`, refused at a count of 0 | desktop-linux |
+| JNI | `scripts/ci/desktop-linux/jni-test.java`, under `-Xcheck:jni`: with a user created, `chatModelObserve` reads an absent value before the chat starts; after `/_start main=on model=on`, `chatModelWait` returns 1 at the wake of the writer's first write, and the block read by `chatModelPassBegin` from the returned buffers, of 32 bytes, is zero; `chatModelSetRendering`, `chatModelWait` after `chatModelWaitCancel`, and `chatModelUnobserve`, refused at a count of 0 | desktop-linux |
 | Android wake, app | `check_indicator` of the android-emu smoke test, above; an exception in the listener or the frame callback ends the app on its main thread, which fails the final check `app_running` with the crash from logcat (`smoke-test.sh:85-90`, :365) | android-emu, linux-apps |
 
 Rules without a test that CI runs:
@@ -1397,7 +1424,301 @@ flowchart LR
    8. the cells of section 2 in place of the two versions: the store, the writer's retry, the JNI functions, the
       apps' passes and observations, the stop of rendering, and their tests in one commit; the fixture from CI's patch
       in a commit of its own; for each new cell test, a probe on a branch of its own with the test's rule reversed,
-      whose run fails that test.
+      whose run fails that test;
+   9. the controlled phone's data (section 10): the data API in the writers' transactions, the phone's observations
+      through `RCRequest` and `RCGet`, the indicator reading the cell in every zone, and the tests of section 10.5.
 
-   `ci-tests`: `/Core model/`, `/SimpleX chat client/direct tests/multiple users/`, `/Mobile API Tests/`,
-   `/start chat recorded for the apps/`, `/Bot API docs/`.
+   `ci-tests`: `/Core model/`, `/Remote session/`, `/SimpleX chat client/direct tests/multiple users/`,
+   `/Mobile API Tests/`, `/start chat recorded for the apps/`, `/Bot API docs/`.
+
+## 10. The controlled phone's data
+
+The model and its C memory are kept on the device that shows the UI. While a desktop controls a phone, the desktop's
+writers compute the desktop's cells from the phone's data, and only their calls to the data API, the functions that
+they call for local data, are sent over the remote connection. As with the session's commands, no user scope is
+applied to the data API.
+
+```mermaid
+sequenceDiagram
+  participant W as desktop: model writer
+  participant S as desktop: session's threads
+  participant O as phone: observer of a call
+  participant P as phone: any thread
+  W->>W: calls the data API in one transaction, aborted at a call not observed
+  W->>S: inserts the replica and queues the observation, in one transaction
+  S->>O: RCRequest: observe the call
+  P->>O: commits a change of the call's TVars
+  O->>O: evaluates the call, keeps the newest value of each call
+  S->>O: RCGet, a long poll of 10 s
+  O->>S: RRUpdate with every pending value
+  S->>W: writes the replicas
+  W->>W: wakes from retry, writes the cell
+```
+
+### 10.1 Types
+
+```haskell
+-- src/Simplex/Chat/Remote/API.hs, new module
+data DataCall a where                                   -- a function of the data API with its arguments
+  DCActiveUser :: DataCall (Maybe UserId)
+  DCHiddenUsers :: DataCall (Map UserId Bool)
+  DCSubsTotal :: Set UserId -> DataCall SubsTotal
+
+data ADataCall = forall a. ADataCall (DataCall a)       -- Eq, Ord and JSON by explicit cases
+data ACallValue = forall a. ACallValue (DataCall a) a   -- Show and JSON through withCallResult
+
+withCallResult :: DataCall a -> ((Eq a, Show a, ToJSON a, FromJSON a) => r) -> r
+
+data RemoteRequest r where
+  RQObserve :: ADataCall -> RemoteRequest ()
+  RQDrop :: ADataCall -> RemoteRequest ()
+
+data ARemoteRequest = forall r. ToJSON r => ARemoteRequest (RemoteRequest r)
+
+-- src/Simplex/Chat/Remote/Protocol.hs, new constructors and functions
+  | RCRequest {request :: ARemoteRequest}               -- RemoteCommand
+  | RCGet {wait :: Int}
+  | RRResponse {response :: J.Value}                    -- RemoteResponse
+  | RRUpdate {update :: [ACallValue]}
+
+remoteRequest :: (ToJSON r, FromJSON r) => RemoteHostClient -> RemoteRequest r -> ExceptT RemoteProtocolError IO r
+remoteGet :: RemoteHostClient -> Int -> ExceptT RemoteProtocolError IO [ACallValue]
+
+-- src/Simplex/Chat/Remote/Types.hs
+    callReplicas :: TM.TMap ADataCall CallReplica,      -- RemoteHostClient, the desktop's replicas
+    callRequests :: TQueue (RemoteRequest ())           -- the requests for the session's thread
+
+data CallReplica = CallReplica
+  { replicaValue :: TVar (Maybe ACallValue),
+    replicaReaders :: TVar Int                          -- the writers that hold the call
+  }
+
+data RemoteObservation = RemoteObservation              -- the phone's, in RCSessionConnected (Controller.hs)
+  { observers :: TVar (Maybe (M.Map ADataCall (Async ()))),   -- Nothing after the server's end
+    pendingValues :: TM.TMap ADataCall ACallValue
+  }
+    updatesAction :: Async (),                          -- RHSessionConnected, after pollAction
+```
+
+- JSON forms: a call is `{"type": "activeUser"}`, `{"type": "hiddenUsers"}` or
+  `{"type": "subsTotal", "userIds": [1, 2]}`; a request is `{"type": "observe", "call": ...}` or
+  `{"type": "drop", "call": ...}`; a value is `{"call": ..., "value": ...}`; the JSON of `SubsTotal` is derived
+  with `defaultJSON`. `RCRequest`, `RCGet`, `RRResponse` and `RRUpdate` are encoded by the derived instances of
+  `RemoteCommand` and `RemoteResponse`, as their other constructors.
+- The result of a request is sent as JSON in `RRResponse` and parsed by the desktop at the request's type.
+
+### 10.2 The desktop
+
+```haskell
+-- src/Simplex/Chat/Model.hs
+data SessionCall = SessionCall RemoteHostId SessionSeq ADataCall   -- a call in one session of a host
+  deriving (Eq, Ord, Show)
+
+type CallsRead = Set SessionCall
+
+data CallNotObserved = CallNotObserved SessionCall
+
+callData :: ChatController -> DataCall a -> StateT CallsRead STM a
+callData cc@ChatController {currentRemoteHost} call =
+  lift (readTVar currentRemoteHost) >>= \case
+    Nothing -> lift $ callLocal cc call
+    Just rhId -> do
+      (sc, v) <- lift $ callReplica cc rhId call
+      v <$ modify' (S.insert sc)
+
+callLocal :: ChatController -> DataCall a -> STM a
+callLocal ChatController {smpAgent, currentUser, usersHidden} = \case
+  DCActiveUser -> fmap aUserId <$> readTVar currentUser
+  DCHiddenUsers -> readTVar usersHidden
+  DCSubsTotal userIds -> uncurry SubsTotal <$> getAgentSubsTotal smpAgent (S.toList userIds)
+
+callReplica :: ChatController -> RemoteHostId -> DataCall a -> STM (SessionCall, a)
+callReplica cc rhId call =
+  connectedClient cc rhId >>= \case
+    Nothing -> retry
+    Just (sseq, RemoteHostClient {callReplicas}) -> do
+      let sc = SessionCall rhId sseq $ ADataCall call
+      TM.lookup (ADataCall call) callReplicas >>= \case
+        Nothing -> throwSTM $ CallNotObserved sc
+        Just CallReplica {replicaValue} ->
+          readTVar replicaValue >>= \case
+            Nothing -> retry
+            Just (ACallValue call' v) -> case testEquality call call' of
+              Just Refl -> pure (sc, v)
+              Nothing -> throwSTM $ userError $ "replica of " <> show call <> " holds the value of " <> show call'
+
+sessionClient :: ChatController -> SessionCall -> STM (Maybe RemoteHostClient)   -- while the call's session lives
+
+observeRemoteCall :: ChatController -> SessionCall -> IO ()
+observeRemoteCall cc sc@(SessionCall _ _ call) = atomically $ do
+  client_ <- sessionClient cc sc
+  forM_ client_ $ \RemoteHostClient {callReplicas, callRequests} ->
+    TM.lookup call callReplicas >>= \case
+      Just CallReplica {replicaReaders} -> modifyTVar' replicaReaders (+ 1)
+      Nothing -> do
+        replica <- CallReplica <$> newTVar Nothing <*> newTVar 1
+        TM.insert call replica callReplicas
+        writeTQueue callRequests $ RQObserve call
+
+holdCalls :: ChatController -> CallsRead -> CallsRead -> STM CallsRead
+holdCalls cc held callsRead = do
+  mapM_ (addCallReader cc) $ S.difference callsRead held   -- replicaReaders + 1
+  mapM_ (removeCallReader cc) replaced                     -- replicaReaders - 1; at 0 the replica deleted, RQDrop queued
+  S.union callsRead . S.fromList <$> filterM (fmap isJust . sessionClient cc) (S.toList $ S.difference held replaced)
+  where
+    replaced = S.filter (\sc -> any (replaces sc) callsRead) $ S.difference held callsRead
+    replaces (SessionCall rhId sseq (ADataCall call)) (SessionCall rhId' sseq' (ADataCall call')) =
+      rhId == rhId' && sseq == sseq' && isJust (testEquality call call')
+```
+
+The session's threads, in `startRemoteHost` of `src/Simplex/Chat/Remote.hs`; `cancelRemoteHost` cancels
+`updatesAction` after `pollAction`:
+
+```haskell
+      updatesAction <- async $ concurrently_ (pollUpdates remoteHostId rhClient) (sendCallRequests remoteHostId rhClient)
+      void . forkIO $ monitorUpdates rhKey' sseq updatesAction
+
+    monitorUpdates rhKey sseq updatesAction =
+      waitCatch updatesAction >>= \case
+        Left e | not (isAsyncCancellation e) -> do
+          logError $ "remote host updates stopped: " <> tshow e
+          cancelRemoteHostSession (Just (sseq, RHSRDisconnected)) rhKey
+        _ -> pure ()
+    pollUpdates rhId rhClient@RemoteHostClient {callReplicas} = getUpdates 1000000
+      where
+        getUpdates pause =
+          tryAllErrors (liftRH rhId $ remoteGet rhClient 10000000) >>= \case
+            Right vs -> atomically (mapM_ writeReplica vs) >> getUpdates 1000000
+            Left e@(ChatErrorRemoteHost _ (RHEProtocolError (RPEHTTP2 _))) -> do
+              logError $ "remote host update: " <> tshow e
+              threadDelay pause
+              getUpdates $ min 32000000 $ 2 * pause
+            Left e -> throwError e
+        writeReplica v@(ACallValue call _) = TM.lookup (ADataCall call) callReplicas >>= mapM_ (\CallReplica {replicaValue} -> writeTVar replicaValue $ Just v)
+    sendCallRequests rhId rhClient@RemoteHostClient {callRequests} =
+      liftRH rhId . forever $ atomically (readTQueue callRequests) >>= remoteRequest rhClient
+```
+
+```mermaid
+stateDiagram-v2
+  [*] --> Empty: a call read without replica, RQObserve queued
+  Empty --> Value: RRUpdate with its value
+  Value --> Value: RRUpdate with a newer value
+  Empty --> [*]: replaced by the same call with other arguments, readers at 0, RQDrop queued
+  Value --> [*]: replaced by the same call with other arguments, readers at 0, RQDrop queued
+```
+
+Every replica is removed with its session.
+
+- The writer never waits on the network. At a call without a replica its transaction is aborted with
+  `CallNotObserved`; the writer inserts the replica and queues `RQObserve` in one transaction, then runs its
+  transaction again, with `retry` until a value is written to the replica. `sendCallRequests`, a thread of the
+  session, sends the queued requests in order.
+- A writer holds the calls that it read or requested in a session, a `SessionCall` each, until the session ends or
+  the call is replaced: a held call is replaced when the writer reads the same function of the data API with other
+  arguments in the same session, as `DCSubsTotal` of another set of users. `replicaReaders` is the count of the
+  writers that hold the call; at 0 the replica is deleted and `RQDrop` queued, so that the phone computes only
+  what the desktop shows. The counts are kept in the writer's successful transaction, from the calls read;
+  at a switch to the desktop's own profiles no call is dropped, so no round trip is made at a return to the phone's
+  zone.
+- The held calls of an ended session are removed from the writer's set in its next successful transaction, with no
+  count changed, as the replicas were removed with the session; a new session of the host is another `SessionSeq`.
+- A transaction is aborted at its first call not observed, so calls are observed one per round trip: three at a
+  session's start, `DCActiveUser`, `DCHiddenUsers` and `DCSubsTotal`, each an `RCRequest` round trip followed by
+  its value in an `RCGet` response.
+- At a failed `RCRequest` the session is ended by `monitorUpdates`, with the error logged, so that no replica is left
+  without a value. The update poll ends the session in the same way at an error of decoding or of the protocol; at a
+  network error, `RPEHTTP2`, it logs the error and polls again after a pause of 1 s, doubled at each repeated error
+  up to 32 s; the session is ended at a disconnection, as for the event poll.
+- A replica with the value of another call is an invariant violation: the writer's transaction is aborted with an
+  error in which the invariant is named, and the writer logs it and ends.
+- `currentRemoteHost` is read in the writer's transaction, so the writer is woken at a switch of the shown host; at a
+  session's end, `currentRemoteHost` is cleared in the transaction in which the session is removed
+  (`cancelRemoteHostSession`).
+
+### 10.3 The phone
+
+```haskell
+-- src/Simplex/Chat/Remote.hs, handleRemoteCommand: RCSend, RCRecv, RCStoreFile and RCGetFile require an active user
+      RCRequest {request = ARemoteRequest req} -> processRemoteRequest observation req >>= lift . reply . RRResponse . J.toJSON
+      RCGet {wait = time} -> lift . replyAfter $ RRUpdate <$> handleGet time pendingValues
+
+processRemoteRequest :: RemoteObservation -> RemoteRequest r -> CM r
+processRemoteRequest observation = \case
+  RQObserve call -> do
+    cc <- ask
+    unlessM (liftIO $ observeCall cc observation call) $ throwError $ ChatErrorRemoteCtrl RCEBadState
+  RQDrop call -> liftIO $ dropCall observation call
+
+observeCall :: ChatController -> RemoteObservation -> ADataCall -> IO Bool
+observeCall cc RemoteObservation {observers, pendingValues} c@(ADataCall call) = do
+  registered <- newEmptyTMVarIO
+  mask_ $ do
+    a <- asyncWithUnmask $ \unmask -> atomically (readTMVar registered) >>= observe unmask
+    added <-
+      atomically . stateTVar' observers $ \case
+        Just obs | M.notMember c obs -> (True, Just $ M.insert c a obs)
+        obs_ -> (False, obs_)
+    added <$ if added then atomically (putTMVar registered a) else uninterruptibleCancel a
+  where
+    observe unmask a =
+      unmask (forever $ withCallResult call (followChanges cc (lift $ callLocal cc call) $ \v -> atomically $ TM.insert c (ACallValue call v) pendingValues) `catchAny` restart)
+        `finally` atomically (modifyTVar' observers $ fmap $ M.update (\a' -> if a' == a then Nothing else Just a') c)
+    restart e = do
+      logError $ "remote call observer failed: " <> tshow e
+      threadDelay 1000000
+
+dropCall :: RemoteObservation -> ADataCall -> IO ()       -- the observer removed and cancelled, its pending value deleted
+stopObservers :: RemoteObservation -> IO ()               -- in `finally` of the HTTP/2 server: every observer cancelled
+handleGet :: Int -> TM.TMap ADataCall ACallValue -> IO [ACallValue]   -- every pending value, or none after the wait
+```
+
+- An observer evaluates its call with `followChanges` over `callLocal` and keeps the newest value in the pending map,
+  one per call; the whole map is taken by an `RCGet` in one transaction. While no `RCGet` is pending, no thread that
+  processes messages waits for the desktop.
+- The response of `RCGet` is computed inside the streaming body (`replyAfter`), so that no worker of the HTTP/2
+  server is held by a pending `RCGet`.
+- An observer is started and registered under one mask, and it evaluates its call only after its registration,
+  so it is registered before `RQObserve` is answered. At a synchronous exception the observer logs it and evaluates
+  its call again after 1 s, from no value, so its first value is sent again and no replica stays stale for the
+  session. An observer that stops, at a cancel, unregisters itself, unless another observer of its call replaced it.
+- `RQObserve` of a call observed, or after the server's end, is refused with `RCEBadState`; `RQDrop` of a call not
+  observed is answered with success.
+- The first value of an observation is sent through `RCGet`, as every later one.
+
+### 10.4 The apps
+
+The desktop's indicator reads the cell in every zone and sends no command:
+
+```kotlin
+// K/views/chatlist/ChatListView.kt
+@Composable
+fun SubscriptionStatusIndicator(click: (() -> Unit)) {
+  val t = SubsTotalModel.observe()?.takeIf { it.remoteHostId == chatModel.remoteHostId() }
+  SimpleButtonFrame(click = click, disabled = chatModel.chatRunning.value != true) {
+    SubscriptionStatusIndicatorView(subs = t?.subs ?: SMPServerSubs.newSMPServerSubs, hasSess = t?.hasSession == true)
+  }
+}
+```
+
+- The totals are shown only when their zone, `remoteHostId` of the cell, equals the app's zone; otherwise the
+  indicator shows no totals, as before the first value. The core switches its zone before the app: at the end of
+  `/switch remote host`, at the event of a connected session and at the event of a stopped one. So the totals of
+  another zone are never shown, and the totals of the new zone are shown at the first pass after the writer writes
+  them, or at once when they were written before the app's switch.
+- `getAgentSubsTotal` of `SimpleXAPI.kt` and the indicator's polling go. iOS is never a controller: its indicator
+  shows every value, and its struct gains the field through the header.
+
+### 10.5 Tests
+
+In `tests/RemoteTests.hs`, `describe "Core model"` of the remote session suite; the tests with chat clients run with
+the model store open, in `withModelStore`, and with compression on both sides:
+
+| Checks | Test |
+|---|---|
+| the phone's observation | `remoteObservationTest`: a call observed by `observeCall` once, and a second observation of it refused; its first value, then its newest after two contacts, each taken by a poll; nothing returned by a poll without a change, at the end of its wait; after an exception thrown to the observer, its first value sent again and the observer still registered; a cancelled observer unregisters itself, and the call is observed again; no value kept or produced for a dropped call; after `stopObservers`, an observation refused |
+| bytes | `remoteUpdateBytesTest`: a poll, and an update of the totals of two users, each at most 512 bytes encrypted, with and without compression |
+| the phone's totals in the desktop's cell | `remoteModelSubsTotalTest`: the phone's totals with the zone of remote host 1 in the cell through a new contact, a switch to the desktop's own profiles and back, a deleted contact, and a switch of the active user to a hidden one and back, and the desktop's own totals with the zone 0 in the cell while its profiles are shown and after the session's stop; the phone's observed calls and the desktop's replicas unchanged across the switches of the zone, and equal to the calls of the current users after each switch of the active user |
+| a refused observation | `remoteModelRefusedObservationTest`: a replica deleted from the desktop's session while the phone observes its call; the observation requested again and refused as a repeated one, and the session ended on both sides; the desktop's own totals shown in the cell |
+| no `RCGet` pending | `remoteModelNoPollTest`: the desktop's update poll cancelled; after the end of the last `RCGet`, 20 messages received by the desktop through the phone; after a new address, one value kept in the phone's pending map, the newest totals, and the desktop's cell unchanged |
+| latency | `remoteModelLatencyTest`: the time from the phone's change, sampled every 100 µs, to the desktop's cell; 40 changes of a hidden user's visibility by commands, each a new observation, and 40 changes of the subscriptions by an address created and deleted, each through an observed call, each started once the previous one is shown in the cell, so both sides' pauses are included; 20 switches of the zone, from the command to the zone's totals in the cell; the session's start, from the desktop's output "connected" to the phone's totals in the cell; median, 95th percentile and maximum printed |
