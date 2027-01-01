@@ -11,8 +11,8 @@ import ChatTests.Utils (aliceProfile, bobProfile, c_chat_model_pass_begin, c_cha
 import Control.Concurrent (threadDelay)
 import Control.Concurrent.Async (async, asyncBound, poll, wait)
 import Control.Concurrent.STM (readTVarIO)
-import Control.Exception (bracket_)
-import Control.Monad (forM, forM_, unless, when)
+import Control.Exception (bracket_, throwIO)
+import Control.Monad (foldM_, forM, forM_, unless, when)
 import Control.Monad.Reader (runReaderT)
 import Data.Aeson ((.=))
 import qualified Data.Aeson as J
@@ -20,22 +20,25 @@ import qualified Data.ByteString as B
 import qualified Data.ByteString.Base64 as B64
 import qualified Data.ByteString.Internal as BI
 import qualified Data.ByteString.Unsafe as BU
+import Data.Functor (($>))
 import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
 import Data.Int (Int64)
 import qualified Data.Map.Strict as M
-import Data.Maybe (isJust, isNothing)
+import Data.Maybe (fromMaybe, isJust, isNothing)
 import qualified Data.Set as S
 import Data.Text.Encoding (decodeLatin1)
 import Data.Word (Word32, Word64, Word8)
 import Foreign.C.Types (CInt (..))
-import Foreign.Marshal.Alloc (alloca)
+import Foreign.Marshal.Alloc (alloca, allocaBytesAligned)
 import Foreign.Marshal.Array (withArray)
+import Foreign.Marshal.Utils (copyBytes)
 import Foreign.Ptr (Ptr, castPtr, plusPtr)
 import Foreign.Storable (peek, peekByteOff, pokeByteOff)
 import Simplex.Chat.Controller (ChatCommand (GetAgentSubsTotal), ChatController (..), ChatResponse (CRAgentSubsTotal), ModelWriters (..))
 import Simplex.Chat.Library.Commands (execChatCommand')
 import Simplex.Chat.Model
 import Simplex.Chat.Model.Types
+import Simplex.Chat.Remote.Types (RemoteHostId)
 import Simplex.Chat.Types (User (..))
 import Simplex.Messaging.Agent.Client (SMPServerSubs (..))
 import Test.Hspec hiding (it)
@@ -480,6 +483,38 @@ testSubsTotalFixture = withOpenStore rootTypeCount $ do
 
 withOpenStore :: Word32 -> IO a -> IO a
 withOpenStore n = withModelStore . bracket_ (c_chat_model_open n `shouldReturn` 0) c_chat_model_close
+
+data ModelWrite
+  = MWPut Word32 Int64 B.ByteString
+  | MWDelete Word32 Int64
+
+applyWrites :: Maybe RemoteHostId -> [ModelWrite] -> IO Int
+applyWrites rhId_ ws =
+  allocaBytesAligned (24 * length ws) 8 $ \wp ->
+    allocaBytesAligned (max 16 $ sum [B.length b | MWPut _ _ b <- ws]) 16 $ \bp -> do
+      foldM_ (pokeWrite wp bp) 0 (zip [0 ..] ws)
+      r <- c_chat_model_apply wp (fromIntegral $ length ws) bp (fromMaybe 0 rhId_)
+      when (r < 0) $ throwIO $ userError $ "chat_model_apply returned " <> show r
+      pure $ fromIntegral r
+  where
+    pokeWrite :: Ptr Word8 -> Ptr Word8 -> Int -> (Int, ModelWrite) -> IO Int
+    pokeWrite wp bp off (i, w) = case w of
+      MWPut t eid b -> do
+        pokeEntry t 1 eid off (B.length b)
+        BU.unsafeUseAsCString b $ \s -> copyBytes (bp `plusPtr` off) (castPtr s) (B.length b)
+        pure $ off + B.length b
+      MWDelete t eid -> pokeEntry t 2 eid 0 0 $> off
+      where
+        pokeEntry :: Word32 -> Word32 -> Int64 -> Int -> Int -> IO ()
+        pokeEntry t op eid o n = do
+          let p = wp `plusPtr` (24 * i) :: Ptr Word8
+          pokeByteOff p 0 t
+          pokeByteOff p 4 op
+          pokeByteOff p 8 eid
+          pokeByteOff p 16 (fromIntegral o :: Word32)
+          pokeByteOff p 20 (fromIntegral n :: Word32)
+
+foreign import ccall safe "chat_model_apply" c_chat_model_apply :: Ptr Word8 -> Word32 -> Ptr Word8 -> Int64 -> IO CInt
 
 block :: Int64 -> B.ByteString
 block n = BI.unsafeCreate 16 $ \p -> pokeByteOff p 0 n >> pokeByteOff p 8 n

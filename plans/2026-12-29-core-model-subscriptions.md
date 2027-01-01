@@ -82,10 +82,6 @@ rootTypeId :: RootType -> Word32
 rootTypeId = \case
   RTSubsTotal -> typeSubsTotal
 
-data ModelWrite                        -- the store's generic batch, used by its tests
-  = MWPut Word32 Int64 ByteString      -- type id, entity id, block
-  | MWDelete Word32 Int64
-
 foreign import capi "chat_model.h value CHAT_MODEL_TYPE_SUBS_TOTAL" typeSubsTotal :: Word32
 
 foreign import capi "chat_model.h value CHAT_MODEL_TYPE_COUNT" rootTypeCount :: Word32
@@ -604,21 +600,26 @@ hiddenEntry u@User {viewPwdHash} = (aUserId u, isJust viewPwdHash)
 
 foreign import ccall unsafe "chat_model_open" c_chat_model_open :: Word32 -> IO CInt
 foreign import ccall unsafe "chat_model_close" c_chat_model_close :: IO ()
-foreign import ccall safe "chat_model_apply" c_chat_model_apply :: Ptr Word8 -> Word32 -> Ptr Word8 -> Int64 -> IO CInt
 foreign import capi safe "chat_model.h chat_model_put_subs_total" c_chat_model_put_subs_total :: Int64 -> Int64 -> Int64 -> CInt -> Int64 -> IO CInt
 ```
 
-`applyWrites`, the store's generic batch handed to C in one call, in the zone of a remote host or in zone 0, which
-the store's tests use; it returns the count of writes done:
+`ModelWrite` and `applyWrites` are in `tests/ModelTests.hs`, the only code that hands C a batch of writes: they test
+`chat_model_apply`'s batch, in the zone of a remote host or in zone 0; `applyWrites` returns the count of writes done:
 
 ```haskell
+data ModelWrite
+  = MWPut Word32 Int64 ByteString      -- type id, entity id, block
+  | MWDelete Word32 Int64
+
+foreign import ccall safe "chat_model_apply" c_chat_model_apply :: Ptr Word8 -> Word32 -> Ptr Word8 -> Int64 -> IO CInt
+
 applyWrites :: Maybe RemoteHostId -> [ModelWrite] -> IO Int
 applyWrites rhId_ ws =
   allocaBytesAligned (24 * length ws) 8 $ \wp ->
     allocaBytesAligned (max 16 $ sum [B.length b | MWPut _ _ b <- ws]) 16 $ \bp -> do
       foldM_ (pokeWrite wp bp) 0 (zip [0 ..] ws)
       r <- c_chat_model_apply wp (fromIntegral $ length ws) bp (fromMaybe 0 rhId_)
-      when (r < 0) $ E.throwIO $ userError $ "chat_model_apply returned " <> show r
+      when (r < 0) $ throwIO $ userError $ "chat_model_apply returned " <> show r
       pure $ fromIntegral r
   where
     pokeWrite :: Ptr Word8 -> Ptr Word8 -> Int -> (Int, ModelWrite) -> IO Int
