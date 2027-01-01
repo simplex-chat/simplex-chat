@@ -27,6 +27,7 @@ import Data.List (intercalate, isPrefixOf, stripPrefix)
 import qualified Data.Map.Strict as M
 import Data.Maybe (isJust, isNothing)
 import qualified Data.Text as T
+import Data.Time.Clock (UTCTime)
 import GHC.Conc (ThreadStatus (..), threadStatus)
 import Simplex.Chat.AppSettings (defaultAppSettings)
 import qualified Simplex.Chat.AppSettings as AS
@@ -93,6 +94,7 @@ chatDirectTests = do
     it "repeat AUTH errors disable contact" testRepeatAuthErrorsDisableContact
     it "should send multiline message" testMultilineMessage
     it "send large message" testLargeMessage
+    it "should keep chat time when the commit of a sent item fails" testSndItemCommitFailureKeepsChatTs
     it "chain addresses in a received message" testChainAddressesMessage
     it "phone link" testPhoneLink
     it "commands with the edit flag from a bot" testBotEditCommand
@@ -195,6 +197,7 @@ chatDirectTests = do
     it "set message reactions" testSetMessageReactions
   describe "delivery receipts" $ do
     it "should send delivery receipts" testSendDeliveryReceipts
+    it "should keep delivery status when the update of the item status fails" testReceiptItemFailureKeepsDeliveryStatus
     it "should send delivery receipts depending on configuration" testConfigureDeliveryReceipts
     it "should clear receipt overrides of one profile only" testClearReceiptOverridesOfProfile
   describe "link content filter" $ do
@@ -1234,6 +1237,32 @@ testLargeMessage =
       alice <## "user profile is changed to alice2 (your 1 contacts are notified)"
       bob <## "contact alice changed to alice2"
       bob <## "use @alice2 <message> to send messages"
+
+testSndItemCommitFailureKeepsChatTs :: HasCallStack => TestParams -> IO ()
+testSndItemCommitFailureKeepsChatTs =
+  testChat2 aliceProfile bobProfile $ \alice bob -> do
+    connectUsers alice bob
+    withCCTransaction alice $ \db -> mapM_ (DB.execute_ db) failSndItemCommit
+    ts <- bobChatTs alice
+    alice ##> "@bob fail"
+    err <- getTermLine alice
+    bob <# "alice> fail"
+    bobChatTs alice `shouldReturn` ts
+    err `shouldStartWith` "chat db error: "
+  where
+    bobChatTs :: TestCC -> IO [Only UTCTime]
+    bobChatTs cc = withCCTransaction cc $ \db -> DB.query_ db "SELECT chat_ts FROM contacts WHERE local_display_name = 'bob'"
+#if defined(dbPostgres)
+    failSndItemCommit =
+      [ "CREATE FUNCTION fail_snd_item_commit() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'snd item commit'; END $$ LANGUAGE plpgsql",
+        "CREATE CONSTRAINT TRIGGER fail_snd_item_commit AFTER INSERT ON chat_items DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.item_text = 'fail') EXECUTE FUNCTION fail_snd_item_commit()"
+      ]
+#else
+    failSndItemCommit =
+      [ "CREATE TABLE snd_item_commit (contact_id INTEGER REFERENCES contacts DEFERRABLE INITIALLY DEFERRED)",
+        "CREATE TRIGGER fail_snd_item_commit AFTER INSERT ON chat_items WHEN NEW.item_text = 'fail' BEGIN INSERT INTO snd_item_commit VALUES (0); END"
+      ]
+#endif
 
 testChainAddressesMessage :: HasCallStack => TestParams -> IO ()
 testChainAddressesMessage ps =
@@ -3706,6 +3735,28 @@ testSendDeliveryReceipts ps =
       bob ⩗ "@alice hey"
   where
     cfg = testCfg {showReceipts = True}
+
+testReceiptItemFailureKeepsDeliveryStatus :: HasCallStack => TestParams -> IO ()
+testReceiptItemFailureKeepsDeliveryStatus ps =
+  withNewTestChatCfg ps cfg "alice" aliceProfile $ \alice -> do
+    withNewTestChatCfg ps cfg "bob" bobProfile $ \bob -> do
+      connectUsers alice bob
+      withCCTransaction alice $ \db -> mapM_ (DB.execute_ db) failRcvdItemStatus
+      alice #> "@bob hi"
+      bob <# "alice> hi"
+      alice <##. "chat db error: "
+      withCCTransaction alice (\db -> DB.query_ db "SELECT delivery_status FROM msg_deliveries WHERE delivery_status LIKE 'snd_%' ORDER BY msg_delivery_id DESC LIMIT 1")
+        `shouldReturn` [Only ("snd_sent" :: String)]
+  where
+    cfg = testCfg {showReceipts = True}
+#if defined(dbPostgres)
+    failRcvdItemStatus =
+      [ "CREATE FUNCTION fail_rcvd_item_status() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'rcvd item status'; END $$ LANGUAGE plpgsql",
+        "CREATE TRIGGER fail_rcvd_item_status BEFORE UPDATE OF item_status ON chat_items FOR EACH ROW WHEN (NEW.item_status LIKE 'snd_rcvd%') EXECUTE FUNCTION fail_rcvd_item_status()"
+      ]
+#else
+    failRcvdItemStatus = ["CREATE TRIGGER fail_rcvd_item_status BEFORE UPDATE OF item_status ON chat_items WHEN NEW.item_status LIKE 'snd_rcvd%' BEGIN SELECT RAISE(ABORT, 'rcvd item status'); END"]
+#endif
 
 testConfigureDeliveryReceipts :: HasCallStack => TestParams -> IO ()
 testConfigureDeliveryReceipts ps =

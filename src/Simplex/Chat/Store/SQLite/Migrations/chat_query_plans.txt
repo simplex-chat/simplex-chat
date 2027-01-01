@@ -8001,8 +8001,17 @@ Query:  SELECT chat_item_id FROM chat_items WHERE  user_id = ? AND note_folder_i
 Plan:
 SEARCH chat_items USING COVERING INDEX idx_chat_items_notes_created_at (user_id=? AND note_folder_id=?)
 
+Query: CREATE TABLE snd_item_commit (contact_id INTEGER REFERENCES contacts DEFERRABLE INITIALLY DEFERRED)
+Plan:
+
 Query: CREATE TABLE temp_delete_members (contact_profile_id INTEGER, member_profile_id INTEGER, local_display_name TEXT)
 Error: SQLite3 returned ErrorError while attempting to perform prepare "explain query plan CREATE TABLE temp_delete_members (contact_profile_id INTEGER, member_profile_id INTEGER, local_display_name TEXT)": table temp_delete_members already exists
+
+Query: CREATE TRIGGER fail_rcvd_item_status BEFORE UPDATE OF item_status ON chat_items WHEN NEW.item_status LIKE 'snd_rcvd%' BEGIN SELECT RAISE(ABORT, 'rcvd item status'); END
+Plan:
+
+Query: CREATE TRIGGER fail_snd_item_commit AFTER INSERT ON chat_items WHEN NEW.item_text = 'fail' BEGIN INSERT INTO snd_item_commit VALUES (0); END
+Plan:
 
 Query: DELETE FROM app_settings
 Plan:
@@ -8952,6 +8961,10 @@ Query: SELECT chat_tag_id FROM chat_tags_chats WHERE group_id = ?
 Plan:
 SEARCH chat_tags_chats USING COVERING INDEX idx_chat_tags_chats_chat_tag_id_group_id (group_id=?)
 
+Query: SELECT chat_ts FROM contacts WHERE local_display_name = 'bob'
+Plan:
+SCAN contacts
+
 Query: SELECT chunk_number FROM rcv_file_chunks WHERE file_id = ? ORDER BY chunk_number DESC LIMIT 1
 Plan:
 SEARCH rcv_file_chunks USING COVERING INDEX idx_rcv_file_chunks_file_id (file_id=?)
@@ -9091,6 +9104,10 @@ SCAN badge_store_receipts
 Query: SELECT current_badge_type FROM badge_purchases ORDER BY badge_purchase_id
 Plan:
 SCAN badge_purchases
+
+Query: SELECT delivery_status FROM msg_deliveries WHERE delivery_status LIKE 'snd_%' ORDER BY msg_delivery_id DESC LIMIT 1
+Plan:
+SCAN msg_deliveries
 
 Query: SELECT entry_id FROM badge_ledger WHERE badge_purchase_id = ? AND entry_uuid = ?
 Plan:
