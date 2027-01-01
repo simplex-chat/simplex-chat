@@ -16,7 +16,7 @@ A buyer on simplex.domains signs a registration with the name key and pays by ca
 
 ## 3. Product surface
 
-- The card form: drawn as now, inside a frame served from pay.simplex.domains. While a payment is confirmed, the frame covers the window, so 3-D Secure draws over the whole page, as now (D10).
+- The card form: inside a frame served from pay.simplex.domains, its card fields drawn at once and readable in both themes (D23, D24). While a payment is confirmed, the frame covers the window, so 3-D Secure draws over the whole page, as now (D10).
 - A card payment whose details the card page refuses: the existing card-not-confirmed page.
 - A Bitcoin or Monero invoice whose address the page cannot prove: drawn as now until withholding is switched on (D17); then the payment details and the QR code are withheld, with "Sorry, the payment details of this order could not be checked, so they are not shown. Please contact support with the order reference."
 - A Bitcoin or Monero order's reference, wherever the page shows it: the order's address offset appended, `<reference>.<offset>`, the offset in base64url, 43 characters (D15).
