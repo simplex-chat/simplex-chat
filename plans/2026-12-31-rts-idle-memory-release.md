@@ -56,24 +56,54 @@ stateDiagram-v2
 
 ## Measurements
 
-Interleaved batch of 31 Dec, 3 rounds, CLI relinked with the patched runtime objects
-(the stock objects of the same GHC build give a binary byte-identical to the released toolchain's),
-before the option: the delayed build releases as the value 5 does, the other as the value 0.
+Interleaved batch of 1 Jan, 5 rounds, CLI relinked with the runtime of each GHC build;
+stock is the unpatched runtime of the same GHC build.
+Each round: start, a burst of 200 messages, 45 s idle (C), 20 messages (D), 10 s idle (E),
+20 messages 1.5 s apart, 30 messages 5 s apart. Means, MiB and ms per received message:
 
-| Options | Build | RssAnon at idle | CPU per message, 1 every 1.5 s | CPU per message, 1 every 5 s |
-|---|---|---|---|---|
-| -xn -A4m | delayed 5 s | 27.82 → 18.50 MiB | 33.33 → 33.50 ms | 38.33 → 38.61 ms |
-| NSE options | delayed 5 s | 17.33 → 14.85 MiB | 77.00 → 77.00 ms | 81.39 → 82.50 ms |
-| NSE options | at every major GC and idle GC | 17.33 → 13.76 MiB | 77.00 → 77.67 ms | 81.39 → 83.61 ms |
+| -xn -A4m | stock | option 5 |
+|---|---|---|
+| RssAnon after start | 21.88 | 16.01 |
+| RssAnon at C | 27.90 | 18.51 |
+| RssAnon at D | 28.06 | 26.91 |
+| RssAnon at E | 28.06 | 18.50 |
+| RssAnon peak in the burst | 27.90 | 27.92 |
+| CPU, burst | 9.15 | 9.32 |
+| CPU, 1 every 1.5 s | 35.70 | 35.90 |
+| CPU, 1 every 5 s | 40.47 | 40.80 |
+| page faults per message, 1 every 5 s | 0.56 | 1.31 |
+| longest GC pause | 1.24 | 1.20 |
 
-CPU is counted in 10 ms ticks: 0.5 ms per message at 1.5 s, 0.83 ms at 5 s.
-Releasing at every idle GC with -xn -A4m saved 9.6 MiB but cost 2.2–2.8 ms per message (700 page faults).
+| NSE options | stock | option 0 |
+|---|---|---|
+| RssAnon after start | 14.53 | 11.56 |
+| RssAnon at C | 17.02 | 13.70 |
+| RssAnon at D | 17.11 | 14.11 |
+| RssAnon at E | 17.11 | 13.77 |
+| RssAnon peak in the burst | 17.02 | 14.28 |
+| CPU, burst | 74.32 | 74.97 |
+| CPU, 1 every 1.5 s | 99.00 | 100.80 |
+| CPU, 1 every 5 s | 102.93 | 101.87 |
+| page faults per message, 1 every 5 s | 0.42 | 477 |
+| longest GC pause | 13.96 | 13.60 |
+
+- CPU is counted in 10 ms ticks: 1 every 5 s takes 121–122 ticks per round on stock, 122–123 with 5.
+- With 5, the first messages after the 35 s idle re-fault the released pages once, about 1,100 faults.
+- The option builds give the same results as the builds without the option that they replace:
+  the delayed 5 s build with -xn -A4m (C 18.36 MiB, 40.87 ms at 5 s),
+  the release at every major GC and idle GC with the NSE options (C 13.70 MiB, 102.67 ms at 5 s).
+- In the batch of 31 Dec, releasing at every idle GC with -xn -A4m saved 9.6 MiB
+  but cost 2.2–2.8 ms per message (700 page faults).
 
 ## Tests
 
 - GHC's RTS testsuite (testsuite/tests/rts) in the normal, threaded, sanity (-DS) and non-moving ways,
-  without the option and with each value, against the unpatched runtime.
-- Stress tests with data checked after each idle period, passed: 13 runtime configurations with 0, 10 with 5,
+  without the option and with 0 and 5 compiled in (-with-rtsopts): the same failures as the unpatched runtime,
+  besides the tests that print the -with-rtsopts value or warn about it with -no-hs-main.
+  The field was then moved to the end of RTS_FLAGS, so that no existing field moves;
+  after the move, T12870g, T12870h and traceEvent, which read the flags from Haskell, pass in all eight ways.
+- Stress tests with data checked after each idle period, passed before and after the move:
+  13 runtime configurations with 0, 10 with 5,
   with -DS among them; without the option, as many MADV_DONTNEED calls as the unpatched runtime.
 - Invalid values (-1, x, empty) stop the program with "bad value for --return-unused-memory".
 - This branch: the Nix cores, iOS on a dispatch of build.yml, and the Android app with the option
