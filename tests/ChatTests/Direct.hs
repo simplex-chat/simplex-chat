@@ -1245,9 +1245,10 @@ testSndItemCommitFailureKeepsChatTs =
     withCCTransaction alice $ \db -> mapM_ (DB.execute_ db) failSndItemCommit
     ts <- bobChatTs alice
     alice ##> "@bob fail"
-    alice <##. "chat db error: "
+    err <- getTermLine alice
     bob <# "alice> fail"
     bobChatTs alice `shouldReturn` ts
+    err `shouldStartWith` "chat db error: "
   where
     bobChatTs :: TestCC -> IO [Only UTCTime]
     bobChatTs cc = withCCTransaction cc $ \db -> DB.query_ db "SELECT chat_ts FROM contacts WHERE local_display_name = 'bob'"
