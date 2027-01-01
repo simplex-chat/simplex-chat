@@ -425,8 +425,8 @@ And another perspective from a team member on the delicate balance of venture-ba
 
 ### What will be the business model?
 
-We are focusing on product-market fit, and as such the business model is still a work in progress. However, the app will have a freemium model with extra features or capabilities for paid users (taking into consideration a potential formula like 5% paying $5/month is $3/user/year - ~90% gross profit margin).
+Private messaging remains free. We plan to charge channels and businesses for SimpleX public names, business messaging and paid servers beyond the free tier. Server operators will earn a share of the payments for servers.
 
-The other income stream would be via business services, for entities needing direct and customized support to integrate with the SimpleX protocol or related resources. There will also be a revenue-sharing model from customers to network operators, to provide an incentive for them to continue running nodes, which will increase decentralization and reliability of the network.
+Users can support SimpleX Chat with [supporter badges](./guide/supporter-badges.md), which allow sending larger files that stay available for longer.
 
-Non-exploitative commercial models with fully open source code are not easy to achieve, and we’re committed to finding the best possible fit for our context. Everything will be fully communicated as this plan progresses.
+Read more in [the Wefunder memo](https://simplex.chat/wefunder.md).
