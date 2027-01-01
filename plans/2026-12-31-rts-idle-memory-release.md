@@ -15,17 +15,38 @@ A GHC 9.14 patch in simplex-chat/haskell.nix (overlays/patches/ghc/ghc-9.14-rts-
 for all targets; this branch pins it.
 
 - RTS option `--return-unused-memory=<secs>`: the runtime releases the pages of the free block groups
-  and of the empty nursery blocks, whole OS pages only (16 KiB on iOS), so that later writes get zero-filled pages:
-  MADV_DONTNEED on Linux and Android, a new anonymous mapping over the range (mmap MAP_FIXED) on iOS and macOS,
-  nothing on other systems. A failed mapping stops the runtime, as a failed commit does.
-  On iOS and macOS, MADV_FREE_REUSABLE would keep written pages out of the footprint until MADV_FREE_REUSE;
-  stock GHC's MADV_FREE keeps them in the footprint until the system reclaims them.
+  and of the empty nursery blocks, whole OS pages only (16 KiB on iOS):
+  MADV_DONTNEED on Linux and Android, so that later writes get zero-filled pages;
+  MADV_FREE_REUSABLE on iOS and macOS, nothing on other systems. A failed call is reported, and the runtime continues.
 
   | Value | Released |
   |---|---|
   | absent | nothing: the runtime is unchanged |
   | 0 | the free block groups at every major GC that returns memory; both at every idle GC |
   | N > 0 | both, when the core has been idle for N s after an idle GC |
+
+- On iOS and macOS a released page stays mapped and outside the footprint until MADV_FREE_REUSE,
+  also after a write, so each released range gets MADV_FREE_REUSE, over every page it touches,
+  before the runtime writes to it:
+
+  | Released range | Marked | MADV_FREE_REUSE |
+  |---|---|---|
+  | free block group | the group, kept through coalescing and splits | when the block allocator hands the group out; a released megablock before it is split |
+  | empty nursery block | the block, after the nursery is sorted by address | when the block is opened, with up to 15 following marked blocks: the heap check's next block, allocate(), pinned blocks, a nursery assigned to a capability |
+  | decommitted megablock, large address space only | none | when the megablock is committed again |
+
+  A mmap over the range would not free the pages: the old ones stay in the mapping's VM object until it is unmapped.
+  Stock GHC's MADV_FREE keeps pages in the footprint until the system reclaims them.
+
+  ```mermaid
+  flowchart LR
+    R["release: MADV_FREE_REUSABLE"] --> M["mark on the group or block"]
+    M --> K["coalescing and splits keep the mark"]
+    M --> H["group handed out or block opened"]
+    K --> H
+    H --> U["MADV_FREE_REUSE, mark cleared"]
+    U --> W["runtime writes to the range"]
+  ```
 
 - With N > 0, after an idle GC the stopped timer thread waits the larger of N s and -Iw instead of indefinitely;
   if no Haskell thread ran, it starts one more idle GC, which releases the pages,
@@ -114,5 +135,14 @@ Each round: start, a burst of 200 messages, 45 s idle (C), 20 messages (D), 10 s
   13 runtime configurations with 0, 10 with 5,
   with -DS among them; without the option, as many MADV_DONTNEED calls as the unpatched runtime.
 - Invalid values (-1, x, empty) stop the program with "bad value for --return-unused-memory".
+- The iOS and macOS bookkeeping, compiled on Linux in a test build with the release as mprotect(PROT_NONE)
+  and MADV_FREE_REUSE as mprotect(PROT_READ|PROT_WRITE), so that a write before MADV_FREE_REUSE faults:
+  the testsuite in the eight ways with 0 and the stress tests show the failures of the unpatched runtime.
+  Per release with -xn -A4m it counts 5–6 nursery runs released and 25–76 free groups;
+  after one message, 30–42 MADV_FREE_REUSE calls for 1.9–2.5 MiB of nursery and 64–116 for free groups;
+  after timers only, 1–2 calls for 64–88 KiB.
 - This branch: the Nix cores, iOS on a dispatch of build.yml, and the Android app with the option
   in the emulator (arm64 in the Linux apps job, armv7a).
+- Observation: when a branch changes apps/ios and the Nix files, the macOS job's snapshot step leaves two simulators
+  booted through the Nix step (.github/workflows/ios.yml:156-160, 398-402), and GHC then builds in 228 min
+  instead of 107 min; the iOS core is therefore built from a branch that changes the pin only.
