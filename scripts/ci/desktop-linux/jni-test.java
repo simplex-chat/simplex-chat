@@ -139,10 +139,8 @@ public class CoreKt {
     long[] head = modelReads(chatModelObserve(0, 0, new int[] {0}), chunks);
     check("chatModelObserve", head[0] == 0 && head[1] == 1 && head[3] == 0 && head[6] == 0, Arrays.toString(head));
     chatModelPassEnd(1);
-    String started = chatSendCmdRetry(ctrl, "/_start main=on", 1);
+    String started = chatSendCmdRetry(ctrl, "/_start main=on model=on", 1);
     check("chatSendCmdRetry", started.equals("{\"result\":{\"type\":\"chatStarted\"}}"), started);
-    String modelStarted = chatSendCmdRetry(ctrl, "/_model on", 1);
-    check("chatSendCmdRetry", modelStarted.equals("{\"result\":{\"type\":\"cmdOk\"}}"), modelStarted);
     Thread canceller = new Thread(() -> {
       try {
         Thread.sleep(30000);

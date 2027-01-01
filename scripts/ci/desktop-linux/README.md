@@ -61,8 +61,7 @@ The program loads the distributable's `libapp-lib.so`, as the app does, starts t
 and opens a new database.
 It then calls each function of the library that takes strings, and `chatJsonLength` with a null string,
 for which the core receives an empty string.
-It observes the cell of the subscription totals with `chatModelObserve` before the chat and its model start,
-by `/_start main=on` and `/_model on`,
+It observes the cell of the subscription totals with `chatModelObserve` before the chat starts with `model=on`,
 waits with `chatModelWait` for the wake of the writer's first write, reads the totals from the buffers returned by
 `chatModelPassBegin`, and reads them again in the zone of a remote host:
 a second database is opened as a phone, which the first core controls through a remote session,

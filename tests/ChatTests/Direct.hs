@@ -1789,7 +1789,7 @@ testStopStartChat ps =
 testStartChatFixture :: HasCallStack => TestParams -> IO ()
 testStartChatFixture ps =
   withNewTestChatOpts ps testOpts {coreOptions = testCoreOpts {maintenance = True}} "alice" aliceProfile $ \alice ->
-    apiFixture "database/start" alice [(netCfg, "NET_CFG")] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_start main=on snd_files=on", "/_network " <> netCfg, "/_check running", "/users", "/_start main=on", "/_model on"]}
+    apiFixture "database/start" alice [(netCfg, "NET_CFG")] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_start main=on snd_files=on model=on", "/_network " <> netCfg, "/_check running", "/users", "/_start main=on model=on"]}
   where
     netCfg = LB.unpack $ J.encode defaultNetworkConfig
 

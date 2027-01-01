@@ -337,21 +337,13 @@ func apiDeleteUser(_ userId: Int64, _ delSMPQueues: Bool, viewPwd: String?) asyn
     try await sendCommandOkResp(.apiDeleteUser(userId: userId, delSMPQueues: delSMPQueues, viewPwd: viewPwd))
 }
 
-func apiStartChat(ctrl: chat_ctrl? = nil) throws -> Bool {
-    let r: ChatResponse0 = try chatSendCmdSync(.startChat(mainApp: true, enableSndFiles: true), ctrl: ctrl)
+func apiStartChat(ctrl: chat_ctrl? = nil, model: Bool = false) throws -> Bool {
+    if model { ModelStore.registerWake() }
+    let r: ChatResponse0 = try chatSendCmdSync(.startChat(mainApp: true, enableSndFiles: true, model: model), ctrl: ctrl)
     switch r {
     case .chatStarted: return true
     case .chatRunning: return false
     default: throw r.unexpected
-    }
-}
-
-func apiStartModel() {
-    ModelStore.registerWake()
-    do {
-        try sendCommandOkRespSync(.apiStartModel)
-    } catch {
-        logger.error("apiStartModel error: \(responseError(error))")
     }
 }
 
@@ -2468,8 +2460,7 @@ func startChat(refreshInvitations: Bool = true, onboarding: Bool = false) throws
             Task { try await refreshCallInvitations() }
         }
         (m.savedToken, m.tokenStatus, m.notificationMode, m.notificationServer) = apiGetNtfToken()
-        _ = try apiStartChat()
-        apiStartModel()
+        _ = try apiStartChat(model: true)
         // deviceToken is set when AppDelegate.application(didRegisterForRemoteNotificationsWithDeviceToken:) is called,
         // when it is called before startChat
         if let token = m.deviceToken {

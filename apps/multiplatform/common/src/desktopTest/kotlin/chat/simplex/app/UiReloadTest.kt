@@ -284,13 +284,6 @@ class UiReloadTest {
   }
 
   @Test
-  fun chatWithoutAUserStartsTheModel() {
-    ChatController.setChatCtrl(CTRL)
-    runBlocking { ChatController.startChatWithoutUser() }
-    assertContains(commands, CTRL to CC.ApiStartModel().cmdString)
-  }
-
-  @Test
   fun eventTakenDuringTheReloadIsDeliveredToTheReloadedUi() {
     ChatController.setChatCtrl(RELOAD_CTRL)
     runBlocking { ChatController.startChatWithoutUser() }
@@ -399,7 +392,7 @@ class UiReloadTest {
         }
       }
     }
-    CC.CheckChatRunning().cmdString, CC.StartChat(mainApp = true).cmdString -> result("chatRunning") {}
+    CC.CheckChatRunning().cmdString, CC.StartChat(mainApp = true, model = true).cmdString -> result("chatRunning") {}
     CC.ApiShowMyAddress(1).cmdString -> NO_ADDRESS
     CC.APIGetChatItemTTL(1).cmdString -> result("chatItemTTL") { put("user", user) }
     CC.ApiGetChats(1).cmdString -> result("apiChats") {

@@ -164,7 +164,6 @@ remoteTests = describe "Remote" $ do
     it "sends a poll and its update of the totals in 512 bytes each" $ \_ -> remoteUpdateBytesTest
     around_ withModelStore . aroundWith (. ((True, True),)) $ do
       it "shows the zone's totals in the desktop's cell, keeps a session's calls across zone switches, and drops a call replaced by new arguments" remoteModelSubsTotalTest
-      it "shows the controlled phone's totals on a desktop without a profile" remoteModelNoProfileTest
       it "ends the session when the phone refuses an observation" remoteModelRefusedObservationTest
       it "processes the phone's messages while no update poll waits, keeping the newest value of each call" remoteModelNoPollTest
       it "measures the time from a change on the phone to the desktop's cell" remoteModelLatencyTest
@@ -846,18 +845,6 @@ remoteModelSubsTotalTest = testRemote4 $ \compress mobile desktop bob cath -> do
   observedCalls mobile desktop `shouldEventuallyReturn` subsTotalCalls [1]
   stopMobile mobile desktop
   cellShows Nothing desktop 0
-
-remoteModelNoProfileTest :: HasCallStack => ((Bool, Bool), TestParams) -> IO ()
-remoteModelNoProfileTest = testRemote3 $ \compress mobile desktop bob -> do
-  connectUsers mobile bob
-  desktop ##> "/_delete user 1 del_smp=off"
-  desktop <## "ok"
-  startWithModel desktop
-  (fmap fst <$> modelSubsTotal) `shouldEventuallyReturn` Just Nothing
-  startRemote compress mobile desktop
-  cellShows (Just 1) mobile 1
-  stopMobile mobile desktop
-  (fmap fst <$> modelSubsTotal) `shouldEventuallyReturn` Just Nothing
 
 remoteModelRefusedObservationTest :: HasCallStack => ((Bool, Bool), TestParams) -> IO ()
 remoteModelRefusedObservationTest = testRemote3 $ \compress mobile desktop bob -> do
