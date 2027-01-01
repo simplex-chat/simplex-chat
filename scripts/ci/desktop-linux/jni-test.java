@@ -58,6 +58,23 @@ public class CoreKt {
     return (long[]) result[0];
   }
 
+  static long[] zoneRead(List<ByteBuffer> chunks, long zone) throws InterruptedException {
+    long[] head = modelReads(chatModelPassBegin(new int[] {chunks.size()}), chunks);
+    for (int i = 0; i < 300 && (head[1] != 1 || head[7] != zone); i++) {
+      chatModelPassEnd((int) head[1]);
+      Thread.sleep(100);
+      head = modelReads(chatModelPassBegin(new int[] {chunks.size()}), chunks);
+    }
+    chatModelPassEnd((int) head[1]);
+    return head;
+  }
+
+  static String field(String function, String json, String name) {
+    Matcher m = Pattern.compile("\"" + name + "\":\"([^\"]+)\"").matcher(json);
+    check(function, m.find(), json);
+    return m.group(1);
+  }
+
   public static void main(String[] args) throws Exception {
     System.load(Path.of(args[0]).toAbsolutePath().toString());
     Path dir = Files.createTempDirectory("jni-test");
@@ -143,6 +160,29 @@ public class CoreKt {
     int off = (int) head[5];
     check("chatModelPassBegin", block.getLong(off) == 0 && block.getLong(off + 8) == 0, off);
     chatModelPassEnd(1);
+
+    Object[] phone = chatMigrateInit(dir.resolve("телефон 😀").toString(), "jni-test-key", "yesUp");
+    check("chatMigrateInit", phone[0].equals("{\"type\":\"ok\"}"), phone[0]);
+    long phoneCtrl = (Long) phone[1];
+    String phoneUser = chatSendCmdRetry(phoneCtrl, newUser, 1);
+    check("chatSendCmdRetry", phoneUser.contains("\"displayName\":\"Джон Доу 👍\""), phoneUser);
+    String phoneStarted = chatSendCmdRetry(phoneCtrl, "/_start", 1);
+    check("chatSendCmdRetry", phoneStarted.equals("{\"result\":{\"type\":\"chatStarted\"}}"), phoneStarted);
+    String invitation = field("chatSendCmdRetry", chatSendCmdRetry(ctrl, "/start remote host new", 1), "invitation");
+    String connecting = chatSendCmdRetry(phoneCtrl, "/connect remote ctrl " + invitation, 1);
+    check("chatSendCmdRetry", connecting.startsWith("{\"result\":{\"type\":\"remoteCtrlConnecting\""), connecting);
+    String codeEvent = "";
+    long codeDeadline = System.currentTimeMillis() + 60000;
+    while (!codeEvent.startsWith("{\"result\":{\"type\":\"remoteCtrlSessionCode\"") && System.currentTimeMillis() < codeDeadline) codeEvent = chatRecvMsgWait(phoneCtrl, 3000000);
+    String verified = chatSendCmdRetry(phoneCtrl, "/verify remote ctrl " + field("chatRecvMsgWait", codeEvent, "sessionCode"), 1);
+    check("chatSendCmdRetry", verified.startsWith("{\"result\":{\"type\":\"remoteCtrlConnected\""), verified);
+    head = zoneRead(chunks, 1);
+    check("chatModelPassBegin", head[1] == 1 && head[6] == 24 && head[7] == 1, Arrays.toString(head));
+    String hostStopped = chatSendCmdRetry(ctrl, "/stop remote host 1", 1);
+    check("chatSendCmdRetry", hostStopped.equals("{\"result\":{\"type\":\"cmdOk\"}}"), hostStopped);
+    String phoneStopped = chatSendCmdRetry(phoneCtrl, "/_stop", 1);
+    check("chatSendCmdRetry", phoneStopped.equals("{\"result\":{\"type\":\"chatStopped\"}}"), phoneStopped);
+
     chatModelSetRendering(false);
     chatModelSetRendering(true);
     chatModelWaitCancel();

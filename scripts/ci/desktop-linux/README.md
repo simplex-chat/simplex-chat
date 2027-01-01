@@ -63,7 +63,10 @@ It then calls each function of the library that takes strings, and `chatJsonLeng
 for which the core receives an empty string.
 It observes the cell of the subscription totals with `chatModelObserve` before the chat starts with `model=on`,
 waits with `chatModelWait` for the wake of the writer's first write, reads the totals from the buffers returned by
-`chatModelPassBegin`, calls the model's other functions, then stops the chat.
+`chatModelPassBegin`, and reads them again in the zone of a remote host:
+a second database is opened as a phone, which the first core controls through a remote session,
+and the totals are read until a read carries the zone of that host.
+After the session and the phone's chat are stopped, it calls the model's other functions, then stops the chat.
 Its class has the package and the JVM class name of the app's CoreBindings.kt, `chat.simplex.common.platform.CoreKt`,
 as the names of the library's functions contain them.
 When a string is released through a call that the JVM's checks reject, the JVM ends the program with a fatal error,
