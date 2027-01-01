@@ -44,6 +44,7 @@
       android:icon="@mipmap/icon"
       android:label="${app_name}"
       android:largeHeap="true"
+      android:memtagMode="async"
       android:extractNativeLibs="${extract_native_libs}"
       android:supportsRtl="true"
       android:enableOnBackInvokedCallback="false"
