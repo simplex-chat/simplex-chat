@@ -2,12 +2,18 @@
 
 A JPEG preview allocates 6.5 MB and a PNG preview 123 MB in Haskell pixel loops,
 and the size flags of the app cores raise the JPEG preview to 29 MB.
+At 4000×3000 with the size flags, the EXIF orientation of a photo takes 1.1 s and 5.8 GB of allocation,
+and the conversion of an opaque RGBA PNG, such as a screenshot, to RGB for its JPEG preview 1.3 s and 7.1 GB.
 
 ## Decisions
 
 | Part | Where |
 |---|---|
 | size search, JPEG quality bisection, scaling, sharpening, premultiplied alpha, encoding | cbits/image_fit.c, one safe call from `fitImage` |
+| alpha removal of an RGBA image fitted to JPEG | `image_fit`, from the channel count of its input |
+| EXIF orientation | `image_orient`, one safe call from `orientImage` |
+| alpha scan of `imageFormat` | `image_opaque`, one safe call from `alphaFormat` |
+| calls of `image_orient` and `image_opaque` | `unsafeDupablePerformIO`, as both read only the immutable pinned pixels |
 | display size, kept colour profile, sharpening weights, data URI | Image.hs, as on master |
 | quality, bits per pixel of the first width, data URI prefix | Image.hs, passed to the call |
 | result | copied into a `ByteString`, the C buffer freed |
@@ -33,6 +39,8 @@ flowchart LR
   C --> J[jpeg_turbo_encode]
   C --> P[spng encoder]
   F --> U[toDataUri]
+  D[decodeResizable] -->|one safe call| O[image_orient]
+  I[imageFormat] -->|one safe call| Q[image_opaque]
 ```
 
 ## Acceptance
@@ -76,3 +84,17 @@ With the size flags, the C fit made the JPEG preview in the time and allocation 
 
 On aarch64, macOS and Linux, master and the C fit give the same bytes for every output;
 the JPEG of 10,000 bytes from preview-issue1.png has 9,838 bytes there and 9,837 on x86-64, on master too.
+
+The C loops, x86-64, 4000×3000 images, the C fit before and after them,
+the fastest of 3 interleaved rounds, each the fastest of 5 measurements, the rounds within 1% of each other:
+
+| | before, `-O2` | after, `-O2` | before, size flags | after, size flags |
+|---|---|---|---|---|
+| decode of a JPEG with EXIF orientation 6 | 246 ms<br>72.1 MB allocated | 238 ms<br>72.0 MB | 1,336 ms<br>5,832 MB | 230 ms<br>72.0 MB |
+| preview of 12,500 bytes from an opaque RGBA PNG | 1,874 ms<br>7,140 MB | 618 ms<br>11 KB | 1,878 ms<br>7,140 MB | 621 ms<br>11 KB |
+| `imageFormat` of that PNG | 7.8 ms | 5.8 ms | 23.7 ms | 5.8 ms |
+| preview of 12,500 bytes from the oriented JPEG, a path these loops leave unchanged | 790 ms | 838 ms | 789 ms | 847 ms |
+
+The 72 MB are the decoded and the oriented image.
+The path of the last row runs the same code before and after, so its difference is between builds:
+in the build before the opaque check of one test per pixel, it took 788 ms, and the preview from the PNG 593 ms.
