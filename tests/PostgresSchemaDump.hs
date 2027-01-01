@@ -50,7 +50,8 @@ postgresSchemaDumpTest migrations skipComparisonForDown testDBOpts@DBOpts {conns
           schema <- getSchema testSchemaPath
           Migrations.run st Nothing $ MTRUp [m]
           schema' <- getSchema testSchemaPath
-          schema' `shouldNotBe` schema
+          unless (name m `elem` skipComparisonForUpMigrations) $
+            schema' `shouldNotBe` schema
           Migrations.run st Nothing $ MTRDown [downMigr]
           unless (name m `elem` skipComparisonForDown) $ do
             schema'' <- getSchema testSchemaPath
@@ -71,6 +72,12 @@ postgresSchemaDumpTest migrations skipComparisonForDown testDBOpts@DBOpts {conns
       void $ readCreateProcess (shell $ sed <> " '/^--/d; /^\\\\restrict/d; /^\\\\unrestrict/d' " <> schemaPath) ""
       sch <- readFile schemaPath
       sch `deepseq` pure sch
+
+skipComparisonForUpMigrations :: [String]
+skipComparisonForUpMigrations =
+  [ -- schema doesn't change
+    "20261230_name_proofs"
+  ]
 
 skipComparisonForDownMigrations :: [String]
 skipComparisonForDownMigrations =

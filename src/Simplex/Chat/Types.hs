@@ -56,7 +56,7 @@ import Data.Type.Equality (testEquality, (:~:) (Refl))
 import Data.Typeable (Typeable)
 import Data.Word (Word16)
 import Simplex.Chat.Badges (BadgeInfo (..), BadgeProof (..), BadgeStatus (..), LocalBadge (..), ProofPresHeader, acceptedBadge, localBadgeInfo, localBadgeStatus, mkBadgeStatus, verifyBadge)
-import Simplex.Chat.Names (SimplexDomainClaim (..))
+import Simplex.Chat.Names (SimplexDomainClaim (..), SimplexDomainProof)
 import Simplex.Messaging.Crypto.BBS (BBSPublicKey)
 import Simplex.Chat.Types.Preferences
 import Simplex.Chat.Types.Shared
@@ -881,6 +881,9 @@ profileBadgeVerified expected keys lp_ p@Profile {badge = rcvBadge} =
 -- is unchanged, so it heals once an app update adds the issuer key
 badgeNeedsReverify :: LocalProfile -> Bool
 badgeNeedsReverify LocalProfile {localBadge} = maybe False ((`elem` [BSFailed, BSUnknownKey]) . localBadgeStatus) localBadge
+
+profileNameProof :: Profile -> Maybe SimplexDomainProof
+profileNameProof Profile {contactDomain} = contactDomain >>= \SimplexDomainClaim {proof} -> proof
 
 data GroupType
   = GTChannel

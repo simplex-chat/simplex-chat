@@ -6029,6 +6029,7 @@ Query:
       UPDATE contact_profiles
       SET display_name = ?, full_name = ?, short_descr = ?, description = ?, image = ?, chat_peer_type = ?, updated_at = ?,
           badge_proof = ?, badge_pres_header = ?, badge_expiry = ?, badge_type = ?, badge_verified = ?, badge_extra = ?, badge_master_key = ?, badge_signature = ?, badge_key_idx = ?,
+          contact_domain_verified = CASE WHEN contact_domain IS NOT DISTINCT FROM ? THEN contact_domain_verified END,
           contact_domain = ?, contact_domain_proof = ?
       WHERE user_id = ? AND contact_profile_id = ?
     
@@ -6039,6 +6040,7 @@ Query:
       UPDATE contact_profiles
       SET display_name = ?, full_name = ?, short_descr = ?, description = ?, image = ?, contact_link = ?, chat_peer_type = ?, preferences = NULL, preferences_json = NULL, updated_at = ?,
           badge_proof = ?, badge_pres_header = ?, badge_expiry = ?, badge_type = ?, badge_verified = ?, badge_extra = ?, badge_master_key = ?, badge_signature = ?, badge_key_idx = ?,
+          contact_domain_verified = CASE WHEN contact_domain IS NOT DISTINCT FROM ? AND contact_link IS NOT DISTINCT FROM ? THEN contact_domain_verified END,
           contact_domain = ?, contact_domain_proof = ?
       WHERE user_id = ? AND contact_profile_id = ?
     
@@ -6067,6 +6069,7 @@ Query:
       SET preferences = ?, preferences_json = ?,
           display_name = ?, full_name = ?, short_descr = ?, description = ?, image = ?, contact_link = ?, chat_peer_type = ?, updated_at = ?,
           badge_proof = ?, badge_pres_header = ?, badge_expiry = ?, badge_type = ?, badge_verified = ?, badge_extra = ?, badge_master_key = ?, badge_signature = ?, badge_key_idx = ?,
+          contact_domain_verified = CASE WHEN contact_domain IS NOT DISTINCT FROM ? AND contact_link IS NOT DISTINCT FROM ? THEN contact_domain_verified END,
           contact_domain = ?, contact_domain_proof = ?
       WHERE user_id = ? AND contact_profile_id = ?
     
@@ -8976,6 +8979,18 @@ Query: SELECT connection_id FROM connections WHERE user_id = ? AND group_member_
 Plan:
 SEARCH connections USING INDEX idx_connections_group_member_id (group_member_id=?)
 
+Query: SELECT contact_domain, contact_domain_verified FROM contact_profiles WHERE contact_domain IS NOT NULL
+Plan:
+SCAN contact_profiles
+
+Query: SELECT contact_domain_proof FROM contact_profiles WHERE contact_domain IS NOT NULL
+Plan:
+SCAN contact_profiles
+
+Query: SELECT contact_domain_verified FROM contact_profiles WHERE contact_domain IS NOT NULL
+Plan:
+SCAN contact_profiles
+
 Query: SELECT contact_id FROM contacts WHERE user_id = ? AND (chat_item_ttl > 0 OR chat_item_ttl IS NULL)
 Plan:
 SEARCH contacts USING INDEX idx_contacts_chat_ts (user_id=?)
@@ -9129,6 +9144,10 @@ SEARCH files USING INDEX idx_files_group_id_shared_msg_id (group_id=? AND shared
 Query: SELECT g.inv_queue_info FROM groups g WHERE g.group_id = ? AND g.user_id = ?
 Plan:
 SEARCH g USING INTEGER PRIMARY KEY (rowid=?)
+
+Query: SELECT group_domain_proof FROM group_profiles WHERE group_domain IS NOT NULL
+Plan:
+SCAN group_profiles
 
 Query: SELECT group_id FROM group_members WHERE group_member_id = ?
 Plan:
@@ -9741,15 +9760,19 @@ Query: UPDATE contact_profiles SET badge_expiry = ? WHERE badge_signature IS NOT
 Plan:
 SCAN contact_profiles
 
+Query: UPDATE contact_profiles SET contact_domain = 'acme.simplex' WHERE contact_domain = 'alice.simplex'
+Plan:
+SCAN contact_profiles
+
 Query: UPDATE contact_profiles SET contact_domain = ?, updated_at = ? WHERE user_id = ? AND contact_profile_id = ?
 Plan:
 SEARCH contact_profiles USING INTEGER PRIMARY KEY (rowid=?)
 
-Query: UPDATE contact_profiles SET contact_domain_verified = 2 WHERE contact_profile_id = ?
+Query: UPDATE contact_profiles SET contact_domain_proof = ? WHERE contact_domain IS NOT NULL
 Plan:
-SEARCH contact_profiles USING INTEGER PRIMARY KEY (rowid=?)
+SCAN contact_profiles
 
-Query: UPDATE contact_profiles SET contact_domain_verified = NULL WHERE user_id = ? AND contact_profile_id = ?
+Query: UPDATE contact_profiles SET contact_domain_verified = 2 WHERE contact_profile_id = ?
 Plan:
 SEARCH contact_profiles USING INTEGER PRIMARY KEY (rowid=?)
 
@@ -9987,6 +10010,10 @@ Query: UPDATE group_profiles SET group_link = (SELECT group_link FROM group_prof
 Plan:
 SCAN group_profiles
 SCALAR SUBQUERY 1
+SCAN group_profiles
+
+Query: UPDATE group_profiles SET group_link = ?
+Plan:
 SCAN group_profiles
 
 Query: UPDATE group_profiles SET public_group_id = ?

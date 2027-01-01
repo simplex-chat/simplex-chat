@@ -1518,8 +1518,12 @@ struct SimplexNameView: View {
             }
             .contentShape(Rectangle())
             .onTapGesture {
-                UIPasteboard.general.string = simplexName
-                UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
+                if verifiable {
+                    runVerify(manual: true)
+                } else {
+                    UIPasteboard.general.string = simplexName
+                    UIImpactFeedbackGenerator(style: .rigid).impactOccurred()
+                }
             }
         } else if !verifiable {
             nameText

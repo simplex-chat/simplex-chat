@@ -13,12 +13,14 @@ module Simplex.Chat.Names
     SimplexDomainProof (..),
     mkDomainClaim,
     claimDomain,
+    domainProofPayload,
   )
 where
 
 import qualified Data.Aeson.TH as JQ
+import Data.ByteString.Char8 (ByteString)
 import Simplex.Chat.Badges (ProofPresHeader)
-import Simplex.Messaging.Agent.Protocol (OwnerId, SimplexDomain)
+import Simplex.Messaging.Agent.Protocol (ConnShortLink (..), ConnectionMode (..), OwnerId, SimplexDomain)
 import Simplex.Messaging.Agent.Store.DB (fromTextField_)
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Encoding.String
@@ -57,5 +59,8 @@ mkDomainClaim = (`SimplexDomainClaim` Nothing) . StrJSON
 
 claimDomain :: SimplexDomainClaim -> SimplexDomain
 claimDomain (SimplexDomainClaim n _) = unStrJSON n
+
+domainProofPayload :: ProofPresHeader -> SimplexDomain -> ConnShortLink 'CMContact -> ByteString
+domainProofPayload ph d (CSLContact _ ct srv key) = strEncodeBytes (Str "simplex_domain_v1", ph, d, ct, srv, key)
 
 $(JQ.deriveJSON defaultJSON ''SimplexDomainClaim)

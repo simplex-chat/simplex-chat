@@ -9,23 +9,51 @@ import ChatTests.DBUtils
 import ChatTests.Groups (memberJoinChannel, memberJoinChannel', prepareChannel', prepareChannel1Relay, waitConnectedContactsSettled, waitQueuedLinkUpdates, waitRosterApplied)
 import ChatTests.Utils
 import Control.Concurrent.Async (concurrently_)
+import Control.Concurrent.STM (atomically)
+import Control.Monad (forM_, void)
+import Control.Monad.Except (runExceptT)
+import Control.Monad.Reader (runReaderT)
+import qualified Data.ByteString.Char8 as B
 import Data.Int (Int64)
+import Data.List (find)
 import qualified Data.Map.Strict as M
 import qualified Data.Text as T
 import Data.Time.Clock (UTCTime)
 import NameResolver
-import Simplex.Chat.Controller (NamePrice (..), NameWarning (..))
+import Simplex.Chat.Badges (ProofPresHeader (..))
+import Simplex.Chat.Controller (NamePrice (..), NameWarning (..), storeCxt)
 import Simplex.Chat.Library.Commands (nameRecordOrWarning)
+import Simplex.Chat.Library.Internal (groupMemberKey, groupPresHeader, sendDirectContactMessage, sendGroupMessage')
+import Simplex.Chat.Names (SimplexDomainClaim (..), SimplexDomainProof (..))
+import Simplex.Chat.Protocol (ChatBinding (..), ChatMsgEvent (XInfo), encodeChatBinding)
+import Simplex.Chat.Store (migrations)
+import Simplex.Chat.Store.Groups (getGroupMembers)
+import Simplex.Chat.Store.Shared (getGroupInfoKeys)
+import Simplex.Chat.Types (GroupInfoKeys (..), Profile (..), userProfileDirect)
+import Simplex.Chat.Types.Shared (GroupMemberRole (..))
 import qualified Simplex.Messaging.Agent.Store.DB as DB
+import Simplex.Messaging.Agent.Store.Interface (execSQL)
+import Simplex.Messaging.Agent.Store.Shared (Migration (Migration))
+import qualified Simplex.Messaging.Crypto as C
+import Simplex.Messaging.Encoding.String (buildBytes)
 import Simplex.Messaging.Names.Record (NamePricing (..), NameRecord, NameRegistration (..), NameReservedReason (..), USDCents (..))
 import Simplex.Messaging.SimplexName (SimplexDomain (..), SimplexNameInfo (..), SimplexNameType (..), SimplexTLD (..))
 import Simplex.Messaging.SystemTime (RoundedSystemTime (..), roundedToUTCTime)
+import Simplex.Messaging.Util (encodeJSON)
 import Test.Hspec hiding (it)
 
 chatNamesTests :: SpecWith TestParams
 chatNamesTests = do
   it "connect by resolved name" testConnectByName
   it "profile update without the name keeps the name" testUpdateProfileKeepsName
+  it "name changed in a member profile is not verified" testMemberProfileNameChanged
+  it "name with a changed address is not verified" testNameAddressChanged
+  it "contact name is verified again by its address" testContactDomainVerify
+  it "contact name is verified by its proof" testContactNameProof
+  it "name with a changed address is verified by its proof" testNameAddressChangedProof
+  it "name proof from another chat is not stored" testNameProofOtherChat
+  it "name proof from a group member is not stored" testMemberNameProof
+  it "stored name proofs are cleared by the migration" testNameProofsMigration
   it "stopping address sharing removes the name" testAddressSharingOffRemovesName
   it "deleting the address removes the name" testAddressDeleteRemovesName
   it "connect by name not claimed in link profile is rejected" testConnectByNameNotClaimed
@@ -36,8 +64,10 @@ chatNamesTests = do
   it "set name not resolving to own address is rejected" testSetNameNotOwnAddress
   it "channel name is not verified just by joining via link" testChannelDomainLinkJoinUnverified
   it "verify channel name, fail on re-point, retain status on refresh" testChannelDomainVerify
+  it "channel name is verified by the link of the channel" testChannelDomainVerifyChannelLink
   it "connect by channel name" testConnectByChannelName
   it "channel name is verified when the channel is prepared with it" testPrepareChannelWithName
+  it "name proofs in link data are not stored" testLinkDataNameProofs
   it "connect by name resolving to channel (primary) and direct contact" testConnectByNameChannelAndContact
   it "connect by name resolving to direct contact (primary) and channel" testConnectByNameContactAndChannel
   it "connect by name resolving to business (primary) and channel" testConnectByNameBusinessAndChannel
@@ -141,6 +171,129 @@ testUpdateProfileKeepsName ps = withSmpServerAndNames ps $ \reg ->
       bob <## "quantum resistant end-to-end encryption"
       _ <- getTermLine bob
       pure ()
+
+testMemberProfileNameChanged :: HasCallStack => TestParams -> IO ()
+testMemberProfileNameChanged = withAliceName $ \reg (shortLink, _) alice bob -> do
+  connectBobByName "@alice.simplex" alice bob
+  createGroup2' "team" alice (bob, GRAdmin) False
+  alice ##> "/d bob"
+  alice <## "bob: contact is deleted"
+  bob <## "alice (Alice) deleted contact with you"
+  registerName reg alisaName (contactNameRecord "alisa.simplex" (T.pack shortLink))
+  alice ##> "/_set domain 1 alisa.simplex"
+  alice ##> "/p alisa"
+  alice <## "user profile is changed to alisa (your 0 contacts are notified)"
+  alice #> "#team hello"
+  bob <## "contact alice changed to alisa"
+  bob <## "use @alisa <message> to send messages"
+  bob <# "#team alisa> hello"
+  withCCTransaction bob (\db -> DB.query_ db "SELECT contact_domain, contact_domain_verified FROM contact_profiles WHERE contact_domain IS NOT NULL")
+    `shouldReturn` [(Just "alisa.simplex" :: Maybe String, Nothing :: Maybe Int)]
+  where
+    alisaName = SimplexNameInfo NTContact (SimplexDomain TLDSimplex "alisa" [])
+
+testNameAddressChanged :: HasCallStack => TestParams -> IO ()
+testNameAddressChanged = withAliceName $ \_reg (shortLink, _) alice bob -> do
+  connectBobByName "@alice.simplex" alice bob
+  alice ##> ("/_profile 1 {\"displayName\": \"alice\", \"fullName\": \"\", \"shortDescr\": \"Alice\", \"contactLink\": \"" <> otherLink shortLink <> "\"}")
+  alice <## "new contact address set"
+  bob <## "alice set new contact address, use /info alice to view"
+  withCCTransaction bob (\db -> DB.query_ db "SELECT contact_domain_verified FROM contact_profiles WHERE contact_domain IS NOT NULL")
+    `shouldReturn` [[Nothing :: Maybe Int]]
+  storedNameProof bob `shouldReturn` [Nothing]
+
+testContactDomainVerify :: HasCallStack => TestParams -> IO ()
+testContactDomainVerify = withAliceName $ \reg (shortLink, _) alice bob -> do
+  connectBobByName "@alice.simplex" alice bob
+  bob ##> "/_verify domain @2"
+  bob <## "SimpleX name @alice.simplex verified"
+  registerName reg aliceSimplexName (aliceRecord $ otherLink shortLink)
+  bob ##> "/_verify domain @2"
+  bob <## "SimpleX name @alice.simplex not verified: the name does not resolve to this address"
+  bob ##> "/_connect plan 1 @alice.simplex resolve=never"
+  bob <## "no matching chat found, name resolution is disabled"
+  registerName reg acmeName (contactNameRecord "acme.simplex" (T.pack shortLink))
+  withCCTransaction bob $ \db -> DB.execute_ db "UPDATE contact_profiles SET contact_domain = 'acme.simplex' WHERE contact_domain = 'alice.simplex'"
+  bob ##> "/_verify domain @2"
+  bob <## "SimpleX name @acme.simplex not verified: the name is not included in this address's profile"
+  where
+    acmeName = SimplexNameInfo NTContact (SimplexDomain TLDSimplex "acme" [])
+
+testContactNameProof :: HasCallStack => TestParams -> IO ()
+testContactNameProof = withAliceName $ \_reg _ alice bob -> do
+  connectUsers alice bob
+  bob ##> "/_verify domain @2"
+  bob <## "SimpleX name @alice.simplex verified"
+  otherProof <- randomNameProof $ PHTest ""
+  withCCTransaction bob $ \db -> DB.execute db "UPDATE contact_profiles SET contact_domain_proof = ? WHERE contact_domain IS NOT NULL" [encodeJSON otherProof]
+  bob ##> "/_verify domain @2"
+  bob <## "SimpleX name @alice.simplex not verified: the name proof was not signed by this address's owner"
+
+testNameAddressChangedProof :: HasCallStack => TestParams -> IO ()
+testNameAddressChangedProof = withAliceName $ \reg _ alice bob -> do
+  connectBobByName "@alice.simplex" alice bob
+  alice ##> "/da"
+  alice <## "Your chat address is deleted - accepted contacts will remain connected."
+  alice <## "To create a new chat address use /ad"
+  bob <## "alice removed contact address"
+  _ <- setAliceName reg alice
+  bob <## "alice set new contact address, use /info alice to view"
+  bob ##> "/_verify domain @2"
+  bob <## "SimpleX name @alice.simplex verified"
+
+testNameProofOtherChat :: HasCallStack => TestParams -> IO ()
+testNameProofOtherChat = withAliceName $ \_reg _ alice bob -> do
+  connectUsers alice bob
+  proof <- storedNameProof bob
+  proof `shouldNotBe` [Nothing]
+  otherProof <- randomNameProof . PHChat . buildBytes $ encodeChatBinding CBDirect "other chat"
+  withCCUser alice $ \user -> do
+    ct <- getTestCCContact alice 2
+    let p@Profile {contactDomain = claim_} = userProfileDirect user Nothing (Just ct) True
+        p' = p {contactDomain = (\c -> c {proof = Just otherProof}) <$> claim_}
+    runExceptT (sendDirectContactMessage user ct (XInfo p' Nothing)) `runReaderT` chatController alice
+      >>= either (fail . show) (\_ -> pure ())
+  alice #> "@bob hi"
+  bob <# "alice> hi"
+  storedNameProof bob `shouldReturn` proof
+
+testMemberNameProof :: HasCallStack => TestParams -> IO ()
+testMemberNameProof = withAliceName $ \_reg _ alice bob -> do
+  connectUsers alice bob
+  createGroup2' "team" alice (bob, GRAdmin) False
+  alice ##> "/d bob"
+  alice <## "bob: contact is deleted"
+  bob <## "alice (Alice) deleted contact with you"
+  proof <- storedNameProof bob
+  proof `shouldNotBe` [Nothing]
+  withCCUser alice $ \user -> do
+    let cxt = storeCxt $ chatController alice
+    (g@(GIK gInfo gks), members) <- withCCTransaction alice $ \db -> do
+      g@(GIK gInfo _) <- runExceptT (getGroupInfoKeys db cxt user 1) >>= either (fail . show) pure
+      members <- getGroupMembers db cxt user gInfo
+      pure (g, members)
+    Just ph <- pure $ groupPresHeader gInfo
+    memberProof <- randomNameProof ph
+    let p@Profile {contactDomain = claim_} = userProfileDirect user Nothing Nothing True
+    Just claim <- pure claim_
+    let p' = p {fullName = "Alice Smith", contactDomain = Just claim {proof = Just memberProof}}
+    runExceptT (sendGroupMessage' user g members (XInfo p' (Just $ groupMemberKey gks))) `runReaderT` chatController alice
+      >>= either (fail . show) (\_ -> pure ())
+  bob <## "contact alice updated full name: Alice Smith"
+  alice #> "#team hi"
+  bob <# "#team alice> hi"
+  storedNameProof bob `shouldReturn` proof
+
+testNameProofsMigration :: HasCallStack => TestParams -> IO ()
+testNameProofsMigration = withAliceName $ \_reg _ alice bob -> do
+  connectUsers alice bob
+  storedNameProof bob >>= (`shouldNotBe` [Nothing])
+  Just (Migration _ up _) <- pure $ find (\(Migration n _ _) -> n == "20261230_name_proofs") migrations
+  withCCTransaction bob $ \db -> void $ execSQL db up
+  storedNameProof bob `shouldReturn` [Nothing]
+
+storedNameProof :: TestCC -> IO [Maybe String]
+storedNameProof cc = concat <$> withCCTransaction cc (\db -> DB.query_ db "SELECT contact_domain_proof FROM contact_profiles WHERE contact_domain IS NOT NULL")
 
 testAddressSharingOffRemovesName :: HasCallStack => TestParams -> IO ()
 testAddressSharingOffRemovesName ps = withSmpServerAndNames ps $ \reg ->
@@ -332,7 +485,7 @@ testChannelDomainVerify ps = withSmpServerAndNames ps $ \reg ->
         -- the name is re-pointed to a different link: verification fails
         registerName reg teamName (channelNameRecord "team.simplex" "https://simplex.chat/other")
         bob ##> "/_verify domain #1"
-        bob <## "SimpleX name #team not verified: the name does not resolve to the link in the group profile"
+        bob <## "SimpleX name #team not verified: the name does not resolve to this channel"
         -- a link-data refresh keeps the failed status, not overwritten with verified
         bob ##> ("/_connect plan 1 " <> shortLink <> " resolve=allGroups")
         bob <## "group link: known group #team"
@@ -341,6 +494,21 @@ testChannelDomainVerify ps = withSmpServerAndNames ps $ \reg ->
         apiFixture "names/plan-known-failed" bob [(shortLink, "TEAM_LINK")] FixtureRequests {frMarkdown = [shortLink], frUris = [], frCommands = ["/_connect plan 1 " <> shortLink]}
   where
     teamName = SimplexNameInfo NTPublicGroup (SimplexDomain TLDSimplex "team" [])
+
+testChannelDomainVerifyChannelLink :: HasCallStack => TestParams -> IO ()
+testChannelDomainVerifyChannelLink = withChannelChats $ \reg alice cath bob -> do
+  shortLink <- joinVerifiedTeam reg alice cath bob
+  let profileLink = otherLink shortLink
+  registerName reg teamSimplexName (channelNameRecord "team.simplex" (T.pack profileLink))
+  forM_ [alice, bob] $ \cc -> do
+    withCCTransaction cc $ \db -> DB.execute db "UPDATE group_profiles SET group_link = ?" [DB.Binary $ B.pack profileLink]
+    cc ##> "/_verify domain #1"
+    cc <## "SimpleX name #team not verified: the name does not resolve to this channel"
+  registerName reg team2Name (channelNameRecord "team2.simplex" (T.pack profileLink))
+  alice ##> "/public group access #team domain=team2.simplex"
+  alice <## "SimpleX name team2.simplex has no valid connection link"
+  where
+    team2Name = SimplexNameInfo NTPublicGroup (SimplexDomain TLDSimplex "team2" [])
 
 testConnectByChannelName :: HasCallStack => TestParams -> IO ()
 testConnectByChannelName ps = withSmpServerAndNames ps $ \reg ->
@@ -395,6 +563,34 @@ testPrepareChannelWithName ps = withSmpServerAndNames ps $ \reg ->
         bob <## "SimpleX name: #team (verified)"
   where
     teamName = SimplexNameInfo NTPublicGroup (SimplexDomain TLDSimplex "team" [])
+
+testLinkDataNameProofs :: HasCallStack => TestParams -> IO ()
+testLinkDataNameProofs = withChannelChats $ \reg alice cath bob -> do
+  (channelLink, channelFullLink) <- prepareChannel1Relay "team" alice cath
+  alice ##> "/ad"
+  (contactLink, contactFullLink) <- getContactLinks alice True
+  registerName reg teamSimplexName (contactAndChannelNameRecord "team.simplex" (T.pack contactLink) (T.pack channelLink))
+  setChannelDomain alice cath "alice" "team" "team.simplex"
+  alice ##> "/_set domain 1 team.simplex"
+  alice <## "new contact address set"
+  bob ##> ("/_connect plan 1 " <> contactLink)
+  bob <## "contact address: ok to connect"
+  contactSLinkData <- addNameProof "team.simplex" =<< getTermLine bob
+  bob ##> ("/_prepare contact 1 " <> contactFullLink <> " " <> contactLink <> " " <> contactSLinkData)
+  bob <## "alice: contact is prepared"
+  bob ##> ("/_connect plan 1 " <> contactLink)
+  bob <## "contact address: known prepared contact alice"
+  bob ##> ("/_connect plan 1 " <> channelLink)
+  bob <## "group link: ok to connect via relays"
+  groupSLinkData <- addNameProof "team.simplex" =<< getTermLine bob
+  bob ##> ("/_prepare group 1 " <> channelFullLink <> " " <> channelLink <> " direct=off " <> groupSLinkData)
+  bob <## "#team: group is prepared"
+  bob ##> ("/_connect plan 1 " <> channelLink)
+  bob <## "group link: known prepared group #team"
+  withCCTransaction bob (\db -> DB.query_ db "SELECT contact_domain_proof FROM contact_profiles WHERE contact_domain IS NOT NULL")
+    `shouldReturn` [[Nothing :: Maybe String]]
+  withCCTransaction bob (\db -> DB.query_ db "SELECT group_domain_proof FROM group_profiles WHERE group_domain IS NOT NULL")
+    `shouldReturn` [[Nothing :: Maybe String]]
 
 -- The bare name "team.simplex" resolves to both a channel and a direct contact. The channel is tried
 -- first and succeeds (bob has joined #team), so it is the primary (planSimplexName); otherSimplexName
@@ -1021,6 +1217,17 @@ otherLink :: String -> String
 otherLink l = case break (== '#') l of
   (pre, '#' : c : rest) -> pre <> "#" <> [if c == 'A' then 'B' else 'A'] <> rest
   _ -> error "no link key"
+
+addNameProof :: String -> String -> IO String
+addNameProof claimedName linkData = do
+  nameProof <- randomNameProof $ PHTest ""
+  let claim = "{\"domain\":\"" <> T.pack claimedName <> "\""
+  pure . T.unpack $ T.replace (claim <> "}") (claim <> ",\"proof\":" <> encodeJSON nameProof <> "}") (T.pack linkData)
+
+randomNameProof :: ProofPresHeader -> IO SimplexDomainProof
+randomNameProof ph = do
+  (_, pk) <- atomically . C.generateKeyPair =<< C.newRandom
+  pure SimplexDomainProof {linkOwnerId = Nothing, presHeader = ph, signature = C.sign' pk ""}
 
 teamSimplexName :: SimplexNameInfo
 teamSimplexName = SimplexNameInfo NTPublicGroup (SimplexDomain TLDSimplex "team" [])

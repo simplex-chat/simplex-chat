@@ -37,15 +37,15 @@ import Data.Time.Clock (NominalDiffTime, UTCTime (..), addUTCTime, getCurrentTim
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime, utcTimeToPOSIXSeconds)
 import Data.Type.Equality
 import Simplex.Chat.Badges (BadgeRow, MaybeBadgeProofRow, ProofPresHeader, badgeToRow, maybeRowToBadgeProof, rowToBadge)
-import Simplex.Chat.Names (SimplexDomainProof, SimplexDomainClaim (..), claimDomain)
+import Simplex.Chat.Names (SimplexDomainProof (..), SimplexDomainClaim (..), claimDomain)
 import Simplex.Chat.Messages
-import Simplex.Chat.Protocol (LinkNotice (..), invalidNotice)
+import Simplex.Chat.Protocol (LinkNotice (..), invalidNotice, isDirectChatHeader)
 import Simplex.Chat.Remote.Types
 import Simplex.Chat.Types
 import Simplex.Chat.Types.Preferences
 import Simplex.Chat.Types.Shared
 import Simplex.Chat.Types.UITheme
-import Simplex.Messaging.Agent.Protocol (AConnShortLink (..), AConnectionRequestUri (..), ACreatedConnLink (..), ConnId, ConnShortLink, ConnectionRequestUri, CreatedConnLink (..), SimplexDomain, UserId, connMode)
+import Simplex.Messaging.Agent.Protocol (AConnShortLink (..), AConnectionRequestUri (..), ACreatedConnLink (..), ConnId, ConnShortLink, ConnectionLink (..), ConnectionRequestUri, CreatedConnLink (..), SimplexDomain, UserId, connMode)
 import Simplex.Messaging.Agent.Store (AnyStoreError (..))
 import Simplex.Messaging.Agent.Store.AgentStore (firstRow, maybeFirstRow)
 import Simplex.Messaging.Agent.Store.Common (withSavepoint)
@@ -443,13 +443,13 @@ createContact db cxt user profile = do
   void $ createContact_ db cxt user Nothing profile emptyChatPrefs Nothing Nothing "" currentTs
 
 createContact_ :: DB.Connection -> StoreCxt -> User -> Maybe ProofPresHeader -> Profile -> Preferences -> Maybe (ACreatedConnLink, Maybe SharedMsgId) -> Maybe ChatLayout -> LocalAlias -> UTCTime -> ExceptT StoreError IO ContactId
-createContact_ db cxt User {userId} presHeader_ p@Profile {displayName, fullName, shortDescr, description, image, contactLink, contactDomain, peerType, preferences} ctUserPreferences prepared chatLayout localAlias currentTs =
+createContact_ db cxt User {userId} presHeader_ p@Profile {displayName, fullName, shortDescr, description, image, contactLink, peerType, preferences} ctUserPreferences prepared chatLayout localAlias currentTs =
   ExceptT . withLocalDisplayName db userId displayName $ \ldn -> do
     (Profile {badge}, badgeVerified) <- profileBadgeVerified presHeader_ (badgeKeys cxt) Nothing p
     DB.execute
       db
       "INSERT INTO contact_profiles (display_name, full_name, short_descr, description, image, contact_link, chat_peer_type, user_id, local_alias, created_at, updated_at, badge_proof, badge_pres_header, badge_expiry, badge_type, badge_verified, badge_extra, badge_master_key, badge_signature, badge_key_idx, contact_domain, contact_domain_proof, preferences, preferences_json) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)"
-      ((displayName, fullName, shortDescr, description, image, contactLink, peerType) :. (userId, localAlias, currentTs, currentTs) :. badgeToRow badge badgeVerified :. contactDomainToRow contactDomain :. prefsToRow preferences)
+      ((displayName, fullName, shortDescr, description, image, contactLink, peerType) :. (userId, localAlias, currentTs, currentTs) :. badgeToRow badge badgeVerified :. contactDomainToRow (acceptedNameClaim presHeader_ Nothing p) :. prefsToRow preferences)
     profileId <- insertedRowId db
     DB.execute
       db
@@ -543,6 +543,21 @@ rowToDomainVerified (_, _, domainVerification_) = domainVerification_
 
 contactDomainToRow :: Maybe SimplexDomainClaim -> (Maybe SimplexDomain, Maybe SimplexDomainProof)
 contactDomainToRow d = (claimDomain <$> d, proof =<< d)
+
+acceptedNameClaim :: Maybe ProofPresHeader -> Maybe LocalProfile -> Profile -> Maybe SimplexDomainClaim
+acceptedNameClaim expected_ lp_ Profile {contactLink, contactDomain} = acceptProof <$> contactDomain
+  where
+    acceptProof c@SimplexDomainClaim {domain, proof}
+      | any bound proof = c
+      | otherwise = c {proof = storedProof domain} :: SimplexDomainClaim
+    bound SimplexDomainProof {presHeader} = Just presHeader == expected_ && isDirectChatHeader presHeader && shortLink
+    shortLink = case contactLink of
+      Just (CLShort _) -> True
+      _ -> False
+    storedProof d = case lp_ of
+      Just LocalProfile {contactLink = l, contactDomain = Just SimplexDomainClaim {domain = d', proof = p}}
+        | l == contactLink && d' == d -> p
+      _ -> Nothing
 
 toPreparedContact :: PreparedContactRow -> Maybe PreparedContact
 toPreparedContact (connFullLink, connShortLink, welcomeSharedMsgId, requestSharedMsgId) =
@@ -761,7 +776,7 @@ toPublicGroupProfile _ _ _ _ = Nothing
 publicGroupAccessRow :: Maybe PublicGroupProfile -> PublicGroupAccessRow
 publicGroupAccessRow pgp = case pgp >>= publicGroupAccess of
   Just PublicGroupAccess {groupWebPage, groupDomainClaim, domainWebPage, allowEmbedding} ->
-    (groupWebPage, claimDomain <$> groupDomainClaim, Just (BI domainWebPage), Just (BI allowEmbedding), proof =<< groupDomainClaim)
+    (groupWebPage, claimDomain <$> groupDomainClaim, Just (BI domainWebPage), Just (BI allowEmbedding), Nothing)
   Nothing -> (Nothing, Nothing, Nothing, Nothing, Nothing)
 
 toPublicGroupAccess :: PublicGroupAccessRow -> Maybe PublicGroupAccess

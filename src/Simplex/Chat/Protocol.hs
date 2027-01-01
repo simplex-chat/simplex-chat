@@ -51,7 +51,7 @@ import Data.Time.Clock.System (systemToUTCTime, utcToSystemTime)
 import Data.Type.Equality
 import Data.Typeable (Typeable)
 import Data.Word (Word16, Word32)
-import Simplex.Chat.Badges (BadgeProof, LocalBadge)
+import Simplex.Chat.Badges (BadgeProof, LocalBadge, ProofPresHeader (PHChat))
 import Simplex.Chat.Call
 import Simplex.Chat.Options.DB (FromField (..), ToField (..))
 import Simplex.Chat.Types
@@ -482,6 +482,11 @@ data MsgSigning = MsgSigning
 
 encodeChatBinding :: ChatBinding -> SizedBuilder -> SizedBuilder
 encodeChatBinding cb bindingData = smpEncode cb <> bindingData
+
+isDirectChatHeader :: ProofPresHeader -> Bool
+isDirectChatHeader = \case
+  PHChat binding -> smpEncodeBytes CBDirect `B.isPrefixOf` binding
+  _ -> False
 
 signChatMsgBody :: MsgSigning -> ByteString -> SignedMsg
 signChatMsgBody MsgSigning {bindingTag, bindingData, keyRef, privKey} msgBody =

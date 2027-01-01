@@ -67,7 +67,7 @@ import Simplex.Chat.Badges.Types (BadgeAlert (..), BadgeAlertKind (..), BadgeIss
 import Simplex.Chat.Badges.Code (badgeCodeText, minNameYears, parseBadgeCode)
 import Simplex.Chat.StoreService (BadgeBalance (..), BadgeStatement (..), StatementDebitType (..), StatementEntry (..), StatementEntryType (..), StoreServiceCommand (..), StoreServiceErrorCode (..), StoreServiceRequest (..), StoreServiceResponse (..), SubscriptionState (..), currentStoreServiceVersion)
 import Simplex.Chat.Badges.StorePlan (storePlan)
-import Simplex.Chat.Names (SimplexDomainProof (..), SimplexDomainClaim (..), claimDomain, mkDomainClaim)
+import Simplex.Chat.Names (SimplexDomainProof (..), SimplexDomainClaim (..), claimDomain, domainProofPayload, mkDomainClaim)
 import Simplex.Chat.Call
 import Simplex.Chat.Controller
 import Simplex.Chat.Delivery (DeliveryJobScope (..), DeliveryJobSpec (..), DeliveryWorkerScope (..))
@@ -2508,10 +2508,10 @@ processChatCommand cxt nm = \case
     connectWithPlan user incognito ccLink planSimplexName otherSimplexName plan
   Connect _ Nothing -> throwChatError CEInvalidConnReq
   APIVerifyContactDomain contactId -> withUser $ \user -> do
-    ct@Contact {profile = LocalProfile {contactDomain}, preparedContact} <- withFastStore $ \db -> getContact db cxt user contactId
+    ct@Contact {profile = LocalProfile {contactDomain, contactLink}, preparedContact} <- withFastStore $ \db -> getContact db cxt user contactId
     let connLink_ = preparedContact >>= \PreparedContact {connLinkToConnect = ACCL m (CCLink _ sLnk_)} -> ACSL m <$> sLnk_
     domain <- maybe (throwCmdError "contact has no name to verify") pure contactDomain
-    (verified, reason) <- verifyEntityDomain user nm NTContact domain connLink_
+    (verified, reason) <- verifyEntityDomain user nm domain contactLink connLink_
     (ct', moved) <- case verified of
       Just v -> withFastStore' $ \db -> do
         ct' <- setContactDomainVerified db user ct v
@@ -2521,14 +2521,14 @@ processChatCommand cxt nm = \case
     pure $ CRContactDomainVerified user ct' reason
   APIVerifyGroupDomain groupId -> withUser $ \user -> do
     g@GroupInfo {groupProfile = GroupProfile {publicGroup}} <- withFastStore $ \db -> getGroupInfo db cxt user groupId
-    PublicGroupProfile {groupLink, publicGroupAccess} <- maybe (throwCmdError "not a public group") pure publicGroup
+    PublicGroupProfile {publicGroupAccess} <- maybe (throwCmdError "not a public group") pure publicGroup
     claim <- maybe (throwCmdError "group has no name to verify") pure $ publicGroupAccess >>= groupDomainClaim
-    -- checks the profile link, not the link we joined through (which may have rotated)
+    channelLink_ <- channelNameLink user g
     (verified, reason) <-
       tryAllErrors (resolveNameRecord user nm (claimDomain claim)) >>= \case
         Right NameRecord {nrSimplexChannel}
-          | nameResolvesTo groupLink nrSimplexChannel -> pure (True, Nothing)
-          | otherwise -> pure (False, Just "the name does not resolve to the link in the group profile")
+          | any (`nameResolvesTo` nrSimplexChannel) channelLink_ -> pure (True, Nothing)
+          | otherwise -> pure (False, Just "the name does not resolve to this channel")
         Left (ChatErrorAgent {agentError = SMP _ (NAME SMP.NOT_FOUND)}) -> pure (False, Just "the name is not registered")
         Left e -> throwError e
     (g', moved) <- withFastStore' $ \db -> do
@@ -3453,14 +3453,15 @@ processChatCommand cxt nm = \case
   ShowGroupDescription gName -> withUser $ \user ->
     CRGroupDescription user <$> withFastStore (\db -> getGroupInfoByName db cxt user gName)
   APISetPublicGroupAccess gId access@PublicGroupAccess {groupDomainClaim = newClaim} -> withUser $ \user -> do
-    gInfo@(GIK GroupInfo {groupProfile = p@GroupProfile {publicGroup}} _) <- withStore $ \db -> getGroupInfoKeys db cxt user gId
+    gInfo@(GIK g@GroupInfo {groupProfile = p@GroupProfile {publicGroup}} _) <- withStore $ \db -> getGroupInfoKeys db cxt user gId
     case publicGroup of
-      Just pg@PublicGroupProfile {groupLink, publicGroupAccess = existingAccess} -> do
+      Just pg@PublicGroupProfile {publicGroupAccess = existingAccess} -> do
         let domainChanged = (claimDomain <$> newClaim) /= (claimDomain <$> (existingAccess >>= groupDomainClaim))
         forM_ (claimDomain <$> newClaim) $ \newDomain ->
           when domainChanged $ do
             NameRecord {nrSimplexChannel} <- resolveNameRecord user nm newDomain
-            unless (nameResolvesTo groupLink nrSimplexChannel) $ throwChatError $ CESimplexDomainNotReady newDomain SDENoValidLink
+            channelLink_ <- channelNameLink user g
+            unless (any (`nameResolvesTo` nrSimplexChannel) channelLink_) $ throwChatError $ CESimplexDomainNotReady newDomain SDENoValidLink
         runUpdateGroupProfile user gInfo p {publicGroup = Just pg {publicGroupAccess = Just access}} (isJust newClaim && domainChanged)
       Nothing -> throwChatError $ CECommandError "not a public group"
   APICreateGroupLink groupId mRole -> withUser $ \user -> withGroupLock "createGroupLink" groupId $ do
@@ -4229,8 +4230,9 @@ processChatCommand cxt nm = \case
           case changedCts_ of
             Nothing -> pure $ UserProfileUpdateSummary 0 0 []
             Just changedCts -> do
-              presHeaders <- if presentsUserBadge user' then connsPresHeaders $ map (\ChangedProfileContact {conn} -> conn) $ L.toList changedCts else pure M.empty
-              idsEvts <- mapM (ctSndEvent presHeaders) changedCts
+              presHeaders <- if presentsUserProofs user' then connsPresHeaders $ map (\ChangedProfileContact {conn} -> conn) $ L.toList changedCts else pure M.empty
+              nameKey_ <- userNameProofKey user'
+              idsEvts <- mapM (ctSndEvent presHeaders nameKey_) changedCts
               msgReqs_ <- lift $ L.zipWith ctMsgReq changedCts <$> createSndMessages idsEvts
               (errs, cts) <- partitionEithers . L.toList . L.zipWith (second . const) changedCts <$> deliverMessagesB msgReqs_
               unless (null errs) $ toView $ CEvtChatErrors errs
@@ -4255,9 +4257,9 @@ processChatCommand cxt nm = \case
                 ct' = updateMergedPreferences user' ct
                 mergedProfile' = userProfileDirect user' Nothing (Just ct') False
             -- non-incognito (filtered above), so the user's badge is presented; a profile update keeps the badge instead of clearing it
-            ctSndEvent :: Map ConnId ProofPresHeader -> ChangedProfileContact -> CM (ConnOrGroupId, Maybe MsgSigning, ChatMsgEvent 'Json)
-            ctSndEvent presHeaders ChangedProfileContact {mergedProfile', conn = conn@Connection {connId}} = do
-              p'' <- presentUserBadge user' Nothing (M.lookup (aConnId conn) presHeaders) mergedProfile'
+            ctSndEvent :: Map ConnId ProofPresHeader -> Maybe (ShortLinkContact, C.PrivateKeyEd25519) -> ChangedProfileContact -> CM (ConnOrGroupId, Maybe MsgSigning, ChatMsgEvent 'Json)
+            ctSndEvent presHeaders nameKey_ ChangedProfileContact {mergedProfile', conn = conn@Connection {connId}} = do
+              p'' <- presentProofs user' nameKey_ (M.lookup (aConnId conn) presHeaders) mergedProfile'
               pure (ConnectionId connId, Nothing, XInfo p'' Nothing)
             ctMsgReq :: ChangedProfileContact -> Either ChatError SndMessage -> Either ChatError ChatMsgReq
             ctMsgReq ChangedProfileContact {conn} =
@@ -5384,6 +5386,12 @@ firstNameLink ctType = foldr (\t r -> nameLink t <|> r) Nothing
 nameResolvesTo :: ConnShortLink 'CMContact -> [Text] -> Bool
 nameResolvesTo sLnk = any (either (const False) (sameShortLinkContact sLnk) . strDecode . encodeUtf8)
 
+channelNameLink :: User -> GroupInfo -> CM (Maybe ShortLinkContact)
+channelNameLink user g@GroupInfo {preparedGroup} =
+  connShortLink' <$> case preparedGroup of
+    Just PreparedGroup {connLinkToConnect} -> pure connLinkToConnect
+    Nothing -> withFastStore $ \db -> (\GroupLink {connLinkContact} -> connLinkContact) <$> getGroupLink db user g
+
 -- the resolver now also reports names that are not registered, which stay the agent's NAME NOT_FOUND
 resolveNameRecord :: User -> NetworkRequestMode -> SimplexDomain -> CM NameRecord
 resolveNameRecord user nm domain = do
@@ -5413,31 +5421,28 @@ nameRecordOrWarning now SimplexDomain {domain} = \case
   where
     labelLength = T.length domain
 
-verifyEntityDomain :: User -> NetworkRequestMode -> SimplexNameType -> SimplexDomainClaim -> Maybe AConnShortLink -> CM (Maybe Bool, Maybe Text)
-verifyEntityDomain user nm nameType SimplexDomainClaim {domain = StrJSON domain, proof = proof_} connLink_ = case (proof_, connLink_) of
-  (Nothing, _) -> pure (Nothing, Just "no name proof to verify")
-  (_, Nothing) -> pure (Nothing, Just "no connection link to check the name against")
-  (Just proof, Just (ACSL SCMContact profileSLnk)) -> do
-    NameRecord {nrSimplexContact, nrSimplexChannel} <- resolveNameRecord user nm domain
-    let resolvedLinks = case nameType of
-          NTContact -> nrSimplexContact
-          NTPublicGroup -> nrSimplexChannel
-    if not (nameResolvesTo profileSLnk resolvedLinks)
-      then pure (Just False, Just "the name does not resolve to this address")
-      else do
-        ok <- verifyDomainProof proof profileSLnk
-        pure (Just ok, if ok then Nothing else Just "the name proof was not signed by this address's owner")
-  (Just _, Just _) -> pure (Nothing, Just "unexpected connection link type for name verification")
+verifyEntityDomain :: User -> NetworkRequestMode -> SimplexDomainClaim -> Maybe ConnLinkContact -> Maybe AConnShortLink -> CM (Maybe Bool, Maybe Text)
+verifyEntityDomain user nm SimplexDomainClaim {domain = StrJSON domain, proof = proof_} profileLink_ connLink_ = case (proof_, profileLink_) of
+  (Just _, Just (CLShort l)) -> verifyLink l proof_
+  _ -> case connLink_ of
+    Just (ACSL SCMContact l) -> verifyLink l Nothing
+    Just _ -> pure (Nothing, Just "unexpected connection link type for name verification")
+    Nothing -> pure (Nothing, Just "no name proof to verify")
   where
-    verifyDomainProof :: SimplexDomainProof -> ShortLinkContact -> CM Bool
-    verifyDomainProof SimplexDomainProof {linkOwnerId, presHeader, signature} sLnk@(CSLContact _ ct srv key) = do
-      (FixedLinkData {rootKey}, ContactLinkData _ UserContactData {owners}, _, _) <- getShortLinkConnReq nm user sLnk
-      let ownerKey_ = case linkOwnerId of
-            Nothing -> Just rootKey
-            Just (StrJSON oid) -> ownerKey <$> find (\OwnerAuth {ownerId} -> ownerId == oid) owners
-      pure $ maybe False (\k -> C.verify' k signature proofPayload) ownerKey_
-      where
-        proofPayload = strEncodeBytes (Str "simplex_domain_v1", presHeader, domain, ct, srv, key)
+    verifyLink :: ShortLinkContact -> Maybe SimplexDomainProof -> CM (Maybe Bool, Maybe Text)
+    verifyLink l nameProof_ = do
+      NameRecord {nrSimplexContact} <- resolveNameRecord user nm domain
+      if not (nameResolvesTo l nrSimplexContact)
+        then pure (Just False, Just "the name does not resolve to this address")
+        else do
+          (FixedLinkData {rootKey}, _, _, sLinkData_) <- getShortLinkConnReq nm user l
+          let linkDomain_ = sLinkData_ >>= shortLinkContactData >>= \ContactShortLinkData {profile = Profile {contactDomain}} -> claimDomain <$> contactDomain
+              signed SimplexDomainProof {linkOwnerId, presHeader, signature} = isNothing linkOwnerId && C.verify' rootKey signature (domainProofPayload presHeader domain l)
+          pure $
+            if
+              | linkDomain_ /= Just domain -> (Just False, Just "the name is not included in this address's profile")
+              | not (all signed nameProof_) -> (Just False, Just "the name proof was not signed by this address's owner")
+              | otherwise -> (Just True, Nothing)
 
 data ConnectViaContactResult
   = CVRConnectedContact Contact
@@ -5537,10 +5542,11 @@ presentUserBadgeToContacts user'@User {userId, profile = LocalProfile {localBadg
   cxt <- chatStoreCxt
   contacts <- withFastStore' $ \db -> getUserContacts db cxt user'
   let sendConns = [(ct, conn) | ct <- contacts, Right conn <- [contactSendConn_ ct], not (connIncognito conn)]
-  presHeaders <- if presentsUserBadge user' then connsPresHeaders $ map snd sendConns else pure M.empty
+  presHeaders <- if presentsUserProofs user' then connsPresHeaders $ map snd sendConns else pure M.empty
+  nameKey_ <- userNameProofKey user'
   withChatLock "presentUserBadge" $ forM_ sendConns $ \(ct, conn) -> do
     let ct' = updateMergedPreferences user' ct
-    p <- presentUserBadge user' Nothing (M.lookup (aConnId conn) presHeaders) $ userProfileDirect user' Nothing (Just ct') False
+    p <- presentProofs user' nameKey_ (M.lookup (aConnId conn) presHeaders) $ userProfileDirect user' Nothing (Just ct') False
     void (sendDirectContactMessage user' ct' (XInfo p Nothing)) `catchAllErrors` eToView
 
 -- | The check character is verified before anything leaves the device, and the signing keys are

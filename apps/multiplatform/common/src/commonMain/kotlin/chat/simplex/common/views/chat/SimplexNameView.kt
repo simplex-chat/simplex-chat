@@ -80,8 +80,12 @@ fun SimplexNameView(
       }
       verified == DomainVerification.Verified ->
         SimplexNameWithIcon(simplexName, nameStyle, MR.images.ic_check_filled, MaterialTheme.colors.primary) {
-          clipboard.setText(AnnotatedString(simplexName))
-          showToast(generalGetString(MR.strings.copied))
+          if (verifiable) {
+            runVerify(manual = true)
+          } else {
+            clipboard.setText(AnnotatedString(simplexName))
+            showToast(generalGetString(MR.strings.copied))
+          }
         }
       !verifiable -> Text(simplexName, style = nameStyle)
       verified == DomainVerification.Failed || verified == DomainVerification.Moved ->
