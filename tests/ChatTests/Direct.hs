@@ -27,6 +27,7 @@ import Data.List (intercalate, isPrefixOf, stripPrefix)
 import qualified Data.Map.Strict as M
 import Data.Maybe (isJust, isNothing)
 import qualified Data.Text as T
+import Data.Time.Clock (UTCTime)
 import GHC.Conc (ThreadStatus (..), threadStatus)
 import Simplex.Chat.AppSettings (defaultAppSettings)
 import qualified Simplex.Chat.AppSettings as AS
@@ -93,6 +94,7 @@ chatDirectTests = do
     it "repeat AUTH errors disable contact" testRepeatAuthErrorsDisableContact
     it "should send multiline message" testMultilineMessage
     it "send large message" testLargeMessage
+    it "chat time after a sent item fails to be saved" testSndItemFailureChatTs
     it "chain addresses in a received message" testChainAddressesMessage
     it "phone link" testPhoneLink
     it "commands with the edit flag from a bot" testBotEditCommand
@@ -3728,6 +3730,31 @@ testReceiptItemFailureKeepsDeliveryStatus ps =
       ]
 #else
     failRcvdItemStatus = ["CREATE TRIGGER fail_rcvd_item_status BEFORE UPDATE OF item_status ON chat_items WHEN NEW.item_status LIKE 'snd_rcvd%' BEGIN SELECT RAISE(ABORT, 'rcvd item status'); END"]
+#endif
+
+testSndItemFailureChatTs :: HasCallStack => TestParams -> IO ()
+testSndItemFailureChatTs =
+  testChat2 aliceProfile bobProfile $ \alice bob -> do
+    connectUsers alice bob
+    withCCTransaction alice failSndItem
+    ts <- bobChatTs alice
+    alice ##> "@bob fail"
+    alice <##. "chat db error: "
+    bob <# "alice> fail"
+#if defined(dbPostgres)
+    bobChatTs alice `shouldReturn` ts
+#else
+    bobChatTs alice >>= (`shouldNotBe` ts)
+#endif
+  where
+    bobChatTs :: TestCC -> IO [Only UTCTime]
+    bobChatTs cc = withCCTransaction cc $ \db -> DB.query_ db "SELECT chat_ts FROM contacts WHERE local_display_name = 'bob'"
+#if defined(dbPostgres)
+    failSndItem db = do
+      DB.execute_ db "CREATE FUNCTION fail_snd_item() RETURNS trigger AS $$ BEGIN RAISE EXCEPTION 'snd item'; END $$ LANGUAGE plpgsql"
+      DB.execute_ db "CREATE TRIGGER fail_snd_item BEFORE INSERT ON chat_items FOR EACH ROW WHEN (NEW.item_text = 'fail') EXECUTE FUNCTION fail_snd_item()"
+#else
+    failSndItem db = DB.execute_ db "CREATE TRIGGER fail_snd_item BEFORE INSERT ON chat_items WHEN NEW.item_text = 'fail' BEGIN SELECT RAISE(ABORT, 'snd item'); END"
 #endif
 
 testConfigureDeliveryReceipts :: HasCallStack => TestParams -> IO ()

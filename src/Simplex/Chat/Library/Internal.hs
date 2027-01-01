@@ -3080,9 +3080,10 @@ saveSndChatItems ::
 saveSndChatItems user cd showGroupAsSender itemsData itemTimed live = do
   createdAt <- liftIO getCurrentTime
   cxt <- chatStoreCxt
-  when (contactChatDeleted cd || any (\NewSndChatItemData {content} -> ciRequiresAttention content) (rights itemsData)) $
-    void (withStore' $ \db -> updateChatTsStats db cxt user cd createdAt Nothing)
-  lift $ withStoreBatch (\db -> map (bindRight $ createItem db createdAt) itemsData)
+  withStore' $ \db -> do
+    when (contactChatDeleted cd || any (\NewSndChatItemData {content} -> ciRequiresAttention content) (rights itemsData)) $
+      void $ updateChatTsStats db cxt user cd createdAt Nothing
+    mapM ((`catchOwn'` handleDBErrors) . bindRight (createItem db createdAt)) itemsData
   where
     createItem :: DB.Connection -> UTCTime -> NewSndChatItemData c -> IO (Either ChatError (ChatItem c 'MDSnd))
     createItem db createdAt NewSndChatItemData {msg = msg@SndMessage {sharedMsgId, signedMsg_}, content, itemTexts = itemTexts@(_, ParsedMarkdown ft_ _), itemMentions, ciFile, quotedItem, itemForwarded, priority} = do
