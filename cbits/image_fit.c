@@ -31,6 +31,7 @@ typedef struct {
 
 typedef struct {
   const uint8_t *pixels;
+  uint8_t *rgb;
   Size size;
   int png;
   int channels;
@@ -144,6 +145,17 @@ static void premultiply(const uint8_t *rgba, uint8_t *output, size_t count)
     output[1] = premultiplied(rgba[1], rgba[3]);
     output[2] = premultiplied(rgba[2], rgba[3]);
     output[3] = rgba[3];
+  }
+}
+
+static void drop_alpha(const uint8_t *rgba, uint8_t *rgb, size_t count)
+{
+  size_t i;
+
+  for (i = 0; i < count; i++, rgba += 4, rgb += 3) {
+    rgb[0] = rgba[0];
+    rgb[1] = rgba[1];
+    rgb[2] = rgba[2];
   }
 }
 
@@ -485,9 +497,9 @@ static double pixels_for(const Fit *fit, double bits_per_pixel, double target)
   return 8 * data / bits_per_pixel;
 }
 
-const char *image_fit(const uint8_t *pixels, int64_t width, int64_t height, int png, int quality, double first_bits_per_pixel, int uri,
-                      int64_t uri_prefix, int64_t largest_width, int64_t largest_height, const uint8_t *icc, size_t icc_size, int64_t max_size,
-                      const double *kernel, uint8_t **bytes, size_t *size, char *error, size_t error_size)
+const char *image_fit(const uint8_t *pixels, int64_t width, int64_t height, int64_t channels, int png, int quality, double first_bits_per_pixel,
+                      int uri, int64_t uri_prefix, int64_t largest_width, int64_t largest_height, const uint8_t *icc, size_t icc_size,
+                      int64_t max_size, const double *kernel, uint8_t **bytes, size_t *size, char *error, size_t error_size)
 {
   Fit fit = {0};
   Search search = {0};
@@ -500,6 +512,12 @@ const char *image_fit(const uint8_t *pixels, int64_t width, int64_t height, int 
   fit.size.height = height;
   fit.png = png;
   fit.channels = png ? 4 : 3;
+  if (channels > fit.channels) {
+    if (!(fit.rgb = malloc((size_t)width * height * 3 + 1)))
+      return out_of_memory;
+    drop_alpha(pixels, fit.rgb, (size_t)width * height);
+    fit.pixels = fit.rgb;
+  }
   fit.uri = uri;
   fit.uri_prefix = uri_prefix;
   fit.icc = icc;
@@ -520,6 +538,7 @@ const char *image_fit(const uint8_t *pixels, int64_t width, int64_t height, int 
                &encoded);
   if (!png && !e && same_size(fitted, fit.largest_size) && (double)encoded.length < MIN_FILL * (double)max_size)
     e = bisect(&fit, max_size, &encoded, 96);
+  free(fit.rgb);
   free(fit.largest_scaled);
   free(fit.premultiplied);
   if (e) {
@@ -529,4 +548,51 @@ const char *image_fit(const uint8_t *pixels, int64_t width, int64_t height, int 
   *bytes = encoded.bytes;
   *size = encoded.size;
   return NULL;
+}
+
+static int64_t source_pixel(int orientation, int64_t w, int64_t h, int64_t x, int64_t y)
+{
+  switch (orientation) {
+  case 2:
+    return y * w + w - 1 - x;
+  case 3:
+    return (h - 1 - y) * w + w - 1 - x;
+  case 4:
+    return (h - 1 - y) * w + x;
+  case 5:
+    return x * w + y;
+  case 6:
+    return (h - 1 - x) * w + y;
+  case 7:
+    return (h - 1 - x) * w + w - 1 - y;
+  case 8:
+    return x * w + w - 1 - y;
+  default:
+    return y * w + x;
+  }
+}
+
+void image_orient(const uint8_t *pixels, int64_t width, int64_t height, int64_t pixel_size, int orientation, uint8_t *oriented)
+{
+  const int64_t w = orientation >= 5 ? height : width, h = orientation >= 5 ? width : height;
+  const uint8_t *source;
+  int64_t x, y, b;
+
+  for (y = 0; y < h; y++)
+    for (x = 0; x < w; x++, oriented += pixel_size) {
+      source = pixels + source_pixel(orientation, width, height, x, y) * pixel_size;
+      for (b = 0; b < pixel_size; b++)
+        oriented[b] = source[b];
+    }
+}
+
+int image_opaque(const uint8_t *samples, size_t size, size_t pixel_size, size_t alpha_size)
+{
+  size_t i, b;
+
+  for (i = pixel_size - alpha_size; i < size; i += pixel_size)
+    for (b = 0; b < alpha_size; b++)
+      if (samples[i + b] != 0xFF)
+        return 0;
+  return 1;
 }

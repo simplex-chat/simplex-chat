@@ -1,9 +1,9 @@
-{-# LANGUAGE BangPatterns #-}
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE FlexibleContexts #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE TemplateHaskell #-}
 {-# LANGUAGE TupleSections #-}
 
@@ -19,7 +19,7 @@ module Simplex.Chat.Image
   )
 where
 
-import Codec.Picture (DynamicImage (..), Image (..), Pixel (..), convertRGB8, convertRGBA8, dynamicMap, dynamicPixelMap, generateImage)
+import Codec.Picture (DynamicImage (..), Image (..), Pixel (..), convertRGB8, convertRGBA8, dynamicMap, dynamicPixelMap)
 import Codec.Picture.JPEGTurbo (DecodeOptions (DecodeOptions), JpegHeader (..), Scale (..), decodeJpeg, readJpegHeader)
 import qualified Codec.Picture.STBIR as STBIR
 import qualified Codec.Picture.Spng as Spng
@@ -36,13 +36,15 @@ import Data.Int (Int32, Int64)
 import Data.List (sortOn)
 import Data.Maybe (fromMaybe, isJust, listToMaybe)
 import qualified Data.Vector.Storable as VS
+import qualified Data.Vector.Storable.Mutable as VSM
 import Data.Word (Word8)
 import Foreign.C.String (CString, peekCString)
 import Foreign.C.Types (CInt (..), CSize (..))
 import Foreign.Marshal.Alloc (alloca, allocaBytes, free)
-import Foreign.Marshal.Utils (fromBool)
+import Foreign.Marshal.Utils (fromBool, toBool)
 import Foreign.Ptr (Ptr, castPtr, nullPtr)
-import Foreign.Storable (Storable, peek)
+import Foreign.Storable (Storable, peek, sizeOf)
+import System.IO.Unsafe (unsafeDupablePerformIO)
 
 data ImageFormat = IFJpeg | IFPng
 
@@ -57,15 +59,14 @@ imageFormat = \case
   ImageRGBA16 img -> alphaFormat 4 img
   _ -> IFJpeg
   where
-    alphaFormat :: (Storable (PixelBaseComponent a), Eq (PixelBaseComponent a), Bounded (PixelBaseComponent a)) => Int -> Image a -> ImageFormat
+    alphaFormat :: forall a. Storable (PixelBaseComponent a) => Int -> Image a -> ImageFormat
     alphaFormat components Image {imageData}
-      | opaqueFrom (components - 1) = IFJpeg
+      | opaque = IFJpeg
       | otherwise = IFPng
       where
-        opaqueFrom !i
-          | i >= VS.length imageData = True
-          | VS.unsafeIndex imageData i /= maxBound = False
-          | otherwise = opaqueFrom (i + components)
+        size = sizeOf (undefined :: PixelBaseComponent a)
+        opaque = unsafeDupablePerformIO . VS.unsafeWith imageData $ \samples ->
+          toBool <$> cImageOpaque (castPtr samples) (fromIntegral $ size * VS.length imageData) (fromIntegral $ size * components) (fromIntegral size)
 
 decodeResizable :: ByteString -> IO (Either String (DynamicImage, ColourProfile))
 decodeResizable s = runExceptT $ do
@@ -153,18 +154,18 @@ jpegSegments s
     len = fromIntegral (B.index s 2) * 256 + fromIntegral (B.index s 3)
 
 orientImage :: Int -> DynamicImage -> DynamicImage
-orientImage orientation = dynamicPixelMap orient
+orientImage orientation
+  | orientation < 2 || orientation > 8 = id
+  | otherwise = dynamicPixelMap orient
   where
-    orient :: Pixel a => Image a -> Image a
-    orient img@Image {imageWidth = w, imageHeight = h} = case orientation of
-      2 -> generateImage (\x y -> pixelAt img (w - 1 - x) y) w h
-      3 -> generateImage (\x y -> pixelAt img (w - 1 - x) (h - 1 - y)) w h
-      4 -> generateImage (\x y -> pixelAt img x (h - 1 - y)) w h
-      5 -> generateImage (\x y -> pixelAt img y x) h w
-      6 -> generateImage (\x y -> pixelAt img y (h - 1 - x)) h w
-      7 -> generateImage (\x y -> pixelAt img (w - 1 - y) (h - 1 - x)) h w
-      8 -> generateImage (\x y -> pixelAt img (w - 1 - y) x) h w
-      _ -> img
+    orient :: forall a. Pixel a => Image a -> Image a
+    orient Image {imageWidth = w, imageHeight = h, imageData} = unsafeDupablePerformIO $ do
+      oriented <- VSM.unsafeNew $ VS.length imageData
+      VS.unsafeWith imageData $ \samples -> VSM.unsafeWith oriented $ \orientedSamples ->
+        cImageOrient (castPtr samples) (fromIntegral w) (fromIntegral h) (fromIntegral pixelSize) (fromIntegral orientation) (castPtr orientedSamples)
+      (if orientation < 5 then Image w h else Image h w) <$> VS.unsafeFreeze oriented
+      where
+        pixelSize = componentCount (undefined :: a) * sizeOf (undefined :: PixelBaseComponent a)
 
 cropToSquare :: DynamicImage -> DynamicImage
 cropToSquare = dynamicPixelMap crop
@@ -230,13 +231,15 @@ fitImage output format maxSize img profile
       ImageDataUri -> (toDataUri format, 20, 0.35, Just 8, Just $ LB.length $ toDataUri format "", \n -> 4 * ((n + 2) `div` 3))
     keptProfile = displayP3 <$ guard (profile == CPDisplayP3 && fromIntegral (outputLength $ B.length displayP3) <= maxSize `div` 10)
     fitLargest largest = fmap (out . LB.fromStrict) <$> case format of
-      IFJpeg -> let Image w h samples = convertRGB8 img in fitSamples False (Just jpegBitsPerPixel) (w, h) samples largest
-      IFPng -> let Image w h samples = convertRGBA8 img in fitSamples True pngBitsPerPixel (w, h) samples largest
-    fitSamples png firstBitsPerPixel (w, h) samples (lw, lh) =
+      IFJpeg -> case img of
+        ImageRGBA8 (Image w h samples) -> fitSamples False (Just jpegBitsPerPixel) (w, h) 4 samples largest
+        _ -> let Image w h samples = convertRGB8 img in fitSamples False (Just jpegBitsPerPixel) (w, h) 3 samples largest
+      IFPng -> let Image w h samples = convertRGBA8 img in fitSamples True pngBitsPerPixel (w, h) 4 samples largest
+    fitSamples png firstBitsPerPixel (w, h) channels samples (lw, lh) =
       VS.unsafeWith samples $ \pixels -> VS.unsafeWith sharpenKernel $ \kernel ->
         maybe ($ (nullPtr, 0)) BU.unsafeUseAsCStringLen keptProfile $ \(icc, iccSize) ->
           alloca $ \bytesPtr -> alloca $ \sizePtr -> allocaBytes fitErrorLength $ \errorBuf -> mask_ $ do
-            err <- cImageFit pixels (fromIntegral w) (fromIntegral h) (fromBool png) quality (fromMaybe 0 firstBitsPerPixel) (fromBool $ isJust uriPrefix) (fromMaybe 0 uriPrefix) (fromIntegral lw) (fromIntegral lh) (castPtr icc) (fromIntegral iccSize) maxSize kernel bytesPtr sizePtr errorBuf (fromIntegral fitErrorLength)
+            err <- cImageFit pixels (fromIntegral w) (fromIntegral h) channels (fromBool png) quality (fromMaybe 0 firstBitsPerPixel) (fromBool $ isJust uriPrefix) (fromMaybe 0 uriPrefix) (fromIntegral lw) (fromIntegral lh) (castPtr icc) (fromIntegral iccSize) maxSize kernel bytesPtr sizePtr errorBuf (fromIntegral fitErrorLength)
             if err == nullPtr
               then do
                 bytes <- peek bytesPtr
@@ -244,7 +247,11 @@ fitImage output format maxSize img profile
                 Right <$> B.packCStringLen (castPtr bytes, fromIntegral size) `finally` free bytes
               else Left <$> peekCString err
 
-foreign import ccall "image_fit" cImageFit :: Ptr Word8 -> Int64 -> Int64 -> CInt -> CInt -> Double -> CInt -> Int64 -> Int64 -> Int64 -> Ptr Word8 -> CSize -> Int64 -> Ptr Double -> Ptr (Ptr Word8) -> Ptr CSize -> CString -> CSize -> IO CString
+foreign import ccall "image_fit" cImageFit :: Ptr Word8 -> Int64 -> Int64 -> Int64 -> CInt -> CInt -> Double -> CInt -> Int64 -> Int64 -> Int64 -> Ptr Word8 -> CSize -> Int64 -> Ptr Double -> Ptr (Ptr Word8) -> Ptr CSize -> CString -> CSize -> IO CString
+
+foreign import ccall "image_orient" cImageOrient :: Ptr Word8 -> Int64 -> Int64 -> Int64 -> CInt -> Ptr Word8 -> IO ()
+
+foreign import ccall "image_opaque" cImageOpaque :: Ptr Word8 -> CSize -> CSize -> CSize -> IO CInt
 
 fitErrorLength :: Int
 fitErrorLength = 256
