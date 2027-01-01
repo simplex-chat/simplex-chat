@@ -1235,7 +1235,7 @@ SEARCH f USING INTEGER PRIMARY KEY (rowid=?)
 SEARCH i USING INTEGER PRIMARY KEY (rowid=?)
 
 Query: 
-            SELECT i.chat_item_id, i.item_chat_binding, i.item_signatures, i.item_msg_body, i.item_signed_by_group_member_id
+            SELECT i.chat_item_id, i.item_chat_binding, i.item_signatures, i.item_msg_body, i.item_signed_by_group_member_id, i.quoted_member_id
             FROM chat_items i
             LEFT JOIN group_snd_item_statuses s ON s.chat_item_id = i.chat_item_id AND s.group_member_id = ?
             WHERE s.group_snd_item_status_id IS NULL
@@ -9018,6 +9018,10 @@ Query: SELECT count(1) FROM calls
 Plan:
 SCAN calls USING COVERING INDEX idx_calls_contact_id
 
+Query: SELECT count(1) FROM chat_item_mentions
+Plan:
+SCAN chat_item_mentions USING COVERING INDEX idx_chat_item_mentions_chat_item_id
+
 Query: SELECT count(1) FROM chat_items WHERE chat_item_id > ?
 Plan:
 SEARCH chat_items USING INTEGER PRIMARY KEY (rowid>?)
@@ -10074,6 +10078,10 @@ Plan:
 SEARCH groups USING INTEGER PRIMARY KEY (rowid=?)
 
 Query: UPDATE groups SET relay_inactive_at = ?
+Plan:
+SCAN groups
+
+Query: UPDATE groups SET relay_own_status = 'invited'
 Plan:
 SCAN groups
 
