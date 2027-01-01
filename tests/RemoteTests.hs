@@ -904,16 +904,19 @@ remoteModelLatencyTest = testRemote4 $ \compress mobile desktop bob cath -> do
         mobile <## "user alisa:"
         mobile <## messagesLine
         mobile <## profileLine
-  cold <- forM [1 .. 40 :: Int] $ \i ->
+      addressCommand i
+        | odd i = ("/ad", void $ getContactLink mobile True)
+        | otherwise = ("/da", mobile <## "Your chat address is deleted - accepted contacts will remain connected." >> mobile <## "To create a new chat address use /ad")
+  cold <- forM [1 .. 20 :: Int] $ \i -> do
+    threadDelay 1000000
     if odd i
       then changeLatency mobile "/_unhide user 2 \"my_password\"" $ userPrivacy "messages are shown" "profile is visible"
       else changeLatency mobile "/_hide user 2 \"my_password\"" $ userPrivacy "messages are hidden (use /tail to view)" "profile is hidden"
-  warm <- forM [1 .. 40 :: Int] $ \i ->
-    if odd i
-      then changeLatency mobile "/ad" $ void $ getContactLink mobile True
-      else changeLatency mobile "/da" $ do
-        mobile <## "Your chat address is deleted - accepted contacts will remain connected."
-        mobile <## "To create a new chat address use /ad"
+  warm <- forM [1 .. 20 :: Int] $ \i -> do
+    threadDelay 1000000
+    uncurry (changeLatency mobile) $ addressCommand i
+  threadDelay 1000000
+  burst <- burstToCell mobile $ map addressCommand [1 .. 21 :: Int]
   switches <- forM [1 .. 20 :: Int] $ \i -> do
     let (cmd, answer, hostId_, cc) = if odd i then ("/switch remote host local", "Using local profile", Nothing, desktop) else ("/switch remote host 1", "Using remote host 1 (Mobile)", Just 1, mobile)
     t0 <- getMonotonicTime
@@ -923,7 +926,7 @@ remoteModelLatencyTest = testRemote4 $ \compress mobile desktop bob cath -> do
     desktop <## answer
     pure $ t1 - t0
   observedCalls mobile desktop `shouldReturn` subsTotalCalls [1]
-  putStrLn $ "remote cell latency, ms: session start " <> showMs sessionStart <> "; cold, a new observation: " <> latencyStats cold <> "; warm, an observed call: " <> latencyStats warm <> "; a zone switch: " <> latencyStats switches
+  putStrLn $ "remote cell latency, ms: session start " <> showMs sessionStart <> "; a change after a quiet second, cold, a new observation: " <> latencyStats cold <> "; warm, an observed call: " <> latencyStats warm <> "; " <> burst <> "; a zone switch: " <> latencyStats switches
   stopMobile mobile desktop
 
 cellShows :: HasCallStack => Maybe Int64 -> TestCC -> Int -> Expectation
@@ -978,6 +981,28 @@ changeLatency mobile cmd output = do
       t <- getMonotonicTime
       v <- localSubsTotal mobile
       if v /= v0 then pure t else threadDelay 100 >> changed v0
+
+burstToCell :: HasCallStack => TestCC -> [(String, IO ())] -> IO String
+burstToCell mobile cmds = do
+  c0 <- modelSubsTotal >>= maybe (fail "The cell should hold the totals before the burst") pure
+  t0 <- getMonotonicTime
+  burster <- async $ forM_ cmds (\(cmd, output) -> mobile ##> cmd >> output) >> getMonotonicTime
+  (writeTimes, tEnd, tFinal) <- timeout 20000000 (sampleCell burster [(t0, c0)] Nothing) >>= maybe (fail "The cell should show the burst's last change in 20 seconds") pure
+  let gaps = zipWith subtract writeTimes (drop 1 writeTimes)
+      intervals = if null gaps then "" else ", intervals: min " <> showMs (minimum gaps) <> ", " <> latencyStats gaps
+  pure $ "a burst of " <> show (length cmds) <> " changes in " <> showMs (tEnd - t0) <> ": " <> show (length writeTimes) <> " writes to the cell" <> intervals <> ", the last change in the cell " <> showMs (tFinal - tEnd) <> " after the burst"
+  where
+    sampleCell burster ws tEnd_ = do
+      t <- getMonotonicTime
+      c_ <- modelSubsTotal
+      let ws' = case (c_, ws) of
+            (Just c, (_, c') : _) | c /= c' -> (t, c) : ws
+            _ -> ws
+      tEnd_' <- maybe (poll burster >>= traverse (either throwIO pure)) (pure . Just) tEnd_
+      v <- localSubsTotal mobile
+      case tEnd_' of
+        Just tEnd | c_ == Just (Just 1, v) -> pure (map fst $ drop 1 $ reverse ws', tEnd, t)
+        _ -> threadDelay 100 >> sampleCell burster ws' tEnd_'
 
 latencyStats :: [Double] -> String
 latencyStats ts = "median " <> showMs median <> ", p95 " <> showMs (sorted !! (ceiling (0.95 * fromIntegral n :: Double) - 1)) <> ", max " <> showMs (sorted !! (n - 1))
