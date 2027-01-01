@@ -1,4 +1,5 @@
 {-# LANGUAGE CApiFFI #-}
+{-# LANGUAGE GADTs #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedStrings #-}
@@ -29,9 +30,11 @@ import Foreign.Storable (Storable (..))
 import Language.Haskell.TH.Syntax (ForeignSrcLang (LangC), addDependentFile, addForeignFilePath)
 import Simplex.Chat.Controller (CM', ChatController (..), ModelWriters (..))
 import Simplex.Chat.Model.Types
+import Simplex.Chat.Remote.Types (RHKey (..), RemoteHostClient (..), RemoteHostSession (..))
 import Simplex.Chat.Types (User (..), aUserId)
 import Simplex.Messaging.Agent.Client (AgentClient, SMPServerSubs (..), getAgentSubsTotal)
 import Simplex.Messaging.Agent.Protocol (UserId)
+import qualified Simplex.Messaging.TMap as TM
 import Simplex.Messaging.Util (tshow)
 import UnliftIO.Async (async, uninterruptibleCancel)
 import qualified UnliftIO.Exception as E
@@ -67,16 +70,30 @@ stopModel ChatController {modelWriters} =
 runModelWriter :: ModelWriter -> CM' ()
 runModelWriter = \case
   SubsTotalWriter -> do
-    ChatController {smpAgent, currentUser, usersHidden} <- ask
-    let write last_ = do
-          t <- atomically $ do
-            activeId <- fmap aUserId <$> readTVar currentUser
-            totals <- currentSubsTotal smpAgent usersHidden activeId
-            if Just totals == last_ then retry else pure totals
-          writeSubsTotal 0 t
-          threadDelay 100000
-          write (Just t)
-    liftIO $ write Nothing `E.catch` (\(e :: E.SomeException) -> logError $ "model writer stopped: " <> tshow e)
+    cc <- ask
+    liftIO $ followChanges (readSource cc MSSubsTotal) (writeSubsTotal 0) `E.catch` (\(e :: E.SomeException) -> logError $ "model writer stopped: " <> tshow e)
+
+followChanges :: Eq a => STM a -> (a -> IO ()) -> IO ()
+followChanges source write = follow Nothing
+  where
+    follow last_ = do
+      v <- atomically $ source >>= \v -> if Just v == last_ then retry else pure v
+      write v
+      threadDelay 100000
+      follow (Just v)
+
+readSource :: ChatController -> ModelSource a -> STM a
+readSource cc@ChatController {currentRemoteHost, remoteHostSessions} s =
+  readTVar currentRemoteHost >>= \case
+    Nothing -> sourceSTM cc s
+    Just rhId ->
+      TM.lookup (RHId rhId) remoteHostSessions >>= \case
+        Just (_, RHSessionConnected {rhClient = RemoteHostClient {sourceReplicas}}) -> readTVar (sourceVar sourceReplicas s) >>= maybe retry pure
+        _ -> retry
+
+sourceSTM :: ChatController -> ModelSource a -> STM a
+sourceSTM ChatController {smpAgent, currentUser, usersHidden} = \case
+  MSSubsTotal -> currentSubsTotal smpAgent usersHidden . fmap aUserId =<< readTVar currentUser
 
 writeSubsTotal :: Int64 -> SubsTotal -> IO ()
 writeSubsTotal eid SubsTotal {subs = SMPServerSubs {ssActive, ssPending}, hasSession} = tryPut 1000

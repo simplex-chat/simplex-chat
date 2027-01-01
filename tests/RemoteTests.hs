@@ -16,20 +16,25 @@ import qualified Data.Aeson as J
 import qualified Data.ByteString as B
 import Data.ByteString.Builder (toLazyByteString)
 import qualified Data.ByteString.Lazy.Char8 as LB
-import Data.List (find, isPrefixOf)
+import Data.List (find, isPrefixOf, sort)
 import qualified Data.Map.Strict as M
 import Data.Word (Word32)
+import GHC.Clock (getMonotonicTime)
+import ModelTests (agentSubsTotal)
 import Simplex.Chat.Controller (ChatCommand (..), ChatConfig (..), versionNumber)
 import Simplex.Chat.Files (mediaFileName, safeFileNameStr)
 import Simplex.Chat.Messages (CIFile (..), CIFileStatus (..), FileProtocol (..), allowedContentUpdate)
 import Simplex.Chat.Library.Commands (parseChatCommand)
 import qualified Simplex.Chat.Controller as Controller
 import Simplex.Chat.Mobile.File
+import Simplex.Chat.Model.Types (ModelSource (..), SubsTotal (..), newSourceVars, sourceVar)
 import Simplex.Chat.Protocol (MsgContent (MCFile, MCImage, MCText, MCVideo, MCVoice))
-import Simplex.Chat.Remote (remoteFilesFolder, validRemoteFileName)
-import Simplex.Chat.Remote.Protocol (encryptEncodeHTTP2Body, parseDecryptHTTP2Body, remoteStoreFile)
+import Simplex.Chat.Remote (handleGet, observeSources, remoteFilesFolder, stopObservers, validRemoteFileName)
+import Simplex.Chat.Remote.API (ASourceValue (..), allSources)
+import Simplex.Chat.Remote.Protocol (RemoteCommand (RCGet), RemoteResponse (RRUpdate), encryptEncodeHTTP2Body, parseDecryptHTTP2Body, remoteStoreFile)
 import Simplex.Chat.Remote.Types
 import Simplex.Chat.Types (ImageData (..))
+import Simplex.Messaging.Agent.Client (SMPServerSubs (..))
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.File (CryptoFileArgs (..))
 import qualified Simplex.Messaging.Crypto.File as CF
@@ -150,6 +155,12 @@ remoteTests = describe "Remote" $ do
   describe "Mobile offers compression" $ aroundWith (. ((True, False),)) runRemoteTests
   describe "Desktop offers compression" $ aroundWith (. ((False, True),)) runRemoteTests
   describe "With compression" $ aroundWith (. ((True, True),)) runRemoteTests
+  describe "Core model" $ do
+    it "keeps the newest value of each source until a poll takes it" remoteObserversTest
+    it "sends a poll and its update of the totals in 512 bytes each" $ \_ -> remoteUpdateBytesTest
+    around_ withModelStore . aroundWith (. ((True, True),)) $ do
+      it "shows the controlled phone's totals in the desktop's cell, and the desktop's own without it" remoteModelSubsTotalTest
+      it "measures the time from a change on the phone to the desktop's cell" remoteModelLatencyTest
   where
     fileNames :: [FilePath]
     fileNames = ["", ".", "..", "...", "../x", "../../etc/passwd", "/etc/cron.d/x", "a/b", "x/", "test.pdf", ".hidden", "a b.tar.gz"]
@@ -730,6 +741,96 @@ remoteStoreEncryptedFileTest =
     B.readFile (mobileFiles </> "large.md") `shouldReturn` large
     doesFileExist (desktopHostStore </> "large.md") `shouldReturn` False
     stopMobile mobile desktop
+
+-- * Core model
+
+remoteObserversTest :: HasCallStack => TestParams -> IO ()
+remoteObserversTest =
+  testChat3 aliceProfile bobProfile cathProfile $ \alice bob cath -> do
+    observation@RemoteObservation {unsentValues} <- RemoteObservation <$> newSourceVars <*> newTMVarIO Nothing
+    observeSources (chatController alice) observation allSources
+    length <$> takeValues unsentValues 1000000 `shouldReturn` 1
+    connectUsers alice bob
+    connectUsers alice cath
+    t <- agentSubsTotal alice
+    ssActive (subs t) `shouldBe` 2
+    readTVarIO (sourceVar unsentValues MSSubsTotal) `shouldEventuallyReturn` Just t
+    J.toJSON <$> takeValues unsentValues 1000000 `shouldReturn` J.toJSON [ASourceValue MSSubsTotal t]
+    length <$> takeValues unsentValues 100000 `shouldReturn` 0
+    stopObservers observation
+  where
+    takeValues unsent waitTime =
+      handleGet waitTime unsent >>= \case
+        RRUpdate vs -> pure vs
+        r -> fail $ show r
+
+remoteUpdateBytesTest :: IO ()
+remoteUpdateBytesTest =
+  forM_ [False, True] $ \compression -> do
+    rc <- testRemoteCrypto
+    (idPubKey, _) <- atomically . C.generateKeyPair =<< C.newRandom
+    (sessPubKey, _) <- atomically . C.generateKeyPair =<< C.newRandom
+    let desktopCrypto = rc {sessionCode = "0123456789abcdef0123456789abcdef", compression}
+        phoneCrypto = desktopCrypto {signatures = RSVerify {idPubKey, sessPubKey}}
+    pollBytes <- bodyBytes desktopCrypto $ J.encode $ RCGet 10000000
+    updateBytes <- bodyBytes phoneCrypto $ J.encode $ RRUpdate [ASourceValue MSSubsTotal $ SubsTotal (SMPServerSubs 120 3) True]
+    putStrLn $ "remote update bytes, compression " <> show compression <> ": poll " <> show pollBytes <> ", update " <> show updateBytes
+    pollBytes `shouldSatisfy` (<= 512)
+    updateBytes `shouldSatisfy` (<= 512)
+  where
+    bodyBytes rc s = do
+      (corrId, cmdKN, _) <- atomically $ getRemoteSndKeys rc
+      Right b <- runExceptT $ encryptEncodeHTTP2Body corrId cmdKN rc s
+      pure $ LB.length $ toLazyByteString b
+
+remoteModelSubsTotalTest :: HasCallStack => ((Bool, Bool), TestParams) -> IO ()
+remoteModelSubsTotalTest = testRemote4 $ \compress mobile desktop bob cath -> do
+  startWithModel desktop
+  connectUsers mobile cath
+  cellShows desktop 0
+  startRemote compress mobile desktop
+  cellShows mobile 1
+  contactBob desktop bob
+  cellShows mobile 2
+  desktop ##> "/switch remote host local"
+  desktop <## "Using local profile"
+  cellShows desktop 0
+  desktop ##> "/switch remote host 1"
+  desktop <## "Using remote host 1 (Mobile)"
+  cellShows mobile 2
+  desktop ##> "/d bob"
+  desktop <## "bob: contact is deleted"
+  bob <## "alice (Alice) deleted contact with you"
+  cellShows mobile 1
+  stopMobile mobile desktop
+  cellShows desktop 0
+  where
+    cellShows cc n = ((\t c -> (ssActive $ subs t, c == Just t)) <$> agentSubsTotal cc <*> modelSubsTotal) `shouldEventuallyReturn` (n, True)
+
+remoteModelLatencyTest :: HasCallStack => ((Bool, Bool), TestParams) -> IO ()
+remoteModelLatencyTest = testRemote3 $ \compress mobile desktop bob -> do
+  mobile ##> "/create user alisa"
+  showActiveUser mobile "alisa"
+  connectUsers mobile bob
+  mobile ##> "/user alice"
+  showActiveUser mobile "alice (Alice)"
+  startWithModel desktop
+  startRemote compress mobile desktop
+  cellActive `shouldEventuallyReturn` Just 1
+  let hidden = Controller.usersHidden $ chatController mobile
+  latencies <- forM [1 .. 40 :: Int] $ \i -> do
+    t0 <- getMonotonicTime
+    atomically $ modifyTVar' hidden $ M.insert 2 $ odd i
+    timeout 5000000 (waitCell $ if odd i then 0 else 1) `shouldReturn` Just ()
+    t1 <- getMonotonicTime
+    threadDelay 300000
+    pure $ (t1 - t0) * 1000
+  let ms = sort latencies
+  putStrLn $ "remote cell latency, ms: median " <> show ((ms !! 19 + ms !! 20) / 2) <> ", p95 " <> show (ms !! 37) <> ", max " <> show (last ms)
+  stopMobile mobile desktop
+  where
+    cellActive = fmap (ssActive . subs) <$> modelSubsTotal
+    waitCell n = cellActive >>= \r -> unless (r == Just n) $ threadDelay 200 >> waitCell n
 
 -- * Utils
 

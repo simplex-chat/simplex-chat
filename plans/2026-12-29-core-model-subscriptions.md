@@ -1189,6 +1189,8 @@ with a case in `scripts/ci/test_packages_release.py` that a change of the header
   `/get subs total` to the phone every second through `chat_send_remote_cmd_retry`, as today. The phone answers
   with the same `currentSubsTotal`, from its memory of users.
 - `GetAgentSubsTotal` stays for that path and for bots; `GetAgentServersSummary` and the servers summary are unchanged.
+- The release that ships `RCRequest` and `RCGet` sets both remote minimum versions, `minRemoteCtrlVersion` and
+  `minRemoteHostVersion` in Remote.hs, to its own version.
 
 ## 6. How each reader is checked against the struct
 

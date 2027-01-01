@@ -40,6 +40,8 @@ import qualified Network.HTTP.Types as N
 import qualified Network.HTTP2.Client as H
 import Network.Transport.Internal (decodeWord32, encodeWord32)
 import Simplex.Chat.Controller
+import Simplex.Chat.Model.Types (newSourceVars)
+import Simplex.Chat.Remote.API
 import Simplex.Chat.Remote.Transport
 import Simplex.Chat.Remote.Types
 import Simplex.Chat.Types (BoolDef (..))
@@ -69,6 +71,8 @@ data RemoteCommand
   | -- local file encryption is determined by the host, but can be overridden for videos
     RCStoreFile {fileName :: String, fileSize :: Word32, fileDigest :: FileDigest} -- requires attachment
   | RCGetFile {file :: RemoteFile}
+  | RCRequest {request :: ARemoteRequest}
+  | RCGet {wait :: Int}
   deriving (Show)
 
 data RemoteResponse
@@ -77,6 +81,8 @@ data RemoteResponse
   | RRFileStored {filePath :: String}
   | RRFile {fileSize :: Word32, fileDigest :: FileDigest} -- provides attachment , fileDigest :: FileDigest
   | RRProtocolError {remoteProcotolError :: RemoteProtocolError} -- The protocol error happened on the server side
+  | RRResponse {response :: J.Value}
+  | RRUpdate {values :: [ASourceValue]}
   deriving (Show)
 
 data RRResult r
@@ -114,6 +120,7 @@ mkRemoteHostClient httpClient sessionKeys sessionCode storePath HostAppInfo {enc
   let HostSessKeys {chainKeys, idPrivKey, sessPrivKey} = sessionKeys
       signatures = RSSign {idPrivKey, sessPrivKey}
   encryption <- mkRemoteCrypto sessionCode chainKeys signatures $ isTrue compression
+  sourceReplicas <- liftIO newSourceVars
   pure
     RemoteHostClient
       { hostEncoding = encoding,
@@ -121,7 +128,8 @@ mkRemoteHostClient httpClient sessionKeys sessionCode storePath HostAppInfo {enc
         httpClient,
         encryption,
         encryptHostFiles = encryptFiles,
-        storePath
+        storePath,
+        sourceReplicas
       }
 
 mkCtrlRemoteCrypto :: CtrlSessKeys -> SessionCode -> Maybe CtrlAppInfo -> CM RemoteCrypto
@@ -171,6 +179,18 @@ remoteGetFile c destDir rf@RemoteFile {fileSource = CryptoFile {filePath}} =
       let localPath = destDir </> takeFileName filePath
       receiveEncryptedFile rfKN getChunk fileSize fileDigest localPath
     (_, _, r) -> badResponse r
+
+remoteRequest :: (ToJSON r, FromJSON r) => RemoteHostClient -> RemoteRequest r -> ExceptT RemoteProtocolError IO r
+remoteRequest c req =
+  sendRemoteCommand' c Nothing RCRequest {request = ARemoteRequest req} >>= \case
+    RRResponse {response} -> liftEitherWith RPEInvalidJSON $ JT.parseEither J.parseJSON response
+    r -> badResponse r
+
+remoteGet :: RemoteHostClient -> Int -> ExceptT RemoteProtocolError IO [ASourceValue]
+remoteGet c ms =
+  sendRemoteCommand' c Nothing RCGet {wait = ms} >>= \case
+    RRUpdate {values} -> pure values
+    r -> badResponse r
 
 -- TODO validate there is no attachment in response
 sendRemoteCommand' :: RemoteHostClient -> Maybe (CryptoFileHandle, Word32) -> RemoteCommand -> ExceptT RemoteProtocolError IO RemoteResponse

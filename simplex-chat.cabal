@@ -79,6 +79,7 @@ library
       Simplex.Chat.ProfileGenerator
       Simplex.Chat.Protocol
       Simplex.Chat.Remote
+      Simplex.Chat.Remote.API
       Simplex.Chat.Remote.AppVersion
       Simplex.Chat.Remote.Multicast
       Simplex.Chat.Remote.Protocol
