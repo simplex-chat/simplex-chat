@@ -20,6 +20,7 @@ import qualified Data.ByteString.Lazy.Char8 as LB
 import Data.Int (Int64)
 import Data.List (find, isPrefixOf, sort)
 import qualified Data.Map.Strict as M
+import Data.Maybe (isNothing)
 import Data.Word (Word32)
 import ModelTests (agentSubsTotal)
 import Numeric (showFFloat)
@@ -28,13 +29,12 @@ import Simplex.Chat.Files (mediaFileName, safeFileNameStr)
 import Simplex.Chat.Messages (CIFile (..), CIFileStatus (..), FileProtocol (..), allowedContentUpdate)
 import Simplex.Chat.Library.Commands (parseChatCommand)
 import qualified Simplex.Chat.Controller as Controller
+import Simplex.Chat.Interface (CoreEvents (..), InitialData (InitialData), SubsTotal (..))
 import Simplex.Chat.Mobile.File
-import Simplex.Chat.Model (countedSubsTotal, localData)
-import Simplex.Chat.Model.Types (SubsTotal (..))
 import Simplex.Chat.Protocol (MsgContent (MCFile, MCImage, MCText, MCVideo, MCVoice))
 import Simplex.Chat.Remote (handleGet, processRemoteRequest, remoteFilesFolder, validRemoteFileName)
-import Simplex.Chat.Remote.API (DataUpdate (..), HostData (..), RemoteReply (..), RemoteRequest (..))
-import Simplex.Chat.Remote.Protocol (RemoteCommand (RCGet), RemoteResponse (RRUpdate), encryptEncodeHTTP2Body, parseDecryptHTTP2Body, remoteStoreFile)
+import Simplex.Chat.Remote.API (ControllerQueue (..), ModelEvent (MEActiveUser, MEUserDeleted, MEUserHidden), RemoteReply (..), RemoteRequest (..))
+import Simplex.Chat.Remote.Protocol (RRResult (..), RemoteCommand (RCRequest), RemoteResponse (RRResponse), encryptEncodeHTTP2Body, parseDecryptHTTP2Body, remoteStoreFile)
 import Simplex.Chat.Remote.Types
 import Simplex.Chat.Types (ImageData (..))
 import Simplex.Messaging.Agent.Client (SMPServerSubs (..))
@@ -159,8 +159,8 @@ remoteTests = describe "Remote" $ do
   describe "Desktop offers compression" $ aroundWith (. ((False, True),)) runRemoteTests
   describe "With compression" $ aroundWith (. ((True, True),)) runRemoteTests
   describe "Core model" $ do
-    it "answers the initial data, then each poll with the parts changed since its last answer" remoteHostDataTest
-    it "sends a poll and its update of the totals in 512 bytes each" $ \_ -> remoteUpdateBytesTest
+    it "answers the initial data with the events' queue cleared, the totals once they differ from the known ones, and each poll with the queued events" remotePhoneRequestsTest
+    it "sends a totals request and its reply in 512 bytes each" $ \_ -> remoteTotalsBytesTest
     around_ withModelStore . aroundWith (. ((True, True),)) $ do
       it "shows the zone's totals in the desktop's cell across switches of the zone and of the active user" remoteModelSubsTotalTest
       it "measures the time from a change on the phone to the desktop's cell" remoteModelLatencyTest
@@ -747,45 +747,44 @@ remoteStoreEncryptedFileTest =
 
 -- * Core model
 
-remoteHostDataTest :: HasCallStack => TestParams -> IO ()
-remoteHostDataTest =
+remotePhoneRequestsTest :: HasCallStack => TestParams -> IO ()
+remotePhoneRequestsTest =
   testChat2 aliceProfile bobProfile $ \alice bob -> do
-    let cc = chatController alice
-    sentData <- newTVarIO Nothing
-    handleGet cc sentData 100000 `shouldReturn` []
-    Right (RPInitialData d@(HostData activeId hidden totals)) <- runExceptT (processRemoteRequest sentData RQInitialData) `runReaderT` cc
-    (activeId, hidden, M.keys totals) `shouldBe` (Just 1, M.fromList [(1, False)], [1])
-    readTVarIO sentData `shouldReturn` Just d
-    handleGet cc sentData 100000 `shouldReturn` []
+    events <- newTQueueIO
+    let request req = runExceptT (processRemoteRequest events req) `runReaderT` chatController alice
+        queue = ControllerQueue events
+    atomically $ onUserHidden queue Nothing 1 False
+    Right (RPInitialData d) <- request RQInitialData
+    d `shouldBe` InitialData (Just 1) (M.fromList [(1, False)])
+    handleGet events 100000 `shouldReturn` []
+    Right (RPUserSubs totals) <- request $ RQUserSubs M.empty
+    M.keys totals `shouldBe` [1]
+    waiting <- async . request $ RQUserSubs totals
+    threadDelay 100000
+    poll waiting >>= (`shouldSatisfy` isNothing)
     connectUsers alice bob
-    handleGet cc sentData 1000000 >>= \case
-      [DUUserSubs _] -> pure ()
-      us -> expectationFailure $ "Only the totals should change: " <> show us
-    t <- agentSubsTotal alice
-    ssActive (subs t) `shouldBe` 1
-    let sentTotals = handleGet cc sentData 100000 >> fmap (\(HostData _ _ ts) -> ts) <$> readTVarIO sentData
-    sentTotals `shouldEventuallyReturn` Just (M.fromList [(1, t)])
-    alice ##> "/create user alisa"
-    showActiveUser alice "alisa"
-    handleGet cc sentData 1000000 >>= \case
-      [DUActiveUser (Just 2), DUHiddenUsers hidden', DUUserSubs totals'] -> do
-        hidden' `shouldBe` M.fromList [(1, False), (2, False)]
-        M.keys totals' `shouldBe` [1, 2]
-      us -> expectationFailure $ "The active user, the hidden users and the totals should change: " <> show us
+    Right (RPUserSubs totals') <- wait waiting
+    totals' `shouldNotBe` totals
+    atomically $ do
+      onUserHidden queue Nothing 2 False
+      onActiveUser queue Nothing (Just 2)
+      onUserDeleted queue Nothing 2
+    handleGet events 100000 `shouldReturn` [MEUserHidden 2 False, MEActiveUser (Just 2), MEUserDeleted 2]
 
-remoteUpdateBytesTest :: IO ()
-remoteUpdateBytesTest =
+remoteTotalsBytesTest :: IO ()
+remoteTotalsBytesTest =
   forM_ [False, True] $ \compression -> do
     rc <- testRemoteCrypto
     (idPubKey, _) <- atomically . C.generateKeyPair =<< C.newRandom
     (sessPubKey, _) <- atomically . C.generateKeyPair =<< C.newRandom
     let desktopCrypto = rc {sessionCode = "0123456789abcdef0123456789abcdef", compression}
         phoneCrypto = desktopCrypto {signatures = RSVerify {idPubKey, sessPubKey}}
-    pollBytes <- bodyBytes desktopCrypto $ J.encode $ RCGet 10000000
-    updateBytes <- bodyBytes phoneCrypto $ J.encode $ RRUpdate [DUUserSubs $ M.fromList [(1, SubsTotal (SMPServerSubs 120 3) True), (2, SubsTotal (SMPServerSubs 80 0) False)]]
-    putStrLn $ "remote update bytes, compression " <> show compression <> ": poll " <> show pollBytes <> ", update " <> show updateBytes
-    pollBytes `shouldSatisfy` (<= 512)
-    updateBytes `shouldSatisfy` (<= 512)
+        totals = M.fromList [(1, SubsTotal (SMPServerSubs 120 3) True), (2, SubsTotal (SMPServerSubs 80 0) False)]
+    requestBytes <- bodyBytes desktopCrypto $ J.encode $ RCRequest $ RQUserSubs totals
+    replyBytes <- bodyBytes phoneCrypto $ J.encode $ RRResponse $ RRResult $ RPUserSubs totals
+    putStrLn $ "remote totals bytes, compression " <> show compression <> ": request " <> show requestBytes <> ", reply " <> show replyBytes
+    requestBytes `shouldSatisfy` (<= 512)
+    replyBytes `shouldSatisfy` (<= 512)
   where
     bodyBytes rc s = do
       (corrId, cmdKN, _) <- atomically $ getRemoteSndKeys rc
@@ -876,21 +875,18 @@ remoteModelLatencyTest = testRemote4 $ \compress mobile desktop bob cath -> do
 cellShows :: HasCallStack => Maybe Int64 -> TestCC -> Int -> Expectation
 cellShows hostId_ cc n = ((\t c -> (ssActive $ subs t, c == Just (hostId_, t))) <$> agentSubsTotal cc <*> modelSubsTotal) `shouldEventuallyReturn` (n, True)
 
-localSubsTotal :: TestCC -> IO SubsTotal
-localSubsTotal TestCC {chatController = cc} = atomically $ countedSubsTotal <$> localData cc
-
 cellSettled :: Maybe Int64 -> TestCC -> IO Double
 cellSettled hostId_ cc = timeout 10000000 settle >>= maybe (fail "The cell should show the zone's totals in 10 seconds") pure
   where
     settle = do
       t <- getMonotonicTime
-      v <- localSubsTotal cc
+      v <- agentSubsTotal cc
       c <- modelSubsTotal
       if c == Just (hostId_, v) then pure t else threadDelay 100 >> settle
 
 changeLatency :: HasCallStack => TestCC -> String -> IO () -> IO Double
 changeLatency mobile cmd output = do
-  v0 <- localSubsTotal mobile
+  v0 <- agentSubsTotal mobile
   mobile `send` cmd
   t0 <- timeout 10000000 (changed v0) >>= maybe (fail $ "The phone's totals should change after " <> cmd) pure
   t1 <- cellSettled (Just 1) mobile
@@ -900,7 +896,7 @@ changeLatency mobile cmd output = do
   where
     changed v0 = do
       t <- getMonotonicTime
-      v <- localSubsTotal mobile
+      v <- agentSubsTotal mobile
       if v /= v0 then pure t else threadDelay 100 >> changed v0
 
 burstToCell :: HasCallStack => TestCC -> [(String, IO ())] -> IO String
@@ -920,7 +916,7 @@ burstToCell mobile cmds = do
             (Just c, (_, c') : _) | c /= c' -> (t, c) : ws
             _ -> ws
       tEnd_' <- maybe (poll burster >>= traverse (either throwIO pure)) (pure . Just) tEnd_
-      v <- localSubsTotal mobile
+      v <- agentSubsTotal mobile
       case tEnd_' of
         Just tEnd | c_ == Just (Just 1, v) -> pure (map fst $ drop 1 $ reverse ws', tEnd, t)
         _ -> threadDelay 100 >> sampleCell burster ws' tEnd_'

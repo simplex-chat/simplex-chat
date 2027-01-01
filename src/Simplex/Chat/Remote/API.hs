@@ -1,48 +1,51 @@
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE LambdaCase #-}
+{-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE TemplateHaskell #-}
 
 module Simplex.Chat.Remote.API where
 
+import Control.Concurrent.STM (STM, TQueue, writeTQueue)
 import qualified Data.Aeson.TH as J
 import Data.Map.Strict (Map)
-import Simplex.Chat.Model.Types (SubsTotal)
+import Simplex.Chat.Interface (CoreEvents (..), InitialData, SubsTotal, Zone)
 import Simplex.Messaging.Agent.Protocol (UserId)
-import Simplex.Messaging.Parsers (defaultJSON, dropPrefix, taggedObjectJSON)
+import Simplex.Messaging.Parsers (dropPrefix, taggedObjectJSON)
 
-data RemoteRequest = RQInitialData
+data RemoteRequest
+  = RQInitialData
+  | RQUserSubs {known :: Map UserId SubsTotal}
   deriving (Show)
 
-data RemoteReply = RPInitialData {initialData :: HostData}
+data RemoteReply
+  = RPInitialData {initialData :: InitialData}
+  | RPUserSubs {userSubs :: Map UserId SubsTotal}
   deriving (Show)
 
-data HostData = HostData
-  { activeUserId :: Maybe UserId,
-    hiddenUsers :: Map UserId Bool,
-    userSubs :: Map UserId SubsTotal
-  }
+data ModelEvent
+  = MEActiveUser {activeUserId :: Maybe UserId}
+  | MEUserHidden {userId :: UserId, hidden :: Bool}
+  | MEUserDeleted {userId :: UserId}
   deriving (Eq, Show)
 
-data DataUpdate
-  = DUActiveUser {activeUserId :: Maybe UserId}
-  | DUHiddenUsers {hiddenUsers :: Map UserId Bool}
-  | DUUserSubs {userSubs :: Map UserId SubsTotal}
-  deriving (Eq, Show)
+newtype ControllerQueue = ControllerQueue (TQueue ModelEvent)
 
-dataUpdates :: HostData -> HostData -> [DataUpdate]
-dataUpdates (HostData a h s) (HostData a' h' s') =
-  [DUActiveUser a' | a /= a'] <> [DUHiddenUsers h' | h /= h'] <> [DUUserSubs s' | s /= s']
+instance CoreEvents ControllerQueue where
+  onActiveUser (ControllerQueue q) _ activeUserId = writeTQueue q MEActiveUser {activeUserId}
+  onUserHidden (ControllerQueue q) _ userId hidden = writeTQueue q MEUserHidden {userId, hidden}
+  onUserDeleted (ControllerQueue q) _ userId = writeTQueue q MEUserDeleted {userId}
+  onZoneStarted _ _ = pure ()
+  onZoneEnded _ _ = pure ()
+  onShownZone _ _ = pure ()
 
-applyUpdate :: HostData -> DataUpdate -> HostData
-applyUpdate (HostData a h s) = \case
-  DUActiveUser a' -> HostData a' h s
-  DUHiddenUsers h' -> HostData a h' s
-  DUUserSubs s' -> HostData a h s'
+modelEvent :: CoreEvents f => f -> Zone -> ModelEvent -> STM ()
+modelEvent f zone = \case
+  MEActiveUser {activeUserId} -> onActiveUser f zone activeUserId
+  MEUserHidden {userId, hidden} -> onUserHidden f zone userId hidden
+  MEUserDeleted {userId} -> onUserDeleted f zone userId
 
 $(J.deriveJSON (taggedObjectJSON $ dropPrefix "RQ") ''RemoteRequest)
 
-$(J.deriveJSON defaultJSON ''HostData)
-
 $(J.deriveJSON (taggedObjectJSON $ dropPrefix "RP") ''RemoteReply)
 
-$(J.deriveJSON (taggedObjectJSON $ dropPrefix "DU") ''DataUpdate)
+$(J.deriveJSON (taggedObjectJSON $ dropPrefix "ME") ''ModelEvent)

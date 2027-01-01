@@ -30,6 +30,7 @@ import qualified Data.ByteString.Char8 as BS
 import Data.ByteString.Internal (create)
 import qualified Data.ByteString.Lazy.Char8 as LB
 import qualified Data.List.NonEmpty as L
+import qualified Data.Map.Strict as M
 import Data.Maybe (isJust)
 import Data.Time.Clock (getCurrentTime)
 import Data.Word (Word8, Word32)
@@ -48,14 +49,16 @@ import ImageTests (pngShortImageData, pngSideAbove16384)
 import JSONFixtures
 import Simplex.Chat
 import Simplex.Chat.Badges (BadgeInfo (..), BadgeRequest (..), BadgeType (..), generateMasterKey, verifyCredential)
-import Simplex.Chat.Controller (ChatCommand (APIAcceptConditions, APIGetServerOperators, APIGetUserServers, GetAgentSubsTotal), ChatConfig (..), ChatController (..), ChatDatabase (..), ChatResponse (CRAgentSubsTotal, CRServerOperatorConditions, CRUserServers), PresetServers (..))
+import Simplex.Chat.Controller (ChatCommand (APIAcceptConditions, APIGetServerOperators, APIGetUserServers), ChatConfig (..), ChatController (..), ChatDatabase (..), ChatResponse (CRServerOperatorConditions, CRUserServers), PresetServers (..))
 import Simplex.Chat.Image (maxDecodeMemoryMB)
+import Simplex.Chat.Interface (CoreApi (..))
 import Simplex.Chat.Library.Commands (execChatCommand')
 import Simplex.Chat.Mobile hiding (error)
 import Simplex.Chat.Mobile.Badges hiding (error)
 import Simplex.Chat.Mobile.File
 import Simplex.Chat.Mobile.Shared
 import Simplex.Chat.Mobile.WebRTC
+import Simplex.Chat.Model (CoreM (..))
 import Simplex.Chat.Operators (PresetOperator (..), ServerOperator' (..), ServerOperatorConditions (..), UsageConditions (..))
 import Simplex.Chat.Options.DB
 import Simplex.Chat.Store
@@ -215,8 +218,8 @@ testSubsTotalClosedStore ps = do
   succeeds "/_create user {\"profile\": {\"displayName\": \"citester\", \"fullName\": \"\"}, \"pastTimestamp\": false, \"userChatRelay\": false}"
   succeeds "/_start main=on snd_files=on"
   chatCloseStore cc `shouldReturn` ""
-  Right CRAgentSubsTotal {} <- execChatCommand' (GetAgentSubsTotal 1) 0 `runReaderT` cc
-  pure ()
+  totals <- runCoreM (userSubsTotals Nothing M.empty) `runReaderT` cc
+  M.keys totals `shouldBe` [1]
   where
     dbOpts = ChatDbOpts (tmpPath ps </> "1") "" DB.TQOff True
 

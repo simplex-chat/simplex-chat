@@ -32,9 +32,9 @@ import Simplex.Chat.AppSettings (defaultAppSettings)
 import qualified Simplex.Chat.AppSettings as AS
 import Simplex.Chat.Call
 import Simplex.Chat.Controller (ChatConfig (..), ChatController (..), ChatEvent (CEvtChatItemUpdated), ChatHooks (..), PresetServers (..), defaultChatHooks)
+import Simplex.Chat.Interface (SubsTotal (SubsTotal))
 import Simplex.Chat.Messages (AChatItemUpdate (..), CIMeta (CIMeta, itemText), ChatItem (ChatItem, meta), ChatItemId)
 import Simplex.Chat.Model (hiddenEntry)
-import Simplex.Chat.Model.Types (SubsTotal (SubsTotal))
 import Simplex.Chat.Options
 import Simplex.Chat.Protocol (MsgPriority (..), supportedChatVRange)
 import Simplex.Chat.Store.Profiles (getUsers)
@@ -3214,28 +3214,26 @@ testHiddenUserSubsTotal =
       alice ##> "/create user alisa"
       showActiveUser alice "alisa"
       connectUsers alice bob
-      subsTotal alice 2 2
+      subsTotal alice 2
       alice ##> "/hide user my_password"
       alice <## "current user alisa:"
       alice <## "messages are hidden (use /tail to view)"
       alice <## "profile is hidden"
-      subsTotal alice 2 2
+      subsTotal alice 2
       alice ##> "/user alice"
       showActiveUser alice "alice (Alice)"
-      subsTotal alice 1 1
+      subsTotal alice 1
       alice ##> "/_unhide user 2 \"my_password\""
       alice <## "user alisa:"
       alice <## "messages are shown"
       alice <## "profile is visible"
-      subsTotal alice 1 2
+      subsTotal alice 2
       alice ##> "/_delete user 2 del_smp=on"
       alice <### ["ok", "completed deleting user"]
-      subsTotal alice 1 1
+      subsTotal alice 1
   where
-    subsTotal :: HasCallStack => TestCC -> Int -> Int -> IO ()
-    subsTotal cc@TestCC {chatController = ChatController {usersHidden}} userId activeCount = do
-      cc ##> ("/get subs total " <> show userId)
-      cc <## ("total subscriptions: SMPServerSubs {ssActive = " <> show activeCount <> ", ssPending = 0}")
+    subsTotal :: HasCallStack => TestCC -> Int -> IO ()
+    subsTotal cc@TestCC {chatController = ChatController {usersHidden}} activeCount = do
       modelSubsTotal `shouldEventuallyReturn` Just (Nothing, SubsTotal (SMPServerSubs activeCount 0) True)
       users <- withCCTransaction cc getUsers
       readTVarIO usersHidden `shouldReturn` M.fromList (map hiddenEntry users)

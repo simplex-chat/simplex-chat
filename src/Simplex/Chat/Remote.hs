@@ -13,6 +13,7 @@
 module Simplex.Chat.Remote where
 
 import Control.Applicative ((<|>))
+import Control.Concurrent.STM (flushTQueue)
 import Control.Logger.Simple
 import Control.Monad
 import Control.Monad.Except
@@ -40,8 +41,8 @@ import Network.HTTP2.Server (responseStreaming)
 import qualified Paths_simplex_chat as SC
 import Simplex.Chat.Controller
 import Simplex.Chat.Files
+import Simplex.Chat.Interface (CoreEvents (..))
 import Simplex.Chat.Messages (chatNameStr)
-import Simplex.Chat.Model (localData)
 import Simplex.Chat.Remote.API
 import Simplex.Chat.Remote.AppVersion
 import Simplex.Chat.Remote.Protocol
@@ -214,12 +215,13 @@ startRemoteHost rh_ rcAddrPrefs_ port_ = do
       httpClient <- liftError' (httpError remoteHostId) $ attachRevHTTP2Client disconnected tls
       rhClient <- mkRemoteHostClient httpClient sessionKeys sessId storePath hostInfo
       pollAction <- async $ pollEvents remoteHostId rhClient
-      bracketOnError (asyncWithUnmask $ \unmask -> unmask $ receiveHostData remoteHostId rhClient) uninterruptibleCancel $ \updatesAction -> do
-        void . forkIO $ monitorUpdates rhKey' sseq updatesAction
-        withRemoteHostSession rhKey' sseq $ \case
-          RHSessionConfirmed _ RHPendingSession {rchClient} -> Right ((), RHSessionConnected {rchClient, tls, rhClient, pollAction, updatesAction, storePath})
-          _ -> Left $ ChatErrorRemoteHost rhKey RHEBadState
-      chatWriteVar currentRemoteHost $ Just remoteHostId -- this is required for commands to be passed to remote host
+      modelEventsAction <- async $ pollModelEvents remoteHostId rhClient
+      withRemoteHostSession rhKey' sseq $ \case
+        RHSessionConfirmed _ RHPendingSession {rchClient} -> Right ((), RHSessionConnected {rchClient, tls, rhClient, pollAction, modelEventsAction, storePath})
+        _ -> Left $ ChatErrorRemoteHost rhKey RHEBadState
+      fs <- asks Frontends
+      atomically $ onZoneStarted fs $ Just remoteHostId
+      setCurrentRemoteHost $ Just remoteHostId -- this is required for commands to be passed to remote host
       let RemoteHostClient {encryption = RemoteCrypto {compression}, encryptHostFiles} = rhClient
           remoteHost = rhi {sessionState = Just RHSConnected {sessionCode, hostEncryptsFiles = encryptHostFiles}} :: RemoteHostInfo
       toView $ CEvtRemoteHostConnected {remoteHost, compression}
@@ -239,13 +241,6 @@ startRemoteHost rh_ rcAddrPrefs_ port_ = do
     onDisconnected rhKey sseq = do
       logDebug $ "HTTP2 client disconnected: " <> tshow (rhKey, sseq)
       cancelRemoteHostSession (Just (sseq, RHSRDisconnected)) rhKey
-    monitorUpdates :: RHKey -> SessionSeq -> Async () -> CM ()
-    monitorUpdates rhKey sseq updatesAction =
-      waitCatch updatesAction >>= \case
-        Left e | not (isAsyncCancellation e) -> do
-          logError $ "remote host updates stopped: " <> tshow e
-          cancelRemoteHostSession (Just (sseq, RHSRDisconnected)) rhKey
-        _ -> pure ()
     pollEvents :: RemoteHostId -> RemoteHostClient -> CM ()
     pollEvents rhId rhClient = do
       oq <- asks outputQ
@@ -256,24 +251,20 @@ startRemoteHost rh_ rcAddrPrefs_ port_ = do
       where
         handlePollError oq a = a `catchAllErrors` \e ->
           atomically $ writeTBQueue oq (Just rhId, Left e)
-    receiveHostData :: RemoteHostId -> RemoteHostClient -> CM ()
-    receiveHostData rhId rhClient@RemoteHostClient {hostData} = do
-      RPInitialData d <- liftEither =<< liftRH rhId (remoteRequest rhClient RQInitialData)
-      atomically $ writeTVar hostData $ Just d
-      getUpdates 1000000
-      where
-        getUpdates pause =
-          tryAllErrors (liftRH rhId $ remoteGet rhClient 10000000) >>= \case
-            Right us -> do
-              unless (null us) $ do
-                atomically $ modifyTVar' hostData $ fmap $ \d -> foldl applyUpdate d us
-                threadDelay 100000
-              getUpdates 1000000
-            Left e@(ChatErrorRemoteHost _ (RHEProtocolError (RPEHTTP2 _))) -> do
-              logError $ "remote host update: " <> tshow e
-              threadDelay pause
-              getUpdates $ min 32000000 $ 2 * pause
-            Left e -> throwError e
+    pollModelEvents :: RemoteHostId -> RemoteHostClient -> CM ()
+    pollModelEvents rhId rhClient@RemoteHostClient {modelEventsStarted} = do
+      atomically $ readTVar modelEventsStarted >>= checkSTM
+      cc <- ask
+      let getEvents pause =
+            tryAllErrors (liftRH rhId $ remoteGet rhClient 10000000) >>= \case
+              Right events -> do
+                atomically $ withCoreUI cc $ \ui -> mapM_ (modelEvent ui $ Just rhId) events
+                getEvents 1000000
+              Left e -> do
+                logError $ "remote host model events: " <> tshow e
+                threadDelay pause
+                getEvents $ min 32000000 $ 2 * pause
+      getEvents 1000000
     httpError :: RemoteHostId -> HTTP2ClientError -> ChatError
     httpError rhId = ChatErrorRemoteHost (RHId rhId) . RHEProtocolError . RPEHTTP2 . tshow
 
@@ -297,6 +288,7 @@ cancelRemoteHostSession :: Maybe (SessionSeq, RemoteHostStopReason) -> RHKey -> 
 cancelRemoteHostSession handlerInfo_ rhKey = do
   sessions <- asks remoteHostSessions
   crh <- asks currentRemoteHost
+  fs <- asks Frontends
   deregistered <-
     atomically $
       TM.lookup rhKey sessions >>= \case
@@ -304,7 +296,9 @@ cancelRemoteHostSession handlerInfo_ rhKey = do
         Just (sessSeq, _) | maybe False ((sessSeq /=) . fst) handlerInfo_ -> pure Nothing -- ignore cancel from a ghost session handler
         Just (_, rhs) -> do
           TM.delete rhKey sessions
-          modifyTVar' crh $ \cur -> if (RHId <$> cur) == Just rhKey then Nothing else cur -- only wipe the closing RH
+          forM_ remoteHostId_ $ \rhId -> do
+            onZoneEnded fs $ Just rhId
+            whenM ((== Just rhId) <$> readTVar crh) $ writeTVar crh Nothing >> onShownZone fs Nothing -- only wipe the closing RH
           pure $ Just rhs
   forM_ deregistered $ \session -> do
     liftIO $ cancelRemoteHost handlingError session `catchAny` (logError . tshow)
@@ -326,9 +320,9 @@ cancelRemoteHost handlingError = \case
   RHSessionConfirmed tls rhs -> do
     cancelPendingSession rhs
     closeConnection tls
-  RHSessionConnected {rchClient, tls, rhClient = RemoteHostClient {httpClient}, pollAction, updatesAction} -> do
+  RHSessionConnected {rchClient, tls, rhClient = RemoteHostClient {httpClient}, pollAction, modelEventsAction} -> do
     uninterruptibleCancel pollAction
-    uninterruptibleCancel updatesAction
+    uninterruptibleCancel modelEventsAction
     unless handlingError $ closeHTTP2Client httpClient `catchAny` (logError . tshow)
     cancelHostClient rchClient `catchAny` (logError . tshow)
     closeConnection tls `catchAny` (logError . tshow)
@@ -358,7 +352,12 @@ switchRemoteHost rhId_ = do
     case M.lookup rhKey sessions of
       Just (_, s@RHSessionConnected {}) -> pure $ remoteHostInfo rh $ Just $ rhsSessionState s
       _ -> throwError $ ChatErrorRemoteHost rhKey RHEInactive
-  rhi_ <$ chatWriteVar currentRemoteHost rhId_
+  rhi_ <$ setCurrentRemoteHost rhId_
+
+setCurrentRemoteHost :: Maybe RemoteHostId -> CM ()
+setCurrentRemoteHost rhId_ = do
+  cc@ChatController {currentRemoteHost} <- ask
+  atomically $ writeTVar currentRemoteHost rhId_ >> onShownZone (Frontends cc) rhId_
 
 remoteHostInfo :: RemoteHost -> Maybe RemoteHostSessionState -> RemoteHostInfo
 remoteHostInfo RemoteHost {remoteHostId, storePath, hostDeviceName, bindAddress_, bindPort_} sessionState =
@@ -544,8 +543,8 @@ parseCtrlAppInfo :: JT.Value -> CM CtrlAppInfo
 parseCtrlAppInfo ctrlAppInfo = do
   liftEitherWith (const $ ChatErrorRemoteCtrl RCEBadInvitation) $ JT.parseEither J.parseJSON ctrlAppInfo
 
-handleRemoteCommand :: (ByteString -> Int -> CM' (Either ChatError ChatResponse)) -> RemoteCrypto -> TBQueue (Either ChatError ChatEvent) -> TVar (Maybe HostData) -> HTTP2Request -> CM' ()
-handleRemoteCommand execCC encryption remoteOutputQ sentData HTTP2Request {request, reqBody, sendResponse} = do
+handleRemoteCommand :: (ByteString -> Int -> CM' (Either ChatError ChatResponse)) -> RemoteCrypto -> TBQueue (Either ChatError ChatEvent) -> TQueue ModelEvent -> HTTP2Request -> CM' ()
+handleRemoteCommand execCC encryption remoteOutputQ modelEvents HTTP2Request {request, reqBody, sendResponse} = do
   logDebug "handleRemoteCommand"
   liftIO (tryAllErrors' parseRequest) >>= \case
     Right (rfKN, getNext, rc) -> processCommand rfKN getNext rc `catchAllErrors'` replyError
@@ -563,8 +562,8 @@ handleRemoteCommand execCC encryption remoteOutputQ sentData HTTP2Request {reque
       RCRecv {wait = time} -> requireUser >> lift (liftIO (handleRecv time remoteOutputQ) >>= reply)
       RCStoreFile {fileName, fileSize, fileDigest} -> requireUser >> lift (handleStoreFile rfKN fileName fileSize fileDigest getNext >>= reply)
       RCGetFile {file} -> requireUser >>= \user -> handleGetFile user file replyWith
-      RCRequest {request = req} -> tryAllErrors (processRemoteRequest sentData req) >>= lift . reply . RRResponse . eitherToResult
-      RCGet {wait = time} -> ask >>= \cc -> lift . replyAfter $ RRUpdate <$> handleGet cc sentData time
+      RCRequest {request = req} -> lift . replyAfter $ RRResponse . eitherToResult <$> tryAllErrors' (processRemoteRequest modelEvents req)
+      RCGet {wait = time} -> lift . replyAfter $ RREvent <$> liftIO (handleGet modelEvents time)
     reply :: RemoteResponse -> CM' ()
     reply = (`replyWith` \_ _ -> pure ())
     replyWith :: Respond
@@ -575,9 +574,9 @@ handleRemoteCommand execCC encryption remoteOutputQ sentData HTTP2Request {reque
           attach sfKN send
           flush
         Left e -> eToView' $ ChatErrorRemoteCtrl $ RCEProtocolError e
-    replyAfter :: IO RemoteResponse -> CM' ()
+    replyAfter :: CM' RemoteResponse -> CM' ()
     replyAfter getResponse = withRunInIO $ \run -> sendResponse . responseStreaming N.status200 [] $ \send flush -> do
-      getResponse >>= encryptResponse >>= \case
+      run getResponse >>= encryptResponse >>= \case
         Right (resp, _) -> send resp
         Left e -> run . eToView' $ ChatErrorRemoteCtrl $ RCEProtocolError e
       flush
@@ -651,27 +650,23 @@ handleGetFile User {userId} RemoteFile {userId = commandUserId, fileId, sent, fi
           encFile <- prepareEncryptedFile sfKN (CFHandle h Nothing, fileSize)
           liftIO $ sendEncryptedFile encFile send
 
-processRemoteRequest :: TVar (Maybe HostData) -> RemoteRequest -> CM RemoteReply
-processRemoteRequest sentData = \case
+processRemoteRequest :: TQueue ModelEvent -> RemoteRequest -> CM RemoteReply
+processRemoteRequest modelEvents = \case
   RQInitialData -> do
     cc <- ask
-    atomically $ do
-      d <- localData cc
-      RPInitialData d <$ writeTVar sentData (Just d)
+    atomically $ RPInitialData <$> ownInitialData cc <* flushTQueue modelEvents
+  RQUserSubs {known} -> do
+    cc <- ask
+    RPUserSubs <$> liftIO (waitSubsTotals cc known)
 
-handleGet :: ChatController -> TVar (Maybe HostData) -> Int -> IO [DataUpdate]
-handleGet cc sentData time = do
+handleGet :: TQueue ModelEvent -> Int -> IO [ModelEvent]
+handleGet modelEvents time = do
   logDebug $ "Get: " <> tshow time
   expired <- registerDelay time
-  let noUpdates = [] <$ (readTVar expired >>= checkSTM)
-  atomically $
-    readTVar sentData >>= \case
-      Nothing -> noUpdates
-      Just sent -> do
-        d <- localData cc
-        case dataUpdates sent d of
-          [] -> noUpdates
-          us -> us <$ writeTVar sentData (Just d)
+  atomically $ do
+    events <- flushTQueue modelEvents
+    waited <- readTVar expired
+    events <$ checkSTM (not (null events) || waited)
 
 listRemoteCtrls :: CM [RemoteCtrlInfo]
 listRemoteCtrls = do
@@ -709,12 +704,12 @@ verifyRemoteCtrlSession execCC sessCode' = do
     rc@RemoteCtrl {remoteCtrlId} <- upsertRemoteCtrl ctrlName rcCtrlPairing
     remoteOutputQ <- asks (tbqSize . config) >>= newTBQueueIO
     encryption@RemoteCrypto {compression} <- mkCtrlRemoteCrypto sessionKeys (tlsUniq tls) =<< getRemoteCtrlAppInfo sseq
-    sentData <- newTVarIO Nothing
+    modelEvents <- newTQueueIO
     cc <- ask
-    http2Server <- liftIO . async $ attachHTTP2Server tls $ \req -> handleRemoteCommand execCC encryption remoteOutputQ sentData req `runReaderT` cc
+    http2Server <- liftIO . async $ attachHTTP2Server tls $ \req -> handleRemoteCommand execCC encryption remoteOutputQ modelEvents req `runReaderT` cc
     void . forkIO $ monitor sseq http2Server
     updateRemoteCtrlSession sseq $ \case
-      RCSessionPendingConfirmation {ctrlAppInfo} -> Right RCSessionConnected {remoteCtrlId, rcsClient = client, rcsSession, tls, http2Server, remoteOutputQ, ctrlAppInfo}
+      RCSessionPendingConfirmation {ctrlAppInfo} -> Right RCSessionConnected {remoteCtrlId, rcsClient = client, rcsSession, tls, http2Server, remoteOutputQ, modelEvents, ctrlAppInfo}
       _ -> Left $ ChatErrorRemoteCtrl RCEBadState
     let remoteCtrl = remoteCtrlInfo rc $ Just RCSConnected {sessionCode = tlsSessionCode tls}
     pure CRRemoteCtrlConnected {remoteCtrl, compression}

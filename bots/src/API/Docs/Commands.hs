@@ -485,7 +485,6 @@ undocumentedCommands =
     "GetAgentServersSummary",
     "GetAgentSubs",
     "GetAgentSubsDetails",
-    "GetAgentSubsTotal",
     "GetAgentWorkers",
     "GetAgentWorkersDetails",
     "GetChatItemTTL",

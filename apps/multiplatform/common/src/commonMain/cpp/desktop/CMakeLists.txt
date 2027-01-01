@@ -75,7 +75,11 @@ else()
 	FILE(GLOB RTSLIB ${CMAKE_SOURCE_DIR}/libs/${OS_LIB_PATH}-${OS_LIB_ARCH}/libHSrts*_thr-*.${OS_LIB_EXT})
 	set_target_properties( rts PROPERTIES IMPORTED_LOCATION ${RTSLIB})
 
-	target_link_libraries(app-lib rts simplex)
+	add_library( core-ui SHARED IMPORTED )
+	FILE(GLOB COREUILIB ${CMAKE_SOURCE_DIR}/libs/${OS_LIB_PATH}-${OS_LIB_ARCH}/libHSsimplex-chat-*-core-ui-*.${OS_LIB_EXT})
+	set_target_properties( core-ui PROPERTIES IMPORTED_LOCATION ${COREUILIB})
+
+	target_link_libraries(app-lib rts simplex core-ui)
 endif()
 
 if(APPLE)

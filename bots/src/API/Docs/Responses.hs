@@ -134,7 +134,6 @@ undocumentedResponses =
     "CRAgentServersSummary",
     "CRAgentSubs",
     "CRAgentSubsDetails",
-    "CRAgentSubsTotal",
     "CRAgentWorkersDetails",
     "CRAgentWorkersSummary",
     "CRAppSettings",

@@ -6,9 +6,9 @@ updated when the agent's subscriptions change, and the apps read them on their m
 counts, updated as subscriptions change.
 
 The servers summary is a later part; section 8 states the layout rules for nested data that this design keeps open.
-The indicator needs no action of the apps and no events: its writer reads the agent's state in STM.
-While a desktop controls a phone, the desktop's writer reads the phone's data, which the phone sends as updates
-(section 10).
+The model is core-ui, an internal library on the device that shows the UI: it keeps the state of each zone from the
+core's model events and the answers to its requests, and its writer counts the shown zone's totals into the cell.
+The core answers the requests and sends the events; neither reads the other's state (section 10).
 
 Paths: `K` is `apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/`, `I` is `apps/ios/`,
 `M` is `src/Simplex/Chat/Model/`. Line numbers are of simplex-chat `e34dc95a4b` and simplexmq `3c607d362b`.
@@ -16,10 +16,13 @@ Comments in the code below are for the reader of this plan; the committed code h
 
 ```mermaid
 flowchart LR
-  subgraph core["Core, Haskell threads"]
+  subgraph core["Core, the main library"]
     agent["Agent: currentSubs, smpClients (TVars)"]
     users["usersHidden (TVar), currentUser (TVar)"]
-    writer["Model writer of the totals: one thread, started by startModel"]
+  end
+  subgraph ui["core-ui, started by startModel"]
+    zones["the state of each zone"]
+    writer["the writer of the shown zone's totals"]
   end
   subgraph c["Store, C memory of the core"]
     cell["the totals' cell: state W R C O, its value written in place"]
@@ -29,9 +32,10 @@ flowchart LR
     root["SubsTotalModel: the decoded value"]
     view["Indicator view, as today"]
   end
-  agent --> writer
-  users --> writer
-  writer -->|"chat_model_put_subs_total: W, write, C; wake if O"| cell
+  users -->|"model events"| zones
+  agent -->|"userSubsTotals, a long poll"| zones
+  zones --> writer
+  writer -->|"chat_model_put_subs_total: W, write, C, wake if O"| cell
   cell -->|"R, decode, then R and C cleared"| pass
   pass --> root
   root --> view
@@ -56,9 +60,13 @@ getAgentSubsTotal :: AgentClient -> [UserId] -> STM (SMPServerSubs, Bool)   -- :
 ```haskell
 -- src/Simplex/Chat/Controller.hs, ChatController (:312-362), two new fields after contactMergeEnabled
     usersHidden :: TVar (Map UserId Bool),          -- agent user id -> viewPwdHash is set, for every user
-    modelWriters :: TVar (Maybe ModelWriters)       -- set by startModel when it opened the store
+    coreUI :: TVar (Maybe CoreUI)                   -- set by startModel
 
-newtype ModelWriters = ModelWriters [Async ()]      -- one async per writer
+data CoreUI = CoreUI
+  { uiController :: UIController,                  -- core-ui's, opaque to the core
+    uiRunner :: Async (),                           -- runUI
+    ownEvents :: TVar Bool                          -- this device's events go to core-ui, from zone 0's initial data
+  }
 
 -- ChatCommand (:393), one new field
   | StartChat {mainApp :: Bool, enableSndFiles :: Bool, serviceRequests :: Bool, model :: Bool}
@@ -69,13 +77,14 @@ entity fills the struct and applies it. Haskell calls the function through `capi
 under the header's prototype, so a name or a count of parameters that differs from the header fails the build:
 
 ```haskell
--- src/Simplex/Chat/Model/Types.hs, new module Simplex.Chat.Model.Types
+-- src/core-interface/Simplex/Chat/Interface.hs, the interface library (section 10.1)
 data SubsTotal = SubsTotal
   { subs :: SMPServerSubs,
     hasSession :: Bool
   }
   deriving (Eq, Show)
 
+-- src/core-ui/Simplex/Chat/UI.hs, core-ui (section 10.1)
 data RootType = RTSubsTotal            -- the entities of the model, each with id 0
   deriving (Eq, Show, Enum, Bounded)
 
@@ -88,8 +97,8 @@ foreign import capi "chat_model.h value CHAT_MODEL_TYPE_SUBS_TOTAL" typeSubsTota
 foreign import capi "chat_model.h value CHAT_MODEL_TYPE_COUNT" rootTypeCount :: Word32
 ```
 
-- `simplex-chat.cabal` gains `include-dirs: src/Simplex/Chat/Model`, used by the `capi` stubs and by the store's
-  compilation.
+- The core-ui library of `simplex-chat.cabal` has `include-dirs: src/Simplex/Chat/Model`, used by the `capi` stubs
+  and by the store's compilation.
 - Each root is reached through an explicit case of `RootType`: its type id here, its put function in the writer
   (section 3).
 
@@ -146,7 +155,7 @@ _Static_assert(sizeof(chat_model_read) == 24 && offsetof(chat_model_read, size) 
 _Static_assert(sizeof(chat_model_subs_total) == 24 && offsetof(chat_model_subs_total, subs.pending) == 8
   && offsetof(chat_model_subs_total, has_session) == 16, "chat_model_subs_total");
 
-// the core's writer threads: open by startModel, close by stopModel; a type's cells written by its one writer
+// core-ui's writer: open and close by runUI; a type's cells written by its one writer
 int chat_model_open(uint32_t typeCount);
 void chat_model_close(void);
 int chat_model_apply(const chat_model_write *writes, uint32_t count, const uint8_t *blocks, int64_t zone);
@@ -527,76 +536,77 @@ with its own index, and the store kept the sets of changed and copied keys; all 
 ## 3. The writer
 
 ```haskell
--- src/Simplex/Chat/Model.hs; E is UnliftIO.Exception, as in Commands.hs:151
-data ModelWriter = SubsTotalWriter
-  deriving (Eq, Show, Enum, Bounded)
-
-startModel :: CM' ()
-startModel = do
-  ChatController {modelWriters} <- ask
-  E.mask $ \restore ->
-    readTVarIO modelWriters >>= \case
-      Just _ -> pure ()
-      Nothing ->
-        liftIO (c_chat_model_open rootTypeCount) >>= \case
-          0 -> do
-            ws <- mapM (async . restore . runModelWriter) [minBound .. maxBound]
-            atomically $ writeTVar modelWriters $ Just $ ModelWriters ws
-          -1 -> logError "chat model is open by another controller"
-          r -> logError ("chat model has another count of types: " <> tshow r)
-
-stopModel :: ChatController -> IO ()
-stopModel ChatController {modelWriters} =
-  atomically (swapTVar modelWriters Nothing) >>= mapM_ (\(ModelWriters ws) -> mapM_ uninterruptibleCancel ws >> c_chat_model_close)
-
-runModelWriter :: ModelWriter -> CM' ()
-runModelWriter = \case
-  SubsTotalWriter -> do
-    cc <- ask
-    liftIO $ followChanges cc (readSubsTotal cc) (uncurry $ writeSubsTotal 0) `E.catch` (\(e :: E.SomeException) -> logError $ "model writer stopped: " <> tshow e)
-
-readSubsTotal :: ChatController -> STM (Maybe RemoteHostId, SubsTotal)   -- the zone, then the totals
-readSubsTotal cc@ChatController {currentRemoteHost} = do
-  rhId_ <- readTVar currentRemoteHost
-  d <- maybe (localData cc) (remoteData cc) rhId_          -- section 10.2
-  pure (rhId_, countedSubsTotal d)
-
-followChanges :: Eq a => ChatController -> STM a -> (a -> IO ()) -> IO ()
-followChanges ChatController {currentRemoteHost} source write = follow Nothing
+-- src/core-ui/Simplex/Chat/UI.hs; E is UnliftIO.Exception; zones and their loops in section 10.3
+runUI :: CoreApi m => UIM m ()
+runUI = E.bracket (liftIO $ c_chat_model_open rootTypeCount) closeStore $ \case
+  0 -> race_ runZones writeShownTotals
+  -1 -> logError "chat model is open by another controller"
+  r -> logError $ "chat model has another count of types: " <> tshow r
   where
-    follow last_ = do
-      (rhId_, v) <- atomically $ do
-        rhId_ <- readTVar currentRemoteHost
-        v <- source
-        when (Just v == last_) retry
-        pure (rhId_, v)
-      write v >> pause rhId_ >> follow (Just v)
-    pause rhId_ = do
-      expired <- registerDelay 100000
-      atomically $ (readTVar expired >>= checkSTM) `orElse` (readTVar currentRemoteHost >>= checkSTM . (/= rhId_))
+    closeStore r = when (r == 0) $ liftIO c_chat_model_close
 
-writeSubsTotal :: Int64 -> Maybe RemoteHostId -> SubsTotal -> IO ()
-writeSubsTotal eid rhId_ SubsTotal {subs = SMPServerSubs {ssActive, ssPending}, hasSession} = tryPut 1000
+writeShownTotals :: MonadUnliftIO m => UIM m ()
+writeShownTotals = do
+  UIController {zones, shownZone} <- ask
+  let shownTotals last_ = do
+        zone <- readTVar shownZone
+        TM.lookup zone zones >>= maybe retry readTVar >>= \case
+          ZoneState {users = ZUKnown d, userSubs = Just totals} -> do
+            let shown = (zone, countedSubsTotal d totals)
+            when (Just shown == last_) retry
+            pure shown
+          _ -> retry
+      writeNext last_ = do
+        shown@(zone, total) <- atomically $ shownTotals last_
+        liftIO $ writeSubsTotal 0 zone total
+        expired <- registerDelay 100000
+        atomically $ (readTVar expired >>= checkSTM) `orElse` (readTVar shownZone >>= checkSTM . (/= zone))
+        writeNext (Just shown)
+  writeNext Nothing `E.catch` \(e :: E.SomeException) -> logError ("chat model writer stopped: " <> tshow e)
+
+countedSubsTotal :: InitialData -> Map UserId SubsTotal -> SubsTotal
+countedSubsTotal InitialData {activeUserId, hiddenUsers} totals =
+  M.foldl' addSubsTotal (SubsTotal (SMPServerSubs 0 0) False) $ M.restrictKeys totals $ countedUserIds activeUserId hiddenUsers
   where
-    tryPut pause = do
-      r <- c_chat_model_put_subs_total eid (fromIntegral ssActive) (fromIntegral ssPending) (if hasSession then 1 else 0) (fromMaybe 0 rhId_)
-      when (r < 0) $ E.throwIO $ userError $ "chat_model_put_subs_total returned " <> show r
-      when (r == 0) $ threadDelay pause >> tryPut (min 16000 $ 2 * pause)
-
-currentSubsTotal :: ChatController -> Maybe UserId -> STM SubsTotal   -- GetAgentSubsTotal, for the given user
-currentSubsTotal cc activeId = do
-  HostData _ hidden subs <- localData cc
-  pure $ countedSubsTotal $ HostData activeId hidden subs
+    addSubsTotal (SubsTotal (SMPServerSubs a p) s) (SubsTotal (SMPServerSubs a' p') s') = SubsTotal (SMPServerSubs (a + a') (p + p')) (s || s')
 
 countedUserIds :: Maybe UserId -> Map UserId Bool -> Set UserId
 countedUserIds activeId = maybe id S.insert activeId . M.keysSet . M.filter not
 
-hiddenEntry :: User -> (UserId, Bool)
-hiddenEntry u@User {viewPwdHash} = (aUserId u, isJust viewPwdHash)
+writeSubsTotal :: Int64 -> Zone -> SubsTotal -> IO ()
+writeSubsTotal eid zone SubsTotal {subs = SMPServerSubs {ssActive, ssPending}, hasSession} = tryPut 1000
+  where
+    tryPut pause = do
+      r <- c_chat_model_put_subs_total eid (fromIntegral ssActive) (fromIntegral ssPending) (if hasSession then 1 else 0) (fromMaybe 0 zone)
+      when (r < 0) $ E.throwIO $ userError $ "chat_model_put_subs_total returned " <> show r
+      when (r == 0) $ threadDelay pause >> tryPut (min 16000 $ 2 * pause)
 
 foreign import ccall unsafe "chat_model_open" c_chat_model_open :: Word32 -> IO CInt
 foreign import ccall unsafe "chat_model_close" c_chat_model_close :: IO ()
 foreign import capi safe "chat_model.h chat_model_put_subs_total" c_chat_model_put_subs_total :: Int64 -> Int64 -> Int64 -> CInt -> Int64 -> IO CInt
+
+-- src/Simplex/Chat/Model.hs, the core
+startModel :: CM' ()
+startModel = do
+  ChatController {coreUI, remoteHostSessions, currentRemoteHost} <- ask
+  E.mask $ \restore ->
+    readTVarIO coreUI >>= \case
+      Just _ -> pure ()
+      Nothing -> do
+        uiController <- liftIO newUIController
+        ownEvents <- newTVarIO False
+        uiRunner <- async . restore . runCoreM $ runReaderT runUI uiController
+        atomically $ do
+          writeTVar coreUI $ Just CoreUI {uiController, uiRunner, ownEvents}
+          sessions <- readTVar remoteHostSessions
+          forM_ [rhId | (RHId rhId, (_, RHSessionConnected {})) <- M.assocs sessions] $ onZoneStarted uiController . Just
+          readTVar currentRemoteHost >>= onShownZone uiController
+
+stopModel :: ChatController -> IO ()
+stopModel ChatController {coreUI} = atomically (swapTVar coreUI Nothing) >>= mapM_ (uninterruptibleCancel . uiRunner)
+
+hiddenEntry :: User -> (UserId, Bool)
+hiddenEntry u@User {viewPwdHash} = (aUserId u, isJust viewPwdHash)
 ```
 
 `ModelWrite` and `applyWrites` are in `tests/ModelTests.hs`, the only code that hands C a batch of writes: they test
@@ -638,44 +648,44 @@ applyWrites rhId_ ws =
 
 The offsets are those of `chat_model_write` (section 1.3); `BU` is `Data.ByteString.Unsafe`.
 
-- The model owns the store: `startModel` opens it once, and only when the open returns 0 does it start every writer
-  and keep their asyncs in `modelWriters`; `stopModel` cancels every writer, then closes the store, only when
-  its `modelWriters` holds writers, as the C close is unconditional and a controller whose open was refused must not
-  close the store of the controller that holds it. Writers only apply. The rule of one controller stays in C:
-  `writerOpen` refuses a second open with -1, and that controller starts no writers.
-- `startModel` and `stopModel` are in `Simplex.Chat.Model`, with the writers; `startChatController` calls
-  `startModel`, and `stopChatController` calls `stopModel` before it disconnects the agent (section 4.2).
-- The writers are an enumeration with an explicit case per writer (`runModelWriter`), not a list of functions,
-  so each writer's code is found by its constructor; the indicator's writer is the first.
-- The open and the start of the writers run masked, so a cancel during them is raised once `modelWriters` holds the
-  writers that the stop cancels; each writer runs with the mask of the code that started the model.
-- One thread, one STM transaction per change. In the transaction, the data is read by `localData`: `currentUser`,
-  `usersHidden` and the agent's `currentSubs` and `smpClients` (section 4.1); in the zone of a controlled phone,
-  the phone's data is read from the session by `remoteData` (section 10). `retry` is called while the totals equal
-  the last ones; the STM runtime runs the transaction again after a write of any variable read.
-  `followChanges` is the loop of every writer.
+- core-ui owns the store: `runUI` opens it once and, only when the open returned 0, closes it at its end, as the C
+  close is unconditional and a controller whose open was refused must not close the store of the controller that
+  holds it. The writer only applies. The rule of one controller stays in C: `writerOpen` refuses a second open with
+  -1, and that controller's `runUI` ends.
+- `startModel` and `stopModel` are in `Simplex.Chat.Model` of the core; `startChatController` calls `startModel`, and
+  `stopChatController` calls `stopModel` before it disconnects the agent (section 4.2). `stopModel` cancels the
+  runner, and the bracket of `runUI` closes the store.
+- The start runs masked, so a cancel during it is raised once `coreUI` holds the runner that the stop cancels; the
+  runner runs with the mask of the code that started the model. The connected sessions' zones and the shown zone are
+  given to the new core-ui in the transaction that registers it, so a session that starts or ends later reaches it
+  through `coreUI` (section 10.4).
+- One thread, one STM transaction per change. In the transaction, the writer reads the shown zone and its state;
+  `retry` is called while the zone lacks its users or its totals, or while the counted totals equal the last ones;
+  the STM runtime runs the transaction again after a write of any variable read.
 - The writer keeps the totals it wrote last in its loop, starting empty, so its first transaction writes the totals.
   After a restart, a write of the bytes already stored is dropped by `chat_model_apply`, with no change and no wake.
 - After each write the writer waits 100 ms before its next transaction, so that a burst of changes, such as the
-  subscriptions of thousands of connections at a start, is counted once per 100 ms and not once per change,
-  as each count reads every session of the agent. The wait is ended by a change of `currentRemoteHost`, so that the
-  totals of the newly shown host are written at once.
+  subscriptions of thousands of connections at a start, is counted once per 100 ms and not once per change. The wait
+  is ended by a change of the shown zone, so that the newly shown zone's totals are written at once, from its state,
+  without a request.
 - A write refused while the main thread reads the cell, a result of 0, is retried by `writeSubsTotal` until it is done:
   the retry from the busy cell, which for this writer is its one cell. The pause starts at 1 ms and doubles at each
   refusal up to 16 ms, about one frame, so that a read held for a frame costs a few retries. The pause is a
   `threadDelay`, which a cancel interrupts. The 100 ms interval follows the write that is done.
-- `startModel` logs a refused open as what it is: -1, the store open by another controller; -2, a store of another
+- `runUI` logs a refused open as what it is: -1, the store open by another controller; -2, a store of another
   count of types.
 - `chat_model_put_subs_total` zeroes the struct before it fills it, as the store compares values byte for byte,
   padding included; the value is the struct, 24 bytes, in a 32-byte block.
-- The writer's value is the zone and its totals: `currentRemoteHost`, read in the transaction, is the zone of the
-  put, 0 for the local profiles, so the totals are written again at a switch of the zone even when they are equal,
-  and the apps read a cell of another zone as absent (section 1.6).
+- The writer's value is the zone and its totals: the shown zone, read in the transaction, is the zone of the put,
+  0 for the local profiles, so the totals are written again at a switch of the zone even when they are equal, and
+  the apps read a cell of another zone as absent (section 1.6).
 - On a synchronous exception, such as a negative result of `chat_model_put_subs_total`, the writer logs it and
-  ends; it stays ended until the next stop and start of the chat. A writer that continued after a failed write would
-  retry it at once, without an STM wait. The cancel at a stop is an asynchronous exception, which is not caught by
-  the `catch` of UnliftIO, and nothing is logged.
-- `countedUserIds` is the rule of `Commands.hs:3864`: the active user, and every user without a view password.
+  ends, and `runUI` ends with it: `race_` cancels the zones' loops, and the bracket closes the store. It stays ended
+  until the next stop and start of the chat. A writer that continued after a failed write would retry it at once,
+  without an STM wait. The cancel at a stop is an asynchronous exception, which is not caught by the `catch` of
+  UnliftIO, and nothing is logged.
+- `countedUserIds` is the rule of the removed `/get subs total` (`Commands.hs:3864`): the active user, and every user
+  without a view password.
 - The roots are an enumeration with an explicit case per root (`rootTypeId`), not a list of values of an existential
   type: each root's type id and put function are found by its constructor.
 
@@ -724,12 +734,12 @@ stay for `getAgentServersSummary` (:2735) and `getAgentSubscriptions` (:2772). `
 
 ### 4.2 Core, Haskell
 
-Where the C code is built: the store's C file is added to the compilation of `Simplex.Chat.Model` with
-Template Haskell, in place of `c-sources`:
+Where the C code is built: the store's C file is added to the compilation of `Simplex.Chat.UI`, the module of
+core-ui (section 10.1), with Template Haskell, in place of `c-sources`:
 
 ```haskell
 {-# LANGUAGE TemplateHaskell #-}
-module Simplex.Chat.Model where
+module Simplex.Chat.UI (...) where
 ...
 $(do
     addForeignFilePath LangC "src/Simplex/Chat/Model/chat_model.c"
@@ -739,14 +749,14 @@ $(do
 
 A file added with `addForeignFilePath` "will be compiled and linked to the object for the current module"
 (template-haskell, `addForeignSource`): GHC compiles it to a temporary object within the module's compilation.
-The options below are passed to that compilation today, as to every module, and the name of its object is unchanged.
+The component's options are passed to that compilation, as to every module, and the name of its object is unchanged.
 Placements of the C file:
 
 | Placement | Cost |
 |---|---|
-| `addForeignFilePath` in `Simplex.Chat.Model` | a Template Haskell splice, as in many modules of the core |
-| `c-sources` of simplex-chat | Cabal compiles each C file in a GHC run with the package's options (`sourcesGhcOptions` from `componentGhcOptions`, whose `ghcOptExtra` is the package's `ghc-options`, Cabal `Distribution/Simple/GHC/Internal.hs`), here `-shared -o libsimplex.so` (`flake.nix:325`, 414-415) and `-shared ... -o libsimplex.dll libsimplex.dll.def` (`flake.nix:242-251`, `build-lib-windows.sh:53-54`): the object is written to the library's name |
-| a local package with the C file | the command-line `--ghc-options` of `cabal build` are applied to the local packages, so its shared library is given the core's name: `-optl-Wl,-soname,libsimplex.so` (`build-lib-linux.sh:32`, :35), `-optl-Wl,-install_name,@rpath/libsimplex.dylib` (`build-lib-mac.sh:34`, :37); on macOS the JNI library is linked only with the RTS and libsimplex (`CMakeLists.txt:68-77`) |
+| `addForeignFilePath` in `Simplex.Chat.UI` of core-ui | a Template Haskell splice, as in many modules of the core; the options of `cabal build`'s command line reach core-ui, so the desktop scripts name the final library after the build (section 10.1) |
+| `c-sources` of simplex-chat | Cabal compiles each C file in a GHC run with the package's options (`sourcesGhcOptions` from `componentGhcOptions`, whose `ghcOptExtra` is the package's `ghc-options`, Cabal `Distribution/Simple/GHC/Internal.hs`), here `-shared -o libsimplex.so` (`flake.nix:325`, 414-415) and `-shared ... -o libsimplex.dll libsimplex.dll.def` (`flake.nix:242-251`, the flag `windows_dll`): the object is written to the library's name |
+| a local package with the C file | the costs of core-ui's placement, and those of a package |
 | simplexmq | the costs of a package, and the store is part of the chat core |
 
 On Windows, the joining of the C object with the module's object is the step that today's builds show least:
@@ -769,53 +779,46 @@ recompiled when one of them changes.
       mkChatController config randomPresetServers randomAgentServers users smpAgent = do
         ...
         usersHidden <- newTVarIO $ M.fromList $ map hiddenEntry users
-        modelWriters <- newTVarIO Nothing
+        coreUI <- newTVarIO Nothing
         ...
       agentServers :: DB.Connection -> [User] -> ChatConfig -> NonEmpty PresetOperator -> RandomAgentServers -> IO InitialAgentServers
       agentServers db users ChatConfig {...} presetOps as = do   -- its read of users (:302) removed
 ```
 
-`GetAgentSubsTotal`, `src/Simplex/Chat/Library/Commands.hs:3862-3866`, now:
+`GetAgentSubsTotal` (`/get subs total`, `Controller.hs:725`), undocumented and no longer sent by the apps, is removed
+with `CRAgentSubsTotal` (:987), its handler and parser (`Commands.hs:3867-3870`, :7308), its view (`View.hs:335`) and
+its entries in the Bot API docs' lists (`bots/src/API/Docs/Commands.hs:488`, `Responses.hs:137`); its tests test the
+model's functions instead (section 7).
+
+The active user and `usersHidden` change together with the model events of section 10, each event in the
+transaction of its change, so the events follow the changes in order. The helpers, in the `where` of
+`processChatCommand`:
 
 ```haskell
-  GetAgentSubsTotal userId -> withUserId userId $ \user -> do
-    users <- withStore' $ \db -> getUsers db
-    let userIds = map aUserId $ filter (\u -> isNothing (viewPwdHash u) || aUserId u == aUserId user) users
-    (subsTotal, hasSession) <- lift $ withAgent' $ \a -> getAgentSubsTotal a userIds
-    pure $ CRAgentSubsTotal user subsTotal hasSession
+    setCurrentUser :: Maybe User -> CM ()
+    setCurrentUser user_ = do
+      cc@ChatController {currentUser} <- ask
+      atomically $ writeTVar currentUser user_ >> onActiveUser (Frontends cc) Nothing (aUserId <$> user_)
+    setUserHidden :: User -> CM ()
+    setUserHidden user = do
+      cc@ChatController {usersHidden} <- ask
+      let (uId, hidden) = hiddenEntry user
+      atomically $ modifyTVar' usersHidden (M.insert uId hidden) >> onUserHidden (Frontends cc) Nothing uId hidden
+    deleteUserHidden :: User -> CM ()
+    deleteUserHidden user = do
+      cc@ChatController {usersHidden} <- ask
+      atomically $ modifyTVar' usersHidden (M.delete $ aUserId user) >> onUserDeleted (Frontends cc) Nothing (aUserId user)
 ```
 
-New, without a database read:
+| Function of Commands.hs | Change |
+|---|---|
+| `CreateActiveUser` (:479-502) | `setUserHidden user`, then `setCurrentUser $ Just user` in place of `atomically . writeTVar u $ Just user` (:501) |
+| `APISetActiveUser` | `setCurrentUser $ Just user''` in place of `chatWriteVar currentUser $ Just user''` |
+| `setUserPrivacy` (:4578-4586): hide, unhide, mute and unmute | `setUserHidden user'` in both branches, after `withFastStore' (`updateUserPrivacy` user')` |
+| `deleteChatUser` (:4592-4602) | `deleteUserHidden user` after `withFastStore' (`deleteUserRecord` user)` (:4600); `setCurrentUser Nothing` in place of `chatWriteVar currentUser Nothing` |
 
-```haskell
-  GetAgentSubsTotal userId -> withUserId userId $ \user -> do
-    cc <- ask
-    SubsTotal subsTotal hasSession <- atomically $ currentSubsTotal cc (Just $ aUserId user)
-    pure $ CRAgentSubsTotal user subsTotal hasSession
-```
-
-The pattern is positional, as `hasSession` is also a field of `CRAgentSubsTotal` (`Controller.hs:983`).
-
-`CreateActiveUser` (:479-502): after `atomically . writeTVar u $ Just user` (:501):
-
-```haskell
-    chatModifyVar usersHidden $ uncurry M.insert (hiddenEntry user)
-```
-
-`setUserPrivacy` (:4578-4586), `User -> User -> CM ChatResponse`, unchanged signature; hide, unhide, mute and unmute
-pass here. In both branches, after `withFastStore' (`updateUserPrivacy` user')`:
-
-```haskell
-          chatModifyVar usersHidden $ uncurry M.insert (hiddenEntry user')
-```
-
-`deleteChatUser` (:4592-4602), `User -> Bool -> CM ChatResponse`:
-after `withFastStore' (`deleteUserRecord` user)` (:4600):
-
-```haskell
-      chatModifyVar usersHidden $ M.delete (aUserId user)
-```
-
+The other writes of `currentUser` keep the active user's id: in `SetClientService`, `APISetUserUIThemes`, the profile's
+update, `setUserPrivacy` and `presentUserBadgeToContacts`.
 The map depends on which users exist and on `view_pwd_hash`, and the three functions above are their only writers:
 
 | Statement in `src/Simplex/Chat/Store` | Function | Called in Commands.hs |
@@ -839,8 +842,8 @@ which reads the users again.
       _ -> checkStoreNotChanged . lift $ startChatController mainApp enableSndFiles serviceRequests model $> CRChatStarted
 ```
 
-For a running chat, the result is `CRChatRunning`, and no writer is started. The apps start a stopped chat only
-with `model=on` (sections 4.4, 4.5), so a running chat of the apps has its writer.
+For a running chat, the result is `CRChatRunning`, and the model is not started. The apps start a stopped chat only
+with `model=on` (sections 4.4, 4.5), so a running chat of the apps has its model.
 
 `startChatController` (:253-349), `Bool -> Bool -> Bool -> CM' (Async ())`,
 now `Bool -> Bool -> Bool -> Bool -> CM' (Async ())`, its fourth parameter `model`.
@@ -850,15 +853,15 @@ In `start` (:273-293), in the `mainApp` branch after `startCleanupManager` (:286
           when model startModel
 ```
 
-As `startCleanupManager` (:311-317) does, running writers are kept: `startModel` (section 3) returns when
-`modelWriters` holds writers. Of two controllers, the one whose open `chat_model_open` refuses starts no writers.
+As `startCleanupManager` (:311-317) does, a running model is kept: `startModel` (section 3) returns when `coreUI`
+holds a core-ui. Of two controllers, the one whose open `chat_model_open` refuses has a core-ui whose `runUI` ended.
 In `Core.hs:97`, the new argument is `False`.
 
 `stopChatController` (:390-421): `stopModel` (section 3), with the controller bound by an as-pattern, before
 `disconnectAgentClient smpAgent` (:394), so that no batch is written while the agent disconnects:
 the indicator shows the totals of the time before the stop, as today's apps stop asking when the chat stops
-(`ChatListView.kt:702`, `ChatListView.swift:751`). The store is closed after every writer's cancel is complete
-(`uninterruptibleCancel`).
+(`ChatListView.kt:702`, `ChatListView.swift:751`). The store is closed by the bracket of `runUI`, before the
+runner's cancel is complete (`uninterruptibleCancel`).
 
 The parser (:6920-6925):
 
@@ -877,8 +880,8 @@ Python types are regenerated by `/Bot API docs/`. The generated `StartChat` type
 field, so the Node.js library (`packages/simplex-chat-nodejs/src/api.ts:138`) and the Python library
 (`packages/simplex-chat-python/src/simplex_chat/api.py:107-109`) pass `model: false`, as they pass `serviceRequests`.
 
-`simplex-chat.cabal`: library modules `Simplex.Chat.Model` and `Simplex.Chat.Model.Types`; the two C files in
-`extra-source-files`; `include-dirs: src/Simplex/Chat/Model`; the test module `ModelTests`.
+`simplex-chat.cabal`: the libraries of section 10.1; the library module `Simplex.Chat.Model`; the two C files in
+`extra-source-files`; the test module `ModelTests`.
 
 ### 4.3 The struct as the one definition
 
@@ -1083,7 +1086,7 @@ so its observe creates the store (section 1.3).
 In `startChatWithTemporaryDatabase` (:807), `apiStartChat(ctrl)` is kept, without the model.
 
 `K/views/chatlist/ChatListView.kt`, `SubscriptionStatusIndicator(click: (() -> Unit))` (:695-729), the same signature,
-reads the cell in every zone; its body is in section 10.4.
+reads the cell in every zone; its body is in section 10.7.
 
 ### 4.5 iOS
 
@@ -1195,9 +1198,14 @@ with a case in `scripts/ci/test_packages_release.py` that a change of the header
 
 - The aarch64 library takes the core's objects from archives, whose members are linked only when referenced,
   so the foreign exports of `Mobile.hs`, referenced by nothing, are listed with `-u` (flake.nix:425-461).
-  The store needs no such entry: `startChatController` calls `startModel`, so the member of
-  `Simplex.Chat.Model`, which holds the store's object, is linked, and the version script makes `chat_*` global
-  (flake.nix:157), which lld keeps under `--gc-sections` (flake.nix:421).
+  The store needs no such entry: `startChatController` calls `startModel`, which calls `newUIController` and
+  `runUI`, so the member of `Simplex.Chat.UI` in core-ui's archive, which holds the store's object, is linked,
+  and the version script makes `chat_*` global (flake.nix:157), which lld keeps under `--gc-sections`
+  (flake.nix:421).
+- On Linux and macOS, the desktop's core is a shared library per Haskell library, so the store's functions are
+  defined in core-ui's library beside libsimplex, a dependency of it. The JNI library finds them through
+  libsimplex's dependencies on Linux, and is linked with core-ui's library on macOS, whose linker requires every
+  symbol at the link (`CMakeLists.txt`).
   The JNI files' note to add each new function to libsimplex.dll.def and flake.nix (`cpp/desktop/simplex-api.c:26-31`)
   is followed for the .def file.
 - The checks of the desktop build scripts compare the foreign exports of `Mobile.hs` with libsimplex.dll.def and
@@ -1206,9 +1214,8 @@ with a case in `scripts/ci/test_packages_release.py` that a change of the header
 
 ## 5. What stays on today's path
 
-- `GetAgentSubsTotal` stays for bots and the CLI, with the same `currentSubsTotal`, from the core's memory of users;
-  the apps no longer send it, also while a desktop controls a phone (section 10.4). `GetAgentServersSummary` and the
-  servers summary are unchanged.
+- `GetAgentSubsTotal` is removed (section 4.2): the apps no longer send it, also while a desktop controls a phone
+  (section 10.7). `GetAgentServersSummary` and the servers summary are unchanged.
 - The release that ships `RCRequest` and `RCGet` sets both remote minimum versions, `minRemoteCtrlVersion` and
   `minRemoteHostVersion` in Remote.hs, to its own version.
 
@@ -1255,13 +1262,17 @@ rule reversed, shown by a probe of that reversal in CI (section 9):
 | wake | `testWakeEventFd`: an unobserved write and an observe leave the eventfd at 0; an observed change writes it; a second change before a pass does not; after the last view's stop, a change does not | core, Linux |
 | put | `testPutSubsTotal`: the totals' block is 24 bytes, its 7 bytes after `has_session` zero, and reads back as the totals written; an equal put leaves C clear; while the cell is read, `chat_model_put_subs_total` returns 0, and `writeSubsTotal` does not return and tries 5 to 39 times in 200 ms, as its pause doubles; once the read ends, it returns, and a pass reads its totals; the same totals put in zone 7 are read with zone 7 | core, `/Core model/put/` |
 | fixture | `/Core model/app fixtures/`: three `SubsTotal` values written by `chat_model_put_subs_total` and each read in a pass; `tests/fixtures/api/model/subs-total.json`, an object with `values`, an array of `{"json": ..., "block": base64}`, the JSON built in the test as `J.object ["subs" .= subs, "hasSession" .= hasSession]`, written with `writeApiFixture` | core recording |
-| update on a change | `testModelSubsTotal`: alice with `/_start main=on model=on` connects to bob; the `SubsTotal` read as the apps read it (observe, decode, pass end, stop) becomes equal to the response to `/get subs total 1`, with `hasSession`; alice deletes bob: the active subscriptions decrease, without a command | core, `/Core model/writer/` |
+| update on a change | `testModelSubsTotal`: alice with `/_start main=on model=on` connects to bob; the `SubsTotal` read as the apps read it (observe, decode, pass end, stop) becomes equal to the totals counted from the core's own data (`agentSubsTotal`: `countedSubsTotal` of `ownInitialData` and `ownSubsTotals`), with `hasSession`; alice deletes bob: the active subscriptions decrease, without a command | core, `/Core model/writer/` |
 | update on a change | `testModelWritesOnChange`: after the totals settle, `simplex_model_test_apply_count` stays the same for 2 s; a new contact: it grows | core |
-| one writer | `testOneWriter`: a second `chat_model_open` returns -1; `/_start model=on` on a second controller starts no writers; after `/_stop` of the first, a restart of the second starts them | core |
-| writer error | `testWriterError`: the test calls `chat_model_close`, then connects a contact: the writer's put returns -2 and the writer ends; after `/_stop` and `/_start main=on model=on`, the totals equal `/get subs total 1` | core |
-| users counted | `testHiddenUserSubsTotal`: two users with contacts; the second hidden: `/get subs total` and the model exclude its subscriptions; it made active: both include them; unhidden, then deleted: the totals and `usersHidden` match `getUsers` after each command | core, `/SimpleX chat client/direct tests/multiple users/` |
+| one writer | `testOneWriter`: a second `chat_model_open` returns -1; `/_start model=on` on a second controller: its `runUI` ends; after `/_stop` of the first, a restart of the second runs it and writes its totals | core |
+| writer error | `testWriterError`: the test calls `chat_model_close`, then connects a contact: the writer's put returns -2, and the writer and `runUI` end, with `coreUI` kept; after `/_stop` and `/_start main=on model=on`, the cell holds the counted totals | core |
+| users counted | `testHiddenUserSubsTotal`: two users with contacts; the second hidden: the model excludes its subscriptions; it made active: the model includes them; unhidden, then deleted: the cell and `usersHidden` match `getUsers` after each command, through the model events of zone 0 | core, `/SimpleX chat client/direct tests/multiple users/` |
 | users counted | `countedUserIds`: a hidden active user, a hidden other user, a visible user, no active user | core, unit |
-| no database read | `testSubsTotalClosedStore`: after `chatCloseStore`, `/get subs total 1` returns the totals | core, `/Mobile API Tests/` |
+| no database read | `testSubsTotalClosedStore`: after `chatCloseStore`, `userSubsTotals` of zone 0 of the core's instance returns the totals of user 1 | core, `/Mobile API Tests/` |
+| events before the initial data | `testEventsBeforeInitialData`, core-ui with a fake core: a user hidden and the active user changed while zone 0's initial data is requested are applied after it, as the cell's totals show | core, `/Core model/core-ui/` |
+| zone switch | `testShownZoneSwitch`, core-ui with a fake core: a started zone shown, then zone 0, then the zone again: the cell holds each zone's totals with its zone, and each zone's initial data is requested once | core, `/Core model/core-ui/` |
+| a failed request | `testRequestRetried`, core-ui with a fake core: the request of zone 0's initial data fails once, is made again after the pause, and the cell holds the zone's totals | core, `/Core model/core-ui/` |
+| a zone's end and new start | `testZoneRestart`, core-ui with a fake core: after a zone's end, its loop makes no request while its totals change; at its new start, its initial data is requested again, and the cell holds its new totals | core, `/Core model/core-ui/` |
 | Kotlin's constants | `ModelReadersTest`: `SubsTotalModel`'s reader on each fixture block gives the fixture's JSON decoded as `SubsTotal` | Kotlin desktopTest |
 | Kotlin's store | `ModelStoreTest`, with the seams returning arrays built from the fixture's blocks: an observe decodes its read at once and ends it with 1; an observe whose read waits requests a pass; a second pass passes the count of chunks the app holds and reads a block from a kept buffer; an absent value and a block shorter than 24 bytes read as null; a pass whose first decode exceeds the budget ends its reads with 1 and returns true; a decode that throws still ends the reads, with 0; a read of zone 7 gives no value without `currentRemoteHost`, its value with remote host 7, and none again without it; `pass()` off the main thread fails its assertion; a desktop waiter requests a pass at its start and at a wake, and none after `stopModelWake`; `ModelPasses` stops rendering when the window is hidden or minimized, and resumes it when shown | Kotlin desktopTest |
 | controlled phone | `SubscriptionIndicatorTest`, with the percentage shown and the observe seam returning the fixture's totals: without `currentRemoteHost`, the indicator shows "75%" from the first value in zone 0, sends nothing, observes the totals' cell once and stops observing it when disposed; with remote host 7, it shows "75%" from the first value in zone 7 in the same way; composed without `currentRemoteHost`, then with remote host 7, it shows "%" while the cell holds the value of zone 0, "0%" after a pass reads the third value in zone 7, and "%" again without `currentRemoteHost` | Kotlin desktopTest |
@@ -1407,7 +1418,7 @@ flowchart LR
       and each job builds its core, as no approved release has the hash of these sources.
       The Nix Windows library (`flake.nix:217-291`) is built by the zw3rk Hydra after the merge, as a job of
       `hydraJobs` (:593); its options `-shared -o libsimplex.dll libsimplex.dll.def` (:242-252) are those of
-      build-lib-windows.sh:54, whose build the internal release runs.
+      the flag `windows_dll`, which build-lib-windows.sh sets in the build that the internal release runs.
    5. Kotlin, iOS, JNI and SimpleX.h; the start fixture; the app tests and jni-test.java, in which the functions are
       called through the JNI library; the iOS app, linked with the static core, cannot be linked without them;
    6. one run each of android-emu with `armv7a`, desktop-linux and ios-sim, with the apps uploaded;
@@ -1419,247 +1430,383 @@ flowchart LR
       apps' passes and observations, the stop of rendering, and their tests in one commit; the fixture from CI's patch
       in a commit of its own; for each new cell test, a probe on a branch of its own with the test's rule reversed,
       whose run fails that test;
-   9. the controlled phone's data (section 10): the initial data through `RCRequest`, the changed parts through
-      `RCGet`, the indicator reading the cell in every zone, and the tests of section 10.5.
+   9. the controlled phone's data: the initial data through `RCRequest`, the changed parts through `RCGet`, and the
+      indicator reading the cell in every zone; replaced by step 10;
+   10. the model's layers (section 10): the interface library and core-ui, the model events and requests, the remote
+       protocol's events and long poll, `/get subs total` removed, and the tests of section 10.8; every core built
+       again by internal-release.yml, as the libraries change each core's link (section 10.1).
 
    `ci-tests`: `/Core model/`, `/Remote session/`, `/previews recorded for the apps/`,
    `/SimpleX chat client/direct tests/multiple users/`, `/Mobile API Tests/`, `/start chat recorded for the apps/`,
    `/Bot API docs/`.
 
-## 10. The controlled phone's data
+## 10. The model's layers: the core and core-ui
 
-The model and its C memory are kept on the device that shows the UI. The model layer calls the same functions for
-local and for remote data: locally they are function calls; for a controlled phone, they are converted into a request
-and update events of the remote protocol, so that the desktop's model layer receives the phone's data as the phone's
-own model layer would. The phone sends every update of the data it observes, as the core sends every event to the
-UI: nothing is subscribed, and which data is observed, and how, is fixed in the phone's code, not chosen by the
-desktop. A later layer may leave out the data that the desktop does not show.
+| Layer | Compile unit | Computed from | Where, while a desktop controls a phone | Over the remote protocol |
+|---|---|---|---|---|
+| 1 agent events | the main library | the agent | the phone | no |
+| 2 model events, and the answers to core-ui's requests | the main library | database state and events, without access to model state | the phone's core | every event, in `RREvent`; every request, in `RCRequest` |
+| 3 model updates | core-ui | model state, model events and the answers to its requests | only the desktop | no |
+| 4 protocol over C buffers with native | core-ui | the model updates | only the desktop | no |
+
+- The boundary between the UI and the core moves inside the core and stays a wall, which the compiler enforces:
+  core-ui does not depend on the main library, so none of its modules reads the controller's data, the database,
+  an entity cache or the agent; the core never reads model state.
+- Requests from core-ui to the core are the class `CoreApi`, one method per request, with one instance, on the core's
+  monad `CoreM`; core-ui runs in its own reader monad over it. Events from the core are the class `CoreEvents`, which
+  the frontends implement: core-ui now, core-api later. Both classes are in the interface library.
+- Calls become data only on the remote path: the phone's core puts each event in the controller's queue, and the
+  desktop's remote client sends each request as `RCRequest` and turns each event it receives into a call of core-ui.
+- core-ui keeps a state per zone: zone 0, the device's own profiles, from its start; each controlled phone, from its
+  session's start to its end. One C buffer for the UI: the cell holds the shown zone's totals, tagged with the zone.
 
 ```mermaid
 flowchart LR
-  subgraph phone["Phone's core"]
-    pstate["currentUser, usersHidden, the agent's subscriptions (TVars)"]
-    plocal["localData"]
-    pget["RCGet: the parts changed since sentData"]
+  subgraph MAIN["main library: the core, layers 1 and 2"]
+    AG["1 agent: its subscriptions (TVars)"]
+    CMD["user commands: the active user, the users hidden"] --> EV["2 model events"]
+    RC["remote client of a phone:<br>every RREvent"]
+    INST["CoreApi instance: initialData, userSubsTotals,<br>zone 0: the core's functions,<br>a phone's zone: RCRequest"]
+    AG -->|"read in STM"| INST
   end
-  subgraph desktop["Desktop's core"]
-    dsess["the session's hostData"]
-    dlocal["localData of the desktop"]
-    writer["model writer: countedSubsTotal"]
-    cell["C store: the totals' cell"]
+  subgraph CUI["core-ui library: layers 3 and 4"]
+    API["instance of CoreEvents:<br>onActiveUser, onUserHidden, onUserDeleted,<br>onZoneStarted, onZoneEnded, onShownZone"]
+    ST["UIController: the state of each zone,<br>the shown zone"]
+    LOOP["per zone: initialData, then<br>the loop of userSubsTotals"]
+    W["3 writer: counts the shown zone's totals"]
+    CB["4 C buffers: the cell, tagged with the zone,<br>written when the value differs"]
+    API --> ST
+    LOOP --> ST
+    ST --> W --> CB
   end
-  pstate --> plocal
-  plocal -->|"RCRequest RQInitialData, RRResponse RPInitialData"| dsess
-  plocal --> pget
-  pget -->|"RRUpdate"| dsess
-  dsess -->|"zone of the phone"| writer
-  dlocal -->|"zone 0"| writer
-  writer --> cell
+  EV -->|"direct calls, zone 0"| API
+  RC -->|"the same calls, the phone's zone"| API
+  LOOP -->|"class methods"| INST
 ```
+
+One change, locally:
 
 ```mermaid
 sequenceDiagram
-  participant W as desktop: model writer
-  participant S as desktop: session's update thread
-  participant H as phone: remote command handler
-  participant P as phone: any thread
-  S->>H: RCRequest RQInitialData
-  H->>H: reads localData, records it as sent
-  H->>S: RRResponse RPInitialData
-  S->>W: hostData written; W wakes from retry and writes the cell
-  S->>H: RCGet, a long poll of 10 s
-  P->>H: commits a change of the data's TVars
-  H->>H: the poll's transaction runs again: the parts that differ from the data sent, the data recorded as sent
-  H->>S: RRUpdate with the changed parts
-  S->>W: the parts applied to hostData; W wakes and writes the cell
-  S->>S: a pause of 100 ms, then the next RCGet
+  participant U as core-ui
+  participant C as core instance
+  participant S as C store
+  U->>C: initialData of zone 0, a direct call
+  C-->>U: the snapshot, with zone 0's events started in the same transaction
+  U->>C: userSubsTotals of zone 0, with the totals it holds
+  C->>C: waits in STM on the agent until the totals differ from those given
+  C-->>U: each user's totals
+  U->>U: the zone's state changed, and the writer counts the shown zone's totals
+  U->>S: writes the cell with its zone, if the value differs
+  U->>U: a pause of 100 ms, then the next userSubsTotals
 ```
+
+One change, from a controlled phone:
+
+```mermaid
+sequenceDiagram
+  participant C as phone core
+  participant I as desktop core instance
+  participant U as desktop core-ui
+  I->>U: onZoneStarted with the phone's zone, at the session's start
+  U->>I: initialData of the phone's zone
+  I->>C: RCRequest RQInitialData
+  C-->>I: RRResponse RPInitialData, the controller's queue cleared in the same transaction
+  I-->>U: the snapshot, then the remote client starts polling RCGet for the zone's events
+  U->>I: userSubsTotals of the phone's zone, with the totals it holds
+  I->>C: RCRequest RQUserSubs, a long poll of at most 10 s
+  C-->>I: RRResponse RPUserSubs, once they differ from those given, or at the end of the wait
+  I-->>U: each user's totals
+  U->>U: the state changed, the totals counted and written if they differ, then a pause of 100 ms and the next poll
+```
+
+The state of a zone in core-ui:
 
 ```mermaid
 stateDiagram-v2
-  [*] --> NoData: session connected, the initial data requested
-  NoData --> Synced: RRResponse, the data recorded as sent by the phone and held by the desktop
-  Synced --> Synced: RRUpdate, the parts that differ from the data sent, applied by the desktop
-  Synced --> Synced: RCGet ends after its wait with no change, an empty RRUpdate
-  NoData --> [*]: session ends
-  Synced --> [*]: session ends
+  [*] --> Starting: core-ui's start for zone 0, onZoneStarted for a phone
+  Starting --> Starting: a model event, its change composed
+  Starting --> Known: initialData, the composed change applied to it
+  Known --> Known: a model event, applied
+  Known --> Counted: the first answer of userSubsTotals
+  Counted --> Counted: a model event or an answer of userSubsTotals
+  Starting --> [*]: onZoneEnded
+  Known --> [*]: onZoneEnded
+  Counted --> [*]: onZoneEnded
 ```
 
-| State | phone: `sentData` | desktop: `hostData` | desktop's writer in the phone's zone |
+| State | `users` | `userSubs` | the writer, while the zone is shown |
 |---|---|---|---|
-| NoData | `Nothing` | `Nothing` | waits: `retry` |
-| Synced | the data last sent | the data last received, equal to `sentData` once each sent update is applied | computes the totals from `hostData` |
+| Starting | `ZUStarting`: the change of the events since the zone's events started | `Nothing` | waits |
+| Known | `ZUKnown`: the initial data, with the events applied | `Nothing` | waits |
+| Counted | `ZUKnown` | `Just` the last answer of `userSubsTotals` | writes the counted totals when they differ from those it wrote last |
 
-| Event | NoData | Synced |
+### 10.1 Libraries and builds
+
+| Library of simplex-chat.cabal | Source directory | Module | Depends on |
+|---|---|---|---|
+| core-interface | `src/core-interface` | `Simplex.Chat.Interface` | aeson, base, containers, simplexmq, stm, unliftio-core |
+| core-ui | `src/core-ui` | `Simplex.Chat.UI`, with `chat_model.c` added by Template Haskell and `include-dirs: src/Simplex/Chat/Model` | core-interface, base, containers, mtl, simple-logger, simplexmq, stm, template-haskell, unliftio, unliftio-core |
+| the main library | `src` | `Simplex.Chat.Model` and the rest of the core | core-interface, core-ui, and its other packages |
+
+- The directories are in `src`, so the globs and cache keys of CI, which name `src/**`, cover them; a module's path
+  has no hyphen, so the main library's search of `src` reaches neither.
+- `cabal-version: 2.0`, the first version with internal libraries; the test suite depends on both libraries.
+- The options of `cabal build`'s command line and of a package's stanza in cabal.project apply to every component
+  of the package, so each desktop script applies the final library's link settings to it alone:
+
+| Script | Before | Now |
 |---|---|---|
-| `RCRequest RQInitialData` | the phone reads its data, records it as sent and answers it; the desktop writes it: Synced | the same: the data sent again, and later updates relative to it |
-| `RCGet` | answered with no update at the end of its wait | answered with the parts that differ from `sentData` as soon as one differs, the data recorded as sent; with no update at the end of its wait |
-| a change of the phone's data | nothing sent | the pending `RCGet` answered with it, or the next one |
-| an error of the initial request or of a poll, other than a network error | the session ends (`monitorUpdates`) | the session ends (`monitorUpdates`) |
-| the session's end | `sentData` and `hostData` removed with the sessions | the same |
+| build-lib-linux.sh | `-optl-Wl,-soname,libsimplex.so` in `--ghc-options` | `patchelf --set-soname libsimplex.so` after the rename |
+| build-lib-mac.sh | `-optl-Wl,-install_name,@rpath/libsimplex.dylib` in `--ghc-options` | `install_name_tool -id @rpath/libsimplex.dylib` after the rename |
+| build-lib-windows.sh | `-shared -o libsimplex.dll libsimplex.dll.def` in the package's `ghc-options` | the flag `windows_dll`, under which the main library's `ghc-options` have them |
+| CMakeLists.txt of the desktop JNI library, macOS | linked with the RTS and libsimplex | also with core-ui's dylib, which defines the store's functions |
 
-### 10.1 Types
+- With the package's options, the Windows build linked `libsimplex.dll` with its `.def` at core-interface, and failed:
+  https://github.com/evgeny-simplex/simplex-chat/actions/runs/53146612536/job/164576329613
+- Nix sets the link options on the main library's component (`flake.nix`) and builds each library in a derivation of
+  its own, so the Nix builds are unchanged; Android and iOS link core-ui's archive into their one library.
+
+### 10.2 Types
 
 ```haskell
--- src/Simplex/Chat/Remote/API.hs, new module
-data RemoteRequest = RQInitialData
+-- src/core-interface/Simplex/Chat/Interface.hs
+type Zone = Maybe Int64                                   -- Nothing: the device's own profiles; a remote host's id: its phone
 
-data RemoteReply = RPInitialData {initialData :: HostData}
+class CoreEvents f where
+  onActiveUser :: f -> Zone -> Maybe UserId -> STM ()
+  onUserHidden :: f -> Zone -> UserId -> Bool -> STM ()    -- a user added, hidden or shown
+  onUserDeleted :: f -> Zone -> UserId -> STM ()
+  onZoneStarted, onZoneEnded :: f -> Zone -> STM ()       -- a phone's session
+  onShownZone :: f -> Zone -> STM ()
 
-data HostData = HostData                                -- the phone's data that the desktop's model reads
-  { activeUserId :: Maybe UserId,
-    hiddenUsers :: Map UserId Bool,
-    userSubs :: Map UserId SubsTotal                    -- the totals of each user
-  }
+class MonadUnliftIO m => CoreApi m where
+  initialData :: Zone -> m InitialData                     -- the snapshot; the zone's events start with it
+  userSubsTotals :: Zone -> Map UserId SubsTotal -> m (Map UserId SubsTotal)   -- once they differ from those given, or after 10 s
 
-data DataUpdate                                         -- a part of HostData, changed
-  = DUActiveUser {activeUserId :: Maybe UserId}
-  | DUHiddenUsers {hiddenUsers :: Map UserId Bool}
-  | DUUserSubs {userSubs :: Map UserId SubsTotal}
+data InitialData = InitialData {activeUserId :: Maybe UserId, hiddenUsers :: Map UserId Bool}
 
-dataUpdates :: HostData -> HostData -> [DataUpdate]     -- the parts of the second that differ from the first
-applyUpdate :: HostData -> DataUpdate -> HostData
+data SubsTotal = SubsTotal {subs :: SMPServerSubs, hasSession :: Bool}
 
--- src/Simplex/Chat/Remote/Protocol.hs, new constructors and functions
-  | RCRequest {request :: RemoteRequest}                -- RemoteCommand
+-- src/Simplex/Chat/Remote/API.hs, the remote protocol only
+data RemoteRequest = RQInitialData | RQUserSubs {known :: Map UserId SubsTotal}
+
+data RemoteReply = RPInitialData {initialData :: InitialData} | RPUserSubs {userSubs :: Map UserId SubsTotal}
+
+data ModelEvent
+  = MEActiveUser {activeUserId :: Maybe UserId}
+  | MEUserHidden {userId :: UserId, hidden :: Bool}
+  | MEUserDeleted {userId :: UserId}
+
+newtype ControllerQueue = ControllerQueue (TQueue ModelEvent)   -- its CoreEvents instance puts each event in the queue
+
+modelEvent :: CoreEvents f => f -> Zone -> ModelEvent -> STM ()   -- each event as its call
+
+-- src/Simplex/Chat/Remote/Protocol.hs
+  | RCRequest {request :: RemoteRequest}                  -- RemoteCommand
   | RCGet {wait :: Int}
-  | RRResponse {response :: RRResult RemoteReply}       -- RemoteResponse
-  | RRUpdate {update :: [DataUpdate]}
-
-remoteRequest :: RemoteHostClient -> RemoteRequest -> ExceptT RemoteProtocolError IO (Either ChatError RemoteReply)
-remoteGet :: RemoteHostClient -> Int -> ExceptT RemoteProtocolError IO [DataUpdate]
+  | RRResponse {response :: RRResult RemoteReply}         -- RemoteResponse
+  | RREvent {events :: [ModelEvent]}                      -- every queued event, in order
 
 -- src/Simplex/Chat/Remote/Types.hs
-    hostData :: TVar (Maybe HostData),                  -- RemoteHostClient: Nothing before the initial data
-    updatesAction :: Async (),                          -- RHSessionConnected, after pollAction
+    modelEventsStarted :: TVar Bool,                      -- RemoteHostClient: set once the phone's initial data is received
+    modelEventsAction :: Async (),                        -- RHSessionConnected: the poll of RCGet
+
+-- src/Simplex/Chat/Controller.hs
+    modelEvents :: TQueue ModelEvent,                     -- RCSessionConnected: the phone's events for the desktop
 ```
 
-- JSON forms: a request is `{"type": "initialData"}`, a reply `{"type": "initialData", "initialData": ...}`, an update
-  `{"type": "activeUser", "activeUserId": 1}`, `{"type": "hiddenUsers", "hiddenUsers": {"1": false}}` or
-  `{"type": "userSubs", "userSubs": {"1": ...}}`, derived with `taggedObjectJSON`; `HostData` and `SubsTotal` are
-  derived with `defaultJSON`. `RCRequest`, `RCGet`, `RRResponse` and `RRUpdate` are encoded by the derived instances
-  of `RemoteCommand` and `RemoteResponse`, as their other constructors.
-- The request and the reply are plain sum types. A refused request would be answered with its error in `RRResult`,
-  as `RRChatResponse` answers a command; the initial data is never refused.
+- JSON forms, derived with `taggedObjectJSON`: the requests `{"type": "initialData"}` and
+  `{"type": "userSubs", "known": {"1": ...}}`, the replies `{"type": "initialData", "initialData": ...}` and
+  `{"type": "userSubs", "userSubs": {"1": ...}}`, the events `{"type": "activeUser", "activeUserId": 2}`,
+  `{"type": "userHidden", "userId": 2, "hidden": true}` and `{"type": "userDeleted", "userId": 2}`; `InitialData` and
+  `SubsTotal` with `defaultJSON`.
+- User ids are the agent's, as the agent counts subscriptions by them (`aUserId`).
 
-### 10.2 The desktop
+### 10.3 core-ui
 
 ```haskell
--- src/Simplex/Chat/Model.hs; readSubsTotal and followChanges in section 3
-localData :: ChatController -> STM HostData
-localData ChatController {smpAgent, currentUser, usersHidden} = do
-  activeId <- fmap aUserId <$> readTVar currentUser
-  hidden <- readTVar usersHidden
-  let userIds = maybe id S.insert activeId $ M.keysSet hidden
-  subs <- sequence $ M.fromSet (\uId -> uncurry SubsTotal <$> getAgentSubsTotal smpAgent [uId]) userIds
-  pure $ HostData activeId hidden subs
+-- src/core-ui/Simplex/Chat/UI.hs; the writer and runUI in section 3
+data UIController = UIController                          -- exported without its constructor
+  { zones :: TMap Zone (TVar ZoneState),
+    shownZone :: TVar Zone
+  }
 
-remoteData :: ChatController -> RemoteHostId -> STM HostData
-remoteData ChatController {remoteHostSessions} rhId =
-  TM.lookup (RHId rhId) remoteHostSessions >>= \case
-    Just (_, RHSessionConnected {rhClient = RemoteHostClient {hostData}}) -> readTVar hostData >>= maybe retry pure
-    _ -> retry
+data ZoneState = ZoneState
+  { users :: ZoneUsers,
+    userSubs :: Maybe (Map UserId SubsTotal)
+  }
 
-countedSubsTotal :: HostData -> SubsTotal
-countedSubsTotal (HostData activeId hidden subs) =
-  M.foldl' addSubsTotal (SubsTotal (SMPServerSubs 0 0) False) $ M.restrictKeys subs $ countedUserIds activeId hidden
+data ZoneUsers
+  = ZUStarting (InitialData -> InitialData)               -- the change of the events since the zone's events started
+  | ZUKnown InitialData
+
+type UIM m = ReaderT UIController m
+
+instance CoreEvents UIController where
+  onActiveUser ui zone activeUserId = changeUsers ui zone $ \d -> d {activeUserId}
+  onUserHidden ui zone userId hidden = changeUsers ui zone $ \d@InitialData {hiddenUsers} -> d {hiddenUsers = M.insert userId hidden hiddenUsers}
+  onUserDeleted ui zone userId = changeUsers ui zone $ \d@InitialData {hiddenUsers} -> d {hiddenUsers = M.delete userId hiddenUsers}
+  onZoneStarted UIController {zones} zone = unlessM (TM.member zone zones) $ TM.insertM zone (newTVar newZone) zones
+  onZoneEnded UIController {zones} zone = TM.delete zone zones
+  onShownZone UIController {shownZone} = writeTVar shownZone
+
+newUIController :: IO UIController                        -- zone 0 Starting and shown
+
+runZone :: CoreApi m => Zone -> TVar ZoneState -> UIM m ()
+runZone zone v = do
+  d <- retried . lift $ initialData zone
+  atomically $ modifyTVar' v $ \s@ZoneState {users} -> s {users = knownUsers d users}
+  forever $ do
+    known <- fromMaybe M.empty . userSubs <$> readTVarIO v
+    totals <- retried . lift $ userSubsTotals zone known
+    atomically $ modifyTVar' v $ \s -> s {userSubs = Just totals}
+    threadDelay 100000
   where
-    addSubsTotal (SubsTotal (SMPServerSubs a p) s) (SubsTotal (SMPServerSubs a' p') s') = SubsTotal (SMPServerSubs (a + a') (p + p')) (s || s')
+    knownUsers d = \case
+      ZUStarting changes -> ZUKnown (changes d)
+      ZUKnown _ -> ZUKnown d
 ```
 
-The session's update thread, in `startRemoteHost` of `src/Simplex/Chat/Remote.hs`; `cancelRemoteHost` cancels
-`updatesAction` after `pollAction`, and the switch to connected cancels it when the session ended before it, with an
-error or a cancel:
+- Each zone's loop requests its initial data once, at its start, then its totals in a loop; each answer is put in the
+  zone's state, and the writer counts from the state. A switch of the shown zone writes that zone's totals from its
+  state, without a request.
+- A zone's events that arrive before its initial data are kept as one composed change of its users, applied to the
+  initial data when it arrives: the core starts a zone's events with its initial data (section 10.4), so each of
+  them is newer than it, and none is lost.
+- `runZones` compares the map of zones with its loops in one transaction: it cancels the loop of a zone that ended,
+  or whose state is new, as of a phone that connected again, and starts a loop for each new state; at its end it
+  cancels every loop. A loop changes only its own state.
+- `retried` logs a failed request and repeats it after 1 s, the pause doubled at each failure up to 32 s; a loop
+  keeps its zone until the zone ends.
+- The writer waits while the shown zone lacks its users or its totals, so the cell keeps the previous zone's value,
+  which the apps read as absent, until the new zone's first totals.
+
+### 10.4 The core
 
 ```haskell
-      bracketOnError (asyncWithUnmask $ \unmask -> unmask $ receiveHostData remoteHostId rhClient) uninterruptibleCancel $ \updatesAction -> do
-        void . forkIO $ monitorUpdates rhKey' sseq updatesAction
-        withRemoteHostSession rhKey' sseq $ \case
-          RHSessionConfirmed _ RHPendingSession {rchClient} -> Right ((), RHSessionConnected {rchClient, tls, rhClient, pollAction, updatesAction, storePath})
-          _ -> Left $ ChatErrorRemoteHost rhKey RHEBadState
+-- src/Simplex/Chat/Controller.hs
+newtype Frontends = Frontends ChatController
 
-    monitorUpdates rhKey sseq updatesAction =
-      waitCatch updatesAction >>= \case
-        Left e | not (isAsyncCancellation e) -> do
-          logError $ "remote host updates stopped: " <> tshow e
-          cancelRemoteHostSession (Just (sseq, RHSRDisconnected)) rhKey
-        _ -> pure ()
-    receiveHostData rhId rhClient@RemoteHostClient {hostData} = do
-      RPInitialData d <- liftEither =<< liftRH rhId (remoteRequest rhClient RQInitialData)
-      atomically $ writeTVar hostData $ Just d
-      getUpdates 1000000
-      where
-        getUpdates pause =
-          tryAllErrors (liftRH rhId $ remoteGet rhClient 10000000) >>= \case
-            Right us -> do
-              unless (null us) $ do
-                atomically $ modifyTVar' hostData $ fmap $ \d -> foldl applyUpdate d us
-                threadDelay 100000
-              getUpdates 1000000
-            Left e@(ChatErrorRemoteHost _ (RHEProtocolError (RPEHTTP2 _))) -> do
-              logError $ "remote host update: " <> tshow e
-              threadDelay pause
-              getUpdates $ min 32000000 $ 2 * pause
-            Left e -> throwError e
+instance CoreEvents Frontends where
+  onActiveUser fs zone userId_ = ownEvent fs $ \f -> onActiveUser f zone userId_
+  onUserHidden fs zone userId hidden = ownEvent fs $ \f -> onUserHidden f zone userId hidden
+  onUserDeleted fs zone userId = ownEvent fs $ \f -> onUserDeleted f zone userId
+  onZoneStarted (Frontends cc) zone = withCoreUI cc (`onZoneStarted` zone)
+  onZoneEnded (Frontends cc) zone = withCoreUI cc (`onZoneEnded` zone)
+  onShownZone (Frontends cc) zone = withCoreUI cc (`onShownZone` zone)
+
+ownEvent :: Frontends -> (forall f. CoreEvents f => f -> STM ()) -> STM ()
+ownEvent (Frontends ChatController {coreUI, remoteCtrlSession}) event = do
+  readTVar coreUI >>= mapM_ (\CoreUI {uiController, ownEvents} -> whenM (readTVar ownEvents) $ event uiController)
+  readTVar remoteCtrlSession >>= \case
+    Just (_, RCSessionConnected {modelEvents}) -> event $ ControllerQueue modelEvents
+    _ -> pure ()
+
+ownInitialData :: ChatController -> STM InitialData             -- currentUser and usersHidden
+ownSubsTotals :: ChatController -> STM (Map UserId SubsTotal)     -- getAgentSubsTotal of each user of usersHidden
+waitSubsTotals :: ChatController -> Map UserId SubsTotal -> IO (Map UserId SubsTotal)   -- once they differ, or after 10 s
+
+-- src/Simplex/Chat/Model.hs
+newtype CoreM a = CoreM {runCoreM :: CM' a}
+
+instance CoreApi CoreM where
+  initialData zone = CoreM $ case zone of
+    Nothing -> do
+      cc@ChatController {coreUI} <- ask
+      atomically $
+        readTVar coreUI >>= \case
+          Just CoreUI {ownEvents} -> ownInitialData cc <* writeTVar ownEvents True
+          Nothing -> retry
+    Just rhId -> runOrThrow $ do
+      c@RemoteHostClient {modelEventsStarted} <- getRemoteHostClient rhId
+      remoteReply rhId c RQInitialData >>= \case
+        RPInitialData d -> d <$ atomically (writeTVar modelEventsStarted True)
+        r -> throwError $ unexpectedReply rhId r
+  userSubsTotals zone known = CoreM $ case zone of
+    Nothing -> ask >>= \cc -> liftIO $ waitSubsTotals cc known
+    Just rhId -> runOrThrow $ do
+      c <- getRemoteHostClient rhId
+      remoteReply rhId c (RQUserSubs known) >>= \case
+        RPUserSubs totals -> pure totals
+        r -> throwError $ unexpectedReply rhId r
 ```
 
-- The desktop requests the initial data once, at the session's start, and polls only after it is written, so no
-  update older than it is applied.
-- The parts of each `RRUpdate` are applied in one transaction, and the writer's transaction reads `hostData`, so the
-  writer is woken as by a local change.
-- After an update, the thread waits 100 ms before its next poll, so that a burst is sent and counted at most 10 times
-  a second; a poll that ends with no update is sent again at once.
-- At a failed initial request, an error of the protocol or the error in its `RRResponse`, the session is ended by
-  `monitorUpdates`, with the error logged. The update poll ends the session in the same way at an error of decoding
-  or of the protocol; at a network error, `RPEHTTP2`, it logs the error and polls again after a pause of 1 s, doubled
-  at each repeated error up to 32 s; the session is ended at a disconnection, as for the event poll.
-- A lost `RRUpdate` leaves its parts stale until they change again, as a lost `RCRecv` response loses an event
-  today; a broken connection ends the session.
-- The indicator's totals are summed from the totals of the counted users on each device, so the rule of
-  `countedUserIds` runs only in the model of the device that shows the UI.
-- `currentRemoteHost` is read in the writer's transaction, so the writer is woken at a switch of the shown host; at a
-  session's end, `currentRemoteHost` is cleared in the transaction in which the session is removed
-  (`cancelRemoteHostSession`).
+- The core sends each event of its own data in the transaction of the change (section 4.2), through `Frontends`:
+  to its core-ui, once zone 0's initial data started its events, and, on a phone, to the connected controller's queue.
+- Zone 0's snapshot and the start of its events are one transaction, so no event older than the snapshot follows
+  it, and none newer is lost. `initialData` of zone 0 waits until `startModel` registered the core-ui that requests it.
+- The core calls the zones' methods: at a session's start, `onZoneStarted` of the phone's zone, then `onShownZone`,
+  as it sets `currentRemoteHost` (`setCurrentRemoteHost` of Remote.hs); at its end, in the transaction that removes
+  the session, `onZoneEnded`, and `onShownZone Nothing` when the phone was shown; at `/switch remote host`,
+  `onShownZone`.
+- A failure of the remote path is thrown by the instance as a `ChatError` exception, which core-ui's loop logs before
+  it requests again.
 
-### 10.3 The phone
+### 10.5 The remote protocol
 
 ```haskell
--- src/Simplex/Chat/Remote.hs, handleRemoteCommand: RCSend, RCRecv, RCStoreFile and RCGetFile require an active user
-      RCRequest {request = req} -> tryAllErrors (processRemoteRequest sentData req) >>= lift . reply . RRResponse . eitherToResult
-      RCGet {wait = time} -> ask >>= \cc -> lift . replyAfter $ RRUpdate <$> handleGet cc sentData time
+-- src/Simplex/Chat/Remote.hs, the phone; RCSend, RCRecv, RCStoreFile and RCGetFile require an active user
+      RCRequest {request = req} -> lift . replyAfter $ RRResponse . eitherToResult <$> tryAllErrors' (processRemoteRequest modelEvents req)
+      RCGet {wait = time} -> lift . replyAfter $ RREvent <$> liftIO (handleGet modelEvents time)
 
-processRemoteRequest :: TVar (Maybe HostData) -> RemoteRequest -> CM RemoteReply
-processRemoteRequest sentData = \case
+processRemoteRequest :: TQueue ModelEvent -> RemoteRequest -> CM RemoteReply
+processRemoteRequest modelEvents = \case
   RQInitialData -> do
     cc <- ask
-    atomically $ do
-      d <- localData cc
-      RPInitialData d <$ writeTVar sentData (Just d)
+    atomically $ RPInitialData <$> ownInitialData cc <* flushTQueue modelEvents
+  RQUserSubs {known} -> do
+    cc <- ask
+    RPUserSubs <$> liftIO (waitSubsTotals cc known)
 
-handleGet :: ChatController -> TVar (Maybe HostData) -> Int -> IO [DataUpdate]
-handleGet cc sentData time = do
+handleGet :: TQueue ModelEvent -> Int -> IO [ModelEvent]
+handleGet modelEvents time = do
   logDebug $ "Get: " <> tshow time
   expired <- registerDelay time
-  let noUpdates = [] <$ (readTVar expired >>= checkSTM)
-  atomically $
-    readTVar sentData >>= \case
-      Nothing -> noUpdates
-      Just sent -> do
-        d <- localData cc
-        case dataUpdates sent d of
-          [] -> noUpdates
-          us -> us <$ writeTVar sentData (Just d)
+  atomically $ do
+    events <- flushTQueue modelEvents
+    waited <- readTVar expired
+    events <$ checkSTM (not (null events) || waited)
+
+-- the desktop, in startRemoteHost; cancelRemoteHost cancels modelEventsAction after pollAction
+    pollModelEvents rhId rhClient@RemoteHostClient {modelEventsStarted} = do
+      atomically $ readTVar modelEventsStarted >>= checkSTM
+      cc <- ask
+      let getEvents pause =
+            tryAllErrors (liftRH rhId $ remoteGet rhClient 10000000) >>= \case
+              Right events -> do
+                atomically $ withCoreUI cc $ \ui -> mapM_ (modelEvent ui $ Just rhId) events
+                getEvents 1000000
+              Left e -> do
+                logError $ "remote host model events: " <> tshow e
+                threadDelay pause
+                getEvents $ min 32000000 $ 2 * pause
+      getEvents 1000000
 ```
 
-- `sentData`, the data last sent, is created with the controller's session in `verifyRemoteCtrlSession` and held by
-  its HTTP/2 server's handler. It is the phone's only state for the desktop's model: the phone runs no thread for it.
-- The initial data is read and recorded in one transaction, so every later update is relative to it.
-- An `RCGet` waits in one STM transaction until a part differs from `sentData`, or until its wait ends, so it is woken
-  by a change of any variable that `localData` reads, as the writer is.
-- The response of `RCGet` is computed inside the streaming body (`replyAfter`): the worker that runs the body is held
-  for the wait, and the HTTP/2 server spawns another worker meanwhile (http2 4.2.2, `Server/Worker.hs:124-146`).
+- The controller's queue is created with its session in `verifyRemoteCtrlSession`; the phone's `Frontends` put each
+  event in it while the session is connected. `RQInitialData` clears it in the snapshot's transaction; `RCGet` takes
+  every queued event, in order, once one is queued or its wait ends.
+- The desktop's poll of `RCGet` runs with the session and starts once the phone's initial data is received, so it
+  receives the events that follow the snapshot, and none older.
+- The phone computes its answers to `RCRequest` and `RCGet` inside the streaming body (`replyAfter`): the http2 server
+  starts 3 workers and adds one for each streaming response (http2 4.2.2, `Server/Run.hs:33`,
+  `Server/Worker.hs:124-146`), so a pending long poll leaves the workers that commands need. The long polls wait
+  10 s, within the phone's HTTP/2 timeout of 30 s; the desktop's client has no request timeout.
+- `RQUserSubs` carries the totals that core-ui holds for the zone, and the phone answers once its own differ from
+  them, or after 10 s.
 
-### 10.4 The apps
+### 10.6 Failures
+
+| Failure | Handling |
+|---|---|
+| a request of core-ui, of either zone | logged; repeated after 1 s, the pause doubled up to 32 s |
+| a poll of `RCGet` | logged; repeated after 1 s, the pause doubled up to 32 s |
+| a write of the store | the writer logs it and ends, and `runUI` with it (section 3) |
+| the session's end | the phone's zone ends in core-ui and its loop is cancelled; the poll is cancelled with the session |
+| a phone of an earlier version, without `RCRequest` | its initial data is requested again at each pause, and its zone's totals are not shown; the release that ships this protocol raises the remote minimum versions (section 5) |
+
+### 10.7 The apps
 
 The desktop's indicator reads the cell in every zone and sends no command:
 
@@ -1676,22 +1823,25 @@ fun SubscriptionStatusIndicator(click: (() -> Unit)) {
 
 - A root keeps the zone of its cell's last read, and its value is read as absent while that zone differs from the
   app's, `currentRemoteHost` or 0 (section 1.6); a view then shows no value, as before the first one. The core
-  switches its zone before the app: at the end of `/switch remote host`, at the event of a connected session and at
-  the event of a stopped one. So the values of another zone are never shown, and the values of the new zone are
-  shown at the first pass after the writer writes them, or at once when they were written before the app's switch.
+  switches its zone, and core-ui's shown zone, before the app: at the end of `/switch remote host`, at the event of a
+  connected session and at the event of a stopped one. So the values of another zone are never shown, and the values
+  of the new zone are shown at the first pass after the writer writes them, or at once when they were written before
+  the app's switch.
 - `getAgentSubsTotal`, `CC.GetAgentSubsTotal` and `CR.AgentSubsTotal` of `SimpleXAPI.kt` and the indicator's
   polling go. iOS is never a controller, so its roots read every cell of a zone other than 0 as absent.
 - A desktop without a local profile never sends `/_start`, so its model does not run, and its indicator shows no
-  totals of a phone it controls, until the model's start moves to a call of the library.
+  totals of a phone it controls, until the model's start moves to a call of the library. A model started while a
+  session is connected is given the session's zone and the shown zone when it starts (section 3).
 
-### 10.5 Tests
+### 10.8 Tests
 
-In `tests/RemoteTests.hs`, `describe "Core model"` of the remote session suite; the tests with chat clients run with
-the model store open, in `withModelStore`, and with compression on both sides:
+The tests of core-ui with a fake core are in section 7. In `tests/RemoteTests.hs`, `describe "Core model"` of the
+remote session suite; the tests with chat clients run with the model store open, in `withModelStore`, and with
+compression on both sides:
 
 | Checks | Test |
 |---|---|
-| the phone's data | `remoteHostDataTest`: a poll before the initial data answered with no update at the end of its wait; the initial data of the active user, the hidden users and the totals, recorded as sent; a poll without a change answered with no update; after a new contact, an update of the totals only, and the sent totals equal to the agent's; after a new active user, updates of the active user, the hidden users and the totals, in this order |
-| bytes | `remoteUpdateBytesTest`: a poll, and an update of the totals of two users, each at most 512 bytes encrypted, with and without compression |
+| the phone's answers | `remotePhoneRequestsTest`: the initial data of the active user and the hidden users, with the events queued before it cleared; the totals of user 1 at once for empty totals given; a request with the current totals still waiting after 100 ms, and answered once a new contact changes them; events queued by the controller's queue, taken by a poll in their order |
+| bytes | `remoteTotalsBytesTest`: a totals request and its reply, with the totals of two users, each at most 512 bytes encrypted, with and without compression |
 | the phone's totals in the desktop's cell | `remoteModelSubsTotalTest`: the phone's totals with the zone of remote host 1 in the cell through a new contact, a switch to the desktop's own profiles and back, a deleted contact, and a switch of the active user to a hidden one and back, and the desktop's own totals with the zone 0 in the cell while its profiles are shown and after the session's stop |
 | latency | `remoteModelLatencyTest`: the time from the phone's change, sampled every 100 µs, to the desktop's cell; 20 changes of a hidden user's visibility by commands and 20 changes of the subscriptions by an address created and deleted, each made after a quiet second, when no pause of either side runs; a burst of 21 address changes made back to back: the writes to the cell, their intervals, and the time from the burst's end to its last change in the cell; 20 switches of the zone, from the command to the zone's totals in the cell; the session's start, from the desktop's output "connected" to the phone's totals in the cell; median, 95th percentile and maximum printed |

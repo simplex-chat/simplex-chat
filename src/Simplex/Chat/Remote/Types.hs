@@ -21,7 +21,6 @@ import Data.Int (Int64)
 import qualified Data.Map.Strict as M
 import Data.Text (Text)
 import Data.Word (Word16, Word32)
-import Simplex.Chat.Remote.API (HostData)
 import Simplex.Chat.Remote.AppVersion
 import Simplex.Chat.Types (BoolDef, verificationCode)
 import qualified Simplex.Messaging.Crypto as C
@@ -41,7 +40,7 @@ data RemoteHostClient = RemoteHostClient
     encryption :: RemoteCrypto,
     encryptHostFiles :: Bool,
     storePath :: FilePath,
-    hostData :: TVar (Maybe HostData)
+    modelEventsStarted :: TVar Bool
   }
 
 data RemoteCrypto = RemoteCrypto
@@ -116,7 +115,7 @@ data RemoteHostSession
         tls :: TLS 'TServer,
         rhClient :: RemoteHostClient,
         pollAction :: Async (),
-        updatesAction :: Async (),
+        modelEventsAction :: Async (),
         storePath :: FilePath
       }
 

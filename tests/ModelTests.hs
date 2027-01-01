@@ -1,4 +1,5 @@
 {-# LANGUAGE CPP #-}
+{-# LANGUAGE FlexibleInstances #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedStrings #-}
@@ -9,11 +10,12 @@ import ChatClient (TestCC (..), testChat2, testChat3)
 import ChatTests.DBUtils (TestParams)
 import ChatTests.Utils (aliceProfile, bobProfile, c_chat_model_pass_begin, c_chat_model_pass_end, c_chat_model_unobserve, cathProfile, connectUsers, it, modelObserve, modelPass, modelSubsTotal, modelZonedPass, peekSubsTotal, shouldEventuallyReturn, startWithModel, withModelStore, writeApiFixture, (##>), (<##), (<###))
 import Control.Concurrent (threadDelay)
-import Control.Concurrent.Async (async, asyncBound, poll, wait)
-import Control.Concurrent.STM (readTVarIO)
+import Control.Concurrent.Async (async, asyncBound, poll, wait, withAsync)
+import Control.Concurrent.STM (TVar, atomically, check, modifyTVar', newTVarIO, readTVar, readTVarIO, retry, stateTVar, writeTVar)
 import Control.Exception (bracket_, throwIO)
 import Control.Monad (foldM_, forM, forM_, unless, when)
-import Control.Monad.Reader (runReaderT)
+import Control.Monad.IO.Class (liftIO)
+import Control.Monad.Reader (ReaderT, ask, runReaderT)
 import Data.Aeson ((.=))
 import qualified Data.Aeson as J
 import qualified Data.ByteString as B
@@ -23,6 +25,7 @@ import qualified Data.ByteString.Unsafe as BU
 import Data.Functor (($>))
 import Data.IORef (modifyIORef', newIORef, readIORef, writeIORef)
 import Data.Int (Int64)
+import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as M
 import Data.Maybe (fromMaybe, isJust, isNothing)
 import qualified Data.Set as S
@@ -34,13 +37,12 @@ import Foreign.Marshal.Array (withArray)
 import Foreign.Marshal.Utils (copyBytes)
 import Foreign.Ptr (Ptr, castPtr, plusPtr)
 import Foreign.Storable (peek, peekByteOff, pokeByteOff)
-import Simplex.Chat.Controller (ChatCommand (GetAgentSubsTotal), ChatController (..), ChatResponse (CRAgentSubsTotal), ModelWriters (..))
-import Simplex.Chat.Library.Commands (execChatCommand')
-import Simplex.Chat.Model
-import Simplex.Chat.Model.Types
+import Simplex.Chat.Controller (ChatController (..), CoreUI (..), ownInitialData, ownSubsTotals)
+import Simplex.Chat.Interface (CoreApi (..), CoreEvents (..), InitialData (..), SubsTotal (..), Zone)
 import Simplex.Chat.Remote.Types (RemoteHostId)
-import Simplex.Chat.Types (User (..))
+import Simplex.Chat.UI
 import Simplex.Messaging.Agent.Client (SMPServerSubs (..))
+import Simplex.Messaging.Agent.Protocol (UserId)
 import Test.Hspec hiding (it)
 import qualified Test.Hspec as Hspec
 #if defined(linux_HOST_OS)
@@ -75,6 +77,11 @@ modelTests = do
     Hspec.it "writes the totals with zero padding, drops an equal write, retries a busy write with a doubling pause, and writes the zone" testPutSubsTotal
   describe "app fixtures" $
     Hspec.it "subscription totals recorded for the apps" testSubsTotalFixture
+  describe "core-ui" $ do
+    Hspec.it "applies a zone's events that arrive before its initial data after it" testEventsBeforeInitialData
+    Hspec.it "writes the shown zone's totals from its state at a switch, requesting each zone's initial data once" testShownZoneSwitch
+    Hspec.it "repeats a failed request after a pause" testRequestRetried
+    Hspec.it "ends a zone's loop at the zone's end, and requests its initial data again when it starts again" testZoneRestart
 
 modelChatTests :: SpecWith TestParams
 modelChatTests = around_ withModelStore $ describe "writer" $ do
@@ -117,7 +124,7 @@ testOneWriter =
     modelSubsTotal `shouldEventuallyReturn` Just (Nothing, t)
     c_chat_model_open rootTypeCount `shouldReturn` (-1)
     startWithModel bob
-    writersStarted bob `shouldReturn` False
+    modelRunning bob `shouldEventuallyReturn` False
     connectUsers alice bob
     connectUsers bob cath
     alice ##> "/_stop"
@@ -129,7 +136,7 @@ testOneWriter =
     t' <- agentSubsTotal bob
     ssActive (subs t') `shouldBe` 2
     modelSubsTotal `shouldEventuallyReturn` Just (Nothing, t')
-    writersStarted bob `shouldReturn` True
+    modelRunning bob `shouldReturn` True
 
 testWriterError :: HasCallStack => TestParams -> IO ()
 testWriterError =
@@ -139,8 +146,8 @@ testWriterError =
     modelSubsTotal `shouldEventuallyReturn` Just (Nothing, t)
     c_chat_model_close
     connectUsers alice bob
-    writersRunning alice `shouldEventuallyReturn` False
-    writersStarted alice `shouldReturn` True
+    modelRunning alice `shouldEventuallyReturn` False
+    modelStarted alice `shouldReturn` True
     alice ##> "/_stop"
     alice <## "chat stopped"
     alice ##> "/_start main=on model=on"
@@ -150,18 +157,15 @@ testWriterError =
     modelSubsTotal `shouldEventuallyReturn` Just (Nothing, t')
 
 agentSubsTotal :: TestCC -> IO SubsTotal
-agentSubsTotal TestCC {chatController = cc@ChatController {currentUser}} = do
-  Just User {userId} <- readTVarIO currentUser
-  Right (CRAgentSubsTotal _ s sess) <- execChatCommand' (GetAgentSubsTotal userId) 0 `runReaderT` cc
-  pure $ SubsTotal s sess
+agentSubsTotal TestCC {chatController = cc} = atomically $ countedSubsTotal <$> ownInitialData cc <*> ownSubsTotals cc
 
-writersStarted :: TestCC -> IO Bool
-writersStarted TestCC {chatController = ChatController {modelWriters}} = isJust <$> readTVarIO modelWriters
+modelStarted :: TestCC -> IO Bool
+modelStarted TestCC {chatController = ChatController {coreUI}} = isJust <$> readTVarIO coreUI
 
-writersRunning :: TestCC -> IO Bool
-writersRunning TestCC {chatController = ChatController {modelWriters}} =
-  readTVarIO modelWriters >>= \case
-    Just (ModelWriters ws) -> all isNothing <$> mapM poll ws
+modelRunning :: TestCC -> IO Bool
+modelRunning TestCC {chatController = ChatController {coreUI}} =
+  readTVarIO coreUI >>= \case
+    Just CoreUI {uiRunner} -> isNothing <$> poll uiRunner
     Nothing -> pure False
 
 stateW, stateR, stateC, stateO :: CInt
@@ -480,6 +484,97 @@ testSubsTotalFixture = withOpenStore rootTypeCount $ do
     ]
   where
     base64 = decodeLatin1 . B64.encode
+
+testEventsBeforeInitialData :: IO ()
+testEventsBeforeInitialData = withModelStore $ do
+  ui <- newUIController
+  core <- newFakeCore
+  withAsync (runReaderT (runReaderT runUI ui) core) $ \_ -> do
+    atomically $ do
+      onUserHidden ui Nothing 2 True
+      onActiveUser ui Nothing (Just 1)
+    answerZone core Nothing (InitialData (Just 2) (M.fromList [(1, False), (2, False)])) (M.fromList [(1, total 3), (2, total 5)])
+    modelSubsTotal `shouldEventuallyReturn` Just (Nothing, total 3)
+
+testShownZoneSwitch :: IO ()
+testShownZoneSwitch = withModelStore $ do
+  ui <- newUIController
+  core@FakeCore {initialRequests} <- newFakeCore
+  let users = InitialData (Just 1) (M.fromList [(1, False)])
+  answerZone core Nothing users (M.fromList [(1, total 3)])
+  answerZone core (Just 7) users (M.fromList [(1, total 5)])
+  withAsync (runReaderT (runReaderT runUI ui) core) $ \_ -> do
+    modelSubsTotal `shouldEventuallyReturn` Just (Nothing, total 3)
+    atomically $ onZoneStarted ui (Just 7) >> onShownZone ui (Just 7)
+    modelSubsTotal `shouldEventuallyReturn` Just (Just 7, total 5)
+    atomically $ onShownZone ui Nothing
+    modelSubsTotal `shouldEventuallyReturn` Just (Nothing, total 3)
+    atomically $ onShownZone ui (Just 7)
+    modelSubsTotal `shouldEventuallyReturn` Just (Just 7, total 5)
+    readTVarIO initialRequests `shouldReturn` M.fromList [(Nothing, 1), (Just 7, 1)]
+
+testRequestRetried :: IO ()
+testRequestRetried = withModelStore $ do
+  ui <- newUIController
+  core@FakeCore {failures, initialRequests} <- newFakeCore
+  atomically $ writeTVar failures 1
+  answerZone core Nothing (InitialData (Just 1) (M.fromList [(1, False)])) (M.fromList [(1, total 3)])
+  withAsync (runReaderT (runReaderT runUI ui) core) $ \_ -> do
+    modelSubsTotal `shouldEventuallyReturn` Just (Nothing, total 3)
+    readTVarIO initialRequests `shouldReturn` M.fromList [(Nothing, 2)]
+
+testZoneRestart :: IO ()
+testZoneRestart = withModelStore $ do
+  ui <- newUIController
+  core@FakeCore {initialRequests, subsRequests} <- newFakeCore
+  let users = InitialData (Just 1) (M.fromList [(1, False)])
+  answerZone core Nothing users (M.fromList [(1, total 3)])
+  answerZone core (Just 7) users (M.fromList [(1, total 5)])
+  withAsync (runReaderT (runReaderT runUI ui) core) $ \_ -> do
+    atomically $ onZoneStarted ui (Just 7) >> onShownZone ui (Just 7)
+    modelSubsTotal `shouldEventuallyReturn` Just (Just 7, total 5)
+    atomically $ onZoneEnded ui (Just 7) >> onShownZone ui Nothing
+    modelSubsTotal `shouldEventuallyReturn` Just (Nothing, total 3)
+    threadDelay 100000
+    requested <- M.lookup (Just 7) <$> readTVarIO subsRequests
+    answerZone core (Just 7) users (M.fromList [(1, total 6)])
+    threadDelay 300000
+    M.lookup (Just 7) <$> readTVarIO subsRequests `shouldReturn` requested
+    atomically $ onZoneStarted ui (Just 7) >> onShownZone ui (Just 7)
+    modelSubsTotal `shouldEventuallyReturn` Just (Just 7, total 6)
+    readTVarIO initialRequests `shouldReturn` M.fromList [(Nothing, 1), (Just 7, 2)]
+
+data FakeCore = FakeCore
+  { answers :: TVar (Map Zone (InitialData, Map UserId SubsTotal)),
+    failures :: TVar Int,
+    initialRequests :: TVar (Map Zone Int),
+    subsRequests :: TVar (Map Zone Int)
+  }
+
+instance CoreApi (ReaderT FakeCore IO) where
+  initialData zone = do
+    FakeCore {answers, failures, initialRequests} <- ask
+    liftIO $ do
+      failed <- atomically $ do
+        modifyTVar' initialRequests $ M.insertWith (+) zone 1
+        stateTVar failures $ \n -> (n > 0, max 0 $ n - 1)
+      when failed $ throwIO $ userError "initial data failed"
+      atomically $ M.lookup zone <$> readTVar answers >>= maybe retry (pure . fst)
+  userSubsTotals zone known = do
+    FakeCore {answers, subsRequests} <- ask
+    liftIO . atomically $ do
+      totals <- M.lookup zone <$> readTVar answers >>= maybe retry (pure . snd)
+      check $ totals /= known
+      totals <$ modifyTVar' subsRequests (M.insertWith (+) zone 1)
+
+newFakeCore :: IO FakeCore
+newFakeCore = FakeCore <$> newTVarIO M.empty <*> newTVarIO 0 <*> newTVarIO M.empty <*> newTVarIO M.empty
+
+answerZone :: FakeCore -> Zone -> InitialData -> Map UserId SubsTotal -> IO ()
+answerZone FakeCore {answers} zone d totals = atomically $ modifyTVar' answers $ M.insert zone (d, totals)
+
+total :: Int -> SubsTotal
+total n = SubsTotal (SMPServerSubs n 0) True
 
 withOpenStore :: Word32 -> IO a -> IO a
 withOpenStore n = withModelStore . bracket_ (c_chat_model_open n `shouldReturn` 0) c_chat_model_close

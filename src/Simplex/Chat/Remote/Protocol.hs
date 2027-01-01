@@ -81,7 +81,7 @@ data RemoteResponse
   | RRFile {fileSize :: Word32, fileDigest :: FileDigest} -- provides attachment , fileDigest :: FileDigest
   | RRProtocolError {remoteProcotolError :: RemoteProtocolError} -- The protocol error happened on the server side
   | RRResponse {response :: RRResult RemoteReply}
-  | RRUpdate {update :: [DataUpdate]}
+  | RREvent {events :: [ModelEvent]}
   deriving (Show)
 
 data RRResult r
@@ -119,7 +119,7 @@ mkRemoteHostClient httpClient sessionKeys sessionCode storePath HostAppInfo {enc
   let HostSessKeys {chainKeys, idPrivKey, sessPrivKey} = sessionKeys
       signatures = RSSign {idPrivKey, sessPrivKey}
   encryption <- mkRemoteCrypto sessionCode chainKeys signatures $ isTrue compression
-  hostData <- newTVarIO Nothing
+  modelEventsStarted <- newTVarIO False
   pure
     RemoteHostClient
       { hostEncoding = encoding,
@@ -128,7 +128,7 @@ mkRemoteHostClient httpClient sessionKeys sessionCode storePath HostAppInfo {enc
         encryption,
         encryptHostFiles = encryptFiles,
         storePath,
-        hostData
+        modelEventsStarted
       }
 
 mkCtrlRemoteCrypto :: CtrlSessKeys -> SessionCode -> Maybe CtrlAppInfo -> CM RemoteCrypto
@@ -185,10 +185,10 @@ remoteRequest c req =
     RRResponse {response} -> pure $ resultToEither response
     r -> badResponse r
 
-remoteGet :: RemoteHostClient -> Int -> ExceptT RemoteProtocolError IO [DataUpdate]
+remoteGet :: RemoteHostClient -> Int -> ExceptT RemoteProtocolError IO [ModelEvent]
 remoteGet c ms =
   sendRemoteCommand' c Nothing RCGet {wait = ms} >>= \case
-    RRUpdate {update} -> pure update
+    RREvent {events} -> pure events
     r -> badResponse r
 
 -- TODO validate there is no attachment in response

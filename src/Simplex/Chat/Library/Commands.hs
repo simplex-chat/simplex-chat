@@ -73,13 +73,13 @@ import Simplex.Chat.Controller
 import Simplex.Chat.Delivery (DeliveryJobScope (..), DeliveryJobSpec (..), DeliveryWorkerScope (..))
 import Simplex.Chat.Files
 import Simplex.Chat.Image (cropToSquare, decodeResizable, resizeImageDataUri)
+import Simplex.Chat.Interface (CoreEvents (..))
 import Simplex.Chat.Markdown
 import Simplex.Chat.Messages
 import Simplex.Chat.Messages.Batch (encodeBatchElement)
 import Simplex.Chat.Messages.CIContent
 import Simplex.Chat.Messages.CIContent.Events
 import Simplex.Chat.Model
-import Simplex.Chat.Model.Types
 import Simplex.Chat.Operators
 import Simplex.Chat.Options
 import Simplex.Chat.PaymentService (AppleTransactionFacts (..), ServicePayment (..), appleTransactionFacts, appleTransactionRef, googlePurchaseRef)
@@ -502,8 +502,8 @@ processChatCommand cxt nm = \case
       createNoteFolder db user
       createPresetContactCards db user `catchAllErrors` \_ -> pure ()
       pure user
-    atomically . writeTVar u $ Just user
-    chatModifyVar usersHidden $ uncurry M.insert (hiddenEntry user)
+    setUserHidden user
+    setCurrentUser $ Just user
     pure $ CRActiveUser user
     where
       createPresetContactCards :: DB.Connection -> User -> ExceptT StoreError IO ()
@@ -542,7 +542,7 @@ processChatCommand cxt nm = \case
     user' <- privateGetUser userId'
     validateUserPassword_ user_ user' viewPwd_
     user'' <- withFastStore' (`setActiveUser` user')
-    chatWriteVar currentUser $ Just user''
+    setCurrentUser $ Just user''
     pure $ CRActiveUser user''
   SetActiveUser uName viewPwd_ -> do
     tryAllErrors (withFastStore (`getUserIdByName` uName)) >>= \case
@@ -3864,10 +3864,6 @@ processChatCommand cxt nm = \case
         CLBadgeUser uId -> "BadgeUser " <> tshow uId
         CLUserProfile -> "UserProfile"
   DebugEvent event -> toView event >> ok_
-  GetAgentSubsTotal userId -> withUserId userId $ \user -> do
-    cc <- ask
-    SubsTotal subsTotal hasSession <- atomically $ currentSubsTotal cc (Just $ aUserId user)
-    pure $ CRAgentSubsTotal user subsTotal hasSession
   GetAgentServersSummary userId -> withUserId userId $ \user -> do
     agentServersSummary <- lift $ withAgent' getAgentServersSummary
     withStore' $ \db -> do
@@ -4584,12 +4580,25 @@ processChatCommand cxt nm = \case
       | userId == userId' = do
           asks currentUser >>= atomically . (`writeTVar` Just user')
           withFastStore' (`updateUserPrivacy` user')
-          chatModifyVar usersHidden $ uncurry M.insert (hiddenEntry user')
+          setUserHidden user'
           pure $ CRUserPrivacy {user = user', updatedUser = user'}
       | otherwise = do
           withFastStore' (`updateUserPrivacy` user')
-          chatModifyVar usersHidden $ uncurry M.insert (hiddenEntry user')
+          setUserHidden user'
           pure $ CRUserPrivacy {user, updatedUser = user'}
+    setCurrentUser :: Maybe User -> CM ()
+    setCurrentUser user_ = do
+      cc@ChatController {currentUser} <- ask
+      atomically $ writeTVar currentUser user_ >> onActiveUser (Frontends cc) Nothing (aUserId <$> user_)
+    setUserHidden :: User -> CM ()
+    setUserHidden user = do
+      cc@ChatController {usersHidden} <- ask
+      let (uId, hidden) = hiddenEntry user
+      atomically $ modifyTVar' usersHidden (M.insert uId hidden) >> onUserHidden (Frontends cc) Nothing uId hidden
+    deleteUserHidden :: User -> CM ()
+    deleteUserHidden user = do
+      cc@ChatController {usersHidden} <- ask
+      atomically $ modifyTVar' usersHidden (M.delete $ aUserId user) >> onUserDeleted (Frontends cc) Nothing (aUserId user)
     checkDeleteChatUser :: User -> CM ()
     checkDeleteChatUser user@User {userId} = do
       users <- withFastStore' getUsers
@@ -4604,8 +4613,8 @@ processChatCommand cxt nm = \case
           e@(ChatErrorAgent NO_USER _ _) -> eToView e
           e -> throwError e
       withFastStore' (`deleteUserRecord` user)
-      chatModifyVar usersHidden $ M.delete (aUserId user)
-      when (activeUser user) $ chatWriteVar currentUser Nothing
+      deleteUserHidden user
+      when (activeUser user) $ setCurrentUser Nothing
       ok_
     updateChatSettings :: ChatName -> (ChatSettings -> ChatSettings) -> CM ChatResponse
     updateChatSettings (ChatName cType name) updateSettings = withUser $ \user -> do
@@ -7305,7 +7314,6 @@ chatCommandP =
       ("/version" <|> "/v") $> ShowVersion,
       "/debug locks" $> DebugLocks,
       "/debug event " *> (DebugEvent <$> jsonP),
-      "/get subs total " *> (GetAgentSubsTotal <$> A.decimal),
       "/get servers summary " *> (GetAgentServersSummary <$> A.decimal),
       "/reset servers stats" $> ResetAgentServersStats,
       "/get subs" $> GetAgentSubs,
