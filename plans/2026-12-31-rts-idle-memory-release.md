@@ -17,7 +17,7 @@ for all targets; this branch pins it.
 - RTS option `--return-unused-memory=<secs>`: the runtime releases the pages of the free block groups
   and of the empty nursery blocks, whole OS pages only (16 KiB on iOS), so that later writes get zero-filled pages:
   MADV_DONTNEED on Linux and Android, a new anonymous mapping over the range (mmap MAP_FIXED) on iOS and macOS,
-  nothing on other systems.
+  nothing on other systems. A failed mapping stops the runtime, as a failed commit does.
   On iOS and macOS, MADV_FREE_REUSABLE would keep written pages out of the footprint until MADV_FREE_REUSE;
   stock GHC's MADV_FREE keeps them in the footprint until the system reclaims them.
 
