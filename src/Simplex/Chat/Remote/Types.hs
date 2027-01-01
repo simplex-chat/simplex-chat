@@ -21,7 +21,7 @@ import Data.Int (Int64)
 import qualified Data.Map.Strict as M
 import Data.Text (Text)
 import Data.Word (Word16, Word32)
-import Simplex.Chat.Remote.API (ACallValue, ADataCall, RemoteRequest)
+import Simplex.Chat.Remote.API (DataCall, DataValue, RemoteRequest)
 import Simplex.Chat.Remote.AppVersion
 import Simplex.Chat.Types (BoolDef, verificationCode)
 import qualified Simplex.Messaging.Crypto as C
@@ -41,18 +41,18 @@ data RemoteHostClient = RemoteHostClient
     encryption :: RemoteCrypto,
     encryptHostFiles :: Bool,
     storePath :: FilePath,
-    callReplicas :: TM.TMap ADataCall CallReplica,
-    callRequests :: TQueue (RemoteRequest ())
+    callReplicas :: TM.TMap DataCall CallReplica,
+    callRequests :: TQueue RemoteRequest
   }
 
 data CallReplica = CallReplica
-  { replicaValue :: TVar (Maybe ACallValue),
+  { replicaValue :: TVar (Maybe DataValue),
     replicaReaders :: TVar Int
   }
 
 data RemoteObservation = RemoteObservation
-  { observers :: TVar (Maybe (M.Map ADataCall (Async ()))),
-    pendingValues :: TM.TMap ADataCall ACallValue
+  { observers :: TVar (Maybe (M.Map DataCall (Async ()))),
+    pendingValues :: TM.TMap DataCall DataValue
   }
 
 data RemoteCrypto = RemoteCrypto

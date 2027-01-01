@@ -70,7 +70,7 @@ data RemoteCommand
   | -- local file encryption is determined by the host, but can be overridden for videos
     RCStoreFile {fileName :: String, fileSize :: Word32, fileDigest :: FileDigest} -- requires attachment
   | RCGetFile {file :: RemoteFile}
-  | RCRequest {request :: ARemoteRequest}
+  | RCRequest {request :: RemoteRequest}
   | RCGet {wait :: Int}
   deriving (Show)
 
@@ -80,8 +80,8 @@ data RemoteResponse
   | RRFileStored {filePath :: String}
   | RRFile {fileSize :: Word32, fileDigest :: FileDigest} -- provides attachment , fileDigest :: FileDigest
   | RRProtocolError {remoteProcotolError :: RemoteProtocolError} -- The protocol error happened on the server side
-  | RRResponse {response :: J.Value}
-  | RRUpdate {update :: [ACallValue]}
+  | RRResponse {response :: RRResult RemoteReply}
+  | RRUpdate {update :: [(DataCall, DataValue)]}
   deriving (Show)
 
 data RRResult r
@@ -181,13 +181,13 @@ remoteGetFile c destDir rf@RemoteFile {fileSource = CryptoFile {filePath}} =
       receiveEncryptedFile rfKN getChunk fileSize fileDigest localPath
     (_, _, r) -> badResponse r
 
-remoteRequest :: (ToJSON r, FromJSON r) => RemoteHostClient -> RemoteRequest r -> ExceptT RemoteProtocolError IO r
+remoteRequest :: RemoteHostClient -> RemoteRequest -> ExceptT RemoteProtocolError IO (Either ChatError RemoteReply)
 remoteRequest c req =
-  sendRemoteCommand' c Nothing RCRequest {request = ARemoteRequest req} >>= \case
-    RRResponse {response} -> liftEitherWith RPEInvalidJSON $ JT.parseEither J.parseJSON response
+  sendRemoteCommand' c Nothing RCRequest {request = req} >>= \case
+    RRResponse {response} -> pure $ resultToEither response
     r -> badResponse r
 
-remoteGet :: RemoteHostClient -> Int -> ExceptT RemoteProtocolError IO [ACallValue]
+remoteGet :: RemoteHostClient -> Int -> ExceptT RemoteProtocolError IO [(DataCall, DataValue)]
 remoteGet c ms =
   sendRemoteCommand' c Nothing RCGet {wait = ms} >>= \case
     RRUpdate {update} -> pure update

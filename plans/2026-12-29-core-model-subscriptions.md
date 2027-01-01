@@ -555,8 +555,12 @@ runModelWriter = \case
     liftIO $ followChanges cc (readSubsTotal cc) (uncurry $ writeSubsTotal 0) `E.catch` (\(e :: E.SomeException) -> logError $ "model writer stopped: " <> tshow e)
 
 readSubsTotal :: ChatController -> StateT CallsRead STM (Maybe RemoteHostId, SubsTotal)   -- the zone, then the totals
-readSubsTotal cc@ChatController {currentRemoteHost} =
-  (,) <$> lift (readTVar currentRemoteHost) <*> (callData cc =<< subsTotalCall <$> callData cc DCActiveUser <*> callData cc DCHiddenUsers)
+readSubsTotal cc@ChatController {currentRemoteHost} = do
+  rhId_ <- lift $ readTVar currentRemoteHost
+  activeId <- lift . activeUserValue =<< callData cc DCActiveUser
+  hidden <- lift . hiddenUsersValue =<< callData cc DCHiddenUsers
+  total <- lift . subsTotalValue =<< callData cc (subsTotalCall activeId hidden)
+  pure (rhId_, total)
 
 followChanges :: Eq a => ChatController -> StateT CallsRead STM a -> (a -> IO ()) -> IO ()
 followChanges cc@ChatController {currentRemoteHost} source write = follow Nothing S.empty
@@ -587,9 +591,11 @@ writeSubsTotal eid rhId_ SubsTotal {subs = SMPServerSubs {ssActive, ssPending}, 
       when (r == 0) $ threadDelay pause >> tryPut (min 16000 $ 2 * pause)
 
 currentSubsTotal :: ChatController -> Maybe UserId -> STM SubsTotal
-currentSubsTotal cc activeId = callLocal cc . subsTotalCall activeId =<< callLocal cc DCHiddenUsers
+currentSubsTotal cc activeId = do
+  hidden <- hiddenUsersValue =<< callLocal cc DCHiddenUsers
+  subsTotalValue =<< callLocal cc (subsTotalCall activeId hidden)
 
-subsTotalCall :: Maybe UserId -> Map UserId Bool -> DataCall SubsTotal
+subsTotalCall :: Maybe UserId -> Map UserId Bool -> DataCall
 subsTotalCall activeId = DCSubsTotal . countedUserIds activeId
 
 countedUserIds :: Maybe UserId -> Map UserId Bool -> Set UserId
@@ -1457,66 +1463,76 @@ sequenceDiagram
 
 ```haskell
 -- src/Simplex/Chat/Remote/API.hs, new module
-data DataCall a where                                   -- a function of the data API with its arguments
-  DCActiveUser :: DataCall (Maybe UserId)
-  DCHiddenUsers :: DataCall (Map UserId Bool)
-  DCSubsTotal :: Set UserId -> DataCall SubsTotal
+data DataCall                                           -- a function of the data API with its arguments
+  = DCActiveUser
+  | DCHiddenUsers
+  | DCSubsTotal {userIds :: Set UserId}
+  deriving (Eq, Ord, Show)
 
-data ADataCall = forall a. ADataCall (DataCall a)       -- Eq, Ord and JSON by explicit cases
-data ACallValue = forall a. ACallValue (DataCall a) a   -- Show and JSON through withCallResult
+data DataValue                                          -- the result of a call
+  = DVActiveUser {activeUserId :: Maybe UserId}
+  | DVHiddenUsers {hiddenUsers :: Map UserId Bool}
+  | DVSubsTotal {subsTotal :: SubsTotal}
+  deriving (Eq, Show)
 
-withCallResult :: DataCall a -> ((Eq a, Show a, ToJSON a, FromJSON a) => r) -> r
+data RemoteRequest
+  = RQObserve {call :: DataCall}
+  | RQDrop {call :: DataCall}
+  deriving (Show)
 
-data RemoteRequest r where
-  RQObserve :: ADataCall -> RemoteRequest ()
-  RQDrop :: ADataCall -> RemoteRequest ()
-
-data ARemoteRequest = forall r. ToJSON r => ARemoteRequest (RemoteRequest r)
+data RemoteReply
+  = RPObserving
+  | RPDropped
+  deriving (Show)
 
 -- src/Simplex/Chat/Remote/Protocol.hs, new constructors and functions
-  | RCRequest {request :: ARemoteRequest}               -- RemoteCommand
+  | RCRequest {request :: RemoteRequest}                -- RemoteCommand
   | RCGet {wait :: Int}
-  | RRResponse {response :: J.Value}                    -- RemoteResponse
-  | RRUpdate {update :: [ACallValue]}
+  | RRResponse {response :: RRResult RemoteReply}       -- RemoteResponse
+  | RRUpdate {update :: [(DataCall, DataValue)]}
 
-remoteRequest :: (ToJSON r, FromJSON r) => RemoteHostClient -> RemoteRequest r -> ExceptT RemoteProtocolError IO r
-remoteGet :: RemoteHostClient -> Int -> ExceptT RemoteProtocolError IO [ACallValue]
+remoteRequest :: RemoteHostClient -> RemoteRequest -> ExceptT RemoteProtocolError IO (Either ChatError RemoteReply)
+remoteGet :: RemoteHostClient -> Int -> ExceptT RemoteProtocolError IO [(DataCall, DataValue)]
 
 -- src/Simplex/Chat/Remote/Types.hs
-    callReplicas :: TM.TMap ADataCall CallReplica,      -- RemoteHostClient, the desktop's replicas
-    callRequests :: TQueue (RemoteRequest ())           -- the requests for the session's thread
+    callReplicas :: TM.TMap DataCall CallReplica,       -- RemoteHostClient, the desktop's replicas
+    callRequests :: TQueue RemoteRequest                -- the requests for the session's thread
 
 data CallReplica = CallReplica
-  { replicaValue :: TVar (Maybe ACallValue),
+  { replicaValue :: TVar (Maybe DataValue),
     replicaReaders :: TVar Int                          -- the writers that hold the call
   }
 
 data RemoteObservation = RemoteObservation              -- the phone's, in RCSessionConnected (Controller.hs)
-  { observers :: TVar (Maybe (M.Map ADataCall (Async ()))),   -- Nothing after the server's end
-    pendingValues :: TM.TMap ADataCall ACallValue
+  { observers :: TVar (Maybe (M.Map DataCall (Async ()))),   -- Nothing after the server's end
+    pendingValues :: TM.TMap DataCall DataValue
   }
     updatesAction :: Async (),                          -- RHSessionConnected, after pollAction
 ```
 
-- JSON forms: a call is `{"type": "activeUser"}`, `{"type": "hiddenUsers"}` or
-  `{"type": "subsTotal", "userIds": [1, 2]}`; a request is `{"type": "observe", "call": ...}` or
-  `{"type": "drop", "call": ...}`; a value is `{"call": ..., "value": ...}`; the JSON of `SubsTotal` is derived
-  with `defaultJSON`. `RCRequest`, `RCGet`, `RRResponse` and `RRUpdate` are encoded by the derived instances of
-  `RemoteCommand` and `RemoteResponse`, as their other constructors.
-- The result of a request is sent as JSON in `RRResponse` and parsed by the desktop at the request's type.
+- JSON forms, derived with `taggedObjectJSON`: a call is `{"type": "activeUser"}`, `{"type": "hiddenUsers"}` or
+  `{"type": "subsTotal", "userIds": [1, 2]}`; a value is `{"type": "activeUser", "activeUserId": 1}`,
+  `{"type": "hiddenUsers", "hiddenUsers": {"1": false}}` or `{"type": "subsTotal", "subsTotal": ...}`;
+  a request is `{"type": "observe", "call": ...}` or `{"type": "drop", "call": ...}`;
+  a reply is `{"type": "observing"}` or `{"type": "dropped"}`; an update is a list of `[call, value]` pairs.
+  The JSON of `SubsTotal` is derived with `defaultJSON`. `RCRequest`, `RCGet`, `RRResponse` and `RRUpdate` are
+  encoded by the derived instances of `RemoteCommand` and `RemoteResponse`, as their other constructors.
+- The phone answers a request with `RRResponse`: its reply, or the error of a refused request, in `RRResult`,
+  as `RRChatResponse` answers a command. The types of the calls and of their results are plain sum types;
+  a writer reads each value with a function that matches its constructor (section 10.2).
 
 ### 10.2 The desktop
 
 ```haskell
 -- src/Simplex/Chat/Model.hs
-data SessionCall = SessionCall RemoteHostId SessionSeq ADataCall   -- a call in one session of a host
+data SessionCall = SessionCall RemoteHostId SessionSeq DataCall   -- a call in one session of a host
   deriving (Eq, Ord, Show)
 
 type CallsRead = Set SessionCall
 
 data CallNotObserved = CallNotObserved SessionCall
 
-callData :: ChatController -> DataCall a -> StateT CallsRead STM a
+callData :: ChatController -> DataCall -> StateT CallsRead STM DataValue
 callData cc@ChatController {currentRemoteHost} call =
   lift (readTVar currentRemoteHost) >>= \case
     Nothing -> lift $ callLocal cc call
@@ -1524,26 +1540,39 @@ callData cc@ChatController {currentRemoteHost} call =
       (sc, v) <- lift $ callReplica cc rhId call
       v <$ modify' (S.insert sc)
 
-callLocal :: ChatController -> DataCall a -> STM a
+callLocal :: ChatController -> DataCall -> STM DataValue
 callLocal ChatController {smpAgent, currentUser, usersHidden} = \case
-  DCActiveUser -> fmap aUserId <$> readTVar currentUser
-  DCHiddenUsers -> readTVar usersHidden
-  DCSubsTotal userIds -> uncurry SubsTotal <$> getAgentSubsTotal smpAgent (S.toList userIds)
+  DCActiveUser -> DVActiveUser . fmap aUserId <$> readTVar currentUser
+  DCHiddenUsers -> DVHiddenUsers <$> readTVar usersHidden
+  DCSubsTotal userIds -> DVSubsTotal . uncurry SubsTotal <$> getAgentSubsTotal smpAgent (S.toList userIds)
 
-callReplica :: ChatController -> RemoteHostId -> DataCall a -> STM (SessionCall, a)
+activeUserValue :: DataValue -> STM (Maybe UserId)
+activeUserValue = \case
+  DVActiveUser userId_ -> pure userId_
+  v -> unexpectedValue v
+
+hiddenUsersValue :: DataValue -> STM (Map UserId Bool)
+hiddenUsersValue = \case
+  DVHiddenUsers hidden -> pure hidden
+  v -> unexpectedValue v
+
+subsTotalValue :: DataValue -> STM SubsTotal
+subsTotalValue = \case
+  DVSubsTotal total -> pure total
+  v -> unexpectedValue v
+
+unexpectedValue :: DataValue -> STM a
+unexpectedValue v = throwSTM $ userError $ "unexpected data value: " <> show v
+
+callReplica :: ChatController -> RemoteHostId -> DataCall -> STM (SessionCall, DataValue)
 callReplica cc rhId call =
   connectedClient cc rhId >>= \case
     Nothing -> retry
     Just (sseq, RemoteHostClient {callReplicas}) -> do
-      let sc = SessionCall rhId sseq $ ADataCall call
-      TM.lookup (ADataCall call) callReplicas >>= \case
+      let sc = SessionCall rhId sseq call
+      TM.lookup call callReplicas >>= \case
         Nothing -> throwSTM $ CallNotObserved sc
-        Just CallReplica {replicaValue} ->
-          readTVar replicaValue >>= \case
-            Nothing -> retry
-            Just (ACallValue call' v) -> case testEquality call call' of
-              Just Refl -> pure (sc, v)
-              Nothing -> throwSTM $ userError $ "replica of " <> show call <> " holds the value of " <> show call'
+        Just CallReplica {replicaValue} -> readTVar replicaValue >>= maybe retry (\v -> pure (sc, v))
 
 sessionClient :: ChatController -> SessionCall -> STM (Maybe RemoteHostClient)   -- while the call's session lives
 
@@ -1563,8 +1592,13 @@ holdCalls cc held callsRead = do
   S.union callsRead . S.fromList <$> filterM (fmap isJust . sessionClient cc) (S.toList $ S.difference held replaced)
   where
     replaced = S.filter (\sc -> any (replaces sc) callsRead) $ S.difference held callsRead
-    replaces (SessionCall rhId sseq (ADataCall call)) (SessionCall rhId' sseq' (ADataCall call')) =
-      rhId == rhId' && sseq == sseq' && isJust (testEquality call call')
+    replaces (SessionCall rhId sseq call) (SessionCall rhId' sseq' call') =
+      rhId == rhId' && sseq == sseq' && sameFunction call call'
+    sameFunction call call' = case (call, call') of
+      (DCActiveUser, DCActiveUser) -> True
+      (DCHiddenUsers, DCHiddenUsers) -> True
+      (DCSubsTotal _, DCSubsTotal _) -> True
+      _ -> False
 ```
 
 The session's threads, in `startRemoteHost` of `src/Simplex/Chat/Remote.hs`; `cancelRemoteHost` cancels
@@ -1594,9 +1628,9 @@ error or a cancel:
               threadDelay pause
               getUpdates $ min 32000000 $ 2 * pause
             Left e -> throwError e
-        writeReplica v@(ACallValue call _) = TM.lookup (ADataCall call) callReplicas >>= mapM_ (\CallReplica {replicaValue} -> writeTVar replicaValue $ Just v)
+        writeReplica (call, v) = TM.lookup call callReplicas >>= mapM_ (\CallReplica {replicaValue} -> writeTVar replicaValue $ Just v)
     sendCallRequests rhId rhClient@RemoteHostClient {callRequests} =
-      liftRH rhId . forever $ atomically (readTQueue callRequests) >>= remoteRequest rhClient
+      forever $ atomically (readTQueue callRequests) >>= liftRH rhId . remoteRequest rhClient >>= liftEither
 ```
 
 ```mermaid
@@ -1628,12 +1662,13 @@ Every replica is removed with its session.
 - A transaction is aborted at its first call not observed, so calls are observed one per round trip: three at a
   session's start, `DCActiveUser`, `DCHiddenUsers` and `DCSubsTotal`, each an `RCRequest` round trip followed by
   its value in an `RCGet` response.
-- At a failed `RCRequest` the session is ended by `monitorUpdates`, with the error logged, so that no replica is left
-  without a value. The update poll ends the session in the same way at an error of decoding or of the protocol; at a
+- At a failed `RCRequest`, an error of the protocol or the error of a refused request in its `RRResponse`,
+  the session is ended by `monitorUpdates`, with the error logged, so that no replica is left without a value.
+  The update poll ends the session in the same way at an error of decoding or of the protocol; at a
   network error, `RPEHTTP2`, it logs the error and polls again after a pause of 1 s, doubled at each repeated error
   up to 32 s; the session is ended at a disconnection, as for the event poll.
-- A replica with the value of another call is an invariant violation: the writer's transaction is aborted with an
-  error in which the invariant is named, and the writer logs it and ends.
+- A value of another constructor than its call's, which only a faulty phone sends, aborts the writer's transaction
+  with an error that shows the value, and the writer logs it and ends.
 - `currentRemoteHost` is read in the writer's transaction, so the writer is woken at a switch of the shown host; at a
   session's end, `currentRemoteHost` is cleared in the transaction in which the session is removed
   (`cancelRemoteHostSession`).
@@ -1642,37 +1677,38 @@ Every replica is removed with its session.
 
 ```haskell
 -- src/Simplex/Chat/Remote.hs, handleRemoteCommand: RCSend, RCRecv, RCStoreFile and RCGetFile require an active user
-      RCRequest {request = ARemoteRequest req} -> processRemoteRequest observation req >>= lift . reply . RRResponse . J.toJSON
+      RCRequest {request = req} -> tryAllErrors (processRemoteRequest observation req) >>= lift . reply . RRResponse . eitherToResult
       RCGet {wait = time} -> lift . replyAfter $ RRUpdate <$> handleGet time pendingValues
 
-processRemoteRequest :: RemoteObservation -> RemoteRequest r -> CM r
+processRemoteRequest :: RemoteObservation -> RemoteRequest -> CM RemoteReply
 processRemoteRequest observation = \case
   RQObserve call -> do
     cc <- ask
     unlessM (liftIO $ observeCall cc observation call) $ throwError $ ChatErrorRemoteCtrl RCEBadState
-  RQDrop call -> liftIO $ dropCall observation call
+    pure RPObserving
+  RQDrop call -> RPDropped <$ liftIO (dropCall observation call)
 
-observeCall :: ChatController -> RemoteObservation -> ADataCall -> IO Bool
-observeCall cc RemoteObservation {observers, pendingValues} c@(ADataCall call) = do
+observeCall :: ChatController -> RemoteObservation -> DataCall -> IO Bool
+observeCall cc RemoteObservation {observers, pendingValues} call = do
   registered <- newEmptyTMVarIO
   mask_ $ do
     a <- asyncWithUnmask $ \unmask -> atomically (readTMVar registered) >>= observe unmask
     added <-
       atomically . stateTVar' observers $ \case
-        Just obs | M.notMember c obs -> (True, Just $ M.insert c a obs)
+        Just obs | M.notMember call obs -> (True, Just $ M.insert call a obs)
         obs_ -> (False, obs_)
     added <$ if added then atomically (putTMVar registered a) else uninterruptibleCancel a
   where
     observe unmask a =
-      unmask (forever $ withCallResult call (followChanges cc (lift $ callLocal cc call) $ \v -> atomically $ TM.insert c (ACallValue call v) pendingValues) `catchAny` restart)
-        `finally` atomically (modifyTVar' observers $ fmap $ M.update (\a' -> if a' == a then Nothing else Just a') c)
+      unmask (forever $ followChanges cc (lift $ callLocal cc call) (\v -> atomically $ TM.insert call v pendingValues) `catchAny` restart)
+        `finally` atomically (modifyTVar' observers $ fmap $ M.update (\a' -> if a' == a then Nothing else Just a') call)
     restart e = do
       logError $ "remote call observer failed: " <> tshow e
       threadDelay 1000000
 
-dropCall :: RemoteObservation -> ADataCall -> IO ()       -- the observer removed and cancelled, its pending value deleted
+dropCall :: RemoteObservation -> DataCall -> IO ()        -- the observer removed and cancelled, its pending value deleted
 stopObservers :: RemoteObservation -> IO ()               -- in `finally` of the HTTP/2 server: every observer cancelled
-handleGet :: Int -> TM.TMap ADataCall ACallValue -> IO [ACallValue]   -- every pending value, or none after the wait
+handleGet :: Int -> TM.TMap DataCall DataValue -> IO [(DataCall, DataValue)]   -- every pending value, or none after the wait
 ```
 
 - An observer evaluates its call with `followChanges` over `callLocal` and keeps the newest value in the pending map,
@@ -1687,8 +1723,8 @@ handleGet :: Int -> TM.TMap ADataCall ACallValue -> IO [ACallValue]   -- every p
   so it is registered before `RQObserve` is answered. At a synchronous exception the observer logs it and evaluates
   its call again after 1 s, from no value, so its first value is sent again and no replica stays stale for the
   session. An observer that stops, at a cancel, unregisters itself, unless another observer of its call replaced it.
-- `RQObserve` of a call observed, or after the server's end, is refused with `RCEBadState`; `RQDrop` of a call not
-  observed is answered with success.
+- `RQObserve` of a call observed, or after the server's end, is refused with `RCEBadState` in `RRResponse`;
+  `RQDrop` of a call not observed is answered with `RPDropped`.
 - The first value of an observation is sent through `RCGet`, as every later one.
 
 ### 10.4 The apps

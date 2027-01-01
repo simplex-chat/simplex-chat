@@ -30,11 +30,11 @@ import Simplex.Chat.Messages (CIFile (..), CIFileStatus (..), FileProtocol (..),
 import Simplex.Chat.Library.Commands (parseChatCommand)
 import qualified Simplex.Chat.Controller as Controller
 import Simplex.Chat.Mobile.File
-import Simplex.Chat.Model (callLocal, currentSubsTotal)
+import Simplex.Chat.Model (activeUserValue, callLocal, currentSubsTotal)
 import Simplex.Chat.Model.Types (SubsTotal (..))
 import Simplex.Chat.Protocol (MsgContent (MCFile, MCImage, MCText, MCVideo, MCVoice))
 import Simplex.Chat.Remote (dropCall, handleGet, observeCall, remoteFilesFolder, stopObservers, validRemoteFileName)
-import Simplex.Chat.Remote.API (ACallValue (..), ADataCall (..), DataCall (..))
+import Simplex.Chat.Remote.API (DataCall (..), DataValue (..))
 import Simplex.Chat.Remote.Protocol (RemoteCommand (RCGet), RemoteResponse (RRUpdate), encryptEncodeHTTP2Body, parseDecryptHTTP2Body, remoteStoreFile)
 import Simplex.Chat.Remote.Types
 import Simplex.Chat.Types (ImageData (..))
@@ -754,10 +754,10 @@ remoteObservationTest :: HasCallStack => TestParams -> IO ()
 remoteObservationTest =
   testChat3 aliceProfile bobProfile cathProfile $ \alice bob cath -> do
     let call = DCSubsTotal $ S.singleton 1
-        callJSON t = J.toJSON [ACallValue call t]
+        callValues t = [(call, DVSubsTotal t)]
     observation@RemoteObservation {observers, pendingValues} <- RemoteObservation <$> newTVarIO (Just M.empty) <*> TM.emptyIO
-    let observe = observeCall (chatController alice) observation $ ADataCall call
-        getObserver = readTVarIO observers >>= maybe (fail "The call should be observed") pure . (M.lookup (ADataCall call) =<<)
+    let observe = observeCall (chatController alice) observation call
+        getObserver = readTVarIO observers >>= maybe (fail "The call should be observed") pure . (M.lookup call =<<)
     observe `shouldReturn` True
     observe `shouldReturn` False
     length <$> handleGet 1000000 pendingValues `shouldReturn` 1
@@ -765,18 +765,18 @@ remoteObservationTest =
     connectUsers alice cath
     t <- agentSubsTotal alice
     ssActive (subs t) `shouldBe` 2
-    (J.toJSON . M.elems <$> readTVarIO pendingValues) `shouldEventuallyReturn` callJSON t
-    J.toJSON <$> handleGet 1000000 pendingValues `shouldReturn` callJSON t
+    (M.toList <$> readTVarIO pendingValues) `shouldEventuallyReturn` callValues t
+    handleGet 1000000 pendingValues `shouldReturn` callValues t
     length <$> handleGet 100000 pendingValues `shouldReturn` 0
     observer <- getObserver
     E.throwTo (asyncThreadId observer) $ userError "observer test"
-    J.toJSON <$> handleGet 3000000 pendingValues `shouldReturn` callJSON t
+    handleGet 3000000 pendingValues `shouldReturn` callValues t
     asyncThreadId <$> getObserver `shouldReturn` asyncThreadId observer
     cancel observer
     fmap M.keys <$> readTVarIO observers `shouldReturn` Just []
     observe `shouldReturn` True
-    J.toJSON <$> handleGet 1000000 pendingValues `shouldReturn` callJSON t
-    dropCall observation $ ADataCall call
+    handleGet 1000000 pendingValues `shouldReturn` callValues t
+    dropCall observation call
     fmap M.keys <$> readTVarIO observers `shouldReturn` Just []
     alice ##> "/d bob"
     alice <## "bob: contact is deleted"
@@ -794,7 +794,7 @@ remoteUpdateBytesTest =
     let desktopCrypto = rc {sessionCode = "0123456789abcdef0123456789abcdef", compression}
         phoneCrypto = desktopCrypto {signatures = RSVerify {idPubKey, sessPubKey}}
     pollBytes <- bodyBytes desktopCrypto $ J.encode $ RCGet 10000000
-    updateBytes <- bodyBytes phoneCrypto $ J.encode $ RRUpdate [ACallValue (DCSubsTotal $ S.fromList [1, 2]) (SubsTotal (SMPServerSubs 120 3) True)]
+    updateBytes <- bodyBytes phoneCrypto $ J.encode $ RRUpdate [(DCSubsTotal $ S.fromList [1, 2], DVSubsTotal $ SubsTotal (SMPServerSubs 120 3) True)]
     putStrLn $ "remote update bytes, compression " <> show compression <> ": poll " <> show pollBytes <> ", update " <> show updateBytes
     pollBytes `shouldSatisfy` (<= 512)
     updateBytes `shouldSatisfy` (<= 512)
@@ -854,7 +854,7 @@ remoteModelRefusedObservationTest = testRemote3 $ \compress mobile desktop bob -
   cellShows (Just 1) mobile 1
   observedCalls mobile desktop `shouldEventuallyReturn` subsTotalCalls [1]
   M.lookup (RHId 1) <$> readTVarIO (Controller.remoteHostSessions $ chatController desktop) >>= \case
-    Just (_, RHSessionConnected {rhClient = RemoteHostClient {callReplicas}}) -> atomically $ TM.delete (ADataCall DCHiddenUsers) callReplicas
+    Just (_, RHSessionConnected {rhClient = RemoteHostClient {callReplicas}}) -> atomically $ TM.delete DCHiddenUsers callReplicas
     _ -> fail "Host session 1 should be started"
   desktop <## "remote host 1 stopped"
   mobile <## "remote controller stopped"
@@ -879,7 +879,7 @@ remoteModelNoPollTest = testRemote3 $ \compress mobile desktop bob -> do
   t <- agentSubsTotal mobile
   ssActive (subs t) `shouldBe` 2
   RemoteObservation {pendingValues} <- phoneObservation mobile
-  (J.toJSON . M.elems <$> readTVarIO pendingValues) `shouldEventuallyReturn` J.toJSON [ACallValue (DCSubsTotal $ S.singleton 1) t]
+  (M.toList <$> readTVarIO pendingValues) `shouldEventuallyReturn` [(DCSubsTotal $ S.singleton 1, DVSubsTotal t)]
   fmap (ssActive . subs . snd) <$> modelSubsTotal `shouldReturn` Just 1
   stopMobile mobile desktop
 
@@ -932,7 +932,7 @@ remoteModelLatencyTest = testRemote4 $ \compress mobile desktop bob cath -> do
 cellShows :: HasCallStack => Maybe Int64 -> TestCC -> Int -> Expectation
 cellShows hostId_ cc n = ((\t c -> (ssActive $ subs t, c == Just (hostId_, t))) <$> agentSubsTotal cc <*> modelSubsTotal) `shouldEventuallyReturn` (n, True)
 
-observedCalls :: TestCC -> TestCC -> IO ([ADataCall], [ADataCall])
+observedCalls :: TestCC -> TestCC -> IO ([DataCall], [DataCall])
 observedCalls mobile desktop = (,) <$> phoneCalls <*> desktopCalls
   where
     phoneCalls =
@@ -944,10 +944,10 @@ observedCalls mobile desktop = (,) <$> phoneCalls <*> desktopCalls
         Just (_, RHSessionConnected {rhClient = RemoteHostClient {callReplicas}}) -> M.keys <$> readTVarIO callReplicas
         _ -> pure []
 
-subsTotalCalls :: [Int64] -> ([ADataCall], [ADataCall])
+subsTotalCalls :: [Int64] -> ([DataCall], [DataCall])
 subsTotalCalls userIds = (calls, calls)
   where
-    calls = [ADataCall DCActiveUser, ADataCall DCHiddenUsers, ADataCall $ DCSubsTotal $ S.fromList userIds]
+    calls = [DCActiveUser, DCHiddenUsers, DCSubsTotal $ S.fromList userIds]
 
 phoneObservation :: TestCC -> IO RemoteObservation
 phoneObservation mobile =
@@ -956,7 +956,7 @@ phoneObservation mobile =
     _ -> fail "Remote controller session should be connected"
 
 localSubsTotal :: TestCC -> IO SubsTotal
-localSubsTotal TestCC {chatController = cc} = atomically $ callLocal cc DCActiveUser >>= currentSubsTotal cc
+localSubsTotal TestCC {chatController = cc} = atomically $ callLocal cc DCActiveUser >>= activeUserValue >>= currentSubsTotal cc
 
 cellSettled :: Maybe Int64 -> TestCC -> IO Double
 cellSettled hostId_ cc = timeout 10000000 settle >>= maybe (fail "The cell should show the zone's totals in 10 seconds") pure

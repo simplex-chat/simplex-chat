@@ -267,10 +267,10 @@ startRemoteHost rh_ rcAddrPrefs_ port_ = do
               threadDelay pause
               getUpdates $ min 32000000 $ 2 * pause
             Left e -> throwError e
-        writeReplica v@(ACallValue call _) = TM.lookup (ADataCall call) callReplicas >>= mapM_ (\CallReplica {replicaValue} -> writeTVar replicaValue $ Just v)
+        writeReplica (call, v) = TM.lookup call callReplicas >>= mapM_ (\CallReplica {replicaValue} -> writeTVar replicaValue $ Just v)
     sendCallRequests :: RemoteHostId -> RemoteHostClient -> CM ()
     sendCallRequests rhId rhClient@RemoteHostClient {callRequests} =
-      liftRH rhId . forever $ atomically (readTQueue callRequests) >>= remoteRequest rhClient
+      forever $ atomically (readTQueue callRequests) >>= liftRH rhId . remoteRequest rhClient >>= liftEither
     httpError :: RemoteHostId -> HTTP2ClientError -> ChatError
     httpError rhId = ChatErrorRemoteHost (RHId rhId) . RHEProtocolError . RPEHTTP2 . tshow
 
@@ -560,7 +560,7 @@ handleRemoteCommand execCC encryption remoteOutputQ observation@RemoteObservatio
       RCRecv {wait = time} -> requireUser >> lift (liftIO (handleRecv time remoteOutputQ) >>= reply)
       RCStoreFile {fileName, fileSize, fileDigest} -> requireUser >> lift (handleStoreFile rfKN fileName fileSize fileDigest getNext >>= reply)
       RCGetFile {file} -> requireUser >>= \user -> handleGetFile user file replyWith
-      RCRequest {request = ARemoteRequest req} -> processRemoteRequest observation req >>= lift . reply . RRResponse . J.toJSON
+      RCRequest {request = req} -> tryAllErrors (processRemoteRequest observation req) >>= lift . reply . RRResponse . eitherToResult
       RCGet {wait = time} -> lift . replyAfter $ RRUpdate <$> handleGet time pendingValues
     reply :: RemoteResponse -> CM' ()
     reply = (`replyWith` \_ _ -> pure ())
@@ -648,32 +648,33 @@ handleGetFile User {userId} RemoteFile {userId = commandUserId, fileId, sent, fi
           encFile <- prepareEncryptedFile sfKN (CFHandle h Nothing, fileSize)
           liftIO $ sendEncryptedFile encFile send
 
-processRemoteRequest :: RemoteObservation -> RemoteRequest r -> CM r
+processRemoteRequest :: RemoteObservation -> RemoteRequest -> CM RemoteReply
 processRemoteRequest observation = \case
   RQObserve call -> do
     cc <- ask
     unlessM (liftIO $ observeCall cc observation call) $ throwError $ ChatErrorRemoteCtrl RCEBadState
-  RQDrop call -> liftIO $ dropCall observation call
+    pure RPObserving
+  RQDrop call -> RPDropped <$ liftIO (dropCall observation call)
 
-observeCall :: ChatController -> RemoteObservation -> ADataCall -> IO Bool
-observeCall cc RemoteObservation {observers, pendingValues} c@(ADataCall call) = do
+observeCall :: ChatController -> RemoteObservation -> DataCall -> IO Bool
+observeCall cc RemoteObservation {observers, pendingValues} call = do
   registered <- newEmptyTMVarIO
   mask_ $ do
     a <- asyncWithUnmask $ \unmask -> atomically (readTMVar registered) >>= observe unmask
     added <-
       atomically . stateTVar' observers $ \case
-        Just obs | M.notMember c obs -> (True, Just $ M.insert c a obs)
+        Just obs | M.notMember call obs -> (True, Just $ M.insert call a obs)
         obs_ -> (False, obs_)
     added <$ if added then atomically (putTMVar registered a) else uninterruptibleCancel a
   where
     observe unmask a =
-      unmask (forever $ withCallResult call (followChanges cc (lift $ callLocal cc call) $ \v -> atomically $ TM.insert c (ACallValue call v) pendingValues) `catchAny` restart)
-        `finally` atomically (modifyTVar' observers $ fmap $ M.update (\a' -> if a' == a then Nothing else Just a') c)
+      unmask (forever $ followChanges cc (lift $ callLocal cc call) (\v -> atomically $ TM.insert call v pendingValues) `catchAny` restart)
+        `finally` atomically (modifyTVar' observers $ fmap $ M.update (\a' -> if a' == a then Nothing else Just a') call)
     restart e = do
       logError $ "remote call observer failed: " <> tshow e
       threadDelay 1000000
 
-dropCall :: RemoteObservation -> ADataCall -> IO ()
+dropCall :: RemoteObservation -> DataCall -> IO ()
 dropCall RemoteObservation {observers, pendingValues} call = do
   a_ <-
     atomically . stateTVar' observers $ \case
@@ -685,12 +686,12 @@ dropCall RemoteObservation {observers, pendingValues} call = do
 stopObservers :: RemoteObservation -> IO ()
 stopObservers RemoteObservation {observers} = atomically (swapTVar observers Nothing) >>= mapM_ (mapM_ uninterruptibleCancel)
 
-handleGet :: Int -> TM.TMap ADataCall ACallValue -> IO [ACallValue]
+handleGet :: Int -> TM.TMap DataCall DataValue -> IO [(DataCall, DataValue)]
 handleGet time pending = do
   logDebug $ "Get: " <> tshow time
   expired <- registerDelay time
   atomically $ do
-    vs <- M.elems <$> swapTVar pending M.empty
+    vs <- M.toList <$> swapTVar pending M.empty
     when (null vs) $ readTVar expired >>= checkSTM
     pure vs
 
