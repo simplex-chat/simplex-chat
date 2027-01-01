@@ -1,3 +1,4 @@
+{-# LANGUAGE DataKinds #-}
 {-# LANGUAGE DeriveAnyClass #-}
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE ExplicitNamespaces #-}
@@ -27,7 +28,7 @@ import qualified Data.Aeson.Types as JT
 import qualified Data.ByteArray as BA
 import Data.ByteString (ByteString)
 import qualified Data.ByteString as B
-import Data.ByteString.Builder (Builder, byteString, lazyByteString)
+import Data.ByteString.Builder (Builder, lazyByteString)
 import qualified Data.ByteString.Lazy as LB
 import qualified Data.ByteString.Lazy.Internal as LB
 import qualified Data.ByteString.Short as SB
@@ -260,7 +261,7 @@ encryptEncodeHTTP2Body corrId cmdKN RemoteCrypto {sessionCode, signatures, compr
   let s'
         | compression = LB.fromStrict $ Z1.compress 3 $ LB.toStrict s
         | otherwise = s
-  ct <- liftError PRERemoteControl $ RC.rcEncryptBody cmdKN $ LB.Chunk (smpEncode sessionCode) s'
+  ct <- liftError PRERemoteControl $ RC.rcEncryptBody cmdKN $ LB.Chunk (smpEncodeBytes sessionCode) s'
   let ctLen = encodeWord32 (fromIntegral $ LB.length ct)
       signed = LB.fromStrict (encodeWord32 corrId <> ctLen) <> ct
   sigs <- bodySignatures signed
@@ -272,10 +273,10 @@ encryptEncodeHTTP2Body corrId cmdKN RemoteCrypto {sessionCode, signatures, compr
         let hc = CH.hashUpdates (CH.hashInit @SHA512) (LB.toChunks signed)
             ssig = sign sessPrivKey hc
             idsig = sign idPrivKey $ CH.hashUpdate hc ssig
-        pure $ byteString $ smpEncode (ssig, idsig)
+        pure $ toBuilder $ smpEncode (ssig, idsig)
       _ -> pure mempty
-    sign :: C.PrivateKeyEd25519 -> CH.Context SHA512 -> ByteString
-    sign k = C.signatureBytes . C.sign' k . BA.convert . CH.hashFinalize
+    sign :: C.PrivateKeyEd25519 -> CH.Context SHA512 -> C.Signature 'C.Ed25519
+    sign k = C.sign' k . BA.convert . CH.hashFinalize
 
 maxCommandBodySize :: Int
 maxCommandBodySize = mb 64
@@ -316,7 +317,7 @@ parseDecryptHTTP2Body maxSize rc@RemoteCrypto {sessionCode, signatures, compress
         ssig <- getSig
         idsig <- getSig
         verifySig sessPubKey ssig hc
-        verifySig idPubKey idsig $ CH.hashUpdate hc $ C.signatureBytes ssig
+        verifySig idPubKey idsig $ CH.hashUpdate hc ssig
       _ -> pure ()
       where
         getSig = do

@@ -35,7 +35,7 @@ prepareEncryptedFile (sk, nonce) f = do
 
 sendEncryptedFile :: EncryptedFile -> (Builder -> IO ()) -> IO ()
 sendEncryptedFile ((h, sz), sbState) send = do
-  send $ byteString $ smpEncode ('\x01', sz + fromIntegral C.authTagSize)
+  send $ toBuilder $ smpEncode ('\x01', sz + fromIntegral C.authTagSize)
   go sbState sz
   where
     go sb 0 = do

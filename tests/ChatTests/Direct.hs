@@ -50,7 +50,7 @@ import Simplex.Messaging.Client (NetworkTimeout (..), defaultNetworkConfig)
 import Control.Concurrent.STM (atomically, modifyTVar', newTVarIO, readTVarIO)
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.Ratchet (data PQEncOn)
-import Simplex.Messaging.Encoding.String (strEncode)
+import Simplex.Messaging.Encoding.String (strEncodeBytes)
 import Simplex.Messaging.Protocol (MsgFlags (..))
 import Simplex.Messaging.Server.Env.STM hiding (subscriptions)
 import Simplex.Messaging.Transport
@@ -2599,8 +2599,8 @@ testSignedServiceRequest =
     alice <### ["chat started", "subscribed 1 connections on server localhost"]
     g <- C.newRandom
     (pub, priv :: C.PrivateKeyEd25519) <- atomically $ C.generateKeyPair g
-    let signKey = B.unpack $ strEncode $ C.StoredPrivateKey priv
-        pubStr = B.unpack $ strEncode pub
+    let signKey = B.unpack $ strEncodeBytes $ C.StoredPrivateKey priv
+        pubStr = B.unpack $ strEncodeBytes pub
     concurrently_
       ( do
           bob ##> ("/_service_request 1 " <> sLink <> " sign_key=" <> signKey <> " {\"ping\":1}")

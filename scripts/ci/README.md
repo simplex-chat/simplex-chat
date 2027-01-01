@@ -186,7 +186,7 @@ and armv7a for android.
 
   | Job | Runs for | Steps |
   |---|---|---|
-  | `linux-apps` (ubuntu-24.04) | kotlin, android, desktop-linux, a core change (`CORE_SOURCES`) | Kotlin tests and desktop snapshots; the desktop app with its OpenGL check and smoke test; the Android arm64 core and app in the emulator; on a push to master or stable, Kotlin alone |
+  | `linux-apps` (ubuntu-24.04) | kotlin, android, desktop-linux, a core change (`CORE_SOURCES`) | Kotlin tests and desktop snapshots; the desktop app with its [JNI](desktop-linux/README.md#jni-library) and OpenGL checks and smoke test; the Android arm64 core and app in the emulator; on a push to master or stable, Kotlin alone |
   | `android-armv7a` (ubuntu-24.04) | android; a core change in the full matrix | the 32-bit core and app on the API 30 emulator |
   | `ios` (macos-26) | ios, ios-sim; ios-core on a dispatch or a push; a core change in the full matrix; a push to master or stable | [ios](#ios) for ios; the simulator core, the app, its smoke test with images and the snapshot tests other than the previews, for ios-sim, a core change and a push; the Nix iOS cores for ios-core |
 

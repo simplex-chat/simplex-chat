@@ -34,7 +34,7 @@ import qualified Data.ByteString.Lazy.Char8 as LB
 import Data.Maybe (fromMaybe, isJust, maybeToList)
 import Data.Time (UTCTime (..), addUTCTime, fromGregorian, getCurrentTime)
 import Data.Int (Int64)
-import Data.List (find, intercalate, isInfixOf, isSubsequenceOf, isSuffixOf)
+import Data.List (find, intercalate, isInfixOf, isSubsequenceOf, isSuffixOf, sort)
 import Data.List.NonEmpty (NonEmpty (..), nonEmpty)
 import qualified Data.Map.Strict as M
 import qualified Data.Text as T
@@ -45,12 +45,12 @@ import Simplex.Chat.Core (sendChatCmdStr)
 import Simplex.Chat.Library.Subscriber (processAgentMessage)
 import Simplex.Chat.Library.Internal (chatStoreCxt, encodeConnInfo, encodeXMemberConnInfo, getShortLinkConnReq, getShortLinkConnReq', memberInfo, sendDirectMemberMessage, sendGroupMessage', sendGroupMessages_, uniqueMsgMentions, updatedMentionNames)
 import Simplex.Chat.Markdown (parseMaybeMarkdownList)
-import Simplex.Chat.Messages (AChat (..), AChatItem (..), AChatItemUpdate (..), CChatItem (..), CIMention (..), CIMentionMember (..), CIMeta (CIMeta, itemEdited, itemId, itemPartial, itemText, priority, userMention), Chat (Chat, chatInfo, chatItems, chatStats), ChatItem (ChatItem, content, mentions, meta), ChatItemId, ChatStats (..), ChatType (CTGroup), JSONChatInfo (JCInfoGroup), SndMessage (SndMessage), highPriority, isUserMention, jsonChatInfo, toChatType)
+import Simplex.Chat.Messages (AChat (..), AChatItem (..), AChatItemUpdate (..), CChatItem (..), CIMention (..), CIMentionMember (..), CIMeta (CIMeta, itemEdited, itemId, itemPartial, itemText, priority, userMention), Chat (Chat, chatInfo, chatItems, chatStats), ChatItem (ChatItem, content, mentions, meta), ChatItemId, ChatStats (..), ChatType (CTGroup), JSONChatInfo (JCInfoDirect, JCInfoGroup), SndMessage (SndMessage), emptyChatStats, highPriority, isUserMention, jsonChatInfo, toChatType)
 import Simplex.Chat.Messages.Batch (encodeBinaryBatch, encodeFwdElement)
 import Simplex.Chat.Messages.CIContent (MsgDirection (MDRcv), ciMsgContent, publicGroupNoE2EText, toMsgDirection)
 import Simplex.Chat.Options
-import Simplex.Chat.Protocol (ChatMessage (ChatMessage), ChatMsgEvent (BFileChunk, XFile, XGrpLinkAcpt, XGrpMemDel, XGrpMemFwd, XGrpMemIntro, XGrpMemNew, XGrpMemRestrict, XGrpRelayInv, XInfo, XMember, XMsgCont, XMsgFileDescr, XMsgUpdate, XMsgNew, XMsgDel), FileChunk (..), FwdSender (..), GrpMemDel (..), GrpMsgForward (..), LinkNotice (..), MsgContainer (..), MsgEncodingI, MsgMention (..), MsgMentions (..), MsgContent (..), MsgPriority (..), MsgScope (MSMember), VerifiedMsg (..), chatMsgToBody, maxEncodedMsgLength, mcSimple, msgContentText, msgPart, olderAppsLine, supportedChatVRange)
-import Simplex.Chat.Store.Groups (getGroupMembers, getGroupRelayMembers)
+import Simplex.Chat.Protocol (ChatMessage (ChatMessage), ChatMsgEvent (BFileChunk, XFile, XGrpLinkAcpt, XGrpMemDel, XGrpMemFwd, XGrpMemIntro, XGrpMemNew, XGrpMemRestrict, XGrpRelayInv, XInfo, XMember, XMsgCont, XMsgFileDescr, XMsgUpdate, XMsgNew, XMsgDel), FileChunk (..), FwdSender (..), GrpMemDel (..), GrpMsgForward (..), LinkNotice (..), MsgContainer (..), MsgEncodingI, MsgMention (..), MsgMentions (..), MsgContent (..), MsgPriority (..), MsgScope (..), ReportReason (..), VerifiedMsg (..), chatMsgToBody, maxEncodedMsgLength, mcSimple, msgContentText, msgPart, olderAppsLine, supportedChatVRange)
+import Simplex.Chat.Store.Groups (getGroupCurrentMembers, getGroupMembers, getGroupRelayMembers)
 import Simplex.Chat.Store.Shared (StoreError (SEFileIdNotFoundBySharedMsgId, SELargeMsg), capExpiry, getGroupInfoKeys, ttlEndTime)
 import Simplex.Chat.Terminal.Notification (Notification (Notification))
 import Simplex.Chat.Terminal.Output (ChatTerminal (sendNotification), chatEventNotification)
@@ -71,7 +71,7 @@ import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.BBS (bbsKeyGen)
 import Simplex.Messaging.Client (data NRMInteractive)
 import Simplex.Messaging.Crypto.Ratchet (data IKPQOff, data PQEncOff, data PQSupportOff)
-import Simplex.Messaging.Encoding.String (strDecode, strEncode)
+import Simplex.Messaging.Encoding.String (strDecode, strEncodeBytes)
 import Simplex.Messaging.Protocol (MsgFlags (..), SubscriptionMode (..))
 import Simplex.Messaging.Server.Env.STM hiding (subscriptions)
 import Simplex.Messaging.Transport
@@ -125,6 +125,7 @@ chatGroupTests = do
     it "delete contact before they accept group invitation, contact joins group" testGroupDeleteInvitedContact
     it "member profile is kept when deleting group if other groups have this member" testDeleteGroupMemberProfileKept
     it "remove contact from group and add again" testGroupRemoveAdd
+    it "send to and introduce current members of group with removed and left members" testGroupFormerMembers
     it "list groups containing group invitations" testGroupList
     it "group message quoted replies" testGroupMessageQuotedReply
     it "group message update" testGroupMessageUpdate
@@ -295,6 +296,12 @@ chatGroupTests = do
     it "cancelled files are not attached (text message is still sent)" testGroupHistoryFileCancel
     it "cancelled files without text are excluded" testGroupHistoryFileCancelNoText
     it "quoted messages" testGroupHistoryQuotes
+    it "reply to deleted message is sent with its quote" testGroupHistoryQuoteDeletedMessage
+    it "reply to fully deleted message is sent with its quote" testGroupHistoryQuoteFullyDeletedMessage
+    it "reply to message sent as group quotes the group" testGroupHistoryQuoteAsGroup
+    it "reply to moderated message is sent with its quote" testGroupHistoryQuoteModeratedMessage
+    it "reply to edited message is sent with the quote members saw" testGroupHistoryQuoteEditedMessage
+    it "reply to message of member blocked by admin is sent with its quote" testGroupHistoryQuoteBlockedMember
     it "deleted message is not included" testGroupHistoryDeletedMessage
     it "disappearing message is sent as disappearing" testGroupHistoryDisappearingMessage
     it "welcome message (group description) is sent after history" testGroupHistoryWelcomeMessage
@@ -320,6 +327,9 @@ chatGroupTests = do
     it "block left/removed members" testBlockForAllLeftRemoved
     it "mentions of blocked member are ignored" testBlockForAllMentionsIgnored
     it "replies of blocked member are not mentions" testBlockedMemberReplyNotMention
+    it "message updates of blocked member are marked blocked" testBlockedMemberUpdatesMarkedBlocked
+    it "mentions in message updates of blocked member are ignored" testBlockedMemberUpdateMentionsIgnored
+    it "images of blocked members are marked blocked" testBlockedMemberImages
     it "blocked member rejoins via group link unblocked" testBlockedMemberRejoinsUnblocked
     it "blocked pending member can't be accepted" testBlockPendingMember
     it "blocked member can't be made moderator" testBlockedMemberPromotionRefused
@@ -334,6 +344,8 @@ chatGroupTests = do
     it "mark member inactive on reaching quota" testGroupMemberInactive
   describe "group member reports" $ do
     it "should send report to group owner, admins and moderators, but not other users" testGroupMemberReports
+    it "should not accept reports when preference is off" testGroupMemberReportsPreferenceOff
+    it "should not send reports when preference is off" testGroupMemberReportsPreferenceOffSend
   describe "group member mentions" $ do
     it "should send and edit messages with member mentions" testMemberMention
     it "should send updated item with mentions added and removed by edit" testMemberMentionEdited
@@ -379,6 +391,7 @@ chatGroupTests = do
     it "should forward messages inside support scope" testScopedSupportForward
     it "should forward messages inside support scope while member is in review" testScopedSupportForwardWhileReview
     it "should not forward messages from support to main scope" testScopedSupportDontForward
+    it "should not update message in main scope via support scope" testScopedSupportDontUpdateMainScope
     it "should forward group wide message (x.grp.info) to all members, including in review" testScopedSupportForwardAll
     it "should not forward messages between support scopes" testScopedSupportDontForwardBetweenScopes
     it "should forward file inside support scope" testScopedSupportForwardFile
@@ -474,6 +487,7 @@ chatGroupTests = do
       it "should not add relay when the invitation owner key differs from link data" testChannelAddRelayOwnerKeyMismatch
       it "should not add relay when the invitation group id differs from link data" testChannelAddRelayGroupIdMismatch
       it "should ignore relay invitation without the owner's signature" testChannelRelayInvUnsigned
+      it "should ignore relay invitation sent to a group link" testChannelRelayInvGroupLink
       it "should remove relay from channel" testChannelRemoveRelay
 #if defined(dbPostgres)
       it "should connect to re-added relay when its connection is saved late" testChannelRemoveRelayConnSavedLate
@@ -1611,6 +1625,54 @@ testGroupRemoveAdd =
         (alice <# "#team cath> hello")
         (bob <# "#team_1 cath_1> hello")
 
+testGroupFormerMembers :: HasCallStack => TestParams -> IO ()
+testGroupFormerMembers =
+  testChat4 aliceProfile bobProfile cathProfile danProfile $
+    \alice bob cath dan -> do
+      createGroup3' "team" alice (bob, GRMember) (cath, GRMember)
+      alice ##> "/rm team bob"
+      concurrentlyN_
+        [ alice <## "#team: you removed bob from the group (signed)",
+          do
+            bob <## "#team: alice removed you from the group (signed)"
+            bob <## "use /d #team to delete the group",
+          cath <## "#team: alice removed bob from the group (signed)"
+        ]
+      connectUsers alice dan
+      addMember "team" alice dan GRMember
+      dan ##> "/j team"
+      concurrentlyN_
+        [ alice <## "#team: dan joined the group",
+          do
+            dan <## "#team: you joined the group"
+            dan <## "#team: member cath (Catherine) is connected",
+          do
+            cath <## "#team: alice added dan (Daniel) to the group (connecting...)"
+            cath <## "#team: new member dan is connected"
+        ]
+      cath ##> "/l team"
+      concurrentlyN_
+        [ do
+            cath <## "#team: you left the group"
+            cath <## "use /d #team to delete the group",
+          alice <## "#team: cath left the group (signed)",
+          dan <## "#team: cath left the group (signed)"
+        ]
+      (current, total) <- currentMembersAgree alice 1
+      (length current, total) `shouldBe` (1, 3)
+      alice #> "#team hello"
+      concurrentlyN_
+        [ dan <# "#team alice> hello",
+          (bob </),
+          (cath </)
+        ]
+      dan #> "#team hi"
+      concurrentlyN_
+        [ alice <# "#team dan> hi",
+          (bob </),
+          (cath </)
+        ]
+
 testGroupList :: HasCallStack => TestParams -> IO ()
 testGroupList =
   testChat2 aliceProfile bobProfile $
@@ -2242,7 +2304,7 @@ testAcceptNotPendingRefused =
     \alice bob cath -> do
       createGroup3' "team" alice (bob, GRModerator) (cath, GRMember)
       cathMemId <- memberIdByName bob "cath"
-      sendGroupEvent currentGroupMembers bob 1 $ XGrpLinkAcpt GAAccepted GRObserver cathMemId
+      sendGroupEvent getGroupCurrentMembers bob 1 $ XGrpLinkAcpt GAAccepted GRObserver cathMemId
       concurrentlyN_
         [ alice <## "error: x.grp.link.acpt: member is not pending",
           cath <## "error: x.grp.link.acpt: member is not pending"
@@ -2256,7 +2318,7 @@ testAcceptRoleRefused =
     \alice bob cath -> do
       createGroup3' "team" alice (bob, GRModerator) (cath, GRMember)
       cathMemId <- memberIdByName bob "cath"
-      sendGroupEvent currentGroupMembers bob 1 $ XGrpLinkAcpt GAAccepted GRRelay cathMemId
+      sendGroupEvent getGroupCurrentMembers bob 1 $ XGrpLinkAcpt GAAccepted GRRelay cathMemId
       concurrentlyN_
         [ alice <## "error: x.grp.link.acpt: relay role can't be assigned",
           cath <## "error: x.grp.link.acpt: relay role can't be assigned"
@@ -8965,6 +9027,274 @@ testGroupHistoryQuotes =
             ((0, "4"), Just (0, "BOB"))
           ]
 
+testGroupHistoryQuoteDeletedMessage :: HasCallStack => TestParams -> IO ()
+testGroupHistoryQuoteDeletedMessage =
+  testChat3 aliceProfile bobProfile cathProfile $
+    \alice bob cath -> do
+      createGroup2 "team" alice bob
+
+      threadDelay 1000000
+
+      bob #> "#team hey!"
+      alice <# "#team bob> hey!"
+      bobMsgId <- lastItemId bob
+
+      threadDelay 1000000
+
+      alice `send` "> #team @bob (hey) hello"
+      alice <# "#team > bob hey!"
+      alice <## "      hello"
+      bob <# "#team alice!> > bob hey!"
+      bob <## "      hello"
+
+      bob #$> ("/_delete item #1 " <> bobMsgId <> " broadcast", id, "message marked deleted")
+      alice <# "#team bob> [marked deleted] hey!"
+
+      connectUsers alice cath
+      addMember "team" alice cath GRAdmin
+      cath ##> "/j team"
+      concurrentlyN_
+        [ alice <## "#team: cath joined the group",
+          cath
+            <### [ "#team: you joined the group",
+                   WithTime "#team alice> > bob hey! [>>]",
+                   "      hello [>>]",
+                   "#team: member bob (Bob) is connected"
+                 ],
+          do
+            bob <## "#team: alice added cath (Catherine) to the group (connecting...)"
+            bob <## "#team: new member cath is connected"
+        ]
+
+      cath ##> "/_get chat #1 count=100"
+      r <- chat' <$> getTermLine cath
+      r `shouldContain` [((0, "hello"), Just (0, "hey!"))]
+      r `shouldNotContain` [((0, "hey!"), Nothing)]
+
+testGroupHistoryQuoteFullyDeletedMessage :: HasCallStack => TestParams -> IO ()
+testGroupHistoryQuoteFullyDeletedMessage =
+  testChat3 aliceProfile bobProfile cathProfile $
+    \alice bob cath -> do
+      createGroup2 "team" alice bob
+
+      alice ##> "/set delete #team on"
+      alice <## "updated group preferences:"
+      alice <## "Full deletion: on"
+      bob <## "alice updated group #team: (signed)"
+      bob <## "updated group preferences:"
+      bob <## "Full deletion: on"
+
+      threadDelay 1000000
+
+      bob #> "#team hey!"
+      alice <# "#team bob> hey!"
+      bobMsgId <- lastItemId bob
+
+      threadDelay 1000000
+
+      alice `send` "> #team @bob (hey) hello"
+      alice <# "#team > bob hey!"
+      alice <## "      hello"
+      bob <# "#team alice!> > bob hey!"
+      bob <## "      hello"
+
+      bob #$> ("/_delete item #1 " <> bobMsgId <> " broadcast", id, "message deleted")
+      alice <# "#team bob> [deleted] hey!"
+
+      connectUsers alice cath
+      addMember "team" alice cath GRAdmin
+      cath ##> "/j team"
+      concurrentlyN_
+        [ alice <## "#team: cath joined the group",
+          cath
+            <### [ "#team: you joined the group",
+                   WithTime "#team alice> > bob hey! [>>]",
+                   "      hello [>>]",
+                   "#team: member bob (Bob) is connected"
+                 ],
+          do
+            bob <## "#team: alice added cath (Catherine) to the group (connecting...)"
+            bob <## "#team: new member cath is connected"
+        ]
+
+      cath ##> "/_get chat #1 count=100"
+      r <- chat' <$> getTermLine cath
+      r `shouldContain` [((0, "hello"), Just (0, "hey!"))]
+      r `shouldNotContain` [((0, "hey!"), Nothing)]
+
+testGroupHistoryQuoteAsGroup :: HasCallStack => TestParams -> IO ()
+testGroupHistoryQuoteAsGroup =
+  testChat3 aliceProfile bobProfile cathProfile $
+    \alice bob cath -> do
+      createGroup2 "team" alice bob
+
+      threadDelay 1000000
+
+      alice ##> "/_send #1(as_group=on) text hi"
+      alice <# "#team hi"
+      bob <# "#team> hi"
+      hiId <- lastItemId alice
+
+      threadDelay 1000000
+
+      alice ##> ("/_send #1 json [{\"quotedItemId\": " <> hiId <> ", \"msgContent\": {\"type\": \"text\", \"text\": \"hello\"}}]")
+      alice <# "#team > hi"
+      alice <## "      hello"
+      bob <# "#team alice> > hi"
+      bob <## "      hello"
+      alice #$> ("/_get chat #1 count=1", chat', [((1, "hello"), Just (0, "hi"))])
+
+      connectUsers alice cath
+      addMember "team" alice cath GRAdmin
+      cath ##> "/j team"
+      concurrentlyN_
+        [ alice <## "#team: cath joined the group",
+          cath
+            <### [ "#team: you joined the group",
+                   WithTime "#team> hi [>>]",
+                   WithTime "#team alice> > hi [>>]",
+                   "      hello [>>]",
+                   "#team: member bob (Bob) is connected"
+                 ],
+          do
+            bob <## "#team: alice added cath (Catherine) to the group (connecting...)"
+            bob <## "#team: new member cath is connected"
+        ]
+
+testGroupHistoryQuoteModeratedMessage :: HasCallStack => TestParams -> IO ()
+testGroupHistoryQuoteModeratedMessage =
+  testChat3 aliceProfile bobProfile cathProfile $
+    \alice bob cath -> do
+      createGroup2 "team" alice bob
+
+      threadDelay 1000000
+
+      bob #> "#team hey!"
+      alice <# "#team bob> hey!"
+
+      threadDelay 1000000
+
+      alice `send` "> #team @bob (hey) hello"
+      alice <# "#team > bob hey!"
+      alice <## "      hello"
+      bob <# "#team alice!> > bob hey!"
+      bob <## "      hello"
+
+      alice ##> "\\\\ #team @bob hey!"
+      alice <## "message marked deleted by you"
+      bob <# "#team bob> [marked deleted by alice] hey!"
+
+      connectUsers alice cath
+      addMember "team" alice cath GRAdmin
+      cath ##> "/j team"
+      concurrentlyN_
+        [ alice <## "#team: cath joined the group",
+          cath
+            <### [ "#team: you joined the group",
+                   WithTime "#team alice> > bob hey! [>>]",
+                   "      hello [>>]",
+                   "#team: member bob (Bob) is connected"
+                 ],
+          do
+            bob <## "#team: alice added cath (Catherine) to the group (connecting...)"
+            bob <## "#team: new member cath is connected"
+        ]
+
+      cath ##> "/_get chat #1 count=100"
+      r <- chat' <$> getTermLine cath
+      r `shouldContain` [((0, "hello"), Just (0, "hey!"))]
+      r `shouldNotContain` [((0, "hey!"), Nothing)]
+
+testGroupHistoryQuoteEditedMessage :: HasCallStack => TestParams -> IO ()
+testGroupHistoryQuoteEditedMessage =
+  testChat3 aliceProfile bobProfile cathProfile $
+    \alice bob cath -> do
+      createGroup2 "team" alice bob
+
+      threadDelay 1000000
+
+      bob #> "#team hey!"
+      alice <# "#team bob> hey!"
+      bobMsgId <- lastItemId bob
+
+      threadDelay 1000000
+
+      alice `send` "> #team @bob (hey) hello"
+      alice <# "#team > bob hey!"
+      alice <## "      hello"
+      bob <# "#team alice!> > bob hey!"
+      bob <## "      hello"
+
+      bob ##> ("/_update item #1 " <> bobMsgId <> " text hey there!")
+      bob <# "#team [edited] hey there!"
+      alice <# "#team bob> [edited] hey there!"
+
+      connectUsers alice cath
+      addMember "team" alice cath GRAdmin
+      cath ##> "/j team"
+      concurrentlyN_
+        [ alice <## "#team: cath joined the group",
+          cath
+            <### [ "#team: you joined the group",
+                   WithTime "#team bob> hey there! [>>]",
+                   WithTime "#team alice> > bob hey! [>>]",
+                   "      hello [>>]",
+                   "#team: member bob (Bob) is connected"
+                 ],
+          do
+            bob <## "#team: alice added cath (Catherine) to the group (connecting...)"
+            bob <## "#team: new member cath is connected"
+        ]
+
+      cath ##> "/_get chat #1 count=100"
+      r <- chat' <$> getTermLine cath
+      r `shouldContain` [((0, "hey there!"), Nothing)]
+      r `shouldContain` [((0, "hello"), Just (0, "hey!"))]
+
+testGroupHistoryQuoteBlockedMember :: HasCallStack => TestParams -> IO ()
+testGroupHistoryQuoteBlockedMember =
+  testChat3 aliceProfile bobProfile cathProfile $
+    \alice bob cath -> do
+      createGroup2 "team" alice bob
+
+      threadDelay 1000000
+
+      bob #> "#team hey!"
+      alice <# "#team bob> hey!"
+
+      threadDelay 1000000
+
+      alice `send` "> #team @bob (hey) hello"
+      alice <# "#team > bob hey!"
+      alice <## "      hello"
+      bob <# "#team alice!> > bob hey!"
+      bob <## "      hello"
+
+      alice ##> "/block for all #team bob"
+      alice <## "#team: you blocked bob (signed)"
+      bob <// 50000
+
+      connectUsers alice cath
+      addMember "team" alice cath GRAdmin
+      cath ##> "/j team"
+      concurrentlyN_
+        [ alice <## "#team: cath joined the group",
+          cath
+            <### [ "#team: you joined the group",
+                   WithTime "#team alice> > bob hey! [>>]",
+                   "      hello [>>]",
+                   "#team: member bob (Bob) is connected"
+                 ],
+          do
+            bob <## "#team: alice added cath (Catherine) to the group (connecting...)"
+            bob <## "#team: new member cath is connected"
+        ]
+
+      cath ##> "/_get chat #1 count=100"
+      r <- chat' <$> getTermLine cath
+      r `shouldContain` [((0, "hello"), Just (0, "hey!"))]
+      r `shouldNotContain` [((0, "hey!"), Nothing)]
+
 testGroupHistoryDeletedMessage :: HasCallStack => TestParams -> IO ()
 testGroupHistoryDeletedMessage =
   testChat3 aliceProfile bobProfile cathProfile $
@@ -9906,6 +10236,101 @@ testBlockedMemberReplyNotMention =
       cath <# "#team alice> > bob hi"
       cath <## "      hey again!"
 
+testBlockedMemberUpdatesMarkedBlocked :: HasCallStack => TestParams -> IO ()
+testBlockedMemberUpdatesMarkedBlocked =
+  testChat3 aliceProfile bobProfile cathProfile $
+    \alice bob cath -> do
+      createGroup3 "team" alice bob cath
+
+      threadDelay 1000000
+
+      bob #> "#team hello"
+      [alice, cath] *<# "#team bob> hello"
+      msgItemId <- lastItemId bob
+
+      threadDelay 1000000
+
+      cath ##> "/_member settings #1 3 {\"showMessages\": false}"
+      cath <## "ok"
+
+      bob ##> ("/_update item #1 " <> msgItemId <> " text hello again")
+      bob <# "#team [edited] hello again"
+      alice <# "#team bob> [edited] hello again"
+      cath <# "#team bob> [edited] hello again <muted>"
+
+      alice #$> ("/_get chat #1 count=1", chat, [(0, "hello again")])
+      cath #$> ("/_get chat #1 count=1", chat, [(0, "hello again [blocked]")])
+
+testBlockedMemberUpdateMentionsIgnored :: HasCallStack => TestParams -> IO ()
+testBlockedMemberUpdateMentionsIgnored =
+  testChat3 aliceProfile bobProfile cathProfile $
+    \alice bob cath -> do
+      createGroup3 "team" alice bob cath
+
+      threadDelay 1000000
+
+      bob #> "#team hello"
+      [alice, cath] *<# "#team bob> hello"
+
+      threadDelay 1000000
+
+      cath ##> "/_member settings #1 3 {\"showMessages\": false}"
+      cath <## "ok"
+
+      bob ##> "! #team hello @alice @cath"
+      bob <# "#team [edited] hello @alice @cath"
+      alice <# "#team bob> [edited] hello @alice @cath"
+      cath <# "#team bob> [edited] hello @alice @cath <muted>"
+
+      itemMentionsCount alice `shouldReturn` 2
+      itemMentionsCount cath `shouldReturn` 0
+
+testBlockedMemberImages :: HasCallStack => TestParams -> IO ()
+testBlockedMemberImages =
+  testChat3 aliceProfile bobProfile cathProfile $
+    \alice bob cath -> withXFTPServer alice $ do
+      createGroup3 "team" alice bob cath
+
+      threadDelay 1000000
+
+      cath ##> "/_member settings #1 3 {\"showMessages\": false}"
+      cath <## "ok"
+
+      sendImage bob 1
+      alice <# "#team bob> sends file test.jpg (136.5 KiB / 139737 bytes)"
+      alice <## "use /fr 1 [<dir>/ | <path>] to receive it"
+      cath <# "#team bob> sends file test.jpg (136.5 KiB / 139737 bytes) [blocked] <muted>"
+      cath <## "use /fr 1 [<dir>/ | <path>] to receive it [blocked] <muted>"
+
+      alice ##> "/block for all #team bob"
+      alice <## "#team: you blocked bob (signed)"
+      cath <## "#team: alice blocked bob (signed)"
+      bob <// 50000
+
+      sendImage bob 2
+      forM_ [alice, cath] $ \cc -> do
+        cc <# "#team bob> sends file test.jpg (136.5 KiB / 139737 bytes) [blocked by admin] <muted>"
+        cc <## "use /fr 2 [<dir>/ | <path>] to receive it [blocked by admin] <muted>"
+
+      sendImage alice 3
+      forM_ [bob, cath] $ \cc -> do
+        cc <# "#team alice> sends file test.jpg (136.5 KiB / 139737 bytes)"
+        cc <## "use /fr 3 [<dir>/ | <path>] to receive it"
+
+      bob #> "#team hi"
+      forM_ [alice, cath] (<# "#team bob> hi [blocked by admin] <muted>")
+      alice #> "#team hey"
+      [bob, cath] *<# "#team alice> hey"
+
+      apiFixture "files/images-of-blocked-members" cath [] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_get chat #1 count=6"]}
+  where
+    sendImage :: HasCallStack => TestCC -> Int -> IO ()
+    sendImage cc fileId = do
+      cc ##> "/_send #1 json [{\"filePath\": \"./tests/fixtures/test.jpg\", \"msgContent\": {\"text\":\"\",\"type\":\"image\",\"image\":\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAgAAAAIAQMAAAD+wSzIAAAABlBMVEX///+/v7+jQ3Y5AAAADklEQVQI12P4AIX8EAgALgAD/aNpbtEAAAAASUVORK5CYII=\"}}]"
+      cc <# "/f #team ./tests/fixtures/test.jpg"
+      cc <## ("use /fc " <> show fileId <> " to cancel sending")
+      cc <## ("completed uploading file " <> show fileId <> " (test.jpg) for #team")
+
 testBlockForAllFullDelete :: HasCallStack => TestParams -> IO ()
 testBlockForAllFullDelete =
   testChat3 aliceProfile bobProfile cathProfile $
@@ -10730,6 +11155,47 @@ testGroupMemberReports =
       bob #$> ("/_get chat #1 content=report count=100", chat, [(0, "report content [marked deleted by alice]")])
       dan #$> ("/_get chat #1 content=report count=100", chat, [(1, "report content")])
 
+testGroupMemberReportsPreferenceOff :: HasCallStack => TestParams -> IO ()
+testGroupMemberReportsPreferenceOff =
+  testChat3 aliceProfile bobProfile cathProfile $
+    \alice bob cath -> do
+      createGroupReportsOff alice bob cath
+      GroupMember {groupId, activeConn = Just conn} <- getTestMember cath "jokes" "alice"
+      runExceptT (sendDirectMemberMessage conn (XMsgNew $ mcSimple $ MCReport "report content" RRContent) groupId) `runReaderT` chatController cath
+        >>= either (fail . show) (\_ -> pure ())
+      cath #> "#jokes ok joke"
+      [alice, bob] *<# "#jokes cath> ok joke"
+      alice #$> ("/_get chat #1 content=report count=100", chat, [])
+
+testGroupMemberReportsPreferenceOffSend :: HasCallStack => TestParams -> IO ()
+testGroupMemberReportsPreferenceOffSend =
+  testChat3 aliceProfile bobProfile cathProfile $
+    \alice bob cath -> do
+      createGroupReportsOff alice bob cath
+      bob #> "#jokes inappropriate joke"
+      [alice, cath] *<# "#jokes bob> inappropriate joke"
+      cath ##> "/report #jokes content inappropriate joke"
+      cath <## "bad chat command: feature not allowed Member reports"
+      (alice </)
+      (bob </)
+
+createGroupReportsOff :: HasCallStack => TestCC -> TestCC -> TestCC -> IO ()
+createGroupReportsOff alice bob cath = do
+  createGroup3' "jokes" alice (bob, GRAdmin) (cath, GRMember)
+  alice ##> "/set reports #jokes off"
+  alice <## "updated group preferences:"
+  alice <## "Member reports: off"
+  concurrentlyN_
+    [ do
+        bob <## "alice updated group #jokes: (signed)"
+        bob <## "updated group preferences:"
+        bob <## "Member reports: off",
+      do
+        cath <## "alice updated group #jokes: (signed)"
+        cath <## "updated group preferences:"
+        cath <## "Member reports: off"
+    ]
+
 testMemberMention :: HasCallStack => TestParams -> IO ()
 testMemberMention =
   testChat3 aliceProfile bobProfile cathProfile $
@@ -11058,6 +11524,50 @@ testScopedSupportForward =
     dan #> "#team (support: bob) 4"
     alice <# "#team (support: bob) dan> 4"
     bob <# "#team (support) dan> 4 [>>]"
+
+testScopedSupportDontUpdateMainScope :: HasCallStack => TestParams -> IO ()
+testScopedSupportDontUpdateMainScope =
+  testChat3 aliceProfile bobProfile cathProfile $
+    \alice bob cath -> do
+      createGroup3 "team" alice bob cath
+
+      threadDelay 1000000
+
+      bob #> "#team hello"
+      [alice, cath] *<# "#team bob> hello"
+      msgItemId <- lastItemId bob
+      helloMsgId <- itemSharedMsgId bob
+
+      threadDelay 1000000
+
+      alice ##> "/mr team bob observer"
+      concurrentlyN_
+        [ alice <## "#team: you changed the role of bob to observer (signed)",
+          bob <## "#team: alice changed your role from admin to observer (signed)",
+          cath <## "#team: alice changed the role of bob from admin to observer (signed)"
+        ]
+
+      bob ##> ("/_update item #1 " <> msgItemId <> " text hello again")
+      bob <## "#team: you don't have permission to send messages"
+
+      bob ##> ("/_update item #1(_support) " <> msgItemId <> " text hello again")
+      bob <## "#team: you don't have permission to send messages"
+
+      bobMemId <- memberIdByName alice "bob"
+      GroupMember {groupId, activeConn = Just conn} <- getTestMember bob "team" "alice"
+      runExceptT (sendDirectMemberMessage conn (XMsgUpdate helloMsgId (MCText "hello again") M.empty Nothing Nothing (Just $ MSMember bobMemId) Nothing MPNormal Nothing) groupId) `runReaderT` chatController bob
+        >>= either (fail . show) (\_ -> pure ())
+      alice <## "error: member is not allowed to send messages"
+
+      alice #$> ("/_get chat #1 count=2", chat, [(0, "hello"), (1, "changed role of bob to observer (signed)")])
+      cath #$> ("/_get chat #1 count=2", chat, [(0, "hello"), (0, "changed role of bob to observer (signed)")])
+
+      bob #> "#team (support) hi"
+      [alice, cath] *<# "#team (support: bob) bob> hi"
+      supportItemId <- lastItemId bob
+      bob ##> ("/_update item #1(_support) " <> supportItemId <> " text hi again")
+      bob <# "#team (support) [edited] hi again"
+      [alice, cath] *<# "#team (support: bob) bob> [edited] hi again"
 
 testScopedSupportForwardWhileReview :: HasCallStack => TestParams -> IO ()
 testScopedSupportForwardWhileReview =
@@ -13383,7 +13893,7 @@ testRelayLinkBlockedOwnServer ps =
           (shortLink, fullLink) <- prepareChannel1Relay "team" alice bob
           memberJoinChannel "team" [bob] [alice] shortLink fullLink cath
           [Only (Binary sndId)] <- withCCAgentTransaction alice $ \db -> DB.query_ db "SELECT snd_id FROM rcv_queues WHERE link_id IS NOT NULL"
-          let linkQueue = B.unpack $ strEncode (sndId :: ByteString)
+          let linkQueue = B.unpack $ strEncodeBytes (sndId :: ByteString)
               blockLink = do
                 [_, r] <- controlPortCommands ["auth admin", "block " <> linkQueue <> " reason=spam"]
                 r `shouldStartWith` "ok, queue blocked"
@@ -15073,6 +15583,20 @@ testChannelRelayInvUnsigned ps =
       cath <##. "error: x.grp.relay.inv: invitation is not signed by the owner"
       checkPendingInvitations cath 0
 
+testChannelRelayInvGroupLink :: HasCallStack => TestParams -> IO ()
+testChannelRelayInvGroupLink ps =
+  withNewTestChat ps "alice" aliceProfile $ \alice ->
+    withNewTestChatOpts ps relayTestOpts "cath" cathProfile $ \cath -> do
+      cath ##> "/g team"
+      cath <## "group #team is created"
+      cath <## "to add members use /a team <name> or /create link #team"
+      cath ##> "/create link #team"
+      (gSLink, _gLink) <- getGroupLinks cath "team" GRMember True
+      sendUnsignedRelayInv alice gSLink
+      cath <##. "error: x.grp.relay.inv: invitation sent to non-relay link"
+      cath ##> "/gs"
+      cath <## "#team (1 member)"
+
 sendUnsignedRelayInv :: TestCC -> String -> IO ()
 sendUnsignedRelayInv cc relayAddress =
   withCCUser cc $ \user -> do
@@ -16139,6 +16663,7 @@ testChannelOwnerReaction ps =
                 do eve <# "#team alice> > hello"
                    eve <## "    + 👍"
               ]
+            chatListRowsEqualChats cath
 
 testChannelOwnerQuote :: HasCallStack => TestParams -> IO ()
 testChannelOwnerQuote ps =
@@ -16154,9 +16679,9 @@ testChannelOwnerQuote ps =
             bob <# "#team> hello from channel"
             [cath, dan, eve] *<# "#team> hello from channel [>>]"
 
-            -- owner quotes own channel message (sender sees own name locally, not a protocol leak)
+            -- owner quotes own channel message
             alice `send` "> #team (hello from) my reply"
-            alice <# "#team > alice hello from channel"
+            alice <# "#team > hello from channel"
             alice <## "      my reply"
             bob <# "#team> > hello from channel"
             bob <## "      my reply"
@@ -16702,8 +17227,16 @@ sendGroupEvent getRecipients cc groupId evt =
           void $ sendGroupMessage' user g recipients evt
     runExceptT sendToRecipients `runReaderT` chatController cc >>= either (fail . show) pure
 
-currentGroupMembers :: DB.Connection -> StoreCxt -> User -> GroupInfo -> IO [GroupMember]
-currentGroupMembers db cxt user gInfo = filter memberCurrent <$> getGroupMembers db cxt user gInfo
+currentMembersAgree :: TestCC -> GroupId -> IO ([GroupMemberId], Int)
+currentMembersAgree cc groupId =
+  withCCUser cc $ \user -> do
+    let readMembers = do
+          cxt <- chatStoreCxt
+          GIK gInfo _ <- withStore $ \db -> getGroupInfoKeys db cxt user groupId
+          withStore' $ \db -> (,) <$> getGroupCurrentMembers db cxt user gInfo <*> getGroupMembers db cxt user gInfo
+    (current, members) <- runExceptT readMembers `runReaderT` chatController cc >>= either (fail . show) pure
+    sort (map groupMemberId' current) `shouldBe` sort (map groupMemberId' $ filter memberCurrent members)
+    pure (map groupMemberId' current, length members)
 
 relayConnIdToMember :: TestCC -> T.Text -> IO ConnId
 relayConnIdToMember cc name = do
@@ -16784,6 +17317,22 @@ groupPreviewPriorityCounts TestCC {chatController = cc} = do
     Right (CRApiChats _ cs) -> pure [statsCounts chatStats | AChat cType Chat {chatStats} <- cs, toChatType cType == CTGroup]
     _ -> fail $ show r
 
+chatListRowsEqualChats :: HasCallStack => TestCC -> IO ()
+chatListRowsEqualChats TestCC {chatController = cc} = do
+  r <- sendChatCmdStr cc "/_get chats 1"
+  case r of
+    Right (CRApiChats _ rows) -> forM_ rows $ \(AChat _ row@Chat {chatInfo}) -> forM_ (chatRef $ jsonChatInfo chatInfo) $ \ref -> do
+      r' <- sendChatCmdStr cc ("/_get chat " <> ref <> " count=1")
+      case r' of
+        Right (CRApiChat _ chat_ _) -> J.toJSON row {chatStats = emptyChatStats} `shouldBe` J.toJSON chat_
+        _ -> fail $ show r'
+    _ -> fail $ show r
+  where
+    chatRef :: JSONChatInfo -> Maybe String
+    chatRef (JCInfoDirect Contact {contactId}) = Just $ "@" <> show contactId
+    chatRef (JCInfoGroup GroupInfo {groupId} _) = Just $ "#" <> show groupId
+    chatRef _ = Nothing
+
 statsCounts :: ChatStats -> (Int, Int, Int, Int)
 statsCounts ChatStats {unreadCount, unreadMentions, unreadSilent = IntDef silent, unreadHighPriority = IntDef high} = (unreadCount, unreadMentions, silent, high)
 
@@ -16828,6 +17377,11 @@ lastJobNotification cc = do
   [Only (BI ntf)] <- withCCTransaction cc $ \db ->
     DB.query_ db "SELECT notification FROM delivery_jobs ORDER BY delivery_job_id DESC LIMIT 1"
   pure ntf
+
+itemMentionsCount :: TestCC -> IO Int
+itemMentionsCount cc = do
+  [Only n] <- withCCTransaction cc $ \db -> DB.query_ db "SELECT count(1) FROM chat_item_mentions"
+  pure n
 
 duplicateMessageEventsCfg :: IO (TVar [ContactName], ChatConfig)
 duplicateMessageEventsCfg = do

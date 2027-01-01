@@ -30,12 +30,12 @@ import qualified Data.Map.Strict as M
 import ProtocolTests (testGroupProfile)
 import Simplex.Chat.Badges (BadgeCredential, BadgeInfo (..), BadgeProof, BadgePurchase (..), BadgeRequest (..), BadgeStatus (..), BadgeType (..), LocalBadge (..), ProofPresHeader (..), badgeProof, generateMasterKey, issueBadge, verifyPayment)
 import Simplex.Chat.Controller (CM, ChatConfig (..), ChatController (ChatController, smpAgent), ChatHooks (..), defaultChatHooks, storeCxt, withAgent)
-import Simplex.Chat.Library.Internal (encodeConnInfo, encodeShortLinkData, getShortLinkConnReq, groupMemberKey, redactedMemberProfile, sendDirectContactMessage, sendGroupMessage')
+import Simplex.Chat.Library.Internal (encodeConnInfo, encodeShortLinkData, getShortLinkConnReq, groupMemberKey, redactedMemberProfile, sendDirectContactMessage, sendDirectMemberMessage, sendGroupMessage')
 import Simplex.Chat.Options (ChatOpts (..), CoreChatOpts (..))
-import Simplex.Chat.Protocol (ChatBinding (..), ChatMsgEvent (XContact, XInfo, XOk), ContactShortLinkData (ContactShortLinkData), GroupShortLinkData (GroupShortLinkData), LinkOwnerSig, MsgChatLink (..), MsgContent (..), encodeChatBinding)
+import Simplex.Chat.Protocol (ChatBinding (..), ChatMsgEvent (XContact, XInfo, XMsgNew, XMsgUpdate, XOk), ContactShortLinkData (ContactShortLinkData), GroupShortLinkData (GroupShortLinkData), LinkOwnerSig, LinkPreview (LinkPreview), MsgChatLink (..), MsgContent (..), MsgPriority (..), encodeChatBinding, mcSimple)
 import Simplex.Chat.Store.Groups (getGroupMembers)
 import Simplex.Chat.Store.Shared (createContact, getGroupInfoKeys)
-import Simplex.Chat.Types (AgentConnId (..), B64UrlByteString (..), ChatPeerType (..), ConnStatus (..), Connection (Connection, viaShortLink), GroupId, GroupInfo (..), GroupInfoKeys (..), GroupMember (..), GroupProfile (publicGroup), GroupType (..), ImageData (..), Profile (..), PublicGroupProfile (PublicGroupProfile), GroupRejectionReason (..), ShortLinkContact, User (..), aUserId, fromLocalProfile, profileFromName, userProfileDirect, data VersionChat)
+import Simplex.Chat.Types (AgentConnId (..), B64UrlByteString (..), ChatPeerType (..), ConnStatus (..), Connection (Connection, viaShortLink), GroupId, GroupInfo (..), GroupInfoKeys (..), GroupMember (..), GroupProfile (publicGroup), GroupType (..), ImageData (..), Profile (..), PublicGroupProfile (PublicGroupProfile), GroupRejectionReason (..), SharedMsgId (..), ShortLinkContact, User (..), aUserId, fromLocalProfile, profileFromName, userProfileDirect, data VersionChat)
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.BBS (BBSPublicKey, BBSSecretKey, bbsKeyGen)
 import Simplex.Messaging.Crypto.Ratchet (data PQSupportOff)
@@ -47,7 +47,7 @@ import Simplex.Messaging.Agent.Protocol (SConnectionMode (..), UserConnLinkData 
 import Simplex.Messaging.Agent.RetryInterval
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import Simplex.Messaging.Client (data NRMInteractive)
-import Simplex.Messaging.Encoding.String (StrEncoding (..))
+import Simplex.Messaging.Encoding.String (StrEncoding (..), buildBytes, strEncodeBytes)
 import Simplex.Messaging.Protocol (SubscriptionMode (..))
 import Simplex.Messaging.Server.Env.STM hiding (subscriptions)
 import Simplex.Messaging.Transport
@@ -180,6 +180,8 @@ chatProfileTests = do
       it "direct messages" testGroupPrefsDirectForRole
       it "files & media" testGroupPrefsFilesForRole
       it "SimpleX links" testGroupPrefsSimplexLinksForRole
+      it "SimpleX links in link previews" testGroupPrefsSimplexLinksPreview
+      it "SimpleX links in link preview updates" testGroupPrefsSimplexLinksPreviewUpdate
     it "set user, contact and group UI theme" testSetUITheme
   describe "chat layout" $ do
     it "group chat layout from group profile" testGroupChatLayout
@@ -911,7 +913,7 @@ testUserBadgeOtherBinding ps = do
         (alice <## "bob (Bob): contact is connected")
       contactBadgeHeader bob "alice" `shouldReturn` Just ("CD", BSActive)
       legend <- issueTestBadgeType sk BTLegend futureDate
-      Right otherProof <- badgeProof pk legend (PHChat $ encodeChatBinding CBGroup "other chat")
+      Right otherProof <- badgeProof pk legend (PHChat . buildBytes $ encodeChatBinding CBGroup "other chat")
       withCCUser alice $ \user -> do
         ct <- getTestCCContact alice 2
         let p = (userProfileDirect user Nothing (Just ct) True) {badge = Just otherProof}
@@ -1135,7 +1137,7 @@ testUserBadgeMemberOtherBinding ps = do
       cath <# "#team bob> hello"
       memberBadgeHeader cath "team" "bob" `shouldReturn` Just ("CG", BSActive)
       legend <- issueTestBadgeType sk BTLegend futureDate
-      Right otherProof <- badgeProof pk legend (PHChat $ encodeChatBinding CBGroup "other member")
+      Right otherProof <- badgeProof pk legend (PHChat . buildBytes $ encodeChatBinding CBGroup "other member")
       sendTestMemberProof bob 1 otherProof
       bob #> "#team hi"
       alice <# "#team bob> hi"
@@ -4142,6 +4144,8 @@ testGroupPrefsSimplexLinksForRole = testChat3 aliceProfile bobProfile cathProfil
     bob <## "bad chat command: feature not allowed SimpleX links"
     bob ##> ("#team \"" <> lnk1 <> "\\n" <> lnk2 <> "\"")
     bob <## "bad chat command: feature not allowed SimpleX links"
+    bob ##> ("/_send #1 json [{\"msgContent\": " <> T.unpack (encodeJSON $ MCLink "test" $ LinkPreview (T.pack inv) "title" "" (ImageData "") Nothing) <> "}]")
+    bob <## "bad chat command: feature not allowed SimpleX links"
     (alice </)
     (cath </)
     bob `send` ("@alice \"" <> inv <> "\\ntest\"")
@@ -4160,6 +4164,54 @@ testGroupPrefsSimplexLinksForRole = testChat3 aliceProfile bobProfile cathProfil
       cc <## "alice updated group #team: (signed)"
       cc <## "updated group preferences:"
       cc <## "SimpleX links: on for owners"
+
+testGroupPrefsSimplexLinksPreview :: HasCallStack => TestParams -> IO ()
+testGroupPrefsSimplexLinksPreview = testChat3 aliceProfile bobProfile cathProfile $
+  \alice bob cath -> do
+    createGroupLinksForOwners alice bob cath
+    bob ##> "/c"
+    inv <- getInvitation bob
+    GroupMember {groupId, activeConn = Just conn} <- getTestMember bob "team" "alice"
+    let linkMC = MCLink "test" $ LinkPreview (T.pack inv) "title" "" (ImageData "") Nothing
+    runExceptT (sendDirectMemberMessage conn (XMsgNew $ mcSimple linkMC) groupId) `runReaderT` chatController bob
+      >>= either (fail . show) (\_ -> pure ())
+    bob #> "#team ok"
+    [alice, cath] *<# "#team bob> ok"
+    alice #$> ("/_get chat #1 count=2", chat, [(0, "SimpleX links: received, prohibited"), (0, "ok")])
+
+testGroupPrefsSimplexLinksPreviewUpdate :: HasCallStack => TestParams -> IO ()
+testGroupPrefsSimplexLinksPreviewUpdate = testChat3 aliceProfile bobProfile cathProfile $
+  \alice bob cath -> do
+    createGroupLinksForOwners alice bob cath
+    bob #> "#team hello"
+    [alice, cath] *<# "#team bob> hello"
+    bobItemId <- lastItemId bob
+    [Only helloMsgId] <- withCCTransaction bob $ \db ->
+      DB.query_ db "SELECT shared_msg_id FROM chat_items WHERE shared_msg_id IS NOT NULL ORDER BY chat_item_id DESC LIMIT 1" :: IO [Only B.ByteString]
+    bob ##> "/c"
+    inv <- getInvitation bob
+    GroupMember {groupId, activeConn = Just conn} <- getTestMember bob "team" "alice"
+    let linkMC = MCLink "test" $ LinkPreview (T.pack inv) "title" "" (ImageData "") Nothing
+    runExceptT (sendDirectMemberMessage conn (XMsgUpdate (SharedMsgId helloMsgId) linkMC M.empty Nothing Nothing Nothing Nothing MPNormal Nothing) groupId) `runReaderT` chatController bob
+      >>= either (fail . show) (\_ -> pure ())
+    bob #> "#team ok"
+    [alice, cath] *<# "#team bob> ok"
+    alice #$> ("/_get chat #1 count=2", chat, [(0, "hello"), (0, "ok")])
+    bob ##> ("/_update item #1 " <> bobItemId <> " json {\"msgContent\": " <> T.unpack (encodeJSON linkMC) <> ", \"mentions\": {}}")
+    bob <## "bad chat command: feature not allowed SimpleX links"
+
+createGroupLinksForOwners :: HasCallStack => TestCC -> TestCC -> TestCC -> IO ()
+createGroupLinksForOwners alice bob cath = do
+  createGroup3 "team" alice bob cath
+  threadDelay 1000000
+  alice ##> "/set links #team on owner"
+  alice <## "updated group preferences:"
+  alice <## "SimpleX links: on for owners"
+  forM_ [bob, cath] $ \cc -> do
+    cc <## "alice updated group #team: (signed)"
+    cc <## "updated group preferences:"
+    cc <## "SimpleX links: on for owners"
+  threadDelay 1000000
 
 testSetUITheme :: HasCallStack => TestParams -> IO ()
 testSetUITheme =
@@ -4428,7 +4480,7 @@ slSimplexScheme :: String -> String
 slSimplexScheme sl = T.unpack $ T.replace "https://localhost/" "simplex:/" (T.pack sl) <> "?h=localhost"
 
 connViaShortLink :: Connection -> Maybe String
-connViaShortLink Connection {viaShortLink} = B.unpack . strEncode <$> viaShortLink
+connViaShortLink Connection {viaShortLink} = B.unpack . strEncodeBytes <$> viaShortLink
 
 testShareAddressViaChat :: HasCallStack => TestParams -> IO ()
 testShareAddressViaChat =

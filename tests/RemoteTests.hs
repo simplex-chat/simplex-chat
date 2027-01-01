@@ -33,8 +33,8 @@ import Simplex.Chat.Types (ImageData (..))
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.File (CryptoFileArgs (..))
 import qualified Simplex.Messaging.Crypto.File as CF
-import Simplex.Messaging.Encoding (smpEncode)
-import Simplex.Messaging.Encoding.String (strEncode)
+import Simplex.Messaging.Encoding (smpEncodeBytes)
+import Simplex.Messaging.Encoding.String (strEncodeBytes)
 import qualified Simplex.Messaging.TMap as TM
 import Simplex.Messaging.Transport (TSbChainKeys (..))
 import Simplex.Messaging.Transport.HTTP2 (HTTP2BodyChunk (..), getHTTP2Body)
@@ -131,7 +131,7 @@ remoteTests = describe "Remote" $ do
   describe "body size limit" $ do
     it "rejects encrypted body above limit without reading it" $ \_ -> do
       rc <- testRemoteCrypto
-      chunks <- newIORef [smpEncode (1 :: Word32, 1025 :: Word32), "body"]
+      chunks <- newIORef [smpEncodeBytes (1 :: Word32, 1025 :: Word32), "body"]
       r <- parseDecryptChunks 1024 rc chunks
       r `shouldSatisfy` \case
         Left RPEInvalidSize -> True
@@ -376,8 +376,8 @@ remoteStoreFileTest =
       desktop ##> "/store remote file 1 encrypt=on tests/fixtures/test.pdf"
       desktop <## "file test_2.pdf stored on remote host 1"
       Just cfArgs@(CFArgs key nonce) <- J.decode . LB.pack <$> getTermLine desktop
-      chatReadFile (mobileFiles </> "test_2.pdf") (strEncode key) (strEncode nonce) `shouldReturn` Right (LB.fromStrict src)
-      chatReadFile (desktopHostStore </> "test_2.pdf") (strEncode key) (strEncode nonce) `shouldReturn` Right (LB.fromStrict src)
+      chatReadFile (mobileFiles </> "test_2.pdf") (strEncodeBytes key) (strEncodeBytes nonce) `shouldReturn` Right (LB.fromStrict src)
+      chatReadFile (desktopHostStore </> "test_2.pdf") (strEncodeBytes key) (strEncodeBytes nonce) `shouldReturn` Right (LB.fromStrict src)
 
       -- the host rejects a traversal name before draining the attachment; only calling the protocol
       -- directly can put such a name on the wire, as /store remote file sanitizes it controller-side
@@ -470,7 +470,7 @@ remoteStoreFileTest =
       getCmd <- getTermLine desktop
       getCmd `shouldBe` ("/get remote file 1 {\"userId\":1,\"fileId\":3,\"sent\":false,\"fileSource\":{\"filePath\":\"test.jpg\",\"cryptoArgs\":" <> LB.unpack (J.encode cfArgs') <> "}}")
       src' <- B.readFile (bobFiles </> "test.jpg")
-      chatReadFile (mobileFiles </> "test.jpg") (strEncode key') (strEncode nonce') `shouldReturn` Right (LB.fromStrict src')
+      chatReadFile (mobileFiles </> "test.jpg") (strEncodeBytes key') (strEncodeBytes nonce') `shouldReturn` Right (LB.fromStrict src')
       doesFileExist (desktopHostStore </> "test.jpg") `shouldReturn` False
       -- returns error with incorrect key
       desktop ##> "/get remote file 1 {\"userId\": 1, \"fileId\": 3, \"sent\": false, \"fileSource\": {\"filePath\": \"test.jpg\", \"cryptoArgs\": null}}"
@@ -478,7 +478,7 @@ remoteStoreFileTest =
       doesFileExist (desktopHostStore </> "test.jpg") `shouldReturn` False
       desktop ##> getCmd
       desktop <## "ok"
-      chatReadFile (desktopHostStore </> "test.jpg") (strEncode key') (strEncode nonce') `shouldReturn` Right (LB.fromStrict src')
+      chatReadFile (desktopHostStore </> "test.jpg") (strEncodeBytes key') (strEncodeBytes nonce') `shouldReturn` Right (LB.fromStrict src')
 
       stopMobile mobile desktop
   where
@@ -709,7 +709,7 @@ remoteStoreEncryptedFileTest =
           let path = tmpFile desktop name
           WFResult (CFArgs key nonce) <- chatWriteFile (chatController desktop) path s
           pure (path, "key=" <> strString key <> " nonce=" <> strString nonce)
-        strString x = LB.unpack $ LB.fromStrict $ strEncode x
+        strString x = LB.unpack $ LB.fromStrict $ strEncodeBytes x
     (path1, args1) <- writeEncrypted "message.md" text
     desktop ##> ("/store remote file 1 " <> args1 <> " " <> path1)
     desktop <## "file message.md stored on remote host 1"
@@ -720,8 +720,8 @@ remoteStoreEncryptedFileTest =
     desktop ##> ("/store remote file 1 encrypt=on " <> args2 <> " " <> path2)
     desktop <## "file message_1.md stored on remote host 1"
     Just (CFArgs key nonce) <- J.decode . LB.pack <$> getTermLine desktop
-    chatReadFile (mobileFiles </> "message_1.md") (strEncode key) (strEncode nonce) `shouldReturn` Right (LB.fromStrict text)
-    chatReadFile (desktopHostStore </> "message_1.md") (strEncode key) (strEncode nonce) `shouldReturn` Right (LB.fromStrict text)
+    chatReadFile (mobileFiles </> "message_1.md") (strEncodeBytes key) (strEncodeBytes nonce) `shouldReturn` Right (LB.fromStrict text)
+    chatReadFile (desktopHostStore </> "message_1.md") (strEncodeBytes key) (strEncodeBytes nonce) `shouldReturn` Right (LB.fromStrict text)
     doesFileExist path2 `shouldReturn` False
     let large = B.replicate (1024 * 1024 + 1) 97
     (path3, args3) <- writeEncrypted "large.md" large

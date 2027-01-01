@@ -10,6 +10,7 @@
 module Simplex.Chat.Badges.CLI (runBadgeCommand) where
 
 import qualified Data.Aeson as J
+import qualified Data.ByteString.Base64.URL as U
 import qualified Data.ByteString.Char8 as B
 import qualified Data.ByteString.Lazy.Char8 as LB
 import qualified Data.Text as T
@@ -19,7 +20,7 @@ import Options.Applicative
 import Simplex.Chat.Badges
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.BBS (BBSPublicKey (..), BBSSecretKey (..), bbsKeyGen)
-import Simplex.Messaging.Encoding.String (strDecode, strEncode, textDecode)
+import Simplex.Messaging.Encoding.String (buildBytes, strDecode, strEncode, textDecode)
 import System.Exit (die)
 
 bbsSecretLen :: Int
@@ -67,14 +68,14 @@ keygen =
   bbsKeyGen >>= \case
     Left e -> die $ "keygen failed: " <> e
     Right (BBSPublicKey pk, BBSSecretKey sk) -> do
-      B.putStrLn $ "secret " <> strEncode sk
-      B.putStrLn $ "public " <> strEncode pk
+      B.putStrLn . buildBytes $ "secret " <> strEncode sk
+      B.putStrLn . buildBytes $ "public " <> strEncode pk
 
 genMasterKey :: IO ()
 genMasterKey = do
   drg <- C.newRandom
-  mk <- generateMasterKey drg
-  B.putStrLn $ strEncode mk
+  BadgeMasterKey mk <- generateMasterKey drg
+  B.putStrLn $ U.encode mk
 
 sign :: Int -> BBSSecretKey -> BadgeMasterKey -> BadgeType -> UTCTime -> IO ()
 sign keyIdx secretKey masterKey badgeType badgeExpiry = do

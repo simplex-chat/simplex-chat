@@ -9,7 +9,6 @@ module MessageBatching (batchingTests) where
 import Crypto.Number.Serialize (os2ip)
 import Data.ByteString (ByteString)
 import qualified Data.ByteString as B
-import Data.ByteString.Internal (c2w)
 import Data.Either (partitionEithers, rights)
 import Data.Int (Int64)
 import Data.List.NonEmpty (NonEmpty (..))
@@ -41,7 +40,8 @@ import Simplex.Chat.Protocol
     mcSimple,
   )
 import Simplex.Chat.Types (SharedMsgId (..), chatInitialVRange)
-import Simplex.Messaging.Encoding (Large (..), smpEncodeList)
+import Simplex.Messaging.Encoding (Large (..), SizedBuilder, buildBytes, builderLength, smpEncodeList)
+import qualified Simplex.Messaging.Encoding.Builder as BB
 import Simplex.Messaging.Protocol (MsgFlags (..))
 import Test.Hspec
 
@@ -144,7 +144,7 @@ testBinaryBatchingCorrectness = describe "Binary batching correctness tests" $ d
 
 -- Helper to construct expected binary batch output
 binaryBatch :: [ByteString] -> ByteString
-binaryBatch msgs = c2w '=' `B.cons` smpEncodeList (map Large msgs)
+binaryBatch msgs = buildBytes $ BB.char '=' <> smpEncodeList (map Large msgs)
 
 testImageFitsSingleBatch :: IO ()
 testImageFitsSingleBatch = do
@@ -219,7 +219,7 @@ deliveryTask taskId text =
 testRelayBatchSingletonOverflow :: IO ()
 testRelayBatchSingletonOverflow = do
   let task = deliveryTask 1 "overflow"
-      elemLen = B.length $ fwdElement task
+      elemLen = builderLength $ fwdElement task
       (body_, accepted, large) = batchDeliveryTasks1 chatInitialVRange (elemLen + 2) (task :| [])
   body_ `shouldBe` Just (encodeBinaryBatch [fwdElement task])
   map deliveryTaskId accepted `shouldBe` [1]
@@ -240,15 +240,15 @@ testRelayBatchOverRawFitsAlone :: IO ()
 testRelayBatchOverRawFitsAlone = do
   let task1 = deliveryTask 1 "one"
       task2 = deliveryTask 2 $ T.replicate maxEncodedMsgLength "2"
-      (_, accepted, large) = batchDeliveryTasks1 chatInitialVRange (B.length (fwdElement task2) + 4) (task1 :| [task2])
+      (_, accepted, large) = batchDeliveryTasks1 chatInitialVRange (builderLength (fwdElement task2) + 4) (task1 :| [task2])
   (map deliveryTaskId accepted, map deliveryTaskId large) `shouldBe` ([1], [])
 
 testHistoryBatchAlone :: IO ()
 testHistoryBatchAlone =
-  batchElements 10 [("a", 1), ("bbbb", maxEncodedMsgLength + 1), ("element", 7), ("oversized", maxEncodedMsgLength + 1)]
+  batchElements 10 [(BB.bytes "a", 1), (BB.bytes "bbbb", maxEncodedMsgLength + 1), (BB.bytes "element", 7), (BB.bytes "oversized", maxEncodedMsgLength + 1)]
     `shouldBe` ([binaryBatch ["a"], binaryBatch ["bbbb"], binaryBatch ["element"]], 1)
 
-fwdElement :: MessageDeliveryTask -> ByteString
+fwdElement :: MessageDeliveryTask -> SizedBuilder
 fwdElement MessageDeliveryTask {fwdSender, brokerTs, verifiedMsg} = encodeFwdElement (GrpMsgForward fwdSender brokerTs) verifiedMsg
 
 testFwdMemberName :: IO ()

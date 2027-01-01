@@ -15,6 +15,7 @@ The testing approaches of this repository: what is checked, how a test is writte
 | App screen | a preview, rendered by the [desktop](#desktop-snapshots) and [iOS](#simplex-snapshots) snapshot tests |
 | Flow across app screens | a case of an [app workflow](#app-workflows) |
 | Kotlin or Swift code without views | [desktopTest or commonTest](#kotlin-apps)<br>[SimpleX Unit Tests](#simplex-unit-tests) |
+| Desktop app's JNI library (apps/multiplatform/common/src/commonMain/cpp/desktop) | the JNI test of [desktop-linux](#app-workflows) |
 | Package, bot, website or CI script | the tests of its [scope](#packages-and-other-scopes) |
 | Nix files (flake.nix, flake.lock, scripts/nix) or cabal.project | the cores built with Nix: iOS in the macOS job on a dispatch of build.yml, which fails on an instruction of C code beyond the A7 ([CI guide, ios-core](../../scripts/ci/README.md#ios-core)), Android in [android-emu](#app-workflows) |
 | Scope lacking CI tests | its CI coverage, in the same pull request ([Adding CI coverage](../../scripts/ci/README.md#adding-ci-coverage)) |
@@ -294,7 +295,7 @@ The app built from a branch, its core included, driven on a device by scripts an
 | Workflow | App | Smoke test | Claude plan | README |
 |---|---|---|---|---|
 | `ios-sim` | iOS app in an iPhone simulator | onboarding<br>images sent in a group<br>snapshot tests of a running chat | device-test-plan.md, cases per layout in claude-scope | [ios-sim](../../scripts/ci/ios-sim/README.md) |
-| `desktop-linux` | desktop app on a virtual display, Ubuntu | two starts with OpenGL on Debian 13<br>desktopTest with snapshots<br>onboarding<br>a local group<br>both layouts<br>images sent | claude-test.md, claude-scope | [desktop-linux](../../scripts/ci/desktop-linux/README.md) |
+| `desktop-linux` | desktop app on a virtual display, Ubuntu | the JNI library with -Xcheck:jni and NMT<br>two starts with OpenGL on Debian 13<br>desktopTest with snapshots<br>onboarding<br>a local group<br>both layouts<br>images sent | claude-test.md, claude-scope | [desktop-linux](../../scripts/ci/desktop-linux/README.md) |
 | `android-emu` | release APK, shrunk and obfuscated by R8, in an Android emulator | onboarding<br>a local group<br>both layouts<br>images sent<br>the armeabi-v7a debug APK on API 30: the same without images | claude-test.md, claude-scope | [android](../../scripts/ci/android/README.md) |
 
 - Write: a scripted case in the workflow's `smoke-test.sh`, with its `ui` driver; a Claude plan in the files of the table, with `backend: yes` in claude-scope when the cases use the test backend.
