@@ -588,11 +588,10 @@ void image_orient(const uint8_t *pixels, int64_t width, int64_t height, int64_t 
 
 int image_opaque(const uint8_t *samples, size_t size, size_t pixel_size, size_t alpha_size)
 {
-  size_t i, b;
+  size_t i;
 
   for (i = pixel_size - alpha_size; i < size; i += pixel_size)
-    for (b = 0; b < alpha_size; b++)
-      if (samples[i + b] != 0xFF)
-        return 0;
+    if ((samples[i] & samples[i + alpha_size - 1]) != 0xFF)
+      return 0;
   return 1;
 }
