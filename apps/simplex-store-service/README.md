@@ -2243,7 +2243,7 @@ of the service's tests in place of the payment providers. CI runs it in the `nam
    that watch the wait need, into the webapp's `dev/local-chain-0.json`, which the cases read, stops
    when `EXCLUDED` names a title that `playwright test --list` does not list, and starts the
    webapp's `dev/serve-terms.ts` on 8098, which serves the texts of the terms' links that the deploy sets;
-2. builds the names site (`vite build`) into the run's folder;
+2. builds the names site for the dev chain (`vite build --mode devchain`), which frames the card page from its dev server, into the run's folder;
 3. writes an ini for that deployment with `[names]`, `[chain]` with 1 confirmation, and no `[btcpay]`
    or `[stripe]`, with the one community name `bakers`, which the webapp's community cases search for,
    serving the names site all in one on `SERVICE_PORT` and the badges site, from an empty folder, on
