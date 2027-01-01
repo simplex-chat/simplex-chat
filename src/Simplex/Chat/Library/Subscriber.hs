@@ -4226,8 +4226,11 @@ processAgentMessageConn cxt user@User {userId} entity gks_ corrId agentConnId ag
     directMsgReceived ct conn@Connection {connId} msgMeta msgRcpts = do
       checkIntegrityCreateItem (CDDirectRcv ct) msgMeta `catchAllErrors` \_ -> pure ()
       forM_ msgRcpts $ \MsgReceipt {agentMsgId, msgRcptStatus} -> do
-        withStore' $ \db -> updateSndMsgDeliveryStatus db connId agentMsgId $ MDSSndRcvd msgRcptStatus
-        updateDirectItemStatus ct conn agentMsgId $ CISSndRcvd msgRcptStatus SSPComplete
+        cis <- withStore $ \db -> do
+          liftIO $ updateSndMsgDeliveryStatus db connId agentMsgId $ MDSSndRcvd msgRcptStatus
+          updateDirectItemsStatus' db ct conn agentMsgId $ CISSndRcvd msgRcptStatus SSPComplete
+        let acis = map (AChatItem SCTDirect SMDSnd (DirectChat ct)) cis
+        unless (null acis) $ toView $ CEvtChatItemsStatusesUpdated user acis
 
     groupMsgReceived :: GroupInfo -> GroupMember -> Connection -> MsgMeta -> NonEmpty MsgReceipt -> CM ()
     groupMsgReceived gInfo m conn@Connection {connId} msgMeta msgRcpts = do

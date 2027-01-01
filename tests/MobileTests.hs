@@ -613,7 +613,10 @@ testResizeImageFdCApi ps = do
   (peekCAString =<< cChatResizeImageFdUri oversized 14000) `shouldReturn` ""
   isOpen oversized oversizedFile `shouldReturn` False
   where
-    openFd path = FD.fdFD . fst <$> FD.openFile path ReadMode False
+    openFd path = do
+      (fd, _) <- FD.openFile path ReadMode False
+      FD.release fd
+      pure $ FD.fdFD fd
     isOpen fd file = either (const False) (== file) <$> tryIOError (fdStat fd)
     pipeFd s = do
       (r, w) <- createPipeFd
