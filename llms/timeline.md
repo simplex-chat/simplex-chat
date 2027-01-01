@@ -22,6 +22,7 @@ Key milestones, with links to the announcements. All posts: [SimpleX blog](https
 | July 2026 | [SimpleX public names in test](https://simplex.chat/blog/20260722-simplex-public-names.md) |
 | August 2026 | [Equity crowdfunding launched on Wefunder](https://simplex.chat/blog/20260819-simplex-chat-crowdfunding.md) |
 | September 2026 | [Supporter badges](https://simplex.chat/blog/20260919-simplex-supporter-badges.md) |
+| November 2026 | [Security audit of the apps and the protocols' implementation by Trail of Bits](https://simplex.chat/blog/20261121-simplex-chat-security-audit-trail-of-bits-security-process.md) ([findings and fixes](https://simplex.chat/blog/20261123-trail-of-bits-security-audit-2026-findings.md)) |
 | 12 December 2026 | `.simplex` names sale starts ([simplex.domains](https://simplex.domains/)) |
 | June 2027 | Planned: Community Credits for sustainable communities and servers ([roadmap](https://simplex.chat/index.md)) |
 | December 2027 | Planned: tools to promote communities ([roadmap](https://simplex.chat/index.md)) |

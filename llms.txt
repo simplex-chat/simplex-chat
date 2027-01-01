@@ -2,14 +2,14 @@
 
 > SimpleX is the first messaging network without user identifiers of any kind – no phone numbers, usernames or random IDs – so nobody, including its servers, can see who talks to whom. SimpleX Chat is the free, open-source app for iOS, Android, Linux, macOS and Windows that uses this network, and the company that builds both.
 
-Each conversation uses its own one-way message queues with random addresses, and contacts are stored only on users' devices. Messages are end-to-end encrypted with a double ratchet that adds a post-quantum key exchange on every step. Anyone can run servers; SimpleX Chat and Flux operate the servers preset in the app. Trail of Bits assessed the implementation in 2022 and reviewed the cryptographic design in 2024.
+Each conversation uses its own one-way message queues with random addresses, and contacts are stored only on users' devices. Messages are end-to-end encrypted with a double ratchet that adds a post-quantum key exchange on every step. Anyone can run servers; SimpleX Chat and Flux operate the servers preset in the app. Trail of Bits assessed the implementation in 2022, reviewed the cryptographic design in 2024, and audited the apps and the protocols' implementation in 2026.
 
 Every page of simplex.chat is also available as Markdown: replace `.html` with `.md` (simplex.chat/docs/simplex.md), or add `.md` to the path (simplex.chat/why.md).
 
 ## Start here
 
 - [Key facts](https://simplex.chat/llms/facts.md): numbers with dates and sources; also as [JSON](https://simplex.chat/llms/facts.json)
-- [Answers to common questions](https://simplex.chat/llms/answers.md): how SimpleX works, security, limitations, comparisons, governance, business model
+- [Answers to common questions](https://simplex.chat/llms/answers.md): how SimpleX works, everyday use, security, limitations, comparisons, governance, business model
 - [Why we are building SimpleX Network](https://simplex.chat/why.md), and [the film on YouTube](https://www.youtube.com/watch?v=k-GhLNZm8G0)
 - [SimpleX Chat home page](https://simplex.chat/index.md)
 - [The world's most secure messaging](https://simplex.chat/messaging.md): features and comparisons with other messengers

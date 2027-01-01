@@ -44,6 +44,30 @@ Every other messaging network assigns users an identifier: Signal and WhatsApp u
 
 No. Nobody can contact you unless you share a one-time link or your address. An address is optional and can be changed or deleted without losing contacts.
 
+## Is SimpleX suitable for families and non-technical people?
+
+Yes. Each person installs the app and chooses a name, without a phone number or email address. To connect, one person sends a link from the app or shows a QR code, and the other person opens it. Many families use SimpleX with their children, because strangers cannot find them. Details: [Quick start](https://simplex.chat/docs/guide/readme.md), [Making connections](https://simplex.chat/docs/guide/making-connections.md).
+
+## Can I use SimpleX on my phone and computer?
+
+Yes. SimpleX Chat has apps for iOS, Android, Linux, macOS and Windows. The computer app can have its own profiles, or use your phone's profiles while both devices are on the same network. Details: [Linked devices](https://simplex.chat/docs/guide/linked-devices.md), [FAQ](https://simplex.chat/faq.md#why-cant-i-use-the-same-profile-on-different-devices).
+
+## How large can groups be, and what about communities?
+
+Groups suit people who know each other, such as a family or a club, and the largest public groups in [SimpleX Directory](https://simplex.chat/directory.md) have thousands of members. Larger communities can use channels, which can have any number of subscribers. Details: [Groups](https://simplex.chat/docs/guide/secret-groups.md), [Channels](https://simplex.chat/docs/guide/channels.md), [channels whitepaper](https://simplex.chat/docs/protocol/channels-overview.md).
+
+## Does SimpleX support voice and video calls?
+
+Yes. You can make end-to-end encrypted audio and video calls with your contacts. Group calls are not supported. Details: [Audio and video calls](https://simplex.chat/docs/guide/audio-video-calls.md).
+
+## Can I keep work and personal conversations separate?
+
+Yes. You can create several profiles in one app, for example one for work and one for family, each with its own name, contacts and groups. Details: [Chat profiles](https://simplex.chat/docs/guide/chat-profiles.md).
+
+## How do backups and moving to a new phone work?
+
+Your chats are stored only on your device, and iOS and Android backups do not include them. You can export them to a file in the app settings, and move them to a new phone or computer with "Migrate to another device". Details: [Managing data](https://simplex.chat/docs/guide/managing-data.md).
+
 ## Who controls the network?
 
 Nobody alone. Anyone can run servers. SimpleX Chat and Flux are preset in the app, and when both are enabled the app uses servers of both operators in each conversation. The SimpleX Network Consortium, an agreement between the non-profit SimpleX Network Foundation and SimpleX Chat, licenses the protocol to the foundation permanently, so it stays available regardless of who owns the company. Details: [blog](https://simplex.chat/blog/20260430-simplex-channels-v6-5-consortium-crowdfunding-freedom-of-speech.md).

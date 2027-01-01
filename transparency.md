@@ -22,6 +22,7 @@ Our objective is to consistently ensure that no user data and absolute minimum o
 - Security assessments:
   - Trail of Bits, SimpleX cryptography and networking, [October 2022](https://simplex.chat/blog/20221108-simplex-chat-v4.2-security-audit-new-website.md).
   - Trail of Bits, the cryptographic review of SimpleX protocols design, [July 2024](https://simplex.chat/blog/20241014-simplex-network-v6-1-security-review-better-calls-user-experience.md).
+  - Trail of Bits, the security audit of SimpleX apps and the protocols' implementation, [November 2026](https://simplex.chat/blog/20261121-simplex-chat-security-audit-trail-of-bits-security-process.md).
 
 Have a more specific question? Reach out to us via [SimpleX Chat](https://smp6.simplex.im/a#lrdvu2d8A1GumSmoKb2krQmtKhWXq-tyGpHuM7aMwsw) or via email [chat@simplex.chat](mailto:chat@simplex.chat).
 

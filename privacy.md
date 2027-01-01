@@ -201,11 +201,13 @@ This Privacy Policy may be updated as needed so that it is current, accurate, an
 
 Please also read The Conditions of Use of Software and Infrastructure below.
 
+### Contacts
+
 If you have questions about this Privacy Policy or data protection please contact SimpleX Chat Ltd (company number 13691484, registered at 20-22 Wenlock Road, London, United Kingdom N1 7GU) via [email](mailto:chat@simplex.chat) or [chat](https://smp6.simplex.im/a#lrdvu2d8A1GumSmoKb2krQmtKhWXq-tyGpHuM7aMwsw).
 
-### DSA Legal Representative (Digital Services Act Article 13)
+**DSA Legal Representative (Digital Services Act Article 13)**
 
-SimpleX Chat Ltd has appointed Engage Data Consulting B.V., trading as Engage Compliance, as its DSA Legal Representative under Digital Services Act Article 13.
+SimpleX Chat Ltd appointed Engage Data Consulting B.V., trading as Engage Compliance, as its DSA Legal Representative under Digital Services Act Article 13.
 
 [Contact the representative for SimpleX Chat Ltd in English or Dutch](https://www.engagecompliance.co/representatives/simplexchat)
 

@@ -141,6 +141,30 @@ Every other messaging network assigns users an identifier: Signal and WhatsApp u
 
 No. Nobody can contact you unless you share a one-time link or your address. An address is optional and can be changed or deleted without losing contacts.
 
+## Is SimpleX suitable for families and non-technical people?
+
+Yes. Each person installs the app and chooses a name, without a phone number or email address. To connect, one person sends a link from the app or shows a QR code, and the other person opens it. Many families use SimpleX with their children, because strangers cannot find them. Details: [Quick start](https://simplex.chat/docs/guide/readme.md), [Making connections](https://simplex.chat/docs/guide/making-connections.md).
+
+## Can I use SimpleX on my phone and computer?
+
+Yes. SimpleX Chat has apps for iOS, Android, Linux, macOS and Windows. The computer app can have its own profiles, or use your phone's profiles while both devices are on the same network. Details: [Linked devices](https://simplex.chat/docs/guide/linked-devices.md), [FAQ](https://simplex.chat/faq.md#why-cant-i-use-the-same-profile-on-different-devices).
+
+## How large can groups be, and what about communities?
+
+Groups suit people who know each other, such as a family or a club, and the largest public groups in [SimpleX Directory](https://simplex.chat/directory.md) have thousands of members. Larger communities can use channels, which can have any number of subscribers. Details: [Groups](https://simplex.chat/docs/guide/secret-groups.md), [Channels](https://simplex.chat/docs/guide/channels.md), [channels whitepaper](https://simplex.chat/docs/protocol/channels-overview.md).
+
+## Does SimpleX support voice and video calls?
+
+Yes. You can make end-to-end encrypted audio and video calls with your contacts. Group calls are not supported. Details: [Audio and video calls](https://simplex.chat/docs/guide/audio-video-calls.md).
+
+## Can I keep work and personal conversations separate?
+
+Yes. You can create several profiles in one app, for example one for work and one for family, each with its own name, contacts and groups. Details: [Chat profiles](https://simplex.chat/docs/guide/chat-profiles.md).
+
+## How do backups and moving to a new phone work?
+
+Your chats are stored only on your device, and iOS and Android backups do not include them. You can export them to a file in the app settings, and move them to a new phone or computer with "Migrate to another device". Details: [Managing data](https://simplex.chat/docs/guide/managing-data.md).
+
 ## Who controls the network?
 
 Nobody alone. Anyone can run servers. SimpleX Chat and Flux are preset in the app, and when both are enabled the app uses servers of both operators in each conversation. The SimpleX Network Consortium, an agreement between the non-profit SimpleX Network Foundation and SimpleX Chat, licenses the protocol to the foundation permanently, so it stays available regardless of who owns the company. Details: [blog](https://simplex.chat/blog/20260430-simplex-channels-v6-5-consortium-crowdfunding-freedom-of-speech.md).
@@ -907,11 +931,11 @@ And another perspective from a team member on the delicate balance of venture-ba
 
 ### What will be the business model?
 
-We are focusing on product-market fit, and as such the business model is still a work in progress. However, the app will have a freemium model with extra features or capabilities for paid users (taking into consideration a potential formula like 5% paying $5/month is $3/user/year - ~90% gross profit margin).
+Private messaging remains free. We plan to charge channels and businesses for SimpleX public names, business messaging and paid servers beyond the free tier. Server operators will earn a share of the payments for servers.
 
-The other income stream would be via business services, for entities needing direct and customized support to integrate with the SimpleX protocol or related resources. There will also be a revenue-sharing model from customers to network operators, to provide an incentive for them to continue running nodes, which will increase decentralization and reliability of the network.
+Users can support SimpleX Chat with [supporter badges](https://simplex.chat/docs/guide/supporter-badges.md), which allow sending larger files that stay available for longer.
 
-Non-exploitative commercial models with fully open source code are not easy to achieve, and we’re committed to finding the best possible fit for our context. Everything will be fully communicated as this plan progresses.
+You can now own a part of SimpleX Chat: [invest on Wefunder](https://wefunder.com/simplex.chat?utm_source=faq).
 
 ---
 
@@ -1738,7 +1762,7 @@ For most of human history, conversations were private by default, and the commun
 
 SimpleX is the first and the only messaging network without any user identifiers – no phone numbers or usernames, not even random numbers. No one, including the servers, can see who talks to whom.
 
-No paid marketing. Hundreds of community publications. Over 3 million downloads. About 600,000 monthly users. $650,000 user donations. Over 1,000 community servers. Three security audits by Trail of Bits, the last to be published.
+No paid marketing. Hundreds of community publications. Over 3 million downloads. About 600,000 monthly users. $650,000 user donations. Over 1,000 community servers. Three security audits by Trail of Bits, the last in November 2026.
 
 Why now? Accelerating surveillance and deplatforming, and the rise of AI agents may increase demand for identity-free messaging that no other network can provide.
 
@@ -1786,7 +1810,7 @@ SimpleX Chat also enables public groups and channels, where owners fully control
 
 Every conversation in SimpleX Chat has its own network address, removing the need for any user IDs on the network. There is no user data on the servers that could be breached or sold – all user data exists only on user devices.
 
-SimpleX software is open-source and based on open protocols. It was audited by Trail of Bits in 2022, 2024, and 2026 (will be published soon).
+SimpleX software is open-source and based on open protocols. It was audited by Trail of Bits in 2022, 2024, and [November 2026](https://simplex.chat/blog/20261121-simplex-chat-security-audit-trail-of-bits-security-process.md).
 
 ### 600,000+ users – organic growth
 
@@ -1947,6 +1971,7 @@ Key milestones, with links to the announcements. All posts: [SimpleX blog](https
 | July 2026 | [SimpleX public names in test](https://simplex.chat/blog/20260722-simplex-public-names.md) |
 | August 2026 | [Equity crowdfunding launched on Wefunder](https://simplex.chat/blog/20260819-simplex-chat-crowdfunding.md) |
 | September 2026 | [Supporter badges](https://simplex.chat/blog/20260919-simplex-supporter-badges.md) |
+| November 2026 | [Security audit of the apps and the protocols' implementation by Trail of Bits](https://simplex.chat/blog/20261121-simplex-chat-security-audit-trail-of-bits-security-process.md) ([findings and fixes](https://simplex.chat/blog/20261123-trail-of-bits-security-audit-2026-findings.md)) |
 | 12 December 2026 | `.simplex` names sale starts ([simplex.domains](https://simplex.domains/)) |
 | June 2027 | Planned: Community Credits for sustainable communities and servers ([roadmap](https://simplex.chat/index.md)) |
 | December 2027 | Planned: tools to promote communities ([roadmap](https://simplex.chat/index.md)) |
