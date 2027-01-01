@@ -4192,7 +4192,7 @@ testGroupPrefsSimplexLinksPreviewUpdate = testChat3 aliceProfile bobProfile cath
     inv <- getInvitation bob
     GroupMember {groupId, activeConn = Just conn} <- getTestMember bob "team" "alice"
     let linkMC = MCLink "test" $ LinkPreview (T.pack inv) "title" "" (ImageData "") Nothing
-    runExceptT (sendDirectMemberMessage conn (XMsgUpdate (SharedMsgId helloMsgId) linkMC M.empty Nothing Nothing Nothing Nothing MPNormal Nothing) groupId) `runReaderT` chatController bob
+    runExceptT (sendDirectMemberMessage conn (XMsgUpdate (SharedMsgId helloMsgId) linkMC M.empty Nothing Nothing Nothing Nothing MPNormal Nothing Nothing) groupId) `runReaderT` chatController bob
       >>= either (fail . show) (\_ -> pure ())
     bob #> "#team ok"
     [alice, cath] *<# "#team bob> ok"

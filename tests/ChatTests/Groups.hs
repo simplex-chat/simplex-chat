@@ -11555,7 +11555,7 @@ testScopedSupportDontUpdateMainScope =
 
       bobMemId <- memberIdByName alice "bob"
       GroupMember {groupId, activeConn = Just conn} <- getTestMember bob "team" "alice"
-      runExceptT (sendDirectMemberMessage conn (XMsgUpdate helloMsgId (MCText "hello again") M.empty Nothing Nothing (Just $ MSMember bobMemId) Nothing MPNormal Nothing) groupId) `runReaderT` chatController bob
+      runExceptT (sendDirectMemberMessage conn (XMsgUpdate helloMsgId (MCText "hello again") M.empty Nothing Nothing (Just $ MSMember bobMemId) Nothing MPNormal Nothing Nothing) groupId) `runReaderT` chatController bob
         >>= either (fail . show) (\_ -> pure ())
       alice <## "error: member is not allowed to send messages"
 
