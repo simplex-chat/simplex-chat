@@ -327,6 +327,8 @@ textWithUri = describe "text with Uri" do
     ("https://simplex.chat" <> inv) <==> simplexLink XLInvitation ("simplex:" <> inv) ["smp.simplex.im"] ("https://simplex.chat" <> inv)
     ("simplex:" <> inv) <==> simplexLink XLInvitation ("simplex:" <> inv) ["smp.simplex.im"] ("simplex:" <> inv)
     ("https://example.com" <> inv) <==> simplexLink XLInvitation ("simplex:" <> inv) ["smp.simplex.im"] ("https://example.com" <> inv)
+    ("https://simplex.chat" <> inv <> ".") <==> simplexLink XLInvitation ("simplex:" <> inv) ["smp.simplex.im"] ("https://simplex.chat" <> inv) <> "."
+    ("join me: https://simplex.chat" <> inv <> ", please") <==> "join me: " <> simplexLink XLInvitation ("simplex:" <> inv) ["smp.simplex.im"] ("https://simplex.chat" <> inv) <> ", please"
     let ct = "/contact#/?v=2&smp=smp%3A%2F%2F1234-w%3D%3D%40smp.simplex.im%3A5223%2F3456-w%3D%3D%23%2F%3Fv%3D1-2%26dh%3DMCowBQYDK2VuAyEAjiswwI3O_NlS8Fk3HJUW870EY2bAwmttMBsvRB9eV3o%253D"
     ("https://simplex.chat" <> ct) <==> simplexLink XLContact ("simplex:" <> ct) ["smp.simplex.im"] ("https://simplex.chat" <> ct)
     ("simplex:" <> ct) <==> simplexLink XLContact ("simplex:" <> ct) ["smp.simplex.im"] ("simplex:" <> ct)
@@ -454,7 +456,10 @@ textWithMentions = describe "text with mentions" do
     "hello @bob @" <==> "hello " <> mention "bob" "@bob" <> " @"
 
 command :: Text -> Text -> Markdown
-command = Markdown . Just . Command
+command cmd = markdown $ Command cmd $ BoolDef False
+
+editCommand :: Text -> Text -> Markdown
+editCommand cmd = markdown $ Command cmd $ BoolDef True
 
 textWithCommands :: Spec
 textWithCommands = describe "text with commands" do
@@ -483,12 +488,26 @@ textWithCommands = describe "text with commands" do
     "send / help!" <==> "send / help!"
     "send /help / filter" <==> "send " <> command "help" "/help" <> " / filter"
     "send /help /" <==> "send " <> command "help" "/help" <> " /"
+  it "edit flag" do
+    "send /'filter 1'edit" <==> "send " <> editCommand "filter 1" "/'filter 1'edit"
+    "/'filter 1'edit" <==> editCommand "filter 1" "/'filter 1'edit"
+    "send /'filter 1'edit, then" <==> "send " <> editCommand "filter 1" "/'filter 1'edit" <> ", then"
+    "send /'filter 1'edit." <==> "send " <> editCommand "filter 1" "/'filter 1'edit" <> "."
+    "send /'filter 1'edit,later." <==> "send " <> editCommand "filter 1" "/'filter 1'edit,later" <> "."
+    "send /'filter 1'later,edit" <==> "send " <> editCommand "filter 1" "/'filter 1'later,edit"
+    "send /'filter 1'later" <==> "send " <> command "filter 1" "/'filter 1'later"
+    "send /'filter 1'Edit" <==> "send " <> command "filter 1" "/'filter 1'" <> "Edit"
+    "send /filter edit" <==> "send " <> command "filter" "/filter" <> " edit"
+    "send /filter,edit" <==> "send " <> command "filter,edit" "/filter,edit"
 
 uri' :: Text -> FormattedText
 uri' = FormattedText $ Just Uri
 
 command' :: Text -> Text -> FormattedText
-command' = FormattedText . Just . Command
+command' cmd = FormattedText $ Just $ Command cmd $ BoolDef False
+
+editCommand' :: Text -> Text -> FormattedText
+editCommand' cmd = FormattedText $ Just $ Command cmd $ BoolDef True
 
 sname :: SimplexNameType -> SimplexTLD -> Text -> [Text] -> Text -> Markdown
 sname nt ns dom sub txt = markdown (SimplexName $ SimplexNameInfo nt (SimplexDomain ns dom sub)) (pfx <> txt)
@@ -759,6 +778,16 @@ multilineMarkdownList = describe "multiline markdown" do
     "/link 1" <<==>> [command' "link 1" "/link 1"]
     " /link 1" <<==>> [command' "link 1" " /link 1"]
     "*0*\n/7   /+" <<==>> [FormattedText (Just boldF) "0", "\n", command' "7" "/7", "   ", command' "+" "/+"]
+  it "command markdown with the edit flag" do
+    "/'link 1'edit" <<==>> [editCommand' "link 1" "/'link 1'edit"]
+    " /'link 1'edit" <<==>> [" ", editCommand' "link 1" "/'link 1'edit"]
+    "/'link 1'later" <<==>> [command' "link 1" "/'link 1'later"]
+    "/'link 1'" <<==>> [command' "link 1" "/'link 1'"]
+    "/'link 1'edit now" <<==>> [editCommand' "link 1" "/'link 1'edit", " now"]
+    "*0*\n/'link 1'edit" <<==>> [FormattedText (Just boldF) "0", "\n", editCommand' "link 1" "/'link 1'edit"]
+  it "one line starting with a quote is not one command" do
+    "/'a' and more" <<==>> [command' "a" "/'a'", " and more"]
+    parseMaybeMarkdownList "/'abc def" `shouldBe` Nothing
 
 inlineMarkdownGFM :: Spec
 inlineMarkdownGFM = describe "inline markdown of GFM" do

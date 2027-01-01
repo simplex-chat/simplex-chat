@@ -315,6 +315,33 @@ module.exports = function (ty) {
     return dom.serialize()
   })
 
+  ty.addFilter('faqPage', function (content, pageUrl) {
+    const document = new JSDOM(content, { url: globalConfig.siteLocation + pageUrl }).window.document
+    document.querySelectorAll("a[href]").forEach((link) => link.setAttribute("href", link.href))
+
+    const answerHtml = (question) => {
+      let html = ''
+      let sibling = question.nextElementSibling
+      while (sibling && !['H2', 'H3'].includes(sibling.tagName)) {
+        html += sibling.outerHTML
+        sibling = sibling.nextElementSibling
+      }
+      return html
+    }
+
+    return {
+      "@context": "https://schema.org",
+      "@type": "FAQPage",
+      mainEntity: Array.from(document.querySelectorAll("h3"), (question) => ({
+        "@type": "Question",
+        name: question.textContent.trim(),
+        acceptedAnswer: { "@type": "Answer", text: answerHtml(question) },
+      })),
+    }
+  })
+
+  ty.addFilter('jsonLd', (data) => JSON.stringify(data).replace(/</g, "\\u003c"))
+
   ty.addShortcode("completeRoute", (obj) => {
     const urlParts = obj.url.split("/")
 

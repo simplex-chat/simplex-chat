@@ -33,6 +33,7 @@
                 "pqSupport": true,
                 "quotaErrCounter": 0,
                 "viaGroupLink": false,
+                "viaShortLink": "viaShortLink",
                 "xContactId": "xContactId"
               },
               "chatDeleted": false,
@@ -321,6 +322,7 @@
                 "pqSupport": true,
                 "quotaErrCounter": 0,
                 "viaGroupLink": false,
+                "viaShortLink": "viaShortLink",
                 "xContactId": "xContactId"
               },
               "chatDeleted": false,

@@ -1,0 +1,82 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="868" height="874" viewBox="0 0 868 874">
+<rect width="868" height="874" fill="#ffffff"/>
+<text x="20" y="30" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">Android and desktop app</text>
+<rect x="20" y="44" width="402" height="754" rx="8" fill="#ffffff" stroke="#D6D9E0"/>
+<rect x="32" y="60" width="231.79" height="34" rx="13.5" fill="#F5F5F6"/>
+<text x="46" y="83" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">Here is the log:</text>
+<text x="249.79" y="83" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:41 AM</text>
+<rect x="32" y="96" width="312.93" height="650" rx="13.5" fill="#F5F5F6"/>
+<text x="46" y="119" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">$ npm test</text>
+<text x="46" y="141" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">&gt; simplex-web@7.2.0 test</text>
+<text x="46" y="163" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">&gt; jest --ci</text>
+<text x="46" y="185" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">PASS chat/markdown.test.ts</text>
+<text x="46" y="207" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">PASS chat/compose.test.ts</text>
+<text x="46" y="229" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">FAIL chat/links.test.ts</text>
+<text x="46" y="251" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">● links › opens a link</text>
+<text x="46" y="273" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">  in the browser</text>
+<text x="46" y="295" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">expect(opened).toBe(true)</text>
+<text x="46" y="317" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">Expected: true</text>
+<text x="46" y="339" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">Received: false</text>
+<text x="46" y="361" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">at links.test.ts:87:13</text>
+<text x="46" y="383" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">FAIL chat/relay.test.ts</text>
+<text x="46" y="405" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">● relay › forwards messages</text>
+<text x="46" y="427" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">  in the order received</text>
+<text x="46" y="449" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">Expected: [2, 3, 4]</text>
+<text x="46" y="471" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">Received: [2, 4, 3]</text>
+<text x="46" y="493" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">at Object.&lt;anonymous&gt;</text>
+<text x="46" y="515" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">(/home/runner/work/simplex-chat/we</text>
+<text x="46" y="537" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">b/src/chat/relay.test.ts:142:9)</text>
+<text x="46" y="559" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">at processTicksAndRejections</text>
+<text x="46" y="581" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">(node:internal/process/task_queues:9</text>
+<text x="46" y="603" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">5:5)</text>
+<text x="46" y="625" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">Test Suites: 2 failed, 42 passed, 44</text>
+<text x="46" y="647" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">total</text>
+<text x="46" y="669" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">Tests: 2 failed, 394 passed, 396 total</text>
+<text x="46" y="691" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">Snapshots: 0 total</text>
+<text x="46" y="713" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">Time: 48.213 s</text>
+<text x="46" y="735" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">Ran all test suites.</text>
+<text x="329.43" y="735" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+<rect x="32" y="748" width="302.74" height="34" rx="13.5" fill="#F5F5F6"/>
+<text x="46" y="771" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">Same in the second run.</text>
+<text x="320.74" y="771" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:43 AM</text>
+<text x="446" y="30" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" font-weight="700" fill="#555555">iOS app</text>
+<rect x="446" y="44" width="402" height="754" rx="8" fill="#ffffff" stroke="#D6D9E0"/>
+<rect x="462" y="60" width="217.7" height="31.5" rx="13.5" fill="#F5F5F6"/>
+<text x="474" y="82" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">Here is the log:</text>
+<text x="667.7" y="82" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:41 AM</text>
+<rect x="462" y="93.5" width="307.51" height="647.5" rx="13.5" fill="#F5F5F6"/>
+<text x="474" y="115.5" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">$ npm test</text>
+<text x="474" y="137.5" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">&gt; simplex-web@7.2.0 test</text>
+<text x="474" y="159.5" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">&gt; jest --ci</text>
+<text x="474" y="181.5" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">PASS chat/markdown.test.ts</text>
+<text x="474" y="203.5" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">PASS chat/compose.test.ts</text>
+<text x="474" y="225.5" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">FAIL chat/links.test.ts</text>
+<text x="474" y="247.5" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">● links › opens a link</text>
+<text x="474" y="269.5" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">  in the browser</text>
+<text x="474" y="291.5" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">expect(opened).toBe(true)</text>
+<text x="474" y="313.5" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">Expected: true</text>
+<text x="474" y="335.5" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">Received: false</text>
+<text x="474" y="357.5" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">at links.test.ts:87:13</text>
+<text x="474" y="379.5" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">FAIL chat/relay.test.ts</text>
+<text x="474" y="401.5" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">● relay › forwards messages</text>
+<text x="474" y="423.5" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">  in the order received</text>
+<text x="474" y="445.5" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">Expected: [2, 3, 4]</text>
+<text x="474" y="467.5" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">Received: [2, 4, 3]</text>
+<text x="474" y="489.5" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">at Object.&lt;anonymous&gt;</text>
+<text x="474" y="511.5" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">(/home/runner/work/simplex-chat/web</text>
+<text x="474" y="533.5" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">/src/chat/relay.test.ts:142:9)</text>
+<text x="474" y="555.5" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">at processTicksAndRejections</text>
+<text x="474" y="577.5" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">(node:internal/process/task_queues:9</text>
+<text x="474" y="599.5" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">5:5)</text>
+<text x="474" y="621.5" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">Test Suites: 2 failed, 42 passed, 44</text>
+<text x="474" y="643.5" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">total</text>
+<text x="474" y="665.5" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">Tests: 2 failed, 394 passed, 396 total</text>
+<text x="474" y="687.5" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">Snapshots: 0 total</text>
+<text x="474" y="709.5" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">Time: 48.213 s</text>
+<text x="474" y="731.5" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">Ran all test suites.</text>
+<text x="756.13" y="731.5" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+<rect x="462" y="743" width="287.64" height="31.5" rx="13.5" fill="#F5F5F6"/>
+<text x="474" y="765" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">Same in the second run.</text>
+<text x="737.64" y="765" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:43 AM</text>
+<text x="20" y="824" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">After a tap on "Read more": the whole of a received log of over 24 lines, in place in the chat between the messages before and after it (D4, D14);</text><text x="20" y="842" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">"Full screen" in the message menu opens the full-screen view (D21); the message is folded again when the chat is opened again (D7).</text><text x="20" y="860" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777">Light theme, 1 px = 1 dp or 1 pt; iOS drawn with a substitute for SF Pro. Consecutive bubbles 2 px apart, as in the apps.</text>
+</svg>

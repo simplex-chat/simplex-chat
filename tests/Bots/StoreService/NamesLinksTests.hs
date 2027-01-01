@@ -3,7 +3,7 @@
 module Bots.StoreService.NamesLinksTests (namesLinksTests) where
 
 import Control.Monad (forM_)
-import Data.ByteString (ByteString)
+import Data.ByteString.Short (ShortByteString)
 import qualified Data.List.NonEmpty as L
 import Data.Text (Text)
 import qualified Data.Text as T
@@ -91,7 +91,7 @@ multiHostContact = "simplex:/a#MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY?h=smp
 multiHostChannel :: Text
 multiHostChannel = "simplex:/c#MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY?h=smp.simplex.im%2Cjjbyvoemxysm7qxap7m5d5m35jzv5qq6gnlv7s4rsn7tdwwmuqciwpid.onion&p=5223&c=1234-w"
 
-onionHost :: ByteString
+onionHost :: ShortByteString
 onionHost = "jjbyvoemxysm7qxap7m5d5m35jzv5qq6gnlv7s4rsn7tdwwmuqciwpid.onion"
 
 linkHosts :: Text -> [TransportHost]

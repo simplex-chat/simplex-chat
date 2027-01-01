@@ -15,6 +15,7 @@ struct MergedItems: Hashable, Equatable {
     let splits: [SplitRange]
     // chat item id, index in list
     let indexInParentItems: Dictionary<Int64, Int>
+    let foldCandidates: Set<Int64>
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.hashValue == rhs.hashValue
@@ -26,7 +27,7 @@ struct MergedItems: Hashable, Equatable {
 
     static func create(_ im: ItemsModel, _ revealedItems: Set<Int64>) -> MergedItems {
         if im.reversedChatItems.isEmpty {
-            return MergedItems(im: im, items: [], splits: [], indexInParentItems: [:])
+            return MergedItems(im: im, items: [], splits: [], indexInParentItems: [:], foldCandidates: [])
         }
 
         let unreadCount = im.chatState.unreadTotal
@@ -37,6 +38,7 @@ struct MergedItems: Hashable, Equatable {
         // Indexes of splits here will be related to reversedChatItems, not chatModel.chatItems
         var splitRanges: [SplitRange] = []
         var indexInParentItems = Dictionary<Int64, Int>()
+        var foldCandidates = Set<Int64>()
         var index = 0
         var unclosedSplitIndex: Int? = nil
         var unclosedSplitIndexInParent: Int? = nil
@@ -119,6 +121,9 @@ struct MergedItems: Hashable, Equatable {
                 splitRanges.append(SplitRange(itemId: im.reversedChatItems[unclosedSplitIndex].id, indexRangeInReversed: unclosedSplitIndex ... index, indexRangeInParentItems: unclosedSplitIndexInParent ... visibleItemIndexInParent))
             }
             indexInParentItems[item.id] = visibleItemIndexInParent
+            if foldCandidate(itemText(item), foldLimits(item.meta)) {
+                foldCandidates.insert(item.id)
+            }
             if !item.isHidden(developerTools: developerTools) {
                 newerShown = item
             }
@@ -128,7 +133,8 @@ struct MergedItems: Hashable, Equatable {
             im: im,
             items: mergedItems,
             splits: splitRanges,
-            indexInParentItems: indexInParentItems
+            indexInParentItems: indexInParentItems,
+            foldCandidates: foldCandidates
         )
     }
 

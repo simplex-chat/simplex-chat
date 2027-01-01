@@ -375,7 +375,7 @@ directoryServiceEvent opts@DirectoryOpts {adminUsers, superUsers, serviceName, o
           sendChatCmd cc (APIVerifyGroupDomain groupId) >>= \case
             Right CRGroupDomainVerified {groupInfo = g'} -> pure g'
             Right r -> g <$ logError ("verifyGroupDomain_: unexpected response " <> tshow r)
-            Left e -> g <$ logInfo ("verifyGroupDomain_: error " <> tshow e)
+            Left e -> g <$ logError ("verifyGroupDomain_: error " <> tshow e)
       | otherwise = pure g
     groupInfoText simplexName_ p@GroupProfile {description = d, publicGroup} = groupNameDescr p <> maybe "" ("\nSimpleX name: " <>) simplexName_ <> maybe "" ("\nWelcome message:\n" <>) d <> linkToJoin
       where
@@ -1574,7 +1574,7 @@ unexpectedError :: Text -> Text
 unexpectedError err = "Unexpected error: " <> err <> ", please notify the developers."
 
 strEncodeTxt :: StrEncoding a => a -> Text
-strEncodeTxt = safeDecodeUtf8 . strEncode
+strEncodeTxt = safeDecodeUtf8 . strEncodeBytes
 
 simplexNameStr :: SimplexDomain -> Text
 simplexNameStr = shortNameInfoStr . SimplexNameInfo NTPublicGroup

@@ -788,7 +788,7 @@ With the channel, a message from a member of a session's group, other than `User
   since 10:12 UTC
   ```
   Each line is in small print, with `!` shown as `ǃ`, as in the lines of steps.
-  The message is edited only when its state changes, and shows the counts of that edit.
+  The message is edited when its state changes and after each answer of Claude, and shows the counts of that edit.
   While the agent works, the message shows the time of its start and its last step at that edit,
   and its steps and tokens unless they are 0,
   such as `14 steps · 38.2k tokens · since 10:12 UTC · last: 📖 Read SuspendChat.swift`.
@@ -807,6 +807,8 @@ With the channel, a message from a member of a session's group, other than `User
   While only the messages of agents and workflows follow a message, its edits leave it in place,
   so they keep their order at the end of the chat.
   Once another message follows it, an edit moves it to the end of the chat, unread and silent.
+  After each answer of Claude, the messages of working and stalled agents and of running workflows move below it,
+  unread and silent, with their current counts; an idle teammate's message stays in place.
   Live messages still live when the session ends are completed with ⏹️.
 - Claude marks the turn's empty live message, its texts and answers, the lines of steps, and the lines of Claude Code's own prompts, of summaries of the context and of model and effort switches as silent. The answer's last message, with its line, is important, so a turn alerts once, at its end. When the line completes a live message or the turn's empty live message, the edit marks it important; SimpleX apps alert for such an edit once they support it. Whatever leaves Claude stopped until a person acts is important too: cards that wait for a decision, the lines of a stop or a wait of Claude Code, the end of its process when no new one follows, and `Session N is not running.` A card's edit at its decision makes it normal. A SimpleX app that supports silent messages shows them without an alert; other apps alert for them as for any message.
 - A text too long for one message is posted as several messages, each as long as a message can be, measured as for `send`. The first part of an answer carries the quote. A part without a quote holds up to 14,962 Latin, 7,481 Cyrillic or 4,987 CJK characters. A prompt or an answer over 250,000 characters is cut there and ends with `…`.

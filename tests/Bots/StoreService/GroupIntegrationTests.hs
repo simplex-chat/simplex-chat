@@ -91,7 +91,7 @@ import System.FilePath ((</>))
 import System.Timeout (timeout)
 #if defined(dbPostgres)
 import qualified Database.PostgreSQL.Simple as PSQL
-import Database.PostgreSQL.Simple (FromRow, Only (..), ToRow)
+import Database.PostgreSQL.Simple (ConnectInfo (..), FromRow, Only (..), ToRow)
 #else
 import Database.SQLite.Simple (FromRow, Only (..), ToRow)
 #endif
@@ -189,9 +189,10 @@ testInstanceLock ps = do
   let locked :: IO a -> IO a
       locked = withInstanceLock 100000 (mkStoreServiceOpts ps sk)
 #if defined(dbPostgres)
+  createClientDB $ testSchemaPrefix ps serviceDbPrefix
   locked (locked (pure ()) `shouldThrow` (== ExitFailure 1))
   locked (threadDelay 500000 >> pure True) `shouldReturn` True
-  locked (terminateInstanceLockSession >> threadDelay 5000000) `shouldThrow` (== ExitFailure 1)
+  locked (terminateInstanceLockSession ps >> threadDelay 5000000) `shouldThrow` (== ExitFailure 1)
 #else
   locked (locked (pure ()))
 #endif
@@ -218,9 +219,9 @@ testOtherKeyPendingStops ps = do
   (isNothing started, ended) `shouldBe` (True, Just (Left (ExitFailure 1)))
 
 #if defined(dbPostgres)
-terminateInstanceLockSession :: IO ()
-terminateInstanceLockSession =
-  bracket (PSQL.connect testDBConnectInfo) PSQL.close $ \db ->
+terminateInstanceLockSession :: TestParams -> IO ()
+terminateInstanceLockSession ps =
+  bracket (PSQL.connect testDBConnectInfo {connectDatabase = testSchemaPrefix ps serviceDbPrefix}) PSQL.close $ \db ->
     PSQL.query
       db
       "SELECT pg_terminate_backend(pid) FROM pg_locks WHERE locktype = 'advisory' AND granted AND database = (SELECT oid FROM pg_database WHERE datname = current_database()) AND ((classid::bigint << 32) | objid::bigint) = ?"

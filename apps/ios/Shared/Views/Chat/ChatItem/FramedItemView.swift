@@ -32,6 +32,8 @@ struct FramedItemView: View {
     @State var showFullScreenImage = false
     @Binding var allowMenu: Bool
     var endButton: AnyView? = nil
+    var isFoldCandidate = false
+    var readMore: (() -> Void)? = nil
     @State private var showFullscreenGallery: Bool = false
     @State private var voicePlaybackState: VoiceMessagePlaybackState = .noPlayback
     @State private var voicePlaybackTime: TimeInterval? = nil
@@ -433,29 +435,63 @@ struct FramedItemView: View {
     }
     
     @ViewBuilder private func ciMsgContentView(_ ci: ChatItem, txtPrefix: NSAttributedString? = nil, stripLink: String? = nil) -> some View {
-        let text = ci.meta.isLive ? ci.content.msgContent?.text ?? ci.text : ci.text
+        let text = itemText(ci)
         let rtl = isRightToLeft(text)
         let ft = text == "" ? [] : ci.formattedText
-        let v = MsgContentView(
-            chat: chat,
-            text: text,
-            formattedText: ft,
-            markdownBlocks: text == "" ? nil : ci.markdownBlocks,
-            textStyle: .body,
-            meta: ci.meta,
-            mentions: ci.mentions,
-            userMemberId: chat.chatInfo.groupInfo?.membership.memberId,
-            messageSigned: ci.messageSigned,
-            rightToLeft: rtl,
-            prefix: txtPrefix,
-            stripLink: stripLink,
-            blockLayout: true,
-            cardColor: ci.chatDir.sent ? theme.appColors.sentQuote : theme.appColors.receivedQuote,
-            encrypted: ci.encryptedFile,
-            signedFileVerified: ci.file?.loaded,
-            ruleMinWidth: chatLayout == .terminal ? max(0, msgWidth - 2 * chatItemTextPadding) : 0
-        )
-        .environment(\.containerBackground, UIColor(chatLayout == .terminal ? terminalBackgroundColor(theme) : chatItemFrameColor(ci, theme)))
+        let background = chatLayout == .terminal ? terminalBackgroundColor(theme) : chatItemFrameColor(ci, theme)
+        let message = {
+            MsgContentView(
+                chat: chat,
+                text: text,
+                formattedText: ft,
+                markdownBlocks: text == "" ? nil : ci.markdownBlocks,
+                textStyle: .body,
+                meta: ci.meta,
+                mentions: ci.mentions,
+                userMemberId: chat.chatInfo.groupInfo?.membership.memberId,
+                messageSigned: ci.messageSigned,
+                rightToLeft: rtl,
+                prefix: txtPrefix,
+                stripLink: stripLink,
+                blockLayout: true,
+                cardColor: ci.chatDir.sent ? theme.appColors.sentQuote : theme.appColors.receivedQuote,
+                encrypted: ci.encryptedFile,
+                signedFileVerified: ci.file?.loaded,
+                ruleMinWidth: chatLayout == .terminal ? max(0, msgWidth - 2 * chatItemTextPadding) : 0
+            )
+        }
+        if isFoldCandidate {
+            let font = UIFont.preferredFont(forTextStyle: .body)
+            textFrame(ci, rtl, background, ReadMoreFold(
+                limits: foldLimits(ci.meta),
+                lineHeight: chatLayout == .terminal ? terminalLineHeight(font, messageTextColor(theme), theme) : font.lineHeight + font.leading,
+                background: background,
+                folds: readMore != nil,
+                plainText: text,
+                maxTextWidth: (chatLayout == .terminal ? UIScreen.main.bounds.width : maxWidth) - 24,
+                content: message,
+                readMoreLine: {
+                    let readMoreText = NSLocalizedString("Read more", comment: "profile description teaser")
+                    MsgContentView(
+                        chat: chat,
+                        text: readMoreText,
+                        formattedText: [FormattedText(text: readMoreText, format: .modal(modalName: Format.modalMessage, text: ""))],
+                        textStyle: .body,
+                        meta: ci.meta,
+                        encrypted: ci.encryptedFile,
+                        signedFileVerified: ci.file?.loaded,
+                        openModal: { _ in readMore?() }
+                    )
+                }
+            ))
+        } else {
+            textFrame(ci, rtl, background, message())
+        }
+    }
+
+    @ViewBuilder private func textFrame<V: View>(_ ci: ChatItem, _ rtl: Bool, _ background: Color, _ content: V) -> some View {
+        let v = content
+        .environment(\.containerBackground, UIColor(background))
         .multilineTextAlignment(rtl ? .trailing : .leading)
         .padding(.vertical, chatLayout == .terminal ? 0 : 6)
         .padding(.top, chatLayout == .terminal ? terminalTextTopGap(ci) : 0)
@@ -569,6 +605,10 @@ func chatItemFrameContextColor(_ ci: ChatItem, _ theme: AppTheme) -> Color {
     ci.chatDir.sent
     ? theme.appColors.sentQuote
     : theme.appColors.receivedQuote
+}
+
+func itemText(_ ci: ChatItem) -> String {
+    ci.meta.isLive ? ci.content.msgContent?.text ?? ci.text : ci.text
 }
 
 struct FramedItemView_Previews: PreviewProvider {

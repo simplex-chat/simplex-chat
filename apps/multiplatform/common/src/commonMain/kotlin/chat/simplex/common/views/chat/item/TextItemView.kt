@@ -2,47 +2,71 @@ package chat.simplex.common.views.chat.item
 
 import SectionItemView
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.material.Icon
 import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Text
 import androidx.compose.material.TextButton
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.toRect
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.ImageShader
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.layout.*
+import androidx.compose.ui.node.DrawModifierNode
+import androidx.compose.ui.node.LayoutModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.node.invalidateDraw
+import androidx.compose.ui.node.invalidateMeasurement
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.AnnotatedString.Range
 import androidx.compose.ui.text.font.*
 import androidx.compose.ui.text.style.*
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import chat.simplex.common.model.*
 import chat.simplex.common.platform.*
+import chat.simplex.common.model.ChatController.appPrefs
 import chat.simplex.common.ui.theme.CurrentColors
 import chat.simplex.common.ui.theme.DEFAULT_PADDING
+import chat.simplex.common.ui.theme.SimpleXThemeOverride
+import chat.simplex.common.ui.theme.ThemeManager
 import chat.simplex.common.ui.theme.WarningOrange
 import chat.simplex.common.ui.theme.appColors
 import chat.simplex.common.views.chat.ItemSelection
@@ -50,7 +74,10 @@ import chat.simplex.common.views.chat.SelectionHighlightColor
 import chat.simplex.common.views.helpers.*
 import chat.simplex.common.views.newchat.QRCode
 import chat.simplex.res.*
+import dev.icerock.moko.resources.compose.painterResource
 import kotlinx.coroutines.*
+import kotlin.math.min
+import kotlin.math.roundToInt
 
 val reserveTimestampStyle = SpanStyle(color = Color.Transparent)
 val boldFont = SpanStyle(fontWeight = FontWeight.Medium)
@@ -95,6 +122,69 @@ private fun showFullProfileDescription(description: String) {
   }
 }
 
+sealed class FullMessage {
+  class Text(val item: ChatItem): FullMessage()
+  class MarkedDeleted(val item: ChatItem): FullMessage()
+  object Closed: FullMessage()
+}
+
+fun fullMessage(items: List<ChatItem>, opened: ChatItem): FullMessage {
+  val item = items.firstOrNull { it.id == opened.id } ?: return FullMessage.Closed
+  return if (item.meta.itemDeleted != null && (opened.meta.itemDeleted == null || item.isDeletedContent)) FullMessage.MarkedDeleted(item)
+  else FullMessage.Text(item)
+}
+
+fun showFullMessage(chatsCtx: ChatModel.ChatsContext, chat: Chat, ci: ChatItem, editCommandMsg: ((String) -> Unit)?) {
+  val current = { fullMessage(chatsCtx.chatItems.value, ci) }
+  val layout = chat.chatInfo.activeChatLayout(chatModel.currentUser.value)
+  if (appPlatform.isDesktop && ModalManager.center.isTopModalOpen(ModalViewId.FULL_MESSAGE)) ModalManager.center.closeModal()
+  ModalManager.center.showModalCloseable(id = ModalViewId.FULL_MESSAGE, endButtons = {
+    (current() as? FullMessage.Text)?.let { MarkdownFileCopyButton(it.item.content.text, it.item.content.text.encodeToByteArray().size, maxSize = null) }
+  }) { close ->
+    val chatInfo = chat.chatInfo
+    when (val m = current()) {
+      is FullMessage.Closed -> LaunchedEffect(Unit) { close() }
+      is FullMessage.MarkedDeleted -> FullMessageScreen(chat, m.item, layout) {
+        MarkedDeletedItemView(chatsCtx, m.item, chatInfo, chatInfo.timedMessagesTTL, remember { mutableStateOf(true) }, showViaProxy = false, showTimestamp = true)
+      }
+      is FullMessage.Text -> FullMessageScreen(chat, m.item, layout) {
+        MarkdownText(
+          itemText(m.item), m.item.formattedText, m.item.markdownBlocks,
+          mentions = m.item.mentions,
+          userMemberId = if (chatInfo is ChatInfo.Group) chatInfo.groupInfo.membership.memberId else null,
+          messageSigned = m.item.messageSigned,
+          toggleSecrets = true,
+          sendCommandMsg = if (chatInfo.commandsTappable) { { msg -> sendCommandMsg(chatsCtx, chat, msg) } } else null,
+          editCommandMsg = editCommandMsg?.let { edit -> { msg: String -> close(); edit(msg) } },
+          style = MaterialTheme.typography.body1.copy(color = MaterialTheme.colors.onBackground, lineHeight = 22.sp),
+          uriHandler = LocalUriHandler.current,
+          linkMode = chatModel.simplexLinkMode.value,
+          modifier = Modifier.padding(horizontal = DEFAULT_PADDING).padding(bottom = DEFAULT_PADDING),
+          prefix = itemPrefix(m.item),
+          stripLink = (m.item.content.msgContent as? MsgContent.MCChat)?.chatLink?.connLinkStr,
+          blockLayout = true,
+          cardColor = if (m.item.chatDir.sent) MaterialTheme.appColors.sentQuote else MaterialTheme.appColors.receivedQuote
+        )
+      }
+    }
+  }
+}
+
+@Composable
+private fun FullMessageScreen(chat: Chat, item: ChatItem, layout: ChatLayoutMode, content: @Composable () -> Unit) {
+  val chatInfo = chat.chatInfo
+  val perChatTheme = remember(chatInfo, CurrentColors.value.base) { if (chatInfo is ChatInfo.Direct) chatInfo.contact.uiThemes?.preferredMode(!CurrentColors.value.colors.isLight) else if (chatInfo is ChatInfo.Group) chatInfo.groupInfo.uiThemes?.preferredMode(!CurrentColors.value.colors.isLight) else null }
+  val overrides = if (perChatTheme != null) ThemeManager.currentColors(null, perChatTheme, chatModel.currentUser.value?.uiThemes, appPrefs.themeOverrides.get()) else null
+  CompositionLocalProvider(LocalChatLayout provides layout, LocalBubbleLayout provides (layout != ChatLayoutMode.Terminal)) {
+    SimpleXThemeOverride(overrides ?: CurrentColors.collectAsState().value) {
+      ColumnWithScrollBar {
+        AppBarTitle(generalGetString(if (item.localNote) MR.strings.saved_message_title else if (item.chatDir.sent) MR.strings.sent_message else MR.strings.received_message))
+        content()
+      }
+    }
+  }
+}
+
 private val noTyping: AnnotatedString = AnnotatedString("   ")
 
 private val typingIndicators: List<AnnotatedString> = listOf(
@@ -114,7 +204,7 @@ private fun typing(w: FontWeight = FontWeight.Light): AnnotatedString =
   AnnotatedString(".", SpanStyle(fontWeight = w))
 
 // Display text for a single formatted segment — must be coordinated with MarkdownText.
-fun segmentDisplayText(ft: FormattedText, mentions: Map<String, CIMention>?, linkMode: SimplexLinkMode, messageSigned: Boolean = true): String =
+fun segmentDisplayText(ft: FormattedText, mentions: Map<String, CIMention>?, linkMode: SimplexLinkMode, messageSigned: Boolean = true, commands: Boolean = false): String =
   when (ft.format) {
     is Format.Mention -> {
       val mention = mentions?.get(ft.format.memberName)
@@ -133,18 +223,153 @@ fun segmentDisplayText(ft: FormattedText, mentions: Map<String, CIMention>?, lin
       if (t != null) "$t ${ft.format.viaHosts}" else ft.text
     }
     is Format.ChainAddressLink -> ft.format.linkText(messageSigned).shown
-    is Format.Command -> ft.text
+    is Format.Command ->
+      if (!commands) ft.text
+      else if (ft.format.edit) "/${ft.format.commandStr}\u2060✎"
+      else "/${ft.format.commandStr}"
     is Format.Escape -> ""
     is Format.Markup -> ft.format.token.drawnText
     else -> ft.text
   }
 
+class FoldLimits(val maxLines: Int, val shownLines: Int)
+
+fun foldLimits(meta: CIMeta): FoldLimits =
+  if (meta.silent) FoldLimits(maxLines = 8, shownLines = 4) else FoldLimits(maxLines = 24, shownLines = 16)
+
+fun foldCandidate(text: String, limits: FoldLimits): Boolean {
+  var weight = 0
+  for (c in text) {
+    weight += if (c == '\n') 16 else 1
+    if (weight > 16 * limits.maxLines) return true
+  }
+  return false
+}
+
+@Composable
+fun ReadMoreFold(
+  limits: FoldLimits,
+  lineHeight: TextUnit,
+  readMore: (() -> Unit)?,
+  longText: MutableState<Boolean>?,
+  readMoreLine: @Composable () -> Unit,
+  content: @Composable () -> Unit
+) {
+  val line = with(LocalDensity.current) { lineHeight.toPx() }
+  val maxHeight = (line * (limits.maxLines + 0.5f)).roundToInt()
+  val shownHeight = (line * limits.shownLines).roundToInt()
+  val measurePolicy = remember(maxHeight, shownHeight) {
+    object : MeasurePolicy {
+      override fun MeasureScope.measure(measurables: List<Measurable>, constraints: Constraints): MeasureResult {
+        val bounded = constraints.copy(minHeight = 0)
+        val shown = measurables[0].measure(bounded)
+        val foldBottom = shown[FoldBottom]
+        if (foldBottom == AlignmentLine.Unspecified) return layout(shown.width, constraints.constrainHeight(shown.height)) { shown.placeRelative(0, 0) }
+        val more = measurables[1].measure(bounded.copy(minWidth = 0))
+        val width = maxOf(shown.width, more.width)
+        val lines = mapOf(LastBaseline to foldBottom + more[LastBaseline], LastLineLeft to width, LastLineRight to 0, CardBottom to 0)
+        return layout(width, constraints.constrainHeight(foldBottom + more.height), lines) {
+          shown.placeRelativeWithLayer(0, 0) { clip = true }
+          more.placeRelative(0, foldBottom)
+        }
+      }
+
+      override fun IntrinsicMeasureScope.maxIntrinsicWidth(measurables: List<IntrinsicMeasurable>, height: Int): Int {
+        val width = measurables[0].maxIntrinsicWidth(height)
+        return if (measurables.size > 1 && measurables[0].maxIntrinsicHeight(width) > maxHeight) maxOf(width, measurables[1].maxIntrinsicWidth(height)) else width
+      }
+
+      override fun IntrinsicMeasureScope.maxIntrinsicHeight(measurables: List<IntrinsicMeasurable>, width: Int): Int {
+        val height = measurables[0].maxIntrinsicHeight(width)
+        return if (measurables.size > 1 && height > maxHeight) shownHeight + measurables[1].maxIntrinsicHeight(width) else height
+      }
+    }
+  }
+  Layout({
+    Box(Modifier.foldedText(maxHeight, shownHeight, line.roundToInt(), folds = readMore != null, longText)) {
+      content()
+    }
+    if (readMore != null) Box { readMoreLine() }
+  }, measurePolicy = measurePolicy)
+}
+
+private val FoldBottom = HorizontalAlignmentLine(::min)
+
+private fun Modifier.foldedText(maxHeight: Int, shownHeight: Int, fadeHeight: Int, folds: Boolean, longText: MutableState<Boolean>?): Modifier =
+  this then FoldedTextElement(maxHeight, shownHeight, fadeHeight, folds, longText)
+
+private data class FoldedTextElement(
+  val maxHeight: Int,
+  val shownHeight: Int,
+  val fadeHeight: Int,
+  val folds: Boolean,
+  val longText: MutableState<Boolean>?
+): ModifierNodeElement<FoldedTextNode>() {
+  override fun create() = FoldedTextNode(maxHeight, shownHeight, fadeHeight, folds, longText)
+
+  override fun update(node: FoldedTextNode) {
+    node.maxHeight = maxHeight
+    node.shownHeight = shownHeight
+    node.fadeHeight = fadeHeight
+    node.folds = folds
+    node.longText = longText
+    node.invalidateMeasurement()
+  }
+}
+
+private class FoldedTextNode(
+  var maxHeight: Int,
+  var shownHeight: Int,
+  var fadeHeight: Int,
+  var folds: Boolean,
+  var longText: MutableState<Boolean>?
+): Modifier.Node(), LayoutModifierNode, DrawModifierNode {
+  private var folded = false
+  private var clipHeight: Int? = null
+
+  override fun MeasureScope.measure(measurable: Measurable, constraints: Constraints): MeasureResult {
+    val placeable = measurable.measure(constraints.copy(maxHeight = Constraints.Infinity))
+    val long = placeable.height > maxHeight
+    longText?.value = long
+    val height = constraints.constrainHeight(if (folds && long) shownHeight else placeable.height)
+    val clip = if (placeable.height > height) height else null
+    if (folded != (folds && long) || clipHeight != clip) {
+      folded = folds && long
+      clipHeight = clip
+      invalidateDraw()
+    }
+    return layout(placeable.width, height, if (folded) mapOf(FoldBottom to height) else emptyMap()) { placeable.placeRelative(0, 0) }
+  }
+
+  override fun IntrinsicMeasureScope.minIntrinsicWidth(measurable: IntrinsicMeasurable, height: Int) = measurable.minIntrinsicWidth(height)
+
+  override fun IntrinsicMeasureScope.maxIntrinsicWidth(measurable: IntrinsicMeasurable, height: Int) = measurable.maxIntrinsicWidth(height)
+
+  override fun IntrinsicMeasureScope.minIntrinsicHeight(measurable: IntrinsicMeasurable, width: Int) = measurable.minIntrinsicHeight(width)
+
+  override fun IntrinsicMeasureScope.maxIntrinsicHeight(measurable: IntrinsicMeasurable, width: Int) = measurable.maxIntrinsicHeight(width)
+
+  override fun ContentDrawScope.draw() {
+    val bottom = clipHeight?.toFloat() ?: return drawContent()
+    if (!folded) return clipRect(bottom = bottom) { this@draw.drawContent() }
+    drawIntoCanvas { it.saveLayer(Size(size.width, bottom).toRect(), Paint()) }
+    drawContent()
+    drawRect(
+      Brush.verticalGradient(listOf(Color.Black, Color.Transparent), startY = bottom - fadeHeight, endY = bottom),
+      topLeft = Offset(0f, bottom - fadeHeight),
+      size = Size(size.width, fadeHeight.toFloat()),
+      blendMode = BlendMode.DstIn
+    )
+    drawIntoCanvas { it.restore() }
+  }
+}
+
 class ItemDisplay(val parts: List<Pair<String, String>>, val bases: List<Int>)
 
-fun itemDisplay(ci: ChatItem, linkMode: SimplexLinkMode): ItemDisplay? {
+fun itemDisplay(ci: ChatItem, linkMode: SimplexLinkMode, commands: Boolean): ItemDisplay? {
   val fts = ci.formattedText ?: return null
   val segment = { ft: FormattedText ->
-    val display = segmentDisplayText(ft, ci.mentions, linkMode, ci.messageSigned)
+    val display = segmentDisplayText(ft, ci.mentions, linkMode, ci.messageSigned, commands)
     display to if (ft.format is Format.Markup) display else ft.text
   }
   val blocks = ci.markdownBlocks ?: return ItemDisplay(fts.map(segment), listOf(0))
@@ -175,6 +400,11 @@ fun itemPrefixText(ci: ChatItem): String = when (val mc = ci.content.msgContent)
   else -> ""
 }
 
+fun itemPrefix(ci: ChatItem): AnnotatedString? =
+  if (ci.content.msgContent is MsgContent.MCReport) buildAnnotatedString {
+    withStyle(SpanStyle(color = Color.Red, fontStyle = FontStyle.Italic)) { append(itemPrefixText(ci)) }
+  } else null
+
 // Text transformations in MarkdownText must match segmentDisplayText above
 @Composable
 fun MarkdownText (
@@ -191,6 +421,7 @@ fun MarkdownText (
   messageSigned: Boolean? = null,
   toggleSecrets: Boolean,
   sendCommandMsg: ((String) -> Unit)? = null,
+  editCommandMsg: ((String) -> Unit)? = null,
   style: TextStyle = MaterialTheme.typography.body1.copy(color = messageTextColor(), lineHeight = 22.sp),
   maxLines: Int = Int.MAX_VALUE,
   overflow: TextOverflow = TextOverflow.Clip,
@@ -210,7 +441,8 @@ fun MarkdownText (
   range: IntRange? = null,
   softWrap: Boolean = true,
   cardColor: Color? = null,
-  parentDirection: LayoutDirection? = null
+  parentDirection: LayoutDirection? = null,
+  onReadMore: (() -> Unit)? = null
 ) {
   val text = if (stripLink != null) stripTextLink(text.toString(), stripLink) else text
   val formattedText = if (stripLink != null) stripFormattedTextLink(formattedText, stripLink) else formattedText
@@ -235,7 +467,7 @@ fun MarkdownText (
           MarkdownText(
             text, formattedText, markdownBlocks, sender = if (index == 0) sender else null, meta = if (last) meta else null, chatTTL = chatTTL,
             encrypted = encrypted, signedFileVerified = signedFileVerified,
-            mentions = mentions, userMemberId = userMemberId, messageSigned = messageSigned, toggleSecrets = toggleSecrets, sendCommandMsg = sendCommandMsg, style = blockStyle,
+            mentions = mentions, userMemberId = userMemberId, messageSigned = messageSigned, toggleSecrets = toggleSecrets, sendCommandMsg = sendCommandMsg, editCommandMsg = editCommandMsg, style = blockStyle,
             uriHandler = uriHandler, senderBold = senderBold, modifier = blockModifier, linkMode = linkMode, onLinkLongClick = onLinkLongClick,
             showViaProxy = showViaProxy, showTimestamp = showTimestamp, prefix = if (index == 0) prefix else null,
             selection = selection, textIndex = index, range = r.from until r.to, softWrap = blockSoftWrap, parentDirection = direction
@@ -386,8 +618,15 @@ fun MarkdownText (
                 hasCommands = true
                 val ftStyle = ft.format.style
                 val cmd = ft.format.commandStr
-                withAnnotation(tag = "COMMAND", annotation = cmd) {
-                  withStyle(ftStyle) { append("/$cmd") }
+                if (ft.format.edit) {
+                  withAnnotation(tag = "EDIT_COMMAND", annotation = cmd) {
+                    withStyle(ftStyle) { append("/$cmd\u2060") }
+                    appendInlineContent(EDIT_COMMAND_ICON, "✎")
+                  }
+                } else {
+                  withAnnotation(tag = "COMMAND", annotation = cmd) {
+                    withStyle(ftStyle) { append("/$cmd") }
+                  }
                 }
               }
             is Format.Uri -> {
@@ -499,15 +738,17 @@ fun MarkdownText (
       if ((hasLinks && uriHandler != null) || hasSecrets || (hasCommands && sendCommandMsg != null) || hasModals) {
         val icon = remember { mutableStateOf(PointerIcon.Text) }
         ClickableText(annotatedText, style = style, selectionRange = clampedRange, modifier = textModifier.pointerHoverIcon(icon.value), softWrap = softWrap, maxLines = maxLines, overflow = overflow,
+          inlineContent = editCommandIcon,
           onLongClick = { offset ->
+            val withAnnotation: (String, (Range<String>) -> Unit) -> Unit = { tag, f ->
+              annotatedText.getStringAnnotations(tag, start = offset, end = offset).firstOrNull()?.let(f)
+            }
             if (hasLinks) {
-              val withAnnotation: (String, (Range<String>) -> Unit) -> Unit = { tag, f ->
-                annotatedText.getStringAnnotations(tag, start = offset, end = offset).firstOrNull()?.let(f)
-              }
               withAnnotation("WEB_URL") { a -> onLinkLongClick(a.item) }
               withAnnotation("SIMPLEX_URL") { a -> onLinkLongClick(a.item) }
               withAnnotation("OTHER_URL") { a -> onLinkLongClick(a.item) }
             }
+            if (hasModals) withAnnotation("MODAL") { onLinkLongClick("") }
           },
           onClick = { offset ->
             val withAnnotation: (String, (Range<String>) -> Unit) -> Unit = { tag, f ->
@@ -537,16 +778,19 @@ fun MarkdownText (
             }
             if (hasCommands && sendCommandMsg != null) {
               withAnnotation("COMMAND") { a -> sendCommandMsg("/${a.item}") }
+              withAnnotation("EDIT_COMMAND") { a -> editCommandMsg?.invoke("/${a.item}") }
             }
             if (hasModals) {
               withAnnotation("MODAL") { a ->
-                (a.item.toIntOrNull()?.let { formattedText.getOrNull(it)?.format } as? Format.Modal)?.let { openMarkdownModal(it) }
+                (a.item.toIntOrNull()?.let { formattedText.getOrNull(it)?.format } as? Format.Modal)?.let { modal ->
+                  if (modal.modalName == Format.Modal.Message) onReadMore?.invoke() else openMarkdownModal(modal)
+                }
               }
             }
           },
           onHover = { offset ->
             val hasAnnotation: (String) -> Boolean = { tag -> annotatedText.hasStringAnnotations(tag, start = offset, end = offset) }
-            val hand = hasAnnotation("WEB_URL") || hasAnnotation("SIMPLEX_URL") || hasAnnotation("OTHER_URL") || hasAnnotation("SIMPLEX_NAME") || hasAnnotation("SECRET") || hasAnnotation("COMMAND") || hasAnnotation("MODAL") || hasAnnotation("CHAIN_ADDRESS")
+            val hand = hasAnnotation("WEB_URL") || hasAnnotation("SIMPLEX_URL") || hasAnnotation("OTHER_URL") || hasAnnotation("SIMPLEX_NAME") || hasAnnotation("SECRET") || hasAnnotation("COMMAND") || hasAnnotation("EDIT_COMMAND") || hasAnnotation("MODAL") || hasAnnotation("CHAIN_ADDRESS")
             icon.value = if (hand) PointerIcon.Hand else PointerIcon.Text
           },
           onHoverExit = {
@@ -574,6 +818,16 @@ fun MarkdownText (
 }
 
 private val hiddenSecretStyle = SpanStyle(color = Color.Transparent)
+
+private const val EDIT_COMMAND_ICON = "editCommandIcon"
+
+private val editCommandIcon = mapOf(
+  EDIT_COMMAND_ICON to InlineTextContent(Placeholder(1.25.em, 1.em, PlaceholderVerticalAlign.TextCenter)) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
+      Icon(painterResource(MR.images.ic_edit), null, Modifier.fillMaxHeight(), tint = MaterialTheme.colors.primary)
+    }
+  }
+)
 
 private val secretTile: ImageBitmap? by lazy { MR.images.vertical_logo.toComposeImageBitmap() }
 
@@ -607,6 +861,7 @@ fun ClickableText(
   softWrap: Boolean = true,
   overflow: TextOverflow = TextOverflow.Clip,
   maxLines: Int = Int.MAX_VALUE,
+  inlineContent: Map<String, InlineTextContent> = mapOf(),
   onTextLayout: (TextLayoutResult) -> Unit = {},
   onClick: (Int) -> Unit,
   onLongClick: (Int) -> Unit = {},
@@ -628,19 +883,19 @@ fun ClickableText(
   val pressIndicator = Modifier.pointerInput(Unit) {
     detectGesture(onLongPress = { pos ->
       layoutResult.value?.let { layoutResult ->
-        currentOnLongClick.value(layoutResult.getOffsetForPosition(pos))
+        currentOnLongClick.value(layoutResult.characterIndexAt(pos))
       }
     }, onPress = { pos ->
       layoutResult.value?.let { layoutResult ->
         val res  = tryAwaitRelease()
         if (res) {
-          currentOnClick.value(layoutResult.getOffsetForPosition(pos))
+          currentOnClick.value(layoutResult.characterIndexAt(pos))
         }
       }
     }, positionInWindow = { textCoordinates.value?.positionInWindow() ?: Offset.Zero }, shouldConsumeEvent = { pos ->
       var consume = false
       layoutResult.value?.let { layoutResult ->
-        consume = currentShouldConsumeEvent.value(layoutResult.getOffsetForPosition(pos))
+        consume = currentShouldConsumeEvent.value(layoutResult.characterIndexAt(pos))
       }
       consume
     }
@@ -649,7 +904,7 @@ fun ClickableText(
     if (appPlatform.isDesktop) {
       detectCursorMove(onExit = { currentOnHoverExit.value() }) { pos ->
         layoutResult.value?.let { layoutResult ->
-          currentOnHover.value(layoutResult.getOffsetForPosition(pos))
+          currentOnHover.value(layoutResult.characterIndexAt(pos))
         }
       }
     }
@@ -663,11 +918,17 @@ fun ClickableText(
     softWrap = softWrap,
     overflow = overflow,
     maxLines = maxLines,
+    inlineContent = inlineContent,
     onTextLayout = {
       layoutResult.value = it
       onTextLayout(it)
     }
   )
+}
+
+private fun TextLayoutResult.characterIndexAt(position: Offset): Int {
+  val caret = getOffsetForPosition(position)
+  return if (caret > 0 && getBoundingBox(caret - 1).contains(position)) caret - 1 else caret
 }
 
 @Composable
@@ -718,8 +979,7 @@ fun openBrowserAlert(uri: String, uriHandler: UriHandler, clipboard: ClipboardMa
 }
 
 fun showOpenWebLinkAlert(uri: String, sanitizedUri: String?, uriHandler: UriHandler, clipboard: ClipboardManager) {
-  val shownUri = displayedUri(uri)
-  val message = if (shownUri.count() > 160) shownUri.substring(0, 159) + "…" else shownUri
+  val message = shortenedUri(displayedUri(uri))
   val copy = {
     clipboard.setText(AnnotatedString(uri))
     showToast(generalGetString(MR.strings.copied))

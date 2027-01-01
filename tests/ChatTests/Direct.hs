@@ -37,14 +37,14 @@ import Simplex.Chat.Options
 import Simplex.Chat.Protocol (MsgPriority (..), supportedChatVRange)
 import Simplex.Chat.Terminal.Notification (hideException)
 import Simplex.Chat.Terminal.Output (ChatTerminal (ChatTerminal, activeTo))
-import Simplex.Chat.Types (ContactId, VersionRangeChat, authErrDisableCount, sameVerificationCode, verificationCode, data VersionChat)
+import Simplex.Chat.Types (ChatPeerType (..), ContactId, Profile (peerType), VersionRangeChat, authErrDisableCount, sameVerificationCode, verificationCode, data VersionChat)
 import Simplex.Messaging.Agent.Env.SQLite
 import Simplex.Messaging.Agent.RetryInterval
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import Simplex.Messaging.Client (NetworkTimeout (..), defaultNetworkConfig)
 import Control.Concurrent.STM (atomically, modifyTVar', newTVarIO, readTVarIO)
 import qualified Simplex.Messaging.Crypto as C
-import Simplex.Messaging.Encoding.String (strEncode)
+import Simplex.Messaging.Encoding.String (strEncodeBytes)
 import Simplex.Messaging.Server.Env.STM hiding (subscriptions)
 import Simplex.Messaging.Transport
 import Simplex.Messaging.Util (safeDecodeUtf8)
@@ -95,6 +95,7 @@ chatDirectTests = do
     it "send large message" testLargeMessage
     it "chain addresses in a received message" testChainAddressesMessage
     it "phone link" testPhoneLink
+    it "commands with the edit flag from a bot" testBotEditCommand
     it "initial chat pagination" testChatPaginationInitial
   describe "batch send messages" $ do
     it "send multiple messages api" testSendMulti
@@ -198,6 +199,8 @@ chatDirectTests = do
     it "should clear receipt overrides of one profile only" testClearReceiptOverridesOfProfile
   describe "link content filter" $ do
     it "filter chat by link content" testLinkContentFilter
+  describe "received links" $ do
+    it "should parse received links to open them" testReceivedLinks
   describe "negotiate connection peer chat protocol version range" $ do
     describe "peer version range correctly set for new connection via invitation" $ do
       testInvVRange supportedChatVRange supportedChatVRange
@@ -1288,6 +1291,17 @@ testPhoneLink ps =
   withNewTestChat ps "alice" aliceProfile $ \alice ->
     apiFixture "links/phone" alice [] FixtureRequests {frMarkdown = ["+44 7700 900123"], frUris = [], frCommands = []}
 
+testBotEditCommand :: HasCallStack => TestParams -> IO ()
+testBotEditCommand ps = do
+  events <- newTVarIO []
+  withNewTestChat ps "bob" (bobProfile :: Profile) {peerType = Just CPTBot} $ \bob ->
+    withNewTestChatCfgOpts ps testCfg {chatHooks = defaultChatHooks {eventHook = Just $ \_ evt -> evt <$ recordItemEvent events evt}} testOpts {markRead = False} "alice" aliceProfile $ \alice -> do
+      connectUsers alice bob
+      eventsFixture "commands/edit-flag" events $ do
+        bob #> "@alice Change /'filter 2'edit or keep /'filter 1'"
+        alice <# "bob> Change /'filter 2'edit or keep /'filter 1'"
+        (length <$> readTVarIO events) `shouldEventuallyReturn` 1
+
 testSendMulti :: HasCallStack => TestParams -> IO ()
 testSendMulti =
   testChat2 aliceProfile bobProfile $
@@ -1855,10 +1869,11 @@ testMaintenanceModeWithFiles ps = withXFTPServer ps $ do
 
       let backupDBs = [tmpPath ps <> "/alice_chat.db.bak", tmpPath ps <> "/alice_agent.db.bak"]
       forM_ backupDBs $ \f -> B.writeFile f ""
+      B.writeFile (aliceFiles </> "c:test.jpg") ""
       alice ##> "/_stop"
       alice <## "chat stopped"
       alice ##> ("/_db export {\"archivePath\": \"" <> archive <> "\"}")
-      alice <## "ok"
+      alice <## "archive export errors: [AEFileError {file = \"c:test.jpg\", fileError = \"Cannot build selector from \\\"simplex_v1_files/c:test.jpg\\\"\"}]"
       let exportedDBs = [tmpPath ps <> "/alice_chat.db.exported", tmpPath ps <> "/alice_agent.db.exported"]
       forM_ exportedDBs $ \f -> B.writeFile f ""
       alice ##> "/_db delete"
@@ -2369,8 +2384,8 @@ testSignedServiceRequest =
     alice <### ["chat started", "subscribed 1 connections on server localhost"]
     g <- C.newRandom
     (pub, priv :: C.PrivateKeyEd25519) <- atomically $ C.generateKeyPair g
-    let signKey = B.unpack $ strEncode $ C.StoredPrivateKey priv
-        pubStr = B.unpack $ strEncode pub
+    let signKey = B.unpack $ strEncodeBytes $ C.StoredPrivateKey priv
+        pubStr = B.unpack $ strEncodeBytes pub
     concurrently_
       ( do
           bob ##> ("/_service_request 1 " <> sLink <> " sign_key=" <> signKey <> " {\"ping\":1}")
@@ -3924,3 +3939,22 @@ testLinkContentFilter =
       bob ##> "/_get content types @2"
       bob <## "Chat content types: link, text"
       bob #$> ("/_get chat @2 content=link count=100", chat, [(0, "https://simplex.chat"), (0, "check out https://example.com"), (1, "visit http://test.org"), (0, simplexLink), (1, "[click here](https://link.example.com)"), (0, "visit example.com for info")])
+
+testReceivedLinks :: HasCallStack => TestParams -> IO ()
+testReceivedLinks =
+  testChat2 aliceProfile bobProfile $
+    \alice bob -> do
+      connectUsers alice bob
+      forM_ links $ \link -> do
+        bob #> ("@alice " <> link)
+        alice <# ("bob> " <> link)
+      apiFixture "links/received-links" alice [] FixtureRequests {frMarkdown = [], frUris = links, frCommands = []}
+  where
+    links =
+      [ "https://example.com/page?q=1",
+        "https://example.com/" <> replicate 200 'b',
+        "https://" <> intercalate "." (replicate 3 $ replicate 60 'a') <> ".example.com/" <> replicate 200 'b',
+        "https://" <> replicate 180 'a' <> "@example.com?q=" <> replicate 200 'b',
+        "https://user%40name@example.com/page?ref=123",
+        "ftp://example.com/file"
+      ]

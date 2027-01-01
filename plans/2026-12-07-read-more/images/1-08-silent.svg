@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="874" height="264" viewBox="0 0 874 264">
+<defs><linearGradient id="fade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000000"/><stop offset="1" stop-color="#000000" stop-opacity="0.1"/></linearGradient></defs>
+<rect width="874" height="264" fill="#ffffff"/>
+<text x="20.00" y="30.00" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555" font-weight="700">Android and desktop app</text><text x="452.00" y="30.00" font-size="13" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555" font-weight="700">iOS app</text>
+<rect x="20" y="44" width="402" height="134" rx="8" fill="#ffffff" stroke="#D6D9E0"/><rect x="452" y="44" width="402" height="134" rx="8" fill="#ffffff" stroke="#D6D9E0"/>
+<text x="67.00" y="68.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000"><tspan font-weight="700">@reviewer:</tspan> Review of the plan.</text>
+<text x="67.00" y="90.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">F1. Read more keeps the top of</text>
+<text x="67.00" y="112.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#000000">the message on the screen.</text>
+<text x="67.00" y="134.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="url(#fade)">F2. Captions fold as text does.</text>
+<text x="67.00" y="156.00" font-size="16" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-decoration="underline">Read more</text>
+<text x="408.50" y="156.00" font-size="12" font-family="Inter, 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+<text x="503.00" y="68.00" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000"><tspan font-weight="700">@reviewer:</tspan> Review of the plan.</text>
+<text x="503.00" y="91.38" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">F1. Read more keeps the top of</text>
+<text x="503.00" y="114.75" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#000000">the message on the screen.</text>
+<text x="503.00" y="138.12" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="url(#fade)">F2. Captions fold as text does.</text>
+<text x="503.00" y="161.50" font-size="17" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#0088FF" text-decoration="underline">Read more</text>
+<text x="839.62" y="161.50" font-size="12" font-family="-apple-system, 'SF Pro Text', 'Helvetica Neue', 'Liberation Sans', Arial, sans-serif" fill="#8B8786" text-anchor="end">10:42 AM</text>
+<text x="20.00" y="204.00" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">An agent's message of 12 lines in a Claude Code session, sent silent: its first 4 lines, the last one fading out, "Read more" and the time (R7, D10, D23).</text><text x="20.00" y="222.00" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#555555">A silent message of up to 8 lines is drawn whole; normal and high-priority messages fold over 24 lines to 16.</text><text x="20.00" y="240.00" font-size="12" font-family="'Liberation Sans', Arial, sans-serif" fill="#777777">Terminal layout, light theme: text at 47 dp (Android) and 51 pt (iOS) from the left, as in the apps; iOS drawn with a substitute for SF Pro.</text>
+</svg>

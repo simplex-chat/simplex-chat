@@ -91,12 +91,14 @@ simplexChatCore cfg@ChatConfig {confirmMigrations, testView, chatHooks} opts@Cha
       exitFailure
 
 runSimplexChat :: ChatConfig -> ChatOpts -> User -> ChatController -> (User -> ChatController -> IO ()) -> IO ()
-runSimplexChat ChatConfig {testView} ChatOpts {coreOptions = CoreChatOpts {chatRelay, chatRelayServer, headless, maintenance}} u cc@ChatController {config = ChatConfig {chatHooks}} chat
+runSimplexChat ChatConfig {testView} ChatOpts {coreOptions = CoreChatOpts {chatRelay, ownServerDomains, chatRelayServer, headless, maintenance}} u cc@ChatController {config = ChatConfig {chatHooks}} chat
   | maintenance = wait =<< async (chat u cc)
   | otherwise = do
       a1 <- runReaderT (startChatController True True False) cc `onException` stopChatController cc
       flip finally (stopUnlessCancelled a1) $ do
-        when (chatRelay && not testView) $ askCreateRelayAddress cc u chatRelayServer headless
+        when (chatRelay && not testView) $ do
+          when (null ownServerDomains) $ putStrLn "Warning: --own-server-domains option is not set, so the relay will keep serving channels with deleted or blocked links"
+          askCreateRelayAddress cc u chatRelayServer headless
         forM_ (postStartHook chatHooks) ($ cc)
         -- throwTo waits while the callback is masked, so an outside interrupt cancels it from a forked thread.
         -- A /_stop sent from the callback ends a1 first, which leaves the callback running.
@@ -195,9 +197,9 @@ askCreateRelayAddress cc@ChatController {chatStore} user@User {userId} server_ h
             putStrLn $ addressStr address
           r -> printResponseEvent (Nothing, Nothing) (config cc) r
     addressStr :: CreatedLinkContact -> String
-    addressStr (CCLink cReq shortLink) = B.unpack $ maybe cReqStr strEncode shortLink
+    addressStr (CCLink cReq shortLink) = B.unpack $ maybe cReqStr strEncodeBytes shortLink
       where
-        cReqStr = strEncode $ simplexChatContact cReq
+        cReqStr = strEncodeBytes $ simplexChatContact cReq
 
 printResponseEvent :: ChatResponseEvent r => (Maybe RemoteHostId, Maybe User) -> ChatConfig -> Either ChatError r -> IO ()
 printResponseEvent hu cfg = \case

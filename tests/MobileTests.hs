@@ -18,8 +18,10 @@ import Control.Concurrent (forkIO)
 import Control.Concurrent.STM
 import Control.Monad (when)
 import Control.Monad.Except
+import Control.Monad.Reader (runReaderT)
 import Data.Aeson (FromJSON)
 import qualified Data.Aeson as J
+import qualified Data.Aeson.Key as JK
 import qualified Data.Aeson.TH as JQ
 import Data.ByteString (ByteString)
 import qualified Data.ByteString as B
@@ -27,6 +29,8 @@ import qualified Data.ByteString.Base64 as B64
 import qualified Data.ByteString.Char8 as BS
 import Data.ByteString.Internal (create)
 import qualified Data.ByteString.Lazy.Char8 as LB
+import qualified Data.List.NonEmpty as L
+import Data.Maybe (isJust)
 import Data.Time.Clock (getCurrentTime)
 import Data.Word (Word8, Word32)
 import Database.SQLite.Simple (Only (..))
@@ -44,20 +48,23 @@ import ImageTests (pngShortImageData, pngSideAbove16384)
 import JSONFixtures
 import Simplex.Chat
 import Simplex.Chat.Badges (BadgeInfo (..), BadgeRequest (..), BadgeType (..), generateMasterKey, verifyCredential)
-import Simplex.Chat.Controller (ChatConfig (..), ChatController (..), ChatDatabase (..))
+import Simplex.Chat.Controller (ChatCommand (APIAcceptConditions, APIGetServerOperators, APIGetUserServers), ChatConfig (..), ChatController (..), ChatDatabase (..), ChatResponse (CRServerOperatorConditions, CRUserServers), PresetServers (..))
 import Simplex.Chat.Image (maxDecodeMemoryMB)
+import Simplex.Chat.Library.Commands (execChatCommand')
 import Simplex.Chat.Mobile hiding (error)
 import Simplex.Chat.Mobile.Badges hiding (error)
 import Simplex.Chat.Mobile.File
 import Simplex.Chat.Mobile.Shared
 import Simplex.Chat.Mobile.WebRTC
+import Simplex.Chat.Operators (PresetOperator (..), ServerOperator' (..), ServerOperatorConditions (..), UsageConditions (..))
 import Simplex.Chat.Options.DB
 import Simplex.Chat.Store
 import Simplex.Chat.Store.Profiles
 import Simplex.Chat.Types (AgentUserId (..), Profile (..))
-import Simplex.Messaging.Agent.Client (AgentClient (..))
+import Simplex.Messaging.Agent.Client (AgentClient (AgentClient, agentEnv), agentClientStore)
 import Simplex.Messaging.Agent.Env.SQLite (AgentConfig (..), Env (..))
 import Simplex.Messaging.Agent.Protocol (AgentErrorType (..))
+import Simplex.Messaging.Agent.Store.Entity (DBEntityId' (..))
 import Simplex.Messaging.Agent.Store.Interface (DBOpts (..), closeDBStore, createDBStore)
 import Simplex.Messaging.Agent.Store.Migrations.App (appMigrations)
 import Simplex.Messaging.Agent.Store.Shared (Migration (..), MigrationConfig (..), MigrationConfirmation (..))
@@ -85,10 +92,12 @@ mobileTests = do
       setForeignEncoding utf8
     it "start new chat without user" testChatApiNoUser
     it "start new chat with existing user" testChatApi
+    it "previews recorded for the apps" testPreviewsFixture
     it "should set queue size via C API" testChatMigrateInitQueueCApi
     it "should refuse pending migrations without applying them via C API" testChatMigrateInitRefuseCApi
     it "should close the chat database when agent migrations are refused via C API" testChatMigrateInitRefuseAgentCApi
     it "should close the databases when chat initialization throws" testChatMigrateInitException
+    it "should open the databases without the statement cache in background mode" testStatementCacheBackgroundMode
     it "should encrypt/decrypt WebRTC frames" testMediaApi
     it "should encrypt/decrypt WebRTC frames via C API" testMediaCApi
     describe "should read/write encrypted files via C API" $ do
@@ -197,6 +206,65 @@ testChatApi ps = do
   chatParseMarkdown "hello" `shouldBe` "{}"
   chatParseMarkdown "*hello*" `shouldBe` parsedMarkdown
 
+testPreviewsFixture :: TestParams -> IO ()
+testPreviewsFixture ps = do
+  Right db <- createChatDatabase dbOpts (MigrationConfig MCYesUp Nothing)
+  Right cc <- newChatController db Nothing cfg (mobileChatOpts dbOpts $ fromIntegral mobileQueueSize) False
+  let succeeds cmd = chatSendCmd cc cmd >>= (`shouldSatisfy` ("{\"result\":" `LB.isPrefixOf`))
+  succeeds "/_create user {\"profile\": {\"displayName\": \"citester\", \"fullName\": \"\"}, \"pastTimestamp\": false, \"userChatRelay\": false}"
+  succeeds "/_start main=on snd_files=on"
+  Right (CRServerOperatorConditions ServerOperatorConditions {serverOperators, currentConditions = UsageConditions {conditionsId}}) <-
+    execChatCommand' APIGetServerOperators 0 `runReaderT` cc
+  Right CRServerOperatorConditions {} <-
+    execChatCommand' (APIAcceptConditions conditionsId $ L.fromList [opId | ServerOperator {operatorId = DBEntityId opId, enabled = True} <- serverOperators]) 0 `runReaderT` cc
+  Right (CRUserServers _ userServers) <- execChatCommand' (APIGetUserServers 1) 0 `runReaderT` cc
+  let userServersJSON = LB.unpack $ J.encode userServers
+  responses <- fixtureResponses cc FixtureRequests {frMarkdown = "hello" : "/filter 2" : "Which one is faster?" : chainAddressTexts, frUris = [], frCommands = startCommands <> previewCommands <> ["/_validate_servers 1 " <> userServersJSON]}
+  servers <- mapM (\s -> (JK.fromString s J..=) <$> (either fail pure (J.eitherDecode $ chatParseServer $ BS.pack s) :: IO J.Value)) serverAddresses
+  validNames <- mapM (\n -> (JK.fromString n J..=) <$> (peekCString =<< cChatValidName =<< newCString n)) [""]
+  jsonLengths <- mapM (\s -> (JK.fromString s J..=) . (fromIntegral :: CInt -> Int) <$> (cChatJsonLength =<< newCString s)) [""]
+  writeApiFixture "previews" [(userServersJSON, "USER_SERVERS"), ("ci-iphone", "DEVICE_NAME")] $
+    responses <> ["servers" J..= J.object servers, "names" J..= J.object validNames, "jsonLengths" J..= J.object jsonLengths]
+  where
+    dbOpts = ChatDbOpts (tmpPath ps </> "1") "" DB.TQOff True
+    ChatConfig {presetServers = presets@PresetServers {operators}} = defaultMobileConfig
+    cfg = defaultMobileConfig {presetServers = presets {operators = L.map (\op -> op {useSMP = 0, useXFTP = 0}) operators}}
+    startCommands = ["/_operators", "/users", "/_show_address 1", "/_ttl 1", "/_get chats 1 pcc=on", "/_get tags 1", "/_badge state 1", "/_ntf get "]
+    previewCommands =
+      [ "/_servers 1",
+        "/_members #1",
+        "/_info @1",
+        "/_get code @1",
+        "/_get chat @1 before=9 count=100",
+        "/set device name ci-iphone",
+        "/list remote ctrls",
+        "/_get link #1",
+        "/_create link #1 member",
+        "/_info #1 1",
+        "/get subs total 1"
+      ]
+    serverAddresses = ["", "smp://abcd@smp8.simplex.im", "xftp://abcd@xftp8.simplex.im", "smp://abcd@smp9.simplex.im"]
+    chainAddressTexts =
+      [ "Donations: " <> btcAddr <> ". Cheers",
+        "Suggested donation: bitcoin:" <> btcAddr <> "?amount=0.001&label=SimpleX Thank you!",
+        "For the coffee: " <> lnInvoice <> " thanks!",
+        "If you want to support the project: [Donate](monero:" <> xmrAddr <> "). Cheers",
+        "Or this exact amount: monero:" <> xmrAddr <> "?tx_amount=0.25&recipient_name=SimpleX",
+        "Cheaper on Arbitrum: ethereum:" <> ethAddr <> "@42161?value=1e16",
+        "Stablecoins: ethereum:0xc2132D05D31c914a87C6611C10748AEb04B58e8F@137/transfer?address=" <> ethAddr <> "&uint256=10000000",
+        "Other networks: t1fwjQW5gpFhDqXNhxqDWyF9j9WeKvVS5Jg, ltc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66snwfdv, D99pV4n9TrPxBPCkQGx4w4SMSa6QjRBxPf, qq6c8vfvxqrk6rhdysgvkhqc24sggkfsx5nqvdlqcg, solana:7JCf5m3TiHmYKZVr6jCu1KeZVtb9Y1jRMQDU69p5ARnu",
+        "On Ethereum: " <> ethAddr,
+        "Other chain: ethereum:" <> ethAddr <> "@100?value=1e16",
+        "Unknown tokens: ethereum:0x1111111111111111111111111111111111111111@137/transfer?address=" <> ethAddr <> "&uint256=10000000, ethereum:0xdAC17F958D2ee523a2206206994597C13D831ec7@99999/transfer?address=" <> ethAddr <> "&uint256=10000000",
+        "[Dinner](ethereum:0xc2132D05D31c914a87C6611C10748AEb04B58e8F@137/transfer?address=" <> ethAddr <> "&uint256=10000000)",
+        "donate " <> btcAddr,
+        "thanks, or ltc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66snwfdv"
+      ]
+    btcAddr = "bc1q2gy6f02nn6vvcxs0pnu29tpnpyz0qf66505d4u"
+    ethAddr = "0xD7047Fe3Eecb2f2FF78d839dD927Be27Bc12c86a"
+    xmrAddr = "8A3ZWAXrrQddvnT1fPrtbK86ZAoM4nai3Gjg1LEow3JWcryJtovMnHYZnxTJpCLmAbfWbnPMeTzPmMBjAhyd4xoM89hYq1c"
+    lnInvoice = "lnbc2500u1pvjluezsp5zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zyg3zygspp5qqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqqqsyqcyq5rqwzqfqypqdq5xysxxatsyp3k7enxv4jsxqzpu9qrsgquk0rl77nj30yxdy8j9vdx85fkpmdla2087ne0xh8nhedh8w27kyke0lp53ut353s06fv3qfegext0eh0ymjpf39tuven09sam30g4vgpfna3rh"
+
 testChatMigrateInitQueueCApi :: TestParams -> IO ()
 testChatMigrateInitQueueCApi ps = do
   cPath <- newCString $ tmpPath ps </> "1"
@@ -223,7 +291,7 @@ testChatMigrateInitRefuseCApi ps = do
     recordRefusal fixture dbMigrations applied = do
       let dbPrefix = tmpPath ps </> fixture
           chatDb = dbPrefix <> chatSuffix
-      Right st <- createDBStore (DBOpts chatDb chatDBFunctions "" False True DB.TQOff) dbMigrations (MigrationConfig MCError Nothing)
+      Right st <- createDBStore (DBOpts chatDb chatDBFunctions "" False True DB.TQOff True) dbMigrations (MigrationConfig MCError Nothing)
       closeDBStore st
       cPath <- newCString dbPrefix
       cKey <- newCString ""
@@ -239,10 +307,10 @@ testChatMigrateInitRefuseAgentCApi ps = do
   let dbPrefix = tmpPath ps </> "1"
       chatDb = dbPrefix <> chatSuffix
       agentDb = dbPrefix <> agentSuffix
-  Right chatSt <- createDBStore (DBOpts chatDb chatDBFunctions "" False True DB.TQOff) migrations (MigrationConfig MCError Nothing)
+  Right chatSt <- createDBStore (DBOpts chatDb chatDBFunctions "" False True DB.TQOff True) migrations (MigrationConfig MCError Nothing)
   when (os == "linux") $ openedFiles chatDb >>= (`shouldSatisfy` (> 0))
   closeDBStore chatSt
-  Right agentSt <- createDBStore (DBOpts agentDb [] "" False True DB.TQOff) (init appMigrations) (MigrationConfig MCError Nothing)
+  Right agentSt <- createDBStore (DBOpts agentDb [] "" False True DB.TQOff True) (init appMigrations) (MigrationConfig MCError Nothing)
   closeDBStore agentSt
   cPath <- newCString dbPrefix
   cKey <- newCString ""
@@ -256,7 +324,7 @@ testChatMigrateInitException :: TestParams -> IO ()
 testChatMigrateInitException ps = do
   let dbPrefix = tmpPath ps </> "1"
       chatDb = dbPrefix <> chatSuffix
-  Right chatSt <- createDBStore (DBOpts chatDb chatDBFunctions "" False True DB.TQOff) migrations (MigrationConfig MCError Nothing)
+  Right chatSt <- createDBStore (DBOpts chatDb chatDBFunctions "" False True DB.TQOff True) migrations (MigrationConfig MCError Nothing)
   withTransaction chatSt (`DB.execute_` "DROP TABLE users")
   closeDBStore chatSt
   Left e <- chatMigrateInitKey (ChatDbOpts dbPrefix "" DB.TQOff True) False "error" True mobileQueueSize
@@ -264,6 +332,16 @@ testChatMigrateInitException ps = do
     DBMAgentError INTERNAL {} -> pure ()
     _ -> expectationFailure $ show e
   when (os == "linux") $ mapM openedFiles [chatDb, dbPrefix <> agentSuffix] `shouldReturn` [0, 0]
+
+testStatementCacheBackgroundMode :: TestParams -> IO ()
+testStatementCacheBackgroundMode ps = do
+  Right cc <- chatMigrateInitKey (ChatDbOpts (tmpPath ps </> "app") "" DB.TQOff True) False "yesUp" False mobileQueueSize
+  cachesStatements cc `shouldReturn` [True, True]
+  Right nseCC <- chatMigrateInitKey (ChatDbOpts (tmpPath ps </> "nse") "" DB.TQOff True) False "yesUp" True mobileQueueSize
+  cachesStatements nseCC `shouldReturn` [False, False]
+  where
+    cachesStatements ChatController {chatStore, smpAgent} =
+      mapM (`withTransaction` (pure . isJust . DB.statements)) [chatStore, agentClientStore smpAgent]
 
 openedFiles :: FilePath -> IO Int
 openedFiles f = do
@@ -278,7 +356,7 @@ testMediaApi ps = do
   cc <- newStablePtr c
   key <- atomically $ C.randomBytes 32 g
   frame <- atomically $ C.randomBytes 100 g
-  let keyStr = strEncode key
+  let keyStr = strEncodeBytes key
       reserved = B.replicate (C.authTagSize + C.gcmIVSize) 0
       frame' = frame <> reserved
   Right encrypted <- runExceptT $ chatEncryptMedia cc keyStr frame'
@@ -293,7 +371,7 @@ testMediaCApi ps = do
   cc <- newStablePtr c
   key <- atomically $ C.randomBytes 32 g
   frame <- atomically $ C.randomBytes 100 g
-  let keyStr = strEncode key
+  let keyStr = strEncodeBytes key
       reserved = B.replicate (C.authTagSize + C.gcmIVSize) 0
       frame' = frame <> reserved
   encrypted <- test (cChatEncryptMedia cc) keyStr frame'
@@ -418,7 +496,19 @@ testChatParseServer _ = do
 
 testChatParseUri :: TestParams -> IO ()
 testChatParseUri _ = do
-  pure ()
+  "https://example.com/page?name=abc" `sanitizedAs` Nothing
+  "https://example.com/page?name=abc&ref=123" `sanitizedAs` Just "https://example.com/page?name=abc"
+  "https://example.com/page?ref=123#section" `sanitizedAs` Just "https://example.com/page#section"
+  "https://user:pass@example.com:8080/page?ref=123" `sanitizedAs` Just "https://user:pass@example.com:8080/page"
+  "https://user%40name@example.com/page?ref=123" `sanitizedAs` Just "https://user%40name@example.com/page"
+  "https://ex%61mple.com/page?ref=123" `sanitizedAs` Just "https://ex%61mple.com/page"
+  "https://[::ffff:1.2.3.4]/page?ref=123" `sanitizedAs` Just "https://[::ffff:1.2.3.4]/page"
+  "https://example.com/a%2Fb?ref=123" `sanitizedAs` Just "https://example.com/a%2Fb"
+  where
+    s `sanitizedAs` res = mapM_ (\safe -> parsedSanitized (chatParseUri safe s) `shouldBe` Just res) [False, True]
+    parsedSanitized r = case J.decode r of
+      Just ParsedUri {uriInfo = Just UriInfo {sanitized}} -> Just sanitized
+      _ -> Nothing
 
 -- Generate a server keypair and issue a badge credential via the C FFI,
 -- constructing the request from the typed records, then verify the issued
@@ -549,4 +639,4 @@ jDecode :: FromJSON a => String -> IO (Maybe a)
 jDecode = pure . J.decode . LB.pack
 
 encodedCString :: StrEncoding a => a -> IO CString
-encodedCString = newCAString . BS.unpack . strEncode
+encodedCString = newCAString . BS.unpack . strEncodeBytes

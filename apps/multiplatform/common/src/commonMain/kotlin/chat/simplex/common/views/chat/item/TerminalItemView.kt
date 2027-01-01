@@ -229,10 +229,10 @@ fun Modifier.terminalStartOffset(offset: () -> Dp): Modifier =
     layout(placeable.width + start, placeable.height) { placeable.placeRelative(start, 0) }
   }
 
-private val LastLineLeft = VerticalAlignmentLine(::min)
-private val LastLineRight = VerticalAlignmentLine(::max)
+internal val LastLineLeft = VerticalAlignmentLine(::min)
+internal val LastLineRight = VerticalAlignmentLine(::max)
 private val CardTop = HorizontalAlignmentLine(::min)
-private val CardBottom = HorizontalAlignmentLine(::max)
+internal val CardBottom = HorizontalAlignmentLine(::max)
 
 fun Modifier.messageLastLine(): Modifier = marked { mapOf(LastLineLeft to 0, LastLineRight to it.width) }
 

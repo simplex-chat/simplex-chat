@@ -16,7 +16,7 @@ import Control.Concurrent.STM
 import Control.Exception (Exception)
 import Control.Monad (when)
 import qualified Data.Aeson.TH as J
-import Data.ByteString (ByteString)
+import qualified Data.ByteString.Short as SB
 import Data.Int (Int64)
 import qualified Data.Map.Strict as M
 import Data.Text (Text)
@@ -43,7 +43,7 @@ data RemoteHostClient = RemoteHostClient
   }
 
 data RemoteCrypto = RemoteCrypto
-  { sessionCode :: ByteString,
+  { sessionCode :: SessionCode,
     sndCounter :: TVar Word32,
     rcvCounter :: TVar Word32,
     chainKeys :: TSbChainKeys,
@@ -122,7 +122,7 @@ data RemoteHostSessionState
   | RHSConnecting {invitation :: Text}
   | RHSPendingConfirmation {sessionCode :: Text}
   | RHSConfirmed {sessionCode :: Text}
-  | RHSConnected {sessionCode :: Text}
+  | RHSConnected {sessionCode :: Text, hostEncryptsFiles :: Bool}
   deriving (Show)
 
 rhsSessionState :: RemoteHostSession -> RemoteHostSessionState
@@ -131,10 +131,10 @@ rhsSessionState = \case
   RHSessionConnecting {invitation} -> RHSConnecting {invitation}
   RHSessionPendingConfirmation {tls} -> RHSPendingConfirmation {sessionCode = tlsSessionCode tls}
   RHSessionConfirmed {tls} -> RHSConfirmed {sessionCode = tlsSessionCode tls}
-  RHSessionConnected {tls} -> RHSConnected {sessionCode = tlsSessionCode tls}
+  RHSessionConnected {tls, rhClient = RemoteHostClient {encryptHostFiles}} -> RHSConnected {sessionCode = tlsSessionCode tls, hostEncryptsFiles = encryptHostFiles}
 
 tlsSessionCode :: TLS p -> Text
-tlsSessionCode = verificationCode . tlsUniq
+tlsSessionCode = verificationCode . SB.fromShort . tlsUniq
 
 data RemoteProtocolError
   = -- | size prefix is malformed

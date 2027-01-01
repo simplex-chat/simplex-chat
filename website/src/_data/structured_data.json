@@ -1,0 +1,48 @@
+{
+  "site": {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Organization",
+        "@id": "https://simplex.chat/#organization",
+        "name": "SimpleX Chat",
+        "url": "https://simplex.chat/",
+        "logo": "https://simplex.chat/img/share_simplex.jpg",
+        "sameAs": [
+          "https://primal.net/p/npub1exv22uulqnmlluszc4yk92jhs2e5ajcs6mu3t00a6avzjcalj9csm7d828",
+          "https://mastodon.social/@simplex",
+          "https://lemmy.ml/c/simplex",
+          "https://github.com/simplex-chat",
+          "https://www.reddit.com/r/SimpleXChat/",
+          "https://x.com/simplexchat",
+          "https://www.linkedin.com/company/simplex-chat/"
+        ]
+      },
+      {
+        "@type": "WebSite",
+        "@id": "https://simplex.chat/#website",
+        "name": "SimpleX Chat",
+        "alternateName": "SimpleX",
+        "url": "https://simplex.chat/",
+        "publisher": { "@id": "https://simplex.chat/#organization" }
+      }
+    ]
+  },
+  "app": {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "SimpleX Chat",
+    "url": "https://simplex.chat/",
+    "applicationCategory": "CommunicationApplication",
+    "operatingSystem": "iOS, Android, Linux, macOS, Windows",
+    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+    "downloadUrl": [
+      "https://apps.apple.com/us/app/simplex-chat/id1605771084",
+      "https://play.google.com/store/apps/details?id=chat.simplex.app",
+      "https://f-droid.org/en/packages/chat.simplex.app/",
+      "https://flathub.org/apps/chat.simplex.simplex",
+      "https://simplex.chat/downloads/"
+    ],
+    "publisher": { "@id": "https://simplex.chat/#organization" }
+  }
+}

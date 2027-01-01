@@ -30,12 +30,12 @@ import qualified Data.Map.Strict as M
 import ProtocolTests (testGroupProfile)
 import Simplex.Chat.Badges (BadgeCredential, BadgeInfo (..), BadgeProof, BadgePurchase (..), BadgeRequest (..), BadgeStatus (..), BadgeType (..), LocalBadge (..), ProofPresHeader (..), badgeProof, generateMasterKey, issueBadge, verifyPayment)
 import Simplex.Chat.Controller (CM, ChatConfig (..), ChatController (ChatController, smpAgent), ChatHooks (..), defaultChatHooks, storeCxt, withAgent)
-import Simplex.Chat.Library.Internal (encodeConnInfo, encodeShortLinkData, getShortLinkConnReq, groupMemberKey, redactedMemberProfile, sendDirectContactMessage, sendGroupMessage')
+import Simplex.Chat.Library.Internal (encodeConnInfo, encodeShortLinkData, getShortLinkConnReq, groupMemberKey, redactedMemberProfile, sendDirectContactMessage, sendDirectMemberMessage, sendGroupMessage')
 import Simplex.Chat.Options (ChatOpts (..), CoreChatOpts (..))
-import Simplex.Chat.Protocol (ChatBinding (..), ChatMsgEvent (XContact, XInfo, XOk), ContactShortLinkData (ContactShortLinkData), GroupShortLinkData (GroupShortLinkData), LinkOwnerSig, MsgChatLink (..), MsgContent (..), encodeChatBinding)
+import Simplex.Chat.Protocol (ChatBinding (..), ChatMsgEvent (XContact, XInfo, XMsgNew, XMsgUpdate, XOk), ContactShortLinkData (ContactShortLinkData), GroupShortLinkData (GroupShortLinkData), LinkOwnerSig, LinkPreview (LinkPreview), MsgChatLink (..), MsgContent (..), MsgPriority (..), encodeChatBinding, mcSimple)
 import Simplex.Chat.Store.Groups (getGroupMembers)
 import Simplex.Chat.Store.Shared (createContact, getGroupInfoKeys)
-import Simplex.Chat.Types (AgentConnId (..), B64UrlByteString (..), ChatPeerType (..), ConnStatus (..), GroupId, GroupInfo (..), GroupInfoKeys (..), GroupMember (..), GroupProfile (publicGroup), GroupType (..), ImageData (..), Profile (..), PublicGroupProfile (PublicGroupProfile), GroupRejectionReason (..), ShortLinkContact, User (..), aUserId, fromLocalProfile, profileFromName, userProfileDirect, data VersionChat)
+import Simplex.Chat.Types (AgentConnId (..), B64UrlByteString (..), ChatPeerType (..), ConnStatus (..), Connection (Connection, viaShortLink), GroupId, GroupInfo (..), GroupInfoKeys (..), GroupMember (..), GroupProfile (publicGroup), GroupType (..), ImageData (..), Profile (..), PublicGroupProfile (PublicGroupProfile), GroupRejectionReason (..), SharedMsgId (..), ShortLinkContact, User (..), aUserId, fromLocalProfile, profileFromName, userProfileDirect, data VersionChat)
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.BBS (BBSPublicKey, BBSSecretKey, bbsKeyGen)
 import Simplex.Messaging.Crypto.Ratchet (data PQSupportOff)
@@ -47,7 +47,7 @@ import Simplex.Messaging.Agent.Protocol (SConnectionMode (..), UserConnLinkData 
 import Simplex.Messaging.Agent.RetryInterval
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import Simplex.Messaging.Client (data NRMInteractive)
-import Simplex.Messaging.Encoding.String (StrEncoding (..))
+import Simplex.Messaging.Encoding.String (StrEncoding (..), buildBytes, strEncodeBytes)
 import Simplex.Messaging.Protocol (SubscriptionMode (..))
 import Simplex.Messaging.Server.Env.STM hiding (subscriptions)
 import Simplex.Messaging.Transport
@@ -180,6 +180,8 @@ chatProfileTests = do
       it "direct messages" testGroupPrefsDirectForRole
       it "files & media" testGroupPrefsFilesForRole
       it "SimpleX links" testGroupPrefsSimplexLinksForRole
+      it "SimpleX links in link previews" testGroupPrefsSimplexLinksPreview
+      it "SimpleX links in link preview updates" testGroupPrefsSimplexLinksPreviewUpdate
     it "set user, contact and group UI theme" testSetUITheme
   describe "chat layout" $ do
     it "group chat layout from group profile" testGroupChatLayout
@@ -225,6 +227,7 @@ shortLinkTests = do
   it "business welcome message is updated after 78 hours" testBusinessWelcomeUpdatedLate
   it "prepare group using group short link data and connect" testShortLinkPrepareGroup
   it "prepare group using group short link data and connect, host rejects" testShortLinkPrepareGroupReject
+  it "prepared group with a long name has 24-byte placeholder member IDs" testShortLinkPrepareGroupMemberIds
   it "connect to group with welcome message via short link" testGroupShortLinkWelcome
   it "retry connecting to group via short link" testShortLinkGroupRetry
   it "connect to prepared contact incognito (via invitation)" testShortLinkInvitationConnectPreparedContactIncognito
@@ -910,7 +913,7 @@ testUserBadgeOtherBinding ps = do
         (alice <## "bob (Bob): contact is connected")
       contactBadgeHeader bob "alice" `shouldReturn` Just ("CD", BSActive)
       legend <- issueTestBadgeType sk BTLegend futureDate
-      Right otherProof <- badgeProof pk legend (PHChat $ encodeChatBinding CBGroup "other chat")
+      Right otherProof <- badgeProof pk legend (PHChat . buildBytes $ encodeChatBinding CBGroup "other chat")
       withCCUser alice $ \user -> do
         ct <- getTestCCContact alice 2
         let p = (userProfileDirect user Nothing (Just ct) True) {badge = Just otherProof}
@@ -1134,7 +1137,7 @@ testUserBadgeMemberOtherBinding ps = do
       cath <# "#team bob> hello"
       memberBadgeHeader cath "team" "bob" `shouldReturn` Just ("CG", BSActive)
       legend <- issueTestBadgeType sk BTLegend futureDate
-      Right otherProof <- badgeProof pk legend (PHChat $ encodeChatBinding CBGroup "other member")
+      Right otherProof <- badgeProof pk legend (PHChat . buildBytes $ encodeChatBinding CBGroup "other member")
       sendTestMemberProof bob 1 otherProof
       bob #> "#team hi"
       alice <# "#team bob> hi"
@@ -3654,15 +3657,15 @@ testSetContactPrefs = testChat2 aliceProfile bobProfile $
     bob <# "/f @alice test.txt"
     bob <## "use /fc 1 to cancel sending"
     alice <# "bob> voice message (00:10)"
-    alice <# "bob> sends file test.txt (11 bytes / 11 bytes)"
+    alice <# "bob> sends file test.txt.m4a (11 bytes / 11 bytes)"
     alice <## "use /fr 1 [<dir>/ | <path>] to receive it"
     bob <## "completed uploading file 1 (test.txt) for alice"
     alice ##> "/fr 1"
     alice
-      <### [ "saving file 1 from bob to test_1.txt",
-             "started receiving file 1 (test.txt) from bob"
+      <### [ "saving file 1 from bob to test.txt.m4a",
+             "started receiving file 1 (test.txt.m4a) from bob"
            ]
-    alice <## "completed receiving file 1 (test.txt) from bob"
+    alice <## "completed receiving file 1 (test.txt.m4a) from bob"
     (bob </)
 
     -- alice ##> "/_profile 1 {\"displayName\": \"alice\", \"fullName\": \"Alice\", \"preferences\": {\"voice\": {\"allow\": \"no\"}}}"
@@ -4141,6 +4144,8 @@ testGroupPrefsSimplexLinksForRole = testChat3 aliceProfile bobProfile cathProfil
     bob <## "bad chat command: feature not allowed SimpleX links"
     bob ##> ("#team \"" <> lnk1 <> "\\n" <> lnk2 <> "\"")
     bob <## "bad chat command: feature not allowed SimpleX links"
+    bob ##> ("/_send #1 json [{\"msgContent\": " <> T.unpack (encodeJSON $ MCLink "test" $ LinkPreview (T.pack inv) "title" "" (ImageData "") Nothing) <> "}]")
+    bob <## "bad chat command: feature not allowed SimpleX links"
     (alice </)
     (cath </)
     bob `send` ("@alice \"" <> inv <> "\\ntest\"")
@@ -4159,6 +4164,54 @@ testGroupPrefsSimplexLinksForRole = testChat3 aliceProfile bobProfile cathProfil
       cc <## "alice updated group #team: (signed)"
       cc <## "updated group preferences:"
       cc <## "SimpleX links: on for owners"
+
+testGroupPrefsSimplexLinksPreview :: HasCallStack => TestParams -> IO ()
+testGroupPrefsSimplexLinksPreview = testChat3 aliceProfile bobProfile cathProfile $
+  \alice bob cath -> do
+    createGroupLinksForOwners alice bob cath
+    bob ##> "/c"
+    inv <- getInvitation bob
+    GroupMember {groupId, activeConn = Just conn} <- getTestMember bob "team" "alice"
+    let linkMC = MCLink "test" $ LinkPreview (T.pack inv) "title" "" (ImageData "") Nothing
+    runExceptT (sendDirectMemberMessage conn (XMsgNew $ mcSimple linkMC) groupId) `runReaderT` chatController bob
+      >>= either (fail . show) (\_ -> pure ())
+    bob #> "#team ok"
+    [alice, cath] *<# "#team bob> ok"
+    alice #$> ("/_get chat #1 count=2", chat, [(0, "SimpleX links: received, prohibited"), (0, "ok")])
+
+testGroupPrefsSimplexLinksPreviewUpdate :: HasCallStack => TestParams -> IO ()
+testGroupPrefsSimplexLinksPreviewUpdate = testChat3 aliceProfile bobProfile cathProfile $
+  \alice bob cath -> do
+    createGroupLinksForOwners alice bob cath
+    bob #> "#team hello"
+    [alice, cath] *<# "#team bob> hello"
+    bobItemId <- lastItemId bob
+    [Only helloMsgId] <- withCCTransaction bob $ \db ->
+      DB.query_ db "SELECT shared_msg_id FROM chat_items WHERE shared_msg_id IS NOT NULL ORDER BY chat_item_id DESC LIMIT 1" :: IO [Only B.ByteString]
+    bob ##> "/c"
+    inv <- getInvitation bob
+    GroupMember {groupId, activeConn = Just conn} <- getTestMember bob "team" "alice"
+    let linkMC = MCLink "test" $ LinkPreview (T.pack inv) "title" "" (ImageData "") Nothing
+    runExceptT (sendDirectMemberMessage conn (XMsgUpdate (SharedMsgId helloMsgId) linkMC M.empty Nothing Nothing Nothing Nothing MPNormal Nothing) groupId) `runReaderT` chatController bob
+      >>= either (fail . show) (\_ -> pure ())
+    bob #> "#team ok"
+    [alice, cath] *<# "#team bob> ok"
+    alice #$> ("/_get chat #1 count=2", chat, [(0, "hello"), (0, "ok")])
+    bob ##> ("/_update item #1 " <> bobItemId <> " json {\"msgContent\": " <> T.unpack (encodeJSON linkMC) <> ", \"mentions\": {}}")
+    bob <## "bad chat command: feature not allowed SimpleX links"
+
+createGroupLinksForOwners :: HasCallStack => TestCC -> TestCC -> TestCC -> IO ()
+createGroupLinksForOwners alice bob cath = do
+  createGroup3 "team" alice bob cath
+  threadDelay 1000000
+  alice ##> "/set links #team on owner"
+  alice <## "updated group preferences:"
+  alice <## "SimpleX links: on for owners"
+  forM_ [bob, cath] $ \cc -> do
+    cc <## "alice updated group #team: (signed)"
+    cc <## "updated group preferences:"
+    cc <## "SimpleX links: on for owners"
+  threadDelay 1000000
 
 testSetUITheme :: HasCallStack => TestParams -> IO ()
 testSetUITheme =
@@ -4426,6 +4479,9 @@ testPlanShortLinkInvitation =
 slSimplexScheme :: String -> String
 slSimplexScheme sl = T.unpack $ T.replace "https://localhost/" "simplex:/" (T.pack sl) <> "?h=localhost"
 
+connViaShortLink :: Connection -> Maybe String
+connViaShortLink Connection {viaShortLink} = B.unpack . strEncodeBytes <$> viaShortLink
+
 testShareAddressViaChat :: HasCallStack => TestParams -> IO ()
 testShareAddressViaChat =
   testChat3 aliceProfile bobProfile cathProfile $ \alice bob cath -> do
@@ -4470,15 +4526,19 @@ testShortLinkContactAddress =
     alice ##> ("/_connect plan 1 " <> fullLink)
     alice <## "contact address: own address"
     (alice, bob) `connectVia` shortLink
+    contactViaShortLink bob `shouldReturn` Just shortLink
     bob ##> ("/_connect plan 1 " <> slSimplexScheme shortLink)
     bob <## "contact address: known contact alice"
     bob <## "use @alice <message> to send messages"
     (alice, cath) `connectVia` slSimplexScheme shortLink
+    contactViaShortLink cath `shouldReturn` Just shortLink
     cath ##> ("/_connect plan 1 " <> shortLink)
     cath <## "contact address: known contact alice"
     cath <## "use @alice <message> to send messages"
     (alice, dan) `connectVia` fullLink
+    contactViaShortLink dan `shouldReturn` Nothing
   where
+    contactViaShortLink cc = connViaShortLink <$> getCtConn cc 2
     (alice, cc) `connectVia` cLink = do
       name <- userName cc
       sName <- showName cc
@@ -4514,6 +4574,7 @@ testShortLinkJoinGroup =
     alice ##> ("/_connect plan 1 " <> fullLink)
     alice <## "group link: own link for group #team"
     joinGroup alice bob shortLink
+    hostViaShortLink bob `shouldReturn` Just shortLink
     bob ##> ("/_connect plan 1 " <> shortLink)
     bob <## "group link: known group #team"
     bob <## "use #team <message> to send messages"
@@ -4527,6 +4588,7 @@ testShortLinkJoinGroup =
           bob <## "#team: new member cath is connected",
         cath <## "#team: member bob (Bob) is connected"
       ]
+    hostViaShortLink cath `shouldReturn` Just shortLink
     cath ##> ("/_connect plan 1 " <> slSimplexScheme shortLink)
     cath <## "group link: known group #team"
     cath <## "use #team <message> to send messages"
@@ -4549,7 +4611,11 @@ testShortLinkJoinGroup =
     dan ##> ("/_connect plan 1 " <> fullLink)
     dan <## "group link: known group #team"
     dan <## "use #team <message> to send messages"
+    hostViaShortLink dan `shouldReturn` Nothing
   where
+    hostViaShortLink cc = do
+      GroupMember {activeConn = Just conn} <- getTestMember cc "team" "alice"
+      pure $ connViaShortLink conn
     joinGroup alice cc link = do
       name <- userName cc
       sName <- showName cc
@@ -5226,6 +5292,23 @@ testShortLinkPrepareGroup = testChat3 aliceProfile bobProfile cathProfile test
       bob ##> ("/_connect plan 1 " <> shortLink)
       bob <## "group link: ok to connect directly"
       void $ getTermLine bob
+
+testShortLinkPrepareGroupMemberIds :: HasCallStack => TestParams -> IO ()
+testShortLinkPrepareGroupMemberIds =
+  testChat2 aliceProfile bobProfile $ \alice bob -> do
+    alice ##> ("/g " <> gName)
+    alice <## ("group #" <> gName <> " is created")
+    alice <## ("to add members use /a " <> gName <> " <name> or /create link #" <> gName)
+    alice ##> ("/create link #" <> gName)
+    (shortLink, fullLink) <- getGroupLinks alice gName GRMember True
+    bob ##> ("/_connect plan 1 " <> shortLink)
+    bob <## "group link: ok to connect directly"
+    groupSLinkData <- getTermLine bob
+    bob ##> ("/_prepare group 1 " <> fullLink <> " " <> shortLink <> " " <> groupSLinkData)
+    bob <## ("#" <> gName <> ": group is prepared")
+    withCCTransaction bob (\db -> DB.query_ db "SELECT length(member_id) FROM group_members") `shouldReturn` [Only (24 :: Int), Only 24]
+  where
+    gName = replicate 50 'g'
 
 testShortLinkPrepareGroupReject :: HasCallStack => TestParams -> IO ()
 testShortLinkPrepareGroupReject = testChatCfg3 cfg aliceProfile bobProfile cathProfile test

@@ -17,6 +17,7 @@
 
         <link rel="icon" type="image/png" sizes="96x96" href="/img/favicon.ico"/>
         {% include "markdown-alternate.html" %}
+        {% if page.url == "/faq/" %}<script type="application/ld+json">{{ content | faqPage(page.url) | jsonLd | safe }}</script>{% endif %}
         <meta name="theme-color" content="#ffffff">
         <link href="/css/tailwind.css" rel="stylesheet"/>
         <link id="prism-theme" rel="stylesheet" href="/css/prism-light.min.css"/>
