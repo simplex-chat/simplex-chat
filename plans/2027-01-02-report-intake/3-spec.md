@@ -127,10 +127,6 @@ report over the daily limit, listed in the pending message only. The team group'
 `T.ConnectionPlan` (`types.ts:2372-2406`) as `apiConnectPlan` returns it, or the error it throws; the group profile
 of a link is the core's `T.GroupProfile` from the plan.
 
-Configuration (`src/config.ts`): `Config` gains `reportLimit: number` (`:12-28`); `buildCommand` gains
-`--report-limit <n>` with `parseNonNegativeInt`, default 50 (`:58-80`); `configFlags.bot` gains
-`report_limit: "--report-limit"` (`:113-135`); `README.md` gains the flag and the key (`:45-64`, `:70-85`).
-
 ## State machines
 
 The daily count: `countReport(limit, now, day) -> [day, withinLimit]`, a pure function in `src/reports.ts`: a new
@@ -206,8 +202,8 @@ sequenceDiagram
 ```
 
 The answer is sent before the links are read, so that it is within the app's 30 seconds whatever the links'
-servers do. Reading the links, posting and changing the list run under one mutex per report queue, so that two
-reports arriving together are posted in order and counted once each.
+servers do. Reading the links, posting and changing the list run one report at a time, in the order of arrival, so
+that two reports arriving together are posted in order and counted once each.
 
 ## Protocol and API
 
@@ -291,8 +287,9 @@ reason: <spam | content | none> · comment: `<comment, backticks removed, on one
 - The links are numbered in the order of `links`; each is written as it is, so that the apps show its server.
 - The state is the text of `linkStateText`.
 - A group name follows a link's state only when the link's profile has a name and it differs from the main link's.
-- The main link's line holds its name, and the full name, short description and welcome message when present, as
-  `groupProfileInfo` of the blockmedia bot shows them, without the image. With no main link, the line is absent.
+- The main link's line holds its name, and the full name, short description and welcome message when present
+  (`T.GroupProfile`: `displayName`, `fullName`, `shortDescr`, `description`), without the image. With no main link,
+  the line is absent.
 - Each server's line is its `host` as the app sent it, the numbers of its links, and its result; the `text` of a
   failed result is cut to 200 characters.
 - The comment is in backticks with backticks removed and line breaks replaced by spaces, as the cards escape
@@ -344,7 +341,9 @@ same way. The state file `data/state.json` keeps its three ids (`src/index.ts:11
 ## Configuration
 
 - `--report-limit <n>`, config key `bot.report_limit`: reports posted as messages per 24 hours, 50 by default, 0
-  for no limit (D14).
+  for no limit (D14). In `src/config.ts`: `Config` gains `reportLimit: number` (`:12-28`), `buildCommand` the
+  option with `parseNonNegativeInt` (`:58-80`), `configFlags.bot` the key (`:113-135`); `README.md` gains both
+  (`:45-64`, `:70-85`).
 - The team group's preferences gain the editing feature for the owner (section State machines).
 - The SMP proxy mode is Q9: with option A, the bot sets `{...await apiGetNetworkConfig(), smpProxyMode: "unknown"}`
   with `apiSetNetworkConfig` (`api.ts:1001-1015`; `SMPProxyMode`, `types.ts:4831-4836`) at start.
@@ -392,7 +391,7 @@ Step 2, the bot:
   outside its entry, and a comment of 1001 characters are answered `badRequest`; version 2 is answered
   `unsupportedVersion`; an unknown field is ignored; the answer is sent with `apiSendServiceResponse` before
   `apiConnectPlan` is called.
-- R3, R18: the message numbers the links in order with their states; a link whose profile name differs from the
+- R3: the message numbers the links in order with their states; a link whose profile name differs from the
   main link's carries its name, and one with the same name does not; the main link's line holds the name, full
   name, short description and welcome message; each server's line has its host, its links' numbers and its result
   for each of the six result types and the four answers; the reason and the comment close the message; the
@@ -400,7 +399,7 @@ Step 2, the bot:
 - R5: `countReport` answers within the limit up to the limit, over it afterwards, within it again after 24 hours,
   and always within it for the limit 0; an over-limit report is written to the log and added as an entry without an
   item ID, and the pending message shows the "Not posted" part with its links.
-- R7: an event from another user is ignored.
+- R1: an event of another profile is ignored.
 - R8: the rendered comment holds no backtick and no line break.
 - R10: each `GroupLinkPlan` type, the contact address plan, the invitation link plan, the error plan and a thrown
   error give the expected state text and profile; the main link is the first with a profile; every link is read.

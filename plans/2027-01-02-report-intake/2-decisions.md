@@ -43,8 +43,8 @@
 - D9. Every report stays pending, shown as new at the bottom of the team group, until a member of the support team
   puts a checkmark on it. 2027-01-02, conversation.
 - D13 (Q5). The bot runs no triage on reports. It tries every link and shows the state of each; for the main link,
-  the first link that answers, it shows the group's information as the `/info` command shows it, without the image.
-  2027-01-02, answers to the questions.
+  the first link that answers, it shows the group's information, the name and the rest of the profile without the
+  image. 2027-01-02, answers to the questions.
 - D14 (Q6). At most 50 reports per 24 hours are posted as messages; above that, a report is written to the log and
   listed in the pending message. 2027-01-02, answers to the questions.
 - D16 (Q8). A checkmark reaction on a report's message marks it processed, and the bot keeps one message listing the

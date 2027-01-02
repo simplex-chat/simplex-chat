@@ -15,8 +15,7 @@ waiting for the team.
 - U2. A person reporting a group on a server outside the preset operators also sends the report to SimpleX Chat, from
   the same form, and sees that it was received.
 - U3. The support team sees each report in the team group of the support bot as one message: the links with the
-  state of each, the group's information once, the operator's answer for each server, the reason and the comment,
-  and acts on it with the bot's commands by reply.
+  state of each, the group's information once, the operator's answer for each server, the reason and the comment.
 - U4. Withdrawn with D6: reports are not grouped.
 - U5. During a flood of reports, the support team sees the first 50 reports of the day as messages and the rest
   listed in the pending message, and the bot's log holds every report.
@@ -39,9 +38,9 @@ fails, and the report to SimpleX Chat is sent with every link and every server's
 the support bot's address. The app shows "Report sent to SimpleX Chat." when the bot's answer arrives.
 
 U3, in the bot: the report is received, checked and answered; the bot reads every link from its server and notes
-each link's state; for the main link, the first link that answers with a group profile, it keeps the group's name
-and the other information the `/info` command shows, without the image; one message is posted to the team group
-with the important priority; the pending list is updated as new at the bottom of the chat with the report added.
+each link's state; for the main link, the first link that answers with a group profile, it keeps the profile
+without the image; one message is posted to the team group with the important priority; the pending list is
+updated as new at the bottom of the chat with the report added.
 
 U6: a member of the team puts a checkmark on the report's message; the bot updates the pending list as new without
 it. When the list is empty, the bot deletes the list message.
@@ -65,13 +64,12 @@ of a message of its own; a checkmark on the pending message clears those entries
 - R6 (U1, U2; D2). A report with an unsupported version, an invalid link, more links than the server form accepts,
   a server answer about a link outside the report, or a comment over the server form's limit is answered with an
   error and is not posted.
-- R7 (U3; D2). The support team reviews the reports. The team acts on a report with the bot's commands in the team
-  group as today, and with the links themselves.
+- R7 (U3; D2). The support team reviews the reports; the bot adds no command for them.
 - R8 (U3; D5). The comment is shown as code, so that a link in it is shown as text.
 - R9. Withdrawn with D10: the address keeps serving customers as today.
 - R10 (U3; D13). The bot reads every link and shows each link's state. For the main link, the first link that
-  answers with a group profile, it shows the group's name, full name, short description and welcome message, as the
-  `/info` command shows them, without the image. The bot runs no triage on reports.
+  answers with a group profile, it shows the group's name, full name, short description and welcome message,
+  without the image. The bot runs no triage on reports.
 - R11 (U6; D9, D16). A posted report is pending until a member of the support team puts a checkmark on its message.
   The bot keeps one message listing the pending reports; whenever the list changes, the message is updated as new,
   so that it is last in the chat and unread; it is deleted when the list is empty.
@@ -96,7 +94,7 @@ flowchart LR
   Bot -- "accepted or error, reply queue" --> UserSrv --> App
   Bot -. "link data" .-> LinkSrv
   Bot -- "report messages, pending list updated as new, cards" --> Group --> Team
-  Team -- "checkmark; /join and the links" --> Group --> Bot
+  Team -- "checkmark" --> Group --> Bot
 ```
 
 The state of a report:

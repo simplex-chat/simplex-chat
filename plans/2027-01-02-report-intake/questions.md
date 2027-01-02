@@ -8,7 +8,8 @@ with the withdrawal of D6.
 Decisions around it: D13 (the bot tries every link and shows the state of each). Reading a link's data is a
 request to the link's server. The bot's core runs with the agent's default network settings, in which requests to
 a server go to that server directly (simplexmq `Simplex.Messaging.Client`, `defaultNetworkConfig`,
-`smpProxyMode = SPMNever`); the bot sets no network configuration today (`apps/simplex-support-bot/src/index.ts`).
+`smpProxyMode = SPMNever`); the bot sets no network configuration today
+(`apps/simplex-support-bot/src/index.ts:96-121`).
 
 - Option A, recommended: at start, the bot sets the SMP proxy mode `unknown` (`apiSetNetworkConfig`,
   `packages/simplex-chat-nodejs/src/api.ts:1011`), so that a server the bot has no queues on is reached through

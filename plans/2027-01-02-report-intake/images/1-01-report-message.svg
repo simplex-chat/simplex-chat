@@ -18,10 +18,11 @@
   <text x="24" y="372" fill="#6b7280">An earlier report, marked processed by a member of the team</text>
   <g transform="translate(24 388)">
     <rect width="580" height="100" rx="14" fill="#ffffff" stroke="#d9dce1"/>
-    <text x="16" y="26" fill="#1c1c1e">1. <tspan fill="#0a84ff" text-decoration="underline">&lt;link 1&gt;</tspan> ok</text>
-    <text x="16" y="50" fill="#1c1c1e">&lt;main link's name&gt;: &lt;short description&gt;</text>
-    <text x="16" y="74" fill="#1c1c1e">&lt;host&gt; (1): sent · reason: &lt;reason&gt;</text>
-    <text x="540" y="90" font-size="11" fill="#8e8e93">&lt;time&gt;</text>
+    <text x="16" y="24" fill="#1c1c1e">1. <tspan fill="#0a84ff" text-decoration="underline">&lt;link 1&gt;</tspan> ok</text>
+    <text x="16" y="46" fill="#1c1c1e">&lt;main link's name&gt;: &lt;short description&gt;</text>
+    <text x="16" y="68" fill="#1c1c1e">&lt;host&gt; (1): sent</text>
+    <text x="16" y="90" fill="#1c1c1e">reason: &lt;reason&gt; · comment: <tspan font-family="Menlo, Consolas, monospace" fill="#3a3a3c">&lt;comment&gt;</tspan></text>
+    <text x="540" y="92" font-size="11" fill="#8e8e93">&lt;time&gt;</text>
   </g>
   <g transform="translate(40 476)">
     <rect width="54" height="26" rx="13" fill="#e8f5e9" stroke="#a5d6a7"/>
