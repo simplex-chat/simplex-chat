@@ -166,6 +166,7 @@ import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as M
 import Data.Maybe (catMaybes, fromMaybe, isJust, isNothing, mapMaybe, maybeToList)
 import Data.Ord (Down (..), comparing)
+import qualified Data.Set as S
 import Data.Text (Text)
 import qualified Data.Text as T
 import Data.Time (addUTCTime)
@@ -1038,17 +1039,11 @@ getGroupChatPreviews_ db cxt user@User {userContactId} refs = do
   ts <- getCurrentTime
   groups <- getGroupInfosByIds db cxt user ts [groupId | ACPD _ (GroupChatPD _ groupId _ _) <- refs]
   items <- itemRowsById <$> DB.query db (groupChatItemQuery <> " WHERE i.chat_item_id" <> inIdList) (Only (IdList itemIds))
-  itemMentions <- getGroupCIMentionsByIds db itemIds
-  itemReactions <- getGroupCIReactionsByIds db itemIds
+  addDetails <- getGroupItemDetails db itemIds
   let previewItem g itemId =
         safeToGroupItem ts itemId $ case M.lookup itemId items of
-          Just row -> withMentionsReactions <$> toGroupChatItem ts userContactId g row
+          Just row -> addDetails g <$> toGroupChatItem ts (toMaybeGroupMember ts userContactId) g row
           Nothing -> Left $ SEChatItemNotFound itemId
-        where
-          withMentionsReactions (CChatItem md ci) =
-            let mentions = M.findWithDefault M.empty itemId itemMentions
-                reactions = M.findWithDefault [] (itemId, memberId' <$> chatItemMember g ci) itemReactions
-             in CChatItem md ci {mentions, reactions}
   pure $ \(GroupChatPD _ groupId lastItemId_ stats) -> do
     groupInfo <- maybe (Left $ SEGroupNotFound groupId) Right $ M.lookup groupId groups
     pure $ AChat SCTGroup (Chat (GroupChat groupInfo Nothing) (map (previewItem groupInfo) $ maybeToList lastItemId_) stats)
@@ -1584,7 +1579,7 @@ getGroupChatLast_ db user g scopeInfo_ contentFilter count search stats = do
   let cInfo = GroupChat g scopeInfo_
   ciIds <- getChatItemIDs db user cInfo contentFilter CRLast count search
   ts <- liftIO getCurrentTime
-  cis <- mapM (liftIO . safeGetGroupItem db user g ts) ciIds
+  cis <- liftIO $ safeGetGroupItems db user g ts ciIds
   pure $ Chat cInfo (reverse cis) stats
 
 data ChatItemIDsRange = CRLast | CRAfter UTCTime ChatItemId | CRBefore UTCTime ChatItemId
@@ -1658,10 +1653,43 @@ getChatItemIDs db User {userId} cInfo contentFilter range count search = case cI
           else DB.query db (baseQuery <> c <> searchCond <> ob <> " LIMIT ?") (p :. (search, count))
     searchCond = " AND LOWER(item_text) LIKE '%' || LOWER(?) || '%' "
 
-safeGetGroupItem :: DB.Connection -> User -> GroupInfo -> UTCTime -> ChatItemId -> IO (CChatItem 'CTGroup)
-safeGetGroupItem db user g currentTs itemId =
-  runExceptT (getGroupCIWithReactions db user g itemId)
-    >>= pure <$> safeToGroupItem currentTs itemId
+safeGetGroupItems :: DB.Connection -> User -> GroupInfo -> UTCTime -> [ChatItemId] -> IO [CChatItem 'CTGroup]
+safeGetGroupItems _ _ _ _ [] = pure []
+safeGetGroupItems db user g ts [itemId] = do
+  item <- runExceptT $ getGroupCIWithReactions db user g itemId
+  pure [safeToGroupItem ts itemId item]
+safeGetGroupItems db user@User {userId, userContactId} g@GroupInfo {groupId} ts ids = do
+  -- Bound temporary rows and maps even for unusually large requests.
+  let (itemIds, rest) = splitAt 256 ids
+  rows <- DB.query db groupChatPageQuery (userId, groupId, IdList itemIds)
+  -- Decode each sender, quoted author or moderator once per batch.
+  let items = itemRowsById rows
+      memberIds = S.toList . S.fromList $ concatMap rowMembers rows
+      rowMembers (_ :. _ :. Only senderId :. (_ :. Only quotedId) :. Only moderatorId) = catMaybes [senderId, quotedId, moderatorId]
+  members <- case memberIds of
+    [] -> pure M.empty
+    _ -> do
+      memberRows <- DB.query db groupChatMembersQuery (Only $ IdList memberIds)
+      pure $ M.fromList [(groupMemberId' m, m) | m <- mapMaybe (toMaybeGroupMember ts userContactId) memberRows]
+  addDetails <- getGroupItemDetails db itemIds
+  let lookupMember (Only memberId_) = memberId_ >>= (`M.lookup` members)
+      item itemId = safeToGroupItem ts itemId $ case M.lookup itemId items of
+        Just row -> addDetails g <$> toGroupChatItem ts lookupMember g row
+        Nothing -> Left $ SEChatItemNotFound itemId
+  -- IN does not preserve the timestamp/id order selected by getChatItemIDs.
+  page <- mapM (E.evaluate . item) itemIds
+  case rest of
+    [] -> pure page
+    _ -> (page <>) <$> safeGetGroupItems db user g ts rest
+
+getGroupItemDetails :: DB.Connection -> [ChatItemId] -> IO (GroupInfo -> CChatItem 'CTGroup -> CChatItem 'CTGroup)
+getGroupItemDetails db itemIds = do
+  itemMentions <- getGroupCIMentionsByIds db itemIds
+  itemReactions <- getGroupCIReactionsByIds db itemIds
+  pure $ \g (CChatItem md ci@ChatItem {meta = CIMeta {itemId}}) ->
+    let mentions = M.findWithDefault M.empty itemId itemMentions
+        reactions = M.findWithDefault [] (itemId, memberId' <$> chatItemMember g ci) itemReactions
+     in CChatItem md ci {mentions, reactions}
 
 safeToGroupItem :: UTCTime -> ChatItemId -> Either StoreError (CChatItem 'CTGroup) -> CChatItem 'CTGroup
 safeToGroupItem currentTs itemId = \case
@@ -1713,7 +1741,7 @@ getGroupChatAfter_ db user g scopeInfo contentFilter afterId count search = do
       range = CRAfter (chatItemTs afterCI) (cChatItemId afterCI)
   ciIds <- getChatItemIDs db user cInfo contentFilter range count search
   ts <- liftIO getCurrentTime
-  cis <- liftIO $ mapM (safeGetGroupItem db user g ts) ciIds
+  cis <- liftIO $ safeGetGroupItems db user g ts ciIds
   pure $ Chat cInfo cis emptyChatStats
 
 getGroupChatBefore_ :: DB.Connection -> User -> GroupInfo -> Maybe GroupChatScopeInfo -> Maybe MsgContentTag -> ChatItemId -> Int -> Text -> ExceptT StoreError IO (Chat 'CTGroup)
@@ -1723,7 +1751,7 @@ getGroupChatBefore_ db user g scopeInfo contentFilter beforeId count search = do
       range = CRBefore (chatItemTs beforeCI) (cChatItemId beforeCI)
   ciIds <- getChatItemIDs db user cInfo contentFilter range count search
   ts <- liftIO getCurrentTime
-  cis <- liftIO $ mapM (safeGetGroupItem db user g ts) ciIds
+  cis <- liftIO $ safeGetGroupItems db user g ts ciIds
   pure $ Chat cInfo (reverse cis) emptyChatStats
 
 getGroupChatAround_ :: DB.Connection -> User -> GroupInfo -> Maybe GroupChatScopeInfo -> Maybe MsgContentTag -> ChatItemId -> Int -> Text -> ExceptT StoreError IO (Chat 'CTGroup, Maybe NavigationInfo)
@@ -1739,8 +1767,8 @@ getGroupChatAround' db user g scopeInfo contentFilter aroundId count search stat
   beforeIds <- getChatItemIDs db user cInfo contentFilter (range CRBefore) count search
   afterIds <- getChatItemIDs db user cInfo contentFilter (range CRAfter) count search
   ts <- liftIO getCurrentTime
-  beforeCIs <- liftIO $ mapM (safeGetGroupItem db user g ts) beforeIds
-  afterCIs <- liftIO $ mapM (safeGetGroupItem db user g ts) afterIds
+  beforeCIs <- liftIO $ safeGetGroupItems db user g ts beforeIds
+  afterCIs <- liftIO $ safeGetGroupItems db user g ts afterIds
   let cis = reverse beforeCIs <> [aroundCI] <> afterCIs
   navInfo <- liftIO $ getNavInfo cis
   pure (Chat cInfo cis stats, Just navInfo)
@@ -2416,8 +2444,6 @@ toCIForwardedFrom (fwdFromRow :. (groupType_, groupLink_, publicGroupId_, member
           Just $ CIFFGroupLink chatName msgDir groupLink publicGroupId memberId_ sharedMsgId groupType_
     _ -> Nothing
 
-type GroupQuoteRow = QuoteRow :. MaybeGroupMemberRow
-
 toGroupQuote :: QuoteRow -> Maybe GroupMember -> Maybe (CIQuote 'CTGroup)
 toGroupQuote qr@(_, _, _, _, quotedSent) quotedMember_ = toQuote qr $ direction quotedSent quotedMember_
   where
@@ -2429,17 +2455,17 @@ toGroupQuote qr@(_, _, _, _, quotedSent) quotedMember_ = toQuote qr $ direction 
 -- this function can be changed so it never fails, not only avoid failure on invalid json
 toGroupChatItem ::
   UTCTime ->
-  Int64 ->
+  (member -> Maybe GroupMember) ->
   GroupInfo ->
   ChatItemRow
     :. (Maybe GroupMemberId, BoolInt)
-    :. MaybeGroupMemberRow
-    :. GroupQuoteRow
-    :. MaybeGroupMemberRow ->
+    :. member
+    :. (QuoteRow :. member)
+    :. member ->
   Either StoreError (CChatItem 'CTGroup)
 toGroupChatItem
   currentTs
-  userContactId
+  toMember
   g@GroupInfo {membership}
   ( ( (itemId, itemTs, AMsgDirection msgDir, itemContentText, itemText, itemStatus, sentViaProxy, sharedMsgId)
         :. (itemDeleted, deletedTs, itemEdited, createdAt, updatedAt)
@@ -2455,9 +2481,9 @@ toGroupChatItem
     ) = do
     chatItem $ fromRight invalid $ dbParseACIContent itemContentText
     where
-      member_ = toMaybeGroupMember currentTs userContactId memberRow_
-      quotedMember_ = toMaybeGroupMember currentTs userContactId quotedMemberRow_
-      deletedByGroupMember_ = toMaybeGroupMember currentTs userContactId deletedByGroupMemberRow_
+      member_ = toMember memberRow_
+      quotedMember_ = toMember quotedMemberRow_
+      deletedByGroupMember_ = toMember deletedByGroupMemberRow_
       invalid = ACIContent msgDir $ CIInvalidJSON itemContentText
       chatItem itemContent = case (itemContent, itemStatus, member_, fileStatus_) of
         (ACIContent SMDSnd ciContent, ACIStatus SMDSnd ciStatus, _, Just (AFS SMDSnd fileStatus)) ->
@@ -3189,7 +3215,7 @@ getGroupChatItemsByAgentMsgId db user g connId msgId = do
 getGroupChatItem :: DB.Connection -> User -> GroupInfo -> ChatItemId -> ExceptT StoreError IO (CChatItem 'CTGroup)
 getGroupChatItem db User {userId, userContactId} g@GroupInfo {groupId} itemId = ExceptT $ do
   currentTs <- getCurrentTime
-  firstRow' (toGroupChatItem currentTs userContactId g) (SEChatItemNotFound itemId) getItem
+  firstRow' (toGroupChatItem currentTs (toMaybeGroupMember currentTs userContactId) g) (SEChatItemNotFound itemId) getItem
   where
     getItem =
       DB.query
@@ -3197,10 +3223,9 @@ getGroupChatItem db User {userId, userContactId} g@GroupInfo {groupId} itemId = 
         (groupChatItemQuery <> " WHERE i.user_id = ? AND i.group_id = ? AND i.chat_item_id = ?")
         (userId, groupId, itemId)
 
-groupChatItemQuery :: Query
-groupChatItemQuery =
-  [sql|
-    SELECT
+groupChatItemColumns :: Query
+groupChatItemColumns =
+  [sql|SELECT
       -- ChatItem
       i.chat_item_id, i.item_ts, i.item_sent, i.item_content, i.item_text, i.item_status, i.via_proxy, i.shared_msg_id,
       i.item_deleted, i.item_deleted_ts, i.item_edited, i.created_at, i.updated_at,
@@ -3211,13 +3236,51 @@ groupChatItemQuery =
       f.file_id, f.file_name, f.file_size, f.file_path, f.file_crypto_key, f.file_crypto_nonce, f.ci_file_status, f.protocol, f.file_expires_at, f.file_max_size, f.file_badge_status,
       -- CIMeta forwardedByMember, showGroupAsSender
       i.forwarded_by_group_member_id, i.show_group_as_sender,
-      -- GroupMember
-      m.group_member_id, m.group_id, m.index_in_group, m.member_id, m.peer_chat_min_version, m.peer_chat_max_version, m.member_role, m.member_category,
+      -- GroupMember|]
+
+groupChatMemberColumns :: Query
+groupChatMemberColumns =
+  [sql|m.group_member_id, m.group_id, m.index_in_group, m.member_id, m.peer_chat_min_version, m.peer_chat_max_version, m.member_role, m.member_category,
       m.member_status, m.show_messages, m.member_restriction, m.invited_by, m.invited_by_group_member_id, m.local_display_name, m.contact_id, m.contact_profile_id, p.contact_profile_id,
       p.display_name, p.full_name, p.short_descr, p.description, p.image, p.contact_link, p.chat_peer_type, p.local_alias, p.preferences, p.preferences_json,
       p.badge_proof, p.badge_pres_header, p.badge_expiry, p.badge_type, p.badge_verified, p.badge_extra, p.badge_master_key, p.badge_signature, p.badge_key_idx, p.contact_domain, p.contact_domain_proof, p.contact_domain_verified,
       m.created_at, m.updated_at,
-      m.support_chat_ts, m.support_chat_items_unread, m.support_chat_items_member_attention, m.support_chat_items_mentions, m.support_chat_last_msg_from_member_ts, m.member_pub_key, m.relay_link, m.member_security_code, m.member_security_code_verified_at,
+      m.support_chat_ts, m.support_chat_items_unread, m.support_chat_items_member_attention, m.support_chat_items_mentions, m.support_chat_last_msg_from_member_ts, m.member_pub_key, m.relay_link, m.member_security_code, m.member_security_code_verified_at|]
+
+groupChatPageQuery :: Query
+groupChatPageQuery =
+  groupChatItemColumns
+    <> [sql|
+      i.group_member_id,
+      ri.chat_item_id, i.quoted_shared_msg_id, i.quoted_sent_at, i.quoted_content, i.quoted_sent,
+      ri.group_member_id, i.item_deleted_by_group_member_id
+    FROM chat_items i
+  |]
+#if !defined(dbPostgres)
+    -- Force primary key lookups. Otherwise SQLite can scan the whole user/group index.
+    <> " NOT INDEXED"
+#endif
+    <> " LEFT JOIN files f ON f.chat_item_id = i.chat_item_id"
+    <> " LEFT JOIN chat_items ri ON ri.shared_msg_id = i.quoted_shared_msg_id AND ri.group_id = i.group_id"
+    <> " WHERE i.user_id = ? AND i.group_id = ? AND i.chat_item_id"
+    <> inIdList
+
+groupChatMembersQuery :: Query
+groupChatMembersQuery =
+  "SELECT "
+    <> groupChatMemberColumns
+    <> " FROM group_members m"
+    <> " LEFT JOIN contact_profiles p ON p.contact_profile_id = COALESCE(m.member_profile_id, m.contact_profile_id)"
+    <> " WHERE m.group_member_id"
+    <> inIdList
+
+groupChatItemQuery :: Query
+groupChatItemQuery =
+  "\n    "
+    <> groupChatItemColumns
+    <> "\n      "
+    <> groupChatMemberColumns
+    <> [sql|,
       -- quoted ChatItem
       ri.chat_item_id, i.quoted_shared_msg_id, i.quoted_sent_at, i.quoted_content, i.quoted_sent,
       -- quoted GroupMember
