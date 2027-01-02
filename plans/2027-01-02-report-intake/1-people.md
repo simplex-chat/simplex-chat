@@ -146,6 +146,6 @@ app plan (`plans/2027-01-02-report-to-operator/3-spec.md`, section 4), which add
 ```
 
 `reason` is `spam` or `content`, and is absent for "other". Each server's `result` is one of `sent`; `answered`
-with one answer per link, `accepted`, `blocked` with the operator's reason when known, or `notHosted`; `failed`
-with the HTTP status and the page's text; `noResponse`; `noReportPage`; `notSent`. An error answer is
+with one answer per link, `accepted`, `blocked` with the operator's reason when known, `notHosted` or `busy`;
+`failed` with the HTTP status and the page's text; `noResponse`; `noReportPage`; `notSent`. An error answer is
 `{"type": "error", "code": "badRequest"}` or `{"type": "error", "code": "unsupportedVersion"}`.

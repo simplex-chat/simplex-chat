@@ -52,8 +52,9 @@ The store service is the existing user of this path: it starts with service requ
 
 ## Types
 
-The wire types are the app plan's (`plans/2027-01-02-report-to-operator/3-spec.md`, sections 1 and 4, and
-`docs/protocol/link-reports.md` once that plan's pull request adds it). In the bot, `src/reports.ts`:
+The wire types are the app plan's (`plans/2027-01-02-report-to-operator/3-spec.md`, sections 1 and 4, at its
+commit `285f5b2b9`, and `docs/protocol/link-reports.md` once that plan's pull request adds it). In the bot,
+`src/reports.ts`:
 
 ```typescript
 export interface LinkReportRequest {
@@ -86,7 +87,7 @@ export type OperatorReportResult =
 
 export interface LinkAnswer {
   link: string
-  answer: "accepted" | "blocked" | "notHosted"
+  answer: "accepted" | "blocked" | "notHosted" | "busy"
   reason?: "spam" | "content"
 }
 
@@ -303,8 +304,8 @@ gains the `priority` argument of `apiSendTextMessage` (`api.ts:472-474`; `Compos
 2. <link 2> <state>, <group name>
 ...
 <main name>: <full name>; <short description>; welcome: <welcome message>
-<host> (<numbers of its links>): <sent | <number> accepted, <number> blocked: <reason>, <number> not hosted |
-  failed <status>: <text> | no response | no report page | not sent>
+<host> (<numbers of its links>): <sent | <number> accepted, <number> blocked: <reason>, <number> not hosted,
+  <number> busy | failed <status>: <text> | no response | no report page | not sent>
 ...
 reason: <spam | content | none> · comment: `<comment, backticks removed, on one line>`
 ```
@@ -417,7 +418,7 @@ Step 2, the bot:
 - R3, R18: the message numbers the links in order with their states; a link whose profile name differs from the
   main link's carries its name, and one with the same name does not; the main link's line holds the name, full
   name, short description and welcome message; each server's line has its host, its links' numbers and its result
-  for each of the six result types and the three answers; the reason and the comment close the message; the
+  for each of the six result types and the four answers; the reason and the comment close the message; the
   message holds no other line.
 - R5: `countReport` answers within the limit up to the limit, over it afterwards, within it again after 24 hours,
   and always within it for the limit 0; an over-limit report is written to the log and added to `unposted`, and the
