@@ -160,7 +160,8 @@ sequenceDiagram
   states its answer: sent, link already blocked, link not found on this server, too many reports, reports not
   accepted now. With several, the alert says how many servers took the report. A server that gives any other
   answer, or none, or has no report page, did not take the report. A server is "not sent" when it is reachable
-  only via Tor and the app applies no SOCKS proxy; it did not take the report (D24).
+  only via Tor and the app applies no SOCKS proxy, and so are a server's links beyond the page's limit, as a
+  post of their own; a server not sent did not take the report (D24).
 - R5 (U2; D5, D15, D16): when a server did not take the report, whichever operator runs it, the alert "Error
   sending report" shows the server's text when there is one and, unless the report went to SimpleX Chat already,
   offers the report to SimpleX Chat with the text "Report group link to SimpleX Chat privately. The request is

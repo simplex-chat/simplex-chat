@@ -62,14 +62,16 @@ instance FromField LinkReport where fromField = fromTextField_ decodeJSON
   set to `Nothing` (`GroupProfile`, lines 921-932); `serverReports`, one per server of the links, a list that may
   be empty (D24); `reason` and `comment`, what the form sent to the servers, `reason` `Nothing` for Other.
 - `ServerReport`: one post to one server (D8, D21): the links it carried, in the order of the post, and the
-  post's outcome. `host` is the host the request went to (`TransportHost`, simplexmq `Transport/Client.hs:71-75`,
+  post's outcome; a host's links beyond `maxLinksPerServer` form a second entry of that host, not posted. `host`
+  is the host the request went to (`TransportHost`, simplexmq `Transport/Client.hs:71-75`,
   string JSON at lines 104-109): the apps have the link's hosts from the markdown parser and not its `SMPServer`,
   which also names the key hash (section 4; Q19).
 - `ServerReportResult`: the page's answers, one per link in the order of the links, as the page's results list
   is ordered (`responsesPage`, simplexmq `Web/Reports.hs:359-364`; `processReport`, lines 584-585, called at
   346-348); a 404 without the page's texts, the server having no report page (section 4); a request without a
   readable answer, with the HTTP status, or `Nothing` without a response; and a post the app did not make, a
-  server with onion hosts only while no SOCKS proxy is applied (D24).
+  server with onion hosts only while no SOCKS proxy is applied, or the entry of a host's links beyond the
+  page's limit (D24).
 - `LinkReportResult`: the page's answers `RRAccepted`, `RRBlocked reason`, `RRNotHosted` and `RRBusy`
   (`Web/Reports.hs:354-358, 365-369`). The payloads of both sums are record fields because the client type
   generator reads field names (`bots/src/API/TypeInfo.hs:141-142`). The options are `taggedObjectJSON`, as the
@@ -210,7 +212,8 @@ The alerts (D13), from the results of the links posted in this round:
   fallback's "Report": "Report sent", "The report was sent to SimpleX Chat."
 
 A server took the report when its result is `answered` with every link `sent`, `blocked` or `notHosted`; it did
-not take it when a link is `busy`, or its result is `noReportPage`, `failed` or `notSent` (D14, D15, D24).
+not take it when a link is `busy`, or its result is `noReportPage`, `failed` or `notSent` (D14, D15, D24). The
+alerts count entries: a host with a second entry not posted counts twice.
 
 ## 3. Flows
 
@@ -268,7 +271,8 @@ links=<link>%0A<link>&reason=<spam|content|other>&comment=<comment>
   `ChannelRelaysView.kt:209-221`); with onion hosts only, to the first host, through the SOCKS proxy when one is
   set and applied (below), else the post is not made and the server's result is `notSent` under that host (D24).
 - One request per host, with that host's links, one per line, at most `maxLinksPerServer` of them in the order
-  above; a host's further links are left out of the report. The page takes one report per
+  above; a host's further links form a second `ServerReport` of that host with the result `notSent`, which
+  "Report again" posts. The page takes one report per
   address in five minutes and three a day (`maxAddressReports`, `maxAddressReportsDay`, `allowReport`,
   `Web/Reports.hs:308-318, 589-599` on `ep/report-limits`), so a second request to the same host is answered 429.
 - HTTPS, default port, system certificate trust; the link's server port is not used.
@@ -684,7 +688,7 @@ iOS (`SimpleX Unit Tests`, `RecordedCore.replay`, `RecordedCore.swift:16-49`) an
 - R4: each body of section 4 gives the `LinkReportResult` of its row, for one link and for a list page, with the
   link unescaped; one host gives the alert of section 2 for its answers; two hosts give the summary; a server
   with onion hosts only gets `notSent` without a request while no proxy is applied, and is posted to through
-  the proxy when one is; a host's links beyond `maxLinksPerServer` are left out.
+  the proxy when one is; a host's links beyond `maxLinksPerServer` form a second entry with `notSent`.
 - R5: a host that did not take the report shows the fallback alert with the page's text, the decided text and
   the buttons "Report" and "Cancel"; "Report" sends `/_set link report` with `service=on` and `/_send link
   report`, then "Report sent"; "Cancel" closes the form, and the row reads "Your report".
