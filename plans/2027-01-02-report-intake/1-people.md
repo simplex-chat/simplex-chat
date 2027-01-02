@@ -55,9 +55,7 @@ of a message of its own; a checkmark on the pending message clears those entries
   person's own servers, to the bot's existing address, and is answered on that connection; the connection is
   removed on both sides after the answer.
 - R2 (U1, U2; D11). A report about links on any servers is accepted. The message names no server beside a link:
-  the link shows it. The block hint is a line of the blockmedia bot, a different bot: after "Joined" a group whose
-  link is on one of SimpleX Chat's own servers, it sends the ready command `//notice <id>:<name>`, which a team
-  member sends back to block the link with a week's notice; the report message has no such line.
+  the link shows it.
 - R3 (U3; D5, D7, D8, D18). A report in the team group is one message: the links as they are, each with its state,
   and with its group's name when it differs from the main link's; the main link's group information once; the
   operator's answer for each server; the reason; the comment. Nothing else.
