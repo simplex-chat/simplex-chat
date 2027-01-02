@@ -136,8 +136,9 @@ SimpleX Team", under its own constant). The full link the apps offer today, `adm
 address ratchet keys: a service request to it fails at once with `ASENotDRAddress` (simplexmq `Agent.hs:1765-1766`;
 `testServiceRequestNonDRAddress`, `tests/ChatTests/Direct.hs:2443-2449`). The bot gets the short link with
 `APIAddMyAddressShortLink` and `pqRatchet` on (`Controller.hs:602`; `Library/Commands.hs:2608-2611`,
-`setMyAddressData`, lines 4266-4281), which the bot plan schedules; the core resolves a short link target to a
-request with keys (`resolveShortLink`, `Library/Commands.hs:6591`).
+`setMyAddressData`, lines 4266-4281), as the bot plan's "The bot's address today and after" and step 3 of its
+order of work state (`plans/2027-01-02-report-intake/3-spec.md` on branch `ep/report-intake`); the core resolves
+a short link target to a request with keys (`resolveShortLink`, `Library/Commands.hs:6591`).
 
 ### iOS
 
@@ -685,8 +686,10 @@ iOS (`SimpleX Unit Tests`, `RecordedCore.replay`, `RecordedCore.swift:16-49`) an
 
 1. simplex-chat, this branch, one pull request: core types, config, commands, tests and recordings; iOS;
    Kotlin; docs. No server change (D17).
-2. The support bot accepts `LinkReportRequest` at the SimpleX team's address, under its own plan, and its
-   address gets a short link with ratchet keys; then `reportServiceAddress` is set to that short link in a
-   core change. Until then `reportServiceAddress` is `Nothing`: the fallback ends in
+2. The support bot accepts `LinkReportRequest` at the SimpleX team's address and gives that address link data
+   with ratchet keys and a short link: step 3 of the bot plan's order of work
+   (`plans/2027-01-02-report-intake/3-spec.md`, branch `ep/report-intake`). Once the bot is deployed and its short
+   link is known, a core change sets `reportServiceAddress` to that short link (D20: a separate constant, the
+   same address once it has that form). Until then `reportServiceAddress` is `Nothing`: the fallback ends in
    `CECommandError "report service not configured"`, shown as the error of "Error sending report", and the
    switch "Also report to SimpleX Chat" and the fallback's "Report" button are hidden (`reportService` false).
