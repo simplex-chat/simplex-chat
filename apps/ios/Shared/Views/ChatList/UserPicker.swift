@@ -28,10 +28,14 @@ struct UserPicker: View {
     private var sectionHorizontalPadding: CGFloat { frameWidth > 375 ? 20 : 16 }
     private let sectionShape = RoundedRectangle(cornerRadius: 10, style: .continuous)
 
-    var body: some View {
-        let otherUsers: [UserInfo] = m.users
-            .filter { u in !u.user.hidden && u.user.userId != m.currentUser?.userId }
+    static func otherUsers(_ users: [UserInfo], currentUserId: Int64?) -> [UserInfo] {
+        users
+            .filter { u in !u.user.hidden && u.user.userId != currentUserId }
             .sorted(using: KeyPathComparator<UserInfo>(\.user.activeOrder, order: .reverse))
+    }
+
+    var body: some View {
+        let otherUsers: [UserInfo] = Self.otherUsers(m.users, currentUserId: m.currentUser?.userId)
         let sectionWidth = max(frameWidth - sectionHorizontalPadding * 2, 0)
         let currentUserWidth = max(frameWidth - sectionHorizontalPadding - rowPadding * 2 - 14 - imageSize, 0)
         let stopped = m.chatRunning != true

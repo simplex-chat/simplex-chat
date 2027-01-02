@@ -359,9 +359,7 @@ struct ChatListView: View {
         ZStack(alignment: .topTrailing) {
             ProfileImage(imageStr: user.image, size: 32, color: Color(uiColor: .quaternaryLabel))
                 .padding([.top, .trailing], 3)
-            let allRead = chatModel.users
-                .filter { u in !u.user.activeUser && !u.user.hidden }
-                .allSatisfy { u in u.unreadCount == 0 }
+            let allRead = Self.allRead(chatModel.users)
             if !allRead {
                 unreadBadge(size: 12)
             }
@@ -371,6 +369,12 @@ struct ChatListView: View {
         }
     }
     
+    static func allRead(_ users: [UserInfo]) -> Bool {
+        users
+            .filter { u in !u.user.activeUser && !u.user.hidden }
+            .allSatisfy { u in u.unreadCount == 0 }
+    }
+
     @ViewBuilder var trailingToolbarItem: some View {
         switch chatModel.chatRunning {
         case .some(true): NewChatMenuButton(showNewChatSheet: $showNewChatSheet)
@@ -591,10 +595,7 @@ struct ChatListView: View {
                 }
                 .listStyle(.plain)
                 .onChange(of: chatModel.chatId) { currentChatId in
-                    if let chatId = chatModel.chatToTop, currentChatId != chatId {
-                        chatModel.chatToTop = nil
-                        chatModel.popChat(chatId)
-                    }
+                    Self.popChatToTop(chatModel, currentChatId: currentChatId)
                     stopAudioPlayer()
                 }
                 .onChange(of: chatModel.currentUser?.userId) { _ in
@@ -665,15 +666,18 @@ struct ChatListView: View {
 
     // Spec: spec/client/chat-list.md#filteredChats
     private func filteredChats() -> [Chat] {
+        Self.filteredChats(chatModel.chats, linkChats: searchChatFilteredBySimplexLink, search: searchString(), filter: chatTagsModel.activeFilter)
+    }
+
+    static func filteredChats(_ chats: [Chat], linkChats searchChatFilteredBySimplexLink: Set<String>, search s: String, filter activeFilter: ActiveFilter?) -> [Chat] {
         if !searchChatFilteredBySimplexLink.isEmpty {
-            return chatModel.chats.filter { searchChatFilteredBySimplexLink.contains($0.id) }
+            return chats.filter { searchChatFilteredBySimplexLink.contains($0.id) }
         } else {
-            let s = searchString()
             return s == ""
-            ? chatModel.chats.filter { chat in
+            ? chats.filter { chat in
                 !chat.chatInfo.chatDeleted && !chat.chatInfo.contactCard && filtered(chat)
             }
-            : chatModel.chats.filter { chat in
+            : chats.filter { chat in
                 let cInfo = chat.chatInfo
                 return switch cInfo {
                 case let .direct(contact):
@@ -693,7 +697,7 @@ struct ChatListView: View {
         }
         
         func filtered(_ chat: Chat) -> Bool {
-            switch chatTagsModel.activeFilter {
+            switch activeFilter {
             case let .presetTag(tag): presetTagMatchesChat(tag, chat.chatInfo, chat.chatStats)
             case let .userTag(tag): chat.chatInfo.chatTags?.contains(tag.chatTagId) == true
             case .unread: chat.unreadTag != .read
@@ -708,7 +712,18 @@ struct ChatListView: View {
     
     // Spec: spec/client/chat-list.md#searchString
     func searchString() -> String {
+        Self.searchString(searchText, showingLink: searchShowingSimplexLink)
+    }
+
+    static func searchString(_ searchText: String, showingLink searchShowingSimplexLink: Bool) -> String {
         searchShowingSimplexLink ? "" : searchText.trimmingCharacters(in: .whitespaces).localizedLowercase
+    }
+
+    static func popChatToTop(_ chatModel: ChatModel, currentChatId: String?) {
+        if let chatId = chatModel.chatToTop, currentChatId != chatId {
+            chatModel.chatToTop = nil
+            chatModel.popChat(chatId)
+        }
     }
 }
 

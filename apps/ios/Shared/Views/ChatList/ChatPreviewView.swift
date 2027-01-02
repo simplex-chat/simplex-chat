@@ -26,6 +26,14 @@ struct ChatPreviewView: View {
     var dynamicMediaSize: CGFloat { dynamicSize(userFont).mediaSize }
     var dynamicChatInfoSize: CGFloat { dynamicSize(userFont).chatInfoSize }
 
+    var chatTs: Date {
+        if let cItem = chat.chatItems.last, cItem.content != .chatBanner {
+            cItem.meta.itemTs
+        } else {
+            chat.chatInfo.chatTs
+        }
+    }
+
     var body: some View {
         let cItem = chat.chatItems.last
         return ZStack {
@@ -37,11 +45,6 @@ struct ChatPreviewView: View {
                 }
                 .padding(.leading, 4)
 
-                let chatTs = if let cItem, cItem.content != .chatBanner {
-                    cItem.meta.itemTs
-                } else {
-                    chat.chatInfo.chatTs
-                }
                 VStack(spacing: 0) {
                     HStack(alignment: .top) {
                         chatPreviewTitle()

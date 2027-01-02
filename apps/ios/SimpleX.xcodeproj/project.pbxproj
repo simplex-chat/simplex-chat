@@ -274,6 +274,7 @@
 		4E57A1E70000000000000023 /* ModerationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E57A1E70000000000000022 /* ModerationTests.swift */; };
 		4E57A1E70000000000000014 /* ChatItemUpdateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E57A1E70000000000000013 /* ChatItemUpdateTests.swift */; };
 		4E57A1E70000000000000016 /* MessagePriorityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E57A1E70000000000000015 /* MessagePriorityTests.swift */; };
+		C4A7E21B6D3F000000000002 /* ChatListRulesTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C4A7E21B6D3F000000000001 /* ChatListRulesTests.swift */; };
 		4E57A1E70000000000000025 /* ChatPositionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E57A1E70000000000000024 /* ChatPositionTests.swift */; };
 		4E57A1E70000000000000027 /* SendTextAsFileTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E57A1E70000000000000026 /* SendTextAsFileTests.swift */; };
 		4E57A1E70000000000000019 /* FileUploadTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E57A1E70000000000000018 /* FileUploadTests.swift */; };
@@ -706,6 +707,7 @@
 		4E57A1E70000000000000022 /* ModerationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModerationTests.swift; sourceTree = "<group>"; };
 		4E57A1E70000000000000013 /* ChatItemUpdateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatItemUpdateTests.swift; sourceTree = "<group>"; };
 		4E57A1E70000000000000015 /* MessagePriorityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MessagePriorityTests.swift; sourceTree = "<group>"; };
+		C4A7E21B6D3F000000000001 /* ChatListRulesTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatListRulesTests.swift; sourceTree = "<group>"; };
 		4E57A1E70000000000000024 /* ChatPositionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatPositionTests.swift; sourceTree = "<group>"; };
 		4E57A1E70000000000000026 /* SendTextAsFileTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SendTextAsFileTests.swift; sourceTree = "<group>"; };
 		4E57A1E70000000000000018 /* FileUploadTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FileUploadTests.swift; sourceTree = "<group>"; };
@@ -1077,6 +1079,7 @@
 				4E57A1E70000000000000022 /* ModerationTests.swift */,
 				4E57A1E70000000000000013 /* ChatItemUpdateTests.swift */,
 				4E57A1E70000000000000015 /* MessagePriorityTests.swift */,
+				C4A7E21B6D3F000000000001 /* ChatListRulesTests.swift */,
 				4E57A1E70000000000000024 /* ChatPositionTests.swift */,
 				4E57A1E70000000000000026 /* SendTextAsFileTests.swift */,
 				4E57A1E70000000000000018 /* FileUploadTests.swift */,
@@ -1983,6 +1986,7 @@
 				4E57A1E70000000000000023 /* ModerationTests.swift in Sources */,
 				4E57A1E70000000000000014 /* ChatItemUpdateTests.swift in Sources */,
 				4E57A1E70000000000000016 /* MessagePriorityTests.swift in Sources */,
+				C4A7E21B6D3F000000000002 /* ChatListRulesTests.swift in Sources */,
 				4E57A1E70000000000000025 /* ChatPositionTests.swift in Sources */,
 				4E57A1E70000000000000027 /* SendTextAsFileTests.swift in Sources */,
 				4E57A1E70000000000000019 /* FileUploadTests.swift in Sources */,
