@@ -173,7 +173,7 @@ void chat_model_wake_main_queue(void (*wake)(void *));
 - `chat_model_observe` raises the cell's count of observing views, sets O at the count's step from 0 to 1, and reads
   the cell at once, whatever C is: it returns 0, with the read in `reads`, or 1 when the cell is being written and its
   read waits for the next pass; -1 for an unknown cell. `chat_model_unobserve` lowers the count and clears O at its
-  step from 1 to 0; at a count of 0 it returns -1.
+  step from 1 to 0, and returns the count left; at a count of 0 it returns -1.
 - The store is created by the first `chat_model_observe` or `chat_model_open`; an observe before the first open
   creates it with `CHAT_MODEL_TYPE_COUNT` types, so a view observes before the chat starts.
 - `chat_model_pass_begin` returns 1 when a read waits for the next pass, and 0 otherwise.
@@ -262,10 +262,11 @@ fixture test checks them against the bytes that C writes (section 7).
 
 ### 1.6 The apps' runtime, handwritten
 
-A root holds its decoded value. The value is decoded while its cell's R is set, as the writer writes in place once R
-is clear. A view observes its root for as long as the platform keeps it: Compose's `DisposableEffect` and its
-`onDispose`, and in Swift an observation object that observes in `init` and stops in `deinit`, as SwiftUI does not
-pair `onAppear` and `onDisappear`.
+A root holds its decoded value while a view observes it, and drops it when `chat_model_unobserve` returns 0, as the
+app keeps values only for observed cells. The value is decoded while its cell's R is set, as the writer writes in
+place once R is clear. A view observes its root for as long as the platform keeps it: Compose's `DisposableEffect`
+and its `onDispose`, and in Swift an observation object that observes in `init` and stops in `deinit`, as SwiftUI
+does not pair `onAppear` and `onDisappear`.
 
 ```kotlin
 // K/model/ModelStore.kt
@@ -301,9 +302,13 @@ object ModelStore {
     if (read(chatModelObserve(type, 0, known()))) requestModelPass()
   }
 
+  fun unobserve(type: Int) {             // main thread
+    if (chatModelUnobserve(type, 0) == 0) roots[type]?.update(null, 0)
+  }
+
   fun pass(): Boolean = read(chatModelPassBegin(known()))     // main thread, at most once per frame
 
-  // unobserve and setRendering call their C functions
+  // setRendering calls its C function
 
   private fun read(r: Array<Any?>): Boolean {
     ...                                  // new chunk buffers appended by type
@@ -337,6 +342,7 @@ enum ModelStore {
     // read: each read's pointer is chat_model_chunk(type, chunk) + off; decoded within passBudgetNs,
     // then chat_model_pass_end(decoded) in a defer; both C calls through the seams modelChunk and modelPassEnd;
     // a root reads a cell of a zone other than 0 as absent, as the iOS app controls no phone
+    // unobserve: chat_model_unobserve through the seam modelUnobserve; its root's value dropped when it returns 0
 }
 ```
 
@@ -428,7 +434,7 @@ one frame, and never after its own update interval; the pause is in Haskell, so 
 + 1; at the step from 0 to 1, set O; then 3. W clear: the read opens, decoded by the app at once and ended by
 `chat_model_pass_end`. W set: the cell goes on the deferred list, and 1 is returned, so the app requests a pass.
 
-`chat_model_unobserve(type, id)`, when a view stops observing: count - 1; at 0, clear O. A deferred read of the cell
+`chat_model_unobserve(type, id)`, when a view stops observing: count - 1; at 0, clear O; the count left returned. A deferred read of the cell
 stays on the list until the next pass with W clear, which ends it without decoding: R cleared, C kept.
 
 `chat_model_pass_begin(&reads, &count)`:
@@ -1181,7 +1187,7 @@ through FFI (section 9):
 | stop rendering | `test_stop_rendering`: two deferred reads, one with W still set and one whose write ended: `chat_model_set_rendering(0)` clears R on both and keeps C; a write then begins, and a pass meeting it neither reads nor defers, C kept; after `chat_model_set_rendering(1)`, a pass reads both, and a pass meeting W defers again | C |
 | invalid batches | `test_invalid_writes`: a PUT of 0 bytes, of 32 769 bytes, of id 1 or of an unknown type, and a batch whose second write is invalid, each refused with -1 and nothing written; a PUT of 32 768 bytes written | C |
 | observe | `test_observe_reads`: a second observe of a cell with C clear reads it; after both stop, a new observe reads it at once | C |
-| count of observers | `test_observers_count`: O is kept after one of two views stops; a change is read; after the last stop O is cleared and a change is not read; a stop at a count of 0 returns -1; an unknown cell returns -1 | C |
+| count of observers | `test_observers_count`: O is kept after one of two views stops, whose stop returns 1; a change is read; the last stop returns 0; after the last stop O is cleared and a change is not read; a stop at a count of 0 returns -1; an unknown cell returns -1 | C |
 | observe before the open | `test_observe_before_open`: a stop before the store exists returns -1; an observe creates it and reads an absent value; after `chat_model_open`, the totals' write sets C and O, and a pass reads them | C |
 | equal writes and deletes | `test_equal_write_and_delete`: an equal PUT leaves C clear; a DELETE sets C and reads as absent; a DELETE of an absent value leaves C clear; an equal PUT of zone 7 sets C and is read with zone 7, and its repetition leaves C clear; a DELETE of an absent value of zone 7 in zone 0 sets C and is read with zone 0 | C |
 | the decode's budget | `test_pass_end_decoded`: three changed cells, `chat_model_pass_end(1)`: the first's C cleared, the others' kept; the next pass opens them first, then the first, changed again | C |
@@ -1202,10 +1208,11 @@ through FFI (section 9):
 | a failed request | `testRequestRetried`, core-ui with a fake core: the request of zone 0's initial data fails once, is made again after the pause, and the cell holds the zone's totals | core, `/Core model/core-ui/` |
 | a zone's end and new start | `testZoneRestart`, core-ui with a fake core: after a zone's end, its loop makes no request while its totals change; at its new start, its initial data is requested again, and the cell holds its new totals | core, `/Core model/core-ui/` |
 | Kotlin's constants | `ModelReadersTest`: `SubsTotalModel`'s reader on each fixture block gives the fixture's JSON decoded as `SubsTotal` | Kotlin desktopTest |
-| Kotlin's store | `ModelStoreTest`, with the seams returning arrays built from the fixture's blocks: an observe decodes its read at once and ends it with 1; an observe whose read waits requests a pass; a second pass passes the count of chunks the app holds and reads a block from a kept buffer; an absent value and a block shorter than 24 bytes read as null; a pass whose first decode exceeds the budget ends its reads with 1 and returns true; a decode that throws still ends the reads, with 0; a read of zone 7 gives no value without `currentRemoteHost`, its value with remote host 7, and none again without it; `pass()` off the main thread fails its assertion; a desktop waiter requests a pass at its start and at a wake, and none after `stopModelWake`; `ModelPasses` stops rendering when the window is hidden or minimized, and resumes it when shown | Kotlin desktopTest |
+| Kotlin's store | `ModelStoreTest`, with the seams returning arrays built from the fixture's blocks: an observe decodes its read at once and ends it with 1; an observe whose read waits requests a pass; a second pass passes the count of chunks the app holds and reads a block from a kept buffer; an absent value and a block shorter than 24 bytes read as null; a pass whose first decode exceeds the budget ends its reads with 1 and returns true; a decode that throws still ends the reads, with 0; a read of zone 7 gives no value without `currentRemoteHost`, its value with remote host 7, and none again without it; `pass()` off the main thread fails its assertion; of two views, the first stop keeps the root's value, and the last, with the seam returning 0, drops it; a desktop waiter requests a pass at its start and at a wake, and none after `stopModelWake`; `ModelPasses` stops rendering when the window is hidden or minimized, and resumes it when shown | Kotlin desktopTest |
 | controlled phone | `SubscriptionIndicatorTest`, with the percentage shown and the observe seam returning the fixture's totals: without `currentRemoteHost`, the indicator shows "75%" from the first value in zone 0, sends nothing, observes the totals' cell once and stops observing it when disposed; with remote host 7, it shows "75%" from the first value in zone 7 in the same way; composed without `currentRemoteHost`, then with remote host 7, it shows "%" while the cell holds the value of zone 0, "0%" after a pass reads the third value in zone 7, and "%" again without `currentRemoteHost` | Kotlin desktopTest |
 | Swift's struct | `ModelReadersTests`: each fixture block loaded as `chat_model_subs_total` gives the JSON decoded with `JSONDecoder` | iOS SimpleX Unit Tests |
 | Swift's pass | `ModelStoreTests`, with the seams `modelChunk` and `modelPassEnd`: a pass whose first decode exceeds the budget ends its reads with 1 and returns true; each pass ends the reads it decoded with their count and returns true while reads remain, and the next pass decodes the rest, so two reads are decoded once each, in order, whatever the budget leaves to each pass | iOS SimpleX Unit Tests |
+| Swift's stop of observing | `ModelStoreTests`, with the seam `modelUnobserve` returning 1, then 0: the root keeps its value at the first stop and drops it at the last | iOS SimpleX Unit Tests |
 | iOS with the core | `testModelSubsTotal` in SnapshotTests: after `waitUntilChatActive`, with a `ModelObservation` held by the test, `SubsTotalModel.shared.value` is set within 10 s | iOS, the macOS job with the core |
 | JNI | `scripts/ci/desktop-linux/jni-test.java`, under `-Xcheck:jni`: with a user created, `chatModelObserve` reads an absent value before the chat starts; after `/_start main=on model=on`, `chatModelWait` returns 1 at the wake of the writer's first write, and the block read by `chatModelPassBegin` from the returned buffers, of 24 bytes in zone 0, is zero; with a second database as a phone, which the first core controls through a remote session, passes read the cell until a read of 24 bytes carries zone 1, the zone of that remote host; after `/stop remote host 1` and the phone's `/_stop`, `chatModelSetRendering`, `chatModelWait` after `chatModelWaitCancel`, and `chatModelUnobserve`, refused at a count of 0 | desktop-linux |
 | Android wake, app | `check_indicator` of the android-emu smoke test, above; an exception in the listener or the frame callback ends the app on its main thread, which fails the final check `app_running` with the crash from logcat (`smoke-test.sh:85-90`, :365) | android-emu, linux-apps |
@@ -1221,9 +1228,9 @@ Rules without a test that CI runs:
   session's end only through a fault of the network or of the phone, which no test makes without code for tests in
   the core; its parts are tested: the zone's end and new start in core-ui (`testZoneRestart`), and the phone's
   snapshot, which clears its queue of events (`remotePhoneRequestsTest`);
-- a phone's zone started only while its session is registered (section 10.4): the session is removed between its
-  registration and the zone's start only by a disconnect at that moment, which no test makes without code for tests in
-  the core.
+- a phone's zone started only while the same session is connected (section 10.4): the session is removed between its
+  registration and the zone's start only by a disconnect or `/stop remote host` at that moment, which no test makes
+  without code for tests in the core.
 
 Failure observed once, in "Run iOS unit tests" of the ios-sim run on 07b91302c4;
 the next run on the same iOS code, at efe896f4aa, passed:
@@ -1619,7 +1626,8 @@ instance CoreApi CoreM where
 - Zone 0's snapshot and the start of its events are one transaction, so no event older than the snapshot follows
   it, and none newer is lost. `initialData` of zone 0 waits until `startModel` registered the core-ui that requests it.
 - The core calls the zones' methods: at a session's start, `onZoneStarted` of the phone's zone, in a transaction that
-  checks that the session is still registered, as a disconnect may remove it first, then `onShownZone`, as it sets
+  checks that the same session is still connected, as a disconnect or `/stop remote host` may remove it first, and a
+  new start of the same phone may replace it, then `onShownZone`, as it sets
   `currentRemoteHost` (`setCurrentRemoteHost` of Remote.hs); at its end, in the transaction that removes the session,
   `onZoneEnded`, and `onShownZone Nothing` when the phone was shown; at `/switch remote host`, `onShownZone`.
 - A failure of the remote path is thrown by the instance as a `ChatError` exception, which core-ui's loop logs before

@@ -192,7 +192,7 @@ static void test_unobserve_deferred(void) {
   CHECK(read_one(observe(0), 0, 0, 1));
   CHECK(begin(0) == 1);
   CHECK(read_none(observe(0), 1));
-  CHECK(chat_model_unobserve(0, 0) == 0);
+  CHECK(chat_model_unobserve(0, 0) == 1);
   CHECK(chat_model_unobserve(0, 0) == 0);
   CHECK(state(0) == (W | R));
   CHECK(read_none(pass(), 1));
@@ -255,7 +255,7 @@ static void test_observe_reads(void) {
   CHECK(read_one(observe(0), 0, 0, 1));
   CHECK(read_none(pass(), 0));
   CHECK(read_one(observe(0), 0, 0, 1));
-  CHECK(chat_model_unobserve(0, 0) == 0);
+  CHECK(chat_model_unobserve(0, 0) == 1);
   CHECK(chat_model_unobserve(0, 0) == 0);
   CHECK(state(0) == 0);
   CHECK(read_one(observe(0), 0, 0, 1));
@@ -266,7 +266,7 @@ static void test_observers_count(void) {
   open_store(1);
   CHECK(read_one(observe(0), 0, 0, ABSENT));
   CHECK(read_one(observe(0), 0, 0, ABSENT));
-  CHECK(chat_model_unobserve(0, 0) == 0);
+  CHECK(chat_model_unobserve(0, 0) == 1);
   CHECK(state(0) == O);
   CHECK(put(0, 1) == 1);
   CHECK(read_one(pass(), 0, 0, 1));

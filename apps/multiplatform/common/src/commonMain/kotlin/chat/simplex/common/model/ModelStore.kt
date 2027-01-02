@@ -63,7 +63,7 @@ object ModelStore {
 
   fun unobserve(type: Int) {
     assert(isMainThread())
-    chatModelUnobserve(type, 0)
+    if (chatModelUnobserve(type, 0) == 0) roots[type]?.update(null, 0)
   }
 
   fun pass(): Boolean {

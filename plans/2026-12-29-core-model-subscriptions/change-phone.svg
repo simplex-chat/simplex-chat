@@ -1,28 +1,28 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1065.5" viewBox="0 0 1000 1065.5" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1080" viewBox="0 0 1000 1080" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif">
 <defs><marker id="am" viewBox="0 0 10 10" refX="10" refY="5" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#5f6059"/></marker><marker id="aw" viewBox="0 0 10 10" refX="10" refY="5" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b4541a"/></marker><marker id="ar" viewBox="0 0 10 10" refX="10" refY="5" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#257a46"/></marker><marker id="ac" viewBox="0 0 10 10" refX="10" refY="5" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8a5a12"/></marker><marker id="au" viewBox="0 0 10 10" refX="10" refY="5" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1f5fbf"/></marker><marker id="ax" viewBox="0 0 10 10" refX="10" refY="5" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#56584f"/></marker></defs>
-<rect width="1000" height="1065.5" fill="#ffffff"/>
+<rect width="1000" height="1080" fill="#ffffff"/>
 <text x="20" y="30" font-size="16" font-weight="600" fill="#1c1d1a" text-anchor="start">One change, from a controlled phone</text>
 <rect x="60" y="46" width="180" height="30" rx="6" fill="#f6f6f3" stroke="#56584f" stroke-width="1.4"/>
 <text x="150" y="66" font-size="12" font-weight="600" fill="#1c1d1a" text-anchor="middle">the phone's core</text>
-<line x1="150" y1="76" x2="150" y2="1049.5" stroke="#8a8b84" stroke-width="1.2" stroke-dasharray="4 4"/>
+<line x1="150" y1="76" x2="150" y2="1064" stroke="#8a8b84" stroke-width="1.2" stroke-dasharray="4 4"/>
 <rect x="420" y="46" width="200" height="30" rx="6" fill="#fbf1df" stroke="#8a5a12" stroke-width="1.4"/>
 <text x="520" y="66" font-size="12" font-weight="600" fill="#1c1d1a" text-anchor="middle">the desktop's core</text>
-<line x1="520" y1="76" x2="520" y2="1049.5" stroke="#8a8b84" stroke-width="1.2" stroke-dasharray="4 4"/>
+<line x1="520" y1="76" x2="520" y2="1064" stroke="#8a8b84" stroke-width="1.2" stroke-dasharray="4 4"/>
 <rect x="760" y="46" width="200" height="30" rx="6" fill="#e8f0fc" stroke="#1f5fbf" stroke-width="1.4"/>
 <text x="860" y="66" font-size="12" font-weight="600" fill="#1c1d1a" text-anchor="middle">the desktop's core-ui</text>
-<line x1="860" y1="76" x2="860" y2="1049.5" stroke="#8a8b84" stroke-width="1.2" stroke-dasharray="4 4"/>
+<line x1="860" y1="76" x2="860" y2="1064" stroke="#8a8b84" stroke-width="1.2" stroke-dasharray="4 4"/>
 <rect x="14" y="467" width="972" height="150.5" rx="6" fill="none" stroke="#8a8b84" stroke-width="1"/>
 <rect x="14" y="467" width="114.4" height="18" rx="6" fill="#f6f6f3" stroke="#8a8b84" stroke-width="1"/>
 <text x="22" y="480" font-size="11" font-weight="600" fill="#5f6059" text-anchor="start">events, repeated</text>
-<rect x="14" y="627.5" width="972" height="227" rx="6" fill="none" stroke="#8a8b84" stroke-width="1"/>
+<rect x="14" y="627.5" width="972" height="241.5" rx="6" fill="none" stroke="#8a8b84" stroke-width="1"/>
 <rect x="14" y="627.5" width="229.60000000000002" height="18" rx="6" fill="#f6f6f3" stroke="#8a8b84" stroke-width="1"/>
 <text x="22" y="640.5" font-size="11" font-weight="600" fill="#5f6059" text-anchor="start">totals, repeated, at the same time</text>
-<rect x="14" y="864.5" width="972" height="114.5" rx="6" fill="none" stroke="#8a8b84" stroke-width="1"/>
-<rect x="14" y="864.5" width="146.4" height="18" rx="6" fill="#f6f6f3" stroke="#8a8b84" stroke-width="1"/>
-<text x="22" y="877.5" font-size="11" font-weight="600" fill="#5f6059" text-anchor="start">a poll of RCGet fails</text>
+<rect x="14" y="879" width="972" height="114.5" rx="6" fill="none" stroke="#8a8b84" stroke-width="1"/>
+<rect x="14" y="879" width="146.4" height="18" rx="6" fill="#f6f6f3" stroke="#8a8b84" stroke-width="1"/>
+<text x="22" y="892" font-size="11" font-weight="600" fill="#5f6059" text-anchor="start">a poll of RCGet fails</text>
 <rect x="350" y="86" width="340" height="41" rx="4" fill="#fffbe6" stroke="#d8c98a" stroke-width="1"/>
 <text x="358" y="102" font-size="11.5" font-weight="400" fill="#1c1d1a" text-anchor="start">the session registered as connected; its poll of</text><text x="358" y="116.5" font-size="11.5" font-weight="400" fill="#1c1d1a" text-anchor="start">RCGet started, waiting for modelEventsStarted</text>
-<text x="690" y="153" font-size="11.5" font-weight="400" fill="#1c1d1a" text-anchor="middle">onZoneStarted (Just rhId), while the session is registered</text>
+<text x="690" y="153" font-size="11.5" font-weight="400" fill="#1c1d1a" text-anchor="middle">onZoneStarted (Just rhId), while the same session is connected</text>
 <path d="M523,161 L857,161" fill="none" stroke="#1c1d1a" stroke-width="1.4" marker-end="url(#am)"/>
 <text x="690" y="189" font-size="11.5" font-weight="400" fill="#1c1d1a" text-anchor="middle">onShownZone (Just rhId), with currentRemoteHost</text>
 <path d="M523,197 L857,197" fill="none" stroke="#1c1d1a" stroke-width="1.4" marker-end="url(#am)"/>
@@ -52,12 +52,12 @@
 <path d="M153,743.5 L517,743.5" fill="none" stroke="#8a8b84" stroke-width="1.4" stroke-dasharray="5 3" marker-end="url(#am)"/>
 <text x="690" y="771.5" font-size="11.5" font-weight="400" fill="#1c1d1a" text-anchor="middle">each user's totals</text>
 <path d="M523,779.5 L857,779.5" fill="none" stroke="#8a8b84" stroke-width="1.4" stroke-dasharray="5 3" marker-end="url(#am)"/>
-<rect x="680" y="795.5" width="300" height="41" rx="4" fill="#fffbe6" stroke="#d8c98a" stroke-width="1"/>
-<text x="688" y="811.5" font-size="11.5" font-weight="400" fill="#1c1d1a" text-anchor="start">counted, written if (zone, totals) differ;</text><text x="688" y="826" font-size="11.5" font-weight="400" fill="#1c1d1a" text-anchor="start">a pause of 100 ms</text>
-<text x="690" y="900.5" font-size="11.5" font-weight="400" fill="#1c1d1a" text-anchor="middle">one transaction: modelEventsStarted cleared; while the</text><text x="690" y="915" font-size="11.5" font-weight="400" fill="#1c1d1a" text-anchor="middle">session is registered, onZoneEnded, then onZoneStarted</text>
-<path d="M523,923 L857,923" fill="none" stroke="#1c1d1a" stroke-width="1.4" marker-end="url(#am)"/>
-<text x="690" y="951" font-size="11.5" font-weight="400" fill="#1c1d1a" text-anchor="middle">the zone's new loop: initialData (Just rhId) again</text>
-<path d="M857,959 L523,959" fill="none" stroke="#1c1d1a" stroke-width="1.4" marker-end="url(#am)"/>
-<text x="690" y="1001" font-size="11.5" font-weight="400" fill="#1c1d1a" text-anchor="middle">the session's end, in the transaction that removes it:</text><text x="690" y="1015.5" font-size="11.5" font-weight="400" fill="#1c1d1a" text-anchor="middle">onZoneEnded; onShownZone Nothing when the phone was shown</text>
-<path d="M523,1023.5 L857,1023.5" fill="none" stroke="#1c1d1a" stroke-width="1.4" marker-end="url(#am)"/>
+<rect x="650" y="795.5" width="330" height="55.5" rx="4" fill="#fffbe6" stroke="#d8c98a" stroke-width="1"/>
+<text x="658" y="811.5" font-size="11.5" font-weight="400" fill="#1c1d1a" text-anchor="start">the zone's totals replaced; while the zone is shown,</text><text x="658" y="826" font-size="11.5" font-weight="400" fill="#1c1d1a" text-anchor="start">the writer writes them if (zone, totals) differ;</text><text x="658" y="840.5" font-size="11.5" font-weight="400" fill="#1c1d1a" text-anchor="start">the loop pauses 100 ms</text>
+<text x="690" y="915" font-size="11.5" font-weight="400" fill="#1c1d1a" text-anchor="middle">one transaction: modelEventsStarted cleared; while the</text><text x="690" y="929.5" font-size="11.5" font-weight="400" fill="#1c1d1a" text-anchor="middle">session is registered, onZoneEnded, then onZoneStarted</text>
+<path d="M523,937.5 L857,937.5" fill="none" stroke="#1c1d1a" stroke-width="1.4" marker-end="url(#am)"/>
+<text x="690" y="965.5" font-size="11.5" font-weight="400" fill="#1c1d1a" text-anchor="middle">the zone's new loop: initialData (Just rhId) again</text>
+<path d="M857,973.5 L523,973.5" fill="none" stroke="#1c1d1a" stroke-width="1.4" marker-end="url(#am)"/>
+<text x="690" y="1015.5" font-size="11.5" font-weight="400" fill="#1c1d1a" text-anchor="middle">the session's end, in the transaction that removes it:</text><text x="690" y="1030" font-size="11.5" font-weight="400" fill="#1c1d1a" text-anchor="middle">onZoneEnded; onShownZone Nothing when the phone was shown</text>
+<path d="M523,1038 L857,1038" fill="none" stroke="#1c1d1a" stroke-width="1.4" marker-end="url(#am)"/>
 </svg>

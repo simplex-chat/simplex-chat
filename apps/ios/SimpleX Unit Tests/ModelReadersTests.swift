@@ -25,13 +25,36 @@ final class ModelReadersTests: XCTestCase {
 final class ModelStoreTests: XCTestCase {
     private let chunk = modelChunk
     private let passEnd = modelPassEnd
+    private let unobserve = modelUnobserve
     private let slowType = 1
 
     override func tearDown() {
         modelChunk = chunk
         modelPassEnd = passEnd
+        modelUnobserve = unobserve
         ModelStore.roots[slowType] = nil
         super.tearDown()
+    }
+
+    func testTheLastStopOfObservingDropsTheValue() {
+        let block = UnsafeMutableRawPointer.allocate(byteCount: 8, alignment: 16)
+        defer { block.deallocate() }
+        block.storeBytes(of: Int64(7), as: Int64.self)
+        let root = ModelRoot<Int64>(slowType, 8) { $0.load(as: Int64.self) }
+        var left: Int32 = 2
+        modelChunk = { _, _ in UnsafeRawPointer(block) }
+        modelPassEnd = { _ in }
+        modelUnobserve = { _, _ in
+            left -= 1
+            return left
+        }
+        let read = chat_model_read(type: UInt32(slowType), chunk: 0, off: 0, size: 8, zone: 0)
+        _ = [read].withUnsafeBufferPointer { ModelStore.read(0, $0.baseAddress, $0.count) }
+        XCTAssertEqual(root.value, 7)
+        ModelStore.unobserve(slowType)
+        XCTAssertEqual(root.value, 7)
+        ModelStore.unobserve(slowType)
+        XCTAssertNil(root.value)
     }
 
     func testPassStopsDecodingAtItsBudgetAndEndsItsReads() {

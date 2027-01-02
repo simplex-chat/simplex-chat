@@ -221,7 +221,10 @@ startRemoteHost rh_ rcAddrPrefs_ port_ = do
         _ -> Left $ ChatErrorRemoteHost rhKey RHEBadState
       fs <- asks Frontends
       sessions <- asks remoteHostSessions
-      atomically $ whenM (TM.member rhKey' sessions) $ onZoneStarted fs $ Just remoteHostId
+      atomically $
+        TM.lookup rhKey' sessions >>= \case
+          Just (sseq', RHSessionConnected {}) | sseq' == sseq -> onZoneStarted fs $ Just remoteHostId
+          _ -> pure ()
       setCurrentRemoteHost $ Just remoteHostId -- this is required for commands to be passed to remote host
       let RemoteHostClient {encryption = RemoteCrypto {compression}, encryptHostFiles} = rhClient
           remoteHost = rhi {sessionState = Just RHSConnected {sessionCode, hostEncryptsFiles = encryptHostFiles}} :: RemoteHostInfo
