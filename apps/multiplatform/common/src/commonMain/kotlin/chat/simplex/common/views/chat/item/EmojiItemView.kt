@@ -8,6 +8,7 @@ import androidx.compose.material.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -26,6 +27,7 @@ val mediumEmojiFont: TextStyle = TextStyle(fontSize = 36.sp, fontFamily = EmojiF
 fun EmojiItemView(chatItem: ChatItem, timedMessagesTTL: Int?, showViaProxy: Boolean, showTimestamp: Boolean) {
   val emojiText = chatItem.content.text.trim()
   val isSelected = setupEmojiSelection(LocalSelectionManager.current, LocalItemContext.current.selectionIndex, emojiText.length)
+  val color = messageTextColor()
 
   ItemWithMeta(meta = { CIMetaView(chatItem, timedMessagesTTL, showViaProxy = showViaProxy, showTimestamp = showTimestamp) }, metaReserved = true, gapBelowCard = terminalReactionsGap(chatItem).toDp()) { inlineMeta ->
     Column(
@@ -34,10 +36,10 @@ fun EmojiItemView(chatItem: ChatItem, timedMessagesTTL: Int?, showViaProxy: Bool
     ) {
       if (isSelected) {
         Box(Modifier.background(SelectionHighlightColor)) {
-          EmojiText(chatItem.content.text)
+          EmojiText(chatItem.content.text, color)
         }
       } else {
-        EmojiText(chatItem.content.text)
+        EmojiText(chatItem.content.text, color)
       }
       inlineMeta?.invoke()
     }
@@ -45,7 +47,7 @@ fun EmojiItemView(chatItem: ChatItem, timedMessagesTTL: Int?, showViaProxy: Bool
 }
 
 @Composable
-expect fun EmojiText(text: String)
+expect fun EmojiText(text: String, color: Color)
 
 // https://stackoverflow.com/a/46279500
 private const val emojiStr = "^(" +

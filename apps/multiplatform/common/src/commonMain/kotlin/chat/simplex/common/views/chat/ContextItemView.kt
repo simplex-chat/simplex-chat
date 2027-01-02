@@ -31,16 +31,20 @@ fun ContextItemView(
   contextIcon: Painter,
   showSender: Boolean = true,
   chatInfo: ChatInfo,
-  contextIconColor: Color = MaterialTheme.colors.secondary,
+  contextIconColor: Color? = null,
   cancelContextItem: () -> Unit,
 ) {
+  val sent = contextItems[0].chatDir.sent
   val sentColor = MaterialTheme.appColors.sentMessage
   val receivedColor = MaterialTheme.appColors.receivedMessage
+  val bubbleTextColor = messageTextColor(sent)
+  val bubbleSecondaryColor = messageSecondaryColor(sent)
+  val bubbleLinkColor = messageLinkColor(sent)
 
   @Composable
   fun MessageText(contextItem: ChatItem, attachment: ImageResource?, lines: Int, prefix: AnnotatedString? = null, stripLink: String? = null) {
     val inlineContent: Pair<AnnotatedString.Builder.() -> Unit, Map<String, InlineTextContent>>? = if (attachment != null) {
-      remember(contextItem.id) {
+      remember(contextItem.id, bubbleSecondaryColor) {
         val inlineContentBuilder: AnnotatedString.Builder.() -> Unit = {
           appendInlineContent(id = "attachmentIcon")
           append(" ")
@@ -49,7 +53,7 @@ fun ContextItemView(
           "attachmentIcon" to InlineTextContent(
             Placeholder(20.sp, 20.sp, PlaceholderVerticalAlign.TextCenter)
           ) {
-            Icon(painterResource(attachment), null, tint = MaterialTheme.colors.secondary)
+            Icon(painterResource(attachment), null, tint = bubbleSecondaryColor)
           }
         )
         inlineContentBuilder to inlineContent
@@ -70,6 +74,9 @@ fun ContextItemView(
       },
       prefix = prefix,
       stripLink = stripLink,
+      style = MaterialTheme.typography.body1.copy(color = bubbleTextColor, lineHeight = 22.sp),
+      isSentBubble = sent,
+      cardColor = if (sent) MaterialTheme.appColors.sentQuote else MaterialTheme.appColors.receivedQuote,
     )
   }
 
@@ -98,8 +105,6 @@ fun ContextItemView(
     }
   }
 
-  val sent = contextItems[0].chatDir.sent
-
   Row(
     Modifier
       .background(if (sent) sentColor else receivedColor),
@@ -119,7 +124,7 @@ fun ContextItemView(
           .height(20.dp)
           .width(20.dp),
         contentDescription = stringResource(MR.strings.icon_descr_context),
-        tint = contextIconColor,
+        tint = contextIconColor ?: bubbleSecondaryColor,
         )
 
       if (contextItems.count() == 1) {
@@ -133,7 +138,7 @@ fun ContextItemView(
           ) {
             Text(
               sender,
-              style = TextStyle(fontSize = 13.5.sp, color = CurrentColors.value.colors.secondary)
+              style = TextStyle(fontSize = 13.5.sp, color = bubbleSecondaryColor)
             )
             ContextMsgPreview(contextItem, lines = 2)
           }
@@ -141,14 +146,14 @@ fun ContextItemView(
           ContextMsgPreview(contextItem, lines = 3)
         }
       } else if (contextItems.isNotEmpty()) {
-        Text(String.format(generalGetString(if (chatInfo.chatType == ChatType.Local) MR.strings.compose_save_messages_n else MR.strings.compose_forward_messages_n), contextItems.count()), fontStyle = FontStyle.Italic)
+        Text(String.format(generalGetString(if (chatInfo.chatType == ChatType.Local) MR.strings.compose_save_messages_n else MR.strings.compose_forward_messages_n), contextItems.count()), color = bubbleTextColor, fontStyle = FontStyle.Italic)
       }
     }
     IconButton(onClick = cancelContextItem) {
       Icon(
         painterResource(MR.images.ic_close),
         contentDescription = stringResource(MR.strings.cancel_verb),
-        tint = MaterialTheme.colors.primary,
+        tint = bubbleLinkColor,
         modifier = Modifier.padding(10.dp)
       )
     }

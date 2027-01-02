@@ -446,7 +446,7 @@ private fun showUserContactsReceiptsAlert(
         }
         ) {
           val t = stringResource(if (enable) MR.strings.receipts_contacts_enable_for_all else MR.strings.receipts_contacts_disable_for_all)
-          Text(t, Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = Color.Red)
+          Text(t, Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.error)
         }
         SectionItemView({
           AlertManager.shared.hideAlert()
@@ -481,7 +481,7 @@ private fun showUserGroupsReceiptsAlert(
         }
         ) {
           val t = stringResource(if (enable) MR.strings.receipts_groups_enable_for_all else MR.strings.receipts_groups_disable_for_all)
-          Text(t, Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = Color.Red)
+          Text(t, Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.error)
         }
         SectionItemView({
           AlertManager.shared.hideAlert()

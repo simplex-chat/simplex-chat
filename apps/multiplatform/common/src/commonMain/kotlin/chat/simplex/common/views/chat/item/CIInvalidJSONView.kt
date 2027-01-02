@@ -27,7 +27,7 @@ fun CIInvalidJSONView(json: String) {
     }
     .padding(horizontal = 10.dp, vertical = 6.dp)
   ) {
-    Text(stringResource(MR.strings.invalid_data), color = Color.Red, fontStyle = FontStyle.Italic)
+    Text(stringResource(MR.strings.invalid_data), color = MaterialTheme.colors.error, fontStyle = FontStyle.Italic)
   }
 }
 

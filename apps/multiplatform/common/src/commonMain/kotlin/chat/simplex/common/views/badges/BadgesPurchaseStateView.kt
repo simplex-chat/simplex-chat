@@ -46,7 +46,7 @@ fun BadgesPurchaseStateView(title: StringResource, message: StringResource?, fai
 
     if (failure != null) {
       Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Icon(painterResource(MR.images.ic_warning), contentDescription = null, tint = Color.Red)
+        Icon(painterResource(MR.images.ic_warning), contentDescription = null, tint = MaterialTheme.colors.error)
         Text(
           failure.purchaseText,
           style = MaterialTheme.typography.body1,

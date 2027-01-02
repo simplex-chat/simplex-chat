@@ -37,8 +37,8 @@ fun CICallItemView(
         } else {
           AcceptCallButton(cInfo, acceptCall)
         }
-        CICallStatus.Missed -> Icon(painterResource(MR.images.ic_call), stringResource(MR.strings.icon_descr_call_missed), tint = Color.Red)
-        CICallStatus.Rejected -> Icon(painterResource(MR.images.ic_call_end), stringResource(MR.strings.icon_descr_call_rejected), tint = Color.Red)
+        CICallStatus.Missed -> Icon(painterResource(MR.images.ic_call), stringResource(MR.strings.icon_descr_call_missed), tint = MaterialTheme.colors.error)
+        CICallStatus.Rejected -> Icon(painterResource(MR.images.ic_call_end), stringResource(MR.strings.icon_descr_call_rejected), tint = MaterialTheme.colors.error)
         CICallStatus.Accepted -> ConnectingCallIcon()
         CICallStatus.Negotiated -> ConnectingCallIcon()
         CICallStatus.Progress -> Icon(painterResource(MR.images.ic_phone_in_talk_filled), stringResource(MR.strings.icon_descr_call_progress), tint = SimplexGreen)

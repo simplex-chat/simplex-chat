@@ -1,5 +1,6 @@
 package chat.simplex.common.views.chat
 
+import chat.simplex.common.ui.theme.*
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -225,7 +226,7 @@ fun CommandsMenuView(
     LazyColumnWithScrollBarNoAppBar(
       Modifier
         .heightIn(max = MAX_COMMAND_MENU_HEIGHT)
-        .background(MaterialTheme.colors.surface),
+        .background(surfaceContainerHighColor()),
       maxHeight = remember { mutableStateOf(MAX_COMMAND_MENU_HEIGHT) },
       containerAlignment = Alignment.BottomEnd
     ) {

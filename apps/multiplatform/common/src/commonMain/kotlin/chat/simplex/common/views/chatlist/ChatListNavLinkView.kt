@@ -469,7 +469,7 @@ fun DeleteAndBanAction(showMenu: MutableState<Boolean>, deleteAndBan: () -> Unit
       deleteAndBan()
       showMenu.value = false
     },
-    color = Color.Red
+    color = MaterialTheme.colors.error
   )
 }
 
@@ -482,7 +482,7 @@ fun DeleteContactAction(chat: Chat, chatModel: ChatModel, showMenu: MutableState
       deleteContactDialog(chat, chatModel)
       showMenu.value = false
     },
-    color = Color.Red
+    color = MaterialTheme.colors.error
   )
 }
 
@@ -495,7 +495,7 @@ fun DeleteGroupAction(chat: Chat, groupInfo: GroupInfo, chatModel: ChatModel, sh
       deleteGroupDialog(chat, groupInfo, chatModel)
       showMenu.value = false
     },
-    color = Color.Red
+    color = MaterialTheme.colors.error
   )
 }
 
@@ -534,7 +534,7 @@ fun LeaveGroupAction(rhId: Long?, groupInfo: GroupInfo, chatModel: ChatModel, sh
       leaveGroupDialog(rhId, groupInfo, chatModel)
       showMenu.value = false
     },
-    color = Color.Red
+    color = MaterialTheme.colors.error
   )
 }
 
@@ -567,7 +567,7 @@ fun ContactRequestMenuItems(rhId: Long?, contactRequestId: Long, chatModel: Chat
       rejectContactRequest(rhId, contactRequestId, chatModel)
       showMenu.value = false
     },
-    color = Color.Red
+    color = MaterialTheme.colors.error
   )
 }
 
@@ -589,7 +589,7 @@ fun MemberContactRequestMenuItems(rhId: Long?, contact: Contact, showMenu: Mutab
       showRejectMemberContactRequestAlert(rhId, contact)
       showMenu.value = false
     },
-    color = Color.Red
+    color = MaterialTheme.colors.error
   )
 }
 
@@ -616,7 +616,7 @@ fun ContactConnectionMenuItems(rhId: Long?, chatInfo: ChatInfo.ContactConnection
       }
       showMenu.value = false
     },
-    color = Color.Red
+    color = MaterialTheme.colors.error
   )
 }
 
@@ -635,7 +635,7 @@ private fun InvalidDataView() {
         overflow = TextOverflow.Ellipsis,
         style = MaterialTheme.typography.h3,
         fontWeight = FontWeight.Bold,
-        color = Color.Red
+        color = MaterialTheme.colors.error
       )
       val height = with(LocalDensity.current) { 46.sp.toDp() }
       Spacer(Modifier.height(height))
@@ -734,7 +734,7 @@ fun contactRequestAlertDialog(rhId: Long?, contactRequest: ChatInfo.ContactReque
           AlertManager.shared.hideAlert()
           rejectContactRequest(rhId, contactRequest.apiId, chatModel)
         }) {
-          Text(generalGetString(MR.strings.reject_contact_button), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = Color.Red)
+          Text(generalGetString(MR.strings.reject_contact_button), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.error)
         }
       }
     },

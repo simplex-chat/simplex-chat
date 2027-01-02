@@ -87,9 +87,13 @@ fun CIVoiceView(
           durationText(time / 1000)
         }
       }
-      VoiceLayout(file, ci, text, voicePlayback, brokenAudio, sent, hasText, classicWithText, timedMessagesTTL, showViaProxy, showTimestamp, sizeMultiplier, play, pause, longClick, { chatModel.openWhenReceived(file, smallView); receiveFile(it) }, onSpeedChanged = { AudioPlayer.setSpeed(it, speed, fileSource.value?.filePath) }) {
-        AudioPlayer.seekTo(it, progress, fileSource.value?.filePath)
-      }
+      VoiceLayout(
+        file, ci, text, voicePlayback, brokenAudio, sent, hasText, classicWithText, timedMessagesTTL, showViaProxy, showTimestamp, sizeMultiplier, play, pause, longClick,
+        { chatModel.openWhenReceived(file, smallView); receiveFile(it) },
+        onSpeedChanged = { AudioPlayer.setSpeed(it, speed, fileSource.value?.filePath) },
+        onProgressChanged = { AudioPlayer.seekTo(it, progress, fileSource.value?.filePath) },
+        sentBubble = sent && !smallView && LocalChatLayout.current != ChatLayoutMode.Terminal
+      )
       if (smallView) {
         KeyChangeEffect(chatModel.chatId.value, chatModel.currentUser.value?.userId, chatModel.currentRemoteHost.value) {
           AudioPlayer.stop()
@@ -167,20 +171,26 @@ private fun VoiceLayout(
   receiveFile: (Long) -> Unit,
   onSpeedChanged: (PlaybackSpeed) -> Unit,
   onProgressChanged: (Int) -> Unit,
+  sentBubble: Boolean = false,
 ) {
   val audioPlaying = playback.audioPlaying
   val progress = playback.progress
   val duration = playback.duration
+  val bubbleTextColor = messageTextColor(sentBubble)
+  val bubbleSecondaryColor = messageSecondaryColor(sentBubble)
   @Composable
-  fun RowScope.Slider(backgroundColor: Color, padding: PaddingValues = PaddingValues(horizontal = DEFAULT_PADDING_HALF)) {
+  fun RowScope.Slider(backgroundColor: Color, padding: PaddingValues = PaddingValues(horizontal = DEFAULT_PADDING_HALF), onSentBubble: Boolean = false) {
     var movedManuallyTo by rememberSaveable(file.fileId) { mutableStateOf(-1) }
     if (audioPlaying.value || progress.value > 0 || movedManuallyTo == progress.value) {
       val dp4 = with(LocalDensity.current) { 4.dp.toPx() }
-      val primary = MaterialTheme.colors.primary
-      val inactiveTrackColor =
+      val primary = if (onSentBubble) bubbleTextColor else MaterialTheme.colors.primary
+      val inactiveTrackColor = if (onSentBubble) {
+        bubbleTextColor.copy(alpha = 0.3f)
+      } else {
         MaterialTheme.colors.primary.mixWith(
           backgroundColor.copy(1f).mixWith(MaterialTheme.colors.background, backgroundColor.alpha),
           0.24f)
+      }
       val width = LocalWindowWidth()
       // Built-in slider has rounded corners but we need square corners, so drawing a track manually
       val colors = SliderDefaults.colors(
@@ -216,7 +226,7 @@ private fun VoiceLayout(
   when {
     sizeMultiplier != 1f -> {
       Row(verticalAlignment = Alignment.CenterVertically) {
-        VoiceMsgIndicator(file, audioPlaying.value, sent, hasText, progress, duration, brokenAudio, sizeMultiplier, play, pause, longClick, receiveFile)
+        VoiceMsgIndicator(file, audioPlaying.value, sent, hasText, progress, duration, brokenAudio, sizeMultiplier, play, pause, longClick, receiveFile, sentBubble = false)
         Row(Modifier.weight(1f, false), verticalAlignment = Alignment.CenterVertically) {
           DurationText(text, PaddingValues(start = 8.sp.toDp()), true)
           Slider(MaterialTheme.colors.background, PaddingValues(start = 7.sp.toDp()))
@@ -229,9 +239,9 @@ private fun VoiceLayout(
       val sliderPadding = PaddingValues(horizontal = DEFAULT_PADDING_HALF)
       VoiceControlsLayout(sliderPadding, keepsSliderLine = false) {
         Spacer(Modifier.width(6.sp.toDp() * sizeMultiplier))
-        VoiceMsgIndicator(file, audioPlaying.value, sent, hasText, progress, duration, brokenAudio, 1f, play, pause, longClick, receiveFile)
-        DurationText(text, PaddingValues(start = 12.sp.toDp() * sizeMultiplier))
-        Row { Slider(if (ci.chatDir.sent) sentColor else receivedColor, sliderPadding) }
+        VoiceMsgIndicator(file, audioPlaying.value, sent, hasText, progress, duration, brokenAudio, 1f, play, pause, longClick, receiveFile, sentBubble = sentBubble)
+        DurationText(text, PaddingValues(start = 12.sp.toDp() * sizeMultiplier), color = if (sentBubble) bubbleSecondaryColor else MaterialTheme.colors.secondary)
+        Row { Slider(if (sent) sentColor else receivedColor, sliderPadding, onSentBubble = sentBubble) }
       }
     }
     sent && LocalChatLayout.current != ChatLayoutMode.Terminal -> {
@@ -239,16 +249,16 @@ private fun VoiceLayout(
         Row {
           Row(Modifier.weight(1f, false), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
             Spacer(Modifier.height(56.sp.toDp() * sizeMultiplier))
-            Slider(MaterialTheme.colors.background, PaddingValues(end = DEFAULT_PADDING_HALF + 3.dp))
-            DurationText(text, PaddingValues(end = 12.sp.toDp() * sizeMultiplier))
+            Slider(MaterialTheme.colors.background, PaddingValues(end = DEFAULT_PADDING_HALF + 3.dp), onSentBubble = sentBubble)
+            DurationText(text, PaddingValues(end = 12.sp.toDp() * sizeMultiplier), color = if (sentBubble) bubbleSecondaryColor else MaterialTheme.colors.secondary)
           }
-          VoiceMsgIndicator(file, audioPlaying.value, sent, hasText, progress, duration, brokenAudio, 1f, play, pause, longClick, receiveFile)
+          VoiceMsgIndicator(file, audioPlaying.value, sent, hasText, progress, duration, brokenAudio, 1f, play, pause, longClick, receiveFile, sentBubble = sentBubble)
         }
         Row(Modifier.padding(top = 6.sp.toDp() * sizeMultiplier, end = 6.sp.toDp() * sizeMultiplier), verticalAlignment = Alignment.CenterVertically) {
           if (playback.inProgress) {
-            PlaybackSpeedButton(playback.speed, Alignment.CenterEnd, onSpeedChanged) { AllSpeeds() }
+            PlaybackSpeedButton(playback.speed, Alignment.CenterEnd, onSpeedChanged, color = if (sentBubble) bubbleTextColor else MaterialTheme.colors.primary) { AllSpeeds() }
           }
-          CIMetaView(ci, timedMessagesTTL, showViaProxy = showViaProxy, showTimestamp = showTimestamp)
+          CIMetaView(ci, timedMessagesTTL, metaColor = if (sentBubble) bubbleSecondaryColor else MaterialTheme.colors.secondary, showViaProxy = showViaProxy, showTimestamp = showTimestamp, primaryColor = if (sentBubble) bubbleTextColor else MaterialTheme.colors.primary, errorColor = messageErrorColor(sentBubble))
         }
       }
     }
@@ -261,7 +271,7 @@ private fun VoiceLayout(
             { AllSpeeds() }
           } else null
           VoiceControlsLayout(sliderPadding, keepsSliderLine = LocalChatLayout.current == ChatLayoutMode.Terminal && !hasText, metaGrowth) {
-            VoiceMsgIndicator(file, audioPlaying.value, sent, false, progress, duration, brokenAudio, 1f, play, pause, longClick, receiveFile)
+            VoiceMsgIndicator(file, audioPlaying.value, sent, false, progress, duration, brokenAudio, 1f, play, pause, longClick, receiveFile, sentBubble = sentBubble)
             DurationText(text, PaddingValues(start = 12.sp.toDp() * sizeMultiplier))
             Row { Slider(MaterialTheme.colors.background, sliderPadding) }
           }
@@ -280,7 +290,7 @@ private fun VoiceLayout(
         if (layout == ChatLayoutMode.Terminal) {
           TerminalVoiceMeta(ci, timedMessagesTTL, showViaProxy, showTimestamp, playback, onSpeedChanged)
         } else {
-          CIMetaView(ci, timedMessagesTTL, showViaProxy = showViaProxy, showTimestamp = showTimestamp)
+          CIMetaView(ci, timedMessagesTTL, metaColor = if (sentBubble) bubbleSecondaryColor else MaterialTheme.colors.secondary, showViaProxy = showViaProxy, showTimestamp = showTimestamp, primaryColor = if (sentBubble) bubbleTextColor else MaterialTheme.colors.primary, errorColor = messageErrorColor(sentBubble))
         }
       }, gapBelowCard = terminalReactionsGap(ci).toDp()) { VoiceRow(it) }
     }
@@ -323,21 +333,26 @@ private fun VoiceControlsLayout(sliderPadding: PaddingValues, keepsSliderLine: B
 }
 
 @Composable
-private fun DurationText(text: State<String>, padding: PaddingValues, smallView: Boolean = false) {
+private fun DurationText(
+  text: State<String>,
+  padding: PaddingValues,
+  smallView: Boolean = false,
+  color: Color = MaterialTheme.colors.secondary,
+) {
   val minWidth = with(LocalDensity.current) { 45.sp.toDp() }
   Text(
     text.value,
     Modifier
       .padding(padding)
       .widthIn(min = minWidth),
-    color = MaterialTheme.colors.secondary,
+    color = color,
     fontSize = if (smallView) 15.sp else 16.sp,
     maxLines = 1
   )
 }
 
 @Composable
-fun PlaybackSpeedButton(speed: State<PlaybackSpeed>, alignment: Alignment, onSpeedChanged: (PlaybackSpeed) -> Unit, reserve: @Composable () -> Unit) {
+fun PlaybackSpeedButton(speed: State<PlaybackSpeed>, alignment: Alignment, onSpeedChanged: (PlaybackSpeed) -> Unit, color: Color = MaterialTheme.colors.primary, reserve: @Composable () -> Unit) {
   val current = speed.value
   val showMenu = remember { mutableStateOf(false) }
   val showAllSpeeds = remember { mutableStateOf(false) }
@@ -352,7 +367,7 @@ fun PlaybackSpeedButton(speed: State<PlaybackSpeed>, alignment: Alignment, onSpe
           .semantics { contentDescription = description; stateDescription = current.text },
         contentAlignment = alignment
       ) {
-        Box(Modifier.clearAndSetSemantics {}) { SpeedText(current, MaterialTheme.colors.primary) }
+        Box(Modifier.clearAndSetSemantics {}) { SpeedText(current, color) }
       }
     }) { measurables, constraints ->
       val box = measurables[0].measure(constraints.copy(minWidth = 0, minHeight = 0))
@@ -441,11 +456,13 @@ private fun PlayPauseButton(
   val layout = LocalChatLayout.current
   val sentColor = if (layout == ChatLayoutMode.Terminal) MaterialTheme.appColors.sentQuote else MaterialTheme.appColors.sentMessage
   val receivedColor = if (layout == ChatLayoutMode.Terminal) MaterialTheme.appColors.receivedQuote else MaterialTheme.appColors.receivedMessage
+  val background = if (sent) sentColor else receivedColor
+  val fallbackTint = if (!enabled) MaterialTheme.colors.secondary else MaterialTheme.colors.primary
   Surface(
     Modifier.drawRingModifier(angle, strokeColor, strokeWidth),
-    color = if (sent) sentColor else receivedColor,
+    color = background,
     shape = MaterialTheme.shapes.small.copy(CornerSize(percent = 50)),
-    contentColor = LocalContentColor.current
+    contentColor = bubbleContentColor(background, fallbackTint)
   ) {
     Box(
       Modifier
@@ -461,7 +478,7 @@ private fun PlayPauseButton(
         if (audioPlaying) painterResource(MR.images.ic_pause_filled) else painterResource(icon),
         contentDescription = null,
         Modifier.size(36.sp.toDp() * sizeMultiplier),
-        tint = if (error) WarningOrange else if (!enabled) MaterialTheme.colors.secondary else MaterialTheme.colors.primary
+        tint = if (error) WarningOrange else bubbleContentColor(background, fallbackTint)
       )
     }
   }
@@ -481,6 +498,7 @@ private fun PlayablePlayPauseButton(
   play: () -> Unit,
   pause: () -> Unit,
   longClick: () -> Unit,
+  sentBubble: Boolean = false,
 ) {
   val angle = 360f * (progress.value.toDouble() / duration.value).toFloat()
   if (hasText) {
@@ -496,7 +514,7 @@ private fun PlayablePlayPauseButton(
         if (audioPlaying) painterResource(MR.images.ic_pause_filled) else painterResource(MR.images.ic_play_arrow_filled),
         contentDescription = null,
         Modifier.size(36.sp.toDp() * sizeMultiplier),
-        tint = MaterialTheme.colors.primary
+        tint = if (sentBubble) messageTextColor(true) else MaterialTheme.colors.primary
       )
     }
   } else {
@@ -505,14 +523,14 @@ private fun PlayablePlayPauseButton(
 }
 
 @Composable
-private fun VoiceMsgLoadingProgressIndicator(sizeMultiplier: Float) {
+private fun VoiceMsgLoadingProgressIndicator(sizeMultiplier: Float, color: Color = if (isInDarkTheme()) FileDark else FileLight) {
   Box(
     Modifier
       .size(56.sp.toDp() * sizeMultiplier)
       .clip(RoundedCornerShape(4.sp.toDp() * sizeMultiplier)),
     contentAlignment = Alignment.Center
   ) {
-    ProgressIndicator(sizeMultiplier)
+    ProgressIndicator(sizeMultiplier, color)
   }
 }
 
@@ -527,10 +545,11 @@ private fun FileStatusIcon(
   val layout = LocalChatLayout.current
   val sentColor = if (layout == ChatLayoutMode.Terminal) MaterialTheme.appColors.sentQuote else MaterialTheme.appColors.sentMessage
   val receivedColor = if (layout == ChatLayoutMode.Terminal) MaterialTheme.appColors.receivedQuote else MaterialTheme.appColors.receivedMessage
+  val background = if (sent) sentColor else receivedColor
   Surface(
-    color = if (sent) sentColor else receivedColor,
+    color = background,
     shape = MaterialTheme.shapes.small.copy(CornerSize(percent = 50)),
-    contentColor = LocalContentColor.current
+    contentColor = bubbleContentColor(background, MaterialTheme.colors.secondary)
   ) {
     Box(
       Modifier
@@ -546,7 +565,7 @@ private fun FileStatusIcon(
         painterResource(icon),
         contentDescription = null,
         Modifier.size(36.sp.toDp() * sizeMultiplier),
-        tint = MaterialTheme.colors.secondary
+        tint = bubbleContentColor(background, MaterialTheme.colors.secondary)
       )
     }
   }
@@ -566,18 +585,19 @@ private fun VoiceMsgIndicator(
   pause: () -> Unit,
   longClick: () -> Unit,
   receiveFile: (Long) -> Unit,
+  sentBubble: Boolean = false,
 ) {
   val strokeWidth = with(LocalDensity.current) { 3.sp.toPx() } * sizeMultiplier
-  val strokeColor = MaterialTheme.colors.primary
+  val strokeColor = if (sentBubble) messageTextColor(true) else MaterialTheme.colors.primary
   when {
     file?.fileStatus is CIFileStatus.SndStored ->
       if (file.fileProtocol == FileProtocol.LOCAL && progress != null && duration != null) {
-        PlayablePlayPauseButton(audioPlaying, sent, hasText, progress, duration, strokeWidth, strokeColor, error, sizeMultiplier, play, pause, longClick = longClick)
+        PlayablePlayPauseButton(audioPlaying, sent, hasText, progress, duration, strokeWidth, strokeColor, error, sizeMultiplier, play, pause, longClick = longClick, sentBubble = sentBubble)
       } else {
-        VoiceMsgLoadingProgressIndicator(sizeMultiplier)
+        VoiceMsgLoadingProgressIndicator(sizeMultiplier, if (sentBubble) messageTextColor(true) else if (isInDarkTheme()) FileDark else FileLight)
       }
     file?.fileStatus is CIFileStatus.SndTransfer ->
-      VoiceMsgLoadingProgressIndicator(sizeMultiplier)
+      VoiceMsgLoadingProgressIndicator(sizeMultiplier, if (sentBubble) messageTextColor(true) else if (isInDarkTheme()) FileDark else FileLight)
     file != null && file.fileStatus is CIFileStatus.SndError ->
       FileStatusIcon(
         sent,
@@ -601,7 +621,7 @@ private fun VoiceMsgIndicator(
     file?.fileStatus is CIFileStatus.RcvInvitation ->
       PlayPauseButton(audioPlaying, sent, 0f, strokeWidth, strokeColor, true, error, sizeMultiplier, { receiveFile(file.fileId) }, {}, longClick = longClick, icon = if (file.expired) MR.images.ic_close else MR.images.ic_play_arrow_filled)
     file?.fileStatus is CIFileStatus.RcvTransfer || file?.fileStatus is CIFileStatus.RcvAccepted ->
-      VoiceMsgLoadingProgressIndicator(sizeMultiplier)
+      VoiceMsgLoadingProgressIndicator(sizeMultiplier, if (sentBubble) messageTextColor(true) else if (isInDarkTheme()) FileDark else FileLight)
     file?.fileStatus is CIFileStatus.RcvAborted ->
       PlayPauseButton(audioPlaying, sent, 0f, strokeWidth, strokeColor, true, error, sizeMultiplier, { receiveFile(file.fileId) }, {}, longClick = longClick, icon = MR.images.ic_sync_problem)
     file != null && file.fileStatus is CIFileStatus.RcvError ->
@@ -625,7 +645,7 @@ private fun VoiceMsgIndicator(
         }
       )
     file != null && file.loaded && progress != null && duration != null ->
-      PlayablePlayPauseButton(audioPlaying, sent, hasText, progress, duration, strokeWidth, strokeColor, error, sizeMultiplier, play, pause, longClick = longClick)
+      PlayablePlayPauseButton(audioPlaying, sent, hasText, progress, duration, strokeWidth, strokeColor, error, sizeMultiplier, play, pause, longClick = longClick, sentBubble = sentBubble)
     else ->
       PlayPauseButton(audioPlaying, sent, 0f, strokeWidth, strokeColor, false, false, sizeMultiplier, {}, {}, longClick)
   }
@@ -659,10 +679,10 @@ fun voiceMessageSizeBasedOnSquareSize(squareSize: Float): Float {
 }
 
 @Composable
-private fun ProgressIndicator(sizeMultiplier: Float) {
+private fun ProgressIndicator(sizeMultiplier: Float, color: Color = if (isInDarkTheme()) FileDark else FileLight) {
   CircularProgressIndicator(
     Modifier.size(32.sp.toDp() * sizeMultiplier),
-    color = if (isInDarkTheme()) FileDark else FileLight,
+    color = color,
     strokeWidth = 4.sp.toDp() * sizeMultiplier
   )
 }
@@ -697,7 +717,8 @@ internal fun PreviewVoiceMessage(sent: Boolean, playing: Boolean, progressMs: In
       longClick = {},
       receiveFile = {},
       onSpeedChanged = {},
-      onProgressChanged = {}
+      onProgressChanged = {},
+      sentBubble = sent && !small && LocalChatLayout.current != ChatLayoutMode.Terminal
     )
   }
 }

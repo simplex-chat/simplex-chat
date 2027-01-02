@@ -104,7 +104,7 @@ fun OnboardingImage(
         Box(
             modifier
                 .aspectRatio(aspectRatio)
-                .clip(RoundedCornerShape(24.dp))
+                .clip(RoundedCornerShape(28.dp))
                 .drawBehind {
                     val gp = gradientPoints(size.height / size.width, scale)
                     drawRect(

@@ -82,7 +82,7 @@ fun UserPickerUserBox(
         onClick = { onClick(userInfo.user) },
         enabled = !stopped
       )
-      .background(MaterialTheme.colors.background)
+      .background(surfaceContainerLowColor())
       .padding(USER_PICKER_ROW_PADDING),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.spacedBy(USER_PICKER_ROW_PADDING)
@@ -117,7 +117,7 @@ private fun Modifier.userPickerBoxModifier(): Modifier {
   }
 
   val shape = RoundedCornerShape(CornerSize(cornerSize))
-  return this.clip(shape).border(1.dp, MaterialTheme.colors.background.mixWith(MaterialTheme.colors.onBackground, 1 - userPickerAlpha() - 0.02f), shape)
+  return this.clip(shape).border(1.dp, outlineVariantColor(), shape)
 }
 
 
@@ -195,7 +195,7 @@ actual fun PlatformUserPicker(modifier: Modifier, pickerState: MutableStateFlow<
     }
     NavigationBarBackground(
       modifier = Modifier.graphicsLayer { alpha = if (calculatePosition(dismissState) > 0.1f) 1f else 0f },
-      color = MaterialTheme.colors.background.mixWith(MaterialTheme.colors.onBackground, alpha = 1 - userPickerAlpha())
+      color = surfaceContainerLowColor()
     )
   }
 }

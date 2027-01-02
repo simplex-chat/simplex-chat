@@ -40,17 +40,21 @@ fun CIFileView(
   showMenu: MutableState<Boolean>,
   smallView: Boolean = false,
   terminalTop: Dp = 0.dp,
-  receiveFile: (Long) -> Unit
+  receiveFile: (Long) -> Unit,
+  sent: Boolean = false
 ) {
   val saveFileLauncher = rememberSaveFileLauncher(ciFile = file)
   val sizeMultiplier = 1f
   val fileIconSize = 40.sp * sizeMultiplier
   val progressSizeMultiplier = if (smallView) 0.7f else 1f
   val layout = LocalChatLayout.current
+  val textColor = messageTextColor(sent)
+  val secondaryColor = messageSecondaryColor(sent)
+  val defaultIconColor = if (sent) secondaryColor else if (isInDarkTheme()) FileDark else FileLight
   @Composable
   fun fileIcon(
     innerIcon: Painter? = null,
-    color: Color = if (isInDarkTheme()) FileDark else FileLight,
+    color: Color = defaultIconColor,
     topPadding: Dp = 12.sp.toDp()
   ) {
     Box(
@@ -70,7 +74,7 @@ fun CIFileView(
             .padding(top = topPadding * sizeMultiplier)
             .height(20.sp.toDp() * sizeMultiplier)
             .width(32.sp.toDp() * sizeMultiplier),
-          tint = Color.White
+          tint = if (sent) MaterialTheme.appColors.sentMessage else Color.White
         )
       }
     }
@@ -221,7 +225,6 @@ fun CIFileView(
   ) {
     fileIndicator(if (layout != ChatLayoutMode.Terminal && !smallView && file != null) fileIconOnBaseline(fileIconSize) else Modifier)
     if (!smallView) {
-      val secondaryColor = MaterialTheme.colors.secondary
       val encrypted = if (file?.fileSource == null) null else file.fileSource.cryptoArgs != null
       val showStatus = shownStatus(true, meta, showTimestamp)
       val metaReserve = buildAnnotatedString {
@@ -231,7 +234,7 @@ fun CIFileView(
       }
       if (file != null) {
         Column(if (layout == ChatLayoutMode.Terminal) Modifier else Modifier.alignBy(LastBaseline)) {
-          Text(shownFileName(file.fileName))
+          Text(shownFileName(file.fileName), color = textColor)
           Text(
             buildAnnotatedString {
               append(formatBytes(file.fileSize))

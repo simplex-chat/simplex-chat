@@ -308,45 +308,56 @@ A single mode's override with colors and wallpaper. Has `withUpdatedColor()` and
 
 ## 5. Color System
 
-Four built-in color palettes, each consisting of a Material `Colors` and an `AppColors`:
+Four built-in color palettes, each consisting of a Material `Colors` and an `AppColors`.
+The visual language follows Material Design 3 tokens with SimpleX's blue accent palette.
 
-### DarkColorPalette ([line 634](../../common/src/commonMain/kotlin/chat/simplex/common/ui/theme/Theme.kt#L634))
+### Palettes
 
-| Property | Value | Notes |
+| Theme | `primary` | `background` | `surface` | `sentMessage` | `receivedMessage` |
+|---|---|---|---|---|---|
+| `LIGHT` | `M3PrimaryLight` `#2C58C3` | `M3BackgroundLight` `#FBFCFF` | `M3SurfaceLight` `#FBFCFF` | `M3SentBubbleLight` `#2C58C3` | `M3ReceivedBubbleLight` `#E8ECF4` |
+| `DARK` | `M3PrimaryDark` `#B6C5FA` | `M3BackgroundDark` `#1B1C1F` | `M3SurfaceDark` `#1B1C1F` | `M3SentBubbleDark` `#315FD1` | `M3ReceivedBubbleDark` `#2C2F37` |
+| `SIMPLEX` | `#8FB8FF` | `#10182B` | `#17213B` | `#315FD1` | `#1E2A44` |
+| `BLACK` | `#9CBFFF` | `#070707` | `#161617` | `#2C58C3` | `#1B1B1D` |
+
+`AppColors` keeps the same six fields:
+
+- `title`: `M3PrimaryLight` / `M3PrimaryDark` (or SimpleX palette equivalents)
+- `primaryVariant2`: `M3PrimaryContainerLight` / `M3SecondaryContainerDark` (selected chips and accents)
+- `sentMessage`: outgoing bubble background
+- `sentQuote`: outgoing quote/card background
+- `receivedMessage`: incoming bubble/card background
+- `receivedQuote`: incoming quote/card background
+
+`SimplexBlue` (`#0088ff`) remains available for the format color and link-detection logic, but is not used as the default Material accent.
+
+### Surface and outline tokens
+
+Material 3 surface-container colors are exposed as non-composable helpers in
+[`Theme.kt`](../../common/src/commonMain/kotlin/chat/simplex/common/ui/theme/Theme.kt) that resolve against the active base theme:
+
+| Helper | Light | Dark |
 |---|---|---|
-| `primary` | `SimplexBlue` | `#0088ff` |
-| `surface` | `#222222` | |
-| `sentMessage` | `#18262E` | Dark blue-gray |
-| `receivedMessage` | `#262627` | Neutral dark |
+| `surfaceContainerLowestColor()` | `#FFFFFF` | `#151618` |
+| `surfaceContainerLowColor()` | `#F2F5F9` | `#23242A` |
+| `surfaceContainerColor()` | `#EDF0F6` | `#272A31` |
+| `surfaceContainerHighColor()` | `#E8ECF4` | `#2C2F37` |
+| `surfaceContainerHighestColor()` | `#E6EAF3` | `#2E3039` |
+| `surfaceVariantColor()` | `#E7EBF3` | `#303133` |
+| `onSurfaceVariantColor()` | `#545863` | `#BEBFC5` |
+| `outlineColor()` | `#808389` | `#5C5E65` |
+| `outlineVariantColor()` | `#BBBFC8` | `#4D5059` |
 
-### LightColorPalette ([line 656](../../common/src/commonMain/kotlin/chat/simplex/common/ui/theme/Theme.kt#L656))
+`SIMPLEX` and `BLACK` provide matching dark-blue and near-black variants for each token.
+Cards use `sectionCardColor()` (`surfaceContainerLowColor()`), dialogs use
+`dialogContainerColor()`, and the compose bar and menus use `surfaceContainerHighColor()`.
 
-| Property | Value | Notes |
-|---|---|---|
-| `primary` | `SimplexBlue` | `#0088ff` |
-| `surface` | `White` | |
-| `sentMessage` | `#E9F7FF` | Light blue |
-| `receivedMessage` | `#F5F5F6` | Near-white |
+### Bubble contrast
 
-### SimplexColorPalette ([line 678](../../common/src/commonMain/kotlin/chat/simplex/common/ui/theme/Theme.kt#L678))
-
-| Property | Value | Notes |
-|---|---|---|
-| `primary` | `#70F0F9` | Cyan |
-| `primaryVariant` | `#1298A5` | Dark cyan |
-| `background` | `#111528` | Deep navy |
-| `surface` | `#121C37` | Dark navy |
-| `title` | `#267BE5` | Blue |
-
-### BlackColorPalette ([line 701](../../common/src/commonMain/kotlin/chat/simplex/common/ui/theme/Theme.kt#L701))
-
-| Property | Value | Notes |
-|---|---|---|
-| `primary` | `#0077E0` | Darker blue |
-| `background` | `#070707` | Near-black |
-| `surface` | `#161617` | Very dark |
-| `sentMessage` | `#18262E` | Same as Dark |
-| `receivedMessage` | `#1B1B1B` | Very dark |
+Outgoing bubble content uses luminance-aware contrast helpers in `TextItemView.kt`
+(`messageTextColor()`, `messageSecondaryColor()`, `messageLinkColor()`, `messageErrorColor()`)
+so user theme overrides remain readable. Incoming and full-message cards use
+`onSurface`/`onSurfaceVariantColor()`.
 
 ---
 

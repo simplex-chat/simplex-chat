@@ -2,5 +2,5 @@
 <resources>
   <color name="black">#FF000000</color>
   <color name="white">#FFFFFFFF</color>
-  <color name="window_background_dark">#121212</color>
+  <color name="window_background_dark">#1B1C1F</color>
 </resources>

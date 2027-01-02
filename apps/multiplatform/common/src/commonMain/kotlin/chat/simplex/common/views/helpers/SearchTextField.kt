@@ -3,10 +3,9 @@ package chat.simplex.common.views.helpers
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.ZeroCornerSize
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.*
 import androidx.compose.material.*
-import androidx.compose.material.TextFieldDefaults.indicatorLine
 import androidx.compose.material.TextFieldDefaults.textFieldWithLabelPadding
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -23,6 +22,8 @@ import androidx.compose.ui.text.input.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import chat.simplex.common.platform.*
+import chat.simplex.common.ui.theme.onSurfaceVariantColor
+import chat.simplex.common.ui.theme.surfaceVariantColor
 import chat.simplex.res.*
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filter
@@ -73,12 +74,13 @@ fun SearchTextField(
   val colors = TextFieldDefaults.textFieldColors(
     backgroundColor = Color.Unspecified,
     textColor = MaterialTheme.colors.onBackground,
+    cursorColor = MaterialTheme.colors.primary,
     focusedIndicatorColor = Color.Unspecified,
     unfocusedIndicatorColor = Color.Unspecified,
     disabledIndicatorColor = Color.Unspecified,
-    placeholderColor = MaterialTheme.colors.secondary,
+    placeholderColor = onSurfaceVariantColor(),
   )
-  val shape = MaterialTheme.shapes.small.copy(bottomEnd = ZeroCornerSize, bottomStart = ZeroCornerSize)
+  val shape = CircleShape
   val interactionSource = remember { MutableInteractionSource() }
   val textStyle = MaterialTheme.typography.body1.copy(color = MaterialTheme.colors.onBackground)
   // sizing is done differently on Android and desktop in order to have the same height of search and compose view on desktop
@@ -87,13 +89,12 @@ fun SearchTextField(
   BasicTextField(
     value = searchText.value,
     modifier = modifier
-      .background(colors.backgroundColor(enabled).value, shape)
-      .indicatorLine(enabled, false, interactionSource, colors)
+      .background(surfaceVariantColor(), shape)
       .focusRequester(focusRequester)
       .padding(padding)
       .defaultMinSize(
-        minWidth = TextFieldDefaults.MinWidth,
-        minHeight = if (appPlatform.isAndroid) TextFieldDefaults.MinHeight else 0.dp
+        minWidth = 140.dp,
+        minHeight = if (appPlatform.isAndroid) 40.dp else 40.dp
       ),
     onValueChange = {
       searchText.value = it
@@ -111,7 +112,7 @@ fun SearchTextField(
         value = searchText.value.text,
         innerTextField = innerTextField,
         placeholder = {
-          Text(placeholder, style = textStyle.copy(color = MaterialTheme.colors.secondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
+          Text(placeholder, style = textStyle.copy(color = onSurfaceVariantColor()), maxLines = 1, overflow = TextOverflow.Ellipsis)
         },
         trailingIcon = if (searchText.value.text.isNotEmpty() || trailingContent != null) {{
           Row(
@@ -136,7 +137,7 @@ fun SearchTextField(
         singleLine = true,
         enabled = enabled,
         interactionSource = interactionSource,
-        contentPadding = textFieldWithLabelPadding(start = 0.dp, end = 0.dp),
+        contentPadding = textFieldWithLabelPadding(start = 16.dp, end = 16.dp),
         visualTransformation = VisualTransformation.None,
         colors = colors
       )

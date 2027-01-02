@@ -21,6 +21,9 @@ import chat.simplex.common.model.CryptoFile
 import chat.simplex.common.model.durationText
 import chat.simplex.common.ui.theme.*
 import chat.simplex.common.views.helpers.*
+import chat.simplex.common.views.chat.item.bubbleContentColor
+import chat.simplex.common.views.chat.item.messageLinkColor
+import chat.simplex.common.views.chat.item.messageSecondaryColor
 import chat.simplex.common.platform.AudioPlayer
 import chat.simplex.res.*
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -36,6 +39,8 @@ fun ComposeVoiceView(
   val progress = rememberSaveable { mutableStateOf(0) }
   val duration = rememberSaveable(recordedDurationMs) { mutableStateOf(recordedDurationMs) }
   val sentColor = MaterialTheme.appColors.sentMessage
+  val secondaryColor = messageSecondaryColor(true)
+  val linkColor = messageLinkColor(true)
   Box {
     Box(
       Modifier
@@ -66,7 +71,7 @@ fun ComposeVoiceView(
             Modifier
               .padding(start = 4.dp, end = 2.dp)
               .size(36.dp),
-            tint = if (finishedRecording) MaterialTheme.colors.primary else MaterialTheme.colors.secondary
+            tint = if (finishedRecording) bubbleContentColor(sentColor, MaterialTheme.colors.primary) else secondaryColor
           )
         }
         val numberInText = remember(recordedDurationMs, progress.value) {
@@ -81,7 +86,7 @@ fun ComposeVoiceView(
         Text(
           durationText(numberInText.value),
           fontSize = 18.sp,
-          color = MaterialTheme.colors.secondary,
+          color = secondaryColor,
         )
         Spacer(Modifier.weight(1f))
         if (cancelEnabled) {
@@ -95,7 +100,7 @@ fun ComposeVoiceView(
             Icon(
               painterResource(MR.images.ic_close),
               contentDescription = stringResource(MR.strings.icon_descr_cancel_file_preview),
-              tint = MaterialTheme.colors.primary,
+              tint = linkColor,
               modifier = Modifier.padding(10.dp)
             )
           }
@@ -115,10 +120,8 @@ fun ComposeVoiceView(
 fun FinishedRecordingSlider(backgroundColor: Color, progress: MutableState<Int>, duration: MutableState<Int>, filePath: String) {
   val dp4 = with(LocalDensity.current) { 4.dp.toPx() }
   val dp10 = with(LocalDensity.current) { 10.dp.toPx() }
-  val primary = MaterialTheme.colors.primary
-  val inactiveTrackColor = MaterialTheme.colors.primary.mixWith(
-    backgroundColor.copy(1f).mixWith(MaterialTheme.colors.background, backgroundColor.alpha),
-    0.24f)
+  val primary = bubbleContentColor(backgroundColor, MaterialTheme.colors.primary)
+  val inactiveTrackColor = primary.copy(alpha = 0.3f)
   Slider(
     progress.value.toFloat(),
     onValueChange = { AudioPlayer.seekTo(it.toInt(), progress, filePath) },
@@ -146,7 +149,7 @@ fun RecordingInProgressSlider(recordedDurationMs: Int) {
   }
   val dp4 = with(LocalDensity.current) { 4.dp.toPx() }
   val dp10 = with(LocalDensity.current) { 10.dp.toPx() }
-  val primary = MaterialTheme.colors.primary
+  val primary = bubbleContentColor(MaterialTheme.appColors.sentMessage, MaterialTheme.colors.primary)
   val inactiveTrackColor = Color.Transparent
   Slider(
     thumbPosition.value,

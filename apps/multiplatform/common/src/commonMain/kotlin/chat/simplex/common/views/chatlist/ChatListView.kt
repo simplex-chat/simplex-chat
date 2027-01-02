@@ -163,9 +163,8 @@ fun ToggleChatListCard() {
       text = generalGetString(MR.strings.one_hand_ui_change_instruction),
     )
   }
-  val activeBg = MaterialTheme.colors.background.mixWith(MaterialTheme.colors.onBackground, 0.97f)
-    .copy(alpha = appPrefs.inAppBarsAlpha.get())
-  val selectedBg = MaterialTheme.colors.background.mixWith(MaterialTheme.colors.onBackground, 0.92f)
+  val activeBg = surfaceContainerLowColor()
+  val selectedBg = surfaceContainerHighColor()
   Row(
     Modifier
       .padding(horizontal = 16.dp, vertical = 12.dp)
@@ -265,26 +264,34 @@ fun ChatListView(chatModel: ChatModel, userPickerState: MutableStateFlow<Animate
     }
   }
   val searchText = rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue("")) }
+  val searchVisible = rememberSaveable { mutableStateOf(false) }
+  val searchFocusRequester = remember { FocusRequester() }
   val listState = rememberLazyListState(lazyListState.first, lazyListState.second)
   Box(Modifier.fillMaxSize()) {
     if (oneHandUI.value) {
-      ChatListWithLoadingScreen(searchText, listState)
+      ChatListWithLoadingScreen(searchText, listState, searchVisible, searchFocusRequester)
       Column(Modifier.align(Alignment.BottomCenter)) {
         ChatListToolbar(
           userPickerState,
           listState,
           stopped,
           setPerformLA,
+          searchVisible,
+          searchFocusRequester,
+          searchText,
         )
       }
     } else {
-      ChatListWithLoadingScreen(searchText, listState)
+      ChatListWithLoadingScreen(searchText, listState, searchVisible, searchFocusRequester)
       Column {
         ChatListToolbar(
           userPickerState,
           listState,
           stopped,
           setPerformLA,
+          searchVisible,
+          searchFocusRequester,
+          searchText,
         )
       }
       if (searchText.value.text.isEmpty() && !chatModel.desktopNoUserNoRemote && chatModel.chatRunning.value == true) {
@@ -474,14 +481,14 @@ private fun ConnectBannerCard() {
 }
 
 @Composable
-private fun BoxScope.ChatListWithLoadingScreen(searchText: MutableState<TextFieldValue>, listState: LazyListState) {
+private fun BoxScope.ChatListWithLoadingScreen(searchText: MutableState<TextFieldValue>, listState: LazyListState, searchVisible: MutableState<Boolean>, searchFocusRequester: FocusRequester) {
   if (chatModel.chatRunning.value == null) {
     Text(stringResource(MR.strings.loading_chats), Modifier.align(Alignment.Center), color = MaterialTheme.colors.secondary)
   } else if (shouldShowOnboarding()) {
     if (appPlatform.isAndroid) AndroidOnboardingCards()
   } else {
     if (!chatModel.desktopNoUserNoRemote) {
-      ChatList(searchText = searchText, listState)
+      ChatList(searchText = searchText, listState, searchVisible, searchFocusRequester)
     }
     if (chatsShownInList().isEmpty() && !chatModel.switchingUsersAndHosts.value && !chatModel.desktopNoUserNoRemote) {
       Text(stringResource(MR.strings.you_have_no_chats), Modifier.align(Alignment.Center), color = MaterialTheme.colors.secondary)
@@ -505,27 +512,55 @@ private fun AndroidOnboardingCards() {
 
 @Composable
 private fun BoxScope.NewChatSheetFloatingButton(oneHandUI: State<Boolean>, stopped: Boolean) {
-  FloatingActionButton(
-    onClick = {
-      if (!stopped) {
-        showNewChatSheet(oneHandUI)
-      }
-    },
+  Column(
     Modifier
       .navigationBarsPadding()
       .padding(end = DEFAULT_PADDING, bottom = DEFAULT_PADDING)
-      .align(Alignment.BottomEnd)
-      .size(AppBarHeight * fontSizeSqrtMultiplier),
-    elevation = FloatingActionButtonDefaults.elevation(
-      defaultElevation = 0.dp,
-      pressedElevation = 0.dp,
-      hoveredElevation = 0.dp,
-      focusedElevation = 0.dp,
-    ),
-    backgroundColor = if (!stopped) MaterialTheme.colors.primary else MaterialTheme.colors.secondary,
-    contentColor = Color.White
+      .align(Alignment.BottomEnd),
+    horizontalAlignment = Alignment.End,
+    verticalArrangement = Arrangement.spacedBy(16.dp)
   ) {
-    Icon(painterResource(MR.images.ic_edit_filled), stringResource(MR.strings.add_contact_or_create_group), Modifier.size(22.dp * fontSizeSqrtMultiplier))
+    FloatingActionButton(
+      onClick = {
+        if (!stopped) {
+          val closeAll = { ModalManager.start.closeModals() }
+          ModalManager.start.showModalCloseable(endButtons = { AddContactLearnMoreButton() }) { _ ->
+            NewChatView(chatModel.currentRemoteHost.value, NewChatOption.CONNECT, showQRCodeScanner = appPlatform.isAndroid, close = closeAll)
+          }
+        }
+      },
+      Modifier.size(56.dp),
+      shape = RoundedCornerShape(18.dp),
+      elevation = FloatingActionButtonDefaults.elevation(
+        defaultElevation = 0.dp,
+        pressedElevation = 0.dp,
+        hoveredElevation = 0.dp,
+        focusedElevation = 0.dp,
+      ),
+      backgroundColor = surfaceContainerHighColor(),
+      contentColor = MaterialTheme.colors.onSurface
+    ) {
+      Icon(painterResource(MR.images.ic_photo_camera), stringResource(MR.strings.scan_paste_link), Modifier.size(24.dp))
+    }
+    FloatingActionButton(
+      onClick = {
+        if (!stopped) {
+          showNewChatSheet(oneHandUI)
+        }
+      },
+      Modifier.size(56.dp),
+      shape = RoundedCornerShape(18.dp),
+      elevation = FloatingActionButtonDefaults.elevation(
+        defaultElevation = 0.dp,
+        pressedElevation = 0.dp,
+        hoveredElevation = 0.dp,
+        focusedElevation = 0.dp,
+      ),
+      backgroundColor = if (!stopped) MaterialTheme.colors.primary else MaterialTheme.colors.secondary,
+      contentColor = if (!stopped) MaterialTheme.colors.onPrimary else MaterialTheme.colors.onSecondary
+    ) {
+      Icon(painterResource(MR.images.ic_edit_filled), stringResource(MR.strings.add_contact_or_create_group), Modifier.size(24.dp))
+    }
   }
 }
 
@@ -533,20 +568,29 @@ private fun BoxScope.NewChatSheetFloatingButton(oneHandUI: State<Boolean>, stopp
 private fun ConnectButton(text: String, onClick: () -> Unit) {
   Button(
     onClick,
-    shape = RoundedCornerShape(21.dp),
+    shape = CircleShape,
     colors = ButtonDefaults.textButtonColors(
-      backgroundColor = MaterialTheme.colors.primaryVariant
+      backgroundColor = MaterialTheme.colors.primary,
+      contentColor = MaterialTheme.colors.onPrimary,
     ),
     elevation = null,
-    contentPadding = PaddingValues(horizontal = DEFAULT_PADDING, vertical = DEFAULT_PADDING_HALF),
-    modifier = Modifier.height(42.dp)
+    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 10.dp),
+    modifier = Modifier.height(40.dp)
   ) {
-    Text(text, color = Color.White)
+    Text(text, color = MaterialTheme.colors.onPrimary)
   }
 }
 
 @Composable
-private fun ChatListToolbar(userPickerState: MutableStateFlow<AnimatedViewState>, listState: LazyListState, stopped: Boolean, setPerformLA: (Boolean) -> Unit) {
+private fun ChatListToolbar(
+  userPickerState: MutableStateFlow<AnimatedViewState>,
+  listState: LazyListState,
+  stopped: Boolean,
+  setPerformLA: (Boolean) -> Unit,
+  searchVisible: MutableState<Boolean>,
+  searchFocusRequester: FocusRequester,
+  searchText: MutableState<TextFieldValue>,
+) {
   val serversSummary: MutableState<PresentedServersSummary?> = remember { mutableStateOf(null) }
   val barButtons = arrayListOf<@Composable RowScope.() -> Unit>()
   val updatingProgress = remember { chatModel.updatingProgress }.value
@@ -581,7 +625,7 @@ private fun ChatListToolbar(userPickerState: MutableStateFlow<AnimatedViewState>
         Icon(
           painterResource(MR.images.ic_report_filled),
           generalGetString(MR.strings.chat_is_stopped_indication),
-          tint = Color.Red,
+          tint = MaterialTheme.colors.error,
         )
       }
     }
@@ -626,10 +670,73 @@ private fun ChatListToolbar(userPickerState: MutableStateFlow<AnimatedViewState>
               painterResource(MR.images.ic_edit_filled),
               stringResource(MR.strings.add_contact_or_create_group),
               Modifier.size(sp16),
-              tint = Color.White
+              tint = MaterialTheme.colors.onPrimary
             )
           }
         }
+      }
+    }
+  }
+
+  barButtons.add {
+    IconButton(onClick = {
+      if (searchVisible.value) {
+        searchText.value = TextFieldValue("")
+        searchVisible.value = false
+      } else {
+        searchVisible.value = true
+      }
+    }) {
+      Icon(
+        painterResource(MR.images.ic_search),
+        stringResource(MR.strings.search_verb),
+        Modifier.size(24.dp),
+        tint = MaterialTheme.colors.onSurface
+      )
+    }
+  }
+  barButtons.add {
+    val showMenu = remember { mutableStateOf(false) }
+    val activeFilter = remember { chatModel.activeChatTagFilter }
+    Box {
+      IconButton(onClick = { showMenu.value = true }) {
+        Icon(
+          painterResource(MR.images.ic_more_vert),
+          stringResource(MR.strings.icon_descr_more_button),
+          Modifier.size(24.dp),
+          tint = MaterialTheme.colors.onSurface
+        )
+      }
+      DefaultDropdownMenu(showMenu) {
+        ItemAction(
+          stringResource(MR.strings.chat_list_filter_unread),
+          painterResource(MR.images.ic_filter_list),
+          color = if (activeFilter.value == ActiveFilter.Unread) MaterialTheme.colors.primary else Color.Unspecified,
+          onClick = {
+            showMenu.value = false
+            activeFilter.value = if (activeFilter.value == ActiveFilter.Unread) null else ActiveFilter.Unread
+          }
+        )
+        ItemAction(
+          stringResource(MR.strings.chat_lists_title),
+          painterResource(MR.images.ic_label),
+          onClick = {
+            showMenu.value = false
+            ModalManager.start.showModalCloseable { close ->
+              ChatListsModal(searchText, close)
+            }
+          }
+        )
+        ItemAction(
+          stringResource(MR.strings.your_settings),
+          painterResource(MR.images.ic_settings),
+          onClick = {
+            showMenu.value = false
+            ModalManager.start.showModalCloseable(cardScreen = true) { close ->
+              SettingsView(chatModel, setPerformLA, close)
+            }
+          }
+        )
       }
     }
   }
@@ -659,9 +766,10 @@ private fun ChatListToolbar(userPickerState: MutableStateFlow<AnimatedViewState>
       if (!shouldShowOnboarding()) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(DEFAULT_SPACE_AFTER_ICON)) {
           Text(
-            stringResource(MR.strings.your_chats),
-            color = MaterialTheme.colors.onBackground,
-            fontWeight = FontWeight.SemiBold,
+            stringResource(MR.strings.app_name),
+            style = MaterialTheme.typography.h3,
+            color = MaterialTheme.colors.onSurface,
+            fontWeight = FontWeight.Normal,
           )
           SubscriptionStatusIndicator(
             click = {
@@ -731,13 +839,19 @@ fun SubscriptionStatusIndicator(click: (() -> Unit)) {
 @Composable
 fun UserProfileButton(image: String?, allRead: Boolean, onButtonClicked: () -> Unit) {
   Row(verticalAlignment = Alignment.CenterVertically) {
-    IconButton(onClick = onButtonClicked) {
+    Box(
+      Modifier
+        .padding(start = 18.dp, end = 16.dp)
+        .size(48.dp)
+        .clip(CircleShape)
+        .clickable(onClick = onButtonClicked),
+      contentAlignment = Alignment.Center
+    ) {
       Box {
         ProfileImage(
           image = image,
-          size = 31.dp * fontSizeSqrtMultiplier,
+          size = 28.dp * fontSizeSqrtMultiplier,
           color = MaterialTheme.colors.secondaryVariant.mixWith(MaterialTheme.colors.onBackground, 0.97f),
-          modifier = Modifier.centeredIn(37.dp * fontSizeSqrtMultiplier)
         )
         if (!allRead) {
           unreadBadge()
@@ -843,16 +957,20 @@ private fun openAppLink(rhId: Long?, uri: String) {
 }
 
 @Composable
-private fun ChatListSearchBar(listState: LazyListState, searchText: MutableState<TextFieldValue>, searchShowingSimplexLink: MutableState<Boolean>, searchChatFilteredBySimplexLink: MutableState<Set<String>>, connectNameCandidate: MutableState<String?>) {
+private fun ChatListSearchBar(listState: LazyListState, searchText: MutableState<TextFieldValue>, searchShowingSimplexLink: MutableState<Boolean>, searchChatFilteredBySimplexLink: MutableState<Set<String>>, connectNameCandidate: MutableState<String?>, focusRequester: FocusRequester, showSearch: MutableState<Boolean>) {
   Box {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-      val focusRequester = remember { FocusRequester() }
+      LaunchedEffect(Unit) {
+        if (showSearch.value) {
+          focusRequester.requestFocus()
+        }
+      }
       var focused by remember { mutableStateOf(false) }
       Icon(
         painterResource(MR.images.ic_search),
         contentDescription = null,
-        Modifier.padding(start = DEFAULT_PADDING, end = DEFAULT_PADDING_HALF).size(22.dp * fontSizeSqrtMultiplier),
-        tint = MaterialTheme.colors.secondary
+        Modifier.padding(start = DEFAULT_PADDING, end = DEFAULT_PADDING_HALF).size(24.dp * fontSizeSqrtMultiplier),
+        tint = MaterialTheme.colors.onSurface
       )
       SearchTextField(
         Modifier.weight(1f).onFocusChanged { focused = it.hasFocus }.focusRequester(focusRequester),
@@ -867,27 +985,30 @@ private fun ChatListSearchBar(listState: LazyListState, searchText: MutableState
         searchText.value = searchText.value.copy(it)
       }
       val hasText = remember { derivedStateOf { searchText.value.text.isNotEmpty() } }
-      if (hasText.value) {
-        val hideSearchOnBack: () -> Unit = { searchText.value = TextFieldValue() }
+      val focusManager = LocalFocusManager.current
+      val view = LocalMultiplatformView()
+      if (hasText.value || showSearch.value) {
+        val hideSearchOnBack: () -> Unit = {
+          if (searchText.value.text.isNotEmpty()) {
+            searchText.value = TextFieldValue()
+          } else {
+            showSearch.value = false
+            focusManager.clearFocus()
+            hideKeyboard(view)
+          }
+        }
         BackHandler(onBack = hideSearchOnBack)
         KeyChangeEffect(chatModel.currentRemoteHost.value) {
-          hideSearchOnBack()
+          searchText.value = TextFieldValue()
+          showSearch.value = false
         }
-      } else {
-        val padding = if (appPlatform.isDesktop) 0.dp else 7.dp
-        if (chatsShownInList().isNotEmpty()) {
-          ToggleFilterEnabledButton()
-        }
-        Spacer(Modifier.width(padding))
       }
-      val focusManager = LocalFocusManager.current
       val keyboardState = getKeyboardState()
       LaunchedEffect(keyboardState.value) {
         if (keyboardState.value == KeyboardState.Closed && focused) {
           focusManager.clearFocus()
         }
       }
-      val view = LocalMultiplatformView()
       LaunchedEffect(Unit) {
         snapshotFlow { searchText.value.text }
           .distinctUntilChanged()
@@ -1009,7 +1130,7 @@ fun BoxScope.NavigationBarBackground(modifier: Modifier, color: Color = Material
 }
 
 @Composable
-private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listState: LazyListState) {
+private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listState: LazyListState, searchVisible: MutableState<Boolean>, searchFocusRequester: FocusRequester) {
   var scrollDirection by remember { mutableStateOf(ScrollDirection.Idle) }
   var previousIndex by remember { mutableStateOf(0) }
   var previousScrollOffset by remember { mutableStateOf(0) }
@@ -1063,47 +1184,45 @@ private fun BoxScope.ChatList(searchText: MutableState<TextFieldValue>, listStat
     reverseLayout = oneHandUI.value
   ) {
     item { Spacer(Modifier.height(blankSpaceSize)) }
-    stickyHeader {
-      Column(
-        Modifier
-          .zIndex(1f)
-          .offset {
-            val offsetMultiplier = if (oneHandUI.value) 1 else -1
-            val y = if (searchText.value.text.isNotEmpty() || (appPlatform.isAndroid && keyboardState == KeyboardState.Opened) || scrollDirection == ScrollDirection.Up) {
-              if (listState.firstVisibleItemIndex == 0) -offsetMultiplier * listState.firstVisibleItemScrollOffset
-              else -offsetMultiplier * blankSpaceSize.roundToPx()
-            } else {
-              when (listState.firstVisibleItemIndex) {
-                0 -> 0
-                1 -> offsetMultiplier * listState.firstVisibleItemScrollOffset
-                else -> offsetMultiplier * 1000
+    if (searchVisible.value || searchText.value.text.isNotEmpty()) {
+      stickyHeader {
+        Column(
+          Modifier
+            .zIndex(1f)
+            .offset {
+              val offsetMultiplier = if (oneHandUI.value) 1 else -1
+              val y = if (searchText.value.text.isNotEmpty() || (appPlatform.isAndroid && keyboardState == KeyboardState.Opened) || scrollDirection == ScrollDirection.Up) {
+                if (listState.firstVisibleItemIndex == 0) -offsetMultiplier * listState.firstVisibleItemScrollOffset
+                else -offsetMultiplier * blankSpaceSize.roundToPx()
+              } else {
+                when (listState.firstVisibleItemIndex) {
+                  0 -> 0
+                  1 -> offsetMultiplier * listState.firstVisibleItemScrollOffset
+                  else -> offsetMultiplier * 1000
+                }
               }
+              IntOffset(0, y)
             }
-            IntOffset(0, y)
-          }
-          .background(MaterialTheme.colors.background)
+            .background(MaterialTheme.colors.background)
         ) {
-        if (oneHandUI.value) {
-          Column(Modifier.consumeWindowInsets(WindowInsets.navigationBars).consumeWindowInsets(PaddingValues(bottom = AppBarHeight))) {
-            Divider()
-            // bottom toolbar: search bar below, so on desktop the connect row goes below the tags
-            TagsOrConnectByName(searchText, connectNameCandidate, showLocalChats) { candidate ->
-              TagsView(searchText)
+          if (oneHandUI.value) {
+            Column(Modifier.consumeWindowInsets(WindowInsets.navigationBars).consumeWindowInsets(PaddingValues(bottom = AppBarHeight))) {
               Divider()
+              ChatListSearchBar(listState, searchText, searchShowingSimplexLink, searchChatFilteredBySimplexLink, connectNameCandidate, searchFocusRequester, searchVisible)
+              val candidate = connectNameCandidate.value
+              if (candidate != null) {
+                ConnectByNameRow(candidate, searchText, connectNameCandidate, close = null, showLocalChats = showLocalChats)
+              }
+              Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.ime))
+            }
+          } else {
+            ChatListSearchBar(listState, searchText, searchShowingSimplexLink, searchChatFilteredBySimplexLink, connectNameCandidate, searchFocusRequester, searchVisible)
+            val candidate = connectNameCandidate.value
+            if (candidate != null) {
               ConnectByNameRow(candidate, searchText, connectNameCandidate, close = null, showLocalChats = showLocalChats)
             }
-            ChatListSearchBar(listState, searchText, searchShowingSimplexLink, searchChatFilteredBySimplexLink, connectNameCandidate)
-            Spacer(Modifier.windowInsetsBottomHeight(WindowInsets.ime))
-          }
-        } else {
-          ChatListSearchBar(listState, searchText, searchShowingSimplexLink, searchChatFilteredBySimplexLink, connectNameCandidate)
-          // top toolbar: search bar above, so on desktop the connect row goes above the tags
-          TagsOrConnectByName(searchText, connectNameCandidate, showLocalChats) { candidate ->
-            ConnectByNameRow(candidate, searchText, connectNameCandidate, close = null, showLocalChats = showLocalChats)
             Divider()
-            TagsView(searchText)
           }
-          Divider()
         }
       }
     }
@@ -1252,6 +1371,16 @@ private fun TagsOrConnectByName(
 }
 
 @Composable
+fun ModalData.ChatListsModal(searchText: MutableState<TextFieldValue>, close: () -> Unit) {
+  ColumnWithScrollBar {
+    AppBarTitle(stringResource(MR.strings.chat_lists_title))
+    Box(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+      TagsView(searchText)
+    }
+  }
+}
+
+@Composable
 internal fun ConnectByNameRow(name: String, searchText: MutableState<TextFieldValue>, connectNameCandidate: MutableState<String?>, close: (() -> Unit)?, showLocalChats: ((List<ChatInfo>) -> Unit)? = null) {
   val view = LocalMultiplatformView()
   Row(
@@ -1365,6 +1494,7 @@ private fun TagsView(searchText: MutableState<TextFieldValue>) {
         Row(
           rowSizeModifier
             .clip(shape = CircleShape)
+            .background(if (current) MaterialTheme.appColors.primaryVariant2 else Color.Transparent, CircleShape)
             .combinedClickable(
               onClick = {
                 if (chatModel.activeChatTagFilter.value == ActiveFilter.UserTag(tag)) {
@@ -1482,6 +1612,7 @@ private fun ExpandedTagFilterView(tag: PresetTagKind) {
     modifier = Modifier
       .sizeIn(minHeight = TAG_MIN_HEIGHT * fontSizeSqrtMultiplier)
       .clip(shape = CircleShape)
+      .background(if (active) MaterialTheme.appColors.primaryVariant2 else Color.Transparent, CircleShape)
       .clickable {
         if (activeFilter.value == ActiveFilter.PresetTag(tag)) {
           chatModel.activeChatTagFilter.value = null

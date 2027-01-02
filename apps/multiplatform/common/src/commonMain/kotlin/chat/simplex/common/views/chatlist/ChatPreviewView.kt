@@ -10,6 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
@@ -91,8 +92,8 @@ fun ChatPreviewView(
       cInfo.chatViewName,
       maxLines = 1,
       overflow = TextOverflow.Ellipsis,
-      style = MaterialTheme.typography.h3,
-      fontWeight = FontWeight.Bold,
+      style = MaterialTheme.typography.h5,
+      fontWeight = FontWeight.Normal,
       color = color
     )
   }
@@ -161,8 +162,8 @@ fun ChatPreviewView(
             cInfo.nameBadge,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            style = MaterialTheme.typography.h3,
-            fontWeight = FontWeight.Bold,
+            style = MaterialTheme.typography.h5,
+            fontWeight = FontWeight.Normal,
             color = color
           )
         }
@@ -242,16 +243,22 @@ fun ChatPreviewView(
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,
         style = TextStyle(
-          fontFamily = Inter,
-          fontSize = 15.sp,
-          color = if (isInDarkTheme()) MessagePreviewDark else MessagePreviewLight,
-          lineHeight = 21.sp
+          fontFamily = M3FontFamily,
+          fontSize = 14.sp,
+          color = onSurfaceVariantColor(),
+          lineHeight = 20.sp
         ),
         inlineContent = inlineTextContent,
         modifier = Modifier.fillMaxWidth()
       )
     } else if (ci?.content?.hasMsgContent != true && previewText != null) {
-      Text(previewText.first, color = previewText.second)
+      Text(
+        previewText.first,
+        color = previewText.second,
+        style = MaterialTheme.typography.body2.copy(lineHeight = 20.sp),
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis
+      )
     } else if (ci != null && showChatPreviews) {
       val (text: CharSequence, inlineTextContent) = when {
         ci.meta.itemDeleted != null -> markedDeletedText(ci, chat.chatInfo) to null
@@ -270,7 +277,7 @@ fun ChatPreviewView(
       val prefix = when (ci.content.msgContent) {
         is MsgContent.MCReport ->
           buildAnnotatedString {
-            withStyle(SpanStyle(color = Color.Red, fontStyle = FontStyle.Italic)) {
+            withStyle(SpanStyle(color = MaterialTheme.colors.error, fontStyle = FontStyle.Italic)) {
               append(itemPrefixText(ci))
             }
           }
@@ -298,10 +305,10 @@ fun ChatPreviewView(
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,
         style = TextStyle(
-          fontFamily = Inter,
-          fontSize = 15.sp,
-          color = if (isInDarkTheme()) MessagePreviewDark else MessagePreviewLight,
-          lineHeight = 21.sp
+          fontFamily = M3FontFamily,
+          fontSize = 14.sp,
+          color = onSurfaceVariantColor(),
+          lineHeight = 20.sp
         ),
         inlineContent = inlineTextContent,
         modifier = Modifier.fillMaxWidth(),
@@ -354,10 +361,10 @@ fun ChatPreviewView(
         }
       }
       is MsgContent.MCFile -> SmallContentPreviewFile {
-        CIFileView(ci.file, ci.meta, cInfo.timedMessagesTTL, showViaProxy = false, showTimestamp = true, showMenu = remember { mutableStateOf(false) }, smallView = true) {
+        CIFileView(ci.file, ci.meta, cInfo.timedMessagesTTL, showViaProxy = false, showTimestamp = true, showMenu = remember { mutableStateOf(false) }, smallView = true, receiveFile = {
           val user = chatModel.currentUser.value ?: return@CIFileView
           withBGApi { chatModel.controller.receiveFile(chat.remoteHostId, user, it) }
-        }
+        })
       }
       is MsgContent.MCChat -> SmallContentPreview(borderColor = if (mc.chatLink.image != null) MaterialTheme.colors.onSurface.copy(alpha = 0.12f) else Color.Transparent) {
         Box(
@@ -407,14 +414,14 @@ fun ChatPreviewView(
   }
 
   Box(contentAlignment = Alignment.Center) {
-    Row {
-      Box(contentAlignment = Alignment.BottomEnd) {
-        ChatInfoImage(cInfo, size = 60.dp * fontSizeSqrtMultiplier, modifier = Modifier.centeredIn(72.dp * fontSizeSqrtMultiplier))
-        Box(Modifier.padding(end = 6.sp.toDp(), bottom = 6.sp.toDp())) {
+    Row(Modifier.defaultMinSize(minHeight = 64.dp), verticalAlignment = Alignment.Top) {
+      Box(Modifier.padding(top = 2.dp), contentAlignment = Alignment.BottomEnd) {
+        ChatInfoImage(cInfo, size = 48.dp * fontSizeSqrtMultiplier, modifier = Modifier.size(48.dp * fontSizeSqrtMultiplier))
+        Box(Modifier.padding(end = 1.sp.toDp(), bottom = 1.sp.toDp())) {
           chatPreviewImageOverlayIcon()
         }
       }
-      Spacer(Modifier.width(8.dp))
+      Spacer(Modifier.width(20.dp))
       Column(Modifier.weight(1f)) {
         Row {
           Box(Modifier.weight(1f)) {
@@ -424,7 +431,7 @@ fun ChatPreviewView(
           val ts = getTimestampText(chat.chatItems.lastOrNull()?.takeIf { it.content !is CIContent.ChatBanner }?.meta?.itemTs ?: chat.chatInfo.chatTs)
           ChatListTimestampView(ts)
         }
-        Row(Modifier.heightIn(min = 46.sp.toDp()).fillMaxWidth()) {
+        Row(Modifier.heightIn(min = 40.dp).fillMaxWidth()) {
           Row(Modifier.padding(top = 3.sp.toDp()).weight(1f)) {
             val activeVoicePreview: MutableState<(ActiveVoicePreview)?> = remember(chat.id) { mutableStateOf(null) }
             val chat = activeVoicePreview.value?.chat ?: chat
@@ -476,10 +483,10 @@ fun ChatPreviewView(
                   disabled -> MaterialTheme.colors.secondary
                   cInfo is ChatInfo.Group -> {
                     val enableNtfs = cInfo.groupInfo.chatSettings.enableNtfs
-                    if (enableNtfs == MsgFilter.All || enableNtfs == MsgFilter.Mentions) MaterialTheme.colors.primaryVariant else MaterialTheme.colors.secondary
+                    if (enableNtfs == MsgFilter.All || enableNtfs == MsgFilter.Mentions) MaterialTheme.colors.primary else MaterialTheme.colors.secondary
                   }
 
-                  else -> if (showNtfsIcon) MaterialTheme.colors.secondary else MaterialTheme.colors.primaryVariant
+                  else -> if (showNtfsIcon) MaterialTheme.colors.secondary else MaterialTheme.colors.primary
                 }
                 if (unreadMentions > 0 && n > 1) {
                   Icon(
@@ -495,15 +502,15 @@ fun ChatPreviewView(
                     Icon(
                       painterResource(attentionIcon),
                       contentDescription = generalGetString(MR.strings.notifications),
-                      tint = Color.White,
+                      tint = MaterialTheme.colors.onPrimary,
                       modifier = Modifier.widthIn(max = 14.sp.toDp()).requiredSize(badgeIconSize.toDp())
                     )
                   }
                 } else {
                   val onlySilent = chat.chatStats.allUnreadSilent && !chat.chatStats.unreadChat
-                  val badgeColor = if (disabled || showNtfsIcon || onlySilent) MaterialTheme.colors.secondary else MaterialTheme.colors.primaryVariant
+                  val badgeColor = if (disabled || showNtfsIcon || onlySilent) MaterialTheme.colors.secondary else MaterialTheme.colors.primary
                   ChatPreviewBadge(badgeColor, outline = onlySilent) {
-                    Text(if (n > 0) unreadCountStr(n) else "", color = if (onlySilent) badgeColor else Color.White, fontSize = 12.sp)
+                    Text(if (n > 0) unreadCountStr(n) else "", color = if (onlySilent) badgeColor else MaterialTheme.colors.onPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                   }
                 }
               }
@@ -542,7 +549,7 @@ fun ChatPreviewView(
 
 @Composable
 private fun SmallContentPreview(borderColor: Color = MaterialTheme.colors.onSurface.copy(alpha = 0.12f), content: @Composable BoxScope.() -> Unit) {
-  Box(Modifier.padding(top = 2.sp.toDp(), end = 8.sp.toDp()).size(36.sp.toDp()).border(0.5.dp, borderColor, RoundedCornerShape(22)).clip(RoundedCornerShape(22))) {
+  Box(Modifier.padding(top = 2.sp.toDp(), end = 8.sp.toDp()).size(36.sp.toDp()).border(0.5.dp, borderColor, RoundedCornerShape(12.dp)).clip(RoundedCornerShape(12.dp))) {
     content()
   }
 }
@@ -603,7 +610,7 @@ fun UnreadBadge(
 ) {
   Text(
     text,
-    color = Color.White,
+    color = if (backgroundColor.luminance() > 0.5f) Color(0xFF1B1B1D) else Color.White,
     fontSize = 10.sp,
     style = TextStyle(textAlign = TextAlign.Center),
     modifier = Modifier
@@ -634,20 +641,13 @@ fun unreadCountStr(n: Int): String {
 }
 
 @Composable fun ChatListTimestampView(ts: String) {
-  Box(contentAlignment = Alignment.BottomStart) {
-    // This should be the same font style as in title to make date located on the same line as title
-    Text(
-      " ",
-      style = MaterialTheme.typography.h3,
-      fontWeight = FontWeight.Bold,
-    )
-    Text(
-      ts,
-      Modifier.padding(bottom = 5.sp.toDp()).offset(x = if (appPlatform.isDesktop) 1.5.sp.toDp() else 0.dp),
-      color = MaterialTheme.colors.secondary,
-      style = MaterialTheme.typography.body2.copy(fontSize = 13.sp),
-    )
-  }
+  Text(
+    ts,
+    Modifier.padding(top = 1.dp).offset(x = if (appPlatform.isDesktop) 1.5.sp.toDp() else 0.dp),
+    color = onSurfaceVariantColor(),
+    style = MaterialTheme.typography.body2,
+    maxLines = 1
+  )
 }
 
 private data class ActiveVoicePreview(

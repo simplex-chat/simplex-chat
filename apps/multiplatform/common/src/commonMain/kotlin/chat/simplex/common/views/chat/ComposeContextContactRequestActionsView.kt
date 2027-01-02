@@ -1,5 +1,6 @@
 package chat.simplex.common.views.chat
 
+import chat.simplex.common.ui.theme.*
 import SectionItemView
 import TextIconSpaced
 import androidx.compose.foundation.background
@@ -53,7 +54,7 @@ fun ComposeContextContactRequestActionsView(
   ) {
     Column(
       Modifier
-        .background(MaterialTheme.colors.surface)
+        .background(surfaceContainerHighColor())
         .alpha(if (progressByTimeout) 0.6f else 1f)
     ) {
       Divider()
@@ -75,12 +76,12 @@ fun ComposeContextContactRequestActionsView(
           Icon(
             painterResource(MR.images.ic_close),
             contentDescription = null,
-            tint = if (inProgress.value) MaterialTheme.colors.secondary else Color.Red,
+            tint = if (inProgress.value) MaterialTheme.colors.secondary else MaterialTheme.colors.error,
           )
           TextIconSpaced(false)
           Text(
             stringResource(MR.strings.reject_contact_button),
-            color = if (inProgress.value) MaterialTheme.colors.secondary else Color.Red
+            color = if (inProgress.value) MaterialTheme.colors.secondary else MaterialTheme.colors.error
           )
         }
         var acceptButtonModifier = Modifier.fillMaxWidth().fillMaxHeight().weight(1F)

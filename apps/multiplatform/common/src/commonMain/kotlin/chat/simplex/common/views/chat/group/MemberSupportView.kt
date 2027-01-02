@@ -184,15 +184,16 @@ fun SupportChatRow(member: GroupMember, isChannel: Boolean) {
       Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.sp.toDp())) {
         if (supportChat.unread > 0 || supportChat.mentions > 0 || supportChat.memberAttention > 0) {
           val unreadBadgeColor = when {
-            supportChat.mentions > 0 || supportChat.memberAttention > 0 -> MaterialTheme.colors.primaryVariant
+            supportChat.mentions > 0 || supportChat.memberAttention > 0 -> MaterialTheme.colors.primary
             else -> MaterialTheme.colors.secondary
           }
+          val unreadBadgeContentColor = if (supportChat.mentions > 0 || supportChat.memberAttention > 0) MaterialTheme.colors.onPrimary else MaterialTheme.colors.onSecondary
           if (supportChat.mentions == 1 && supportChat.unread == 1) {
             Box(modifier = Modifier.offset(y = 2.sp.toDp()).size(15.sp.toDp()).background(unreadBadgeColor, shape = CircleShape), contentAlignment = Alignment.Center) {
               Icon(
                 painterResource(MR.images.ic_alternate_email),
                 contentDescription = generalGetString(MR.strings.notifications),
-                tint = Color.White,
+                tint = unreadBadgeContentColor,
                 modifier = Modifier.size(9.sp.toDp())
               )
             }

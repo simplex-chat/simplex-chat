@@ -89,7 +89,7 @@ fun Modifier.bannerCard(onTap: () -> Unit): Modifier {
   return this
     .fillMaxWidth()
     .heightIn(min = cardHeight)
-    .clip(RoundedCornerShape(16.dp))
+    .clip(RoundedCornerShape(18.dp))
     .background(brush)
     .clickable(onClick = onTap)
     .onSizeChanged { cardSize = it }

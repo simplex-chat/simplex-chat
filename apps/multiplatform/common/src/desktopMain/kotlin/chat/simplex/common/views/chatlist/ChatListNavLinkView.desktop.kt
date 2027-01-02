@@ -11,6 +11,9 @@ import androidx.compose.ui.graphics.drawscope.ContentDrawScope
 import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.shape.RoundedCornerShape
+import chat.simplex.common.ui.theme.outlineVariantColor
+import chat.simplex.common.ui.theme.surfaceContainerHighColor
 import chat.simplex.common.platform.onRightClick
 import chat.simplex.common.views.helpers.*
 
@@ -42,16 +45,19 @@ actual fun ChatListNavLinkLayout(
     LocalIndication provides if (selectedChat.value && !disabled) NoIndication else LocalIndication.current
   ) {
     Box(modifier) {
+      if (selectedChat.value) {
+        Box(
+          Modifier.matchParentSize().padding(horizontal = 12.dp, vertical = 2.dp)
+            .background(surfaceContainerHighColor(), RoundedCornerShape(18.dp))
+        )
+      }
       Row(
         modifier = Modifier
           .fillMaxWidth()
-          .padding(start = 8.dp, top = 8.dp, end = 12.dp, bottom = 8.dp),
+          .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.Top
       ) {
         chatLinkPreview()
-      }
-      if (selectedChat.value) {
-        Box(Modifier.matchParentSize().background(MaterialTheme.colors.onBackground.copy(0.05f)))
       }
       if (dropdownMenuItems != null) {
         DefaultDropdownMenu(showMenu, dropdownMenuItems = dropdownMenuItems)
@@ -59,8 +65,8 @@ actual fun ChatListNavLinkLayout(
     }
   }
   if (selectedChat.value || nextChatSelected.value) {
-    Divider()
+    Divider(color = outlineVariantColor().copy(alpha = 0.5f))
   } else {
-    Divider(Modifier.padding(horizontal = 8.dp))
+    Divider(Modifier.padding(horizontal = 16.dp), color = outlineVariantColor().copy(alpha = 0.5f))
   }
 }

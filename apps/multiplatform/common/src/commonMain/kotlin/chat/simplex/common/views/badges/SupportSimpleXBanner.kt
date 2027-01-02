@@ -62,7 +62,7 @@ fun SupportSimpleXBanner(
             title,
             style = MaterialTheme.typography.body1,
             fontWeight = FontWeight.SemiBold,
-            color = if (warning) Color.Red else MaterialTheme.colors.primary,
+            color = if (warning) MaterialTheme.colors.error else MaterialTheme.colors.primary,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis
           )

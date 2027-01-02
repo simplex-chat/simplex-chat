@@ -31,7 +31,7 @@ fun SimpleButton(text: String, icon: Painter,
       icon, text, tint = color,
       modifier = Modifier.padding(end = 8.dp)
     )
-    Text(text, style = MaterialTheme.typography.caption, color = color)
+    Text(text, style = MaterialTheme.typography.button, color = color)
   }
 }
 
@@ -46,7 +46,7 @@ fun SimpleButtonDecorated(text: String, icon: Painter,
       icon, text, tint = color,
       modifier = Modifier.padding(end = 8.dp)
     )
-    Text(text, style = MaterialTheme.typography.caption, fontWeight = fontWeight, color = color, textDecoration = textDecoration)
+    Text(text, style = MaterialTheme.typography.button, fontWeight = fontWeight, color = color, textDecoration = textDecoration)
   }
 }
 
@@ -62,7 +62,7 @@ fun SimpleButton(
       icon, text, tint = if (disabled) MaterialTheme.colors.secondary else color,
       modifier = Modifier.padding(end = 8.dp)
     )
-    Text(text, style = MaterialTheme.typography.caption, color = if (disabled) MaterialTheme.colors.secondary else color)
+    Text(text, style = MaterialTheme.typography.button, color = if (disabled) MaterialTheme.colors.secondary else color)
   }
 }
 
@@ -70,7 +70,7 @@ fun SimpleButton(
 fun SimpleButtonIconEnded(
   text: String,
   icon: Painter,
-  style: TextStyle = MaterialTheme.typography.caption,
+  style: TextStyle = MaterialTheme.typography.button,
   color: Color = MaterialTheme.colors.primary,
   disabled: Boolean = false,
   click: () -> Unit
@@ -86,11 +86,11 @@ fun SimpleButtonIconEnded(
 
 @Composable
 fun SimpleButtonFrame(click: () -> Unit, modifier: Modifier = Modifier, disabled: Boolean = false, content: @Composable RowScope.() -> Unit) {
-  Box(Modifier.clip(RoundedCornerShape(20.dp))) {
+  Box(Modifier.clip(CircleShape)) {
     val modifier = if (disabled) modifier else modifier.clickable { click() }
     Row(
       verticalAlignment = Alignment.CenterVertically,
-      modifier = modifier.padding(8.dp)
+      modifier = modifier.padding(horizontal = 12.dp, vertical = 8.dp)
     ) { content() }
   }
 }

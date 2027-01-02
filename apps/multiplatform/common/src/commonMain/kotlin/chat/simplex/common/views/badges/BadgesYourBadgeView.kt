@@ -65,7 +65,7 @@ fun BadgesYourBadgeView(badgeState: BadgeState, modalManager: ModalManager) {
             badgeState.badgeType,
             footer = stringResource(if (badgeStoreLane) MR.strings.badges_payment_problem_footer else MR.strings.badges_payment_problem_footer_store)
           ) {
-            Icon(painterResource(MR.images.ic_warning), null, tint = Color.Red)
+            Icon(painterResource(MR.images.ic_warning), null, tint = MaterialTheme.colors.error)
             Spacer(Modifier.width(6.dp))
             Text(stringResource(MR.strings.badges_payment_problem))
           }
@@ -127,7 +127,7 @@ fun BadgesYourBadgeView(badgeState: BadgeState, modalManager: ModalManager) {
     val issueError = badgeState.issueError
     if (issueError != null) {
       val uriHandler = LocalUriHandler.current
-      SectionView(title = stringResource(MR.strings.error), icon = painterResource(MR.images.ic_warning), iconTint = Color.Red, leadingIcon = true) {
+      SectionView(title = stringResource(MR.strings.error), icon = painterResource(MR.images.ic_warning), iconTint = MaterialTheme.colors.error, leadingIcon = true) {
         SectionItemView {
           Text(issueError.reason.text, color = MaterialTheme.colors.secondary)
         }

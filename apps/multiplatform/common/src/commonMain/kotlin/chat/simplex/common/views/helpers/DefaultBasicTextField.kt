@@ -3,10 +3,9 @@ package chat.simplex.common.views.helpers
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.shape.ZeroCornerSize
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.*
 import androidx.compose.material.*
-import androidx.compose.material.TextFieldDefaults.indicatorLine
 import androidx.compose.runtime.*
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
@@ -20,6 +19,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
+import chat.simplex.common.ui.theme.onSurfaceVariantColor
+import chat.simplex.common.ui.theme.surfaceContainerHighColor
 import chat.simplex.common.views.database.PassphraseStrength
 import chat.simplex.res.*
 import kotlinx.coroutines.delay
@@ -53,16 +54,16 @@ fun DefaultBasicTextField(
   val colors = TextFieldDefaults.textFieldColors(
     backgroundColor = Color.Unspecified,
     textColor = MaterialTheme.colors.onBackground,
+    cursorColor = MaterialTheme.colors.primary,
     focusedIndicatorColor = Color.Unspecified,
     unfocusedIndicatorColor = Color.Unspecified,
   )
-  val shape = MaterialTheme.shapes.small.copy(bottomEnd = ZeroCornerSize, bottomStart = ZeroCornerSize)
+  val shape = RoundedCornerShape(12.dp)
   val interactionSource = remember { MutableInteractionSource() }
   BasicTextField(
     value = state.value,
     modifier = modifier
-      .background(colors.backgroundColor(enabled).value, shape)
-      .indicatorLine(enabled, false, interactionSource, colors)
+      .background(surfaceContainerHighColor(), shape)
       .focusRequester(focusRequester)
       .onFocusChanged { focusState ->
         if (focusState.isFocused && selectTextOnFocus) {
@@ -102,7 +103,7 @@ fun DefaultBasicTextField(
         enabled = enabled,
         leadingIcon = leadingIcon,
         interactionSource = interactionSource,
-        contentPadding = TextFieldDefaults.textFieldWithLabelPadding(start = 0.dp, end = 0.dp),
+        contentPadding = TextFieldDefaults.textFieldWithLabelPadding(start = 12.dp, end = 12.dp),
         visualTransformation = VisualTransformation.None,
         colors = colors
       )
@@ -129,8 +130,8 @@ fun DefaultConfigurableTextField(
     if (showKey) painterResource(MR.images.ic_visibility_off_filled) else painterResource(MR.images.ic_visibility_filled)
   } else painterResource(MR.images.ic_error)
   val iconColor = if (valid) {
-    if (showPasswordStrength && state.value.text.isNotEmpty()) PassphraseStrength.check(state.value.text).color else MaterialTheme.colors.secondary
-  } else Color.Red
+    if (showPasswordStrength && state.value.text.isNotEmpty()) PassphraseStrength.check(state.value.text).color else onSurfaceVariantColor()
+  } else MaterialTheme.colors.error
   val keyboard = LocalSoftwareKeyboardController.current
   val keyboardOptions = KeyboardOptions(
     imeAction = if (keyboardActions.onNext != null) ImeAction.Next else ImeAction.Done,
@@ -141,17 +142,17 @@ fun DefaultConfigurableTextField(
   val colors = TextFieldDefaults.textFieldColors(
     backgroundColor = Color.Unspecified,
     textColor = MaterialTheme.colors.onBackground,
+    cursorColor = MaterialTheme.colors.primary,
     focusedIndicatorColor = Color.Unspecified,
     unfocusedIndicatorColor = Color.Unspecified,
   )
   val color = MaterialTheme.colors.onBackground
-  val shape = MaterialTheme.shapes.small.copy(bottomEnd = ZeroCornerSize, bottomStart = ZeroCornerSize)
+  val shape = RoundedCornerShape(12.dp)
   val interactionSource = remember { MutableInteractionSource() }
   BasicTextField(
     value = state.value,
     modifier = modifier
-      .background(colors.backgroundColor(enabled).value, shape)
-      .indicatorLine(enabled, false, interactionSource, colors)
+      .background(surfaceContainerHighColor(), shape)
       .defaultMinSize(
         minWidth = TextFieldDefaults.MinWidth,
         minHeight = TextFieldDefaults.MinHeight
@@ -180,7 +181,7 @@ fun DefaultConfigurableTextField(
       TextFieldDefaults.TextFieldDecorationBox(
         value = state.value.text,
         innerTextField = innerTextField,
-        placeholder = { Text(placeholder, color = MaterialTheme.colors.secondary, fontSize = fontSize, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        placeholder = { Text(placeholder, color = onSurfaceVariantColor(), fontSize = fontSize, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         singleLine = true,
         enabled = enabled,
         isError = !valid,
@@ -192,7 +193,7 @@ fun DefaultConfigurableTextField(
           }
         },
         interactionSource = interactionSource,
-        contentPadding = TextFieldDefaults.textFieldWithLabelPadding(start = 0.dp, end = 0.dp),
+        contentPadding = TextFieldDefaults.textFieldWithLabelPadding(start = 12.dp, end = 12.dp),
         visualTransformation = VisualTransformation.None,
         colors = colors
       )
