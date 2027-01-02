@@ -298,6 +298,8 @@ sequenceDiagram
 
 ### The request to a server's page
 
+The apps make the requests (Q14); the core groups the links and builds the message to SimpleX Chat.
+
 ```
 POST /report HTTP/1.1
 Host: <host of the server>

@@ -134,7 +134,7 @@ links and SimpleX Chat's server see only the person's own servers.
 
 The row's visibility and the form's data come from the core: the link the person joined through, the links in
 the group's description, their servers, each server's page address and whether it is a preset one. The app posts
-to each server and passes the answers back to the core, which builds the message to SimpleX Chat.
+to each server (Q14) and passes the answers back to the core, which builds the message to SimpleX Chat.
 
 ## 7. Core types
 
