@@ -63,3 +63,80 @@ The user's decisions.
   are not grouped.
 - Date and place: 2027-01-02, in conversation, after reading both plans.
 - Shapes: R1, R2, R4, R7
+
+### D9 (Q11). All links, without a choice
+- Decision: the form shows every link of the group and sends them all; there are no checkboxes. The report
+  covers the whole group.
+- Date and place: 2027-01-02, answers to the decision questions.
+- Shapes: R1
+
+### D11 (Q2). No row without a link
+- Decision: a group or channel without a joined-through link and without links in its description has no
+  report row.
+- Date and place: 2027-01-02, answers to the decision questions.
+- Shapes: R1
+
+### D12 (Q3). The row in the first section
+- Decision: the row is in the first section of the information view, beside "Chat with admins" and "Member
+  reports".
+- Date and place: 2027-01-02, answers to the decision questions.
+- Shapes: R1
+
+## The answers of the servers
+
+### D13 (Q12). Details for one server, a summary for several
+- Decision: when the report went to one server, the alert states that server's answer; when it went to
+  several, the alert is a summary.
+- Date and place: 2027-01-02, answers to the decision questions.
+- Shapes: R4
+
+### D14 (Q4, Q13). A link a server does not have
+- Decision: a server's answer that a link is not on it is shown as "link not found" for that server, without
+  the fallback for that answer alone; the link stays in the report to SimpleX Chat with that answer.
+- Date and place: 2027-01-02, answers to the decision questions.
+- Shapes: R4, R7
+
+### D15 (Q6). Too many reports
+- Decision: a server's answer that too many reports were sent is shown with the server's text, and the
+  fallback is offered; the report to SimpleX Chat records that answer.
+- Date and place: 2027-01-02, answers to the decision questions.
+- Shapes: R4, R5, R7
+
+### D17 (Q8). The answers are read from the page
+- Decision: the app tells the answers apart by the texts of the server's HTML page; the server is not changed.
+- Date and place: 2027-01-02, answers to the decision questions.
+- Shapes: R4
+
+### D18 (Q9). Words
+- Decision: the reasons are the page's words, "Spam", "Content" and "Other"; the alerts and buttons are as the
+  plan lists them.
+- Date and place: 2027-01-02, answers to the decision questions.
+- Shapes: R2, R4, R5
+
+## The report to SimpleX Chat
+
+### D10 (Q1). The switch, on by default
+- Decision: "Also report to SimpleX Chat" is a switch in the form, on by default.
+- Date and place: 2027-01-02, answers to the decision questions.
+- Shapes: R6
+
+### D16 (Q7). Preset servers
+- Decision: the fallback after a failure is offered for every server, preset ones included. The switch "Also
+  report to SimpleX Chat" is not shown when every link of the report is on a preset operator's server.
+- Date and place: 2027-01-02, answers to the decision questions.
+- Shapes: R5, R6
+
+### D20. The report address
+- Decision: the report goes to a separate address constant in the core, which for now is the address of the
+  SimpleX Chat support bot that the apps already offer as the SimpleX team's. A domain name as a fallback for a
+  link the server no longer has is a later change, for this address and the store service's alike.
+- Date and place: 2027-01-02, answers to the decision questions (the support bot's).
+- Shapes: R7
+
+## The proxy
+
+### D19 (Q10). iOS 15 and 16 with a SOCKS proxy
+- Decision: on iOS 15 and 16 with a SOCKS proxy set, the app warns the person and, when they accept, sends
+  the report without the proxy. A VPN, Tor among them, covers the request as it covers the rest of the device.
+- Date and place: 2027-01-02, answers to the decision questions.
+- Shapes: R3

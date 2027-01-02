@@ -29,7 +29,7 @@
 <path d="M392 210 L406 210" stroke="#d9730d" stroke-width="1.2"/><circle cx="416" cy="210" r="9" fill="#d9730d"/><text x="416" y="214" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">1</text>
 <text x="432" y="198">Shown when the request did not reach the page, the</text>
 <text x="432" y="215">server has no report page, or it did not accept the</text>
-<text x="432" y="232">report (R5; the borderline answers are Q4 and Q6).</text>
+<text x="432" y="232">report (R5; D14, D15).</text>
 <path d="M392 262 L406 262" stroke="#d9730d" stroke-width="1.2"/><circle cx="416" cy="262" r="9" fill="#d9730d"/><text x="416" y="266" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">2</text>
 <text x="432" y="258">The text as decided; "channel" replaces "group"</text>
 <text x="432" y="275">for a channel.</text>
