@@ -52,3 +52,14 @@ The user's decisions.
   network and to show them in the support group. This plan defines the message the bot receives.
 - Date and place: 2027-01-02, in conversation, as the split of the work between two plans.
 - Shapes: R7
+
+## The links of a report
+
+### D8 (Q5). A report names several links, posted per server
+- Decision: a report names a list of links: the link the person joined through and the links in the group's
+  description. The API takes a list of links in any case, as addresses on several servers are planned. The links
+  are grouped by server; each server's page receives one post with that server's links, and each server's answer
+  is kept. The report to SimpleX Chat is one message per report, with all links and each server's answer; reports
+  are not grouped.
+- Date and place: 2027-01-02, in conversation, after reading both plans.
+- Shapes: R1, R2, R4, R7

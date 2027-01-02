@@ -1,70 +1,70 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="720" height="560" viewBox="0 0 720 560" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif">
-<rect width="720" height="560" fill="#fff"/>
-<text x="12" y="26" font-size="16" font-weight="600" fill="#000">What the person sees after Send report, by the server's answer</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="620" viewBox="0 0 720 620" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif">
+<rect width="720" height="620" fill="#fff"/>
+<text x="12" y="26" font-size="16" font-weight="600" fill="#000">What the person sees after Send report: one alert, one line per server (Q12)</text>
 <g font-size="13">
 <rect x="12" y="44" width="696" height="30" fill="#f2f2f7"/>
-<text x="20" y="64" font-weight="600" fill="#000">Server's answer</text>
-<text x="190" y="64" font-weight="600" fill="#000">Alert title</text>
-<text x="360" y="64" font-weight="600" fill="#000">Alert message</text>
+<text x="20" y="64" font-weight="600" fill="#000">Servers' answers</text>
+<text x="230" y="64" font-weight="600" fill="#000">Alert title</text>
+<text x="390" y="64" font-weight="600" fill="#000">Alert lines</text>
 <text x="620" y="64" font-weight="600" fill="#000">Then</text>
 
 <rect x="12" y="74" width="696" height="60" fill="#e8f7ec"/>
-<text x="20" y="96" fill="#000">200, report accepted</text>
-<text x="190" y="96" fill="#000">Report sent</text>
-<text x="360" y="96" fill="#000">The report was sent to the server</text>
-<text x="360" y="113" fill="#000">operator.</text>
+<text x="20" y="96" fill="#000">every server: accepted</text>
+<text x="230" y="96" fill="#000">Report sent</text>
+<text x="390" y="96" fill="#000">The report was sent to the server</text>
+<text x="390" y="113" fill="#000">operators: smp.example.org, smp.other.net.</text>
 <text x="620" y="96" fill="#000">form closes</text>
 
-<rect x="12" y="134" width="696" height="60" fill="#fff6e5"/>
-<text x="20" y="156" fill="#000">200, link already blocked</text>
-<text x="190" y="156" fill="#000">Link already blocked</text>
-<text x="360" y="156" fill="#000">The server operator has already</text>
-<text x="360" y="173" fill="#000">blocked this link.</text>
+<rect x="12" y="134" width="696" height="78" fill="#fff6e5"/>
+<text x="20" y="156" fill="#000">every server answered;</text>
+<text x="20" y="173" fill="#000">some links already blocked</text>
+<text x="20" y="190" fill="#000">or not on the server</text>
+<text x="230" y="156" fill="#000">Report sent</text>
+<text x="390" y="156" fill="#000">smp.example.org: sent</text>
+<text x="390" y="173" fill="#000">smp.other.net: link already blocked</text>
+<text x="390" y="190" fill="#000">(or: link not found on this server, Q13)</text>
 <text x="620" y="156" fill="#000">form closes</text>
 
-<rect x="12" y="194" width="696" height="60" fill="#fff6e5"/>
-<text x="20" y="216" fill="#000">404, link not on this server</text>
-<text x="190" y="216" fill="#000">Link not found</text>
-<text x="360" y="216" fill="#000">This link does not exist on this</text>
-<text x="360" y="233" fill="#000">server.</text>
-<text x="620" y="216" fill="#000">form closes (Q4)</text>
+<rect x="12" y="212" width="696" height="96" fill="#fdecea"/>
+<text x="20" y="234" fill="#000">a server did not take it:</text>
+<text x="20" y="251" fill="#000">429, 503, no answer, no</text>
+<text x="20" y="268" fill="#000">report page, another status,</text>
+<text x="20" y="285" fill="#000">or no host to send to</text>
+<text x="230" y="234" fill="#000">Error sending report</text>
+<text x="390" y="234" fill="#000">smp.example.org: sent</text>
+<text x="390" y="251" fill="#000">smp.other.net: too many reports were sent…</text>
+<text x="390" y="268" fill="#000">Report group link to SimpleX Chat privately.</text>
+<text x="390" y="285" fill="#000">The request is sent as a message via one-time…</text>
+<text x="620" y="234" fill="#000">Report / Cancel</text>
+<text x="620" y="251" fill="#000">(Q6)</text>
 
-<rect x="12" y="254" width="696" height="60" fill="#fdecea"/>
-<text x="20" y="276" fill="#000">429, too many reports</text>
-<text x="190" y="276" fill="#000">Error sending report</text>
-<text x="360" y="276" fill="#000">Too many reports were sent from</text>
-<text x="360" y="293" fill="#000">your network… + fallback text</text>
-<text x="620" y="276" fill="#000">Report / Cancel (Q6)</text>
+<rect x="12" y="308" width="696" height="60" fill="#fdecea"/>
+<text x="20" y="330" fill="#000">no server took it</text>
+<text x="230" y="330" fill="#000">Error sending report</text>
+<text x="390" y="330" fill="#000">one line per server, then the</text>
+<text x="390" y="347" fill="#000">fallback text</text>
+<text x="620" y="330" fill="#000">Report / Cancel</text>
 
-<rect x="12" y="314" width="696" height="60" fill="#fdecea"/>
-<text x="20" y="336" fill="#000">503, reports not accepted now</text>
-<text x="190" y="336" fill="#000">Error sending report</text>
-<text x="360" y="336" fill="#000">Reports are not accepted now…</text>
-<text x="360" y="353" fill="#000">+ fallback text</text>
-<text x="620" y="336" fill="#000">Report / Cancel</text>
+<rect x="12" y="368" width="696" height="60" fill="#e8f7ec"/>
+<text x="20" y="390" fill="#000">SimpleX Chat accepted the</text>
+<text x="20" y="407" fill="#000">report (fallback or switch)</text>
+<text x="230" y="390" fill="#000">Report sent</text>
+<text x="390" y="390" fill="#000">The report was sent to SimpleX Chat.</text>
+<text x="390" y="407" fill="#000">(with the servers' lines when the switch was on)</text>
+<text x="620" y="390" fill="#000">form closes</text>
 
-<rect x="12" y="374" width="696" height="78" fill="#fdecea"/>
-<text x="20" y="396" fill="#000">no answer, no report page,</text>
-<text x="20" y="413" fill="#000">any other answer, or no</text>
-<text x="20" y="430" fill="#000">host to send to</text>
-<text x="190" y="396" fill="#000">Error sending report</text>
-<text x="360" y="396" fill="#000">Report group link to SimpleX Chat</text>
-<text x="360" y="413" fill="#000">privately. The request is sent as a</text>
-<text x="360" y="430" fill="#000">message via one-time connection,</text>
-<text x="360" y="447" fill="#000">using private message routing</text>
-<text x="620" y="396" fill="#000">Report / Cancel</text>
-
-<rect x="12" y="452" width="696" height="60" fill="#e8f7ec"/>
-<text x="20" y="474" fill="#000">SimpleX Chat accepted the</text>
-<text x="20" y="491" fill="#000">fallback report</text>
-<text x="190" y="474" fill="#000">Report sent</text>
-<text x="360" y="474" fill="#000">The report was sent to SimpleX Chat.</text>
-<text x="620" y="474" fill="#000">form closes</text>
-
-<rect x="12" y="512" width="696" height="40" fill="#fdecea"/>
-<text x="20" y="536" fill="#000">SimpleX Chat did not answer</text>
-<text x="190" y="536" fill="#000">Error sending report</text>
-<text x="360" y="536" fill="#000">The error, from the core.</text>
-<text x="620" y="536" fill="#000">form stays</text>
+<rect x="12" y="428" width="696" height="40" fill="#fdecea"/>
+<text x="20" y="452" fill="#000">SimpleX Chat did not answer</text>
+<text x="230" y="452" fill="#000">Error sending report</text>
+<text x="390" y="452" fill="#000">The error, from the core.</text>
+<text x="620" y="452" fill="#000">form stays</text>
+</g>
+<g font-size="13" fill="#3a3a3a">
+<text x="20" y="500" font-weight="600">A server's line</text>
+<text x="20" y="520">sent · link already blocked · link not found on this server · too many reports were sent from your network… ·</text>
+<text x="20" y="537">reports are not accepted now… · no report page · no answer · error &lt;status&gt; · not sent</text>
+<text x="20" y="566" font-weight="600">The report to SimpleX Chat</text>
+<text x="20" y="586">One message per report: every chosen link, and for each server its host, the links sent to it and its</text>
+<text x="20" y="603">answer, as in the lines above; a link a server did not have stays in the report with that answer (Q13).</text>
 </g>
 </svg>
