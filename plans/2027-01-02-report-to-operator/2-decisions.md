@@ -1,4 +1,4 @@
-# Report a group or channel to its server operator: decisions
+# Report a group, channel or contact to its server operator: decisions
 
 The user's decisions.
 
@@ -8,9 +8,10 @@ The user's decisions.
 - Decision: the apps get a simple way to report a group or channel to its server operator, without a support
   chat. The link the person joined through is posted to the server's `/report` page by a form in the app, from
   the app's own network stack, so that the app's SOCKS and Tor settings apply. The apps open no browser and no web
-  view for it. Reporting through the SMP protocol is a later step.
+  view for it. A report through the SMP protocol was considered later the same day and dropped (D25): the post
+  stays.
 - Date and place: 2027-01-02, in conversation: the proposal of five options and the accepted recommendation of
-  the fourth.
+  the fourth; the same day, the decision of D25.
 - Shapes: U1, U5, R1, R2, R3, R8
 
 ### D2. The form is as simple as the server's page
@@ -23,6 +24,15 @@ The user's decisions.
   knows the link the person joined through.
 - Date and place: 2027-01-02, in conversation: the first option's description and the second item of the MVP.
 - Shapes: R1
+
+### D25 (Q14). The apps post over HTTPS
+- Decision: the apps post to the servers' report pages over HTTPS with the app's proxy settings, and the results
+  are the page's answers. A command of the SMP protocol in place of the post, with a limit of reports by the
+  client's address, was considered and dropped the same day, since such a limit cannot be applied to a request
+  that arrives through the proxy of private message routing.
+- Date and place: 2027-01-02, in conversation, on the answers to the questions and, later that day, on the
+  protocol route.
+- Shapes: R3, R8
 
 ## The report to SimpleX Chat
 
@@ -80,6 +90,18 @@ The user's decisions.
 - Date and place: 2027-01-02, answers to the decision questions.
 - Shapes: R1
 
+### D26 (Q15). Contacts and business chats are reported too
+- Decision: a contact connected through an address, or whose profile holds an address, can be reported, the
+  address being what is reported; so can a business chat. The row reads "Report contact" for both.
+- Date and place: 2027-01-02, in conversation, on the answers to the questions.
+- Shapes: U9, R1, R5
+
+### D31 (Q22). One link and its content; at most five servers
+- Decision: a report names one link and what it led to; it carries no list of links of its own. The servers
+  reported to are limited to five, in the order of appearance, the server used to join first.
+- Date and place: 2027-01-02, in conversation, on the answers to the questions.
+- Shapes: R1, R7
+
 ## The answers of the servers
 
 ### D13 (Q12). Details for one server, a summary for several
@@ -111,6 +133,14 @@ The user's decisions.
 - Date and place: 2027-01-02, answers to the decision questions.
 - Shapes: R2, R4, R5
 
+### D24. A report not sent to a server
+- Decision: the list of server reports may be empty. A server's answer has a case for a report the app did not
+  send to it, for instance a server reachable only through Tor while the app has no proxy. Such a server counts
+  as one that did not take the report, the report to SimpleX Chat is offered as after a failure, and the report
+  can be sent to the server again once a proxy is set.
+- Date and place: 2027-01-02, in conversation, on the amended type.
+- Shapes: R4, R5, R7, R10
+
 ## The report to SimpleX Chat
 
 ### D10 (Q1). The switch, on by default
@@ -132,11 +162,10 @@ The user's decisions.
 - Shapes: R7
 
 ### D21. The structure of the report to SimpleX Chat
-- Decision: the report holds the link the group or channel was joined through, the group's or channel's profile,
-  which carries its other links, and the array of the results of the reports sent to the servers, named
-  `serverReports` so that a list of relay reports can be added later. One entry stands for one server, with the
-  links posted to it, since the links of a server go in one post. Its type is one declaration shared by the apps
-  and the bot.
+- Decision: the report holds the link the group or channel was joined through, what the link led to, and the
+  array of the results of the reports sent to the servers, named `serverReports` so that a list of relay reports
+  can be added later. One entry stands for one server, with the links posted to it, since the links of a server
+  go in one post. Its type is one declaration shared by the apps and the bot.
 - Date and place: 2027-01-02, in conversation, after the review of the reworked plan and on the rendered type.
 - Shapes: R7
 
@@ -145,6 +174,28 @@ The user's decisions.
   fields of the type.
 - Date and place: 2027-01-02, in conversation, on the rendered type.
 - Shapes: R7
+
+### D27 (Q17). SimpleX Chat receives each report once
+- Decision: a report sent again to the servers that did not take it is not sent to SimpleX Chat again once
+  SimpleX Chat accepted it.
+- Date and place: 2027-01-02, in conversation, on the answers to the questions.
+- Shapes: R10
+
+### D29 (Q19). The entries name the host
+- Decision: an entry of the report names the transport host the post went to, and no server with its key hash.
+- Date and place: 2027-01-02, in conversation, on the answers to the questions.
+- Shapes: R7
+
+### D32. The content of the reported link
+- Decision: what the link led to is carried as a record of the core with the fields of simplexmq's link
+  content, as the servers' report pages and webhooks give it, without the image.
+- Date and place: 2027-01-02, in conversation, on the content type.
+- Shapes: R7, R11
+
+### D33. The SimpleX name in the content
+- Decision: the content carries the SimpleX name of the group or contact when the profile holds one.
+- Date and place: 2027-01-02, in conversation, on the content type.
+- Shapes: R11
 
 ## The report kept in the app
 
@@ -157,13 +208,19 @@ The user's decisions.
 - Date and place: 2027-01-02, in conversation, on the rendered type.
 - Shapes: R1, R5, R9, R10
 
-### D24. A report not sent to a server
-- Decision: the list of server reports may be empty. A server's answer has a case for a report the app did not
-  send to it, for instance a server reachable only through Tor while the app has no proxy. Such a server counts
-  as one that did not take the report, the report to SimpleX Chat is offered as after a failure, and the report
-  can be sent to the server again once a proxy is set.
-- Date and place: 2027-01-02, in conversation, on the amended type.
-- Shapes: R4, R5, R7, R10
+### D28 (Q18). "Cancel" in the fallback alert closes the form
+- Decision: the report is stored before the fallback alert, so "Cancel" closes the form and the row reads "Your
+  report".
+- Date and place: 2027-01-02, in conversation, on the answers to the questions.
+- Shapes: R5
+
+### D30 (Q20, Q21). One column, a flag, one API to load
+- Decision: the stored report is one column of the group and one of the contact, holding the report as JSON.
+  The group and the contact carry a flag, read as the column being present, that decides which row the
+  information view shows; the report itself is loaded by a separate API once it was sent.
+- Date and place: 2027-01-02, in conversation, on the answers to the questions, after a review of how the relay
+  reports pull request stored its report.
+- Shapes: R9
 
 ## The proxy
 
