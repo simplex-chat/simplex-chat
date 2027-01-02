@@ -84,3 +84,41 @@ row reads "Your report", from which the report can be sent again.
   - (b) "Cancel" keeps the form open with "Send report" disabled, as a view of what was sent; the row reads
     "Your report" once the form is closed.
 - Recommendation: (a): the form's inputs are fixed once sent, and the report view shows them.
+
+### Q19. The server in a server report (D21)
+What the code shows today: the apps read a message's links with the markdown parser, which gives each link's
+hosts (`SimplexLink {linkType, simplexUri, smpHosts}`, `Markdown.hs:65`; `uriHosts`, lines 584 and 593;
+`Format.simplexLink`, `ChatTypes.swift:6103`; `Format.SimplexLink`, `ChatModel.kt:5545`) and not its server with
+the key hash; the link's `SMPServer` is decoded in the core only (`ConnReqContact`, `Types.hs:1892`).
+- Options:
+  - (a) `host :: TransportHost`: the host the request went to, one of the link's hosts; the apps have it; the
+    key hash is in the link itself, which the entry carries.
+  - (b) `server :: SMPServer`: the key hash and every host of the server; the apps would parse the server out of
+    the link, or ask the core for it with a new command; the host the request went to is not named.
+- Recommendation: (a). The plan builds it unless decided otherwise.
+
+### Q20. Where the report is kept (D23)
+What the code shows today: the group's row holds the group's own data, such as the link joined through, the
+prepared link, the bots' custom data and the UI themes (`groups`, `chat_schema.sql:156-220`; `customData`,
+`Types.hs:274`, set by `APISetGroupCustomData`, `Commands.hs:1738-1742`; `ui_themes`, `Store/Groups.hs:3735-3738`),
+and every group query reads that row through `groupInfoQuery` (`Store/Shared.hs:863-895`).
+- Options:
+  - (a) Four columns of `groups`: the report as JSON text, the time of the first report, the flag for SimpleX
+    Chat and the time SimpleX Chat accepted it; loaded with the group, no join, no new table.
+  - (b) A table with one row per group: a join in every group query, or a second query for the information
+    view; the same four values.
+  - (c) The group's custom data: no migration; a bot that sets custom data overwrites the report.
+  - (d) The app's own storage: not shared with the desktop app through remote control, lost on reinstall.
+- Recommendation: (a). The plan builds it unless decided otherwise.
+
+### Q21. The commands (D23)
+What the code shows today: a command that changes one group value reads the group, writes the value and
+answers `ok` (`APISetGroupCustomData`, `Commands.hs:1738-1742`); a command that sends a service request answers
+with the service's reply (`APISendServiceRequest`, lines 1578-1579); an error answer carries no group.
+- Options:
+  - (a) Two commands: one stores the report with the flag for SimpleX Chat and answers with the group; one sends
+    the stored report and answers with the group once SimpleX Chat accepted it. After a failed send the app
+    holds the stored group, so the row reads "Your report" and the view offers "Report again".
+  - (b) One command that stores and, when asked, sends: on a failed send the answer is an error without the
+    group, so the app reads the group again to show the row.
+- Recommendation: (a). The plan builds it unless decided otherwise.

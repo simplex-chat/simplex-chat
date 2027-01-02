@@ -89,7 +89,7 @@ with "Send" and "Cancel".
 The app keeps one report per group, with the servers' answers, and shows it under "Your report" (D23):
 - the reason and the time of the report, and the comment when there is one;
 - "Report to servers": the links, one row each, with the server's answer: "sent", "already blocked", "not found",
-  "not accepted now", "failed" or "not sent";
+  "not accepted now", "no report page", "failed" or "not sent";
 - "Report to SimpleX Chat", with "sent" or "not sent", when the report was to go there: the switch was on, or
   the person chose "Report" in the alert;
 - "Report again", when a server or SimpleX Chat did not take the report: the report goes once more to those
@@ -159,9 +159,8 @@ sequenceDiagram
 - R4 (U4; D1, D2, D8, D13, D14, D17): the answers are read from the servers' pages. With one server, the alert
   states its answer: sent, link already blocked, link not found on this server, too many reports, reports not
   accepted now. With several, the alert says how many servers took the report. A server that gives any other
-  answer, or none, or has no report page, did not take the report. A link is "not sent" when its server is
-  reachable only via Tor and the app applies no SOCKS proxy, or when it is beyond the page's limit of links per
-  report; such a server did not take the report (D24).
+  answer, or none, or has no report page, did not take the report. A server is "not sent" when it is reachable
+  only via Tor and the app applies no SOCKS proxy; it did not take the report (D24).
 - R5 (U2; D5, D15, D16): when a server did not take the report, whichever operator runs it, the alert "Error
   sending report" shows the server's text when there is one and, unless the report went to SimpleX Chat already,
   offers the report to SimpleX Chat with the text "Report group link to SimpleX Chat privately. The request is
@@ -180,8 +179,8 @@ sequenceDiagram
 - R9 (U7; D23): the core stores one report per group with the group: the time of the first send, the report as
   last sent, whether it was to go to SimpleX Chat and when SimpleX Chat accepted it. From then on the row reads
   "Your report" and opens the view of 3.5; the form is not offered again.
-- R10 (U8; D23, D24): "Report again" is offered while a link's answer is "not accepted now", "failed" or "not
-  sent", or the
+- R10 (U8; D23, D24): "Report again" is offered while a server's answer is "not accepted now", "no report page",
+  "failed" or "not sent", or the
   report was to go to SimpleX Chat and was not accepted. It posts to those servers their links once more,
   replaces their answers, and sends the report to SimpleX Chat when it was not accepted; the alerts are those of
   R4 and R5 for this round.
@@ -227,16 +226,20 @@ data LinkReport = LinkReport
 data ServerReport = ServerReport
   { host :: TransportHost,
     links :: NonEmpty ConnReqContact,
-    results :: NonEmpty LinkReportResult
+    result :: ServerReportResult
   }
+
+data ServerReportResult
+  = SRAnswered {results :: NonEmpty LinkReportResult}
+  | SRNoReportPage
+  | SRFailed {status :: Maybe Int}
+  | SRNotSent
 
 data LinkReportResult
   = LRSent
   | LRBlocked {reason :: BlockingReason}
   | LRNotHosted
   | LRBusy
-  | LRFailed {status :: Maybe Int}
-  | LRNotSent
 
 data GroupLinkReport = GroupLinkReport
   { reportedAt :: UTCTime,
