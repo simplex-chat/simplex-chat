@@ -12,6 +12,7 @@
 #define SHARPEN_TAPS 5
 #define SHARPEN_RADIUS 2
 #define SHARPEN_AMOUNT 0.5
+#define SHARPEN_SIGMA 0.6
 #define RESIZE_LIMIT ((int64_t)1 << 31)
 #define MAX_TRIED 8
 
@@ -40,7 +41,6 @@ typedef struct {
   const uint8_t *icc;
   size_t icc_size;
   int quality;
-  const double *kernel;
   const uint8_t *largest;
   uint8_t *largest_scaled;
   Size largest_size;
@@ -109,15 +109,31 @@ static float *row_start(float *rows, int64_t r, int64_t stride)
   return rows + (r % SHARPEN_TAPS) * stride;
 }
 
-static int sharpen(uint8_t *samples, Size size, int64_t channels, const double *k)
+static void sharpen_kernel(double k[SHARPEN_TAPS])
+{
+  double d, sum = 0;
+  int t;
+
+  for (t = 0; t < SHARPEN_TAPS; t++) {
+    d = t - SHARPEN_RADIUS;
+    k[t] = exp(-d * d / (2 * SHARPEN_SIGMA * SHARPEN_SIGMA));
+    sum += k[t];
+  }
+  for (t = 0; t < SHARPEN_TAPS; t++)
+    k[t] /= sum;
+}
+
+static int sharpen(uint8_t *samples, Size size, int64_t channels)
 {
   const int64_t w = size.width, h = size.height, stride = channels * w;
   float *rows = malloc(sizeof(float) * SHARPEN_TAPS * (size_t)stride + 1);
   const float *row[SHARPEN_TAPS];
+  double k[SHARPEN_TAPS];
   int64_t r, y, t;
 
   if (!rows)
     return 0;
+  sharpen_kernel(k);
   for (r = 0; r < (h < SHARPEN_RADIUS ? h : SHARPEN_RADIUS); r++)
     blur_row(samples + r * stride, row_start(rows, r, stride), w, channels, k);
   for (y = 0; y < h; y++) {
@@ -193,31 +209,44 @@ static int resize(const uint8_t *input, Size from, uint8_t *output, Size to, int
                              1);
 }
 
-static const char *scale(const uint8_t *input, Size from, uint8_t *output, Size to, int64_t channels, const double *k)
+static const char *scale(const uint8_t *input, Size from, uint8_t *output, Size to, int64_t channels)
 {
   if (!resize(input, from, output, to, channels))
     return resize_failed;
-  if (!sharpen(output, to, channels, k))
+  if (!sharpen(output, to, channels))
     return out_of_memory;
   if (channels == 4)
     unpremultiply(output, (size_t)to.width * to.height);
   return NULL;
 }
 
+const char *image_scale(const uint8_t *pixels, int64_t width, int64_t height, int64_t channels, uint8_t **premultiplied_copy,
+                        int64_t scaled_width, int64_t scaled_height, uint8_t *output)
+{
+  const Size from = {width, height}, to = {scaled_width, scaled_height};
+  const size_t count = (size_t)width * height;
+
+  if (same_size(from, to)) {
+    memcpy(output, pixels, count * (size_t)channels);
+    return NULL;
+  }
+  if (channels == 4 && !*premultiplied_copy) {
+    if (!(*premultiplied_copy = malloc(count * 4 + 1)))
+      return out_of_memory;
+    premultiply(pixels, *premultiplied_copy, count);
+  }
+  return scale(channels == 4 ? *premultiplied_copy : pixels, from, output, to, channels);
+}
+
 static const char *scaled(Fit *fit, Size to, uint8_t **output)
 {
-  const size_t count = (size_t)fit->size.width * fit->size.height;
   uint8_t *pixels;
   const char *error;
 
-  if (fit->png && !fit->premultiplied) {
-    if (!(fit->premultiplied = malloc(count * 4 + 1)))
-      return out_of_memory;
-    premultiply(fit->pixels, fit->premultiplied, count);
-  }
   if (!(pixels = malloc((size_t)to.width * to.height * fit->channels + 1)))
     return out_of_memory;
-  if ((error = scale(fit->png ? fit->premultiplied : fit->pixels, fit->size, pixels, to, fit->channels, fit->kernel))) {
+  if ((error = image_scale(fit->pixels, fit->size.width, fit->size.height, fit->channels, &fit->premultiplied, to.width, to.height,
+                           pixels))) {
     free(pixels);
     return error;
   }
@@ -499,7 +528,7 @@ static double pixels_for(const Fit *fit, double bits_per_pixel, double target)
 
 const char *image_fit(const uint8_t *pixels, int64_t width, int64_t height, int64_t channels, int png, int quality, double first_bits_per_pixel,
                       int uri, int64_t uri_prefix, int64_t largest_width, int64_t largest_height, const uint8_t *icc, size_t icc_size,
-                      int64_t max_size, const double *kernel, uint8_t **bytes, size_t *size, char *error, size_t error_size)
+                      int64_t max_size, uint8_t **bytes, size_t *size, char *error, size_t error_size)
 {
   Fit fit = {0};
   Search search = {0};
@@ -523,7 +552,6 @@ const char *image_fit(const uint8_t *pixels, int64_t width, int64_t height, int6
   fit.icc = icc;
   fit.icc_size = icc_size;
   fit.quality = quality;
-  fit.kernel = kernel;
   fit.largest_size.width = largest_width;
   fit.largest_size.height = largest_height;
   fit.error = error;

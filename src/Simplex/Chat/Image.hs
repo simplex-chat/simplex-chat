@@ -236,10 +236,10 @@ fitImage output format maxSize img profile
         _ -> let Image w h samples = convertRGB8 img in fitSamples False (Just jpegBitsPerPixel) (w, h) 3 samples largest
       IFPng -> let Image w h samples = convertRGBA8 img in fitSamples True pngBitsPerPixel (w, h) 4 samples largest
     fitSamples png firstBitsPerPixel (w, h) channels samples (lw, lh) =
-      VS.unsafeWith samples $ \pixels -> VS.unsafeWith sharpenKernel $ \kernel ->
+      VS.unsafeWith samples $ \pixels ->
         maybe ($ (nullPtr, 0)) BU.unsafeUseAsCStringLen keptProfile $ \(icc, iccSize) ->
           alloca $ \bytesPtr -> alloca $ \sizePtr -> allocaBytes fitErrorLength $ \errorBuf -> mask_ $ do
-            err <- cImageFit pixels (fromIntegral w) (fromIntegral h) channels (fromBool png) quality (fromMaybe 0 firstBitsPerPixel) (fromBool $ isJust uriPrefix) (fromMaybe 0 uriPrefix) (fromIntegral lw) (fromIntegral lh) (castPtr icc) (fromIntegral iccSize) maxSize kernel bytesPtr sizePtr errorBuf (fromIntegral fitErrorLength)
+            err <- cImageFit pixels (fromIntegral w) (fromIntegral h) channels (fromBool png) quality (fromMaybe 0 firstBitsPerPixel) (fromBool $ isJust uriPrefix) (fromMaybe 0 uriPrefix) (fromIntegral lw) (fromIntegral lh) (castPtr icc) (fromIntegral iccSize) maxSize bytesPtr sizePtr errorBuf (fromIntegral fitErrorLength)
             if err == nullPtr
               then do
                 bytes <- peek bytesPtr
@@ -247,7 +247,7 @@ fitImage output format maxSize img profile
                 Right <$> B.packCStringLen (castPtr bytes, fromIntegral size) `finally` free bytes
               else Left <$> peekCString err
 
-foreign import ccall "image_fit" cImageFit :: Ptr Word8 -> Int64 -> Int64 -> Int64 -> CInt -> CInt -> Double -> CInt -> Int64 -> Int64 -> Int64 -> Ptr Word8 -> CSize -> Int64 -> Ptr Double -> Ptr (Ptr Word8) -> Ptr CSize -> CString -> CSize -> IO CString
+foreign import ccall "image_fit" cImageFit :: Ptr Word8 -> Int64 -> Int64 -> Int64 -> CInt -> CInt -> Double -> CInt -> Int64 -> Int64 -> Int64 -> Ptr Word8 -> CSize -> Int64 -> Ptr (Ptr Word8) -> Ptr CSize -> CString -> CSize -> IO CString
 
 foreign import ccall "image_orient" cImageOrient :: Ptr Word8 -> Int64 -> Int64 -> Int64 -> CInt -> Ptr Word8 -> IO ()
 
@@ -280,24 +280,6 @@ hasSideAbove side img = imageWidth img > side || imageHeight img > side
 
 hasSize :: (Int, Int) -> Image a -> Bool
 hasSize (w, h) img = imageWidth img == w && imageHeight img == h
-
-sharpenKernel :: VS.Vector Double
-sharpenKernel
-  | VS.length sharpenWeights == 5 = sharpenWeights
-  | otherwise = error $ "sharpenKernel: 5 taps expected, " <> show (VS.length sharpenWeights) <> " computed"
-
-sharpenOffsets :: VS.Vector Int
-sharpenOffsets = VS.enumFromTo (-radius) radius
-  where
-    radius = ceiling (3 * sharpenSigma)
-
-sharpenWeights :: VS.Vector Double
-sharpenWeights = VS.map (/ VS.sum weights) weights
-  where
-    weights = VS.map (\t -> let d = fromIntegral t in exp (negate d * d / (2 * sharpenSigma * sharpenSigma))) sharpenOffsets
-
-sharpenSigma :: Double
-sharpenSigma = 0.6
 
 scaledSide :: Float -> Int -> Int
 scaledSide scale side = round $ fromIntegral side / scale

@@ -14,7 +14,8 @@ and the conversion of an opaque RGBA PNG, such as a screenshot, to RGB for its J
 | EXIF orientation | `image_orient`, one safe call from `orientImage` |
 | alpha scan of `imageFormat` | `image_opaque`, one safe call from `alphaFormat` |
 | calls of `image_orient` and `image_opaque` | `unsafeDupablePerformIO`, as both read only the immutable pinned pixels |
-| display size, kept colour profile, sharpening weights, data URI | Image.hs, as on master |
+| display size, kept colour profile, data URI | Image.hs, as on master |
+| sharpening weights | C, from sigma 0.6 by master's expression and summation order |
 | quality, bits per pixel of the first width, data URI prefix | Image.hs, passed to the call |
 | result | copied into a `ByteString`, the C buffer freed |
 | resize | `stbir_resize_region` of JuicyPixels-stbir, with the arguments and limits of `STBIR.resize` |
@@ -23,7 +24,7 @@ and the conversion of an opaque RGBA PNG, such as a screenshot, to RGB for its J
 | headers | `install-includes` of jpeg-turbo, JuicyPixels-spng and JuicyPixels-stbir, on fork branches pinned here |
 | C options | `-O2 -ffp-contract=off -DSPNG_STATIC` |
 | cbits in CI | `cbits/**` beside `src/**` in the change globs, core artifact names and cache keys; ios-core scope; Docker contexts that build the library |
-| `scaleRGB8`, `scaleRGBA8` | removed; their tests of the same size and of transparency call `resizeImage`;<br>the test of the research reference calls `image_fit` from the test suite, with the largest size 400x200 and PNG output |
+| `scaleRGB8`, `scaleRGBA8` | `image_scale`, exported, the scaling of every fitted size;<br>master's scaling tests call it through test-suite bindings of these names |
 
 - A fit runs to its end: `timeout` stops it only after the call returns; no caller of the fit uses `timeout`.
 - Errors of the encoders are returned as `Left` with new texts, in place of exceptions;
@@ -35,8 +36,10 @@ with stb_image_resize 0.97 in place of stb_image_resize2 and spng in place of li
 ```mermaid
 flowchart LR
   R[resizeImage<br>resizeImageDataUri] --> F[fitImage:<br>display size, profile]
-  F -->|one safe call| C[image_fit:<br>size search, scale, sharpen, encode]
-  C --> S[stbir_resize_region]
+  F -->|one safe call| C[image_fit:<br>size search, encode]
+  C -->|each scaled size| SC[image_scale:<br>premultiply, resize, sharpen]
+  T[ImageTests:<br>scaleRGB8, scaleRGBA8] -->|foreign import| SC
+  SC --> S[stbir_resize_region]
   C --> J[jpeg_turbo_encode]
   C --> P[spng encoder]
   F --> U[toDataUri]
