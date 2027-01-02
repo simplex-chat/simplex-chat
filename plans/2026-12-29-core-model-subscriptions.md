@@ -1756,6 +1756,7 @@ handleGet modelEvents time = do
 -- the desktop, in startRemoteHost; cancelRemoteHost cancels modelEventsAction after pollAction
     pollModelEvents rhId rhClient@RemoteHostClient {modelEventsStarted} = do
       cc <- ask
+      sessions <- asks remoteHostSessions
       forever $ do
         atomically $ readTVar modelEventsStarted >>= checkSTM
         tryAllErrors (liftRH rhId $ remoteGet rhClient 10000000) >>= \case
@@ -1764,7 +1765,8 @@ handleGet modelEvents time = do
             logError $ "remote host model events: " <> tshow e
             atomically $ do
               writeTVar modelEventsStarted False
-              withCoreUI cc $ \ui -> onZoneEnded ui (Just rhId) >> onZoneStarted ui (Just rhId)
+              whenM (TM.member (RHId rhId) sessions) $
+                withCoreUI cc $ \ui -> onZoneEnded ui (Just rhId) >> onZoneStarted ui (Just rhId)
 ```
 
 - The controller's queue is created with its session in `verifyRemoteCtrlSession`; the phone's `Frontends` put each
@@ -1773,8 +1775,13 @@ handleGet modelEvents time = do
 - The desktop's poll of `RCGet` runs with the session and starts once the phone's initial data is received, so it
   receives the events that follow the snapshot, and none older.
 - A failed poll may lose the events that the phone took from its queue for it, so the desktop then resyncs the zone:
-  in one transaction it clears `modelEventsStarted` and ends and starts the phone's zone in core-ui, whose new loop
-  requests the initial data again; the poll resumes once that is received, with the events that follow it.
+  in one transaction it clears `modelEventsStarted` and, while the session is registered, ends and starts the phone's
+  zone in core-ui, whose new loop requests the initial data again; the poll resumes once that is received, with the
+  events that follow it.
+- The flag is cleared before the zone's new loop exists, so the flag set by that loop's initial data is never cleared
+  after it. The zone's end and new start are one step, so core-ui sees the old state or the new one. The session's end
+  removes the session and ends the zone in one transaction too (section 10.4), so a poll that fails as the session
+  ends never adds the ended phone's zone again.
 - The phone computes its answers to `RCRequest` and `RCGet` inside the streaming body (`replyAfter`): the http2 server
   starts 3 workers and adds one for each streaming response (http2 4.2.2, `Server/Run.hs:33`,
   `Server/Worker.hs:124-146`), so a pending long poll leaves the workers that commands need. The long polls wait

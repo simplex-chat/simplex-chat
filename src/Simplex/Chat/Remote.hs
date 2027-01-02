@@ -254,6 +254,7 @@ startRemoteHost rh_ rcAddrPrefs_ port_ = do
     pollModelEvents :: RemoteHostId -> RemoteHostClient -> CM ()
     pollModelEvents rhId rhClient@RemoteHostClient {modelEventsStarted} = do
       cc <- ask
+      sessions <- asks remoteHostSessions
       forever $ do
         atomically $ readTVar modelEventsStarted >>= checkSTM
         tryAllErrors (liftRH rhId $ remoteGet rhClient 10000000) >>= \case
@@ -262,7 +263,8 @@ startRemoteHost rh_ rcAddrPrefs_ port_ = do
             logError $ "remote host model events: " <> tshow e
             atomically $ do
               writeTVar modelEventsStarted False
-              withCoreUI cc $ \ui -> onZoneEnded ui (Just rhId) >> onZoneStarted ui (Just rhId)
+              whenM (TM.member (RHId rhId) sessions) $
+                withCoreUI cc $ \ui -> onZoneEnded ui (Just rhId) >> onZoneStarted ui (Just rhId)
     httpError :: RemoteHostId -> HTTP2ClientError -> ChatError
     httpError rhId = ChatErrorRemoteHost (RHId rhId) . RHEProtocolError . RPEHTTP2 . tshow
 
