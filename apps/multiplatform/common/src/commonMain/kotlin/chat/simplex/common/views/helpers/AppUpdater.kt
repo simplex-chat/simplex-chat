@@ -315,6 +315,7 @@ internal fun showReleaseAlert(title: String, notes: String?, readMoreUrl: String
     belowTextContent = {
       if (readMoreUrl != null) ReadMoreButton(readMoreUrl)
     },
+    textMaxLines = 5,
     buttons = {
       Column {
         downloads()

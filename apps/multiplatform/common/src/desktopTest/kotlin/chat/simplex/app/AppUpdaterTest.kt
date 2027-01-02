@@ -6,6 +6,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -20,6 +21,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.WindowState
@@ -1187,6 +1189,18 @@ class AppUpdaterTest {
     sourceCheck(AppSource.RELEASE_APKS, apkAssetName(is64Bit = true), AppUpdatesChannel.STABLE) {
       onNodeWithText("Google Play, internal app sharing is used only for alpha builds.", substring = true).assertExists()
     }
+  }
+
+  @Test
+  fun updateAlertShowsFiveLinesOfTheNotesWithReadMore() = runComposeUiTest {
+    showAlerts()
+    showReleaseAlert("Update available: v999.0.0", (1..20).joinToString("\n") { "Change $it" }, "https://github.com/simplex-chat/simplex-chat/releases/tag/v999.0.0", "v999.0.0") {}
+    waitForIdle()
+    val layouts = mutableListOf<TextLayoutResult>()
+    onNode(hasText("Change 20", substring = true), useUnmergedTree = true).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
+    assertEquals(5, layouts.single().lineCount)
+    assertTrue(layouts.single().hasVisualOverflow)
+    onNodeWithText("Read more").assertExists()
   }
 
   @Test

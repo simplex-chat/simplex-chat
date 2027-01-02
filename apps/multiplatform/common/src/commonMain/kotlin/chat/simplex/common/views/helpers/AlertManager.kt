@@ -27,6 +27,7 @@ import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
 import chat.simplex.common.model.ChatModel
 import chat.simplex.common.model.LocalBadge
@@ -89,6 +90,7 @@ class AlertManager {
     // When false, [text] is rendered as literal text — use for user-controlled content.
     parseHtml: Boolean = true,
     onCopy: (() -> Unit)? = null,
+    textMaxLines: Int = Int.MAX_VALUE,
     buttons: @Composable () -> Unit,
   ) {
     showAlert {
@@ -97,7 +99,7 @@ class AlertManager {
         title = alertTitle(title),
         buttons = {
           if (parseHtml) {
-            AlertContent(text, hostDevice, extraPadding = true, textAlign = textAlign, belowTextContent = belowTextContent, onCopy = onCopy) {
+            AlertContent(text, hostDevice, extraPadding = true, textAlign = textAlign, belowTextContent = belowTextContent, onCopy = onCopy, textMaxLines = textMaxLines) {
               buttons()
             }
           } else {
@@ -480,6 +482,7 @@ private fun AlertContent(
   textAlign: TextAlign = TextAlign.Center,
   belowTextContent: @Composable (() -> Unit) = {},
   onCopy: (() -> Unit)? = null,
+  textMaxLines: Int = Int.MAX_VALUE,
   content: @Composable (() -> Unit)
 ) {
   BoxWithConstraints {
@@ -505,6 +508,8 @@ private fun AlertContent(
                 fontSize = 16.sp,
                 textAlign = textAlign,
                 color = MaterialTheme.colors.secondary,
+                overflow = TextOverflow.Ellipsis,
+                maxLines = textMaxLines,
                 inlineContent = copyIconContent(onCopy)
               )
             }
