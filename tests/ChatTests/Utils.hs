@@ -32,10 +32,12 @@ import Data.String
 import qualified Data.Text as T
 import Data.Time.Clock (NominalDiffTime, addUTCTime, getCurrentTime)
 import Simplex.Chat.Badges (BadgeProof (..), BadgeStatus, LocalBadge (..), ProofPresHeader (..))
-import Simplex.Chat.Controller (ChatConfig (..), ChatController (..), ChatError, ChatEvent (CEvtChatItemUpdated, CEvtNameMoved, CEvtNewChatItems, CEvtSndFileCompleteXFTP, CEvtSndFileError), storeCxt)
+import Simplex.Chat.Controller (ChatConfig (..), ChatController (..), ChatError, ChatEvent (CEvtChatItemUpdated, CEvtNameMoved, CEvtNewChatItems, CEvtSndFileCompleteXFTP, CEvtSndFileError), ChatResponse (CRApiChat), storeCxt)
+import Simplex.Chat.Core (sendChatCmdStr)
 import Simplex.Chat.Library.Commands (maxProfileImageSize)
 import Simplex.Chat.Markdown (viewName)
 import Simplex.Chat.Mobile (chatParseMarkdown, chatParseUri, chatSendCmd, eitherToResult)
+import Simplex.Chat.Messages (NavigationInfo (..))
 import Simplex.Chat.Messages.CIContent (e2eInfoNoPQText, e2eInfoPQText)
 import Simplex.Chat.Protocol
 import Simplex.Chat.Store.Direct (getContact, getContactIdByName, getContactRequest, getContactRequestIdByName)
@@ -1122,6 +1124,18 @@ stableJSON value = stable value
       J.Object o -> concat [if k `elem` memberIdKeys then [s | J.String s <- [v]] else memberIdValues v | (k, v) <- JM.toList o]
       J.Array a -> concatMap memberIdValues $ toList a
       _ -> []
+
+navigationCounts :: TestCC -> String -> IO (Int, Int)
+navigationCounts TestCC {chatController = cc} pagination =
+  sendChatCmdStr cc ("/_get chat " <> pagination) >>= \case
+    Right (CRApiChat _ _ (Just NavigationInfo {afterUnread, afterTotal})) -> pure (afterUnread, afterTotal)
+    r -> fail $ show r
+
+-- Make the item ID the tie-breaker at a page boundary in all chat types.
+tieItemTimestamps :: TestCC -> String -> String -> IO ()
+tieItemTimestamps cc firstId secondId =
+  withCCTransaction cc $ \db ->
+    DB.execute db "UPDATE chat_items SET (created_at, item_ts) = (SELECT created_at, item_ts FROM chat_items WHERE chat_item_id = ?) WHERE chat_item_id = ?" (read firstId :: Int64, read secondId :: Int64)
 
 getItemText :: TestCC -> String -> IO String
 getItemText cc i = do

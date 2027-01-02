@@ -1475,20 +1475,15 @@ getContactNavInfo_ db User {userId} Contact {contactId} afterCI = do
       [Only n] <-
         DB.query
           db
-          [sql|
-            SELECT COUNT(1)
-            FROM (
-              SELECT 1
-              FROM chat_items
-              WHERE user_id = ? AND contact_id = ? AND item_status = ?
-                AND created_at > ?
-              UNION ALL
-              SELECT 1
-              FROM chat_items
-              WHERE user_id = ? AND contact_id = ? AND item_status = ?
-                AND created_at = ? AND chat_item_id > ?
-            ) ci
-          |]
+          [sql|SELECT
+              (SELECT COUNT(1)
+                FROM chat_items
+                WHERE user_id = ? AND contact_id = ? AND item_status = ?
+                  AND created_at > ?) +
+              (SELECT COUNT(1)
+                FROM chat_items
+                WHERE user_id = ? AND contact_id = ? AND item_status = ?
+                  AND created_at = ? AND chat_item_id > ?)|]
           ( (userId, contactId, CISRcvNew, ciCreatedAt afterCI)
               :. (userId, contactId, CISRcvNew, ciCreatedAt afterCI, cChatItemId afterCI)
           )
@@ -1498,20 +1493,15 @@ getContactNavInfo_ db User {userId} Contact {contactId} afterCI = do
       [Only n] <-
         DB.query
           db
-          [sql|
-            SELECT COUNT(1)
-            FROM (
-              SELECT 1
-              FROM chat_items
-              WHERE user_id = ? AND contact_id = ?
-                AND created_at > ?
-              UNION ALL
-              SELECT 1
-              FROM chat_items
-              WHERE user_id = ? AND contact_id = ?
-                AND created_at = ? AND chat_item_id > ?
-            ) ci
-          |]
+          [sql|SELECT
+              (SELECT COUNT(1)
+                FROM chat_items
+                WHERE user_id = ? AND contact_id = ?
+                  AND created_at > ?) +
+              (SELECT COUNT(1)
+                FROM chat_items
+                WHERE user_id = ? AND contact_id = ?
+                  AND created_at = ? AND chat_item_id > ?)|]
           ( (userId, contactId, ciCreatedAt afterCI)
               :. (userId, contactId, ciCreatedAt afterCI, cChatItemId afterCI)
           )
@@ -1842,20 +1832,15 @@ getGroupNavInfo_ db User {userId} GroupInfo {groupId} afterCI = do
       [Only n] <-
         DB.query
           db
-          [sql|
-            SELECT COUNT(1)
-            FROM (
-              SELECT 1
-              FROM chat_items
-              WHERE user_id = ? AND group_id = ? AND item_status = ?
-                AND item_ts > ?
-              UNION ALL
-              SELECT 1
-              FROM chat_items
-              WHERE user_id = ? AND group_id = ? AND item_status = ?
-                AND item_ts = ? AND chat_item_id > ?
-            ) ci
-          |]
+          [sql|SELECT
+              (SELECT COUNT(1)
+                FROM chat_items
+                WHERE user_id = ? AND group_id = ? AND item_status = ?
+                  AND item_ts > ?) +
+              (SELECT COUNT(1)
+                FROM chat_items
+                WHERE user_id = ? AND group_id = ? AND item_status = ?
+                  AND item_ts = ? AND chat_item_id > ?)|]
           ( (userId, groupId, CISRcvNew, chatItemTs afterCI)
               :. (userId, groupId, CISRcvNew, chatItemTs afterCI, cChatItemId afterCI)
           )
@@ -1865,20 +1850,15 @@ getGroupNavInfo_ db User {userId} GroupInfo {groupId} afterCI = do
       [Only n] <-
         DB.query
           db
-          [sql|
-            SELECT COUNT(1)
-            FROM (
-              SELECT 1
-              FROM chat_items
-              WHERE user_id = ? AND group_id = ?
-                AND item_ts > ?
-              UNION ALL
-              SELECT 1
-              FROM chat_items
-              WHERE user_id = ? AND group_id = ?
-                AND item_ts = ? AND chat_item_id > ?
-            ) ci
-          |]
+          [sql|SELECT
+              (SELECT COUNT(1)
+                FROM chat_items
+                WHERE user_id = ? AND group_id = ?
+                  AND item_ts > ?) +
+              (SELECT COUNT(1)
+                FROM chat_items
+                WHERE user_id = ? AND group_id = ?
+                  AND item_ts = ? AND chat_item_id > ?)|]
           ( (userId, groupId, chatItemTs afterCI)
               :. (userId, groupId, chatItemTs afterCI, cChatItemId afterCI)
           )
@@ -2029,20 +2009,15 @@ getLocalNavInfo_ db User {userId} NoteFolder {noteFolderId} afterCI = do
       [Only n] <-
         DB.query
           db
-          [sql|
-            SELECT COUNT(1)
-            FROM (
-              SELECT 1
-              FROM chat_items
-              WHERE user_id = ? AND note_folder_id = ? AND item_status = ?
-                AND created_at > ?
-              UNION ALL
-              SELECT 1
-              FROM chat_items
-              WHERE user_id = ? AND note_folder_id = ? AND item_status = ?
-                AND created_at = ? AND chat_item_id > ?
-            ) ci
-          |]
+          [sql|SELECT
+              (SELECT COUNT(1)
+                FROM chat_items
+                WHERE user_id = ? AND note_folder_id = ? AND item_status = ?
+                  AND created_at > ?) +
+              (SELECT COUNT(1)
+                FROM chat_items
+                WHERE user_id = ? AND note_folder_id = ? AND item_status = ?
+                  AND created_at = ? AND chat_item_id > ?)|]
           ( (userId, noteFolderId, CISRcvNew, ciCreatedAt afterCI)
               :. (userId, noteFolderId, CISRcvNew, ciCreatedAt afterCI, cChatItemId afterCI)
           )
@@ -2052,20 +2027,15 @@ getLocalNavInfo_ db User {userId} NoteFolder {noteFolderId} afterCI = do
       [Only n] <-
         DB.query
           db
-          [sql|
-            SELECT COUNT(1)
-            FROM (
-              SELECT 1
-              FROM chat_items
-              WHERE user_id = ? AND note_folder_id = ?
-                AND created_at > ?
-              UNION ALL
-              SELECT 1
-              FROM chat_items
-              WHERE user_id = ? AND note_folder_id = ?
-                AND created_at = ? AND chat_item_id > ?
-            ) ci
-          |]
+          [sql|SELECT
+              (SELECT COUNT(1)
+                FROM chat_items
+                WHERE user_id = ? AND note_folder_id = ?
+                  AND created_at > ?) +
+              (SELECT COUNT(1)
+                FROM chat_items
+                WHERE user_id = ? AND note_folder_id = ?
+                  AND created_at = ? AND chat_item_id > ?)|]
           ( (userId, noteFolderId, ciCreatedAt afterCI)
               :. (userId, noteFolderId, ciCreatedAt afterCI, cChatItemId afterCI)
           )

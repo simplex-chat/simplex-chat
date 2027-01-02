@@ -718,15 +718,25 @@ testChatPaginationInitial = testChatOpts2 opts aliceProfile bobProfile $ \alice 
   -- All messages are unread for bob, should return area around unread
   bob #$> ("/_get chat #1 initial=2", chat, [(0, "Chat with admins: on"), (0, "connected"), (0, "1"), (0, "2"), (0, "3")])
 
+  navigationCounts bob "#1 initial=2" `shouldReturn` (7, 7)
+
   -- Read next 2 items
   let itemIds = intercalate "," $ map groupItemId [1 .. 2]
   bob #$> ("/_read chat items #1 " <> itemIds, id, "items read for chat")
   bob #$> ("/_get chat #1 initial=2", chat, [(0, "connected"), (0, "1"), (0, "2"), (0, "3"), (0, "4")])
 
+  -- Item 5 has the same timestamp as the last item on the page. Only item 8 is read after it.
+  tieItemTimestamps bob (groupItemId 4) (groupItemId 5)
+  bob #$> ("/_read chat items #1 " <> groupItemId 8, id, "items read for chat")
+  let page = "#1 around=" <> groupItemId 3 <> " count=1"
+  navigationCounts bob page `shouldReturn` (5, 6)
+
   -- Read all items
   bob #$> ("/_read chat #1", id, "ok")
   bob #$> ("/_get chat #1 initial=3", chat, [(0, "8"), (0, "9"), (0, "10")])
   bob #$> ("/_get chat #1 initial=5", chat, [(0, "6"), (0, "7"), (0, "8"), (0, "9"), (0, "10")])
+  navigationCounts bob page `shouldReturn` (0, 6)
+  navigationCounts bob ("#1 around=" <> groupItemId 9 <> " count=1") `shouldReturn` (0, 0)
   where
     opts =
       testOpts
