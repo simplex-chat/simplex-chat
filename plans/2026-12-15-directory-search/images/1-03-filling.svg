@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="430" viewBox="0 0 900 430">
+<rect width="900" height="430" fill="#ffffff"/>
+<text x="20" y="28" font-size="15" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#0a64d6">How a search fills in on a slow network</text>
+<text x="20" y="47" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878">1 s a round trip: the first message at 2.5 s, each later one 1 s after; times at 100 ms are a tenth</text>
+<line x1="200.0" y1="86" x2="200.0" y2="300" stroke="#eef1f5" stroke-width="1"/>
+<text x="200.0" y="80" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" text-anchor="middle" fill="#5d6878">0 s</text>
+<line x1="264.0" y1="86" x2="264.0" y2="300" stroke="#eef1f5" stroke-width="1"/>
+<text x="264.0" y="80" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" text-anchor="middle" fill="#5d6878">1 s</text>
+<line x1="328.0" y1="86" x2="328.0" y2="300" stroke="#eef1f5" stroke-width="1"/>
+<text x="328.0" y="80" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" text-anchor="middle" fill="#5d6878">2 s</text>
+<line x1="392.0" y1="86" x2="392.0" y2="300" stroke="#eef1f5" stroke-width="1"/>
+<text x="392.0" y="80" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" text-anchor="middle" fill="#5d6878">3 s</text>
+<line x1="456.0" y1="86" x2="456.0" y2="300" stroke="#eef1f5" stroke-width="1"/>
+<text x="456.0" y="80" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" text-anchor="middle" fill="#5d6878">4 s</text>
+<line x1="520.0" y1="86" x2="520.0" y2="300" stroke="#eef1f5" stroke-width="1"/>
+<text x="520.0" y="80" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" text-anchor="middle" fill="#5d6878">5 s</text>
+<line x1="584.0" y1="86" x2="584.0" y2="300" stroke="#eef1f5" stroke-width="1"/>
+<text x="584.0" y="80" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" text-anchor="middle" fill="#5d6878">6 s</text>
+<line x1="648.0" y1="86" x2="648.0" y2="300" stroke="#eef1f5" stroke-width="1"/>
+<text x="648.0" y="80" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" text-anchor="middle" fill="#5d6878">7 s</text>
+<line x1="712.0" y1="86" x2="712.0" y2="300" stroke="#eef1f5" stroke-width="1"/>
+<text x="712.0" y="80" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" text-anchor="middle" fill="#5d6878">8 s</text>
+<line x1="776.0" y1="86" x2="776.0" y2="300" stroke="#eef1f5" stroke-width="1"/>
+<text x="776.0" y="80" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" text-anchor="middle" fill="#5d6878">9 s</text>
+<line x1="840.0" y1="86" x2="840.0" y2="300" stroke="#eef1f5" stroke-width="1"/>
+<text x="840.0" y="80" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" text-anchor="middle" fill="#5d6878">10 s</text>
+<rect x="20" y="96" width="860" height="64" rx="6" fill="#e6f0fd" stroke="#0a64d6"/>
+<text x="32" y="118" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#1b2330">Page 1 of the listing</text>
+<text x="32" y="138" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878">6 messages · all 10 at 7.5 s</text>
+<rect x="356.0" y="104" width="8" height="12" rx="1.5" fill="#9aa3ae"/>
+<circle cx="351.0" cy="128" r="3" fill="#0a64d6"/>
+<rect x="420.0" y="104" width="8" height="12" rx="1.5" fill="#9aa3ae"/>
+<circle cx="415.0" cy="128" r="3" fill="#0a64d6"/>
+<circle cx="422.0" cy="128" r="3" fill="#0a64d6"/>
+<rect x="484.0" y="104" width="8" height="12" rx="1.5" fill="#9aa3ae"/>
+<circle cx="479.0" cy="128" r="3" fill="#0a64d6"/>
+<circle cx="486.0" cy="128" r="3" fill="#0a64d6"/>
+<rect x="548.0" y="104" width="8" height="12" rx="1.5" fill="#9aa3ae"/>
+<circle cx="543.0" cy="128" r="3" fill="#0a64d6"/>
+<circle cx="550.0" cy="128" r="3" fill="#0a64d6"/>
+<rect x="612.0" y="104" width="8" height="12" rx="1.5" fill="#9aa3ae"/>
+<circle cx="607.0" cy="128" r="3" fill="#0a64d6"/>
+<circle cx="614.0" cy="128" r="3" fill="#0a64d6"/>
+<rect x="676.0" y="104" width="8" height="12" rx="1.5" fill="#9aa3ae"/>
+<circle cx="671.0" cy="128" r="3" fill="#0a64d6"/>
+<rect x="20" y="168" width="860" height="64" rx="6" fill="#f6f7f9" stroke="#9aa3ae"/>
+<text x="32" y="190" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#1b2330">Page 2 of the listing</text>
+<text x="32" y="210" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878">7 messages · all 10 at 8.5 s</text>
+<rect x="356.0" y="176" width="8" height="12" rx="1.5" fill="#9aa3ae"/>
+<circle cx="351.0" cy="200" r="3" fill="#0a64d6"/>
+<rect x="420.0" y="176" width="8" height="12" rx="1.5" fill="#9aa3ae"/>
+<circle cx="415.0" cy="200" r="3" fill="#0a64d6"/>
+<rect x="484.0" y="176" width="8" height="12" rx="1.5" fill="#9aa3ae"/>
+<circle cx="479.0" cy="200" r="3" fill="#0a64d6"/>
+<circle cx="486.0" cy="200" r="3" fill="#0a64d6"/>
+<rect x="548.0" y="176" width="8" height="12" rx="1.5" fill="#9aa3ae"/>
+<circle cx="543.0" cy="200" r="3" fill="#0a64d6"/>
+<circle cx="550.0" cy="200" r="3" fill="#0a64d6"/>
+<rect x="612.0" y="176" width="8" height="12" rx="1.5" fill="#9aa3ae"/>
+<circle cx="607.0" cy="200" r="3" fill="#0a64d6"/>
+<rect x="676.0" y="176" width="8" height="12" rx="1.5" fill="#9aa3ae"/>
+<circle cx="671.0" cy="200" r="3" fill="#0a64d6"/>
+<circle cx="678.0" cy="200" r="3" fill="#0a64d6"/>
+<rect x="740.0" y="176" width="8" height="12" rx="1.5" fill="#9aa3ae"/>
+<circle cx="735.0" cy="200" r="3" fill="#0a64d6"/>
+<rect x="20" y="240" width="860" height="64" rx="6" fill="#f6f7f9" stroke="#9aa3ae"/>
+<text x="32" y="262" font-size="12" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" font-weight="600" fill="#1b2330">Page 1, thumbnails</text>
+<text x="32" y="282" font-size="11" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878">3 messages · all 10 at 4.5 s</text>
+<rect x="356.0" y="248" width="8" height="12" rx="1.5" fill="#9aa3ae"/>
+<circle cx="351.0" cy="272" r="3" fill="#0a64d6"/>
+<circle cx="358.0" cy="272" r="3" fill="#0a64d6"/>
+<circle cx="365.0" cy="272" r="3" fill="#0a64d6"/>
+<rect x="420.0" y="248" width="8" height="12" rx="1.5" fill="#9aa3ae"/>
+<circle cx="415.0" cy="272" r="3" fill="#0a64d6"/>
+<circle cx="422.0" cy="272" r="3" fill="#0a64d6"/>
+<circle cx="429.0" cy="272" r="3" fill="#0a64d6"/>
+<circle cx="436.0" cy="272" r="3" fill="#0a64d6"/>
+<rect x="484.0" y="248" width="8" height="12" rx="1.5" fill="#9aa3ae"/>
+<circle cx="479.0" cy="272" r="3" fill="#0a64d6"/>
+<circle cx="486.0" cy="272" r="3" fill="#0a64d6"/>
+<circle cx="493.0" cy="272" r="3" fill="#0a64d6"/>
+<rect x="32" y="322" width="8" height="12" rx="1.5" fill="#9aa3ae"/>
+<text x="46" y="332" font-size="11.5" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">a message</text>
+<circle cx="146" cy="328" r="3" fill="#0a64d6"/>
+<text x="156" y="332" font-size="11.5" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#1b2330">an entry shown, when its frame is complete</text>
+<text x="20" y="362" font-size="11.5" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878">Measured on the listing; thumbnails as its pictures cut to 4,000 bytes. 39 of 54 pages take 7 messages.</text>
+<text x="20" y="380" font-size="11.5" font-family="'IBM Plex Sans', 'Liberation Sans', Arial, sans-serif" fill="#5d6878">The app adds each entry to the results of #7939 as it arrives; the page line, with the cursor, comes last.</text>
+</svg>
