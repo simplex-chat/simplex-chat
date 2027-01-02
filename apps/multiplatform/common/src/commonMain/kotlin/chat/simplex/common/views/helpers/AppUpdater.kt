@@ -486,7 +486,7 @@ internal fun showReinstallAlert(channel: AppUpdatesChannel) {
   }
   AlertManager.shared.showAlertDialogButtonsColumn(
     generalGetString(MR.strings.app_check_for_updates_reinstall_title).format(channel.text),
-    text = generalGetString(MR.strings.app_check_for_updates_reinstall_desc).format(link),
+    text = generalGetString(MR.strings.app_check_for_updates_reinstall_desc).format(channel.text),
     buttons = {
       Column {
         val uriHandler = LocalUriHandler.current
@@ -494,7 +494,7 @@ internal fun showReinstallAlert(channel: AppUpdatesChannel) {
           AlertManager.shared.hideAlert()
           uriHandler.openUriCatching(link)
         }) {
-          Text(generalGetString(MR.strings.open_verb), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary)
+          Text(generalGetString(MR.strings.app_check_for_updates_button_download_release).format(channel.text), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary)
         }
         SectionItemView({
           AlertManager.shared.hideAlert()

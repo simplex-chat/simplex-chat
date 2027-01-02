@@ -1196,7 +1196,7 @@ class AppUpdaterTest {
     selectUpdateChannel(AppSource.ALPHA_APKS, AppUpdatesChannel.BETA)
     waitForIdle()
     onNodeWithText("Cannot switch to Beta release").assertExists()
-    press("Open")
+    press("Download Beta release")
     assertEquals(listOf("https://github.com/simplex-chat/simplex-chat/releases"), opened.toList())
     assertEquals(AppUpdatesChannel.INTERNAL, appPrefs.appUpdateChannel.get())
   }
@@ -1405,9 +1405,8 @@ class AppUpdaterTest {
         showReinstallAlert(channel)
         waitForIdle()
         onNodeWithText("Cannot switch to ${channel.text} release").assertExists()
-        onNodeWithText("Android cannot install it over this app.", substring = true).assertExists()
-        onNodeWithText("install it from $link", substring = true).assertExists()
-        press("Open")
+        onNodeWithText("3. Install ${channel.text} release", substring = true).assertExists()
+        press("Download ${channel.text} release")
         assertEquals(listOf(link), opened.toList())
         assertFalse(AlertManager.shared.hasAlertsShown())
       }
