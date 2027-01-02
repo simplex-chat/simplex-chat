@@ -82,7 +82,8 @@ instance FromField LinkReport where fromField = fromTextField_ decodeJSON
   the results of the last send to each server, whether it is to go to SimpleX Chat, and when SimpleX Chat accepted
   it. The field instances of `LinkReport` are those of `UIThemeEntityOverrides` (`Types/UITheme.hs:196-200`).
 - Existing types carry the rest: `ConnLinkContact` (`Types.hs:1950`, `ConnectionLink 'CMContact`, a full or a
-  short link, simplexmq `Agent/Protocol.hs:1718-1720`) has string JSON (lines 1722-1727); `GroupProfile` and
+  short link: its string instance, simplexmq `Agent/Protocol.hs:1708-1713`, parses through the one of
+  `AConnectionLink`, lines 1715-1720) has string JSON (lines 1722-1727); `GroupProfile` and
   `BlockingReason` (`Protocol.hs:1798-1819`) are encoded by the core and decoded by the apps and the bot already;
   `NonEmpty` is an array in JSON and for the generator (`TypeInfo.hs:152-153`). Names follow the neighbours:
   constructors with the type's initials and record fields (`GroupLinkPlan`, `Controller.hs:1224-1233`).
@@ -169,21 +170,22 @@ warning   Cancel                                     editing   form kept
 editing   Send report                                posting   one postLinkReport per server with its links,
                                                                at most maxLinksPerServer; notSent for a
                                                                post not made (section 4)
-posting   every server answered, the switch on       storing   apiSetLinkReport service=on
-posting   every server answered, the switch off,
-          every server took it                       storing   apiSetLinkReport service=off
-posting   every server answered, the switch off,
-          a server did not take it                   failed    fallback alert (D15, D24)
+posting   every server answered                      storing   apiSetLinkReport, service = the switch
 storing   groupInfo, to_service on                   sending   apiSendLinkReport
-storing   groupInfo, to_service off                  sent      alert "Report sent" (D13)
+storing   groupInfo, to_service off,
+          every server took it                       sent      alert "Report sent" (D13)
+storing   groupInfo, to_service off,
+          a server did not take it                   failed    fallback alert (D15, D24)
 storing   error                                      editing   alert "Error sending report" with the error
 failed    Report                                     storing2  apiSetLinkReport service=on
-failed    Cancel                                     storing3  apiSetLinkReport service=off
+failed    Cancel                                     closed    the row reads "Your report"
 storing2  groupInfo                                  sending   apiSendLinkReport
-storing3  groupInfo                                  closed    the row reads "Your report"
+storing2  error                                      closed    alert "Error sending report" with the error;
+                                                               the row reads "Your report"
 sending   groupInfo                                  sent      the alert of this round, ending "and to
                                                                SimpleX Chat."
-sending   error                                      sent      alert "Error sending report" with the error
+sending   error                                      sent      the alert of this round, ending "Not sent to
+                                                               SimpleX Chat:" and the error
 sent      alert dismissed                            closed    the row reads "Your report"
 view      Report again                               posting   the servers that did not take it, all
                                                                their links; then as above, with the stored
@@ -203,7 +205,8 @@ The alerts (D13), from the results of the links posted in this round:
 - Several servers, every one took it: "Report sent", "The report was sent to %d server operators."
 - Several servers, one or more did not: "Error sending report", "The report was sent to %d of %d server
   operators."
-- When the report went to SimpleX Chat in this round, the message ends with "and to SimpleX Chat."; else, under
+- When the report went to SimpleX Chat in this round, the message ends with "and to SimpleX Chat."; when the
+  send failed, with "Not sent to SimpleX Chat:" and the error; else, under
   "Error sending report", the fallback text follows, with the buttons "Report" and "Cancel" (D5, D15). After the
   fallback's "Report": "Report sent", "The report was sent to SimpleX Chat."
 
@@ -228,23 +231,21 @@ sequenceDiagram
     S-->>U: status and page
   end
   Note over U: a ServerReportResult per server, from the page or without a post
+  U->>C: /_set link report, service as the switch, the LinkReport
+  C-->>U: groupInfo with linkReport
   alt the switch on
-    U->>C: /_set link report service=on, the LinkReport
-    C-->>U: groupInfo with linkReport
     U->>C: /_send link report
     C->>B: service request to reportServiceAddress (one-time connection, private routing)
     B-->>C: accepted, or error with a code
     C-->>U: groupInfo with serviceSentAt, or the error
     Note over U: the alert of section 2, ending with and to SimpleX Chat.
   else the switch off, every server took the report
-    U->>C: /_set link report service=off, the LinkReport
-    C-->>U: groupInfo with linkReport
     Note over U: the alert of section 2
   else the switch off, a server did not take the report
     Note over U: the fallback alert of section 2, Report or Cancel
-    U->>C: /_set link report, service=on after Report, service=off after Cancel
-    C-->>U: groupInfo with linkReport
     opt Report
+      U->>C: /_set link report service=on, the same LinkReport
+      C-->>U: groupInfo with linkReport
       U->>C: /_send link report
       C->>B: service request to reportServiceAddress
       B-->>C: accepted, or error with a code
@@ -296,9 +297,9 @@ links=<link>%0A<link>&reason=<spam|content|other>&comment=<comment>
 - The links: the link the person joined through, as the short link of `preparedGroup.connLinkToConnect`
   (`Types.hs:596-603`; `CreatedConnLink`, simplexmq `Agent/Protocol.hs:1687`) when present, else
   `viaGroupLinkUri`; then the links of type `contact`, `group` or `channel` in `groupProfile.shortDescr` and
-  `groupProfile.description`, in the order of the text, each once, without the joined-through link; at most 20
-  distinct links in all, the first in this order, the rest left out with their entries, as the bot refuses a
-  report with more (Q22). The apps read them with the markdown parser they call for every message:
+  `groupProfile.description`, in the order of the text, each once, without the joined-through link; every one of
+  them is posted (D9), and the report to SimpleX Chat holds the first 20 distinct ones (Q22, below). The apps
+  read them with the markdown parser they call for every message:
   `Format.simplexLink(showText, linkType, simplexUri, smpHosts)` (`ChatTypes.swift:6103`; `SimplexLinkType`,
   lines 6183-6188) and `Format.SimplexLink` (`ChatModel.kt:5545`; `SimplexLinkType`, lines 5717-5722), from
   `SimplexLink {linkType, simplexUri, smpHosts}`
@@ -315,8 +316,9 @@ links=<link>%0A<link>&reason=<spam|content|other>&comment=<comment>
   `ep/report-limits`), so a second post to the same host within five minutes, "Report again" for that second
   entry among them, is answered 429: `failed` 429, the alert of section 2 with the page's text and the fallback;
   after five minutes the post is taken, and the third post of a day to a host is the last taken that day.
-- HTTPS on port 443, the port of the operators' web sites (the `[WEB] https` listener, simplexmq
-  `Server/Web.hs:137-138`; the SMP port serves the page too, with SNI, `Server.hs:212-214`), with the system's
+- HTTPS on port 443, the deployment convention for the operators' web sites: the `[WEB] https` port is an ini
+  value without a default (simplexmq `Server/Main.hs:591-595`), the SMP transport's convention is 443
+  (`Server/CLI.hs:450-453`), and the SMP port serves the page too, with SNI (`Server.hs:211-214`); the system's
   certificate trust; the link's server port is not used. A server without port 443 gives `failed` without a
   status.
 - No `Origin`, `Referer` or `Cookie` header; cookies are not stored; redirects are not followed; the request
@@ -407,7 +409,8 @@ Parsed in `chatCommandP` beside `"/_set custom #"` (`Library/Commands.hs:7026`) 
 - `/_send link report #<groupId>` → `CRGroupInfo`. The group is read; without `linkReport`, `throwCmdError "no
   report"`; with `reportServiceAddress` absent, `throwCmdError "report service not configured"`; else
   `sendServiceRequestTo nm user target Nothing Nothing report` (lines 6569-6591; the agent's
-  `serviceRequestTimeout`, 30 s, simplexmq `Agent/Env/SQLite.hs:238`, applies, `Agent.hs:1767`), and the answer's
+  `serviceRequestTimeout`, 30 s, simplexmq `Agent/Env/SQLite.hs:238`, applies, `Agent.hs:1767`), with the stored
+  report's `serverReports` cut to the entries of the first 20 distinct links, in order (Q22), and the answer's
   `type`:
   `accepted` writes `serviceSentAt` (`setGroupLinkReportSent`, section 5) and answers with the group read again;
   `error` gives `throwCmdError ("report not accepted: " <> code)`; anything else `throwCmdError "invalid report
@@ -452,8 +455,10 @@ SimpleX Chat again once accepted. The support bot plan (`plans/2027-01-02-report
 - `reason`: `spam` or `content`; absent for Other, as the page's form.
 - `comment`: up to 1000 characters, possibly empty; the same for every host.
 
-The response is `{"type": "accepted"}` or `{"type": "error", "code": "badRequest"}`. The bot answers `accepted`
-once the report is valid, with at most 20 distinct links; a repeated report is a new report to it.
+The report holds the entries of the first 20 distinct links of the stored report, in their order, since the bot
+refuses a report with more (Q22); the links beyond are posted and shown in the report view, not reported to
+SimpleX Chat. The response is `{"type": "accepted"}` or `{"type": "error", "code": "badRequest"}`. The bot
+answers `accepted` once the report is valid; a repeated report is a new report to it.
 
 ### The stored report
 
@@ -472,8 +477,7 @@ once the report is valid, with at most 20 distinct links; a repeated report is a
   repeat.
 - `report`: the last stored report, a snapshot at report time: the link, the profile and the links as sent,
   not refreshed from the group; a repeat replaces the `ServerReport` of each server posted to again.
-- `toService`: the flag of the last `/_set link report`: the switch, on after the fallback alert's "Report", off
-  after its "Cancel".
+- `toService`: the flag of the last `/_set link report`: the switch, or on after the fallback alert's "Report".
 - `serviceSentAt`: the time SimpleX Chat accepted the report; absent before.
 
 ## 5. Database
@@ -665,6 +669,7 @@ the prepared group's link columns and the group profile already hold the report'
 | The report was sent to %d server operators. | alert, several servers |
 | The report was sent to %d of %d server operators. | alert, several servers, a failure |
 | and to SimpleX Chat. | appended when the report went to SimpleX Chat |
+| Not sent to SimpleX Chat: %@ | appended when the send to SimpleX Chat failed |
 | The report was sent to SimpleX Chat. | alert, after the fallback |
 | Link already blocked | alert title, one server |
 | The server operator has already blocked this link. | alert, one server |
@@ -721,7 +726,8 @@ Core, `describe "link reports"` in `tests/ChatTests/Groups.hs`:
   - `report-repeated`: `/_set link report #<id> service=off {...}` with the failed server's result replaced;
     `reportedAt` unchanged.
 - `send link report to the report service` (R7): the service checks each field of the `LinkReport` as section 4
-  encodes it and answers `accepted`.
+  encodes it and answers `accepted`; a stored report with 21 distinct links reaches it with the entries of the
+  first 20 (Q22).
 - `send link report not accepted`: `{"type": "error", "code": "badRequest"}` gives the command error and no
   `serviceSentAt`.
 - `send link report without a report service`: the error with `reportServiceAddress = Nothing`; the timeout

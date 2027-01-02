@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="720" height="600" viewBox="0 0 720 600" font-family="-apple-system, Helvetica, Arial, sans-serif" font-size="14">
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="656" viewBox="0 0 720 656" font-family="-apple-system, Helvetica, Arial, sans-serif" font-size="14">
   <title>Outcomes by the servers' answers: one server shows its answer, several servers show a count</title>
-  <rect width="720" height="600" fill="#ffffff"/>
+  <rect width="720" height="656" fill="#ffffff"/>
   <text x="360" y="30" text-anchor="middle" font-size="18" fill="#1d1d1f">What the alert says, by the servers' answers (D13, D14, D15)</text>
 
   <g transform="translate(20,56)">
@@ -48,13 +48,21 @@
     <g transform="translate(0,264)">
       <rect x="0" y="0" width="680" height="56" fill="#fff4e5" stroke="#e5e5ea"/>
       <text x="12" y="34" fill="#1d1d1f">one</text>
-      <text x="110" y="24" fill="#1d1d1f">no report page, another status,</text>
-      <text x="110" y="44" fill="#6d6d72">no answer</text>
+      <text x="110" y="24" fill="#1d1d1f">no report page; not sent</text>
+      <text x="110" y="44" fill="#6d6d72">(reachable only via Tor, no proxy)</text>
+      <text x="360" y="24" fill="#1d1d1f">Error sending report</text>
+      <text x="360" y="44" fill="#6d6d72">its text (D24), then the fallback text</text>
+      <text x="560" y="34" fill="#1d1d1f">yes</text>
+    </g>
+    <g transform="translate(0,320)">
+      <rect x="0" y="0" width="680" height="56" fill="#fff4e5" stroke="#e5e5ea"/>
+      <text x="12" y="34" fill="#1d1d1f">one</text>
+      <text x="110" y="24" fill="#1d1d1f">another status, no answer</text>
       <text x="360" y="24" fill="#1d1d1f">Error sending report</text>
       <text x="360" y="44" fill="#6d6d72">the fallback text</text>
       <text x="560" y="34" fill="#1d1d1f">yes</text>
     </g>
-    <g transform="translate(0,320)">
+    <g transform="translate(0,376)">
       <rect x="0" y="0" width="680" height="56" fill="#ffffff" stroke="#e5e5ea"/>
       <text x="12" y="34" fill="#1d1d1f">several</text>
       <text x="110" y="34" fill="#1d1d1f">every server took the report</text>
@@ -62,7 +70,7 @@
       <text x="360" y="44" fill="#6d6d72">The report was sent to N server operators.</text>
       <text x="560" y="34" fill="#1d1d1f">no</text>
     </g>
-    <g transform="translate(0,376)">
+    <g transform="translate(0,432)">
       <rect x="0" y="0" width="680" height="56" fill="#fff4e5" stroke="#e5e5ea"/>
       <text x="12" y="34" fill="#1d1d1f">several</text>
       <text x="110" y="34" fill="#1d1d1f">one or more did not take it</text>
@@ -71,7 +79,7 @@
       <text x="560" y="34" fill="#1d1d1f">yes</text>
     </g>
   </g>
-  <text x="30" y="520" fill="#1d1d1f">With "Also report to SimpleX Chat" on, the report goes to SimpleX Chat after the servers' answers in every</text>
-  <text x="30" y="540" fill="#1d1d1f">case, and the alert ends with "and to SimpleX Chat." After the fallback: "The report was sent to SimpleX Chat."</text>
-  <text x="30" y="572" fill="#6d6d72">Texts in the middle column are the page's own (Web/Reports.hs:370-376), matched by the app (D17).</text>
+  <text x="30" y="576" fill="#1d1d1f">With "Also report to SimpleX Chat" on, the report goes to SimpleX Chat after the servers' answers in every</text>
+  <text x="30" y="596" fill="#1d1d1f">case, and the alert ends with "and to SimpleX Chat." After the fallback: "The report was sent to SimpleX Chat."</text>
+  <text x="30" y="628" fill="#6d6d72">Texts in the middle column are the page's own (Web/Reports.hs:370-376), matched by the app (D17).</text>
 </svg>

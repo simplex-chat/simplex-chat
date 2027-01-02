@@ -128,8 +128,9 @@ What the code shows today: a server's page takes at most 5 links in one post (`m
 `Web/Reports.hs:290-291` on `ep/report-limits`); the report to SimpleX Chat lists every server of the group's
 links, with the links of each, and the bot plan refuses a report beyond its limit.
 - Options:
-  - (a) At most 20 distinct links in the report: the link joined through first, then the description's links
-    in their order; the rest are left out, with their entries; the bot refuses a report with more.
+  - (a) Every link is posted to its server (D9); the report to SimpleX Chat holds the entries of the first 20
+    distinct links, the link joined through first, then the description's links in their order; the links
+    beyond are shown in "Your report" and not reported to SimpleX Chat; the bot refuses a report with more.
   - (b) No limit in the apps; the bot refuses a report beyond its limit, and the person sees "Error sending
-    report" for a group with many links.
+    report" for a group with more than 20 links.
 - Recommendation: (a). The plan builds it unless decided otherwise.

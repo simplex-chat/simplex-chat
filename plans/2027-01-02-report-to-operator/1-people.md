@@ -57,7 +57,8 @@ chats are Q15. Once the group is reported, the row reads "Your report" and opens
 
 The row opens a form, as "Group link" does, that asks what the server's page asks (D2):
 - "Report to servers": the links of the group, one row each. All of them are sent (D9); the links of one
-  server go to that server's page in one post (D8).
+  server go to that server's page in one post (D8). The report to SimpleX Chat names the first 20 of them
+  (Q22).
 - "Reason": a drop-down with "Spam", "Content" and "Other" (D18). Nothing is chosen at first, and "Send report"
   stays disabled until a reason is.
 - "Comment": a text field of up to 1000 characters, the page's limit, with a red footer when it is longer.
@@ -121,7 +122,7 @@ sequenceDiagram
   Note over U: a server reachable only via Tor, without a proxy: not sent, no post
   U->>C: store the report with the group: links, profile, answers, reason, comment, SimpleX Chat off
   C-->>U: the group with its report
-  U->>P: alert Report sent, Link already blocked or Link not found
+  U->>P: the alert of 3.4
   Note over U: the row reads Your report
 ```
 
@@ -133,10 +134,10 @@ sequenceDiagram
   participant U as UI
   participant C as Core
   participant B as Support bot
-  Note over U: the posts of U1, a server did not take the report
+  Note over U: the posts of U1 and the store, SimpleX Chat off, a server did not take the report
   U->>P: alert Error sending report, with Report and Cancel
   alt Report
-    U->>C: store the report with the group, SimpleX Chat on
+    U->>C: store the report again, SimpleX Chat on
     C-->>U: the group with its report
     U->>C: send the stored report
     C->>B: service request, one-time connection, private message routing
@@ -144,8 +145,7 @@ sequenceDiagram
     C-->>U: the group with its report, sent
     U->>P: alert Report sent to SimpleX Chat
   else Cancel
-    U->>C: store the report with the group, SimpleX Chat off
-    C-->>U: the group with its report
+    Note over U: nothing more
   end
   Note over U: the row reads Your report
 ```
@@ -202,7 +202,7 @@ sequenceDiagram
   "Report channel" as the last row of its first section, when the app knows the link the person joined through or
   the description has links, and no report was made. The report's links are the joined-through link, in its short
   form when the app has it, and the address, group and channel links in the group's description; all of them are
-  sent.
+  sent, and the report to SimpleX Chat names the first 20 distinct ones (Q22).
 - R2 (U1; D1, D2, D8, D18): the form asks exactly what the server's page asks: the links, a reason among Spam,
   Content and Other, and a comment of up to 1000 characters. One button sends the links of each server in one
   post to `/report` of that server, as the page's form does, with no Origin header, up to the page's limit of
