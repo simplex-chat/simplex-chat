@@ -59,8 +59,8 @@
   answers per server; the reason; the comment. The server of a link is shown by the link itself. Nothing else.
   2027-01-02, review of the page. The source of the group's information and the server lines are D19.
 - D19. The report is the link the group was joined through, the group's profile without the image, and the array
-  of the results of the reports sent to servers, one entry per link on a server. The type is declared once in the
-  core, and the apps and the bot use it through the generated client types. The message shows the report's profile
-  once and one line per entry, with the server as the app sent it, the link's number and the result. The array
-  field is `serverReports`; the report form's reason and comment are two fields of the report. 2027-01-02,
-  conversation on the report type.
+  of the results of the reports sent to servers, one entry per server with its links and its answer for each
+  link. The type is declared once in the core, and the apps and the bot use it through the generated client types.
+  The message shows the report's profile once and one line per entry, with the server as the app sent it, the
+  links' numbers and the result. The array field is `serverReports`; the report form's reason and comment are two
+  fields of the report. 2027-01-02, conversation on the report type.

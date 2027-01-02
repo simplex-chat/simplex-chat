@@ -58,8 +58,8 @@ updates stop.
   on the line of its result.
 - R3 (U3; D5, D8, D18, D19). A report in the team group is one message: the link the group was joined through and
   the other links of the report as they are, each with its state, and with its group's name when it differs from
-  the report's profile name; the report's profile once; one line per report sent to a server, with the server, the
-  link's number and the result; the reason; the comment. Nothing else.
+  the report's profile name; the report's profile once; one line per report sent to a server, with the server and
+  each link's number with its answer, or the server's failure; the reason; the comment. Nothing else.
 - R4. Withdrawn with D6.
 - R5 (U5; D14). Above 50 reports posted in 24 hours, a report is written to the bot's log and nothing is posted.
   The limit is an option of the bot, 50 by default.
@@ -132,10 +132,10 @@ the generated client types:
     "description": "<welcome message>"
   },
   "serverReports": [
-    {"server": "<server A>", "link": "<link the group was joined through>",
+    {"server": "<server A>", "links": ["<link the group was joined through>", "<link 2>"],
      "result": {"type": "failed", "status": "<HTTP status>"}},
-    {"server": "<server B>", "link": "<link 2>",
-     "result": {"type": "blocked", "reason": "<spam | content>"}}
+    {"server": "<server B>", "links": ["<link 3>"],
+     "result": {"type": "answered", "results": [{"type": "blocked", "reason": "<spam | content>"}]}}
   ],
   "reason": "<spam | content, absent for other>",
   "comment": "<comment>"
@@ -147,7 +147,7 @@ the generated client types:
 ```
 
 `groupProfile` is the group's profile without the image; its short description and welcome message may hold
-further links. `serverReports` has one entry per link reported to a server; `result` is one of `sent`; `blocked`
-with the operator's reason, `spam` or `content`; `notHosted`; `busy`; `failed` with the HTTP status when the server
-answered. `reason` and `comment` are the report form's. An error answer is
-`{"type": "error", "code": "badRequest"}`.
+further links. `serverReports` has one entry per server, with the links reported to it; its `result` is
+`answered`, with one answer per link, `sent`, `blocked` with the operator's reason, `spam` or `content`,
+`notHosted` or `busy`; `noReportPage`; or `failed`, with the HTTP status when the server answered. `reason` and
+`comment` are the report form's. An error answer is `{"type": "error", "code": "badRequest"}`.
