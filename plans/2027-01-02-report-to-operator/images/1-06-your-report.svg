@@ -17,7 +17,7 @@
     <text x="30" y="156" font-size="15" fill="#000">comment</text>
 
     <text x="30" y="204" font-size="12" fill="#6d6d72">REPORT TO SERVERS</text>
-    <rect x="16" y="212" width="268" height="132" rx="10" fill="#fff"/>
+    <rect x="16" y="212" width="268" height="176" rx="10" fill="#fff"/>
     <text x="30" y="240" font-size="15" fill="#000">link</text>
     <text x="270" y="240" text-anchor="end" font-size="15" fill="#8e8e93">sent</text>
     <line x1="30" y1="256" x2="284" y2="256" stroke="#e5e5ea"/>
@@ -26,16 +26,19 @@
     <line x1="30" y1="300" x2="284" y2="300" stroke="#e5e5ea"/>
     <text x="30" y="328" font-size="15" fill="#000">link</text>
     <text x="270" y="328" text-anchor="end" font-size="15" fill="#8e8e93">failed</text>
+    <line x1="30" y1="344" x2="284" y2="344" stroke="#e5e5ea"/>
+    <text x="30" y="372" font-size="15" fill="#000">link</text>
+    <text x="270" y="372" text-anchor="end" font-size="15" fill="#8e8e93">not sent</text>
 
-    <rect x="16" y="368" width="268" height="44" rx="10" fill="#fff"/>
-    <text x="30" y="396" font-size="15" fill="#000">Report to SimpleX Chat</text>
-    <text x="270" y="396" text-anchor="end" font-size="15" fill="#8e8e93">sent</text>
+    <rect x="16" y="412" width="268" height="44" rx="10" fill="#fff"/>
+    <text x="30" y="440" font-size="15" fill="#000">Report to SimpleX Chat</text>
+    <text x="270" y="440" text-anchor="end" font-size="15" fill="#8e8e93">sent</text>
 
-    <rect x="16" y="436" width="268" height="44" rx="10" fill="#fff"/>
-    <text x="150" y="464" text-anchor="middle" font-size="16" fill="#0a84ff">Report again</text>
-    <text x="30" y="502" font-size="12" fill="#6d6d72">Sends the report to the servers that did not</text>
-    <text x="30" y="518" font-size="12" fill="#6d6d72">take it, and to SimpleX Chat when it was not</text>
-    <text x="30" y="534" font-size="12" fill="#6d6d72">sent.</text>
+    <rect x="16" y="480" width="268" height="44" rx="10" fill="#fff"/>
+    <text x="150" y="508" text-anchor="middle" font-size="16" fill="#0a84ff">Report again</text>
+    <text x="30" y="546" font-size="12" fill="#6d6d72">Sends the report to the servers that did not</text>
+    <text x="30" y="562" font-size="12" fill="#6d6d72">take it, and to SimpleX Chat when it was not</text>
+    <text x="30" y="578" font-size="12" fill="#6d6d72">sent.</text>
   </g>
 
   <!-- desktop panel -->
@@ -55,16 +58,18 @@
     <text x="282" y="266" text-anchor="end" font-size="14" fill="#8e8e93">already blocked</text>
     <text x="16" y="300" font-size="15" fill="#1d1d1f">link</text>
     <text x="282" y="300" text-anchor="end" font-size="14" fill="#8e8e93">failed</text>
-    <line x1="10" y1="322" x2="290" y2="322" stroke="#e5e5ea"/>
+    <text x="16" y="334" font-size="15" fill="#1d1d1f">link</text>
+    <text x="282" y="334" text-anchor="end" font-size="14" fill="#8e8e93">not sent</text>
+    <line x1="10" y1="356" x2="290" y2="356" stroke="#e5e5ea"/>
 
-    <text x="16" y="360" font-size="15" fill="#1d1d1f">Report to SimpleX Chat</text>
-    <text x="282" y="360" text-anchor="end" font-size="14" fill="#8e8e93">sent</text>
-    <line x1="10" y1="382" x2="290" y2="382" stroke="#e5e5ea"/>
+    <text x="16" y="394" font-size="15" fill="#1d1d1f">Report to SimpleX Chat</text>
+    <text x="282" y="394" text-anchor="end" font-size="14" fill="#8e8e93">sent</text>
+    <line x1="10" y1="416" x2="290" y2="416" stroke="#e5e5ea"/>
 
-    <text x="16" y="420" font-size="15" fill="#0a84ff">Report again</text>
-    <text x="16" y="448" font-size="12" fill="#8e8e93">Sends the report to the servers that did not</text>
-    <text x="16" y="464" font-size="12" fill="#8e8e93">take it, and to SimpleX Chat when it was not</text>
-    <text x="16" y="480" font-size="12" fill="#8e8e93">sent.</text>
+    <text x="16" y="454" font-size="15" fill="#0a84ff">Report again</text>
+    <text x="16" y="482" font-size="12" fill="#8e8e93">Sends the report to the servers that did not</text>
+    <text x="16" y="498" font-size="12" fill="#8e8e93">take it, and to SimpleX Chat when it was not</text>
+    <text x="16" y="514" font-size="12" fill="#8e8e93">sent.</text>
   </g>
   <text x="360" y="796" text-anchor="middle" font-size="12" fill="#6d6d72">The comment row is absent without a comment; "Report to SimpleX Chat" when the report was not to go there;</text>
   <text x="360" y="812" text-anchor="middle" font-size="12" fill="#6d6d72">"Report again" when every destination took the report.</text>

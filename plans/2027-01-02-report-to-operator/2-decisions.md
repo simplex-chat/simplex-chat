@@ -157,6 +157,14 @@ The user's decisions.
 - Date and place: 2027-01-02, in conversation, on the rendered type.
 - Shapes: R1, R5, R9, R10
 
+### D24. A report not sent to a server
+- Decision: the list of server reports may be empty. A server's answer has a case for a report the app did not
+  send to it, for instance a server reachable only through Tor while the app has no proxy. Such a server counts
+  as one that did not take the report, the report to SimpleX Chat is offered as after a failure, and the report
+  can be sent to the server again once a proxy is set.
+- Date and place: 2027-01-02, in conversation, on the amended type.
+- Shapes: R4, R5, R7, R10
+
 ## The proxy
 
 ### D19 (Q10). iOS 15 and 16 with a SOCKS proxy

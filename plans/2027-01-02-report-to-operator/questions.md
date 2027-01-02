@@ -1,6 +1,6 @@
 # Report a group or channel to its server operator: open questions
 
-Each answer goes to [2-decisions.md](2-decisions.md). Q1 to Q13 and Q16 are answered there: D8 to D23.
+Each answer goes to [2-decisions.md](2-decisions.md). Q1 to Q13 and Q16 are answered there: D8 to D24.
 Line numbers are those of simplex-chat master cbd99fbd8 and simplexmq master ad705f555.
 
 ### Q14. Which component posts to the servers' pages (D1, D8)
@@ -59,6 +59,28 @@ What the code shows today:
   - (a) Business chats follow the row rule: a customer can report the business address from the chat's
     information, as "Report group". Costs nothing beyond the rule.
   - (b) Business chats are excluded: the row is hidden when `businessChat` is set, as the link rows are. One
-    condition in each app; a customer who finds illegal content in a business chat has no report row.
+    condition in each app; a customer has no report row in a business chat.
 - Recommendation: (a), since the customer is the person who sees the content, the page takes the address, and
   nothing else in the plan depends on it.
+
+### Q17. SimpleX Chat after a repeat (D21, D23)
+What the plan has: "Report again" posts to the servers that did not take the report and sends the report to
+SimpleX Chat only while SimpleX Chat has not accepted it, so SimpleX Chat holds the servers' answers as they
+were when it accepted the report.
+- Options:
+  - (a) Once: SimpleX Chat receives each report once; a later answer of a server is in the app's report view
+    only. The support group gets one message per report.
+  - (b) Again: a repeat that changes a server's answer sends the report to SimpleX Chat again, when it was sent
+    there before, with the new answers. The support group gets a second message for the same report; the bot
+    plan takes a repeated report as a new one.
+- Recommendation: (a): the first message already says which servers did not take the report, and a second
+  message for the same group would have to be matched to the first by hand.
+
+### Q18. The fallback alert's "Cancel" (D5, D23)
+What the plan has: the report is stored with the group before the alert, so "Cancel" closes the form and the
+row reads "Your report", from which the report can be sent again.
+- Options:
+  - (a) "Cancel" closes the form.
+  - (b) "Cancel" keeps the form open with "Send report" disabled, as a view of what was sent; the row reads
+    "Your report" once the form is closed.
+- Recommendation: (a): the form's inputs are fixed once sent, and the report view shows them.

@@ -1,8 +1,9 @@
 # Report a group or channel to its server operator: specification
 
 Part 3, for the agents who implement and review. Parts 1 and 2 hold the rules and decisions; the open points are
-Q14 and Q15. Line numbers are those of simplex-chat master cbd99fbd8 and simplexmq master ad705f555; the limits
-of the report page are those of simplexmq branch `ep/report-limits` (d123d558, fork evgeny-simplex/simplexmq).
+Q14, Q15, Q17 and Q18. Line numbers are those of simplex-chat master cbd99fbd8 and simplexmq master ad705f555;
+the limits of the report page are those of simplexmq branch `ep/report-limits` (d123d558, fork
+evgeny-simplex/simplexmq).
 
 ## 1. Types
 
@@ -32,6 +33,7 @@ data LinkReportResult
   | LRNotHosted
   | LRBusy
   | LRFailed {status :: Maybe Int}
+  | LRNotSent
 
 data GroupLinkReport = GroupLinkReport
   { reportedAt :: UTCTime,
@@ -52,8 +54,8 @@ instance FromField LinkReport where fromField = fromTextField_ decodeJSON
 
 - `LinkReport`: the report to SimpleX Chat (D21, D22): `link`, the link the person joined through, as the core
   keeps it (`viaGroupLinkUri :: Maybe ConnReqContact`, `Types.hs:541`); `profile`, the group's profile with `image`
-  set to `Nothing` (`GroupProfile`, lines 921-932); `serverReports`, one per server posted to; `reason` and
-  `comment`, what the form sent to the servers, `reason` `Nothing` for Other.
+  set to `Nothing` (`GroupProfile`, lines 921-932); `serverReports`, one per server of the links, a list that may
+  be empty (D24); `reason` and `comment`, what the form sent to the servers, `reason` `Nothing` for Other.
 - `ServerReport`: one post to one server (D8, D21): the links it carried, in the order of the post, and one result
   per link in the same order, as the page's results list is ordered (`responsesPage`, simplexmq
   `Web/Reports.hs:359-364`; `processReport`, lines 584-585, called at 346-348). A request without a readable
@@ -61,9 +63,11 @@ instance FromField LinkReport where fromField = fromTextField_ decodeJSON
   simplexmq `Transport/Client.hs:71-75`, string JSON at lines 104-109): the apps have the link's hosts from the
   markdown parser and not its `SMPServer`, which also names the key hash (section 4).
 - `LinkReportResult`: the page's answers `RRAccepted`, `RRBlocked reason`, `RRNotHosted` and `RRBusy`
-  (`Web/Reports.hs:354-358, 365-369`) and, for a request without per-link answers, the HTTP status, or `Nothing`
-  without a response. The payloads are record fields because the client type generator reads field names
-  (`bots/src/API/TypeInfo.hs:141-142`). The options are `taggedObjectJSON`, as the store's wire types
+  (`Web/Reports.hs:354-358, 365-369`); for a request without per-link answers, the HTTP status, or `Nothing`
+  without a response; `LRNotSent` for a link the app did not post (D24): a server with onion hosts only while
+  no SOCKS proxy is applied, or a link beyond `maxLinksPerServer`. The payloads are record fields because the
+  client type generator reads field names (`bots/src/API/TypeInfo.hs:141-142`). The options are
+  `taggedObjectJSON`, as the store's wire types
   (`StoreServiceCommand`, `StoreService.hs:255`), because `sumTypeJSON` differs by platform (simplexmq
   `Parsers.hs:100-104`) and the report crosses the network.
 - `GroupLinkReport`: the group's report as the core stores it (D23): the time of the first send, the report with
@@ -161,13 +165,14 @@ editing   Send report, iOS 15 or 16 with a proxy     warning   alert of D19: Sen
 warning   Send                                       posting   as below, without the proxy
 warning   Cancel                                     editing   form kept
 editing   Send report                                posting   one postLinkReport per server with its links,
-                                                               at most maxLinksPerServer of them
+                                                               at most maxLinksPerServer; notSent for the
+                                                               links not posted (section 4)
 posting   every server answered                      storing   apiSetLinkReport, to_service = the switch
 storing   groupInfo, every link sent/blocked/
           notHosted, to_service off                  sent      alert "Report sent" (D13)
 storing   groupInfo, to_service on                   sending   apiSendLinkReport
-storing   groupInfo, a link busy or failed,
-          to_service off                             failed    fallback alert (D15)
+storing   groupInfo, a link busy, failed or
+          notSent, to_service off                    failed    fallback alert (D15, D24)
 storing   error                                      editing   alert "Error sending report" with the error
 failed    Report                                     storing2  apiSetLinkReport, to_service = on
 failed    Cancel                                     closed    the row reads "Your report"
@@ -176,8 +181,8 @@ sending   groupInfo                                  sent      the alert of this
                                                                SimpleX Chat."
 sending   error                                      sent      alert "Error sending report" with the error
 sent      alert dismissed                            closed    the row reads "Your report"
-view      Report again                               posting   the servers with a busy or failed link,
-                                                               those links; then as above, with the stored
+view      Report again                               posting   the servers with a busy, failed or notSent
+                                                               link, those links; then as above, with the stored
                                                                to_service, and apiSendLinkReport only while
                                                                serviceSentAt is absent
 ```
@@ -188,7 +193,8 @@ The alerts (D13), from the results of the links posted in this round:
 - One server, every link not hosted: "Link not found", "This link does not exist on this server."
 - One server, answers of several kinds: "Report sent", one line per link.
 - One server that did not take the report: "Error sending report", the page's text for a limit or a busy
-  answer.
+  answer, or, for a server the app did not post to, "This server is reachable only via Tor. Set a SOCKS proxy
+  to send the report to it."
 - Several servers, every one took it: "Report sent", "The report was sent to %d server operators."
 - Several servers, one or more did not: "Error sending report", "The report was sent to %d of %d server
   operators."
@@ -197,7 +203,7 @@ The alerts (D13), from the results of the links posted in this round:
   fallback's "Report": "Report sent", "The report was sent to SimpleX Chat."
 
 A server took the report when every link it was sent is `sent`, `blocked` or `notHosted`; a server did not take
-it when a link is `busy` or `failed` (D14, D15).
+it when a link is `busy`, `failed` or `notSent` (D14, D15, D24).
 
 ## 3. Flows
 
@@ -210,11 +216,11 @@ sequenceDiagram
   U->>C: /_get chat #id (existing): groupInfo with viaGroupLinkUri, linkReport, preparedGroup, groupProfile
   U->>C: parseSimpleXMarkdown (existing FFI): links and hosts of the description
   Note over U: links, one host each; preset by serverDomains; the form, or the report view
-  loop each server (Report again: each server with a busy or failed link)
+  loop each server with a host to post to (Report again: each server with a busy, failed or notSent link)
     U->>S: POST https://host/report (no Origin, via the SOCKS proxy when set)
     S-->>U: status and page
   end
-  Note over U: one LinkReportResult per link, read from the page; Report again: results replaced
+  Note over U: one LinkReportResult per link from the page, notSent for links not posted; Report again: replaced
   U->>C: /_set link report #id service=on|off <LinkReport>
   C-->>U: groupInfo with linkReport
   alt to SimpleX Chat: the switch on, or Report pressed in the fallback alert
@@ -252,9 +258,10 @@ links=<link>%0A<link>&reason=<spam|content|other>&comment=<comment>
 - The host of a link: `smpHosts` holds every host of the link's server (`uriHosts`, `Markdown.hs:584, 593`);
   the request goes to the first host that does not end in `.onion` (the core's `THDomainName`, simplexmq
   `Transport/Client.hs:71-75`), as `hostFromRelayLink` takes a host (`ChannelRelaysView.swift:161-171`;
-  `ChannelRelaysView.kt:209-221`). A link with only onion hosts is not posted and is in no `ServerReport`.
+  `ChannelRelaysView.kt:209-221`); with onion hosts only, to the first host, through the SOCKS proxy when one is
+  set and applied (below), else the link is not posted and its result is `notSent` under that host (D24).
 - One request per host, with that host's links, one per line, at most `maxLinksPerServer` of them in the order
-  above; a host's further links are not posted and are in no `ServerReport`. The page takes one report per
+  above; a host's further links are not posted and have the result `notSent`. The page takes one report per
   address in five minutes and three a day (`maxAddressReports`, `maxAddressReportsDay`, `allowReport`,
   `Web/Reports.hs:308-318, 589-599` on `ep/report-limits`), so a second request to the same host is answered 429.
 - HTTPS, default port, system certificate trust; the link's server port is not used.
@@ -271,7 +278,8 @@ links=<link>%0A<link>&reason=<spam|content|other>&comment=<comment>
   password, as `getLinkPreview` does (`LinkPreviews.kt:61-90`), so that Tor gives it its own circuit. iOS applies
   the proxy with `URLSessionConfiguration.proxyConfigurations` (iOS 17 and later; the app's deployment target
   is 15.0, `SimpleX.xcodeproj/project.pbxproj:2399`); on iOS 15 and 16 with a proxy set, the form shows the
-  warning of D19 and, on "Send", posts without the proxy. Kotlin uses `URL.openConnection(proxy)` with the
+  warning of D19 and, on "Send", posts without the proxy, so a link with onion hosts only is `notSent`. Kotlin
+  uses `URL.openConnection(proxy)` with the
   `Authenticator` gate of `getLinkPreview` (lines 48-90 and 124).
 - The iOS app makes no HTTP request today (no `URLSession` under `apps/ios`; link previews use
   `LPMetadataProvider`, `ImageUtils.swift:461`); the desktop updater's OkHttp client uses the SOCKS proxy
@@ -325,6 +333,7 @@ link: `<span class="reports-link">` with the link, HTML-escaped by `escapeHtml` 
 | 503 | any | `busy` |
 | any other status | | `failed` with the status |
 | transport error, timeout | | `failed` without a status |
+| not posted | | `notSent` |
 
 The texts are matched as substrings of the decoded body; the reason is `spam` for the text ending in `Spam.` and
 `content` for the other; the link of a `<li>` is unescaped before it is matched to a sent link. The page's text
@@ -363,7 +372,8 @@ SimpleX Chat again once accepted. The support bot plan (`plans/2027-01-02-report
       "links": ["<link>", "<link>"],
       "results": [{"type": "sent"}, {"type": "blocked", "reason": "spam"}]
     },
-    {"host": "<host>", "links": ["<link>"], "results": [{"type": "failed", "status": 429}]}
+    {"host": "<host>", "links": ["<link>"], "results": [{"type": "failed", "status": 429}]},
+    {"host": "<host>", "links": ["<link>"], "results": [{"type": "notSent"}]}
   ],
   "reason": "content",
   "comment": "<comment>"
@@ -373,11 +383,11 @@ SimpleX Chat again once accepted. The support bot plan (`plans/2027-01-02-report
 - `link`: the link the person joined through, the full link (`viaGroupLinkUri`).
 - `profile`: the profile as the apps hold it, without `image`; its `shortDescr` and `description` carry the
   description's links.
-- `serverReports`: one per host posted to, in the order of the links: the host the request went to, the links as
-  posted and one result per link in the same order, `{"type": "sent"}`, `{"type": "blocked", "reason": "spam" |
-  "content"}`, `{"type": "notHosted"}`, `{"type": "busy"}` or `{"type": "failed", "status": <status>}` (`status`
-  absent without a response). A link a server did not have stays with `notHosted`, and a limit answer with
-  `failed` and 429 (D14, D15).
+- `serverReports`: one per host, in the order of the links: the host the request went to, or would go to, the
+  links and one result per link in the same order, `{"type": "sent"}`, `{"type": "blocked", "reason": "spam" |
+  "content"}`, `{"type": "notHosted"}`, `{"type": "busy"}`, `{"type": "failed", "status": <status>}` (`status`
+  absent without a response) or `{"type": "notSent"}`. A link a server did not have stays with `notHosted`, a
+  limit answer with `failed` and 429, and a link not posted with `notSent` (D14, D15, D24).
 - `reason`: `spam` or `content`; absent for Other, as the page's form.
 - `comment`: up to 1000 characters, possibly empty; the same for every host.
 
@@ -495,12 +505,16 @@ the prepared group's link columns and the group profile already hold the report'
   first section with the row "‹Reason› · ‹time›" (`localTimestamp`, `ChatItemInfoView.swift:652`, of
   `reportedAt`) and, when the comment is not empty, the comment's row; the section "Report to servers" with one
   row per link of each `ServerReport`, the link's text and, at the trailing edge in `theme.colors.secondary`,
-  its result's word: "sent", "already blocked", "not found", "not accepted now", "failed"; when `toService`, the
-  section with the row "Report to SimpleX Chat" and "sent" or "not sent"; when a link is `busy` or `failed`, or
-  `toService` without `serviceSentAt`, the section with the button "Report again" and the footer "Sends the
-  report to the servers that did not take it, and to SimpleX Chat when it was not sent." "Report again" calls
-  `sendLinkReport(servers:)` with the servers that have a `busy` or `failed` link and those links; the view
-  shows the group's `linkReport` as the model holds it, so it is current after each answer.
+  its result's word: "sent", "already blocked", "not found", "not accepted now", "failed", "not sent"; when
+  `toService`, the section with the row "Report to SimpleX Chat" and "sent" or "not sent"; when a link is `busy`,
+  `failed` or `notSent`, or `toService` without `serviceSentAt`, the section with the button "Report again" and
+  the footer "Sends the report to the servers that did not take it, and to SimpleX Chat when it was not sent."
+  "Report again" calls `sendLinkReport(servers:)` with the servers that have a `busy`, `failed` or `notSent` link
+  and those links; the view shows the group's `linkReport` as the model holds it, so it is current after each
+  answer. The layout is that of the relay reports branch's report view (fork `ep/relay-operator-reports`,
+  `ChannelReportView.swift:10-46`: the first row with the reason and the time, the text, one row per
+  destination with its status, a footer, and "Report again" in its own section), and the row's change of label
+  after a report is that of its information view (`GroupChatInfoView.swift` on that branch, lines 784-786).
 - Previews: `ReportGroupLinksView_Previews` (the form with two hosts), `LinkReportView_Previews` (the view with
   a sent, a blocked and a failed link, and "Report again") and `GroupChatInfoView_Report_Previews` (the view of
   `previewGroup(.member)`, line 1300, with `viaGroupLinkUri` set, and the same with `linkReport` set), added to
@@ -600,7 +614,9 @@ the prepared group's link columns and the group profile already hold the report'
 | %@ · %@ | the report view's first row: reason, time |
 | Report to SimpleX Chat | report view row |
 | sent | a link's or SimpleX Chat's result |
-| not sent | SimpleX Chat's result |
+| not sent | a link's or SimpleX Chat's result |
+| %@: not sent | a link's line |
+| This server is reachable only via Tor. Set a SOCKS proxy to send the report to it. | alert, one server not posted to |
 | already blocked | a link's result |
 | not found | a link's result |
 | not accepted now | a link's result |
@@ -624,9 +640,9 @@ Core, `describe "link reports"` in `tests/ChatTests/Groups.hs`:
   - `channel-joined-via-link`: the same for a channel without description links (`memberJoinChannel`,
     `Groups.hs:12664-12702`).
   - `group-without-link`: alice's own group; `/_get chat #<id> count=0` with no `viaGroupLinkUri`.
-  - `report-stored`: bob's `/_set link report #<id> service=on {...}` with a sent, a blocked, a not-hosted and a
-    failed result; the answer's `linkReport` with `reportedAt` and `toService`; `/_get chat #<id> count=0` after
-    it.
+  - `report-stored`: bob's `/_set link report #<id> service=on {...}` with a sent, a blocked, a not-hosted, a
+    failed and a not-sent result; the answer's `linkReport` with `reportedAt` and `toService`;
+    `/_get chat #<id> count=0` after it.
   - `report-sent`: `/_send link report #<id>` answered `accepted` by a third client started with
     `/_start main=on snd_files=on service_requests=on`, whose address is `reportServiceAddress` of bob's config,
     as `testServiceRequestResponse` does (`tests/ChatTests/Direct.hs:2380-2400`); the answer's `serviceSentAt`.
@@ -655,7 +671,9 @@ iOS (`SimpleX Unit Tests`, `RecordedCore.replay`, `RecordedCore.swift:16-49`) an
   (Kotlin) is the SOCKS proxy with random credentials under `isolate`; on iOS 15 and 16 the warning of D19 is
   shown, "Cancel" posts nothing, "Send" posts without the proxy.
 - R4: each body of section 4 gives the `LinkReportResult` of its row, for one link and for a list page, with the
-  link unescaped; one host gives the alert of section 2 for its answers; two hosts give the summary.
+  link unescaped; one host gives the alert of section 2 for its answers; two hosts give the summary; a server
+  with onion hosts only gets `notSent` without a request while no proxy is applied, and is posted to through
+  the proxy when one is; a host's links beyond `maxLinksPerServer` get `notSent`.
 - R5: a host that did not take the report shows the fallback alert with the page's text, the decided text and
   the buttons "Report" and "Cancel"; "Report" sends `/_set link report` with `service=on` and `/_send link
   report`, then "Report sent"; "Cancel" closes the form, and the row reads "Your report".
@@ -667,7 +685,8 @@ iOS (`SimpleX Unit Tests`, `RecordedCore.replay`, `RecordedCore.swift:16-49`) an
   `instanceFollowRedirects` is false).
 - R9: `report-stored` renders the report view with the reason, the time, the comment, each link with its result
   and "Report to SimpleX Chat" with "not sent"; `report-sent` with "sent"; the form is not reachable.
-- R10: "Report again" is shown for `report-stored` and posts only the failed server's links; the answers give
+- R10: "Report again" is shown for `report-stored` and posts only the failed and not-sent servers' links, the
+  onion host among them once a proxy is set; the answers give
   `/_set link report` with the stored flag and the replaced results, then `/_send link report` while
   `serviceSentAt` is absent; the view shows the new results; the button is absent when every link is `sent`,
   `blocked` or `notHosted` and SimpleX Chat is sent or not a destination.
