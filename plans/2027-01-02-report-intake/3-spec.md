@@ -55,10 +55,11 @@ The store service is the existing user of this path: it starts with service requ
 The wire type is the core's `LinkReport`, declared in the app plan (`plans/2027-01-02-report-to-operator/3-spec.md`
 at `d5818de2b`, section 1, lines 14-35, with one entry per link on a server): the link the group was joined
 through, the group's profile without the image, the results of the reports sent to servers, and the report form's
-reason and comment. By the user's instruction after that commit, an entry of the array `serverReports` is one
-server with its links and its answer for each link, as the server's results page lists them (simplexmq
-`Simplex/Messaging/Server/Web/Reports.hs:354-376`), and `reason` and `comment` are fields of the report; the app
-plan's declaration follows it, and the names below are aligned with its commit. The type is generated into
+reason and comment. By the user's instruction after that commit, an entry of the array `serverReports`, which may
+be empty, is one server with its links and either its answer for each link, as the server's results page lists
+them (simplexmq `Simplex/Messaging/Server/Web/Reports.hs:354-376`), or one result for the server: no report page,
+not sent, or failed with the HTTP status when there was one; `reason` and `comment` are fields of the report. The
+app plan's declaration follows it, and the names below are aligned with its commit. The type is generated into
 `@simplex-chat/types` with the other core types (`types.ts:2`; the docs entries of the app plan's section 1, lines
 81-94), so the bot imports it as `T.LinkReport`:
 
@@ -67,7 +68,7 @@ T.LinkReport          {link: string, groupProfile: T.GroupProfile, serverReports
                        reason?: T.BlockingReason, comment: string}
 T.ServerReport        {server: string, links: string[], result: T.ServerReportResult}
 T.ServerReportResult  {type: "answered", results: T.LinkReportResult[]} | {type: "noReportPage"}
-                      | {type: "failed", status?: number}
+                      | {type: "notSent"} | {type: "failed", status?: number}
 T.LinkReportResult    {type: "sent"} | {type: "blocked", reason: T.BlockingReason} | {type: "notHosted"}
                       | {type: "busy"}
 ```
@@ -224,7 +225,7 @@ daily limit is accepted (R5).
 Checks, in this order, in `decodeLinkReport(requestData) -> T.LinkReport | "badRequest"`: the object has `link` a
 non-empty string, `groupProfile` an object with `displayName` and `fullName` strings, `serverReports` an array of
 `{server, links, result}` with `server` a non-empty string, `links` a non-empty array of non-empty strings and a
-`result` of the three types, with as many `results` as `links` for `answered`, `comment` a string, and `reason`
+`result` of the four types, with as many `results` as `links` for `answered`, `comment` a string, and `reason`
 absent or `spam` or `content`, else `badRequest`; the distinct links, `link` included, are at most
 `maxReportLinks`, else `badRequest`; `comment.length <= maxReportCommentLength`, else `badRequest`. The strings of
 the links are passed to the core as they are (`apiConnectPlan` takes the link as a string, `api.ts:741`); a string
@@ -260,7 +261,7 @@ gains the `priority` argument of `apiSendTextMessage` (`api.ts:472-474`; `Compos
 ...
 <name>: <full name>; <short description>; welcome: <welcome message>
 <server>: <number> <sent | blocked: <spam | content> | not hosted | busy>, <number> <answer>, ...
-<server> (<numbers of its links>): <no report page | failed <status> | failed>
+<server> (<numbers of its links>): <no report page | not sent | failed <status> | failed>
 ...
 reason: <spam | content | none> · comment: `<comment, backticks removed, on one line>`
 ```
@@ -274,8 +275,8 @@ reason: <spam | content | none> · comment: `<comment, backticks removed, on one
 - The profile line is the report's `groupProfile`: `displayName`, and `fullName`, `shortDescr` and `description`
   when present, without the image.
 - One line per entry of `serverReports`: its `server` as the app sent it, then, for `answered`, each of its links'
-  numbers with its answer, in the order of `links`; for `noReportPage` and `failed`, its links' numbers and the
-  result, `failed` without a status when the server gave no response.
+  numbers with its answer, in the order of `links`; for `noReportPage`, `notSent` and `failed`, its links' numbers
+  and the result, `failed` without a status when the server gave no response.
 - The last line holds `reason`, `none` when absent, and the comment in backticks with backticks removed and line
   breaks replaced by spaces, as the cards escape markdown (`src/cards.ts:35-37`); an empty comment gives
   `comment: none`.
@@ -363,19 +364,19 @@ Step 2, the bot:
 `bot.test.ts`, vitest with the mocks of `vitest.config.ts:9-14`, run by `npm test` in the image build
 (`scripts/support-bot/Dockerfile:121`):
 
-- R1, R6: a valid report with three links on two servers is decoded; an object without `link`, one without
-  `groupProfile`, one whose `serverReports` is not an array, an entry without `server`, an entry with empty
-  `links`, an entry whose `result` has another type, an `answered` entry with fewer `results` than `links`, a
-  report with 21 distinct links, a comment of 1001 characters and a `reason` outside `spam` and `content` are
-  answered `badRequest`; an unknown field is ignored; the answer is sent with `apiSendServiceResponse` before
-  `apiConnectPlan` is called.
+- R1, R6: a valid report with three links on two servers, and one with an empty `serverReports`, are decoded; an
+  object without `link`, one without `groupProfile`, one whose `serverReports` is not an array, an entry without
+  `server`, an entry with empty `links`, an entry whose `result` has another type, an `answered` entry with fewer
+  `results` than `links`, a report with 21 distinct links, a comment of 1001 characters and a `reason` outside
+  `spam` and `content` are answered `badRequest`; an unknown field is ignored; the answer is sent with
+  `apiSendServiceResponse` before `apiConnectPlan` is called.
 - R3: the message numbers the report's link first and the other distinct links in the order of the entries and
   of their links, each with its state; a link whose read profile name differs from the report's profile name
   carries its name, and one with the same name does not; the profile line holds the name, full name, short
   description and welcome message of the report's profile; each entry's line has its server and, for `answered`,
-  each link's number with its answer for each of the four answers, or its links' numbers with `no report page` or
-  with `failed` with and without a status; the reason, `none` when absent, and the comment close the message; the
-  message holds no other line.
+  each link's number with its answer for each of the four answers, or its links' numbers with `no report page`,
+  `not sent` or `failed` with and without a status; a report with an empty `serverReports` has no server line; the
+  reason, `none` when absent, and the comment close the message; the message holds no other line.
 - R5: `countReport` answers within the limit up to the limit, over it afterwards, within it again after 24 hours,
   and always within it for the limit 0; an over-limit report is written to the log with its mark, no link is read,
   and nothing is sent.
