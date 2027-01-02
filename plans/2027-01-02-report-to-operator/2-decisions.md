@@ -133,10 +133,29 @@ The user's decisions.
 
 ### D21. The structure of the report to SimpleX Chat
 - Decision: the report holds the link the group or channel was joined through, the group's or channel's profile,
-  which carries its other links, and the array of the results of the reports sent to the servers. Its type is one
-  declaration shared by the apps and the bot.
-- Date and place: 2027-01-02, in conversation, after the review of the reworked plan.
+  which carries its other links, and the array of the results of the reports sent to the servers, named
+  `serverReports` so that a list of relay reports can be added later. One entry stands for one server, with the
+  links posted to it, since the links of a server go in one post. Its type is one declaration shared by the apps
+  and the bot.
+- Date and place: 2027-01-02, in conversation, after the review of the reworked plan and on the rendered type.
 - Shapes: R7
+
+### D22 (Q16). The reason and the comment travel in the report
+- Decision: the report to SimpleX Chat carries the reason and the comment the form sent to the servers, as two
+  fields of the type.
+- Date and place: 2027-01-02, in conversation, on the rendered type.
+- Shapes: R7
+
+## The report kept in the app
+
+### D23. One report per group, shown as "Your report", repeated to the destinations that did not take it
+- Decision: the app keeps track of the report made for a group or channel, so that a second report of it is not
+  sent, and shows it: the row "Report group" or "Report channel" becomes "Your report". A report that some
+  destinations did not take can be sent again to those destinations. The report view is designed from the
+  current code, with the user experience of the paused pull request on reports to chat relays as material; that
+  pull request is reworked after this plan, and reports to relays will go through this view.
+- Date and place: 2027-01-02, in conversation, on the rendered type.
+- Shapes: R1, R5, R9, R10
 
 ## The proxy
 

@@ -24,7 +24,13 @@ browser. Most people leave the group instead, and the operator never learns of t
 - U5. A person who routes the app through a SOCKS proxy or Tor: the report reaches the operators through that
   proxy, except on iOS 15 and 16 after a warning they accept.
 - U6. SimpleX Chat's team, in its support group: sees one message per report, with the link joined through, the
-  group's profile and each server's answer to each link (the support bot plan shows it).
+  group's profile, each server's answer to each link, the reason and the comment (the support bot plan shows
+  it).
+- U7. A person who reported a group or channel, later: opens "Your report" from the group's information and sees
+  the reason, the time, the comment and what each server and SimpleX Chat answered; the group cannot be
+  reported a second time.
+- U8. The same person, when a server or SimpleX Chat did not take the report: sends the report again to those
+  alone.
 
 ## 3. Product surface
 
@@ -42,7 +48,7 @@ the same conditions.
 
 The view gets one row, "Report group" or "Report channel", as the last row of that section (D12), when the app
 knows the link the person joined through, or the description has address, group or channel links (D11). Business
-chats are Q15.
+chats are Q15. Once the group is reported, the row reads "Your report" and opens the report view of 3.5 (D23).
 
 ![The information view with the report row](images/1-02-group-info-report-row.svg)
 
@@ -69,7 +75,7 @@ One alert ends the report (D13):
   of them did.
 
 "Error sending report" offers the report to SimpleX Chat with the text of D5 and the buttons "Report" and
-"Cancel" (D5, D15).
+"Cancel" (D5, D15), unless the report went to SimpleX Chat already.
 
 ![The fallback alert](images/1-04-fallback-alert.svg)
 
@@ -77,6 +83,20 @@ One alert ends the report (D13):
 
 On iOS 15 and 16 with a SOCKS proxy set, "Send report" first shows the warning of D19, "SOCKS proxy not used",
 with "Send" and "Cancel".
+
+### 3.5 Your report
+
+The app keeps one report per group, with the servers' answers, and shows it under "Your report" (D23):
+- the reason and the time of the report, and the comment when there is one;
+- "Report to servers": the links, one row each, with the server's answer: "sent", "already blocked", "not found",
+  "not accepted now" or "failed";
+- "Report to SimpleX Chat", with "sent" or "not sent", when the report was to go there: the switch was on, or
+  the person chose "Report" in the alert;
+- "Report again", when a server or SimpleX Chat did not take the report: the report goes once more to those
+  alone, with the same alerts as the first time, and the view shows the new answers. A server that took the
+  report is not asked again, and SimpleX Chat receives each report once.
+
+![Your report](images/1-06-your-report.svg)
 
 ## 4. Flows
 
@@ -88,7 +108,7 @@ sequenceDiagram
   participant S as Each server: /report
   participant B as SimpleX Chat's bot
   P->>U: Report group
-  U->>C: the group (existing): joined-through link, profile
+  U->>C: the group (existing): joined-through link, profile, the stored report
   U->>C: parse the description (existing): its links and their servers
   U->>P: form: links, reason, comment, Send report
   P->>U: Send report
@@ -96,28 +116,37 @@ sequenceDiagram
     U->>S: POST /report (through the SOCKS proxy, when set)
     S-->>U: accepted, already blocked, not on this server, 429, 503, or no answer
   end
+  U->>C: store the report with the group: links, profile, each server's answers, reason, comment
   alt every server took the report
     U->>P: Report sent: the answer, or the number of servers
   else a server did not take it
     U->>P: Error sending report, Report / Cancel
     P->>U: Report
-    U->>C: the report: joined-through link, profile, each link with its server and answer
+    U->>C: send the stored report
     C->>B: service request (one-time connection, private message routing)
     B-->>C: accepted
     C-->>U: ok
     U->>P: Report sent
   end
   opt Also report to SimpleX Chat is on
-    U->>C: the same, after the servers' answers
+    U->>C: send the stored report, after the servers' answers
   end
+  Note over P,U: the row reads "Your report"
+  P->>U: Your report, Report again
+  loop each server that did not take it
+    U->>S: POST /report, that server's links
+  end
+  U->>C: store the report with the new answers; send it when SimpleX Chat has not taken it
+  U->>P: the alerts above; the view with the new answers
 ```
 
 ## 5. Principles and rules
 
 - R1 (U1; D1, D3, D8, D9, D11, D12): the information view of a group or channel has the row "Report group" or
   "Report channel" as the last row of its first section, when the app knows the link the person joined through or
-  the description has links. The report's links are the joined-through link, in its short form when the app has
-  it, and the address, group and channel links in the group's description; all of them are sent.
+  the description has links, and no report was made. The report's links are the joined-through link, in its short
+  form when the app has it, and the address, group and channel links in the group's description; all of them are
+  sent.
 - R2 (U1; D1, D2, D8, D18): the form asks exactly what the server's page asks: the links, a reason among Spam,
   Content and Other, and a comment of up to 1000 characters. One button sends the links of each server in one
   post to `/report` of that server, as the page's form does, with no Origin header, up to the page's limit of
@@ -130,31 +159,39 @@ sequenceDiagram
   accepted now. With several, the alert says how many servers took the report. A server that gives any other
   answer, or none, or has no report page, did not take the report.
 - R5 (U2; D5, D15, D16): when a server did not take the report, whichever operator runs it, the alert "Error
-  sending report" shows the server's text when there is one and offers the report to SimpleX Chat with the text
-  "Report group link to SimpleX Chat privately. The request is sent as a message via one-time connection, using
-  private message routing" ("channel link" for a channel). "Report" sends it; "Cancel" keeps the form.
+  sending report" shows the server's text when there is one and, unless the report went to SimpleX Chat already,
+  offers the report to SimpleX Chat with the text "Report group link to SimpleX Chat privately. The request is
+  sent as a message via one-time connection, using private message routing" ("channel link" for a channel).
+  "Report" sends it; "Cancel" closes the form.
 - R6 (U3; D4, D6, D10, D16): unless every link is on a preset operator's server, the form offers "Also report to
   SimpleX Chat", on by default. When it is on, the report goes to SimpleX Chat after the servers' answers,
   whatever they were.
-- R7 (U2, U3, U6; D5, D6, D7, D14, D15, D20, D21): a report to SimpleX Chat is one message: the link joined
-  through, the group's profile without its image, and for every link posted the server it went to and that
-  server's answer, "not found" and "too many reports" included. It goes from the app's core to the support bot's
-  address, a constant of the core, as a service request: a one-time connection, routed through the person's
-  own servers.
+- R7 (U2, U3, U6; D5, D6, D7, D14, D15, D20, D21, D22): a report to SimpleX Chat is one message: the link
+  joined through, the group's profile without its image, for every server posted to the host it went to, the
+  links posted and that server's answer to each, "not found" and "too many reports" included, and the reason and
+  the comment of the form. It goes from the app's core to the support bot's address, a constant of the core, as a
+  service request: a one-time connection, routed through the person's own servers.
 - R8 (U1, U5; D1): the apps open no browser and no web view for the report, and send no cookies; each request is
   a plain form post from the app.
+- R9 (U7; D23): the core stores one report per group with the group: the time of the first send, the report as
+  last sent, whether it was to go to SimpleX Chat and when SimpleX Chat accepted it. From then on the row reads
+  "Your report" and opens the view of 3.5; the form is not offered again.
+- R10 (U8; D23): "Report again" is offered while a link's answer is "not accepted now" or "failed", or the
+  report was to go to SimpleX Chat and was not accepted. It posts to those servers their links once more,
+  replaces their answers, and sends the report to SimpleX Chat when it was not accepted; the alerts are those of
+  R4 and R5 for this round.
 
 ## 6. System design
 
 ```mermaid
 flowchart LR
   subgraph D["Person's device"]
-    UI["App: group information, report form"]
-    C["Core"]
+    UI["App: group information, report form, Your report"]
+    C["Core: the group and its stored report"]
   end
   UI -- "HTTPS POST /report per server<br/>(via SOCKS proxy or Tor, when set)" --> GS["Each link's server: report page"]
-  C -- "group: links, profile (existing)" --> UI
-  UI -- "the report" --> C
+  C -- "group: links, profile, stored report (existing)" --> UI
+  UI -- "store the report; send it" --> C
   C -- "service request, private message routing" --> US["Person's SMP servers"]
   US -- "forwarded" --> BS["SimpleX Chat's SMP server: bot's address"]
   BS --> B["Support bot"]
@@ -162,35 +199,46 @@ flowchart LR
   GS -. "operator reviews on /admin" .-> O["Server operator"]
 ```
 
-The UI has the form's data already: the group's joined-through link and profile come with the group, the
-description's links and their servers from the markdown parser the apps use for every message, and the preset
-operators' domains from the operators the apps hold. The UI posts to each server (Q14) and hands the report to
-the core, which sends it to SimpleX Chat as it sends store requests and returns the bot's answer.
+The UI has the form's data already: the group's joined-through link, profile and stored report come with the
+group, the description's links and their servers from the markdown parser the apps use for every message, and
+the preset operators' domains from the operators the apps hold. The UI posts to each server (Q14) and hands the
+report to the core, which stores it with the group and, when asked, sends it to SimpleX Chat as it sends store
+requests and returns the bot's answer.
 
 ## 7. Core types
 
-One declaration in the core, encoded by the apps and read by the bot from the generated client types (D21):
+One declaration in the core, encoded by the apps and read by the bot from the generated client types (D21, D22),
+and the stored report, read by the apps with the group (D23):
 
 ```haskell
 data LinkReport = LinkReport
   { link :: ConnReqContact,
-    groupProfile :: GroupProfile,
-    reports :: [ServerLinkReport]
+    profile :: GroupProfile,
+    serverReports :: [ServerReport],
+    reason :: Maybe BlockingReason,
+    comment :: Text
   }
 
-data ServerLinkReport = ServerLinkReport
-  { server :: SMPServer,
-    link :: ConnReqContact,
-    result :: LinkReportResult
+data ServerReport = ServerReport
+  { host :: TransportHost,
+    links :: NonEmpty ConnReqContact,
+    results :: NonEmpty LinkReportResult
   }
 
 data LinkReportResult
-  = LRRSent
-  | LRRBlocked {reason :: BlockingReason}
-  | LRRNotHosted
-  | LRRBusy
-  | LRRFailed {status :: Maybe Int}
+  = LRSent
+  | LRBlocked {reason :: BlockingReason}
+  | LRNotHosted
+  | LRBusy
+  | LRFailed {status :: Maybe Int}
+
+data GroupLinkReport = GroupLinkReport
+  { reportedAt :: UTCTime,
+    report :: LinkReport,
+    toService :: Bool,
+    serviceSentAt :: Maybe UTCTime
+  }
 ```
 
-`ConnReqContact`, `GroupProfile`, `SMPServer` and `BlockingReason` exist. Whether the form's reason and comment
-are fields of `LinkReport` is Q16.
+`ConnReqContact`, `GroupProfile`, `TransportHost` and `BlockingReason` exist. The group gets the field
+`linkReport :: Maybe GroupLinkReport`.

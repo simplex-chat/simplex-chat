@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="820" viewBox="0 0 720 820" font-family="-apple-system, Helvetica, Arial, sans-serif">
+  <title>Your report, opened from the row after a report: iOS and desktop</title>
+  <rect width="720" height="820" fill="#ffffff"/>
+  <text x="180" y="24" text-anchor="middle" font-size="13" fill="#6d6d72">iOS: pushed view, as "Group link"</text>
+  <text x="540" y="24" text-anchor="middle" font-size="13" fill="#6d6d72">Desktop: modal, as "Welcome message"</text>
+
+  <!-- iOS panel -->
+  <g transform="translate(30,36)">
+    <rect x="0" y="0" width="300" height="770" rx="24" fill="#f2f2f7" stroke="#c7c7cc"/>
+    <text x="40" y="26" font-size="13" font-weight="600" fill="#000">9:41</text>
+    <text x="18" y="58" font-size="16" fill="#0a84ff">&#8249; Group name</text>
+    <text x="165" y="58" text-anchor="middle" font-size="17" font-weight="600" fill="#000">Your report</text>
+
+    <rect x="16" y="84" width="268" height="88" rx="10" fill="#fff"/>
+    <text x="30" y="112" font-size="15" fill="#000">Content &#183; date, time</text>
+    <line x1="30" y1="128" x2="284" y2="128" stroke="#e5e5ea"/>
+    <text x="30" y="156" font-size="15" fill="#000">comment</text>
+
+    <text x="30" y="204" font-size="12" fill="#6d6d72">REPORT TO SERVERS</text>
+    <rect x="16" y="212" width="268" height="132" rx="10" fill="#fff"/>
+    <text x="30" y="240" font-size="15" fill="#000">link</text>
+    <text x="270" y="240" text-anchor="end" font-size="15" fill="#8e8e93">sent</text>
+    <line x1="30" y1="256" x2="284" y2="256" stroke="#e5e5ea"/>
+    <text x="30" y="284" font-size="15" fill="#000">link</text>
+    <text x="270" y="284" text-anchor="end" font-size="15" fill="#8e8e93">already blocked</text>
+    <line x1="30" y1="300" x2="284" y2="300" stroke="#e5e5ea"/>
+    <text x="30" y="328" font-size="15" fill="#000">link</text>
+    <text x="270" y="328" text-anchor="end" font-size="15" fill="#8e8e93">failed</text>
+
+    <rect x="16" y="368" width="268" height="44" rx="10" fill="#fff"/>
+    <text x="30" y="396" font-size="15" fill="#000">Report to SimpleX Chat</text>
+    <text x="270" y="396" text-anchor="end" font-size="15" fill="#8e8e93">sent</text>
+
+    <rect x="16" y="436" width="268" height="44" rx="10" fill="#fff"/>
+    <text x="150" y="464" text-anchor="middle" font-size="16" fill="#0a84ff">Report again</text>
+    <text x="30" y="502" font-size="12" fill="#6d6d72">Sends the report to the servers that did not</text>
+    <text x="30" y="518" font-size="12" fill="#6d6d72">take it, and to SimpleX Chat when it was not</text>
+    <text x="30" y="534" font-size="12" fill="#6d6d72">sent.</text>
+  </g>
+
+  <!-- desktop panel -->
+  <g transform="translate(390,36)">
+    <rect x="0" y="0" width="300" height="770" fill="#ffffff" stroke="#c7c7cc"/>
+    <text x="16" y="34" font-size="18" fill="#0a84ff">&#8592;</text>
+    <text x="16" y="78" font-size="26" fill="#1d1d1f">Your report</text>
+
+    <text x="16" y="120" font-size="15" fill="#1d1d1f">Content &#183; date, time</text>
+    <text x="16" y="154" font-size="15" fill="#1d1d1f">comment</text>
+    <line x1="10" y1="176" x2="290" y2="176" stroke="#e5e5ea"/>
+
+    <text x="16" y="206" font-size="12" fill="#8e8e93">Report to servers</text>
+    <text x="16" y="232" font-size="15" fill="#1d1d1f">link</text>
+    <text x="282" y="232" text-anchor="end" font-size="14" fill="#8e8e93">sent</text>
+    <text x="16" y="266" font-size="15" fill="#1d1d1f">link</text>
+    <text x="282" y="266" text-anchor="end" font-size="14" fill="#8e8e93">already blocked</text>
+    <text x="16" y="300" font-size="15" fill="#1d1d1f">link</text>
+    <text x="282" y="300" text-anchor="end" font-size="14" fill="#8e8e93">failed</text>
+    <line x1="10" y1="322" x2="290" y2="322" stroke="#e5e5ea"/>
+
+    <text x="16" y="360" font-size="15" fill="#1d1d1f">Report to SimpleX Chat</text>
+    <text x="282" y="360" text-anchor="end" font-size="14" fill="#8e8e93">sent</text>
+    <line x1="10" y1="382" x2="290" y2="382" stroke="#e5e5ea"/>
+
+    <text x="16" y="420" font-size="15" fill="#0a84ff">Report again</text>
+    <text x="16" y="448" font-size="12" fill="#8e8e93">Sends the report to the servers that did not</text>
+    <text x="16" y="464" font-size="12" fill="#8e8e93">take it, and to SimpleX Chat when it was not</text>
+    <text x="16" y="480" font-size="12" fill="#8e8e93">sent.</text>
+  </g>
+  <text x="360" y="812" text-anchor="middle" font-size="12" fill="#6d6d72">The comment row and "Report to SimpleX Chat" are absent when there is no comment or the report was not to go there; "Report again" when every destination took it.</text>
+</svg>
