@@ -276,7 +276,8 @@ reason: <spam | content | none> · comment: `<comment, backticks removed, on one
   when present, without the image.
 - One line per entry of `serverReports`: its `server` as the app sent it, then, for `answered`, each of its links'
   numbers with its answer, in the order of `links`; for `noReportPage`, `notSent` and `failed`, its links' numbers
-  and the result, `failed` without a status when the server gave no response.
+  and the result, `failed` without a status when the server gave no response. A report without entries gives
+  the link, the profile line and the last line.
 - The last line holds `reason`, `none` when absent, and the comment in backticks with backticks removed and line
   breaks replaced by spaces, as the cards escape markdown (`src/cards.ts:35-37`); an empty comment gives
   `comment: none`.
