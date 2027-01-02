@@ -1,0 +1,15 @@
+#!/bin/sh
+
+# Sway's XWayland WM does not reparent windows (issue #2889).
+if [ -n "${DISPLAY:-}" ] && [ -z "${_JAVA_AWT_WM_NONREPARENTING+x}" ]; then
+  case ":${XDG_CURRENT_DESKTOP:-}:" in
+    *:sway:*|*:Sway:*) export _JAVA_AWT_WM_NONREPARENTING=1 ;;
+    *)
+      if [ -n "${SWAYSOCK:-}" ]; then
+        export _JAVA_AWT_WM_NONREPARENTING=1
+      fi
+      ;;
+  esac
+fi
+
+exec "${0%/*}/simplex" "$@"
