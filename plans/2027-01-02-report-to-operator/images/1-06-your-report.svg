@@ -66,5 +66,6 @@
     <text x="16" y="464" font-size="12" fill="#8e8e93">take it, and to SimpleX Chat when it was not</text>
     <text x="16" y="480" font-size="12" fill="#8e8e93">sent.</text>
   </g>
-  <text x="360" y="812" text-anchor="middle" font-size="12" fill="#6d6d72">The comment row and "Report to SimpleX Chat" are absent when there is no comment or the report was not to go there; "Report again" when every destination took it.</text>
+  <text x="360" y="796" text-anchor="middle" font-size="12" fill="#6d6d72">The comment row is absent without a comment; "Report to SimpleX Chat" when the report was not to go there;</text>
+  <text x="360" y="812" text-anchor="middle" font-size="12" fill="#6d6d72">"Report again" when every destination took the report.</text>
 </svg>

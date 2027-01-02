@@ -172,8 +172,8 @@ storing   error                                      editing   alert "Error send
 failed    Report                                     storing2  apiSetLinkReport, to_service = on
 failed    Cancel                                     closed    the row reads "Your report"
 storing2  groupInfo                                  sending   apiSendLinkReport
-sending   groupInfo                                  sent      alert "Report sent" (the servers' answers and
-                                                               "and to SimpleX Chat")
+sending   groupInfo                                  sent      the alert of this round, ending "and to
+                                                               SimpleX Chat."
 sending   error                                      sent      alert "Error sending report" with the error
 sent      alert dismissed                            closed    the row reads "Your report"
 view      Report again                               posting   the servers with a busy or failed link,
