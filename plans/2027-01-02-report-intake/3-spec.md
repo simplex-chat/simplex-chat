@@ -35,18 +35,22 @@ The store service is the existing user of this path: it starts with service requ
   it without ratchet keys (`Commands.hs:2573-2576`, `pqRatchet_ = Nothing`). The apps hold it as the full link
   `adminContactReq`, a `v=1` link without keys (`Library/Internal.hs:3578-3580`, in `simplexTeamContactProfile`
   `:3588-3601`).
-- After this plan, at start, when `mainAddress.shortLinkDataSet` is false (`types.ts:6003-6009`), the bot calls
+- After this plan, at every start with `--receive-link-reports` (D23), the bot calls
   `APIAddMyAddressShortLink userId (Just True)` (`Commands.hs:2608-2611`, parser `:7234`
-  `/_short_link_address <userId> pq_ratchet=on`). The core's `setMyAddressData` (`Commands.hs:4266-4281`) writes the
-  link data, the profile and the address settings, with ratchet keys (`setConnShortLink ... pqInitKeys`, `:4277`),
-  keeps the full link and stores the short link (`:4278-4280`). Contacts and customers are unaffected: the queue is
-  the same.
-- The bot re-reads the address (`apiGetUserAddress`, `api.ts:385-397`) and logs the short link, which
-  `util.contactAddressStr` prefers (`packages/simplex-chat-nodejs/src/util.ts:44-46`), in place of the business
-  address line of today (`src/index.ts:348-351`). That short link is the value of the core constant
-  `reportServiceAddress` of the app plan (`plans/2027-01-02-report-to-operator/3-spec.md`, section 1), beside
-  `storeServiceAddress` (`src/Simplex/Chat.hs:74`): a short link resolves to a link with keys
-  (`Commands.hs:6581`, `6591`), so the request is accepted; the full link `adminContactReq` stays for contacts.
+  `/_short_link_address <userId> pq_ratchet=on`): the address has had a short link and link data since its creation
+  (`shortenCreatedLink`, `:2578`; `Store/Profiles.hs:478-482`), and the keys are in the link data alone, so the flag
+  `shortLinkDataSet` (`types.ts:6003-6009`) tells nothing about them. The core's `setMyAddressData`
+  (`Commands.hs:4266-4281`) writes the link data, the profile and the address settings, with ratchet keys
+  (`setConnShortLink ... False pqInitKeys`, `:4277`); the agent keeps the keys it has and creates them once
+  (simplexmq `Agent.hs:1188-1192`, `rotateKeys` false); the full link is kept and the short link stored
+  (`:4278-4280`). Contacts and customers are unaffected: the queue is the same.
+- The bot re-reads the address (`apiGetUserAddress`, `api.ts:385-397`) and logs it; `util.contactAddressStr`
+  prefers the short link (`packages/simplex-chat-nodejs/src/util.ts:44-46`), so the business address line
+  (`src/index.ts:348-351`) and the reply to a direct message (`src/bot.ts:403-409`) carry the short link. That
+  short link is the value of the core constant `reportServiceAddress` of the app plan
+  (`plans/2027-01-02-report-to-operator/3-spec.md`, section 1), beside `storeServiceAddress`
+  (`src/Simplex/Chat.hs:74`): a short link resolves to a link with keys (`Commands.hs:6581`, `6591`), so the request
+  is accepted; the full link `adminContactReq` stays for contacts.
 - The address settings `businessAddress: true, autoAccept: true` (`src/index.ts:100-104`) are unchanged: a service
   request is handled by the core before the address's contact logic (`Subscriber.hs:1447` against `:1436-1446`).
 
@@ -71,21 +75,25 @@ T.LinkReportResult    {type: "sent"} | {type: "blocked", reason: T.BlockingReaso
                       | {type: "busy"}
 ```
 
-A link and a host are their string forms (simplexmq `Agent/Protocol.hs:1318-1325`, `Transport/Client.hs:104-109`);
-`T.BlockingReason` is `spam` or `content` (`types.ts:449-452`; `Protocol.hs:1816-1826`); `T.GroupProfile`
-(`types.ts:3312-3322`) arrives without `image`; `status` is absent when the server gave no response. The answer is
-the bot's own type, read by the app as `accepted` or as the `code` of an error (the app plan's section 4, lines
-407-408). In `src/reports.ts`:
+A link is a `ConnLinkContact`, full or short, as the app posted it, in its string form (simplexmq
+`Agent/Protocol.hs:1684`, `1722-1727`); `link` and its entry hold the same form. A host is its string form
+(`Transport/Client.hs:104-109`); `T.BlockingReason` is `spam` or `content` (`types.ts:449-452`;
+`Protocol.hs:1816-1826`); `T.GroupProfile` (`types.ts:3312-3322`) arrives without `image`; `status` is absent when
+the server gave no response. The answer is the bot's own type, read by the app as `accepted` or as the `code` of an
+error (the app plan's section 4, lines 407-408). In `src/reports.ts`:
 
 ```typescript
 export type LinkReportResponse = {type: "accepted"} | {type: "error", code: "badRequest"}
 
 export const maxReportLinks = 20
+export const maxLinksPerPost = 5
 export const maxReportCommentLength = 1000
 ```
 
-`maxReportLinks` bounds the distinct links of a report and `maxReportCommentLength` the comment; both are the
-limits of the server's report form (simplexmq `Simplex/Messaging/Server/Web/Reports.hs:283-287`).
+`maxReportLinks` bounds the distinct links of a report, the app plan's cap (Q13); `maxLinksPerPost` and
+`maxReportCommentLength` are the limits of the server's report form, the links of one post and the comment
+(simplexmq branch `ep/report-limits` at `8b1fbf2f`, `Simplex/Messaging/Server/Web/Reports.hs:290-291`,
+`296-297`).
 
 The state of the reports, kept in the team group's custom data, which the bot reads with `getGroupInfo` and writes
 with `apiSetGroupCustomData` (`api.ts:930-934`, core `Commands.hs:1738-1742`), as the cards keep `CardData` in the
@@ -99,16 +107,16 @@ export interface ReportsData {
 
 export interface ReportEntry {
   itemId: number
-  text: string
   updatedAt: string
 }
 ```
 
-An entry is a posted report, pending until its message gets a checkmark: the message's item ID, its text, and the
-time it was sent or last updated as new. The team group's custom data is unused today (`src/index.ts:239-266` sets
-none), so `ReportsData` is its whole content. The state of a link is the core's
-`T.ConnectionPlan` (`types.ts:2372-2406`) as `apiConnectPlan` returns it, or the error it throws; the group profile
-of a link is the core's `T.GroupProfile` from the plan.
+An entry is a posted report, pending until its message gets a checkmark: the message's item ID and the time it was
+sent or last updated as new. The team group's custom data is unused today (`src/index.ts:239-266` sets none), so
+`ReportsData` is its whole content. The state of a link is the core's `T.ConnectionPlan` (`types.ts:2372-2406`),
+the first element of the tuple `apiConnectPlan` returns (`api.ts:741-745`), or the `core.ChatAPIError` it throws
+(`packages/simplex-chat-nodejs/src/core.ts:50-57`, `154-158`); the group profile of a link is the core's
+`T.GroupProfile` from the plan.
 
 ## State machines
 
@@ -124,29 +132,33 @@ markProcessed(data, itemId)         data.entries = data.entries.filter(e => e.it
 dueEntries(data, now, period)       data.entries.filter(e => now >= e.updatedAt + period)
 ```
 
-Each change is written under the team group's custom data mutex (as `CardManager.getCustomDataMutex`,
-`src/cards.ts:82-89`).
+Each change is written under a mutex of the bot for the team group's custom data, as
+`CardManager.getCustomDataMutex` (`src/cards.ts:82-89`) does for the customer groups.
 
 Once a minute, a timer of the bot (as the card flush interval, `src/cards.ts:69-72`) takes `dueEntries` and, for
-each, calls `apiUpdateChatItem(Group, teamGroupId, itemId, {type: "text", text}, false, 1, true)`
-(`api.ts:491-503`) with the entry's own text, then sets its `updatedAt`. The core accepts an update as new without a
-change of text (`Commands.hs:874`: the condition holds when `newTs_` is set), sends the update with the as-new flag
-(`:879`), which shows the item last and unread to every member (test `tests/ChatTests/Groups.hs:362`, `7506-7535`:
-the receivers' item is `rcv_new`), moves the bot's own item to the end of the chat (`:892`), keeps the high
-priority on it (`:873`, `:887`; test `:364`, `7537-7567`: an update as new without a change of text, with the high
-priority) and sets the notification flag, so that the apps alert as for a new important message (`:881`;
-`Protocol.hs:1454-1457`). An unchanged text leaves the message without the edited mark (`Commands.hs:886`). A
-refused update (`ChatCommandError` with the core's response, `api.ts:5-9`, `:502`) is written to the log; when
-the core answers with the store error `chatItemNotFound` or with `invalidChatItemUpdate`, the message is gone or
-is no longer a text message (`Store/Messages.hs:3192`, `Commands.hs:906-907`; `types.ts:5309`, `:1773`), and the
-entry is removed; after another error the entry is kept and is due again a minute later.
+each, reads the message with `apiGetChatItemInfo(Group, teamGroupId, itemId)` (`api.ts:981-985`;
+`responses.ts:179-184`, the text in `chatItem.chatItem.content.msgContent`) and calls
+`apiUpdateChatItem(Group, teamGroupId, itemId, {type: "text", text}, false, 1, true)` (`api.ts:491-503`) with that
+text, then sets its `updatedAt`. The core accepts an update as new without a change of text (`Commands.hs:874`:
+the condition holds when `newTs_` is set), sends the update with the as-new flag (`:879`), which shows the item
+last and unread to every member (test `tests/ChatTests/Groups.hs:362`, `7506-7535`: the receivers' item is
+`rcv_new`), moves the bot's own item to the end of the chat (`:892`), keeps the high priority on it (`:873`,
+`:887`; test `:364`, `7537-7567`: an update as new without a change of text, with the high priority) and sets the
+notification flag, so that the apps alert as for a new important message (`:881`; `Protocol.hs:1454-1457`). An
+unchanged text leaves the message without the edited mark (`Commands.hs:886`). A refused read or update is a
+thrown `core.ChatAPIError` with the core's `chatError` (`core.ts:50-57`, `154-158`), written to the log; when
+`chatError` is `errorStore` with `storeError.type` `chatItemNotFound` (`types.ts:1306-1309`, `5309`) or `error`
+with `errorType.type` `invalidChatItemUpdate` (`:1294-1297`, `1773`), tested as `isChatNotFound` tests store errors
+(`src/util.ts:7-12`), the message is gone or is no longer a text message (`src/Simplex/Chat/Store/Messages.hs:3192`,
+`Commands.hs:906-907`), and the entry is removed; after another error the entry is kept and is due again a minute
+later.
 
 Edits of the bot's own messages in the team group are limited today to the item's time plus 24 hours plus 6 hours
-(`Messages.hs:581-591`, `Commands.hs:867`), and an update as new restarts that limit from the update's time. So
-that a message or a card idle for longer can still be updated, the team group's preferences gain
+(`src/Simplex/Chat/Messages.hs:581-591`, `Commands.hs:867`), and an update as new restarts that limit from the
+update's time. So that a message or a card idle for longer can still be updated, the team group's preferences gain
 `editing: {enable: "on", role: "owner"}` (`types.ts:2599-2603`) in `teamGroupPreferences` (`src/index.ts:231-237`,
 applied at creation `:239-249` and when the stored preferences differ `:250-265`): with the feature allowed for the
-bot's role, the limit is absent (`Messages.hs:583`).
+bot's role, the limit is absent (`src/Simplex/Chat/Messages.hs:583`).
 
 A checkmark removed from a message changes nothing: a report is processed once.
 
@@ -191,7 +203,8 @@ sequenceDiagram
 The answer is sent before the links are read, so that it is within the app's 30 seconds whatever the links'
 servers do. Counting, reading the links, posting and writing the entries run one report at a time, in the order of
 arrival, so that two reports arriving together are posted in order and counted once each; the links of a report
-over the limit are not read.
+over the limit are not read. A post that fails is written to the log by `sendToGroup` (`src/bot.ts:860-869`), and
+the report has no message and no entry.
 
 ## Protocol and API
 
@@ -222,25 +235,31 @@ daily limit is accepted (R5).
 
 Checks, in this order, in `decodeLinkReport(requestData) -> T.LinkReport | "badRequest"`: the object has `link` a
 non-empty string, `profile` an object with `displayName` and `fullName` strings, `serverReports` an array of
-`{host, links, result}` with `host` a non-empty string, `links` a non-empty array of non-empty strings and a
-`result` of the four types, with as many `results` as `links` for `answered`, `comment` a string, and `reason`
-absent or `spam` or `content`, else `badRequest`; the distinct links, `link` included, are at most
-`maxReportLinks`, else `badRequest`; `comment.length <= maxReportCommentLength`, else `badRequest`. The strings of
-the links are passed to the core as they are (`apiConnectPlan` takes the link as a string, `api.ts:741`); a string
-the core cannot parse gives an error state. `signerKey` of the event is ignored.
+`{host, links, result}` with `host` a non-empty string, `links` a non-empty array of non-empty strings, at most
+`maxLinksPerPost` for `answered`, and a `result` of the four types, with as many `results` as `links` for
+`answered`, `comment` a string, and `reason` absent or `spam` or `content`, else `badRequest`; the distinct links,
+`link` included, are at most `maxReportLinks` (Q13), else `badRequest`; `comment.length <= maxReportCommentLength`,
+else `badRequest`. The strings of the links are passed to the core as they are (`apiConnectPlan` takes the link as
+a string, `api.ts:741`); a string the core cannot parse gives an error state. `signerKey` of the event is ignored.
 
 The event: `chat.on("serviceRequest", ...)` registered in the `events` of `bot.run` (`src/index.ts:109-120`); the
 handler returns when `evt.user.userId !== mainUserId`, as the other handlers do (`src/bot.ts:188`).
 
 The link states come from `apiConnectPlan(mainUserId, link)` (`api.ts:741-745`), run under `withMainProfile`
-(`src/bot.ts:122-127`). Two functions of `src/reports.ts` read the result `T.ConnectionPlan`
-(`types.ts:2372-2406`) or the thrown error:
+(`src/bot.ts:122-127`): a short link is read from its server (`Commands.hs:4749-4751`,
+`Library/Internal.hs:1744-1751`); a full link gives a plan from the bot's database without a server read
+(`Commands.hs:4670-4672`, `4911-4916`). Two functions of `src/reports.ts` read the first element of the tuple, the
+`T.ConnectionPlan` (`types.ts:2372-2406`), or the thrown `core.ChatAPIError`:
 
 - `linkStateText(plan | error)`: for `groupLink` by `groupLinkPlan.type` (`types.ts:3133-3201`): `ok`, `known
   group`, `own link`, `connecting` (`connectingConfirmReconnect`, `connectingProhibit`), `no relays`, `update
-  required`, `blocked with notice` (`linkNotice`); `contactAddress` gives `address`; `invitationLink` gives
-  `one-time link`; `error` gives `error: ` with `chatError.type`; a thrown `ChatCommandError` gives `error: ` with
-  its message.
+  required`, `removal notice` (`linkNotice`, a notice the bot's database holds after a removal,
+  `Commands.hs:4950`, `4974`); `contactAddress` gives `address`; `invitationLink` gives `one-time link`; `error`
+  gives `error: ` with `chatError.type`; a thrown `core.ChatAPIError` whose `chatError` is `errorAgent` with
+  `agentError.type` `SMP` and `smpErr.type` `BLOCKED` gives `blocked: ` with `blockInfo.reason`
+  (`types.ts:1299-1304`, `126-130`, `2668-2671`; the server answers so to a link read on a blocked queue, simplexmq
+  `Server.hs:1704`, `1938-1941`, and the core rethrows it, `Internal.hs:1744-1751`, `Commands.hs:2263-2264`); any
+  other thrown error gives `error: ` with `chatError.type`.
 - `linkProfile(plan)`: the `T.GroupProfile` of `groupSLinkData_` (`types.ts:3333-3336`) for `ok`, `noRelays` and
   `updateRequired`, of `groupInfo` for `known`; otherwise none. Its `displayName` is compared with the report's
   profile name for the group name after a link's state.
@@ -287,10 +306,10 @@ over the daily limit` for a report over the limit.
 ### The checkmark
 
 `onChatItemReaction` (`src/bot.ts:207-215`) returns today for a group without `businessChat` (`:213`). It gains a
-branch before it: when `groupInfo.groupId === this.config.teamGroup.id` and `evt.added` and the reaction is the
-emoji `✅` (`evt.reaction.chatReaction.reaction`, `types.ts:4-7`, `1103-1108`; the apps offer this emoji,
-`Protocol.hs:628-630`): the item `evt.reaction.chatReaction.chatItem.meta.itemId` is matched against the entries,
-then `markProcessed`.
+branch before it: when `groupInfo.groupId === this.config.teamGroup.id` and `evt.added` and
+`util.reactionText(evt.reaction) === "✅"` (`packages/simplex-chat-nodejs/src/util.ts:90-93`; the apps offer this
+emoji, `Protocol.hs:628-630`): the item `evt.reaction.chatReaction.chatItem.meta.itemId` is matched against the
+entries, then `markProcessed`.
 
 ### The cards
 
@@ -299,15 +318,18 @@ then `markProcessed`.
 `apiUpdateChatItem(Group, teamGroupId, cardItemId, {type: "text", text}, false, priority, true)`, `priority` `-1`
 by default, and keeps `cardItemId`; when the update is refused because the card is gone or is not editable, it
 sends a new card as `createCard` does and stores the new `cardItemId`, which keeps the retry of `flushOne`
-(`:118-128`). `refreshAllCards` (`:130-165`) then updates cards as new silently at start. `activateTeam`
+(`:118-128`). `refreshAllCards` (`:130-165`) then updates cards as new silently at start, in the order of their
+item IDs, which is their creation order once updates keep the IDs (`:151-154`). `activateTeam`
 (`src/bot.ts:763-803`) calls `this.cards.updateNow(groupId, 1)` after the team members are added: an immediate
-update as new with the high priority, which the apps show as a mention-level alert; its callers that schedule a
-debounced update afterwards (`:505-508`) keep doing so.
+update as new with the high priority, which the apps show as a mention-level alert; when the card is absent, as
+for a `/team` sent as the first message (`src/bot.ts:486-491`; `updateCard` returns without a card,
+`src/cards.ts:262-263`), `createCard(groupId, groupInfo, 1)` follows instead. The callers that schedule a debounced
+update afterwards (`:505-508`) keep doing so.
 
 ## Database
 
-None. The pending reports, each as its message's item ID, text and last update time, and the daily count are in
-the team group's custom data of the chat database, written with every change, so that a restart keeps them (R12)
+None. The pending reports, each as its message's item ID and last update time, and the daily count are in the
+team group's custom data of the chat database, written with every change, so that a restart keeps them (R12)
 and the timer resumes from the stored times; the cards keep their state the same way. The state file
 `data/state.json` keeps its three ids (`src/index.ts:11-24`).
 
@@ -322,7 +344,9 @@ and the timer resumes from the stored times; the cards keep their state the same
   (`:48-56`), `configFlags.bot` and `README.md` as the limit is.
 - `--receive-link-reports`, config key `bot.receive_link_reports` (D23): with it, the bot starts the chat with
   service requests on, adds the address link data, registers the `serviceRequest` handler and starts the timer of
-  the due entries; without it, the bot runs as today.
+  the due entries; without it, the bot runs as today, and the core drops a service request without a reply
+  (`Subscriber.hs:1452-1454`; simplexmq `Agent.hs:1697-1701`, a rejection without a reason), so that the app's
+  request ends with its timeout of 30 seconds.
 - The network options of the simplex-chat CLI (`src/Simplex/Chat/Options.hs:130-177`), with its names, values and
   defaults (D20): `-x` or `--socks-proxy <SOCKS5>`, `[user:password@|@]ipv4:port` or `:port`, `-x` for `:9050`
   isolated by authentication (simplexmq `Transport/Client.hs:235-283`); `--socks-mode <always|onion>`;
@@ -333,11 +357,14 @@ and the timer resumes from the stored times; the cards keep their state the same
   the option's string; `socksMode`; `hostMode` `onionViaSocks` when the proxy isolates by authentication and
   `public` otherwise, as the CLI (`Options.hs:393-396`; `types.ts:3431-3435`); `smpProxyMode`; `smpProxyFallback`
   with `yes`, `protected` and `no` as `allow`, `allowProtected` and `prohibit` (`types.ts:4825-4836`). A field
-  without its option keeps the core's value, as the CLI (`Library/Commands.hs:423-429`; the defaults `Chat.hs:106`,
-  simplexmq `Client.hs:438-444`).
+  without its option keeps the core's value, as the CLI (`Library/Commands.hs:423-429`); the core's values are the
+  agent's defaults (`src/Simplex/Chat.hs:106`, `Mobile.hs:289-297`; simplexmq `Client.hs:438-444`), while the CLI
+  sets `unknown` and `protected` beside its options (`src/Simplex/Chat/Terminal.hs:58-63`): the bot's defaults of
+  `--smp-proxy` and `--smp-proxy-fallback` are Q14.
 - The team group's preferences gain the editing feature for the owner (section State machines).
-- Until the `simplex-chat` package with the client change of step 1 is published, the bot is built with
-  `LIBS=source` (`scripts/support-bot/Dockerfile:3-5`, `62-105`) or linked to the in-tree package (`README.md:169-183`).
+- The bot is built with `LIBS=source` (`scripts/support-bot/Dockerfile:3-5`, `62-105`) or linked to the in-tree
+  packages (`README.md:169-183`) until the packages with the types and the client change are published (section
+  Order of work).
 
 ## Changes by module
 
@@ -370,7 +397,8 @@ Step 2, the bot:
   option, the short link of the address at start, the `serviceRequest` event in `events` (`:109-120`) and the
   timer; `teamGroupPreferences.editing`; the network configuration of D20.
 - `bot.test.ts`: the tests below; `test/__mocks__/simplex-chat.js` unchanged; the mock `ChatApi` of the tests gains
-  `apiUpdateChatItem`, `apiConnectPlan` and `apiSendServiceResponse`.
+  `apiUpdateChatItem`, `apiGetChatItemInfo`, `apiConnectPlan`, `apiSendServiceResponse`,
+  `apiAddUserAddressShortLink`, `apiGetNetworkConfig` and `apiSetNetworkConfig`.
 
 ## Tests
 
@@ -380,9 +408,9 @@ Step 2, the bot:
 - R1, R6: a valid report with three links on two hosts, and one with an empty `serverReports`, are decoded; an
   object without `link`, one without `profile`, one whose `serverReports` is not an array, an entry without
   `host`, an entry with empty `links`, an entry whose `result` has another type, an `answered` entry with fewer
-  `results` than `links`, a report with 21 distinct links, a comment of 1001 characters and a `reason` outside
-  `spam` and `content` are answered `badRequest`; an unknown field is ignored; the answer is sent with
-  `apiSendServiceResponse` before `apiConnectPlan` is called.
+  `results` than `links`, an `answered` entry with six links, a report with 21 distinct links, a comment of 1001
+  characters and a `reason` outside `spam` and `content` are answered `badRequest`; an unknown field is ignored;
+  the answer is sent with `apiSendServiceResponse` before `apiConnectPlan` is called.
 - R3: the message numbers the report's link first and the other distinct links in the order of the entries and
   of their links, each with its state; a link whose read profile name differs from the report's profile name
   carries its name, and one with the same name does not; the profile line holds the name, full name, short
@@ -395,19 +423,22 @@ Step 2, the bot:
   and nothing is sent.
 - R1: an event of another profile is ignored.
 - R8: the rendered comment holds no backtick and no line break.
-- R10: each `GroupLinkPlan` type, the contact address plan, the invitation link plan, the error plan and a thrown
-  error give the expected state text and profile; every distinct link is read once.
-- R11: `addEntry` appends with the message's text and time; `markProcessed` of an entry's item removes it, and of
-  another item changes nothing; `dueEntries` returns the entries whose `updatedAt` is a period or more ago and none
-  of the others; the timer updates each due entry's message with `asNew`, priority `1` and the stored text, and sets
-  its `updatedAt`; an update refused with `chatItemNotFound` or `invalidChatItemUpdate` removes the entry, and one
-  refused with another error keeps it; a `✅` on a pending report's message removes its entry, and another emoji,
-  `added: false` or a message of another chat changes nothing.
+- R10: each `GroupLinkPlan` type, the contact address plan, the invitation link plan, the error plan, a thrown
+  blocked error with each reason and another thrown error give the expected state text and profile; every distinct
+  link is read once.
+- R11: `addEntry` appends with the message's item ID and time; `markProcessed` of an entry's item removes it, and
+  of another item changes nothing; `dueEntries` returns the entries whose `updatedAt` is a period or more ago and
+  none of the others; the timer reads each due entry's message with `apiGetChatItemInfo`, updates it with `asNew`,
+  priority `1` and its own text, and sets its `updatedAt`; a read or update refused with `chatItemNotFound` or
+  `invalidChatItemUpdate` removes the entry, and one refused with another error keeps it; a `✅` on a pending
+  report's message removes its entry, and another emoji, `added: false` or a message of another chat changes
+  nothing.
 - R12: the entries and the daily count are read from the team group's custom data after a start, and the timer
   updates the entries due since then.
 - R13: the report message is sent with priority `1`.
 - R14: a card is created with priority `0`, updated with `asNew` and priority `-1` without a deletion, and updated at
-  once with priority `1` on `/team`; a refused update posts a new card and stores its id.
+  once with priority `1` on `/team`; a `/team` sent as the first message creates the card with priority `1`; a
+  refused update posts a new card and stores its id.
 - R15: without `--receive-link-reports`, `bot.run` is started with `serviceRequests: false` and the short link,
   the handler and the timer are skipped; with it, all four are set.
 - R16: the network options and their keys are read, a word outside the CLI's is refused, and the configuration set
@@ -425,11 +456,16 @@ The transport and the update as new are tested in the core (`tests/ChatTests/Dir
 ## Order of work
 
 1. This plan.
-2. `nodejs, core: service requests and address short link in the client`: the changes of step 1 above, with the
-   regenerated client types. Testable by the client's build and `tests/APIDocs.hs`.
-3. `support bot: reports about group links from the apps`: the changes of step 2 above, with the tests, after the
-   app plan's pull request with the core declaration of `LinkReport`, whose generated types the bot imports. Built
-   with `LIBS=source` until the client package is published. Once deployed, the bot's short link is known and is
-   set as `reportServiceAddress` in the core by the app plan.
+2. `bots, nodejs: service requests and address short link in the client`: the changes of step 1 above, with the
+   regenerated client types. Testable by the client's build and `tests/APIDocs.hs`; the pull request's `ci-tests`
+   block gains `/Bot API docs/` (`docs/contributing/TESTS.md:59`).
+3. `support bot: reports about group and channel links from the apps`: the changes of step 2 above, with the
+   tests. The bot is built with `LIBS=source` from a checkout of this branch and the app plan's branch, and deployed
+   before either pull request merges; its short link is then known. The app plan's pull request sets
+   `reportServiceAddress` to it and merges; that merge publishes `@simplex-chat/types` and `simplex-chat`
+   (`.github/workflows/build.yml:1831`, on a push to master, `scripts/ci/README.md:12-20`). This pull request then
+   bumps the bot's `package.json` and `package-lock.json` to them (today `7.1.0-beta.9.1` and `7.1.0-beta.10.2`,
+   `apps/simplex-support-bot/package-lock.json:786-787`, `1581-1582`), so that CI's `npm ci`, `npm run build` and
+   `npm test` against the published packages pass (`scripts/ci/scope-tests.sh:25-27`), and merges last.
 4. Later, separate: a fallback by domain name when the address link returns AUTH, for `reportServiceAddress` and
    `storeServiceAddress` alike (D15).

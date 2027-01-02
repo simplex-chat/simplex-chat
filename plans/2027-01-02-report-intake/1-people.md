@@ -16,7 +16,6 @@ messages written by hand in the support chat, and nothing shows which of them ar
 - U3. The support team sees each report in the team group of the support bot as one message: the link the group
   was joined through and the other links with the state of each, the group's profile once, the result of each
   report sent to a server, the reason and the comment.
-- U4. Withdrawn with D6: reports are not grouped.
 - U5. During a flood of reports, the support team sees the first 50 reports of the day as messages; the bot's log
   holds every report.
 - U6. The support team sees which reports are still pending: a report's message comes back to the bottom of the
@@ -35,8 +34,9 @@ conversations keep their place in the same group; their priorities change with D
 
 U1 and U2, in the app (the app plan): the report form is filled, one report per server is sent to the operators or
 fails, and the report to SimpleX Chat is sent with the link the group was joined through, the group's profile and
-the result of each report to a server, as a service request to the support bot's address. The app shows "Report
-sent to SimpleX Chat." when the bot's answer arrives.
+the result of each report to a server, as a service request to the support bot's address. The app shows the alert
+"Report sent" with "The report was sent to SimpleX Chat." when the bot answers `accepted`, and "Error sending
+report" with the error otherwise (the app plan's strings).
 
 U3, in the bot: the report is received, checked and answered; the bot reads every link of the report from its
 server and notes each link's state; one message is posted to the team group with the important priority: the links
@@ -59,15 +59,13 @@ updates stop.
   the other links of the report as they are, each with its state, and with its group's name when it differs from
   the report's profile name; the report's profile once; one line per report sent to a server, with the host and
   each link's number with its result; the reason; the comment. Nothing else.
-- R4. Withdrawn with D6.
 - R5 (U5; D14). Above 50 reports posted in 24 hours, a report is written to the bot's log and nothing is posted.
   The limit is an option of the bot, 50 by default.
-- R6 (U1, U2; D2, D19). A report that fails the checks of its link, profile and results, one with more distinct
-  links than the server form accepts, or one with a comment over the server form's limit is answered with an error
-  and is not posted.
+- R6 (U1, U2; D2, D19, Q13). A report that fails the checks of its link, profile and results, one with more than 20
+  distinct links, one with a post of more links than the server form accepts, or one with a comment over the
+  server form's limit is answered with an error and is not posted.
 - R7 (U3; D2). The support team reviews the reports; the bot adds no command for them.
 - R8 (U3; D5). The comment is shown as code, so that a link in it is shown as text.
-- R9. Withdrawn with D10: the address keeps serving customers as today.
 - R10 (U3; D13, D19). The bot reads every link of the report and shows each link's state. The group's information
   shown is the report's profile: name, full name, short description and welcome message, without the image. The
   bot runs no triage on reports.
@@ -82,7 +80,7 @@ updates stop.
   in place of a deletion and a new message, and a `/team` escalation updates the card at once with the important
   priority.
 - R15 (D23). The bot receives reports only when started with the option `--receive-link-reports`; without it, the
-  bot runs as today.
+  bot runs as today, and its core drops a report request without a reply, so that the app's request times out.
 - R16 (D20). The bot reaches the servers of the links, and every other server, through the network settings of
   the simplex-chat CLI's options given to it: the SOCKS proxy and its mode, the private routing mode and its
   fallback.
