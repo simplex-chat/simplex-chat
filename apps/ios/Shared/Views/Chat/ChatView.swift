@@ -3147,7 +3147,9 @@ class FloatingButtonModel: ObservableObject {
     @Published var isNearBottom: Bool = true
     @Published var date: Date? = nil
     @Published var isDateVisible: Bool = false
-    var hideDateWorkItem: DispatchWorkItem? = nil
+    private var hideDateWorkItem: DispatchWorkItem?
+    private var nearBottomWorkItem: DispatchWorkItem?
+    private var pendingNearBottom: Bool?
 
     func updateOnListChange(_ listState: EndlessScrollView<MergedItem>.ListState) {
         let lastVisibleItem = oldestPartiallyVisibleListItemInListStateOrNull(listState)
@@ -3164,37 +3166,50 @@ class FloatingButtonModel: ObservableObject {
                 nil
             }
 
-        // set the counters and date indicator
-        DispatchQueue.main.async { [weak self] in
-            guard let it = self else { return }
-            it.setDate(visibility: true)
-            it.unreadAbove = unreadAbove
-            it.unreadBelow = unreadBelow
-            it.date = date
-        }
-
-        // set floating button indication mode
         let nearBottom = listState.firstVisibleItemIndex < 1
-        if nearBottom != self.isNearBottom {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
-                self?.isNearBottom = nearBottom
-            }
-        }
-
-        // hide Date indicator after 1 second of no scrolling
-        hideDateWorkItem?.cancel()
-        let workItem = DispatchWorkItem { [weak self] in
-            guard let it = self else { return }
-            it.setDate(visibility: false)
-            it.hideDateWorkItem = nil
-        }
+        // Layout can run many times without changing any observable values.
+        // Keep writes deferred so SwiftUI never publishes during a layout pass.
         DispatchQueue.main.async { [weak self] in
-            self?.hideDateWorkItem = workItem
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: workItem)
+            guard let self else { return }
+            if self.unreadAbove != unreadAbove { self.unreadAbove = unreadAbove }
+            if self.unreadBelow != unreadBelow { self.unreadBelow = unreadBelow }
+            if self.date != date { self.date = date }
+            self.updateNearBottom(nearBottom)
+            self.setDate(visibility: true)
+            if self.isDateVisible { self.scheduleDateHide() }
         }
     }
 
+    private func updateNearBottom(_ nearBottom: Bool) {
+        guard nearBottom != (pendingNearBottom ?? isNearBottom) else { return }
+        nearBottomWorkItem?.cancel()
+        nearBottomWorkItem = nil
+        pendingNearBottom = nil
+        guard nearBottom != isNearBottom else { return }
+        pendingNearBottom = nearBottom
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.pendingNearBottom = nil
+            self.nearBottomWorkItem = nil
+            self.isNearBottom = nearBottom
+        }
+        nearBottomWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35, execute: work)
+    }
+
+    private func scheduleDateHide() {
+        hideDateWorkItem?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            self?.setDate(visibility: false)
+            self?.hideDateWorkItem = nil
+        }
+        hideDateWorkItem = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: work)
+    }
+
     func resetDate() {
+        hideDateWorkItem?.cancel()
+        hideDateWorkItem = nil
         date = nil
         isDateVisible = false
     }
