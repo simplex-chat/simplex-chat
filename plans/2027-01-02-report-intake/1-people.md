@@ -132,9 +132,9 @@ the generated client types:
   },
   "serverReports": [
     {"host": "<host A>", "links": ["<link the group was joined through>", "<link 2>"],
-     "results": [{"type": "failed", "status": "<HTTP status>"}, {"type": "failed", "status": "<HTTP status>"}]},
+     "result": {"type": "failed", "status": "<HTTP status>"}},
     {"host": "<host B>", "links": ["<link 3>"],
-     "results": [{"type": "blocked", "reason": "<spam | content>"}]}
+     "result": {"type": "answered", "results": [{"type": "blocked", "reason": "<spam | content>"}]}}
   ],
   "reason": "<spam | content, absent for other>",
   "comment": "<comment>"
@@ -146,7 +146,7 @@ the generated client types:
 ```
 
 `profile` is the group's profile without the image; its short description and welcome message may hold further
-links. `serverReports` has one entry per host reported to; an entry holds the links reported to it and one result
-per link: `sent`; `blocked` with the operator's reason, `spam` or `content`; `notHosted`; `busy`; `notSent`; or
-`failed`, with the HTTP status when the server answered. `reason` and `comment` are the report form's. An error
-answer is `{"type": "error", "code": "badRequest"}`.
+links. `serverReports` has one entry per host reported to; an entry holds the links reported to it and its
+`result`: `answered`, with one result per link, `sent`, `blocked` with the operator's reason, `spam` or `content`,
+`notHosted` or `busy`; `noReportPage`; `failed`, with the HTTP status when the server answered; or `notSent`.
+`reason` and `comment` are the report form's. An error answer is `{"type": "error", "code": "badRequest"}`.
