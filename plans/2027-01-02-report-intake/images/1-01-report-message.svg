@@ -7,7 +7,7 @@
     <text x="16" y="26" fill="#1c1c1e">1. <tspan fill="#0a84ff" text-decoration="underline">&lt;link the group was joined through&gt;</tspan> ok</text>
     <text x="16" y="50" fill="#1c1c1e">2. <tspan fill="#0a84ff" text-decoration="underline">&lt;link 2&gt;</tspan> ok, &lt;group name, when it differs&gt;</text>
     <text x="16" y="74" fill="#1c1c1e">3. <tspan fill="#0a84ff" text-decoration="underline">&lt;link 3&gt;</tspan> error: &lt;text&gt;</text>
-    <text x="16" y="104" fill="#1c1c1e">&lt;name&gt;: &lt;full name&gt;; &lt;short description&gt;;</text>
+    <text x="16" y="104" fill="#1c1c1e">&lt;name&gt; (#&lt;simplex name&gt;, verified): &lt;full name&gt;; &lt;short description&gt;;</text>
     <text x="16" y="124" fill="#1c1c1e">welcome: &lt;welcome message&gt;</text>
     <text x="16" y="154" fill="#1c1c1e">&lt;host A&gt; (1, 2): failed &lt;status&gt;</text>
     <text x="16" y="178" fill="#1c1c1e">&lt;host B&gt;: 3 blocked: &lt;spam | content&gt;</text>
@@ -43,7 +43,7 @@
     <text x="12" y="64" fill="#312e81">as they are, each with</text>
     <text x="12" y="82" fill="#312e81">its state; a group name</text>
     <text x="12" y="100" fill="#312e81">only when it differs;</text>
-    <text x="12" y="118" fill="#312e81">the report's profile</text>
+    <text x="12" y="118" fill="#312e81">the report's content</text>
     <text x="12" y="136" fill="#312e81">once; one line per</text>
     <text x="12" y="154" fill="#312e81">host reported to;</text>
     <text x="12" y="172" fill="#312e81">the reason and the</text>

@@ -76,3 +76,7 @@
 - D24 (Q13). A report holds one link and the description, whose links are reported to their servers; its server
   entries are at most 5, in the order of appearance, the server joined through first. The bot refuses a report
   with more entries. 2027-01-02, answers on the app plan's questions.
+- D25. The report's content is a record of the display name, full name, short description, description and
+  welcome message, without an image, with the SimpleX name's claim and the app's verification of it, in place of
+  the group's profile; a contact or a business chat is reported through its address, which is then the report's
+  link and its one entry. 2027-01-02, answers on the app plan's questions.

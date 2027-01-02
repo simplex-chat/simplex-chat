@@ -57,30 +57,37 @@ The store service is the existing user of this path: it starts with service requ
 ## Types
 
 The wire type is the core's `LinkReport`, declared in the app plan (`plans/2027-01-02-report-to-operator/3-spec.md`
-at `95544a12f`, section 1, lines 15-53): the link the group was joined through; the group's profile without the
-image; `serverReports`, one entry per post, each with the host, the links of the post and its result, and empty
-when nothing was posted, a host's links beyond the app's limit per post forming a second entry of that host with
-`notSent` (line 65); the report form's reason and comment. A post's result is `answered`, with one result per link
-in the order of the links, `sent`, `blocked` with the operator's reason, `notHosted` or `busy`; `noReportPage`;
-`failed`, with the HTTP status when there was one; or `notSent`. The types reach `@simplex-chat/types` through the
-group's `linkReport` field (section 1, "The generated client types", lines 125-142), so the bot imports them:
+at `60aa35738`, section 1, lines 15-67): the link reported, the one the group was joined through or a contact's or
+business chat's address (its entry alone in `serverReports`); the content the link led to; `serverReports`, one
+entry per post, each with the host, the links of the post and its result, at most 5 servers in the order of
+appearance (D24), and empty when nothing was posted, a host's links beyond the app's limit per post forming
+further entries of that host, of at most five links each, not posted (lines 85-86); the report form's reason and
+comment. The content (lines 23-31, 73-83) is the display name, full name, short description, description and
+welcome message, without an image, and the SimpleX name: its claim, and its verification as the app found it. A
+post's result is `answered`, with one result per link in the order of the links, `sent`, `blocked` with the
+operator's reason, `notHosted` or `busy`; `noReportPage`; `failed`, with the HTTP status when there was one; or
+`notSent`. The types reach `@simplex-chat/types` through the documented command `APIGetLinkReport` and its
+response (section 1, "The generated client types", lines 142-161), so the bot imports them:
 
 ```typescript
-T.LinkReport          {link: string, profile: T.GroupProfile, serverReports: T.ServerReport[],
-                       reason?: T.BlockingReason, comment: string}
-T.ServerReport        {host: string, links: string[], result: T.ServerReportResult}
-T.ServerReportResult  {type: "answered", results: T.LinkReportResult[]} | {type: "noReportPage"}
-                      | {type: "failed", status?: number} | {type: "notSent"}
-T.LinkReportResult    {type: "sent"} | {type: "blocked", reason: T.BlockingReason} | {type: "notHosted"}
-                      | {type: "busy"}
+T.LinkReport           {link: string, content: T.ReportedLinkContent, serverReports: T.ServerReport[],
+                        reason?: T.BlockingReason, comment: string}
+T.ReportedLinkContent  {displayName: string, fullName: string, shortDescr?: string, description?: string,
+                        message?: string, domainClaim?: T.SimplexDomainClaim, domainVerified?: T.DomainVerification}
+T.ServerReport         {host: string, links: string[], result: T.ServerReportResult}
+T.ServerReportResult   {type: "answered", results: T.LinkReportResult[]} | {type: "noReportPage"}
+                       | {type: "failed", status?: number} | {type: "notSent"}
+T.LinkReportResult     {type: "sent"} | {type: "blocked", reason: T.BlockingReason} | {type: "notHosted"}
+                       | {type: "busy"}
 ```
 
 A link is a `ConnLinkContact`, full or short, as the app posted it, in its string form (simplexmq
 `Agent/Protocol.hs:1684`, `1722-1727`); `link` and its entry hold the same form. A host is its string form
 (`Transport/Client.hs:104-109`); `T.BlockingReason` is `spam` or `content` (`types.ts:449-452`;
-`Protocol.hs:1816-1826`); `T.GroupProfile` (`types.ts:3312-3322`) arrives without `image`; `status` is absent when
-the server gave no response. The answer is the bot's own type, read by the app as `accepted` or as the `code` of an
-error (the app plan's section 4, lines 407-408). In `src/reports.ts`:
+`Protocol.hs:1816-1826`); `T.SimplexDomainClaim` holds `domain` and an optional `proof`, and `T.DomainVerification`
+is `failed`, `verified` or `moved` (`types.ts:4888-4891`, `2583-2587`); `status` is absent when the server gave no
+response. The answer is the bot's own type, read by the app as `accepted` or as the `code` of an error (the app
+plan's section 4, lines 520-521). In `src/reports.ts`:
 
 ```typescript
 export type LinkReportResponse = {type: "accepted"} | {type: "error", code: "badRequest"}
@@ -173,7 +180,7 @@ sequenceDiagram
   participant T as Team member
   A->>U: service request with the report, one-time reply queue
   U->>B: serviceRequest event
-  B->>B: decode, check the link, profile, results and comment
+  B->>B: decode, check the link, content, results and comment
   alt invalid
     B->>U: error badRequest
     U->>A: response
@@ -207,16 +214,18 @@ the report has no message and no entry.
 
 ## Protocol and API
 
-The request object, the core's `LinkReport` with one entry per host:
+The request object, the core's `LinkReport` with one entry per post:
 
 ```json
 {
   "link": "<link the group was joined through>",
-  "profile": {
+  "content": {
     "displayName": "<name>",
     "fullName": "<full name>",
     "shortDescr": "<short description>",
-    "description": "<welcome message>"
+    "description": "<description>",
+    "domainClaim": {"domain": "<simplex name>", "proof": "<proof>"},
+    "domainVerified": "<failed | verified | moved>"
   },
   "serverReports": [
     {"host": "<host A>", "links": ["<link the group was joined through>", "<link 2>"],
@@ -233,13 +242,14 @@ The response object: `{"type": "accepted"}`, or `{"type": "error", "code": "badR
 daily limit is accepted (R5).
 
 Checks, in this order, in `decodeLinkReport(requestData) -> T.LinkReport | "badRequest"`: the object has `link` a
-non-empty string, `profile` an object with `displayName` and `fullName` strings, `serverReports` an array of at
-most `maxReportServers` entries (D24) `{host, links, result}` with `host` a non-empty string, `links` a non-empty
-array of non-empty strings, at most `maxLinksPerPost` for `answered`, and a `result` of the four types, with as
-many `results` as `links` for `answered`, `comment` a string, and `reason` absent or `spam` or `content`, else
-`badRequest`; `comment.length <= maxReportCommentLength`, else `badRequest`. The strings of the links are passed to
-the core as they are (`apiConnectPlan` takes the link as a string, `api.ts:741`); a string the core cannot parse
-gives an error state. `signerKey` of the event is ignored.
+non-empty string, `content` an object with `displayName` and `fullName` strings, `domainClaim` absent or an object
+with a `domain` string and `domainVerified` absent or one of `failed`, `verified` and `moved`, `serverReports` an
+array of at most `maxReportServers` entries (D24) `{host, links, result}` with `host` a non-empty string, `links` a
+non-empty array of non-empty strings, at most `maxLinksPerPost` for `answered`, and a `result` of the four types,
+with as many `results` as `links` for `answered`, `comment` a string, and `reason` absent or `spam` or `content`,
+else `badRequest`; `comment.length <= maxReportCommentLength`, else `badRequest`. The strings of the links are
+passed to the core as they are (`apiConnectPlan` takes the link as a string, `api.ts:741`); a string the core
+cannot parse gives an error state. `signerKey` of the event is ignored.
 
 The event: `chat.on("serviceRequest", ...)` registered in the `events` of `bot.run` (`src/index.ts:109-120`); the
 handler returns when `evt.user.userId !== mainUserId`, as the other handlers do (`src/bot.ts:188`).
@@ -248,20 +258,25 @@ The link states come from `apiConnectPlan(mainUserId, link)` (`api.ts:741-745`),
 (`src/bot.ts:122-127`): a short link is read from its server (`Commands.hs:4749-4751`,
 `Library/Internal.hs:1744-1751`); a full link gives a plan from the bot's database without a server read
 (`Commands.hs:4670-4672`, `4911-4916`). Two functions of `src/reports.ts` read the first element of the tuple, the
-`T.ConnectionPlan` (`types.ts:2372-2406`), or the thrown `core.ChatAPIError`:
+`T.ConnectionPlan` (`types.ts:2372-2406`), or the thrown `core.ChatAPIError`, and a third names the link's kind:
 
 - `linkStateText(plan | error)`: for `groupLink` by `groupLinkPlan.type` (`types.ts:3133-3201`): `ok`, `known
   group`, `own link`, `connecting` (`connectingConfirmReconnect`, `connectingProhibit`), `no relays`, `update
   required`, `removal notice` (`linkNotice`, a notice the bot's database holds after a removal,
-  `Commands.hs:4950`, `4974`); `contactAddress` gives `address`; `invitationLink` gives `one-time link`; `error`
-  gives `error: ` with `chatError.type`; a thrown `core.ChatAPIError` whose `chatError` is `errorAgent` with
-  `agentError.type` `SMP` and `smpErr.type` `BLOCKED` gives `blocked: ` with `blockInfo.reason`
-  (`types.ts:1299-1304`, `126-130`, `2668-2671`; the server answers so to a link read on a blocked queue, simplexmq
-  `Server.hs:1704`, `1938-1941`, and the core rethrows it, `Internal.hs:1744-1751`, `Commands.hs:2263-2264`); any
-  other thrown error gives `error: ` with `chatError.type`.
-- `linkProfile(plan)`: the `T.GroupProfile` of `groupSLinkData_` (`types.ts:3333-3336`) for `ok`, `noRelays` and
-  `updateRequired`, of `groupInfo` for `known`; otherwise none. Its `displayName` is compared with the report's
-  profile name for the group name after a link's state.
+  `Commands.hs:4950`, `4974`); for `contactAddress` by `contactAddressPlan.type` (`types.ts:2455-2502`): `ok`,
+  `known contact`, `contact via address`, `own link`, `connecting` and `removal notice` likewise; `invitationLink`
+  gives `one-time link`; `error` gives `error: ` with `chatError.type`; a thrown `core.ChatAPIError` whose
+  `chatError` is `errorAgent` with `agentError.type` `SMP` and `smpErr.type` `BLOCKED` gives `blocked: ` with
+  `blockInfo.reason` (`types.ts:1299-1304`, `126-130`, `2668-2671`; the server answers so to a link read on a
+  blocked queue, simplexmq `Server.hs:1704`, `1938-1941`, and the core rethrows it, `Internal.hs:1744-1751`,
+  `Commands.hs:2263-2264`); any other thrown error gives `error: ` with `chatError.type`.
+- `linkProfile(plan)`: the `T.GroupProfile` of `groupSLinkData_` (`types.ts:3333-3336`) for a group link's `ok`,
+  `noRelays` and `updateRequired`, of `groupInfo` for its `known`; the `profile` of `contactSLinkData_`
+  (`types.ts:2467-2469`, `2503-2509`) for a contact address's `ok`, of `contact` (`types.ts:2420`) for its `known`
+  and `contactViaAddress` (`types.ts:2485-2494`); otherwise none. Its `displayName` is compared with the report's
+  content name for the name after a link's state.
+- `linkKind(plan)`: `#` for `groupLink`, `@` for `contactAddress`, none otherwise; the prefix of the SimpleX name
+  on the content line.
 
 ### The messages in the team group
 
@@ -275,7 +290,8 @@ gains the `priority` argument of `apiSendTextMessage` (`api.ts:472-474`; `Compos
 1. <link the group was joined through> <state>
 2. <link 2> <state>, <group name>
 ...
-<name>: <full name>; <short description>; welcome: <welcome message>
+<name> (<#simplex name | @simplex name>, <verified | failed | moved>): <full name>; <short description>;
+  <description | welcome: <description>>; welcome: <message>
 <host>: <number> <sent | blocked: <spam | content> | not hosted | busy>, <number> <answer>, ...
 <host> (<numbers of its links>): <no report page | not sent | failed <status> | failed>
 ...
@@ -287,23 +303,28 @@ reason: <spam | content | none> · comment: `<comment, backticks removed, on one
   its server.
 - The state is the text of `linkStateText` for the bot's own read of the link.
 - A group name follows a link's state only when the read's profile has a name and it differs from the report's
-  profile name.
-- The profile line is the report's `profile`: `displayName`, and `fullName`, `shortDescr` and `description` when
-  present, without the image.
+  content name.
+- The content line is the report's `content`: `displayName`; then, when `domainClaim` is present, in parentheses
+  the SimpleX name, `domain` without its `.simplex` suffix as the apps show it
+  (`apps/ios/SimpleXChat/ChatTypes.swift:3205-3207`), with `#` before it for a group or channel link and `@` for a
+  contact's or business chat's address, by `linkKind` of link 1, and `domainVerified` after it when present; then
+  `fullName`, `shortDescr`, `description` and `message` when present, without an image. `description` is
+  labelled `welcome:` for a group or channel link, the field's use in a group's profile (`Types.hs:925`), and
+  `message`, a link's welcome message (simplexmq `Server/Reports.hs:41`, `70`), is labelled `welcome:`.
 - One line per entry of `serverReports`: its `host` as the app sent it, then, for `answered`, each of its links'
   numbers with its answer, in the order of `links`; for `noReportPage`, `notSent` and `failed`, its links' numbers
   and the result, `failed` without a status when the server gave no response. A report without entries gives
-  the link, the profile line and the last line.
+  the link, the content line and the last line.
 - The last line holds `reason`, `none` when absent, and the comment in backticks with backticks removed and line
   breaks replaced by spaces, as the cards escape markdown (`src/cards.ts:35-37`); an empty comment gives
   `comment: none`.
 - The text is bounded at 12,000 UTF-8 bytes, under the core's limit on a message's encoding (`maxEncodedMsgLength`
   15602, `src/Simplex/Chat/Protocol.hs:1025-1026`; an encoding over it is refused with the store error `largeMsg`,
   `Protocol.hs:1083-1090`, `Store/Messages.hs:245-249`, `Library/Internal.hs:2823-2829`, `types.ts:5304`). When
-  the text passes the bound, the welcome message is cut first, then the comment, each to fit and ending with `…`;
-  the log line keeps the full text; one report stays one message (D8).
+  the text passes the bound, the description is cut first, then the message, then the comment, each to fit and
+  ending with `…`; the log line keeps the full text; one report stays one message (D8).
 
-The log line of every report, posted or over the limit, with `log` of `src/util.ts:39-46`: `report <link> <profile
+The log line of every report, posted or over the limit, with `log` of `src/util.ts:39-46`: `report <link> <content
 name> results: <host> <links> <results> ... reason: <reason> comment: <comment on one line>`, and `not posted:
 over the daily limit` for a report over the limit.
 
@@ -397,7 +418,7 @@ Step 1, the client:
 Step 2, the bot:
 
 - `src/reports.ts` (new): the types above, `decodeLinkReport`, `countReport`, `addEntry`, `markProcessed`,
-  `dueEntries`, `linkStateText`, `linkProfile`, `reportMessage`, `reportLogLine`.
+  `dueEntries`, `linkStateText`, `linkProfile`, `linkKind`, `reportMessage`, `reportLogLine`.
 - `src/bot.ts`: `onServiceRequest(evt)`; the checkmark branch of `onChatItemReaction`; `sendToGroup` with
   `priority`; `activateTeam` with the immediate high-priority card update; the timer of the due entries.
 - `src/cards.ts`: `createCard` with `priority`; `updateCard` with the update as new and the fallback;
@@ -418,20 +439,23 @@ Step 2, the bot:
 (`scripts/support-bot/Dockerfile:121`):
 
 - R1, R6: a valid report with three links on two hosts, and one with an empty `serverReports`, are decoded; an
-  object without `link`, one without `profile`, one whose `serverReports` is not an array, an entry without
-  `host`, an entry with empty `links`, an entry whose `result` has another type, an `answered` entry with fewer
-  `results` than `links`, an `answered` entry with six links, a report with six entries, a comment of 1001
-  characters and a `reason` outside `spam` and `content` are answered `badRequest`; an unknown field is ignored;
-  the answer is sent with `apiSendServiceResponse` before `apiConnectPlan` is called.
+  object without `link`, one without `content`, a `content` without `displayName`, a `domainVerified` outside its
+  three values, one whose `serverReports` is not an array, an entry without `host`, an entry with empty `links`,
+  an entry whose `result` has another type, an `answered` entry with fewer `results` than `links`, an `answered`
+  entry with six links, a report with six entries, a comment of 1001 characters and a `reason` outside `spam` and
+  `content` are answered `badRequest`; an unknown field is ignored; the answer is sent with
+  `apiSendServiceResponse` before `apiConnectPlan` is called.
 - R3: the message numbers the report's link first and the other distinct links in the order of the entries and
-  of their links, each with its state; a link whose read profile name differs from the report's profile name
-  carries its name, and one with the same name does not; the profile line holds the name, full name, short
-  description and welcome message of the report's profile; each entry's line has its host and, for `answered`,
+  of their links, each with its state; a link whose read profile name differs from the report's content name
+  carries its name, and one with the same name does not; the content line holds the name, then the SimpleX name
+  without its suffix with `#` for a group link and `@` for an address and its verification when present, then the
+  full name, short description, description and message of the report's content, the description labelled
+  `welcome:` for a group link alone and the message always; each entry's line has its host and, for `answered`,
   each link's number with its answer for each of the four answers, or its links' numbers with `no report page`,
   `not sent` or `failed` with and without a status; a report with an empty `serverReports` has no host line; the
   reason, `none` when absent, and the comment close the message; the message holds no other line; a report whose
-  text passes 12,000 bytes is cut in the welcome message first, then in the comment, each ending with `…`, to a
-  text within the bound, and the log line holds the full text.
+  text passes 12,000 bytes is cut in the description first, then in the message, then in the comment, each ending
+  with `…`, to a text within the bound, and the log line holds the full text.
 - R5: `countReport` answers within the limit up to the limit, over it afterwards, within it again after 24 hours,
   and always within it for the limit 0; an over-limit report is written to the log with its mark, no link is read,
   and nothing is sent.
@@ -464,7 +488,7 @@ Step 2, the bot:
 
 The transport and the update as new are tested in the core (`tests/ChatTests/Direct.hs:153-156`,
 `tests/ChatTests/Groups.hs:362-364`). The end-to-end check of the bot is manual: a simplex-chat CLI sends
-`/_service_request <userId> <short link> {"link":"...","profile":{...},"serverReports":[...],...}` and prints
+`/_service_request <userId> <short link> {"link":"...","content":{...},"serverReports":[...],...}` and prints
 `service response: {"type":"accepted"}`, and the team group shows the message.
 
 ## Order of work

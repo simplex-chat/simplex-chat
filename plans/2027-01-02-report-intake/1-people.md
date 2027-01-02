@@ -2,10 +2,11 @@
 
 ## Problem
 
-A person reports the links of a public group or channel to the server operators from the app. When an operator's
-server has no report page, or the report to it fails, the report is lost. For groups on servers outside the preset
-operators, the person may also want SimpleX Chat to know. Today such reports reach the support team only as
-messages written by hand in the support chat, and nothing shows which of them are still waiting for the team.
+A person reports the links of a public group or channel, or a contact's address, to the server operators from the
+app. When an operator's server has no report page, or the report to it fails, the report is lost. For links on
+servers outside the preset operators, the person may also want SimpleX Chat to know. Today such reports reach the
+support team only as messages written by hand in the support chat, and nothing shows which of them are still
+waiting for the team.
 
 ## User stories
 
@@ -13,9 +14,9 @@ messages written by hand in the support chat, and nothing shows which of them ar
   report to SimpleX Chat from the same alert in the app, and sees that it was received.
 - U2. A person reporting a group on a server outside the preset operators also sends the report to SimpleX Chat, from
   the same form, and sees that it was received.
-- U3. The support team sees each report in the team group of the support bot as one message: the link the group
-  was joined through and the other links with the state of each, the group's profile once, the result of each
-  report sent to a server, the reason and the comment.
+- U3. The support team sees each report in the team group of the support bot as one message: the link reported
+  and the other links with the state of each, the content of the link once with its SimpleX name, the result of
+  each report sent to a server, the reason and the comment.
 - U5. During a flood of reports, the support team sees the first 50 reports of the day as messages; the bot's log
   holds every report.
 - U6. The support team sees which reports are still pending: a report's message comes back to the bottom of the
@@ -33,13 +34,13 @@ conversations keep their place in the same group; their priorities change with D
 ## Flows
 
 U1 and U2, in the app (the app plan): the report form is filled, one report per server is sent to the operators or
-fails, and the report to SimpleX Chat is sent with the link the group was joined through, the group's profile and
-the result of each report to a server, as a service request to the support bot's address. The app shows the app
-plan's alerts for the bot's answer.
+fails, and the report to SimpleX Chat is sent with the link reported, the content it led to and the result of
+each report to a server, as a service request to the support bot's address. The app shows the app plan's alerts
+for the bot's answer.
 
 U3, in the bot: the report is received, checked and answered; the bot reads every short link of the report from
 its server and takes a full link's state from its own database, and notes each link's state; one message is posted
-to the team group with the important priority: the links with their states, the report's profile without the
+to the team group with the important priority: the links with their states, the report's content without an
 image, and the result of each report sent to a server.
 
 U5: above 50 reports posted in 24 hours, a report is written to the log and nothing is posted.
@@ -55,20 +56,21 @@ updates stop.
   removed on both sides after the answer.
 - R2 (U1, U2; D11, D19). A report about links on any servers is accepted. A host is shown as the app sent it, on
   the line of its results.
-- R3 (U3; D5, D8, D18, D19). A report in the team group is one message: the link the group was joined through and
-  the other links of the report as they are, each with its state, and with its group's name when it differs from
-  the report's profile name; the report's profile once; one line per report sent to a server, with the host and
-  each link's number with its result; the reason; the comment. Nothing else.
+- R3 (U3; D5, D8, D18, D19, D25). A report in the team group is one message: the link reported and the other
+  links of the report as they are, each with its state, and with its group's name when it differs from the
+  report's content name; the report's content once, with its SimpleX name and verification when it has one; one
+  line per report sent to a server, with the host and each link's number with its result; the reason; the
+  comment. Nothing else.
 - R5 (U5; D14). Above 50 reports posted in 24 hours, a report is written to the bot's log and nothing is posted.
   The limit is an option of the bot, 50 by default.
-- R6 (U1, U2; D2, D19, D24). A report that fails the checks of its link, profile and results, one with more than 5
+- R6 (U1, U2; D2, D19, D24). A report that fails the checks of its link, content and results, one with more than 5
   server entries, one with a post of more links than the server form accepts, or one with a comment over the
   server form's limit is answered with an error and is not posted.
 - R7 (U3; D2). The support team reviews the reports; the bot adds no command for them.
 - R8 (U3; D5). The comment is shown as code, so that a link in it is shown as text.
-- R10 (U3; D13, D19). The bot reads every link of the report and shows each link's state. The group's information
-  shown is the report's profile: name, full name, short description and welcome message, without the image. The
-  bot runs no triage on reports.
+- R10 (U3; D13, D19, D25). The bot reads every link of the report and shows each link's state. The information
+  shown is the report's content: name, SimpleX name with its verification, full name, short description and
+  welcome message, without an image. The bot runs no triage on reports.
 - R11 (U6; D9, D16, D21). A posted report is pending until a member of the support team puts a checkmark on its
   message. Once per period, the bot updates every pending report's message as new, with its content unchanged and
   its priority kept, so that it is last in the chat and unread; the period is an option of the bot, 24 hours by
@@ -108,7 +110,7 @@ The state of a report:
 ```mermaid
 stateDiagram-v2
   [*] --> Received
-  Received --> Rejected: invalid link, profile, results or comment
+  Received --> Rejected: invalid link, content, results or comment
   Received --> Accepted: valid
   Accepted --> Posted: under the daily limit, as a message
   Accepted --> Logged: over the daily limit, in the log only
@@ -128,11 +130,13 @@ the generated client types:
 ```json
 {
   "link": "<link the group was joined through>",
-  "profile": {
+  "content": {
     "displayName": "<name>",
     "fullName": "<full name>",
     "shortDescr": "<short description>",
-    "description": "<welcome message>"
+    "description": "<description>",
+    "domainClaim": {"domain": "<simplex name>", "proof": "<proof>"},
+    "domainVerified": "<failed | verified | moved>"
   },
   "serverReports": [
     {"host": "<host A>", "links": ["<link the group was joined through>", "<link 2>"],
@@ -149,8 +153,10 @@ the generated client types:
 {"type": "accepted"}
 ```
 
-`profile` is the group's profile without the image; its short description and welcome message may hold further
-links. `serverReports` has one entry per post to a host; an entry holds the links of the post and its `result`:
+`link` is the link the group was joined through, or a contact's or business chat's address. `content` is what the
+link led to, without an image, with the SimpleX name's claim and the app's verification of it when the link has
+one; its short description and description may hold further links. `serverReports` has one entry per post to a
+host, at most 5 servers; an entry holds the links of the post and its `result`:
 `answered`, with one result per link, `sent`, `blocked` with the operator's reason, `spam` or `content`,
 `notHosted` or `busy`; `noReportPage`; `failed`, with the HTTP status when the server answered; or `notSent`.
 `reason` and `comment` are the report form's. An error answer is `{"type": "error", "code": "badRequest"}`.
