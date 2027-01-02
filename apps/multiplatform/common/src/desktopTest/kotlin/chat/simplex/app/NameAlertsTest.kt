@@ -143,6 +143,11 @@ abstract class RecordedApiTest {
     assertEquals(texts.toList(), shownTexts())
   }
 
+  protected fun ComposeUiTest.assertFirstText(text: String) {
+    runCatching { waitUntil(timeoutMillis = 5_000) { shownTexts().firstOrNull() == text } }
+    assertEquals(text, shownTexts().firstOrNull())
+  }
+
   protected fun ComposeUiTest.assertRequested(request: String) = assertRequested { it == request }
 
   protected fun ComposeUiTest.assertRequested(expected: (String) -> Boolean) {

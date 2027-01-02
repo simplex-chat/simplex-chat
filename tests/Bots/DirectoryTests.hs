@@ -754,9 +754,11 @@ testNotDelistedOwnerRejoinsViaLink ps =
       threadDelay 3000000
       -- owner leaves the second membership, which is not the owner member
       bob ##> "/l privacy_1"
-      bob <## "#privacy_1: you left the group"
-      bob <## "use /d #privacy_1 to delete the group"
-      bob <## "#privacy: bob_1 left the group (signed)"
+      bob
+        <### [ "#privacy_1: you left the group",
+               "use /d #privacy_1 to delete the group",
+               "#privacy: bob_1 left the group (signed)"
+             ]
       -- the group must remain listed: the leaving member is not the owner member
       (superUser </)
       groupFound bob "privacy"

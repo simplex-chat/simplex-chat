@@ -591,7 +591,7 @@ class ModerationTest : RecordedApiTest() {
     val chat = openContact("/_get chat @3 count=0")
     archiveContact(chat, ChatModel)
     assertRequested("/_delete @3 archive")
-    assertEquals("Error archiving contact", shownTexts().first())
+    assertFirstText("Error archiving contact")
   }
 
   @Test
@@ -763,14 +763,14 @@ class ModerationTest : RecordedApiTest() {
   fun connectViaAddressFailureShowsError() = recordedAlerts("bans/connect-contact-notice") {
     runBlocking { ChatController.apiConnectContactViaAddress(null, incognito = false, contactId = 9) }
     assertRequested { it.startsWith("/_connect contact 1 incognito=off 9") }
-    assertEquals("Connection error", shownTexts().first())
+    assertFirstText("Connection error")
   }
 
   @Test
   fun deleteConnectionFailureShowsError() = recordedAlerts("bans/contact-deletion") {
     runBlocking { ChatController.apiDeleteChat(null, ChatType.ContactConnection, 9) }
     assertRequested { it.startsWith("/_delete :9") }
-    assertEquals("Error deleting pending contact connection", shownTexts().first())
+    assertFirstText("Error deleting pending contact connection")
   }
 
   @Test
@@ -778,7 +778,7 @@ class ModerationTest : RecordedApiTest() {
     val (groupInfo, _) = openGroup()
     deleteGroupChat(null, groupInfo.copy(groupId = 9), ChatDeleteMode.Full(notify = true), notice = null, close = null)
     assertRequested("/_delete #9 full notify=on")
-    assertEquals("Error deleting group", shownTexts().first())
+    assertFirstText("Error deleting group")
   }
 
   @Test
@@ -842,7 +842,7 @@ class ModerationTest : RecordedApiTest() {
   fun blockSubscribers() = recordedAlerts("bans/channel") {
     val (groupInfo, members) = openGroup()
     banMembersDialog(null, groupInfo, listOf(member(members, "cath"), member(members, "dan")))
-    assertEquals("Block subscribers for all?", shownTexts().first())
+    assertFirstText("Block subscribers for all?")
   }
 
   @Test
