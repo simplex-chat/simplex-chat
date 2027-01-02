@@ -53,35 +53,31 @@ The store service is the existing user of this path: it starts with service requ
 ## Types
 
 The wire type is the core's `LinkReport`, declared in the app plan (`plans/2027-01-02-report-to-operator/3-spec.md`
-at `d5818de2b`, section 1, lines 14-35, with one entry per link on a server): the link the group was joined
-through, the group's profile without the image, the results of the reports sent to servers, and the report form's
-reason and comment. By the user's instruction after that commit, an entry of the array `serverReports`, which may
-be empty, is one server with its links and either its answer for each link, as the server's results page lists
-them (simplexmq `Simplex/Messaging/Server/Web/Reports.hs:354-376`), or one result for the server: no report page,
-not sent, or failed with the HTTP status when there was one; `reason` and `comment` are fields of the report. The
-app plan's declaration follows it, and the names below are aligned with its commit. The type is generated into
-`@simplex-chat/types` with the other core types (`types.ts:2`; the docs entries of the app plan's section 1, lines
-81-94), so the bot imports it as `T.LinkReport`:
+at `391bf99ad`, section 1, lines 13-46): the link the group was joined through; the group's profile without the
+image; `serverReports`, one entry per host posted to, each with the links of the post and one result per link in
+the same order, and empty when nothing was posted; the report form's reason and comment. A result is `sent`,
+`blocked` with the operator's reason, `notHosted`, `busy`, or `failed` with the HTTP status when there was one,
+the same for every link of a post without a readable answer; `notSent`, a report not sent to a server (D19), is
+to be added to the declaration. The types reach `@simplex-chat/types` through the group's
+`linkReport` field (section 1, "The generated client types", lines 113-128), so the bot imports them:
 
 ```typescript
-T.LinkReport          {link: string, groupProfile: T.GroupProfile, serverReports: T.ServerReport[],
-                       reason?: T.BlockingReason, comment: string}
-T.ServerReport        {server: string, links: string[], result: T.ServerReportResult}
-T.ServerReportResult  {type: "answered", results: T.LinkReportResult[]} | {type: "noReportPage"}
-                      | {type: "notSent"} | {type: "failed", status?: number}
-T.LinkReportResult    {type: "sent"} | {type: "blocked", reason: T.BlockingReason} | {type: "notHosted"}
-                      | {type: "busy"}
+T.LinkReport        {link: string, profile: T.GroupProfile, serverReports: T.ServerReport[],
+                     reason?: T.BlockingReason, comment: string}
+T.ServerReport      {host: string, links: string[], results: T.LinkReportResult[]}
+T.LinkReportResult  {type: "sent"} | {type: "blocked", reason: T.BlockingReason} | {type: "notHosted"}
+                    | {type: "busy"} | {type: "notSent"} | {type: "failed", status?: number}
 ```
 
-A link and a server are their string forms (simplexmq `Agent/Protocol.hs:1318-1325`, `Protocol.hs:1349-1354`);
+A link and a host are their string forms (simplexmq `Agent/Protocol.hs:1318-1325`, `Transport/Client.hs:104-109`);
 `T.BlockingReason` is `spam` or `content` (`types.ts:449-452`; `Protocol.hs:1816-1826`); `T.GroupProfile`
-(`types.ts:3312-3322`) arrives without `image`; `results` has one answer per link of `links`, in their order;
-`status` is absent when the server gave no response. The answer, `{type: "accepted"}` or
-`{type: "error", code: "badRequest" | "unsupportedVersion"}` (the app plan's section 4, line 321), is declared
-beside the report type and imported the same way; the bot answers `accepted` or `badRequest`. The bot's own
-constants, in `src/reports.ts`:
+(`types.ts:3312-3322`) arrives without `image`; `status` is absent when the server gave no response. The answer is
+the bot's own type, read by the app as `accepted` or as the `code` of an error (the app plan's section 4, lines
+384-385). In `src/reports.ts`:
 
 ```typescript
+export type LinkReportResponse = {type: "accepted"} | {type: "error", code: "badRequest"}
+
 export const maxReportLinks = 20
 export const maxReportCommentLength = 1000
 ```
@@ -197,22 +193,22 @@ over the limit are not read.
 
 ## Protocol and API
 
-The request object, the core's `LinkReport` with one entry per server:
+The request object, the core's `LinkReport` with one entry per host:
 
 ```json
 {
   "link": "<link the group was joined through>",
-  "groupProfile": {
+  "profile": {
     "displayName": "<name>",
     "fullName": "<full name>",
     "shortDescr": "<short description>",
     "description": "<welcome message>"
   },
   "serverReports": [
-    {"server": "<server A>", "links": ["<link the group was joined through>", "<link 2>"],
-     "result": {"type": "failed", "status": "<HTTP status>"}},
-    {"server": "<server B>", "links": ["<link 3>"],
-     "result": {"type": "answered", "results": [{"type": "blocked", "reason": "<spam | content>"}]}}
+    {"host": "<host A>", "links": ["<link the group was joined through>", "<link 2>"],
+     "results": [{"type": "failed", "status": "<HTTP status>"}, {"type": "failed", "status": "<HTTP status>"}]},
+    {"host": "<host B>", "links": ["<link 3>"],
+     "results": [{"type": "blocked", "reason": "<spam | content>"}]}
   ],
   "reason": "<spam | content, absent for other>",
   "comment": "<up to 1000 characters, may be empty>"
@@ -223,13 +219,13 @@ The response object: `{"type": "accepted"}`, or `{"type": "error", "code": "badR
 daily limit is accepted (R5).
 
 Checks, in this order, in `decodeLinkReport(requestData) -> T.LinkReport | "badRequest"`: the object has `link` a
-non-empty string, `groupProfile` an object with `displayName` and `fullName` strings, `serverReports` an array of
-`{server, links, result}` with `server` a non-empty string, `links` a non-empty array of non-empty strings and a
-`result` of the four types, with as many `results` as `links` for `answered`, `comment` a string, and `reason`
-absent or `spam` or `content`, else `badRequest`; the distinct links, `link` included, are at most
-`maxReportLinks`, else `badRequest`; `comment.length <= maxReportCommentLength`, else `badRequest`. The strings of
-the links are passed to the core as they are (`apiConnectPlan` takes the link as a string, `api.ts:741`); a string
-the core cannot parse gives an error state. `signerKey` of the event is ignored.
+non-empty string, `profile` an object with `displayName` and `fullName` strings, `serverReports` an array of
+`{host, links, results}` with `host` a non-empty string, `links` a non-empty array of non-empty strings and
+`results` an array of as many results of the six types, `comment` a string, and `reason` absent or `spam` or
+`content`, else `badRequest`; the distinct links, `link` included, are at most `maxReportLinks`, else
+`badRequest`; `comment.length <= maxReportCommentLength`, else `badRequest`. The strings of the links are passed
+to the core as they are (`apiConnectPlan` takes the link as a string, `api.ts:741`); a string the core cannot
+parse gives an error state. `signerKey` of the event is ignored.
 
 The event: `chat.on("serviceRequest", ...)` registered in the `events` of `bot.run` (`src/index.ts:109-120`); the
 handler returns when `evt.user.userId !== mainUserId`, as the other handlers do (`src/bot.ts:188`).
@@ -260,8 +256,7 @@ gains the `priority` argument of `apiSendTextMessage` (`api.ts:472-474`; `Compos
 2. <link 2> <state>, <group name>
 ...
 <name>: <full name>; <short description>; welcome: <welcome message>
-<server>: <number> <sent | blocked: <spam | content> | not hosted | busy>, <number> <answer>, ...
-<server> (<numbers of its links>): <no report page | not sent | failed <status> | failed>
+<host>: <numbers> <sent | blocked: <spam | content> | not hosted | busy | not sent | failed <status> | failed>, ...
 ...
 reason: <spam | content | none> · comment: `<comment, backticks removed, on one line>`
 ```
@@ -272,18 +267,18 @@ reason: <spam | content | none> · comment: `<comment, backticks removed, on one
 - The state is the text of `linkStateText` for the bot's own read of the link.
 - A group name follows a link's state only when the read's profile has a name and it differs from the report's
   profile name.
-- The profile line is the report's `groupProfile`: `displayName`, and `fullName`, `shortDescr` and `description`
-  when present, without the image.
-- One line per entry of `serverReports`: its `server` as the app sent it, then, for `answered`, each of its links'
-  numbers with its answer, in the order of `links`; for `noReportPage`, `notSent` and `failed`, its links' numbers
-  and the result, `failed` without a status when the server gave no response. A report without entries gives
+- The profile line is the report's `profile`: `displayName`, and `fullName`, `shortDescr` and `description` when
+  present, without the image.
+- One line per entry of `serverReports`: its `host` as the app sent it, then its links' numbers with their
+  results, in the order of `links`, the numbers of links with the same result together before it
+  (`1, 2 failed 503`); `failed` without a status when the server gave no response. A report without entries gives
   the link, the profile line and the last line.
 - The last line holds `reason`, `none` when absent, and the comment in backticks with backticks removed and line
   breaks replaced by spaces, as the cards escape markdown (`src/cards.ts:35-37`); an empty comment gives
   `comment: none`.
 
 The log line of every report, posted or over the limit, with `log` of `src/util.ts:39-46`: `report <link> <profile
-name> results: <server> <links> <result> ... reason: <reason> comment: <comment on one line>`, and `not posted:
+name> results: <host> <links> <results> ... reason: <reason> comment: <comment on one line>`, and `not posted:
 over the daily limit` for a report over the limit.
 
 ### The checkmark
@@ -365,19 +360,19 @@ Step 2, the bot:
 `bot.test.ts`, vitest with the mocks of `vitest.config.ts:9-14`, run by `npm test` in the image build
 (`scripts/support-bot/Dockerfile:121`):
 
-- R1, R6: a valid report with three links on two servers, and one with an empty `serverReports`, are decoded; an
-  object without `link`, one without `groupProfile`, one whose `serverReports` is not an array, an entry without
-  `server`, an entry with empty `links`, an entry whose `result` has another type, an `answered` entry with fewer
-  `results` than `links`, a report with 21 distinct links, a comment of 1001 characters and a `reason` outside
-  `spam` and `content` are answered `badRequest`; an unknown field is ignored; the answer is sent with
-  `apiSendServiceResponse` before `apiConnectPlan` is called.
+- R1, R6: a valid report with three links on two hosts, and one with an empty `serverReports`, are decoded; an
+  object without `link`, one without `profile`, one whose `serverReports` is not an array, an entry without
+  `host`, an entry with empty `links`, an entry with fewer `results` than `links`, a result of another type, a
+  report with 21 distinct links, a comment of 1001 characters and a `reason` outside `spam` and `content` are
+  answered `badRequest`; an unknown field is ignored; the answer is sent with `apiSendServiceResponse` before
+  `apiConnectPlan` is called.
 - R3: the message numbers the report's link first and the other distinct links in the order of the entries and
   of their links, each with its state; a link whose read profile name differs from the report's profile name
   carries its name, and one with the same name does not; the profile line holds the name, full name, short
-  description and welcome message of the report's profile; each entry's line has its server and, for `answered`,
-  each link's number with its answer for each of the four answers, or its links' numbers with `no report page`,
-  `not sent` or `failed` with and without a status; a report with an empty `serverReports` has no server line; the
-  reason, `none` when absent, and the comment close the message; the message holds no other line.
+  description and welcome message of the report's profile; each entry's line has its host and its links' numbers
+  with their results, for each of the six results and for `failed` with and without a status, the links with the
+  same result together; a report with an empty `serverReports` has no host line; the reason, `none` when absent,
+  and the comment close the message; the message holds no other line.
 - R5: `countReport` answers within the limit up to the limit, over it afterwards, within it again after 24 hours,
   and always within it for the limit 0; an over-limit report is written to the log with its mark, no link is read,
   and nothing is sent.
@@ -401,8 +396,8 @@ Step 2, the bot:
 
 The transport and the update as new are tested in the core (`tests/ChatTests/Direct.hs:153-156`,
 `tests/ChatTests/Groups.hs:362-364`). The end-to-end check of the bot is manual: a simplex-chat CLI sends
-`/_service_request <userId> <short link> {"link":"...","groupProfile":{...},"serverReports":[...],...}` and
-prints `service response: {"type":"accepted"}`, and the team group shows the message.
+`/_service_request <userId> <short link> {"link":"...","profile":{...},"serverReports":[...],...}` and prints
+`service response: {"type":"accepted"}`, and the team group shows the message.
 
 ## Order of work
 

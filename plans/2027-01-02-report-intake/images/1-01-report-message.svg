@@ -9,8 +9,8 @@
     <text x="16" y="74" fill="#1c1c1e">3. <tspan fill="#0a84ff" text-decoration="underline">&lt;link 3&gt;</tspan> error: &lt;text&gt;</text>
     <text x="16" y="104" fill="#1c1c1e">&lt;name&gt;: &lt;full name&gt;; &lt;short description&gt;;</text>
     <text x="16" y="124" fill="#1c1c1e">welcome: &lt;welcome message&gt;</text>
-    <text x="16" y="154" fill="#1c1c1e">&lt;server A&gt; (1, 2): failed &lt;status&gt;</text>
-    <text x="16" y="178" fill="#1c1c1e">&lt;server B&gt;: 3 blocked: &lt;spam | content&gt;</text>
+    <text x="16" y="154" fill="#1c1c1e">&lt;host A&gt;: 1, 2 failed &lt;status&gt;</text>
+    <text x="16" y="178" fill="#1c1c1e">&lt;host B&gt;: 3 blocked: &lt;spam | content&gt;</text>
     <text x="16" y="208" fill="#1c1c1e">reason: &lt;spam | content | none&gt; · comment: <tspan font-family="Menlo, Consolas, monospace" fill="#3a3a3c">&lt;comment&gt;</tspan></text>
     <text x="540" y="216" font-size="11" fill="#8e8e93">&lt;time&gt;</text>
   </g>
@@ -19,7 +19,7 @@
     <rect width="580" height="100" rx="14" fill="#ffffff" stroke="#d9dce1"/>
     <text x="16" y="24" fill="#1c1c1e">1. <tspan fill="#0a84ff" text-decoration="underline">&lt;link the group was joined through&gt;</tspan> ok</text>
     <text x="16" y="46" fill="#1c1c1e">&lt;name&gt;: &lt;full name&gt;; &lt;short description&gt;</text>
-    <text x="16" y="68" fill="#1c1c1e">&lt;server&gt;: 1 sent</text>
+    <text x="16" y="68" fill="#1c1c1e">&lt;host&gt;: 1 sent</text>
     <text x="16" y="90" fill="#1c1c1e">reason: &lt;reason&gt; · comment: <tspan font-family="Menlo, Consolas, monospace" fill="#3a3a3c">&lt;comment&gt;</tspan></text>
     <text x="540" y="92" font-size="11" fill="#8e8e93">&lt;time&gt;</text>
   </g>
@@ -32,7 +32,7 @@
     <rect width="580" height="100" rx="14" fill="#ffffff" stroke="#d9dce1"/>
     <text x="16" y="24" fill="#1c1c1e">1. <tspan fill="#0a84ff" text-decoration="underline">&lt;link the group was joined through&gt;</tspan> ok</text>
     <text x="16" y="46" fill="#1c1c1e">&lt;name&gt;: &lt;full name&gt;; &lt;short description&gt;</text>
-    <text x="16" y="68" fill="#1c1c1e">&lt;server&gt; (1): no report page</text>
+    <text x="16" y="68" fill="#1c1c1e">&lt;host&gt;: 1 not sent</text>
     <text x="16" y="90" fill="#1c1c1e">reason: &lt;reason&gt; · comment: <tspan font-family="Menlo, Consolas, monospace" fill="#3a3a3c">&lt;comment&gt;</tspan></text>
     <text x="468" y="92" font-size="11" fill="#8e8e93">&lt;time of the update&gt;</text>
   </g>
@@ -45,7 +45,7 @@
     <text x="12" y="100" fill="#312e81">only when it differs;</text>
     <text x="12" y="118" fill="#312e81">the report's profile</text>
     <text x="12" y="136" fill="#312e81">once; one line per</text>
-    <text x="12" y="154" fill="#312e81">server reported to;</text>
+    <text x="12" y="154" fill="#312e81">host reported to;</text>
     <text x="12" y="172" fill="#312e81">the reason and the</text>
     <text x="12" y="190" fill="#312e81">comment.</text>
   </g>

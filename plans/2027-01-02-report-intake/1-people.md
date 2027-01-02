@@ -53,12 +53,12 @@ updates stop.
 - R1 (U1, U2; D2, D3, D10). A report reaches the bot as a service request over a one-time connection through the
   person's own servers, to the bot's existing address, and is answered on that connection; the connection is
   removed on both sides after the answer.
-- R2 (U1, U2; D11, D19). A report about links on any servers is accepted. A server is shown as the app sent it,
-  on the line of its result.
+- R2 (U1, U2; D11, D19). A report about links on any servers is accepted. A host is shown as the app sent it, on
+  the line of its results.
 - R3 (U3; D5, D8, D18, D19). A report in the team group is one message: the link the group was joined through and
   the other links of the report as they are, each with its state, and with its group's name when it differs from
-  the report's profile name; the report's profile once; one line per report sent to a server, with the server and
-  each link's number with its answer, or the server's failure; the reason; the comment. Nothing else.
+  the report's profile name; the report's profile once; one line per report sent to a server, with the host and
+  each link's number with its result; the reason; the comment. Nothing else.
 - R4. Withdrawn with D6.
 - R5 (U5; D14). Above 50 reports posted in 24 hours, a report is written to the bot's log and nothing is posted.
   The limit is an option of the bot, 50 by default.
@@ -124,17 +124,17 @@ the generated client types:
 ```json
 {
   "link": "<link the group was joined through>",
-  "groupProfile": {
+  "profile": {
     "displayName": "<name>",
     "fullName": "<full name>",
     "shortDescr": "<short description>",
     "description": "<welcome message>"
   },
   "serverReports": [
-    {"server": "<server A>", "links": ["<link the group was joined through>", "<link 2>"],
-     "result": {"type": "failed", "status": "<HTTP status>"}},
-    {"server": "<server B>", "links": ["<link 3>"],
-     "result": {"type": "answered", "results": [{"type": "blocked", "reason": "<spam | content>"}]}}
+    {"host": "<host A>", "links": ["<link the group was joined through>", "<link 2>"],
+     "results": [{"type": "failed", "status": "<HTTP status>"}, {"type": "failed", "status": "<HTTP status>"}]},
+    {"host": "<host B>", "links": ["<link 3>"],
+     "results": [{"type": "blocked", "reason": "<spam | content>"}]}
   ],
   "reason": "<spam | content, absent for other>",
   "comment": "<comment>"
@@ -145,9 +145,8 @@ the generated client types:
 {"type": "accepted"}
 ```
 
-`groupProfile` is the group's profile without the image; its short description and welcome message may hold
-further links. `serverReports` has one entry per server reported to; an entry holds the links reported to its
-server, and its `result` is `answered`, with one answer per link, `sent`, `blocked` with the operator's reason,
-`spam` or `content`, `notHosted` or `busy`; `noReportPage`; `notSent`; or `failed`, with the HTTP status when the
-server answered. `reason` and `comment` are the report form's. An error answer is
-`{"type": "error", "code": "badRequest"}`.
+`profile` is the group's profile without the image; its short description and welcome message may hold further
+links. `serverReports` has one entry per host reported to; an entry holds the links reported to it and one result
+per link: `sent`; `blocked` with the operator's reason, `spam` or `content`; `notHosted`; `busy`; `notSent`; or
+`failed`, with the HTTP status when the server answered. `reason` and `comment` are the report form's. An error
+answer is `{"type": "error", "code": "badRequest"}`.
