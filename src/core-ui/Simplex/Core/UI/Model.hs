@@ -41,7 +41,6 @@ import Language.Haskell.TH.Syntax (ForeignSrcLang (LangC), addDependentFile, add
 import Simplex.Core.Interface.Types
 import Simplex.Messaging.Agent.Client (SMPServerSubs (..))
 import Simplex.Messaging.Agent.Protocol (UserId)
-import Simplex.Messaging.Agent.RetryInterval (RetryInterval (..), withRetryInterval)
 import Simplex.Messaging.TMap (TMap)
 import qualified Simplex.Messaging.TMap as TM
 import Simplex.Messaging.Util (tshow, unlessM)
@@ -123,27 +122,21 @@ runZones = do
   forever updateLoops `E.finally` (readTVarIO loops >>= cancelLoops)
 
 runZone :: CoreApi m => Zone -> TVar ZoneState -> UIM m ()
-runZone zone v = do
-  d <- retried . lift $ initialData zone
-  atomically $ modifyTVar' v $ \s@ZoneState {users} -> s {users = knownUsers d users}
-  forever $ do
-    known <- fromMaybe M.empty . userSubs <$> readTVarIO v
-    totals <- retried . lift $ userSubsTotals zone known
+runZone zone v = forever $ do
+  ZoneState {users, userSubs} <- readTVarIO v
+  r <- E.tryAny $ do
+    case users of
+      ZUStarting _ -> lift (initialData zone) >>= \d -> atomically $ modifyTVar' v $ \s@ZoneState {users = us} -> s {users = knownUsers d us}
+      ZUKnown _ -> pure ()
+    totals <- lift $ userSubsTotals zone $ fromMaybe M.empty userSubs
     atomically $ modifyTVar' v $ \s -> s {userSubs = Just totals}
-    threadDelay 100000
+  case r of
+    Right () -> threadDelay 100000
+    Left e -> logError ("chat model request failed: " <> tshow e) >> threadDelay 1000000
   where
     knownUsers d = \case
       ZUStarting changes -> ZUKnown (changes d)
       ZUKnown _ -> ZUKnown d
-
-retried :: MonadUnliftIO m => m a -> m a
-retried action = withRetryInterval requestRetryInterval $ \_ loop ->
-  E.tryAny action >>= \case
-    Right r -> pure r
-    Left e -> logError ("chat model request failed: " <> tshow e) >> loop
-
-requestRetryInterval :: RetryInterval
-requestRetryInterval = RetryInterval {initialInterval = 1000000, increaseAfter = 0, maxInterval = 32000000}
 
 writeShownTotals :: MonadUnliftIO m => UIM m ()
 writeShownTotals = do

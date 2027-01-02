@@ -1205,7 +1205,7 @@ through FFI (section 9):
 | no database read | `testSubsTotalClosedStore`: after `chatCloseStore`, `userSubsTotals` of zone 0 of the core's instance returns the totals of user 1 | core, `/Mobile API Tests/` |
 | events before the initial data | `testEventsBeforeInitialData`, core-ui with a fake core: a user hidden and the active user changed while zone 0's initial data is requested are applied after it, as the cell's totals show | core, `/Core model/core-ui/` |
 | zone switch | `testShownZoneSwitch`, core-ui with a fake core: a started zone shown, then zone 0, then the zone again: the cell holds each zone's totals with its zone, and each zone's initial data is requested once | core, `/Core model/core-ui/` |
-| a failed request | `testRequestRetried`, core-ui with a fake core: the request of zone 0's initial data fails once, is made again after the pause, and the cell holds the zone's totals | core, `/Core model/core-ui/` |
+| a failed request | `testRequestRetried`, core-ui with a fake core: the request of zone 0's initial data fails once, is made again after 1 s, and the cell holds the zone's totals | core, `/Core model/core-ui/` |
 | a zone's end and new start | `testZoneRestart`, core-ui with a fake core: after a zone's end, its loop makes no request while its totals change; at its new start, its initial data is requested again, and the cell holds its new totals | core, `/Core model/core-ui/` |
 | Kotlin's constants | `ModelReadersTest`: `SubsTotalModel`'s reader on each fixture block gives the fixture's JSON decoded as `SubsTotal` | Kotlin desktopTest |
 | Kotlin's store | `ModelStoreTest`, with the seams returning arrays built from the fixture's blocks: an observe decodes its read at once and ends it with 1; an observe whose read waits requests a pass; a second pass passes the count of chunks the app holds and reads a block from a kept buffer; an absent value and a block shorter than 24 bytes read as null; a pass whose first decode exceeds the budget ends its reads with 1 and returns true; a decode that throws still ends the reads, with 0; a read of zone 7 gives no value without `currentRemoteHost`, its value with remote host 7, and none again without it; `pass()` off the main thread fails its assertion; of two views, the first stop keeps the root's value, and the last, with the seam returning 0, drops it; a desktop waiter requests a pass at its start and at a wake, and none after `stopModelWake`; `ModelPasses` stops rendering when the window is hidden or minimized, and resumes it when shown | Kotlin desktopTest |
@@ -1543,21 +1543,24 @@ instance CoreEvents UIController where
 newUIController :: IO UIController                        -- zone 0 Starting and shown
 
 runZone :: CoreApi m => Zone -> TVar ZoneState -> UIM m ()
-runZone zone v = do
-  d <- retried . lift $ initialData zone
-  atomically $ modifyTVar' v $ \s@ZoneState {users} -> s {users = knownUsers d users}
-  forever $ do
-    known <- fromMaybe M.empty . userSubs <$> readTVarIO v
-    totals <- retried . lift $ userSubsTotals zone known
+runZone zone v = forever $ do
+  ZoneState {users, userSubs} <- readTVarIO v
+  r <- E.tryAny $ do
+    case users of
+      ZUStarting _ -> lift (initialData zone) >>= \d -> atomically $ modifyTVar' v $ \s@ZoneState {users = us} -> s {users = knownUsers d us}
+      ZUKnown _ -> pure ()
+    totals <- lift $ userSubsTotals zone $ fromMaybe M.empty userSubs
     atomically $ modifyTVar' v $ \s -> s {userSubs = Just totals}
-    threadDelay 100000
+  case r of
+    Right () -> threadDelay 100000
+    Left e -> logError ("chat model request failed: " <> tshow e) >> threadDelay 1000000
   where
     knownUsers d = \case
       ZUStarting changes -> ZUKnown (changes d)
       ZUKnown _ -> ZUKnown d
 ```
 
-- Each zone's loop requests its initial data once, at its start, then its totals in a loop; each answer is put in the
+- Each zone's loop requests its initial data until it is known, then its totals in a loop; each answer is put in the
   zone's state, and the writer counts from the state. A switch of the shown zone writes that zone's totals from its
   state, without a request.
 - A zone's events that arrive before its initial data are kept as one composed change of its users, applied to the
@@ -1566,8 +1569,11 @@ runZone zone v = do
 - `runZones` compares the map of zones with its loops in one transaction: it cancels the loop of a zone that ended,
   or whose state is new, as of a phone that connected again, and starts a loop for each new state; at its end it
   cancels every loop. A loop changes only its own state.
-- `retried` logs a failed request and repeats it with simplexmq's `withRetryInterval`, after 1 s, the pause increased
-  by half at each failure up to 32 s; a loop keeps its zone until the zone ends.
+- core-ui handles the errors of each request as the apps handle the same case today, with no retry common to all
+  requests. The indicator's apps ask for the totals every second and only log an error, keeping the last values
+  (`SubscriptionStatusIndicator` of ChatListView.kt and of ChatListView.swift on master); so a zone's loop logs an
+  error of its requests, keeps the zone's state, and makes its next request after 1 s, where an answer is followed by
+  a pause of 100 ms. A loop keeps its zone until the zone ends.
 - The writer waits while the shown zone lacks its users or its totals, so the cell keeps the previous zone's value,
   which the apps read as absent, until the new zone's first totals.
 
@@ -1698,11 +1704,11 @@ handleGet modelEvents time = do
 
 | Failure | Handling |
 |---|---|
-| a request of core-ui, of either zone | logged; repeated after 1 s, the pause increased by half up to 32 s |
+| a request of core-ui, of either zone | logged, the zone's state kept, the next request after 1 s, as the apps ask for the indicator's totals today |
 | a poll of `RCGet` | logged; the phone's zone resynced: its initial data requested again, as a request of core-ui, and the poll resumed once it is received |
 | a write of the store | the writer logs it and ends, and `runUI` with it (section 3) |
 | the session's end | the phone's zone ends in core-ui and its loop is cancelled; the poll is cancelled with the session |
-| a phone of an earlier version, without `RCRequest` | its initial data is requested again at each pause, and its zone's totals are not shown; the release that ships this protocol raises the remote minimum versions (section 5) |
+| a phone of an earlier version, without `RCRequest` | its initial data is requested again every second, and its zone's totals are not shown; the release that ships this protocol raises the remote minimum versions (section 5) |
 
 ### 10.7 The apps
 
