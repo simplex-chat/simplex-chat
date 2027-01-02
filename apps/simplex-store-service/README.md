@@ -317,10 +317,10 @@ line is `stripe: intent <id> is cancelled after 3 declined card payments in a ro
 cannot be tried on it one after another, and the buyer starts a new checkout. Add Radar rules in the
 Dashboard too, such as blocking a card fingerprint or IP address that has failed several times.
 
-Both pages read `publishable_key` from `GET /api/config`, which every port answers with
+The badges page reads `publishable_key` from `GET /api/config`, which every port answers with
 `{"stripePublishableKey": "pk_…" | null, "names": {"codesOnly", "chainId", "resolver", "sponsor", "tld", "termStart", "stripePublishableKey"} | null}`, so the ini is the only place
-the key is set and the built pages are served as they are. The badges site's key is `[stripe]`'s;
-the names page's is `names.stripePublishableKey`, `[names_stripe]`'s, absent without that section. With no `[stripe]` section the key is
+its key is set and the built page is served as it is. The badges site's key is `[stripe]`'s;
+`names.stripePublishableKey` is `[names_stripe]`'s, absent without that section, and the names page does not read it: the card page that the names page frames from pay.simplex.domains holds the names key (simplex.domains `webapp/src/site.ts`), so a new key of `[names_stripe]` is a release of the card page. With no `[stripe]` section the key is
 `null` and the page shows its development stand-in card form. The dev mock
 (`web/mock/server.py`) answers the same route from `$STRIPE_PUBLISHABLE_KEY`, since it runs
 without an ini.
@@ -797,8 +797,8 @@ The names site is on when, and only when, the ini has `[names]`. Its `[listener]
 The service refuses to start with any of these keys but no `[names]`, and with `names_port` and
 `serve_webapp = off`. It also refuses to start when a build it serves is not a directory, naming
 the setting, so a local run that keeps a default path stops there. It never writes to either build:
-both pages read what differs between deployments, the names mode and the Stripe publishable key,
-from `GET /api/config`.
+both pages read what differs between deployments from `GET /api/config`: the badges page its Stripe
+publishable key, the names page the names mode.
 
 With `serve_webapp = on` (all in one), the service listens on both ports, and each serves only its
 own site: every path outside `/api/` and `/webhooks/` is a file of that site, `/` and `/index.html`
@@ -864,7 +864,11 @@ Card payments in Stripe's test mode: uncomment `[names_stripe]` in `config/store
 `USER_UID` user, or with `sudo`), put in the test keys and the webhook secret, which
 `stripe listen --forward-to 127.0.0.1:8080/webhooks/names/stripe` prints, and run
 `docker compose restart store-service`. With `dev_keys`, the service refuses live keys, and a
-BTCPay that is not on loopback.
+BTCPay that is not on loopback. The names site the image serves is a production build, which frames
+the card form from pay.simplex.domains with the live Stripe key, so its card form does not load in a
+dev deployment; card payments in test mode are tried on the webapp's dev servers, pointed at this
+deployment: `MOCK_URL=http://127.0.0.1:8081 npm run dev` for the page and
+`VITE_STRIPE_KEY=pk_test_… npm run dev:card` for the card page (the webapp's README, Card form).
 
 To start over, delete the containers and every dev state together, since orders in the database
 point at names on the chain. `./data` belongs to root and to Postgres's user, so:
@@ -979,10 +983,11 @@ api.simplex.domains {
   serves `webapps/names`, change its block first, then run `docker compose up -d --build webapps`,
   which deletes that folder, as the `webapps` image no longer includes the names site; it rebuilds
   and runs the `webapps` container alone, so the store service keeps running.
-- Stripe.js runs on simplex.domains itself, in the document that keeps the owner codes and prepaid
-  codes in `localStorage`. The owner accepted this on 2026-10-20, rather than a Checkout redirect
-  or a separate card origin. Scripts and frames are allowed only from this origin and Stripe's
-  hosts.
+- Stripe.js runs only in the card page on pay.simplex.domains, which the names page frames, apart
+  from the document that keeps the owner codes and prepaid codes in `localStorage`;
+  simplex.domains's workflow builds the card page and pushes it to pay.simplex.domains's branch,
+  which GitHub Pages serves. The names page's policy allows scripts only from its own origin and
+  frames only from the card page's.
 
 With `serve_webapp = on`, the service serves both sites itself, as in development, so each host
 block proxies everything to its site's port, `badges_port` and `names_port`, with its site's
@@ -2242,7 +2247,7 @@ of the service's tests in place of the payment providers. CI runs it in the `nam
    that watch the wait need, into the webapp's `dev/local-chain-0.json`, which the cases read, stops
    when `EXCLUDED` names a title that `playwright test --list` does not list, and starts the
    webapp's `dev/serve-terms.ts` on 8098, which serves the texts of the terms' links that the deploy sets;
-2. builds the names site (`vite build`) into the run's folder;
+2. builds the names site for the dev chain (`vite build --mode devchain`), which frames the card page from its dev server, into the run's folder;
 3. writes an ini for that deployment with `[names]`, `[chain]` with 1 confirmation, and no `[btcpay]`
    or `[stripe]`, with the one community name `bakers`, which the webapp's community cases search for,
    serving the names site all in one on `SERVICE_PORT` and the badges site, from an empty folder, on
@@ -2256,11 +2261,11 @@ of the service's tests in place of the payment providers. CI runs it in the `nam
    service's process alone can serve, on `RUNNER_PORT`;
 5. starts the mock on 8099, where the webapp's dev server sends `/api` and `/control`;
 6. runs the cases against the webapp's dev server on 5173, which Playwright starts, then
-   `e2e/offline.spec.ts` and `e2e/track.spec.ts` against the production build the service serves, with
+   `e2e/offline.spec.ts` and `e2e/track.spec.ts` against the dev chain's build the service serves, with
    `BASE_URL` at the names site, as the webapp's own CI runs them against `vite preview`.
 
 The mock passes `/api/` to the service with the case's `X-Forwarded-For`, and `/api/config` without
-the Stripe keys, the badges site's and `names.stripePublishableKey`, so the dev server shows its stand-in card form. Its controls:
+the Stripe keys, the badges site's and `names.stripePublishableKey`; the card page's dev server, which has no Stripe key, shows its stand-in card form. Its controls:
 
 | Request | Against the service |
 |---|---|

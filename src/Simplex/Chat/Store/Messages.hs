@@ -190,7 +190,7 @@ import Simplex.Messaging.Agent.Store.DB (BoolInt (..))
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.File (CryptoFile (..), CryptoFileArgs (..))
-import Simplex.Messaging.Encoding (smpDecode, smpEncode)
+import Simplex.Messaging.Encoding (smpDecode, smpEncodeBytes)
 import Simplex.Messaging.Util (eitherToMaybe)
 import UnliftIO.STM
 #if defined(dbPostgres)
@@ -258,7 +258,7 @@ createNewSndMessage db gVar connOrGroupId chatMsgEvent msgSigning_ encodeMessage
               shared_msg_id, shared_msg_id_user, created_at, updated_at
             ) VALUES (?,?,?,?,?,?,?,?,?,?,?)
           |]
-          ((MDSnd, toCMEventTag chatMsgEvent, DB.Binary msgBody, (\SignedMsg {chatBinding} -> chatBinding) <$> signedMsg_, DB.Binary . smpEncode . signatures <$> signedMsg_, connId_, groupId_)
+          ((MDSnd, toCMEventTag chatMsgEvent, DB.Binary msgBody, (\SignedMsg {chatBinding} -> chatBinding) <$> signedMsg_, DB.Binary . smpEncodeBytes . signatures <$> signedMsg_, connId_, groupId_)
            :. (DB.Binary sharedMsgId, Just (BI True), createdAt, createdAt))
         msgId <- insertedRowId db
         pure $ Right SndMessage {msgId, sharedMsgId = SharedMsgId sharedMsgId, msgBody, signedMsg_}
@@ -345,7 +345,7 @@ createNewRcvMessage db connOrGroupId NewRcvMessage {chatMsgEvent, verifiedMsg, b
              shared_msg_id, author_group_member_id, forwarded_by_group_member_id)
           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
         |]
-        ((MDRcv, toCMEventTag chatMsgEvent, DB.Binary msgBody, (\SignedMsg {chatBinding} -> chatBinding) <$> signedMsg_, DB.Binary . smpEncode . signatures <$> signedMsg_, brokerTs, currentTs, currentTs, connId_, groupId_)
+        ((MDRcv, toCMEventTag chatMsgEvent, DB.Binary msgBody, (\SignedMsg {chatBinding} -> chatBinding) <$> signedMsg_, DB.Binary . smpEncodeBytes . signatures <$> signedMsg_, brokerTs, currentTs, currentTs, connId_, groupId_)
          :. (sharedMsgId_, authorMember, forwardedByMember))
       msgId <- insertedRowId db
       pure RcvMessage {msgId, chatMsgEvent = ACME (encoding @e) chatMsgEvent, sharedMsgId_, msgSigned, signedMsg_, signedByGMId_ = signedMsg_ *> authorMember, forwardedByMember}
@@ -627,7 +627,7 @@ createNewChatItem_ db User {userId} chatDirection showGroupAsSender msgId_ share
     signedRow :: (Maybe (DB.Binary ByteString), Maybe ChatBinding, Maybe (DB.Binary ByteString), Maybe GroupMemberId)
     signedRow = case signedMsg_ of
       Just SignedMsg {chatBinding, signatures, signedBody} | includeInHistory ->
-        (Just (DB.Binary signedBody), Just chatBinding, Just (DB.Binary (smpEncode signatures)), signedByGMId_)
+        (Just (DB.Binary signedBody), Just chatBinding, Just (DB.Binary (smpEncodeBytes signatures)), signedByGMId_)
       _ -> (Nothing, Nothing, Nothing, Nothing)
     quoteRow' = let (a, b, c, d, e) = quoteRow in (a, b, c, BI <$> d, e)
     idsRow :: (Maybe ContactId, Maybe GroupId, Maybe GroupMemberId, Maybe NoteFolderId)
@@ -2869,7 +2869,7 @@ updateChatItemSignedMsg db itemId signedMsg_ signedByGMId_ =
   where
     (body_, cb_, sigs_, author_) = case signedMsg_ of
       Just SignedMsg {chatBinding, signatures, signedBody} ->
-        (Just (DB.Binary signedBody), Just chatBinding, Just (DB.Binary (smpEncode signatures)), signedByGMId_)
+        (Just (DB.Binary signedBody), Just chatBinding, Just (DB.Binary (smpEncodeBytes signatures)), signedByGMId_)
       Nothing -> (Nothing, Nothing, Nothing, Nothing)
 
 -- this function assumes that the group item with correct chat direction already exists,
@@ -3897,7 +3897,7 @@ getGroupSndStatusCounts db itemId =
     |]
     (Only itemId)
 
-getGroupHistoryItems :: DB.Connection -> User -> GroupInfo -> GroupMember -> Int -> IO [Either StoreError (CChatItem 'CTGroup, (Maybe SignedMsg, Maybe GroupMemberId))]
+getGroupHistoryItems :: DB.Connection -> User -> GroupInfo -> GroupMember -> Int -> IO [Either StoreError (CChatItem 'CTGroup, (Maybe SignedMsg, Maybe GroupMemberId, Maybe MemberId))]
 getGroupHistoryItems db user@User {userId} g@GroupInfo {groupId} m count = do
   items <- getLastItems_
   reverse <$> mapM loadItem items
@@ -3905,13 +3905,13 @@ getGroupHistoryItems db user@User {userId} g@GroupInfo {groupId} m count = do
     -- forward-info (stored signature + author, both NULL for unsigned/regular items) rides along with the item id,
     -- so signed items can be re-served as FwdMember (attributed, verifiable) rather than FwdChannel
     loadItem (ciId, fwdInfo) = runExceptT $ (,fwdInfo) <$> getGroupCIWithReactions db user g ciId
-    getLastItems_ :: IO [(ChatItemId, (Maybe SignedMsg, Maybe GroupMemberId))]
+    getLastItems_ :: IO [(ChatItemId, (Maybe SignedMsg, Maybe GroupMemberId, Maybe MemberId))]
     getLastItems_ =
       map toItem
         <$> DB.query
           db
           [sql|
-            SELECT i.chat_item_id, i.item_chat_binding, i.item_signatures, i.item_msg_body, i.item_signed_by_group_member_id
+            SELECT i.chat_item_id, i.item_chat_binding, i.item_signatures, i.item_msg_body, i.item_signed_by_group_member_id, i.quoted_member_id
             FROM chat_items i
             LEFT JOIN group_snd_item_statuses s ON s.chat_item_id = i.chat_item_id AND s.group_member_id = ?
             WHERE s.group_snd_item_status_id IS NULL
@@ -3922,9 +3922,9 @@ getGroupHistoryItems db user@User {userId} g@GroupInfo {groupId} m count = do
             LIMIT ?
           |]
           (groupMemberId' m, userId, groupId, count)
-    toItem :: (ChatItemId, Maybe ChatBinding, Maybe ByteString, Maybe ByteString, Maybe GroupMemberId) -> (ChatItemId, (Maybe SignedMsg, Maybe GroupMemberId))
-    toItem (ciId, cb_, sigs_, body_, signedByGMId_) =
-      (ciId, (SignedMsg <$> cb_ <*> (sigs_ >>= eitherToMaybe . smpDecode) <*> body_, signedByGMId_))
+    toItem :: (ChatItemId, Maybe ChatBinding, Maybe ByteString, Maybe ByteString, Maybe GroupMemberId, Maybe MemberId) -> (ChatItemId, (Maybe SignedMsg, Maybe GroupMemberId, Maybe MemberId))
+    toItem (ciId, cb_, sigs_, body_, signedByGMId_, quotedMemberId_) =
+      (ciId, (SignedMsg <$> cb_ <*> (sigs_ >>= eitherToMaybe . smpDecode) <*> body_, signedByGMId_, quotedMemberId_))
 
 getGroupWebPreviewItems :: DB.Connection -> User -> GroupInfo -> Int -> IO [Either StoreError (CChatItem 'CTGroup)]
 getGroupWebPreviewItems db user@User {userId} g@GroupInfo {groupId} count = do

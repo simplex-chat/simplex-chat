@@ -55,7 +55,7 @@ testSchema = "tests/tmp/test_agent_schema.sql"
 
 schemaDumpTest :: Spec
 schemaDumpTest = do
-  sqliteSchemaDumpTest Store.migrations skipComparisonForDownMigrations (DBOpts testDB chatDBFunctions "" False True TQOff) appSchema
+  sqliteSchemaDumpTest Store.migrations skipComparisonForDownMigrations (DBOpts testDB chatDBFunctions "" False True TQOff True) appSchema
   it "verify .lint fkey-indexes" testVerifyLintFKeyIndexes
   it "verify strict tables" testVerifyStrict
 
@@ -76,7 +76,7 @@ testVerifyLintFKeyIndexes :: IO ()
 testVerifyLintFKeyIndexes = do
   savedLint <- ifM (doesFileExist appLint) (readFile appLint) (pure "")
   savedLint `deepseq` pure ()
-  void $ createChatStore (DBOpts testDB chatDBFunctions "" False True TQOff) (MigrationConfig MCError Nothing)
+  void $ createChatStore (DBOpts testDB chatDBFunctions "" False True TQOff True) (MigrationConfig MCError Nothing)
   getLintFKeyIndexes testDB "tests/tmp/chat_lint.sql" `shouldReturn` savedLint
   removeFile testDB
 
@@ -107,7 +107,7 @@ testSchemaMigrations migrations skipComparisonForDown testDBOpts@DBOpts {dbFileP
 
 testVerifyStrict :: IO ()
 testVerifyStrict = do
-  Right st <- createDBStore (DBOpts testDB chatDBFunctions "" False True TQOff) Store.migrations (MigrationConfig MCError Nothing)
+  Right st <- createDBStore (DBOpts testDB chatDBFunctions "" False True TQOff True) Store.migrations (MigrationConfig MCError Nothing)
   withConnection st (`DB.query_` "SELECT name FROM sqlite_master WHERE type = 'table' AND name != 'sqlite_sequence' AND sql NOT LIKE '% STRICT'")
     `shouldReturn` ([] :: [Only Text])
 
@@ -175,7 +175,7 @@ saveQueryPlans = it "verify and overwrite query plans" $ \TestParams {chatQueryS
     updatePlans
       appChatQueryPlans
       chatQueryStats
-      (createChatStore (DBOpts testDB chatDBFunctions "" False True TQOff) (MigrationConfig MCError Nothing))
+      (createChatStore (DBOpts testDB chatDBFunctions "" False True TQOff True) (MigrationConfig MCError Nothing))
       (\db -> do
         DB.execute_ db "CREATE TABLE IF NOT EXISTS temp_conn_ids (conn_id BLOB)"
         DB.execute_ db "CREATE TABLE IF NOT EXISTS temp_delete_members (contact_profile_id INTEGER, member_profile_id INTEGER, local_display_name TEXT)"
@@ -184,7 +184,7 @@ saveQueryPlans = it "verify and overwrite query plans" $ \TestParams {chatQueryS
     updatePlans
       appAgentQueryPlans
       agentQueryStats
-      (createAgentStore (DBOpts testAgentDB [] "" False True TQOff) (MigrationConfig MCError Nothing))
+      (createAgentStore (DBOpts testAgentDB [] "" False True TQOff True) (MigrationConfig MCError Nothing))
       (const $ pure ())
   chatSavedPlans' == chatSavedPlans `shouldBe` True
   agentSavedPlans' == agentSavedPlans `shouldBe` True

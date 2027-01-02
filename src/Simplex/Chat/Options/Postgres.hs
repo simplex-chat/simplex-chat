@@ -58,8 +58,8 @@ migrationBackupPathP = pure Nothing
 dbString :: ChatDbOpts -> String
 dbString ChatDbOpts {dbConnstr} = dbConnstr
 
-toDBOpts :: ChatDbOpts -> String -> Bool -> [()] -> DBOpts
-toDBOpts ChatDbOpts {dbConnstr, dbSchemaPrefix, dbPoolSize, dbCreateSchema} dbSuffix _keepKey _dbFunctions =
+toDBOpts :: ChatDbOpts -> String -> Bool -> [()] -> Bool -> DBOpts
+toDBOpts ChatDbOpts {dbConnstr, dbSchemaPrefix, dbPoolSize, dbCreateSchema} dbSuffix _keepKey _dbFunctions _cacheStatements =
   DBOpts
     { connstr = B.pack dbConnstr,
       schema = B.pack $ if null dbSchemaPrefix then "simplex_v1" <> dbSuffix else dbSchemaPrefix <> dbSuffix,
