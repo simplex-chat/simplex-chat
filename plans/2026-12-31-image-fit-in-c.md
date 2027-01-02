@@ -79,8 +79,8 @@ the C buffers are outside it and inside the maximum RSS.
 
 | Code, x86-64 | master | C fit |
 |---|---|---|
-| Image.o at `-O2` | 392,504 bytes | 335,564 bytes, and 7,099 bytes of image_fit.o |
-| Image.o with the size flags of the app cores | 76,490 bytes | 54,090 bytes, and 7,099 bytes of image_fit.o |
+| Image.o at `-O2` | 392,504 bytes | 335,564 bytes, and image_fit.o |
+| Image.o with the size flags of the app cores | 76,490 bytes | 54,090 bytes, and image_fit.o |
 | the CLI | 113,923,208 bytes | 113,870,656 bytes |
 
 With the size flags, the C fit made the JPEG preview in the time and allocation of `-O2`:
