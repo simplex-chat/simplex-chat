@@ -16,24 +16,29 @@ data LinkReportInfo = LinkReportInfo
   }
 
 data OperatorReportResult
-  = ORNotAttempted
+  = ORNotSent
   | ORSent
-  | ORBlocked {reason :: BlockingReason}
-  | ORNotHosted
-  | ORFailed {error :: Text}
+  | ORBlocked {reason :: Maybe BlockingReason}
+  | ORFailed {status :: Int, text :: Maybe Text}
+  | ORNoResponse
+  | ORNoReportPage
 
-data LinkReport = LinkReport
+data LinkReportRequest = LinkReportRequest
   { version :: Int,
-    link :: ConnectionLink 'CMContact,
-    server :: SMPServer,
-    operatorReport :: OperatorReportResult,
+    request :: LinkReportCommand
+  }
+
+data LinkReportCommand = LRCReportLink
+  { link :: ConnectionLink 'CMContact,
     reason :: Maybe BlockingReason,
-    comment :: Text
+    comment :: Text,
+    operatorReport :: OperatorReportResult,
+    appVersion :: Text
   }
 
 data LinkReportResponse
   = LRRAccepted
-  | LRRError {code :: Text, retryAfter :: Maybe Word32}
+  | LRRError {code :: Text}
 ```
 
 - `link`: the short link when the app has it (`preparedGroup.connLinkToConnect`), else the full link
@@ -41,10 +46,14 @@ data LinkReportResponse
 - `reportPage`: `https://<host>/report` for the first `THDomainName` host of `server`; `Nothing` when the server
   has only onion or IP hosts.
 - `presetServer`: a host of `server` is a host of an SMP server of `presetServers` in `ChatConfig`.
-- JSON: `LinkReportInfo` with `defaultJSON`; `OperatorReportResult` with `taggedObjectJSON $ dropPrefix "OR"`;
-  `LinkReport` with `taggedObjectJSON`, tag `linkReport`; `LinkReportResponse` with
-  `taggedObjectJSON $ dropPrefix "LRR"`. `BlockingReason`, `SMPServer` and `ConnectionLink` have string JSON
-  instances in simplexmq.
+- `OperatorReportResult`: what the operator's page answered. `ORFailed` holds the HTTP status and the page's
+  text when the app has it; `ORNoResponse` is a connection failure or timeout; `ORNoReportPage` is a server
+  without a report page, or without a host to post to; `ORNotSent` is an attempt the app did not make.
+- `appVersion`: `versionNumber` of the core.
+- JSON: `LinkReportInfo` and `LinkReportRequest` with `defaultJSON`; `OperatorReportResult` with
+  `taggedObjectJSON $ dropPrefix "OR"`; `LinkReportCommand` with `taggedObjectJSON $ dropPrefix "LRC"`;
+  `LinkReportResponse` with `taggedObjectJSON $ dropPrefix "LRR"`. `BlockingReason`, `SMPServer` and
+  `ConnectionLink` have string JSON instances in simplexmq.
 
 `src/Simplex/Chat/Controller.hs`:
 
@@ -90,16 +99,17 @@ public struct LinkReportInfo: Decodable {
 }
 
 public enum OperatorReportResult: Encodable {
-    case notAttempted
+    case notSent
     case sent
-    case blocked(reason: BlockingReason)
-    case notHosted
-    case failed(error: String)
+    case blocked(reason: BlockingReason?)
+    case failed(status: Int, text: String?)
+    case noResponse
+    case noReportPage
 }
 ```
 
 `OperatorReportResult` encodes as the core decodes it: `{"type": "sent"}`, `{"type": "blocked", "reason": "spam"}`,
-`{"type": "failed", "error": "..."}`.
+`{"type": "failed", "status": 503, "text": "..."}`.
 
 iOS, `apps/ios/Shared/Model/AppAPITypes.swift`:
 
@@ -122,7 +132,8 @@ enum OperatorPageAnswer {
     case notHosted
     case tooManyReports(retryAfter: Int?)
     case busy
-    case notAccepted(message: String)
+    case noReportPage
+    case failed(status: Int?, text: String?)
 }
 
 struct LinkReportForm {
@@ -160,11 +171,13 @@ data class LinkReportInfo(
 
 @Serializable
 sealed class OperatorReportResult {
-  @Serializable @SerialName("notAttempted") object NotAttempted: OperatorReportResult()
+  @Serializable @SerialName("notSent") object NotSent: OperatorReportResult()
   @Serializable @SerialName("sent") object Sent: OperatorReportResult()
-  @Serializable @SerialName("blocked") data class Blocked(val reason: BlockingReason): OperatorReportResult()
-  @Serializable @SerialName("notHosted") object NotHosted: OperatorReportResult()
-  @Serializable @SerialName("failed") data class Failed(val error: String): OperatorReportResult()
+  @Serializable @SerialName("blocked") data class Blocked(val reason: BlockingReason? = null): OperatorReportResult()
+  @Serializable @SerialName("failed")
+  data class Failed(val status: Int, val text: String? = null): OperatorReportResult()
+  @Serializable @SerialName("noResponse") object NoResponse: OperatorReportResult()
+  @Serializable @SerialName("noReportPage") object NoReportPage: OperatorReportResult()
 }
 ```
 
@@ -188,8 +201,8 @@ editing   Send report                                sending   postLinkReport; n
 sending   accepted                                   sent      alert "Report sent"; also-report when on
 sending   blocked                                    sent      alert "Link already blocked"; also-report when on
 sending   notHosted                                  sent      alert "Link not found"; also-report when on (Q4)
-sending   tooManyReports, busy, notAccepted,         failed    also-report on: apiSendLinkReport with ORFailed
-          no request                                           also-report off: fallback alert (Q6, Q10)
+sending   tooManyReports, busy, noReportPage,        failed    also-report on: apiSendLinkReport with the answer
+          failed, no request                                   also-report off: fallback alert (Q6, Q10)
 failed    Report                                     sending2  apiSendLinkReport
 failed    Cancel                                     editing   form kept
 sending2  linkReportSent                             sent      alert "Report sent" (to SimpleX Chat)
@@ -198,8 +211,11 @@ sent      alert dismissed                            closed
 ```
 
 `also-report when on`: `apiSendLinkReport` follows with the operator's answer mapped to `OperatorReportResult`:
-accepted → `sent`, blocked → `blocked`, notHosted → `notHosted`, the rest → `failed` with the answer's text.
-The alert then names both recipients: "The report was sent to the server operator and to SimpleX Chat.", or
+accepted → `sent`; blocked → `blocked` with the reason when known; notHosted → `failed` 404 with the page's text;
+tooManyReports → `failed` 429; busy → `failed` 503; `failed` with a status → `failed` with it and the text;
+`failed` without a status → `noResponse`; noReportPage, or `reportPage` absent → `noReportPage`; no request
+because the proxy cannot be applied → `notSent`. The alert then names both recipients:
+"The report was sent to the server operator and to SimpleX Chat.", or
 "The server operator could not be reached. The report was sent to SimpleX Chat."
 
 ## 3. Flows
@@ -282,43 +298,56 @@ The app maps the answer:
 | 200 | `accepted` | any | `accepted` |
 | 200 | `blocked` | | `blocked(reason)` |
 | 404 | `notHosted` | | `notHosted` |
-| 404 | | any | `notAccepted("no report page")` |
+| 404 | | any | `noReportPage` |
 | 429 | | any | `tooManyReports(retryAfter)` |
 | 503 | | any | `busy` |
-| other status, transport error, timeout | | | `notAccepted(<status or error>)` |
+| other status | | | `failed(status, text)` |
+| transport error, timeout | | | `failed(nil, error)` |
 
 ### Core commands
 
 - `/_report_info #<groupId>` → `CRLinkReportInfo`. Errors: `CECommandError "group has no link to report"` when
   both `preparedGroup` and `viaGroupLinkUri` are absent.
 - `/_report_link #<groupId> <json>` with `json` = `{"operatorReport": {...}, "reason": "spam" | "content",
-  "comment": "..."}` (`reason` absent for Other) → `CRLinkReportSent`. The core builds `LinkReport` from the
-  same `LinkReportInfo`, sends it with `sendServiceRequestTo NRMInteractive user reportServiceAddress (Just 30)
-  Nothing`, and parses `LinkReportResponse`. Errors: `CECommandError "report service not configured"`;
+  "comment": "..."}` (`reason` absent for Other) → `CRLinkReportSent`. The core builds `LinkReportRequest` from
+  the same `LinkReportInfo`, sends it with `sendServiceRequestTo NRMInteractive user reportServiceAddress
+  (Just 30) Nothing`, and parses `LinkReportResponse`. Errors: `CECommandError "report service not configured"`;
   `CECommandError "report not accepted: <code>"` on `LRRError`; the agent's error on a timeout
   (`A_SERVICE ASETimeout`).
 
 ### The message to SimpleX Chat
 
-`LinkReport`, version 1, as the request body of `APISendServiceRequest` to the bot's address; the support bot
-plan reads this section and `docs/protocol/link-reports.md`, added by this plan:
+`LinkReportRequest`, version 1, as the request body of `APISendServiceRequest` to the bot's address: a one-time
+reply queue on the person's server, the request sent through the person's SMP proxy, one answer. The support bot
+plan (services, `plans/2027-01-02-report-intake/`) reads the same format; `docs/protocol/link-reports.md`, added
+by this plan, states it:
 
 ```json
 {
-  "type": "linkReport",
   "version": 1,
-  "link": "https://smp.example.org/g#...",
-  "server": "smp://<fingerprint>@smp.example.org",
-  "operatorReport": {"type": "sent"},
-  "reason": "content",
-  "comment": "..."
+  "request": {
+    "type": "reportLink",
+    "link": "https://smp.example.org/g#...",
+    "reason": "content",
+    "comment": "...",
+    "operatorReport": {"type": "sent"},
+    "appVersion": "6.5.1"
+  }
 }
 ```
 
-`operatorReport` is one of `{"type": "notAttempted"}`, `{"type": "sent"}`, `{"type": "blocked", "reason": "spam"}`,
-`{"type": "notHosted"}`, `{"type": "failed", "error": "HTTP 503"}`. `reason` is absent for Other. The response
-is `{"type": "accepted"}` or `{"type": "error", "code": "<code>", "retryAfter": <seconds>}`, with the codes
-`unsupported_version`, `bad_request` and `rate_limited`.
+- `link`: the short or full link, as a string; the bot derives the server from it.
+- `reason`: `spam` or `content`; absent for Other, as the page's form.
+- `comment`: up to 1000 characters, possibly empty.
+- `operatorReport`: `{"type": "sent"}`; `{"type": "blocked", "reason": "spam"}` (`reason` when known);
+  `{"type": "failed", "status": 429, "text": "..."}` (`text` when the page gave one); `{"type": "noResponse"}`;
+  `{"type": "noReportPage"}`; `{"type": "notSent"}`.
+- `appVersion`: the core's version.
+- Unknown fields are ignored by the bot.
+
+The response is `{"type": "accepted"}` or `{"type": "error", "code": "badRequest" | "unsupportedVersion"}`.
+The bot answers `accepted` once the report is valid; a repeated report of one link is a new report to it, and
+the app does not stop a person from sending one.
 
 ## 5. Database
 
@@ -423,8 +452,8 @@ Recording tests, in `tests/ChatTests/Groups.hs`, writing `tests/fixtures/api/rep
 Core tests:
 - R1: `/_report_info` returns the short link for a group joined through one, the full link for a group joined
   with `/c <full link>`, the channel link for a channel, the error for a group without a link.
-- R7: `/_report_link` sends `LinkReport` as section 4 encodes it, to a test service that checks each field and
-  answers `accepted`; the timeout error with `timeout=2` and no service; the error without
+- R7: `/_report_link` sends `LinkReportRequest` as section 4 encodes it, to a test service that checks each
+  field and answers `accepted`; the timeout error with `timeout=2` and no service; the error without
   `reportServiceAddress`.
 - `presetServer` is true for a server of `presetServers` and false otherwise.
 
@@ -439,10 +468,10 @@ iOS (`SimpleX Unit Tests`, `RecordedCore`) and Kotlin (`desktopTest`, `runCompos
   fallback alert with its first line (Q10).
 - R4: each `OperatorPageAnswer` ends in the alert of part 1's table.
 - R5: a failure shows the fallback alert with the decided text and the buttons "Report" and "Cancel"; "Report"
-  sends `/_report_link` with `operatorReport` `failed` and the answer's text, then "Report sent"; "Cancel"
+  sends `/_report_link` with the `operatorReport` of section 2 for that answer, then "Report sent"; "Cancel"
   keeps the form.
 - R6: the switch is shown only when `presetServer` is false; on, `/_report_link` follows the operator's answer
-  with `sent`, `blocked`, `notHosted` or `failed`.
+  with `sent`, `blocked`, `failed`, `noResponse`, `noReportPage` or `notSent`, as section 2 maps them.
 - R8: the session stores no cookies and follows no redirect (iOS: a redirect answer ends as `notAccepted`;
   Kotlin: `instanceFollowRedirects` is false).
 - Snapshots: the form and the information view with the row, in the iOS previews and the desktop snapshots.

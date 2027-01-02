@@ -142,21 +142,26 @@ data LinkReportInfo = LinkReportInfo
   }
 
 data OperatorReportResult
-  = ORNotAttempted
+  = ORNotSent
   | ORSent
-  | ORBlocked {reason :: BlockingReason}
-  | ORNotHosted
-  | ORFailed {error :: Text}
+  | ORBlocked {reason :: Maybe BlockingReason}
+  | ORFailed {status :: Int, text :: Maybe Text}
+  | ORNoResponse
+  | ORNoReportPage
 
-data LinkReport = LinkReport
+data LinkReportRequest = LinkReportRequest
   { version :: Int,
-    link :: ConnectionLink 'CMContact,
-    server :: SMPServer,
-    operatorReport :: OperatorReportResult,
+    request :: LinkReportCommand
+  }
+
+data LinkReportCommand = LRCReportLink
+  { link :: ConnectionLink 'CMContact,
     reason :: Maybe BlockingReason,
-    comment :: Text
+    comment :: Text,
+    operatorReport :: OperatorReportResult,
+    appVersion :: Text
   }
 ```
 
-`LinkReportInfo` is what the app shows and posts; `LinkReport` is the message to SimpleX Chat, shared with the
-support bot plan.
+`LinkReportInfo` is what the app shows and posts; `LinkReportRequest` is the message to SimpleX Chat, shared
+with the support bot plan, which derives the server from the link.
