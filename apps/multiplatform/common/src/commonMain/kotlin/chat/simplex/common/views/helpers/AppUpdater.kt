@@ -486,7 +486,7 @@ internal fun showReinstallAlert(channel: AppUpdatesChannel) {
     else -> DOWNLOADS_PAGE
   }
   AlertManager.shared.showAlertDialogButtonsColumn(
-    generalGetString(MR.strings.app_check_for_updates_reinstall_title).format(channel.text),
+    generalGetString(MR.strings.app_check_for_updates_reinstall_title),
     text = generalGetString(MR.strings.app_check_for_updates_reinstall_desc).format(channel.text),
     buttons = {
       Column {
