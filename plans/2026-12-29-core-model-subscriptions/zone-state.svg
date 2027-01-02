@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1040" height="380" viewBox="0 0 1040 380" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif">
+<defs><marker id="am" viewBox="0 0 10 10" refX="10" refY="5" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#5f6059"/></marker><marker id="aw" viewBox="0 0 10 10" refX="10" refY="5" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b4541a"/></marker><marker id="ar" viewBox="0 0 10 10" refX="10" refY="5" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#257a46"/></marker><marker id="ac" viewBox="0 0 10 10" refX="10" refY="5" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8a5a12"/></marker><marker id="au" viewBox="0 0 10 10" refX="10" refY="5" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1f5fbf"/></marker><marker id="ax" viewBox="0 0 10 10" refX="10" refY="5" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#56584f"/></marker></defs>
+<rect width="1040" height="380" fill="#ffffff"/>
+<text x="20" y="30" font-size="16" font-weight="600" fill="#1c1d1a" text-anchor="start">The state of a zone in core-ui</text>
+<circle cx="36" cy="160" r="8" fill="#1c1d1a"/>
+<rect x="150" y="130" width="170" height="60" rx="10" fill="#e8f0fc" stroke="#1f5fbf" stroke-width="1.8"/>
+<text x="235" y="156" font-size="14.5" font-weight="700" fill="#1c1d1a" text-anchor="middle">Starting</text>
+<text x="235" y="175" font-size="11" font-weight="400" fill="#5f6059" text-anchor="middle">the writer waits</text>
+<rect x="500" y="130" width="170" height="60" rx="10" fill="#e8f0fc" stroke="#1f5fbf" stroke-width="1.8"/>
+<text x="585" y="156" font-size="14.5" font-weight="700" fill="#1c1d1a" text-anchor="middle">Known</text>
+<text x="585" y="175" font-size="11" font-weight="400" fill="#5f6059" text-anchor="middle">the writer waits</text>
+<rect x="850" y="130" width="170" height="60" rx="10" fill="#e8f0fc" stroke="#1f5fbf" stroke-width="1.8"/>
+<text x="935" y="156" font-size="14.5" font-weight="700" fill="#1c1d1a" text-anchor="middle">Counted</text>
+<text x="935" y="175" font-size="11" font-weight="400" fill="#5f6059" text-anchor="middle">the writer writes</text>
+<path d="M44,160 L148,160" fill="none" stroke="#1c1d1a" stroke-width="1.6" marker-end="url(#am)"/>
+<text x="92" y="106" font-size="11" font-weight="400" fill="#5f6059" text-anchor="middle">core-ui's start: zone 0;</text><text x="92" y="119.5" font-size="11" font-weight="400" fill="#5f6059" text-anchor="middle">onZoneStarted: a phone</text>
+<path d="M320,160 L498,160" fill="none" stroke="#1f5fbf" stroke-width="1.6" marker-end="url(#au)"/>
+<text x="410" y="150" font-size="11" font-weight="400" fill="#1c1d1a" text-anchor="middle">initialData: the composed</text>
+<text x="410" y="178" font-size="11" font-weight="400" fill="#1c1d1a" text-anchor="middle">change applied to it</text>
+<path d="M670,160 L848,160" fill="none" stroke="#1f5fbf" stroke-width="1.6" marker-end="url(#au)"/>
+<text x="760" y="150" font-size="11" font-weight="400" fill="#1c1d1a" text-anchor="middle">the first answer of</text>
+<text x="760" y="178" font-size="11" font-weight="400" fill="#1c1d1a" text-anchor="middle">userSubsTotals</text>
+<path d="M205,130 C195,80 275,80 265,128" fill="none" stroke="#1f5fbf" stroke-width="1.6" marker-end="url(#au)"/>
+<text x="235" y="56" font-size="11" font-weight="400" fill="#1c1d1a" text-anchor="middle">a model event: its change</text><text x="235" y="69.5" font-size="11" font-weight="400" fill="#1c1d1a" text-anchor="middle">composed with the others</text>
+<path d="M555,130 C545,80 625,80 615,128" fill="none" stroke="#1f5fbf" stroke-width="1.6" marker-end="url(#au)"/>
+<text x="585" y="56" font-size="11" font-weight="400" fill="#1c1d1a" text-anchor="middle">a model event, applied</text>
+<path d="M905,130 C895,80 975,80 965,128" fill="none" stroke="#1f5fbf" stroke-width="1.6" marker-end="url(#au)"/>
+<text x="935" y="56" font-size="11" font-weight="400" fill="#1c1d1a" text-anchor="middle">a model event, or an</text><text x="935" y="69.5" font-size="11" font-weight="400" fill="#1c1d1a" text-anchor="middle">answer of userSubsTotals</text>
+<circle cx="585" cy="300" r="9" fill="none" stroke="#1c1d1a" stroke-width="1.6"/><circle cx="585" cy="300" r="5" fill="#1c1d1a"/>
+<path d="M235,190 C250,270 470,300 574,300" fill="none" stroke="#5f6059" stroke-width="1.6" stroke-dasharray="5 3" marker-end="url(#am)"/>
+<path d="M585,190 L585,289" fill="none" stroke="#5f6059" stroke-width="1.6" stroke-dasharray="5 3" marker-end="url(#am)"/>
+<path d="M935,190 C920,270 700,300 596,300" fill="none" stroke="#5f6059" stroke-width="1.6" stroke-dasharray="5 3" marker-end="url(#am)"/>
+<text x="595" y="258" font-size="11" font-weight="400" fill="#5f6059" text-anchor="start">onZoneEnded</text>
+<text x="20" y="346" font-size="11.5" font-weight="400" fill="#5f6059" text-anchor="start">Starting: the events since the zone's events started, kept as one change. Known: the initial data with the events applied.</text><text x="20" y="362" font-size="11.5" font-weight="400" fill="#5f6059" text-anchor="start">Counted: also the last answer of userSubsTotals. The writer counts the shown zone's totals only in Counted.</text>
+</svg>

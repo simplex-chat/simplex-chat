@@ -41,6 +41,7 @@ import Language.Haskell.TH.Syntax (ForeignSrcLang (LangC), addDependentFile, add
 import Simplex.Core.Interface.Types
 import Simplex.Messaging.Agent.Client (SMPServerSubs (..))
 import Simplex.Messaging.Agent.Protocol (UserId)
+import Simplex.Messaging.Agent.RetryInterval (RetryInterval (..), withRetryInterval)
 import Simplex.Messaging.TMap (TMap)
 import qualified Simplex.Messaging.TMap as TM
 import Simplex.Messaging.Util (tshow, unlessM)
@@ -136,15 +137,13 @@ runZone zone v = do
       ZUKnown _ -> ZUKnown d
 
 retried :: MonadUnliftIO m => m a -> m a
-retried action = attempt 1000000
-  where
-    attempt pause =
-      E.tryAny action >>= \case
-        Right r -> pure r
-        Left e -> do
-          logError $ "chat model request failed: " <> tshow e
-          threadDelay pause
-          attempt $ min 32000000 $ 2 * pause
+retried action = withRetryInterval requestRetryInterval $ \_ loop ->
+  E.tryAny action >>= \case
+    Right r -> pure r
+    Left e -> logError ("chat model request failed: " <> tshow e) >> loop
+
+requestRetryInterval :: RetryInterval
+requestRetryInterval = RetryInterval {initialInterval = 1000000, increaseAfter = 0, maxInterval = 32000000}
 
 writeShownTotals :: MonadUnliftIO m => UIM m ()
 writeShownTotals = do

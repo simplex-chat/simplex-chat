@@ -14,32 +14,7 @@ Paths: `K` is `apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/comm
 `M` is `src/core-ui/Simplex/Core/UI/Model/`. Line numbers are of simplex-chat `e34dc95a4b` and simplexmq `3c607d362b`.
 Comments in the code below are for the reader of this plan; the committed code has none.
 
-```mermaid
-flowchart LR
-  subgraph core["Core, the main library"]
-    agent["Agent: currentSubs, smpClients (TVars)"]
-    users["usersHidden (TVar), currentUser (TVar)"]
-  end
-  subgraph ui["core-ui, started by startModel"]
-    zones["the state of each zone"]
-    writer["the writer of the shown zone's totals"]
-  end
-  subgraph c["Store, C memory of the core"]
-    cell["the totals' cell: state W R C O, its value written in place"]
-  end
-  subgraph app["App, main thread"]
-    pass["a pass per frame: observed cells with C set"]
-    root["SubsTotalModel: the decoded value"]
-    view["Indicator view, as today"]
-  end
-  users -->|"model events"| zones
-  agent -->|"userSubsTotals, a long poll"| zones
-  zones --> writer
-  writer -->|"chat_model_put_subs_total: W, write, C, wake if O"| cell
-  cell -->|"R, decode, then R and C cleared"| pass
-  pass --> root
-  root --> view
-```
+![The model's layers](2026-12-29-core-model-subscriptions/layers.svg)
 
 ## 1. Types
 
@@ -401,21 +376,7 @@ its arena of 64 KiB chunks; a value is written in place, once, and read in place
 
 ### 2.1 The cell
 
-```mermaid
-stateDiagram-v2
-  [*] --> Free
-  Free --> Writing: 1 write begins, W 0 to 1 while R is 0
-  Writing --> Free: 2 write ends, W cleared, C set, wake if O
-  Free --> Reading: 3 read begins, R set, W was 0
-  Reading --> Free: 4 read ends, R and C cleared
-  Writing --> ReadDeferred: 3 read begins, R set, W was 1
-  ReadDeferred --> Reading: 2 write ends, W cleared, C set
-  ReadDeferred --> Writing: stop rendering clears R
-  Reading --> Free: stop rendering, or a pass after stop observing, clears R and keeps C
-  Writing --> Writing: 3 while rendering is stopped clears R at once and keeps C
-  Reading --> Reading: 3 again, the deferred read decodes; 1 fails, the batch stops
-  ReadDeferred --> ReadDeferred: 3 again, skipped one more frame
-```
+![The cell's state](2026-12-29-core-model-subscriptions/cell-state.svg)
 
 | State | W | R |
 |---|---|---|
@@ -1259,7 +1220,10 @@ Rules without a test that CI runs:
 - the desktop's resync of a phone's zone after a failed poll of `RCGet` (section 10.5): a poll fails without the
   session's end only through a fault of the network or of the phone, which no test makes without code for tests in
   the core; its parts are tested: the zone's end and new start in core-ui (`testZoneRestart`), and the phone's
-  snapshot, which clears its queue of events (`remotePhoneRequestsTest`).
+  snapshot, which clears its queue of events (`remotePhoneRequestsTest`);
+- a phone's zone started only while its session is registered (section 10.4): the session is removed between its
+  registration and the zone's start only by a disconnect at that moment, which no test makes without code for tests in
+  the core.
 
 Failure observed once, in "Run iOS unit tests" of the ios-sim run on 07b91302c4;
 the next run on the same iOS code, at efe896f4aa, passed:
@@ -1438,80 +1402,13 @@ flowchart LR
 - core-ui keeps a state per zone: zone 0, the device's own profiles, from its start; each controlled phone, from its
   session's start to its end. One C buffer for the UI: the cell holds the shown zone's totals, tagged with the zone.
 
-```mermaid
-flowchart LR
-  subgraph MAIN["main library: the core, layers 1 and 2"]
-    AG["1 agent: its subscriptions (TVars)"]
-    CMD["user commands: the active user, the users hidden"] --> EV["2 model events"]
-    RC["remote client of a phone:<br>every RREvent"]
-    INST["CoreApi instance: initialData, userSubsTotals,<br>zone 0: the core's functions,<br>a phone's zone: RCRequest"]
-    AG -->|"read in STM"| INST
-  end
-  subgraph CUI["core-ui library: layers 3 and 4"]
-    API["instance of CoreEvents:<br>onActiveUser, onUserHidden, onUserDeleted,<br>onZoneStarted, onZoneEnded, onShownZone"]
-    ST["UIController: the state of each zone,<br>the shown zone"]
-    LOOP["per zone: initialData, then<br>the loop of userSubsTotals"]
-    W["3 writer: counts the shown zone's totals"]
-    CB["4 C buffers: the cell, tagged with the zone,<br>written when the value differs"]
-    API --> ST
-    LOOP --> ST
-    ST --> W --> CB
-  end
-  EV -->|"direct calls, zone 0"| API
-  RC -->|"the same calls, the phone's zone"| API
-  LOOP -->|"class methods"| INST
-```
+![The model's layers](2026-12-29-core-model-subscriptions/layers.svg)
 
-One change, locally:
+![One change, locally](2026-12-29-core-model-subscriptions/change-local.svg)
 
-```mermaid
-sequenceDiagram
-  participant U as core-ui
-  participant C as core instance
-  participant S as C store
-  U->>C: initialData of zone 0, a direct call
-  C-->>U: the snapshot, with zone 0's events started in the same transaction
-  U->>C: userSubsTotals of zone 0, with the totals it holds
-  C->>C: waits in STM on the agent until the totals differ from those given
-  C-->>U: each user's totals
-  U->>U: the zone's state changed, and the writer counts the shown zone's totals
-  U->>S: writes the cell with its zone, if the value differs
-  U->>U: a pause of 100 ms, then the next userSubsTotals
-```
+![One change, from a controlled phone](2026-12-29-core-model-subscriptions/change-phone.svg)
 
-One change, from a controlled phone:
-
-```mermaid
-sequenceDiagram
-  participant C as phone core
-  participant I as desktop core instance
-  participant U as desktop core-ui
-  I->>U: onZoneStarted with the phone's zone, at the session's start
-  U->>I: initialData of the phone's zone
-  I->>C: RCRequest RQInitialData
-  C-->>I: RRResponse RPInitialData, the controller's queue cleared in the same transaction
-  I-->>U: the snapshot, then the remote client starts polling RCGet for the zone's events
-  U->>I: userSubsTotals of the phone's zone, with the totals it holds
-  I->>C: RCRequest RQUserSubs, a long poll of at most 10 s
-  C-->>I: RRResponse RPUserSubs, once they differ from those given, or at the end of the wait
-  I-->>U: each user's totals
-  U->>U: the state changed, the totals counted and written if they differ, then a pause of 100 ms and the next poll
-```
-
-The state of a zone in core-ui:
-
-```mermaid
-stateDiagram-v2
-  [*] --> Starting: core-ui's start for zone 0, onZoneStarted for a phone
-  Starting --> Starting: a model event, its change composed
-  Starting --> Known: initialData, the composed change applied to it
-  Known --> Known: a model event, applied
-  Known --> Counted: the first answer of userSubsTotals
-  Counted --> Counted: a model event or an answer of userSubsTotals
-  Starting --> [*]: onZoneEnded
-  Known --> [*]: onZoneEnded
-  Counted --> [*]: onZoneEnded
-```
+![The state of a zone in core-ui](2026-12-29-core-model-subscriptions/zone-state.svg)
 
 | State | `users` | `userSubs` | the writer, while the zone is shown |
 |---|---|---|---|
@@ -1662,8 +1559,8 @@ runZone zone v = do
 - `runZones` compares the map of zones with its loops in one transaction: it cancels the loop of a zone that ended,
   or whose state is new, as of a phone that connected again, and starts a loop for each new state; at its end it
   cancels every loop. A loop changes only its own state.
-- `retried` logs a failed request and repeats it after 1 s, the pause doubled at each failure up to 32 s; a loop
-  keeps its zone until the zone ends.
+- `retried` logs a failed request and repeats it with simplexmq's `withRetryInterval`, after 1 s, the pause increased
+  by half at each failure up to 32 s; a loop keeps its zone until the zone ends.
 - The writer waits while the shown zone lacks its users or its totals, so the cell keeps the previous zone's value,
   which the apps read as absent, until the new zone's first totals.
 
@@ -1721,10 +1618,10 @@ instance CoreApi CoreM where
   to its core-ui, once zone 0's initial data started its events, and, on a phone, to the connected controller's queue.
 - Zone 0's snapshot and the start of its events are one transaction, so no event older than the snapshot follows
   it, and none newer is lost. `initialData` of zone 0 waits until `startModel` registered the core-ui that requests it.
-- The core calls the zones' methods: at a session's start, `onZoneStarted` of the phone's zone, then `onShownZone`,
-  as it sets `currentRemoteHost` (`setCurrentRemoteHost` of Remote.hs); at its end, in the transaction that removes
-  the session, `onZoneEnded`, and `onShownZone Nothing` when the phone was shown; at `/switch remote host`,
-  `onShownZone`.
+- The core calls the zones' methods: at a session's start, `onZoneStarted` of the phone's zone, in a transaction that
+  checks that the session is still registered, as a disconnect may remove it first, then `onShownZone`, as it sets
+  `currentRemoteHost` (`setCurrentRemoteHost` of Remote.hs); at its end, in the transaction that removes the session,
+  `onZoneEnded`, and `onShownZone Nothing` when the phone was shown; at `/switch remote host`, `onShownZone`.
 - A failure of the remote path is thrown by the instance as a `ChatError` exception, which core-ui's loop logs before
   it requests again.
 
@@ -1793,7 +1690,7 @@ handleGet modelEvents time = do
 
 | Failure | Handling |
 |---|---|
-| a request of core-ui, of either zone | logged; repeated after 1 s, the pause doubled up to 32 s |
+| a request of core-ui, of either zone | logged; repeated after 1 s, the pause increased by half up to 32 s |
 | a poll of `RCGet` | logged; the phone's zone resynced: its initial data requested again, as a request of core-ui, and the poll resumed once it is received |
 | a write of the store | the writer logs it and ends, and `runUI` with it (section 3) |
 | the session's end | the phone's zone ends in core-ui and its loop is cancelled; the poll is cancelled with the session |
