@@ -19,9 +19,10 @@
 - D7. A report holds a list of links, which may be on different servers. The app sends one report per server with
   that server's links, and one report to SimpleX Chat with all the links and each server's answer. 2027-01-02,
   conversation. The content of the report to SimpleX Chat is D19.
-- D12 (Q3). The app shows the alert "Report sent" with "The report was sent to SimpleX Chat." when the bot answers
-  `accepted`, and "Error sending report" with the error when the answer is an error or the request times out. The
-  bot's answer holds no text. 2027-01-02, answers to the questions; the strings are the app plan's.
+- D12 (Q3). When the bot answers `accepted`, the app ends the servers' alert with "and to SimpleX Chat.", or,
+  after the fallback, shows the alert "Report sent" with "The report was sent to SimpleX Chat."; it shows "Error
+  sending report" with the error when the answer is an error or the request times out. The bot's answer holds no
+  text. 2027-01-02, answers to the questions; the strings are the app plan's.
 
 ## Transport and address
 

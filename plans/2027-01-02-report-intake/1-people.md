@@ -34,9 +34,10 @@ conversations keep their place in the same group; their priorities change with D
 
 U1 and U2, in the app (the app plan): the report form is filled, one report per server is sent to the operators or
 fails, and the report to SimpleX Chat is sent with the link the group was joined through, the group's profile and
-the result of each report to a server, as a service request to the support bot's address. The app shows the alert
-"Report sent" with "The report was sent to SimpleX Chat." when the bot answers `accepted`, and "Error sending
-report" with the error otherwise (the app plan's strings).
+the result of each report to a server, as a service request to the support bot's address. When the bot answers
+`accepted`, the app ends the servers' alert with "and to SimpleX Chat.", or, after the fallback, shows the alert
+"Report sent" with "The report was sent to SimpleX Chat."; otherwise it shows "Error sending report" with the error
+(the app plan's strings).
 
 U3, in the bot: the report is received, checked and answered; the bot reads every link of the report from its
 server and notes each link's state; one message is posted to the team group with the important priority: the links
@@ -62,8 +63,8 @@ updates stop.
 - R5 (U5; D14). Above 50 reports posted in 24 hours, a report is written to the bot's log and nothing is posted.
   The limit is an option of the bot, 50 by default.
 - R6 (U1, U2; D2, D19, Q13). A report that fails the checks of its link, profile and results, one with more than 20
-  distinct links, one with a post of more links than the server form accepts, or one with a comment over the
-  server form's limit is answered with an error and is not posted.
+  distinct links (the cap of the report to SimpleX Chat alone), one with a post of more links than the server form
+  accepts, or one with a comment over the server form's limit is answered with an error and is not posted.
 - R7 (U3; D2). The support team reviews the reports; the bot adds no command for them.
 - R8 (U3; D5). The comment is shown as code, so that a link in it is shown as text.
 - R10 (U3; D13, D19). The bot reads every link of the report and shows each link's state. The group's information
