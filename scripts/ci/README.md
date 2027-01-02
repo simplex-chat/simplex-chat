@@ -159,7 +159,7 @@ and armv7a for android.
 
 - Globs: `BUILD_CHANGES["ios-core"]` in packages_release.py:
   the Nix files (flake.nix, flake.lock, scripts/nix/**), cabal.project and simplex-chat.cabal,
-  which set the C code of the iOS core and its compiler flags.
+  which set the C code of the iOS core and its compiler flags, and the core's own C code, cbits/**.
 - CI, in the macOS job, on a dispatch and on a push to master or stable that changes these files;
   that job has a concurrency group of its own commit, so a later push or dispatch does not cancel it;
   a pull request is tested by a [dispatch](#dispatch) on its branch:

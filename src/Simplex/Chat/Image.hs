@@ -1,9 +1,9 @@
-{-# LANGUAGE BangPatterns #-}
 {-# LANGUAGE CPP #-}
 {-# LANGUAGE FlexibleContexts #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE TemplateHaskell #-}
 {-# LANGUAGE TupleSections #-}
 
@@ -16,32 +16,35 @@ module Simplex.Chat.Image
     resizeImageDataUri,
     cropToSquare,
     maxDecodeMemoryMB,
-    scaleRGB8,
-    scaleRGBA8,
   )
 where
 
-import Codec.Picture (DynamicImage (..), Image (..), Pixel (..), PixelRGB8, PixelRGBA8 (..), convertRGB8, convertRGBA8, dynamicMap, dynamicPixelMap, generateImage, pixelMap)
-import Codec.Picture.JPEGTurbo (DecodeOptions (DecodeOptions), JpegHeader (..), Scale (..), decodeJpeg, encodeRGB, readJpegHeader)
+import Codec.Picture (DynamicImage (..), Image (..), Pixel (..), convertRGB8, convertRGBA8, dynamicMap, dynamicPixelMap)
+import Codec.Picture.JPEGTurbo (DecodeOptions (DecodeOptions), JpegHeader (..), Scale (..), decodeJpeg, readJpegHeader)
 import qualified Codec.Picture.STBIR as STBIR
 import qualified Codec.Picture.Spng as Spng
-import Control.Monad (guard, when, (<=<))
+import Control.Exception (finally, mask_)
+import Control.Monad (guard, (<=<))
 import Control.Monad.Except (ExceptT (..), runExceptT, throwError)
 import Data.ByteString (ByteString)
 import qualified Data.ByteString as B
 import qualified Data.ByteString.Base64.Lazy as LB64
 import qualified Data.ByteString.Lazy.Char8 as LB
+import qualified Data.ByteString.Unsafe as BU
 import Data.FileEmbed (embedFile)
 import Data.Int (Int32, Int64)
-import Data.List (maximumBy, minimumBy, sortOn)
-import Data.Maybe (fromMaybe, listToMaybe)
-import Data.Ord (comparing)
+import Data.List (sortOn)
+import Data.Maybe (fromMaybe, isJust, listToMaybe)
 import qualified Data.Vector.Storable as VS
 import qualified Data.Vector.Storable.Mutable as VSM
 import Data.Word (Word8)
-import Foreign.Storable (Storable)
-import GHC.Float (double2Float, float2Double, int2Double, int2Float)
-import GHC.Float.RealFracMethods (floorDoubleInt)
+import Foreign.C.String (CString, peekCString)
+import Foreign.C.Types (CInt (..), CSize (..))
+import Foreign.Marshal.Alloc (alloca, allocaBytes, free)
+import Foreign.Marshal.Utils (fromBool, toBool)
+import Foreign.Ptr (Ptr, castPtr, nullPtr)
+import Foreign.Storable (Storable, peek, sizeOf)
+import System.IO.Unsafe (unsafeDupablePerformIO)
 
 data ImageFormat = IFJpeg | IFPng
 
@@ -56,15 +59,14 @@ imageFormat = \case
   ImageRGBA16 img -> alphaFormat 4 img
   _ -> IFJpeg
   where
-    alphaFormat :: (Storable (PixelBaseComponent a), Eq (PixelBaseComponent a), Bounded (PixelBaseComponent a)) => Int -> Image a -> ImageFormat
+    alphaFormat :: forall a. Storable (PixelBaseComponent a) => Int -> Image a -> ImageFormat
     alphaFormat components Image {imageData}
-      | opaqueFrom (components - 1) = IFJpeg
+      | opaque = IFJpeg
       | otherwise = IFPng
       where
-        opaqueFrom !i
-          | i >= VS.length imageData = True
-          | VS.unsafeIndex imageData i /= maxBound = False
-          | otherwise = opaqueFrom (i + components)
+        size = sizeOf (undefined :: PixelBaseComponent a)
+        opaque = unsafeDupablePerformIO . VS.unsafeWith imageData $ \samples ->
+          toBool <$> cImageOpaque (castPtr samples) (fromIntegral $ size * VS.length imageData) (fromIntegral $ size * components) (fromIntegral size)
 
 decodeResizable :: ByteString -> IO (Either String (DynamicImage, ColourProfile))
 decodeResizable s = runExceptT $ do
@@ -152,18 +154,18 @@ jpegSegments s
     len = fromIntegral (B.index s 2) * 256 + fromIntegral (B.index s 3)
 
 orientImage :: Int -> DynamicImage -> DynamicImage
-orientImage orientation = dynamicPixelMap orient
+orientImage orientation
+  | orientation < 2 || orientation > 8 = id
+  | otherwise = dynamicPixelMap orient
   where
-    orient :: Pixel a => Image a -> Image a
-    orient img@Image {imageWidth = w, imageHeight = h} = case orientation of
-      2 -> generateImage (\x y -> pixelAt img (w - 1 - x) y) w h
-      3 -> generateImage (\x y -> pixelAt img (w - 1 - x) (h - 1 - y)) w h
-      4 -> generateImage (\x y -> pixelAt img x (h - 1 - y)) w h
-      5 -> generateImage (\x y -> pixelAt img y x) h w
-      6 -> generateImage (\x y -> pixelAt img y (h - 1 - x)) h w
-      7 -> generateImage (\x y -> pixelAt img (w - 1 - y) (h - 1 - x)) h w
-      8 -> generateImage (\x y -> pixelAt img (w - 1 - y) x) h w
-      _ -> img
+    orient :: forall a. Pixel a => Image a -> Image a
+    orient Image {imageWidth = w, imageHeight = h, imageData} = unsafeDupablePerformIO $ do
+      oriented <- VSM.unsafeNew $ VS.length imageData
+      VS.unsafeWith imageData $ \samples -> VSM.unsafeWith oriented $ \orientedSamples ->
+        cImageOrient (castPtr samples) (fromIntegral w) (fromIntegral h) (fromIntegral pixelSize) (fromIntegral orientation) (castPtr orientedSamples)
+      (if orientation < 5 then Image w h else Image h w) <$> VS.unsafeFreeze oriented
+      where
+        pixelSize = componentCount (undefined :: a) * sizeOf (undefined :: PixelBaseComponent a)
 
 cropToSquare :: DynamicImage -> DynamicImage
 cropToSquare = dynamicPixelMap crop
@@ -221,90 +223,41 @@ resizeImageDataUri maxSize img = fitImage ImageDataUri (imageFormat img) maxSize
 
 fitImage :: ImageOutput -> ImageFormat -> Int64 -> DynamicImage -> ColourProfile -> IO (Either String LB.ByteString)
 fitImage output format maxSize img profile
-  | dynamicMap (hasSideAbove maxImageSide) img = pure imageDoesNotFit
+  | maxSize <= 0 || dynamicMap (hasSideAbove maxImageSide) img = pure imageDoesNotFit
   | otherwise = maybe (pure imageDoesNotFit) (fitLargest . snd) $ dynamicMap (\i -> displaySize (imageWidth i) (imageHeight i)) img
   where
-    (out, quality, jpegBitsPerPixel, pngBitsPerPixel, dataBytes, outputLength) = case output of
-      ImageBytes -> (id, 65, 0.9, Nothing, id, id)
-      ImageDataUri -> (toDataUri format, 20, 0.35, Just 8, \target -> 0.75 * max 0 (target - fromIntegral (LB.length $ toDataUri format "")), \n -> 4 * ((n + 2) `div` 3))
-    pixelsFor bitsPerPixel target = 8 * dataBytes target / bitsPerPixel
+    (out, quality, jpegBitsPerPixel, pngBitsPerPixel, uriPrefix, outputLength) = case output of
+      ImageBytes -> (id, 65, 0.9, Nothing, Nothing, id)
+      ImageDataUri -> (toDataUri format, 20, 0.35, Just 8, Just $ LB.length $ toDataUri format "", \n -> 4 * ((n + 2) `div` 3))
     keptProfile = displayP3 <$ guard (profile == CPDisplayP3 && fromIntegral (outputLength $ B.length displayP3) <= maxSize `div` 10)
-    fitLargest largest = case format of
-      IFJpeg -> do
-        let rgb = convertRGB8 img
-            largestRGB = scaleRGB8 rgb largest
-            scale size = if size == largest then largestRGB else scaleRGB8 rgb size
-            jpeg q = fmap (out . LB.fromStrict) . encodeRGB q keptProfile
-        fitSize maxSize (Just $ pixelsFor jpegBitsPerPixel) largest (jpeg quality . scale) >>= \case
-          Right (size, r) | size == largest && fromIntegral (LB.length r) < minFill * fromIntegral maxSize -> Right <$> bisect maxSize (`jpeg` largestRGB) (quality, r) 96
-          r -> pure $ snd <$> r
-      IFPng -> do
-        let png = fmap (out . LB.fromStrict) . encodeSmallerPng keptProfile
-        fmap snd <$> fitSize maxSize (pixelsFor <$> pngBitsPerPixel) largest (png . scaleRGBA8 (convertRGBA8 img))
+    fitLargest largest = fmap (out . LB.fromStrict) <$> case format of
+      IFJpeg -> case img of
+        ImageRGBA8 (Image w h samples) -> fitSamples False (Just jpegBitsPerPixel) (w, h) 4 samples largest
+        _ -> let Image w h samples = convertRGB8 img in fitSamples False (Just jpegBitsPerPixel) (w, h) 3 samples largest
+      IFPng -> let Image w h samples = convertRGBA8 img in fitSamples True pngBitsPerPixel (w, h) 4 samples largest
+    fitSamples png firstBitsPerPixel (w, h) channels samples (lw, lh) =
+      VS.unsafeWith samples $ \pixels ->
+        maybe ($ (nullPtr, 0)) BU.unsafeUseAsCStringLen keptProfile $ \(icc, iccSize) ->
+          alloca $ \bytesPtr -> alloca $ \sizePtr -> allocaBytes fitErrorLength $ \errorBuf -> mask_ $ do
+            err <- cImageFit pixels (fromIntegral w) (fromIntegral h) channels (fromBool png) quality (fromMaybe 0 firstBitsPerPixel) (fromBool $ isJust uriPrefix) (fromMaybe 0 uriPrefix) (fromIntegral lw) (fromIntegral lh) (castPtr icc) (fromIntegral iccSize) maxSize bytesPtr sizePtr errorBuf (fromIntegral fitErrorLength)
+            if err == nullPtr
+              then do
+                bytes <- peek bytesPtr
+                size <- peek sizePtr
+                Right <$> B.packCStringLen (castPtr bytes, fromIntegral size) `finally` free bytes
+              else Left <$> peekCString err
 
-fitSize :: Int64 -> Maybe (Double -> Double) -> (Int, Int) -> ((Int, Int) -> IO LB.ByteString) -> IO (Either String ((Int, Int), LB.ByteString))
-fitSize maxSize firstPixels (lw, lh) encode = search [] $ maybe lw (widthFor . ($ target)) firstPixels
-  where
-    search tried w = do
-      r <- encode $ sizeOf w
-      let tried' = (w, r) : tried
-      if fits r && (size r >= minFill * limit || w == lw)
-        then pure $ Right (sizeOf w, r)
-        else maybe (largestFit tried') (search tried') $ nextWidth tried' w r
-    nextWidth tried w r
-      | length tried >= 8 = Nothing
-      | predicted `notElem` map fst tried = Just predicted
-      | hi - lo > 1 = Just $ (lo + hi) `div` 2
-      | otherwise = Nothing
-      where
-        predicted = widthFor $ pixels w * (target / size r) ** (1 / slope tried)
-        lo = maximum $ 0 : map fst (filter (fits . snd) tried)
-        hi = minimum $ lw + 1 : [x | (x, r') <- tried, not (fits r'), x > lo]
-    slope ((w2, r2) : (w1, r1) : _)
-      | w1 /= w2 && size r1 /= size r2 && a >= 0.4 && a <= 1.3 = a
-      where
-        a = log (size r2 / size r1) / log (pixels w2 / pixels w1)
-    slope _ = 0.85
-    largestFit tried = case filter (fits . snd) tried of
-      [] -> shrink $ minimum $ map fst tried
-      fitting -> let (w, r) = maximumBy (comparing fst) fitting in pure $ Right (sizeOf w, r)
-    shrink w
-      | w < 2 = pure imageDoesNotFit
-      | otherwise = do
-          let w' = w `div` 2
-          r <- encode $ sizeOf w'
-          if fits r then pure $ Right (sizeOf w', r) else shrink w'
-    widthFor p = max 1 $ min lw $ round $ sqrt (p * fromIntegral lw / fromIntegral lh)
-    sizeOf w = (w, max 1 $ floor (fromIntegral (w * lh) / fromIntegral lw + 0.5 :: Double))
-    pixels w = let (w', h') = sizeOf w in fromIntegral (w' * h')
-    fits r = LB.length r <= maxSize
-    size = fromIntegral . LB.length
-    limit = fromIntegral maxSize
-    target = sqrt minFill * limit
+foreign import ccall "image_fit" cImageFit :: Ptr Word8 -> Int64 -> Int64 -> Int64 -> CInt -> CInt -> Double -> CInt -> Int64 -> Int64 -> Int64 -> Ptr Word8 -> CSize -> Int64 -> Ptr (Ptr Word8) -> Ptr CSize -> CString -> CSize -> IO CString
 
-minFill :: Double
-minFill = 0.97
+foreign import ccall "image_orient" cImageOrient :: Ptr Word8 -> Int64 -> Int64 -> Int64 -> CInt -> Ptr Word8 -> IO ()
+
+foreign import ccall "image_opaque" cImageOpaque :: Ptr Word8 -> CSize -> CSize -> CSize -> IO CInt
+
+fitErrorLength :: Int
+fitErrorLength = 256
 
 imageDoesNotFit :: Either String a
 imageDoesNotFit = Left "image does not fit"
-
-bisect :: Int64 -> (Int -> IO LB.ByteString) -> (Int, LB.ByteString) -> Int -> IO LB.ByteString
-bisect maxSize encode = go
-  where
-    go (good, r) bad
-      | bad - good <= 1 = pure r
-      | otherwise = do
-          let m = (good + bad) `div` 2
-          r' <- encode m
-          case compare (LB.length r') maxSize of
-            LT -> go (m, r') bad
-            EQ -> pure r'
-            GT -> go (good, r) m
-
-encodeSmallerPng :: Maybe ByteString -> Image PixelRGBA8 -> IO ByteString
-encodeSmallerPng profile img = minimumBy (comparing B.length) <$> mapM encode [False, True]
-  where
-    encode filtering = either fail pure =<< Spng.encodePng (Spng.EncodeOptions 9 filtering profile) img
 
 maxImageSide :: Int
 maxImageSide = 16384
@@ -327,127 +280,6 @@ hasSideAbove side img = imageWidth img > side || imageHeight img > side
 
 hasSize :: (Int, Int) -> Image a -> Bool
 hasSize (w, h) img = imageWidth img == w && imageHeight img == h
-
-scaleRGB8 :: Image PixelRGB8 -> (Int, Int) -> Image PixelRGB8
-scaleRGB8 img size
-  | hasSize size img = img
-  | otherwise = scaled {imageData = sharpen 3 size $ imageData scaled}
-  where
-    scaled = catmullRom [] size img
-
-scaleRGBA8 :: Image PixelRGBA8 -> (Int, Int) -> Image PixelRGBA8
-scaleRGBA8 img = scale
-  where
-    premultiplied = pixelMap premultiply img
-    scale size
-      | hasSize size img = img
-      | otherwise = pixelMap unpremultiply $ scaled {imageData = sharpen 4 size $ imageData scaled}
-      where
-        scaled = catmullRom [STBIR.flag_ALPHA_PREMULTIPLIED] size premultiplied
-
-catmullRom :: STBIR.STBIRPixel a => [STBIR.Flag] -> (Int, Int) -> Image a -> Image a
-catmullRom flags (w, h) = STBIR.resize options w h
-  where
-    options = STBIR.defaultOptions {STBIR.flags = flags, STBIR.filterHorizontal = STBIR.FILTER_CATMULLROM, STBIR.filterVertical = STBIR.FILTER_CATMULLROM}
-
-premultiply :: PixelRGBA8 -> PixelRGBA8
-premultiply (PixelRGBA8 r g b a) = PixelRGBA8 (multiply r) (multiply g) (multiply b) a
-  where
-    multiply c = fromIntegral ((fromIntegral c * fromIntegral a + 127) `div` 255 :: Int)
-
-unpremultiply :: PixelRGBA8 -> PixelRGBA8
-unpremultiply (PixelRGBA8 r g b a) = PixelRGBA8 (divide r) (divide g) (divide b) a
-  where
-    divide c
-      | a == 0 = 0
-      | otherwise = fromIntegral (min 255 $ (fromIntegral c * 255 + fromIntegral a `div` 2) `div` fromIntegral a :: Int)
-
-sharpen :: Int -> (Int, Int) -> VS.Vector Word8 -> VS.Vector Word8
-sharpen channels (w, h) samples = VS.create $ do
-  rows <- VSM.unsafeNew $ sharpenTaps * stride
-  out <- VSM.unsafeNew $ VS.length samples
-  let blurRows !r
-        | r == min h sharpenRadius = pure ()
-        | otherwise = blurRow r >> blurRows (r + 1)
-      blurRow !r = blurPixels 0
-        where
-          blurPixels !p
-            | p == w = pure ()
-            | otherwise = blurSamples 0
-            where
-              tap t = (r * w + clampIndex w (p + t)) * channels
-              !i0 = tap (-2)
-              !i1 = tap (-1)
-              !i2 = tap 0
-              !i3 = tap 1
-              !i4 = tap 2
-              blurSamples !c
-                | c == channels = blurPixels (p + 1)
-                | otherwise = do
-                    let sample i = int2Double $ fromEnum $ VS.unsafeIndex samples $ i + c
-                    VSM.unsafeWrite rows (rowStart r + p * channels + c) $ double2Float $ convolve (sample i0) (sample i1) (sample i2) (sample i3) (sample i4)
-                    blurSamples (c + 1)
-      sharpenRows !y
-        | y == h = pure ()
-        | otherwise = do
-            when (y + sharpenRadius < h) $ blurRow $ y + sharpenRadius
-            sharpenSamples 0
-        where
-          row t = rowStart $ clampIndex h $ y + t
-          !r0 = row (-2)
-          !r1 = row (-1)
-          !r2 = row 0
-          !r3 = row 1
-          !r4 = row 2
-          sharpenSamples !x
-            | x == stride = sharpenRows (y + 1)
-            | otherwise = do
-                let blurred r = float2Double <$> VSM.unsafeRead rows (r + x)
-                b <- convolve <$> blurred r0 <*> blurred r1 <*> blurred r2 <*> blurred r3 <*> blurred r4
-                let i = y * stride + x
-                VSM.unsafeWrite out i $ unsharp (VS.unsafeIndex samples i) $ double2Float b
-                sharpenSamples (x + 1)
-  blurRows 0
-  sharpenRows 0
-  pure out
-  where
-    stride = channels * w
-    rowStart r = (r `mod` sharpenTaps) * stride
-    convolve a b c d e = k0 * a + k1 * b + k2 * c + k3 * d + k4 * e
-    (k0, k1, k2, k3, k4) = sharpenKernel
-    unsharp v b = toEnum $ max 0 $ min 255 $ floorDoubleInt (int2Double n + sharpenAmount * float2Double (int2Float n - b) + 0.5)
-      where
-        n = fromEnum v
-
-clampIndex :: Int -> Int -> Int
-clampIndex n i = max 0 $ min (n - 1) i
-
-sharpenKernel :: (Double, Double, Double, Double, Double)
-sharpenKernel = case VS.toList sharpenWeights of
-  [k0, k1, k2, k3, k4] -> (k0, k1, k2, k3, k4)
-  weights -> error $ "sharpenKernel: 5 taps expected, " <> show (length weights) <> " computed"
-
-sharpenTaps :: Int
-sharpenTaps = VS.length sharpenOffsets
-
-sharpenOffsets :: VS.Vector Int
-sharpenOffsets = VS.enumFromTo (-radius) radius
-  where
-    radius = ceiling (3 * sharpenSigma)
-
-sharpenWeights :: VS.Vector Double
-sharpenWeights = VS.map (/ VS.sum weights) weights
-  where
-    weights = VS.map (\t -> let d = fromIntegral t in exp (negate d * d / (2 * sharpenSigma * sharpenSigma))) sharpenOffsets
-
-sharpenRadius :: Int
-sharpenRadius = VS.last sharpenOffsets
-
-sharpenAmount :: Double
-sharpenAmount = 0.5
-
-sharpenSigma :: Double
-sharpenSigma = 0.6
 
 scaledSide :: Float -> Int -> Int
 scaledSide scale side = round $ fromIntegral side / scale

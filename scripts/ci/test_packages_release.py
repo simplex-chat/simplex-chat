@@ -488,6 +488,10 @@ class ChangesTest(GitRepoTest):
     def test_core_change_builds_only_the_core(self):
         self.assertEqual(self.builds("src/Simplex/Chat.hs"), {"haskell"})
 
+    def test_core_c_change_builds_the_core_and_the_ios_core(self):
+        self.assertEqual(self.builds("cbits/image_fit.c"), {"haskell", "ios-core"})
+        self.assertEqual(self.values["core"], "true")
+
     def test_api_fixture_change_builds_the_core_and_both_apps(self):
         self.assertEqual(self.builds("tests/fixtures/api/names/plan-known-expired.json"), {"haskell", "kotlin", "ios"})
 

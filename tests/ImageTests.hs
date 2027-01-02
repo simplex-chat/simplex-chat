@@ -7,7 +7,7 @@ import Codec.Picture.JPEGTurbo (encodeRGB)
 import Codec.Picture.Jpg (encodeDirectJpegAtQualityWithMetadata, encodeJpegAtQuality)
 import Codec.Picture.Png (encodePng)
 import Codec.Picture.Types (convertImage, extractLumaPlane, pixelFold)
-import Control.Exception (bracket)
+import Control.Exception (bracket, finally)
 import Control.Monad (forM_, when)
 import Control.Monad.Except (runExceptT)
 import Data.Bits (complement, shiftR, testBit, xor)
@@ -15,8 +15,15 @@ import qualified Data.ByteString as B
 import qualified Data.ByteString.Base64.Lazy as LB64
 import qualified Data.ByteString.Lazy.Char8 as LB
 import Data.Either (isLeft, isRight)
+import Data.Int (Int64)
 import qualified Data.Text as T
-import Data.Word (Word32)
+import qualified Data.Vector.Storable as VS
+import qualified Data.Vector.Storable.Mutable as VSM
+import Data.Word (Word32, Word8)
+import Foreign.C.String (CString, peekCString)
+import Foreign.Marshal.Alloc (alloca, free)
+import Foreign.Ptr (Ptr, nullPtr)
+import Foreign.Storable (peek, poke)
 import Simplex.Chat.Image
 import Simplex.Chat.Library.Commands (fixedImagePreview, imagePreview)
 import Simplex.Chat.Types (ImageData (..))
@@ -25,6 +32,7 @@ import Simplex.Messaging.Crypto.File (CryptoFile (..))
 import qualified Simplex.Messaging.Crypto.File as CF
 import System.FilePath ((</>))
 import System.IO (IOMode (..), hClose, openFile)
+import System.IO.Unsafe (unsafePerformIO)
 import System.Process (callProcess)
 import System.Timeout (timeout)
 import Test.Hspec
@@ -46,6 +54,9 @@ imageTests = do
     it "should halve image to at most 4320 pixels per side" testDisplaySide
     it "should fill 97-100% of the limit" testFill
     it "should raise JPEG quality when the image fits at its size" testFullSizeQuality
+    it "should halve the width when no searched width fits" testSearchFallback
+    it "should fit opaque RGBA to JPEG as RGB" testOpaqueRgbaJpeg
+    it "should fit an image of its own size without scaling it" testFitOwnSize
   describe "image preview" $ do
     it "should generate preview of an image file" $ testFilePreview $ CryptoFile "tests/fixtures/test.jpg" Nothing
     it "should generate preview of an encrypted image file" testEncryptedFilePreview
@@ -161,6 +172,35 @@ testFullSizeQuality = do
   Right jpeg <- resizeImage IFJpeg limit (ImageRGB8 rgb) CPNone
   LB.length jpeg `shouldSatisfy` (\n -> n > fromIntegral (B.length q65) && n <= limit)
   imageSize <$> decodeImage (LB.toStrict jpeg) `shouldBe` Right (64, 48)
+
+testSearchFallback :: IO ()
+testSearchFallback = do
+  Right jpeg <- resizeImage IFJpeg 350 noise CPNone
+  LB.length jpeg `shouldSatisfy` (<= 350)
+  where
+    noise = ImageRGB8 $ generateImage (\x y -> PixelRGB8 (noiseAt x y 0) (noiseAt x y 1) (noiseAt x y 2)) 300 200
+    noiseAt x y c = fromIntegral ((((x * 73856093) `xor` (y * 19349663) `xor` (c * 83492791)) :: Int) `shiftR` 7)
+
+testOpaqueRgbaJpeg :: IO ()
+testOpaqueRgbaJpeg = do
+  let rgb = ImageRGB8 $ generateImage (\x y -> PixelRGB8 (fromIntegral $ x * 3) (fromIntegral $ y * 5) (fromIntegral $ x * y)) 640 480
+      rgba = ImageRGBA8 $ convertRGBA8 rgb
+  IFJpeg <- pure $ imageFormat rgba
+  forM_ [resizeImageDataUri 12500, resizeImage IFJpeg 261120] $ \resize -> do
+    Right jpeg <- resize rgb CPNone
+    resize rgba CPNone `shouldReturn` Right jpeg
+
+testFitOwnSize :: IO ()
+testFitOwnSize = do
+  let rgb = generateImage (\x y -> PixelRGB8 (fromIntegral $ x * 4) (fromIntegral $ y * 5) (fromIntegral $ x * y)) 64 48
+      rgba = generateImage (\x y -> PixelRGBA8 (fromIntegral $ x * 4) (fromIntegral $ y * 5) 128 (fromIntegral $ x + y)) 64 48
+  forM_ [ImageRGB8 rgb, ImageRGBA8 rgba] $ \img -> do
+    Right png <- resizeImage IFPng 261120 img CPNone
+    Right resized <- pure $ decodeImage $ LB.toStrict png
+    imageData (convertRGBA8 resized) `shouldBe` imageData (convertRGBA8 img)
+  Right jpeg <- resizeImage IFJpeg 261120 (ImageRGB8 rgb) CPNone
+  jpegs <- mapM (\q -> encodeRGB q Nothing rgb) [65 .. 95]
+  LB.toStrict jpeg `elem` jpegs `shouldBe` True
 
 testFilePreview :: CryptoFile -> IO ()
 testFilePreview f = do
@@ -345,6 +385,22 @@ testScaleSameSize = do
       rgba = generateImage (\x y -> PixelRGBA8 (fromIntegral $ x * 4) (fromIntegral $ y * 5) 128 (fromIntegral $ x + y)) 64 48
   imageData (scaleRGB8 rgb (64, 48)) `shouldBe` imageData rgb
   imageData (scaleRGBA8 rgba (64, 48)) `shouldBe` imageData rgba
+
+scaleRGB8 :: Image PixelRGB8 -> (Int, Int) -> Image PixelRGB8
+scaleRGB8 (Image w h samples) size@(w', h') = Image w' h' $ scaleSamples 3 (w, h) samples size
+
+scaleRGBA8 :: Image PixelRGBA8 -> (Int, Int) -> Image PixelRGBA8
+scaleRGBA8 (Image w h samples) size@(w', h') = Image w' h' $ scaleSamples 4 (w, h) samples size
+
+scaleSamples :: Int -> (Int, Int) -> VS.Vector Word8 -> (Int, Int) -> VS.Vector Word8
+scaleSamples channels (w, h) samples (w', h') = unsafePerformIO $ do
+  scaled <- VSM.new $ channels * w' * h'
+  err <- VS.unsafeWith samples $ \pixels -> VSM.unsafeWith scaled $ \output -> alloca $ \premultiplied -> do
+    poke premultiplied nullPtr
+    cImageScale pixels (fromIntegral w) (fromIntegral h) (fromIntegral channels) premultiplied (fromIntegral w') (fromIntegral h') output `finally` (free =<< peek premultiplied)
+  if err == nullPtr then VS.unsafeFreeze scaled else fail =<< peekCString err
+
+foreign import ccall "image_scale" cImageScale :: Ptr Word8 -> Int64 -> Int64 -> Int64 -> Ptr (Ptr Word8) -> Int64 -> Int64 -> Ptr Word8 -> IO CString
 
 testCropToSquare :: IO ()
 testCropToSquare = do

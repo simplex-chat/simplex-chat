@@ -548,7 +548,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ${{ runner.temp }}/desktop-core-linux-x86_64.tar.gz
-          key: desktop-core-linux-x86_64-${{ hashFiles('src/**', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'scripts/desktop/build-lib-linux.sh') }}
+          key: desktop-core-linux-x86_64-${{ hashFiles('src/**', 'cbits/**', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'scripts/desktop/build-lib-linux.sh') }}
 
       - name: Upload library
         if: needs.maybe-release.outputs.libs_tag && matrix.libs

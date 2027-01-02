@@ -63,6 +63,7 @@ WORKDIR /src
 COPY cabal.project simplex-chat.cabal README.md PRIVACY.md ./
 COPY scripts/cabal.project.local.linux ./cabal.project.local
 COPY src ./src
+COPY cbits ./cbits
 # Excluding web/ keeps a webapp edit from invalidating this layer and re-running the cabal build,
 # and the binary does not depend on it.
 COPY --exclude=web apps/simplex-store-service ./apps/simplex-store-service
