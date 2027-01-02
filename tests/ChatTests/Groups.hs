@@ -39,17 +39,18 @@ import qualified Data.Map.Strict as M
 import qualified Data.Text as T
 import qualified Network.Socket as N
 import Simplex.Chat.Badges (FileSizeLimits (..))
-import Simplex.Chat.Controller (ChatController (ChatController, chatStore, smpAgent, subscriptionMode), ChatConfig (..), ChatError (ChatErrorStore), ChatEvent (CEvtChatItemUpdated, CEvtDuplicateGroupMessage, CEvtNewChatItems), ChatHooks (..), ChatLogLevel (..), ChatResponse (CRApiChat, CRApiChats), defaultChatHooks, withAgent, withStore, withStore')
+import Simplex.Chat.Controller (ChatController (ChatController, chatStore, smpAgent, subscriptionMode), ChatConfig (..), ChatError (ChatErrorStore), ChatEvent (CEvtChatItemUpdated, CEvtDuplicateGroupMessage, CEvtNewChatItems), ChatHooks (..), ChatLogLevel (..), ChatPagination (CPLast), ChatResponse (CRApiChat, CRApiChats), defaultChatHooks, storeCxt, withAgent, withStore, withStore')
 import Simplex.Chat.Core (sendChatCmdStr)
 import Simplex.Chat.Library.Internal (chatStoreCxt, encodeConnInfo, encodeXMemberConnInfo, getShortLinkConnReq, getShortLinkConnReq', memberInfo, sendDirectMemberMessage, sendGroupMessage', uniqueMsgMentions, updatedMentionNames)
 import Simplex.Chat.Markdown (parseMaybeMarkdownList)
-import Simplex.Chat.Messages (AChat (..), AChatItem (..), AChatItemUpdate (..), CChatItem (..), CIMention (..), CIMentionMember (..), CIMeta (CIMeta, itemId, priority, userMention), Chat (Chat, chatInfo, chatItems, chatStats), ChatItem (ChatItem, content, mentions, meta), ChatItemId, ChatStats (..), ChatType (CTGroup), JSONChatInfo (JCInfoDirect, JCInfoGroup), emptyChatStats, highPriority, isUserMention, jsonChatInfo, toChatType)
+import Simplex.Chat.Messages (AChat (..), AChatItem (..), AChatItemUpdate (..), CChatItem (..), CIMention (..), CIMentionMember (..), CIMeta (CIMeta, itemId, itemText, priority, userMention), Chat (Chat, chatInfo, chatItems, chatStats), ChatItem (ChatItem, content, mentions, meta), ChatItemId, ChatStats (..), ChatType (CTGroup), JSONChatInfo (JCInfoDirect, JCInfoGroup), cChatItemId, emptyChatStats, highPriority, isUserMention, jsonChatInfo, toChatType)
 import Simplex.Chat.Messages.Batch (encodeBinaryBatch, encodeFwdElement)
 import Simplex.Chat.Messages.CIContent (MsgDirection (MDRcv), ciMsgContent, publicGroupNoE2EText, toMsgDirection)
 import Simplex.Chat.Options
 import Simplex.Chat.Protocol (ChatMessage (ChatMessage), ChatMsgEvent (BFileChunk, XFile, XGrpLinkAcpt, XGrpMemDel, XGrpMemFwd, XGrpMemIntro, XGrpMemNew, XGrpMemRestrict, XGrpRelayInv, XInfo, XMember, XMsgFileDescr, XMsgUpdate, XMsgNew, XMsgDel), FileChunk (..), FwdSender (..), GrpMemDel (..), GrpMsgForward (..), LinkNotice (..), MsgContainer (..), MsgEncodingI, MsgMention (..), MsgContent (..), MsgPriority (..), MsgScope (..), ReportReason (..), VerifiedMsg (..), chatMsgToBody, mcSimple, msgContentText, supportedChatVRange)
 import Simplex.Chat.Store.Groups (getGroupCurrentMembers, getGroupMembers, getGroupRelayMembers)
-import Simplex.Chat.Store.Shared (StoreError (SEFileIdNotFoundBySharedMsgId), capExpiry, getGroupInfoKeys, ttlEndTime)
+import Simplex.Chat.Store.Messages (getGroupCIWithReactions, getGroupChat)
+import Simplex.Chat.Store.Shared (StoreError (SEFileIdNotFoundBySharedMsgId), capExpiry, getGroupInfo, getGroupInfoKeys, ttlEndTime)
 import Simplex.Chat.Terminal.Notification (Notification (Notification))
 import Simplex.Chat.Terminal.Output (ChatTerminal (sendNotification), chatEventNotification)
 import Simplex.Chat.Types
@@ -100,6 +101,7 @@ chatGroupTests = do
   describe "chat groups" $ do
     describe "add contacts, create group and send/receive messages" testGroupMatrix
     it "add contacts, create group and send/receive messages, check messages" testGroupCheckMessages
+    it "loads group pages with the same items as individual reads" testGroupPageItems
     it "mark multiple messages as read" testMarkReadGroup
     it "initial chat pagination" testChatPaginationInitial
     it "send large message" testGroupLargeMessage
@@ -684,6 +686,48 @@ testGroupShared alice bob cath checkMessages = do
       cath #$> ("/_read chat #1", id, "ok")
       alice #$> ("/_unread chat #1 on", id, "ok")
       alice #$> ("/_unread chat #1 off", id, "ok")
+
+testGroupPageItems :: HasCallStack => TestParams -> IO ()
+testGroupPageItems = testChat2 aliceProfile bobProfile $ \alice bob -> do
+  createGroup2 "team" alice bob
+  alice #> "#team hello @bob"
+  bob <# "#team alice!> hello @bob"
+  bob ##> "+1 #team hello"
+  bob <## "added 👍"
+  alice <# "#team bob> > alice hello @bob"
+  alice <## "    + 👍"
+  bob `send` "> #team @alice (hello) reply"
+  bob <# "#team > alice hello @bob"
+  bob <## "      reply"
+  alice <# "#team bob!> > alice hello @bob"
+  alice <## "      reply"
+  alice #> "#team last"
+  bob <# "#team alice> last"
+  withCCUser bob $ \user ->
+    withCCTransaction bob $ \db -> do
+      let cxt = storeCxt $ chatController bob
+          page n = do
+            (Chat {chatItems}, _) <- runExceptT (getGroupChat db cxt user 1 Nothing Nothing (CPLast n) Nothing) >>= either (fail . show) pure
+            pure chatItems
+#if !defined(dbPostgres)
+      -- Reading more items in the same transaction should not add a query per item.
+      let queries = sum . map DB.count . M.elems <$> readTVarIO (DB.slow db)
+      n0 <- queries
+#endif
+      lastThree <- page 3
+#if !defined(dbPostgres)
+      n1 <- queries
+#endif
+      items <- page 8
+#if !defined(dbPostgres)
+      n2 <- queries
+      (n2 - n1) `shouldSatisfy` (<= n1 - n0 + 1)
+#endif
+      length items `shouldBe` 8
+      map cChatItemId lastThree `shouldBe` map cChatItemId (drop 5 items)
+      g <- runExceptT (getGroupInfo db cxt user 1) >>= either (fail . show) pure
+      singleItems <- runExceptT (mapM (getGroupCIWithReactions db user g . cChatItemId) items) >>= either (fail . show) pure
+      J.toJSON items `shouldBe` J.toJSON singleItems
 
 testMarkReadGroup :: HasCallStack => TestParams -> IO ()
 testMarkReadGroup = testChat2 aliceProfile bobProfile $ \alice bob -> do
@@ -2687,6 +2731,15 @@ testSendMultiManyBatches =
       checkItemCount alice msgIdAlice 300
       checkItemCount bob msgIdBob 300
       checkItemCount cath msgIdCath 300
+
+      -- Check order at the 256-item boundary, with a singleton tail and with a second batch.
+      forM_ [256, 257, 300 :: Int] $ \n -> do
+        r <- sendChatCmdStr (chatController bob) $ "/_get chat #1 count=" <> show n
+        case r of
+          Right (CRApiChat _ (AChat _ Chat {chatItems}) _) ->
+            [itemText | CChatItem _ ChatItem {meta = CIMeta {itemText}} <- chatItems]
+              `shouldBe` ["message " <> T.pack (show i) | i <- [301 - n .. 300]]
+          _ -> expectationFailure $ show r
   where
     checkItemCount c msgId n = do
       itemsCount <- withCCTransaction c $ \db ->
