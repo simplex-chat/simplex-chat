@@ -77,7 +77,8 @@ One alert ends the report (D13):
   of them did.
 
 "Error sending report" offers the report to SimpleX Chat with the text of D5 and the buttons "Report" and
-"Cancel" (D5, D15), unless the report went to SimpleX Chat already.
+"Cancel" (D5, D15), unless the report went to SimpleX Chat already. When it went, the alert ends with "and to
+SimpleX Chat."; when the send failed, with "Not sent to SimpleX Chat:" and the error.
 
 ![The fallback alert](images/1-04-fallback-alert.svg)
 
@@ -214,8 +215,8 @@ sequenceDiagram
   states its answer: sent, link already blocked, link not found on this server, too many reports, reports not
   accepted now. With several, the alert says how many servers took the report. A server that gives any other
   answer, or none, or has no report page, did not take the report. A server is "not sent" when it is reachable
-  only via Tor and the app applies no SOCKS proxy, and so are a server's links beyond the page's limit, as a
-  post of their own; a server not sent did not take the report (D24).
+  only via Tor and the app applies no SOCKS proxy, and so are a server's links beyond the page's limit, as
+  further posts of their own; a server not sent did not take the report (D24).
 - R5 (U2; D5, D15, D16): when a server did not take the report, whichever operator runs it, the alert "Error
   sending report" shows the server's text when there is one and, unless the report went to SimpleX Chat already,
   offers the report to SimpleX Chat with the text "Report group link to SimpleX Chat privately. The request is
@@ -225,10 +226,11 @@ sequenceDiagram
   SimpleX Chat", on by default. When it is on, the report goes to SimpleX Chat after the servers' answers,
   whatever they were.
 - R7 (U2, U3, U6; D5, D6, D7, D14, D15, D20, D21, D22, D24): a report to SimpleX Chat is one message: the link
-  joined through, the group's profile without its image, for every server of the links its host, the links and
-  that server's answer to each, "not found", "too many reports" and "not sent" included, and the reason and the
-  comment of the form. It goes from the app's core to the support bot's address, a constant of the core, as a
-  service request: a one-time connection, routed through the person's own servers.
+  joined through, the group's profile without its image, for every server of the first 20 distinct links (Q22)
+  its host, those links and that server's answer to each, "not found", "too many reports" and "not sent"
+  included, and the reason and the comment of the form. It goes from the app's core to the support bot's
+  address, a constant of the core, as a service request: a one-time connection, routed through the person's own
+  servers.
 - R8 (U1, U5; D1): the apps open no browser and no web view for the report, and send no cookies; each request is
   a plain form post from the app.
 - R9 (U7; D23): the core stores one report per group with the group: the time of the first send, the report as

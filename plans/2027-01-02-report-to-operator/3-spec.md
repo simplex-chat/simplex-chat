@@ -63,10 +63,10 @@ instance FromField LinkReport where fromField = fromTextField_ decodeJSON
   `Nothing` (`GroupProfile`, lines 921-932); `serverReports`, one per post, a list that may be empty (D24);
   `reason` and `comment`, what the form sent to the servers, `reason` `Nothing` for Other.
 - `ServerReport`: one post to one server (D8, D21): the links it carried, in the order of the post, and the
-  post's outcome; a host's links beyond `maxLinksPerServer` form a second entry of that host, not posted. `host`
-  is the host the request went to (`TransportHost`, simplexmq `Transport/Client.hs:71-75`,
-  string JSON at lines 104-109): the apps have the link's hosts from the markdown parser and not its `SMPServer`,
-  which also names the key hash (section 4; Q19).
+  post's outcome; a host's links beyond `maxLinksPerServer` form further entries of that host, of at most
+  `maxLinksPerServer` links each, not posted. `host` is the host the request went to (`TransportHost`, simplexmq
+  `Transport/Client.hs:71-75`, string JSON at lines 104-109): the apps have the link's hosts from the markdown
+  parser and not its `SMPServer`, which also names the key hash (section 4; Q19).
 - `ServerReportResult`: the page's answers, one per link in the order of the links, as the page's results list
   is ordered (`responsesPage`, simplexmq `Web/Reports.hs:359-364`; `processReport`, lines 584-585, called at
   346-348); an answer that is not the report page's, the server having no report page (section 4); a request
@@ -170,7 +170,8 @@ warning   Cancel                                     editing   form kept
 editing   Send report                                posting   one postLinkReport per server with its links,
                                                                at most maxLinksPerServer; notSent for a
                                                                post not made (section 4)
-posting   every server answered                      storing   apiSetLinkReport, service = the switch
+posting   every server answered                      storing   apiSetLinkReport, service = the switch,
+                                                               off when the switch is absent
 storing   groupInfo, to_service on                   sending   apiSendLinkReport
 storing   groupInfo, to_service off,
           every server took it                       sent      alert "Report sent" (D13)
@@ -179,16 +180,19 @@ storing   groupInfo, to_service off,
 storing   error                                      editing   alert "Error sending report" with the error
 failed    Report                                     storing2  apiSetLinkReport service=on
 failed    Cancel                                     closed    the row reads "Your report"
-storing2  groupInfo                                  sending   apiSendLinkReport
+storing2  groupInfo                                  sending2  apiSendLinkReport
 storing2  error                                      closed    alert "Error sending report" with the error;
                                                                the row reads "Your report"
+sending2  groupInfo                                  sent      alert "Report sent", "The report was sent to
+                                                               SimpleX Chat."
+sending2  error                                      sent      alert "Error sending report" with the error
 sending   groupInfo                                  sent      the alert of this round, ending "and to
                                                                SimpleX Chat."
 sending   error                                      sent      the alert of this round, ending "Not sent to
                                                                SimpleX Chat:" and the error
 sent      alert dismissed                            closed    the row reads "Your report"
-view      Report again                               posting   the servers that did not take it, all
-                                                               their links; then as above, with the stored
+view      Report again                               posting   the entries that did not take it, each as
+                                                               one post; then as above, with the stored
                                                                to_service, and apiSendLinkReport only while
                                                                serviceSentAt is absent; with no server to post
                                                                to, sending at once, without apiSetLinkReport
@@ -208,7 +212,8 @@ The alerts (D13), from the results of the links posted in this round:
 - When the report went to SimpleX Chat in this round, the message ends with "and to SimpleX Chat."; when the
   send failed, with "Not sent to SimpleX Chat:" and the error; else, under
   "Error sending report", the fallback text follows, with the buttons "Report" and "Cancel" (D5, D15). After the
-  fallback's "Report": "Report sent", "The report was sent to SimpleX Chat."
+  fallback's "Report": "Report sent", "The report was sent to SimpleX Chat.", or "Error sending report" with the
+  error when the send failed.
 
 A server took the report when its result is `answered` with every link `sent`, `blocked` or `notHosted`; it did
 not take it when a link is `busy`, or its result is `noReportPage`, `failed` or `notSent` (D14, D15, D24). The
@@ -310,8 +315,10 @@ links=<link>%0A<link>&reason=<spam|content|other>&comment=<comment>
   `ChannelRelaysView.kt:209-221`); with onion hosts only, to the first host, through the SOCKS proxy when one is
   set and applied (below), else the post is not made and the server's result is `notSent` under that host (D24).
 - One request per host, with that host's links, one per line, at most `maxLinksPerServer` of them in the order
-  above; a host's further links form a second `ServerReport` of that host with the result `notSent`, which
-  "Report again" posts. The page takes one report per address in five minutes and three a day
+  above; a host's further links form further `ServerReport`s of that host, of at most `maxLinksPerServer` links
+  each, with the result `notSent`, which "Report again" posts one by one, each entry as it is (a post of more
+  links is refused with 400, `Web/Reports.hs:822` on `ep/report-limits`). The page takes one report per address
+  in five minutes and three a day
   (`maxAddressReports`, `maxAddressReportsDay`, `allowReport`, `Web/Reports.hs:305-315, 587-597` on
   `ep/report-limits`), so a second post to the same host within five minutes, "Report again" for that second
   entry among them, is answered 429: `failed` 429, the alert of section 2 with the page's text and the fallback;
@@ -410,8 +417,8 @@ Parsed in `chatCommandP` beside `"/_set custom #"` (`Library/Commands.hs:7026`) 
   report"`; with `reportServiceAddress` absent, `throwCmdError "report service not configured"`; else
   `sendServiceRequestTo nm user target Nothing Nothing report` (lines 6569-6591; the agent's
   `serviceRequestTimeout`, 30 s, simplexmq `Agent/Env/SQLite.hs:238`, applies, `Agent.hs:1767`), with the stored
-  report's `serverReports` cut to the entries of the first 20 distinct links, in order (Q22), and the answer's
-  `type`:
+  report's `serverReports` cut to the first 20 distinct links (Q22): in each entry, in its order, the links among
+  those 20 stay with their results, and an entry left without links is dropped; and the answer's `type`:
   `accepted` writes `serviceSentAt` (`setGroupLinkReportSent`, section 5) and answers with the group read again;
   `error` gives `throwCmdError ("report not accepted: " <> code)`; anything else `throwCmdError "invalid report
   response"`. A timeout is the agent's error (`A_SERVICE ASETimeout`), as for any service request.
@@ -455,10 +462,11 @@ SimpleX Chat again once accepted. The support bot plan (`plans/2027-01-02-report
 - `reason`: `spam` or `content`; absent for Other, as the page's form.
 - `comment`: up to 1000 characters, possibly empty; the same for every host.
 
-The report holds the entries of the first 20 distinct links of the stored report, in their order, since the bot
-refuses a report with more (Q22); the links beyond are posted and shown in the report view, not reported to
-SimpleX Chat. The response is `{"type": "accepted"}` or `{"type": "error", "code": "badRequest"}`. The bot
-answers `accepted` once the report is valid; a repeated report is a new report to it.
+The report holds the first 20 distinct links of the stored report, since the bot refuses a report with more
+(Q22): each entry keeps, in its order, its links among them with their results, and an entry left without links
+is dropped; the links beyond are posted and shown in the report view, not reported to SimpleX Chat. The
+response is `{"type": "accepted"}` or `{"type": "error", "code": "badRequest"}`. The bot answers `accepted` once
+the report is valid; a repeated report is a new report to it.
 
 ### The stored report
 
@@ -582,7 +590,7 @@ the prepared group's link columns and the group profile already hold the report'
   "sent" or "not sent"; when a server did not take the report (section 2), or `toService` without
   `serviceSentAt`, the section with the button "Report again" and the footer "Sends the report to the servers
   that did not take it, and to SimpleX Chat when it was not sent." "Report again" calls
-  `sendLinkReport(servers:)` with the servers that did not take the report and all their links; the view shows
+  `sendLinkReport(servers:)` with the entries that did not take the report, each as one post; the view shows
   the group's `linkReport` as the model holds it, so it is current after each answer. The layout is that of the
   relay reports branch's report view (fork `ep/relay-operator-reports`, `ChannelReportView.swift:10-46`: the
   first row with the reason and the time, the text, one row per
@@ -726,8 +734,8 @@ Core, `describe "link reports"` in `tests/ChatTests/Groups.hs`:
   - `report-repeated`: `/_set link report #<id> service=off {...}` with the failed server's result replaced;
     `reportedAt` unchanged.
 - `send link report to the report service` (R7): the service checks each field of the `LinkReport` as section 4
-  encodes it and answers `accepted`; a stored report with 21 distinct links reaches it with the entries of the
-  first 20 (Q22).
+  encodes it and answers `accepted`; a stored report with 21 distinct links reaches it with the first 20, the
+  21st link and its result removed from its entry, or the entry removed (Q22).
 - `send link report not accepted`: `{"type": "error", "code": "badRequest"}` gives the command error and no
   `serviceSentAt`.
 - `send link report without a report service`: the error with `reportServiceAddress = Nothing`; the timeout
