@@ -157,6 +157,6 @@ the generated client types:
 link led to, without an image, with the SimpleX name's claim and the app's verification of it when the link has
 one; its short description and description may hold further links. `serverReports` has one entry per post to a
 host, at most 5 servers; an entry holds the links of the post and its `result`:
-`answered`, with one result per link, `sent`, `blocked` with the operator's reason, `spam` or `content`,
+`answered`, with one result per link, `accepted`, `blocked` with the operator's reason, `spam` or `content`,
 `notHosted` or `busy`; `noReportPage`; `failed`, with the HTTP status when the server answered; or `notSent`.
 `reason` and `comment` are the report form's. An error answer is `{"type": "error", "code": "badRequest"}`.

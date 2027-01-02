@@ -57,17 +57,18 @@ The store service is the existing user of this path: it starts with service requ
 ## Types
 
 The wire type is the core's `LinkReport`, declared in the app plan (`plans/2027-01-02-report-to-operator/3-spec.md`
-at `60aa35738`, section 1, lines 15-67): the link reported, the one the group was joined through or a contact's or
+at `72b7f486a`, section 1, lines 16-61): the link reported, the one the group was joined through or a contact's or
 business chat's address (its entry alone in `serverReports`); the content the link led to; `serverReports`, one
 entry per post, each with the host, the links of the post and its result, at most 5 servers in the order of
-appearance (D24), and empty when nothing was posted, a host's links beyond the app's limit per post forming
-further entries of that host, of at most five links each, not posted (lines 85-86); the report form's reason and
-comment. The content (lines 23-31, 73-83) is the display name, full name, short description, description and
-welcome message, without an image, and the SimpleX name: its claim, and its verification as the app found it. A
-post's result is `answered`, with one result per link in the order of the links, `sent`, `blocked` with the
-operator's reason, `notHosted` or `busy`; `noReportPage`; `failed`, with the HTTP status when there was one; or
-`notSent`. The types reach `@simplex-chat/types` through the documented command `APIGetLinkReport` and its
-response (section 1, "The generated client types", lines 142-161), so the bot imports them:
+appearance (D24), and empty when nothing was posted, a host's links beyond the server form's limit per post
+forming further entries of that host, of at most five links each, not posted (lines 79-80); the report form's
+reason and comment. The content (lines 24-32, 67-77) is the display name, full name, short description,
+description and welcome message, without an image, and the SimpleX name: its claim, and its verification as the
+app found it. A post's result is `answered`, with one answer per link in the order of the links, the report page's
+`ReportResponse` of simplexmq (lines 86-90): `accepted`, `blocked` with the operator's reason, `notHosted` or
+`busy`; `noReportPage`; `failed`, with the HTTP status when there was one; or `notSent`. The types reach
+`@simplex-chat/types` through the documented command `APIGetLinkReport` and its response (section 1, "The
+generated client types", lines 164-183), so the bot imports them:
 
 ```typescript
 T.LinkReport           {link: string, content: T.ReportedLinkContent, serverReports: T.ServerReport[],
@@ -75,19 +76,19 @@ T.LinkReport           {link: string, content: T.ReportedLinkContent, serverRepo
 T.ReportedLinkContent  {displayName: string, fullName: string, shortDescr?: string, description?: string,
                         message?: string, domainClaim?: T.SimplexDomainClaim, domainVerified?: T.DomainVerification}
 T.ServerReport         {host: string, links: string[], result: T.ServerReportResult}
-T.ServerReportResult   {type: "answered", results: T.LinkReportResult[]} | {type: "noReportPage"}
+T.ServerReportResult   {type: "answered", results: T.ReportResponse[]} | {type: "noReportPage"}
                        | {type: "failed", status?: number} | {type: "notSent"}
-T.LinkReportResult     {type: "sent"} | {type: "blocked", reason: T.BlockingReason} | {type: "notHosted"}
+T.ReportResponse       {type: "accepted"} | {type: "blocked", reason: T.BlockingReason} | {type: "notHosted"}
                        | {type: "busy"}
 ```
 
-A link is a `ConnLinkContact`, full or short, as the app posted it, in its string form (simplexmq
+A link is a `ConnLinkContact`, full or short, as the core posted it, in its string form (simplexmq
 `Agent/Protocol.hs:1684`, `1722-1727`); `link` and its entry hold the same form. A host is its string form
 (`Transport/Client.hs:104-109`); `T.BlockingReason` is `spam` or `content` (`types.ts:449-452`;
 `Protocol.hs:1816-1826`); `T.SimplexDomainClaim` holds `domain` and an optional `proof`, and `T.DomainVerification`
 is `failed`, `verified` or `moved` (`types.ts:4888-4891`, `2583-2587`); `status` is absent when the server gave no
 response. The answer is the bot's own type, read by the app as `accepted` or as the `code` of an error (the app
-plan's section 4, lines 520-521). In `src/reports.ts`:
+plan's section 4, lines 527-528). In `src/reports.ts`:
 
 ```typescript
 export type LinkReportResponse = {type: "accepted"} | {type: "error", code: "badRequest"}
@@ -292,7 +293,7 @@ gains the `priority` argument of `apiSendTextMessage` (`api.ts:472-474`; `Compos
 ...
 <name> (<#simplex name | @simplex name>, <verified | failed | moved>): <full name>; <short description>;
   <description | welcome: <description>>; welcome: <message>
-<host>: <number> <sent | blocked: <spam | content> | not hosted | busy>, <number> <answer>, ...
+<host>: <number> <accepted | blocked: <spam | content> | not hosted | busy>, <number> <answer>, ...
 <host> (<numbers of its links>): <no report page | not sent | failed <status> | failed>
 ...
 reason: <spam | content | none> · comment: `<comment, backticks removed, on one line>`
