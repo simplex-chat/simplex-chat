@@ -21,7 +21,7 @@ and the conversion of an opaque RGBA PNG, such as a screenshot, to RGB for its J
 | resize | `stbir_resize_region` of JuicyPixels-stbir, with the arguments and limits of `STBIR.resize` |
 | JPEG encoding | `jpeg_turbo_encode` of jpeg-turbo, as `encodeRGB` calls it |
 | PNG encoding | spng, as `Spng.encodePng` calls it |
-| headers | `install-includes` of jpeg-turbo, JuicyPixels-spng and JuicyPixels-stbir, on fork branches pinned here |
+| headers | `install-includes` of jpeg-turbo, JuicyPixels-spng and JuicyPixels-stbir, at the commits pinned here |
 | C options | `-O2 -ffp-contract=off -DSPNG_STATIC` |
 | cbits in CI | `cbits/**` beside `src/**` in the change globs, core artifact names and cache keys; ios-core scope; Docker contexts that build the library |
 | `scaleRGB8`, `scaleRGBA8` | `image_scale`, exported, the scaling of every fitted size;<br>master's scaling tests call it through test-suite bindings of these names |

@@ -66,14 +66,14 @@ source-repository-package
 
 source-repository-package
     type: git
-    location: https://github.com/evgeny-simplex/hs-jpeg-turbo.git
-    tag: 29f9c0742ca1be664227bab569a8de2e2522595f
+    location: https://github.com/simplex-chat/hs-jpeg-turbo.git
+    tag: c5603a914e0d471d3ba22df84caedfdd0243b69b
     subdir: JuicyPixels-jpeg-turbo JuicyPixels-spng jpeg-turbo
 
 source-repository-package
     type: git
-    location: https://github.com/evgeny-simplex/JuicyPixels-stbir.git
-    tag: f0269779e8111a890a8396d0e42ebc7afb94d881
+    location: https://github.com/simplex-chat/JuicyPixels-stbir.git
+    tag: e1aef4a9fb3554385b28792ca5d35a82ed6c9b9d
 
 source-repository-package
     type: git
