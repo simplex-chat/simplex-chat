@@ -19,10 +19,8 @@
 - D7. A report holds a list of links, which may be on different servers. The app sends one report per server with
   that server's links, and one report to SimpleX Chat with all the links and each server's answer. 2027-01-02,
   conversation. The content of the report to SimpleX Chat is D19.
-- D12 (Q3). When the bot answers `accepted`, the app ends the servers' alert with "and to SimpleX Chat.", or,
-  after the fallback, shows the alert "Report sent" with "The report was sent to SimpleX Chat."; it shows "Error
-  sending report" with the error when the answer is an error or the request times out. The bot's answer holds no
-  text. 2027-01-02, answers to the questions; the strings are the app plan's.
+- D12 (Q3). The app shows the alerts of the app plan for the bot's answer, `accepted`, an error or the request's
+  timeout; the bot's answer holds no text. 2027-01-02, answers to the questions.
 
 ## Transport and address
 
@@ -67,11 +65,14 @@
   answer per link, or no report page, not sent, or failed; the report form's reason and comment are two fields of
   the report. 2027-01-02, conversation on the report type.
 - D20 (Q9). The bot reaches the servers through the network settings of the simplex-chat CLI's options, given to
-  the bot with the CLI's names, values and defaults: the SOCKS proxy and its mode, the private routing mode and its
-  fallback; the host mode follows the CLI's rule. 2027-01-02, answers on the bot plan.
+  the bot with the CLI's names and values: the SOCKS proxy and its mode, the private routing mode and its fallback;
+  the host mode follows the CLI's rule. 2027-01-02, answers on the bot plan.
 - D21 (Q10). A pending report's message is updated as new every 24 hours by default. 2027-01-02, answers on the
   bot plan.
 - D22 (Q12). Every report is a separate message; a repeated report is a new one, and the bot adds nothing to it.
   2027-01-02, answers on the bot plan.
 - D23. The bot receives reports only when started with the option `--receive-link-reports`. 2027-01-02, answers
   on the bot plan.
+- D24 (Q13). A report holds one link and the description, whose links are reported to their servers; its server
+  entries are at most 5, in the order of appearance, the server joined through first. The bot refuses a report
+  with more entries. 2027-01-02, answers on the app plan's questions.

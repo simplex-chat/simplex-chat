@@ -1,15 +1,6 @@
 # Questions
 
-Q1 to Q3 and Q5 to Q12 are answered: the decisions D10 to D17 and D19 to D23 in [2-decisions.md](2-decisions.md).
-
-## Q13. The cap on a report's distinct links
-
-Decisions around it: D19 (the report type), D7 (one post per server). The app plan caps the report to SimpleX Chat
-at 20 distinct links, the link joined through first, then the description's links in their order, while every
-link is posted to its server; the bot refuses a report with more (R6). The cap is built unless decided otherwise.
-
-- Option A, recommended: 20 distinct links, in both plans.
-- Option B: the bot accepts any number of links, and the message lists them all.
+Q1 to Q3 and Q5 to Q13 are answered: the decisions D10 to D17 and D19 to D24 in [2-decisions.md](2-decisions.md).
 
 ## Q14. The defaults of the bot's network options
 

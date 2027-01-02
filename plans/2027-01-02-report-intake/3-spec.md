@@ -85,15 +85,14 @@ error (the app plan's section 4, lines 407-408). In `src/reports.ts`:
 ```typescript
 export type LinkReportResponse = {type: "accepted"} | {type: "error", code: "badRequest"}
 
-export const maxReportLinks = 20
+export const maxReportServers = 5
 export const maxLinksPerPost = 5
 export const maxReportCommentLength = 1000
 ```
 
-`maxReportLinks` bounds the distinct links of a report, the app plan's cap (Q13); `maxLinksPerPost` and
-`maxReportCommentLength` are the limits of the server's report form, the links of one post and the comment
-(simplexmq branch `ep/report-limits` at `8b1fbf2f`, `Simplex/Messaging/Server/Web/Reports.hs:290-291`,
-`296-297`).
+`maxReportServers` bounds the entries of a report (D24); `maxLinksPerPost` and `maxReportCommentLength` are the
+limits of the server's report form, the links of one post and the comment (simplexmq branch `ep/report-limits` at
+`8b1fbf2f`, `Simplex/Messaging/Server/Web/Reports.hs:290-291`, `296-297`).
 
 The state of the reports, kept in the team group's custom data, which the bot reads with `getGroupInfo` and writes
 with `apiSetGroupCustomData` (`api.ts:930-934`, core `Commands.hs:1738-1742`), as the cards keep `CardData` in the
@@ -234,13 +233,13 @@ The response object: `{"type": "accepted"}`, or `{"type": "error", "code": "badR
 daily limit is accepted (R5).
 
 Checks, in this order, in `decodeLinkReport(requestData) -> T.LinkReport | "badRequest"`: the object has `link` a
-non-empty string, `profile` an object with `displayName` and `fullName` strings, `serverReports` an array of
-`{host, links, result}` with `host` a non-empty string, `links` a non-empty array of non-empty strings, at most
-`maxLinksPerPost` for `answered`, and a `result` of the four types, with as many `results` as `links` for
-`answered`, `comment` a string, and `reason` absent or `spam` or `content`, else `badRequest`; the distinct links,
-`link` included, are at most `maxReportLinks` (Q13), else `badRequest`; `comment.length <= maxReportCommentLength`,
-else `badRequest`. The strings of the links are passed to the core as they are (`apiConnectPlan` takes the link as
-a string, `api.ts:741`); a string the core cannot parse gives an error state. `signerKey` of the event is ignored.
+non-empty string, `profile` an object with `displayName` and `fullName` strings, `serverReports` an array of at
+most `maxReportServers` entries (D24) `{host, links, result}` with `host` a non-empty string, `links` a non-empty
+array of non-empty strings, at most `maxLinksPerPost` for `answered`, and a `result` of the four types, with as
+many `results` as `links` for `answered`, `comment` a string, and `reason` absent or `spam` or `content`, else
+`badRequest`; `comment.length <= maxReportCommentLength`, else `badRequest`. The strings of the links are passed to
+the core as they are (`apiConnectPlan` takes the link as a string, `api.ts:741`); a string the core cannot parse
+gives an error state. `signerKey` of the event is ignored.
 
 The event: `chat.on("serviceRequest", ...)` registered in the `events` of `bot.run` (`src/index.ts:109-120`); the
 handler returns when `evt.user.userId !== mainUserId`, as the other handlers do (`src/bot.ts:188`).
@@ -298,6 +297,11 @@ reason: <spam | content | none> · comment: `<comment, backticks removed, on one
 - The last line holds `reason`, `none` when absent, and the comment in backticks with backticks removed and line
   breaks replaced by spaces, as the cards escape markdown (`src/cards.ts:35-37`); an empty comment gives
   `comment: none`.
+- The text is bounded at 12,000 UTF-8 bytes, under the core's limit on a message's encoding (`maxEncodedMsgLength`
+  15602, `src/Simplex/Chat/Protocol.hs:1025-1026`; an encoding over it is refused with the store error `largeMsg`,
+  `Protocol.hs:1083-1090`, `Store/Messages.hs:245-249`, `Library/Internal.hs:2823-2829`, `types.ts:5304`). When
+  the text passes the bound, the welcome message is cut first, then the comment, each to fit and ending with `…`;
+  the log line keeps the full text; one report stays one message (D8).
 
 The log line of every report, posted or over the limit, with `log` of `src/util.ts:39-46`: `report <link> <profile
 name> results: <host> <links> <results> ... reason: <reason> comment: <comment on one line>`, and `not posted:
@@ -342,25 +346,29 @@ and the timer resumes from the stored times; the cards keep their state the same
 - `--report-repeat-hours <n>`, config key `bot.report_repeat_hours`: the period after which a pending report's
   message is updated as new again, 24 by default (D21). Added to `Config`, `buildCommand` with `parsePositiveInt`
   (`:48-56`), `configFlags.bot` and `README.md` as the limit is.
-- `--receive-link-reports`, config key `bot.receive_link_reports` (D23): with it, the bot starts the chat with
+- `--receive-link-reports`, config key `bot.receive_link_reports` (D23), a boolean: `configOptionArg`
+  (`src/config.ts:172-176`) gains a case that emits the bare flag for `true`. With it, the bot starts the chat with
   service requests on, adds the address link data, registers the `serviceRequest` handler and starts the timer of
   the due entries; without it, the bot runs as today, and the core drops a service request without a reply
   (`Subscriber.hs:1452-1454`; simplexmq `Agent.hs:1697-1701`, a rejection without a reason), so that the app's
   request ends with its timeout of 30 seconds.
-- The network options of the simplex-chat CLI (`src/Simplex/Chat/Options.hs:130-177`), with its names, values and
-  defaults (D20): `-x` or `--socks-proxy <SOCKS5>`, `[user:password@|@]ipv4:port` or `:port`, `-x` for `:9050`
+- The network options of the simplex-chat CLI (`src/Simplex/Chat/Options.hs:130-177`), with its names and values
+  (D20): `-x` or `--socks-proxy <SOCKS5>`, `[user:password@|@]ipv4:port` or `:port`, `-x` for `:9050`
   isolated by authentication (simplexmq `Transport/Client.hs:235-283`); `--socks-mode <always|onion>`;
   `--smp-proxy <always|unknown|unprotected|never>`; `--smp-proxy-fallback <yes|protected|no>` (simplexmq
   `Client.hs:306-314`, `397-421`). Config keys `bot.socks_proxy`, `bot.socks_mode`, `bot.smp_proxy` and
-  `bot.smp_proxy_fallback`. After `startChat`, the bot sets `apiSetNetworkConfig` (`api.ts:1001-1015`) with the
-  current `apiGetNetworkConfig()` and the given fields of `T.NetworkConfig` (`types.ts:3949-3966`): `socksProxy`
-  the option's string; `socksMode`; `hostMode` `onionViaSocks` when the proxy isolates by authentication and
-  `public` otherwise, as the CLI (`Options.hs:393-396`; `types.ts:3431-3435`); `smpProxyMode`; `smpProxyFallback`
-  with `yes`, `protected` and `no` as `allow`, `allowProtected` and `prohibit` (`types.ts:4825-4836`). A field
-  without its option keeps the core's value, as the CLI (`Library/Commands.hs:423-429`); the core's values are the
-  agent's defaults (`src/Simplex/Chat.hs:106`, `Mobile.hs:289-297`; simplexmq `Client.hs:438-444`), while the CLI
-  sets `unknown` and `protected` beside its options (`src/Simplex/Chat/Terminal.hs:58-63`): the bot's defaults of
-  `--smp-proxy` and `--smp-proxy-fallback` are Q14.
+  `bot.smp_proxy_fallback`. The bot passes a function to the `networkConfig` option of `bot.run` (step 1), which
+  `run` applies with `apiGetNetworkConfig` and `apiSetNetworkConfig` (`api.ts:1001-1015`) before `startChat`, so
+  that the start's subscriptions use the settings. The function returns the current `T.NetworkConfig`
+  (`types.ts:3949-3966`) with `socksProxy` the option's string, or absent; `socksMode` the option's, or `always`;
+  `hostMode` by the CLI's rule in every case, `onionViaSocks` with a proxy isolating by authentication and `public`
+  otherwise (`Options.hs:355-361`, `393-396`; `types.ts:3431-3435`; the core's default is `onionViaSocks`,
+  simplexmq `Client.hs:440`); `smpProxyMode` and `smpProxyFallback` as given, with `yes`, `protected` and `no` as
+  `allow`, `allowProtected` and `prohibit` (`types.ts:4825-4836`), and without their options as read, as the CLI
+  (`Library/Commands.hs:423-429`). The values read are the agent's defaults, `never` and `allow`
+  (`src/Simplex/Chat.hs:106`, `Mobile.hs:289-297`; simplexmq `Client.hs:438-444`), while the CLI sets `unknown` and
+  `protected` beside its options (`src/Simplex/Chat/Terminal.hs:58-63`): the bot's defaults of `--smp-proxy` and
+  `--smp-proxy-fallback` are Q14.
 - The team group's preferences gain the editing feature for the owner (section State machines).
 - The bot is built with `LIBS=source` (`scripts/support-bot/Dockerfile:3-5`, `62-105`) or linked to the in-tree
   packages (`README.md:169-183`) until the packages with the types and the client change are published (section
@@ -380,7 +388,11 @@ Step 1, the client:
   (`commands.ts:1071-1085`), returning the `connectionId` of `serviceReplyAccepted` (`responses.ts:546-550`);
   `apiAddUserAddressShortLink(userId, pqRatchet)` with the generated command.
 - `packages/simplex-chat-nodejs/src/bot.ts`: `BotOptions.serviceRequests?: boolean`, default false (`:12-34`);
-  `run` passes it to `startChat` (`:57`).
+  `run` passes it to `startChat` (`:57`). `BotConfig.networkConfig?: (current: T.NetworkConfig) =>
+  T.NetworkConfig`: `run` applies it with `apiGetNetworkConfig` and `apiSetNetworkConfig` after `createBotUser`
+  and before `startChat` (`:56-57`), where the command has its user and runs before the start
+  (`Library/Commands.hs:1980`, `Internal.hs:3526-3529`), so that the subscriptions of the start
+  (`Commands.hs:253-277`) use the settings.
 
 Step 2, the bot:
 
@@ -392,10 +404,10 @@ Step 2, the bot:
   `updateNow(groupId, priority)`.
 - `src/config.ts`, `README.md`, `scripts/support-bot/config/config.toml.example`: `--report-limit`,
   `report_limit`, `--report-repeat-hours`, `report_repeat_hours`, `--receive-link-reports`,
-  `receive_link_reports`, and the network options with their keys.
-- `src/index.ts`: `serviceRequests: config.receiveLinkReports` in the options of `bot.run` (`:99-108`); under the
-  option, the short link of the address at start, the `serviceRequest` event in `events` (`:109-120`) and the
-  timer; `teamGroupPreferences.editing`; the network configuration of D20.
+  `receive_link_reports` with the boolean case of `configOptionArg`, and the network options with their keys.
+- `src/index.ts`: `serviceRequests: config.receiveLinkReports` in the options of `bot.run` (`:99-108`) and the
+  `networkConfig` function of D20 in its configuration; under the option, the short link of the address at start,
+  the `serviceRequest` event in `events` (`:109-120`) and the timer; `teamGroupPreferences.editing`.
 - `bot.test.ts`: the tests below; `test/__mocks__/simplex-chat.js` unchanged; the mock `ChatApi` of the tests gains
   `apiUpdateChatItem`, `apiGetChatItemInfo`, `apiConnectPlan`, `apiSendServiceResponse`,
   `apiAddUserAddressShortLink`, `apiGetNetworkConfig` and `apiSetNetworkConfig`.
@@ -408,7 +420,7 @@ Step 2, the bot:
 - R1, R6: a valid report with three links on two hosts, and one with an empty `serverReports`, are decoded; an
   object without `link`, one without `profile`, one whose `serverReports` is not an array, an entry without
   `host`, an entry with empty `links`, an entry whose `result` has another type, an `answered` entry with fewer
-  `results` than `links`, an `answered` entry with six links, a report with 21 distinct links, a comment of 1001
+  `results` than `links`, an `answered` entry with six links, a report with six entries, a comment of 1001
   characters and a `reason` outside `spam` and `content` are answered `badRequest`; an unknown field is ignored;
   the answer is sent with `apiSendServiceResponse` before `apiConnectPlan` is called.
 - R3: the message numbers the report's link first and the other distinct links in the order of the entries and
@@ -417,7 +429,9 @@ Step 2, the bot:
   description and welcome message of the report's profile; each entry's line has its host and, for `answered`,
   each link's number with its answer for each of the four answers, or its links' numbers with `no report page`,
   `not sent` or `failed` with and without a status; a report with an empty `serverReports` has no host line; the
-  reason, `none` when absent, and the comment close the message; the message holds no other line.
+  reason, `none` when absent, and the comment close the message; the message holds no other line; a report whose
+  text passes 12,000 bytes is cut in the welcome message first, then in the comment, each ending with `…`, to a
+  text within the bound, and the log line holds the full text.
 - R5: `countReport` answers within the limit up to the limit, over it afterwards, within it again after 24 hours,
   and always within it for the limit 0; an over-limit report is written to the log with its mark, no link is read,
   and nothing is sent.
@@ -441,9 +455,9 @@ Step 2, the bot:
   refused update posts a new card and stores its id.
 - R15: without `--receive-link-reports`, `bot.run` is started with `serviceRequests: false` and the short link,
   the handler and the timer are skipped; with it, all four are set.
-- R16: the network options and their keys are read, a word outside the CLI's is refused, and the configuration set
-  at start holds the given fields over the current ones, with `onionViaSocks` for `-x` and `public` for a proxy
-  with a username; without the options, the configuration is left as read.
+- R16: the network options and their keys are read, a word outside the CLI's is refused, and the function given
+  to `bot.run` returns the configuration read with the given fields, `onionViaSocks` for `-x`, `public` for a
+  proxy with a username and for no proxy, and the routing fields as read when their options are absent.
 - Options: `--report-limit` and `report_limit` are read, 50 by default, and a negative value is refused;
   `--report-repeat-hours` and `report_repeat_hours` are read, 24 by default, and zero is refused;
   `--receive-link-reports` and `receive_link_reports` are read, off by default.
@@ -456,16 +470,19 @@ The transport and the update as new are tested in the core (`tests/ChatTests/Dir
 ## Order of work
 
 1. This plan.
-2. `bots, nodejs: service requests and address short link in the client`: the changes of step 1 above, with the
-   regenerated client types. Testable by the client's build and `tests/APIDocs.hs`; the pull request's `ci-tests`
-   block gains `/Bot API docs/` (`docs/contributing/TESTS.md:59`).
+2. `bots, nodejs: service requests, address short link and network settings in the client`: the changes of step
+   1 above, with the regenerated client types. Testable by the client's build and `tests/APIDocs.hs`; the pull
+   request's `ci-tests` block gains `/Bot API docs/` (`docs/contributing/TESTS.md:59`).
 3. `support bot: reports about group and channel links from the apps`: the changes of step 2 above, with the
    tests. The bot is built with `LIBS=source` from a checkout of this branch and the app plan's branch, and deployed
    before either pull request merges; its short link is then known. The app plan's pull request sets
-   `reportServiceAddress` to it and merges; that merge publishes `@simplex-chat/types` and `simplex-chat`
-   (`.github/workflows/build.yml:1831`, on a push to master, `scripts/ci/README.md:12-20`). This pull request then
-   bumps the bot's `package.json` and `package-lock.json` to them (today `7.1.0-beta.9.1` and `7.1.0-beta.10.2`,
+   `reportServiceAddress` to it and merges. The user then makes the release of `docs/contributing/RELEASES.md` on
+   master: `core-release <version>` with a new core version, committed and pushed, whose run publishes the library
+   and `@simplex-chat/types` (`RELEASES.md:7-10`, `42-58`; `.github/workflows/build.yml:97`, `1831`), then
+   `prepare nodejs`, committed and pushed, whose run publishes `simplex-chat` (`RELEASES.md:86-110`;
+   `scripts/ci/packages_release.py:925-936`, a version absent from npm). This pull request then bumps the bot's
+   `package.json` and `package-lock.json` to the published versions (today `7.1.0-beta.9.1` and `7.1.0-beta.10.2`,
    `apps/simplex-support-bot/package-lock.json:786-787`, `1581-1582`), so that CI's `npm ci`, `npm run build` and
-   `npm test` against the published packages pass (`scripts/ci/scope-tests.sh:25-27`), and merges last.
+   `npm test` against them pass (`scripts/ci/scope-tests.sh:25-27`), and merges last.
 4. Later, separate: a fallback by domain name when the address link returns AUTH, for `reportServiceAddress` and
    `storeServiceAddress` alike (D15).
