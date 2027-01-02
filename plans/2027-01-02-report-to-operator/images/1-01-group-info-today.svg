@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="780" viewBox="0 0 720 780" font-family="-apple-system, Helvetica, Arial, sans-serif">
+  <title>Today: the first section of the group information view, iOS (admin) and desktop (member)</title>
+  <rect width="720" height="780" fill="#ffffff"/>
+  <text x="180" y="24" text-anchor="middle" font-size="13" fill="#6d6d72">iOS, admin (GroupChatInfoView-light-large.png)</text>
+  <text x="540" y="24" text-anchor="middle" font-size="13" fill="#6d6d72">Desktop, member (PreviewGroupChatInfoLayout)</text>
+
+  <!-- iOS panel -->
+  <g transform="translate(30,36)">
+    <rect x="0" y="0" width="300" height="730" rx="24" fill="#f2f2f7" stroke="#c7c7cc"/>
+    <text x="40" y="26" font-size="13" font-weight="600" fill="#000">9:41</text>
+    <circle cx="150" cy="120" r="62" fill="#d1d1d6"/>
+    <circle cx="136" cy="108" r="14" fill="#fff"/>
+    <circle cx="166" cy="108" r="14" fill="#fff"/>
+    <path d="M110 150 q26-26 52 0 q26-26 52 0 v10 h-104z" fill="#fff"/>
+    <text x="150" y="215" text-anchor="middle" font-size="26" fill="#000">Group name</text>
+    <text x="150" y="243" text-anchor="middle" font-size="17" fill="#000">Full name</text>
+    <text x="150" y="275" text-anchor="middle" font-size="15" fill="#8e8e93">Set chat name...</text>
+    <rect x="20" y="296" width="80" height="50" rx="10" fill="#fff"/>
+    <text x="60" y="318" text-anchor="middle" font-size="14" fill="#0a84ff">&#9906;</text>
+    <text x="60" y="336" text-anchor="middle" font-size="11" fill="#0a84ff">search</text>
+    <rect x="110" y="296" width="80" height="50" rx="10" fill="#fff"/>
+    <text x="150" y="318" text-anchor="middle" font-size="14" fill="#0a84ff">&#9787;+</text>
+    <text x="150" y="336" text-anchor="middle" font-size="11" fill="#0a84ff">invite</text>
+    <rect x="200" y="296" width="80" height="50" rx="10" fill="#fff"/>
+    <text x="240" y="318" text-anchor="middle" font-size="14" fill="#0a84ff">&#9835;</text>
+    <text x="240" y="336" text-anchor="middle" font-size="11" fill="#0a84ff">Mute</text>
+
+    <rect x="16" y="372" width="268" height="132" rx="10" fill="#fff"/>
+    <text x="30" y="400" font-size="17" fill="#0a84ff">&#8734;</text>
+    <text x="58" y="400" font-size="16" fill="#000">Create group link</text>
+    <text x="268" y="400" font-size="16" fill="#c7c7cc">&#8250;</text>
+    <line x1="58" y1="416" x2="284" y2="416" stroke="#e5e5ea"/>
+    <text x="30" y="444" font-size="17" fill="#0a84ff">&#9873;</text>
+    <text x="58" y="444" font-size="16" fill="#000">Chats with members</text>
+    <text x="268" y="444" font-size="16" fill="#c7c7cc">&#8250;</text>
+    <line x1="58" y1="460" x2="284" y2="460" stroke="#e5e5ea"/>
+    <text x="30" y="488" font-size="17" fill="#ff3b30">&#9873;</text>
+    <text x="58" y="488" font-size="16" fill="#000">Member reports</text>
+    <text x="268" y="488" font-size="16" fill="#c7c7cc">&#8250;</text>
+
+    <rect x="16" y="530" width="268" height="44" rx="10" fill="#fff"/>
+    <text x="30" y="558" font-size="16" fill="#0a84ff">&#9685;</text>
+    <text x="58" y="558" font-size="16" fill="#000">Group preferences</text>
+    <text x="268" y="558" font-size="16" fill="#c7c7cc">&#8250;</text>
+    <text x="30" y="596" font-size="12" fill="#6d6d72">Only group owners can change group preferences.</text>
+
+    <rect x="16" y="620" width="268" height="44" rx="10" fill="#fff"/>
+    <text x="30" y="648" font-size="16" fill="#0a84ff">&#10003;</text>
+    <text x="58" y="648" font-size="16" fill="#000">Send receipts</text>
+    <text x="280" y="648" text-anchor="end" font-size="15" fill="#8e8e93">default (no)</text>
+    <rect x="16" y="676" width="268" height="44" rx="10" fill="#fff"/>
+    <text x="58" y="704" font-size="16" fill="#000">Chat theme</text>
+    <text x="268" y="704" font-size="16" fill="#c7c7cc">&#8250;</text>
+  </g>
+
+  <!-- desktop panel -->
+  <g transform="translate(390,36)">
+    <rect x="0" y="0" width="300" height="730" fill="#ffffff" stroke="#c7c7cc"/>
+    <circle cx="150" cy="80" r="60" fill="#ececec"/>
+    <circle cx="150" cy="62" r="18" fill="#fff"/>
+    <path d="M110 112 q40-36 80 0 v8 h-80z" fill="#fff"/>
+    <text x="150" y="170" text-anchor="middle" font-size="24" fill="#1d1d1f">Group name</text>
+    <text x="150" y="198" text-anchor="middle" font-size="16" fill="#1d1d1f">Full name</text>
+    <text x="150" y="226" text-anchor="middle" font-size="14" fill="#8e8e93">Set chat name...</text>
+    <line x1="10" y1="246" x2="290" y2="246" stroke="#e5e5ea"/>
+    <circle cx="110" cy="282" r="20" fill="#ececec"/>
+    <text x="110" y="287" text-anchor="middle" font-size="14" fill="#8e8e93">&#9906;</text>
+    <text x="110" y="318" text-anchor="middle" font-size="11" fill="#8e8e93">Search</text>
+    <circle cx="190" cy="282" r="20" fill="#0a84ff"/>
+    <text x="190" y="287" text-anchor="middle" font-size="14" fill="#fff">&#9835;</text>
+    <text x="190" y="318" text-anchor="middle" font-size="11" fill="#8e8e93">Mute</text>
+    <line x1="10" y1="342" x2="290" y2="342" stroke="#e5e5ea"/>
+
+    <text x="18" y="386" font-size="16" fill="#8e8e93">&#9873;</text>
+    <text x="48" y="386" font-size="15" fill="#1d1d1f">Chat with admins</text>
+    <line x1="10" y1="420" x2="290" y2="420" stroke="#e5e5ea"/>
+
+    <text x="18" y="464" font-size="16" fill="#8e8e93">&#9685;</text>
+    <text x="48" y="464" font-size="15" fill="#1d1d1f">Group preferences</text>
+    <text x="18" y="494" font-size="12" fill="#8e8e93">Only group owners can change group</text>
+    <text x="18" y="510" font-size="12" fill="#8e8e93">preferences.</text>
+    <line x1="10" y1="536" x2="290" y2="536" stroke="#e5e5ea"/>
+
+    <text x="18" y="580" font-size="16" fill="#8e8e93">&#10003;</text>
+    <text x="48" y="580" font-size="15" fill="#1d1d1f">Send receipts</text>
+    <text x="282" y="580" text-anchor="end" font-size="14" fill="#8e8e93">yes &#9662;</text>
+    <text x="18" y="626" font-size="16" fill="#8e8e93">&#9635;</text>
+    <text x="48" y="626" font-size="15" fill="#1d1d1f">Chat theme</text>
+    <text x="48" y="672" font-size="15" fill="#1d1d1f">Delete messages after</text>
+    <text x="282" y="672" text-anchor="end" font-size="14" fill="#8e8e93">never &#9662;</text>
+  </g>
+</svg>

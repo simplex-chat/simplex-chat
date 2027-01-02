@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="420" viewBox="0 0 720 420" font-family="-apple-system, Helvetica, Arial, sans-serif">
+  <title>The fallback alert when a server did not take the report: iOS and desktop</title>
+  <rect width="720" height="420" fill="#ffffff"/>
+  <text x="180" y="24" text-anchor="middle" font-size="13" fill="#6d6d72">iOS: UIAlertController (showAlert)</text>
+  <text x="540" y="24" text-anchor="middle" font-size="13" fill="#6d6d72">Desktop: AlertDialog (showAlertDialog)</text>
+
+  <!-- iOS alert -->
+  <g transform="translate(45,50)">
+    <rect x="0" y="0" width="270" height="330" rx="14" fill="#f2f2f7" stroke="#c7c7cc"/>
+    <text x="135" y="36" text-anchor="middle" font-size="17" font-weight="600" fill="#000">Error sending report</text>
+    <text x="135" y="72" text-anchor="middle" font-size="13" fill="#000">&lt;host&gt;: &lt;the page's text&gt;</text>
+    <text x="135" y="134" text-anchor="middle" font-size="13" fill="#000">Report group link to SimpleX Chat</text>
+    <text x="135" y="152" text-anchor="middle" font-size="13" fill="#000">privately. The request is sent as a</text>
+    <text x="135" y="170" text-anchor="middle" font-size="13" fill="#000">message via one-time connection,</text>
+    <text x="135" y="188" text-anchor="middle" font-size="13" fill="#000">using private message routing</text>
+    <line x1="0" y1="284" x2="270" y2="284" stroke="#c7c7cc"/>
+    <line x1="135" y1="284" x2="135" y2="330" stroke="#c7c7cc"/>
+    <text x="67" y="312" text-anchor="middle" font-size="17" fill="#0a84ff">Cancel</text>
+    <text x="202" y="312" text-anchor="middle" font-size="17" font-weight="600" fill="#0a84ff">Report</text>
+  </g>
+
+  <!-- desktop alert -->
+  <g transform="translate(395,50)">
+    <rect x="0" y="0" width="290" height="330" rx="25" fill="#ffffff" stroke="#c7c7cc"/>
+    <text x="145" y="44" text-anchor="middle" font-size="20" fill="#1d1d1f">Error sending report</text>
+    <text x="145" y="90" text-anchor="middle" font-size="14" fill="#8e8e93">&lt;host&gt;: &lt;the page's text&gt;</text>
+    <text x="145" y="160" text-anchor="middle" font-size="14" fill="#8e8e93">Report group link to SimpleX Chat</text>
+    <text x="145" y="180" text-anchor="middle" font-size="14" fill="#8e8e93">privately. The request is sent as a</text>
+    <text x="145" y="200" text-anchor="middle" font-size="14" fill="#8e8e93">message via one-time connection,</text>
+    <text x="145" y="220" text-anchor="middle" font-size="14" fill="#8e8e93">using private message routing</text>
+    <text x="40" y="300" font-size="15" fill="#0a84ff">CANCEL</text>
+    <text x="250" y="300" text-anchor="end" font-size="15" fill="#0a84ff">REPORT</text>
+  </g>
+  <text x="360" y="396" text-anchor="middle" font-size="12" fill="#6d6d72">"Report" sends the report to SimpleX Chat through the core; "Cancel" closes the form, and the row reads "Your report".</text>
+  <text x="360" y="412" text-anchor="middle" font-size="12" fill="#6d6d72">For a channel: "channel link".</text>
+</svg>

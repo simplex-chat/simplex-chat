@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="560" viewBox="0 0 720 560" font-family="-apple-system, Helvetica, Arial, sans-serif">
+  <title>The contact's information view with the report row, first in the last section: iOS and desktop</title>
+  <rect width="720" height="560" fill="#ffffff"/>
+  <text x="180" y="24" text-anchor="middle" font-size="13" fill="#6d6d72">iOS: the last sections of a contact's view</text>
+  <text x="540" y="24" text-anchor="middle" font-size="13" fill="#6d6d72">Desktop: the last sections of a contact's view</text>
+
+  <!-- iOS panel -->
+  <g transform="translate(30,36)">
+    <rect x="0" y="0" width="300" height="510" rx="24" fill="#f2f2f7" stroke="#c7c7cc"/>
+    <text x="40" y="26" font-size="13" font-weight="600" fill="#000">9:41</text>
+
+    <text x="30" y="70" font-size="12" fill="#6d6d72">ADDRESS</text>
+    <rect x="16" y="78" width="268" height="150" rx="10" fill="#fff"/>
+    <rect x="110" y="90" width="80" height="80" fill="#fff" stroke="#c7c7cc"/>
+    <text x="150" y="136" text-anchor="middle" font-size="12" fill="#8e8e93">QR code</text>
+    <line x1="30" y1="184" x2="284" y2="184" stroke="#e5e5ea"/>
+    <text x="30" y="212" font-size="17" fill="#0a84ff">&#8679;</text>
+    <text x="58" y="212" font-size="16" fill="#0a84ff">Share address</text>
+    <text x="30" y="250" font-size="12" fill="#6d6d72">You can share this address with your contacts.</text>
+
+    <text x="30" y="290" font-size="12" fill="#6d6d72">SERVERS</text>
+    <rect x="16" y="298" width="268" height="44" rx="10" fill="#fff"/>
+    <text x="30" y="326" font-size="16" fill="#000">Receiving via</text>
+    <text x="270" y="326" text-anchor="end" font-size="15" fill="#8e8e93">host</text>
+
+    <rect x="16" y="366" width="268" height="132" rx="10" fill="#fff"/>
+    <rect x="18" y="368" width="264" height="40" rx="8" fill="#fff4e5"/>
+    <polygon points="39,376 47,376 52,381 52,389 47,394 39,394 34,389 34,381" fill="none" stroke="#0a84ff" stroke-width="1.6"/>
+    <text x="43" y="390" text-anchor="middle" font-size="12" font-weight="700" fill="#0a84ff">!</text>
+    <text x="58" y="393" font-size="16" fill="#000">Report contact</text>
+    <text x="268" y="393" font-size="16" fill="#c7c7cc">&#8250;</text>
+    <line x1="58" y1="410" x2="284" y2="410" stroke="#e5e5ea"/>
+    <text x="30" y="438" font-size="17" fill="#ff9500">&#8635;</text>
+    <text x="58" y="438" font-size="16" fill="#ff9500">Clear chat</text>
+    <line x1="58" y1="454" x2="284" y2="454" stroke="#e5e5ea"/>
+    <text x="30" y="482" font-size="17" fill="#ff3b30">&#10005;</text>
+    <text x="58" y="482" font-size="16" fill="#ff3b30">Delete contact</text>
+  </g>
+
+  <!-- desktop panel -->
+  <g transform="translate(390,36)">
+    <rect x="0" y="0" width="300" height="510" fill="#ffffff" stroke="#c7c7cc"/>
+
+    <text x="16" y="60" font-size="12" fill="#8e8e93">Address</text>
+    <rect x="110" y="72" width="80" height="80" fill="#fff" stroke="#c7c7cc"/>
+    <text x="150" y="118" text-anchor="middle" font-size="12" fill="#8e8e93">QR code</text>
+    <text x="18" y="186" font-size="16" fill="#8e8e93">&#8679;</text>
+    <text x="48" y="186" font-size="15" fill="#0a84ff">Share address</text>
+    <text x="16" y="214" font-size="12" fill="#8e8e93">You can share this address with your contacts.</text>
+    <line x1="10" y1="236" x2="290" y2="236" stroke="#e5e5ea"/>
+
+    <text x="16" y="270" font-size="12" fill="#8e8e93">Servers</text>
+    <text x="16" y="298" font-size="15" fill="#1d1d1f">Receiving via</text>
+    <text x="282" y="298" text-anchor="end" font-size="14" fill="#8e8e93">host</text>
+    <line x1="10" y1="322" x2="290" y2="322" stroke="#e5e5ea"/>
+
+    <rect x="12" y="342" width="276" height="40" rx="8" fill="#fff4e5"/>
+    <polygon points="23,352 31,352 36,357 36,365 31,370 23,370 18,365 18,357" fill="none" stroke="#8e8e93" stroke-width="1.6"/>
+    <text x="27" y="366" text-anchor="middle" font-size="12" font-weight="700" fill="#8e8e93">!</text>
+    <text x="48" y="367" font-size="15" fill="#1d1d1f">Report contact</text>
+    <text x="18" y="412" font-size="16" fill="#ff9500">&#8635;</text>
+    <text x="48" y="412" font-size="15" fill="#ff9500">Clear chat</text>
+    <text x="18" y="456" font-size="16" fill="#ff3b30">&#10005;</text>
+    <text x="48" y="456" font-size="15" fill="#ff3b30">Delete contact</text>
+  </g>
+  <text x="360" y="552" text-anchor="middle" font-size="12" fill="#6d6d72">Highlighted: the new row (Q23). After a report it reads "Your report". The address section is absent when the profile holds no address.</text>
+</svg>
