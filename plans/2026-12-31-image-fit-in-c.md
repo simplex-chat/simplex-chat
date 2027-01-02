@@ -22,7 +22,7 @@ and the conversion of an opaque RGBA PNG, such as a screenshot, to RGB for its J
 | PNG encoding | spng, as `Spng.encodePng` calls it |
 | headers | `install-includes` of jpeg-turbo, JuicyPixels-spng and JuicyPixels-stbir, on fork branches pinned here |
 | C options | `-O2 -ffp-contract=off -DSPNG_STATIC` |
-| `scaleRGB8`, `scaleRGBA8` and their tests | removed; the digests test the scaling |
+| `scaleRGB8`, `scaleRGBA8` | removed; their tests of the same size and of transparency call `resizeImage`;<br>the test of the research reference is removed, as no exported function scales to a given size |
 
 - A fit runs to its end: `timeout` stops it only after the call returns; no caller of the fit uses `timeout`.
 - Errors of the encoders are returned as `Left` with new texts, in place of exceptions;
@@ -47,7 +47,7 @@ flowchart LR
 
 | Check | Where |
 |---|---|
-| master's bytes for 8 images with 7 outputs each, 8 images with a preview and a full-size image (EXIF orientations 2–8, an opaque RGBA PNG), and the halving fallback | `/Image resize/image data/should keep the bytes of each output/`, recorded from master |
+| master's bytes for 8 images with 7 outputs each, 8 images with a preview and a full-size image (EXIF orientations 2–8, an opaque RGBA PNG), and the halving fallback | `testOutputDigests` of 76b36394f1, recorded from master, removed after it |
 | ImageTests | x86-64 Linux, box 1 and CI<br>aarch64 macOS and Linux, a workflow of the fork |
 | time, allocation and peak live heap of the JPEG and PNG previews and of the full-size fit; code size | A/B against master, box 1 |
 

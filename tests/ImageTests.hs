@@ -8,7 +8,7 @@ import Codec.Picture.Jpg (encodeDirectJpegAtQualityWithMetadata, encodeJpegAtQua
 import Codec.Picture.Png (encodePng)
 import Codec.Picture.Types (convertImage, extractLumaPlane)
 import Control.Exception (bracket)
-import Control.Monad (forM, forM_, when)
+import Control.Monad (forM_, when)
 import Control.Monad.Except (runExceptT)
 import Data.Bits (complement, shiftR, testBit, xor)
 import qualified Data.ByteString as B
@@ -25,7 +25,6 @@ import Simplex.Messaging.Crypto.File (CryptoFile (..))
 import qualified Simplex.Messaging.Crypto.File as CF
 import System.FilePath ((</>))
 import System.IO (IOMode (..), hClose, openFile)
-import System.Info (arch)
 import System.Process (callProcess)
 import System.Timeout (timeout)
 import Test.Hspec
@@ -47,7 +46,6 @@ imageTests = do
     it "should halve image to at most 4320 pixels per side" testDisplaySide
     it "should fill 97-100% of the limit" testFill
     it "should raise JPEG quality when the image fits at its size" testFullSizeQuality
-    it "should keep the bytes of each output" testOutputDigests
   describe "image preview" $ do
     it "should generate preview of an image file" $ testFilePreview $ CryptoFile "tests/fixtures/test.jpg" Nothing
     it "should generate preview of an encrypted image file" testEncryptedFilePreview
@@ -63,6 +61,8 @@ imageTests = do
     it "should decode PNG as JuicyPixels does" testPngDecoding
     it "should refuse malformed PNG and other formats" testPngRefused
   describe "scaling" $ do
+    it "should keep an image of the same size" testScaleSameSize
+    it "should scale transparency in premultiplied alpha" testScaleTransparency
     it "should crop to the centre square" testCropToSquare
   describe "colour profiles" $ do
     it "should write the Display P3 profile for Display P3 JPEG" testJpegProfile
@@ -160,117 +160,6 @@ testFullSizeQuality = do
   Right jpeg <- resizeImage IFJpeg limit (ImageRGB8 rgb) CPNone
   LB.length jpeg `shouldSatisfy` (\n -> n > fromIntegral (B.length q65) && n <= limit)
   imageSize <$> decodeImage (LB.toStrict jpeg) `shouldBe` Right (64, 48)
-
-testOutputDigests :: IO ()
-testOutputDigests = do
-  fixtures <- forM ["test.jpg", "logo-large-rgba.png", "preview-issue1.png"] $ \name -> do
-    Right (img, profile) <- decodeResizable =<< B.readFile ("tests/fixtures/" <> name)
-    outputDigests name img profile
-  Right (p3, CPDisplayP3) <- decodeResizable . withIccProfile [iccChunk 1 1 p3Profile] =<< B.readFile "tests/fixtures/test.jpg"
-  p3Digests <- outputDigests "test.jpg with Display P3" p3 CPDisplayP3
-  generated <- mapM (\(name, img) -> outputDigests name img CPNone) [("generated RGB 640x480", rgb 640 480), ("generated RGBA 500x300", rgba 500 300), ("generated RGB 4400x300", rgb 4400 300), ("generated RGBA 4400x300", rgba 4400 300)]
-  orientationJpeg <- encodeRGB 90 Nothing $ generateImage (\x y -> PixelRGB8 (fromIntegral $ x * 3) (fromIntegral $ y * 5) (fromIntegral $ x * y)) 320 240
-  oriented <- forM [2 .. 8] $ \orientation -> do
-    Right (img, profile) <- decodeResizable $ withExif False 8 orientation orientationJpeg
-    digestsOf previewAndFile ("JPEG 320x240 with EXIF orientation " <> show orientation) img profile
-  Right (opaque, CPNone) <- decodeResizable . LB.toStrict . encodePng $ generateImage (\x y -> PixelRGBA8 (fromIntegral $ x * 3) (fromIntegral $ y * 5) (fromIntegral $ x * y) 255) 640 480
-  opaqueDigests <- digestsOf previewAndFile "opaque RGBA PNG 640x480" opaque CPNone
-  halved <- resizeImage IFJpeg 350 noise CPNone
-  concat (fixtures <> [p3Digests] <> generated <> oriented <> [opaqueDigests]) <> [("noise 300x200, file JPEG 350", either ("refused: " <>) digest halved)] `shouldBe` expectedDigests
-  where
-    rgb w h = ImageRGB8 $ generateImage (\x y -> PixelRGB8 (fromIntegral $ x * 3) (fromIntegral $ y * 5) (fromIntegral $ x * y)) w h
-    rgba w h = ImageRGBA8 $ generateImage (\x y -> PixelRGBA8 (fromIntegral $ x * 3) (fromIntegral $ y * 5) (fromIntegral $ x + y) (fromIntegral $ (x * y) `div` 7)) w h
-    noise = ImageRGB8 $ generateImage (\x y -> PixelRGB8 (noiseAt x y 0) (noiseAt x y 1) (noiseAt x y 2)) 300 200
-    noiseAt x y c = fromIntegral ((((x * 73856093) `xor` (y * 19349663) `xor` (c * 83492791)) :: Int) `shiftR` 7)
-    outputDigests = digestsOf outputs
-    digestsOf outs name img profile =
-      forM outs $ \(output, resize) -> (\r -> (name <> ", " <> output, either ("refused: " <>) digest r)) <$> resize img profile
-    previewAndFile = filter ((`elem` ["data URI 12500", "file auto 261120"]) . fst) outputs
-    outputs =
-      [ ("data URI 12500", resizeImageDataUri 12500),
-        ("data URI 14000", resizeImageDataUri 14000),
-        ("file auto 261120", \img -> resizeImage (imageFormat img) 261120 img),
-        ("file JPEG 10000", resizeImage IFJpeg 10000),
-        ("file JPEG 20000", resizeImage IFJpeg 20000),
-        ("file PNG 10000", resizeImage IFPng 10000),
-        ("square data URI 12500", resizeImageDataUri 12500 . cropToSquare)
-      ]
-    digest s = show (LB.length s) <> ":" <> LB.unpack (LB.take 16 $ LB64.encode $ LB.fromStrict $ C.sha256Hash $ LB.toStrict s)
-    expectedDigests =
-      [ ("test.jpg, data URI 12500", "12134:H0aBgvnKUOWG1khl"),
-        ("test.jpg, data URI 14000", "13910:cBML3rVK1xt9KoHF"),
-        ("test.jpg, file auto 261120", "158657:hZCoPmvl1rbqzT30"),
-        ("test.jpg, file JPEG 10000", "9917:Utrp8vCoW8PKOHqY"),
-        ("test.jpg, file JPEG 20000", "19718:+IjAwue0orKx70HD"),
-        ("test.jpg, file PNG 10000", "9990:+1gnzU5LKJ5TrjXS"),
-        ("test.jpg, square data URI 12500", "12294:cJmv22FxJC6iAIgB"),
-        ("logo-large-rgba.png, data URI 12500", "12426:i92xoCCXYf7iauM0"),
-        ("logo-large-rgba.png, data URI 14000", "12430:nEyJ6NX0chEykwod"),
-        ("logo-large-rgba.png, file auto 261120", "23613:eHeO6T9bkiR9mbyT"),
-        ("logo-large-rgba.png, file JPEG 10000", "9814:TcojScI2CSDDnqWR"),
-        ("logo-large-rgba.png, file JPEG 20000", "19894:/nnrG5DVVOQe+qWC"),
-        ("logo-large-rgba.png, file PNG 10000", "9238:kfeQBMcqFXtimQrE"),
-        ("logo-large-rgba.png, square data URI 12500", "5050:4Rokit3EPV9QY6DR"),
-        ("preview-issue1.png, data URI 12500", "12314:ynq7gS4xi//9GzqG"),
-        ("preview-issue1.png, data URI 14000", "13642:N5TAN92qIydLnB9l"),
-        ("preview-issue1.png, file auto 261120", "64294:4pfdzF6M6rDtNeQA"),
-        ("preview-issue1.png, file JPEG 10000", if arch == "aarch64" then "9838:ZXg6i/rhA+D2IWDS" else "9837:DJPPq+LRAmrEmoBN"),
-        ("preview-issue1.png, file JPEG 20000", "19476:zLNXZdV8jIA3JyhO"),
-        ("preview-issue1.png, file PNG 10000", "9903:vseD/jNH9NnsdWPt"),
-        ("preview-issue1.png, square data URI 12500", "12214:2XYyiyTBwkpKwfjC"),
-        ("test.jpg with Display P3, data URI 12500", "12154:Hp/3s4nCvfMWhowE"),
-        ("test.jpg with Display P3, data URI 14000", "13682:Ptw4UZYl0LU36w5k"),
-        ("test.jpg with Display P3, file auto 261120", "159155:m2gKDblw8T3kfc5T"),
-        ("test.jpg with Display P3, file JPEG 10000", "9933:dYHJwGR7P3vBh/s6"),
-        ("test.jpg with Display P3, file JPEG 20000", "19942:ImGbBbTZg2Y6X62J"),
-        ("test.jpg with Display P3, file PNG 10000", "9856:QowqvmKVh4J8I0hQ"),
-        ("test.jpg with Display P3, square data URI 12500", "12318:InYwh2kMQOsT8R6r"),
-        ("generated RGB 640x480, data URI 12500", "12474:a3UuivYXqHJou5kY"),
-        ("generated RGB 640x480, data URI 14000", "13734:xrPl2QtoLnAUocqY"),
-        ("generated RGB 640x480, file auto 261120", "156838:4HFtHA0PzJgJ5rS9"),
-        ("generated RGB 640x480, file JPEG 10000", "9721:ldReaqSKyvFhd6G7"),
-        ("generated RGB 640x480, file JPEG 20000", "19923:DwrniqJw6Vwl5xev"),
-        ("generated RGB 640x480, file PNG 10000", "9945:ovuvs/MqeC41U4VT"),
-        ("generated RGB 640x480, square data URI 12500", "12218:36Xc5KhlYHozbOG+"),
-        ("generated RGBA 500x300, data URI 12500", "12406:G6vVxoDWxokjsPU6"),
-        ("generated RGBA 500x300, data URI 14000", "13626:ENuNWN+9jrgEVtvr"),
-        ("generated RGBA 500x300, file auto 261120", "36941:JJP4MX/9D+PIDCJ1"),
-        ("generated RGBA 500x300, file JPEG 10000", "9960:q/lpJOBxVQ+cMIEH"),
-        ("generated RGBA 500x300, file JPEG 20000", "19415:D0dVFxWq3FejxFu0"),
-        ("generated RGBA 500x300, file PNG 10000", "9671:gwsMPdGzZrLEVY2S"),
-        ("generated RGBA 500x300, square data URI 12500", "12254:hXtYwXmUJCdjca4Q"),
-        ("generated RGB 4400x300, data URI 12500", "12318:bF81+gYdUlzEXBxi"),
-        ("generated RGB 4400x300, data URI 14000", "11986:+mxU078IVkKh2FJl"),
-        ("generated RGB 4400x300, file auto 261120", "134797:2kgNQKtpe6M8+JQq"),
-        ("generated RGB 4400x300, file JPEG 10000", "9777:wy7d4Afp9X8CYRRC"),
-        ("generated RGB 4400x300, file JPEG 20000", "19853:EfgGpJV02pZA4WG6"),
-        ("generated RGB 4400x300, file PNG 10000", "5349:j5U83QgmnudS/7IV"),
-        ("generated RGB 4400x300, square data URI 12500", "12414:rzD/bPqOl4u25cPG"),
-        ("generated RGBA 4400x300, data URI 12500", "12410:s4dBA/xmYYYkmg4a"),
-        ("generated RGBA 4400x300, data URI 14000", "13790:SntGcGDoG7/pBCzr"),
-        ("generated RGBA 4400x300, file auto 261120", "255019:r1B4P6TfH79bZIWh"),
-        ("generated RGBA 4400x300, file JPEG 10000", "9901:XWbTQXPIDJfea1nQ"),
-        ("generated RGBA 4400x300, file JPEG 20000", "18702:D3yMOxyQIpdocBNx"),
-        ("generated RGBA 4400x300, file PNG 10000", "9764:a/MBNHNogm4BSvqK"),
-        ("generated RGBA 4400x300, square data URI 12500", "12066:Mavd8hl8FbejC0Wt"),
-        ("JPEG 320x240 with EXIF orientation 2, data URI 12500", "12414:g22l5McePtHa5YgI"),
-        ("JPEG 320x240 with EXIF orientation 2, file auto 261120", "31447:QLr2edJZmPTFy38v"),
-        ("JPEG 320x240 with EXIF orientation 3, data URI 12500", "12402:8nOUA/LvgA2XiNUL"),
-        ("JPEG 320x240 with EXIF orientation 3, file auto 261120", "31408:7HCEjZQSTevhYdBm"),
-        ("JPEG 320x240 with EXIF orientation 4, data URI 12500", "12410:3arLs8ObNtvFhuhR"),
-        ("JPEG 320x240 with EXIF orientation 4, file auto 261120", "31451:LhKO7sNGe9eq4equ"),
-        ("JPEG 320x240 with EXIF orientation 5, data URI 12500", "12246:g0BhTLQscp2A+Lqf"),
-        ("JPEG 320x240 with EXIF orientation 5, file auto 261120", "31583:UTjhxsGBZPzvyblt"),
-        ("JPEG 320x240 with EXIF orientation 6, data URI 12500", "12370:bqbEaokPFnd5qACl"),
-        ("JPEG 320x240 with EXIF orientation 6, file auto 261120", "31564:qb7apxVEujDGCpd7"),
-        ("JPEG 320x240 with EXIF orientation 7, data URI 12500", "12294:FM0IdPWgzM8wxIno"),
-        ("JPEG 320x240 with EXIF orientation 7, file auto 261120", "31586:dYs9ZXndASaoDAtm"),
-        ("JPEG 320x240 with EXIF orientation 8, data URI 12500", "12326:N6uurD0hW5bQ11dt"),
-        ("JPEG 320x240 with EXIF orientation 8, file auto 261120", "31536:Rokx2I8xpdlJOh2p"),
-        ("opaque RGBA PNG 640x480, data URI 12500", "12474:a3UuivYXqHJou5kY"),
-        ("opaque RGBA PNG 640x480, file auto 261120", "156838:4HFtHA0PzJgJ5rS9"),
-        ("noise 300x200, file JPEG 350", "349:09rS4DQNWYzSssr0")
-      ]
 
 testFilePreview :: CryptoFile -> IO ()
 testFilePreview f = do
@@ -373,12 +262,11 @@ testJpegOrientation = do
           snap (PixelRGB8 r g b) = PixelRGB8 (level r) (level g) (level b)
           level c = if c > 127 then 255 else 0
        in [snap $ pixelAt rgb x y | y <- [h `div` 4, 3 * h `div` 4], x <- [w `div` 4, 3 * w `div` 4]]
-
-withExif :: Bool -> Int -> Int -> B.ByteString -> B.ByteString
-withExif littleEndian ifdOffset orientation jpeg = B.take 2 jpeg <> "\xFF\xE1" <> bigEndian 2 (8 + B.length tiff) <> "Exif\0\0" <> tiff <> B.drop 2 jpeg
-  where
-    tiff = B.concat [if littleEndian then "II" else "MM", word 2 42, word 4 ifdOffset, word 2 1, word 2 0x0112, word 2 3, word 4 1, word 2 orientation, word 2 0, word 4 0]
-    word n = (if littleEndian then B.reverse else id) . bigEndian n
+    withExif :: Bool -> Int -> Int -> B.ByteString -> B.ByteString
+    withExif littleEndian ifdOffset orientation jpeg = B.take 2 jpeg <> "\xFF\xE1" <> bigEndian 2 (8 + B.length tiff) <> "Exif\0\0" <> tiff <> B.drop 2 jpeg
+      where
+        tiff = B.concat [if littleEndian then "II" else "MM", word 2 42, word 4 ifdOffset, word 2 1, word 2 0x0112, word 2 3, word 4 1, word 2 orientation, word 2 0, word 4 0]
+        word n = (if littleEndian then B.reverse else id) . bigEndian n
 
 testPngDecoding :: IO ()
 testPngDecoding = do
@@ -442,6 +330,15 @@ iccChunk n count profile = B.pack [fromIntegral n, fromIntegral count] <> profil
 bigEndian :: Int -> Int -> B.ByteString
 bigEndian n v = B.pack [fromIntegral (v `shiftR` (8 * i)) | i <- [n - 1, n - 2 .. 0]]
 
+testScaleSameSize :: IO ()
+testScaleSameSize = do
+  let rgb = generateImage (\x y -> PixelRGB8 (fromIntegral $ x * 4) (fromIntegral $ y * 5) 128) 64 48
+      rgba = generateImage (\x y -> PixelRGBA8 (fromIntegral $ x * 4) (fromIntegral $ y * 5) 128 (fromIntegral $ x + y)) 64 48
+  forM_ [ImageRGB8 rgb, ImageRGBA8 rgba] $ \img -> do
+    Right png <- resizeImage IFPng 261120 img CPNone
+    Right resized <- pure $ decodeImage $ LB.toStrict png
+    imageData (convertRGBA8 resized) `shouldBe` imageData (convertRGBA8 img)
+
 testCropToSquare :: IO ()
 testCropToSquare = do
   let pixel :: Int -> Int -> PixelRGB8
@@ -459,6 +356,20 @@ testCropToSquare = do
   imageData rgba `shouldBe` imageData (generateImage (\x y -> rgbaPixel (x + 1) y) 3 3)
   ImageRGB8 square <- pure $ cropToSquare $ ImageRGB8 $ generateImage pixel 4 4
   imageData square `shouldBe` imageData (generateImage pixel 4 4)
+
+testScaleTransparency :: IO ()
+testScaleTransparency = do
+  Right png <- resizeImage IFPng 261120 (ImageRGBA8 $ generateImage pixel 8640 64) CPNone
+  Right (ImageRGBA8 scaled) <- pure $ decodeImage $ LB.toStrict png
+  imageSize (ImageRGBA8 scaled) `shouldBe` (4320, 32)
+  let visible = [p | y <- [0 .. 31], x <- [0 .. 4319], let p@(PixelRGBA8 _ _ _ a) = pixelAt scaled x y, a > 0]
+  filter (\(PixelRGBA8 r g b _) -> (r, g, b) /= (255, 0, 0)) visible `shouldBe` []
+  any (\(PixelRGBA8 _ _ _ a) -> a < 255) visible `shouldBe` True
+  where
+    pixel x y
+      | (x - 32) * (x - 32) + (y - 32) * (y - 32) < 400 = PixelRGBA8 255 0 0 255
+      | even (x + y) = PixelRGBA8 0 255 0 0
+      | otherwise = PixelRGBA8 0 0 255 0
 
 testJpegProfile :: IO ()
 testJpegProfile = do
