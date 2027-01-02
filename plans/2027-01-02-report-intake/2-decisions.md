@@ -61,5 +61,6 @@
 - D19. The report is the link the group was joined through, the group's profile without the image, and the array
   of the results of the reports sent to servers, one entry per link on a server. The type is declared once in the
   core, and the apps and the bot use it through the generated client types. The message shows the report's profile
-  once and one line per entry, with the server as the app sent it, the link's number and the result. 2027-01-02,
+  once and one line per entry, with the server as the app sent it, the link's number and the result. The array
+  field is `serverReports`; the report form's reason and comment are two fields of the report. 2027-01-02,
   conversation on the report type.

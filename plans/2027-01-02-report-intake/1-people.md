@@ -119,24 +119,26 @@ stateDiagram-v2
 ## Core types
 
 The report, sent by the app as the data of a service request, and the bot's answer. The type is declared once in
-the core by the app plan (`plans/2027-01-02-report-to-operator/3-spec.md`, section 4) and reaches the bot through
-the generated client types; the names follow that declaration:
+the core by the app plan (`plans/2027-01-02-report-to-operator/3-spec.md`, section 1) and reaches the bot through
+the generated client types:
 
 ```json
 {
   "link": "<link the group was joined through>",
-  "profile": {
+  "groupProfile": {
     "displayName": "<name>",
     "fullName": "<full name>",
     "shortDescr": "<short description>",
     "description": "<welcome message>"
   },
-  "reports": [
+  "serverReports": [
     {"server": "<server A>", "link": "<link the group was joined through>",
      "result": {"type": "failed", "status": "<HTTP status>"}},
     {"server": "<server B>", "link": "<link 2>",
      "result": {"type": "blocked", "reason": "<spam | content>"}}
-  ]
+  ],
+  "reason": "<spam | content, absent for other>",
+  "comment": "<comment>"
 }
 ```
 
@@ -144,8 +146,8 @@ the generated client types; the names follow that declaration:
 {"type": "accepted"}
 ```
 
-`profile` is the group's profile without the image; its short description and welcome message may hold further
-links. `reports` has one entry per link reported to a server; `result` is one of `sent`; `blocked` with the
-operator's reason, `spam` or `content`; `notHosted`; `busy`; `failed` with the HTTP status when the server
-answered. Whether the report form's reason and comment travel in the report is Q11. An error answer is
+`groupProfile` is the group's profile without the image; its short description and welcome message may hold
+further links. `serverReports` has one entry per link reported to a server; `result` is one of `sent`; `blocked`
+with the operator's reason, `spam` or `content`; `notHosted`; `busy`; `failed` with the HTTP status when the server
+answered. `reason` and `comment` are the report form's. An error answer is
 `{"type": "error", "code": "badRequest"}`.
