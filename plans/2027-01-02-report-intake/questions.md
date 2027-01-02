@@ -29,3 +29,23 @@ of the bot; its default is asked here.
   arrived.
 - Option B: every 12 hours. Twice the alerts for a report left over a weekend.
 - Option C: every 6 hours. A report left for a day alerts four times.
+
+## Q12. How the bot treats a report it receives twice for the same group
+
+Decisions around it: D8 (one message per report), D16 (a pending message is updated as new with its content
+unchanged), D19 (the report type). The app plan lets a person send a report again to the destinations where it
+failed, SimpleX Chat among them. A service request gives the bot a request ID, the report and, for a signed
+request, the signer's key (`events.ts:477-483`; `Library/Subscriber.hs:1447-1450`); the app sends the report
+unsigned (the app plan's section 4, "Core command": `sendServiceRequestTo ... Nothing report`), each request
+arrives on its own one-time connection (R1), and the agent drops only a retransmission of the same request
+(simplexmq `Agent.hs:4036-4042`). So two reports from one person are two requests, alike only in their content,
+and a report reaches the bot again only when its earlier answer `accepted` was lost after the message was posted,
+or when the person reports the group again.
+
+- Option A, recommended: every report is a new message (D8), and the bot adds nothing. The team sees two messages
+  with the same links; the daily limit counts both.
+- Option B: the joined link of a new report is compared with the pending entries; on a match, the new message
+  starts with a line naming the earlier report's time. Cost: the joined link stored in each entry; one more line
+  in the message; a match only while the earlier report is pending.
+- Option C: on a match, the pending message is updated as new with the new report's text in place of a second
+  message. Cost: the content of a pending message changes, against D16, and the earlier answers leave the chat.

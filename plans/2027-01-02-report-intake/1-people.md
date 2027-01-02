@@ -2,11 +2,10 @@
 
 ## Problem
 
-A person who finds illegal content in a public group or channel reports its links to the server operators from
-the app. When an operator's server has no report page, or the report to it fails, the report is lost. For groups on
-servers outside the preset operators, the person may also want SimpleX Chat to know. Today such reports reach the
-support team only as messages written by hand in the support chat, and nothing shows which of them are still
-waiting for the team.
+A person reports the links of a public group or channel to the server operators from the app. When an operator's
+server has no report page, or the report to it fails, the report is lost. For groups on servers outside the preset
+operators, the person may also want SimpleX Chat to know. Today such reports reach the support team only as
+messages written by hand in the support chat, and nothing shows which of them are still waiting for the team.
 
 ## User stories
 
