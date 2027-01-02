@@ -1,7 +1,7 @@
 # Report a group or channel to its server operator: open questions
 
 Each answer goes to [2-decisions.md](2-decisions.md). Q1 to Q13 are answered there: D8 to D20.
-Line numbers are those of simplexmq master ad705f555.
+Line numbers are those of simplex-chat master cbd99fbd8 and simplexmq master ad705f555.
 
 ### Q14. Which component posts to the servers' pages (D1, D8)
 What the code shows today:
@@ -42,3 +42,23 @@ What the code shows today:
 - Recommendation: (a) for this plan, since it works with the servers deployed today and needs no server or
   trust-store change; then (d) as the next step, which also serves servers with onion hosts only and iOS 15
   and 16 with a proxy, on the way to reporting through the SMP protocol (D1).
+
+### Q15. Business chats (D11, D12)
+What the code shows today:
+- A customer's chat with a business is a group created by the same store function as a group joined through
+  a link, with its business information, and that function records the joined-through link, the business
+  address (`createGroupViaLink'`, `Store/Groups.hs:887-907`). So the customer's side of a business chat meets
+  the row rule of D11. The business's own copy of the chat is created from the request it receives, without a
+  joined-through link (`Store/Groups.hs:2257-2265`), so it shows no row.
+- The first section of a business chat hides "Create group link" and "Chats with members"
+  (`businessChat == nil`, `GroupChatInfoView.swift:143, 146`; `GroupChatInfoView.kt:781, 789`) and keeps
+  "Member reports" and "Chat with admins".
+- A business address is a contact link, which the server's page accepts ("Only links of SimpleX addresses,
+  groups and channels are accepted", `Web/Reports.hs`, `contactLinksOnlyText`).
+- Options:
+  - (a) Business chats follow the row rule: a customer can report the business address from the chat's
+    information, as "Report group". Costs nothing beyond the rule.
+  - (b) Business chats are excluded: the row is hidden when `businessChat` is set, as the link rows are. One
+    condition in each app; a customer who finds illegal content in a business chat has no report row.
+- Recommendation: (a), since the customer is the person who sees the content, the page takes the address, and
+  nothing else in the plan depends on it.

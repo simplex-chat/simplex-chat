@@ -72,8 +72,9 @@ only when a row is shown (`anyTopSectionRowShow`, lines 731 and 803-805).
 The information view of a group or channel gets one row, "Report group" or "Report channel", as the last row of
 that first section, in both the group and the channel branch, beside "Chat with admins" and "Member reports" when
 those are shown (D12). The row appears when the app knows the link the person joined through, or the description
-has address, group or channel links (D11); business chats follow the same rule, as a customer's chat is created
-by the same store function, with its business information (`createGroupViaLink'`, `Store/Groups.hs:887-907`).
+has address, group or channel links (D11); whether business chats follow the same rule is Q15 (a customer's chat
+is created by the same store function, with its business information, `createGroupViaLink'`,
+`Store/Groups.hs:887-907`).
 
 The row is built like its neighbours: on iOS a `NavigationLink` with a `Label` (as `groupLinkButton`, lines
 662-671), on Kotlin a `SettingsActionItem` (`SettingsView.kt:393-399`, as `GroupLinkButton`,
@@ -218,7 +219,8 @@ answers back to the core, which sends the message to SimpleX Chat the way it sen
 ```haskell
 data LinkReportInfo = LinkReportInfo
   { links :: NonEmpty ReportLink,
-    servers :: NonEmpty ReportServer
+    servers :: NonEmpty ReportServer,
+    reportService :: Bool
   }
 
 data ReportLink = ReportLink
@@ -272,5 +274,5 @@ data LinkReportCommand = LRCReportLinks
   }
 ```
 
-`LinkReportInfo` is what the app shows and posts, grouped by server; `LinkReportRequest` is the one message to
-SimpleX Chat, shared with the support bot plan.
+`LinkReportInfo` is what the app shows and posts, grouped by server, with whether a report service is configured;
+`LinkReportRequest` is the one message to SimpleX Chat, shared with the support bot plan.

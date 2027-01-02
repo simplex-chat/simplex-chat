@@ -13,7 +13,8 @@ cbd99fbd8 and simplexmq master ad705f555.
 ```haskell
 data LinkReportInfo = LinkReportInfo
   { links :: NonEmpty ReportLink,
-    servers :: NonEmpty ReportServer
+    servers :: NonEmpty ReportServer,
+    reportService :: Bool
   }
 
 data ReportLink = ReportLink
@@ -89,6 +90,8 @@ data LinkReportResponse
   a host of an SMP server of an operator of `presetServers` in `ChatConfig` (`Controller.hs:168`; `Chat.hs:83-104`;
   the lists `simplexChatSMPServers` and `fluxSMPServers`, `Operators/Presets.hs:56-59`); `allPresetServers`
   (`Presets.hs:51-54`) is not used, as it holds a test server "not preset in the clients".
+- `reportService`: `reportServiceAddress` of `ChatConfig` is set; the apps show the switch "Also report to
+  SimpleX Chat" (D10, D16) and offer the fallback's "Report" button only when it is true.
 - `OperatorReport`: one per server the app posted to, or would have: `host` is the server's `host`; `links`
   the links the app sent to it, or meant to.
 - `OperatorReportResult`: `ORSent`, the page answered 200 with none of the texts of section 4; `ORAnswered`,
@@ -124,10 +127,17 @@ reportServiceAddress :: Maybe (ConnectTarget 'CMContact)
 | CRLinkReportSent {user :: User}
 ```
 
-`src/Simplex/Chat.hs`, `defaultChatConfig` (line 63): `reportServiceAddress = Just (CTFullContact adminContactReq)`,
-beside `storeServiceAddress` (line 74); `adminContactReq` (`Library/Internal.hs:3578-3579`) is the address the
-apps offer as "Ask SimpleX Team" (`simplexTeamContactProfile`, lines 3588-3596), so the constant names the same
-address today and can change alone (D20). `ConnectTarget` is at `Types.hs:1894-1898`.
+`src/Simplex/Chat.hs`, `defaultChatConfig` (line 63): `reportServiceAddress`, beside `storeServiceAddress` (line
+74), which is a short link decoded with `strDecode` (`StrEncoding (ConnectTarget m)`, `Types.hs:1929`;
+`ConnectTarget`, lines 1894-1898). Its value is `Nothing` until the support bot's address has a short link with
+ratchet keys, then that short link, as `storeServiceAddress` names the store's (D20: the same address as "Ask
+SimpleX Team", under its own constant). The full link the apps offer today, `adminContactReq`
+(`Library/Internal.hs:3578-3580`, `simplexTeamContactProfile`, lines 3588-3596), is a v1 contact link without
+address ratchet keys: a service request to it fails at once with `ASENotDRAddress` (simplexmq `Agent.hs:1765-1766`;
+`testServiceRequestNonDRAddress`, `tests/ChatTests/Direct.hs:2443-2449`). The bot gets the short link with
+`APIAddMyAddressShortLink` and `pqRatchet` on (`Controller.hs:602`; `Library/Commands.hs:2608-2611`,
+`setMyAddressData`, lines 4266-4281), which the bot plan schedules; the core resolves a short link target to a
+request with keys (`resolveShortLink`, `Library/Commands.hs:6591`).
 
 ### iOS
 
@@ -148,6 +158,7 @@ public enum BlockingReason: String, Codable, Hashable {
 public struct LinkReportInfo: Decodable {
     public var links: [ReportLink]
     public var servers: [ReportServer]
+    public var reportService: Bool
 }
 
 public struct ReportLink: Decodable, Identifiable {
@@ -251,7 +262,7 @@ page's limit of links in one report after the change in progress in simplexmq (`
 
 `apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/model/ChatModel.kt`, `GroupInfo` (lines
 2793-2902) and beside `PreparedGroup` (lines 2904-2909): the same types as `@Serializable` classes:
-`GroupInfo.viaGroupLinkUri: String? = null`; `BlockingReason`; `LinkReportInfo(links, servers)`;
+`GroupInfo.viaGroupLinkUri: String? = null`; `BlockingReason`; `LinkReportInfo(links, servers, reportService)`;
 `ReportLink(link, source, server)`; `ReportLinkSource` (`joined`, `description`);
 `ReportServer(server, host, reportPage, presetServer)`; `OperatorReport(host, links, result)`;
 `OperatorReportResult` as a sealed class with `@SerialName` `sent`, `answered`, `failed`, `noResponse`,
@@ -674,5 +685,8 @@ iOS (`SimpleX Unit Tests`, `RecordedCore.replay`, `RecordedCore.swift:16-49`) an
 
 1. simplex-chat, this branch, one pull request: core types, config, commands, tests and recordings; iOS;
    Kotlin; docs. No server change (D17).
-2. The support bot accepts `LinkReportRequest` at the SimpleX team's address, under its own plan; until it
-   does, the fallback ends in the agent's timeout error, shown as the error of "Error sending report".
+2. The support bot accepts `LinkReportRequest` at the SimpleX team's address, under its own plan, and its
+   address gets a short link with ratchet keys; then `reportServiceAddress` is set to that short link in a
+   core change. Until then `reportServiceAddress` is `Nothing`: the fallback ends in
+   `CECommandError "report service not configured"`, shown as the error of "Error sending report", and the
+   switch "Also report to SimpleX Chat" and the fallback's "Report" button are hidden (`reportService` false).
