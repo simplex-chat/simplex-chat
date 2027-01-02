@@ -52,6 +52,14 @@ sed -i "/Version/ s/\$/~$VERSION_CODENAME/" ./extracted/DEBIAN/control
 SCHEME_MIME_TYPE_LINE='MimeType=x-scheme-handler/simplexchat;x-scheme-handler/simplex;'
 sed -i -e '/%[uU]/!s|^Exec=.*|& %u|' -e "s|^MimeType=.*|$SCHEME_MIME_TYPE_LINE|" ./extracted/opt/*imple*/lib/*.desktop
 grep -qxF "$SCHEME_MIME_TYPE_LINE" ./extracted/opt/*imple*/lib/*.desktop || { echo "desktop entry does not register simplexchat: and simplex:" >&2; exit 1; }
+
+# Start AWT with the Sway workaround before the JVM loads (issue #2889).
+for app_dir in ./extracted/opt/*imple*; do
+  install -m 0755 ../../scripts/desktop/simplex-deb-launcher "$app_dir/bin/simplex-desktop" || exit 1
+  sed -i -E 's@^(Exec=[^[:space:]]+/bin/simplex)([[:space:]])@\1-desktop\2@' "$app_dir"/lib/*.desktop || exit 1
+  grep -qE '^Exec=[^[:space:]]+/bin/simplex-desktop[[:space:]]' "$app_dir"/lib/*.desktop ||
+    { echo "desktop entry does not use the SimpleX launcher" >&2; exit 1; }
+done
 find ./extracted/ -exec touch -d "@$SOURCE_DATE_EPOCH" {} +
 
 dpkg-deb --build --root-owner-group --uniform-compression ./extracted ./release/main/deb/simplex_${ARCH}.deb
