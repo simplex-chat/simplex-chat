@@ -332,7 +332,7 @@ bigEndian n v = B.pack [fromIntegral (v `shiftR` (8 * i)) | i <- [n - 1, n - 2 .
 
 testScaleSameSize :: IO ()
 testScaleSameSize = do
-  let rgb = generateImage (\x y -> PixelRGB8 (fromIntegral $ x * 4) (fromIntegral $ y * 5) 128) 64 48
+  let rgb = generateImage (\x y -> PixelRGB8 (fromIntegral $ x * 4) (fromIntegral $ y * 5) (fromIntegral $ x * y)) 64 48
       rgba = generateImage (\x y -> PixelRGBA8 (fromIntegral $ x * 4) (fromIntegral $ y * 5) 128 (fromIntegral $ x + y)) 64 48
   forM_ [ImageRGB8 rgb, ImageRGBA8 rgba] $ \img -> do
     Right png <- resizeImage IFPng 261120 img CPNone
