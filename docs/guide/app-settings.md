@@ -297,15 +297,16 @@ On Android and desktop, tap the app version at the end of **Advanced settings** 
 choose in **Check for updates**:
 
 - **Disabled**: updates are not checked.
-- **Stable** or **Beta**: the releases at api.github.com, on desktop and on Android installs from GitHub or
-  the SimpleX F-Droid repository.
-- **Google Play** or **F-Droid**, in place of Stable on installs from these stores: checked by Google Play
-  on the device, or at f-droid.org.
-- **Alpha**: the alpha builds at api.github.com, on alpha installs, and on desktop when alpha builds are
-  allowed in the developer options.
+- **Stable** or **Beta**: the releases at api.github.com, on desktop, and on Android when the app was installed
+  from GitHub or from the SimpleX F-Droid repository.
+- **Google Play** or **F-Droid**, in place of Stable when the app was installed from these stores: checked by
+  Google Play on the device, or at f-droid.org.
+- **Alpha**: the Alpha releases at api.github.com, when the app was installed from an Alpha release, and on
+  desktop when Alpha releases are allowed in the developer options.
 
 The Android app checks once a day, and the line under the choice says where. The desktop app checks at each start,
-then every 24 hours. A choice of builds that cannot update the installed app shows the steps to reinstall it.
+then every 24 hours. When Android cannot install the chosen release over the installed app, the app shows the steps
+to switch.
 
 ## Developer tools
 
