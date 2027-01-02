@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="820" height="800" viewBox="0 0 820 800" font-family="-apple-system, Helvetica, Arial, sans-serif" font-size="14">
+  <rect width="820" height="800" fill="#f4f5f7"/>
+  <text x="24" y="34" font-size="16" font-weight="600" fill="#1c1c1e">Team group of the support bot</text>
+  <text x="24" y="56" fill="#6b7280">A report with four links on two servers, posted with the important priority</text>
+  <g transform="translate(24 72)">
+    <rect width="580" height="264" rx="14" fill="#ffffff" stroke="#d9dce1"/>
+    <text x="16" y="26" fill="#1c1c1e">1. <tspan fill="#0a84ff" text-decoration="underline">https://smp12.simplex.im/g#GJ7…</tspan> ok</text>
+    <text x="16" y="50" fill="#1c1c1e">2. <tspan fill="#0a84ff" text-decoration="underline">https://smp12.simplex.im/g#Ax2…</tspan> ok</text>
+    <text x="16" y="74" fill="#1c1c1e">3. <tspan fill="#0a84ff" text-decoration="underline">https://smp.example.org/g#Qp9…</tspan> ok, Signals backup</text>
+    <text x="16" y="98" fill="#1c1c1e">4. <tspan fill="#0a84ff" text-decoration="underline">https://smp.example.org/c#Rt4…</tspan> error: timeout</text>
+    <text x="16" y="128" fill="#1c1c1e">Crypto Signals: Daily signals and files for members; welcome: Read the rules</text>
+    <text x="16" y="148" fill="#1c1c1e">before posting</text>
+    <text x="16" y="178" fill="#1c1c1e">smp12.simplex.im (1, 2): failed 429: Too many reports were sent from your</text>
+    <text x="16" y="198" fill="#1c1c1e">network, please try again in a minute.</text>
+    <text x="16" y="222" fill="#1c1c1e">smp.example.org (3, 4): 3 accepted, 4 not hosted</text>
+    <text x="16" y="246" fill="#1c1c1e">reason: content · comment: <tspan font-family="Menlo, Consolas, monospace" fill="#3a3a3c">Posts illegal files daily</tspan></text>
+    <text x="540" y="254" font-size="11" fill="#8e8e93">14:02</text>
+  </g>
+  <text x="24" y="372" fill="#6b7280">An earlier report, marked processed by a member of the team</text>
+  <g transform="translate(24 388)">
+    <rect width="580" height="100" rx="14" fill="#ffffff" stroke="#d9dce1"/>
+    <text x="16" y="26" fill="#1c1c1e">1. <tspan fill="#0a84ff" text-decoration="underline">https://smp.other.net/g#Lm3…</tspan> ok</text>
+    <text x="16" y="50" fill="#1c1c1e">Deals: Best offers every day</text>
+    <text x="16" y="74" fill="#1c1c1e">smp.other.net (1): sent · reason: spam</text>
+    <text x="540" y="90" font-size="11" fill="#8e8e93">09:41</text>
+  </g>
+  <g transform="translate(40 476)">
+    <rect width="54" height="26" rx="13" fill="#e8f5e9" stroke="#a5d6a7"/>
+    <text x="10" y="18" fill="#1c1c1e">✅ 1</text>
+  </g>
+  <text x="24" y="540" fill="#6b7280">The pending list, updated as new: last in the chat and unread on each change</text>
+  <g transform="translate(24 556)">
+    <rect width="580" height="160" rx="14" fill="#ffffff" stroke="#d9dce1"/>
+    <text x="16" y="26" font-weight="600" fill="#1c1c1e">Pending reports: 2</text>
+    <text x="16" y="52" fill="#1c1c1e">1. 11:15 UTC, 1 link, Signals news, no reason</text>
+    <text x="16" y="74" fill="#1c1c1e">2. 14:02 UTC, 4 links, Crypto Signals, content</text>
+    <text x="16" y="104" fill="#1c1c1e">Not posted, over the limit of 50 a day: 1 report</text>
+    <text x="16" y="126" fill="#1c1c1e">- 13:58 UTC <tspan fill="#0a84ff" text-decoration="underline">https://smp.other.net/g#Zz1…</tspan>, spam</text>
+    <text x="490" y="150" font-size="11" fill="#8e8e93">edited 14:02</text>
+  </g>
+  <g transform="translate(624 72)">
+    <rect width="172" height="186" rx="10" fill="#eef2ff" stroke="#c7d2fe"/>
+    <text x="12" y="24" font-weight="600" fill="#1e1b4b">One message</text>
+    <text x="12" y="46" fill="#312e81">per report: the links</text>
+    <text x="12" y="64" fill="#312e81">as they are, each with</text>
+    <text x="12" y="82" fill="#312e81">its state; a group name</text>
+    <text x="12" y="100" fill="#312e81">only when it differs;</text>
+    <text x="12" y="118" fill="#312e81">the main link's info</text>
+    <text x="12" y="136" fill="#312e81">once; each server's</text>
+    <text x="12" y="154" fill="#312e81">answer; the reason and</text>
+    <text x="12" y="172" fill="#312e81">the comment.</text>
+  </g>
+  <g transform="translate(624 388)">
+    <rect width="172" height="96" rx="10" fill="#eef2ff" stroke="#c7d2fe"/>
+    <text x="12" y="24" font-weight="600" fill="#1e1b4b">Checkmark</text>
+    <text x="12" y="46" fill="#312e81">A reaction by a team</text>
+    <text x="12" y="64" fill="#312e81">member marks the</text>
+    <text x="12" y="82" fill="#312e81">report processed.</text>
+  </g>
+  <g transform="translate(624 556)">
+    <rect width="172" height="132" rx="10" fill="#eef2ff" stroke="#c7d2fe"/>
+    <text x="12" y="24" font-weight="600" fill="#1e1b4b">Pending list</text>
+    <text x="12" y="46" fill="#312e81">Updated as new on each</text>
+    <text x="12" y="64" fill="#312e81">change, silently: it</text>
+    <text x="12" y="82" fill="#312e81">stays the last message.</text>
+    <text x="12" y="100" fill="#312e81">Reports over the daily</text>
+    <text x="12" y="118" fill="#312e81">limit are listed here.</text>
+  </g>
+</svg>
