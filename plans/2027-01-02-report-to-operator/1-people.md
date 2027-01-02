@@ -103,45 +103,97 @@ The app keeps one report per group, with the servers' answers, and shows it unde
 
 ## 4. Flows
 
+The screens of each story in order; the UI's steps and the core's steps apart.
+
+U1, U4: the report to the servers.
+
 ```mermaid
 sequenceDiagram
   participant P as Person
   participant U as UI
   participant C as Core
-  participant S as Each server: /report
-  participant B as SimpleX Chat's bot
-  P->>U: Report group
-  U->>C: the group (existing): joined-through link, profile, the stored report
-  U->>C: parse the description (existing): its links and their servers
-  U->>P: form: links, reason, comment, Send report
-  P->>U: Send report
-  loop one post per server, with that server's links
-    U->>S: POST /report (through the SOCKS proxy, when set)
-    S-->>U: accepted, already blocked, not on this server, 429, 503, or no answer
+  participant S as Servers
+  P->>U: opens Report group, fills the form, taps Send report
+  loop each server, one post with its links
+    U->>S: POST /report, via the SOCKS proxy when one is set
+    S-->>U: the page with the answers
   end
   Note over U: a server reachable only via Tor, without a proxy: not sent, no post
-  U->>C: store the report with the group: links, profile, each server's answers, reason, comment
-  alt every server took the report
-    U->>P: Report sent: the answer, or the number of servers
-  else a server did not take it
-    U->>P: Error sending report, Report / Cancel
-    P->>U: Report
+  U->>C: store the report with the group: links, profile, answers, reason, comment, SimpleX Chat off
+  C-->>U: the group with its report
+  U->>P: alert Report sent, Link already blocked or Link not found
+  Note over U: the row reads Your report
+```
+
+U2: the fallback, when a server did not take the report and the switch is off.
+
+```mermaid
+sequenceDiagram
+  participant P as Person
+  participant U as UI
+  participant C as Core
+  participant B as Support bot
+  Note over U: the posts of U1, a server did not take the report
+  U->>P: alert Error sending report, with Report and Cancel
+  alt Report
+    U->>C: store the report with the group, SimpleX Chat on
+    C-->>U: the group with its report
     U->>C: send the stored report
-    C->>B: service request (one-time connection, private message routing)
+    C->>B: service request, one-time connection, private message routing
     B-->>C: accepted
-    C-->>U: ok
-    U->>P: Report sent
+    C-->>U: the group with its report, sent
+    U->>P: alert Report sent to SimpleX Chat
+  else Cancel
+    U->>C: store the report with the group, SimpleX Chat off
+    C-->>U: the group with its report
   end
-  opt Also report to SimpleX Chat is on
-    U->>C: send the stored report, after the servers' answers
+  Note over U: the row reads Your report
+```
+
+U3: the switch "Also report to SimpleX Chat" on.
+
+```mermaid
+sequenceDiagram
+  participant P as Person
+  participant U as UI
+  participant C as Core
+  participant B as Support bot
+  Note over U: the posts of U1, whatever the answers
+  U->>C: store the report with the group, SimpleX Chat on
+  C-->>U: the group with its report
+  U->>C: send the stored report
+  C->>B: service request, one-time connection, private message routing
+  B-->>C: accepted
+  C-->>U: the group with its report, sent
+  U->>P: the alert of U1 or U2, ending with and to SimpleX Chat, without Report and Cancel
+  Note over U: the row reads Your report
+```
+
+U7, U8: Your report and Report again.
+
+```mermaid
+sequenceDiagram
+  participant P as Person
+  participant U as UI
+  participant C as Core
+  participant S as Servers
+  participant B as Support bot
+  P->>U: opens Your report
+  U->>P: the stored report: reason, time, comment, each link's answer, SimpleX Chat sent or not
+  P->>U: taps Report again
+  loop each server that did not take the report
+    U->>S: POST /report with its links
+    S-->>U: the page with the answers
   end
-  Note over P,U: the row reads "Your report"
-  P->>U: Your report, Report again
-  loop each server that did not take it
-    U->>S: POST /report, that server's links
+  U->>C: store the report with the new answers, SimpleX Chat as before
+  C-->>U: the group with its report
+  opt SimpleX Chat on and not yet accepted
+    U->>C: send the stored report
+    C->>B: service request
+    B-->>C: accepted
+    C-->>U: the group with its report, sent
   end
-  U->>C: store the report with the new answers; send it when SimpleX Chat has not taken it
-  U->>P: the alerts above; the view with the new answers
+  U->>P: the alerts of U1 and U2, the view with the new answers
 ```
 
 ## 5. Principles and rules

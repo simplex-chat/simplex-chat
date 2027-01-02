@@ -122,3 +122,14 @@ with the service's reply (`APISendServiceRequest`, lines 1578-1579); an error an
   - (b) One command that stores and, when asked, sends: on a failed send the answer is an error without the
     group, so the app reads the group again to show the row.
 - Recommendation: (a). The plan builds it unless decided otherwise.
+
+### Q22. The number of links in a report to SimpleX Chat (D8, D21)
+What the code shows today: a server's page takes at most 5 links in one post (`maxReportLinks`,
+`Web/Reports.hs:290-291` on `ep/report-limits`); the report to SimpleX Chat lists every server of the group's
+links, with the links of each, and the bot plan refuses a report beyond its limit.
+- Options:
+  - (a) At most 20 distinct links in the report: the link joined through first, then the description's links
+    in their order; the rest are left out, with their entries; the bot refuses a report with more.
+  - (b) No limit in the apps; the bot refuses a report beyond its limit, and the person sees "Error sending
+    report" for a group with many links.
+- Recommendation: (a). The plan builds it unless decided otherwise.

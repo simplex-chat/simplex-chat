@@ -1,7 +1,7 @@
 # Report a group or channel to its server operator: specification
 
 Part 3, for the agents who implement and review. Parts 1 and 2 hold the rules and decisions; the open points are
-Q14, Q15 and Q17 to Q21. Line numbers are those of simplex-chat master cbd99fbd8 and simplexmq master ad705f555;
+Q14, Q15 and Q17 to Q22. Line numbers are those of simplex-chat master cbd99fbd8 and simplexmq master ad705f555;
 the limits of the report page are those of simplexmq branch `ep/report-limits` (bddbc78f, fork
 evgeny-simplex/simplexmq).
 
@@ -169,16 +169,18 @@ warning   Cancel                                     editing   form kept
 editing   Send report                                posting   one postLinkReport per server with its links,
                                                                at most maxLinksPerServer; notSent for a
                                                                post not made (section 4)
-posting   every server answered                      storing   apiSetLinkReport, to_service = the switch
-storing   groupInfo, every server took it,
-          to_service off                             sent      alert "Report sent" (D13)
+posting   every server answered, the switch on       storing   apiSetLinkReport service=on
+posting   every server answered, the switch off,
+          every server took it                       storing   apiSetLinkReport service=off
+posting   every server answered, the switch off,
+          a server did not take it                   failed    fallback alert (D15, D24)
 storing   groupInfo, to_service on                   sending   apiSendLinkReport
-storing   groupInfo, a server did not take it,
-          to_service off                             failed    fallback alert (D15, D24)
+storing   groupInfo, to_service off                  sent      alert "Report sent" (D13)
 storing   error                                      editing   alert "Error sending report" with the error
-failed    Report                                     storing2  apiSetLinkReport, to_service = on
-failed    Cancel                                     closed    the row reads "Your report"
+failed    Report                                     storing2  apiSetLinkReport service=on
+failed    Cancel                                     storing3  apiSetLinkReport service=off
 storing2  groupInfo                                  sending   apiSendLinkReport
+storing3  groupInfo                                  closed    the row reads "Your report"
 sending   groupInfo                                  sent      the alert of this round, ending "and to
                                                                SimpleX Chat."
 sending   error                                      sent      alert "Error sending report" with the error
@@ -211,29 +213,69 @@ alerts count hosts: a host took the report when each of its entries did.
 
 ## 3. Flows
 
+The first report:
+
 ```mermaid
 sequenceDiagram
-  participant U as UI (form, report view)
+  participant U as UI (form)
   participant C as Core
   participant S as Server /report (each)
   participant B as Support bot
-  U->>C: /_get chat #id (existing): groupInfo with viaGroupLinkUri, linkReport, preparedGroup, groupProfile
-  U->>C: parseSimpleXMarkdown (existing FFI): links and hosts of the description
-  Note over U: links, one host each; preset by serverDomains; the form, or the report view
-  loop each server posted to (Report again: each server that did not take the report)
+  U->>C: /_get chat (existing): groupInfo with viaGroupLinkUri, linkReport, preparedGroup, groupProfile
+  U->>C: parseSimpleXMarkdown (existing FFI): the description's links and hosts
+  loop each server posted to
     U->>S: POST https://host/report (no Origin, via the SOCKS proxy when set)
     S-->>U: status and page
   end
-  Note over U: a ServerReportResult per server, from the page or without a post; Report again: replaced
-  U->>C: /_set link report #id service=on|off <LinkReport>
-  C-->>U: groupInfo with linkReport
-  alt to SimpleX Chat: the switch on, or Report pressed in the fallback alert
-    U->>C: /_send link report #id
+  Note over U: a ServerReportResult per server, from the page or without a post
+  alt the switch on
+    U->>C: /_set link report service=on, the LinkReport
+    C-->>U: groupInfo with linkReport
+    U->>C: /_send link report
     C->>B: service request to reportServiceAddress (one-time connection, private routing)
-    B-->>C: {"type": "accepted"} or {"type": "error", "code"}
+    B-->>C: accepted, or error with a code
+    C-->>U: groupInfo with serviceSentAt, or the error
+    Note over U: the alert of section 2, ending with and to SimpleX Chat.
+  else the switch off, every server took the report
+    U->>C: /_set link report service=off, the LinkReport
+    C-->>U: groupInfo with linkReport
+    Note over U: the alert of section 2
+  else the switch off, a server did not take the report
+    Note over U: the fallback alert of section 2, Report or Cancel
+    U->>C: /_set link report, service=on after Report, service=off after Cancel
+    C-->>U: groupInfo with linkReport
+    opt Report
+      U->>C: /_send link report
+      C->>B: service request to reportServiceAddress
+      B-->>C: accepted, or error with a code
+      C-->>U: groupInfo with serviceSentAt, or the error
+    end
+  end
+  Note over U: the row reads Your report
+```
+
+"Report again":
+
+```mermaid
+sequenceDiagram
+  participant U as UI (report view)
+  participant C as Core
+  participant S as Server /report (each)
+  participant B as Support bot
+  loop each server that did not take the report
+    U->>S: POST https://host/report, its links
+    S-->>U: status and page
+  end
+  U->>C: /_set link report with the stored flag, the entries of those servers replaced
+  C-->>U: groupInfo with linkReport
+  opt toService, no serviceSentAt
+    U->>C: /_send link report
+    C->>B: service request to reportServiceAddress
+    B-->>C: accepted, or error with a code
     C-->>U: groupInfo with serviceSentAt, or the error
   end
-  Note over U: the alert of section 2; the row reads "Your report"
+  Note over U: the alerts of section 2, the fallback as above when toService is off
+  Note over U: with no server to post to, /_send link report alone
 ```
 
 ## 4. Protocol and API
@@ -256,7 +298,7 @@ links=<link>%0A<link>&reason=<spam|content|other>&comment=<comment>
   `viaGroupLinkUri`; then the links of type `contact`, `group` or `channel` in `groupProfile.shortDescr` and
   `groupProfile.description`, in the order of the text, each once, without the joined-through link; at most 20
   distinct links in all, the first in this order, the rest left out with their entries, as the bot refuses a
-  report with more (the bot plan). The apps read them with the markdown parser they call for every message:
+  report with more (Q22). The apps read them with the markdown parser they call for every message:
   `Format.simplexLink(showText, linkType, simplexUri, smpHosts)` (`ChatTypes.swift:6103`; `SimplexLinkType`,
   lines 6183-6188) and `Format.SimplexLink` (`ChatModel.kt:5545`; `SimplexLinkType`, lines 5717-5722), from
   `SimplexLink {linkType, simplexUri, smpHosts}`
@@ -430,7 +472,8 @@ once the report is valid, with at most 20 distinct links; a repeated report is a
   repeat.
 - `report`: the last stored report, a snapshot at report time: the link, the profile and the links as sent,
   not refreshed from the group; a repeat replaces the `ServerReport` of each server posted to again.
-- `toService`: the flag of the last `/_set link report`: the switch, or on after the fallback alert's "Report".
+- `toService`: the flag of the last `/_set link report`: the switch, on after the fallback alert's "Report", off
+  after its "Cancel".
 - `serviceSentAt`: the time SimpleX Chat accepted the report; absent before.
 
 ## 5. Database
@@ -731,10 +774,12 @@ iOS (`SimpleX Unit Tests`, `RecordedCore.replay`, `RecordedCore.swift:16-49`) an
    the regenerated files; iOS; Kotlin; tests and recordings; the app documents. No server change (D17). While
    `reportServiceAddress` is `Nothing`, `/_send link report` ends in the error of section 4, shown as "Error
    sending report", and the report view shows "not sent".
-2. The support bot is built from this branch's generated types (`LIBS=source`, the bot plan) until the package
-   is published after the merge (the publish job runs on a push to master of simplex-chat/simplex-chat,
-   `.github/workflows/build.yml:1907-1917`; `scripts/ci/README.md:12-21`); it accepts the report at the SimpleX
-   team's address and gives that address link data with ratchet keys and a short link: the bot plan's order of
-   work (`plans/2027-01-02-report-intake/3-spec.md`, branch `ep/report-intake`).
-3. The pull request of step 1 is merged once the bot's short link is known, with `reportServiceAddress` set to
-   it.
+2. The support bot is built with `LIBS=source` from a checkout of both branches, this one for the generated
+   types and `ep/report-intake` for the bot, and deployed before either pull request merges; it accepts the
+   report at the SimpleX team's address and gives that address link data with ratchet keys and a short link:
+   the bot plan's order of work (`plans/2027-01-02-report-intake/3-spec.md`).
+3. The pull request of step 1 sets `reportServiceAddress` to that short link and merges; the merge publishes
+   the packages (the publish job runs on a push to master of simplex-chat/simplex-chat,
+   `.github/workflows/build.yml:1907-1917`; `scripts/ci/README.md:12-21`).
+4. The bot's pull request bumps its `package.json` and `package-lock.json` to the published packages and merges
+   last.
