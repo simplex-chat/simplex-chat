@@ -318,11 +318,24 @@ and the timer resumes from the stored times; the cards keep their state the same
   option with `parseNonNegativeInt` (`:58-80`), `configFlags.bot` the key (`:113-135`); `README.md` gains both
   (`:45-64`, `:70-85`).
 - `--report-repeat-hours <n>`, config key `bot.report_repeat_hours`: the period after which a pending report's
-  message is updated as new again; the default is Q10. Added to `Config`, `buildCommand` with `parsePositiveInt`
+  message is updated as new again, 24 by default (D21). Added to `Config`, `buildCommand` with `parsePositiveInt`
   (`:48-56`), `configFlags.bot` and `README.md` as the limit is.
+- `--receive-link-reports`, config key `bot.receive_link_reports` (D23): with it, the bot starts the chat with
+  service requests on, adds the address link data, registers the `serviceRequest` handler and starts the timer of
+  the due entries; without it, the bot runs as today.
+- The network options of the simplex-chat CLI (`src/Simplex/Chat/Options.hs:130-177`), with its names, values and
+  defaults (D20): `-x` or `--socks-proxy <SOCKS5>`, `[user:password@|@]ipv4:port` or `:port`, `-x` for `:9050`
+  isolated by authentication (simplexmq `Transport/Client.hs:235-283`); `--socks-mode <always|onion>`;
+  `--smp-proxy <always|unknown|unprotected|never>`; `--smp-proxy-fallback <yes|protected|no>` (simplexmq
+  `Client.hs:306-314`, `397-421`). Config keys `bot.socks_proxy`, `bot.socks_mode`, `bot.smp_proxy` and
+  `bot.smp_proxy_fallback`. After `startChat`, the bot sets `apiSetNetworkConfig` (`api.ts:1001-1015`) with the
+  current `apiGetNetworkConfig()` and the given fields of `T.NetworkConfig` (`types.ts:3949-3966`): `socksProxy`
+  the option's string; `socksMode`; `hostMode` `onionViaSocks` when the proxy isolates by authentication and
+  `public` otherwise, as the CLI (`Options.hs:393-396`; `types.ts:3431-3435`); `smpProxyMode`; `smpProxyFallback`
+  with `yes`, `protected` and `no` as `allow`, `allowProtected` and `prohibit` (`types.ts:4825-4836`). A field
+  without its option keeps the core's value, as the CLI (`Library/Commands.hs:423-429`; the defaults `Chat.hs:106`,
+  simplexmq `Client.hs:438-444`).
 - The team group's preferences gain the editing feature for the owner (section State machines).
-- The SMP proxy mode is Q9: with option A, the bot sets `{...await apiGetNetworkConfig(), smpProxyMode: "unknown"}`
-  with `apiSetNetworkConfig` (`api.ts:1001-1015`; `SMPProxyMode`, `types.ts:4831-4836`) at start.
 - Until the `simplex-chat` package with the client change of step 1 is published, the bot is built with
   `LIBS=source` (`scripts/support-bot/Dockerfile:3-5`, `62-105`) or linked to the in-tree package (`README.md:169-183`).
 
@@ -351,10 +364,11 @@ Step 2, the bot:
 - `src/cards.ts`: `createCard` with `priority`; `updateCard` with the update as new and the fallback;
   `updateNow(groupId, priority)`.
 - `src/config.ts`, `README.md`, `scripts/support-bot/config/config.toml.example`: `--report-limit`,
-  `report_limit`, `--report-repeat-hours`, `report_repeat_hours`.
-- `src/index.ts`: `serviceRequests: true` in the options of `bot.run` (`:99-108`); the short link of the address
-  at start; `teamGroupPreferences.editing`; the `serviceRequest` event in `events` (`:109-120`); the network
-  configuration of Q9.
+  `report_limit`, `--report-repeat-hours`, `report_repeat_hours`, `--receive-link-reports`,
+  `receive_link_reports`, and the network options with their keys.
+- `src/index.ts`: `serviceRequests: config.receiveLinkReports` in the options of `bot.run` (`:99-108`); under the
+  option, the short link of the address at start, the `serviceRequest` event in `events` (`:109-120`) and the
+  timer; `teamGroupPreferences.editing`; the network configuration of D20.
 - `bot.test.ts`: the tests below; `test/__mocks__/simplex-chat.js` unchanged; the mock `ChatApi` of the tests gains
   `apiUpdateChatItem`, `apiConnectPlan` and `apiSendServiceResponse`.
 
@@ -394,8 +408,14 @@ Step 2, the bot:
 - R13: the report message is sent with priority `1`.
 - R14: a card is created with priority `0`, updated with `asNew` and priority `-1` without a deletion, and updated at
   once with priority `1` on `/team`; a refused update posts a new card and stores its id.
+- R15: without `--receive-link-reports`, `bot.run` is started with `serviceRequests: false` and the short link,
+  the handler and the timer are skipped; with it, all four are set.
+- R16: the network options and their keys are read, a word outside the CLI's is refused, and the configuration set
+  at start holds the given fields over the current ones, with `onionViaSocks` for `-x` and `public` for a proxy
+  with a username; without the options, the configuration is left as read.
 - Options: `--report-limit` and `report_limit` are read, 50 by default, and a negative value is refused;
-  `--report-repeat-hours` and `report_repeat_hours` are read, and zero is refused.
+  `--report-repeat-hours` and `report_repeat_hours` are read, 24 by default, and zero is refused;
+  `--receive-link-reports` and `receive_link_reports` are read, off by default.
 
 The transport and the update as new are tested in the core (`tests/ChatTests/Direct.hs:153-156`,
 `tests/ChatTests/Groups.hs:362-364`). The end-to-end check of the bot is manual: a simplex-chat CLI sends

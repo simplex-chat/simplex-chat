@@ -65,3 +65,12 @@
   links' numbers and their results. The array field is `serverReports`, possibly empty; a post's result is the
   answer per link, or no report page, not sent, or failed; the report form's reason and comment are two fields of
   the report. 2027-01-02, conversation on the report type.
+- D20 (Q9). The bot reaches the servers through the network settings of the simplex-chat CLI's options, given to
+  the bot with the CLI's names, values and defaults: the SOCKS proxy and its mode, the private routing mode and its
+  fallback; the host mode follows the CLI's rule. 2027-01-02, answers on the bot plan.
+- D21 (Q10). A pending report's message is updated as new every 24 hours by default. 2027-01-02, answers on the
+  bot plan.
+- D22 (Q12). Every report is a separate message; a repeated report is a new one, and the bot adds nothing to it.
+  2027-01-02, answers on the bot plan.
+- D23. The bot receives reports only when started with the option `--receive-link-reports`. 2027-01-02, answers
+  on the bot plan.

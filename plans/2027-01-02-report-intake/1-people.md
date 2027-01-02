@@ -71,15 +71,21 @@ updates stop.
 - R10 (U3; D13, D19). The bot reads every link of the report and shows each link's state. The group's information
   shown is the report's profile: name, full name, short description and welcome message, without the image. The
   bot runs no triage on reports.
-- R11 (U6; D9, D16, Q10). A posted report is pending until a member of the support team puts a checkmark on its
+- R11 (U6; D9, D16, D21). A posted report is pending until a member of the support team puts a checkmark on its
   message. Once per period, the bot updates every pending report's message as new, with its content unchanged and
-  its priority kept, so that it is last in the chat and unread; the period is an option of the bot.
+  its priority kept, so that it is last in the chat and unread; the period is an option of the bot, 24 hours by
+  default.
 - R12 (U6; D9). The pending reports are kept across restarts of the bot: their messages and the time of their last
   update.
 - R13 (U3; D17). A report message is sent with the important priority.
 - R14 (D17). The bot's cards: a new card is sent with the normal priority, a card update is a silent update as new
   in place of a deletion and a new message, and a `/team` escalation updates the card at once with the important
   priority.
+- R15 (D23). The bot receives reports only when started with the option `--receive-link-reports`; without it, the
+  bot runs as today.
+- R16 (D20). The bot reaches the servers of the links, and every other server, through the network settings of
+  the simplex-chat CLI's options given to it: the SOCKS proxy and its mode, the private routing mode and its
+  fallback.
 
 ## System design
 
