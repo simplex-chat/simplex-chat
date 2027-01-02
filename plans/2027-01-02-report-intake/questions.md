@@ -17,3 +17,15 @@ a server go to that server directly (simplexmq `Simplex.Messaging.Client`, `defa
   is seen by its own servers only; customers' messages already go to the bot's servers.
 - Option B: read links directly, as the bot's core does today. The server of a reported link sees the bot's
   address with each read.
+
+## Q10. How often a pending report's message is updated as new
+
+Decisions around it: D16 (a pending report's message is updated as new, unchanged, until its checkmark), D17 (a
+report message has the important priority). Each update makes the message last in the chat and unread for every
+member, and, as it keeps the important priority, alerts as a new important message does. The period is an option
+of the bot; its default is asked here.
+
+- Option A, recommended: every 24 hours. A report left unprocessed comes back once a day, about the hour it
+  arrived.
+- Option B: every 12 hours. Twice the alerts for a report left over a weekend.
+- Option C: every 6 hours. A report left for a day alerts four times.

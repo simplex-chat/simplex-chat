@@ -45,12 +45,12 @@
 - D13 (Q5). The bot runs no triage on reports. It tries every link and shows the state of each; for the main link,
   the first link that answers, it shows the group's information, the name and the rest of the profile without the
   image. 2027-01-02, answers to the questions.
-- D14 (Q6). At most 50 reports per 24 hours are posted as messages; above that, a report is written to the log and
-  listed in the pending message. 2027-01-02, answers to the questions.
-- D16 (Q8). A checkmark reaction on a report's message marks it processed, and the bot keeps one message listing the
-  pending reports at the bottom of the chat. The list message is updated as new, which shows it last and unread, in
-  place of a deletion and a new message. The bot's card updates move to the same mechanism. 2027-01-02, answers to
-  the questions.
+- D14 (Q6). At most 50 reports per 24 hours are posted as messages; above that, a report is written to the log.
+  2027-01-02, answers to the questions, and the review of the page.
+- D16 (Q8). A checkmark reaction on a report's message marks it processed. Until then, the report's message is
+  updated as new, with its content unchanged, once per period, so that it is last in the chat and unread; the
+  bot keeps no list of pending reports. The bot's card updates move to updates as new. 2027-01-02, answers to the
+  questions, replaced by the review of the page.
 - D17. Report messages are sent with the important priority; card updates are silent; new cards have the normal
   priority; `/team` escalations have the important priority. All of it is part of the same pull request.
   2027-01-02, answers to the questions.

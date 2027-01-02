@@ -17,19 +17,19 @@ waiting for the team.
 - U3. The support team sees each report in the team group of the support bot as one message: the links with the
   state of each, the group's information once, the operator's answer for each server, the reason and the comment.
 - U4. Withdrawn with D6: reports are not grouped.
-- U5. During a flood of reports, the support team sees the first 50 reports of the day as messages and the rest
-  listed in the pending message, and the bot's log holds every report.
-- U6. The support team sees which reports are still pending: a report stays pending, listed at the bottom of the
-  chat, until a member of the team marks it processed with a checkmark.
+- U5. During a flood of reports, the support team sees the first 50 reports of the day as messages; the bot's log
+  holds every report.
+- U6. The support team sees which reports are still pending: a report's message comes back to the bottom of the
+  chat as new, unchanged, until a member of the team marks it processed with a checkmark.
 
 ## Product surface
 
 The change appears in the team group of the support bot, the bot behind the "Ask SimpleX Team" address, as
-messages sent by the bot: one message per report, with the important priority, and one message listing the pending
-reports, kept at the bottom of the chat. The bot's cards of customer conversations keep their place in the same
-group; their priorities change with D17. The app's side is planned in `plans/2027-01-02-report-to-operator/`.
+messages sent by the bot: one message per report, with the important priority. The bot's cards of customer
+conversations keep their place in the same group; their priorities change with D17. The app's side is planned in
+`plans/2027-01-02-report-to-operator/`.
 
-![A report with four links on two servers, a processed report, and the pending list](images/1-01-report-message.svg)
+![A report, a processed report, and a pending report shown again as new](images/1-01-report-message.svg)
 
 ## Flows
 
@@ -39,14 +39,13 @@ the support bot's address. The app shows "Report sent to SimpleX Chat." when the
 
 U3, in the bot: the report is received, checked and answered; the bot reads every link from its server and notes
 each link's state; for the main link, the first link that answers with a group profile, it keeps the profile
-without the image; one message is posted to the team group with the important priority; the pending list is
-updated as new at the bottom of the chat with the report added.
+without the image; one message is posted to the team group with the important priority.
 
-U6: a member of the team puts a checkmark on the report's message; the bot updates the pending list as new without
-it. When the list is empty, the bot deletes the list message.
+U5: above 50 reports posted in 24 hours, a report is written to the log and nothing is posted.
 
-U5: above 50 reports posted in 24 hours, a report is written to the log and listed in the pending message in place
-of a message of its own; a checkmark on the pending message clears those entries.
+U6: while a report's message has no checkmark, the bot updates it as new once per period, with its content
+unchanged, so that it is last in the chat and unread again. A member of the team puts a checkmark on it, and the
+updates stop.
 
 ## Principles and rules
 
@@ -59,8 +58,8 @@ of a message of its own; a checkmark on the pending message clears those entries
   and with its group's name when it differs from the main link's; the main link's group information once; the
   operator's answer for each server; the reason; the comment. Nothing else.
 - R4. Withdrawn with D6.
-- R5 (U5; D14). Above 50 reports posted in 24 hours, a report is written to the bot's log and listed in the
-  pending message in place of a message of its own. The limit is an option of the bot, 50 by default.
+- R5 (U5; D14). Above 50 reports posted in 24 hours, a report is written to the bot's log and nothing is posted.
+  The limit is an option of the bot, 50 by default.
 - R6 (U1, U2; D2). A report with an unsupported version, an invalid link, more links than the server form accepts,
   a server answer about a link outside the report, or a comment over the server form's limit is answered with an
   error and is not posted.
@@ -70,11 +69,12 @@ of a message of its own; a checkmark on the pending message clears those entries
 - R10 (U3; D13). The bot reads every link and shows each link's state. For the main link, the first link that
   answers with a group profile, it shows the group's name, full name, short description and welcome message,
   without the image. The bot runs no triage on reports.
-- R11 (U6; D9, D16). A posted report is pending until a member of the support team puts a checkmark on its message.
-  The bot keeps one message listing the pending reports; whenever the list changes, the message is updated as new,
-  so that it is last in the chat and unread; it is deleted when the list is empty.
-- R12 (U6; D9). The pending reports are kept across restarts of the bot.
-- R13 (U3; D17). A report message is sent with the important priority; the pending list is updated silently.
+- R11 (U6; D9, D16, Q10). A posted report is pending until a member of the support team puts a checkmark on its
+  message. Once per period, the bot updates every pending report's message as new, with its content unchanged and
+  its priority kept, so that it is last in the chat and unread; the period is an option of the bot.
+- R12 (U6; D9). The pending reports are kept across restarts of the bot: their messages and the time of their last
+  update.
+- R13 (U3; D17). A report message is sent with the important priority.
 - R14 (D17). The bot's cards: a new card is sent with the normal priority, a card update is a silent update as new
   in place of a deletion and a new message, and a `/team` escalation updates the card at once with the important
   priority.
@@ -93,7 +93,7 @@ flowchart LR
   App -- "report, one-time connection" --> UserSrv --> BotSrv --> Bot
   Bot -- "accepted or error, reply queue" --> UserSrv --> App
   Bot -. "link data" .-> LinkSrv
-  Bot -- "report messages, pending list updated as new, cards" --> Group --> Team
+  Bot -- "report messages, updated as new once per period; cards" --> Group --> Team
   Team -- "checkmark" --> Group --> Bot
 ```
 
@@ -104,11 +104,12 @@ stateDiagram-v2
   [*] --> Received
   Received --> Rejected: invalid version, links, answers or comment
   Received --> Accepted: valid
-  Accepted --> Posted: under the daily limit, as a message, in the pending list
-  Accepted --> Listed: over the daily limit, in the log and the pending list only
-  Posted --> Processed: a checkmark on the report's message
-  Listed --> Processed: a checkmark on the pending message
+  Accepted --> Posted: under the daily limit, as a message
+  Accepted --> Logged: over the daily limit, in the log only
+  Posted --> Posted: once per period, updated as new
+  Posted --> Processed: a checkmark on the message
   Rejected --> [*]
+  Logged --> [*]
   Processed --> [*]
 ```
 

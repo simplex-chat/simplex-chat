@@ -107,58 +107,57 @@ customer groups' custom data (`src/cards.ts:19-23`, `221-241`):
 
 ```typescript
 export interface ReportsData {
-  listItemId?: number
   entries: ReportEntry[]
-  day?: {start: string, posted: number}
+  day?: {start: string, received: number}
 }
 
 export interface ReportEntry {
-  itemId?: number
-  receivedAt: string
-  links: string[]
-  name?: string
-  reason?: "spam" | "content"
+  itemId: number
+  text: string
+  updatedAt: string
 }
 ```
 
-An entry with `itemId` is a posted report, pending until its message gets a checkmark; an entry without it is a
-report over the daily limit, listed in the pending message only. The team group's custom data is unused today
-(`src/index.ts:239-266` sets none), so `ReportsData` is its whole content. The state of a link is the core's
+An entry is a posted report, pending until its message gets a checkmark: the message's item ID, its text, and the
+time it was sent or last updated as new. The team group's custom data is unused today (`src/index.ts:239-266` sets
+none), so `ReportsData` is its whole content. The state of a link is the core's
 `T.ConnectionPlan` (`types.ts:2372-2406`) as `apiConnectPlan` returns it, or the error it throws; the group profile
 of a link is the core's `T.GroupProfile` from the plan.
 
 ## State machines
 
 The daily count: `countReport(limit, now, day) -> [day, withinLimit]`, a pure function in `src/reports.ts`: a new
-day starts when `now >= day.start + 24 h` or `day` is absent, `posted` is incremented, `withinLimit` is
-`limit === 0 || posted <= limit`.
+day starts when `now >= day.start + 24 h` or `day` is absent, `received` is incremented, `withinLimit` is
+`limit === 0 || received <= limit`.
 
 The pending reports, pure functions on `ReportsData` in `src/reports.ts`:
 
 ```
-addEntry(data, entry)        data.entries = [...data.entries, entry]
-markProcessed(data, itemId)  data.entries = data.entries.filter(e => e.itemId !== itemId)
-clearUnposted(data)          data.entries = data.entries.filter(e => e.itemId !== undefined)
+addEntry(data, entry)               data.entries = [...data.entries, entry]
+markProcessed(data, itemId)         data.entries = data.entries.filter(e => e.itemId !== itemId)
+dueEntries(data, now, period)       data.entries.filter(e => now >= e.updatedAt + period)
 ```
 
-After each change, under the team group's custom data mutex (as `CardManager.getCustomDataMutex`,
-`src/cards.ts:82-89`), the bot writes the data, then shows the list:
+Each change is written under the team group's custom data mutex (as `CardManager.getCustomDataMutex`,
+`src/cards.ts:82-89`).
 
-- `entries` not empty, `listItemId` set: `apiUpdateChatItem(Group, teamGroupId, listItemId,
-  {type: "text", text}, false, -1, true)` (`api.ts:491-503`): an update as new with the silent priority. The core
-  moves the item to the end of the chat and marks it unread for every member, without an alert
-  (`Commands.hs:872-895`: `newTs_`, `updateHasNotification`; `Protocol.hs:1454-1457`: silent and as new gives no
-  notification flag; test `tests/ChatTests/Groups.hs:363`, `7509-7535`: the receivers' item is `rcv_new` with
-  `item_priority -1`). When the update is refused because the item is gone or is no longer editable, the bot sends
-  the list anew and stores the new `listItemId`.
-- `entries` not empty, `listItemId` unset: `apiSendTextMessage([Group, teamGroupId], text, undefined, -1)`
-  (`api.ts:472-474`), `listItemId` stored.
-- `entries` empty, `listItemId` set: `apiDeleteChatItems(Group, teamGroupId, [listItemId], Broadcast)`
-  (`api.ts:509-518`, as the cards today `src/cards.ts:266-269`), `listItemId` cleared.
+Once a minute, a timer of the bot (as the card flush interval, `src/cards.ts:69-72`) takes `dueEntries` and, for
+each, calls `apiUpdateChatItem(Group, teamGroupId, itemId, {type: "text", text}, false, 1, true)`
+(`api.ts:491-503`) with the entry's own text, then sets its `updatedAt`. The core accepts an update as new without a
+change of text (`Commands.hs:874`: the condition holds when `newTs_` is set), sends the update with the as-new flag
+(`:879`), which shows the item last and unread to every member (test `tests/ChatTests/Groups.hs:362`, `7506-7535`:
+the receivers' item is `rcv_new`), moves the bot's own item to the end of the chat (`:892`), keeps the high
+priority on it (`:873`, `:887`; test `:364`, `7537-7567`: an update as new without a change of text, with the high
+priority) and sets the notification flag, so that the apps alert as for a new important message (`:881`;
+`Protocol.hs:1454-1457`). An unchanged text leaves the message without the edited mark (`Commands.hs:886`). A
+refused update (`ChatCommandError` with the core's response, `api.ts:5-9`, `:502`) is written to the log; when
+the core answers with the store error `chatItemNotFound` or with `invalidChatItemUpdate`, the message is gone or
+is no longer a text message (`Store/Messages.hs:3192`, `Commands.hs:906-907`; `types.ts:5309`, `:1773`), and the
+entry is removed; after another error the entry is kept and is due again a minute later.
 
 Edits of the bot's own messages in the team group are limited today to the item's time plus 24 hours plus 6 hours
 (`Messages.hs:581-591`, `Commands.hs:867`), and an update as new restarts that limit from the update's time. So
-that a list or a card idle for longer can still be updated, the team group's preferences gain
+that a message or a card idle for longer can still be updated, the team group's preferences gain
 `editing: {enable: "on", role: "owner"}` (`types.ts:2599-2603`) in `teamGroupPreferences` (`src/index.ts:231-237`,
 applied at creation `:239-249` and when the stored preferences differ `:250-265`): with the feature allowed for the
 bot's role, the limit is absent (`Messages.hs:583`).
@@ -184,26 +183,29 @@ sequenceDiagram
   else valid
     B->>U: accepted
     U->>A: response
-    B->>B: line in the log
-    B->>L: apiConnectPlan for each link
-    L-->>B: plan, or error
+    B->>B: countReport, written
     alt within the daily limit
+      B->>B: line in the log
+      B->>L: apiConnectPlan for each link
+      L-->>B: plan, or error
       B->>G: report message, priority 1
-      B->>B: addEntry with the message's item ID
+      B->>B: addEntry, written
     else over the daily limit
-      B->>B: addEntry without an item ID
+      B->>B: line in the log, marked not posted
     end
-    B->>G: pending list updated as new, priority -1
+  end
+  loop once a minute
+    B->>G: each due entry's message updated as new, unchanged, priority 1
   end
   T->>G: checkmark on a report message
   G->>B: chatItemReaction event
   B->>B: markProcessed
-  B->>G: pending list updated as new, or deleted when empty
 ```
 
 The answer is sent before the links are read, so that it is within the app's 30 seconds whatever the links'
-servers do. Reading the links, posting and changing the list run one report at a time, in the order of arrival, so
-that two reports arriving together are posted in order and counted once each.
+servers do. Counting, reading the links, posting and writing the entries run one report at a time, in the order of
+arrival, so that two reports arriving together are posted in order and counted once each; the links of a report
+over the limit are not read.
 
 ## Protocol and API
 
@@ -295,22 +297,9 @@ reason: <spam | content | none> · comment: `<comment, backticks removed, on one
 - The comment is in backticks with backticks removed and line breaks replaced by spaces, as the cards escape
   markdown (`src/cards.ts:35-37`); an empty comment gives `comment: none`.
 
-The pending list, one message, updated as new on each change:
-
-```
-Pending reports: <count>
-1. <HH:MM UTC>, <link count> link(s), <main name or "no name">, <reason>
-...
-Not posted, over the limit of <limit> a day: <count> report(s)
-- <HH:MM UTC> <link 1> <link 2> ..., <reason>
-...
-```
-
-The "Not posted" part lists the entries without an item ID and is present when there are some; it lists up to 20
-links in all, and the log holds every link.
-
-The log line of every report, with `log` of `src/util.ts:39-46`: `report <appVersion> <reason> links: <link> ...
-results: <host>=<result> ... comment: <comment on one line>`.
+The log line of every report, posted or over the limit, with `log` of `src/util.ts:39-46`: `report <appVersion>
+<reason> links: <link> ... results: <host>=<result> ... comment: <comment on one line>`, and `not posted: over the
+daily limit` for a report over the limit.
 
 ### The checkmark
 
@@ -318,7 +307,7 @@ results: <host>=<result> ... comment: <comment on one line>`.
 branch before it: when `groupInfo.groupId === this.config.teamGroup.id` and `evt.added` and the reaction is the
 emoji `✅` (`evt.reaction.chatReaction.reaction`, `types.ts:4-7`, `1103-1108`; the apps offer this emoji,
 `Protocol.hs:628-630`): the item `evt.reaction.chatReaction.chatItem.meta.itemId` is matched against the entries,
-then `markProcessed`; when it equals `listItemId`, `clearUnposted`.
+then `markProcessed`.
 
 ### The cards
 
@@ -334,9 +323,10 @@ debounced update afterwards (`:505-508`) keep doing so.
 
 ## Database
 
-None. The pending reports, the list message's item ID and the daily count are in the team group's custom data of
-the chat database, written with every change, so that a restart keeps them (R12); the cards keep their state the
-same way. The state file `data/state.json` keeps its three ids (`src/index.ts:11-24`).
+None. The pending reports, each as its message's item ID, text and last update time, and the daily count are in
+the team group's custom data of the chat database, written with every change, so that a restart keeps them (R12)
+and the timer resumes from the stored times; the cards keep their state the same way. The state file
+`data/state.json` keeps its three ids (`src/index.ts:11-24`).
 
 ## Configuration
 
@@ -344,6 +334,9 @@ same way. The state file `data/state.json` keeps its three ids (`src/index.ts:11
   for no limit (D14). In `src/config.ts`: `Config` gains `reportLimit: number` (`:12-28`), `buildCommand` the
   option with `parseNonNegativeInt` (`:58-80`), `configFlags.bot` the key (`:113-135`); `README.md` gains both
   (`:45-64`, `:70-85`).
+- `--report-repeat-hours <n>`, config key `bot.report_repeat_hours`: the period after which a pending report's
+  message is updated as new again; the default is Q10. Added to `Config`, `buildCommand` with `parsePositiveInt`
+  (`:48-56`), `configFlags.bot` and `README.md` as the limit is.
 - The team group's preferences gain the editing feature for the owner (section State machines).
 - The SMP proxy mode is Q9: with option A, the bot sets `{...await apiGetNetworkConfig(), smpProxyMode: "unknown"}`
   with `apiSetNetworkConfig` (`api.ts:1001-1015`; `SMPProxyMode`, `types.ts:4831-4836`) at start.
@@ -369,12 +362,13 @@ Step 1, the client:
 Step 2, the bot:
 
 - `src/reports.ts` (new): the types above, `decodeLinkReport`, `countReport`, `addEntry`, `markProcessed`,
-  `clearUnposted`, `linkStateText`, `linkProfile`, `reportMessage`, `pendingMessage`, `reportLogLine`.
+  `dueEntries`, `linkStateText`, `linkProfile`, `reportMessage`, `reportLogLine`.
 - `src/bot.ts`: `onServiceRequest(evt)`; the checkmark branch of `onChatItemReaction`; `sendToGroup` with
-  `priority`; `activateTeam` with the immediate high-priority card update.
+  `priority`; `activateTeam` with the immediate high-priority card update; the timer of the due entries.
 - `src/cards.ts`: `createCard` with `priority`; `updateCard` with the update as new and the fallback;
   `updateNow(groupId, priority)`.
-- `src/config.ts`, `README.md`, `scripts/support-bot/config/config.toml.example`: `--report-limit`, `report_limit`.
+- `src/config.ts`, `README.md`, `scripts/support-bot/config/config.toml.example`: `--report-limit`,
+  `report_limit`, `--report-repeat-hours`, `report_repeat_hours`.
 - `src/index.ts`: `serviceRequests: true` in the options of `bot.run` (`:99-108`); the short link of the address
   at start; `teamGroupPreferences.editing`; the `serviceRequest` event in `events` (`:109-120`); the network
   configuration of Q9.
@@ -397,25 +391,28 @@ Step 2, the bot:
   for each of the six result types and the four answers; the reason and the comment close the message; the
   message holds no other line.
 - R5: `countReport` answers within the limit up to the limit, over it afterwards, within it again after 24 hours,
-  and always within it for the limit 0; an over-limit report is written to the log and added as an entry without an
-  item ID, and the pending message shows the "Not posted" part with its links.
+  and always within it for the limit 0; an over-limit report is written to the log with its mark, no link is read,
+  and nothing is sent.
 - R1: an event of another profile is ignored.
 - R8: the rendered comment holds no backtick and no line break.
 - R10: each `GroupLinkPlan` type, the contact address plan, the invitation link plan, the error plan and a thrown
   error give the expected state text and profile; the main link is the first with a profile; every link is read.
-- R11: `addEntry` appends, `markProcessed` of an entry's item removes it, `markProcessed` of another item changes
-  nothing, `clearUnposted` removes the entries without an item ID and keeps the others; the list is sent with
-  priority `-1` when absent, updated with `asNew` and priority `-1` when present, and deleted when the entries are
-  empty; a refused update sends the list anew; a `✅` on a pending report's message and on the list message apply
-  the changes, and another emoji or `added: false` changes nothing.
-- R12: the reports data is read from the team group's custom data at the first change after a start.
+- R11: `addEntry` appends with the message's text and time; `markProcessed` of an entry's item removes it, and of
+  another item changes nothing; `dueEntries` returns the entries whose `updatedAt` is a period or more ago and none
+  of the others; the timer updates each due entry's message with `asNew`, priority `1` and the stored text, and sets
+  its `updatedAt`; an update refused with `chatItemNotFound` or `invalidChatItemUpdate` removes the entry, and one
+  refused with another error keeps it; a `✅` on a pending report's message removes its entry, and another emoji,
+  `added: false` or a message of another chat changes nothing.
+- R12: the entries and the daily count are read from the team group's custom data after a start, and the timer
+  updates the entries due since then.
 - R13: the report message is sent with priority `1`.
 - R14: a card is created with priority `0`, updated with `asNew` and priority `-1` without a deletion, and updated at
   once with priority `1` on `/team`; a refused update posts a new card and stores its id.
-- Options: `--report-limit` and `report_limit` are read, 50 by default; a negative value is refused.
+- Options: `--report-limit` and `report_limit` are read, 50 by default, and a negative value is refused;
+  `--report-repeat-hours` and `report_repeat_hours` are read, and zero is refused.
 
 The transport and the update as new are tested in the core (`tests/ChatTests/Direct.hs:153-156`,
-`tests/ChatTests/Groups.hs:362-363`). The end-to-end check of the bot is manual: a simplex-chat CLI sends
+`tests/ChatTests/Groups.hs:362-364`). The end-to-end check of the bot is manual: a simplex-chat CLI sends
 `/_service_request <userId> <short link> {"version":1,"request":{"type":"reportLinks",...}}` and prints `service
 response: {"type":"accepted"}`, and the team group shows the message.
 
