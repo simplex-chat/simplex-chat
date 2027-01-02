@@ -6,8 +6,8 @@ import Codec.Picture (DynamicImage (..), Image (..), Pixel8, PixelCMYK8, PixelRG
 import Codec.Picture.JPEGTurbo (encodeRGB)
 import Codec.Picture.Jpg (encodeDirectJpegAtQualityWithMetadata, encodeJpegAtQuality)
 import Codec.Picture.Png (encodePng)
-import Codec.Picture.Types (convertImage, extractLumaPlane)
-import Control.Exception (bracket)
+import Codec.Picture.Types (convertImage, extractLumaPlane, pixelFold)
+import Control.Exception (bracket, finally)
 import Control.Monad (forM_, when)
 import Control.Monad.Except (runExceptT)
 import Data.Bits (complement, shiftR, testBit, xor)
@@ -15,8 +15,15 @@ import qualified Data.ByteString as B
 import qualified Data.ByteString.Base64.Lazy as LB64
 import qualified Data.ByteString.Lazy.Char8 as LB
 import Data.Either (isLeft, isRight)
+import Data.Int (Int64)
 import qualified Data.Text as T
-import Data.Word (Word32)
+import qualified Data.Vector.Storable as VS
+import Data.Word (Word32, Word8)
+import Foreign.C.String (CString, peekCString)
+import Foreign.C.Types (CInt (..), CSize (..))
+import Foreign.Marshal.Alloc (alloca, allocaBytes, free)
+import Foreign.Ptr (Ptr, castPtr, nullPtr)
+import Foreign.Storable (peek)
 import Simplex.Chat.Image
 import Simplex.Chat.Library.Commands (fixedImagePreview, imagePreview)
 import Simplex.Chat.Types (ImageData (..))
@@ -46,6 +53,8 @@ imageTests = do
     it "should halve image to at most 4320 pixels per side" testDisplaySide
     it "should fill 97-100% of the limit" testFill
     it "should raise JPEG quality when the image fits at its size" testFullSizeQuality
+    it "should halve the width when no searched width fits" testSearchFallback
+    it "should fit opaque RGBA to JPEG as RGB" testOpaqueRgbaJpeg
   describe "image preview" $ do
     it "should generate preview of an image file" $ testFilePreview $ CryptoFile "tests/fixtures/test.jpg" Nothing
     it "should generate preview of an encrypted image file" testEncryptedFilePreview
@@ -61,6 +70,7 @@ imageTests = do
     it "should decode PNG as JuicyPixels does" testPngDecoding
     it "should refuse malformed PNG and other formats" testPngRefused
   describe "scaling" $ do
+    it "should scale and sharpen as the research code" testScaleResearch
     it "should keep an image of the same size" testScaleSameSize
     it "should scale transparency in premultiplied alpha" testScaleTransparency
     it "should crop to the centre square" testCropToSquare
@@ -160,6 +170,23 @@ testFullSizeQuality = do
   Right jpeg <- resizeImage IFJpeg limit (ImageRGB8 rgb) CPNone
   LB.length jpeg `shouldSatisfy` (\n -> n > fromIntegral (B.length q65) && n <= limit)
   imageSize <$> decodeImage (LB.toStrict jpeg) `shouldBe` Right (64, 48)
+
+testSearchFallback :: IO ()
+testSearchFallback = do
+  Right jpeg <- resizeImage IFJpeg 350 noise CPNone
+  LB.length jpeg `shouldSatisfy` (<= 350)
+  where
+    noise = ImageRGB8 $ generateImage (\x y -> PixelRGB8 (noiseAt x y 0) (noiseAt x y 1) (noiseAt x y 2)) 300 200
+    noiseAt x y c = fromIntegral ((((x * 73856093) `xor` (y * 19349663) `xor` (c * 83492791)) :: Int) `shiftR` 7)
+
+testOpaqueRgbaJpeg :: IO ()
+testOpaqueRgbaJpeg = do
+  let rgb = ImageRGB8 $ generateImage (\x y -> PixelRGB8 (fromIntegral $ x * 3) (fromIntegral $ y * 5) (fromIntegral $ x * y)) 640 480
+      rgba = ImageRGBA8 $ convertRGBA8 rgb
+  IFJpeg <- pure $ imageFormat rgba
+  forM_ [resizeImageDataUri 12500, resizeImage IFJpeg 261120] $ \resize -> do
+    Right jpeg <- resize rgb CPNone
+    resize rgba CPNone `shouldReturn` Right jpeg
 
 testFilePreview :: CryptoFile -> IO ()
 testFilePreview f = do
@@ -330,6 +357,33 @@ iccChunk n count profile = B.pack [fromIntegral n, fromIntegral count] <> profil
 bigEndian :: Int -> Int -> B.ByteString
 bigEndian n v = B.pack [fromIntegral (v `shiftR` (8 * i)) | i <- [n - 1, n - 2 .. 0]]
 
+testScaleResearch :: IO ()
+testScaleResearch = do
+  Right src <- decodeImage <$> B.readFile "tests/fixtures/preview-issue1.png"
+  Right (ImageRGB8 expected) <- decodeImage <$> B.readFile "tests/fixtures/preview-issue1-400x200-sharpened.png"
+  Right png <- fitPngAt (400, 200) $ convertRGBA8 src
+  Right resized <- pure $ decodeImage png
+  let scaled = convertRGB8 resized
+  imageSize (ImageRGB8 scaled) `shouldBe` (400, 200)
+  pixelFold (\n x y p -> if p == pixelAt expected x y then n else n + 1) (0 :: Int) scaled `shouldBe` 0
+
+fitPngAt :: (Int, Int) -> Image PixelRGBA8 -> IO (Either String B.ByteString)
+fitPngAt (w', h') (Image w h samples) =
+  VS.unsafeWith samples $ \pixels -> VS.unsafeWith kernel $ \k ->
+    alloca $ \bytesPtr -> alloca $ \sizePtr -> allocaBytes 256 $ \errorBuf -> do
+      err <- cImageFit pixels (fromIntegral w) (fromIntegral h) 4 1 0 0 0 0 (fromIntegral w') (fromIntegral h') nullPtr 0 maxBound k bytesPtr sizePtr errorBuf 256
+      if err == nullPtr
+        then do
+          bytes <- peek bytesPtr
+          size <- peek sizePtr
+          Right <$> B.packCStringLen (castPtr bytes, fromIntegral size) `finally` free bytes
+        else Left <$> peekCString err
+  where
+    kernel = VS.map (/ VS.sum weights) weights
+    weights = VS.map (\t -> let d = fromIntegral t in exp (negate d * d / (2 * 0.6 * 0.6))) $ VS.enumFromTo (-2) (2 :: Int)
+
+foreign import ccall "image_fit" cImageFit :: Ptr Word8 -> Int64 -> Int64 -> Int64 -> CInt -> CInt -> Double -> CInt -> Int64 -> Int64 -> Int64 -> Ptr Word8 -> CSize -> Int64 -> Ptr Double -> Ptr (Ptr Word8) -> Ptr CSize -> CString -> CSize -> IO CString
+
 testScaleSameSize :: IO ()
 testScaleSameSize = do
   let rgb = generateImage (\x y -> PixelRGB8 (fromIntegral $ x * 4) (fromIntegral $ y * 5) (fromIntegral $ x * y)) 64 48
@@ -338,6 +392,9 @@ testScaleSameSize = do
     Right png <- resizeImage IFPng 261120 img CPNone
     Right resized <- pure $ decodeImage $ LB.toStrict png
     imageData (convertRGBA8 resized) `shouldBe` imageData (convertRGBA8 img)
+  Right jpeg <- resizeImage IFJpeg 261120 (ImageRGB8 rgb) CPNone
+  jpegs <- mapM (\q -> encodeRGB q Nothing rgb) [65 .. 95]
+  LB.toStrict jpeg `elem` jpegs `shouldBe` True
 
 testCropToSquare :: IO ()
 testCropToSquare = do

@@ -23,7 +23,7 @@ and the conversion of an opaque RGBA PNG, such as a screenshot, to RGB for its J
 | headers | `install-includes` of jpeg-turbo, JuicyPixels-spng and JuicyPixels-stbir, on fork branches pinned here |
 | C options | `-O2 -ffp-contract=off -DSPNG_STATIC` |
 | cbits in CI | `cbits/**` beside `src/**` in the change globs, core artifact names and cache keys; ios-core scope; Docker contexts that build the library |
-| `scaleRGB8`, `scaleRGBA8` | removed; their tests of the same size and of transparency call `resizeImage`;<br>the test of the research reference is removed, as no exported function scales to a given size: the filter and the sharpening gave master's bytes in `testOutputDigests` of 76b36394f1, and the tests of fill, size and pixels check the rest |
+| `scaleRGB8`, `scaleRGBA8` | removed; their tests of the same size and of transparency call `resizeImage`;<br>the test of the research reference calls `image_fit` from the test suite, with the largest size 400x200 and PNG output |
 
 - A fit runs to its end: `timeout` stops it only after the call returns; no caller of the fit uses `timeout`.
 - Errors of the encoders are returned as `Left` with new texts, in place of exceptions;
