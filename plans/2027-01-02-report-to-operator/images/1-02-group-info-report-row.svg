@@ -1,75 +1,98 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="720" height="900" viewBox="0 0 720 900" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif">
-<rect width="720" height="900" fill="#fff"/>
-<text x="12" y="26" font-size="16" font-weight="600" fill="#000">With the report row: the same view, the row in the first section</text>
-<rect x="0" y="40" width="390" height="860" fill="#f2f2f7"/>
-<circle cx="195" cy="120" r="56" fill="#d9dde3"/>
-<circle cx="181" cy="108" r="12" fill="#fff"/><circle cx="209" cy="108" r="12" fill="#fff"/>
-<path d="M160 150 C165 130 176 124 195 124 C214 124 225 130 230 150 Z" fill="#fff"/>
-<text x="195" y="206" font-size="26" font-weight="600" fill="#000" text-anchor="middle">Hiking club</text>
-<text x="195" y="230" font-size="14" fill="#6d6d72" text-anchor="middle">Weekend walks and gear talk</text>
-<text x="195" y="262" font-size="15" fill="#8e8e93" text-anchor="middle">Set chat name…</text>
-<g font-size="11" fill="#0a84ff" text-anchor="middle">
-<rect x="92" y="282" width="96" height="56" rx="12" fill="#fff"/>
-<circle cx="140" cy="302" r="8" fill="none" stroke="#0a84ff" stroke-width="2"/><line x1="146" y1="308" x2="152" y2="314" stroke="#0a84ff" stroke-width="2"/>
-<text x="140" y="330">search</text>
-<rect x="202" y="282" width="96" height="56" rx="12" fill="#fff"/>
-<path d="M243 302 h12 l-2 -10 h-8 z M246 306 h6 v3 h-6 z" fill="#0a84ff"/>
-<text x="250" y="330">mute</text>
-</g>
-<g font-size="16" fill="#000">
-<rect x="16" y="356" width="358" height="88" rx="12" fill="#fff"/>
-<path d="M36 370 v18 M36 370 h14 l-3 5 l3 5 h-14" fill="none" stroke="#0a84ff" stroke-width="1.8"/>
-<text x="62" y="384">Chat with admins</text>
-<text x="360" y="384" fill="#c5c5c7" text-anchor="end">›</text>
-<line x1="62" y1="400" x2="374" y2="400" stroke="#e5e5ea"/>
-<rect x="16" y="400" width="358" height="44" rx="0" fill="#fff" stroke="#d9730d" stroke-width="1.5"/>
-<path d="M39 412 l8 4 v7 c0 5 -4 8 -8 10 c-4 -2 -8 -5 -8 -10 v-7 z" fill="none" stroke="#ff3b30" stroke-width="1.8"/><line x1="39" y1="418" x2="39" y2="424" stroke="#ff3b30" stroke-width="1.8"/><circle cx="39" cy="428" r="1.2" fill="#ff3b30"/>
-<text x="62" y="428">Report group</text>
-<text x="360" y="428" fill="#c5c5c7" text-anchor="end">›</text>
-<rect x="16" y="460" width="358" height="44" rx="12" fill="#fff"/>
-<rect x="30" y="475" width="16" height="6" rx="3" fill="none" stroke="#0a84ff" stroke-width="1.8"/><rect x="30" y="485" width="16" height="6" rx="3" fill="none" stroke="#0a84ff" stroke-width="1.8"/>
-<text x="62" y="488">Group preferences</text>
-<text x="360" y="488" fill="#c5c5c7" text-anchor="end">›</text>
-<text x="32" y="522" font-size="13" fill="#6d6d72">Only group owners can change group preferences.</text>
-<rect x="16" y="538" width="358" height="132" rx="12" fill="#fff"/>
-<path d="M30 558 l4 4 l8 -8 M36 558 l4 4 l8 -8" fill="none" stroke="#0a84ff" stroke-width="1.8"/>
-<text x="62" y="566">Send receipts</text>
-<text x="360" y="566" fill="#6d6d72" text-anchor="end">yes ▾</text>
-<line x1="62" y1="582" x2="374" y2="582" stroke="#e5e5ea"/>
-<rect x="30" y="595" width="18" height="14" rx="2" fill="none" stroke="#0a84ff" stroke-width="1.8"/><circle cx="35" cy="600" r="2" fill="#0a84ff"/>
-<text x="62" y="610">Chat theme</text>
-<text x="360" y="610" fill="#c5c5c7" text-anchor="end">›</text>
-<line x1="62" y1="626" x2="374" y2="626" stroke="#e5e5ea"/>
-<circle cx="39" cy="648" r="8" fill="none" stroke="#0a84ff" stroke-width="1.8"/><path d="M39 643 v5 h4" fill="none" stroke="#0a84ff" stroke-width="1.8"/>
-<text x="62" y="654">Delete messages after</text>
-<text x="360" y="654" fill="#6d6d72" text-anchor="end">never ▾</text>
-<text x="32" y="688" font-size="13" fill="#6d6d72">Delete chat messages from your device.</text>
-<text x="32" y="720" font-size="13" fill="#6d6d72">24 MEMBERS</text>
-<rect x="16" y="730" width="358" height="88" rx="12" fill="#fff"/>
-<circle cx="44" cy="752" r="14" fill="#cdd3da"/>
-<text x="66" y="749" font-size="15">Dana</text><text x="66" y="765" font-size="12" fill="#6d6d72">you: connected</text>
-<line x1="66" y1="774" x2="374" y2="774" stroke="#e5e5ea"/>
-<circle cx="44" cy="796" r="14" fill="#cdd3da"/>
-<text x="66" y="793" font-size="15">Ben</text><text x="66" y="809" font-size="12" fill="#6d6d72">connected</text>
-<text x="360" y="801" font-size="14" fill="#6d6d72" text-anchor="end">owner</text>
-<rect x="16" y="834" width="358" height="88" rx="12" fill="#fff"/>
-<circle cx="39" cy="856" r="8" fill="none" stroke="#ff9500" stroke-width="1.8"/><path d="M33 853 l-3 3 l3 3" fill="none" stroke="#ff9500" stroke-width="1.8"/>
-<text x="62" y="861" fill="#ff9500">Clear conversation</text>
-<line x1="62" y1="878" x2="374" y2="878" stroke="#e5e5ea"/>
-<rect x="31" y="891" width="12" height="16" rx="2" fill="none" stroke="#ff3b30" stroke-width="1.8"/><path d="M43 899 h10 M49 895 l4 4 l-4 4" fill="none" stroke="#ff3b30" stroke-width="1.8"/>
-<text x="62" y="905" fill="#ff3b30">Leave group</text>
-</g>
-<g font-size="13" fill="#3a3a3a">
-<path d="M392 422 L406 422" stroke="#d9730d" stroke-width="1.2"/><circle cx="416" cy="422" r="9" fill="#d9730d"/><text x="416" y="426" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">1</text>
-<text x="432" y="392">The new row, in the first section with the other</text>
-<text x="432" y="409">report rows (D12). For a moderator it follows</text>
-<text x="432" y="426">"Member reports"; for a member it sits alone when</text>
-<text x="432" y="443">the group has no support chat.</text>
-<text x="432" y="460">Shown when the app knows the link the person joined</text>
-<text x="432" y="477">through, or the description has links (D11).</text>
-<path d="M392 878 L406 878" stroke="#d9730d" stroke-width="1.2"/><circle cx="416" cy="878" r="9" fill="#d9730d"/><text x="416" y="882" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">2</text>
-<text x="432" y="874">Clear conversation and Leave group stay as they are;</text>
-<text x="432" y="891">a person can report and then leave.</text>
-<text x="432" y="560" fill="#8e8e93">Channel: the row reads "Report channel".</text>
-</g>
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="780" viewBox="0 0 720 780" font-family="-apple-system, Helvetica, Arial, sans-serif">
+  <title>The report row, last in the first section: iOS (admin) and desktop (member)</title>
+  <rect width="720" height="780" fill="#ffffff"/>
+  <text x="180" y="24" text-anchor="middle" font-size="13" fill="#6d6d72">iOS, admin: the row after "Member reports"</text>
+  <text x="540" y="24" text-anchor="middle" font-size="13" fill="#6d6d72">Desktop, member: the row after "Chat with admins"</text>
+
+  <!-- iOS panel -->
+  <g transform="translate(30,36)">
+    <rect x="0" y="0" width="300" height="730" rx="24" fill="#f2f2f7" stroke="#c7c7cc"/>
+    <text x="40" y="26" font-size="13" font-weight="600" fill="#000">9:41</text>
+    <circle cx="150" cy="120" r="62" fill="#d1d1d6"/>
+    <circle cx="136" cy="108" r="14" fill="#fff"/>
+    <circle cx="166" cy="108" r="14" fill="#fff"/>
+    <path d="M110 150 q26-26 52 0 q26-26 52 0 v10 h-104z" fill="#fff"/>
+    <text x="150" y="215" text-anchor="middle" font-size="26" fill="#000">team</text>
+    <text x="150" y="243" text-anchor="middle" font-size="17" fill="#000">My Team</text>
+    <text x="150" y="275" text-anchor="middle" font-size="15" fill="#8e8e93">Set chat name...</text>
+    <rect x="20" y="296" width="80" height="50" rx="10" fill="#fff"/>
+    <text x="60" y="318" text-anchor="middle" font-size="14" fill="#0a84ff">&#9906;</text>
+    <text x="60" y="336" text-anchor="middle" font-size="11" fill="#0a84ff">search</text>
+    <rect x="110" y="296" width="80" height="50" rx="10" fill="#fff"/>
+    <text x="150" y="318" text-anchor="middle" font-size="14" fill="#0a84ff">&#9787;+</text>
+    <text x="150" y="336" text-anchor="middle" font-size="11" fill="#0a84ff">invite</text>
+    <rect x="200" y="296" width="80" height="50" rx="10" fill="#fff"/>
+    <text x="240" y="318" text-anchor="middle" font-size="14" fill="#0a84ff">&#9835;</text>
+    <text x="240" y="336" text-anchor="middle" font-size="11" fill="#0a84ff">Mute</text>
+
+    <rect x="16" y="372" width="268" height="176" rx="10" fill="#fff"/>
+    <text x="30" y="400" font-size="17" fill="#0a84ff">&#8734;</text>
+    <text x="58" y="400" font-size="16" fill="#000">Create group link</text>
+    <text x="268" y="400" font-size="16" fill="#c7c7cc">&#8250;</text>
+    <line x1="58" y1="416" x2="284" y2="416" stroke="#e5e5ea"/>
+    <text x="30" y="444" font-size="17" fill="#0a84ff">&#9873;</text>
+    <text x="58" y="444" font-size="16" fill="#000">Chats with members</text>
+    <text x="268" y="444" font-size="16" fill="#c7c7cc">&#8250;</text>
+    <line x1="58" y1="460" x2="284" y2="460" stroke="#e5e5ea"/>
+    <text x="30" y="488" font-size="17" fill="#ff3b30">&#9873;</text>
+    <text x="58" y="488" font-size="16" fill="#000">Member reports</text>
+    <text x="268" y="488" font-size="16" fill="#c7c7cc">&#8250;</text>
+    <line x1="58" y1="504" x2="284" y2="504" stroke="#e5e5ea"/>
+    <rect x="18" y="508" width="264" height="38" rx="8" fill="#fff4e5"/>
+    <polygon points="39,515 47,515 52,520 52,528 47,533 39,533 34,528 34,520" fill="none" stroke="#0a84ff" stroke-width="1.6"/>
+    <text x="43" y="529" text-anchor="middle" font-size="12" font-weight="700" fill="#0a84ff">!</text>
+    <text x="58" y="532" font-size="16" fill="#000">Report group</text>
+    <text x="268" y="532" font-size="16" fill="#c7c7cc">&#8250;</text>
+
+    <rect x="16" y="574" width="268" height="44" rx="10" fill="#fff"/>
+    <text x="30" y="602" font-size="16" fill="#0a84ff">&#9685;</text>
+    <text x="58" y="602" font-size="16" fill="#000">Group preferences</text>
+    <text x="268" y="602" font-size="16" fill="#c7c7cc">&#8250;</text>
+    <text x="30" y="640" font-size="12" fill="#6d6d72">Only group owners can change group preferences.</text>
+
+    <rect x="16" y="664" width="268" height="44" rx="10" fill="#fff"/>
+    <text x="30" y="692" font-size="16" fill="#0a84ff">&#10003;</text>
+    <text x="58" y="692" font-size="16" fill="#000">Send receipts</text>
+    <text x="280" y="692" text-anchor="end" font-size="15" fill="#8e8e93">default (no)</text>
+  </g>
+
+  <!-- desktop panel -->
+  <g transform="translate(390,36)">
+    <rect x="0" y="0" width="300" height="730" fill="#ffffff" stroke="#c7c7cc"/>
+    <circle cx="150" cy="80" r="60" fill="#ececec"/>
+    <circle cx="150" cy="62" r="18" fill="#fff"/>
+    <path d="M110 112 q40-36 80 0 v8 h-80z" fill="#fff"/>
+    <text x="150" y="170" text-anchor="middle" font-size="24" fill="#1d1d1f">team</text>
+    <text x="150" y="198" text-anchor="middle" font-size="16" fill="#1d1d1f">Alice</text>
+    <text x="150" y="226" text-anchor="middle" font-size="14" fill="#8e8e93">Set chat name...</text>
+    <line x1="10" y1="246" x2="290" y2="246" stroke="#e5e5ea"/>
+    <circle cx="110" cy="282" r="20" fill="#ececec"/>
+    <text x="110" y="287" text-anchor="middle" font-size="14" fill="#8e8e93">&#9906;</text>
+    <text x="110" y="318" text-anchor="middle" font-size="11" fill="#8e8e93">Search</text>
+    <circle cx="190" cy="282" r="20" fill="#0a84ff"/>
+    <text x="190" y="287" text-anchor="middle" font-size="14" fill="#fff">&#9835;</text>
+    <text x="190" y="318" text-anchor="middle" font-size="11" fill="#8e8e93">Mute</text>
+    <line x1="10" y1="342" x2="290" y2="342" stroke="#e5e5ea"/>
+
+    <text x="18" y="386" font-size="16" fill="#8e8e93">&#9873;</text>
+    <text x="48" y="386" font-size="15" fill="#1d1d1f">Chat with admins</text>
+    <rect x="12" y="406" width="276" height="40" rx="8" fill="#fff4e5"/>
+    <polygon points="23,416 31,416 36,421 36,429 31,434 23,434 18,429 18,421" fill="none" stroke="#8e8e93" stroke-width="1.6"/>
+    <text x="27" y="430" text-anchor="middle" font-size="12" font-weight="700" fill="#8e8e93">!</text>
+    <text x="48" y="431" font-size="15" fill="#1d1d1f">Report group</text>
+    <line x1="10" y1="466" x2="290" y2="466" stroke="#e5e5ea"/>
+
+    <text x="18" y="510" font-size="16" fill="#8e8e93">&#9685;</text>
+    <text x="48" y="510" font-size="15" fill="#1d1d1f">Group preferences</text>
+    <text x="18" y="540" font-size="12" fill="#8e8e93">Only group owners can change group</text>
+    <text x="18" y="556" font-size="12" fill="#8e8e93">preferences.</text>
+    <line x1="10" y1="582" x2="290" y2="582" stroke="#e5e5ea"/>
+
+    <text x="18" y="626" font-size="16" fill="#8e8e93">&#10003;</text>
+    <text x="48" y="626" font-size="15" fill="#1d1d1f">Send receipts</text>
+    <text x="282" y="626" text-anchor="end" font-size="14" fill="#8e8e93">yes &#9662;</text>
+    <text x="18" y="672" font-size="16" fill="#8e8e93">&#9635;</text>
+    <text x="48" y="672" font-size="15" fill="#1d1d1f">Chat theme</text>
+  </g>
+  <text x="360" y="774" text-anchor="middle" font-size="12" fill="#6d6d72">Highlighted: the new row. A channel shows "Report channel" in the same place.</text>
 </svg>

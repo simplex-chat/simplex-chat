@@ -1,66 +1,84 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="720" height="900" viewBox="0 0 720 900" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif">
-<rect width="720" height="900" fill="#fff"/>
-<text x="12" y="26" font-size="16" font-weight="600" fill="#000">The report form: the links of the group, the page's two fields and one button</text>
-<rect x="0" y="40" width="390" height="860" fill="#f2f2f7"/>
-<text x="16" y="76" font-size="17" fill="#0a84ff">Cancel</text>
-<text x="195" y="76" font-size="17" font-weight="600" fill="#000" text-anchor="middle">Report group</text>
-<g font-size="16" fill="#000">
-<text x="32" y="112" font-size="13" fill="#6d6d72">LINKS</text>
-<rect x="16" y="122" width="358" height="168" rx="12" fill="#fff"/>
-<text x="32" y="146" font-size="14" fill="#0a84ff">https://smp.example.org/g#3Kq9uT…Yd2</text>
-<text x="32" y="166" font-size="12" fill="#6d6d72">joined through · smp.example.org</text>
-<line x1="32" y1="178" x2="374" y2="178" stroke="#e5e5ea"/>
-<text x="32" y="202" font-size="14" fill="#0a84ff">https://smp.example.org/c#Rt7vQa…Pq1</text>
-<text x="32" y="222" font-size="12" fill="#6d6d72">in the description · smp.example.org</text>
-<line x1="32" y1="234" x2="374" y2="234" stroke="#e5e5ea"/>
-<text x="32" y="258" font-size="14" fill="#0a84ff">https://smp.other.net/a#Zk2mLw…Hf9</text>
-<text x="32" y="278" font-size="12" fill="#6d6d72">in the description · smp.other.net</text>
-<text x="32" y="312" font-size="13" fill="#6d6d72">Sent to the server operators: smp.example.org,</text>
-<text x="32" y="329" font-size="13" fill="#6d6d72">smp.other.net.</text>
-<text x="32" y="364" font-size="13" fill="#6d6d72">REASON</text>
-<rect x="16" y="374" width="358" height="132" rx="12" fill="#fff"/>
-<text x="32" y="402">Spam</text>
-<circle cx="354" cy="396" r="9" fill="none" stroke="#c5c5c7" stroke-width="1.5"/>
-<line x1="32" y1="418" x2="374" y2="418" stroke="#e5e5ea"/>
-<text x="32" y="446">Content</text>
-<circle cx="354" cy="440" r="9" fill="#0a84ff"/><path d="M349 440 l4 4 l6 -7" fill="none" stroke="#fff" stroke-width="2"/>
-<line x1="32" y1="462" x2="374" y2="462" stroke="#e5e5ea"/>
-<text x="32" y="490">Other</text>
-<circle cx="354" cy="484" r="9" fill="none" stroke="#c5c5c7" stroke-width="1.5"/>
-<text x="32" y="538" font-size="13" fill="#6d6d72">COMMENT</text>
-<rect x="16" y="548" width="358" height="96" rx="12" fill="#fff"/>
-<text x="32" y="574" fill="#8e8e93">Comment (optional)</text>
-<text x="360" y="634" font-size="12" fill="#8e8e93" text-anchor="end">0 / 1000</text>
-<rect x="16" y="664" width="358" height="44" rx="12" fill="#fff"/>
-<text x="32" y="692">Also report to SimpleX Chat</text>
-<rect x="318" y="673" width="46" height="26" rx="13" fill="#34c759"/><circle cx="351" cy="686" r="11" fill="#fff"/>
-<text x="32" y="728" font-size="13" fill="#6d6d72">Sent privately as a message via one-time connection,</text>
-<text x="32" y="745" font-size="13" fill="#6d6d72">using private message routing.</text>
-<rect x="16" y="774" width="358" height="50" rx="12" fill="#0a84ff"/>
-<text x="195" y="805" font-size="17" font-weight="600" fill="#fff" text-anchor="middle">Send report</text>
-</g>
-<g font-size="13" fill="#3a3a3a">
-<path d="M392 200 L406 200" stroke="#d9730d" stroke-width="1.2"/><circle cx="416" cy="200" r="9" fill="#d9730d"/><text x="416" y="204" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">1</text>
-<text x="432" y="170">The links of the group: the one the person joined</text>
-<text x="432" y="187">through, then the links in the group's description,</text>
-<text x="432" y="204">each with its server host. All are sent; the report</text>
-<text x="432" y="221">covers the whole group (D9). The links of one server</text>
-<text x="432" y="238">go in one post to that server's page.</text>
-<path d="M392 440 L406 440" stroke="#d9730d" stroke-width="1.2"/><circle cx="416" cy="440" r="9" fill="#d9730d"/><text x="416" y="444" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">2</text>
-<text x="432" y="428">The page's reasons: Spam, Content, Other (D18).</text>
-<text x="432" y="445">None is chosen at first; the button waits for one,</text>
-<text x="432" y="462">as the page's form requires a reason.</text>
-<path d="M392 596 L406 596" stroke="#d9730d" stroke-width="1.2"/><circle cx="416" cy="596" r="9" fill="#d9730d"/><text x="416" y="600" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">3</text>
-<text x="432" y="592">Up to 1000 characters, sent to every server.</text>
-<path d="M392 686 L406 686" stroke="#d9730d" stroke-width="1.2"/><circle cx="416" cy="686" r="9" fill="#d9730d"/><text x="416" y="690" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">4</text>
-<text x="432" y="674">Shown unless every link is on a preset operator's</text>
-<text x="432" y="691">server (D16). On by default (D10). On: one message</text>
-<text x="432" y="708">to SimpleX Chat with all links and what each</text>
-<text x="432" y="725">server answered.</text>
-<path d="M392 799 L406 799" stroke="#d9730d" stroke-width="1.2"/><circle cx="416" cy="799" r="9" fill="#d9730d"/><text x="416" y="803" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">5</text>
-<text x="432" y="795">One button. It posts each server's links to that</text>
-<text x="432" y="812">server's page through the app's SOCKS proxy, when</text>
-<text x="432" y="829">one is set, and shows one alert: details for one</text>
-<text x="432" y="846">server, a summary for several (D13).</text>
-</g>
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="820" viewBox="0 0 720 820" font-family="-apple-system, Helvetica, Arial, sans-serif">
+  <title>The report form, pushed from the information view: iOS and desktop</title>
+  <rect width="720" height="820" fill="#ffffff"/>
+  <text x="180" y="24" text-anchor="middle" font-size="13" fill="#6d6d72">iOS: pushed view, as "Group link"</text>
+  <text x="540" y="24" text-anchor="middle" font-size="13" fill="#6d6d72">Desktop: modal, as "Welcome message"</text>
+
+  <!-- iOS panel -->
+  <g transform="translate(30,36)">
+    <rect x="0" y="0" width="300" height="770" rx="24" fill="#f2f2f7" stroke="#c7c7cc"/>
+    <text x="40" y="26" font-size="13" font-weight="600" fill="#000">9:41</text>
+    <text x="18" y="58" font-size="16" fill="#0a84ff">&#8249; team</text>
+    <text x="150" y="58" text-anchor="middle" font-size="17" font-weight="600" fill="#000">Report group</text>
+
+    <text x="30" y="92" font-size="12" fill="#6d6d72">LINKS</text>
+    <rect x="16" y="100" width="268" height="100" rx="10" fill="#fff"/>
+    <text x="30" y="124" font-size="16" fill="#000">smp.example.org</text>
+    <text x="30" y="142" font-size="13" fill="#8e8e93">joined through</text>
+    <line x1="30" y1="150" x2="284" y2="150" stroke="#e5e5ea"/>
+    <text x="30" y="174" font-size="16" fill="#000">smp.other.net</text>
+    <text x="30" y="192" font-size="13" fill="#8e8e93">in the description</text>
+
+    <text x="30" y="232" font-size="12" fill="#6d6d72">REASON</text>
+    <rect x="16" y="240" width="268" height="132" rx="10" fill="#fff"/>
+    <text x="30" y="268" font-size="16" fill="#000">Spam</text>
+    <line x1="30" y1="284" x2="284" y2="284" stroke="#e5e5ea"/>
+    <text x="30" y="312" font-size="16" fill="#000">Content</text>
+    <text x="270" y="312" text-anchor="end" font-size="16" fill="#0a84ff">&#10003;</text>
+    <line x1="30" y1="328" x2="284" y2="328" stroke="#e5e5ea"/>
+    <text x="30" y="356" font-size="16" fill="#000">Other</text>
+
+    <text x="30" y="404" font-size="12" fill="#6d6d72">COMMENT</text>
+    <rect x="16" y="412" width="268" height="100" rx="10" fill="#fff"/>
+    <text x="30" y="438" font-size="15" fill="#000">Illegal content in the messages of</text>
+    <text x="30" y="458" font-size="15" fill="#000">this group, see the last week.</text>
+    <text x="30" y="530" font-size="12" fill="#ff3b30"> </text>
+
+    <rect x="16" y="548" width="268" height="44" rx="10" fill="#fff"/>
+    <text x="30" y="576" font-size="16" fill="#000">Also report to SimpleX Chat</text>
+    <rect x="234" y="560" width="40" height="22" rx="11" fill="#34c759"/>
+    <circle cx="263" cy="571" r="9" fill="#fff"/>
+    <text x="30" y="614" font-size="12" fill="#6d6d72">Sent privately as a message via one-time</text>
+    <text x="30" y="630" font-size="12" fill="#6d6d72">connection, using private message routing.</text>
+
+    <rect x="16" y="656" width="268" height="44" rx="10" fill="#fff"/>
+    <text x="150" y="684" text-anchor="middle" font-size="16" fill="#0a84ff">Send report</text>
+  </g>
+
+  <!-- desktop panel -->
+  <g transform="translate(390,36)">
+    <rect x="0" y="0" width="300" height="770" fill="#ffffff" stroke="#c7c7cc"/>
+    <text x="16" y="34" font-size="18" fill="#0a84ff">&#8592;</text>
+    <text x="16" y="78" font-size="26" fill="#1d1d1f">Report group</text>
+
+    <text x="16" y="116" font-size="12" fill="#8e8e93">Links</text>
+    <text x="16" y="142" font-size="15" fill="#1d1d1f">smp.example.org</text>
+    <text x="282" y="142" text-anchor="end" font-size="13" fill="#8e8e93">joined through</text>
+    <text x="16" y="176" font-size="15" fill="#1d1d1f">smp.other.net</text>
+    <text x="282" y="176" text-anchor="end" font-size="13" fill="#8e8e93">in the description</text>
+    <line x1="10" y1="198" x2="290" y2="198" stroke="#e5e5ea"/>
+
+    <text x="16" y="230" font-size="12" fill="#8e8e93">Reason</text>
+    <text x="16" y="258" font-size="15" fill="#1d1d1f">Spam</text>
+    <text x="16" y="292" font-size="15" fill="#1d1d1f">Content</text>
+    <text x="282" y="292" text-anchor="end" font-size="16" fill="#0a84ff">&#10003;</text>
+    <text x="16" y="326" font-size="15" fill="#1d1d1f">Other</text>
+    <line x1="10" y1="348" x2="290" y2="348" stroke="#e5e5ea"/>
+
+    <text x="16" y="380" font-size="12" fill="#8e8e93">Comment</text>
+    <rect x="16" y="392" width="268" height="110" rx="14" fill="#fff" stroke="#c7c7cc"/>
+    <text x="28" y="418" font-size="14" fill="#1d1d1f">Illegal content in the messages of</text>
+    <text x="28" y="438" font-size="14" fill="#1d1d1f">this group, see the last week.</text>
+    <line x1="10" y1="530" x2="290" y2="530" stroke="#e5e5ea"/>
+
+    <text x="16" y="568" font-size="15" fill="#1d1d1f">Also report to SimpleX Chat</text>
+    <rect x="244" y="554" width="40" height="22" rx="11" fill="#0a84ff"/>
+    <circle cx="273" cy="565" r="9" fill="#fff"/>
+    <text x="16" y="598" font-size="12" fill="#8e8e93">Sent privately as a message via one-time</text>
+    <text x="16" y="614" font-size="12" fill="#8e8e93">connection, using private message routing.</text>
+    <line x1="10" y1="640" x2="290" y2="640" stroke="#e5e5ea"/>
+
+    <text x="16" y="680" font-size="15" fill="#0a84ff">Send report</text>
+  </g>
+  <text x="360" y="812" text-anchor="middle" font-size="12" fill="#6d6d72">The switch is absent when every link is on a preset operator's server. "Send report" is disabled until a reason is chosen.</text>
 </svg>
