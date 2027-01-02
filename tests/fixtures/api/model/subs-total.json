@@ -1,0 +1,34 @@
+{
+  "values": [
+    {
+      "block": "AwAAAAAAAAABAAAAAAAAAAEAAAAAAAAA",
+      "json": {
+        "hasSession": true,
+        "subs": {
+          "ssActive": 3,
+          "ssPending": 1
+        }
+      }
+    },
+    {
+      "block": "BQAAAAAAAAAAAAAAAAAAAAEAAAAAAAAA",
+      "json": {
+        "hasSession": true,
+        "subs": {
+          "ssActive": 5,
+          "ssPending": 0
+        }
+      }
+    },
+    {
+      "block": "AAAAAAAAAAACAAAAAAAAAAAAAAAAAAAA",
+      "json": {
+        "hasSession": false,
+        "subs": {
+          "ssActive": 0,
+          "ssPending": 2
+        }
+      }
+    }
+  ]
+}

@@ -23,6 +23,9 @@ import chat.simplex.common.model.*
 import chat.simplex.common.platform.NotificationAction
 import chat.simplex.common.platform.NtfManager
 import chat.simplex.common.platform.ntfManager
+import chat.simplex.common.platform.chatModelObserve
+import chat.simplex.common.platform.chatModelPassEnd
+import chat.simplex.common.platform.chatModelUnobserve
 import chat.simplex.common.platform.chatParseMarkdown
 import chat.simplex.common.platform.chatParseUri
 import chat.simplex.common.platform.chatSendCmdRetry
@@ -55,6 +58,10 @@ abstract class RecordedApiTest {
   private val sendCmd = chatSendCmdRetry
   private val parseMarkdown = chatParseMarkdown
   private val parseUri = chatParseUri
+  private val modelWaiter = startModelWaiter
+  private val modelObserve = chatModelObserve
+  private val modelUnobserve = chatModelUnobserve
+  private val modelPassEnd = chatModelPassEnd
   private val locale = Locale.getDefault()
   private val timeZone = TimeZone.getDefault()
   protected val unrecorded = mutableListOf<String>()
@@ -93,6 +100,10 @@ abstract class RecordedApiTest {
     chatSendCmdRetry = sendCmd
     chatParseMarkdown = parseMarkdown
     chatParseUri = parseUri
+    startModelWaiter = modelWaiter
+    chatModelObserve = modelObserve
+    chatModelUnobserve = modelUnobserve
+    chatModelPassEnd = modelPassEnd
     TimeZone.setDefault(timeZone)
     Locale.setDefault(locale)
     assertEquals(listOf(), unrecorded.toList(), "requests without recorded responses")
@@ -115,6 +126,10 @@ abstract class RecordedApiTest {
     chatSendCmdRetry = { _, cmd, _ -> commands?.get(recordedKey(cmd))?.takeUnless { cmd in unanswered }?.toString() ?: unrecordedRequest(cmd) }
     chatParseMarkdown = { str -> markdown?.get(str)?.toString() ?: unrecordedRequest("markdown $str") }
     chatParseUri = { str, safe -> uris?.get(str)?.takeIf { safe == 0 }?.toString() ?: unrecordedRequest("uri $str") }
+    startModelWaiter = {}
+    chatModelObserve = { _, _, known -> readsResult(0, known, listOf()) }
+    chatModelUnobserve = { _, _ -> 0 }
+    chatModelPassEnd = {}
     test()
   }
 

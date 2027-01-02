@@ -586,15 +586,6 @@ object ChatController {
     setChatCtrl(null)
   }
 
-  suspend fun getAgentSubsTotal(rh: Long?): Pair<SMPServerSubs, Boolean>? {
-    val userId = currentUserId("getAgentSubsTotal")
-
-    val r = sendCmd(rh, CC.GetAgentSubsTotal(userId), log = false)
-    if (r is API.Result && r.res is CR.AgentSubsTotal) return r.res.subsTotal to r.res.hasSession
-    Log.e(TAG, "getAgentSubsTotal bad response: ${r.responseType} ${r.details}")
-    return null
-  }
-
   suspend fun getAgentServersSummary(rh: Long?): PresentedServersSummary? {
     val userId = currentUserId("getAgentServersSummary")
 
@@ -758,7 +749,7 @@ object ChatController {
         }
         Log.d(TAG, "startChat: running")
       }
-      apiStartChat()
+      apiStartChat(model = true)
       appPrefs.chatStopped.set(false)
       withLongRunningApi { BadgeStore.presentUnfinished() }
       if (appPrefs.shouldDeleteDatabaseBackups.get()) {
@@ -856,6 +847,7 @@ object ChatController {
   private fun startReceiver() {
     Log.d(TAG, "ChatController startReceiver")
     if (receiverJob != null || chatCtrl == null) return
+    startModelWaiter()
     receiverJob = CoroutineScope(Dispatchers.IO).launch {
       val receiver = coroutineContext.job
       var releaseLock: (() -> Unit) = {}
@@ -908,6 +900,7 @@ object ChatController {
 
   private fun stopReceiver() {
     Log.d(TAG, "ChatController stopReceiver")
+    stopModelWake()
     val job = receiverJob
     if (job != null) {
       receiverJob = null
@@ -1149,8 +1142,8 @@ object ChatController {
     throw Exception("failed to delete the user ${r.responseType} ${r.details}")
   }
 
-  suspend fun apiStartChat(ctrl: ChatCtrl? = null): Boolean {
-    val r = sendCmd(null, CC.StartChat(mainApp = true), ctrl)
+  suspend fun apiStartChat(ctrl: ChatCtrl? = null, model: Boolean = false): Boolean {
+    val r = sendCmd(null, CC.StartChat(mainApp = true, model = model), ctrl)
     when (r.result) {
       is CR.ChatStarted -> return true
       is CR.ChatRunning -> return false
@@ -4111,7 +4104,7 @@ sealed class CC {
   class ApiMuteUser(val userId: Long): CC()
   class ApiUnmuteUser(val userId: Long): CC()
   class ApiDeleteUser(val userId: Long, val delSMPQueues: Boolean, val viewPwd: String?): CC()
-  class StartChat(val mainApp: Boolean): CC()
+  class StartChat(val mainApp: Boolean, val model: Boolean = false): CC()
   class CheckChatRunning: CC()
   class ApiStopChat: CC()
   @Serializable
@@ -4282,7 +4275,6 @@ sealed class CC {
   // misc
   class ShowVersion(): CC()
   class ResetAgentServersStats(): CC()
-  class GetAgentSubsTotal(val userId: Long): CC()
   class GetAgentServersSummary(val userId: Long): CC()
 
   val cmdString: String get() = when (this) {
@@ -4310,7 +4302,7 @@ sealed class CC {
     is ApiMuteUser -> "/_mute user $userId"
     is ApiUnmuteUser -> "/_unmute user $userId"
     is ApiDeleteUser -> "/_delete user $userId del_smp=${onOff(delSMPQueues)}${maybePwd(viewPwd)}"
-    is StartChat -> "/_start main=${onOff(mainApp)}"
+    is StartChat -> "/_start main=${onOff(mainApp)}" + if (model) " model=on" else ""
     is CheckChatRunning -> "/_check running"
     is ApiStopChat -> "/_stop"
     is ApiSetAppFilePaths -> "/set file paths ${json.encodeToString(this)}"
@@ -4510,7 +4502,6 @@ sealed class CC {
     is ApiAckBadgeAlert -> "/_badge ack $userId $badgePurchaseId ${badgeAlertKindParam(alertKind)} ${onOff(snooze)} $episode"
     is ShowVersion -> "/version"
     is ResetAgentServersStats -> "/reset servers stats"
-    is GetAgentSubsTotal -> "/get subs total $userId"
     is GetAgentServersSummary -> "/get servers summary $userId"
   }
 
@@ -4697,7 +4688,6 @@ sealed class CC {
     is ApiAckBadgeAlert -> "apiAckBadgeAlert"
     is ShowVersion -> "showVersion"
     is ResetAgentServersStats -> "resetAgentServersStats"
-    is GetAgentSubsTotal -> "getAgentSubsTotal"
     is GetAgentServersSummary -> "getAgentServersSummary"
   }
 
@@ -5849,6 +5839,9 @@ data class SMPServerSubs(
   val shareOfActive: Float
     get() = if (total != 0) ssActive.toFloat() / total else 0f
 }
+
+@Serializable
+data class SubsTotal(val subs: SMPServerSubs, val hasSession: Boolean)
 
 @Serializable
 data class AgentSMPServerStatsData(
@@ -7106,7 +7099,6 @@ sealed class CR {
   @Serializable @SerialName("archiveExported") class ArchiveExported(val archiveErrors: List<ArchiveError>): CR()
   @Serializable @SerialName("archiveImported") class ArchiveImported(val archiveErrors: List<ArchiveError>): CR()
   @Serializable @SerialName("appSettings") class AppSettingsR(val appSettings: AppSettings): CR()
-  @Serializable @SerialName("agentSubsTotal") class AgentSubsTotal(val user: UserRef, val subsTotal: SMPServerSubs, val hasSession: Boolean): CR()
   @Serializable @SerialName("agentServersSummary") class AgentServersSummary(val user: UserRef, val serversSummary: PresentedServersSummary): CR()
   // badges
   // the full user, not UserRef: its profile carries the badge that setUserBadge just stored
@@ -7301,7 +7293,6 @@ sealed class CR {
     is ContactPQAllowed -> "contactPQAllowed"
     is ContactPQEnabled -> "contactPQEnabled"
     is VersionInfo -> "versionInfo"
-    is AgentSubsTotal -> "agentSubsTotal"
     is AgentServersSummary -> "agentServersSummary"
     is CmdOk -> "cmdOk"
     is ArchiveExported -> "archiveExported"
@@ -7512,7 +7503,6 @@ sealed class CR {
     is RemoteCtrlStopped -> "rcsState: $rcsState\nrcsStopReason: $rcStopReason"
     is ContactPQAllowed -> withUser(user, "contact: ${contact.id}\npqEncryption: $pqEncryption")
     is ContactPQEnabled -> withUser(user, "contact: ${contact.id}\npqEnabled: $pqEnabled")
-    is AgentSubsTotal -> withUser(user, "subsTotal: ${subsTotal}\nhasSession: $hasSession")
     is AgentServersSummary -> withUser(user, json.encodeToString(serversSummary))
     is VersionInfo -> "version ${json.encodeToString(versionInfo)}\n\n" +
         "chat migrations: ${json.encodeToString(chatMigrations.map { it.upName })}\n\n" +

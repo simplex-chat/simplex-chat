@@ -2,6 +2,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include <stdint.h>
+#include "chat_model.h"
 
 // from the RTS
 void hs_init_with_rtsopts(int * argc, char **argv[]);
@@ -307,4 +308,21 @@ Java_chat_simplex_common_platform_CoreKt_chatResizeImageFile(JNIEnv *env, jclass
     jstring res = decode_to_utf8_string(env, chat_resize_image_file(_path, maxSize, png));
     free((void *) _path);
     return res;
+}
+
+JNIEXPORT jint JNICALL
+Java_chat_simplex_common_platform_CoreKt_chatModelWait(JNIEnv *env, jclass clazz, jlongArray seen) {
+    jlong s[2];
+    (*env)->GetLongArrayRegion(env, seen, 0, 2, s);
+    int64_t wake = s[0], cancel = s[1];
+    int r = chat_model_wait(&wake, &cancel);
+    s[0] = wake;
+    s[1] = cancel;
+    (*env)->SetLongArrayRegion(env, seen, 0, 2, s);
+    return r;
+}
+
+JNIEXPORT void JNICALL
+Java_chat_simplex_common_platform_CoreKt_chatModelWaitCancel(JNIEnv *env, jclass clazz) {
+    chat_model_wait_cancel();
 }

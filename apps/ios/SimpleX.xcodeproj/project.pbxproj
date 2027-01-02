@@ -289,6 +289,9 @@
 		9C5E7A1B3D4F000000000002 /* PlaybackSpeedTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9C5E7A1B3D4F000000000001 /* PlaybackSpeedTests.swift */; };
 		3E8D1F6A5B7C000000000002 /* ReadMoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E8D1F6A5B7C000000000001 /* ReadMoreTests.swift */; };
 		5D8B2E4C7A1F000000000002 /* DatabaseBackupsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D8B2E4C7A1F000000000001 /* DatabaseBackupsTests.swift */; };
+		5D8B2E4C7A1F0000000000A2 /* ModelStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D8B2E4C7A1F0000000000A1 /* ModelStore.swift */; };
+		5D8B2E4C7A1F0000000000A4 /* ModelReadersTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5D8B2E4C7A1F0000000000A3 /* ModelReadersTests.swift */; };
+		5D8B2E4C7A1F0000000000A6 /* chat_model.h in Headers */ = {isa = PBXBuildFile; fileRef = 5D8B2E4C7A1F0000000000A5 /* chat_model.h */; settings = {ATTRIBUTES = (Public, ); }; };
 		E7C0DE5A11B2000000000002 /* EditCommandTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7C0DE5A11B2000000000001 /* EditCommandTests.swift */; };
 		B2C4D6E8F0A1000000000002 /* RecordedCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C4D6E8F0A1000000000001 /* RecordedCore.swift */; };
 		B2C4D6E8F0A1000000000003 /* RecordedCore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B2C4D6E8F0A1000000000001 /* RecordedCore.swift */; };
@@ -719,6 +722,9 @@
 		9C5E7A1B3D4F000000000001 /* PlaybackSpeedTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackSpeedTests.swift; sourceTree = "<group>"; };
 		3E8D1F6A5B7C000000000001 /* ReadMoreTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReadMoreTests.swift; sourceTree = "<group>"; };
 		5D8B2E4C7A1F000000000001 /* DatabaseBackupsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DatabaseBackupsTests.swift; sourceTree = "<group>"; };
+		5D8B2E4C7A1F0000000000A1 /* ModelStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelStore.swift; sourceTree = "<group>"; };
+		5D8B2E4C7A1F0000000000A3 /* ModelReadersTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelReadersTests.swift; sourceTree = "<group>"; };
+		5D8B2E4C7A1F0000000000A5 /* chat_model.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; name = chat_model.h; path = ../../src/core-ui/Simplex/Core/UI/Model/chat_model.h; sourceTree = SOURCE_ROOT; };
 		E7C0DE5A11B2000000000001 /* EditCommandTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EditCommandTests.swift; sourceTree = "<group>"; };
 		B2C4D6E8F0A1000000000001 /* RecordedCore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordedCore.swift; sourceTree = "<group>"; };
 		4E57A1E70000000000000007 /* SimpleX Unit Tests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "SimpleX Unit Tests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -954,6 +960,7 @@
 			children = (
 				E5DDBE6D2DC4106200A0EFF0 /* AppAPITypes.swift */,
 				5C764E88279CBCB3000C6508 /* ChatModel.swift */,
+				5D8B2E4C7A1F0000000000A1 /* ModelStore.swift */,
 				5C2E260627A2941F00F70299 /* SimpleXAPI.swift */,
 				5C35CFC727B2782E00FB6C6D /* BGManager.swift */,
 				5C35CFCA27B2E91D00FB6C6D /* NtfManager.swift */,
@@ -1090,6 +1097,7 @@
 				9C5E7A1B3D4F000000000001 /* PlaybackSpeedTests.swift */,
 				3E8D1F6A5B7C000000000001 /* ReadMoreTests.swift */,
 				5D8B2E4C7A1F000000000001 /* DatabaseBackupsTests.swift */,
+				5D8B2E4C7A1F0000000000A3 /* ModelReadersTests.swift */,
 				E7C0DE5A11B2000000000001 /* EditCommandTests.swift */,
 				B2C4D6E8F0A1000000000001 /* RecordedCore.swift */,
 			);
@@ -1225,6 +1233,7 @@
 				5CF9371F2B24DE8C00E1D781 /* SharedFileSubscriber.swift */,
 				5CE2BA76284530BF00EC33A6 /* SimpleXChat.h */,
 				5CE2BA8A2845332200EC33A6 /* SimpleX.h */,
+				5D8B2E4C7A1F0000000000A5 /* chat_model.h */,
 				5CE2BA78284530CC00EC33A6 /* SimpleXChat.docc */,
 				5CE2BA96284537A800EC33A6 /* dummy.m */,
 				5CD67B8D2B0E858A00C510B1 /* hs_init.h */,
@@ -1421,6 +1430,7 @@
 				5CD67B8F2B0E858A00C510B1 /* hs_init.h in Headers */,
 				8C01E9C22C8EFF8F008A4B0A /* objc.h in Headers */,
 				5CE2BA952845354B00EC33A6 /* SimpleX.h in Headers */,
+				5D8B2E4C7A1F0000000000A6 /* chat_model.h in Headers */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1885,6 +1895,7 @@
 				64D0C2C029F9688300B38D5F /* UserAddressView.swift in Sources */,
 				6448BBB628FA9D56000D2AB9 /* GroupLinkView.swift in Sources */,
 				E5DDBE6E2DC4106800A0EFF0 /* AppAPITypes.swift in Sources */,
+				5D8B2E4C7A1F0000000000A2 /* ModelStore.swift in Sources */,
 				8C9BC2652C240D5200875A27 /* ThemeModeEditor.swift in Sources */,
 				647B15E82F4C8D2500EB431E /* AddChannelView.swift in Sources */,
 				6495D7062F48CFFD0060512B /* ChannelRelaysView.swift in Sources */,
@@ -1998,6 +2009,7 @@
 				9C5E7A1B3D4F000000000002 /* PlaybackSpeedTests.swift in Sources */,
 				3E8D1F6A5B7C000000000002 /* ReadMoreTests.swift in Sources */,
 				5D8B2E4C7A1F000000000002 /* DatabaseBackupsTests.swift in Sources */,
+				5D8B2E4C7A1F0000000000A4 /* ModelReadersTests.swift in Sources */,
 				E7C0DE5A11B2000000000002 /* EditCommandTests.swift in Sources */,
 				B2C4D6E8F0A1000000000002 /* RecordedCore.swift in Sources */,
 			);

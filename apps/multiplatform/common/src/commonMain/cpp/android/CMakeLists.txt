@@ -21,7 +21,9 @@ add_library( # Sets the name of the library.
     SHARED
 
     # Provides a relative path to your source file(s).
-    simplex-api.c)
+    simplex-api.c ../chat-model-api.c)
+
+target_include_directories(app-lib PRIVATE ${CMAKE_SOURCE_DIR}/../../../../../../../src/core-ui/Simplex/Core/UI/Model)
 
 # Searches for a specified prebuilt library and stores the path as a
 # variable. Because CMake includes system libraries in the search path by

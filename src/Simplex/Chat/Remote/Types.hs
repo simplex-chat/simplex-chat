@@ -39,7 +39,8 @@ data RemoteHostClient = RemoteHostClient
     httpClient :: HTTP2Client,
     encryption :: RemoteCrypto,
     encryptHostFiles :: Bool,
-    storePath :: FilePath
+    storePath :: FilePath,
+    modelEventsStarted :: TVar Bool
   }
 
 data RemoteCrypto = RemoteCrypto
@@ -114,6 +115,7 @@ data RemoteHostSession
         tls :: TLS 'TServer,
         rhClient :: RemoteHostClient,
         pollAction :: Async (),
+        modelEventsAction :: Async (),
         storePath :: FilePath
       }
 

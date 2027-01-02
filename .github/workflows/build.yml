@@ -722,6 +722,12 @@ jobs:
         shell: bash
         run: ./simplex-chat-test --fail-on=empty -m "Supporter badges" -m "SimpleX store service" -m "StoreService names"
 
+      - name: Test the model store in C
+        if: ${{ !cancelled() && steps.tests.outcome != 'skipped' && matrix.postgres != true }}
+        timeout-minutes: 10
+        shell: bash
+        run: scripts/ci/chat-model-test.sh
+
       - name: Check generated files
         id: generated
         if: ${{ !cancelled() && steps.tests.outcome != 'skipped' }}

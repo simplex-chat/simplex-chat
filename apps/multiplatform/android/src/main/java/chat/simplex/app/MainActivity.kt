@@ -67,6 +67,11 @@ class MainActivity: FragmentActivity() {
     processExternalIntent(intent)
   }
 
+  override fun onStart() {
+    super.onStart()
+    ModelStore.setRendering(true)
+  }
+
   override fun onResume() {
     super.onResume()
     AppLock.recheckAuthState()
@@ -86,6 +91,7 @@ class MainActivity: FragmentActivity() {
     super.onStop()
     VideoPlayerHolder.stopAll()
     AppLock.appWasHidden()
+    ModelStore.setRendering(false)
   }
 
   override fun onBackPressed() {

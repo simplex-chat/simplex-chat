@@ -58,7 +58,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.serialization.json.Json
-import kotlin.time.Duration.Companion.seconds
 
 enum class PresetTagKind { GROUP_REPORTS, FAVORITES, CONTACTS, GROUPS, CHANNELS, BUSINESS, NOTES }
 
@@ -694,37 +693,9 @@ private fun ChatListToolbar(userPickerState: MutableStateFlow<AnimatedViewState>
 
 @Composable
 fun SubscriptionStatusIndicator(click: (() -> Unit)) {
-  var subs by remember { mutableStateOf(SMPServerSubs.newSMPServerSubs) }
-  var hasSess by remember { mutableStateOf(false) }
-  val scope = rememberCoroutineScope()
-
-  suspend fun setSubsTotal() {
-    if (chatModel.currentUser.value != null && chatModel.controller.hasChatCtrl() && chatModel.chatRunning.value == true) {
-      val r = chatModel.controller.getAgentSubsTotal(chatModel.remoteHostId())
-      if (r != null) {
-        subs = r.first
-        hasSess = r.second
-      }
-    }
-  }
-
-  LaunchedEffect(Unit) {
-    setSubsTotal()
-    scope.launch {
-      while (isActive) {
-        delay(1.seconds)
-        if ((appPlatform.isDesktop || chatModel.chatId.value == null) && !ModalManager.start.hasModalsOpen() && !ModalManager.fullscreen.hasModalsOpen() && isAppVisibleAndFocused()) {
-          setSubsTotal()
-        }
-      }
-    }
-  }
-
-  SimpleButtonFrame(
-    click = click,
-    disabled = chatModel.chatRunning.value != true
-  ) {
-    SubscriptionStatusIndicatorView(subs = subs, hasSess = hasSess)
+  val t = SubsTotalModel.observe()
+  SimpleButtonFrame(click = click, disabled = chatModel.chatRunning.value != true) {
+    SubscriptionStatusIndicatorView(subs = t?.subs ?: SMPServerSubs.newSMPServerSubs, hasSess = t?.hasSession == true)
   }
 }
 

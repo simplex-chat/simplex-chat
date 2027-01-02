@@ -16,6 +16,7 @@ import java.io.File
 import java.nio.ByteBuffer
 
 var chatSendCmdRetry: (ChatCtrl, String, Int) -> String = ::nativeChatSendCmdRetry
+var chatSendRemoteCmdRetry: (ChatCtrl, Int, String, Int) -> String = ::nativeChatSendRemoteCmdRetry
 var chatParseMarkdown: (String) -> String = ::nativeChatParseMarkdown
 var chatParseUri: (String, Int) -> String = ::nativeChatParseUri
 

@@ -16,7 +16,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
 {
-    printf '#include <stdlib.h>\ntypedef void *chat_ctrl;\n'
+    printf '#include <stdlib.h>\n#include "chat_model.h"\ntypedef void *chat_ctrl;\n'
     sed -n -e 's/^extern \(char \*chat_migrate_init_key(.*)\);$/\1 { *ctrl = calloc(1, 1); return calloc(1, 1); }/p' -e t \
         -e 's/^extern \(char \*.*\);$/\1 { return calloc(1, 1); }/p' -e t \
         -e 's/^extern \(int .*\);$/\1 { return 0; }/p' -e t \
@@ -28,7 +28,7 @@ if ! grep -q chat_migrate_init_key "$tmp/stubs.c"; then
     exit 1
 fi
 
-xcrun --sdk iphonesimulator clang -arch "$ARCH" -mios-simulator-version-min="$MIN_IOS" -c "$tmp/stubs.c" -o "$tmp/stubs.o"
+xcrun --sdk iphonesimulator clang -arch "$ARCH" -mios-simulator-version-min="$MIN_IOS" -I src/core-ui/Simplex/Core/UI/Model -c "$tmp/stubs.c" -o "$tmp/stubs.o"
 xcrun ar rcs "$tmp/libstubs.a" "$tmp/stubs.o"
 
 libs=$(sed -n 's/.*isa = PBXFileReference; lastKnownFileType = archive\.ar; path = "\{0,1\}\(lib[^";]*\.a\)"\{0,1\};.*/\1/p' "$PBXPROJ")

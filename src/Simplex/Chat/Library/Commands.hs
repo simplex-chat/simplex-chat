@@ -78,6 +78,7 @@ import Simplex.Chat.Messages
 import Simplex.Chat.Messages.Batch (encodeBatchElement)
 import Simplex.Chat.Messages.CIContent
 import Simplex.Chat.Messages.CIContent.Events
+import Simplex.Chat.Model
 import Simplex.Chat.Operators
 import Simplex.Chat.Options
 import Simplex.Chat.PaymentService (AppleTransactionFacts (..), ServicePayment (..), appleTransactionFacts, appleTransactionRef, googlePurchaseRef)
@@ -108,6 +109,7 @@ import Simplex.Chat.Types.UITheme (ChatLayout (..))
 import Simplex.Chat.Util (liftIOEither, zipWith3')
 import qualified Simplex.Chat.Util as U
 import Simplex.Chat.Web (webPreviewWorker)
+import Simplex.Core.Interface.Types (CoreEvents (..))
 import Simplex.FileTransfer.Description (FileDescriptionURI (..), maxFileSizeHard)
 import Simplex.Messaging.Agent
 import Simplex.Messaging.Agent.Client (getAgentWorker, waitForUserNetwork, waitForWork, waitWhileSuspended, withWork_)
@@ -250,8 +252,8 @@ videoFilePrefix :: String
 videoFilePrefix = "video_"
 
 -- enableSndFiles has no effect when mainApp is True
-startChatController :: Bool -> Bool -> Bool -> CM' (Async ())
-startChatController mainApp enableSndFiles serviceRequests = do
+startChatController :: Bool -> Bool -> Bool -> Bool -> CM' (Async ())
+startChatController mainApp enableSndFiles serviceRequests model = do
   asks smpAgent >>= liftIO . resumeAgentClient
   chatWriteVar' processServiceRequests serviceRequests
   unless mainApp $ chatWriteVar' subscriptionMode SMOnlyCreate
@@ -284,6 +286,7 @@ startChatController mainApp enableSndFiles serviceRequests = do
           startDeliveryWorkers
           when (any (\User {userChatRelay} -> isTrue userChatRelay) users) startRelayRequestWorker_
           startCleanupManager
+          when model startModel
           mapM_ startBadgeWork users
           startStoreReceiptWorkers users
           void $ forkIO $ mapM_ startExpireCIs users
@@ -388,9 +391,10 @@ restoreCalls = do
   atomically $ writeTVar calls callsMap
 
 stopChatController :: ChatController -> IO ()
-stopChatController ChatController {smpAgent, agentAsync = s, sndFiles, rcvFiles, expireCIFlags, remoteHostSessions, remoteCtrlSession, cleanupManagerAsync, relayGroupLinkChecksAsync, webPreviewState, expireCIThreads, timedItemThreads, deliveryTaskWorkers, deliveryJobWorkers, relayRequestWorkers, badgeWorkers, storeReceiptWorkers} = do
+stopChatController cc@ChatController {smpAgent, agentAsync = s, sndFiles, rcvFiles, expireCIFlags, remoteHostSessions, remoteCtrlSession, cleanupManagerAsync, relayGroupLinkChecksAsync, webPreviewState, expireCIThreads, timedItemThreads, deliveryTaskWorkers, deliveryJobWorkers, relayRequestWorkers, badgeWorkers, storeReceiptWorkers} = do
   readTVarIO remoteHostSessions >>= mapM_ (cancelRemoteHost False . snd)
   atomically (stateTVar' remoteCtrlSession (,Nothing)) >>= mapM_ (cancelRemoteCtrl False . snd)
+  stopModel cc
   disconnectAgentClient smpAgent
   readTVarIO s >>= mapM_ (\(a1, a2) -> uninterruptibleCancel a1 >> mapM_ uninterruptibleCancel a2)
   cancelAsync cleanupManagerAsync
@@ -498,7 +502,8 @@ processChatCommand cxt nm = \case
       createNoteFolder db user
       createPresetContactCards db user `catchAllErrors` \_ -> pure ()
       pure user
-    atomically . writeTVar u $ Just user
+    setUserHidden user
+    setCurrentUser $ Just user
     pure $ CRActiveUser user
     where
       createPresetContactCards :: DB.Connection -> User -> ExceptT StoreError IO ()
@@ -537,7 +542,7 @@ processChatCommand cxt nm = \case
     user' <- privateGetUser userId'
     validateUserPassword_ user_ user' viewPwd_
     user'' <- withFastStore' (`setActiveUser` user')
-    chatWriteVar currentUser $ Just user''
+    setCurrentUser $ Just user''
     pure $ CRActiveUser user''
   SetActiveUser uName viewPwd_ -> do
     tryAllErrors (withFastStore (`getUserIdByName` uName)) >>= \case
@@ -616,10 +621,10 @@ processChatCommand cxt nm = \case
     checkDeleteChatUser user'
     withChatLock "deleteUser" $ deleteChatUser user' delSMPQueues
   DeleteUser uName delSMPQueues viewPwd_ -> withUserName uName $ \userId -> APIDeleteUser userId delSMPQueues viewPwd_
-  StartChat {mainApp, enableSndFiles, serviceRequests} -> withUser' $ \_ ->
+  StartChat {mainApp, enableSndFiles, serviceRequests, model} -> withUser' $ \_ ->
     asks agentAsync >>= readTVarIO >>= \case
       Just _ -> pure CRChatRunning
-      _ -> checkStoreNotChanged . lift $ startChatController mainApp enableSndFiles serviceRequests $> CRChatStarted
+      _ -> checkStoreNotChanged . lift $ startChatController mainApp enableSndFiles serviceRequests model $> CRChatStarted
   CheckChatRunning -> maybe CRChatStopped (const CRChatRunning) <$> chatReadVar agentAsync
   APIStopChat -> do
     ask >>= liftIO . stopChatController
@@ -3859,11 +3864,6 @@ processChatCommand cxt nm = \case
         CLBadgeUser uId -> "BadgeUser " <> tshow uId
         CLUserProfile -> "UserProfile"
   DebugEvent event -> toView event >> ok_
-  GetAgentSubsTotal userId -> withUserId userId $ \user -> do
-    users <- withStore' $ \db -> getUsers db
-    let userIds = map aUserId $ filter (\u -> isNothing (viewPwdHash u) || aUserId u == aUserId user) users
-    (subsTotal, hasSession) <- lift $ withAgent' $ \a -> getAgentSubsTotal a userIds
-    pure $ CRAgentSubsTotal user subsTotal hasSession
   GetAgentServersSummary userId -> withUserId userId $ \user -> do
     agentServersSummary <- lift $ withAgent' getAgentServersSummary
     withStore' $ \db -> do
@@ -4580,10 +4580,25 @@ processChatCommand cxt nm = \case
       | userId == userId' = do
           asks currentUser >>= atomically . (`writeTVar` Just user')
           withFastStore' (`updateUserPrivacy` user')
+          setUserHidden user'
           pure $ CRUserPrivacy {user = user', updatedUser = user'}
       | otherwise = do
           withFastStore' (`updateUserPrivacy` user')
+          setUserHidden user'
           pure $ CRUserPrivacy {user, updatedUser = user'}
+    setCurrentUser :: Maybe User -> CM ()
+    setCurrentUser user_ = do
+      cc@ChatController {currentUser} <- ask
+      atomically $ writeTVar currentUser user_ >> onActiveUser (Frontends cc) Nothing (aUserId <$> user_)
+    setUserHidden :: User -> CM ()
+    setUserHidden user = do
+      cc@ChatController {usersHidden} <- ask
+      let (uId, hidden) = hiddenEntry user
+      atomically $ modifyTVar' usersHidden (M.insert uId hidden) >> onUserHidden (Frontends cc) Nothing uId hidden
+    deleteUserHidden :: User -> CM ()
+    deleteUserHidden user = do
+      cc@ChatController {usersHidden} <- ask
+      atomically $ modifyTVar' usersHidden (M.delete $ aUserId user) >> onUserDeleted (Frontends cc) Nothing (aUserId user)
     checkDeleteChatUser :: User -> CM ()
     checkDeleteChatUser user@User {userId} = do
       users <- withFastStore' getUsers
@@ -4598,7 +4613,8 @@ processChatCommand cxt nm = \case
           e@(ChatErrorAgent NO_USER _ _) -> eToView e
           e -> throwError e
       withFastStore' (`deleteUserRecord` user)
-      when (activeUser user) $ chatWriteVar currentUser Nothing
+      deleteUserHidden user
+      when (activeUser user) $ setCurrentUser Nothing
       ok_
     updateChatSettings :: ChatName -> (ChatSettings -> ChatSettings) -> CM ChatResponse
     updateChatSettings (ChatName cType name) updateSettings = withUser $ \user -> do
@@ -6921,8 +6937,9 @@ chatCommandP =
         mainApp <- "main=" *> onOffP
         enableSndFiles <- " snd_files=" *> onOffP <|> pure mainApp
         serviceRequests <- " service_requests=" *> onOffP <|> pure False
-        pure StartChat {mainApp, enableSndFiles, serviceRequests},
-      "/_start" $> StartChat {mainApp = True, enableSndFiles = True, serviceRequests = False},
+        model <- " model=" *> onOffP <|> pure False
+        pure StartChat {mainApp, enableSndFiles, serviceRequests, model},
+      "/_start" $> StartChat {mainApp = True, enableSndFiles = True, serviceRequests = False, model = False},
       "/_check running" $> CheckChatRunning,
       "/_stop" $> APIStopChat,
       "/_app activate restore=" *> (APIActivateChat <$> onOffP),
@@ -7297,7 +7314,6 @@ chatCommandP =
       ("/version" <|> "/v") $> ShowVersion,
       "/debug locks" $> DebugLocks,
       "/debug event " *> (DebugEvent <$> jsonP),
-      "/get subs total " *> (GetAgentSubsTotal <$> A.decimal),
       "/get servers summary " *> (GetAgentServersSummary <$> A.decimal),
       "/reset servers stats" $> ResetAgentServersStats,
       "/get subs" $> GetAgentSubs,

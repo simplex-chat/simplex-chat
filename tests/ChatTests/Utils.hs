@@ -10,10 +10,11 @@ module ChatTests.Utils where
 
 import ChatClient
 import ChatTests.DBUtils
-import Control.Concurrent (newEmptyMVar, putMVar, takeMVar, threadDelay)
+import Control.Concurrent (MVar, newEmptyMVar, newMVar, putMVar, takeMVar, threadDelay, withMVar)
 import Control.Concurrent.Async (concurrently_, mapConcurrently_, race_, wait, withAsync)
 import Control.Concurrent.STM
-import Control.Monad (join, unless, when)
+import Control.Exception (bracket_)
+import Control.Monad (forM, join, unless, when)
 import Control.Monad.Except (runExceptT)
 import qualified Data.Aeson as J
 import qualified Data.Aeson.Key as JK
@@ -31,6 +32,11 @@ import Data.Maybe (fromMaybe)
 import Data.String
 import qualified Data.Text as T
 import Data.Time.Clock (NominalDiffTime, addUTCTime, getCurrentTime)
+import Data.Word (Word32, Word8)
+import Foreign.C.Types (CChar, CInt (..))
+import Foreign.Marshal.Alloc (alloca, allocaBytesAligned)
+import Foreign.Ptr (Ptr, castPtr, nullPtr, plusPtr)
+import Foreign.Storable (peek, peekByteOff, pokeByteOff)
 import Simplex.Chat.Badges (BadgeProof (..), BadgeStatus, LocalBadge (..), ProofPresHeader (..))
 import Simplex.Chat.Controller (ChatConfig (..), ChatController (..), ChatError, ChatEvent (CEvtChatItemUpdated, CEvtNameMoved, CEvtNewChatItems, CEvtSndFileCompleteXFTP, CEvtSndFileError), storeCxt)
 import Simplex.Chat.Library.Commands (maxProfileImageSize)
@@ -47,8 +53,10 @@ import Simplex.Chat.Types
 import Simplex.Chat.Types.Preferences
 import Simplex.Chat.Types.Shared
 import Simplex.Chat.Types.UITheme (ChatLayout)
+import Simplex.Core.Interface.Types (SubsTotal (..))
+import Simplex.Core.UI.Model (RootType (..), c_chat_model_close, c_chat_model_open, rootTypeCount, rootTypeId)
 import Simplex.FileTransfer.Description (FileSize (..))
-import Simplex.Messaging.Agent.Client (agentClientStore)
+import Simplex.Messaging.Agent.Client (SMPServerSubs (..), agentClientStore)
 import Simplex.Messaging.Agent.Store.AgentStore (maybeFirstRow, withTransaction)
 import qualified Simplex.Messaging.Agent.Store.DB as DB
 import qualified Simplex.Messaging.Crypto as C
@@ -59,6 +67,7 @@ import Simplex.Messaging.Version
 import System.Directory (doesFileExist)
 import System.Environment (lookupEnv)
 import System.Info (os)
+import System.IO.Unsafe (unsafePerformIO)
 import Test.Hspec hiding (it)
 import qualified Test.Hspec as Hspec
 import UnliftIO (timeout)
@@ -1132,3 +1141,90 @@ setItemAge :: TestCC -> String -> NominalDiffTime -> IO ()
 setItemAge cc ciId age = do
   ts <- addUTCTime (negate age) <$> getCurrentTime
   withCCTransaction cc $ \db -> DB.execute db "UPDATE chat_items SET item_ts = ?, created_at = ? WHERE chat_item_id = ?" (ts, ts, read ciId :: Int64)
+
+modelStoreLock :: MVar ()
+modelStoreLock = unsafePerformIO $ newMVar ()
+{-# NOINLINE modelStoreLock #-}
+
+withModelStore :: IO a -> IO a
+withModelStore test = withMVar modelStoreLock $ \_ -> clearModelStore >> test
+
+clearModelStore :: IO ()
+clearModelStore =
+  bracket_ (c_chat_model_open rootTypeCount `shouldReturn` 0) c_chat_model_close $
+    allocaBytesAligned 24 8 $ \w -> do
+      pokeByteOff w 0 (rootTypeId RTSubsTotal)
+      pokeByteOff w 4 (2 :: Word32)
+      pokeByteOff w 8 (0 :: Int64)
+      pokeByteOff w 16 (0 :: Word32)
+      pokeByteOff w 20 (0 :: Word32)
+      c_chat_model_apply w 1 nullPtr 0 `shouldReturn` 1
+
+startWithModel :: HasCallStack => TestCC -> IO ()
+startWithModel cc = do
+  cc ##> "/_stop"
+  cc <## "chat stopped"
+  cc ##> "/_start main=on model=on"
+  cc <## "chat started"
+
+modelPass :: IO (CInt, [(Word32, Maybe ByteString)])
+modelPass = withoutZones <$> modelZonedPass
+
+modelObserve :: Word32 -> IO (CInt, [(Word32, Maybe ByteString)])
+modelObserve t = withoutZones <$> modelZonedReads (c_chat_model_observe t 0)
+
+modelZonedPass :: IO (CInt, [(Word32, Int64, Maybe ByteString)])
+modelZonedPass = modelZonedReads c_chat_model_pass_begin
+
+withoutZones :: (CInt, [(Word32, Int64, Maybe ByteString)]) -> (CInt, [(Word32, Maybe ByteString)])
+withoutZones (r, rs) = (r, [(t, b) | (t, _, b) <- rs])
+
+modelZonedReads :: (Ptr (Ptr Word8) -> Ptr CInt -> IO CInt) -> IO (CInt, [(Word32, Int64, Maybe ByteString)])
+modelZonedReads begin =
+  alloca $ \readsPtr -> alloca $ \countPtr -> do
+    r <- begin readsPtr countPtr
+    n <- peek countPtr
+    rp <- peek readsPtr
+    rs <- forM [0 .. fromIntegral n - 1] $ \i -> do
+      let rd = rp `plusPtr` (24 * i) :: Ptr Word8
+      t <- peekByteOff rd 0
+      chunk <- peekByteOff rd 4
+      off <- peekByteOff rd 8 :: IO Word32
+      size <- peekByteOff rd 12 :: IO Word32
+      zone <- peekByteOff rd 16
+      if size == 0
+        then pure (t, zone, Nothing)
+        else alloca $ \sizePtr -> do
+          base <- c_chat_model_chunk t chunk sizePtr
+          b <- B.packCStringLen (base `plusPtr` fromIntegral off, fromIntegral size)
+          pure (t, zone, Just b)
+    c_chat_model_pass_end n
+    pure (r, rs)
+
+modelSubsTotal :: IO (Maybe (Maybe Int64, SubsTotal))
+modelSubsTotal = do
+  let t = rootTypeId RTSubsTotal
+  (_, rs) <- modelZonedReads $ c_chat_model_observe t 0
+  _ <- c_chat_model_unobserve t 0
+  case [(zone, b) | (t', zone, Just b) <- rs, t' == t] of
+    (zone, b) : _ -> (\s -> Just (if zone == 0 then Nothing else Just zone, s)) <$> B.useAsCString b (peekSubsTotal . castPtr)
+    [] -> pure Nothing
+
+peekSubsTotal :: Ptr Word8 -> IO SubsTotal
+peekSubsTotal p = do
+  ssActive <- fromIntegral <$> (peekByteOff p 0 :: IO Int64)
+  ssPending <- fromIntegral <$> (peekByteOff p 8 :: IO Int64)
+  hasSession <- (/= (0 :: Word8)) <$> peekByteOff p 16
+  pure SubsTotal {subs = SMPServerSubs {ssActive, ssPending}, hasSession}
+
+foreign import ccall unsafe "chat_model_apply" c_chat_model_apply :: Ptr Word8 -> Word32 -> Ptr Word8 -> Int64 -> IO CInt
+
+foreign import ccall unsafe "chat_model_observe" c_chat_model_observe :: Word32 -> Int64 -> Ptr (Ptr Word8) -> Ptr CInt -> IO CInt
+
+foreign import ccall unsafe "chat_model_unobserve" c_chat_model_unobserve :: Word32 -> Int64 -> IO CInt
+
+foreign import ccall unsafe "chat_model_pass_begin" c_chat_model_pass_begin :: Ptr (Ptr Word8) -> Ptr CInt -> IO CInt
+
+foreign import ccall unsafe "chat_model_pass_end" c_chat_model_pass_end :: CInt -> IO ()
+
+foreign import ccall unsafe "chat_model_chunk" c_chat_model_chunk :: Word32 -> Word32 -> Ptr CInt -> IO (Ptr CChar)

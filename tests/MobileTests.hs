@@ -30,6 +30,7 @@ import qualified Data.ByteString.Char8 as BS
 import Data.ByteString.Internal (create)
 import qualified Data.ByteString.Lazy.Char8 as LB
 import qualified Data.List.NonEmpty as L
+import qualified Data.Map.Strict as M
 import Data.Maybe (isJust)
 import Data.Time.Clock (getCurrentTime)
 import Data.Word (Word8, Word32)
@@ -56,11 +57,13 @@ import Simplex.Chat.Mobile.Badges hiding (error)
 import Simplex.Chat.Mobile.File
 import Simplex.Chat.Mobile.Shared
 import Simplex.Chat.Mobile.WebRTC
+import Simplex.Chat.Model (CoreM (..))
 import Simplex.Chat.Operators (PresetOperator (..), ServerOperator' (..), ServerOperatorConditions (..), UsageConditions (..))
 import Simplex.Chat.Options.DB
 import Simplex.Chat.Store
 import Simplex.Chat.Store.Profiles
 import Simplex.Chat.Types (AgentUserId (..), Profile (..))
+import Simplex.Core.Interface.Types (CoreApi (..))
 import Simplex.Messaging.Agent.Client (AgentClient (AgentClient, agentEnv), agentClientStore)
 import Simplex.Messaging.Agent.Env.SQLite (AgentConfig (..), Env (..))
 import Simplex.Messaging.Agent.Protocol (AgentErrorType (..))
@@ -98,6 +101,7 @@ mobileTests = do
     it "should close the chat database when agent migrations are refused via C API" testChatMigrateInitRefuseAgentCApi
     it "should close the databases when chat initialization throws" testChatMigrateInitException
     it "should open the databases without the statement cache in background mode" testStatementCacheBackgroundMode
+    it "should return the subscription totals with the store closed" testSubsTotalClosedStore
     it "should encrypt/decrypt WebRTC frames" testMediaApi
     it "should encrypt/decrypt WebRTC frames via C API" testMediaCApi
     describe "should read/write encrypted files via C API" $ do
@@ -206,6 +210,19 @@ testChatApi ps = do
   chatParseMarkdown "hello" `shouldBe` "{}"
   chatParseMarkdown "*hello*" `shouldBe` parsedMarkdown
 
+testSubsTotalClosedStore :: TestParams -> IO ()
+testSubsTotalClosedStore ps = do
+  Right db <- createChatDatabase dbOpts (MigrationConfig MCYesUp Nothing)
+  Right cc <- newChatController db Nothing defaultMobileConfig (mobileChatOpts dbOpts $ fromIntegral mobileQueueSize) False
+  let succeeds cmd = chatSendCmd cc cmd >>= (`shouldSatisfy` ("{\"result\":" `LB.isPrefixOf`))
+  succeeds "/_create user {\"profile\": {\"displayName\": \"citester\", \"fullName\": \"\"}, \"pastTimestamp\": false, \"userChatRelay\": false}"
+  succeeds "/_start main=on snd_files=on"
+  chatCloseStore cc `shouldReturn` ""
+  totals <- runCoreM (userSubsTotals Nothing M.empty) `runReaderT` cc
+  M.keys totals `shouldBe` [1]
+  where
+    dbOpts = ChatDbOpts (tmpPath ps </> "1") "" DB.TQOff True
+
 testPreviewsFixture :: TestParams -> IO ()
 testPreviewsFixture ps = do
   Right db <- createChatDatabase dbOpts (MigrationConfig MCYesUp Nothing)
@@ -240,8 +257,7 @@ testPreviewsFixture ps = do
         "/list remote ctrls",
         "/_get link #1",
         "/_create link #1 member",
-        "/_info #1 1",
-        "/get subs total 1"
+        "/_info #1 1"
       ]
     serverAddresses = ["", "smp://abcd@smp8.simplex.im", "xftp://abcd@xftp8.simplex.im", "smp://abcd@smp9.simplex.im"]
     chainAddressTexts =

@@ -34,11 +34,15 @@ import qualified Simplex.Chat.AppSettings as AS
 import Simplex.Chat.Call
 import Simplex.Chat.Controller (ChatConfig (..), ChatController (..), ChatEvent (CEvtChatItemUpdated), ChatHooks (..), PresetServers (..), defaultChatHooks)
 import Simplex.Chat.Messages (AChatItemUpdate (..), CIMeta (CIMeta, itemText), ChatItem (ChatItem, meta), ChatItemId)
+import Simplex.Chat.Model (hiddenEntry)
 import Simplex.Chat.Options
 import Simplex.Chat.Protocol (MsgPriority (..), supportedChatVRange)
+import Simplex.Chat.Store.Profiles (getUsers)
 import Simplex.Chat.Terminal.Notification (hideException)
 import Simplex.Chat.Terminal.Output (ChatTerminal (ChatTerminal, activeTo))
 import Simplex.Chat.Types (ChatPeerType (..), ContactId, Profile (peerType), VersionRangeChat, authErrDisableCount, sameVerificationCode, verificationCode, data VersionChat)
+import Simplex.Core.Interface.Types (SubsTotal (SubsTotal))
+import Simplex.Messaging.Agent.Client (SMPServerSubs (SMPServerSubs))
 import Simplex.Messaging.Agent.Env.SQLite
 import Simplex.Messaging.Agent.RetryInterval
 import qualified Simplex.Messaging.Agent.Store.DB as DB
@@ -130,7 +134,7 @@ chatDirectTests = do
     it "mark call invitation missed when the caller ends the call" testMissedCall
   describe "maintenance mode" $ do
     it "stop chat stops all threads, start chat restarts them" testStopStartChat
-    it "start chat recorded for the apps" testStartChatFixture
+    it "start chat recorded for the apps" $ withModelStore . testStartChatFixture
 #if !defined(dbPostgres)
     it "start/stop/export/import chat" testMaintenanceMode
     it "export/import chat with files" testMaintenanceModeWithFiles
@@ -164,6 +168,7 @@ chatDirectTests = do
     it "disabling chat item expiration doesn't disable it for other users" testDisableCIExpirationOnlyForOneUser
     it "both users have configured timed messages with contacts, messages expire, restart" testUsersTimedMessages
     it "user profile privacy: hide profiles and notifications" testUserPrivacy
+    it "subscription totals count the active user and the visible users" $ withModelStore . testHiddenUserSubsTotal
     it "set direct chat expiration TTL" testSetDirectChatTTL
   describe "settings" $ do
     it "set chat item expiration TTL" testSetChatItemTTL
@@ -1813,7 +1818,7 @@ testStopStartChat ps =
 testStartChatFixture :: HasCallStack => TestParams -> IO ()
 testStartChatFixture ps =
   withNewTestChatOpts ps testOpts {coreOptions = testCoreOpts {maintenance = True}} "alice" aliceProfile $ \alice ->
-    apiFixture "database/start" alice [(netCfg, "NET_CFG")] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_start main=on snd_files=on", "/_network " <> netCfg, "/_check running", "/users", "/_start main=on"]}
+    apiFixture "database/start" alice [(netCfg, "NET_CFG")] FixtureRequests {frMarkdown = [], frUris = [], frCommands = ["/_start main=on snd_files=on model=on", "/_network " <> netCfg, "/_check running", "/users", "/_start main=on model=on"]}
   where
     netCfg = LB.unpack $ J.encode defaultNetworkConfig
 
@@ -3228,6 +3233,39 @@ testUserPrivacy =
         "bob> hello again",
         "bob> this won't show"
       ]
+
+testHiddenUserSubsTotal :: HasCallStack => TestParams -> IO ()
+testHiddenUserSubsTotal =
+  testChat2 aliceProfile bobProfile $
+    \alice bob -> do
+      startWithModel alice
+      connectUsers alice bob
+      alice ##> "/create user alisa"
+      showActiveUser alice "alisa"
+      connectUsers alice bob
+      subsTotal alice 2
+      alice ##> "/hide user my_password"
+      alice <## "current user alisa:"
+      alice <## "messages are hidden (use /tail to view)"
+      alice <## "profile is hidden"
+      subsTotal alice 2
+      alice ##> "/user alice"
+      showActiveUser alice "alice (Alice)"
+      subsTotal alice 1
+      alice ##> "/_unhide user 2 \"my_password\""
+      alice <## "user alisa:"
+      alice <## "messages are shown"
+      alice <## "profile is visible"
+      subsTotal alice 2
+      alice ##> "/_delete user 2 del_smp=on"
+      alice <### ["ok", "completed deleting user"]
+      subsTotal alice 1
+  where
+    subsTotal :: HasCallStack => TestCC -> Int -> IO ()
+    subsTotal cc@TestCC {chatController = ChatController {usersHidden}} activeCount = do
+      modelSubsTotal `shouldEventuallyReturn` Just (Nothing, SubsTotal (SMPServerSubs activeCount 0) True)
+      users <- withCCTransaction cc getUsers
+      readTVarIO usersHidden `shouldReturn` M.fromList (map hiddenEntry users)
 
 testSetChatItemTTL :: HasCallStack => TestParams -> IO ()
 testSetChatItemTTL =

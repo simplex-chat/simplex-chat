@@ -8,6 +8,7 @@
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE NamedFieldPuns #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE RankNTypes #-}
 {-# LANGUAGE ScopedTypeVariables #-}
 {-# LANGUAGE StandaloneDeriving #-}
 {-# LANGUAGE StrictData #-}
@@ -62,6 +63,7 @@ import Simplex.Chat.Messages
 import Simplex.Chat.Messages.CIContent
 import Simplex.Chat.Operators
 import Simplex.Chat.Protocol
+import Simplex.Chat.Remote.API (ControllerQueue (..), ModelEvent)
 import Simplex.Chat.Remote.AppVersion
 import Simplex.Chat.Remote.Types
 import Simplex.Chat.Stats (PresentedServersSummary)
@@ -71,10 +73,12 @@ import Simplex.Chat.Types.Preferences
 import Simplex.Chat.Types.Shared
 import Simplex.Chat.Types.UITheme
 import Simplex.Chat.Util (liftIOEither)
+import Simplex.Core.Interface.Types (CoreEvents (..), InitialData (InitialData), SubsTotal (SubsTotal))
+import Simplex.Core.UI.Model (UIController)
 import Simplex.FileTransfer.Description (FileDescriptionURI)
 import Simplex.Messaging.Server.Information (ServerPublicInfo)
 import Simplex.Messaging.Agent (AgentClient, DatabaseDiff, SubscriptionsInfo)
-import Simplex.Messaging.Agent.Client (AgentLocks, AgentQueuesInfo (..), AgentWorkersDetails (..), AgentWorkersSummary (..), ProtocolTestFailure, SMPServerSubs, ServerQueueInfo, UserNetworkInfo)
+import Simplex.Messaging.Agent.Client (AgentLocks, AgentQueuesInfo (..), AgentWorkersDetails (..), AgentWorkersSummary (..), ProtocolTestFailure, ServerQueueInfo, UserNetworkInfo, getAgentSubsTotal)
 import Simplex.Messaging.Agent.Env.SQLite (AgentConfig, NetworkConfig, ServerCfg, Worker)
 import Simplex.Messaging.Agent.Lock
 import Simplex.Messaging.Agent.RetryInterval (RetryInterval (..))
@@ -102,7 +106,7 @@ import Simplex.Messaging.Session (SessionVar)
 import Simplex.Messaging.TMap (TMap)
 import Simplex.Messaging.Transport (TLS, TransportPeer (..), simplexMQVersion)
 import Simplex.Messaging.Transport.Client (SocksProxyWithAuth, TransportHost)
-import Simplex.Messaging.Util (AnyError (..), catchAllErrors, catchOwn', (<$$>))
+import Simplex.Messaging.Util (AnyError (..), catchAllErrors, catchOwn', whenM, (<$$>))
 import Simplex.RemoteControl.Client
 import Simplex.RemoteControl.Invitation (RCSignedInvitation, RCVerifiedInvitation)
 import Simplex.RemoteControl.Types
@@ -358,7 +362,15 @@ data ChatController = ChatController
     tempDirectory :: TVar (Maybe FilePath),
     assetsDirectory :: TVar (Maybe FilePath),
     logFilePath :: Maybe FilePath,
-    contactMergeEnabled :: TVar Bool
+    contactMergeEnabled :: TVar Bool,
+    usersHidden :: TVar (Map UserId Bool),
+    coreUI :: TVar (Maybe CoreUI)
+  }
+
+data CoreUI = CoreUI
+  { uiController :: UIController,
+    uiRunner :: Async (),
+    ownEvents :: TVar Bool
   }
 
 data HelpSection = HSMain | HSFiles | HSGroups | HSContacts | HSMyAddress | HSIncognito | HSMarkdown | HSMessages | HSRemote | HSSettings | HSDatabase
@@ -390,7 +402,7 @@ data ChatCommand
   | SetClientService UserId ContactName Bool
   | APIDeleteUser {userId :: UserId, delSMPQueues :: Bool, viewPwd :: Maybe UserPwd}
   | DeleteUser UserName Bool (Maybe UserPwd)
-  | StartChat {mainApp :: Bool, enableSndFiles :: Bool, serviceRequests :: Bool} -- enableSndFiles has no effect when mainApp is True
+  | StartChat {mainApp :: Bool, enableSndFiles :: Bool, serviceRequests :: Bool, model :: Bool} -- enableSndFiles has no effect when mainApp is True
   | CheckChatRunning
   | APIStopChat
   | APIActivateChat {restoreChat :: Bool}
@@ -718,7 +730,6 @@ data ChatCommand
   | ShowVersion
   | DebugLocks
   | DebugEvent ChatEvent
-  | GetAgentSubsTotal UserId
   | GetAgentServersSummary UserId
   | ResetAgentServersStats
   | GetAgentSubs
@@ -980,7 +991,6 @@ data ChatResponse
   | CRSlowSQLQueries {chatQueries :: [SlowSQLQuery], agentQueries :: [SlowSQLQuery]}
 #endif
   | CRDebugLocks {chatLockName :: Maybe Text, chatEntityLocks :: Map Text Text, agentLocks :: AgentLocks}
-  | CRAgentSubsTotal {user :: User, subsTotal :: SMPServerSubs, hasSession :: Bool}
   | CRAgentServersSummary {user :: User, serversSummary :: PresentedServersSummary}
   | CRAgentWorkersDetails {agentWorkersDetails :: AgentWorkersDetails}
   | CRAgentWorkersSummary {agentWorkersSummary :: AgentWorkersSummary}
@@ -1736,6 +1746,7 @@ data RemoteCtrlSession
         rcsSession :: RCCtrlSession,
         http2Server :: Async (),
         remoteOutputQ :: TBQueue (Either ChatError ChatEvent),
+        modelEvents :: TQueue ModelEvent,
         ctrlAppInfo :: CtrlAppInfo
       }
 
@@ -1840,6 +1851,40 @@ toView_ ev = do
         | either (const True) allowRemoteEvent event -> writeTBQueue remoteOutputQ event
       -- TODO potentially, it should hold some events while connecting
       _ -> writeTBQueue localQ (Nothing, event)
+
+newtype Frontends = Frontends ChatController
+
+instance CoreEvents Frontends where
+  onActiveUser fs zone userId_ = ownEvent fs $ \f -> onActiveUser f zone userId_
+  onUserHidden fs zone userId hidden = ownEvent fs $ \f -> onUserHidden f zone userId hidden
+  onUserDeleted fs zone userId = ownEvent fs $ \f -> onUserDeleted f zone userId
+  onZoneStarted (Frontends cc) zone = withCoreUI cc (`onZoneStarted` zone)
+  onZoneEnded (Frontends cc) zone = withCoreUI cc (`onZoneEnded` zone)
+  onShownZone (Frontends cc) zone = withCoreUI cc (`onShownZone` zone)
+
+ownEvent :: Frontends -> (forall f. CoreEvents f => f -> STM ()) -> STM ()
+ownEvent (Frontends ChatController {coreUI, remoteCtrlSession}) event = do
+  readTVar coreUI >>= mapM_ (\CoreUI {uiController, ownEvents} -> whenM (readTVar ownEvents) $ event uiController)
+  readTVar remoteCtrlSession >>= \case
+    Just (_, RCSessionConnected {modelEvents}) -> event $ ControllerQueue modelEvents
+    _ -> pure ()
+
+withCoreUI :: ChatController -> (UIController -> STM ()) -> STM ()
+withCoreUI ChatController {coreUI} f = readTVar coreUI >>= mapM_ (f . uiController)
+
+ownInitialData :: ChatController -> STM InitialData
+ownInitialData ChatController {currentUser, usersHidden} = InitialData <$> (fmap aUserId <$> readTVar currentUser) <*> readTVar usersHidden
+
+ownSubsTotals :: ChatController -> STM (Map UserId SubsTotal)
+ownSubsTotals ChatController {smpAgent, usersHidden} = readTVar usersHidden >>= M.traverseWithKey (\userId _ -> uncurry SubsTotal <$> getAgentSubsTotal smpAgent [userId])
+
+waitSubsTotals :: ChatController -> Map UserId SubsTotal -> IO (Map UserId SubsTotal)
+waitSubsTotals cc known = do
+  expired <- registerDelay 10000000
+  atomically $ do
+    totals <- ownSubsTotals cc
+    waited <- readTVar expired
+    totals <$ checkSTM (totals /= known || waited)
 
 withStore' :: (DB.Connection -> IO a) -> CM a
 withStore' action = withStore $ liftIO . action

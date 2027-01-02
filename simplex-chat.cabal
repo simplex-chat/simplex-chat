@@ -1,4 +1,4 @@
-cabal-version: 1.12
+cabal-version: 2.0
 
 -- This file has been generated from package.yaml by hpack version 0.35.0.
 --
@@ -19,6 +19,8 @@ extra-source-files:
     PRIVACY.md
     cabal.project
     src/Simplex/Chat/Image/DisplayP3-v4.icc
+    src/core-ui/Simplex/Core/UI/Model/chat_model.c
+    src/core-ui/Simplex/Core/UI/Model/chat_model.h
 
 flag swift
   description: Enable swift JSON format
@@ -32,6 +34,11 @@ flag client_library
 
 flag client_postgres
   description: Build with PostgreSQL instead of SQLite.
+  manual: True
+  default: False
+
+flag windows_dll
+  description: Link the library into libsimplex.dll with the exports of libsimplex.dll.def.
   manual: True
   default: False
 
@@ -65,6 +72,7 @@ library
       Simplex.Chat.Mobile.File
       Simplex.Chat.Mobile.Shared
       Simplex.Chat.Mobile.WebRTC
+      Simplex.Chat.Model
       Simplex.Chat.Operators
       Simplex.Chat.Operators.Conditions
       Simplex.Chat.Operators.Presets
@@ -75,6 +83,7 @@ library
       Simplex.Chat.ProfileGenerator
       Simplex.Chat.Protocol
       Simplex.Chat.Remote
+      Simplex.Chat.Remote.API
       Simplex.Chat.Remote.AppVersion
       Simplex.Chat.Remote.Multicast
       Simplex.Chat.Remote.Protocol
@@ -386,6 +395,8 @@ library
     , composition ==1.0.*
     , constraints ==0.14.*
     , containers ==0.8.*
+    , core-interface
+    , core-ui
     , crypton ==2.3.*
     , crypton-x509 ==1.11.*
     , data-default ==0.7.*
@@ -429,6 +440,8 @@ library
     cpp-options: -DswiftJSON
   if flag(swift) || os(android)
     cpp-options: -DmobileBuild
+  if flag(windows_dll)
+    ghc-options: -shared -o libsimplex.dll libsimplex.dll.def
   if flag(client_postgres)
     build-depends:
         postgresql-libpq >=0.10.0.0
@@ -439,6 +452,50 @@ library
     build-depends:
         direct-sqlcipher ==2.3.*
       , sqlcipher-simple ==0.4.*
+
+library core-interface
+  exposed-modules:
+      Simplex.Core.Interface.Types
+  hs-source-dirs:
+      src/core-interface
+  default-extensions:
+      StrictData
+  other-extensions:
+      TemplateHaskell
+  ghc-options: -O2 -Weverything -Wno-missing-exported-signatures -Wno-missing-import-lists -Wno-missed-specialisations -Wno-all-missed-specialisations -Wno-unsafe -Wno-safe -Wno-missing-local-signatures -Wno-missing-kind-signatures -Wno-missing-deriving-strategies -Wno-monomorphism-restriction -Wno-prepositive-qualified-module -Wno-unused-packages -Wno-implicit-prelude -Wno-missing-safe-haskell-mode -Wno-missing-export-lists -Wno-partial-fields -Wno-missing-role-annotations -Wno-missing-poly-kind-signatures -Wno-term-variable-capture -Wcompat -Werror=incomplete-record-updates -Werror=incomplete-patterns -Werror=missing-methods -Werror=incomplete-uni-patterns -Werror=tabs -Wredundant-constraints -Wincomplete-record-updates -Wunused-type-patterns -Werror=name-shadowing
+  build-depends:
+      aeson ==2.2.*
+    , base >=4.22 && <5
+    , containers ==0.8.*
+    , simplexmq >=6.3
+    , stm ==2.5.*
+    , unliftio-core ==0.2.*
+  default-language: Haskell2010
+
+library core-ui
+  exposed-modules:
+      Simplex.Core.UI.Model
+  hs-source-dirs:
+      src/core-ui
+  include-dirs:
+      src/core-ui/Simplex/Core/UI/Model
+  default-extensions:
+      StrictData
+  other-extensions:
+      TemplateHaskell
+  ghc-options: -O2 -Weverything -Wno-missing-exported-signatures -Wno-missing-import-lists -Wno-missed-specialisations -Wno-all-missed-specialisations -Wno-unsafe -Wno-safe -Wno-missing-local-signatures -Wno-missing-kind-signatures -Wno-missing-deriving-strategies -Wno-monomorphism-restriction -Wno-prepositive-qualified-module -Wno-unused-packages -Wno-implicit-prelude -Wno-missing-safe-haskell-mode -Wno-missing-export-lists -Wno-partial-fields -Wno-missing-role-annotations -Wno-missing-poly-kind-signatures -Wno-term-variable-capture -Wcompat -Werror=incomplete-record-updates -Werror=incomplete-patterns -Werror=missing-methods -Werror=incomplete-uni-patterns -Werror=tabs -Wredundant-constraints -Wincomplete-record-updates -Wunused-type-patterns -Werror=name-shadowing
+  build-depends:
+      base >=4.22 && <5
+    , containers ==0.8.*
+    , core-interface
+    , mtl >=2.3.1 && <3.0
+    , simple-logger ==0.1.*
+    , simplexmq >=6.3
+    , stm ==2.5.*
+    , template-haskell ==2.24.*
+    , unliftio ==0.2.*
+    , unliftio-core ==0.2.*
+  default-language: Haskell2010
 
 executable simplex-store-service
   if flag(client_library)
@@ -744,6 +801,7 @@ test-suite simplex-chat-test
       MemberRelationsTests
       NameResolver
       MessageBatching
+      ModelTests
       OperatorTests
       ProtocolTests
       RandomServers
@@ -906,6 +964,8 @@ test-suite simplex-chat-test
     , bytestring ==0.12.*
     , composition ==1.0.*
     , containers ==0.8.*
+    , core-interface
+    , core-ui
     , crypton ==2.3.*
     , crypton-x509 ==1.11.*
     , crypton-x509-store ==1.10.*

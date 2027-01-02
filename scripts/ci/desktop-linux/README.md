@@ -32,6 +32,10 @@ Queueing for a runner adds from under a minute to 20 minutes. Results are artifa
 - `smoke-test.sh <app dir> <out dir> [start|onboarding|setup|backend]`: the scripted cases;
   the default is onboarding, a local group, both layouts,
   and `tests/fixtures/test.jpg` and `logo-large-rgba.png` picked in the file dialog, resized by the core, previewed and sent in the group.
+  Between the layouts, a 1-time link: the subscription indicator's percentage, shown with the setting
+  `ShowSubscriptionPercentage` and read by OCR, reads 100% within 30 s of it and not before.
+  The app starts with `AppUpdateNoticeShown` and `LANoticeShown`, as with the link's chat the list has four chats,
+  and the app would show its update and SimpleX Lock notices over the chat list at the next start.
   `setup` also creates a local group and makes the test SMP server the app's only names server;
   `backend` does that, connects to the seeded name, and goes on as the default case after the local group.
   The default case also checks:
@@ -43,7 +47,7 @@ Queueing for a runner adds from under a minute to 20 minutes. Results are artifa
 - `ui-update.py <app dir> <jars dir> <key> <build number> <update dir> [--without <entry>]`:
   stages the jars as a UI update, as the app stages a downloaded one: `ui.json` and its signature.
 - `jni-test.java <libapp-lib.so> <image>`: each function of the app's JNI library that takes strings,
-  and a null string ([JNI library](#jni-library)).
+  a null string, and the functions of the core's model ([JNI library](#jni-library)).
 - `opengl-test.sh <app dir> <out dir>`: two starts of the app with Mesa's OpenGL, in a Debian 13 container ([OpenGL](#opengl)).
 - `backend.sh start <tar.gz> <dir>` / `stop <dir>`: the test backend, below.
 - `claude-test.sh`, `claude-test.md` (the prompt), `claude-scope` (whether the prompt uses the test backend, and optionally the session's turns and budget), `claude-guard.py`, `claude-usage.py`: the Claude steps.
@@ -57,6 +61,12 @@ The program loads the distributable's `libapp-lib.so`, as the app does, starts t
 and opens a new database.
 It then calls each function of the library that takes strings, and `chatJsonLength` with a null string,
 for which the core receives an empty string.
+It observes the cell of the subscription totals with `chatModelObserve` before the chat starts with `model=on`,
+waits with `chatModelWait` for the wake of the writer's first write, reads the totals from the buffers returned by
+`chatModelPassBegin`, and reads them again in the zone of a remote host:
+a second database is opened as a phone, which the first core controls through a remote session,
+and the totals are read until a read carries the zone of that host.
+After the session and the phone's chat are stopped, it calls the model's other functions, then stops the chat.
 Its class has the package and the JVM class name of the app's CoreBindings.kt, `chat.simplex.common.platform.CoreKt`,
 as the names of the library's functions contain them.
 When a string is released through a call that the JVM's checks reject, the JVM ends the program with a fatal error,

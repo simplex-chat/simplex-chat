@@ -51,11 +51,11 @@ echo "constraints: text source, text ==2.1.4" >> cabal.project.local
 echo "package text" >> cabal.project.local
 echo "    ghc-options: -optc-D__STDC_NO_ATOMICS__" >> cabal.project.local
 echo "package simplex-chat" >> cabal.project.local
-echo "    ghc-options: -shared -threaded -optl-L$openssl_windows_style_path -optl-lcrypto-3-x64 -o libsimplex.dll libsimplex.dll.def" >> cabal.project.local
+echo "    ghc-options: -threaded -optl-L$openssl_windows_style_path -optl-lcrypto-3-x64" >> cabal.project.local
 # Very important! Without it the build fails on linking step since the linker can't find exported symbols.
 # It looks like GHC bug because with such random path the build ends successfully
 grep -q '"ld command"' `ghc --print-libdir`/settings || sed -i '$i ,("ld command", "abracadabra.exe")' `ghc --print-libdir`/settings
-cabal build lib:simplex-chat --constraint 'simplexmq +client_library' --constraint 'simplex-chat +client_library'
+cabal build lib:simplex-chat --constraint 'simplexmq +client_library' --constraint 'simplex-chat +client_library +windows_dll'
 
 rm -rf apps/multiplatform/common/src/commonMain/cpp/desktop/libs/$OS-$ARCH/
 rm -rf apps/multiplatform/desktop/build/cmake

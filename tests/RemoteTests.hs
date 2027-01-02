@@ -12,13 +12,18 @@ import ChatTests.Utils
 import Control.Logger.Simple
 import Control.Monad
 import Control.Monad.Except (runExceptT)
+import Control.Monad.Reader (runReaderT)
 import qualified Data.Aeson as J
 import qualified Data.ByteString as B
 import Data.ByteString.Builder (toLazyByteString)
 import qualified Data.ByteString.Lazy.Char8 as LB
-import Data.List (find, isPrefixOf)
+import Data.Int (Int64)
+import Data.List (find, isPrefixOf, sort)
 import qualified Data.Map.Strict as M
+import Data.Maybe (isNothing)
 import Data.Word (Word32)
+import ModelTests (agentSubsTotal)
+import Numeric (showFFloat)
 import Simplex.Chat.Controller (ChatCommand (..), ChatConfig (..), versionNumber)
 import Simplex.Chat.Files (mediaFileName, safeFileNameStr)
 import Simplex.Chat.Messages (CIFile (..), CIFileStatus (..), FileProtocol (..), allowedContentUpdate)
@@ -26,10 +31,13 @@ import Simplex.Chat.Library.Commands (parseChatCommand)
 import qualified Simplex.Chat.Controller as Controller
 import Simplex.Chat.Mobile.File
 import Simplex.Chat.Protocol (MsgContent (MCFile, MCImage, MCText, MCVideo, MCVoice))
-import Simplex.Chat.Remote (remoteFilesFolder, validRemoteFileName)
-import Simplex.Chat.Remote.Protocol (encryptEncodeHTTP2Body, parseDecryptHTTP2Body, remoteStoreFile)
+import Simplex.Chat.Remote (handleGet, processRemoteRequest, remoteFilesFolder, validRemoteFileName)
+import Simplex.Chat.Remote.API (ControllerQueue (..), ModelEvent (MEActiveUser, MEUserDeleted, MEUserHidden), RemoteReply (..), RemoteRequest (..))
+import Simplex.Chat.Remote.Protocol (RRResult (..), RemoteCommand (RCRequest), RemoteResponse (RRResponse), encryptEncodeHTTP2Body, parseDecryptHTTP2Body, remoteStoreFile)
 import Simplex.Chat.Remote.Types
 import Simplex.Chat.Types (ImageData (..))
+import Simplex.Core.Interface.Types (CoreEvents (..), InitialData (InitialData), SubsTotal (..))
+import Simplex.Messaging.Agent.Client (SMPServerSubs (..))
 import qualified Simplex.Messaging.Crypto as C
 import Simplex.Messaging.Crypto.File (CryptoFileArgs (..))
 import qualified Simplex.Messaging.Crypto.File as CF
@@ -150,6 +158,12 @@ remoteTests = describe "Remote" $ do
   describe "Mobile offers compression" $ aroundWith (. ((True, False),)) runRemoteTests
   describe "Desktop offers compression" $ aroundWith (. ((False, True),)) runRemoteTests
   describe "With compression" $ aroundWith (. ((True, True),)) runRemoteTests
+  describe "Core model" $ do
+    it "answers the initial data with the events' queue cleared, the totals once they differ from the known ones, and each poll with the queued events" remotePhoneRequestsTest
+    it "sends a totals request and its reply in 512 bytes each" $ \_ -> remoteTotalsBytesTest
+    around_ withModelStore . aroundWith (. ((True, True),)) $ do
+      it "shows the zone's totals in the desktop's cell across switches of the zone and of the active user" remoteModelSubsTotalTest
+      it "measures the time from a change on the phone to the desktop's cell" remoteModelLatencyTest
   where
     fileNames :: [FilePath]
     fileNames = ["", ".", "..", "...", "../x", "../../etc/passwd", "/etc/cron.d/x", "a/b", "x/", "test.pdf", ".hidden", "a b.tar.gz"]
@@ -730,6 +744,192 @@ remoteStoreEncryptedFileTest =
     B.readFile (mobileFiles </> "large.md") `shouldReturn` large
     doesFileExist (desktopHostStore </> "large.md") `shouldReturn` False
     stopMobile mobile desktop
+
+-- * Core model
+
+remotePhoneRequestsTest :: HasCallStack => TestParams -> IO ()
+remotePhoneRequestsTest =
+  testChat2 aliceProfile bobProfile $ \alice bob -> do
+    events <- newTQueueIO
+    let request req = runExceptT (processRemoteRequest events req) `runReaderT` chatController alice
+        queue = ControllerQueue events
+    atomically $ onUserHidden queue Nothing 1 False
+    Right (RPInitialData d) <- request RQInitialData
+    d `shouldBe` InitialData (Just 1) (M.fromList [(1, False)])
+    handleGet events 100000 `shouldReturn` []
+    Right (RPUserSubs totals) <- request $ RQUserSubs M.empty
+    M.keys totals `shouldBe` [1]
+    waiting <- async . request $ RQUserSubs totals
+    threadDelay 100000
+    poll waiting >>= (`shouldSatisfy` isNothing)
+    connectUsers alice bob
+    Right (RPUserSubs totals') <- wait waiting
+    totals' `shouldNotBe` totals
+    atomically $ do
+      onUserHidden queue Nothing 2 False
+      onActiveUser queue Nothing (Just 2)
+      onUserDeleted queue Nothing 2
+    handleGet events 100000 `shouldReturn` [MEUserHidden 2 False, MEActiveUser (Just 2), MEUserDeleted 2]
+
+remoteTotalsBytesTest :: IO ()
+remoteTotalsBytesTest =
+  forM_ [False, True] $ \compression -> do
+    rc <- testRemoteCrypto
+    (idPubKey, _) <- atomically . C.generateKeyPair =<< C.newRandom
+    (sessPubKey, _) <- atomically . C.generateKeyPair =<< C.newRandom
+    let desktopCrypto = rc {sessionCode = "0123456789abcdef0123456789abcdef", compression}
+        phoneCrypto = desktopCrypto {signatures = RSVerify {idPubKey, sessPubKey}}
+        totals = M.fromList [(1, SubsTotal (SMPServerSubs 120 3) True), (2, SubsTotal (SMPServerSubs 80 0) False)]
+    requestBytes <- bodyBytes desktopCrypto $ J.encode $ RCRequest $ RQUserSubs totals
+    replyBytes <- bodyBytes phoneCrypto $ J.encode $ RRResponse $ RRResult $ RPUserSubs totals
+    putStrLn $ "remote totals bytes, compression " <> show compression <> ": request " <> show requestBytes <> ", reply " <> show replyBytes
+    requestBytes `shouldSatisfy` (<= 512)
+    replyBytes `shouldSatisfy` (<= 512)
+  where
+    bodyBytes rc s = do
+      (corrId, cmdKN, _) <- atomically $ getRemoteSndKeys rc
+      Right b <- runExceptT $ encryptEncodeHTTP2Body corrId cmdKN rc s
+      pure $ LB.length $ toLazyByteString b
+
+remoteModelSubsTotalTest :: HasCallStack => ((Bool, Bool), TestParams) -> IO ()
+remoteModelSubsTotalTest = testRemote4 $ \compress mobile desktop bob cath -> do
+  startWithModel desktop
+  mobile ##> "/create user alisa"
+  showActiveUser mobile "alisa"
+  connectUsers mobile bob
+  mobile ##> "/hide user my_password"
+  mobile <## "current user alisa:"
+  mobile <## "messages are hidden (use /tail to view)"
+  mobile <## "profile is hidden"
+  mobile ##> "/user alice"
+  showActiveUser mobile "alice (Alice)"
+  connectUsers mobile cath
+  cellShows Nothing desktop 0
+  startRemote compress mobile desktop
+  cellShows (Just 1) mobile 1
+  contactBob desktop bob
+  cellShows (Just 1) mobile 2
+  desktop ##> "/switch remote host local"
+  desktop <## "Using local profile"
+  cellShows Nothing desktop 0
+  desktop ##> "/switch remote host 1"
+  desktop <## "Using remote host 1 (Mobile)"
+  cellShows (Just 1) mobile 2
+  desktop ##> "/d bob"
+  desktop <## "bob: contact is deleted"
+  bob <## "alice (Alice) deleted contact with you"
+  cellShows (Just 1) mobile 1
+  desktop ##> "/user alisa my_password"
+  showActiveUser desktop "alisa"
+  cellShows (Just 1) mobile 2
+  desktop ##> "/user alice"
+  showActiveUser desktop "alice (Alice)"
+  cellShows (Just 1) mobile 1
+  stopMobile mobile desktop
+  cellShows Nothing desktop 0
+
+remoteModelLatencyTest :: HasCallStack => ((Bool, Bool), TestParams) -> IO ()
+remoteModelLatencyTest = testRemote4 $ \compress mobile desktop bob cath -> do
+  mobile ##> "/create user alisa"
+  showActiveUser mobile "alisa"
+  connectUsers mobile bob
+  mobile ##> "/hide user my_password"
+  mobile <## "current user alisa:"
+  mobile <## "messages are hidden (use /tail to view)"
+  mobile <## "profile is hidden"
+  mobile ##> "/user alice"
+  showActiveUser mobile "alice (Alice)"
+  connectUsers mobile cath
+  startWithModel desktop
+  startRemote compress mobile desktop
+  connected <- getMonotonicTime
+  sessionStart <- subtract connected <$> cellSettled (Just 1) mobile
+  let userPrivacy messagesLine profileLine = do
+        mobile <## "user alisa:"
+        mobile <## messagesLine
+        mobile <## profileLine
+      addressCommand i
+        | odd i = ("/ad", void $ getContactLink mobile True)
+        | otherwise = ("/da", mobile <## "Your chat address is deleted - accepted contacts will remain connected." >> mobile <## "To create a new chat address use /ad")
+  hiding <- forM [1 .. 20 :: Int] $ \i -> do
+    threadDelay 1000000
+    if odd i
+      then changeLatency mobile "/_unhide user 2 \"my_password\"" $ userPrivacy "messages are shown" "profile is visible"
+      else changeLatency mobile "/_hide user 2 \"my_password\"" $ userPrivacy "messages are hidden (use /tail to view)" "profile is hidden"
+  addresses <- forM [1 .. 20 :: Int] $ \i -> do
+    threadDelay 1000000
+    uncurry (changeLatency mobile) $ addressCommand i
+  threadDelay 1000000
+  burst <- burstToCell mobile $ map addressCommand [1 .. 21 :: Int]
+  switches <- forM [1 .. 20 :: Int] $ \i -> do
+    let (cmd, answer, hostId_, cc) = if odd i then ("/switch remote host local", "Using local profile", Nothing, desktop) else ("/switch remote host 1", "Using remote host 1 (Mobile)", Just 1, mobile)
+    t0 <- getMonotonicTime
+    desktop `send` cmd
+    t1 <- cellSettled hostId_ cc
+    desktop <## cmd
+    desktop <## answer
+    pure $ t1 - t0
+  putStrLn $ "remote cell latency, ms: session start " <> showMs sessionStart <> "; after a quiet second, a hidden user shown or hidden: " <> latencyStats hiding <> "; an address created or deleted: " <> latencyStats addresses <> "; " <> burst <> "; a zone switch: " <> latencyStats switches
+  stopMobile mobile desktop
+
+cellShows :: HasCallStack => Maybe Int64 -> TestCC -> Int -> Expectation
+cellShows hostId_ cc n = ((\t c -> (ssActive $ subs t, c == Just (hostId_, t))) <$> agentSubsTotal cc <*> modelSubsTotal) `shouldEventuallyReturn` (n, True)
+
+cellSettled :: Maybe Int64 -> TestCC -> IO Double
+cellSettled hostId_ cc = timeout 10000000 settle >>= maybe (fail "The cell should show the zone's totals in 10 seconds") pure
+  where
+    settle = do
+      t <- getMonotonicTime
+      v <- agentSubsTotal cc
+      c <- modelSubsTotal
+      if c == Just (hostId_, v) then pure t else threadDelay 100 >> settle
+
+changeLatency :: HasCallStack => TestCC -> String -> IO () -> IO Double
+changeLatency mobile cmd output = do
+  v0 <- agentSubsTotal mobile
+  mobile `send` cmd
+  t0 <- timeout 10000000 (changed v0) >>= maybe (fail $ "The phone's totals should change after " <> cmd) pure
+  t1 <- cellSettled (Just 1) mobile
+  mobile <## cmd
+  output
+  pure $ t1 - t0
+  where
+    changed v0 = do
+      t <- getMonotonicTime
+      v <- agentSubsTotal mobile
+      if v /= v0 then pure t else threadDelay 100 >> changed v0
+
+burstToCell :: HasCallStack => TestCC -> [(String, IO ())] -> IO String
+burstToCell mobile cmds = do
+  c0 <- modelSubsTotal >>= maybe (fail "The cell should hold the totals before the burst") pure
+  t0 <- getMonotonicTime
+  burster <- async $ forM_ cmds (\(cmd, output) -> mobile ##> cmd >> output) >> getMonotonicTime
+  (writeTimes, tEnd, tFinal) <- timeout 20000000 (sampleCell burster [(t0, c0)] Nothing) >>= maybe (fail "The cell should show the burst's last change in 20 seconds") pure
+  let gaps = zipWith subtract writeTimes (drop 1 writeTimes)
+      intervals = if null gaps then "" else ", intervals: min " <> showMs (minimum gaps) <> ", " <> latencyStats gaps
+  pure $ "a burst of " <> show (length cmds) <> " changes in " <> showMs (tEnd - t0) <> ": " <> show (length writeTimes) <> " writes to the cell" <> intervals <> ", the last change in the cell " <> showMs (tFinal - tEnd) <> " after the burst"
+  where
+    sampleCell burster ws tEnd_ = do
+      t <- getMonotonicTime
+      c_ <- modelSubsTotal
+      let ws' = case (c_, ws) of
+            (Just c, (_, c') : _) | c /= c' -> (t, c) : ws
+            _ -> ws
+      tEnd_' <- maybe (poll burster >>= traverse (either throwIO pure)) (pure . Just) tEnd_
+      v <- agentSubsTotal mobile
+      case tEnd_' of
+        Just tEnd | c_ == Just (Just 1, v) -> pure (map fst $ drop 1 $ reverse ws', tEnd, t)
+        _ -> threadDelay 100 >> sampleCell burster ws' tEnd_'
+
+latencyStats :: [Double] -> String
+latencyStats ts = "median " <> showMs median <> ", p95 " <> showMs (sorted !! (ceiling (0.95 * fromIntegral n :: Double) - 1)) <> ", max " <> showMs (sorted !! (n - 1))
+  where
+    sorted = sort ts
+    n = length sorted
+    median = (sorted !! ((n - 1) `div` 2) + sorted !! (n `div` 2)) / 2
+
+showMs :: Double -> String
+showMs t = showFFloat (Just 1) (t * 1000) ""
 
 -- * Utils
 

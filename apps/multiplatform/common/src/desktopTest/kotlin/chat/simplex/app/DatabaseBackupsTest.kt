@@ -48,10 +48,10 @@ class DatabaseBackupsTest : RecordedApiTest() {
   }
 
   @Test
-  fun failedStartKeepsBackups() = recorded("database/start", ::netCfgPlaceholder, unanswered = setOf("/_start main=on")) {
+  fun failedStartKeepsBackups() = recorded("database/start", ::netCfgPlaceholder, unanswered = setOf("/_start main=on model=on")) {
     madeDaysAgo(8)
     assertFails { runBlocking { ChatController.startChat(User.sampleData) } }
-    assertEquals(listOf("/_start main=on"), unrecorded.toList())
+    assertEquals(listOf("/_start main=on model=on"), unrecorded.toList())
     unrecorded.clear()
     assertEquals(listOf(true, true), backups.map { it.exists() })
   }
