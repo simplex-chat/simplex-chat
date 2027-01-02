@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="520" viewBox="0 0 720 520" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif">
+<rect width="720" height="520" fill="#fff"/>
+<text x="12" y="26" font-size="16" font-weight="600" fill="#000">The fallback: the server's page did not take the report</text>
+<rect x="0" y="40" width="390" height="480" fill="#f2f2f7"/>
+<g opacity="0.35" font-size="16" fill="#000">
+<text x="16" y="76" font-size="17" fill="#0a84ff">Cancel</text>
+<text x="195" y="76" font-size="17" font-weight="600" text-anchor="middle">Report group</text>
+<rect x="16" y="104" width="358" height="64" rx="12" fill="#fff"/>
+<text x="32" y="128" font-size="14" fill="#0a84ff">https://smp.example.org/g#3Kq9uT…Yd2</text>
+<rect x="16" y="190" width="358" height="132" rx="12" fill="#fff"/>
+<text x="32" y="218">Spam</text><text x="32" y="262">Content</text><text x="32" y="306">Other</text>
+<rect x="16" y="344" width="358" height="96" rx="12" fill="#fff"/>
+<rect x="16" y="462" width="358" height="44" rx="12" fill="#0a84ff"/>
+</g>
+<rect x="0" y="40" width="390" height="480" fill="#000" opacity="0.25"/>
+<rect x="60" y="178" width="270" height="204" rx="14" fill="#f9f9f9"/>
+<text x="195" y="208" font-size="17" font-weight="600" fill="#000" text-anchor="middle">Error sending report</text>
+<g font-size="13" fill="#000" text-anchor="middle">
+<text x="195" y="234">Report group link to SimpleX Chat</text>
+<text x="195" y="252">privately. The request is sent as a</text>
+<text x="195" y="270">message via one-time connection,</text>
+<text x="195" y="288">using private message routing</text>
+</g>
+<line x1="60" y1="338" x2="330" y2="338" stroke="#c6c6c8" stroke-width="0.5"/>
+<line x1="195" y1="338" x2="195" y2="382" stroke="#c6c6c8" stroke-width="0.5"/>
+<text x="127" y="366" font-size="17" fill="#0a84ff" text-anchor="middle">Cancel</text>
+<text x="262" y="366" font-size="17" font-weight="600" fill="#0a84ff" text-anchor="middle">Report</text>
+<g font-size="13" fill="#3a3a3a">
+<path d="M392 210 L406 210" stroke="#d9730d" stroke-width="1.2"/><circle cx="416" cy="210" r="9" fill="#d9730d"/><text x="416" y="214" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">1</text>
+<text x="432" y="198">Shown when the request did not reach the page, the</text>
+<text x="432" y="215">server has no report page, or it did not accept the</text>
+<text x="432" y="232">report (R5; the borderline answers are Q4 and Q6).</text>
+<path d="M392 262 L406 262" stroke="#d9730d" stroke-width="1.2"/><circle cx="416" cy="262" r="9" fill="#d9730d"/><text x="416" y="266" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">2</text>
+<text x="432" y="258">The text as decided; "channel" replaces "group"</text>
+<text x="432" y="275">for a channel.</text>
+<path d="M392 366 L406 366" stroke="#d9730d" stroke-width="1.2"/><circle cx="416" cy="366" r="9" fill="#d9730d"/><text x="416" y="370" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">3</text>
+<text x="432" y="354">Report sends the same link, reason and comment to</text>
+<text x="432" y="371">SimpleX Chat through the SimpleX network, with the</text>
+<text x="432" y="388">outcome of the attempt on the operator's page.</text>
+<text x="432" y="405">Cancel keeps the form as it was, for another try.</text>
+</g>
+</svg>

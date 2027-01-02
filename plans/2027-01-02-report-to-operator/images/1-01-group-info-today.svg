@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="900" viewBox="0 0 720 900" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif">
+<rect width="720" height="900" fill="#fff"/>
+<text x="12" y="26" font-size="16" font-weight="600" fill="#000">Today: information of a group joined through a link, seen by a member</text>
+<rect x="0" y="40" width="390" height="860" rx="0" fill="#f2f2f7"/>
+<circle cx="195" cy="120" r="56" fill="#d9dde3"/>
+<circle cx="181" cy="108" r="12" fill="#fff"/><circle cx="209" cy="108" r="12" fill="#fff"/>
+<path d="M160 150 C165 130 176 124 195 124 C214 124 225 130 230 150 Z" fill="#fff"/>
+<text x="195" y="206" font-size="26" font-weight="600" fill="#000" text-anchor="middle">Hiking club</text>
+<text x="195" y="230" font-size="14" fill="#6d6d72" text-anchor="middle">Weekend walks and gear talk</text>
+<text x="195" y="262" font-size="15" fill="#8e8e93" text-anchor="middle">Set chat name…</text>
+<g font-size="11" fill="#0a84ff" text-anchor="middle">
+<rect x="92" y="282" width="96" height="56" rx="12" fill="#fff"/>
+<circle cx="140" cy="302" r="8" fill="none" stroke="#0a84ff" stroke-width="2"/><line x1="146" y1="308" x2="152" y2="314" stroke="#0a84ff" stroke-width="2"/>
+<text x="140" y="330">search</text>
+<rect x="202" y="282" width="96" height="56" rx="12" fill="#fff"/>
+<path d="M243 302 h12 l-2 -10 h-8 z M246 306 h6 v3 h-6 z" fill="#0a84ff"/>
+<text x="250" y="330">mute</text>
+</g>
+<g font-size="16" fill="#000">
+<rect x="16" y="356" width="358" height="44" rx="12" fill="#fff"/>
+<path d="M36 370 v18 M36 370 h14 l-3 5 l3 5 h-14" fill="none" stroke="#0a84ff" stroke-width="1.8"/>
+<text x="62" y="384">Chat with admins</text>
+<text x="360" y="384" fill="#c5c5c7" text-anchor="end">›</text>
+<rect x="16" y="416" width="358" height="44" rx="12" fill="#fff"/>
+<rect x="30" y="431" width="16" height="6" rx="3" fill="none" stroke="#0a84ff" stroke-width="1.8"/><rect x="30" y="441" width="16" height="6" rx="3" fill="none" stroke="#0a84ff" stroke-width="1.8"/>
+<text x="62" y="444">Group preferences</text>
+<text x="360" y="444" fill="#c5c5c7" text-anchor="end">›</text>
+<text x="32" y="478" font-size="13" fill="#6d6d72">Only group owners can change group preferences.</text>
+<rect x="16" y="494" width="358" height="132" rx="12" fill="#fff"/>
+<path d="M30 514 l4 4 l8 -8 M36 514 l4 4 l8 -8" fill="none" stroke="#0a84ff" stroke-width="1.8"/>
+<text x="62" y="522">Send receipts</text>
+<text x="360" y="522" fill="#6d6d72" text-anchor="end">yes ▾</text>
+<line x1="62" y1="538" x2="374" y2="538" stroke="#e5e5ea"/>
+<rect x="30" y="551" width="18" height="14" rx="2" fill="none" stroke="#0a84ff" stroke-width="1.8"/><circle cx="35" cy="556" r="2" fill="#0a84ff"/>
+<text x="62" y="566">Chat theme</text>
+<text x="360" y="566" fill="#c5c5c7" text-anchor="end">›</text>
+<line x1="62" y1="582" x2="374" y2="582" stroke="#e5e5ea"/>
+<circle cx="39" cy="604" r="8" fill="none" stroke="#0a84ff" stroke-width="1.8"/><path d="M39 599 v5 h4" fill="none" stroke="#0a84ff" stroke-width="1.8"/>
+<text x="62" y="610">Delete messages after</text>
+<text x="360" y="610" fill="#6d6d72" text-anchor="end">never ▾</text>
+<text x="32" y="644" font-size="13" fill="#6d6d72">Delete chat messages from your device.</text>
+<text x="32" y="676" font-size="13" fill="#6d6d72">24 MEMBERS</text>
+<rect x="16" y="686" width="358" height="132" rx="12" fill="#fff"/>
+<circle cx="44" cy="708" r="14" fill="#cdd3da"/>
+<text x="66" y="705" font-size="15">Dana</text><text x="66" y="721" font-size="12" fill="#6d6d72">you: connected</text>
+<line x1="66" y1="730" x2="374" y2="730" stroke="#e5e5ea"/>
+<circle cx="44" cy="752" r="14" fill="#cdd3da"/>
+<text x="66" y="749" font-size="15">Ben</text><text x="66" y="765" font-size="12" fill="#6d6d72">connected</text>
+<text x="360" y="757" font-size="14" fill="#6d6d72" text-anchor="end">owner</text>
+<line x1="66" y1="774" x2="374" y2="774" stroke="#e5e5ea"/>
+<circle cx="44" cy="796" r="14" fill="#cdd3da"/>
+<text x="66" y="793" font-size="15">Chloe</text><text x="66" y="809" font-size="12" fill="#6d6d72">connected</text>
+<text x="360" y="801" font-size="14" fill="#6d6d72" text-anchor="end">admin</text>
+<rect x="16" y="834" width="358" height="88" rx="12" fill="#fff"/>
+<circle cx="39" cy="856" r="8" fill="none" stroke="#ff9500" stroke-width="1.8"/><path d="M33 853 l-3 3 l3 3" fill="none" stroke="#ff9500" stroke-width="1.8"/>
+<text x="62" y="861" fill="#ff9500">Clear conversation</text>
+<line x1="62" y1="878" x2="374" y2="878" stroke="#e5e5ea"/>
+<rect x="31" y="891" width="12" height="16" rx="2" fill="none" stroke="#ff3b30" stroke-width="1.8"/><path d="M43 899 h10 M49 895 l4 4 l-4 4" fill="none" stroke="#ff3b30" stroke-width="1.8"/>
+<text x="62" y="905" fill="#ff3b30">Leave group</text>
+</g>
+<g font-size="13" fill="#3a3a3a">
+<path d="M392 380 L406 380" stroke="#d9730d" stroke-width="1.2"/><circle cx="416" cy="380" r="9" fill="#d9730d"/><text x="416" y="384" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">1</text>
+<text x="432" y="376">"Chat with admins" reaches the group's moderators.</text>
+<text x="432" y="393">It is shown only when the group enables support chats.</text>
+<path d="M392 740 L406 740" stroke="#d9730d" stroke-width="1.2"/><circle cx="416" cy="740" r="9" fill="#d9730d"/><text x="416" y="744" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">2</text>
+<text x="432" y="736">A member sees the members, the owner and the admins,</text>
+<text x="432" y="753">but nothing about the server that hosts the group link.</text>
+<path d="M392 878 L406 878" stroke="#d9730d" stroke-width="1.2"/><circle cx="416" cy="878" r="9" fill="#d9730d"/><text x="416" y="882" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">3</text>
+<text x="432" y="874">The only way out of a group with illegal content is to leave it.</text>
+<text x="432" y="891">Reporting it means finding the operator's page or support chat.</text>
+</g>
+</svg>

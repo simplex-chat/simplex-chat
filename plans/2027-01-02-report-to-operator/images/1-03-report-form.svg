@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="760" viewBox="0 0 720 760" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif">
+<rect width="720" height="760" fill="#fff"/>
+<text x="12" y="26" font-size="16" font-weight="600" fill="#000">The report form: the server page's three fields and one button</text>
+<rect x="0" y="40" width="390" height="720" fill="#f2f2f7"/>
+<text x="16" y="76" font-size="17" fill="#0a84ff">Cancel</text>
+<text x="195" y="76" font-size="17" font-weight="600" fill="#000" text-anchor="middle">Report group</text>
+<g font-size="16" fill="#000">
+<text x="32" y="118" font-size="13" fill="#6d6d72">LINK</text>
+<rect x="16" y="128" width="358" height="64" rx="12" fill="#fff"/>
+<text x="32" y="152" font-size="14" fill="#0a84ff">https://smp.example.org/g#3Kq9uT…Yd2</text>
+<text x="32" y="176" font-size="13" fill="#6d6d72">Hiking club</text>
+<text x="32" y="214" font-size="13" fill="#6d6d72">Sent to the server operator: smp.example.org.</text>
+<text x="32" y="250" font-size="13" fill="#6d6d72">REASON</text>
+<rect x="16" y="260" width="358" height="132" rx="12" fill="#fff"/>
+<text x="32" y="288">Spam</text>
+<circle cx="354" cy="282" r="9" fill="none" stroke="#c5c5c7" stroke-width="1.5"/>
+<line x1="32" y1="304" x2="374" y2="304" stroke="#e5e5ea"/>
+<text x="32" y="332">Content</text>
+<circle cx="354" cy="326" r="9" fill="#0a84ff"/><path d="M349 326 l4 4 l6 -7" fill="none" stroke="#fff" stroke-width="2"/>
+<line x1="32" y1="348" x2="374" y2="348" stroke="#e5e5ea"/>
+<text x="32" y="376">Other</text>
+<circle cx="354" cy="370" r="9" fill="none" stroke="#c5c5c7" stroke-width="1.5"/>
+<text x="32" y="424" font-size="13" fill="#6d6d72">COMMENT</text>
+<rect x="16" y="434" width="358" height="96" rx="12" fill="#fff"/>
+<text x="32" y="460" fill="#8e8e93">Comment (optional)</text>
+<text x="360" y="520" font-size="12" fill="#8e8e93" text-anchor="end">0 / 1000</text>
+<rect x="16" y="550" width="358" height="44" rx="12" fill="#fff"/>
+<text x="32" y="578">Also report to SimpleX Chat</text>
+<rect x="318" y="559" width="46" height="26" rx="13" fill="#e9e9eb"/><circle cx="331" cy="572" r="11" fill="#fff" stroke="#d1d1d6"/>
+<text x="32" y="614" font-size="13" fill="#6d6d72">Sent privately as a message via one-time connection,</text>
+<text x="32" y="631" font-size="13" fill="#6d6d72">using private message routing.</text>
+<rect x="16" y="660" width="358" height="50" rx="12" fill="#0a84ff"/>
+<text x="195" y="691" font-size="17" font-weight="600" fill="#fff" text-anchor="middle">Send report</text>
+</g>
+<g font-size="13" fill="#3a3a3a">
+<path d="M392 160 L406 160" stroke="#d9730d" stroke-width="1.2"/><circle cx="416" cy="160" r="9" fill="#d9730d"/><text x="416" y="164" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">1</text>
+<text x="432" y="148">The link the person joined through, prefilled and</text>
+<text x="432" y="165">read-only; the short link when the app has it (Q5).</text>
+<text x="432" y="182">The footer names the host that receives the request.</text>
+<path d="M392 326 L406 326" stroke="#d9730d" stroke-width="1.2"/><circle cx="416" cy="326" r="9" fill="#d9730d"/><text x="416" y="330" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">2</text>
+<text x="432" y="314">The page's reasons: Spam, Content, Other (Q9).</text>
+<text x="432" y="331">None is chosen at first; the button waits for one,</text>
+<text x="432" y="348">as the page's form requires a reason.</text>
+<path d="M392 482 L406 482" stroke="#d9730d" stroke-width="1.2"/><circle cx="416" cy="482" r="9" fill="#d9730d"/><text x="416" y="486" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">3</text>
+<text x="432" y="478">Up to 1000 characters, as the page allows.</text>
+<path d="M392 572 L406 572" stroke="#d9730d" stroke-width="1.2"/><circle cx="416" cy="572" r="9" fill="#d9730d"/><text x="416" y="576" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">4</text>
+<text x="432" y="560">Only for a server outside the preset operators (Q1, Q7).</text>
+<text x="432" y="577">Off by default. On: the report also goes to SimpleX Chat,</text>
+<text x="432" y="594">stating whether the operator received it.</text>
+<path d="M392 685 L406 685" stroke="#d9730d" stroke-width="1.2"/><circle cx="416" cy="685" r="9" fill="#d9730d"/><text x="416" y="689" font-size="11" font-weight="700" fill="#fff" text-anchor="middle">5</text>
+<text x="432" y="681">One button. It posts the form to the server's page</text>
+<text x="432" y="698">through the app's SOCKS proxy, when one is set,</text>
+<text x="432" y="715">and shows the outcome in an alert (Q6, Q9).</text>
+</g>
+</svg>
