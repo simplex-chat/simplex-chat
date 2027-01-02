@@ -1,3 +1,4 @@
+{-# LANGUAGE DataKinds #-}
 {-# LANGUAGE DeriveAnyClass #-}
 {-# LANGUAGE DuplicateRecordFields #-}
 {-# LANGUAGE ExplicitNamespaces #-}
@@ -27,7 +28,7 @@ import qualified Data.Aeson.Types as JT
 import qualified Data.ByteArray as BA
 import Data.ByteString (ByteString)
 import qualified Data.ByteString as B
-import Data.ByteString.Builder (Builder, byteString, lazyByteString)
+import Data.ByteString.Builder (Builder, lazyByteString)
 import qualified Data.ByteString.Lazy as LB
 import qualified Data.ByteString.Lazy.Internal as LB
 import qualified Data.ByteString.Short as SB
@@ -45,7 +46,8 @@ import Simplex.Chat.Types (BoolDef (..))
 import Simplex.FileTransfer.Description (FileDigest (..), mb)
 import Simplex.Messaging.Compression (limitDecompress')
 import qualified Simplex.Messaging.Crypto as C
-import Simplex.Messaging.Crypto.File (CryptoFile (..))
+import Simplex.Messaging.Crypto.File (CryptoFile (..), CryptoFileHandle)
+import qualified Simplex.Messaging.Crypto.File as CF
 import Simplex.Messaging.Crypto.Lazy (LazyByteString)
 import Simplex.Messaging.Encoding
 import Simplex.Messaging.Parsers (defaultJSON, dropPrefix, taggedObjectJSON, data SingleFieldJSONTag, data TaggedObjectJSONData, data TaggedObjectJSONTag)
@@ -153,11 +155,11 @@ remoteRecv c ms =
     RRChatEvent cEvt_ -> pure $ resultToEither <$> cEvt_
     r -> badResponse r
 
-remoteStoreFile :: RemoteHostClient -> FilePath -> FilePath -> ExceptT RemoteProtocolError IO FilePath
-remoteStoreFile c localPath fileName = do
-  (fileSize, fileDigest) <- getFileInfo localPath
-  let send h = sendRemoteCommand' c (Just (h, fileSize)) RCStoreFile {fileName, fileSize, fileDigest}
-  withFile localPath ReadMode send >>= \case
+remoteStoreFile :: RemoteHostClient -> CryptoFile -> FilePath -> ExceptT RemoteProtocolError IO FilePath
+remoteStoreFile c localFile fileName = do
+  (fileSize, fileDigest) <- getFileInfo localFile
+  let send h = liftIO $ runExceptT $ sendRemoteCommand' c (Just (h, fileSize)) RCStoreFile {fileName, fileSize, fileDigest}
+  liftError (const $ PRERemoteControl RCEDecrypt) (CF.withFile localFile ReadMode send) >>= liftEither >>= \case
     RRFileStored {filePath = filePath'} -> pure filePath'
     r -> badResponse r
 
@@ -171,12 +173,12 @@ remoteGetFile c destDir rf@RemoteFile {fileSource = CryptoFile {filePath}} =
     (_, _, r) -> badResponse r
 
 -- TODO validate there is no attachment in response
-sendRemoteCommand' :: RemoteHostClient -> Maybe (Handle, Word32) -> RemoteCommand -> ExceptT RemoteProtocolError IO RemoteResponse
+sendRemoteCommand' :: RemoteHostClient -> Maybe (CryptoFileHandle, Word32) -> RemoteCommand -> ExceptT RemoteProtocolError IO RemoteResponse
 sendRemoteCommand' c attachment_ rc = do
   (_, _, r) <- sendRemoteCommand c attachment_ rc
   pure r
 
-sendRemoteCommand :: RemoteHostClient -> Maybe (Handle, Word32) -> RemoteCommand -> ExceptT RemoteProtocolError IO (C.SbKeyNonce, Int -> IO ByteString, RemoteResponse)
+sendRemoteCommand :: RemoteHostClient -> Maybe (CryptoFileHandle, Word32) -> RemoteCommand -> ExceptT RemoteProtocolError IO (C.SbKeyNonce, Int -> IO ByteString, RemoteResponse)
 sendRemoteCommand RemoteHostClient {httpClient, hostEncoding, encryption} file_ cmd = do
   (corrId, cmdKN, sfKN) <- atomically $ getRemoteSndKeys encryption
   encCmd <- encryptEncodeHTTP2Body corrId cmdKN encryption $ J.encode cmd
@@ -259,7 +261,7 @@ encryptEncodeHTTP2Body corrId cmdKN RemoteCrypto {sessionCode, signatures, compr
   let s'
         | compression = LB.fromStrict $ Z1.compress 3 $ LB.toStrict s
         | otherwise = s
-  ct <- liftError PRERemoteControl $ RC.rcEncryptBody cmdKN $ LB.Chunk (smpEncode sessionCode) s'
+  ct <- liftError PRERemoteControl $ RC.rcEncryptBody cmdKN $ LB.Chunk (smpEncodeBytes sessionCode) s'
   let ctLen = encodeWord32 (fromIntegral $ LB.length ct)
       signed = LB.fromStrict (encodeWord32 corrId <> ctLen) <> ct
   sigs <- bodySignatures signed
@@ -271,10 +273,10 @@ encryptEncodeHTTP2Body corrId cmdKN RemoteCrypto {sessionCode, signatures, compr
         let hc = CH.hashUpdates (CH.hashInit @SHA512) (LB.toChunks signed)
             ssig = sign sessPrivKey hc
             idsig = sign idPrivKey $ CH.hashUpdate hc ssig
-        pure $ byteString $ smpEncode (ssig, idsig)
+        pure $ toBuilder $ smpEncode (ssig, idsig)
       _ -> pure mempty
-    sign :: C.PrivateKeyEd25519 -> CH.Context SHA512 -> ByteString
-    sign k = C.signatureBytes . C.sign' k . BA.convert . CH.hashFinalize
+    sign :: C.PrivateKeyEd25519 -> CH.Context SHA512 -> C.Signature 'C.Ed25519
+    sign k = C.sign' k . BA.convert . CH.hashFinalize
 
 maxCommandBodySize :: Int
 maxCommandBodySize = mb 64
@@ -315,7 +317,7 @@ parseDecryptHTTP2Body maxSize rc@RemoteCrypto {sessionCode, signatures, compress
         ssig <- getSig
         idsig <- getSig
         verifySig sessPubKey ssig hc
-        verifySig idPubKey idsig $ CH.hashUpdate hc $ C.signatureBytes ssig
+        verifySig idPubKey idsig $ CH.hashUpdate hc ssig
       _ -> pure ()
       where
         getSig = do

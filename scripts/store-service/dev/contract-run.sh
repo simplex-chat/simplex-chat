@@ -26,6 +26,7 @@ BADGES_URL="http://127.0.0.1:$BADGES_PORT"
 RUNNER_URL="http://127.0.0.1:$RUNNER_PORT"
 MOCK_URL="http://127.0.0.1:8099"
 PAGE_URL="http://127.0.0.1:5173"
+CARD_URL="http://127.0.0.1:5180"
 TERMS_URL="http://127.0.0.1:8098"
 STARTUP_SECONDS=120
 # The test suite's public issuer secret (issuerSecret in tests/Bots/StoreService/ConfigTests.hs), trusted
@@ -54,6 +55,7 @@ PROFILES="expects the profiles the mock makes up for its links; the service read
 MONERO="pays late in Monero, which the service credits only when BTCPay's Monero settled-confirmation threshold is 1 or more; the fake BTCPay's Monero fixture sets none"
 UNREGISTER="ends a registration with /control/unregister, which only the mock does; the service sets ended only in its hourly sweep or at a register check, which the run does not reach after an unregister"
 SALE="sets the sale's time, switch and testing token at /control/sale and closes waiting orders at /control/waiting-closed, which only the mock does; the service reads its sale from its ini at start"
+CARD_HELD="holds a card payment with /control/confirming, which the mock reports as paid in full; the service reports a card payment only once Stripe's intent has succeeded"
 
 EXCLUDED=(
   "the service's mode is at /api/config: open by default, codes once the mock takes codes only, the page the same in both" "$STATE"
@@ -150,10 +152,7 @@ EXCLUDED=(
   "a waiting order is paid another way on its page" "$SALE"
   "a presale order waits in the queue, and its payment opens on its page when the sale opens" "$SALE"
   "the page shows neither the count of waiting orders nor an order's place in the queue" "$SALE"
-  "in the presale the window holds the home down to its invest note, with the countdown on one line in a short window" "$SALE"
-  "when the sale opens, the countdown leaves the home, and the headline and the search stay in place" "$SALE"
-  "before the presale a search is by code only, and a testing link opens the sale for its tester at its time" "$SALE"
-  "the home is the countdown before the presale, and the search from it" "$SALE"
+  "Card payment not confirmed shows the name key once a payment is held, as Paying by card does" "$CARD_HELD"
 )
 
 RUN_DIR="$(mktemp -d "${TMPDIR:-/tmp}/names-contract-run.XXXXXX")"
@@ -198,7 +197,7 @@ answering() {
 # Another chain on the port would take the deployment, and the cases would read that chain.
 refuse_taken_ports() {
   local url
-  for url in "$RPC_URL" "$SERVICE_URL" "$BADGES_URL" "$RUNNER_URL" "$MOCK_URL" "$PAGE_URL" "$TERMS_URL"; do
+  for url in "$RPC_URL" "$SERVICE_URL" "$BADGES_URL" "$RUNNER_URL" "$MOCK_URL" "$PAGE_URL" "$CARD_URL" "$TERMS_URL"; do
     if curl -s -o /dev/null "$url"; then
       echo "something already answers on $url; stop it first" >&2
       exit 1
@@ -220,7 +219,7 @@ start_terms() {
 }
 
 build_site() {
-  (cd "$WEBAPP_DIR" && npx vite build --outDir "$RUN_DIR/names" --emptyOutDir --logLevel warn) > "$RUN_DIR/build.log" 2>&1
+  (cd "$WEBAPP_DIR" && npx vite build --mode devchain --outDir "$RUN_DIR/names" --emptyOutDir --logLevel warn) > "$RUN_DIR/build.log" 2>&1
 }
 
 deployed() {

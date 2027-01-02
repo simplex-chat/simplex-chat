@@ -35,6 +35,7 @@ import Data.List.NonEmpty (NonEmpty)
 import qualified Data.Aeson as J
 import qualified Data.Aeson.TH as JQ
 import qualified Data.Aeson.Types as JT
+import qualified Data.ByteString.Base64.URL as B64U
 import qualified Data.ByteString.Char8 as B
 import qualified Data.ByteString.Lazy as LB
 import Data.ByteString.Short (ShortByteString)
@@ -65,7 +66,7 @@ import Simplex.Chat.Store.Groups (getGroupOwners, getRelayPublishableGroups, upd
 import Simplex.Chat.Store.Messages (getGroupWebPreviewItems)
 import Simplex.Chat.Store.Shared (getGroupInfo)
 import Simplex.Chat.Types
-  ( B64UrlByteString,
+  ( B64UrlByteString (..),
     GroupInfo (..),
     GroupMember (..),
     GroupProfile (..),
@@ -82,7 +83,6 @@ import Simplex.Chat.Types
 import Simplex.Chat.Types.Shared (GroupMemberRole)
 import Simplex.Messaging.Agent.Store.Common (withTransaction)
 import qualified Simplex.Messaging.Crypto.Lazy as LC
-import Simplex.Messaging.Encoding.String (strEncode)
 import Simplex.Messaging.Util (catchOwn, catchOwn', eitherToMaybe, safeDecodeUtf8, tshow)
 import Simplex.Messaging.Parsers (defaultJSON)
 import Simplex.Messaging.TMap (TMap)
@@ -460,7 +460,7 @@ removeStaleFiles dir activeFiles = do
       logError $ "web preview: error removing stale file " <> T.pack f <> ": " <> tshow e
 
 publicGroupIdFileName :: B64UrlByteString -> String
-publicGroupIdFileName = B.unpack . strEncode
+publicGroupIdFileName (B64UrlByteString s) = B.unpack $ B64U.encode s
 
 hasPublicGroup :: GroupInfo -> Bool
 hasPublicGroup GroupInfo {groupProfile = GroupProfile {publicGroup}} = isJust publicGroup

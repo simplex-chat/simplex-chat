@@ -4,9 +4,7 @@ services:
   relay:
     build:
       context: .
-      args:
-        CHAT_REF: ${CHAT_REF:-88df79d1e26921c7d1835fc8484fade596356fb6}
-    image: chat-relay:latest                 # set your image/registry name
+    image: chat-relay:latest                 # set your image/registry name in docker-compose.override.yml
     container_name: chat-relay
     depends_on:
       db:
@@ -60,7 +58,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
-    # Tuning for ~5 GB RAM / 4 cores. Match to the actual server.
+    # Tuning for ~5 GB RAM / 4 cores. Match to the actual server in docker-compose.override.yml.
     command:
       - postgres
       - --max_connections=100

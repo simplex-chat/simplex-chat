@@ -355,7 +355,7 @@ testAgentCfgVPrev =
 testAgentCfgV1 :: AgentConfig
 testAgentCfgV1 =
   testAgentCfg
-    { smpClientVRange = v1Range,
+    { smpClientVRange = versionToRange (Version 3),
       smpAgentVRange = versionToRange (Version 6),
       e2eEncryptVRange = versionToRange(Version 3),
       smpCfg = (smpCfg testAgentCfg) {serverVRange = versionToRange minClientSMPRelayVersion}
@@ -380,9 +380,6 @@ prevRange vr = vr {maxVersion = max (minVersion vr) (prevVersion $ maxVersion vr
 
 nextRange :: VersionRange v -> VersionRange v
 nextRange vr = vr {maxVersion = max (minVersion vr) (nextVersion $ maxVersion vr)}
-
-v1Range :: VersionRange v
-v1Range = mkVersionRange (Version 1) (Version 1)
 
 prevVersion :: Version v -> Version v
 prevVersion (Version v) = Version (v - 1)
@@ -700,6 +697,7 @@ smpServerCfg p =
       controlPortUserAuth = Nothing,
       controlPortAdminAuth = Nothing,
       dailyBlockQueueQuota = 20,
+      acceptReports = True,
       messageExpiration = Just defaultMessageExpiration,
       expireMessagesOnStart = False,
       expireMessagesOnSend = False,

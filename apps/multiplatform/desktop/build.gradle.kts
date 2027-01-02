@@ -44,6 +44,9 @@ compose {
       if (os.contains("mac")) {
         jvmArgs += "--add-exports=java.desktop/com.apple.eawt.event=ALL-UNNAMED"
       }
+      if (os.contains("win")) {
+        jvmArgs += "-Djna.boot.library.path=\$APPDIR/resources"
+      }
       nativeDistributions {
         copyright = "(c) 2020-2026 SimpleX Chat"
         // For debugging via VisualVM
@@ -132,6 +135,9 @@ compose {
         val split = adjustedVersion.split(".")
         adjustedVersion = split[0] + "." + (split.getOrNull(1) ?: "0") + "." + (split.getOrNull(2) ?: "0")
         version = adjustedVersion
+        if (System.getenv("SIMPLEX_INTERNAL_RELEASE") == "true") {
+          windows.msiPackageVersion = split[0] + "." + (split.getOrNull(1) ?: "0") + "." + rootProject.extra["desktop.version_code"]
+        }
       }
     }
   }
@@ -182,6 +188,23 @@ tasks.named("compileKotlinJvm") {
   dependsOn("cmakeBuildAndCopy")
 }
 tasks.withType<AbstractJPackageTask>().configureEach {
+  val windowsHost = System.getProperty("os.name", "generic").toDefaultLowerCase().contains("win")
+  if (windowsHost && targetFormat == TargetFormat.AppImage) {
+    doLast {
+      exec {
+        commandLine(
+          "powershell", "-NoProfile", "-ExecutionPolicy", "Bypass",
+          "-File", project.file("../../../scripts/desktop/set-launcher-utf8-code-page-windows.ps1"),
+          destinationDir.get().dir(packageName.get()).file("${packageName.get()}.exe").asFile
+        )
+      }
+    }
+  }
+  if (windowsHost && (targetFormat == TargetFormat.Msi || targetFormat == TargetFormat.Exe)) {
+    val distributable = tasks.named<AbstractJPackageTask>(if (name.contains("Release")) "createReleaseDistributable" else "createDistributable")
+    dependsOn(distributable)
+    appImage.set(distributable.flatMap { it.destinationDir.dir(it.packageName) })
+  }
   if (targetFormat == TargetFormat.Msi) {
     doLast {
       exec {
@@ -237,6 +260,18 @@ afterEvaluate {
         }
         includeEmptyDirs = false
         duplicatesStrategy = DuplicatesStrategy.INCLUDE
+      }
+      if (System.getProperty("os.name", "generic").toDefaultLowerCase().contains("win")) {
+        copy {
+          from(zipTree(configurations.getByName("jvmRuntimeClasspath").single { Regex("jna-[0-9.]+\\.jar").matches(it.name) }))
+          into("../build/links/windows-x64")
+          include("com/sun/jna/win32-x86-64/jnidispatch.dll")
+          eachFile {
+            path = name
+          }
+          includeEmptyDirs = false
+          duplicatesStrategy = DuplicatesStrategy.INCLUDE
+        }
       }
       copy {
         from("${project(":desktop").buildDir}/cmake/main/mac-x86_64")
