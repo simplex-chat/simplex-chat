@@ -464,7 +464,7 @@ Path prefix: `common/src/desktopMain/kotlin/chat/simplex/common/`
 | `views/chatlist/UserPicker.desktop.kt` | PC19 | Low | Desktop profile picker |
 | `views/database/DatabaseView.desktop.kt` | PC23, PC26 | Low | Desktop database view extensions |
 | `views/database/DatabaseEncryptionView.desktop.kt` | PC23 | Low | Desktop encryption view extensions |
-| `views/helpers/AppUpdater.kt` | — | Low | Desktop auto-update checker and installer |
+| `views/helpers/AppUpdater.desktop.kt` | — | Low | Desktop auto-update checker and installer |
 | `views/helpers/OkHttpProgressListener.kt` | — | Low | Download progress tracking for updates |
 | `views/helpers/LocalAuthentication.desktop.kt` | PC22 | Low | Desktop passcode-only auth (no biometrics) |
 | `views/helpers/ChooseAttachmentView.desktop.kt` | PC10 | Low | Desktop file chooser dialog |

@@ -8,127 +8,20 @@ import androidx.compose.material.Text
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
-import chat.simplex.common.BuildConfigCommon
 import chat.simplex.common.model.ChatController.appPrefs
-import chat.simplex.common.model.ChatController.getNetCfg
-import chat.simplex.common.model.json
 import chat.simplex.common.platform.*
 import chat.simplex.common.reloadUiOrAlert
-import chat.simplex.common.ui.theme.WarningOrange
-import chat.simplex.common.views.onboarding.ReadMoreButton
 import chat.simplex.res.*
 import kotlinx.coroutines.*
-import kotlinx.serialization.SerialName
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.Transient
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.Closeable
 import java.io.File
-import java.net.InetSocketAddress
-import java.net.Proxy
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.deleteRecursively
 import kotlin.math.min
 import kotlin.system.exitProcess
-
-data class SemVer(
-  val major: Int,
-  val minor: Int,
-  val patch: Int,
-  val preRelease: String? = null,
-  val buildNumber: Int? = null,
-): Comparable<SemVer?> {
-
-  val isNotStable: Boolean = preRelease != null
-
-  override fun compareTo(other: SemVer?): Int {
-    if (other == null) return 1
-    return when {
-      major != other.major -> major.compareTo(other.major)
-      minor != other.minor -> minor.compareTo(other.minor)
-      patch != other.patch -> patch.compareTo(other.patch)
-      preRelease != null && other.preRelease != null -> {
-        val pr = preRelease.compareTo(other.preRelease, ignoreCase = true)
-        when {
-          pr != 0 -> pr
-          buildNumber != null && other.buildNumber != null -> buildNumber.compareTo(other.buildNumber)
-          buildNumber != null -> -1
-          other.buildNumber != null -> 1
-          else -> 0
-        }
-      }
-      preRelease != null -> -1
-      other.preRelease != null -> 1
-      else -> 0
-    }
-  }
-
-  companion object {
-    private val regex = Regex("^(\\d+)\\.(\\d+)\\.(\\d+)(?:-([A-Za-z]+)\\.(\\d+))?\$")
-    fun from(tagName: String): SemVer? {
-      val trimmed = tagName.trimStart { it == 'v' }
-      val redacted = when {
-        trimmed.contains('-') && trimmed.substringBefore('-').count { it == '.' } == 1 -> "${trimmed.substringBefore('-')}.0-${trimmed.substringAfter('-')}"
-        trimmed.substringBefore('-').count { it == '.' } == 1 -> "${trimmed}.0"
-        else -> trimmed
-      }
-      val group = regex.matchEntire(redacted)?.groups
-      return if (group != null) {
-        SemVer(
-          major = group[1]?.value?.toIntOrNull() ?: return null,
-          minor = group[2]?.value?.toIntOrNull() ?: return null,
-          patch = group[3]?.value?.toIntOrNull() ?: return null,
-          preRelease = group[4]?.value,
-          buildNumber = group[5]?.value?.toIntOrNull(),
-        )
-      } else {
-        null
-      }
-    }
-
-    fun fromCurrentVersionName(): SemVer? {
-      val currentVersionName = if (appPlatform.isAndroid) BuildConfigCommon.ANDROID_VERSION_NAME else BuildConfigCommon.DESKTOP_VERSION_NAME
-      return from(currentVersionName)
-    }
-  }
-}
-
-@Serializable
-data class GitHubRelease(
-  @SerialName("tag_name")
-  val tagName: String,
-  @SerialName("html_url")
-  val htmlUrl: String,
-  val name: String,
-  val draft: Boolean,
-  @SerialName("prerelease")
-  private val preRelease: Boolean,
-  val body: String,
-  @SerialName("published_at")
-  val publishedAt: String,
-  val assets: List<GitHubAsset>
-) {
-  @Transient
-  val semVer: SemVer? = SemVer.from(tagName)
-
-  @Transient
-  val buildNumber: Int? = tagName.substringAfterLast('-', "").toIntOrNull()
-
-  val isConsideredBeta: Boolean = preRelease || semVer == null || semVer.isNotStable
-}
-
-@Serializable
-data class GitHubAsset(
-  @SerialName("browser_download_url")
-  val browserDownloadUrl: String,
-  val name: String,
-  val size: Long,
-
-  val isAppImage: Boolean = name.lowercase().contains(".appimage")
-)
 
 fun showAppUpdateNotice() {
   AlertManager.shared.showAlertDialogButtonsColumn(
@@ -163,142 +56,82 @@ fun showAppUpdateNotice() {
   )
 }
 
-private var updateCheckerJob: Job = Job()
-fun stopUpdateChecker() = updateCheckerJob.cancel()
-fun setupUpdateChecker() = withLongRunningApi {
-  updateCheckerJob.cancel()
-  if (appPrefs.appUpdateChannel.get() != AppUpdatesChannel.INTERNAL) {
-    try {
-      removeUiUpdates()
-    } catch (e: Exception) {
-      Log.e(TAG, "UI updates not removed: ${e.stackTraceToString()}")
-    }
-  }
-  if (appPrefs.appUpdateChannel.get() == AppUpdatesChannel.DISABLED) {
-    return@withLongRunningApi
-  }
-  checkForUpdate()
-  createUpdateJob()
-}
-
-private fun createUpdateJob() {
-  updateCheckerJob = withLongRunningApi {
-    delay(24 * 60 * 60 * 1000)
-    checkForUpdate()
-    createUpdateJob()
-  }
-}
-
-
-private const val RELEASES_REPO = "simplex-chat/simplex-chat"
-private const val INTERNAL_BUILDS_REPO = "simplex-chat/simplex-chat-test"
-internal var gitHubApiUrl = "https://api.github.com"
-
-fun checkForUpdate() {
-  Log.d(TAG, "Checking for update")
+actual fun removeAlphaUiUpdates() {
   try {
-    val channel = appPrefs.appUpdateChannel.get()
-    val release = when (channel) {
-      AppUpdatesChannel.STABLE -> chooseStableRelease(installedSemVer() ?: return, getGitHubReleases(RELEASES_REPO))
-      AppUpdatesChannel.BETA -> chooseBetaRelease(installedSemVer() ?: return, getGitHubReleases(RELEASES_REPO))
-      AppUpdatesChannel.INTERNAL -> chooseInternalRelease(BuildConfigCommon.DESKTOP_VERSION_CODE, getGitHubReleases(INTERNAL_BUILDS_REPO))
-      AppUpdatesChannel.DISABLED -> return
-    }
+    removeUiUpdates()
+  } catch (e: Exception) {
+    Log.e(TAG, "UI updates not removed: ${e.stackTraceToString()}")
+  }
+}
 
-    if (release == null || release.tagName == appPrefs.appSkippedUpdate.get()) {
-      Log.d(TAG, "Skipping update because of the same version or skipped version")
-      return
-    }
-    val uiUpdate = if (channel == AppUpdatesChannel.INTERNAL) uiUpdateOffer(release) else null
-    if (uiUpdate is UiUpdateOffer.Staged) {
-      whenChatRuns { if (appPrefs.appUpdateChannel.get() == channel) showUiUpdateStagedAlert() }
-      return
-    }
-    val assets = chooseGitHubReleaseAssets(release)
-    // No need to show an alert if no suitable packages were found. But for Flatpak users it's useful to see release notes anyway
-    if (assets.isEmpty() && uiUpdate == null && !isRunningFromFlatpak()) {
-      Log.d(TAG, "No assets to download for current system")
-      return
-    }
-    val lines = ArrayList<String>()
-    for (line in release.body.lines()) {
-      if (line == "Commits:") break
-      lines.add(line)
-    }
-    val text = lines.joinToString("\n")
-    if (appPrefs.appUpdateChannel.get() != channel) return
-    fun showUpdateAlert(uiDownload: UiUpdateOffer.Download?) {
-      AlertManager.shared.showAlertDialogButtonsColumn(
-        generalGetString(MR.strings.app_check_for_updates_update_available).format(release.name),
-        text = text,
-        textAlign = TextAlign.Start,
-        dismissible = false,
-        belowTextContent = {
-          ReadMoreButton(release.htmlUrl)
-        },
-        buttons = {
-          Column {
-            if (uiDownload != null) {
-              SectionItemView({
-                AlertManager.shared.hideAlert()
-                withLongRunningApi {
-                  withContext(Dispatchers.Main) {
-                    showToast(generalGetString(MR.strings.app_check_for_updates_download_started))
-                  }
-                  val staged = uiDownload.downloadAndStage()
-                  if (appPrefs.appUpdateChannel.get() != channel) {
-                    removeUiUpdates()
-                    return@withLongRunningApi
-                  }
-                  if (staged) whenChatRuns { showUiUpdateStagedAlert() } else showUpdateAlert(null)
-                }
-              }) {
-                Text(
-                  generalGetString(MR.strings.app_check_for_updates_button_download_ui).format(formatBytes(uiDownload.asset.size)),
-                  Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary
-                )
-              }
-            }
-            for (asset in assets) {
-              SectionItemView({
-                AlertManager.shared.hideAlert()
-                chatModel.updatingProgress.value = 0f
-                withLongRunningApi {
-                  try {
-                    downloadAsset(asset)
-                  } finally {
-                    chatModel.updatingProgress.value = null
-                  }
-                }
-              }) {
-                Text(
-                  generalGetString(MR.strings.app_check_for_updates_button_download).format(
-                    if (asset.name.length > 34) "…" + asset.name.substringAfter("simplex-desktop-") else asset.name,
-                    formatBytes(asset.size)), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary
-                )
-              }
-            }
-
-            SectionItemView({
-              AlertManager.shared.hideAlert()
-              skipRelease(release)
-            }) {
-              Text(generalGetString(MR.strings.app_check_for_updates_button_skip), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = WarningOrange)
-            }
-
-            SectionItemView({
-              AlertManager.shared.hideAlert()
-            }) {
-              Text(generalGetString(MR.strings.app_check_for_updates_button_remind_later), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary)
-            }
-          }
-        }
-      )
-    }
-    showUpdateAlert(uiUpdate as? UiUpdateOffer.Download)
+actual fun checkForUpdate() {
+  try {
+    val channel = updateCheckChannel() ?: return
+    val release = channelRelease(channel)
+    if (!shouldOffer(channel, release?.tagName) || release == null) return
+    offerDesktopRelease(channel, release)
   } catch (e: Exception) {
     Log.e(TAG, "Failed to get the latest release: ${e.stackTraceToString()}")
   }
+}
+
+private fun offerDesktopRelease(channel: AppUpdatesChannel, release: GitHubRelease) {
+  val uiUpdate = if (channel == AppUpdatesChannel.INTERNAL) uiUpdateOffer(release) else null
+  if (uiUpdate is UiUpdateOffer.Staged) {
+    whenChatRuns { if (appPrefs.appUpdateChannel.get() == channel) showUiUpdateStagedAlert() }
+    return
+  }
+  val assets = chooseGitHubReleaseAssets(release)
+  // No need to show an alert if no suitable packages were found. But for Flatpak users it's useful to see release notes anyway
+  if (assets.isEmpty() && uiUpdate == null && !isRunningFromFlatpak()) {
+    Log.d(TAG, "No assets to download for current system")
+    return
+  }
+  fun showUpdateAlert(uiDownload: UiUpdateOffer.Download?) {
+    showReleaseAlert(updateTitle(release.name), release.body, release.htmlUrl, release.tagName) {
+      if (uiDownload != null) {
+        SectionItemView({
+          AlertManager.shared.hideAlert()
+          withLongRunningApi {
+            withContext(Dispatchers.Main) {
+              showToast(generalGetString(MR.strings.app_check_for_updates_download_started))
+            }
+            val staged = uiDownload.downloadAndStage()
+            if (appPrefs.appUpdateChannel.get() != channel) {
+              removeUiUpdates()
+              return@withLongRunningApi
+            }
+            if (staged) whenChatRuns { showUiUpdateStagedAlert() } else showUpdateAlert(null)
+          }
+        }) {
+          Text(
+            generalGetString(MR.strings.app_check_for_updates_button_download_ui).format(formatBytes(uiDownload.asset.size)),
+            Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary
+          )
+        }
+      }
+      for (asset in assets) {
+        SectionItemView({
+          AlertManager.shared.hideAlert()
+          chatModel.updatingProgress.value = 0f
+          withLongRunningApi {
+            try {
+              downloadAsset(asset)
+            } finally {
+              chatModel.updatingProgress.value = null
+            }
+          }
+        }) {
+          Text(
+            generalGetString(MR.strings.app_check_for_updates_button_download).format(
+              if (asset.name.length > 34) "…" + asset.name.substringAfter("simplex-desktop-") else asset.name,
+              formatBytes(asset.size)), Modifier.fillMaxWidth(), textAlign = TextAlign.Center, color = MaterialTheme.colors.primary
+          )
+        }
+      }
+    }
+  }
+  showUpdateAlert(uiUpdate as? UiUpdateOffer.Download)
 }
 
 private fun whenChatRuns(show: () -> Unit) {
@@ -312,50 +145,6 @@ private fun whenChatRuns(show: () -> Unit) {
   }
 }
 
-private fun installedSemVer(): SemVer? {
-  val currentSemVer = SemVer.fromCurrentVersionName()
-  if (currentSemVer == null) {
-    Log.e(TAG, "Current SemVer cannot be parsed")
-  }
-  return currentSemVer
-}
-
-internal fun chooseStableRelease(installed: SemVer, releases: List<GitHubRelease>): GitHubRelease? =
-  releases.firstOrNull { r -> !r.isConsideredBeta && installed < r.semVer }
-
-internal fun chooseBetaRelease(installed: SemVer, releases: List<GitHubRelease>): GitHubRelease? =
-  releases.firstOrNull { r -> installed < r.semVer }
-
-internal fun chooseInternalRelease(installedCode: Int, releases: List<GitHubRelease>): GitHubRelease? =
-  releases
-    .mapNotNull { r -> r.buildNumber?.let { code -> r to code } }
-    .filter { (_, code) -> code > installedCode }
-    .maxByOrNull { (_, code) -> code }
-    ?.first
-
-private fun getGitHubReleases(repo: String): List<GitHubRelease> {
-  val request = Request.Builder().url("$gitHubApiUrl/repos/$repo/releases").addHeader("User-agent", "curl").build()
-  val releases = setupHttpClient().newCall(request).execute().use { response -> json.decodeFromString<List<GitHubRelease>>(response.body!!.string()) }
-  return releases.filter { r -> !r.draft }
-}
-
-private fun setupHttpClient(): OkHttpClient {
-  val netCfg = getNetCfg()
-  var proxy: Proxy? = null
-  if (netCfg.useSocksProxy && netCfg.socksProxy != null) {
-    val hostname = netCfg.socksProxy.substringBefore(":").ifEmpty { "localhost" }
-    val port = netCfg.socksProxy.substringAfter(":").toIntOrNull()
-    if (port != null) {
-      proxy = Proxy(Proxy.Type.SOCKS, InetSocketAddress(hostname, port))
-    }
-  }
-  return OkHttpClient.Builder().proxy(proxy).followRedirects(true).build()
-}
-
-private fun skipRelease(release: GitHubRelease) {
-  appPrefs.appSkippedUpdate.set(release.tagName)
-}
-
 private suspend fun downloadAsset(asset: GitHubAsset) {
   withContext(Dispatchers.Main) {
     showToast(generalGetString(MR.strings.app_check_for_updates_download_started))
@@ -367,7 +156,8 @@ private suspend fun downloadAsset(asset: GitHubAsset) {
       }
     }
   }
-  val client = setupHttpClient().newBuilder()
+  val settings = proxySettings()
+  val client = setupHttpClient(settings).newBuilder()
     .addNetworkInterceptor { chain ->
       val originalResponse = chain.proceed(chain.request())
       val body = originalResponse.body
@@ -388,7 +178,7 @@ private suspend fun downloadAsset(asset: GitHubAsset) {
         showToast(generalGetString(MR.strings.app_check_for_updates_canceled))
       }
     }
-    call.execute().use { response ->
+    executeThroughProxy(call, settings).use { response ->
       response.body?.use { body ->
         body.byteStream().use { stream ->
           val newFile = File(tmpDir, asset.name)
@@ -654,7 +444,7 @@ private fun UiUpdateOffer.Download.downloadAndStage(): Boolean {
     val zip = File(tmpDir, asset.name)
     try {
       val request = Request.Builder().url(asset.browserDownloadUrl).addHeader("User-agent", "curl").build()
-      val downloaded = setupHttpClient().newCall(request).execute().use { response ->
+      val downloaded = executeThroughProxy(request).use { response ->
         val body = response.body
         response.isSuccessful && body != null && zip.outputStream().use { copyLimited(body.byteStream(), it, asset.size) } != null
       }

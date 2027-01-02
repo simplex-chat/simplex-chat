@@ -77,6 +77,7 @@ class SimplexApp: Application(), LifecycleEventObserver {
     initMultiplatform()
     reconfigureBroadcastReceivers()
     runMigrations()
+    resumeUpdateChecker()
     tmpDir.deleteRecursively()
     tmpDir.mkdir()
     deleteOldChatArchive()
@@ -348,6 +349,8 @@ class SimplexApp: Application(), LifecycleEventObserver {
       override fun androidIsXiaomiDevice(): Boolean = setOf("xiaomi", "redmi", "poco").contains(Build.BRAND.lowercase())
 
       override fun androidLoadPlayStoreCountry() = loadPlayStoreCountry()
+
+      override fun androidPlayUpdateVersionCode(): Int? = playUpdateVersionCode()
 
       override val androidHasPlatformStore: Boolean get() = hasPlatformStore
 

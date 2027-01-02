@@ -160,6 +160,7 @@ gradle.taskGraph.whenReady {
 dependencies {
     implementation(project(":common"))
     "googleImplementation"("com.android.billingclient:billing:9.1.0")
+    "googleImplementation"("com.google.android.play:app-update:2.1.0")
     implementation("androidx.core:core-ktx:1.13.1")
     //implementation("androidx.compose.ui:ui:${rootProject.extra["compose.version"] as String}")
     //implementation("androidx.compose.material:material:$compose_version")

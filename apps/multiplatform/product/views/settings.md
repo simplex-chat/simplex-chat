@@ -17,7 +17,7 @@ Configure all aspects of app behavior including notifications, network/servers, 
 
 | Aspect | Android | Desktop |
 |---|---|---|
-| App section | Device settings, app version | App updates (`AppUpdater`), device settings, app version |
+| App section | App updates (`AppUpdater`) for a build signed with a key of `AppSource`, device settings, app version | App updates (`AppUpdater`), device settings, app version |
 | Notifications | Full notification mode selection (instant/periodic/off) | Notification settings |
 | Use from desktop/mobile | "Use from desktop" option in UserPicker | "Link a mobile" / "Linked mobiles" option in UserPicker |
 | Database migration | "Migrate to another device" with auth | Same |
@@ -139,6 +139,7 @@ Platform-specific section (expect/actual composable):
 | Row | Description |
 |---|---|
 | App updates (Desktop) | App update checker and installer: Disabled, Stable, Beta, and Alpha (releases of simplex-chat/simplex-chat-test tagged `<version>-<build number>`, offered when the build number is greater than the installed one) while alpha builds are allowed |
+| App updates (Android) | Disabled, Stable, Beta and Alpha. The signing certificate of the installed app (`AppSource`) sets what is checked and the link offered: test APKs, Alpha, the APK of the app's processor; Play internal app sharing, Alpha, the release's Play link; GitHub and SimpleX F-Droid APKs, Stable and Beta of simplex-chat/simplex-chat, the APK of the app's processor; on installs from Google Play and F-Droid.org, Disabled, the store in place of Stable, and Alpha are listed, and the store is checked by Google Play's in-app update library (google flavor) or F-Droid's package API, with the store's page offered. A line under the row says where updates are checked. Alpha on a release build, or Stable or Beta on an alpha build, is refused with the steps to reinstall the app from a link. At a process start, a check is made only 24 hours after the last check or "Remind later" |
 | Developer tools | Toggle developer mode |
 | Storage (developer options) | Opens `StorageView`: size of each top-level entry in the app's data, config and temp folders |
 | Allow alpha builds (Desktop, developer options) | Adds Alpha to the app update channels; turned off while Alpha is selected, sets the channel to Stable. Developer tools turned off hide the toggle and leave the toggle and the channel as they are |

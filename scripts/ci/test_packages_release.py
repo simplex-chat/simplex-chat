@@ -644,6 +644,10 @@ class ChangesTest(GitRepoTest):
         self.assertEqual(self.builds("apps/multiplatform/common/src/desktopTest/kotlin/chat/simplex/app/AppUpdaterTest.kt"), {"kotlin"})
         self.assertEqual(self.values["scopes"], "internal-release")
 
+    def test_app_updater_change_builds_kotlin_and_tests_the_internal_release_scope(self):
+        self.assertEqual(self.builds("apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/views/helpers/AppUpdater.kt"), {"kotlin"})
+        self.assertEqual(self.values["scopes"], "internal-release")
+
     def test_core_badge_or_payment_change_builds_the_core_and_tests_the_store_service(self):
         self.assertEqual(self.builds("src/Simplex/Chat/Badges.hs", "src/Simplex/Chat/PaymentService/Types.hs"), {"haskell", "store-service"})
 

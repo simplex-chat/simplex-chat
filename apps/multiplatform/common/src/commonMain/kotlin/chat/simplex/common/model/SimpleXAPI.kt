@@ -217,6 +217,7 @@ class AppPreferences {
   val appLanguage = mkStrPreference(SHARED_PREFS_APP_LANGUAGE, null)
   val appUpdateChannel = mkEnumPreference(SHARED_PREFS_APP_UPDATE_CHANNEL, AppUpdatesChannel.DISABLED) { AppUpdatesChannel.entries.firstOrNull { it.name == this } }
   val appSkippedUpdate = mkStrPreference(SHARED_PREFS_APP_SKIPPED_UPDATE, "")
+  val appUpdateCheckedAt = mkDatePreference(SHARED_PREFS_APP_UPDATE_CHECKED_AT, null)
   val appUpdateNoticeShown = mkBoolPreference(SHARED_PREFS_APP_UPDATE_NOTICE_SHOWN, false)
   val allowInternalBuilds = mkBoolPreference(SHARED_PREFS_ALLOW_INTERNAL_BUILDS, false)
 
@@ -457,6 +458,7 @@ class AppPreferences {
     private const val SHARED_PREFS_APP_LANGUAGE = "AppLanguage"
     private const val SHARED_PREFS_APP_UPDATE_CHANNEL = "AppUpdateChannel"
     private const val SHARED_PREFS_APP_SKIPPED_UPDATE = "AppSkippedUpdate"
+    private const val SHARED_PREFS_APP_UPDATE_CHECKED_AT = "AppUpdateCheckedAt"
     private const val SHARED_PREFS_APP_UPDATE_NOTICE_SHOWN = "AppUpdateNoticeShown"
     private const val SHARED_PREFS_ALLOW_INTERNAL_BUILDS = "AllowInternalBuilds"
     private const val SHARED_PREFS_ONBOARDING_STAGE = "OnboardingStage"

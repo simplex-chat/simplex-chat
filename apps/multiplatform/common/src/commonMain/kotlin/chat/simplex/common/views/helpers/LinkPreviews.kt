@@ -17,7 +17,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import chat.simplex.common.model.ChatController.appPrefs
 import chat.simplex.common.model.LinkPreview
-import chat.simplex.common.model.NetworkProxyAuth
 import chat.simplex.common.platform.*
 import chat.simplex.common.ui.theme.*
 import chat.simplex.common.views.chat.chatViewScrollState
@@ -32,11 +31,8 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.jsoup.Jsoup
 import java.net.Authenticator
-import java.net.InetSocketAddress
-import java.net.PasswordAuthentication
 import java.net.Proxy
 import java.net.URL
-import java.util.UUID
 
 private const val OG_SELECT_QUERY = "meta[property^=og:]"
 private const val ICON_SELECT_QUERY = "link[rel^=icon],link[rel^=apple-touch-icon],link[rel^=shortcut icon]"
@@ -45,50 +41,18 @@ private val IMAGE_SUFFIXES = listOf(".jpg", ".png", ".ico", ".webp", ".gif")
 // Authenticator.setDefault is process-global. The mutex serializes preview fetches
 // so concurrent calls cannot clobber each other's authenticator, and so the
 // snapshot/restore in getLinkPreview is race-free.
-private val previewMutex = Mutex()
+internal val proxyAuthenticatorMutex = Mutex()
 
 suspend fun getLinkPreview(url: String): LinkPreview? {
   return withContext(Dispatchers.IO) {
-    previewMutex.withLock {
+    proxyAuthenticatorMutex.withLock {
       try {
         try {
           val title: String?
           val u = kotlin.runCatching { URL(url) }.getOrNull() ?: return@withLock null
-          val useSocksProxy = appPrefs.networkUseSocksProxy.get()
-          val proxy: Proxy?
-          if (useSocksProxy) {
-            val networkProxy = appPrefs.networkProxy.get()
-            proxy = Proxy(Proxy.Type.SOCKS, InetSocketAddress(networkProxy.host, networkProxy.port))
-            val (authUser, authPass) = when (networkProxy.auth) {
-              NetworkProxyAuth.USERNAME ->
-                if (networkProxy.username.isNotEmpty() && networkProxy.password.isNotEmpty())
-                  networkProxy.username to networkProxy.password
-                else
-                  null to null
-              // Per-call random credentials drive Tor-style stream isolation: each
-              // preview gets its own circuit, and previews don't share a circuit
-              // with other unauthenticated traffic on the proxy.
-              NetworkProxyAuth.ISOLATE ->
-                UUID.randomUUID().toString() to UUID.randomUUID().toString()
-            }
-            if (authUser != null && authPass != null) {
-              Authenticator.setDefault(object : Authenticator() {
-                override fun getPasswordAuthentication(): PasswordAuthentication? =
-                  // Only respond when the SOCKS proxy itself challenges. A destination
-                  // server returning 401 also triggers RequestorType.SERVER; without
-                  // this gate, the JDK's auto-retry would post our SOCKS credentials
-                  // in an Authorization header to the destination.
-                  if (requestingHost == networkProxy.host && requestingPort == networkProxy.port)
-                    PasswordAuthentication(authUser, authPass.toCharArray())
-                  else null
-              })
-            } else {
-              Authenticator.setDefault(null)
-            }
-          } else {
-            proxy = null
-            Authenticator.setDefault(null)
-          }
+          val settings = proxySettings()
+          val proxy = settings?.let(::socksProxy)
+          Authenticator.setDefault(settings?.let(::proxyAuthenticator))
           var imageUri = when {
             IMAGE_SUFFIXES.any { u.path.lowercase().endsWith(it) } -> {
               title = u.path.substringAfterLast("/")

@@ -198,6 +198,18 @@ private val previewScenes = listOf(
   SnapshotScene("SetSimplexNameView.PreviewSetSimplexDomainViewNoName") { PreviewSetSimplexDomainViewNoName() },
   SnapshotScene("AdvancedNetworkSettings.PreviewAdvancedNetworkSettingsLayout") { PreviewAdvancedNetworkSettingsLayout() },
   SnapshotScene("NetworkAndServers.PreviewNetworkAndServersLayout") { PreviewNetworkAndServersLayout() },
+  SnapshotScene("AppUpdater.PreviewUpdateChannelSettingsOfGitHubInstalls") { PreviewUpdateChannelSettingsOfGitHubInstalls() },
+  SnapshotScene("AppUpdater.PreviewUpdateChannelSettingsOfStoreInstalls") { PreviewUpdateChannelSettingsOfStoreInstalls() },
+  SnapshotScene("AppUpdater.PreviewUpdateChannelChoicesOfGitHubInstalls") { PreviewUpdateChannelChoicesOfGitHubInstalls() },
+  SnapshotScene("AppUpdater.PreviewUpdateChannelChoicesOfStoreInstalls") { PreviewUpdateChannelChoicesOfStoreInstalls() },
+  SnapshotScene("AppUpdater.PreviewReinstallAlert") { PreviewReinstallAlert() },
+  SnapshotScene("AppUpdater.PreviewReinstallAlertForStable") { PreviewReinstallAlertForStable() },
+  SnapshotScene("AppUpdater.PreviewReinstallAlertForBeta") { PreviewReinstallAlertForBeta() },
+  SnapshotScene("AppUpdater.PreviewUpdateAlertOfApkInstall") { PreviewUpdateAlertOfApkInstall() },
+  SnapshotScene("AppUpdater.PreviewUpdateAlertOfReleaseApkInstall") { PreviewUpdateAlertOfReleaseApkInstall() },
+  SnapshotScene("AppUpdater.PreviewUpdateAlertOfPlaySharingInstall") { PreviewUpdateAlertOfPlaySharingInstall() },
+  SnapshotScene("AppUpdater.PreviewUpdateAlertOfPlayStoreInstall") { PreviewUpdateAlertOfPlayStoreInstall() },
+  SnapshotScene("AppUpdater.PreviewUpdateAlertOfFDroidInstall") { PreviewUpdateAlertOfFDroidInstall() },
 )
 
 private val avatarScenes = listOf(

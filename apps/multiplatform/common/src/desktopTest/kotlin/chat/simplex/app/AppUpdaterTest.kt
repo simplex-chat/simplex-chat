@@ -4,6 +4,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -18,6 +21,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.WindowState
@@ -26,6 +30,8 @@ import chat.simplex.common.model.ChatController
 import chat.simplex.common.model.ChatController.appPrefs
 import chat.simplex.common.model.ChatModel
 import chat.simplex.common.model.Contact
+import chat.simplex.common.model.NetworkProxy
+import chat.simplex.common.model.NetworkProxyAuth
 import chat.simplex.common.platform.AppUpdatesChannel
 import chat.simplex.common.platform.DesktopPlatform
 import chat.simplex.common.platform.PlatformInterface
@@ -43,15 +49,26 @@ import chat.simplex.common.views.usersettings.DeveloperView
 import com.sun.net.httpserver.HttpServer
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.runBlocking
+import kotlinx.datetime.Clock
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import java.io.ByteArrayOutputStream
+import java.io.Closeable
+import java.io.DataInputStream
 import java.io.File
+import java.io.IOException
+import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
 import java.nio.file.Files
 import java.security.KeyPairGenerator
 import java.security.MessageDigest
@@ -73,11 +90,17 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlin.concurrent.thread
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.seconds
 
 private const val APP_RELEASES = "/repos/simplex-chat/simplex-chat/releases"
 private const val TEST_RELEASES = "/repos/simplex-chat/simplex-chat-test/releases"
 private const val RESOURCES_DIR = "compose.application.resources.dir"
 private const val RUNNING_UI_UPDATE = "simplex.ui_update"
+private const val PLAY_SHARING = "https://play.google.com/apps/test/RQ9752KDjjM/ahAO29uNTBiFY7E_S6mxL4Cap0mmx4uKnCRzrcHzq7mywwjTF2iLlmcallEz4e1wfynVLL-Lo1B6Gj2_-FXQpOV-pq"
+private const val FDROID_PACKAGE = "/api/v1/packages/chat.simplex.app"
+private val fDroidPackages = File("src/desktopTest/fixtures/fdroid/chat.simplex.app.json").readBytes()
 
 @OptIn(ExperimentalTestApi::class)
 class AppUpdaterTest {
@@ -311,7 +334,10 @@ class AppUpdaterTest {
   private val internalTag = "${BuildConfigCommon.DESKTOP_VERSION_NAME}-$nextCode"
   private val installedBase by lazy { assertNotNull(installedUiUpdateBase()) }
   private val packages = listOf(desktopPlatform.githubAssetName, "simplex-desktop-ubuntu-22_04-x86_64.deb", "simplex-desktop-ubuntu-22_04-aarch64.deb").map { it to 1L }
+  private val androidApks = listOf("simplex-aarch64.apk" to 46_535_911L, "simplex-armv7a.apk" to 51_328_241L)
+  private val opened = CopyOnWriteArrayList<String>()
   private val apiUrl = gitHubApiUrl
+  private val fDroidUrl = fDroidApiUrl
   private val updatesDir = uiUpdatesDir
   private val updateKey = uiUpdateKeyBase64
   private val uiJars = installedUiJars
@@ -325,6 +351,7 @@ class AppUpdaterTest {
   private val locale = Locale.getDefault()
   private val updateChannel = appPrefs.appUpdateChannel.get()
   private val skippedUpdate = appPrefs.appSkippedUpdate.get()
+  private val updateCheckedAt = appPrefs.appUpdateCheckedAt.get()
   private val socksProxy = appPrefs.networkUseSocksProxy.get()
   private val allowInternalBuilds = appPrefs.allowInternalBuilds.get()
   private val developerTools = appPrefs.developerTools.get()
@@ -343,6 +370,7 @@ class AppUpdaterTest {
     }
     server.start()
     gitHubApiUrl = serverUrl
+    fDroidApiUrl = serverUrl
     uiUpdatesDir = testRoot.resolve("ui_updates")
     uiUpdateKeyBase64 = Base64.getEncoder().encodeToString(keys.public.encoded)
     val app = testRoot.resolve("app").apply { mkdirs() }
@@ -352,6 +380,7 @@ class AppUpdaterTest {
     resources.resolve("core-hash").writeText("core-1\n")
     System.setProperty(RESOURCES_DIR, resources.path)
     appPrefs.appSkippedUpdate.set("")
+    appPrefs.appUpdateCheckedAt.set(null)
     appPrefs.networkUseSocksProxy.set(false)
     ChatModel.chatRunning.value = true
   }
@@ -362,6 +391,7 @@ class AppUpdaterTest {
     server.stop(0)
     AlertManager.shared.hideAllAlerts()
     gitHubApiUrl = apiUrl
+    fDroidApiUrl = fDroidUrl
     uiUpdatesDir = updatesDir
     uiUpdateKeyBase64 = updateKey
     installedUiJars = uiJars
@@ -376,6 +406,7 @@ class AppUpdaterTest {
     AppBarHandler.appBarMaxHeightPx = appBarHeight
     appPrefs.appUpdateChannel.set(updateChannel)
     appPrefs.appSkippedUpdate.set(skippedUpdate)
+    appPrefs.appUpdateCheckedAt.set(updateCheckedAt)
     appPrefs.networkUseSocksProxy.set(socksProxy)
     appPrefs.allowInternalBuilds.set(allowInternalBuilds)
     appPrefs.developerTools.set(developerTools)
@@ -416,6 +447,7 @@ class AppUpdaterTest {
     runBlocking { setupUpdateChecker().join() }
     checkForUpdate()
     assertEquals(listOf(), requests.toList())
+    assertNull(appPrefs.appUpdateCheckedAt.get())
     assertFalse(AlertManager.shared.hasAlertsShown())
   }
 
@@ -780,12 +812,654 @@ class AppUpdaterTest {
     assertEquals(AppUpdatesChannel.BETA, appPrefs.appUpdateChannel.get())
   }
 
+  @Test
+  fun androidInstallsAreToldApartByTheirSigningCertificates() {
+    val appLinks = Json.parseToJsonElement(File("../../../website/src/.well-known/assetlinks.json").readText())
+      .jsonArray.single().jsonObject["target"]!!.jsonObject["sha256_cert_fingerprints"]!!.jsonArray.map { it.jsonPrimitive.content }
+    assertEquals(appLinks.toSet(), AppSource.entries.map { it.certificate }.toSet())
+    assertEquals(AppSource.ALPHA_APKS, AppSource.signedWith("44:F3:7D:0F:26:CD:85:0E:7F:69:40:AD:F4:84:95:E7:D6:11:DD:E0:BE:C2:66:CB:1D:99:9D:29:31:26:6F:05"))
+    assertEquals(AppSource.ALPHA_PLAY, AppSource.signedWith("0E:F8:E0:64:6D:DC:A0:7E:21:2D:C3:84:D9:AB:19:EB:8A:3E:40:C6:A8:53:C6:35:40:31:7D:10:67:56:C0:17"))
+    assertEquals(AppSource.RELEASE_APKS, AppSource.signedWith("3C:52:C4:FD:3C:AD:1C:07:C9:B0:0A:70:80:E3:58:FA:B9:FE:FC:B8:AF:5A:EC:14:77:65:F1:6D:0F:21:AD:85"))
+    assertEquals(AppSource.PLAY_STORE, AppSource.signedWith("5E:3E:DC:C2:00:FB:A8:D5:F4:88:F3:CA:4C:32:5B:05:78:C5:6A:9C:03:A1:CC:B5:92:9C:D7:5C:7E:57:E2:4D"))
+    assertEquals(AppSource.F_DROID, AppSource.signedWith("AE:C1:95:DC:FD:46:14:BD:3A:91:EC:26:D1:D5:14:C8:75:71:C5:CC:8D:CF:48:08:3F:92:83:14:3C:A2:B9:A6"))
+    val unknown = certificateFingerprint(byteArrayOf())
+    assertEquals("E3:B0:C4:42:98:FC:1C:14:9A:FB:F4:C8:99:6F:B9:24:27:AE:41:E4:64:9B:93:4C:A4:95:99:1B:78:52:B8:55", unknown)
+    assertNull(AppSource.signedWith(unknown))
+  }
+
+  @Test
+  fun alphaApkInstallIsOfferedTheApkOfItsProcessor() {
+    served[TEST_RELEASES] = { releases(releaseJson(internalTag, assets = androidApks)) }
+    sourceCheck(AppSource.ALPHA_APKS, apkAssetName(is64Bit = true), AppUpdatesChannel.INTERNAL) {
+      onNodeWithText("Update available: $internalTag").assertExists()
+      press(apkButton("simplex-aarch64.apk"))
+      assertEquals(listOf("$serverUrl/simplex-aarch64.apk"), opened.toList())
+      assertEquals(listOf(TEST_RELEASES), requests.toList())
+    }
+  }
+
+  @Test
+  fun armv7aAlphaApkInstallIsOfferedTheArmv7aApk() {
+    served[TEST_RELEASES] = { releases(releaseJson(internalTag, assets = androidApks)) }
+    sourceCheck(AppSource.ALPHA_APKS, apkAssetName(is64Bit = false), AppUpdatesChannel.INTERNAL) {
+      press(apkButton("simplex-armv7a.apk"))
+      assertEquals(listOf("$serverUrl/simplex-armv7a.apk"), opened.toList())
+    }
+  }
+
+  @Test
+  fun playSharingInstallIsOfferedThePlayLink() {
+    served[TEST_RELEASES] = { releases(releaseJson(internalTag, assets = androidApks, body = "Alpha build\n\nGoogle Play, internal app sharing, valid for 60 days: $PLAY_SHARING\nBefore installing, turn on internal app sharing.")) }
+    sourceCheck(AppSource.ALPHA_PLAY, apkAssetName(is64Bit = true), AppUpdatesChannel.INTERNAL) {
+      onAllNodes(hasText("Download", substring = true)).assertCountEquals(0)
+      onNodeWithText("Before installing", substring = true).assertExists()
+      press("Install update")
+      assertEquals(listOf(PLAY_SHARING), opened.toList())
+    }
+  }
+
+  @Test
+  fun theNewestAlphaIsOffered() {
+    val newest = "${BuildConfigCommon.DESKTOP_VERSION_NAME}-${nextCode + 1}"
+    served[TEST_RELEASES] = { releases(releaseJson(internalTag, assets = androidApks), releaseJson(newest, assets = androidApks)) }
+    sourceCheck(AppSource.ALPHA_APKS, apkAssetName(is64Bit = true), AppUpdatesChannel.INTERNAL) {
+      onNodeWithText("Update available: $newest").assertExists()
+    }
+  }
+
+  @Test
+  fun theInstalledAlphaIsNotOffered() {
+    served[TEST_RELEASES] = { releases(releaseJson("${BuildConfigCommon.DESKTOP_VERSION_NAME}-${BuildConfigCommon.DESKTOP_VERSION_CODE}", assets = androidApks)) }
+    appPrefs.appUpdateChannel.set(AppUpdatesChannel.INTERNAL)
+    checkForSourceUpdate(AppSource.ALPHA_APKS, apkAssetName(is64Bit = true))
+    assertEquals(listOf(TEST_RELEASES), requests.toList())
+    assertFalse(AlertManager.shared.hasAlertsShown())
+  }
+
+  @Test
+  fun alphaWithoutTheBuildOfTheInstallIsNotOffered() {
+    served[TEST_RELEASES] = { releases(releaseJson(internalTag)) }
+    appPrefs.appUpdateChannel.set(AppUpdatesChannel.INTERNAL)
+    checkForSourceUpdate(AppSource.ALPHA_APKS, apkAssetName(is64Bit = true))
+    checkForSourceUpdate(AppSource.ALPHA_PLAY, apkAssetName(is64Bit = true))
+    assertEquals(listOf(TEST_RELEASES, TEST_RELEASES), requests.toList())
+    assertFalse(AlertManager.shared.hasAlertsShown())
+  }
+
+  @Test
+  fun releaseApkInstallIsOfferedTheApkOfTheStableRelease() {
+    served[APP_RELEASES] = { releases(releaseJson("v999.1.0-beta.1", preRelease = true, assets = androidApks), releaseJson("v999.0.0", assets = androidApks)) }
+    sourceCheck(AppSource.RELEASE_APKS, apkAssetName(is64Bit = true), AppUpdatesChannel.STABLE) {
+      onNodeWithText("Update available: v999.0.0").assertExists()
+      press(apkButton("simplex-aarch64.apk"))
+      assertEquals(listOf("$serverUrl/simplex-aarch64.apk"), opened.toList())
+      assertEquals(listOf(APP_RELEASES), requests.toList())
+    }
+  }
+
+  @Test
+  fun releaseApkInstallIsOfferedTheApkOfTheBetaRelease() {
+    served[APP_RELEASES] = { releases(releaseJson("v999.1.0-beta.1", preRelease = true, assets = androidApks), releaseJson("v999.0.0", assets = androidApks)) }
+    sourceCheck(AppSource.RELEASE_APKS, apkAssetName(is64Bit = true), AppUpdatesChannel.BETA) {
+      onNodeWithText("Update available: v999.1.0-beta.1").assertExists()
+    }
+  }
+
+  @Test
+  fun storeInstallsRequestNothingFromGitHub() {
+    served[APP_RELEASES] = { releases(releaseJson("v999.0.0", assets = androidApks)) }
+    served[TEST_RELEASES] = { releases(releaseJson(internalTag, assets = androidApks)) }
+    served[FDROID_PACKAGE] = { fDroidPackages }
+    for (source in listOf(AppSource.PLAY_STORE, AppSource.F_DROID)) {
+      for (channel in AppUpdatesChannel.entries) {
+        appPrefs.appUpdateChannel.set(channel)
+        checkForSourceUpdate(source, apkAssetName(is64Bit = true))
+      }
+    }
+    assertEquals(listOf(FDROID_PACKAGE), requests.toList())
+    assertFalse(AlertManager.shared.hasAlertsShown())
+  }
+
+  @Test
+  fun playStoreInstallIsOfferedTheUpdateOfGooglePlay() {
+    platform = object : PlatformInterface {
+      override fun androidPlayUpdateVersionCode(): Int = 425
+    }
+    sourceCheck(AppSource.PLAY_STORE, apkAssetName(is64Bit = true), AppUpdatesChannel.STABLE) {
+      onNodeWithText("Update available").assertExists()
+      press("Open Google Play")
+      assertEquals(listOf("https://play.google.com/store/apps/details?id=chat.simplex.app"), opened.toList())
+      assertEquals(listOf(), requests.toList())
+    }
+  }
+
+  @Test
+  fun playStoreInstallWithoutAPlayUpdateIsOfferedNothing() {
+    appPrefs.appUpdateChannel.set(AppUpdatesChannel.STABLE)
+    checkForSourceUpdate(AppSource.PLAY_STORE, apkAssetName(is64Bit = true))
+    assertNotNull(appPrefs.appUpdateCheckedAt.get())
+    assertEquals(listOf(), requests.toList())
+    assertFalse(AlertManager.shared.hasAlertsShown())
+  }
+
+  @Test
+  fun fDroidInstallIsOfferedTheNewerVersionOfFDroid() {
+    served[FDROID_PACKAGE] = { fDroidPackages.decodeToString().replace("\"7.1.10\"", "\"999.1.0\"").toByteArray() }
+    sourceCheck(AppSource.F_DROID, apkAssetName(is64Bit = true), AppUpdatesChannel.STABLE) {
+      onNodeWithText("Update available: 999.1.0").assertExists()
+      press("Open F-Droid")
+      assertEquals(listOf("https://f-droid.org/packages/chat.simplex.app/"), opened.toList())
+      assertEquals(listOf(FDROID_PACKAGE), requests.toList())
+    }
+  }
+
+  @Test
+  fun fDroidInstallNewerThanTheSuggestedVersionIsOfferedNothing() {
+    served[FDROID_PACKAGE] = { fDroidPackages }
+    appPrefs.appUpdateChannel.set(AppUpdatesChannel.STABLE)
+    checkForSourceUpdate(AppSource.F_DROID, apkAssetName(is64Bit = true))
+    assertEquals(listOf(FDROID_PACKAGE), requests.toList())
+    assertFalse(AlertManager.shared.hasAlertsShown())
+  }
+
+  @Test
+  fun fDroidInstallWithoutTheSuggestedVersionInTheListIsOfferedNothing() {
+    served[FDROID_PACKAGE] = { fDroidPackages.decodeToString().replace("\"7.1.10\"", "\"999.1.0\"").replace("\"suggestedVersionCode\":410", "\"suggestedVersionCode\":411").toByteArray() }
+    appPrefs.appUpdateChannel.set(AppUpdatesChannel.STABLE)
+    checkForSourceUpdate(AppSource.F_DROID, apkAssetName(is64Bit = true))
+    assertEquals(listOf(FDROID_PACKAGE), requests.toList())
+    assertFalse(AlertManager.shared.hasAlertsShown())
+  }
+
+  @Test
+  fun fDroidResponseOverTheSizeLimitOffersNothing() {
+    served[FDROID_PACKAGE] = { fDroidPackages.decodeToString().replace("\"7.1.10\"", "\"999.1.0\"").replaceFirst("{", "{" + " ".repeat(4_096)).toByteArray() }
+    appPrefs.appUpdateChannel.set(AppUpdatesChannel.STABLE)
+    checkForSourceUpdate(AppSource.F_DROID, apkAssetName(is64Bit = true))
+    assertEquals(listOf(FDROID_PACKAGE), requests.toList())
+    assertFalse(AlertManager.shared.hasAlertsShown())
+  }
+
+  @Test
+  fun storeInstallsListTheirStoreAsTheChannelOfStableBuilds() {
+    assertEquals(
+      mapOf(
+        AppSource.ALPHA_APKS to listOf("Disabled", "Stable", "Beta", "Alpha"),
+        AppSource.ALPHA_PLAY to listOf("Disabled", "Stable", "Beta", "Alpha"),
+        AppSource.RELEASE_APKS to listOf("Disabled", "Stable", "Beta", "Alpha"),
+        AppSource.PLAY_STORE to listOf("Disabled", "Google Play", "Alpha"),
+        AppSource.F_DROID to listOf("Disabled", "F-Droid", "Alpha")
+      ),
+      AppSource.entries.associateWith { source -> source.listedChannels.map(source::channelText) }
+    )
+  }
+
+  @Test
+  fun eachChoiceSaysHowUpdatesAreChecked() {
+    val github = "Checked at api.github.com once a day."
+    val off = "Updates are not checked."
+    assertEquals(
+      mapOf(
+        AppSource.ALPHA_APKS to listOf(off, off, off, github),
+        AppSource.ALPHA_PLAY to listOf(off, off, off, github),
+        AppSource.RELEASE_APKS to listOf(off, github, github, off),
+        AppSource.PLAY_STORE to listOf(off, "Checked by Google Play on this device once a day.", off, off),
+        AppSource.F_DROID to listOf(off, "Checked at f-droid.org once a day.", off, off)
+      ),
+      AppSource.entries.associateWith { source -> AppUpdatesChannel.entries.map(source::checkText) }
+    )
+  }
+
+  @Test
+  fun channelsListedAndCheckedForEachSource() {
+    val all = AppUpdatesChannel.entries
+    assertEquals(
+      mapOf(
+        AppSource.ALPHA_APKS to setOf(AppUpdatesChannel.INTERNAL),
+        AppSource.ALPHA_PLAY to setOf(AppUpdatesChannel.INTERNAL),
+        AppSource.RELEASE_APKS to setOf(AppUpdatesChannel.STABLE, AppUpdatesChannel.BETA),
+        AppSource.PLAY_STORE to setOf(AppUpdatesChannel.STABLE),
+        AppSource.F_DROID to setOf(AppUpdatesChannel.STABLE)
+      ),
+      AppSource.entries.associateWith { source -> all.filter(source::checksUpdates).toSet() }
+    )
+    assertEquals(
+      mapOf(
+        AppSource.ALPHA_APKS to all,
+        AppSource.ALPHA_PLAY to all,
+        AppSource.RELEASE_APKS to all,
+        AppSource.PLAY_STORE to listOf(AppUpdatesChannel.DISABLED, AppUpdatesChannel.STABLE, AppUpdatesChannel.INTERNAL),
+        AppSource.F_DROID to listOf(AppUpdatesChannel.DISABLED, AppUpdatesChannel.STABLE, AppUpdatesChannel.INTERNAL)
+      ),
+      AppSource.entries.associateWith { it.listedChannels }
+    )
+  }
+
+  @Test
+  fun selectingAChannelOfTheInstallSavesItAndChecks() {
+    served[APP_RELEASES] = { releases() }
+    appPrefs.appUpdateChannel.set(AppUpdatesChannel.DISABLED)
+    selectUpdateChannel(AppSource.RELEASE_APKS, AppUpdatesChannel.STABLE)
+    assertEquals(AppUpdatesChannel.STABLE, appPrefs.appUpdateChannel.get())
+    awaitCondition { requests.isNotEmpty() }
+    assertEquals(listOf(APP_RELEASES), requests.toList())
+    assertFalse(AlertManager.shared.hasAlertsShown())
+  }
+
+  @Test
+  fun selectingAnotherKindOfBuildKeepsTheChannel() {
+    appPrefs.appUpdateChannel.set(AppUpdatesChannel.INTERNAL)
+    selectUpdateChannel(AppSource.ALPHA_APKS, AppUpdatesChannel.STABLE)
+    assertEquals(AppUpdatesChannel.INTERNAL, appPrefs.appUpdateChannel.get())
+    assertTrue(AlertManager.shared.hasAlertsShown())
+    assertEquals(listOf(), requests.toList())
+  }
+
+  @Test
+  fun theNewestAlphaWithTheBuildOfTheInstallIsOffered() {
+    served[TEST_RELEASES] = { releases(releaseJson("${BuildConfigCommon.DESKTOP_VERSION_NAME}-${nextCode + 1}"), releaseJson(internalTag, assets = androidApks)) }
+    sourceCheck(AppSource.ALPHA_APKS, apkAssetName(is64Bit = true), AppUpdatesChannel.INTERNAL) {
+      onNodeWithText("Update available: $internalTag").assertExists()
+    }
+  }
+
+  @Test
+  fun aStartChecksAtMostOncePerDay() {
+    served[TEST_RELEASES] = { releases() }
+    appPrefs.appUpdateChannel.set(AppUpdatesChannel.INTERNAL)
+    resumeUpdateChecker()
+    awaitCondition { requests.isNotEmpty() }
+    resumeUpdateChecker()
+    Thread.sleep(1_000)
+    assertEquals(listOf(TEST_RELEASES), requests.toList())
+  }
+
+  @Test
+  fun remindLaterPostponesTheNextCheck() {
+    served[TEST_RELEASES] = { releases(releaseJson(internalTag, assets = androidApks)) }
+    sourceCheck(AppSource.ALPHA_APKS, apkAssetName(is64Bit = true), AppUpdatesChannel.INTERNAL) {
+      appPrefs.appUpdateCheckedAt.set(null)
+      press("Remind later")
+      assertNotNull(appPrefs.appUpdateCheckedAt.get())
+      assertFalse(AlertManager.shared.hasAlertsShown())
+      resumeUpdateChecker()
+      Thread.sleep(1_000)
+      assertEquals(listOf(TEST_RELEASES), requests.toList())
+    }
+  }
+
+  @Test
+  fun aFailedCheckIsRetriedADayLater() {
+    appPrefs.appUpdateChannel.set(AppUpdatesChannel.INTERNAL)
+    resumeUpdateChecker()
+    awaitCondition { requests.isNotEmpty() }
+    resumeUpdateChecker()
+    Thread.sleep(1_000)
+    assertEquals(listOf(TEST_RELEASES), requests.toList())
+  }
+
+  @Test
+  fun aCheckTimeInTheFutureIsDue() {
+    served[TEST_RELEASES] = { releases() }
+    appPrefs.appUpdateChannel.set(AppUpdatesChannel.INTERNAL)
+    appPrefs.appUpdateCheckedAt.set(Clock.System.now() + 1.hours)
+    resumeUpdateChecker()
+    awaitCondition { requests.isNotEmpty() }
+    assertEquals(listOf(TEST_RELEASES), requests.toList())
+  }
+
+  @Test
+  fun aStartWaitsForTheRestOfTheDay() {
+    served[TEST_RELEASES] = { releases() }
+    appPrefs.appUpdateChannel.set(AppUpdatesChannel.INTERNAL)
+    appPrefs.appUpdateCheckedAt.set(Clock.System.now() - 24.hours + 2.seconds)
+    resumeUpdateChecker()
+    Thread.sleep(500)
+    assertEquals(listOf(), requests.toList())
+    awaitCondition { requests.isNotEmpty() }
+    assertEquals(listOf(TEST_RELEASES), requests.toList())
+  }
+
+  @Test
+  fun aStartWhileDisabledSchedulesNoCheck() {
+    served[TEST_RELEASES] = { releases() }
+    appPrefs.appUpdateChannel.set(AppUpdatesChannel.DISABLED)
+    appPrefs.appUpdateCheckedAt.set(Clock.System.now() - 24.hours + 1.seconds)
+    resumeUpdateChecker()
+    appPrefs.appUpdateChannel.set(AppUpdatesChannel.INTERNAL)
+    Thread.sleep(2_000)
+    assertEquals(listOf(), requests.toList())
+  }
+
+  @Test
+  fun aSkippedAlphaIsNotOffered() {
+    served[TEST_RELEASES] = { releases(releaseJson(internalTag, assets = androidApks)) }
+    appPrefs.appSkippedUpdate.set(internalTag)
+    appPrefs.appUpdateChannel.set(AppUpdatesChannel.INTERNAL)
+    checkForSourceUpdate(AppSource.ALPHA_APKS, apkAssetName(is64Bit = true))
+    assertEquals(listOf(TEST_RELEASES), requests.toList())
+    assertFalse(AlertManager.shared.hasAlertsShown())
+  }
+
+  @Test
+  fun aSkippedStoreVersionIsNotOfferedAgain() {
+    served[FDROID_PACKAGE] = { fDroidPackages.decodeToString().replace("\"7.1.10\"", "\"999.1.0\"").toByteArray() }
+    platform = object : PlatformInterface {
+      override fun androidPlayUpdateVersionCode(): Int = 425
+    }
+    for (source in listOf(AppSource.PLAY_STORE, AppSource.F_DROID)) {
+      sourceCheck(source, apkAssetName(is64Bit = true), AppUpdatesChannel.STABLE) {
+        press("Skip this version")
+        checkForSourceUpdate(source, apkAssetName(is64Bit = true))
+        waitForIdle()
+        assertFalse(AlertManager.shared.hasAlertsShown())
+      }
+    }
+  }
+
+  @Test
+  fun apkInstallsAreShownTheNotesWithoutThePlayInstructions() {
+    served[TEST_RELEASES] = { releases(releaseJson(internalTag, assets = androidApks, body = "Alpha build\n\nGoogle Play, internal app sharing, valid for 60 days: $PLAY_SHARING\nBefore installing, turn on internal app sharing.")) }
+    sourceCheck(AppSource.ALPHA_APKS, apkAssetName(is64Bit = true), AppUpdatesChannel.INTERNAL) {
+      onNodeWithText("Alpha build", substring = true).assertExists()
+      onAllNodes(hasText("Google Play", substring = true)).assertCountEquals(0)
+    }
+  }
+
+  @Test
+  fun apkInstallsAreShownTheNotesWithWindowsLineEndingsWithoutThePlayInstructions() {
+    served[TEST_RELEASES] = { releases(releaseJson(internalTag, assets = androidApks, body = "Alpha build\r\n\r\nGoogle Play, internal app sharing, valid for 60 days: $PLAY_SHARING\r\nBefore installing, turn on internal app sharing.")) }
+    sourceCheck(AppSource.ALPHA_APKS, apkAssetName(is64Bit = true), AppUpdatesChannel.INTERNAL) {
+      onNodeWithText("Alpha build", substring = true).assertExists()
+      onAllNodes(hasText("Google Play", substring = true)).assertCountEquals(0)
+    }
+  }
+
+  @Test
+  fun apkInstallsAreShownAChangeThatNamesThePlayInstructions() {
+    served[TEST_RELEASES] = { releases(releaseJson(internalTag, assets = androidApks, body = "Alpha build\n\n- android: Google Play, internal app sharing link in the notes (#8500)")) }
+    sourceCheck(AppSource.ALPHA_APKS, apkAssetName(is64Bit = true), AppUpdatesChannel.INTERNAL) {
+      onNodeWithText("- android: Google Play, internal app sharing link in the notes (#8500)", substring = true).assertExists()
+    }
+  }
+
+  @Test
+  fun releaseApkInstallsAreShownTheWholeNotes() {
+    served[APP_RELEASES] = { releases(releaseJson("v999.0.0", assets = androidApks, body = "New release\n\nGoogle Play, internal app sharing is used only for alpha builds.")) }
+    sourceCheck(AppSource.RELEASE_APKS, apkAssetName(is64Bit = true), AppUpdatesChannel.STABLE) {
+      onNodeWithText("Google Play, internal app sharing is used only for alpha builds.", substring = true).assertExists()
+    }
+  }
+
+  @Test
+  fun updateAlertShowsFiveLinesOfTheNotesWithReadMore() = runComposeUiTest {
+    showAlerts()
+    showReleaseAlert("Update available: v999.0.0", (1..20).joinToString("\n") { "Change $it" }, "https://github.com/simplex-chat/simplex-chat/releases/tag/v999.0.0", "v999.0.0") {}
+    waitForIdle()
+    val layouts = mutableListOf<TextLayoutResult>()
+    onNode(hasText("Change 20", substring = true), useUnmergedTree = true).fetchSemanticsNode().config[SemanticsActions.GetTextLayoutResult].action!!(layouts)
+    assertEquals(5, layouts.single().lineCount)
+    assertTrue(layouts.single().hasVisualOverflow)
+    onNodeWithText("Read more").assertExists()
+  }
+
+  @Test
+  fun choosingBetaOnAnAlphaInstallLinksTheBetaReleases() = runComposeUiTest {
+    appPrefs.appUpdateChannel.set(AppUpdatesChannel.INTERNAL)
+    showAlerts()
+    selectUpdateChannel(AppSource.ALPHA_APKS, AppUpdatesChannel.BETA)
+    waitForIdle()
+    onNodeWithText("Cannot change release").assertExists()
+    press("Download Beta release")
+    assertEquals(listOf("https://github.com/simplex-chat/simplex-chat/releases"), opened.toList())
+    assertEquals(AppUpdatesChannel.INTERNAL, appPrefs.appUpdateChannel.get())
+  }
+
+  @Test
+  fun updateChecksUseTheProxyOfTheNetworkSettings() {
+    served[APP_RELEASES] = { releases() }
+    val networkProxy = appPrefs.networkProxy.get()
+    try {
+      appPrefs.networkUseSocksProxy.set(true)
+      appPrefs.appUpdateChannel.set(AppUpdatesChannel.STABLE)
+      for (proxy in listOf(
+        NetworkProxy(host = "127.0.0.1"),
+        NetworkProxy(auth = NetworkProxyAuth.USERNAME, username = "user", password = "password"),
+        NetworkProxy(auth = NetworkProxyAuth.USERNAME, username = "user", password = "password", host = "127.0.0.1", port = 1080)
+      )) {
+        appPrefs.networkProxy.set(proxy)
+        checkForUpdate()
+      }
+      assertEquals(listOf(), requests.toList())
+      appPrefs.networkUseSocksProxy.set(false)
+      checkForUpdate()
+      assertEquals(listOf(APP_RELEASES), requests.toList())
+    } finally {
+      appPrefs.networkProxy.set(networkProxy)
+    }
+  }
+
+  @Test
+  fun updateChecksAuthenticateToTheProxyAsConfigured() {
+    served[APP_RELEASES] = { releases() }
+    val networkProxy = appPrefs.networkProxy.get()
+    FakeSocksProxy().use { socks ->
+      try {
+        appPrefs.networkUseSocksProxy.set(true)
+        appPrefs.appUpdateChannel.set(AppUpdatesChannel.STABLE)
+        appPrefs.networkProxy.set(NetworkProxy(auth = NetworkProxyAuth.USERNAME, username = "user", password = "password", host = "127.0.0.1", port = socks.port))
+        checkForUpdate()
+        appPrefs.networkProxy.set(NetworkProxy(host = "127.0.0.1", port = socks.port))
+        checkForUpdate()
+        checkForUpdate()
+      } finally {
+        appPrefs.networkProxy.set(networkProxy)
+      }
+      assertEquals(listOf(APP_RELEASES, APP_RELEASES, APP_RELEASES), requests.toList())
+      val (named, isolated, isolatedAgain) = socks.credentials
+      assertEquals("user" to "password", named)
+      assertTrue(isolated.first.isNotEmpty() && isolated.second.isNotEmpty())
+      assertTrue(isolated != isolatedAgain && isolated != named)
+    }
+  }
+
+  @Test
+  fun updateChecksAuthenticateWithEmptyCredentialsAsConfigured() {
+    served[APP_RELEASES] = { releases() }
+    val networkProxy = appPrefs.networkProxy.get()
+    FakeSocksProxy().use { socks ->
+      try {
+        appPrefs.networkUseSocksProxy.set(true)
+        appPrefs.appUpdateChannel.set(AppUpdatesChannel.STABLE)
+        for ((username, password) in listOf("" to "", " user " to "", "" to "password")) {
+          appPrefs.networkProxy.set(NetworkProxy(auth = NetworkProxyAuth.USERNAME, username = username, password = password, host = "127.0.0.1", port = socks.port))
+          checkForUpdate()
+        }
+      } finally {
+        appPrefs.networkProxy.set(networkProxy)
+      }
+      assertEquals(listOf(APP_RELEASES, APP_RELEASES, APP_RELEASES), requests.toList())
+      assertEquals(listOf("" to "", "user" to "", "" to "password"), socks.credentials.toList())
+    }
+  }
+
+  @Test
+  fun updateChecksAuthenticateToAnIPv6ProxyAsConfigured() {
+    served[APP_RELEASES] = { releases() }
+    val networkProxy = appPrefs.networkProxy.get()
+    FakeSocksProxy(InetAddress.getByName("::1")).use { socks ->
+      try {
+        appPrefs.networkUseSocksProxy.set(true)
+        appPrefs.appUpdateChannel.set(AppUpdatesChannel.STABLE)
+        for (host in listOf("::1", "[::1]", " [::1] ")) {
+          appPrefs.networkProxy.set(NetworkProxy(auth = NetworkProxyAuth.USERNAME, username = "user", password = "password", host = host, port = socks.port))
+          checkForUpdate()
+        }
+      } finally {
+        appPrefs.networkProxy.set(networkProxy)
+      }
+      assertEquals(listOf(APP_RELEASES, APP_RELEASES, APP_RELEASES), requests.toList())
+      assertEquals(listOf("user" to "password", "user" to "password", "user" to "password"), socks.credentials.toList())
+    }
+  }
+
+  @Test
+  fun linkPreviewsSendTheProxyCredentialsOnlyToTheProxy() {
+    val authorizations = CopyOnWriteArrayList<String>()
+    server.createContext("/login") { exchange ->
+      authorizations += exchange.requestHeaders.getFirst("Authorization") ?: ""
+      exchange.responseHeaders.add("WWW-Authenticate", "Basic realm=\"login\"")
+      exchange.sendResponseHeaders(401, -1)
+      exchange.close()
+    }
+    val networkProxy = appPrefs.networkProxy.get()
+    FakeSocksProxy().use { socks ->
+      try {
+        appPrefs.networkUseSocksProxy.set(true)
+        appPrefs.networkProxy.set(NetworkProxy(auth = NetworkProxyAuth.USERNAME, username = "user", password = "password", host = "127.0.0.1", port = socks.port))
+        assertNull(runBlocking { getLinkPreview("$serverUrl/login") })
+      } finally {
+        appPrefs.networkProxy.set(networkProxy)
+      }
+      assertEquals(listOf("user" to "password"), socks.credentials.toList())
+      assertEquals(listOf(""), authorizations.toList())
+    }
+  }
+
+  @Test
+  fun uiUpdateDownloadsUseTheProxyOfTheNetworkSettings() {
+    val zip = uiZip(bundle(nextCode, installedBase))
+    serveUiUpdate(zip)
+    val networkProxy = appPrefs.networkProxy.get()
+    FakeSocksProxy().use { socks ->
+      try {
+        appPrefs.networkUseSocksProxy.set(true)
+        appPrefs.networkProxy.set(NetworkProxy(auth = NetworkProxyAuth.USERNAME, username = "user", password = "password", host = "127.0.0.1", port = socks.port))
+        updateCheck(AppUpdatesChannel.INTERNAL) {
+          press(uiDownloadButton(zip.size.toLong()))
+          awaitText("Reload now")
+        }
+      } finally {
+        appPrefs.networkProxy.set(networkProxy)
+      }
+      assertEquals(listOf(TEST_RELEASES, "/${uiZipName(installedBase)}"), requests.toList())
+      assertEquals(listOf("user" to "password", "user" to "password"), socks.credentials.toList())
+    }
+  }
+
+  @Test
+  fun installerDownloadsUseTheProxyOfTheNetworkSettings() {
+    served[TEST_RELEASES] = { releases(releaseJson(internalTag)) }
+    for ((name, _) in packages) served["/$name"] = { byteArrayOf(1) }
+    val networkProxy = appPrefs.networkProxy.get()
+    FakeSocksProxy().use { socks ->
+      try {
+        appPrefs.networkUseSocksProxy.set(true)
+        appPrefs.networkProxy.set(NetworkProxy(auth = NetworkProxyAuth.USERNAME, username = "user", password = "password", host = "127.0.0.1", port = socks.port))
+        updateCheck(AppUpdatesChannel.INTERNAL) {
+          onAllNodes(hasText("Download ", substring = true)).onFirst().performClick()
+          awaitText("App update is downloaded")
+        }
+      } finally {
+        appPrefs.networkProxy.set(networkProxy)
+        for ((name, _) in packages) tmpDir.resolve(name).delete()
+      }
+      assertEquals(TEST_RELEASES, requests.first())
+      assertEquals(2, requests.size)
+      assertEquals(listOf("user" to "password", "user" to "password"), socks.credentials.toList())
+    }
+  }
+
+  @Test
+  fun aCheckWaitingWhileTheProxySettingsChangeSendsNothing() {
+    served[APP_RELEASES] = { releases() }
+    val networkProxy = appPrefs.networkProxy.get()
+    FakeSocksProxy().use { socks ->
+      try {
+        appPrefs.networkUseSocksProxy.set(true)
+        appPrefs.appUpdateChannel.set(AppUpdatesChannel.STABLE)
+        appPrefs.networkProxy.set(NetworkProxy(auth = NetworkProxyAuth.USERNAME, username = "user", password = "password", host = "127.0.0.1", port = socks.port))
+        runBlocking { proxyAuthenticatorMutex.lock() }
+        val check = try {
+          thread { checkForUpdate() }.also { check ->
+            awaitCondition { check.state == Thread.State.TIMED_WAITING || check.state == Thread.State.WAITING }
+            appPrefs.networkUseSocksProxy.set(false)
+          }
+        } finally {
+          proxyAuthenticatorMutex.unlock()
+        }
+        check.join()
+      } finally {
+        appPrefs.networkProxy.set(networkProxy)
+      }
+      assertEquals(listOf(), requests.toList())
+      assertEquals(listOf(), socks.credentials.toList())
+    }
+  }
+
+  @Test
+  fun anotherKindOfBuildIsRefusedWithItsLink() {
+    val refused = AppSource.entries.flatMap { source -> AppUpdatesChannel.entries.filter(source::needsReinstall).map { source to it } }.toSet()
+    assertEquals(
+      setOf(
+        AppSource.ALPHA_APKS to AppUpdatesChannel.STABLE,
+        AppSource.ALPHA_APKS to AppUpdatesChannel.BETA,
+        AppSource.ALPHA_PLAY to AppUpdatesChannel.STABLE,
+        AppSource.ALPHA_PLAY to AppUpdatesChannel.BETA,
+        AppSource.RELEASE_APKS to AppUpdatesChannel.INTERNAL,
+        AppSource.PLAY_STORE to AppUpdatesChannel.INTERNAL,
+        AppSource.F_DROID to AppUpdatesChannel.INTERNAL
+      ),
+      refused
+    )
+    for ((channel, link) in listOf(AppUpdatesChannel.INTERNAL to "https://github.com/simplex-chat/simplex-chat-test/releases/latest", AppUpdatesChannel.STABLE to "https://simplex.chat/downloads/")) {
+      runComposeUiTest {
+        opened.clear()
+        showAlerts()
+        showReinstallAlert(channel)
+        waitForIdle()
+        onNodeWithText("Cannot change release").assertExists()
+        onNodeWithText("3. Install ${channel.text} release", substring = true).assertExists()
+        press("Download ${channel.text} release")
+        assertEquals(listOf(link), opened.toList())
+        assertFalse(AlertManager.shared.hasAlertsShown())
+      }
+    }
+  }
+
   private fun updateCheck(channel: AppUpdatesChannel, test: ComposeUiTest.() -> Unit) = runComposeUiTest {
     appPrefs.appUpdateChannel.set(channel)
     setContent { AlertManager.shared.showInView() }
     checkForUpdate()
     waitForIdle()
     test()
+  }
+
+  private fun sourceCheck(source: AppSource, apk: String, channel: AppUpdatesChannel, test: ComposeUiTest.() -> Unit) = runComposeUiTest {
+    appPrefs.appUpdateChannel.set(channel)
+    showAlerts()
+    checkForSourceUpdate(source, apk)
+    waitForIdle()
+    test()
+  }
+
+  private fun ComposeUiTest.showAlerts() = setContent {
+    val uriHandler = object : UriHandler {
+      override fun openUri(uri: String) {
+        opened += uri
+      }
+    }
+    CompositionLocalProvider(LocalUriHandler provides uriHandler) { AlertManager.shared.showInView() }
+  }
+
+  private fun apkButton(name: String) = "Download $name (${formatBytes(androidApks.toMap().getValue(name))})"
+
+  private fun awaitCondition(condition: () -> Boolean) {
+    val deadline = System.currentTimeMillis() + 5_000
+    while (!condition()) {
+      assertTrue(System.currentTimeMillis() < deadline, "the condition is not met within 5 seconds")
+      Thread.sleep(50)
+    }
   }
 
   private fun disallowInternalBuilds(channel: AppUpdatesChannel) = runComposeUiTest {
@@ -798,13 +1472,13 @@ class AppUpdaterTest {
     assertFalse(appPrefs.allowInternalBuilds.get())
   }
 
-  private fun releaseJson(tag: String, preRelease: Boolean = false, assets: List<Pair<String, Long>> = packages) = buildJsonObject {
+  private fun releaseJson(tag: String, preRelease: Boolean = false, assets: List<Pair<String, Long>> = packages, body: String = "") = buildJsonObject {
     put("tag_name", tag)
     put("html_url", "https://github.com/simplex-chat/simplex-chat/releases/tag/$tag")
     put("name", tag)
     put("draft", false)
     put("prerelease", preRelease)
-    put("body", "")
+    put("body", body)
     put("published_at", "2026-11-28T00:00:00Z")
     putJsonArray("assets") {
       for ((name, size) in assets) addJsonObject {
@@ -880,4 +1554,49 @@ class AppUpdaterTest {
   private fun restoreProperty(name: String, value: String?) {
     if (value == null) System.clearProperty(name) else System.setProperty(name, value)
   }
+}
+
+private class FakeSocksProxy(address: InetAddress = InetAddress.getLoopbackAddress()) : Closeable {
+  private val server = ServerSocket(0, 50, address)
+  val port: Int = server.localPort
+  val credentials = CopyOnWriteArrayList<Pair<String, String>>()
+
+  init {
+    thread(isDaemon = true) {
+      while (!server.isClosed) {
+        val client = try { server.accept() } catch (e: IOException) { break }
+        thread(isDaemon = true) { runCatching { client.use(::relay) } }
+      }
+    }
+  }
+
+  private fun relay(client: Socket) {
+    val input = DataInputStream(client.getInputStream())
+    val output = client.getOutputStream()
+    input.readUnsignedByte()
+    val methods = ByteArray(input.readUnsignedByte()).also(input::readFully)
+    if (2.toByte() !in methods) {
+      output.write(byteArrayOf(5, 0xFF.toByte()))
+      return
+    }
+    output.write(byteArrayOf(5, 2))
+    input.readUnsignedByte()
+    val username = String(ByteArray(input.readUnsignedByte()).also(input::readFully))
+    val password = String(ByteArray(input.readUnsignedByte()).also(input::readFully))
+    credentials += username to password
+    output.write(byteArrayOf(1, 0))
+    input.readFully(ByteArray(3))
+    val host = when (input.readUnsignedByte()) {
+      1 -> InetAddress.getByAddress(ByteArray(4).also(input::readFully)).hostAddress
+      3 -> String(ByteArray(input.readUnsignedByte()).also(input::readFully))
+      else -> InetAddress.getByAddress(ByteArray(16).also(input::readFully)).hostAddress
+    }
+    Socket(host, input.readUnsignedShort()).use { target ->
+      output.write(byteArrayOf(5, 0, 0, 1, 0, 0, 0, 0, 0, 0))
+      thread(isDaemon = true) { runCatching { client.getInputStream().copyTo(target.getOutputStream()) } }
+      runCatching { target.getInputStream().copyTo(output) }
+    }
+  }
+
+  override fun close() = server.close()
 }

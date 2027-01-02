@@ -337,9 +337,11 @@ and armv7a for android.
 
 - Globs: `SCOPE_CHANGES["internal-release"]` in packages_release.py:
   internal-release.yml and its scripts, ui-update.py and AppUpdaterTest.kt, whose base hashes must agree,
+  AppUpdater.kt, whose phrase must agree with the Play paragraph of the release notes,
   and the workflows and scripts of the macOS jobs, for the bash check.
 - CI, in build-linux: `scope-tests.sh internal-release` runs test_internal_release.py:
   the release scripts in temporary git repositories with fake tools;
+  the Play paragraph of publish.sh's notes, where the notes of alpha APK installs are cut (AppUpdater.kt);
   the macOS jobs' scripts free of bash newer than macOS's 3.2;
   setup-java's Gradle cache keys without gradle.properties.
 - Local: `scripts/ci/scope-tests.sh internal-release`, with git, jq, openssl 3, zip, unzip and perl.
@@ -595,8 +597,11 @@ as Windows Installer refuses an msi of another version with the same product cod
 5. Google Play: the Developer API enabled; the service account invited with the two permissions above;
    the internal app sharing terms accepted at https://play.google.com/console/internal-app-sharing/,
    or uploads fail with `TOS_NOT_ACCEPTED`.
-   Google's sharing certificate and the test key are in website/src/.well-known/assetlinks.json.
-6. Every account that can push to simplex-chat-test can publish releases that Internal desktop apps offer.
+   Google's sharing certificate and the test key are in website/src/.well-known/assetlinks.json,
+   and in `AppSource` of views/helpers/AppUpdater.kt, by which the app finds the source of an Android install;
+   AppUpdaterTest checks that both list the same keys.
+6. Every account that can push to simplex-chat-test can publish releases
+   that Internal desktop apps and alpha Android apps offer.
 7. The environment release-numbers, of the job `release-numbers` of build.yml, without a reviewer, for the `v*` tags,
    which only the bypass list of the tags ruleset can create or update,
    with the secret `SIMPLEX_CHAT_TEST_TOKEN` of step 2:

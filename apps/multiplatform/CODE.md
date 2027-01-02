@@ -208,7 +208,7 @@ desktop/src/jvmMain/kotlin/chat/simplex/desktop/ -- Desktop app (1 file)
 | Calls | CallActivity (separate Activity) + CallService | In-window call view |
 | Video playback | ExoPlayer | VLC (VLCJ) |
 | Authentication | Android BiometricPrompt | Passcode only |
-| Auto-update | Play Store / manual APK | Built-in AppUpdater |
+| Auto-update | Play Store / manual APK; AppUpdater checks for updates at the source of the installed build, found by its signing certificate | Built-in AppUpdater |
 | Window management | Standard Activity lifecycle | StoreWindowState persistence |
 | Entry point | SimplexApp (Application) + MainActivity | Main.kt → initHaskell() → showApp() |
 
@@ -293,7 +293,7 @@ desktop/src/jvmMain/kotlin/chat/simplex/desktop/ -- Desktop app (1 file)
 | common/.../common/WindowActivation.kt (desktopMain) | spec/architecture.md | product/views/chat-list.md |
 | common/.../common/platform/AppLinkScheme.desktop.kt (desktopMain) | spec/client/navigation.md | product/views/settings.md |
 | common/.../common/model/NtfManager.desktop.kt (desktopMain) | spec/services/notifications.md | product/flows/messaging.md |
-| common/.../common/views/helpers/AppUpdater.kt (desktopMain) | spec/architecture.md | product/views/settings.md |
+| common/.../common/views/helpers/AppUpdater.desktop.kt (desktopMain) | spec/architecture.md | product/views/settings.md |
 | common/.../common/platform/AnimatedImage.desktop.kt (desktopMain) | spec/client/chat-view.md | product/views/chat.md |
 
 ### Haskell Core Sources (at `../../src/Simplex/Chat/` relative to `apps/multiplatform/`)
