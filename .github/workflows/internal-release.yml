@@ -56,7 +56,7 @@ jobs:
 
       - name: Hash of the core and the app's fixed part, for the UI updates
         id: core-hash
-        run: echo "hash=${{ hashFiles('src/**', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'libsimplex.dll.def', 'apps/multiplatform/common/src/commonMain/cpp/desktop/**', 'apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/platform/CoreBindings.kt', 'apps/multiplatform/common/src/desktopMain/kotlin/chat/simplex/common/views/helpers/UiUpdates.kt') }}" >> "$GITHUB_OUTPUT"
+        run: echo "hash=${{ hashFiles('src/**', 'cbits/**', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'libsimplex.dll.def', 'apps/multiplatform/common/src/commonMain/cpp/desktop/**', 'apps/multiplatform/common/src/commonMain/kotlin/chat/simplex/common/platform/CoreBindings.kt', 'apps/multiplatform/common/src/desktopMain/kotlin/chat/simplex/common/views/helpers/UiUpdates.kt') }}" >> "$GITHUB_OUTPUT"
 
       - name: Hash of the Gradle build files, for the Gradle caches
         id: gradle-hash
@@ -92,7 +92,7 @@ jobs:
 
       - name: Core library name
         id: core
-        run: echo "name=android-core-$CORE_ABI-${{ hashFiles('src/**', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'flake.nix', 'flake.lock', 'scripts/nix/**', 'scripts/ci/android/build-core.sh') }}" >> "$GITHUB_OUTPUT"
+        run: echo "name=android-core-$CORE_ABI-${{ hashFiles('src/**', 'cbits/**', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'flake.nix', 'flake.lock', 'scripts/nix/**', 'scripts/ci/android/build-core.sh') }}" >> "$GITHUB_OUTPUT"
 
       - name: Find core library
         id: approved
@@ -356,7 +356,7 @@ jobs:
         run: |
           toolchain=$({ sw_vers -productVersion; clang --version; } | shasum -a 256 | cut -c1-16)
           openssl=$(brew list --versions openssl@3.0 | shasum -a 256 | cut -c1-16)
-          echo "name=desktop-macos-core-${{ matrix.arch }}${DATABASE_BACKEND:+-$DATABASE_BACKEND}-ghc$GHC_VER-cabal$CABAL_VER-$toolchain-$openssl-${{ hashFiles('src/**', 'cabal.project', 'cabal.project.local', 'simplex-chat.cabal', 'PRIVACY.md', 'scripts/desktop/build-lib-mac.sh', 'scripts/desktop/build-libpq-mac.sh', 'scripts/ci/internal-release/build-core.sh') }}" >> "$GITHUB_OUTPUT"
+          echo "name=desktop-macos-core-${{ matrix.arch }}${DATABASE_BACKEND:+-$DATABASE_BACKEND}-ghc$GHC_VER-cabal$CABAL_VER-$toolchain-$openssl-${{ hashFiles('src/**', 'cbits/**', 'cabal.project', 'cabal.project.local', 'simplex-chat.cabal', 'PRIVACY.md', 'scripts/desktop/build-lib-mac.sh', 'scripts/desktop/build-libpq-mac.sh', 'scripts/ci/internal-release/build-core.sh') }}" >> "$GITHUB_OUTPUT"
           echo "ghcup=ghcup-${{ matrix.runner }}-${{ matrix.arch }}-ghc$GHC_VER-cabal$CABAL_VER-$toolchain" >> "$GITHUB_OUTPUT"
           echo "deps=deps-${{ matrix.runner }}-${{ matrix.arch }}${DATABASE_BACKEND:+-$DATABASE_BACKEND-${{ hashFiles('scripts/desktop/build-libpq-mac.sh') }}}-ghc$GHC_VER-$toolchain" >> "$GITHUB_OUTPUT"
           echo "libffi=libffi-${{ matrix.arch }}-$toolchain-${{ hashFiles('scripts/desktop/build-lib-mac.sh') }}" >> "$GITHUB_OUTPUT"
@@ -496,7 +496,7 @@ jobs:
         shell: msys2 {0}
         run: |
           toolchain=$(gcc --version | sha256sum | cut -c1-16)
-          echo "name=desktop-windows-core-ghc$GHC_VER-cabal$CABAL_VER-$toolchain-${{ hashFiles('src/**', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'libsimplex.dll.def', 'scripts/desktop/build-lib-windows.sh', 'scripts/desktop/prepare-openssl-windows.sh', 'scripts/ci/internal-release/build-core.sh') }}" >> "$GITHUB_OUTPUT"
+          echo "name=desktop-windows-core-ghc$GHC_VER-cabal$CABAL_VER-$toolchain-${{ hashFiles('src/**', 'cbits/**', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'libsimplex.dll.def', 'scripts/desktop/build-lib-windows.sh', 'scripts/desktop/prepare-openssl-windows.sh', 'scripts/ci/internal-release/build-core.sh') }}" >> "$GITHUB_OUTPUT"
           echo "deps=deps-windows-x86_64-ghc$GHC_VER-$toolchain" >> "$GITHUB_OUTPUT"
           echo "openssl=openssl-windows-x86_64-$toolchain-${{ hashFiles('scripts/desktop/prepare-openssl-windows.sh') }}" >> "$GITHUB_OUTPUT"
 
@@ -713,7 +713,7 @@ jobs:
 
       - name: Core library name
         id: core
-        run: echo "name=ios-core-${{ hashFiles('src/**', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'flake.nix', 'flake.lock', 'scripts/nix/**', 'scripts/ci/internal-release/ios-archive.sh') }}" >> "$GITHUB_OUTPUT"
+        run: echo "name=ios-core-${{ hashFiles('src/**', 'cbits/**', 'cabal.project', 'simplex-chat.cabal', 'PRIVACY.md', 'flake.nix', 'flake.lock', 'scripts/nix/**', 'scripts/ci/internal-release/ios-archive.sh') }}" >> "$GITHUB_OUTPUT"
 
       - name: Find core library
         id: approved

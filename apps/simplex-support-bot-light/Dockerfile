@@ -45,6 +45,7 @@ WORKDIR /src
 COPY cabal.project simplex-chat.cabal README.md PRIVACY.md ./
 COPY scripts/cabal.project.local.linux ./cabal.project.local
 COPY src ./src
+COPY cbits ./cbits
 
 # Cache mounts, not layers: the Haskell store and the build tree survive a
 # source change, which is the difference between minutes and hours. The RTS and

@@ -41,6 +41,7 @@ COPY scripts/cabal.project.local.linux ./cabal.project.local
 COPY libsimplex.dll.def flake.nix ./
 COPY scripts/desktop ./scripts/desktop
 COPY src ./src
+COPY cbits ./cbits
 
 # Other versions' build trees are removed: the script's simplex-chat-* glob
 # fails with "cd: too many arguments" when the cache holds more than one.
