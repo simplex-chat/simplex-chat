@@ -187,6 +187,7 @@ data ChatConfig = ChatConfig
     cleanupManagerStepDelay :: Int64,
     linkNoticeEndTimeRounding :: NominalDiffTime,
     ciExpirationInterval :: Int64, -- microseconds
+    memberCleanupBatchSize :: Int,
     callInvitationTTL :: NominalDiffTime,
     deliveryWorkerDelay :: Int64, -- microseconds
     deliveryBucketSize :: Int,
