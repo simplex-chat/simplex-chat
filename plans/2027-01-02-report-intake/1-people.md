@@ -125,16 +125,17 @@ app plan (`plans/2027-01-02-report-to-operator/3-spec.md`, section 4), which add
   "version": 1,
   "request": {
     "type": "reportLinks",
-    "links": ["https://smp12.simplex.im/g#...", "https://smp12.simplex.im/g#...", "https://smp.example.org/g#..."],
-    "reason": "content",
-    "comment": "Posts illegal files daily",
+    "links": ["<link 1>", "<link 2>", "<link 3>"],
+    "reason": "<spam | content, absent for other>",
+    "comment": "<comment>",
     "operatorReports": [
-      {"host": "smp12.simplex.im", "links": ["https://smp12.simplex.im/g#...", "https://smp12.simplex.im/g#..."],
-       "result": {"type": "failed", "status": 429, "text": "Too many reports were sent from your network"}},
-      {"host": "smp.example.org", "links": ["https://smp.example.org/g#..."],
-       "result": {"type": "answered", "answers": [{"link": "https://smp.example.org/g#...", "answer": "accepted"}]}}
+      {"host": "<host A>", "links": ["<link 1>", "<link 2>"],
+       "result": {"type": "failed", "status": "<HTTP status>", "text": "<page text>"}},
+      {"host": "<host B>", "links": ["<link 3>"],
+       "result": {"type": "answered",
+                  "answers": [{"link": "<link 3>", "answer": "<accepted | blocked | notHosted | busy>"}]}}
     ],
-    "appVersion": "6.5.1"
+    "appVersion": "<core version>"
   }
 }
 ```

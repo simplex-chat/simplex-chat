@@ -102,54 +102,30 @@ export const maxReportCommentLength = 1000
 `Simplex/Messaging/Server/Web/Reports.hs:283-287`).
 
 The state of the reports, kept in the team group's custom data, which the bot reads with `getGroupInfo` and writes
-with `apiSetGroupCustomData` (`api.ts:930-934`, core `Commands.hs:1738-1742`), as the cards keep their state in the
-customer groups' custom data (`src/cards.ts:221-241`):
+with `apiSetGroupCustomData` (`api.ts:930-934`, core `Commands.hs:1738-1742`), as the cards keep `CardData` in the
+customer groups' custom data (`src/cards.ts:19-23`, `221-241`):
 
 ```typescript
 export interface ReportsData {
   listItemId?: number
-  pending: PendingReport[]
-  unposted: UnpostedReport[]
+  entries: ReportEntry[]
   day?: {start: string, posted: number}
 }
 
-export interface PendingReport {
-  itemId: number
+export interface ReportEntry {
+  itemId?: number
   receivedAt: string
-  linkCount: number
+  links: string[]
   name?: string
   reason?: "spam" | "content"
 }
-
-export interface UnpostedReport {
-  receivedAt: string
-  links: string[]
-  reason?: "spam" | "content"
-}
-
-export type ReportChange =
-  | {type: "posted", report: PendingReport}
-  | {type: "unposted", report: UnpostedReport}
-  | {type: "marked", itemId: number}
-  | {type: "listMarked"}
 ```
 
-The team group's custom data is unused today (`src/index.ts:239-266` sets none), so `ReportsData` is its whole
-content. The link states, for the message:
-
-```typescript
-export type LinkState =
-  | {type: "ok", profile?: T.GroupProfile}
-  | {type: "known", profile: T.GroupProfile}
-  | {type: "ownLink"}
-  | {type: "connecting"}
-  | {type: "noRelays", profile?: T.GroupProfile}
-  | {type: "updateRequired", profile?: T.GroupProfile}
-  | {type: "linkNotice"}
-  | {type: "address"}
-  | {type: "oneTimeLink"}
-  | {type: "error", text: string}
-```
+An entry with `itemId` is a posted report, pending until its message gets a checkmark; an entry without it is a
+report over the daily limit, listed in the pending message only. The team group's custom data is unused today
+(`src/index.ts:239-266` sets none), so `ReportsData` is its whole content. The state of a link is the core's
+`T.ConnectionPlan` (`types.ts:2372-2406`) as `apiConnectPlan` returns it, or the error it throws; the group profile
+of a link is the core's `T.GroupProfile` from the plan.
 
 Configuration (`src/config.ts`): `Config` gains `reportLimit: number` (`:12-28`); `buildCommand` gains
 `--report-limit <n>` with `parseNonNegativeInt`, default 50 (`:58-80`); `configFlags.bot` gains
@@ -161,28 +137,27 @@ The daily count: `countReport(limit, now, day) -> [day, withinLimit]`, a pure fu
 day starts when `now >= day.start + 24 h` or `day` is absent, `posted` is incremented, `withinLimit` is
 `limit === 0 || posted <= limit`.
 
-The pending reports, a pure function: `applyReportChange(change, data) -> data`:
+The pending reports, pure functions on `ReportsData` in `src/reports.ts`:
 
 ```
-posted      data.pending = [...data.pending, report]
-unposted    data.unposted = [...data.unposted, report]
-marked      data.pending = data.pending.filter(r => r.itemId !== itemId)
-listMarked  data.unposted = []
+addEntry(data, entry)        data.entries = [...data.entries, entry]
+markProcessed(data, itemId)  data.entries = data.entries.filter(e => e.itemId !== itemId)
+clearUnposted(data)          data.entries = data.entries.filter(e => e.itemId !== undefined)
 ```
 
 After each change, under the team group's custom data mutex (as `CardManager.getCustomDataMutex`,
 `src/cards.ts:82-89`), the bot writes the data, then shows the list:
 
-- `pending` or `unposted` not empty, `listItemId` set: `apiUpdateChatItem(Group, teamGroupId, listItemId,
+- `entries` not empty, `listItemId` set: `apiUpdateChatItem(Group, teamGroupId, listItemId,
   {type: "text", text}, false, -1, true)` (`api.ts:491-503`): an update as new with the silent priority. The core
   moves the item to the end of the chat and marks it unread for every member, without an alert
   (`Commands.hs:872-895`: `newTs_`, `updateHasNotification`; `Protocol.hs:1454-1457`: silent and as new gives no
   notification flag; test `tests/ChatTests/Groups.hs:363`, `7509-7535`: the receivers' item is `rcv_new` with
   `item_priority -1`). When the update is refused because the item is gone or is no longer editable, the bot sends
   the list anew and stores the new `listItemId`.
-- `pending` or `unposted` not empty, `listItemId` unset: `apiSendTextMessage([Group, teamGroupId], text, undefined,
-  -1)` (`api.ts:472-474`), `listItemId` stored.
-- both empty, `listItemId` set: `apiDeleteChatItems(Group, teamGroupId, [listItemId], Broadcast)`
+- `entries` not empty, `listItemId` unset: `apiSendTextMessage([Group, teamGroupId], text, undefined, -1)`
+  (`api.ts:472-474`), `listItemId` stored.
+- `entries` empty, `listItemId` set: `apiDeleteChatItems(Group, teamGroupId, [listItemId], Broadcast)`
   (`api.ts:509-518`, as the cards today `src/cards.ts:266-269`), `listItemId` cleared.
 
 Edits of the bot's own messages in the team group are limited today to the item's time plus 24 hours plus 6 hours
@@ -218,15 +193,15 @@ sequenceDiagram
     L-->>B: plan, or error
     alt within the daily limit
       B->>G: report message, priority 1
-      B->>B: applyReportChange posted
+      B->>B: addEntry with the message's item ID
     else over the daily limit
-      B->>B: applyReportChange unposted
+      B->>B: addEntry without an item ID
     end
     B->>G: pending list updated as new, priority -1
   end
   T->>G: checkmark on a report message
   G->>B: chatItemReaction event
-  B->>B: applyReportChange marked
+  B->>B: markProcessed
   B->>G: pending list updated as new, or deleted when empty
 ```
 
@@ -244,23 +219,24 @@ The request object, version 1, as section 4 of the app plan defines it:
   "request": {
     "type": "reportLinks",
     "links": ["<link 1>", "<link 2>", "<link 3>"],
-    "reason": "content",
+    "reason": "<spam | content, absent for other>",
     "comment": "<up to 1000 characters, may be empty>",
     "operatorReports": [
       {
-        "host": "smp.example.org",
+        "host": "<host A>",
         "links": ["<link 1>", "<link 2>"],
         "result": {
           "type": "answered",
           "answers": [
-            {"link": "<link 1>", "answer": "accepted"},
-            {"link": "<link 2>", "answer": "blocked", "reason": "spam"}
+            {"link": "<link 1>", "answer": "<accepted | blocked | notHosted | busy>"},
+            {"link": "<link 2>", "answer": "blocked", "reason": "<spam | content>"}
           ]
         }
       },
-      {"host": "smp.other.net", "links": ["<link 3>"], "result": {"type": "failed", "status": 429, "text": "..."}}
+      {"host": "<host B>", "links": ["<link 3>"],
+       "result": {"type": "failed", "status": "<HTTP status>", "text": "<page text>"}}
     ],
-    "appVersion": "6.5.1"
+    "appVersion": "<core version>"
   }
 }
 ```
@@ -274,22 +250,24 @@ string, `operatorReports` an array of `{host, links, result}` with a `result` of
 `version` equals `supportedLinkReportVersion`, else `unsupportedVersion`; every link of every server entry and of
 every answer is one of `links`, else `badRequest`; `comment.length <= maxReportCommentLength`, else `badRequest`.
 The strings of the links are passed to the core as they are (`apiConnectPlan` takes the link as a string,
-`api.ts:741`); a string the core cannot parse gives the state `error`. `signerKey` of the event is ignored.
+`api.ts:741`); a string the core cannot parse gives an error state. `signerKey` of the event is ignored.
 
 The event: `chat.on("serviceRequest", ...)` registered in the `events` of `bot.run` (`src/index.ts:109-120`); the
 handler returns when `evt.user.userId !== mainUserId`, as the other handlers do (`src/bot.ts:188`).
 
 The link states come from `apiConnectPlan(mainUserId, link)` (`api.ts:741-745`), run under `withMainProfile`
-(`src/bot.ts:122-127`); the result `ConnectionPlan` (`types.ts:2372-2406`) is mapped:
+(`src/bot.ts:122-127`). Two functions of `src/reports.ts` read the result `T.ConnectionPlan`
+(`types.ts:2372-2406`) or the thrown error:
 
-- `groupLink`: `groupLinkPlan` (`types.ts:3133-3201`): `ok` gives `ok` with `groupSLinkData_.groupProfile`
-  (`types.ts:3333-3336`) when present; `known` gives `known` with `groupInfo.groupProfile`; `ownLink` gives
-  `ownLink`; `connectingConfirmReconnect` and `connectingProhibit` give `connecting`; `noRelays` and
-  `updateRequired` give their state with the profile when present; `linkNotice` gives `linkNotice`.
-- `contactAddress` gives `address`; `invitationLink` gives `oneTimeLink`; `error` gives `error` with
-  `chatError.type`; a thrown `ChatCommandError` gives `error` with its message.
+- `linkStateText(plan | error)`: for `groupLink` by `groupLinkPlan.type` (`types.ts:3133-3201`): `ok`, `known
+  group`, `own link`, `connecting` (`connectingConfirmReconnect`, `connectingProhibit`), `no relays`, `update
+  required`, `blocked with notice` (`linkNotice`); `contactAddress` gives `address`; `invitationLink` gives
+  `one-time link`; `error` gives `error: ` with `chatError.type`; a thrown `ChatCommandError` gives `error: ` with
+  its message.
+- `linkProfile(plan)`: the `T.GroupProfile` of `groupSLinkData_` (`types.ts:3333-3336`) for `ok`, `noRelays` and
+  `updateRequired`, of `groupInfo` for `known`; otherwise none.
 
-The main link is the first link whose state holds a profile.
+The main link is the first link with a profile.
 
 ### The messages in the team group
 
@@ -311,8 +289,7 @@ reason: <spam | content | none> · comment: `<comment, backticks removed, on one
 ```
 
 - The links are numbered in the order of `links`; each is written as it is, so that the apps show its server.
-- The state is `ok`, `known group`, `own link`, `connecting`, `no relays`, `update required`, `blocked with
-  notice`, `address`, `one-time link` or `error: <text>`, as the `LinkState` names it.
+- The state is the text of `linkStateText`.
 - A group name follows a link's state only when the link's profile has a name and it differs from the main link's.
 - The main link's line holds its name, and the full name, short description and welcome message when present, as
   `groupProfileInfo` of the blockmedia bot shows them, without the image. With no main link, the line is absent.
@@ -332,8 +309,8 @@ Not posted, over the limit of <limit> a day: <count> report(s)
 ...
 ```
 
-The "Not posted" part is present when `unposted` is not empty; it lists up to 20 links in all, and the log holds
-every link.
+The "Not posted" part lists the entries without an item ID and is present when there are some; it lists up to 20
+links in all, and the log holds every link.
 
 The log line of every report, with `log` of `src/util.ts:39-46`: `report <appVersion> <reason> links: <link> ...
 results: <host>=<result> ... comment: <comment on one line>`.
@@ -343,8 +320,8 @@ results: <host>=<result> ... comment: <comment on one line>`.
 `onChatItemReaction` (`src/bot.ts:207-215`) returns today for a group without `businessChat` (`:213`). It gains a
 branch before it: when `groupInfo.groupId === this.config.teamGroup.id` and `evt.added` and the reaction is the
 emoji `✅` (`evt.reaction.chatReaction.reaction`, `types.ts:4-7`, `1103-1108`; the apps offer this emoji,
-`Protocol.hs:628-630`): the item `evt.reaction.chatReaction.chatItem.meta.itemId` is matched against `pending`, then
-`applyReportChange marked`; when it equals `listItemId`, `applyReportChange listMarked`.
+`Protocol.hs:628-630`): the item `evt.reaction.chatReaction.chatItem.meta.itemId` is matched against the entries,
+then `markProcessed`; when it equals `listItemId`, `clearUnposted`.
 
 ### The cards
 
@@ -392,8 +369,8 @@ Step 1, the client:
 
 Step 2, the bot:
 
-- `src/reports.ts` (new): the types above, `decodeLinkReport`, `countReport`, `applyReportChange`, `linkState`,
-  `reportMessage`, `pendingMessage`, `reportLogLine`.
+- `src/reports.ts` (new): the types above, `decodeLinkReport`, `countReport`, `addEntry`, `markProcessed`,
+  `clearUnposted`, `linkStateText`, `linkProfile`, `reportMessage`, `pendingMessage`, `reportLogLine`.
 - `src/bot.ts`: `onServiceRequest(evt)`; the checkmark branch of `onChatItemReaction`; `sendToGroup` with
   `priority`; `activateTeam` with the immediate high-priority card update.
 - `src/cards.ts`: `createCard` with `priority`; `updateCard` with the update as new and the fallback;
@@ -421,17 +398,17 @@ Step 2, the bot:
   for each of the six result types and the four answers; the reason and the comment close the message; the
   message holds no other line.
 - R5: `countReport` answers within the limit up to the limit, over it afterwards, within it again after 24 hours,
-  and always within it for the limit 0; an over-limit report is written to the log and added to `unposted`, and the
-  pending message shows the "Not posted" part with its links.
+  and always within it for the limit 0; an over-limit report is written to the log and added as an entry without an
+  item ID, and the pending message shows the "Not posted" part with its links.
 - R7: an event from another user is ignored.
 - R8: the rendered comment holds no backtick and no line break.
 - R10: each `GroupLinkPlan` type, the contact address plan, the invitation link plan, the error plan and a thrown
-  error give the expected state; the main link is the first with a profile; every link is read.
-- R11: `applyReportChange posted` adds to `pending`, `marked` of its item removes it, `marked` of another item
-  changes nothing, `listMarked` empties `unposted` and keeps `pending`; the list is sent with priority `-1` when
-  absent, updated with `asNew` and priority `-1` when present, and deleted when both lists are empty; a refused
-  update sends the list anew; a `✅` on a pending report's message and on the list message apply the changes, and
-  another emoji or `added: false` changes nothing.
+  error give the expected state text and profile; the main link is the first with a profile; every link is read.
+- R11: `addEntry` appends, `markProcessed` of an entry's item removes it, `markProcessed` of another item changes
+  nothing, `clearUnposted` removes the entries without an item ID and keeps the others; the list is sent with
+  priority `-1` when absent, updated with `asNew` and priority `-1` when present, and deleted when the entries are
+  empty; a refused update sends the list anew; a `✅` on a pending report's message and on the list message apply
+  the changes, and another emoji or `added: false` changes nothing.
 - R12: the reports data is read from the team group's custom data at the first change after a start.
 - R13: the report message is sent with priority `1`.
 - R14: a card is created with priority `0`, updated with `asNew` and priority `-1` without a deletion, and updated at
