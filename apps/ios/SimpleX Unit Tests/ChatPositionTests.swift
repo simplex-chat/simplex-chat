@@ -36,12 +36,61 @@ final class ChatPositionTests: XCTestCase {
     }
 
     @MainActor
+    func testReusedRowFitsCurrentWidthAndContent() throws {
+        let parent = UIViewController()
+        let cell = HostingCell<Text>()
+        parent.view.addSubview(cell)
+        let long = Text(String(repeating: "A message that wraps. ", count: 8))
+        cell.set(content: long, parent: parent, width: 320)
+        cell.layoutIfNeeded()
+        let hosted = try XCTUnwrap(parent.children.first?.view)
+        let wideHeight = cell.bounds.height
+        XCTAssertGreaterThan(wideHeight, 0)
+        XCTAssertEqual(hosted.frame, cell.bounds)
+
+        cell.set(content: long, parent: parent, width: 160)
+        cell.layoutIfNeeded()
+        XCTAssertGreaterThan(cell.bounds.height, wideHeight)
+        XCTAssertEqual(hosted.frame, cell.bounds)
+
+        cell.prepareForReuse()
+        cell.set(content: Text("Hi"), parent: parent, width: 160)
+        cell.layoutIfNeeded()
+        XCTAssertGreaterThan(cell.bounds.height, 0)
+        XCTAssertLessThan(cell.bounds.height, wideHeight)
+        XCTAssertEqual(hosted.frame, cell.bounds)
+        XCTAssertEqual(parent.children.count, 1)
+    }
+
+    @MainActor
     func testNewRowBelowKeepsTheScreen() async throws {
         let events = try recordedEvents("priority/high")
         try await openChat(events[0])
         try await scrollUp()
         let top = try topRow(), y0 = try y(top)
         try await receive(events[0])
+        XCTAssertEqual(try y(top), y0, accuracy: 0.5)
+    }
+
+    @MainActor
+    func testStaleFirstVisibleIndexKeepsTheScreen() async throws {
+        let events = try recordedEvents("priority/high")
+        try await openChat(events[0])
+        try await scrollUp()
+        let top = try topRow(), y0 = try y(top)
+        let state = scrollView.listState
+        let first = try XCTUnwrap(state.firstVisibleItemId as? Int64)
+        let oldIndex = state.firstVisibleItemIndex
+
+        await processReceivedMsg(events[0])
+        let items = MergedItems.create(ChatModel.shared.im, []).items
+        XCTAssertNotEqual(items[oldIndex].id, first)
+        // Update directly so anchorOnTopVisibleItem doesn't refresh the stale index first.
+        scrollView.updateItems(items)
+        try await settle()
+
+        XCTAssertEqual(state.firstVisibleItemId as? Int64, first)
+        XCTAssertEqual(state.firstVisibleItemIndex, oldIndex + 1)
         XCTAssertEqual(try y(top), y0, accuracy: 0.5)
     }
 

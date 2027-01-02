@@ -17,32 +17,21 @@ protocol ReusableView {
 final class HostingCell<Hosted: View>: UIView, ReusableView {
     private let hostingController = UIHostingController<Hosted?>(rootView: nil)
 
-    /// Updates content of the cell
-    /// For reference: https://noahgilmore.com/blog/swiftui-self-sizing-cells/
-    func set(content: Hosted, parent: UIViewController) {
-        hostingController.view.backgroundColor = .clear
-        hostingController.rootView = content
-        if let hostingView = hostingController.view {
-            hostingView.invalidateIntrinsicContentSize()
-            if hostingController.parent != parent { parent.addChild(hostingController) }
-            if !subviews.contains(hostingController.view) {
-                addSubview(hostingController.view)
-                hostingView.translatesAutoresizingMaskIntoConstraints = false
-                NSLayoutConstraint.activate([
-                    hostingView.leadingAnchor
-                        .constraint(equalTo: leadingAnchor),
-                    hostingView.trailingAnchor
-                        .constraint(equalTo: trailingAnchor),
-                    hostingView.topAnchor
-                        .constraint(equalTo: topAnchor),
-                    hostingView.bottomAnchor
-                        .constraint(equalTo: bottomAnchor)
-                ])
-            }
-            if hostingController.parent != parent { hostingController.didMove(toParent: parent) }
-        } else {
-            fatalError("Hosting View not loaded \(hostingController)")
+    func set(content: Hosted, parent: UIViewController, width: CGFloat) {
+        let attach = hostingController.parent !== parent
+        if attach { parent.addChild(hostingController) }
+        if hostingController.view.superview !== self {
+            hostingController.view.backgroundColor = .clear
+            hostingController.view.frame = bounds
+            hostingController.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+            addSubview(hostingController.view)
         }
+        if attach { hostingController.didMove(toParent: parent) }
+
+        hostingController.rootView = content
+        // The hosted view fills the row. Measure it directly at the current list width.
+        let size = hostingController.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude))
+        frame.size = CGSize(width: width, height: size.height)
     }
 
     func prepareForReuse() {
