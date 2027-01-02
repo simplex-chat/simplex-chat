@@ -2,7 +2,7 @@
 
 Part 3, for the agents who implement and review. Parts 1 and 2 hold the rules and decisions; the open points are
 Q14, Q15 and Q17 to Q22. Line numbers are those of simplex-chat master cbd99fbd8 and simplexmq master ad705f555;
-the limits of the report page are those of simplexmq branch `ep/report-limits` (bddbc78f, fork
+the limits of the report page are those of simplexmq branch `ep/report-limits` (8b1fbf2f, fork
 evgeny-simplex/simplexmq).
 
 ## 1. Types
@@ -792,8 +792,10 @@ iOS (`SimpleX Unit Tests`, `RecordedCore.replay`, `RecordedCore.swift:16-49`) an
    types and `ep/report-intake` for the bot, and deployed before either pull request merges; it accepts the
    report at the SimpleX team's address and gives that address link data with ratchet keys and a short link:
    the bot plan's order of work (`plans/2027-01-02-report-intake/3-spec.md`).
-3. The pull request of step 1 sets `reportServiceAddress` to that short link and merges; the merge publishes
-   the packages (the publish job runs on a push to master of simplex-chat/simplex-chat,
-   `.github/workflows/build.yml:1907-1917`; `scripts/ci/README.md:12-21`).
-4. The bot's pull request bumps its `package.json` and `package-lock.json` to the published packages and merges
+3. The pull request of step 1 sets `reportServiceAddress` to that short link and merges.
+4. The user makes the library release on master, which publishes the packages: `core-release` with a new core
+   version, which bumps the types version, then `prepare nodejs` (`docs/contributing/RELEASES.md:42-58,
+   86-110`); the publish job publishes a version that is not on npm yet (`scripts/ci/packages_release.py:925-936`;
+   `.github/workflows/build.yml:1907-1917`), and the in-tree versions, 7.2.1, are published already.
+5. The bot's pull request bumps its `package.json` and `package-lock.json` to the published packages and merges
    last.
