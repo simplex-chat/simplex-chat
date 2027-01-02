@@ -9,6 +9,7 @@ import chat.simplex.common.platform.chatModelObserve
 import chat.simplex.common.platform.chatModelPassBegin
 import chat.simplex.common.platform.chatModelPassEnd
 import chat.simplex.common.platform.chatModelSetRendering
+import chat.simplex.common.platform.chatModelUnobserve
 import chat.simplex.common.platform.chatModelWait
 import chat.simplex.common.platform.chatModelWaitCancel
 import chat.simplex.common.platform.modelPassRequests
@@ -31,6 +32,7 @@ private object SlowRoot : ModelRoot<Long>(1, 8) {
 class ModelStoreTest {
   private val fixture = SubsTotalFixture()
   private val observe = chatModelObserve
+  private val unobserve = chatModelUnobserve
   private val passBegin = chatModelPassBegin
   private val passEnd = chatModelPassEnd
   private val setRendering = chatModelSetRendering
@@ -48,6 +50,7 @@ class ModelStoreTest {
   @AfterTest
   fun tearDown() {
     chatModelObserve = observe
+    chatModelUnobserve = unobserve
     chatModelPassBegin = passBegin
     chatModelPassEnd = passEnd
     chatModelSetRendering = setRendering
@@ -158,6 +161,20 @@ class ModelStoreTest {
     }
     assertFailsWith<IndexOutOfBoundsException> { onMain { ModelStore.pass() } }
     assertEquals(listOf(0), ended.toList())
+  }
+
+  @Test
+  fun theLastStopOfObservingDropsTheValue() {
+    val (value, block) = fixture.values[0]
+    val left = AtomicInteger(2)
+    chatModelObserve = { t, _, known -> readsResult(0, known, listOf(t to block)) }
+    chatModelUnobserve = { _, _ -> left.decrementAndGet() }
+    onMain { ModelStore.observe(type) }
+    onMain { ModelStore.observe(type) }
+    onMain { ModelStore.unobserve(type) }
+    assertEquals(value, onMain { SubsTotalModel.value })
+    onMain { ModelStore.unobserve(type) }
+    assertNull(onMain { SubsTotalModel.value })
   }
 
   @Test

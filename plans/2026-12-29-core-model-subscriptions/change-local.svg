@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="663" viewBox="0 0 960 663" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif">
+<defs><marker id="am" viewBox="0 0 10 10" refX="10" refY="5" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#5f6059"/></marker><marker id="aw" viewBox="0 0 10 10" refX="10" refY="5" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b4541a"/></marker><marker id="ar" viewBox="0 0 10 10" refX="10" refY="5" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#257a46"/></marker><marker id="ac" viewBox="0 0 10 10" refX="10" refY="5" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8a5a12"/></marker><marker id="au" viewBox="0 0 10 10" refX="10" refY="5" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1f5fbf"/></marker><marker id="ax" viewBox="0 0 10 10" refX="10" refY="5" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#56584f"/></marker></defs>
+<rect width="960" height="663" fill="#ffffff"/>
+<text x="20" y="30" font-size="16" font-weight="600" fill="#1c1d1a" text-anchor="start">One change, locally: zone 0</text>
+<rect x="40" y="46" width="300" height="30" rx="6" fill="#e8f0fc" stroke="#1f5fbf" stroke-width="1.4"/>
+<text x="190" y="66" font-size="12" font-weight="600" fill="#1c1d1a" text-anchor="middle">core-ui: zone 0's loop and the writer</text>
+<line x1="190" y1="76" x2="190" y2="647" stroke="#8a8b84" stroke-width="1.2" stroke-dasharray="4 4"/>
+<rect x="430" y="46" width="260" height="30" rx="6" fill="#fbf1df" stroke="#8a5a12" stroke-width="1.4"/>
+<text x="560" y="66" font-size="12" font-weight="600" fill="#1c1d1a" text-anchor="middle">the core: its CoreApi instance</text>
+<line x1="560" y1="76" x2="560" y2="647" stroke="#8a8b84" stroke-width="1.2" stroke-dasharray="4 4"/>
+<rect x="800" y="46" width="120" height="30" rx="6" fill="#f6f6f3" stroke="#56584f" stroke-width="1.4"/>
+<text x="860" y="66" font-size="12" font-weight="600" fill="#1c1d1a" text-anchor="middle">C store</text>
+<line x1="860" y1="76" x2="860" y2="647" stroke="#8a8b84" stroke-width="1.2" stroke-dasharray="4 4"/>
+<rect x="14" y="297" width="932" height="330" rx="6" fill="none" stroke="#8a8b84" stroke-width="1"/>
+<rect x="14" y="297" width="191.20000000000002" height="18" rx="6" fill="#f6f6f3" stroke="#8a8b84" stroke-width="1"/>
+<text x="22" y="310" font-size="11" font-weight="600" fill="#5f6059" text-anchor="start">repeated until the zone ends</text>
+<text x="375" y="98" font-size="11.5" font-weight="400" fill="#1c1d1a" text-anchor="middle">initialData Nothing</text>
+<path d="M193,106 L557,106" fill="none" stroke="#1c1d1a" stroke-width="1.4" marker-end="url(#am)"/>
+<rect x="395" y="122" width="330" height="55.5" rx="4" fill="#fffbe6" stroke="#d8c98a" stroke-width="1"/>
+<text x="403" y="138" font-size="11.5" font-weight="400" fill="#1c1d1a" text-anchor="start">one transaction: waits until startModel registered</text><text x="403" y="152.5" font-size="11.5" font-weight="400" fill="#1c1d1a" text-anchor="start">core-ui, reads currentUser and usersHidden, and</text><text x="403" y="167" font-size="11.5" font-weight="400" fill="#1c1d1a" text-anchor="start">starts zone 0's events (ownEvents)</text>
+<text x="375" y="203.5" font-size="11.5" font-weight="400" fill="#1c1d1a" text-anchor="middle">InitialData; from now each model event of zone 0</text><text x="375" y="218" font-size="11.5" font-weight="400" fill="#1c1d1a" text-anchor="middle">reaches core-ui in the transaction of its change</text>
+<path d="M557,226 L193,226" fill="none" stroke="#8a8b84" stroke-width="1.4" stroke-dasharray="5 3" marker-end="url(#am)"/>
+<rect x="30" y="242" width="320" height="41" rx="4" fill="#fffbe6" stroke="#d8c98a" stroke-width="1"/>
+<text x="38" y="258" font-size="11.5" font-weight="400" fill="#1c1d1a" text-anchor="start">the zone's users known, with the events</text><text x="38" y="272.5" font-size="11.5" font-weight="400" fill="#1c1d1a" text-anchor="start">since the snapshot applied</text>
+<text x="375" y="333" font-size="11.5" font-weight="400" fill="#1c1d1a" text-anchor="middle">userSubsTotals Nothing, with the totals it holds</text>
+<path d="M193,341 L557,341" fill="none" stroke="#1c1d1a" stroke-width="1.4" marker-end="url(#am)"/>
+<rect x="395" y="357" width="330" height="41" rx="4" fill="#fffbe6" stroke="#d8c98a" stroke-width="1"/>
+<text x="403" y="373" font-size="11.5" font-weight="400" fill="#1c1d1a" text-anchor="start">waits in STM until the agent's totals of the</text><text x="403" y="387.5" font-size="11.5" font-weight="400" fill="#1c1d1a" text-anchor="start">users differ from those given, or 10 s</text>
+<text x="375" y="424" font-size="11.5" font-weight="400" fill="#1c1d1a" text-anchor="middle">each user's totals</text>
+<path d="M557,432 L193,432" fill="none" stroke="#8a8b84" stroke-width="1.4" stroke-dasharray="5 3" marker-end="url(#am)"/>
+<rect x="30" y="448" width="320" height="55.5" rx="4" fill="#fffbe6" stroke="#d8c98a" stroke-width="1"/>
+<text x="38" y="464" font-size="11.5" font-weight="400" fill="#1c1d1a" text-anchor="start">the zone's totals replaced; while the zone is shown,</text><text x="38" y="478.5" font-size="11.5" font-weight="400" fill="#1c1d1a" text-anchor="start">the writer counts the active user and the users</text><text x="38" y="493" font-size="11.5" font-weight="400" fill="#1c1d1a" text-anchor="start">without a view password</text>
+<text x="525" y="529.5" font-size="11.5" font-weight="400" fill="#1c1d1a" text-anchor="middle">if (zone, totals) differ from its last write: chat_model_put_subs_total</text><text x="525" y="544" font-size="11.5" font-weight="400" fill="#1c1d1a" text-anchor="middle">in zone 0; a busy cell retried after 1 ms, doubled up to 16 ms</text>
+<path d="M193,552 L857,552" fill="none" stroke="#1c1d1a" stroke-width="1.4" marker-end="url(#am)"/>
+<rect x="30" y="568" width="320" height="41" rx="4" fill="#fffbe6" stroke="#d8c98a" stroke-width="1"/>
+<text x="38" y="584" font-size="11.5" font-weight="400" fill="#1c1d1a" text-anchor="start">the writer pauses 100 ms, or until the shown</text><text x="38" y="598.5" font-size="11.5" font-weight="400" fill="#1c1d1a" text-anchor="start">zone changes; the loop pauses 100 ms</text>
+</svg>

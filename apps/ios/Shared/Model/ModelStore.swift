@@ -69,7 +69,7 @@ enum ModelStore {
 
     static func unobserve(_ type: Int) {
         assert(Thread.isMainThread)
-        chat_model_unobserve(UInt32(type), 0)
+        if modelUnobserve(UInt32(type), 0) == 0 { roots[type]?.update(nil, 0, 0) }
     }
 
     static func setRendering(_ rendering: Bool) {
@@ -108,6 +108,8 @@ var modelChunk: (UInt32, UInt32) -> UnsafeRawPointer? = { type, chunk in
 }
 
 var modelPassEnd: (Int32) -> Void = { chat_model_pass_end($0) }
+
+var modelUnobserve: (UInt32, Int64) -> Int32 = { chat_model_unobserve($0, $1) }
 
 private final class ModelFrames: NSObject {
     lazy var link: CADisplayLink = {

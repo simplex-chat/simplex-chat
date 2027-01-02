@@ -281,7 +281,7 @@ int chat_model_unobserve(uint32_t type, int64_t id) {
   cell *c = find(type, id);
   if (c == NULL || store.observers[type] == 0) return -1;
   if (--store.observers[type] == 0) __atomic_fetch_and(&c->state, (uint8_t)~CHAT_MODEL_O, __ATOMIC_ACQ_REL);
-  return 0;
+  return (int)store.observers[type];
 }
 
 int chat_model_pass_begin(const chat_model_read **reads, int *count) {

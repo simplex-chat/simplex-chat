@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="780" viewBox="0 0 1100 780" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Inter, Helvetica, Arial, sans-serif">
+<defs><marker id="am" viewBox="0 0 10 10" refX="10" refY="5" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#5f6059"/></marker><marker id="aw" viewBox="0 0 10 10" refX="10" refY="5" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b4541a"/></marker><marker id="ar" viewBox="0 0 10 10" refX="10" refY="5" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#257a46"/></marker><marker id="ac" viewBox="0 0 10 10" refX="10" refY="5" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#8a5a12"/></marker><marker id="au" viewBox="0 0 10 10" refX="10" refY="5" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1f5fbf"/></marker><marker id="ax" viewBox="0 0 10 10" refX="10" refY="5" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#56584f"/></marker></defs>
+<rect width="1100" height="780" fill="#ffffff"/>
+<text x="20" y="30" font-size="16" font-weight="600" fill="#1c1d1a" text-anchor="start">The cell's state: bits W and R</text>
+<text x="20" y="50" font-size="12" font-weight="400" fill="#5f6059" text-anchor="start">W: set while its writer writes the cell. R: set while the main thread reads it. Solid arrows: the four operations. Dashed: R cleared with C kept.</text>
+<rect x="430" y="95" width="190" height="60" rx="10" fill="#efefea" stroke="#56584f" stroke-width="1.8"/>
+<text x="525" y="122" font-size="14.5" font-weight="700" fill="#1c1d1a" text-anchor="middle">Free</text>
+<text x="525" y="141" font-size="11.5" font-weight="400" fill="#5f6059" text-anchor="middle">W 0 · R 0</text>
+<rect x="90" y="305" width="190" height="60" rx="10" fill="#fbeee4" stroke="#b4541a" stroke-width="1.8"/>
+<text x="185" y="332" font-size="14.5" font-weight="700" fill="#1c1d1a" text-anchor="middle">Writing</text>
+<text x="185" y="351" font-size="11.5" font-weight="400" fill="#5f6059" text-anchor="middle">W 1 · R 0</text>
+<rect x="760" y="305" width="190" height="90" rx="10" fill="#e3f3e8" stroke="#257a46" stroke-width="1.8"/>
+<text x="855" y="332" font-size="14.5" font-weight="700" fill="#1c1d1a" text-anchor="middle">Reading</text>
+<text x="855" y="351" font-size="11.5" font-weight="400" fill="#5f6059" text-anchor="middle">W 0 · R 1</text>
+<text x="855" y="368" font-size="11" font-weight="400" fill="#5f6059" text-anchor="middle">decoding; a deferred read</text><text x="855" y="381.5" font-size="11" font-weight="400" fill="#5f6059" text-anchor="middle">opens at the next pass</text>
+<rect x="430" y="520" width="190" height="76" rx="10" fill="#f1e6f7" stroke="#7a3fa0" stroke-width="1.8"/>
+<text x="525" y="547" font-size="14.5" font-weight="700" fill="#1c1d1a" text-anchor="middle">Read deferred</text>
+<text x="525" y="566" font-size="11.5" font-weight="400" fill="#5f6059" text-anchor="middle">W 1 · R 1</text>
+<text x="525" y="583" font-size="11" font-weight="400" fill="#5f6059" text-anchor="middle">the previous value shown</text>
+<path d="M430,112 C315,116 215,185 200,301" fill="none" stroke="#b4541a" stroke-width="1.6" marker-end="url(#aw)"/>
+<text x="268" y="165" font-size="12" font-weight="600" fill="#b4541a" text-anchor="end">1 write begins</text>
+<path d="M278,305 C340,251 372,181 430,143" fill="none" stroke="#b4541a" stroke-width="1.6" marker-end="url(#aw)"/>
+<text x="375" y="232" font-size="12" font-weight="600" fill="#b4541a" text-anchor="start">2 write ends: +C</text>
+<path d="M620,112 C735,116 835,185 850,301" fill="none" stroke="#257a46" stroke-width="1.6" marker-end="url(#ar)"/>
+<text x="782" y="165" font-size="12" font-weight="600" fill="#257a46" text-anchor="start">3 read begins</text>
+<path d="M762,305 C700,251 668,181 620,143" fill="none" stroke="#257a46" stroke-width="1.6" marker-end="url(#ar)"/>
+<text x="675" y="232" font-size="12" font-weight="600" fill="#257a46" text-anchor="end">4 read ends: −C</text>
+<path d="M935,305 C1010,175 800,35 600,93" fill="none" stroke="#257a46" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#ar)"/>
+<text x="968" y="78" font-size="11" font-weight="400" fill="#257a46" text-anchor="start">R cleared, C kept:</text><text x="968" y="91.5" font-size="11" font-weight="400" fill="#257a46" text-anchor="start">not decoded within</text><text x="968" y="105" font-size="11" font-weight="400" fill="#257a46" text-anchor="start">the pass, not observed</text><text x="968" y="118.5" font-size="11" font-weight="400" fill="#257a46" text-anchor="start">at a pass, or at a</text><text x="968" y="132" font-size="11" font-weight="400" fill="#257a46" text-anchor="start">stop of rendering</text>
+<path d="M170,365 C190,460 310,545 428,556" fill="none" stroke="#257a46" stroke-width="1.6" marker-end="url(#ar)"/>
+<text x="112" y="482" font-size="12" font-weight="600" fill="#257a46" text-anchor="start">3 read begins, finds W:</text><text x="112" y="497" font-size="12" font-weight="600" fill="#257a46" text-anchor="start">deferred, a pass requested</text>
+<path d="M622,556 C735,545 855,480 868,397" fill="none" stroke="#b4541a" stroke-width="1.6" marker-end="url(#aw)"/>
+<text x="792" y="482" font-size="12" font-weight="600" fill="#b4541a" text-anchor="start">2 write ends: +C;</text><text x="792" y="497" font-size="12" font-weight="600" fill="#b4541a" text-anchor="start">R kept</text>
+<path d="M445,520 C385,480 315,430 265,367" fill="none" stroke="#257a46" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#ar)"/>
+<text x="396" y="455" font-size="11" font-weight="400" fill="#257a46" text-anchor="start">rendering stops:</text><text x="396" y="468.5" font-size="11" font-weight="400" fill="#257a46" text-anchor="start">R cleared, C kept</text>
+<path d="M90,323 C40,305 40,365 88,349" fill="none" stroke="#257a46" stroke-width="1.6" stroke-dasharray="6 4" marker-end="url(#ar)"/>
+<text x="20" y="272" font-size="11" font-weight="400" fill="#257a46" text-anchor="start">3 while rendering is stopped:</text><text x="20" y="285.5" font-size="11" font-weight="400" fill="#257a46" text-anchor="start">R cleared at once, C kept</text>
+<path d="M952,325 C1005,309 1005,371 954,355" fill="none" stroke="#b4541a" stroke-width="1.6" marker-end="url(#aw)"/>
+<text x="960" y="404" font-size="11" font-weight="400" fill="#b4541a" text-anchor="start">1 refused: the</text><text x="960" y="417.5" font-size="11" font-weight="400" fill="#b4541a" text-anchor="start">batch stops; retried</text><text x="960" y="431" font-size="11" font-weight="400" fill="#b4541a" text-anchor="start">after 1 ms, doubled</text><text x="960" y="444.5" font-size="11" font-weight="400" fill="#b4541a" text-anchor="start">up to 16 ms</text>
+<path d="M495,596 C475,648 575,648 555,598" fill="none" stroke="#257a46" stroke-width="1.6" marker-end="url(#ar)"/>
+<text x="585" y="636" font-size="11" font-weight="400" fill="#257a46" text-anchor="start">a pass, W still set: one more frame</text>
+<rect x="20" y="668" width="1060" height="96" rx="8" fill="#f6f6f3" stroke="none" stroke-width="1.2"/>
+<text x="34" y="690" font-size="11.5" font-weight="400" fill="#1c1d1a" text-anchor="start">+C sets C, changed since the last read; −C clears it. C is set only by 2, and cleared only by 4, while no write can begin.</text><text x="34" y="708" font-size="11.5" font-weight="400" fill="#1c1d1a" text-anchor="start">O, observed: set when a cell's observers go from 0 to 1, with 3 at once; cleared from 1 to 0. A batch whose writes ended with O wakes the</text><text x="34" y="726" font-size="11.5" font-weight="400" fill="#1c1d1a" text-anchor="start">main thread once, after the batch; while rendering is stopped the wake stays pending, and the resume signals it.</text><text x="34" y="744" font-size="11.5" font-weight="400" fill="#1c1d1a" text-anchor="start">Before 1, a write whose zone and bytes equal the cell's is dropped. A delete is a write that makes the value absent and raises gen.</text>
+</svg>
