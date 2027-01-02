@@ -62,3 +62,16 @@ What the code shows today:
     condition in each app; a customer who finds illegal content in a business chat has no report row.
 - Recommendation: (a), since the customer is the person who sees the content, the page takes the address, and
   nothing else in the plan depends on it.
+
+### Q16. The reason and the comment in the report to SimpleX Chat (D21)
+What the code shows today:
+- The server's page takes a reason, `spam`, `content` or `other`, and a comment of up to 1000 characters with
+  the links (`reportRequest`, simplexmq `Web/Reports.hs:770-788`). The form sends both to every server (R2).
+- D21 names three parts of the report to SimpleX Chat: the link joined through, the profile and the results;
+  the reason and the comment are not among them.
+- Options:
+  - (a) `LinkReport` gains `reason :: Maybe BlockingReason` and `comment :: Text`, the values the form sent to
+    the servers; the bot shows them. Two fields, no other change.
+  - (b) The reason and the comment go to the servers only; the bot shows the links, the profile and the
+    results.
+- Recommendation: (a), so that the team reads what the person told the operators.

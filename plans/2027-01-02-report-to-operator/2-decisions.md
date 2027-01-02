@@ -20,7 +20,7 @@ The user's decisions.
 
 ### D3. The row is in the chat information view
 - Decision: the report starts from a row in the information view of the group or channel, present when the app
-  knows the link the person joined through. Its place in the view is sketched for the user's choice (Q3).
+  knows the link the person joined through.
 - Date and place: 2027-01-02, in conversation: the first option's description and the second item of the MVP.
 - Shapes: R1
 
@@ -28,8 +28,7 @@ The user's decisions.
 
 ### D4. "Also report to SimpleX Chat" for servers outside the preset operators
 - Decision: for a group or channel on a server of no preset operator, the person can also send the report to
-  SimpleX Chat. Whether the option is shown for every such server, or offered after a successful report to the
-  operator, is open (Q1).
+  SimpleX Chat.
 - Date and place: 2027-01-02, in conversation, as the third item of the MVP.
 - Shapes: R6
 
@@ -59,8 +58,7 @@ The user's decisions.
 - Decision: a report names a list of links: the link the person joined through and the links in the group's
   description. The API takes a list of links in any case, as addresses on several servers are planned. The links
   are grouped by server; each server's page receives one post with that server's links, and each server's answer
-  is kept. The report to SimpleX Chat is one message per report, with all links and each server's answer; reports
-  are not grouped.
+  is kept. The report to SimpleX Chat is one message per report; reports are not grouped.
 - Date and place: 2027-01-02, in conversation, after reading both plans.
 - Shapes: R1, R2, R4, R7
 
@@ -131,6 +129,13 @@ The user's decisions.
   SimpleX Chat support bot that the apps already offer as the SimpleX team's. A domain name as a fallback for a
   link the server no longer has is a later change, for this address and the store service's alike.
 - Date and place: 2027-01-02, answers to the decision questions (the support bot's).
+- Shapes: R7
+
+### D21. The structure of the report to SimpleX Chat
+- Decision: the report holds the link the group or channel was joined through, the group's or channel's profile,
+  which carries its other links, and the array of the results of the reports sent to the servers. Its type is one
+  declaration shared by the apps and the bot.
+- Date and place: 2027-01-02, in conversation, after the review of the reworked plan.
 - Shapes: R7
 
 ## The proxy
