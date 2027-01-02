@@ -35,7 +35,7 @@ of the bot; its default is asked here.
 Decisions around it: D8 (one message per report), D16 (a pending message is updated as new with its content
 unchanged), D19 (the report type). The app plan lets a person send a report again to the servers where it failed,
 and sends it to SimpleX Chat again only while SimpleX Chat has not accepted it (the app plan's section 4 at
-`06762d931`, lines 369-370). A service request gives the bot a request ID, the report and, for a signed
+`95544a12f`, lines 373-374). A service request gives the bot a request ID, the report and, for a signed
 request, the signer's key (`events.ts:477-483`; `Library/Subscriber.hs:1447-1450`); the app sends the report
 unsigned (the app plan's section 4, "Core command": `sendServiceRequestTo ... Nothing report`), each request
 arrives on its own one-time connection (R1), and the agent drops only a retransmission of the same request

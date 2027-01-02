@@ -53,13 +53,13 @@ The store service is the existing user of this path: it starts with service requ
 ## Types
 
 The wire type is the core's `LinkReport`, declared in the app plan (`plans/2027-01-02-report-to-operator/3-spec.md`
-at `06762d931`, section 1, lines 15-53): the link the group was joined through; the group's profile without the
-image; `serverReports`, one entry per host posted to, each with the links of the post and its result, and empty
-when nothing was posted; the report form's reason and comment. A post's result is `answered`, with one result per
-link in the order of the links, `sent`, `blocked` with the operator's reason, `notHosted` or `busy`;
-`noReportPage`; `failed`, with the HTTP status when there was one; or `notSent`. The types reach
-`@simplex-chat/types` through the group's `linkReport` field (section 1, "The generated client types", lines
-123-140), so the bot imports them:
+at `95544a12f`, section 1, lines 15-53): the link the group was joined through; the group's profile without the
+image; `serverReports`, one entry per post, each with the host, the links of the post and its result, and empty
+when nothing was posted, a host's links beyond the app's limit per post forming a second entry of that host with
+`notSent` (line 65); the report form's reason and comment. A post's result is `answered`, with one result per link
+in the order of the links, `sent`, `blocked` with the operator's reason, `notHosted` or `busy`; `noReportPage`;
+`failed`, with the HTTP status when there was one; or `notSent`. The types reach `@simplex-chat/types` through the
+group's `linkReport` field (section 1, "The generated client types", lines 125-142), so the bot imports them:
 
 ```typescript
 T.LinkReport          {link: string, profile: T.GroupProfile, serverReports: T.ServerReport[],
@@ -75,7 +75,7 @@ A link and a host are their string forms (simplexmq `Agent/Protocol.hs:1318-1325
 `T.BlockingReason` is `spam` or `content` (`types.ts:449-452`; `Protocol.hs:1816-1826`); `T.GroupProfile`
 (`types.ts:3312-3322`) arrives without `image`; `status` is absent when the server gave no response. The answer is
 the bot's own type, read by the app as `accepted` or as the `code` of an error (the app plan's section 4, lines
-403-404). In `src/reports.ts`:
+407-408). In `src/reports.ts`:
 
 ```typescript
 export type LinkReportResponse = {type: "accepted"} | {type: "error", code: "badRequest"}

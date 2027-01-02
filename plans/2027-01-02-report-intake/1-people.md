@@ -146,7 +146,7 @@ the generated client types:
 ```
 
 `profile` is the group's profile without the image; its short description and welcome message may hold further
-links. `serverReports` has one entry per host reported to; an entry holds the links reported to it and its
-`result`: `answered`, with one result per link, `sent`, `blocked` with the operator's reason, `spam` or `content`,
+links. `serverReports` has one entry per post to a host; an entry holds the links of the post and its `result`:
+`answered`, with one result per link, `sent`, `blocked` with the operator's reason, `spam` or `content`,
 `notHosted` or `busy`; `noReportPage`; `failed`, with the HTTP status when the server answered; or `notSent`.
 `reason` and `comment` are the report form's. An error answer is `{"type": "error", "code": "badRequest"}`.
