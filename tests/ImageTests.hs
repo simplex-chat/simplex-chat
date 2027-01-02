@@ -56,7 +56,7 @@ imageTests = do
     it "should raise JPEG quality when the image fits at its size" testFullSizeQuality
     it "should halve the width when no searched width fits" testSearchFallback
     it "should fit opaque RGBA to JPEG as RGB" testOpaqueRgbaJpeg
-    it "should encode JPEG of an image of its own size from its pixels" testJpegOwnSize
+    it "should fit an image of its own size without scaling it" testFitOwnSize
   describe "image preview" $ do
     it "should generate preview of an image file" $ testFilePreview $ CryptoFile "tests/fixtures/test.jpg" Nothing
     it "should generate preview of an encrypted image file" testEncryptedFilePreview
@@ -190,9 +190,14 @@ testOpaqueRgbaJpeg = do
     Right jpeg <- resize rgb CPNone
     resize rgba CPNone `shouldReturn` Right jpeg
 
-testJpegOwnSize :: IO ()
-testJpegOwnSize = do
+testFitOwnSize :: IO ()
+testFitOwnSize = do
   let rgb = generateImage (\x y -> PixelRGB8 (fromIntegral $ x * 4) (fromIntegral $ y * 5) (fromIntegral $ x * y)) 64 48
+      rgba = generateImage (\x y -> PixelRGBA8 (fromIntegral $ x * 4) (fromIntegral $ y * 5) 128 (fromIntegral $ x + y)) 64 48
+  forM_ [ImageRGB8 rgb, ImageRGBA8 rgba] $ \img -> do
+    Right png <- resizeImage IFPng 261120 img CPNone
+    Right resized <- pure $ decodeImage $ LB.toStrict png
+    imageData (convertRGBA8 resized) `shouldBe` imageData (convertRGBA8 img)
   Right jpeg <- resizeImage IFJpeg 261120 (ImageRGB8 rgb) CPNone
   jpegs <- mapM (\q -> encodeRGB q Nothing rgb) [65 .. 95]
   LB.toStrict jpeg `elem` jpegs `shouldBe` True
