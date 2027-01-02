@@ -12,8 +12,8 @@
     <circle cx="136" cy="108" r="14" fill="#fff"/>
     <circle cx="166" cy="108" r="14" fill="#fff"/>
     <path d="M110 150 q26-26 52 0 q26-26 52 0 v10 h-104z" fill="#fff"/>
-    <text x="150" y="215" text-anchor="middle" font-size="26" fill="#000">team</text>
-    <text x="150" y="243" text-anchor="middle" font-size="17" fill="#000">My Team</text>
+    <text x="150" y="215" text-anchor="middle" font-size="26" fill="#000">Group name</text>
+    <text x="150" y="243" text-anchor="middle" font-size="17" fill="#000">Full name</text>
     <text x="150" y="275" text-anchor="middle" font-size="15" fill="#8e8e93">Set chat name...</text>
     <rect x="20" y="296" width="80" height="50" rx="10" fill="#fff"/>
     <text x="60" y="318" text-anchor="middle" font-size="14" fill="#0a84ff">&#9906;</text>
@@ -62,8 +62,8 @@
     <circle cx="150" cy="80" r="60" fill="#ececec"/>
     <circle cx="150" cy="62" r="18" fill="#fff"/>
     <path d="M110 112 q40-36 80 0 v8 h-80z" fill="#fff"/>
-    <text x="150" y="170" text-anchor="middle" font-size="24" fill="#1d1d1f">team</text>
-    <text x="150" y="198" text-anchor="middle" font-size="16" fill="#1d1d1f">Alice</text>
+    <text x="150" y="170" text-anchor="middle" font-size="24" fill="#1d1d1f">Group name</text>
+    <text x="150" y="198" text-anchor="middle" font-size="16" fill="#1d1d1f">Full name</text>
     <text x="150" y="226" text-anchor="middle" font-size="14" fill="#8e8e93">Set chat name...</text>
     <line x1="10" y1="246" x2="290" y2="246" stroke="#e5e5ea"/>
     <circle cx="110" cy="282" r="20" fill="#ececec"/>

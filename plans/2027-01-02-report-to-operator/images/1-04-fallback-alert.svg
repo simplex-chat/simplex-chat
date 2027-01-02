@@ -8,9 +8,7 @@
   <g transform="translate(45,50)">
     <rect x="0" y="0" width="270" height="330" rx="14" fill="#f2f2f7" stroke="#c7c7cc"/>
     <text x="135" y="36" text-anchor="middle" font-size="17" font-weight="600" fill="#000">Error sending report</text>
-    <text x="135" y="66" text-anchor="middle" font-size="13" fill="#000">smp.example.org: Too many reports</text>
-    <text x="135" y="84" text-anchor="middle" font-size="13" fill="#000">were sent from your network, please</text>
-    <text x="135" y="102" text-anchor="middle" font-size="13" fill="#000">try again in a minute.</text>
+    <text x="135" y="72" text-anchor="middle" font-size="13" fill="#000">&lt;host&gt;: &lt;the page's text&gt;</text>
     <text x="135" y="134" text-anchor="middle" font-size="13" fill="#000">Report group link to SimpleX Chat</text>
     <text x="135" y="152" text-anchor="middle" font-size="13" fill="#000">privately. The request is sent as a</text>
     <text x="135" y="170" text-anchor="middle" font-size="13" fill="#000">message via one-time connection,</text>
@@ -25,9 +23,7 @@
   <g transform="translate(395,50)">
     <rect x="0" y="0" width="290" height="330" rx="25" fill="#ffffff" stroke="#c7c7cc"/>
     <text x="145" y="44" text-anchor="middle" font-size="20" fill="#1d1d1f">Error sending report</text>
-    <text x="145" y="84" text-anchor="middle" font-size="14" fill="#8e8e93">smp.example.org: Too many reports</text>
-    <text x="145" y="104" text-anchor="middle" font-size="14" fill="#8e8e93">were sent from your network, please</text>
-    <text x="145" y="124" text-anchor="middle" font-size="14" fill="#8e8e93">try again in a minute.</text>
+    <text x="145" y="90" text-anchor="middle" font-size="14" fill="#8e8e93">&lt;host&gt;: &lt;the page's text&gt;</text>
     <text x="145" y="160" text-anchor="middle" font-size="14" fill="#8e8e93">Report group link to SimpleX Chat</text>
     <text x="145" y="180" text-anchor="middle" font-size="14" fill="#8e8e93">privately. The request is sent as a</text>
     <text x="145" y="200" text-anchor="middle" font-size="14" fill="#8e8e93">message via one-time connection,</text>

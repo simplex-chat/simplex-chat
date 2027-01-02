@@ -22,7 +22,7 @@
       <rect x="0" y="0" width="680" height="56" fill="#ffffff" stroke="#e5e5ea"/>
       <text x="12" y="34" fill="#1d1d1f">one</text>
       <text x="110" y="24" fill="#1d1d1f">Connection is already blocked</text>
-      <text x="110" y="44" fill="#6d6d72">by server operator: Spam.</text>
+      <text x="110" y="44" fill="#6d6d72">by server operator: ...</text>
       <text x="360" y="24" fill="#1d1d1f">Link already blocked</text>
       <text x="360" y="44" fill="#6d6d72">The server operator has already blocked this link.</text>
       <text x="560" y="34" fill="#1d1d1f">no</text>
@@ -59,7 +59,7 @@
       <text x="12" y="34" fill="#1d1d1f">several</text>
       <text x="110" y="34" fill="#1d1d1f">every server took the report</text>
       <text x="360" y="24" fill="#1d1d1f">Report sent</text>
-      <text x="360" y="44" fill="#6d6d72">The report was sent to 2 server operators.</text>
+      <text x="360" y="44" fill="#6d6d72">The report was sent to N server operators.</text>
       <text x="560" y="34" fill="#1d1d1f">no</text>
     </g>
     <g transform="translate(0,376)">
@@ -67,7 +67,7 @@
       <text x="12" y="34" fill="#1d1d1f">several</text>
       <text x="110" y="34" fill="#1d1d1f">one or more did not take it</text>
       <text x="360" y="24" fill="#1d1d1f">Error sending report</text>
-      <text x="360" y="44" fill="#6d6d72">The report was sent to 1 of 2 server operators.</text>
+      <text x="360" y="44" fill="#6d6d72">The report was sent to N of M server operators.</text>
       <text x="560" y="34" fill="#1d1d1f">yes</text>
     </g>
   </g>

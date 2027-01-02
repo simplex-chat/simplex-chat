@@ -31,8 +31,9 @@ ignore it today (no use of `viaGroupLinkUri` under `apps/`).
 - U4. The same person, after sending: sees what the server answered, or how many servers took the report.
 - U5. A person who routes the app through a SOCKS proxy or Tor: the report reaches the operators through that
   proxy, never from the person's own address, except on iOS 15 and 16 after a warning they accept.
-- U6. SimpleX Chat's team, in its support group: sees one message per report, with every link, each server's
-  answer, the reason and the comment (the support bot plan shows it).
+- U6. SimpleX Chat's team, in its support group: sees one message per report, with the group's profile, every
+  link with the server it went to and that server's answer, the reason and the comment (the support bot plan
+  shows it).
 
 ## 3. Product surface
 
@@ -90,12 +91,15 @@ on iOS (`NavigationLink`, as lines 662-671), shown with `ModalManager.end.showCu
 (`GroupChatInfoView.kt:156`). Its title is the row's text.
 
 The form asks what the server's page asks (`reportForm`, simplexmq `Web/Reports.hs:860-876`), and no more:
-- "Links": the links of the group, one row each, showing the link's server host and where the link comes from,
-  "joined through" or "in the description". All of them are sent; there are no checkboxes (D9). The links of one
-  server go to that server's page in one post (D8).
-- "Reason": "Spam", "Content" and "Other", the page's words (D18); none is chosen at first, and "Send report"
-  stays disabled until one is, as the page's radio buttons are required. The existing member-report reasons
-  ("Spam", "Inappropriate content", …, `ChatTypes.swift:6298-6305`, `strings.xml:135-139`) stay as they are.
+- "Report to servers": the links of the group, one row each, the link itself. All of them are sent; there are no
+  checkboxes (D9). The links of one server go to that server's page in one post (D8).
+- "Reason": a drop-down with "Spam", "Content" and "Other", the page's words (D18), in the drop-down row the apps
+  use for "Send receipts" and "Delete messages after" (`WrappedPicker`, `CustomTimePicker.swift:223-240`, used at
+  `GroupChatInfoView.swift:978-989` and `ChatInfoView.swift:672-682`; `ExposedDropDownSettingRow`,
+  `ExposedDropDownSettingRow.kt:156-171`, used at `GroupChatInfoView.kt:1163-1170`). Nothing is chosen at first,
+  and "Send report" stays disabled until a reason is, as the page's radio buttons are required. The existing
+  member-report reasons ("Spam", "Inappropriate content", …, `ChatTypes.swift:6298-6305`, `strings.xml:135-139`)
+  stay as they are.
 - "Comment": a text editor as the welcome message editor (`GroupWelcomeView.swift:72-109`,
   `WelcomeMessageView.kt:100-115`), with the footer "Comment too long" in red when it passes 1000 characters, the
   page's limit (`maxCommentLength`, `Web/Reports.hs:286-287`, checked at lines 775-776).
@@ -128,30 +132,37 @@ with "Send" and "Cancel".
 
 ## 4. Flows
 
+What the UI does and what the core does:
+
 ```mermaid
 sequenceDiagram
   participant P as Person
-  participant A as App
+  participant U as UI
+  participant C as Core
   participant S as Each server: /report
-  participant X as SimpleX Chat's bot
-  P->>A: Report group
-  A->>P: form: links, reason, comment, Send report
-  P->>A: Send report
+  participant B as SimpleX Chat's bot
+  P->>U: Report group
+  U->>C: the group (existing): joined-through link, profile
+  U->>C: parse the description (existing): its links and their hosts
+  U->>P: form: links, reason, comment, Send report
+  P->>U: Send report
   loop one post per server, with that server's links
-    A->>S: POST /report (through the SOCKS proxy, when set)
-    S-->>A: accepted, already blocked, not on this server, 429, 503, or no answer
+    U->>S: POST /report (through the SOCKS proxy, when set)
+    S-->>U: accepted, already blocked, not on this server, 429, 503, or no answer
   end
   alt every server took the report
-    A->>P: Report sent: the answer, or the number of servers
+    U->>P: Report sent: the answer, or the number of servers
   else a server did not take it
-    A->>P: Error sending report, Report / Cancel
-    P->>A: Report
-    A->>X: all links, each server's answer, reason, comment
-    X-->>A: accepted
-    A->>P: Report sent
+    U->>P: Error sending report, Report / Cancel
+    P->>U: Report
+    U->>C: the report: profile, each link with its server and answer, reason, comment
+    C->>B: service request (one-time connection, private message routing)
+    B-->>C: accepted
+    C-->>U: ok
+    U->>P: Report sent
   end
   opt Also report to SimpleX Chat is on
-    A->>X: the same, after the servers' answers
+    U->>C: the same, after the servers' answers
   end
 ```
 
@@ -179,10 +190,10 @@ sequenceDiagram
 - R6 (U3; D4, D6, D10, D16): unless every link is on a preset operator's server, the form offers "Also report to
   SimpleX Chat", on by default. When it is on, the report goes to SimpleX Chat after the servers' answers,
   whatever they were.
-- R7 (U2, U3, U6; D5, D6, D7, D8, D14, D15, D20): a report to SimpleX Chat is one message: every link; for each
-  server its host, the links sent to it and its answer, "not found" and "too many reports" included; the reason
-  and the comment. It goes from the app's core to the support bot's address, a constant of the core, as a
-  service request: a one-time connection, routed through the person's own servers.
+- R7 (U2, U3, U6; D5, D6, D7, D8, D14, D15, D20): a report to SimpleX Chat is one message: the group's profile
+  without its image; every link with the server it was posted to and that server's answer, "not found" and "too
+  many reports" included; the reason and the comment. It goes from the app's core to the support bot's address,
+  a constant of the core, as a service request: a one-time connection, routed through the person's own servers.
 - R8 (U1, U5; D1): the apps open no browser and no web view for the report, and send no cookies; each request is
   a plain form post from the app.
 
@@ -195,8 +206,8 @@ flowchart LR
     C["Core"]
   end
   UI -- "HTTPS POST /report per server<br/>(via SOCKS proxy or Tor, when set)" --> GS["Each link's server: report page"]
-  C -- "links grouped by server" --> UI
-  UI -- "links, each server's answer, reason, comment" --> C
+  C -- "group: links, profile (existing)" --> UI
+  UI -- "profile, each link with its server and answer, reason, comment" --> C
   C -- "service request, private message routing" --> US["Person's SMP servers"]
   US -- "forwarded" --> BS["SimpleX Chat's SMP server: bot's address"]
   BS --> B["Support bot"]
@@ -208,71 +219,48 @@ The operators' pages receive the requests from the device, or from the proxy whe
 SimpleX Chat never goes that way: it travels as a message through the SimpleX network, where the servers of the
 links and SimpleX Chat's server see only the person's own servers.
 
-The form's data come from the core: the link the person joined through, the links in the group's description,
-their servers, each server's page address and whether it is a preset one. The app posts to each server (Q14), as
-the Kotlin app already fetches link previews through the SOCKS proxy (`LinkPreviews.kt:50-91`), and passes the
-answers back to the core, which sends the message to SimpleX Chat the way it sends store requests
-(`sendServiceRequestTo`, `Library/Commands.hs:6569-6591`).
+The UI has the form's data already: the group's joined-through link and profile come with the group
+(`GroupInfo`), the description's links and their hosts from the markdown parser the apps call for every message
+(`parseSimpleXMarkdown`), and the preset operators' domains from the operators the apps hold
+(`ServerOperator.serverDomains`). The UI posts to each server (Q14), as the Kotlin app already fetches link
+previews through the SOCKS proxy (`LinkPreviews.kt:50-91`), and hands the report to the core, which sends it to
+SimpleX Chat the way it sends store requests (`sendServiceRequestTo`, `Library/Commands.hs:6569-6591`) and returns
+the bot's answer.
 
 ## 7. Core types
 
-```haskell
-data LinkReportInfo = LinkReportInfo
-  { links :: NonEmpty ReportLink,
-    servers :: NonEmpty ReportServer,
-    reportService :: Bool
-  }
+None. The core gets one command, which forwards the report as a JSON object to the address of a new constant of
+its configuration, with the existing types: `APISendLinkReport {userId :: UserId, report :: J.Object}`, answered by
+`CRCmdOk` or a command error; `reportServiceAddress :: Maybe (ConnectTarget 'CMContact)`.
 
-data ReportLink = ReportLink
-  { link :: ConnectionLink 'CMContact,
-    source :: ReportLinkSource,
-    server :: SMPServer
-  }
+The apps build the report from what they hold and declare three things each:
 
-data ReportLinkSource = RLSJoined | RLSDescription
+```swift
+enum LinkReportResult {
+    case accepted
+    case blocked(reason: BlockingReason)
+    case notHosted
+    case busy
+    case tooManyReports
+    case noReportPage
+    case noResponse
+    case failed(status: Int, text: String?)
+}
 
-data ReportServer = ReportServer
-  { server :: SMPServer,
-    host :: Text,
-    reportPage :: Maybe Text,
-    presetServer :: Bool
-  }
+struct LinkReport {
+    var link: String
+    var host: String
+    var result: LinkReportResult
+}
 
-data OperatorReport = OperatorReport
-  { host :: Text,
-    links :: NonEmpty (ConnectionLink 'CMContact),
-    result :: OperatorReportResult
-  }
-
-data OperatorReportResult
-  = ORSent
-  | ORAnswered {answers :: NonEmpty LinkAnswer}
-  | ORFailed {status :: Int, text :: Maybe Text}
-  | ORNoResponse
-  | ORNoReportPage
-  | ORNotSent
-
-data LinkAnswer = LinkAnswer
-  { link :: ConnectionLink 'CMContact,
-    answer :: LinkAnswerType,
-    reason :: Maybe BlockingReason
-  }
-
-data LinkAnswerType = LAAccepted | LABlocked | LANotHosted | LABusy
-
-data LinkReportRequest = LinkReportRequest
-  { version :: Int,
-    request :: LinkReportCommand
-  }
-
-data LinkReportCommand = LRCReportLinks
-  { links :: NonEmpty (ConnectionLink 'CMContact),
-    reason :: Maybe BlockingReason,
-    comment :: Text,
-    operatorReports :: NonEmpty OperatorReport,
-    appVersion :: Text
-  }
+struct LinkReportRequest {
+    var groupProfile: GroupProfile
+    var reports: [LinkReport]
+    var reason: ReportReason?
+    var comment: String
+    var appVersion: String
+}
 ```
 
-`LinkReportInfo` is what the app shows and posts, grouped by server, with whether a report service is configured;
-`LinkReportRequest` is the one message to SimpleX Chat, shared with the support bot plan.
+`LinkReport` says where a link was reported and with which answer; `LinkReportRequest` is the one message to
+SimpleX Chat, shared with the support bot plan. `GroupProfile`, `BlockingReason` and `ReportReason` exist.
