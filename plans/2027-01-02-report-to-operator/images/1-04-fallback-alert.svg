@@ -31,5 +31,6 @@
     <text x="40" y="300" font-size="15" fill="#0a84ff">CANCEL</text>
     <text x="250" y="300" text-anchor="end" font-size="15" fill="#0a84ff">REPORT</text>
   </g>
-  <text x="360" y="408" text-anchor="middle" font-size="12" fill="#6d6d72">"Report" sends the report to SimpleX Chat through the core; "Cancel" keeps the form. For a channel: "channel link".</text>
+  <text x="360" y="396" text-anchor="middle" font-size="12" fill="#6d6d72">"Report" sends the report to SimpleX Chat through the core; "Cancel" closes the form, and the row reads "Your report".</text>
+  <text x="360" y="412" text-anchor="middle" font-size="12" fill="#6d6d72">For a channel: "channel link".</text>
 </svg>

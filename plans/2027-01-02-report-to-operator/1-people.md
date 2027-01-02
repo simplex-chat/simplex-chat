@@ -38,7 +38,8 @@ browser.
 
 The first section of a group's information view holds the rows that concern the group as a whole. Admins see
 "Create group link" or "Group link"; moderators see "Chats with members" and "Member reports"; members and
-observers see "Chat with admins", when the group's member support is on, or nothing. A channel shows "Channel
+observers see "Chat with admins" when the group's member support is on, as does any member with a support chat;
+otherwise nothing. A channel shows "Channel
 link" or the link's QR code, "Owners & subscribers" or "Owners", "Chats with members" and "Chat with admins" under
 the same conditions.
 
@@ -95,7 +96,8 @@ The app keeps one report per group, with the servers' answers, and shows it unde
 - "Report again", when a server or SimpleX Chat did not take the report: the report goes once more to those
   alone, with the same alerts as the first time, and the view shows the new answers. A server that took the
   report is not asked again, and SimpleX Chat receives each report once (Q17). A link not sent for want of a
-  proxy goes once a proxy is set.
+  proxy goes once a proxy is set. A server's page takes one report from an address in five minutes, and three
+  a day: "Report again" to the same server within five minutes is refused and shown as a failure.
 
 ![Your report](images/1-06-your-report.svg)
 
@@ -204,11 +206,7 @@ flowchart LR
   GS -. "operator reviews on /admin" .-> O["Server operator"]
 ```
 
-The UI has the form's data already: the group's joined-through link, profile and stored report come with the
-group, the description's links and their servers from the markdown parser the apps use for every message, and
-the preset operators' domains from the operators the apps hold. The UI posts to each server (Q14) and hands the
-report to the core, which stores it with the group and, when asked, sends it to SimpleX Chat as it sends store
-requests and returns the bot's answer.
+The UI posts to each server (Q14); the core stores the report with the group and sends it to SimpleX Chat.
 
 ## 7. Core types
 
@@ -217,7 +215,7 @@ and the stored report, read by the apps with the group (D23):
 
 ```haskell
 data LinkReport = LinkReport
-  { link :: ConnReqContact,
+  { link :: ConnLinkContact,
     profile :: GroupProfile,
     serverReports :: [ServerReport],
     reason :: Maybe BlockingReason,
@@ -226,7 +224,7 @@ data LinkReport = LinkReport
 
 data ServerReport = ServerReport
   { host :: TransportHost,
-    links :: NonEmpty ConnReqContact,
+    links :: NonEmpty ConnLinkContact,
     result :: ServerReportResult
   }
 
@@ -250,5 +248,5 @@ data GroupLinkReport = GroupLinkReport
   }
 ```
 
-`ConnReqContact`, `GroupProfile`, `TransportHost` and `BlockingReason` exist. The group gets the field
+`ConnLinkContact`, `GroupProfile`, `TransportHost` and `BlockingReason` exist. The group gets the field
 `linkReport :: Maybe GroupLinkReport`.

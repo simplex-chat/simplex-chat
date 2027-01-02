@@ -2,7 +2,7 @@
 
 Part 3, for the agents who implement and review. Parts 1 and 2 hold the rules and decisions; the open points are
 Q14, Q15 and Q17 to Q21. Line numbers are those of simplex-chat master cbd99fbd8 and simplexmq master ad705f555;
-the limits of the report page are those of simplexmq branch `ep/report-limits` (d123d558, fork
+the limits of the report page are those of simplexmq branch `ep/report-limits` (bddbc78f, fork
 evgeny-simplex/simplexmq).
 
 ## 1. Types
@@ -14,7 +14,7 @@ evgeny-simplex/simplexmq).
 
 ```haskell
 data LinkReport = LinkReport
-  { link :: ConnReqContact,
+  { link :: ConnLinkContact,
     profile :: GroupProfile,
     serverReports :: [ServerReport],
     reason :: Maybe BlockingReason,
@@ -23,7 +23,7 @@ data LinkReport = LinkReport
 
 data ServerReport = ServerReport
   { host :: TransportHost,
-    links :: NonEmpty ConnReqContact,
+    links :: NonEmpty ConnLinkContact,
     result :: ServerReportResult
   }
 
@@ -57,10 +57,11 @@ instance ToField LinkReport where toField = toField . encodeJSON
 instance FromField LinkReport where fromField = fromTextField_ decodeJSON
 ```
 
-- `LinkReport`: the report to SimpleX Chat (D21, D22): `link`, the link the person joined through, as the core
-  keeps it (`viaGroupLinkUri :: Maybe ConnReqContact`, `Types.hs:541`); `profile`, the group's profile with `image`
-  set to `Nothing` (`GroupProfile`, lines 921-932); `serverReports`, one per server of the links, a list that may
-  be empty (D24); `reason` and `comment`, what the form sent to the servers, `reason` `Nothing` for Other.
+- `LinkReport`: the report to SimpleX Chat (D21, D22): `link`, the link the person joined through, in the form
+  the app posts it (section 4): the short link when the app has it, else the full link the core keeps
+  (`viaGroupLinkUri :: Maybe ConnReqContact`, `Types.hs:541`); `profile`, the group's profile with `image` set to
+  `Nothing` (`GroupProfile`, lines 921-932); `serverReports`, one per post, a list that may be empty (D24);
+  `reason` and `comment`, what the form sent to the servers, `reason` `Nothing` for Other.
 - `ServerReport`: one post to one server (D8, D21): the links it carried, in the order of the post, and the
   post's outcome; a host's links beyond `maxLinksPerServer` form a second entry of that host, not posted. `host`
   is the host the request went to (`TransportHost`, simplexmq `Transport/Client.hs:71-75`,
@@ -68,31 +69,23 @@ instance FromField LinkReport where fromField = fromTextField_ decodeJSON
   which also names the key hash (section 4; Q19).
 - `ServerReportResult`: the page's answers, one per link in the order of the links, as the page's results list
   is ordered (`responsesPage`, simplexmq `Web/Reports.hs:359-364`; `processReport`, lines 584-585, called at
-  346-348); a 404 without the page's texts, the server having no report page (section 4); a request without a
-  readable answer, with the HTTP status, or `Nothing` without a response; and a post the app did not make, a
+  346-348); an answer that is not the report page's, the server having no report page (section 4); a request
+  without a readable answer, with the HTTP status, or `Nothing` without a response; and a post the app did not
+  make, a
   server with onion hosts only while no SOCKS proxy is applied, or the entry of a host's links beyond the
   page's limit (D24).
 - `LinkReportResult`: the page's answers `RRAccepted`, `RRBlocked reason`, `RRNotHosted` and `RRBusy`
-  (`Web/Reports.hs:354-358, 365-369`). The payloads of both sums are record fields because the client type
-  generator reads field names (`bots/src/API/TypeInfo.hs:141-142`). The options are `taggedObjectJSON`, as the
-  store's wire types
-  (`StoreServiceCommand`, `StoreService.hs:255`), because `sumTypeJSON` differs by platform (simplexmq
-  `Parsers.hs:100-104`) and the report crosses the network.
+  (`Web/Reports.hs:354-358, 365-369`). The payloads of both sums are record fields (the client type generator
+  reads field names, `bots/src/API/TypeInfo.hs:141-142`), and the options are `taggedObjectJSON`, as the store's
+  wire types (`StoreService.hs:255`; `sumTypeJSON` differs by platform, simplexmq `Parsers.hs:100-104`).
 - `GroupLinkReport`: the group's report as the core stores it (D23): the time of the first send, the report with
   the results of the last send to each server, whether it is to go to SimpleX Chat, and when SimpleX Chat accepted
   it. The field instances of `LinkReport` are those of `UIThemeEntityOverrides` (`Types/UITheme.hs:196-200`).
-- Existing types carry the rest: `ConnReqContact` (`Types.hs:1892`) has string JSON (`Agent/Protocol.hs:1722`);
-  `GroupProfile` and `BlockingReason` (`Protocol.hs:1798-1819`) are encoded by the core and decoded by the apps
-  and the bot already; `NonEmpty` is an array in JSON and for the generator (`TypeInfo.hs:152-153`). Names follow
-  the neighbours: constructors with the type's initials and record fields (`GroupLinkPlan`,
-  `Controller.hs:1224-1233`).
-- Rejected: `ProtocolTestFailure {testStep, testError :: AgentErrorType}` (simplexmq `Agent/Client.hs:1318-1337`)
-  names SMP and XFTP test steps and agent errors, none of which is a page answer; `ChatErrorType`
-  (`Controller.hs:1556-1639`) names the core's errors; `StoreServiceRequest {version, purchaseKey, request}`
-  (`StoreService.hs:72-76`) is the store protocol's envelope, which `sendServiceRequestTo` does not need: it
-  sends any `ToJSON` value (`Library/Commands.hs:6569`); `CustomData` (`Types.hs:274`) is the bots' field of a
-  group, set by `APISetGroupCustomData` (`Commands.hs:1738-1742`), and a report stored there would be overwritten
-  by a bot.
+- Existing types carry the rest: `ConnLinkContact` (`Types.hs:1950`, `ConnectionLink 'CMContact`, a full or a
+  short link, simplexmq `Agent/Protocol.hs:1718-1720`) has string JSON (lines 1722-1727); `GroupProfile` and
+  `BlockingReason` (`Protocol.hs:1798-1819`) are encoded by the core and decoded by the apps and the bot already;
+  `NonEmpty` is an array in JSON and for the generator (`TypeInfo.hs:152-153`). Names follow the neighbours:
+  constructors with the type's initials and record fields (`GroupLinkPlan`, `Controller.hs:1224-1233`).
 
 `GroupInfo` (`Types.hs:518-544`) gets `linkReport :: Maybe GroupLinkReport` after `groupDomainVerified` (line
 542): `Nothing` before a report. Its JSON instance is `defaultJSON` (line 2408), which omits absent fields
@@ -131,13 +124,13 @@ lines 115-142), and `GroupInfo` is a field of documented responses, so `bots/src
 `deriving instance Generic` for the five types (beside lines 497-650) and their entries in `chatTypesDocsData`:
 `(sti @GroupLinkReport, STRecord, "", [], "", "")`, `(sti @LinkReport, STRecord, "", [], "", "")`,
 `(sti @ServerReport, STRecord, "", [], "", "")`, `(sti @ServerReportResult, STUnion, "SR", [], "", "")` and
-`(sti @LinkReportResult, STUnion, "LR", [], "", "")` (beside lines 232, 312 and 323). `ConnReqContact` and
-`TransportHost` are emitted as strings (`bots/src/API/TypeInfo.hs:218, 236`), `UTCTime` as a primitive (line 70);
+`(sti @LinkReportResult, STUnion, "LR", [], "", "")` (beside lines 232, 312 and 323). `ConnLinkContact` and
+`TransportHost` are emitted as strings (`bots/src/API/TypeInfo.hs:216, 236`), `UTCTime` as a primitive (line 70);
 `GroupProfile` and `BlockingReason` are registered (`Types.hs:323, 232`).
 The two commands are listed in `undocumentedCommands` (`bots/src/API/Docs/Commands.hs`, lines 360-460), as
-`APIReportMessage` is (line 424), because `testCommandsHaveDocs` (lines 76-85) requires each command documented or
-listed. The test rewrites `types.ts`, the Python types and `bots/api/*.md`, and CI publishes the changed files as
-an artifact to commit (`TESTS.md:125`). The unions are emitted as `type`-tagged TypeScript unions
+`APIReportMessage` is (line 424), because `testCommandsHaveDocs` (`tests/APIDocs.hs:76-85`) requires each command
+documented or listed. The test rewrites `types.ts`, the Python types and `bots/api/*.md`, and CI publishes the
+changed files as an artifact to commit (`TESTS.md:125`). The unions are emitted as `type`-tagged TypeScript unions
 (`Generate/TypeScript.hs:103-121`).
 
 ### The apps
@@ -193,7 +186,8 @@ sent      alert dismissed                            closed    the row reads "Yo
 view      Report again                               posting   the servers that did not take it, all
                                                                their links; then as above, with the stored
                                                                to_service, and apiSendLinkReport only while
-                                                               serviceSentAt is absent
+                                                               serviceSentAt is absent; with no server to post
+                                                               to, sending at once, without apiSetLinkReport
 ```
 
 The alerts (D13), from the results of the links posted in this round:
@@ -213,7 +207,7 @@ The alerts (D13), from the results of the links posted in this round:
 
 A server took the report when its result is `answered` with every link `sent`, `blocked` or `notHosted`; it did
 not take it when a link is `busy`, or its result is `noReportPage`, `failed` or `notSent` (D14, D15, D24). The
-alerts count entries: a host with a second entry not posted counts twice.
+alerts count hosts: a host took the report when each of its entries did.
 
 ## 3. Flows
 
@@ -260,10 +254,12 @@ links=<link>%0A<link>&reason=<spam|content|other>&comment=<comment>
 - The links: the link the person joined through, as the short link of `preparedGroup.connLinkToConnect`
   (`Types.hs:596-603`; `CreatedConnLink`, simplexmq `Agent/Protocol.hs:1687`) when present, else
   `viaGroupLinkUri`; then the links of type `contact`, `group` or `channel` in `groupProfile.shortDescr` and
-  `groupProfile.description`, in the order of the text, each once, without the joined-through link. The apps
-  read them with the markdown parser they call for every message: `Format.simplexLink(showText, linkType,
-  simplexUri, smpHosts)` (`ChatTypes.swift:6103`; `SimplexLinkType`, lines 6183-6188) and `Format.SimplexLink`
-  (`ChatModel.kt:5545`; `SimplexLinkType`, lines 5717-5722), from `SimplexLink {linkType, simplexUri, smpHosts}`
+  `groupProfile.description`, in the order of the text, each once, without the joined-through link; at most 20
+  distinct links in all, the first in this order, the rest left out with their entries, as the bot refuses a
+  report with more (the bot plan). The apps read them with the markdown parser they call for every message:
+  `Format.simplexLink(showText, linkType, simplexUri, smpHosts)` (`ChatTypes.swift:6103`; `SimplexLinkType`,
+  lines 6183-6188) and `Format.SimplexLink` (`ChatModel.kt:5545`; `SimplexLinkType`, lines 5717-5722), from
+  `SimplexLink {linkType, simplexUri, smpHosts}`
   (`Markdown.hs:65, 122, 577-598`). Invitation and relay links are left out.
 - The host of a link: `smpHosts` holds every host of the link's server (`uriHosts`, `Markdown.hs:584, 593`);
   the request goes to the first host that does not end in `.onion` (the core's `THDomainName`, simplexmq
@@ -272,12 +268,18 @@ links=<link>%0A<link>&reason=<spam|content|other>&comment=<comment>
   set and applied (below), else the post is not made and the server's result is `notSent` under that host (D24).
 - One request per host, with that host's links, one per line, at most `maxLinksPerServer` of them in the order
   above; a host's further links form a second `ServerReport` of that host with the result `notSent`, which
-  "Report again" posts. The page takes one report per
-  address in five minutes and three a day (`maxAddressReports`, `maxAddressReportsDay`, `allowReport`,
-  `Web/Reports.hs:308-318, 589-599` on `ep/report-limits`), so a second request to the same host is answered 429.
-- HTTPS, default port, system certificate trust; the link's server port is not used.
+  "Report again" posts. The page takes one report per address in five minutes and three a day
+  (`maxAddressReports`, `maxAddressReportsDay`, `allowReport`, `Web/Reports.hs:305-315, 587-597` on
+  `ep/report-limits`), so a second post to the same host within five minutes, "Report again" for that second
+  entry among them, is answered 429: `failed` 429, the alert of section 2 with the page's text and the fallback;
+  after five minutes the post is taken, and the third post of a day to a host is the last taken that day.
+- HTTPS on port 443, the port of the operators' web sites (the `[WEB] https` listener, simplexmq
+  `Server/Web.hs:137-138`; the SMP port serves the page too, with SNI, `Server.hs:212-214`), with the system's
+  certificate trust; the link's server port is not used. A server without port 443 gives `failed` without a
+  status.
 - No `Origin`, `Referer` or `Cookie` header; cookies are not stored; redirects are not followed; the request
-  times out after 30 seconds. The requests to several hosts run at the same time.
+  times out after 30 seconds. On iOS the requests to several hosts run at the same time; in Kotlin one at a
+  time, under `previewMutex`, since `Authenticator.setDefault` is process-wide (`LinkPreviews.kt:45-48, 75-87`).
 - Fields as `reportForm` names them (`Web/Reports.hs:860-876`): `links`, `reason`, `comment`; `other` means no
   reason, as `reasonP` reads it (`Web/Reports.hs:786-788`); the comment is cut at `maxCommentLength` (lines
   286-287, checked at 775-776) and keeps its line ends as `cleanComment` does (lines 790-791). The form is
@@ -287,39 +289,39 @@ links=<link>%0A<link>&reason=<spam|content|other>&comment=<comment>
   on iOS, `AdvancedNetworkSettings.swift:40`; `appPrefs.networkProxy` in Kotlin, `NetworkAndServers.kt:60`
   and `SimpleXAPI.kt:3977-4028`). With `NetworkProxyAuth.isolate`, each request uses a random username and
   password, as `getLinkPreview` does (`LinkPreviews.kt:61-90`), so that Tor gives it its own circuit. iOS applies
-  the proxy with `URLSessionConfiguration.proxyConfigurations` (iOS 17 and later; the app's deployment target
+  the proxy with `URLSessionConfiguration.proxyConfigurations` (Apple's API, iOS 17 and later, outside both
+  repositories; the app's deployment target
   is 15.0, `SimpleX.xcodeproj/project.pbxproj:2399`); on iOS 15 and 16 with a proxy set, the form shows the
   warning of D19 and, on "Send", posts without the proxy, so a server with onion hosts only is `notSent`. Kotlin
   uses `URL.openConnection(proxy)` with the
   `Authenticator` gate of `getLinkPreview` (lines 48-90 and 124).
-- The iOS app makes no HTTP request today (no `URLSession` under `apps/ios`; link previews use
-  `LPMetadataProvider`, `ImageUtils.swift:461`); the desktop updater's OkHttp client uses the SOCKS proxy
-  without credentials and follows redirects (`AppUpdater.kt:342-352`), so it is not reused.
 - A link is on a preset operator's server when one of the `serverDomains` of an operator of
   `ChatModel.conditions.serverOperators` (`ChatModel.swift:482`; `ChatModel.kt:280`; `ServerOperator`,
   `AppAPITypes.swift:1957`, `SimpleXAPI.kt:4959`) is a suffix of the link's host, the core's rule
-  (`matchingHost`, `Operators.hs:466-471`, used at 510). The switch "Also report to SimpleX Chat" is shown
-  unless every link is (D16).
+  (`matchingHost`, `Operators.hs:465-468`; `operatorDomains`, lines 470-471, used at 510). The switch "Also
+  report to SimpleX Chat" is shown unless every link is (D16).
 
 ### The server's answers
 
-From `reportRoute` (`Web/Reports.hs:326-376`) and `withBody` (`Web/Reports.hs:754-768`):
+From `reportRoute` (`Web/Reports.hs:326-376`) and `withBody` (`Web/Reports.hs:754-768`); with reports off,
+`reportsMiddleware` passes `/report` to the static site (`Web/Reports.hs:318`; `staticApp`, `Web.hs:143`), whose
+`staticAppPieces` (wai-app-static 3.1.9.1) answers a POST with 405 and the text below:
 
 | Status | Body | Meaning |
 |---|---|---|
 | 200 | page titled `reportSent`, one link | accepted |
 | 200 | page titled "Connection blocked", one link | already blocked, with `blockedText` |
 | 200 | page titled `reportSent` or "Report not sent", a list, several links | a result per link |
-| 404 | form page with `notHostedText`, one link | not on this server |
-| 404 | the static site's not-found answer | the server has no report page, or reports are off |
+| 404 | page with `notHostedText`, one link | not on this server |
+| 405 | `Only GET or HEAD is supported` | the static site: reports off, or an older server |
 | 429, `Retry-After: <seconds>` | form page with `tooManyReportsText` | limit reached |
 | 503 | form page with `busyText`, one link | store busy |
 | 400 | form page with the error | invalid form, or more links than `maxReportLinks` |
 | 403 | "Forbidden" | `Origin` host differs from `Host` |
-| 405, 413, 415 | text | other method, body over 64 KB, other content type |
+| 413, 415 | text | body over 64 KB, other content type |
 
 The app reads the answer from the page's texts (D17), which are constants of `reportRoute`
-(`Web/Reports.hs:370-376`; `tooManyReportsText` as on `ep/report-limits`, line 397):
+(`Web/Reports.hs:370-376`; `tooManyReportsText` as on `ep/report-limits`, line 395):
 
 | Text | Constant |
 |---|---|
@@ -339,9 +341,10 @@ link: `<span class="reports-link">` with the link, HTML-escaped by `escapeHtml` 
 |---|---|---|
 | 200 | a `reports-list` | `answered`: each link's `<li>`: `sent`, `blocked` with its reason, `notHosted`, `busy` |
 | 200 | `blockedText` | `answered`: `blocked` with its reason |
-| 200 | `reportSent`, or none of the texts | `answered`: `sent` |
+| 200 | `reportSent` | `answered`: `sent` |
 | 404 | `notHostedText` | `answered`: `notHosted` |
-| 404 | none of the texts | `noReportPage` |
+| 405 | `Only GET or HEAD is supported` | `noReportPage` |
+| 200 or 404 | none of the texts | `noReportPage`: another server's page |
 | 503 | any | `answered`: `busy` |
 | any other status | | `failed` with the status |
 | transport error, timeout | | `failed` without a status |
@@ -361,7 +364,9 @@ Parsed in `chatCommandP` beside `"/_set custom #"` (`Library/Commands.hs:7026`) 
   report, the time of the first report and the flag, and the group is read again for the answer.
 - `/_send link report #<groupId>` → `CRGroupInfo`. The group is read; without `linkReport`, `throwCmdError "no
   report"`; with `reportServiceAddress` absent, `throwCmdError "report service not configured"`; else
-  `sendServiceRequestTo nm user target (Just 30) Nothing report` (lines 6569-6591), and the answer's `type`:
+  `sendServiceRequestTo nm user target Nothing Nothing report` (lines 6569-6591; the agent's
+  `serviceRequestTimeout`, 30 s, simplexmq `Agent/Env/SQLite.hs:238`, applies, `Agent.hs:1767`), and the answer's
+  `type`:
   `accepted` writes `serviceSentAt` (`setGroupLinkReportSent`, section 5) and answers with the group read again;
   `error` gives `throwCmdError ("report not accepted: " <> code)`; anything else `throwCmdError "invalid report
   response"`. A timeout is the agent's error (`A_SERVICE ASETimeout`), as for any service request.
@@ -382,17 +387,18 @@ SimpleX Chat again once accepted. The support bot plan (`plans/2027-01-02-report
     {
       "host": "<host>",
       "links": ["<link>", "<link>"],
-      "result": {"type": "answered", "results": [{"type": "sent"}, {"type": "blocked", "reason": "spam"}]}
+      "result": {"type": "answered", "results": [{"type": "sent"}, {"type": "blocked", "reason": "<spam|content>"}]}
     },
-    {"host": "<host>", "links": ["<link>"], "result": {"type": "failed", "status": 429}},
+    {"host": "<host>", "links": ["<link>"], "result": {"type": "failed", "status": <status>}},
     {"host": "<host>", "links": ["<link>"], "result": {"type": "notSent"}}
   ],
-  "reason": "content",
+  "reason": "<spam|content>",
   "comment": "<comment>"
 }
 ```
 
-- `link`: the link the person joined through, the full link (`viaGroupLinkUri`).
+- `link`: the link the person joined through, as posted: the short link when the app has it, else the full
+  link; the same string as in its entry.
 - `profile`: the profile as the apps hold it, without `image`; its `shortDescr` and `description` carry the
   description's links.
 - `serverReports`: one per host, in the order of the links: the host the request went to, or would go to, the
@@ -404,8 +410,8 @@ SimpleX Chat again once accepted. The support bot plan (`plans/2027-01-02-report
 - `reason`: `spam` or `content`; absent for Other, as the page's form.
 - `comment`: up to 1000 characters, possibly empty; the same for every host.
 
-The response is `{"type": "accepted"}` or `{"type": "error", "code": "badRequest" | "unsupportedVersion"}`. The
-bot answers `accepted` once the report is valid; a repeated report is a new report to it.
+The response is `{"type": "accepted"}` or `{"type": "error", "code": "badRequest"}`. The bot answers `accepted`
+once the report is valid, with at most 20 distinct links; a repeated report is a new report to it.
 
 ### The stored report
 
@@ -414,7 +420,7 @@ bot answers `accepted` once the report is valid; a repeated report is a new repo
 ```json
 {
   "reportedAt": "<time>",
-  "report": {"link": "<link>", "profile": {}, "serverReports": [], "reason": "spam", "comment": "<comment>"},
+  "report": {"link": "<link>", "profile": {}, "serverReports": [], "reason": "<spam|content>", "comment": "<comment>"},
   "toService": true,
   "serviceSentAt": "<time>"
 }
@@ -422,7 +428,8 @@ bot answers `accepted` once the report is valid; a repeated report is a new repo
 
 - `reportedAt`: the time of `/_set link report` that stored the first report of the group; unchanged by a
   repeat.
-- `report`: the last stored report; a repeat replaces the `ServerReport` of each server posted to again.
+- `report`: the last stored report, a snapshot at report time: the link, the profile and the links as sent,
+  not refreshed from the group; a repeat replaces the `ServerReport` of each server posted to again.
 - `toService`: the flag of the last `/_set link report`: the switch, or on after the fallback alert's "Report".
 - `serviceSentAt`: the time SimpleX Chat accepted the report; absent before.
 
@@ -446,7 +453,9 @@ as `silently_removed` and `relay_inactive_at` (`Postgres/Migrations/chat_schema.
 drops the four columns. The schema dumps and the query plans are rewritten by their tests (section 7).
 
 `src/Simplex/Chat/Store/Shared.hs`: `groupInfoQueryFields` (lines 865-886) selects the four columns after
-`g.group_domain_verified` (line 877); `GroupInfoRow` (line 725) and `toGroupInfo` (lines 733-745) read them into
+`g.group_domain_verified` (line 877), and so does the query of `Store/Connections.hs:153-190`, which selects the
+group's columns by hand for a member's connection (line 163) and decodes them with `toGroupInfo` (lines
+192-194); `GroupInfoRow` (line 725) and `toGroupInfo` (lines 733-745) read them into
 `linkReport = GroupLinkReport <$> reportedAt_ <*> report_ <*> pure (unBI toService) <*> pure serviceSentAt_`.
 
 `src/Simplex/Chat/Store/Groups.hs`, beside `setGroupCustomData` (lines 3730-3733):
@@ -474,7 +483,9 @@ the prepared group's link columns and the group profile already hold the report'
 - `Store/Shared.hs`, `Store/Groups.hs`, the migrations and `simplex-chat.cabal`: section 5.
 - `bots/src/API/Docs/Commands.hs` and `bots/src/API/Docs/Types.hs`: the entries of section 1; the generated
   files `bots/api/TYPES.md`, `packages/simplex-chat-client/types/typescript/src/types.ts`, the Python types, the
-  schema dumps and `chat_query_plans.txt`, committed from the CI artifact.
+  schema dumps, `chat_query_plans.txt` and `tests/fixtures/api/previews.json`, committed from the CI artifact;
+  `scripts/ci/README.md:81`, the fixture tests and their folders, with `/app fixtures: link reports/` and
+  `tests/fixtures/api/reports`.
 
 ### iOS
 
@@ -491,7 +502,8 @@ the prepared group's link columns and the group profile already hold the report'
   "Create group link" or "Group link" (`groupLinkButton`, lines 662-671, `canAddMembers`, `ChatTypes.swift:3113-3115`),
   "Chats with members" (`memberSupportButton`, lines 796-814), "Member reports" (`GroupReportsChatNavLink`, line
   816, `canModerate`, `ChatTypes.swift:3117-3119`) and "Chat with admins" (`UserSupportChatNavLink`, lines
-  764-794, `showUserSupportChat`, line 104, whose preference default is on, `Types/Preferences.hs:613`); a
+  764-794, `showUserSupportChat`, lines 104-106: an active member below moderator with member support on, whose
+  default is on, `Types/Preferences.hs:613`, or any member with a support chat); a
   channel's first section is at lines 108-140. `reportGroupButton()` is added as the last row of both sections
   (after line 134 and after line 153): with `groupInfo.linkReport != nil`, a `NavigationLink` with
   `Label("Your report", systemImage: "exclamationmark.octagon")` to `LinkReportView`; else, when
@@ -532,8 +544,9 @@ the prepared group's link columns and the group profile already hold the report'
 - Previews: `ReportGroupLinksView_Previews` (the form with two hosts), `LinkReportView_Previews` (the view with
   a sent, a blocked and a failed link, and "Report again") and `GroupChatInfoView_Report_Previews` (the view of
   `previewGroup(.member)`, line 1300, with `viaGroupLinkUri` set, and the same with `linkReport` set), added to
-  `previewScenes()` (`SimpleX Snapshots/SnapshotTests.swift:1037-1239`) and to `tests/fixtures/api/previews.json`
-  for the commands they send, as the other scenes (line 32).
+  `previewScenes()` (`SimpleX Snapshots/SnapshotTests.swift:1037-1239`); the commands they send are added to
+  `previewCommands` of `testPreviewsFixture` (`tests/MobileTests.hs:209-222`), which writes
+  `tests/fixtures/api/previews.json`, committed from the run (`TESTS.md:269-273`).
 - `product/views/group-info.md` (the Group Management Section table, lines 49-56, and Channel Info Layout, lines
   141-149), `product/concepts.md`, `spec/client/chat-view.md`, `spec/api.md` (2.3, line 96), `spec/impact.md`
   (the `GroupChatInfoView.swift` row, line 67, and rows for the two new files).
@@ -554,7 +567,7 @@ the prepared group's link columns and the group profile already hold the report'
 - `views/chat/group/GroupChatInfoView.kt`: today the first `SectionView` of a group (lines 780-805) holds
   `CreateGroupLinkButton` or `GroupLinkButton` (lines 1339-1357), `MemberSupportButton` (1118-1132),
   `GroupReportsButton` (1144-1158) and `UserSupportChatButton` (572-604), and the divider after it is drawn only
-  when a row is shown (`anyTopSectionRowShow`, lines 731 and 803-805); a channel's first section is at lines
+  when a row is shown (`anyTopSectionRowShow`, lines 731 and 807-808); a channel's first section is at lines
   737-763. `reportGroupLinks: () -> Unit` and `showLinkReport: () -> Unit` are added to `GroupChatInfoLayout`
   (line 606), and `ReportGroupButton` (a `SettingsActionItem` with `ic_report`, `SettingsView.kt:393-399`; the
   icon exists, `DeveloperView.kt:74`) as the last row of both sections (after line 762 and after line 804): with
@@ -570,10 +583,11 @@ the prepared group's link columns and the group profile already hold the report'
   with no selection at first; the comment with `TextEditor` (`TextEditor.kt:29-39`) and `SectionTextFooter` in
   red past 1000 characters (as `WelcomeMessageView.kt:112-115`); the switch with `PreferenceToggle`
   (`SettingsView.kt:446-459`); the button as `SaveButton` (lines 165-171). `postLinkReport` with
-  `HttpURLConnection`, `instanceFollowRedirects = false`, the headers of section 4, one request per host with
-  `async`; the answers read as section 4 states; then the two commands and `chatModel.chatsContext.updateGroup`
-  (`ChatModel.kt:535`) with each answer; the alerts with `AlertManager.shared.showAlertMsg`
-  (`AlertManager.kt:222-269`) and, for the fallback and the warning, `showAlertDialog` (lines 135-184). The
+  `HttpURLConnection`, `instanceFollowRedirects = false`, the headers of section 4, one request per host, one at
+  a time under `previewMutex`; the answers read as section 4 states; then the two commands and
+  `chatModel.chatsContext.updateGroup` (`ChatModel.kt:535`) with each answer; the alerts with
+  `AlertManager.shared.showAlertMsg` (`AlertManager.kt:222-269`) and, for the fallback and the warning,
+  `showAlertDialog` (lines 135-184). The
   posting, the reading and the commands are one function, `sendLinkReport`, shared with the report view.
 - `views/chat/group/LinkReportView.kt` (new): `ModalView` with `AppBarTitle("Your report")`; the rows of the iOS
   view as `SectionView` rows, the result's word at the trailing edge in `MaterialTheme.colors.secondary`; the
@@ -667,10 +681,13 @@ Core, `describe "link reports"` in `tests/ChatTests/Groups.hs`:
   encodes it and answers `accepted`.
 - `send link report not accepted`: `{"type": "error", "code": "badRequest"}` gives the command error and no
   `serviceSentAt`.
-- `send link report without a report service`: the error with `reportServiceAddress = Nothing`; the error with
-  `timeout=2` and no service; the error for a group without a report.
-- `tests/APIDocs.hs` (`generate`), `tests/SchemaDump.hs` and `tests/PostgresSchemaDump.hs` (`verify and
-  overwrite`): the generated files change in the same commit.
+- `send link report without a report service`: the error with `reportServiceAddress = Nothing`; the timeout
+  error with no service answering and `serviceRequestTimeout = 2` in the test's agent config; the error for a
+  group without a report.
+- `/Bot API docs/` (`tests/APIDocs.hs`: the registrations, the generated files), `/Schema dump/` and
+  `/Postgres schema dump/` (the dumps, the down migration, STRICT tables), `/Save query plans/` and
+  `/previews recorded for the apps/` (`tests/MobileTests.hs:95`): the generated files change in the same commit
+  (`TESTS.md:60, 114-125`).
 
 iOS (`SimpleX Unit Tests`, `RecordedCore.replay`, `RecordedCore.swift:16-49`) and Kotlin (`desktopTest`,
 `runComposeUiTest`, `LinkAlertsTest.kt:153-162`), each as `LinkAlertsTests` and `LinkAlertsTest` render
@@ -714,8 +731,10 @@ iOS (`SimpleX Unit Tests`, `RecordedCore.replay`, `RecordedCore.swift:16-49`) an
    the regenerated files; iOS; Kotlin; tests and recordings; the app documents. No server change (D17). While
    `reportServiceAddress` is `Nothing`, `/_send link report` ends in the error of section 4, shown as "Error
    sending report", and the report view shows "not sent".
-2. The support bot reads `T.LinkReport` from the published `@simplex-chat/types`, accepts the report at the
-   SimpleX team's address and gives that address link data with ratchet keys and a short link: the bot plan's
-   order of work (`plans/2027-01-02-report-intake/3-spec.md`, branch `ep/report-intake`).
+2. The support bot is built from this branch's generated types (`LIBS=source`, the bot plan) until the package
+   is published after the merge (the publish job runs on a push to master of simplex-chat/simplex-chat,
+   `.github/workflows/build.yml:1907-1917`; `scripts/ci/README.md:12-21`); it accepts the report at the SimpleX
+   team's address and gives that address link data with ratchet keys and a short link: the bot plan's order of
+   work (`plans/2027-01-02-report-intake/3-spec.md`, branch `ep/report-intake`).
 3. The pull request of step 1 is merged once the bot's short link is known, with `reportServiceAddress` set to
    it.
