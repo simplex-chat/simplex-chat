@@ -1,26 +1,26 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="820" height="680" viewBox="0 0 820 680" font-family="-apple-system, Helvetica, Arial, sans-serif" font-size="14">
   <rect width="820" height="680" fill="#f4f5f7"/>
   <text x="24" y="34" font-size="16" font-weight="600" fill="#1c1c1e">Team group of the support bot</text>
-  <text x="24" y="56" fill="#6b7280">A report with four links on two servers, posted with the important priority</text>
+  <text x="24" y="56" fill="#6b7280">A report with three links on two servers, posted with the important priority</text>
   <g transform="translate(24 72)">
     <rect width="580" height="250" rx="14" fill="#ffffff" stroke="#d9dce1"/>
-    <text x="16" y="26" fill="#1c1c1e">1. <tspan fill="#0a84ff" text-decoration="underline">&lt;link 1&gt;</tspan> ok</text>
-    <text x="16" y="50" fill="#1c1c1e">2. <tspan fill="#0a84ff" text-decoration="underline">&lt;link 2&gt;</tspan> ok</text>
-    <text x="16" y="74" fill="#1c1c1e">3. <tspan fill="#0a84ff" text-decoration="underline">&lt;link 3&gt;</tspan> ok, &lt;group name, when it differs&gt;</text>
-    <text x="16" y="98" fill="#1c1c1e">4. <tspan fill="#0a84ff" text-decoration="underline">&lt;link 4&gt;</tspan> error: &lt;text&gt;</text>
-    <text x="16" y="128" fill="#1c1c1e">&lt;main link's name&gt;: &lt;full name&gt;; &lt;short description&gt;;</text>
-    <text x="16" y="148" fill="#1c1c1e">welcome: &lt;welcome message&gt;</text>
-    <text x="16" y="178" fill="#1c1c1e">&lt;host A&gt; (1, 2): failed &lt;status&gt;: &lt;page text&gt;</text>
-    <text x="16" y="202" fill="#1c1c1e">&lt;host B&gt; (3, 4): 3 accepted, 4 not hosted</text>
+    <text x="16" y="26" fill="#1c1c1e">1. <tspan fill="#0a84ff" text-decoration="underline">&lt;link the group was joined through&gt;</tspan> ok</text>
+    <text x="16" y="50" fill="#1c1c1e">2. <tspan fill="#0a84ff" text-decoration="underline">&lt;link 2&gt;</tspan> ok, &lt;group name, when it differs&gt;</text>
+    <text x="16" y="74" fill="#1c1c1e">3. <tspan fill="#0a84ff" text-decoration="underline">&lt;link 3&gt;</tspan> error: &lt;text&gt;</text>
+    <text x="16" y="104" fill="#1c1c1e">&lt;name&gt;: &lt;full name&gt;; &lt;short description&gt;;</text>
+    <text x="16" y="124" fill="#1c1c1e">welcome: &lt;welcome message&gt;</text>
+    <text x="16" y="154" fill="#1c1c1e">&lt;server A&gt; (1): failed &lt;status&gt;</text>
+    <text x="16" y="178" fill="#1c1c1e">&lt;server A&gt; (2): failed &lt;status&gt;</text>
+    <text x="16" y="202" fill="#1c1c1e">&lt;server B&gt; (3): blocked: &lt;spam | content&gt;</text>
     <text x="16" y="232" fill="#1c1c1e">reason: &lt;spam | content | none&gt; · comment: <tspan font-family="Menlo, Consolas, monospace" fill="#3a3a3c">&lt;comment&gt;</tspan></text>
     <text x="540" y="240" font-size="11" fill="#8e8e93">&lt;time&gt;</text>
   </g>
   <text x="24" y="356" fill="#6b7280">An earlier report, marked processed by a member of the team: it stays where it is</text>
   <g transform="translate(24 372)">
     <rect width="580" height="100" rx="14" fill="#ffffff" stroke="#d9dce1"/>
-    <text x="16" y="24" fill="#1c1c1e">1. <tspan fill="#0a84ff" text-decoration="underline">&lt;link 1&gt;</tspan> ok</text>
-    <text x="16" y="46" fill="#1c1c1e">&lt;main link's name&gt;: &lt;short description&gt;</text>
-    <text x="16" y="68" fill="#1c1c1e">&lt;host&gt; (1): sent</text>
+    <text x="16" y="24" fill="#1c1c1e">1. <tspan fill="#0a84ff" text-decoration="underline">&lt;link the group was joined through&gt;</tspan> ok</text>
+    <text x="16" y="46" fill="#1c1c1e">&lt;name&gt;: &lt;full name&gt;; &lt;short description&gt;</text>
+    <text x="16" y="68" fill="#1c1c1e">&lt;server&gt; (1): sent</text>
     <text x="16" y="90" fill="#1c1c1e">reason: &lt;reason&gt; · comment: <tspan font-family="Menlo, Consolas, monospace" fill="#3a3a3c">&lt;comment&gt;</tspan></text>
     <text x="540" y="92" font-size="11" fill="#8e8e93">&lt;time&gt;</text>
   </g>
@@ -31,23 +31,24 @@
   <text x="24" y="524" fill="#6b7280">A pending report from an earlier day, updated as new once per period: last in the chat and unread again</text>
   <g transform="translate(24 540)">
     <rect width="580" height="100" rx="14" fill="#ffffff" stroke="#d9dce1"/>
-    <text x="16" y="24" fill="#1c1c1e">1. <tspan fill="#0a84ff" text-decoration="underline">&lt;link 1&gt;</tspan> ok</text>
-    <text x="16" y="46" fill="#1c1c1e">&lt;main link's name&gt;: &lt;short description&gt;</text>
-    <text x="16" y="68" fill="#1c1c1e">&lt;host&gt; (1): no report page</text>
+    <text x="16" y="24" fill="#1c1c1e">1. <tspan fill="#0a84ff" text-decoration="underline">&lt;link the group was joined through&gt;</tspan> ok</text>
+    <text x="16" y="46" fill="#1c1c1e">&lt;name&gt;: &lt;full name&gt;; &lt;short description&gt;</text>
+    <text x="16" y="68" fill="#1c1c1e">&lt;server&gt; (1): failed</text>
     <text x="16" y="90" fill="#1c1c1e">reason: &lt;reason&gt; · comment: <tspan font-family="Menlo, Consolas, monospace" fill="#3a3a3c">&lt;comment&gt;</tspan></text>
     <text x="468" y="92" font-size="11" fill="#8e8e93">&lt;time of the update&gt;</text>
   </g>
   <g transform="translate(624 72)">
-    <rect width="172" height="186" rx="10" fill="#eef2ff" stroke="#c7d2fe"/>
+    <rect width="172" height="204" rx="10" fill="#eef2ff" stroke="#c7d2fe"/>
     <text x="12" y="24" font-weight="600" fill="#1e1b4b">One message</text>
     <text x="12" y="46" fill="#312e81">per report: the links</text>
     <text x="12" y="64" fill="#312e81">as they are, each with</text>
     <text x="12" y="82" fill="#312e81">its state; a group name</text>
     <text x="12" y="100" fill="#312e81">only when it differs;</text>
-    <text x="12" y="118" fill="#312e81">the main link's info</text>
-    <text x="12" y="136" fill="#312e81">once; each server's</text>
-    <text x="12" y="154" fill="#312e81">answer; the reason and</text>
-    <text x="12" y="172" fill="#312e81">the comment.</text>
+    <text x="12" y="118" fill="#312e81">the report's profile</text>
+    <text x="12" y="136" fill="#312e81">once; one line per</text>
+    <text x="12" y="154" fill="#312e81">report to a server;</text>
+    <text x="12" y="172" fill="#312e81">the reason and the</text>
+    <text x="12" y="190" fill="#312e81">comment.</text>
   </g>
   <g transform="translate(624 372)">
     <rect width="172" height="96" rx="10" fill="#eef2ff" stroke="#c7d2fe"/>

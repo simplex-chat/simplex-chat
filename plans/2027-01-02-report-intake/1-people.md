@@ -14,8 +14,9 @@ waiting for the team.
   report to SimpleX Chat from the same alert in the app, and sees that it was received.
 - U2. A person reporting a group on a server outside the preset operators also sends the report to SimpleX Chat, from
   the same form, and sees that it was received.
-- U3. The support team sees each report in the team group of the support bot as one message: the links with the
-  state of each, the group's information once, the operator's answer for each server, the reason and the comment.
+- U3. The support team sees each report in the team group of the support bot as one message: the link the group
+  was joined through and the other links with the state of each, the group's profile once, the result of each
+  report sent to a server, the reason and the comment.
 - U4. Withdrawn with D6: reports are not grouped.
 - U5. During a flood of reports, the support team sees the first 50 reports of the day as messages; the bot's log
   holds every report.
@@ -34,12 +35,13 @@ conversations keep their place in the same group; their priorities change with D
 ## Flows
 
 U1 and U2, in the app (the app plan): the report form is filled, one report per server is sent to the operators or
-fails, and the report to SimpleX Chat is sent with every link and every server's answer, as a service request to
-the support bot's address. The app shows "Report sent to SimpleX Chat." when the bot's answer arrives.
+fails, and the report to SimpleX Chat is sent with the link the group was joined through, the group's profile and
+the result of each report to a server, as a service request to the support bot's address. The app shows "Report
+sent to SimpleX Chat." when the bot's answer arrives.
 
-U3, in the bot: the report is received, checked and answered; the bot reads every link from its server and notes
-each link's state; for the main link, the first link that answers with a group profile, it keeps the profile
-without the image; one message is posted to the team group with the important priority.
+U3, in the bot: the report is received, checked and answered; the bot reads every link of the report from its
+server and notes each link's state; one message is posted to the team group with the important priority: the links
+with their states, the report's profile without the image, and the result of each report sent to a server.
 
 U5: above 50 reports posted in 24 hours, a report is written to the log and nothing is posted.
 
@@ -52,23 +54,24 @@ updates stop.
 - R1 (U1, U2; D2, D3, D10). A report reaches the bot as a service request over a one-time connection through the
   person's own servers, to the bot's existing address, and is answered on that connection; the connection is
   removed on both sides after the answer.
-- R2 (U1, U2; D11). A report about links on any servers is accepted. The message names no server beside a link:
-  the link shows it.
-- R3 (U3; D5, D7, D8, D18). A report in the team group is one message: the links as they are, each with its state,
-  and with its group's name when it differs from the main link's; the main link's group information once; the
-  operator's answer for each server; the reason; the comment. Nothing else.
+- R2 (U1, U2; D11, D19). A report about links on any servers is accepted. A server is shown as the app sent it,
+  on the line of its result.
+- R3 (U3; D5, D8, D18, D19). A report in the team group is one message: the link the group was joined through and
+  the other links of the report as they are, each with its state, and with its group's name when it differs from
+  the report's profile name; the report's profile once; one line per report sent to a server, with the server, the
+  link's number and the result; the reason; the comment. Nothing else.
 - R4. Withdrawn with D6.
 - R5 (U5; D14). Above 50 reports posted in 24 hours, a report is written to the bot's log and nothing is posted.
   The limit is an option of the bot, 50 by default.
-- R6 (U1, U2; D2). A report with an unsupported version, an invalid link, more links than the server form accepts,
-  a server answer about a link outside the report, or a comment over the server form's limit is answered with an
-  error and is not posted.
+- R6 (U1, U2; D2, D19). A report that fails the checks of its link, profile and results, one with more distinct
+  links than the server form accepts, or one with a comment over the server form's limit is answered with an error
+  and is not posted.
 - R7 (U3; D2). The support team reviews the reports; the bot adds no command for them.
 - R8 (U3; D5). The comment is shown as code, so that a link in it is shown as text.
 - R9. Withdrawn with D10: the address keeps serving customers as today.
-- R10 (U3; D13). The bot reads every link and shows each link's state. For the main link, the first link that
-  answers with a group profile, it shows the group's name, full name, short description and welcome message,
-  without the image. The bot runs no triage on reports.
+- R10 (U3; D13, D19). The bot reads every link of the report and shows each link's state. The group's information
+  shown is the report's profile: name, full name, short description and welcome message, without the image. The
+  bot runs no triage on reports.
 - R11 (U6; D9, D16, Q10). A posted report is pending until a member of the support team puts a checkmark on its
   message. Once per period, the bot updates every pending report's message as new, with its content unchanged and
   its priority kept, so that it is last in the chat and unread; the period is an option of the bot.
@@ -102,7 +105,7 @@ The state of a report:
 ```mermaid
 stateDiagram-v2
   [*] --> Received
-  Received --> Rejected: invalid version, links, answers or comment
+  Received --> Rejected: invalid link, profile, results or comment
   Received --> Accepted: valid
   Accepted --> Posted: under the daily limit, as a message
   Accepted --> Logged: over the daily limit, in the log only
@@ -115,27 +118,25 @@ stateDiagram-v2
 
 ## Core types
 
-The report, sent by the app as the request of a service call, and the bot's answer. The format is defined by the
-app plan (`plans/2027-01-02-report-to-operator/3-spec.md`, section 4), which adds it to
-`docs/protocol/link-reports.md`:
+The report, sent by the app as the data of a service request, and the bot's answer. The type is declared once in
+the core by the app plan (`plans/2027-01-02-report-to-operator/3-spec.md`, section 4) and reaches the bot through
+the generated client types; the names follow that declaration:
 
 ```json
 {
-  "version": 1,
-  "request": {
-    "type": "reportLinks",
-    "links": ["<link 1>", "<link 2>", "<link 3>"],
-    "reason": "<spam | content, absent for other>",
-    "comment": "<comment>",
-    "operatorReports": [
-      {"host": "<host A>", "links": ["<link 1>", "<link 2>"],
-       "result": {"type": "failed", "status": "<HTTP status>", "text": "<page text>"}},
-      {"host": "<host B>", "links": ["<link 3>"],
-       "result": {"type": "answered",
-                  "answers": [{"link": "<link 3>", "answer": "<accepted | blocked | notHosted | busy>"}]}}
-    ],
-    "appVersion": "<core version>"
-  }
+  "link": "<link the group was joined through>",
+  "profile": {
+    "displayName": "<name>",
+    "fullName": "<full name>",
+    "shortDescr": "<short description>",
+    "description": "<welcome message>"
+  },
+  "reports": [
+    {"server": "<server A>", "link": "<link the group was joined through>",
+     "result": {"type": "failed", "status": "<HTTP status>"}},
+    {"server": "<server B>", "link": "<link 2>",
+     "result": {"type": "blocked", "reason": "<spam | content>"}}
+  ]
 }
 ```
 
@@ -143,7 +144,8 @@ app plan (`plans/2027-01-02-report-to-operator/3-spec.md`, section 4), which add
 {"type": "accepted"}
 ```
 
-`reason` is `spam` or `content`, and is absent for "other". Each server's `result` is one of `sent`; `answered`
-with one answer per link, `accepted`, `blocked` with the operator's reason when known, `notHosted` or `busy`;
-`failed` with the HTTP status and the page's text; `noResponse`; `noReportPage`; `notSent`. An error answer is
-`{"type": "error", "code": "badRequest"}` or `{"type": "error", "code": "unsupportedVersion"}`.
+`profile` is the group's profile without the image; its short description and welcome message may hold further
+links. `reports` has one entry per link reported to a server; `result` is one of `sent`; `blocked` with the
+operator's reason, `spam` or `content`; `notHosted`; `busy`; `failed` with the HTTP status when the server
+answered. Whether the report form's reason and comment travel in the report is Q11. An error answer is
+`{"type": "error", "code": "badRequest"}`.

@@ -18,7 +18,7 @@
   conversation.
 - D7. A report holds a list of links, which may be on different servers. The app sends one report per server with
   that server's links, and one report to SimpleX Chat with all the links and each server's answer. 2027-01-02,
-  conversation.
+  conversation. The content of the report to SimpleX Chat is D19.
 - D12 (Q3). The app shows "Report sent to SimpleX Chat." when the bot answers `accepted`, and "Report not sent" with
   the error when the answer is an error or the request times out. The bot's answer holds no text. 2027-01-02,
   answers to the questions.
@@ -44,7 +44,7 @@
   puts a checkmark on it. 2027-01-02, conversation.
 - D13 (Q5). The bot runs no triage on reports. It tries every link and shows the state of each; for the main link,
   the first link that answers, it shows the group's information, the name and the rest of the profile without the
-  image. 2027-01-02, answers to the questions.
+  image. 2027-01-02, answers to the questions. The source of the profile is D19.
 - D14 (Q6). At most 50 reports per 24 hours are posted as messages; above that, a report is written to the log.
   2027-01-02, answers to the questions, and the review of the page.
 - D16 (Q8). A checkmark reaction on a report's message marks it processed. Until then, the report's message is
@@ -57,4 +57,9 @@
 - D18. The report message holds the links as they are, each with its state, and with its group's name only when it
   differs from the main link's; the group's information once, for the first functioning link; the operator's
   answers per server; the reason; the comment. The server of a link is shown by the link itself. Nothing else.
-  2027-01-02, review of the page.
+  2027-01-02, review of the page. The source of the group's information and the server lines are D19.
+- D19. The report is the link the group was joined through, the group's profile without the image, and the array
+  of the results of the reports sent to servers, one entry per link on a server. The type is declared once in the
+  core, and the apps and the bot use it through the generated client types. The message shows the report's profile
+  once and one line per entry, with the server as the app sent it, the link's number and the result. 2027-01-02,
+  conversation on the report type.

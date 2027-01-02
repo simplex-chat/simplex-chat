@@ -29,3 +29,15 @@ of the bot; its default is asked here.
   arrived.
 - Option B: every 12 hours. Twice the alerts for a report left over a weekend.
 - Option C: every 6 hours. A report left for a day alerts four times.
+
+## Q11. Whether the report form's reason and comment travel in the report
+
+Decisions around it: D19 (the report type: the link joined through, the profile, the results per server), D5 (the
+message names the person's reason and comment). The question is asked with the app plan's type; the bot's message
+and checks follow the answer.
+
+- Option A, recommended: the reason and the comment travel in the report. The message ends with the line
+  `reason: … · comment: …` (R3, R8), and a comment over the server form's limit is refused (R6). The comment is
+  the one text the person wrote for a reader, and the support team is its reader when the servers' reports fail.
+- Option B: the reason and the comment go to the servers only. The message ends with the last server line, and
+  R8 falls away.
