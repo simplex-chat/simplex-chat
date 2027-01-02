@@ -7,9 +7,9 @@ The user's decisions.
 ### D1. A form in the app posts the link to the server's report page
 - Decision: the apps get a simple way to report a group or channel to its server operator, without a support
   chat. The link the person joined through is posted to the server's `/report` page by a form in the app, from
-  the app's own network stack, so that the app's SOCKS and Tor settings apply. The apps open no browser and no web
+  the app's network stack, so that the app's SOCKS and Tor settings apply. The apps open no browser and no web
   view for it. A report through the SMP protocol was considered later the same day and dropped (D25): the post
-  stays.
+  stays, made by the app's core (D34).
 - Date and place: 2027-01-02, in conversation: the proposal of five options and the accepted recommendation of
   the fourth; the same day, the decision of D25.
 - Shapes: U1, U5, R1, R2, R3, R8
@@ -25,14 +25,21 @@ The user's decisions.
 - Date and place: 2027-01-02, in conversation: the first option's description and the second item of the MVP.
 - Shapes: R1
 
-### D25 (Q14). The apps post over HTTPS
-- Decision: the apps post to the servers' report pages over HTTPS with the app's proxy settings, and the results
-  are the page's answers. A command of the SMP protocol in place of the post, with a limit of reports by the
-  client's address, was considered and dropped the same day, since such a limit cannot be applied to a request
-  that arrives through the proxy of private message routing.
+### D25 (Q14). The report stays an HTTPS post
+- Decision: the report goes to the servers' report pages over HTTPS with the app's proxy settings, and the
+  results are the page's answers. A command of the SMP protocol in place of the post, with a limit of reports by
+  the client's address, was considered and dropped the same day, since such a limit cannot be applied to a
+  request that arrives through the proxy of private message routing.
 - Date and place: 2027-01-02, in conversation, on the answers to the questions and, later that day, on the
   protocol route.
 - Shapes: R3, R8
+
+### D34. The core posts through an HTTP/1.1 client of simplexmq
+- Decision: the post is made by the app's core, not by the apps: the simplexmq library gets an HTTP/1.1 client
+  module for the report page, and the core posts through it over its own transport with the app's SOCKS and
+  Tor settings; the apps call one core command per report.
+- Date and place: 2027-01-02, in conversation, after the protocol route was dropped.
+- Shapes: U5, R3, R8, R12
 
 ## The report to SimpleX Chat
 
@@ -227,5 +234,7 @@ The user's decisions.
 ### D19 (Q10). iOS 15 and 16 with a SOCKS proxy
 - Decision: on iOS 15 and 16 with a SOCKS proxy set, the app warns the person and, when they accept, sends
   the report without the proxy. A VPN, Tor among them, covers the request as it covers the rest of the device.
+  Superseded by D34 the same day: the core's transport applies the proxy on every platform, so the warning is
+  not needed.
 - Date and place: 2027-01-02, answers to the decision questions.
-- Shapes: R3
+- Shapes: none since D34

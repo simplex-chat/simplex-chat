@@ -1,7 +1,7 @@
 # Report a group, channel or contact to its server operator: open questions
 
-Each answer goes to [2-decisions.md](2-decisions.md). Q1 to Q22 are answered there: D8 to D33.
-Line numbers are those of simplex-chat master cbd99fbd8.
+Each answer goes to [2-decisions.md](2-decisions.md). Q1 to Q22 are answered there: D8 to D34.
+Line numbers are those of simplex-chat master cbd99fbd8 and simplexmq master ad705f555.
 
 ### Q23. The place of "Report contact" in a contact's information view (D3, D12, D26)
 What the code shows today: a contact's view has, in order, the section of the security code, the preferences,
@@ -28,4 +28,20 @@ at report time (simplexmq `Server/Reports.hs:57-79`).
   - (b) The link's data fetched by the core at report time: the content as published now, with the welcome
     message; a request to the server per report, and nothing when the link is gone or the link is a full link
     without data.
+- Recommendation: (a). The plan builds it unless decided otherwise.
+
+### Q25. The validation of the report page's certificate (D34)
+What the code shows today: the core's TLS client validates a server either by the key hash of the server's own
+certificate, which the link names, or against a certificate store it is given (`runTLSTransportClient`, simplexmq
+`Transport/Client.hs:167-168`; `mkTLSClientParams` and `onServerCert`, lines 290-305); the report page is served
+with the operator's web certificate (`Server/Main.hs:592-595`, `[WEB] cert` and `key`), issued by a public
+authority; the core passes no store anywhere, and the system store reader of simplexmq, `crypton-x509-system`,
+is server-only (`simplexmq.cabal:507`) and reads the stores of Linux and macOS.
+- Options:
+  - (a) A bundle of public authorities embedded in the simplexmq library, updated with its releases: the same
+    validation on every platform, one more file to keep current.
+  - (b) The system store passed by the app where it exists: Android's directory of authorities; none on iOS,
+    where the post would fail or need (a) as well.
+  - (c) The post to the SMP port, validated by the key hash the link names, after a server change that serves
+    the page on that port without a server name: no store, onion hosts too, only servers with the change.
 - Recommendation: (a). The plan builds it unless decided otherwise.

@@ -22,7 +22,7 @@ a browser.
   as to the operators, unless they turn it off, and SimpleX Chat learns what each server answered.
 - U4. The same person, after sending: sees what the server answered, or how many servers took the report.
 - U5. A person who routes the app through a SOCKS proxy or Tor: the report reaches the operators through that
-  proxy, except on iOS 15 and 16 after a warning they accept.
+  proxy, on every platform.
 - U6. SimpleX Chat's team, in its support group: sees one message per report, with the link reported, what the
   link led to, each server's answer to each link, the reason and the comment (the support bot plan shows it).
 - U7. A person who reported a group, channel or contact, later: opens "Your report" from the chat's information
@@ -93,9 +93,6 @@ SimpleX Chat."; when the send failed, with "Not sent to SimpleX Chat:" and the e
 
 ![Outcomes](images/1-05-outcomes.svg)
 
-On iOS 15 and 16 with a SOCKS proxy set, "Send report" first shows the warning of D19, "SOCKS proxy not used",
-with "Send" and "Cancel".
-
 ### 3.5 Your report
 
 The app keeps one report per chat, with the servers' answers, and shows it under "Your report" (D23, D30):
@@ -125,12 +122,13 @@ sequenceDiagram
   participant C as Core
   participant S as Servers
   P->>U: opens Report group, Report channel or Report contact, fills the form, taps Send report
+  U->>C: report the chat: reason, comment, SimpleX Chat off
   loop each server, one post with its links
-    U->>S: POST /report, via the SOCKS proxy when one is set
-    S-->>U: the page with the answers
+    C->>S: POST /report, via the SOCKS proxy when one is set
+    S-->>C: the page with the answers
   end
-  Note over U: a server reachable only via Tor, without a proxy: not sent, no post
-  U->>C: store the report with the chat: link, content, answers, reason, comment, SimpleX Chat off
+  Note over C: a server reachable only via Tor, without a proxy: not sent, no post
+  Note over C: the report stored with the chat: link, content, answers, reason, comment
   C-->>U: the stored report
   U->>P: the alert of 3.4
   Note over U: the row reads Your report
@@ -144,12 +142,10 @@ sequenceDiagram
   participant U as UI
   participant C as Core
   participant B as Support bot
-  Note over U: the posts of U1 and the store, SimpleX Chat off, a server did not take the report
+  Note over C: the posts of U1 and the store, SimpleX Chat off, a server did not take the report
   U->>P: alert Error sending report, with Report and Cancel
   alt Report
-    U->>C: store the report again, SimpleX Chat on
-    C-->>U: the stored report
-    U->>C: send the stored report
+    U->>C: send the stored report, SimpleX Chat on from now
     C->>B: service request, one-time connection, private message routing
     B-->>C: accepted
     C-->>U: the stored report, sent
@@ -168,8 +164,8 @@ sequenceDiagram
   participant U as UI
   participant C as Core
   participant B as Support bot
-  Note over U: the posts of U1, whatever the answers
-  U->>C: store the report with the chat, SimpleX Chat on
+  U->>C: report the chat: reason, comment, SimpleX Chat on
+  Note over C: the posts of U1, whatever the answers, and the store
   C-->>U: the stored report
   U->>C: send the stored report
   C->>B: service request, one-time connection, private message routing
@@ -193,11 +189,12 @@ sequenceDiagram
   C-->>U: the stored report
   U->>P: reason, time, comment, each link's answer, SimpleX Chat sent or not
   P->>U: taps Report again
+  U->>C: report the chat again
   loop each server that did not take the report
-    U->>S: POST /report with its links
-    S-->>U: the page with the answers
+    C->>S: POST /report with its links
+    S-->>C: the page with the answers
   end
-  U->>C: store the report with the new answers, SimpleX Chat as before
+  Note over C: the report stored with the new answers, SimpleX Chat as before
   C-->>U: the stored report
   opt SimpleX Chat on and not yet accepted
     U->>C: send the stored report
@@ -221,9 +218,8 @@ sequenceDiagram
   Content and Other, and a comment of up to 1000 characters. One button sends the links of each server in one
   post to `/report` of that server, as the page's form does, with no Origin header, up to the page's limit of
   links per report.
-- R3 (U5; D1, D19, D25): each request is sent through the app's SOCKS proxy when one is set, and through Tor when
-  the proxy is Tor. On iOS 15 and 16, where the app cannot apply the proxy, the person is warned and the requests
-  go without it only when they accept.
+- R3 (U5; D1, D25, D34): each request is sent by the app's core, through its SOCKS proxy when one is set, and
+  through Tor when the proxy is Tor, on every platform.
 - R4 (U4; D1, D2, D8, D13, D14, D17): the answers are read from the servers' pages. With one server, the alert
   states its answer: sent, link already blocked, link not found on this server, too many reports, reports not
   accepted now. With several, the alert says how many servers took the report. A server that gives any other
@@ -243,11 +239,14 @@ sequenceDiagram
   server's answer to each, "not found", "too many reports" and "not sent" included, and the reason and the
   comment of the form. It goes from the app's core to the support bot's address, a constant of the core, as a
   service request: a one-time connection, routed through the person's own servers.
-- R8 (U1, U5; D1, D25): the apps open no browser and no web view for the report, and send no cookies; each
-  request is a plain form post from the app.
+- R8 (U1, U5; D1, D25, D34): the apps open no browser and no web view for the report, and send no cookies; each
+  request is a plain form post from the app's core.
 - R9 (U7; D23, D30): the core stores one report per group or contact with the chat: the time of the first send,
   the report as last sent, whether it was to go to SimpleX Chat and when SimpleX Chat accepted it. From then on
   the row reads "Your report" and opens the view of 3.5, which loads the report; the form is not offered again.
+- R12 (U1, U5; D34): the request to a server's page is made by the core through an HTTP/1.1 client of the
+  simplexmq library, over the core's transport with its SOCKS and Tor settings; the page's certificate is
+  validated against a store of certificate authorities (Q25).
 - R10 (U8; D23, D24): "Report again" is offered while a server's answer is "not accepted now", "no report page",
   "failed" or "not sent", or the report was to go to SimpleX Chat and was not accepted. It posts to those servers
   their links once more, replaces their answers, and sends the report to SimpleX Chat when it was not accepted;
@@ -264,9 +263,9 @@ flowchart LR
     UI["App: chat information, report form, Your report"]
     C["Core: the chat and its stored report"]
   end
-  UI -- "HTTPS POST /report per server<br/>(via SOCKS proxy or Tor, when set)" --> GS["Each link's server: report page"]
+  C -- "HTTPS POST /report per server<br/>(via SOCKS proxy or Tor, when set)" --> GS["Each link's server: report page"]
   C -- "chat: links, profile, the report's flag (existing)" --> UI
-  UI -- "store the report; send it; load it" --> C
+  UI -- "report; report again; send it; load it" --> C
   C -- "service request, private message routing" --> US["Person's SMP servers"]
   US -- "forwarded" --> BS["SimpleX Chat's SMP server: bot's address"]
   BS --> B["Support bot"]
@@ -274,8 +273,8 @@ flowchart LR
   GS -. "operator reviews on /admin" .-> O["Server operator"]
 ```
 
-The UI posts to each server (D25); the core stores the report with the chat, loads it and sends it to SimpleX
-Chat.
+The core posts to each server through simplexmq's HTTP/1.1 client (D25, D34), stores the report with the chat,
+loads it and sends it to SimpleX Chat; the UI shows the form, the alerts and the report.
 
 ## 7. Core types
 
@@ -308,16 +307,10 @@ data ServerReport = ServerReport
   }
 
 data ServerReportResult
-  = SRAnswered {results :: NonEmpty LinkReportResult}
+  = SRAnswered {results :: NonEmpty ReportResponse}
   | SRNoReportPage
   | SRFailed {status :: Maybe Int}
   | SRNotSent
-
-data LinkReportResult
-  = LRSent
-  | LRBlocked {reason :: BlockingReason}
-  | LRNotHosted
-  | LRBusy
 
 data StoredLinkReport = StoredLinkReport
   { reportedAt :: UTCTime,
@@ -327,6 +320,7 @@ data StoredLinkReport = StoredLinkReport
   }
 ```
 
-`ConnLinkContact`, `TransportHost`, `BlockingReason`, `SimplexDomainClaim` and `DomainVerification` exist. The
-group and the contact get the flag `linkReported :: Bool`; the contact also the address it was connected
+`ConnLinkContact`, `TransportHost`, `BlockingReason`, `SimplexDomainClaim` and `DomainVerification` exist;
+`ReportResponse` is the page's answer per link, accepted, blocked, not hosted or busy, which simplexmq declares.
+The group and the contact get the flag `linkReported :: Bool`; the contact also the address it was connected
 through, `viaContactUri :: Maybe ConnLinkContact`.
