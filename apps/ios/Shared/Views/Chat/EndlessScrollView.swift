@@ -19,6 +19,10 @@ struct ScrollRepresentable<Content: View, ScrollItem>: UIViewControllerRepresent
 
     func updateUIViewController(_ controller: ScrollController, context: Context) {}
 
+    static func dismantleUIViewController(_ controller: ScrollController, coordinator: ()) {
+        controller.scrollView.detach()
+    }
+
     class ScrollController: UIViewController {
         let scrollView: EndlessScrollView<ScrollItem>
         fileprivate var items: [ScrollItem] = []
@@ -29,6 +33,7 @@ struct ScrollRepresentable<Content: View, ScrollItem>: UIViewControllerRepresent
             self.content = content
             super.init(nibName: nil, bundle: nil)
             self.view = scrollView
+            scrollView.attach()
             scrollView.createCell = createCell
             scrollView.updateCell = updateCell
         }
@@ -125,6 +130,8 @@ class EndlessScrollView<ScrollItem>: UIScrollView, UIScrollViewDelegate, UIGestu
 
     /// Enable debug to see hundreds of logs
     var debug: Bool = false
+
+    private var isDetached = false
 
     var createCell: (Int, [ScrollItem], inout [UIView]) -> UIView? = { _, _, _ in nil }
     var updateCell: (UIView, Int, [ScrollItem]) -> Void = { cell, _, _ in }
@@ -257,6 +264,7 @@ class EndlessScrollView<ScrollItem>: UIScrollView, UIScrollViewDelegate, UIGestu
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        guard !isDetached else { return }
         if contentSize.height == 0 {
             setup()
         }
@@ -283,6 +291,27 @@ class EndlessScrollView<ScrollItem>: UIScrollView, UIScrollViewDelegate, UIGestu
         panGestureRecognizer.delegate = self
         addGestureRecognizer(scrollBarView.panGestureRecognizer)
         superview!.addSubview(scrollBarView)
+    }
+
+    fileprivate func attach() {
+        if isDetached { contentSize = .zero }
+        isDetached = false
+    }
+
+    fileprivate func detach() {
+        isDetached = true
+        // Both the cell callbacks and the list listener capture owners of this scroll view.
+        createCell = { _, _, _ in nil }
+        updateCell = { _, _, _ in }
+        listState.onUpdateListener = {}
+        for cell in cellsToReuse + listState.visibleItems.map(\.view) {
+            (cell as? ReusableView)?.prepareForReuse()
+            cell.removeFromSuperview()
+        }
+        cellsToReuse.removeAll()
+        listState.visibleItems.removeAll()
+        listState.items.removeAll()
+        scrollBarView.removeFromSuperview()
     }
 
     func updateItems(_ items: [ScrollItem], _ forceReloadVisible: Bool = false) {
@@ -320,6 +349,7 @@ class EndlessScrollView<ScrollItem>: UIScrollView, UIScrollViewDelegate, UIGestu
 
     /// [forceReloadVisible]: reloads every item that was visible regardless of hashValue changes
     private func adaptItems(_ items: [ScrollItem], _ forceReloadVisible: Bool, overridenOffset: CGFloat? = nil) {
+        guard !isDetached else { return }
         let start = Date.now
         // special case when everything was removed
         if items.isEmpty {
@@ -673,8 +703,8 @@ class EndlessScrollView<ScrollItem>: UIScrollView, UIScrollViewDelegate, UIGestu
         }
         (view as? ReusableView)?.prepareForReuse()
         view.isHidden = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-            if view.isHidden { view.removeFromSuperview() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak view] in
+            if let view, view.isHidden { view.removeFromSuperview() }
         }
     }
 

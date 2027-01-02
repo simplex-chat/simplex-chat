@@ -36,6 +36,50 @@ final class ChatPositionTests: XCTestCase {
     }
 
     @MainActor
+    func testRemovingChatScrollViewReleasesItsCallbacksAndRows() async throws {
+        struct ScrollHost: View {
+            let presented: Bool
+            let scrollView: EndlessScrollView<MergedItem>
+
+            var body: some View {
+                if presented {
+                    ScrollRepresentable(scrollView: scrollView) { _, _ in Text("Message") }
+                }
+            }
+        }
+
+        let scrollView = TrackedScrollView(frame: .zero)
+        self.scrollView = scrollView
+        let host = UIHostingController(rootView: ScrollHost(presented: true, scrollView: scrollView))
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = host
+        window.isHidden = false
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        try await settle()
+        ChatModel.shared.im.reversedChatItems = fillers(30)
+        scrollView.updateItems(MergedItems.create(ChatModel.shared.im, []).items)
+        try await settle()
+        weak var row = try XCTUnwrap(scrollView.listState.visibleItems.first?.view)
+        var updateCount = 0
+        scrollView.listState.onUpdateListener = {
+            updateCount += scrollView.listState.items.count + 1
+        }
+
+        host.rootView = ScrollHost(presented: false, scrollView: scrollView)
+        try await settle()
+        XCTAssertNil(row)
+        XCTAssertTrue(scrollView.listState.items.isEmpty)
+        XCTAssertTrue(scrollView.cellsToReuse.isEmpty)
+        let countAfterDismissal = updateCount
+        scrollView.updateItems([])
+        XCTAssertEqual(updateCount, countAfterDismissal)
+    }
+
+    @MainActor
     func testNewRowBelowKeepsTheScreen() async throws {
         let events = try recordedEvents("priority/high")
         try await openChat(events[0])
